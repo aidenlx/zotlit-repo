@@ -9,7 +9,7 @@
 
 - The public surface is plain: `@zotlit/reader-api` and the `PdfReader` members give Promises, callbacks and `Disposable` values, because each plugin bundles its own Effect copy ([ADR 0098](../../docs/adr/0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md)).
 - pdf.js objects (`EventBus`, `PDFViewer`, `RenderTask`, the worker) keep their own control flow. A flow wraps one where it enters: `Effect.tryPromise` with the signal, or `Effect.callback` with `task.cancel()` as the finalizer. A flow renders a page with `renderPage` and loads a document with `acquireDocument` (both in `src/core/engine/`).
-- Async lifecycle work in `src/core` runs as a fiber in the Scope of the open document (`Held.scope`), started with `forkIn` on `readerServices` (`src/core/internal/scheduler.ts`). A close or reload closes that Scope and interrupts the fiber, so the flow needs no staleness check of its own.
+- A close or reload closes the Scope of the open document (`Held.scope`) and interrupts its fibers, so a flow in `src/core` needs no staleness check of its own.
 
 ## Styles
 

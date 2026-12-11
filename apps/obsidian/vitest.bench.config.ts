@@ -3,7 +3,11 @@ import { join, resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 
 import { buildConstants, testDefaults } from "@zotlit/config/vitest";
-import { obsidianMock, obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
+import {
+  obsidianMock,
+  obsidianSetupFile,
+  reactDependents,
+} from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 
@@ -55,6 +59,11 @@ export default defineConfig({
     ...testDefaults,
     include: ["src/**/*.bench.ts"],
     environment: "node",
+    server: {
+      deps: {
+        inline: reactDependents(import.meta.dirname),
+      },
+    },
     setupFiles: [obsidianSetupFile],
     testTimeout: 0,
     fileParallelism: false,

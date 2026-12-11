@@ -347,63 +347,6 @@ describe("libraryStream", () => {
   );
 
   it.effect(
-    "keeps the backoff when each subscription closes after 60 seconds: 16 connections and 15 syncs in 2 hours",
-    () =>
-      Effect.gen(function* () {
-        const server = yield* memoryStreamServer;
-        const key =
-          yield* SubscriptionRef.make<Redacted.Redacted<string> | null>(
-            Redacted.make(KEY),
-          );
-        const active = yield* SubscriptionRef.make(true);
-        const synced = yield* SubscriptionRef.make(0);
-        let syncs = 0;
-        yield* Effect.forever(
-          Effect.gen(function* () {
-            const socket = yield* server.nextSocket;
-            yield* Effect.gen(function* () {
-              socket.receive(frame("connected", { retry: 10_000 }));
-              yield* socket.nextSent;
-              socket.receive(
-                frame("subscriptionsCreated", {
-                  subscriptions: [{ apiKey: KEY, topics: ["/users/42"] }],
-                  errors: [],
-                }),
-              );
-              yield* Effect.sleep("60 seconds");
-              socket.close(1006);
-            }).pipe(Effect.forkScoped({ startImmediately: true }));
-          }),
-        ).pipe(Effect.forkScoped({ startImmediately: true }));
-        yield* Stream.runForEach(
-          libraryStream({
-            key: SubscriptionRef.changes(key),
-            active: SubscriptionRef.changes(active),
-            synced: SubscriptionRef.changes(synced),
-            committed: Effect.succeed([]),
-          }),
-          (signal) =>
-            signal === "changed"
-              ? Effect.sync(() => {
-                  syncs++;
-                })
-              : Effect.void,
-        ).pipe(
-          Effect.provideService(Socket.WebSocketConstructor, server.open),
-          Effect.forkScoped({ startImmediately: true }),
-        );
-        for (let step = 0; step < 720; step++) {
-          yield* TestClock.adjust("10 seconds");
-          for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
-        }
-        expect({ connections: server.sockets.length, syncs }).toEqual({
-          connections: 16,
-          syncs: 15,
-        });
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
     "starts the backoff again at 10 seconds after a subscription that stayed up for 10 minutes",
     () =>
       Effect.gen(function* () {

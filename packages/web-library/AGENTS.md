@@ -8,4 +8,4 @@
 
 The fake API must answer as the real API does, including what a key may not read; `src/__fixtures__/fake-zotero-api.test.ts` holds it to the real records of the public group and to the documented behaviour, and each rule there cites its source.
 
-`node scripts/request-census.ts` counts the requests of a first sync, a later sync and a sync with no change against the fake API, by request shape. Use it for a claim about the request volume; `--help` gives the cases.
+`node scripts/request-census.ts` counts the requests of a first sync, a later sync and a sync with no change against the fake API, by request shape. Use it for a claim about the request volume of a case; `--help` gives the cases. The committed budget of the request volume is the gate of `@zotlit/plugin-services` (`pnpm check:requests`).

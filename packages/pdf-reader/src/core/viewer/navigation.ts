@@ -27,12 +27,7 @@ import type * as Fiber from "effect/Fiber";
 
 import { SpreadMode } from "@zotlit/pdfjs/viewer";
 
-import {
-  forkIn,
-  latestSlot,
-  readerServices,
-  settleIn,
-} from "#/core/internal/scheduler.ts";
+import { forkIn, latestSlot, settleIn } from "#/core/internal/scheduler.ts";
 import { readPosition } from "#/core/persist/position.ts";
 import { intended, turned } from "#/core/state/transitions.ts";
 import { clampZoom } from "#/core/state/zoom.ts";
@@ -132,8 +127,10 @@ export class Navigation {
       return queued;
     }
     this.#navigating++;
-    return Effect.runPromiseWith(readerServices)(
+    return settleIn<NavigateOutcome>(
+      held.scope,
       this.#apply(held, target, "navigate"),
+      { interrupted: "no-document" },
     ).finally(() => {
       this.#navigating--;
       lifetime.check();

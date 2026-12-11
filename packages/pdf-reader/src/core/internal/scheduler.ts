@@ -101,6 +101,16 @@ export function latestSlot(): LatestSlot {
   };
 }
 
+export function joinIn<A, E>(
+  scope: Scope.Scope,
+  effect: Effect.Effect<A, E>,
+  options?: { readonly signal?: AbortSignal },
+): Promise<A> {
+  return Effect.runPromiseWith(readerServices)(
+    Fiber.join(forkIn(scope, effect, options)),
+  );
+}
+
 export function settleIn<A>(
   scope: Scope.Scope,
   effect: Effect.Effect<A>,

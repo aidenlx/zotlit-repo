@@ -2,7 +2,11 @@
 
 ## Test fixtures
 
-- `__fixtures__/` — test support for this package and its consumers. `platform-settings.ts`, `view-atoms.ts` and `setting-tab.ts` hold this package's own slices, view services and tab only, so only this package's tests import them.
+- `__fixtures__/` — test support for this package and its consumers. `platform-settings.ts`, `view-atoms.ts` and `setting-tab.ts` hold this package's own slices, view services and tab only.
+
+## Request budget
+
+`src/obsidian/library-source/request-budget.ts` holds the number of Web API requests and stream connections that ZotLit may make, one row for each quantity. `pnpm check:requests` measures each row against the fake API and the fake socket, prints a table, and fails when a value is higher or lower than its budget; the Test step of `pnpm verify` runs the same test. A change that moves a quantity sets its row to the measured value.
 
 ## Settings
 

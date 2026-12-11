@@ -14,7 +14,8 @@
   "scripts": {
     "lint": "oxlint",
     "test": "vitest run",
-    "bench": "vitest run --config vitest.bench.config.ts"
+    "bench": "vitest run --config vitest.bench.config.ts",
+    "test:requests": "vitest run src/obsidian/library-source/request-budget.test.ts --reporter=./src/__fixtures__/request-budget-reporter.ts"
   },
   "dependencies": {
     "@effect/platform-browser": "catalog:",

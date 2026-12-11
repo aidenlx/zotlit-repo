@@ -38,6 +38,28 @@ export function layerWebApiFetch(
   );
 }
 
+/** Obsidian's `requestUrl` over a fake API: no CORS, so no `Origin` and every header of the answer. */
+export function fakeRequestUrl(api: {
+  handle(request: Request): Promise<Response>;
+}): (request: {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Record<string, string>;
+}) => Promise<{
+  status: number;
+  headers: Record<string, string>;
+  arrayBuffer: ArrayBuffer;
+}> {
+  return async ({ url, method, headers }) => {
+    const response = await api.handle(new Request(url, { method, headers }));
+    return {
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      arrayBuffer: await response.arrayBuffer(),
+    };
+  };
+}
+
 const SAFELISTED_RESPONSE_HEADERS = [
   "cache-control",
   "content-language",

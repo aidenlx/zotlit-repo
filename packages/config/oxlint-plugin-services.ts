@@ -2,6 +2,8 @@ import { sep } from "node:path";
 
 import type { AstNode, ModuleProgram, OxcNode, Rule } from "./oxlint-ast.ts";
 import {
+  constOf,
+  definitionOf,
   isAstNode,
   isEffectCode,
   isEffectEntry,
@@ -1171,13 +1173,197 @@ export const noPlainServiceAdapters: Rule = {
   },
 };
 
+const FIBER_WAITS = new Set(["join", "await"]);
+const EFFECT_SEQUENCE = new Set(["flatMap", "andThen"]);
+const EFFECT_SYNC = new Set(["sync"]);
+
+function unwrapped(node: AstNode | null | undefined): AstNode | undefined {
+  let value = node ?? undefined;
+  while (
+    value?.type === "TSAsExpression" ||
+    value?.type === "TSSatisfiesExpression" ||
+    value?.type === "TSNonNullExpression" ||
+    value?.type === "ParenthesizedExpression"
+  )
+    value = (value as AstNode & { readonly expression?: AstNode }).expression;
+  return value;
+}
+
+function sequencedFrom(
+  fn: AstNode,
+  effect: ReadonlySet<string>,
+): AstNode | undefined {
+  const call = fn.parent;
+  if (
+    call?.type !== "CallExpression" ||
+    !isEffectMember(call.callee, effect, EFFECT_SEQUENCE)
+  )
+    return undefined;
+  const args = call.arguments ?? [];
+  if (args.length === 2 && args[1] === fn) return args[0];
+  const pipe = call.parent;
+  return args.length === 1 &&
+    pipe?.type === "CallExpression" &&
+    pipe.callee?.type === "MemberExpression" &&
+    pipe.callee.property?.name === "pipe" &&
+    pipe.arguments?.[0] === call
+    ? pipe.callee.object
+    : undefined;
+}
+
+function isEffectSync(
+  node: AstNode | undefined,
+  effect: ReadonlySet<string>,
+): boolean {
+  const call = unwrapped(node);
+  return (
+    call?.type === "CallExpression" &&
+    isEffectMember(call.callee, effect, EFFECT_SYNC)
+  );
+}
+
+const EFFECT_LAYER = "@zotlit/plugin-kernel/effect-layer.ts";
+
+function isEffectLayer(path: string): boolean {
+  return (
+    path === EFFECT_LAYER || path.endsWith("/plugin-kernel/src/effect-layer.ts")
+  );
+}
+
+export const buildRuntimeInTests: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Keep buildRuntime to tests and test support; other code takes its runtime from startRuntime.",
+    },
+    messages: {
+      build:
+        "Take the runtime from startRuntime (@zotlit/plugin-kernel/effect-layer.ts), which resolves after the graph is acquired: a synchronous read from a runtime of buildRuntime throws AsyncFiberError until runtime.context() resolves. buildRuntime is for tests and test support.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const namespaces = new Set<string>();
+    const check = (node: unknown) => {
+      const { source, specifiers } = node as {
+        readonly source?: { readonly value?: unknown } | null;
+        readonly specifiers?: readonly OxcNode[];
+      };
+      if (typeof source?.value !== "string") return;
+      if (!isEffectLayer(resolveSource(source.value, context.filename))) return;
+      for (const specifier of specifiers ?? []) {
+        const named = specifier as {
+          readonly type: string;
+          readonly imported?: { readonly name?: unknown };
+          readonly local?: { readonly name?: unknown };
+        };
+        if (named.type === "ImportNamespaceSpecifier") {
+          if (typeof named.local?.name === "string")
+            namespaces.add(named.local.name);
+          continue;
+        }
+        const name =
+          named.type === "ImportSpecifier"
+            ? named.imported?.name
+            : named.local?.name;
+        if (name === "buildRuntime")
+          context.report({ node: specifier, messageId: "build" });
+      }
+    };
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      MemberExpression(node) {
+        if (
+          node.object.type === "Identifier" &&
+          namespaces.has(node.object.name) &&
+          !node.computed &&
+          node.property.type === "Identifier" &&
+          node.property.name === "buildRuntime"
+        )
+          context.report({ node, messageId: "build" });
+      },
+    };
+  },
+};
+
+export const joinForked: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Forbid Fiber.join and Fiber.await on a fiber that a synchronous call started, such as a host runner.",
+    },
+    messages: {
+      wait: "Wait for this fiber with joinForked from @zotlit/plugin-kernel/fiber-exit.ts (joinOnView or latestSlot for a view runner), in Effect.exit for an Exit: Fiber.{{wait}} leaves the fiber running when its caller is interrupted, also before the wait starts.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const effect = new Set(["Effect"]);
+    const fiber = new Set(["Fiber"]);
+    const startedByCall = (
+      node: AstNode | null | undefined,
+      seen = new Set<AstNode>(),
+    ): boolean => {
+      const value = unwrapped(node);
+      if (!value || seen.has(value)) return false;
+      seen.add(value);
+      if (value.type === "CallExpression") return true;
+      if (value.type === "YieldExpression")
+        return isEffectSync(
+          (value as AstNode & { readonly argument?: AstNode }).argument,
+          effect,
+        );
+      if (value.type !== "Identifier") return false;
+      const definition = definitionOf(context, value);
+      if (definition?.type === "Parameter")
+        return isEffectSync(sequencedFrom(definition.node, effect), effect);
+      const alias = constOf(definition);
+      return alias ? startedByCall(alias.init, seen) : false;
+    };
+    return {
+      ImportDeclaration(node) {
+        collectEffectNames(effect, context.filename)(node);
+        if (!isEffectEntry(node.source.value, context.filename)) return;
+        for (const specifier of node.specifiers)
+          if (
+            specifier.type === "ImportSpecifier" &&
+            specifier.imported.type === "Identifier" &&
+            specifier.imported.name === "Fiber"
+          )
+            fiber.add(specifier.local.name);
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (!isEffectMember(callee, fiber, FIBER_WAITS)) return;
+        if (!startedByCall(node.arguments[0])) return;
+        context.report({
+          node,
+          messageId: "wait",
+          data: {
+            wait:
+              callee.type === "MemberExpression" &&
+              callee.property.type === "Identifier"
+                ? callee.property.name
+                : "join",
+          },
+        });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-services" },
   rules: {
+    "build-runtime-in-tests": buildRuntimeInTests,
     "cli-command-registration": cliCommandRegistration,
     "clock-time": clockTime,
     "effect-native-resources": effectNativeResources,
     "interrupt-predicate": interruptPredicate,
+    "join-forked": joinForked,
     "layer-stream-consumer": layerStreamConsumer,
     "no-default-runtime": noDefaultRuntime,
     "no-hand-subscribe": noHandSubscribe,

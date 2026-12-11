@@ -3,10 +3,12 @@ import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
 import {
+  buildRuntimeInTests,
   cliCommandRegistration,
   clockTime,
   effectNativeResources,
   interruptPredicate,
+  joinForked,
   noDefaultRuntime,
   noHandSubscribe,
   noLegacyService,
@@ -689,6 +691,73 @@ tester.run("no-hand-subscribe", noHandSubscribe, {
     {
       code: "const fiber = runFork(Stream.runForEach(stream, paint));",
       errors: [{ messageId: "subscribe" }],
+    },
+  ],
+});
+
+const fiberImports = 'import { Effect, Fiber } from "effect";\n';
+const wait = [{ messageId: "wait" }];
+
+tester.run("join-forked", joinForked, {
+  valid: [
+    `${fiberImports}joinForked(Effect.sync(() => run(effect)))`,
+    `${fiberImports}Effect.gen(function* () { const fiber = yield* Effect.forkChild(effect); return yield* Fiber.join(fiber); })`,
+    `${fiberImports}Effect.forkIn(effect, scope).pipe(Effect.flatMap((fiber) => Fiber.join(fiber)))`,
+    `${fiberImports}Effect.suspend(() => { const latest = this.latest; return Fiber.join(latest); })`,
+    `${fiberImports}Effect.flatMap(fork, (fiber) => restore(Fiber.join(fiber)))`,
+  ],
+  invalid: [
+    {
+      code: `${fiberImports}Effect.suspend(() => Fiber.join(run(effect)))`,
+      errors: wait,
+    },
+    {
+      code: `${fiberImports}Effect.gen(function* () { const fiber = run(effect); return yield* Fiber.join(fiber); })`,
+      errors: wait,
+    },
+    {
+      code: `${fiberImports}Effect.sync(() => run(effect)).pipe(Effect.flatMap((fiber) => Fiber.join(fiber)))`,
+      errors: wait,
+    },
+    {
+      code: `${fiberImports}Effect.flatMap(Effect.sync(() => runner.run(effect)), (fiber) => Fiber.await(fiber))`,
+      errors: [{ messageId: "wait", data: { wait: "await" } }],
+    },
+    {
+      code: `${fiberImports}Effect.gen(function* () { const fiber = yield* Effect.sync(() => run(effect)); return yield* Fiber.join(fiber); })`,
+      errors: wait,
+    },
+    {
+      code: 'import { Effect, Fiber as F } from "effect";\nEffect.suspend(() => F.join(runtime.runFork(effect)))',
+      errors: wait,
+    },
+  ],
+});
+
+const buildRuntimeError = [{ messageId: "build" }];
+
+tester.run("build-runtime-in-tests", buildRuntimeInTests, {
+  valid: [
+    'import { startRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";',
+    'import { buildRuntime } from "./other.ts";',
+    'import * as Layers from "@zotlit/plugin-kernel/effect-layer.ts";\nLayers.startRuntime(layer, stack);',
+  ],
+  invalid: [
+    {
+      code: 'import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";',
+      errors: buildRuntimeError,
+    },
+    {
+      code: 'import { buildRuntime as build } from "@zotlit/plugin-kernel/effect-layer.ts";',
+      errors: buildRuntimeError,
+    },
+    {
+      code: 'export { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";',
+      errors: buildRuntimeError,
+    },
+    {
+      code: 'import * as Layers from "@zotlit/plugin-kernel/effect-layer.ts";\nLayers.buildRuntime(layer, stack);',
+      errors: buildRuntimeError,
     },
   ],
 });
