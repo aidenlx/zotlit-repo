@@ -1,11 +1,8 @@
 #!/usr/bin/env node
-import type { ChangedFile } from "#try-section";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
-import { changedMessageKeys, checkTrySection } from "#try-section";
+import { checkTrySection, readChangedFiles } from "#try-section";
 
 const argv = await yargs(hideBin(process.argv))
   .usage(
@@ -26,25 +23,9 @@ const argv = await yargs(hideBin(process.argv))
   .version(false)
   .parse();
 
-const readOrUndefined = (path: string) =>
-  readFile(path, "utf8").catch(() => undefined);
-const files: ChangedFile[] = [];
-for (const filename of (await readFile(argv.files, "utf8"))
-  .split("\n")
-  .map((line) => line.trim())
-  .filter(Boolean)) {
-  files.push(
-    filename.startsWith("messages/") && filename.endsWith(".json")
-      ? {
-          filename,
-          messageKeys: changedMessageKeys(
-            await readOrUndefined(join(argv["base-dir"], filename)),
-            await readOrUndefined(filename),
-          ),
-        }
-      : { filename },
-  );
-}
-const verdict = checkTrySection(process.env.PR_BODY ?? "", files);
+const verdict = checkTrySection(
+  process.env.PR_BODY ?? "",
+  await readChangedFiles(argv.files, argv["base-dir"]),
+);
 console.log(verdict.reason);
 if (!verdict.ok) process.exitCode = 1;

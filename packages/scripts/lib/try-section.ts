@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 export const TRY_HEADING = "试用";
 
 const UI_FILE = /\.(?:tsx|css)$/;
@@ -38,11 +41,37 @@ export function interactionFiles(files: readonly ChangedFile[]): string[] {
     .map(({ filename }) => filename);
 }
 
-export function trySection(body: string): string | undefined {
+export async function readChangedFiles(
+  listPath: string,
+  baseDir: string,
+): Promise<ChangedFile[]> {
+  const readOrUndefined = (path: string) =>
+    readFile(path, "utf8").catch(() => undefined);
+  const files: ChangedFile[] = [];
+  for (const filename of (await readFile(listPath, "utf8"))
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)) {
+    files.push(
+      filename.startsWith("messages/") && filename.endsWith(".json")
+        ? {
+            filename,
+            messageKeys: changedMessageKeys(
+              await readOrUndefined(join(baseDir, filename)),
+              await readOrUndefined(filename),
+            ),
+          }
+        : { filename },
+    );
+  }
+  return files;
+}
+
+export function bodySection(body: string, heading: string): string | undefined {
   const lines = body.replaceAll(/<!--[\s\S]*?-->/g, "").split(/\r?\n/);
   const start = lines.findIndex((line) => {
     const text = line.trim();
-    return /^##\s/.test(text) && text.slice(2).trim() === TRY_HEADING;
+    return /^##\s/.test(text) && text.slice(2).trim() === heading;
   });
   if (start === -1) return undefined;
   const rest = lines.slice(start + 1);
@@ -50,6 +79,9 @@ export function trySection(body: string): string | undefined {
   const text = (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
   return text === "" ? undefined : text;
 }
+
+export const trySection = (body: string): string | undefined =>
+  bodySection(body, TRY_HEADING);
 
 export type TrySectionVerdict =
   | { readonly ok: true; readonly reason: string }

@@ -37,6 +37,30 @@ The local gate is `pnpm verify`.
 Every commit that reaches `next` has a
 [Conventional Commits](https://www.conventionalcommits.org/) subject.
 
+### The site check
+
+The site of zotlit.com is in the private repo `zotlit-site`. The site reads
+the Messages, the template contract, the query schema and the skills of this
+repo. A branch of `zotlit-site` with the same name as the pull request
+branch is the pair of the pull request. The `site` check reads the site
+manifest of the Preview of the pair. When there is no pair, the check reads
+the site manifest of beta.zotlit.com. The check uses the merge result of the
+pull request, and it fails in three cases:
+
+- The merge result does not have a name that the manifest lists. Keep the
+  name, or change the pair so that the site does not use the name.
+- The pull request changes an interface file, and no pair changes the site
+  content. An interface file is a Messages file with a changed key that does
+  not start with `docs_`, or a `.tsx` or `.css` file of the shipped code
+  ([`interactionFiles`](packages/scripts/lib/try-section.ts)). Change the
+  content in the pair. If the site needs no change, add a section `## 网站`
+  to the description and give the reason.
+- The pull request raises the version of the Obsidian plugin, and the site has
+  no changelog page for that version. Add the page in the pair.
+
+A push to the pair does not start the check. Run the check again after the
+Preview build of the pair. A pull request from a fork has no pair.
+
 ## Releasing
 
 ### Version policy
