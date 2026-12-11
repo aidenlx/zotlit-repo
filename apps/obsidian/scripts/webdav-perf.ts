@@ -9,6 +9,14 @@
 //   node apps/obsidian/scripts/webdav-perf.ts [file of about 100 MB]
 //
 // With no file, it joins the test PDFs of refs/pdf.js-zotlit up to 100 MB.
+//
+// For a phone, it serves one attachment as Zotero leaves it on a WebDAV
+// server, on this computer's network, until it is stopped:
+//
+//   node apps/obsidian/scripts/webdav-perf.ts --serve <KEY> <file.pdf> [--no-range]
+//
+// <KEY> is the attachment's key and <file.pdf> its file (Zotero keeps it in
+// ~/Zotero/storage/<KEY>/), so that its md5 is the one the library names.
 import { Effect, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { createHash } from "node:crypto";
@@ -16,7 +24,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 
@@ -127,7 +135,10 @@ function answerOf(
 }
 
 /** A WebDAV server of one folder that answers HEAD, GET and Range, as Apache or nginx do. */
-async function serve(files: ReadonlyMap<string, Bytes>) {
+async function serve(
+  files: ReadonlyMap<string, Bytes>,
+  { host = "127.0.0.1", ranges = true } = {},
+) {
   const server = createServer((request, response) => {
     if (request.headers.authorization !== AUTH) {
       response.writeHead(401, { "www-authenticate": 'Basic realm="dav"' });
@@ -137,16 +148,16 @@ async function serve(files: ReadonlyMap<string, Bytes>) {
     const { status, headers, body } = answerOf(files, {
       path: request.url ?? "",
       method: request.method ?? "GET",
-      range: request.headers.range,
+      range: ranges ? request.headers.range : undefined,
     });
     response.writeHead(status, headers);
     response.end(body ?? undefined);
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    server.listen(0, host, resolve);
   });
   const { port } = server.address() as AddressInfo;
-  return { server, root: `http://127.0.0.1:${port}${FOLDER}` };
+  return { server, root: `http://127.0.0.1:${port}${FOLDER}`, port };
 }
 
 /** Node's fetch, each body read whole before the answer, as Obsidian's requestUrl does. */
@@ -301,6 +312,42 @@ const stagesOf = Effect.fnUntraced(function* (options: {
   };
 });
 
+const propOf = (hex: string) =>
+  new Uint8Array(
+    Buffer.from(
+      `<properties version="1"><mtime>1</mtime><hash>${hex}</hash></properties>`,
+    ),
+  );
+
+if (process.argv[2] === "--serve") {
+  const [, , , key = "", path] = process.argv;
+  const pdf = fileOf(path);
+  const { zip } = zipOf(pdf, 8);
+  const lan =
+    Object.values(networkInterfaces())
+      .flat()
+      .find((face) => face?.family === "IPv4" && !face.internal)?.address ??
+    "127.0.0.1";
+  const { port } = await serve(
+    new Map([
+      [`${key}.zip`, zip],
+      [`${key}.prop`, propOf(createHash("md5").update(pdf).digest("hex"))],
+    ]),
+    { host: "0.0.0.0", ranges: !process.argv.includes("--no-range") },
+  );
+  process.stdout.write(
+    [
+      `Serving ${key}: a PDF of ${pdf.length} B in a DEFLATE ZIP of ${zip.length} B.`,
+      `WebDAV address: http://${lan}:${port}/dav`,
+      "User name: reader",
+      "Password: s3cret pass",
+      "Stop with Ctrl-C.",
+      "",
+    ].join("\n"),
+  );
+  await new Promise(() => {});
+}
+
 const file = fileOf(process.argv[2]);
 const hex = createHash("md5").update(file).digest("hex");
 if (!isMd5(hex)) throw new Error("no md5");
@@ -312,14 +359,7 @@ try {
     const { zip, data } = zipOf(file, method);
     const files = new Map<string, Bytes>([
       [`${KEY}.zip`, zip],
-      [
-        `${KEY}.prop`,
-        new Uint8Array(
-          Buffer.from(
-            `<properties version="1"><mtime>1</mtime><hash>${hex}</hash></properties>`,
-          ),
-        ),
-      ],
+      [`${KEY}.prop`, propOf(hex)],
     ]);
     const { server, root } = await serve(files);
     const zipName = method === 0 ? "STORE" : "DEFLATE";
