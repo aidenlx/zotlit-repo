@@ -12,6 +12,7 @@
     "release:shell": "node packages/scripts/scripts/generate-shell.ts",
     "release:check-shell": "node packages/scripts/scripts/check-shell.ts",
     "check:bundle": "node packages/scripts/scripts/check-bundle.ts",
+    "check:requests": "turbo run test:requests --output-logs=full --ui=stream --log-order=stream --log-prefix=none",
     "release:publish": "node packages/scripts/scripts/release-publish.ts",
     "promote": "node packages/scripts/scripts/promote.ts",
     "build:plugin": "turbo run build --filter=@zotlit/obsidian --output-logs=full",
