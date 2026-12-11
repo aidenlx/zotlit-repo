@@ -389,6 +389,10 @@ async function thumbnailStopped(
   await within("settled", reader.settled());
   await within("the fit to the open sidebar", fitted);
   await within("settled after the fit", reader.settled());
+  await within(
+    "page 2, which the main view renders ahead",
+    reader.whenRendered(1),
+  );
   const page = (await reader.document.get()!.page(0))!;
   const proto = Object.getPrototypeOf(page) as PDFPageProxy;
   const tasks: Promise<string>[] = [];
