@@ -1,7 +1,8 @@
 import type { SeededApi } from "#__fixtures__/web-api.ts";
 import type { QueryJobRunner } from "#worker/handlers.ts";
 import { it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Duration, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,13 +10,15 @@ import { afterAll, beforeEach, describe, expect, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
+import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
 
 import { startReplicaWorker, startWebWorker } from "./web-worker.ts";
 
 import { SEED } from "#__fixtures__/reads-seed.ts";
-import { fakeApiSend, seededApi, webApiConfig } from "#__fixtures__/web-api.ts";
+import { seededApi, webApiConfig } from "#__fixtures__/web-api.ts";
 import { workerChannel } from "#__fixtures__/worker-channel.ts";
 import { serveZoteroReadsReplica } from "#desktop/serve-replica.ts";
+import { layerWebApiRequestPort } from "#worker/serve-web-api.ts";
 import { serveZoteroReadsWeb } from "#worker/serve-web.ts";
 
 const folders = mkdtempSync(join(tmpdir(), "zotlit-request-port-"));
@@ -29,7 +32,10 @@ const ROOTS = [
     start: (seeded: SeededApi) =>
       Effect.gen(function* () {
         const channel = yield* workerChannel;
-        serveZoteroReadsWeb(channel.scope, { queryJobs });
+        serveZoteroReadsWeb(channel.scope, {
+          httpClient: layerWebApiRequestPort,
+          queryJobs,
+        });
         return yield* startWebWorker(
           {
             code: {
@@ -43,7 +49,7 @@ const ROOTS = [
             config: webApiConfig(seeded.key),
             storage: "memory",
             spawn: channel.spawn,
-            send: fakeApiSend(seeded.api),
+            send: fakeRequestUrl(seeded.api),
           },
         );
       }),
@@ -53,13 +59,16 @@ const ROOTS = [
     start: (seeded: SeededApi) =>
       Effect.gen(function* () {
         const channel = yield* workerChannel;
-        serveZoteroReadsReplica(channel.scope, { queryJobs });
+        serveZoteroReadsReplica(channel.scope, {
+          httpClient: layerWebApiRequestPort,
+          queryJobs,
+        });
         return yield* startReplicaWorker("/* worker */", {
           config: webApiConfig(seeded.key),
           replicaFolder: mkdtempSync(join(folders, "vault-")),
           searchTokenizer: null,
           spawn: channel.spawn,
-          send: fakeApiSend(seeded.api),
+          send: fakeRequestUrl(seeded.api),
         });
       }),
   },
@@ -196,6 +205,41 @@ describe.each(ROOTS)("the Web API requests of the $name", ({ start }) => {
           problem: { _tag: "stopped" },
         });
         expect(userVersion(status)).toBe(synced);
+        expect(fetchCalls).toEqual([]);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.effect(
+    "start no request of a new sync after StopSync while 4 given-up requests run, until one of them ends",
+    () =>
+      Effect.gen(function* () {
+        const seeded = withItems(600);
+        const reads = yield* start(seeded);
+        const release = seeded.api.hold(
+          (request) => request.query.itemKey !== undefined,
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(release));
+        const first = yield* Effect.forkChild(Effect.exit(reads.Refresh()), {
+          startImmediately: true,
+        });
+        yield* Effect.promise(() =>
+          seeded.api.until((api) => api.inFlight === 4),
+        );
+        const { syncId } = yield* reads.SyncStatus();
+        yield* reads.StopSync({ syncId: syncId! });
+        yield* Fiber.join(first);
+        const sent = seeded.api.requests.length;
+        const second = yield* Effect.forkChild(reads.Refresh(), {
+          startImmediately: true,
+        });
+        yield* TestClock.withLive(Effect.sleep(Duration.millis(200)));
+        expect(seeded.api.requests.length).toBe(sent);
+        release();
+        yield* Fiber.join(second);
+        const status = yield* reads.SyncStatus();
+        expect(status.problem).toBeNull();
+        expect(seeded.api.maxInFlight).toBe(4);
         expect(fetchCalls).toEqual([]);
       }).pipe(Effect.scoped),
     30_000,

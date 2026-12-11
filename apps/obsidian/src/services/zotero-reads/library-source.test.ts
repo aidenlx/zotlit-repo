@@ -22,6 +22,7 @@ import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import type { WebWorkerPack } from "@zotlit/zotero-reads/client/web-worker.ts";
 
@@ -131,6 +132,7 @@ describe("the Zotero language through the online library", () => {
               config,
               storage: "memory",
               spawn: (url) => floorWorker(url, floorOf(), scenario.api),
+              send: fakeRequestUrl(scenario.api),
             });
             return { kind: "ready", client } satisfies WebStart;
           }, cannotFail("The floor Worker of this test starts"));

@@ -1,15 +1,21 @@
 import type { DbUnavailable, WebApiReadsConfig } from "#contract/rpc.ts";
 import type { Schema } from "effect";
 import { Effect, FileSystem, Layer, Logger, Ref } from "effect";
+import type { HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { RpcServer, RpcWorker } from "effect/rpc";
 
 import {
   layerLibraryLogPort,
   makePortLogger,
 } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
-import { layerPortHttpClient } from "@zotlit/plugin-kernel/worker/http-port.ts";
+import {
+  layerRequestPortHttpClient,
+  RequestPort,
+} from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
+import { MAX_CONCURRENT_REQUESTS } from "@zotlit/web-library";
 
 import type { Connection } from "./connection.ts";
 import type { QueryJobRunner } from "./handlers.ts";
@@ -38,15 +44,21 @@ export const layerReplicaRequests = ReplicaRequests.toLayer(
   }),
 );
 
+/** Sends each Web API request to the window through the `requests` port, where `requestUrl` sends it with no CORS preflight. */
+export const layerWebApiRequestPort = layerRequestPortHttpClient({
+  concurrency: MAX_CONCURRENT_REQUESTS,
+});
+
 export interface WebRootOptions {
   readonly budgetBytes?: number;
+  readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
   readonly queryJobs: QueryJobRunner;
 }
 
 type WebApiInit = Schema.Decoder<{
   readonly config: WebApiReadsConfig;
   readonly logs: MessagePort;
-  readonly requests: MessagePort;
+  readonly requests?: MessagePort;
   readonly budgetBytes?: number;
   readonly objectsPerRequest?: number;
 }>;
@@ -67,6 +79,7 @@ export function serveWebApiReads<S extends WebApiInit>(
   root: WebApiRoot<S>,
   {
     budgetBytes: fallbackBudget = workerMemoryBudgetBytes(),
+    httpClient = FetchHttpClient.layer,
     queryJobs,
   }: WebRootOptions,
 ): void {
@@ -83,7 +96,10 @@ export function serveWebApiReads<S extends WebApiInit>(
           budgetBytes,
           objectsPerRequest: init.objectsPerRequest,
           initial: init.config,
-        }).pipe(Layer.provide(layerPortHttpClient(init.requests)));
+        }).pipe(
+          Layer.provide(httpClient),
+          Layer.provide(Layer.succeed(RequestPort, init.requests)),
+        );
         return Layer.mergeAll(
           handlersLayer({
             budgetBytes,

@@ -1,39 +1,92 @@
 import { it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer, Queue } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Queue,
+  Scope,
+} from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import type { HttpMessagePort, HttpPortSend } from "./http-port.ts";
+import type {
+  HttpMessagePort,
+  HttpPortSend,
+  HttpPortSendResponse,
+} from "./http-port.ts";
 import { layerHostHttpPort, layerPortHttpClient } from "./http-port.ts";
 
 const KEY = "portkey0123456789abcdef0";
 const URL_WITH_KEY = `https://api.zotero.org/users/1/items?key=${KEY}`;
 
+const hostPort = (port: MessagePort) => {
+  const cancels: Array<() => void> = [];
+  let cancelCount = 0;
+  const cancelled = (count: number) =>
+    new Promise<void>((resolve) => {
+      const check = () =>
+        cancelCount >= count ? resolve() : cancels.push(check);
+      check();
+    });
+  const sent: unknown[] = [];
+  const host: HttpMessagePort = {
+    set onmessage(receive: HttpMessagePort["onmessage"]) {
+      port.onmessage =
+        receive &&
+        ((event) => {
+          if ((event.data as { _tag?: unknown })._tag === "cancel") {
+            cancelCount++;
+            for (const check of cancels.splice(0)) check();
+          }
+          receive(event);
+        });
+    },
+    get onmessage() {
+      return port.onmessage;
+    },
+    postMessage: (message, transfer) => {
+      sent.push(message);
+      port.postMessage(message, transfer);
+    },
+    close: () => port.close(),
+  };
+  return { host, cancelled, sent };
+};
+
 const portClient = (send: HttpPortSend) =>
   Effect.gen(function* () {
     const { port1, port2 } = new MessageChannel();
-    const sent: unknown[] = [];
-    const host: HttpMessagePort = {
-      set onmessage(receive: HttpMessagePort["onmessage"]) {
-        port1.onmessage = receive;
-      },
-      get onmessage() {
-        return port1.onmessage;
-      },
-      postMessage: (message, transfer) => {
-        sent.push(message);
-        port1.postMessage(message, transfer);
-      },
-      close: () => port1.close(),
-    };
+    const { host, cancelled, sent } = hostPort(port1);
     const context = yield* Layer.build(
       Layer.merge(
         layerHostHttpPort(host, send, ["test"]),
-        layerPortHttpClient(port2),
+        layerPortHttpClient(port2, { concurrency: 4 }),
       ),
     );
-    return { client: Context.get(context, HttpClient.HttpClient), sent };
+    return {
+      client: Context.get(context, HttpClient.HttpClient),
+      cancelled,
+      sent,
+    };
   });
+
+const held = Effect.gen(function* () {
+  const asked = yield* Queue.unbounded<{
+    readonly url: string;
+    readonly answer: (response: HttpPortSendResponse) => void;
+  }>();
+  const send: HttpPortSend = (request) =>
+    new Promise((resolve) => {
+      Queue.offerUnsafe(asked, { url: request.url, answer: resolve });
+    });
+  return { asked, send };
+});
+
+const text = (body: string) => new TextEncoder().encode(body).buffer;
 
 describe("the HttpClient of a Worker over a request port", () => {
   it.effect(
@@ -51,7 +104,7 @@ describe("the HttpClient of a Worker over a request port", () => {
               "Last-Modified-Version": "7",
               link: ["<a>", "<b>"],
             },
-            arrayBuffer: new TextEncoder().encode("Too many").buffer,
+            arrayBuffer: text("Too many"),
           };
         });
         const response = yield* client.execute(
@@ -81,14 +134,14 @@ describe("the HttpClient of a Worker over a request port", () => {
           "last-modified-version": "7",
           link: "<a>, <b>",
         });
-        const text = yield* response.text;
-        expect(text).toBe("Too many");
+        const body = yield* response.text;
+        expect(body).toBe("Too many");
       }).pipe(Effect.scoped),
   );
 
   it.effect("moves the body of an answer to the Worker, not a copy", () =>
     Effect.gen(function* () {
-      const body = new TextEncoder().encode('[{"key":"ABCD2345"}]').buffer;
+      const body = text('[{"key":"ABCD2345"}]');
       const { client } = yield* portClient(async () => ({
         status: 200,
         headers: {},
@@ -119,29 +172,20 @@ describe("the HttpClient of a Worker over a request port", () => {
   );
 
   it.effect(
-    "drops the answer of an interrupted request and answers the next one",
+    "drops the answer of a request that the Worker gave up in the window, so its body does not cross the port",
     () =>
       Effect.gen(function* () {
-        const asked = yield* Queue.unbounded<() => void>();
-        const { client } = yield* portClient(
-          (request) =>
-            new Promise((resolve) => {
-              Queue.offerUnsafe(asked, () =>
-                resolve({
-                  status: 200,
-                  headers: {},
-                  arrayBuffer: new TextEncoder().encode(request.url).buffer,
-                }),
-              );
-            }),
-        );
+        const { asked, send } = yield* held;
+        const { client, cancelled, sent } = yield* portClient(send);
         const first = yield* Effect.forkChild(
           client.get("https://api.zotero.org/first"),
           { startImmediately: true },
         );
-        const answerFirst = yield* Queue.take(asked);
+        const request = yield* Queue.take(asked);
         yield* Fiber.interrupt(first);
-        answerFirst();
+        yield* Effect.promise(() => cancelled(1));
+        const body = text("given up");
+        request.answer({ status: 200, headers: {}, arrayBuffer: body });
         const second = yield* Effect.forkChild(
           Effect.flatMap(
             client.get("https://api.zotero.org/second"),
@@ -149,9 +193,90 @@ describe("the HttpClient of a Worker over a request port", () => {
           ),
           { startImmediately: true },
         );
-        (yield* Queue.take(asked))();
+        const next = yield* Queue.take(asked);
+        next.answer({ status: 200, headers: {}, arrayBuffer: text(next.url) });
         const answered = yield* Fiber.join(second);
         expect(answered).toBe("https://api.zotero.org/second");
+        expect(sent[0]).toEqual({ _tag: "ended", id: 0 });
+        expect(body.detached).toBe(false);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps a request that the Worker gave up among the 4 until the window reports its end",
+    () =>
+      Effect.gen(function* () {
+        const { asked, send } = yield* held;
+        const { client, cancelled } = yield* portClient(send);
+        const fibers = yield* Effect.forEach(
+          [1, 2, 3, 4],
+          (n) =>
+            Effect.forkChild(client.get(`https://api.zotero.org/${n}`), {
+              startImmediately: true,
+            }),
+          { concurrency: 1 },
+        );
+        const requests = yield* Effect.forEach(
+          fibers,
+          () => Queue.take(asked),
+          {
+            concurrency: 1,
+          },
+        );
+        yield* Effect.forEach(fibers, (fiber) => Fiber.interrupt(fiber), {
+          concurrency: 1,
+        });
+        const after = yield* Effect.forkChild(
+          Effect.flatMap(
+            client.get("https://api.zotero.org/after"),
+            (response) => response.text,
+          ),
+          { startImmediately: true },
+        );
+        yield* Effect.promise(() => cancelled(4));
+        yield* TestClock.withLive(Effect.sleep(Duration.millis(20)));
+        const waiting = yield* Queue.size(asked);
+        expect(waiting).toBe(0);
+        requests[0]!.answer({
+          status: 200,
+          headers: {},
+          arrayBuffer: text("1"),
+        });
+        const next = yield* Queue.take(asked);
+        expect(next.url).toBe("https://api.zotero.org/after");
+        next.answer({ status: 200, headers: {}, arrayBuffer: text("after") });
+        const answered = yield* Fiber.join(after);
+        expect(answered).toBe("after");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "closes the port at unload and posts nothing when a request in flight ends later",
+    () =>
+      Effect.gen(function* () {
+        const { asked, send } = yield* held;
+        const { port1, port2 } = new MessageChannel();
+        const { host, sent } = hostPort(port1);
+        const scope = yield* Scope.make();
+        yield* Layer.build(layerHostHttpPort(host, send, ["test"])).pipe(
+          Scope.provide(scope),
+        );
+        port2.postMessage({
+          _tag: "request",
+          id: 0,
+          url: "https://api.zotero.org/unload",
+          method: "GET",
+          headers: {},
+        });
+        const request = yield* Queue.take(asked);
+        yield* Scope.close(scope, Exit.void);
+        expect(port1.onmessage).toBeNull();
+        const body = text("late");
+        request.answer({ status: 200, headers: {}, arrayBuffer: body });
+        yield* TestClock.withLive(Effect.sleep(Duration.millis(20)));
+        expect(sent).toEqual([]);
+        expect(body.detached).toBe(false);
+        port2.close();
+      }),
   );
 });
