@@ -73,9 +73,58 @@ export interface StoredAttachment {
   readonly owner: FileOwner;
 }
 
+/**
+ * The bytes written of the stored files, summed per side of the kept set. A
+ * file counts its written bytes (`presentBytes`), not its length: the data
+ * file is as long as the PDF once its end is read.
+ */
 export interface StoreUsage {
   readonly kept: number;
   readonly notKept: number;
+}
+
+/**
+ * How far an eviction goes.
+ *
+ * - `fit`: after an open or a new limit. It removes the least recently opened
+ *   files that are not kept until the files that are not kept use at most
+ *   `limit` bytes. A file with no owner record, or a torn one, stays: the
+ *   store cannot show that it is not kept.
+ * - `clear`: the user's clear. It removes every file that is not kept and not
+ *   in use, also one with no owner record and one that holds no counted byte.
+ */
+export type EvictionGoal =
+  | { readonly kind: "fit"; readonly limit: number }
+  | { readonly kind: "clear" };
+
+/**
+ * What eviction leaves in place besides the files that a source has open in
+ * this session, which the store knows itself. The page gives both on each
+ * call, so the store keeps no copy of either that could disagree with the
+ * page.
+ */
+export interface EvictionGuard {
+  /**
+   * The kept set: top-level items whose files are kept. A file is kept when
+   * the owner record of one of its attachments names one of these items.
+   */
+  readonly keptItems: readonly string[];
+  /**
+   * Attachments that a tab shows, also one that has not loaded since a
+   * restart: their files stay, kept or not.
+   */
+  readonly open: readonly string[];
+}
+
+/**
+ * What an eviction removed and the space in use after it. The unit is a whole
+ * file of one md5, its bytes, presence log, head and owner records: a file
+ * that holds only some ranges goes whole.
+ */
+export interface Eviction {
+  readonly freed: number;
+  readonly files: number;
+  readonly usage: StoreUsage;
 }
 
 export class StoreFailed extends Schema.TaggedError<
@@ -93,10 +142,16 @@ export class AttachmentStore extends Context.Service<
     find(
       attachmentKey: string,
     ): Effect.Effect<Option.Option<StoredAttachment>, StoreFailed>;
+    /**
+     * Records the open of `file` by `owner` and answers what is present. The
+     * file is in use from here until a `close` of it: no eviction removes it.
+     */
     open(
       file: FileIdentity,
       owner: FileOwner,
     ): Effect.Effect<PresenceMap, StoreFailed>;
+    /** Ends one use of `file` that an `open` began. */
+    close(file: FileIdentity): Effect.Effect<void, StoreFailed>;
     read(
       file: FileIdentity,
       offset: number,
@@ -109,8 +164,15 @@ export class AttachmentStore extends Context.Service<
     ): Effect.Effect<void, StoreFailed>;
     /** Removes the bytes of `file` and each attachment that names it. */
     drop(file: FileIdentity): Effect.Effect<void, StoreFailed>;
-    keep(itemKey: string, kept: boolean): Effect.Effect<void, StoreFailed>;
-    evict(limit: number): Effect.Effect<void, StoreFailed>;
-    readonly usage: Effect.Effect<StoreUsage, StoreFailed>;
+    /**
+     * Removes files that are neither kept nor in use, as far as `goal` says.
+     * A file is in use when a source has it open in this session or a tab of
+     * `guard.open` shows it; the store checks both in the call that removes.
+     */
+    evict(
+      goal: EvictionGoal,
+      guard: EvictionGuard,
+    ): Effect.Effect<Eviction, StoreFailed>;
+    usage(keptItems: readonly string[]): Effect.Effect<StoreUsage, StoreFailed>;
   }
 >()("zotlit/attachment-file/AttachmentStore") {}

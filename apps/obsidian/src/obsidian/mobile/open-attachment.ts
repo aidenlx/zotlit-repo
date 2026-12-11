@@ -1,6 +1,7 @@
-import { Effect, Layer, Option, Scope } from "effect";
+import type { Duration } from "effect";
+import { Effect, FiberHandle, Layer, Option, Scope } from "effect";
 import { HttpClient } from "effect/http";
-import type { PaneType } from "obsidian";
+import type { PaneType, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
 import {
@@ -38,6 +39,7 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
+import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
   AttachmentSource,
@@ -47,6 +49,7 @@ import type {
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
+  FileOwner,
   PresenceMap,
   StoredAttachment,
   StoreFailed,
@@ -63,6 +66,37 @@ type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 
 const SOURCE_OWNER = "zotlit-attachment";
 const SOURCE_OWNER_NAME = "ZotLit";
+
+/**
+ * How long after the last open eviction waits. The store serves one call at a
+ * time, and the first count after a start reads every stored file (about
+ * 0.4 s for 500 files in desktop Chromium), so it waits until the first pages
+ * of the open have been read.
+ */
+export const EVICT_AFTER_OPEN: Duration.Input = "3 seconds";
+
+/**
+ * The attachments that a source view of ZotLit names in its view state, in
+ * every tab, also one that has not loaded yet: eviction leaves their files.
+ */
+export function openAttachmentKeys(
+  leaves: readonly Pick<WorkspaceLeaf, "getViewState">[],
+): readonly string[] {
+  return leaves.flatMap((leaf) => {
+    const { state } = leaf.getViewState();
+    const source: unknown =
+      typeof state === "object" && state !== null
+        ? (state as { readonly source?: unknown }).source
+        : undefined;
+    if (typeof source !== "object" || source === null) return [];
+    const { owner, key } = source as { owner?: unknown; key?: unknown };
+    const parsed =
+      owner === SOURCE_OWNER && typeof key === "string"
+        ? parseIndexedKey(key)
+        : null;
+    return parsed === null ? [] : [parsed.key];
+  });
+}
 
 /**
  * Why Open on Mobile shows a notice in place of the ZotLit Reader, in the
@@ -262,7 +296,19 @@ export const layerMobileTargetOpener = Layer.effect(
     const bridge = yield* scopedBridge;
     const http = yield* HttpClient.HttpClient;
     const store = yield* AttachmentStore;
+    const space = yield* AttachmentSpace;
     const scope = yield* Effect.scope;
+    const eviction = yield* FiberHandle.make();
+    const evictLater = Option.match(space, {
+      onNone: () => Effect.void,
+      onSome: ({ evict }) =>
+        FiberHandle.run(
+          eviction,
+          Effect.sleep(EVICT_AFTER_OPEN).pipe(
+            Effect.andThen(Effect.uninterruptible(evict)),
+          ),
+        ).pipe(Effect.asVoid),
+    });
     let webViewNoticeShown = false;
     const username = library.reads.SourceIdentity({}).pipe(
       Effect.map((identity) =>
@@ -325,6 +371,16 @@ export const layerMobileTargetOpener = Layer.effect(
       yield* notifier.show({ title: m.notice_open_mobile_update_webview() });
     });
 
+    /**
+     * Opens `file` in the store for this open. It stays in use, so no eviction
+     * removes it, until the open ends: the Reader shows its tab, whose state
+     * names it from then on, or the open fails.
+     */
+    const openInUse = (file: FileIdentity, owner: FileOwner) =>
+      Effect.acquireRelease(store.open(file, owner), () =>
+        Effect.ignore(store.close(file)),
+      );
+
     const storedOf = (
       key: string,
       onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
@@ -334,7 +390,7 @@ export const layerMobileTargetOpener = Layer.effect(
           Option.isNone(found)
             ? Effect.succeed(Option.none<StoredFile>())
             : Effect.map(
-                store.open(found.value.file, found.value.owner),
+                openInUse(found.value.file, found.value.owner),
                 (presence) => Option.some({ ...found.value, presence }),
               ),
         ),
@@ -347,20 +403,27 @@ export const layerMobileTargetOpener = Layer.effect(
         ),
       );
 
+    /**
+     * The top-level item of the attachment as the replica names it: its parent,
+     * or the attachment itself when it stands alone. `None` when the replica
+     * cannot tell, so Open stores nothing that eviction could read as not kept.
+     */
     const itemKeyOf = (attachment: { key: string }, indexedKey: string) =>
       library.reads
         .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
         .pipe(
           Effect.map(({ attachments, parentItems }) => {
-            const parentID = attachments.find(
-              (found) => found.indexedKey === indexedKey,
-            )?.parentItemID;
-            return (
-              parentItems.find(({ itemID }) => itemID === parentID)?.key ??
-              attachment.key
+            const found = attachments.find(
+              (candidate) => candidate.indexedKey === indexedKey,
+            );
+            if (found === undefined) return Option.none<string>();
+            if (found.parentItemID === null) return Option.some(attachment.key);
+            return Option.fromNullishOr(
+              parentItems.find(({ itemID }) => itemID === found.parentItemID)
+                ?.key,
             );
           }),
-          Effect.orElseSucceed(() => attachment.key),
+          Effect.orElseSucceed(() => Option.none<string>()),
         );
 
     const throughStore = (
@@ -447,12 +510,14 @@ export const layerMobileTargetOpener = Layer.effect(
             Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
           );
       if (!usable) return chosen(answer.name, located);
+      const itemKey = yield* itemKeyOf(attachment, indexedKey);
+      if (Option.isNone(itemKey)) return chosen(answer.name, located);
       const owner = {
         attachmentKey: attachment.key,
-        itemKey: yield* itemKeyOf(attachment, indexedKey),
+        itemKey: itemKey.value,
         name: answer.name,
       };
-      const presence = yield* store.open(located, owner).pipe(
+      const presence = yield* openInUse(located, owner).pipe(
         Effect.asSome,
         Effect.catchTag("StoreFailed", (failure) =>
           Effect.as(onStoreFailed(failure), Option.none()),
@@ -484,8 +549,9 @@ export const layerMobileTargetOpener = Layer.effect(
       );
       if (choice.tellAfter !== null && outcome.kind === "reader")
         yield* notify(choice.tellAfter, attachment);
+      if (outcome.kind === "reader") yield* evictLater;
       return outcome;
-    });
+    }, Effect.scoped);
 
     const resolver: SourceResolver = {
       owner: SOURCE_OWNER,
@@ -497,6 +563,7 @@ export const layerMobileTargetOpener = Layer.effect(
           );
         return run(
           choose(attachment, key, logStoreFailure).pipe(
+            Effect.scoped,
             Effect.tapError((error) =>
               Effect.logWarning("Restore failed on Mobile", error),
             ),

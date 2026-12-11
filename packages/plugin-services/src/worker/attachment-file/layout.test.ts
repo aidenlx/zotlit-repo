@@ -64,7 +64,6 @@ describe("entry names", () => {
       { kind: "ranges", md5 },
       { kind: "head", md5 },
       { kind: "owner", attachmentKey },
-      { kind: "kept", itemKey },
     ] as const)
       expect(parseEntryName(entryName(entry))).toEqual(entry);
   });
@@ -77,6 +76,7 @@ describe("entry names", () => {
       `${md5}.tmp`,
       `${md5.toUpperCase()}`,
       "WXYZ6789.kept.ranges",
+      "WXYZ6789.kept",
     ])
       expect(parseEntryName(name)).toBeNull();
   });

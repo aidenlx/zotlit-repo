@@ -1,7 +1,13 @@
 import type { Scope } from "effect";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 
-import type { StoreEntry, StoreFile, StoreFolder } from "./layout.ts";
+import type {
+  OwnerRecord,
+  StoreEntry,
+  StoreFile,
+  StoreFolder,
+  ZoteroKey as ZoteroKeyType,
+} from "./layout.ts";
 import {
   decodeHead,
   decodeOwner,
@@ -15,7 +21,13 @@ import {
   ZoteroKey,
 } from "./layout.ts";
 import type { FileIdentity, Md5 } from "./source.ts";
-import type { AttachmentStore, StoredAttachment } from "./store.ts";
+import type {
+  AttachmentStore,
+  EvictionGoal,
+  EvictionGuard,
+  StoredAttachment,
+  StoreUsage,
+} from "./store.ts";
 import {
   missingRanges,
   presenceOf,
@@ -63,13 +75,44 @@ const readAll = (file: StoreFile) => {
   return bytes;
 };
 
-interface StoredFile {
-  readonly md5: Md5;
+interface FileRecord {
   readonly bytes: number;
   readonly openedAt: number;
-  readonly kept: boolean;
-  readonly owners: readonly StoreEntry[];
 }
+
+interface StoredFile extends FileRecord {
+  readonly md5: Md5;
+  readonly owners: readonly { attachmentKey: ZoteroKeyType; itemKey: string }[];
+}
+
+/**
+ * The store's records in memory: read from the folder at the first call that
+ * needs them, then kept in step by each call that changes the folder. A file
+ * that a call changed reads as null until the next count reads it again, so
+ * usage and eviction read only the files written since the last count.
+ */
+interface Index {
+  readonly owners: Map<ZoteroKeyType, OwnerRecord>;
+  readonly files: Map<Md5, FileRecord | null>;
+}
+
+const usageOf = (
+  files: readonly StoredFile[],
+  isKept: (file: StoredFile) => boolean,
+): StoreUsage =>
+  files.reduce(
+    (usage, file) =>
+      isKept(file)
+        ? { ...usage, kept: usage.kept + file.bytes }
+        : { ...usage, notKept: usage.notKept + file.bytes },
+    { kept: 0, notKept: 0 },
+  );
+
+const keptBy = (keptItems: readonly string[]) => {
+  const kept = new Set(keptItems);
+  return (file: StoredFile) =>
+    file.owners.some((owner) => kept.has(owner.itemKey));
+};
 
 export const makeFileStore = Effect.fnUntraced(function* (
   folder: StoreFolder,
@@ -140,55 +183,84 @@ export const makeFileStore = Effect.fnUntraced(function* (
     );
   });
 
-  const inventory = Effect.gen(function* () {
-    const entries = (yield* folder.names).flatMap((name) => {
-      const entry = parseEntryName(name);
-      return entry ? [entry] : [];
+  let index: Index | null = null;
+
+  /** The files that a source has open in this session: opens not yet closed. */
+  const inUse = new Map<Md5, number>();
+
+  /** Marks a file as changed, so that the next count reads it again. */
+  const touch = (md5: Md5) =>
+    Effect.sync(() => {
+      index?.files.set(md5, null);
     });
-    const keptItems = new Set(
-      entries.flatMap((entry) =>
-        entry.kind === "kept" ? [entry.itemKey] : [],
-      ),
-    );
-    const owners: { entry: StoreEntry; md5: Md5; kept: boolean }[] = [];
-    for (const entry of entries) {
-      if (entry.kind !== "owner") continue;
-      const record = yield* decoded(entry, decodeOwner);
-      if (record)
-        owners.push({
-          entry,
-          md5: record.md5,
-          kept: keptItems.has(record.itemKey),
-        });
+
+  const readIndex = Effect.gen(function* () {
+    const owners = new Map<ZoteroKeyType, OwnerRecord>();
+    const files = new Map<Md5, FileRecord | null>();
+    for (const name of yield* folder.names) {
+      const entry = parseEntryName(name);
+      if (entry === null) continue;
+      if (entry.kind === "owner") {
+        const record = yield* decoded(entry, decodeOwner);
+        if (record) owners.set(entry.attachmentKey, record);
+      } else files.set(entry.md5, null);
     }
-    const md5s = new Set(
-      entries.flatMap((entry) => ("md5" in entry ? [entry.md5] : [])),
-    );
+    return { owners, files };
+  });
+
+  /**
+   * The bytes written of a file, or the length of its data when its log holds
+   * no range (an eviction cut after the log went, a first write cut before
+   * its record): the store cannot tell which bytes that data holds.
+   */
+  const recordOf = Effect.fnUntraced(function* (md5: Md5) {
+    const present = yield* presence(md5);
+    const head = yield* decoded({ kind: "head", md5 }, decodeHead);
+    const data = yield* handle({ kind: "data", md5 }, "existing");
+    const length = Option.isSome(data)
+      ? yield* attempt(() => data.value.getSize())
+      : 0;
+    return {
+      bytes: present.length > 0 ? presentBytes(present) : length,
+      openedAt: head?.openedAt ?? Number.NEGATIVE_INFINITY,
+    };
+  });
+
+  /**
+   * Every file of the folder, each with the attachments that name it. A file
+   * that no owner names (the bytes of a late write after `drop`, a torn owner
+   * record) is listed with no owner: it counts as not kept, and only a clear
+   * removes it.
+   */
+  const inventory = Effect.gen(function* () {
+    const current = index ?? (yield* readIndex);
+    index = current;
+    const owners = new Map<Md5, StoredFile["owners"][number][]>();
+    for (const [attachmentKey, record] of current.owners) {
+      const named = owners.get(record.md5) ?? [];
+      named.push({ attachmentKey, itemKey: record.itemKey });
+      owners.set(record.md5, named);
+    }
     const files: StoredFile[] = [];
-    for (const md5 of md5s) {
-      const named = owners.filter((owner) => owner.md5 === md5);
-      const present = yield* presence(md5);
-      const head = yield* decoded({ kind: "head", md5 }, decodeHead);
-      files.push({
-        md5,
-        bytes: presentBytes(present),
-        openedAt: head?.openedAt ?? Number.NEGATIVE_INFINITY,
-        kept: named.some((owner) => owner.kept),
-        owners: named.map((owner) => owner.entry),
-      });
+    for (const [md5, known] of current.files) {
+      const record = known ?? (yield* recordOf(md5));
+      current.files.set(md5, record);
+      files.push({ md5, ...record, owners: owners.get(md5) ?? [] });
     }
     return files;
   });
 
   const removeFile = Effect.fnUntraced(function* (file: StoredFile) {
+    yield* touch(file.md5);
     yield* remove({ kind: "ranges", md5: file.md5 });
     yield* remove({ kind: "data", md5: file.md5 });
     yield* remove({ kind: "head", md5: file.md5 });
-    for (const owner of file.owners) yield* remove(owner);
+    index?.files.delete(file.md5);
+    for (const { attachmentKey } of file.owners) {
+      yield* remove({ kind: "owner", attachmentKey });
+      index?.owners.delete(attachmentKey);
+    }
   });
-
-  const notKeptBytes = (files: readonly StoredFile[]) =>
-    files.reduce((total, file) => total + (file.kept ? 0 : file.bytes), 0);
 
   return {
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
@@ -214,6 +286,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);
       const openedAt = yield* Clock.currentTimeMillis;
+      yield* touch(file.md5);
       const head = yield* create({ kind: "head", md5: file.md5 });
       yield* attempt(() =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
@@ -226,14 +299,26 @@ export const makeFileStore = Effect.fnUntraced(function* (
         current.name !== owner.name
       ) {
         const record = yield* create(ownerEntry);
-        const bytes = encodeOwner({ md5: file.md5, itemKey, name: owner.name });
+        const next = { md5: file.md5, itemKey, name: owner.name };
+        const bytes = encodeOwner(next);
         yield* attempt(() => {
           record.write(bytes, { at: 0 });
           record.truncate(bytes.byteLength);
         });
+        index?.owners.set(attachmentKey, next);
       }
-      return yield* presence(file.md5);
+      const present = yield* presence(file.md5);
+      inUse.set(file.md5, (inUse.get(file.md5) ?? 0) + 1);
+      return present;
     }, serial),
+    close: (file: FileIdentity) =>
+      serial(
+        Effect.sync(() => {
+          const uses = (inUse.get(file.md5) ?? 0) - 1;
+          if (uses > 0) inUse.set(file.md5, uses);
+          else inUse.delete(file.md5);
+        }),
+      ).pipe(Effect.withSpan("AttachmentStore.close")),
     read: Effect.fn("AttachmentStore.read")(function* (
       file: FileIdentity,
       offset: number,
@@ -258,6 +343,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       bytes: Uint8Array,
     ) {
       yield* checkRange(file, offset, bytes.byteLength);
+      yield* touch(file.md5);
       const data = yield* create({ kind: "data", md5: file.md5 });
       yield* attempt(() => {
         data.write(bytes, { at: offset });
@@ -272,43 +358,46 @@ export const makeFileStore = Effect.fnUntraced(function* (
         );
       });
     }, serial),
-    keep: Effect.fn("AttachmentStore.keep")(function* (
-      itemKey: string,
-      kept: boolean,
+    evict: Effect.fn("AttachmentStore.evict")(function* (
+      goal: EvictionGoal,
+      guard: EvictionGuard,
     ) {
-      const entry: StoreEntry = {
-        kind: "kept",
-        itemKey: yield* parseKey(itemKey),
-      };
-      if (kept) yield* create(entry);
-      else yield* remove(entry);
-    }, serial),
-    evict: Effect.fn("AttachmentStore.evict")(function* (limit: number) {
       const files = yield* inventory;
-      let notKept = notKeptBytes(files);
+      const isKept = keptBy(guard.keptItems);
+      const tabs = new Set(guard.open);
+      const isInUse = (file: StoredFile) =>
+        inUse.has(file.md5) ||
+        file.owners.some(({ attachmentKey }) => tabs.has(attachmentKey));
+      const usage = usageOf(files, isKept);
+      let notKept = usage.notKept;
+      let freed = 0;
+      let removed = 0;
       const oldestFirst = files
-        .filter((file) => !file.kept)
+        .filter(
+          (file) =>
+            !isKept(file) &&
+            !isInUse(file) &&
+            (goal.kind === "clear" || file.owners.length > 0),
+        )
         .sort((a, b) => a.openedAt - b.openedAt);
       for (const file of oldestFirst) {
-        if (notKept <= limit) break;
+        if (goal.kind === "fit" && notKept <= goal.limit) break;
         yield* removeFile(file);
         notKept -= file.bytes;
+        freed += file.bytes;
+        removed += 1;
       }
+      return { freed, files: removed, usage: { kept: usage.kept, notKept } };
     }, serial),
     drop: Effect.fn("AttachmentStore.drop")(function* (file: FileIdentity) {
       const stored = (yield* inventory).find(({ md5 }) => md5 === file.md5);
       if (stored) yield* removeFile(stored);
     }, serial),
-    usage: inventory.pipe(
-      Effect.map((files) => ({
-        kept: files.reduce(
-          (total, file) => total + (file.kept ? file.bytes : 0),
-          0,
-        ),
-        notKept: notKeptBytes(files),
-      })),
-      serial,
-      Effect.withSpan("AttachmentStore.usage"),
-    ),
+    usage: Effect.fn("AttachmentStore.usage")(function* (
+      keptItems: readonly string[],
+    ) {
+      const files = yield* inventory;
+      return usageOf(files, keptBy(keptItems));
+    }, serial),
   };
 });

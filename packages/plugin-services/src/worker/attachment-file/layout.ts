@@ -7,25 +7,27 @@ import type { ByteRange, StoreFailed } from "./store.ts";
 /**
  * The attachment file store of a vault is one folder of the origin private
  * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
- * It holds five kinds of entry, each named by the key it describes:
+ * It holds four kinds of entry, each named by the key it describes:
  *
  * - `<md5>`: the file's bytes at their own offsets. A range that was never
  *   written is a hole, so the file is only as long as its last written byte.
  * - `<md5>.ranges`: the presence log, one 16-byte record (start, end as
  *   little-endian float64) appended after each write of a range.
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
- *   opened (ms since the epoch), rewritten at each open.
+ *   opened (ms since the epoch), rewritten at each open and at no page read.
+ *   Eviction removes the files opened longest ago first.
  * - `<attachmentKey>.owner`: 40 ASCII bytes, the md5 of the attachment's file
  *   and the key of its top-level item, then the file name in UTF-8 and a
  *   newline that ends the record.
- * - `<itemKey>.kept`: empty; it exists while the item is kept on this device.
  *
  * A half-written state reads as less, never as wrong bytes. A write lands its
  * bytes before its range record, so a lost or torn record leaves the range
  * missing. A torn tail of the log is ignored, and a range counts only up to
  * the length of `<md5>`, so a store that the system cleared reads as empty.
- * A torn head or owner reads as absent: the file is the oldest to evict, or
- * the attachment is not found and is opened again from its source.
+ * A torn head reads as absent: the file is the oldest to evict. A torn owner
+ * reads as absent: the attachment is not found and is opened again from its
+ * source, and until then its file belongs to no attachment, which only a
+ * clear removes.
  */
 export const FILES_FOLDER = "files";
 
@@ -38,8 +40,7 @@ export type StoreEntry =
   | { readonly kind: "data"; readonly md5: Md5 }
   | { readonly kind: "ranges"; readonly md5: Md5 }
   | { readonly kind: "head"; readonly md5: Md5 }
-  | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey }
-  | { readonly kind: "kept"; readonly itemKey: ZoteroKey };
+  | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey };
 
 export interface FileHead {
   readonly size: number;
@@ -100,8 +101,6 @@ export function entryName(entry: StoreEntry): string {
       return entry.md5 + SUFFIX[entry.kind];
     case "owner":
       return `${entry.attachmentKey}.owner`;
-    case "kept":
-      return `${entry.itemKey}.kept`;
   }
 }
 
@@ -120,7 +119,6 @@ export function parseEntryName(name: string): StoreEntry | null {
   }
   if (!isZoteroKey(stem)) return null;
   if (suffix === ".owner") return { kind: "owner", attachmentKey: stem };
-  if (suffix === ".kept") return { kind: "kept", itemKey: stem };
   return null;
 }
 

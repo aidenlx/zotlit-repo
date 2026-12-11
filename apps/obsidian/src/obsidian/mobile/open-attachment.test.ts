@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import type { Scope } from "effect";
 import { Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 // @vitest-environment happy-dom
 import type { App, PluginManifest } from "obsidian";
 import { afterEach, vi } from "vitest";
@@ -38,6 +39,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { FileIdentity } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
@@ -46,9 +48,15 @@ import {
   AttachmentStore,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
 import type { OpenRefusal } from "./open-attachment.ts";
-import { layerMobileTargetOpener, refusalNotice } from "./open-attachment.ts";
+import {
+  EVICT_AFTER_OPEN,
+  layerMobileTargetOpener,
+  openAttachmentKeys,
+  refusalNotice,
+} from "./open-attachment.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
@@ -274,12 +282,17 @@ interface Stand {
   readonly reads?: readonly (readonly [offset: number, length: number])[];
   /** What the Reader connection goes through; it stays as it is by default. */
   readonly changes?: Stream.Stream<"connected" | "absent">;
+  /** The read of the replica that names the item of the attachment fails. */
+  readonly replicaFails?: boolean;
+  /** Runs while the Reader shows the source, before its tab is there. */
+  readonly whileShowing?: () => Promise<void>;
 }
 
 function standOf(stand: Stand) {
   const notifier = testNotifier();
   const opened: { source: DocumentSource; options: unknown }[] = [];
   const locates: string[] = [];
+  const evictions = { count: 0 };
   const resolvers: SourceResolver[] = [];
   const api = stubService<ReaderApi>("ReaderApi", {
     addSourceResolver: (resolver) => {
@@ -290,6 +303,7 @@ function standOf(stand: Stand) {
     },
     openSource: async (source, options) => {
       opened.push({ source, options });
+      await stand.whileShowing?.();
       return stand.shows === false
         ? null
         : stubService<
@@ -318,6 +332,21 @@ function standOf(stand: Stand) {
       notifier.layer,
       storeLayer,
       Layer.succeed(
+        AttachmentSpace,
+        AttachmentSpace.of(
+          Option.some(
+            stubService<Option.Option.Value<AttachmentSpace["Service"]>>(
+              "AttachmentSpace",
+              {
+                evict: Effect.sync(() => {
+                  evictions.count++;
+                }),
+              },
+            ),
+          ),
+        ),
+      ),
+      Layer.succeed(
         LibrarySource,
         stubService<LibrarySource["Service"]>("LibrarySource", {
           reads: stubService<LibrarySource["Service"]["reads"]>("ZoteroReads", {
@@ -329,19 +358,28 @@ function standOf(stand: Stand) {
                 username: "Sandbox Reader",
               })) as LibrarySource["Service"]["reads"]["SourceIdentity"],
             AttachmentSources: (() =>
-              Effect.succeed(
-                stubService<AnnotationSources>("AnnotationSources", {
-                  attachments: [
-                    stubService<Attachment>("Attachment", {
-                      indexedKey: "ABCD2345",
-                      parentItemID: 7,
+              stand.replicaFails
+                ? Effect.fail(
+                    DbUnavailable.make({
+                      message: "The replica could not be read",
                     }),
-                  ],
-                  parentItems: [
-                    stubService<Item>("Item", { itemID: 7, key: "PRNT2345" }),
-                  ],
-                }),
-              )) as LibrarySource["Service"]["reads"]["AttachmentSources"],
+                  )
+                : Effect.succeed(
+                    stubService<AnnotationSources>("AnnotationSources", {
+                      attachments: [
+                        stubService<Attachment>("Attachment", {
+                          indexedKey: "ABCD2345",
+                          parentItemID: 7,
+                        }),
+                      ],
+                      parentItems: [
+                        stubService<Item>("Item", {
+                          itemID: 7,
+                          key: "PRNT2345",
+                        }),
+                      ],
+                    }),
+                  )) as LibrarySource["Service"]["reads"]["AttachmentSources"],
           }),
         }),
       ),
@@ -398,7 +436,7 @@ function standOf(stand: Stand) {
       ),
     ]),
   );
-  return { layer, notifier, opened, locates, resolvers };
+  return { layer, notifier, opened, locates, resolvers, evictions };
 }
 
 /** Reads each range of `stand.reads` from a ranged source. */
@@ -425,7 +463,7 @@ const titlesOf = (notifier: ReturnType<typeof testNotifier>) =>
   );
 
 function openWith(target: OpenTarget, stand: Stand = {}) {
-  const { layer, notifier, opened, locates } = standOf(stand);
+  const { layer, notifier, opened, locates, evictions } = standOf(stand);
   return Effect.gen(function* () {
     const opener = yield* TargetOpener;
     const outcomes: OpenOutcome[] = [];
@@ -436,6 +474,8 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
     const [outcome] = outcomes;
     const [shown] = opened;
     const reads = yield* readsOf(shown?.source, stand);
+    const evictionsAtOpen = evictions.count;
+    yield* TestClock.adjust(EVICT_AFTER_OPEN);
     return {
       outcome,
       outcomes,
@@ -446,6 +486,8 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
       opened,
       locates,
       reads,
+      evictionsAtOpen,
+      evictions: evictions.count,
     };
   }).pipe(Effect.provide(layer));
 }
@@ -1148,4 +1190,118 @@ it.effect(
         ],
       ]);
     }),
+);
+
+it.effect(
+  "evicts once the opens that the Reader shows have settled, and after no open it refuses or does not show",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const once = yield* openWith(ANNOTATION);
+      const twice = yield* openWith(ANNOTATION, { times: 2 });
+      const notShown = yield* openWith(ANNOTATION, { shows: false });
+      const refused = yield* openWith(ANNOTATION, { cloud: false });
+      const noReader = yield* openWith(ANNOTATION, { reader: "absent" });
+      expect([
+        [once.evictionsAtOpen, once.evictions],
+        twice.outcomes.map(({ kind }) => kind),
+        twice.evictions,
+        notShown.evictions,
+        refused.evictions,
+        noReader.evictions,
+      ]).toEqual([[0, 1], ["reader", "reader"], 1, 0, 0, 0]);
+    }),
+);
+
+it("names the attachments that a source view of ZotLit shows in any tab", () => {
+  const leaf = (state: unknown) => ({
+    getViewState: () => ({
+      type: "any",
+      state: state as Record<string, unknown>,
+    }),
+  });
+  expect(
+    openAttachmentKeys([
+      leaf({
+        source: { owner: "zotlit-attachment", key: "ABCD2345", name: "A.pdf" },
+      }),
+      leaf({
+        source: { owner: "another-plugin", key: "WXYZ6789", name: "B.pdf" },
+      }),
+      leaf({ file: "Notes/Lovelace.md" }),
+      leaf({ source: { owner: "zotlit-attachment", key: "not a key" } }),
+      leaf(undefined),
+      leaf({
+        source: { owner: "zotlit-attachment", key: "EFGH2345", name: "C.pdf" },
+      }),
+    ]),
+  ).toEqual(["ABCD2345", "EFGH2345"]);
+});
+
+it.effect(
+  "writes nothing to the store when the replica cannot name the item of the attachment, so a kept item's file is never stored under another owner",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const folder = memoryStoreFolder();
+      const opened = yield* openWith(ANNOTATION, {
+        folder,
+        replicaFails: true,
+        reads: [[0, PDF.byteLength]],
+      });
+      const after = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* makeFileStore(folder);
+          const found = yield* store.find(ANNOTATION.attachmentKey);
+          const eviction = yield* store.evict(
+            { kind: "clear" },
+            {
+              keptItems: [STORED_OWNER.itemKey],
+              open: [],
+            },
+          );
+          return {
+            owners: Option.toArray(found).map(({ owner }) => owner.itemKey),
+            freed: eviction.freed,
+          };
+        }),
+      );
+      expect({
+        outcome: opened.outcome?.kind,
+        read: opened.reads[0],
+        ...after,
+      }).toEqual({ outcome: "reader", read: PDF, owners: [], freed: 0 });
+    }),
+);
+
+it.effect(
+  "keeps the file of an open in use until the Reader has shown its tab, and no longer after",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        serveR2();
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const context = yield* Effect.context<never>();
+        const run = Effect.runPromiseWith(context);
+        const clear = () =>
+          run(
+            Effect.map(
+              store.evict({ kind: "clear" }, { keptItems: [], open: [] }),
+              ({ freed }) => freed,
+            ),
+          );
+        const freed: number[] = [];
+        yield* openWith(ANNOTATION, {
+          store,
+          reads: [[0, PDF.byteLength]],
+          whileShowing: async () => {
+            await run(store.write(FILE, 0, PDF));
+            freed.push(await clear());
+          },
+        });
+        const afterShown = yield* Effect.promise(() => clear());
+        freed.push(afterShown);
+        expect(freed).toEqual([0, PDF.byteLength]);
+      }),
+    ),
 );

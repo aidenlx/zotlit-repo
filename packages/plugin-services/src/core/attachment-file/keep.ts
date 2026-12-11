@@ -1,5 +1,9 @@
-import type { SourceReadFailed } from "#worker/attachment-file/source.ts";
 import type {
+  FileIdentity,
+  SourceReadFailed,
+} from "#worker/attachment-file/source.ts";
+import type {
+  AttachmentStore,
   ByteRange,
   FileOwner,
   PresenceMap,
@@ -24,18 +28,34 @@ import {
  *   kept item is kept, also one that Zotero adds to it later.
  * - It is a device key of the vault (`app.saveLocalStorage`), so Obsidian Sync
  *   carries none of it to another device, and a store that the system cleared
- *   still knows what to download again. The store's `.kept` entries are its
- *   copy for eviction, written again at each fill.
+ *   still knows what to download again. Eviction reads the kept set from
+ *   this key at each call; the store keeps no copy of it.
  */
 export const KEPT_ITEMS_KEY = "zotlit-kept-items";
 
 export const KeptItems = Schema.Array(ZoteroKey);
 
 const decodeKept = Schema.decodeUnknownOption(KeptItems);
+const isZoteroKey = Schema.is(ZoteroKey);
 
-/** The kept set that a device key holds; a value that does not decode is empty. */
+/**
+ * The kept set that a device key holds, each entry read on its own: an entry
+ * that is not an item key is left out, and a value that is no list is empty.
+ */
 export function keptItemsOf(raw: unknown): ReadonlySet<ZoteroKey> {
-  return new Set(Option.getOrElse(decodeKept(raw), () => []));
+  return new Set(Array.isArray(raw) ? raw.filter(isZoteroKey) : []);
+}
+
+/**
+ * The kept set as eviction reads it: `None` when the device key holds a value
+ * that does not decode as a whole, because then no file can be shown to be
+ * not kept. A missing key is an empty set.
+ */
+export function wholeKeptItemsOf(
+  raw: unknown,
+): Option.Option<ReadonlySet<ZoteroKey>> {
+  if (raw === null || raw === undefined) return Option.some(new Set());
+  return Option.map(decodeKept(raw), (items) => new Set(items));
 }
 
 /** Why a download stopped before the file was whole. */
@@ -154,6 +174,20 @@ export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
   failed: "failed",
 };
 
+/**
+ * What the store holds of `file`, read with an open that ends at once. A
+ * file of a kept item is safe from eviction because it is kept, so Keep holds
+ * no open of it.
+ */
+export const storedPresence = (
+  store: AttachmentStore["Service"],
+  file: FileIdentity,
+  owner: FileOwner,
+) =>
+  store
+    .open(file, owner)
+    .pipe(Effect.ensuring(Effect.ignore(store.close(file))));
+
 /** Large sequential reads: the store keeps them as written. */
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 /**
@@ -229,7 +263,7 @@ export const fillFile = Effect.fnUntraced(function* (
       return yield* reads;
     }),
   );
-  const stored = yield* store.open(file, owner);
+  const stored = yield* storedPresence(store, file, owner);
   if (rangesToKeep(stored, file.size).length > 0)
     return yield* StoreFailed.make({
       message: "The attachment store lacks part of a file after its download",

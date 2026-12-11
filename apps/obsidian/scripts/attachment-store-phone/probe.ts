@@ -67,9 +67,9 @@ const read = (store: Store, file: Identity) =>
       times.push(performance.now() - start);
     }
     times.sort((a, b) => a - b);
-    yield* store.keep(PROBE_OWNER.itemKey, false);
-    yield* store.evict(0);
-    const usage = yield* store.usage;
+    yield* store.close(file);
+    yield* store.evict({ kind: "clear" }, { keptItems: [], open: [] });
+    const usage = yield* store.usage([]);
     return { presence, whole, times, usage };
   });
 

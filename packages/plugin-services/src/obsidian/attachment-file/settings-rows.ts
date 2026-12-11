@@ -1,0 +1,215 @@
+import type {
+  SettingsKey,
+  SettingTabContext,
+} from "#obsidian/setting-tab/context.ts";
+import type { Eviction } from "#worker/attachment-file/store.ts";
+import { Effect, Option } from "effect";
+import type {
+  ButtonComponent,
+  SettingDefinitionItem,
+  SettingGroupItem,
+} from "obsidian";
+import { Platform } from "obsidian";
+
+import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
+import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import type { AttachmentSpaceShape, SpaceLimit, SpaceView } from "./space.ts";
+import {
+  AttachmentSpace,
+  DEFAULT_SPACE_LIMIT,
+  SPACE_LIMITS,
+  spaceLimitOf,
+} from "./space.ts";
+
+import { dataSize } from "#obsidian/library-source/settings-rows.ts";
+import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
+
+export interface SpaceWords {
+  readonly text: string;
+  readonly warning: boolean;
+}
+
+/**
+ * What the row of the space in use says. A store that failed says so, with
+ * the advice of the Open notice where Android System WebView refuses OPFS, and
+ * never shows sizes that would read as an empty store.
+ */
+export function spaceWords(
+  view: SpaceView,
+  limit: SpaceLimit,
+  android: boolean,
+): SpaceWords {
+  switch (view.kind) {
+    case "reading":
+      return { text: m.settings_attachment_space_reading(), warning: false };
+    case "read":
+      return {
+        text: m.settings_attachment_space_usage({
+          kept: dataSize(view.usage.kept),
+          notKept: dataSize(view.usage.notKept),
+          limit: dataSize(limit),
+        }),
+        warning: false,
+      };
+    case "unavailable":
+      return {
+        text:
+          android && view.failure.errorName === "SecurityError"
+            ? m.notice_open_mobile_update_webview()
+            : m.settings_attachment_space_unavailable(),
+        warning: true,
+      };
+    case "kept-unreadable":
+      return {
+        text: m.settings_attachment_space_kept_unreadable(),
+        warning: true,
+      };
+  }
+}
+
+/** What a clear reports: what it freed, or why it freed nothing. */
+export function clearedNotice({ freed, usage }: Eviction): string {
+  if (freed > 0)
+    return m.notice_attachment_space_cleared({ size: dataSize(freed) });
+  return usage.notKept > 0
+    ? m.notice_attachment_space_clear_open()
+    : m.notice_attachment_space_clear_none();
+}
+
+function usageItem(
+  ctx: SettingTabContext,
+  space: AttachmentSpaceShape,
+): SettingGroupItem<SettingsKey> {
+  return {
+    id: "settings_attachment_space_usage",
+    name: m.settings_attachment_space_usage_name(),
+    render: (setting) => {
+      const text = createSpan();
+      const desc = createFragment();
+      desc.append(text);
+      setting.setDesc(desc);
+      const paint = (view: SpaceView) => {
+        const words = spaceWords(
+          view,
+          ctx.tab.sync(space.limit),
+          Platform.isAndroidApp,
+        );
+        text.textContent = words.text;
+        text.classList.toggle("mod-warning", words.warning);
+      };
+      return ctx.tab.mount(
+        Effect.all([paintEach(space.changes, paint), space.refresh], {
+          concurrency: "unbounded",
+          discard: true,
+        }),
+      );
+    },
+  };
+}
+
+function limitItem(
+  ctx: SettingTabContext,
+  space: AttachmentSpaceShape,
+): SettingGroupItem<SettingsKey> {
+  return {
+    id: "settings_attachment_space_limit",
+    name: m.settings_attachment_space_limit_name(),
+    desc: m.settings_attachment_space_limit_desc({
+      size: dataSize(DEFAULT_SPACE_LIMIT),
+    }),
+    render: (setting) => {
+      setting.addDropdown((dropdown) => {
+        for (const limit of SPACE_LIMITS)
+          dropdown.addOption(String(limit), dataSize(limit));
+        dropdown
+          .setValue(String(ctx.tab.sync(space.limit)))
+          .onChange((value) => {
+            void ctx.tab.run(space.setLimit(spaceLimitOf(Number(value))));
+          });
+      });
+    },
+  };
+}
+
+/** Asks once, clears the files that are not kept, and tells what it freed. */
+export const clearUnkeptFiles = Effect.fnUntraced(function* (
+  space: AttachmentSpaceShape,
+  confirm: Effect.Effect<boolean>,
+) {
+  if (!(yield* confirm)) return;
+  const eviction = yield* space.clear;
+  yield* (yield* Notifier).show(clearedNotice(eviction));
+});
+
+function clearItem(
+  ctx: SettingTabContext,
+  space: AttachmentSpaceShape,
+): SettingGroupItem<SettingsKey> {
+  return {
+    id: "settings_attachment_space_clear",
+    name: m.settings_attachment_space_clear_name(),
+    desc: m.settings_attachment_space_clear_desc(),
+    render: (setting) => {
+      let button: ButtonComponent | undefined;
+      setting.addButton((b) => {
+        button = b
+          .setButtonText(m.settings_attachment_space_clear_action())
+          .setDestructive()
+          .onClick(
+            () =>
+              void ctx.tab.run(
+                clearUnkeptFiles(
+                  space,
+                  awaitConfirm(
+                    {
+                      title: m.modal_attachment_space_clear_title(),
+                      content: m.modal_attachment_space_clear_content(),
+                      action: m.settings_attachment_space_clear_action(),
+                      cancel: m.modal_cancel(),
+                      destructive: true,
+                    },
+                    ctx.app,
+                  ),
+                ),
+                m.settings_failed_attachment_space_clear(),
+              ),
+          );
+      });
+      return ctx.tab.mount(
+        paintEach(space.changes, (view) => {
+          button?.setDisabled(
+            view.kind === "unavailable" || view.kind === "kept-unreadable",
+          );
+        }),
+      );
+    },
+  };
+}
+
+/**
+ * The storage rows of attachment files: the space in use, kept and not kept,
+ * the limit of files that are not kept, and the clear of them. A build with
+ * no ZotLit Cloud has none.
+ */
+export function attachmentSpaceItems(
+  ctx: SettingTabContext,
+): SettingDefinitionItem<SettingsKey>[] {
+  const space = Option.flatten(
+    ctx.tab.sync(Effect.serviceOption(AttachmentSpace)),
+  );
+  if (Option.isNone(space)) return [];
+  return [
+    {
+      type: "group",
+      id: "settings_attachment_space",
+      heading: m.settings_attachment_space_heading(),
+      items: [
+        usageItem(ctx, space.value),
+        limitItem(ctx, space.value),
+        clearItem(ctx, space.value),
+      ],
+    },
+  ];
+}
