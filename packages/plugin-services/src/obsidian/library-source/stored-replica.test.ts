@@ -5,7 +5,7 @@ import { describe } from "vitest";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { replicaDirectory } from "@zotlit/zotero-reads/client/web-worker.ts";
 
-import type { OriginTree } from "./__fixtures__.ts";
+import type { Engine, OriginTree } from "./__fixtures__.ts";
 import { originPools } from "./__fixtures__.ts";
 import {
   listOtherPools,
@@ -227,18 +227,44 @@ describe("the replica pools of other folders in the origin private file system",
       }),
   );
 
-  it.effect(
-    "removes the replica of this vault and keeps the other entries of its folder, also when the replica is already gone",
-    () =>
+  const kept = { "0123abcd.pdf": slotFile };
+  const vaultFolders: readonly (readonly [string, OriginTree, OriginTree])[] = [
+    [
+      "an empty attachment folder",
+      { ".opaque": { a1: slotFile }, files: {} },
+      { [THIS_VAULT]: { files: {} } },
+    ],
+    [
+      "an attachment folder with a kept file",
+      { ".opaque": { a1: slotFile }, files: { ...kept } },
+      { [THIS_VAULT]: { files: kept } },
+    ],
+    ["nothing else", { ".opaque": { a1: slotFile } }, {}],
+    [
+      "an attachment folder, after a removal that deleted the replica and stopped",
+      { files: {} },
+      { [THIS_VAULT]: { files: {} } },
+    ],
+  ];
+  const engines: readonly Engine[] = ["webkit", "chromium"];
+
+  it.effect.each(
+    engines.flatMap((engine) =>
+      vaultFolders.map(
+        ([holds, folder, after]) => [engine, holds, folder, after] as const,
+      ),
+    ),
+  )(
+    "on %s, removes the replica of a vault folder that also holds %s, keeps the rest, and removes the vault folder once it is empty, also a second time",
+    ([engine, , folder, after]) =>
       Effect.gen(function* () {
-        const files = { "0123abcd.pdf": slotFile };
         const tree: OriginTree = {
-          zotlit: { [THIS_VAULT]: { ".opaque": { a1: slotFile }, files } },
+          zotlit: { [THIS_VAULT]: structuredClone(folder) },
         };
-        const open = originPools(tree);
+        const open = originPools(tree, engine);
         yield* removeOriginDirectory(replicaDirectory(THIS_VAULT), open);
         yield* removeOriginDirectory(replicaDirectory(THIS_VAULT), open);
-        expect(tree).toEqual({ zotlit: { [THIS_VAULT]: { files } } });
+        expect(tree).toEqual({ zotlit: after });
       }),
   );
 
