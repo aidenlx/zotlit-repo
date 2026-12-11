@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { readDatabaseLayout } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
 import type { LocalSearchFollow, LocalSearchSource } from "@zotlit/db/search";
@@ -50,7 +50,7 @@ const PRAGMAS = localSearchPragmas(SIZES.cacheKiB);
 interface LocalIndex {
   readonly config: SearchIndexConfig;
   readonly sqlite: DatabaseSync;
-  readonly db: ZoteroDatabase;
+  readonly db: ZoteroWriteDatabase;
   attached: number | null;
 }
 
@@ -98,7 +98,7 @@ function detach(index: LocalIndex): void {
   index.sqlite.exec("detach database zotero");
 }
 
-function attach(index: LocalIndex, copy: ReadCopy): ZoteroDatabase {
+function attach(index: LocalIndex, copy: ReadCopy): ZoteroWriteDatabase {
   if (index.attached === copy.sequence) return index.db;
   detach(index);
   index.sqlite.prepare("attach database ? as zotero").run(copy.uri);

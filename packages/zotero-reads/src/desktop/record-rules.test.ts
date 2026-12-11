@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { parseItemDate } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { connectClient } from "@zotlit/db/client/node";
@@ -26,7 +26,7 @@ const GENERATED_DATES = 200_000;
 const SEED = 12_345;
 
 interface Opened extends Disposable {
-  readonly db: ZoteroDatabase;
+  readonly db: ZoteroWriteDatabase;
 }
 
 interface Engine {
@@ -254,7 +254,10 @@ function seededDates(): string[] {
 
 const hexOf = (text: string) => Buffer.from(text, "utf8").toString("hex");
 
-function storedYears(db: ZoteroDatabase, dates: readonly string[]): string[] {
+function storedYears(
+  db: ZoteroWriteDatabase,
+  dates: readonly string[],
+): string[] {
   const years: string[] = [];
   for (let start = 0; start < dates.length; start += YEAR_CHUNK) {
     const chunk = JSON.stringify(
