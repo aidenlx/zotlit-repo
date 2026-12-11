@@ -1818,16 +1818,16 @@ it.effect(
 );
 
 it.effect(
-  "drops what the store took of a downloaded file when a write of it fails, and opens the file from memory",
+  "discards what the store took of a downloaded file when a write of it fails, and opens the file from memory",
   () =>
     Effect.gen(function* () {
       const counts = { locates: 0, downloads: 0 };
       const inner = yield* makeFileStore(memoryStoreFolder());
       const full: Store = {
         ...inner,
-        write: (file, offset, bytes) =>
+        stage: (part, offset, bytes) =>
           Effect.andThen(
-            inner.write(file, offset, bytes.subarray(0, bytes.byteLength / 2)),
+            inner.stage(part, offset, bytes.subarray(0, bytes.byteLength / 2)),
             StoreFailed.make({ message: "The store is full" }),
           ),
       };

@@ -613,10 +613,9 @@ export const layerMobileTargetOpener = Layer.effect(
      * Downloads a whole source once the Reader can show it, writes it into
      * the store as it arrives and opens it from there, as a whole stored file
      * of any source opens. A file of at most `WHOLE_FILE_LIMIT` is also held
-     * in memory, so that the Reader gets it when the store does not hold it
-     * whole after the download, which then drops what it took. A download
-     * that is not the file the replica names asks the online library for a
-     * sync.
+     * in memory, so that the Reader gets it when the store fails during the
+     * download, whose part the store then discards. A download that is not
+     * the file the replica names asks the online library for a sync.
      */
     const downloadWhole = Effect.fnUntraced(function* (
       {
@@ -634,28 +633,41 @@ export const layerMobileTargetOpener = Layer.effect(
       if (state.status !== "connected") return refuse(readerRefusal(state));
       const held =
         located.size <= WHOLE_FILE_LIMIT ? new Uint8Array(located.size) : null;
+      let heldBytes = 0;
       let storeFailure: StoreFailed | null = null;
       const teeing: AttachmentStore["Service"] = {
         ...store,
-        write: (file, offset, bytes) =>
+        stage: (part, offset, bytes) =>
           Effect.gen(function* () {
-            held?.set(bytes, offset);
+            if (held !== null) {
+              held.set(bytes, offset);
+              heldBytes += bytes.byteLength;
+            }
             if (storeFailure !== null) return;
             const wrote = yield* Effect.result(
-              store.write(file, offset, bytes),
+              store.stage(part, offset, bytes),
             );
             if (Result.isSuccess(wrote)) return;
             storeFailure = wrote.failure;
             if (held === null) return yield* wrote.failure;
           }),
       };
+      const fromMemory = () =>
+        held !== null && heldBytes === located.size
+          ? chosen(owner.name, {
+              ...located,
+              download: downloadOfBytes(Effect.succeed(held)),
+            })
+          : null;
       const written = yield* Effect.result(
         writeWholeFile({ store: teeing, source: located, owner }),
       );
       if (Result.isFailure(written)) {
         const failure = written.failure;
         if (failure._tag === "StoreFailed") {
-          yield* onStoreFailed(failure);
+          yield* onStoreFailed(storeFailure ?? failure);
+          const memory = fromMemory();
+          if (memory !== null) return memory;
           return yield* failure;
         }
         if (failure.reason === "offline")
@@ -673,11 +685,9 @@ export const layerMobileTargetOpener = Layer.effect(
               "The attachment store lacks part of a file after its download",
           });
         yield* onStoreFailed(failure);
-        if (held === null) return yield* failure;
-        return chosen(owner.name, {
-          ...located,
-          download: downloadOfBytes(Effect.succeed(held)),
-        });
+        const memory = fromMemory();
+        if (memory !== null) return memory;
+        return yield* failure;
       }
       const source = yield* throughStore(
         located,

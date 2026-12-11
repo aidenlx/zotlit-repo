@@ -1936,7 +1936,7 @@ it.effect(
       const downloads: string[] = [];
       const t = yield* keepWith({
         sources: [wholeSource(downloads)],
-        store: (store) => ({ ...store, write: () => Effect.void }),
+        store: (store) => ({ ...store, stage: () => Effect.void }),
       });
       withGroupItem(t);
       const keep = someKeep(t.keep);
