@@ -5,12 +5,19 @@ on:
     branches: [next, stable]
     paths:
       - "packages/account/models/**"
+      - "packages/plugin-services/models/**"
+      - "packages/plugin-services/src/obsidian/library-source/schedule.ts"
+      - "packages/plugin-services/src/obsidian/library-source/library-stream.ts"
+      - "packages/plugin-services/src/obsidian/library-source/activity.ts"
+      - "packages/plugin-services/src/obsidian/library-source/service.ts"
+      - "packages/plugin-services/src/obsidian/library-source/sync-run.ts"
       - "packages/scripts/lib/models.ts"
       - "packages/scripts/scripts/models.ts"
       - ".github/workflows/models.yml"
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: models-${{ github.event.pull_request.number }}
@@ -26,4 +33,19 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Name the covered files that this pull request changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename' |
+            grep -Fx \
+              -e packages/plugin-services/src/obsidian/library-source/schedule.ts \
+              -e packages/plugin-services/src/obsidian/library-source/library-stream.ts \
+              -e packages/plugin-services/src/obsidian/library-source/activity.ts \
+              -e packages/plugin-services/src/obsidian/library-source/service.ts \
+              -e packages/plugin-services/src/obsidian/library-source/sync-run.ts |
+            while read -r file; do
+              echo "::warning file=$file::verify-sync-schedule-models covers this file. The models read no code: check SyncSchedule and LibraryStream against this change, then move the sync commit of the skill."
+            done || true
       - run: mise run models

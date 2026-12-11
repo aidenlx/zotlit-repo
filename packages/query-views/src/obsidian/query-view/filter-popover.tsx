@@ -43,6 +43,7 @@ import { matchPredicate } from "@zotlit/template-workbench/obsidian/workbench-ui
 import type { MatchTree } from "@zotlit/templates/facade";
 
 import { valuesForFilter } from "./atoms.ts";
+import { DATASETS } from "./datasets.ts";
 import {
   expressionVocabulary,
   useFilterExpressions,
@@ -230,7 +231,7 @@ export function FilterEditor({
           )}
         />
       ),
-      extra: of === "items" ? vaultFields : [],
+      extra: DATASETS[of].literatureNotes ? vaultFields : [],
     });
     return { ...conditions, expression: expressions(of) };
   };

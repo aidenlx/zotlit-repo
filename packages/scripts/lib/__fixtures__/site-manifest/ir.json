@@ -1,0 +1,1925 @@
+{
+  "$comment": "ir.json of zotlit-repo 95e5c273c4b3ba2e4a79e237ca0888420995e65f, the product commit of beta.json beside it, with only the names that the site check reads.",
+  "types": {
+    "NoteTemplateContext": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "annotations"
+        },
+        {
+          "name": "attachments"
+        },
+        {
+          "name": "relatedItems"
+        },
+        {
+          "name": "notes"
+        },
+        {
+          "name": "notePath"
+        },
+        {
+          "name": "noteLink"
+        },
+        {
+          "name": "collections"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "groupID"
+        },
+        {
+          "name": "libraryID"
+        },
+        {
+          "name": "indexedKey"
+        },
+        {
+          "name": "itemType"
+        },
+        {
+          "name": "dateAdded"
+        },
+        {
+          "name": "dateModified"
+        },
+        {
+          "name": "creators"
+        },
+        {
+          "name": "primaryCreatorType"
+        },
+        {
+          "name": "tags"
+        },
+        {
+          "name": "title"
+        },
+        {
+          "name": "abstract"
+        },
+        {
+          "name": "containerTitle"
+        },
+        {
+          "name": "citationKey"
+        },
+        {
+          "name": "citekey"
+        },
+        {
+          "name": "date"
+        },
+        {
+          "name": "shortTitle"
+        },
+        {
+          "name": "DOI"
+        },
+        {
+          "name": "url"
+        },
+        {
+          "name": "ISBN"
+        },
+        {
+          "name": "ISSN"
+        },
+        {
+          "name": "volume"
+        },
+        {
+          "name": "issue"
+        },
+        {
+          "name": "pages"
+        },
+        {
+          "name": "publisher"
+        },
+        {
+          "name": "place"
+        },
+        {
+          "name": "edition"
+        },
+        {
+          "name": "language"
+        },
+        {
+          "name": "extra"
+        },
+        {
+          "name": "backlink"
+        },
+        {
+          "name": "weblink"
+        },
+        {
+          "name": "librarylink"
+        },
+        {
+          "name": "authors"
+        },
+        {
+          "name": "authorsShort"
+        }
+      ]
+    },
+    "TemplateAnnotation": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "imgLink"
+        },
+        {
+          "name": "comment"
+        },
+        {
+          "name": "fileLink"
+        },
+        {
+          "name": "backlink"
+        },
+        {
+          "name": "parentItem"
+        },
+        {
+          "name": "parentAttachment"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "indexedKey"
+        },
+        {
+          "name": "libraryID"
+        },
+        {
+          "name": "type"
+        },
+        {
+          "name": "text"
+        },
+        {
+          "name": "commentHtml"
+        },
+        {
+          "name": "colorHex"
+        },
+        {
+          "name": "colorName"
+        },
+        {
+          "name": "pageLabel"
+        },
+        {
+          "name": "page"
+        },
+        {
+          "name": "authorName"
+        },
+        {
+          "name": "isExternal"
+        },
+        {
+          "name": "dateAdded"
+        },
+        {
+          "name": "dateModified"
+        },
+        {
+          "name": "tags"
+        }
+      ]
+    },
+    "TemplateParentItemData": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "notePath"
+        },
+        {
+          "name": "noteLink"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "groupID"
+        },
+        {
+          "name": "libraryID"
+        },
+        {
+          "name": "indexedKey"
+        },
+        {
+          "name": "itemType"
+        },
+        {
+          "name": "dateAdded"
+        },
+        {
+          "name": "dateModified"
+        },
+        {
+          "name": "creators"
+        },
+        {
+          "name": "primaryCreatorType"
+        },
+        {
+          "name": "tags"
+        },
+        {
+          "name": "title"
+        },
+        {
+          "name": "abstract"
+        },
+        {
+          "name": "containerTitle"
+        },
+        {
+          "name": "citationKey"
+        },
+        {
+          "name": "citekey"
+        },
+        {
+          "name": "date"
+        },
+        {
+          "name": "shortTitle"
+        },
+        {
+          "name": "DOI"
+        },
+        {
+          "name": "url"
+        },
+        {
+          "name": "ISBN"
+        },
+        {
+          "name": "ISSN"
+        },
+        {
+          "name": "volume"
+        },
+        {
+          "name": "issue"
+        },
+        {
+          "name": "pages"
+        },
+        {
+          "name": "publisher"
+        },
+        {
+          "name": "place"
+        },
+        {
+          "name": "edition"
+        },
+        {
+          "name": "language"
+        },
+        {
+          "name": "extra"
+        },
+        {
+          "name": "backlink"
+        },
+        {
+          "name": "weblink"
+        },
+        {
+          "name": "librarylink"
+        },
+        {
+          "name": "authors"
+        },
+        {
+          "name": "authorsShort"
+        }
+      ]
+    },
+    "TemplateCreator": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "family"
+        },
+        {
+          "name": "given"
+        },
+        {
+          "name": "literal"
+        },
+        {
+          "name": "role"
+        },
+        {
+          "name": "fullName"
+        }
+      ]
+    },
+    "TemplateTag": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "type"
+        }
+      ]
+    },
+    "ItemDateYMD": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "kind"
+        },
+        {
+          "name": "value"
+        },
+        {
+          "name": "year"
+        },
+        {
+          "name": "month"
+        },
+        {
+          "name": "day"
+        },
+        {
+          "name": "raw"
+        }
+      ]
+    },
+    "ItemDateYearMonth": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "kind"
+        },
+        {
+          "name": "value"
+        },
+        {
+          "name": "year"
+        },
+        {
+          "name": "month"
+        },
+        {
+          "name": "day"
+        },
+        {
+          "name": "raw"
+        }
+      ]
+    },
+    "ItemDateYear": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "kind"
+        },
+        {
+          "name": "value"
+        },
+        {
+          "name": "year"
+        },
+        {
+          "name": "month"
+        },
+        {
+          "name": "day"
+        },
+        {
+          "name": "raw"
+        }
+      ]
+    },
+    "ItemDateText": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "kind"
+        },
+        {
+          "name": "value"
+        },
+        {
+          "name": "text"
+        },
+        {
+          "name": "year"
+        },
+        {
+          "name": "month"
+        },
+        {
+          "name": "day"
+        },
+        {
+          "name": "raw"
+        }
+      ]
+    },
+    "ItemExtra": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "raw"
+        },
+        {
+          "name": "fields"
+        },
+        {
+          "name": "lines"
+        }
+      ]
+    },
+    "ExtraLine": {
+      "kind": "union",
+      "options": [
+        {
+          "kind": "object",
+          "members": [
+            {
+              "name": "raw"
+            },
+            {
+              "name": "key"
+            },
+            {
+              "name": "value"
+            }
+          ]
+        },
+        {
+          "kind": "object",
+          "members": [
+            {
+              "name": "raw"
+            },
+            {
+              "name": "key"
+            }
+          ]
+        }
+      ]
+    },
+    "TemplateAttachment": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "key"
+        },
+        {
+          "name": "indexedKey"
+        },
+        {
+          "name": "filename"
+        },
+        {
+          "name": "contentType"
+        },
+        {
+          "name": "linkMode"
+        },
+        {
+          "name": "backlink"
+        },
+        {
+          "name": "filePath"
+        },
+        {
+          "name": "fileLink"
+        }
+      ]
+    },
+    "ResolvedAnnotationTypeName": {
+      "kind": "union",
+      "options": [
+        {
+          "kind": "literal",
+          "value": "highlight"
+        },
+        {
+          "kind": "literal",
+          "value": "note"
+        },
+        {
+          "kind": "literal",
+          "value": "image"
+        },
+        {
+          "kind": "literal",
+          "value": "ink"
+        },
+        {
+          "kind": "literal",
+          "value": "underline"
+        },
+        {
+          "kind": "literal",
+          "value": "text"
+        },
+        {
+          "kind": "literal",
+          "value": "unknown"
+        }
+      ]
+    },
+    "TemplateRelatedItem": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "notePath"
+        },
+        {
+          "name": "noteLink"
+        },
+        {
+          "name": "collections"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "groupID"
+        },
+        {
+          "name": "libraryID"
+        },
+        {
+          "name": "indexedKey"
+        },
+        {
+          "name": "itemType"
+        },
+        {
+          "name": "dateAdded"
+        },
+        {
+          "name": "dateModified"
+        },
+        {
+          "name": "creators"
+        },
+        {
+          "name": "primaryCreatorType"
+        },
+        {
+          "name": "tags"
+        },
+        {
+          "name": "title"
+        },
+        {
+          "name": "abstract"
+        },
+        {
+          "name": "containerTitle"
+        },
+        {
+          "name": "citationKey"
+        },
+        {
+          "name": "citekey"
+        },
+        {
+          "name": "date"
+        },
+        {
+          "name": "shortTitle"
+        },
+        {
+          "name": "DOI"
+        },
+        {
+          "name": "url"
+        },
+        {
+          "name": "ISBN"
+        },
+        {
+          "name": "ISSN"
+        },
+        {
+          "name": "volume"
+        },
+        {
+          "name": "issue"
+        },
+        {
+          "name": "pages"
+        },
+        {
+          "name": "publisher"
+        },
+        {
+          "name": "place"
+        },
+        {
+          "name": "edition"
+        },
+        {
+          "name": "language"
+        },
+        {
+          "name": "extra"
+        },
+        {
+          "name": "backlink"
+        },
+        {
+          "name": "weblink"
+        },
+        {
+          "name": "librarylink"
+        },
+        {
+          "name": "authors"
+        },
+        {
+          "name": "authorsShort"
+        }
+      ]
+    },
+    "TemplateCollection": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "key"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "path"
+        }
+      ]
+    },
+    "TemplateNoteLink": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "key"
+        },
+        {
+          "name": "indexedKey"
+        },
+        {
+          "name": "title"
+        },
+        {
+          "name": "noteLink"
+        }
+      ]
+    },
+    "AnnotationTemplateContext": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "citation"
+        },
+        {
+          "name": "imgLink"
+        },
+        {
+          "name": "comment"
+        },
+        {
+          "name": "fileLink"
+        },
+        {
+          "name": "backlink"
+        },
+        {
+          "name": "parentItem"
+        },
+        {
+          "name": "parentAttachment"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "indexedKey"
+        },
+        {
+          "name": "libraryID"
+        },
+        {
+          "name": "type"
+        },
+        {
+          "name": "text"
+        },
+        {
+          "name": "commentHtml"
+        },
+        {
+          "name": "colorHex"
+        },
+        {
+          "name": "colorName"
+        },
+        {
+          "name": "pageLabel"
+        },
+        {
+          "name": "page"
+        },
+        {
+          "name": "authorName"
+        },
+        {
+          "name": "isExternal"
+        },
+        {
+          "name": "dateAdded"
+        },
+        {
+          "name": "dateModified"
+        },
+        {
+          "name": "tags"
+        }
+      ]
+    },
+    "TemplateFilenameItemData": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "notePath"
+        },
+        {
+          "name": "noteLink"
+        },
+        {
+          "name": "collections"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "groupID"
+        },
+        {
+          "name": "libraryID"
+        },
+        {
+          "name": "indexedKey"
+        },
+        {
+          "name": "itemType"
+        },
+        {
+          "name": "dateAdded"
+        },
+        {
+          "name": "dateModified"
+        },
+        {
+          "name": "creators"
+        },
+        {
+          "name": "primaryCreatorType"
+        },
+        {
+          "name": "tags"
+        },
+        {
+          "name": "title"
+        },
+        {
+          "name": "abstract"
+        },
+        {
+          "name": "containerTitle"
+        },
+        {
+          "name": "citationKey"
+        },
+        {
+          "name": "citekey"
+        },
+        {
+          "name": "date"
+        },
+        {
+          "name": "shortTitle"
+        },
+        {
+          "name": "DOI"
+        },
+        {
+          "name": "url"
+        },
+        {
+          "name": "ISBN"
+        },
+        {
+          "name": "ISSN"
+        },
+        {
+          "name": "volume"
+        },
+        {
+          "name": "issue"
+        },
+        {
+          "name": "pages"
+        },
+        {
+          "name": "publisher"
+        },
+        {
+          "name": "place"
+        },
+        {
+          "name": "edition"
+        },
+        {
+          "name": "language"
+        },
+        {
+          "name": "extra"
+        },
+        {
+          "name": "authors"
+        },
+        {
+          "name": "authorsShort"
+        }
+      ]
+    },
+    "CitationTemplateData": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "variant"
+        },
+        {
+          "name": "items"
+        },
+        {
+          "name": "citations"
+        }
+      ]
+    },
+    "CitationVariant": {
+      "kind": "union",
+      "options": [
+        {
+          "kind": "literal",
+          "value": "main"
+        },
+        {
+          "kind": "literal",
+          "value": "alt"
+        }
+      ]
+    },
+    "TemplateCiteItemData": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "itemType"
+        },
+        {
+          "name": "creators"
+        },
+        {
+          "name": "primaryCreatorType"
+        },
+        {
+          "name": "title"
+        },
+        {
+          "name": "abstract"
+        },
+        {
+          "name": "containerTitle"
+        },
+        {
+          "name": "citationKey"
+        },
+        {
+          "name": "citekey"
+        },
+        {
+          "name": "date"
+        },
+        {
+          "name": "shortTitle"
+        },
+        {
+          "name": "DOI"
+        },
+        {
+          "name": "url"
+        },
+        {
+          "name": "ISBN"
+        },
+        {
+          "name": "ISSN"
+        },
+        {
+          "name": "volume"
+        },
+        {
+          "name": "issue"
+        },
+        {
+          "name": "pages"
+        },
+        {
+          "name": "publisher"
+        },
+        {
+          "name": "place"
+        },
+        {
+          "name": "edition"
+        },
+        {
+          "name": "language"
+        },
+        {
+          "name": "extra"
+        }
+      ]
+    },
+    "CitationTemplateItem": {
+      "kind": "object",
+      "members": [
+        {
+          "name": "item"
+        },
+        {
+          "name": "locator"
+        },
+        {
+          "name": "label"
+        },
+        {
+          "name": "labelShort"
+        },
+        {
+          "name": "suppressAuthor"
+        },
+        {
+          "name": "prefix"
+        },
+        {
+          "name": "suffix"
+        }
+      ]
+    }
+  },
+  "itemTypes": {
+    "artwork": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "artworkSize",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "eventPlace",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "rights",
+      "shortTitle",
+      "title",
+      "url"
+    ],
+    "audioRecording": [
+      "DOI",
+      "ISBN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "numberOfVolumes",
+      "place",
+      "publisher",
+      "rights",
+      "runningTime",
+      "seriesTitle",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "bill": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "authority",
+      "citationKey",
+      "citekey",
+      "code",
+      "date",
+      "extra",
+      "history",
+      "language",
+      "number",
+      "pages",
+      "rights",
+      "section",
+      "session",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "blogPost": [
+      "DOI",
+      "ISSN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "extra",
+      "language",
+      "publicationTitle",
+      "rights",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "book": [
+      "DOI",
+      "ISBN",
+      "ISSN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "edition",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "numPages",
+      "numberOfVolumes",
+      "originalDate",
+      "originalPlace",
+      "originalPublisher",
+      "place",
+      "publisher",
+      "rights",
+      "series",
+      "seriesNumber",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "bookSection": [
+      "DOI",
+      "ISBN",
+      "ISSN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "edition",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "numberOfVolumes",
+      "originalDate",
+      "originalPlace",
+      "originalPublisher",
+      "pages",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "series",
+      "seriesNumber",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "case": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "authority",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "history",
+      "language",
+      "number",
+      "pages",
+      "reporter",
+      "rights",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "computerProgram": [
+      "DOI",
+      "ISBN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "libraryCatalog",
+      "place",
+      "programmingLanguage",
+      "publisher",
+      "rights",
+      "seriesTitle",
+      "shortTitle",
+      "system",
+      "title",
+      "url",
+      "versionNumber"
+    ],
+    "conferencePaper": [
+      "DOI",
+      "ISBN",
+      "ISSN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "conferenceName",
+      "containerTitle",
+      "date",
+      "eventPlace",
+      "extra",
+      "issue",
+      "language",
+      "libraryCatalog",
+      "numberOfVolumes",
+      "pages",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "series",
+      "seriesNumber",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "dataset": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "number",
+      "place",
+      "publisher",
+      "rights",
+      "shortTitle",
+      "title",
+      "type",
+      "url",
+      "versionNumber"
+    ],
+    "dictionaryEntry": [
+      "DOI",
+      "ISBN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "edition",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "numberOfVolumes",
+      "pages",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "series",
+      "seriesNumber",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "document": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "place",
+      "publisher",
+      "rights",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "email": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "rights",
+      "shortTitle",
+      "title",
+      "url"
+    ],
+    "encyclopediaArticle": [
+      "DOI",
+      "ISBN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "edition",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "numberOfVolumes",
+      "pages",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "series",
+      "seriesNumber",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "film": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "place",
+      "publisher",
+      "rights",
+      "runningTime",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "forumPost": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "extra",
+      "language",
+      "publicationTitle",
+      "rights",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "hearing": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "authority",
+      "citationKey",
+      "citekey",
+      "committee",
+      "date",
+      "extra",
+      "history",
+      "language",
+      "number",
+      "numberOfVolumes",
+      "pages",
+      "place",
+      "publisher",
+      "rights",
+      "session",
+      "shortTitle",
+      "title",
+      "url"
+    ],
+    "instantMessage": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "rights",
+      "shortTitle",
+      "title",
+      "url"
+    ],
+    "interview": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "place",
+      "publisher",
+      "rights",
+      "shortTitle",
+      "title",
+      "url"
+    ],
+    "journalArticle": [
+      "DOI",
+      "ISSN",
+      "PMCID",
+      "PMID",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "extra",
+      "issue",
+      "journalAbbreviation",
+      "language",
+      "libraryCatalog",
+      "pages",
+      "partNumber",
+      "partTitle",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "section",
+      "series",
+      "seriesText",
+      "seriesTitle",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "letter": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "eventPlace",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "rights",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "magazineArticle": [
+      "DOI",
+      "ISSN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "extra",
+      "issue",
+      "language",
+      "libraryCatalog",
+      "pages",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "manuscript": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "numPages",
+      "number",
+      "place",
+      "publisher",
+      "rights",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "map": [
+      "DOI",
+      "ISBN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "edition",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "place",
+      "publisher",
+      "rights",
+      "scale",
+      "seriesTitle",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "newspaperArticle": [
+      "DOI",
+      "ISSN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "edition",
+      "extra",
+      "issue",
+      "language",
+      "libraryCatalog",
+      "pages",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "section",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "patent": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "applicationNumber",
+      "assignee",
+      "authority",
+      "citationKey",
+      "citekey",
+      "country",
+      "date",
+      "extra",
+      "filingDate",
+      "language",
+      "number",
+      "originalDate",
+      "pages",
+      "place",
+      "priorityNumbers",
+      "references",
+      "rights",
+      "shortTitle",
+      "status",
+      "title",
+      "url"
+    ],
+    "podcast": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "medium",
+      "number",
+      "place",
+      "publisher",
+      "rights",
+      "runningTime",
+      "seriesTitle",
+      "shortTitle",
+      "title",
+      "url"
+    ],
+    "preprint": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "number",
+      "place",
+      "publisher",
+      "rights",
+      "series",
+      "seriesNumber",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "presentation": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "extra",
+      "language",
+      "meetingName",
+      "place",
+      "publicationTitle",
+      "rights",
+      "series",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "radioBroadcast": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "number",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "runningTime",
+      "shortTitle",
+      "title",
+      "url"
+    ],
+    "report": [
+      "DOI",
+      "ISBN",
+      "ISSN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "number",
+      "pages",
+      "place",
+      "publisher",
+      "rights",
+      "seriesNumber",
+      "seriesTitle",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "standard": [
+      "DOI",
+      "ISBN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "authority",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "committee",
+      "date",
+      "edition",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "numPages",
+      "number",
+      "partNumber",
+      "partTitle",
+      "place",
+      "publisher",
+      "rights",
+      "shortTitle",
+      "status",
+      "title",
+      "type",
+      "url",
+      "versionNumber"
+    ],
+    "statute": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "citationKey",
+      "citekey",
+      "code",
+      "codeNumber",
+      "date",
+      "extra",
+      "history",
+      "language",
+      "number",
+      "pages",
+      "rights",
+      "section",
+      "session",
+      "shortTitle",
+      "title",
+      "url"
+    ],
+    "thesis": [
+      "DOI",
+      "ISBN",
+      "ISSN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "numPages",
+      "place",
+      "publisher",
+      "rights",
+      "series",
+      "seriesNumber",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ],
+    "tvBroadcast": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "number",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "runningTime",
+      "shortTitle",
+      "title",
+      "url"
+    ],
+    "videoRecording": [
+      "DOI",
+      "ISBN",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "archive",
+      "archiveLocation",
+      "callNumber",
+      "citationKey",
+      "citekey",
+      "date",
+      "extra",
+      "language",
+      "libraryCatalog",
+      "medium",
+      "numberOfVolumes",
+      "place",
+      "publisher",
+      "rights",
+      "runningTime",
+      "seriesTitle",
+      "shortTitle",
+      "title",
+      "url",
+      "volume"
+    ],
+    "webpage": [
+      "DOI",
+      "abstract",
+      "abstractNote",
+      "accessDate",
+      "citationKey",
+      "citekey",
+      "containerTitle",
+      "date",
+      "extra",
+      "language",
+      "place",
+      "publicationTitle",
+      "publisher",
+      "rights",
+      "shortTitle",
+      "title",
+      "type",
+      "url"
+    ]
+  }
+}

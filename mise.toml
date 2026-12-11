@@ -43,7 +43,7 @@ description = "Measure the start-up of the production bundles on the host Obsidi
 run = "pnpm --filter @zotlit/e2e measure:startup --check"
 
 [tasks.promote]
-description = "Open the promotion PR from next to stable, after a check that each stable commit is on next; --dry-run pushes nothing"
+description = "Open the promotion PRs from next to stable in zotlit-repo and zotlit-site, after a check that each stable commit is on next; --dry-run pushes nothing"
 run = "pnpm promote"
 
 [tasks."e2e:repeat"]

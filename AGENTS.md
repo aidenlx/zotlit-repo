@@ -8,7 +8,7 @@ ZotLit integrates Obsidian and Zotero. Start in the workspace that owns the beha
 - **Shared plugin code.** `plugin-shell` owns composition and lifecycle. `plugin-services` owns shared platform services. Put lower-level code in `plugin-kernel`, `obsidian-kit`, or `obsidian-desktop` according to the host capabilities it needs.
 - **Reader and resources.** `apps/reader` opens vault PDFs independently. ZotLit integrates through `packages/reader-api`. `apps/resources` builds the Resource Pack that hosts read through `packages/resource-pack`.
 - **Data.** `packages/db` owns SQL, including Item Query statements. `item-query` consumes it. `zotero-reads` connects the renderer and the database worker. `web-library` syncs the Web Library Replica from the Zotero Web API. `zotero-compat` reproduces the values that the Zotero client computes from a record. `cloud-contract` holds the vendored api contract of ZotLit Cloud, and `cloud-testing` starts a local stand-in of ZotLit Cloud for tests. `search-tokenizer` builds the full-text tokenizer of citation search into a native SQLite library and the SQLite Engine. Engine code must also run in a mobile Web Worker. See the [database guide](packages/db/AGENTS.md) for the Node adapter.
-- **Companion and docs.** `apps/zotero` owns the Zotero plugin, `packages/protocol` the wire format, and `apps/docs` the public site. For domain terms and their owners, use the [glossary map](GLOSSARY-MAP.md).
+- **Companion and docs.** `apps/zotero` owns the Zotero plugin and `packages/protocol` the wire format. The public site lives in the private repo `aidenlx/zotlit-site` (ZotLit Home ADR 0011). For domain terms and their owners, use the [glossary map](GLOSSARY-MAP.md).
 - **Tooling.** `packages/scripts` owns the Fixture, verification, and release tools. `packages/e2e` owns the desktop and paired journeys.
 
 ## Bootstrap & toolchain
@@ -37,7 +37,7 @@ ZotLit's primary users are non-technical academics: assume research expertise an
 
 ## User-facing content
 
-Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, the message format and generated language facades. Public docs live in `apps/docs/content/` and the Workbench CLI guide in `packages/template-workbench/src/desktop/cli/guide.ts`. For brand assets, follow [the brand specification](docs/brand.md).
+Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, the message format and generated language facades. Public docs live in zotlit-site, and the Workbench CLI guide in `packages/template-workbench/src/desktop/cli/guide.ts`. For brand assets, follow [the brand specification](docs/brand.md).
 
 ## Working files
 
@@ -49,9 +49,11 @@ Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree 
 
 ## Branches and pull requests
 
-`next` is the default branch: a push to it deploys beta.zotlit.com when the docs change, and `release.yml` publishes each app version on it that is not yet released, after the maintainer approves the run in the GitHub environment `release`. `stable` started at the tag `site-22` and holds the site that zotlit.com serves: a push to it deploys zotlit.com when the docs change. After the first promotion of `next` into `stable`, `release.yml` also publishes each app version on `stable` that is not yet released; before it, `stable` holds the `release.yml` of `site-22`, which runs on a push to `main` only. After that promotion, a push to `stable` also runs `forward-port.yml`, which opens an issue that lists the new commits of `stable`; port or answer each one as [Forward-port stable to next](CONTRIBUTING.md#forward-port-stable-to-next) tells. The plan or kickoff names the base of each pull request. Squash-merge; only a promotion of `next` into `stable` uses a merge commit. With base `next`, run pstack's Autopilot-full playbook; a Release PR merges the same way. With base `stable`, run Autopilot-stack: the maintainer approves and merges.
+`next` is the default branch: a push to it that changes a file the site reads rebuilds beta.zotlit.com from zotlit-site (`site-build.yml`), and `release.yml` publishes each app version on it that is not yet released, after the maintainer approves the run in the GitHub environment `release`. `stable` started at the tag `site-22` and is the live line. After the first promotion of `next` into `stable`, `release.yml` also publishes each app version on `stable` that is not yet released; before it, `stable` holds the `release.yml` of `site-22`, which runs on a push to `main` only. After that promotion, a push to `stable` also runs `forward-port.yml`, which opens an issue that lists the new commits of `stable`; port or answer each one as [Forward-port stable to next](CONTRIBUTING.md#forward-port-stable-to-next) tells. The plan or kickoff names the base of each pull request. Squash-merge; only a promotion of `next` into `stable` uses a merge commit. With base `next`, run pstack's Autopilot-full playbook; a Release PR merges the same way. With base `stable`, run Autopilot-stack: the maintainer approves and merges.
 
 A PR that changes an interaction has a section "试用", written by the owner: what is new, where to find it, how to try it, and what to expect. The maintainer tries it after the merge; the merge does not wait.
+
+The `site` check compares a product PR with the site in `zotlit-site`. A `zotlit-site` branch with the same name as the PR branch is the pair of the PR. When the PR changes an interface file and the site needs no change, write the reason in a section "网站" of the PR description. A push to the pair does not start the check. Run the check again after the Preview build of the pair. [The site check](CONTRIBUTING.md#the-site-check) lists the three failures.
 
 A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy. Agents run no deploy command.
 

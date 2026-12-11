@@ -64,14 +64,14 @@ Keep every working file under `.scratch/<page-slug>/` of the docs site workspace
    Run one at a time; parallel runs have stalled. `< /dev/null` is required.
 
 6. **Check the draft against the fact sheet:** every label exact, every step present once, nothing added that the fact sheet does not hold, lengths within the brief. Fix a wrong fact by correcting the fact sheet and running again, or by the smallest edit to the wrong words. Leave Gemini's wording alone otherwise.
-7. **Build the page** from the checked draft (this step covers `/docs` pages; a lesson follows "Learn" in `apps/docs/DESIGN.md`):
+7. **Build the page** from the checked draft (this step covers `/docs` pages; a lesson follows "Learn" in `zotlit-site/DESIGN.md`):
    - The draft's `Title` is the frontmatter `searchTitle`, its `Sidebar label` is `title`, and its `Description` is `description`.
-   - Render every ZotLit label through the typed label components, as [`apps/docs/policies/ui-labels.md`](../../../apps/docs/policies/ui-labels.md) says.
-   - Give every heading that is a deep-link target a stable `[#slug]` anchor, and place images, as "Content and writing docs" in `apps/docs/AGENTS.md` says.
+   - Render every ZotLit label through the typed label components, as `zotlit-site/policies/ui-labels.md` says.
+   - Give every heading that is a deep-link target a stable `[#slug]` anchor, and place images, as "Content and writing docs" in `zotlit-site/AGENTS.md` says.
    - Turn each figure request into the view it asks for (see "Show first").
    - Use the components the neighbouring pages import: `Steps`/`Step`, `Callout`, `Cards`/`Card`, `UiLabel`, `Command`, `SettingsPath`.
 8. **Report** the paths of the fact sheet, the brief and the draft.
 
 ## Show first
 
-A view explains before a paragraph does: a recording, a replica, a map, a before/after pair or a small table. The rules for each surface are "Illustration" in [`apps/docs/DESIGN.md`](../../../apps/docs/DESIGN.md): a lesson step shows the walk's recording with the still as its poster; the landing shows web replicas built from the real app's assets. Captions, check lines and table text stay HTML beside the picture.
+A view explains before a paragraph does: a recording, a replica, a map, a before/after pair or a small table. The rules for each surface are "Illustration" in `zotlit-site/DESIGN.md`: a lesson step shows the walk's recording with the still as its poster; the landing shows web replicas built from the real app's assets. Captions, check lines and table text stay HTML beside the picture.

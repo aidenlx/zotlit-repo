@@ -28,9 +28,9 @@ A docs image is a **composition**: one or more captures, each a layer framed as 
 
    A single capture becomes one centred window. For any other arrangement, write a layout file in `.scratch/` — layers with position, scale, crop, and chrome options. `compose.mjs --help` prints the layout shape.
 
-5. **Place** the `.webp` and reference it as the **Images** rules in [the docs site guide](../../../apps/docs/AGENTS.md) → Content and writing docs say, with alt text that says what the reader sees.
+5. **Place** the `.webp` in the site checkout `zotlit-site` (`ZOTLIT_SITE_DIR`, else the zotlit-site worktree of the same branch beside this checkout, else `zotlit-site` beside it), and reference it as the **Images** rules in the site guide `zotlit-site/AGENTS.md` → Content and writing docs say, with alt text that says what the reader sees.
 
-6. **Verify.** Look at the final image at full size, then run `pnpm exec turbo run build --filter=@zotlit/docs`. Done when the image shows the planned message and the build passes.
+6. **Verify.** Look at the final image at full size, then run `pnpm build` in `zotlit-site`. Done when the image shows the planned message and the build passes.
 
 ## Wallpaper
 

@@ -8,7 +8,6 @@ import type {
   ReleaseBase,
 } from "#release/prepare";
 import * as p from "@clack/prompts";
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { prerelease } from "semver";
@@ -29,7 +28,6 @@ import {
 } from "#release/bump";
 import { PRODUCTS, releaseLine, releaseTag } from "#release/lines";
 import {
-  changelogText,
   changeSubjects,
   isReleaseBase,
   nightlyLine,
@@ -38,7 +36,9 @@ import {
   RELEASE_BASES,
   releasePrBody,
 } from "#release/prepare";
+import { siteChangelog } from "#release/site-changelog";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
+import { siteCheckout } from "#site-checkout";
 
 const flags = parseReleaseArgs(process.argv.slice(2));
 if (flags.help) {
@@ -138,6 +138,7 @@ const conflict = lineConflict({
   resources: bumps.find((b) => b.app.name === "resources")?.next,
 });
 if (conflict !== null) fail(conflict);
+const changelog = await readChangelog();
 
 await completeRelease();
 
@@ -272,29 +273,27 @@ async function releaseBody(): Promise<string> {
   return releasePrBody({
     base: releaseBranch,
     bumps: planned,
-    changelog: await changelogEntry(),
+    changelog,
     commits,
     evidence: await nightlyEvidence(),
   });
 }
 
-async function changelogEntry(): Promise<ChangelogEntry> {
+async function readChangelog(): Promise<ChangelogEntry> {
   const zotlit = bumps.find((b) => b.app.name === "obsidian");
   if (zotlit === undefined) return { kind: "no-zotlit" };
-  const path = join(
-    workspaceRoot,
-    "apps/docs/content/changelog",
-    `${zotlit.next}.mdx`,
-  );
-  if (!existsSync(path)) return { kind: "missing", version: zotlit.next };
-  const messages = JSON.parse(
-    await readFile(join(workspaceRoot, "messages/en.json"), "utf-8"),
-  ) as Messages;
-  return {
-    kind: "entry",
-    version: zotlit.next,
-    text: changelogText(await readFile(path, "utf-8"), messages),
-  };
+  try {
+    return await siteChangelog({
+      siteDir: siteCheckout(workspaceRoot, releaseBranch),
+      branch: releaseBranch,
+      version: zotlit.next,
+      productMessages: JSON.parse(
+        await readFile(join(workspaceRoot, "messages/en.json"), "utf-8"),
+      ) as Messages,
+    });
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
 }
 
 async function nightlyEvidence(): Promise<string[]> {

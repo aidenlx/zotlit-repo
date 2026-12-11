@@ -1,0 +1,41 @@
+# Scope of the sync schedule models
+
+## Bounds
+
+The checks are exhaustive only inside these bounds:
+
+- **SyncSchedule:** one step of time is 5 minutes. `failures` stops at `MaxFail`, which the model computes from `RECOVERY_DELAY` and `LONGEST_RECOVERY_DELAY`: 5, the first count where `recoveryDelay` reaches 60 minutes. The recovery fiber compares the count with a flag (`failuresMoved`), not with the number, so the stop hides no change of the count: the model shows the rearm defect at 60-minute waits too. The configs of HourBound let the stream report at most 2 changes inside the 60 minutes that they count (`MaxCh`), and leave out Sync now (`Users = FALSE`). Outside those 60 minutes the stream can report any number of changes.
+- **LibraryStream:** one step of time is 10 seconds. `failures` stops at `MaxFail`, which the model computes from `FIRST_RETRY` and `LONGEST_RETRY`: 7, the first count where `delayAfter` reaches 10 minutes. The window of ConnectBound and ResyncBound opens at a connection or at a changed that the session emits: the 60 minutes with the most of them start at one.
+
+## What the steps hide
+
+- **5-minute steps.** Each timer of `schedule.ts` is a multiple of 5 minutes, so the model keeps each wait exact. The steps between two Ticks happen at the same moment, in each order, so the model loses the spacing of events that are less than 5 minutes apart.
+- **The times of the stream in SyncSchedule.** The stream of SyncSchedule can connect again at once after a close. Its count of changes is free there; LibraryStream bounds it.
+- **The length of a sync.** A sync ends at the moment it starts or any number of steps later, as a success or a failure. A real sync takes seconds to minutes.
+- **Same-moment races.** A fiber that wakes at a step (a timer, the loop, the recovery fiber) acts before an outside event of the same moment: a sync that ends, the user, the stream. In the runtime, a sync that ends in the same millisecond as a timer can come first.
+- **The retry of the server.** LibraryStream takes 10 s as the `retry` of `connected`, the `retryTime` of zotero-stream-server and the same as `FIRST_RETRY`. A server that sends a smaller retry makes more connections than ConnectBound.
+
+## What the models assume
+
+- **The user.** `activity.ts` is a free on and off: the user can go away and come back at each step. The models do not check `IDLE_AFTER`.
+- **The outcome of a sync** is free: the Zotero Web API can refuse, fail or succeed at each sync.
+- **4403.** The Zotero stream server sends 4403 only in its key check, before `subscriptionsCreated`. LibraryStream-obs-refuse-after-subscribe shows what another server could cause.
+- **A good sync** comes at any moment in LibraryStream: the model does not tie it to SyncSchedule.
+
+## What the models leave out
+
+- Sync now while a sync runs. `syncNow` then joins `runs.current` and starts no sync. When no sync runs at `syncStep` and one begins before its `enqueue` runs, `runs.begin` returns that same run. So this branch starts no sync that a rule counts.
+- The joins that the models do not reach. SyncSchedule reaches the join defect only through Sync now. In the code, `syncStep(true)` also joins a sync that a key change or a change of the settings began (`configureNow`, `firstSync`).
+- The proposed fixes. SyncSchedule-defect-join-fixed keeps `due` through the join, so the outcome of the joined sync counts in `failures`; a fix in `syncStep` that begins its own sync after the join counts only its own sync.
+
+- A key change: `libraryStream` starts a new session (`Stream.switchMap`) with `failures = 0` and a connection at once, also while the user is not active. `selectKeySecret`, `followKey`, `reconfigure` and `firstSync` start a sync on a change of the key, the settings or the Resource Pack. Each is the user's own action or a settings change, and each can repeat with no bound.
+- `changesNothing` and `committed`: a `topicUpdated` at the committed version makes no sync. The models let each real change make a sync.
+- The stop of a sync (`stopSync`), the Worker that stops (`halt`), a supersede on a key change (`runs.supersede`).
+- A `syncStep` that starts no Worker request (`!facade`, `unavailable`): the models count it as a sync.
+- The requests inside one sync: a sync is one start. `request-budget.ts` and `pnpm check:requests` measure the requests of each sync against the fake API.
+
+## What no rule sees
+
+- **Fewer requests.** A wait that is too long, or a sync or a connection that does not come, breaks no rule: the rules guard against more requests, not fewer. ChangeServed is the one rule about a sync that must come, and it reads `due`: a change that keeps `due` but holds the loop with a new guard passes it.
+- **`activity.ts`.** The promises of the user away read `active`, the output of `activity.ts`. The models keep it free, so a change of `IDLE_AFTER` or of the events that count as activity breaks no rule.
+- **The lists of a VIEW.** The runner refuses a rule in `RulesViewRules` or `BoundViewRules` that reads a variable that the view leaves out. It reads the names in the text of the rule and of each operator that the rule calls, at any depth. It does not parse TLA+: it reads only operators defined at the start of a line (`Name ==`, `Name(a) ==`) and the variables of one `VARIABLES` line. It does not see a read through these forms, and it accepts an unsound list through each: a function definition (`F[i \in S] == …`), a `LOCAL` definition, an infix operator definition (`a ++ b == …`), a definition that is indented, a second `VARIABLE` or `VARIABLES` line, and a string that holds `(*`. A parameter or a `LET` name that is the same as a variable counts as a read, and it does not read a module that the model extends. Keep each definition that a listed rule reads as a plain operator at the start of a line, with one `VARIABLES` line. A model that needs another form must check its view lists by hand.

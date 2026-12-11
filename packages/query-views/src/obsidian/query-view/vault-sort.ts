@@ -16,6 +16,7 @@ import {
 } from "@zotlit/item-query";
 import type { ProjectionJson } from "@zotlit/item-query";
 
+import { datasetSpec } from "./datasets.ts";
 import type { PropertyOption } from "./properties.ts";
 import { sortOptions } from "./properties.ts";
 import { propertyIcon } from "./property-icon.ts";
@@ -124,7 +125,7 @@ export function vaultSortOptions(
     typeOf: (name: string) => VaultPropertyType;
   },
 ): PropertyOption[] {
-  if (dataset !== "items") return [];
+  if (!datasetSpec(dataset).literatureNotes) return [];
   return names.map((name) => {
     const path = vaultProperty(name);
     const type = typeOf(name);

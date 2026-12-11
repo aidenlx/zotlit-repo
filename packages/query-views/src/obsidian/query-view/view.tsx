@@ -77,7 +77,11 @@ import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
 import { DelayedAction } from "./delayed-action.ts";
 import { FilterButton } from "./filter-popover.tsx";
 import { GroupEditor } from "./group-control.tsx";
-import { annotationsLayoutOptions, layoutOf } from "./layouts.ts";
+import {
+  ANNOTATIONS_LAYOUT,
+  annotationsLayoutOptions,
+  layoutOf,
+} from "./layouts.ts";
 import { ListLayout } from "./list-layout.tsx";
 import {
   defaultsOf,
@@ -273,7 +277,7 @@ export function layoutProblems(view: QueryFileView): string[] {
   if (!layout) problems.push(m.query_view_problem_layout({ type: view.type }));
   else if (!layout.datasets.includes(view.from ?? "annotations"))
     problems.push(
-      layout.type === "annotations"
+      layout === ANNOTATIONS_LAYOUT
         ? m.query_view_problem_dataset()
         : m.query_view_problem_layout_dataset({
             layout: layout.name(),
@@ -1117,7 +1121,7 @@ function ReadOnlyNote({ view }: { view: QueryView }) {
 }
 
 function drawsCards(view: QueryFileView): boolean {
-  return layoutOf(view)?.type === "annotations";
+  return layoutOf(view) === ANNOTATIONS_LAYOUT;
 }
 
 function ranked<Row extends { indexedKey: string }>(

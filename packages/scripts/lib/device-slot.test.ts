@@ -11,10 +11,12 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import {
   acquireDesktopSlot,
   DesktopSlotBlockedError,
+  readDesktopSlotStatus,
   SLOT_HOST,
 } from "./desktop-slot.ts";
 import type { Device, DeviceHost } from "./device-slot.ts";
 import {
+  acquireDeviceSlot,
   describeDevices,
   DEVICE_DIR_ENV,
   DEVICE_SLOT_ENV,
@@ -23,12 +25,16 @@ import {
   findDevice,
   readDevices,
   readDeviceStatus,
+  reattachIphones,
   repairAdb,
+  repairIphones,
 } from "./device-slot.ts";
 
 const PIXEL = "PIXEL0SERIAL00";
 const IPHONE = "00001111-0000AAAABBBBCCCC";
 const EMULATOR = "emulator-5554";
+const PIXEL_PORT = 34668544;
+const IPHONE_PORT = 34865152;
 
 const IOREG = `+-o USB2.0 Hub@02100000  <class IOUSBHostDevice, id 0x10015921d, registered>
       "USB Serial Number" = "0000000000000000"
@@ -38,10 +44,16 @@ const IOREG = `+-o USB2.0 Hub@02100000  <class IOUSBHostDevice, id 0x10015921d, 
       "USB Serial Number" = "${PIXEL}"
       "USB Product Name" = "Pixel 7a"
       "idVendor" = 6353
+      "locationID" = ${PIXEL_PORT}
 +-o iPhone@02140000  <class IOUSBHostDevice, id 0x10015924e, registered>
       "USB Serial Number" = "000011110000AAAABBBBCCCC"
       "USB Product Name" = "iPhone"
       "idVendor" = 1452
+      "locationID" = ${IPHONE_PORT}
+`;
+
+const USBMUXD_LOG = `Timestamp               Ty Process[PID:TID]
+2026-12-12 01:11:57.569 I  usbmuxd[68574:292461d] [com.apple.usbmux:daemon] MuxReceivedUSBData device disconnected: 1-${IPHONE}@0x2140000
 `;
 
 const muxEntry = (serial: string, connection: string) =>
@@ -64,6 +76,7 @@ function fakeMac({
   afterRestart = adb,
   rediscoveryMs = 0,
   locked = false,
+  afterReplug = mux,
 }: {
   adb?: Record<string, string>;
   mux?: string;
@@ -71,13 +84,20 @@ function fakeMac({
   afterRestart?: Record<string, string>;
   rediscoveryMs?: number;
   locked?: boolean;
+  afterReplug?: string;
 } = {}): FakeMac {
   let listed = adb;
+  let muxed = mux;
   let sinceRestart = 0;
   const mac: FakeMac = {
     calls: [],
     forwards: [...forwards],
-    usbmux: () => Promise.resolve(mux),
+    usbmux: () => Promise.resolve(muxed),
+    reenumerate: (location) => {
+      mac.calls.push(`reenumerate ${location}`);
+      muxed = afterReplug;
+      return Promise.resolve();
+    },
     sleep: (ms) => {
       sinceRestart += ms;
       if (mac.calls.includes("start-server") && sinceRestart >= rediscoveryMs)
@@ -86,6 +106,7 @@ function fakeMac({
     },
     run: (command, args) => {
       if (command === "ioreg") return Promise.resolve(IOREG);
+      if (command === "/usr/bin/log") return Promise.resolve(USBMUXD_LOG);
       const call = args.join(" ");
       mac.calls.push(call);
       if (call === "devices -l") {
@@ -164,12 +185,14 @@ describe("the devices of the Mac", () => {
         platform: "android",
         name: "Pixel 7a",
         link: "device",
+        location: PIXEL_PORT,
       },
       {
         serial: IPHONE,
         platform: "ios",
         name: "iPhone",
         link: "device",
+        location: IPHONE_PORT,
       },
       {
         serial: EMULATOR,
@@ -213,16 +236,16 @@ describe("the devices of the Mac", () => {
       why: "adb reports it as offline",
     },
     {
-      name: "usbmuxd lost the phone",
+      name: "usbmuxd dropped the iPhone on the cable",
       query: "iphone",
       mac: {},
-      why: "usbmuxd does not list the phone",
+      why: "its USB device is on the Mac, but usbmuxd dropped its link. Run pnpm device-slot repair",
     },
     {
       name: "usbmuxd sees the iPhone on Wi-Fi only",
       query: "iphone",
       mac: { mux: muxEntry(IPHONE, "Network") },
-      why: "usbmuxd does not list the phone",
+      why: "usbmuxd dropped its link",
     },
     {
       name: "no cable is in",
@@ -265,6 +288,16 @@ describe("the status", () => {
     expect(emulatorUse).toBe("  Free.");
   });
 
+  it("gives the time at which usbmuxd dropped the iPhone", async () => {
+    const status = await readDeviceStatus({
+      dir: await tempDir(),
+      host: fakeMac(),
+    });
+    expect(describeDevices(status, SLOT_HOST.now())).toContain(
+      `iPhone (${IPHONE}): NOT REACHABLE: its USB device is on the Mac, but usbmuxd dropped its link at 2026-12-12 01:11:57 (Mac time).`,
+    );
+  });
+
   it("reads a phone whose screen is off and shows no app in front", async () => {
     const status = await readDeviceStatus({
       dir: await tempDir(),
@@ -285,7 +318,122 @@ describe("the status", () => {
   });
 });
 
+describe("the iPhone that usbmuxd dropped", () => {
+  it("comes back when its USB device is re-enumerated", async () => {
+    const mac = fakeMac({ afterReplug: muxEntry(IPHONE, "USB") });
+    const devices = await reattachIphones(await readDevices(mac), mac);
+    expect(findDevice(devices, "iphone").link).toBe("device");
+    expect(mac.calls).toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  it("stays out of reach when usbmuxd does not take it back", async () => {
+    const mac = fakeMac();
+    const devices = await reattachIphones(await readDevices(mac), mac);
+    expect(refusal(() => findDevice(devices, "iphone")).message).toContain(
+      "usbmuxd dropped its link",
+    );
+  });
+
+  it("is left alone while usbmuxd lists it", async () => {
+    const mac = fakeMac({ mux: muxEntry(IPHONE, "USB") });
+    await reattachIphones(await readDevices(mac), mac);
+    expect(mac.calls).not.toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  const REATTACHED = muxEntry(IPHONE, "USB");
+  const run = (env: Record<string, string> = {}) =>
+    ({
+      manual: true,
+      insideOwnHold: true,
+      command: "the reader check",
+      signals: false,
+      host: { ...SLOT_HOST, env },
+    }) as const;
+
+  it("is left alone by a run for the Pixel", async () => {
+    const serial = process.env.ANDROID_SERIAL;
+    onTestFinished(() => {
+      if (serial === undefined) delete process.env.ANDROID_SERIAL;
+      else process.env.ANDROID_SERIAL = serial;
+    });
+    const mac = fakeMac({
+      adb: { [PIXEL]: "device" },
+      afterReplug: REATTACHED,
+    });
+    using _slot = await acquireDeviceSlot("pixel", run(), {
+      host: mac,
+      dir: await tempDir(),
+    });
+    expect(mac.calls).not.toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  it("is re-enumerated by a waiter only once the waiter holds it", async () => {
+    const dir = await tempDir();
+    const held = await hold(dir, IPHONE, "iPhone");
+    const mac = fakeMac({ afterReplug: REATTACHED });
+    const waiter = acquireDeviceSlot(
+      "iphone",
+      { ...run(), pollMs: 10 },
+      { host: mac, dir },
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await readDesktopSlotStatus({
+              admission: deviceAdmission(
+                { serial: IPHONE, name: "iPhone" },
+                dir,
+              ),
+            })
+          ).waiters.length,
+      )
+      .toBe(1);
+    expect(mac.calls).not.toContain(`reenumerate ${IPHONE_PORT}`);
+    held.release();
+    using _slot = await waiter;
+    expect(mac.calls).toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  it("is re-enumerated by a run inside its holder's own hold", async () => {
+    const dir = await tempDir();
+    using held = await hold(dir, IPHONE, "iPhone");
+    const mac = fakeMac({ afterReplug: REATTACHED });
+    using _slot = await acquireDeviceSlot(
+      "iphone",
+      run({ [DEVICE_SLOT_ENV]: held.owner.token }),
+      { host: mac, dir },
+    );
+    expect(mac.calls).toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  it("is left alone by repair while a session holds it, and repair names the holder", async () => {
+    const dir = await tempDir();
+    using _hold = await hold(dir, IPHONE, "iPhone");
+    const mac = fakeMac({ afterReplug: REATTACHED });
+    const { held } = await repairIphones({ host: mac, dir });
+    expect(mac.calls).not.toContain(`reenumerate ${IPHONE_PORT}`);
+    expect(held.join("\n")).toContain(`pid ${process.pid} (the reader check)`);
+  });
+
+  it("is re-enumerated by repair while no session holds it", async () => {
+    const mac = fakeMac({ afterReplug: REATTACHED });
+    const { iphones, held } = await repairIphones({
+      host: mac,
+      dir: await tempDir(),
+    });
+    expect(held).toEqual([]);
+    expect(findDevice(iphones, "iphone").link).toBe("device");
+  });
+});
+
 describe("the repair of adb", () => {
+  it("leaves adb running when it lists every Android device", async () => {
+    const mac = fakeMac({ adb: { [PIXEL]: "device" } });
+    await repairAdb({ host: mac, dir: await tempDir() });
+    expect(mac.calls).not.toContain("kill-server");
+  });
+
   const FORWARD = `${EMULATOR} tcp:9224 localabstract:webview_devtools_remote_7`;
 
   it("waits until adb lists the lost phone, and puts the port forwards back", async () => {
