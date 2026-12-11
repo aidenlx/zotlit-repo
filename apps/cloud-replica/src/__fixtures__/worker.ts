@@ -9,7 +9,31 @@ import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm"
 
 import { searchStatement } from "#__fixtures__/search.ts";
 import production from "#index.ts";
+import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
+import type { LifecycleEffect, LifecycleEvent } from "#lifecycle.ts";
 import { Replica } from "#replica.ts";
+
+export type Call = "query" | "sync" | "erase";
+
+/** One call of a sequence: its answer or its error, and at the answer of an erase, the rows of a copy and the status. */
+export interface CallRecord {
+  readonly call: Call;
+  readonly answer?: unknown;
+  readonly error?: string;
+  readonly copyRows?: number;
+  readonly status?: ReplicaStatus;
+}
+
+export type StopPoint = {
+  readonly effect: LifecycleEffect<unknown>["type"];
+  readonly when: "before" | "after";
+};
+
+export interface LifecycleProbe {
+  readonly status: ReplicaStatus;
+  readonly alarmAt: number | null;
+  readonly alarmRuns: number;
+}
 
 export interface TextHits {
   readonly storageRows: number;
@@ -21,6 +45,22 @@ let incarnations = 0;
 
 const decoder = new TextDecoder("utf-8", { fatal: false });
 
+const messageOf = (error: unknown) =>
+  Error.isError(error) ? error.message : String(error);
+
+function bounded<T>(answer: Promise<T>, limitMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    answer,
+    new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`no answer in ${limitMs} ms`)),
+        limitMs,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 const asText = (value: unknown): string =>
   value instanceof ArrayBuffer || ArrayBuffer.isView(value)
     ? decoder.decode(value)
@@ -30,6 +70,8 @@ export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
   #failChunkWrites = false;
   readonly #incarnation = ++incarnations;
+  #alarmRuns = 0;
+  #stop: StopPoint | undefined;
 
   incarnation(): number {
     return this.#incarnation;
@@ -52,14 +94,74 @@ export class TestReplica extends Replica {
     this.#failChunkWrites = true;
   }
 
-  async eraseInOneTurnWithQuery(
-    first: "erase" | "query",
-    args: Readonly<Record<string, string>>,
-  ): Promise<{ answer: string; storedRows: number }> {
-    const erased = first === "erase" ? this.erase() : undefined;
-    const answer = this.query(args);
-    await (erased ?? this.erase());
-    return { answer: await answer, storedRows: this.storedRows() };
+  override async alarm(): Promise<void> {
+    this.#alarmRuns++;
+    try {
+      await super.alarm();
+    } finally {
+      this.#alarmRuns--;
+    }
+  }
+
+  /** Stops the object (`ctx.abort()`) before or after the next effect of a type. */
+  stopAt(stop: StopPoint): void {
+    this.#stop = stop;
+  }
+
+  protected override async perform(
+    effect: LifecycleEffect<() => void>,
+  ): Promise<LifecycleEvent<() => void> | undefined> {
+    const stop = this.#stop?.effect === effect.type ? this.#stop : undefined;
+    if (stop !== undefined) this.#stop = undefined;
+    if (stop?.when === "before")
+      this.ctx.abort(`The test stops the object before ${effect.type}`);
+    const end = await super.perform(effect);
+    if (stop?.when === "after")
+      this.ctx.abort(`The test stops the object after ${effect.type}`);
+    return end;
+  }
+
+  restart(): never {
+    return this.ctx.abort("The test starts the object again");
+  }
+
+  async lifecycleProbe(): Promise<LifecycleProbe> {
+    const alarmAt = await this.ctx.storage.getAlarm();
+    const alarmRuns = this.#alarmRuns;
+    return { status: await this.status(), alarmAt, alarmRuns };
+  }
+
+  /** Starts each call in one turn, and records each answer. */
+  inOneTurn({
+    calls,
+    request,
+    query,
+    limitMs,
+  }: {
+    readonly calls: readonly Call[];
+    readonly request: SyncRequest;
+    readonly query: CliArguments;
+    readonly limitMs: number;
+  }): Promise<CallRecord[]> {
+    return Promise.all(
+      calls.map((call) =>
+        bounded<unknown>(
+          call === "query"
+            ? this.query(query)
+            : call === "sync"
+              ? this.sync(request)
+              : this.erase(),
+          limitMs,
+        ).then(
+          async (answer): Promise<CallRecord> => {
+            if (call !== "erase") return { call, answer };
+            const copyRows = this.copyRows();
+            return { call, copyRows, status: await this.status() };
+          },
+          (error: unknown): CallRecord => ({ call, error: messageOf(error) }),
+        ),
+      ),
+    );
   }
 
   rowCounts(): { read: number; written: number } {
@@ -85,6 +187,14 @@ export class TestReplica extends Replica {
 
   storedRows(): number {
     return this.#storage().reduce((total) => total + 1, 0);
+  }
+
+  /** The rows of each table but `replica_state`. */
+  copyRows(): number {
+    return this.#storage().reduce(
+      (total, { table }) => (table === "replica_state" ? total : total + 1),
+      0,
+    );
   }
 
   async findText(text: string): Promise<TextHits> {

@@ -17,7 +17,6 @@ import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 
 import {
   advanceCase,
-  copyDigest,
   serveCase,
   syncToEnd,
   waitForEnd,
@@ -188,30 +187,4 @@ describe("the Replica", () => {
       state: "never-synced",
     });
   });
-
-  test.each(["erase", "query"] as const)(
-    "erase() and a query in one turn, %s first: the query opens no reader, and the next sync makes a clean copy",
-    async (first) => {
-      const object = `erase-race-${first}`;
-      copyOf(await syncToEnd(worker, object, served));
-      const { answer, storedRows } = await worker.call<{
-        answer: string;
-        storedRows: number;
-      }>(object, "eraseInOneTurnWithQuery", first, { fields: '["key"]' });
-      expect(storedRows).toBe(0);
-      expect(JSON.parse(answer)).toMatchObject({
-        ok: false,
-        diagnostic: {
-          code: "source-unavailable",
-          replica: { state: "never-synced" },
-        },
-      });
-
-      copyOf(await syncToEnd(worker, object, served));
-      copyOf(await syncToEnd(worker, `${object}-clean`, served));
-      expect(await copyDigest(worker, object)).toEqual(
-        await copyDigest(worker, `${object}-clean`),
-      );
-    },
-  );
 });

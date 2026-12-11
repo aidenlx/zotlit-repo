@@ -91,16 +91,18 @@ export async function waitForEnd(
   }
 }
 
-const KEY_STARTS_THAT_FIT_INLINE = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
+const KEY_STARTS_THAT_FIT_INLINE = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".split("");
 
+/** The rows of each item, attachment and annotation of the copy, hashed. A small library fits in one answer for each `keyStarts` of [""]. */
 export async function copyDigest(
   worker: ReplicaWorker,
   object: string,
+  keyStarts: readonly string[] = KEY_STARTS_THAT_FIT_INLINE,
 ): Promise<{ readonly rows: number; readonly sha256: string }> {
   const hash = createHash("sha256");
   let rows = 0;
   for (const from of ["items", "attachments", "annotations"])
-    for (const character of KEY_STARTS_THAT_FIT_INLINE) {
+    for (const character of keyStarts) {
       const text = await worker.call<string>(object, "query", {
         from,
         library: "all",

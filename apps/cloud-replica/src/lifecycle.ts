@@ -6,7 +6,7 @@ export type Outcome = Extract<
   { readonly state: "ready" | "refused" | "failed" }
 >;
 
-/** The row of `replica_state`: the outcome of the last sync that ended, and whether a sync was asked for since. */
+/** The row of `replica_state`: the outcome of the last sync that ended, and whether a sync was asked for and did not end. */
 export interface Saved {
   readonly outcome: Outcome | null;
   readonly started: boolean;
@@ -31,13 +31,13 @@ export type Lifecycle<W> =
       readonly last: Outcome | null;
       readonly alarm: W;
     }
-  /** An erase stopped the sync that ran, and waits for its end. */
+  /** An erase stopped the sync that ran, and waits for its end. Then it removes each row, as `erasing`. */
   | {
       readonly phase: "stopping";
       readonly next: SyncRequest | null;
       readonly waiters: readonly W[];
     }
-  /** An erase removes each row. `next` is a sync that a call asked for after the erase: it starts when the erase ends. */
+  /** An erase removes each row. `next` is a sync that a call asked for after the erase: it starts when the erase ends. `waiters` get their answers then. */
   | {
       readonly phase: "erasing";
       readonly next: SyncRequest | null;

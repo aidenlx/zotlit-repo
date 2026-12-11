@@ -25,6 +25,14 @@ export interface ReplicaWorker extends AsyncDisposable {
   restart(): Promise<void>;
   readonly productionStatus: () => Promise<number>;
   readonly inspectorPort?: number;
+  /** Holds each request of the Worker that presents `apiKey`, after the first `after` of them, until `release()`. `held` resolves at the first request that it holds. */
+  holdKey(
+    apiKey: string,
+    after?: number,
+  ): {
+    readonly held: Promise<void>;
+    readonly release: () => void;
+  };
 }
 
 export async function startReplicaWorker({
@@ -40,6 +48,15 @@ export async function startReplicaWorker({
   const { mainModule, modules } = await testBundle();
   const logs: string[] = [];
   const answers: string[] = [];
+  const holds = new Map<
+    string,
+    {
+      readonly after: number;
+      seen: number;
+      readonly reached: PromiseWithResolvers<void>;
+      readonly gate: PromiseWithResolvers<void>;
+    }
+  >();
   const start = async () => {
     const miniflare = new Miniflare({
       workers: [
@@ -63,8 +80,15 @@ export async function startReplicaWorker({
           dev: {
             outboundService: {
               type: "fetcher",
-              handler: (request: Request) =>
-                new URL(request.url).origin === allowed
+              handler: async (request: Request) => {
+                const hold = holds.get(
+                  request.headers.get("zotero-api-key") ?? "",
+                );
+                if (hold !== undefined && hold.seen++ >= hold.after) {
+                  hold.reached.resolve();
+                  await hold.gate.promise;
+                }
+                return new URL(request.url).origin === allowed
                   ? fetch(request.url, {
                       method: request.method,
                       headers: request.headers,
@@ -72,7 +96,8 @@ export async function startReplicaWorker({
                   : new Response(
                       `The test Worker may not fetch ${request.url}`,
                       { status: 599 },
-                    ),
+                    );
+              },
             },
           },
         },
@@ -105,6 +130,22 @@ export async function startReplicaWorker({
     async restart() {
       await miniflare.dispose();
       miniflare = await start();
+    },
+    holdKey(apiKey, after = 0) {
+      const hold = {
+        after,
+        seen: 0,
+        reached: Promise.withResolvers<void>(),
+        gate: Promise.withResolvers<void>(),
+      };
+      holds.set(apiKey, hold);
+      return {
+        held: hold.reached.promise,
+        release: () => {
+          holds.delete(apiKey);
+          hold.gate.resolve();
+        },
+      };
     },
     productionStatus: async () =>
       (await miniflare.dispatchFetch("http://replica/production")).status,

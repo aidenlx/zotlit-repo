@@ -1,3 +1,4 @@
+import type { DurableObjectState } from "cloudflare:workers";
 import { DurableObject } from "cloudflare:workers";
 import {
   Cause,
@@ -50,6 +51,14 @@ import type {
   SourceOffer,
 } from "./interface.ts";
 import { SYNC_REQUEST_RULES, SyncRequest } from "./interface.ts";
+import type {
+  Lifecycle,
+  LifecycleEffect,
+  LifecycleEvent,
+  Outcome,
+  Saved,
+} from "./lifecycle.ts";
+import { STOPPED, start, statusOf, step } from "./lifecycle.ts";
 import {
   BUDGET_BYTES,
   CACHE_BYTES,
@@ -57,11 +66,11 @@ import {
   HELD_LIMIT_BYTES,
 } from "./limits.ts";
 
-const SYNC_REQUEST_SHAPE =
-  "The sync request must be an object with the fields userID and apiKey.";
-
 const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
 const syncRequestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
+
+const SYNC_REQUEST_SHAPE =
+  "The sync request must be an object with the fields userID and apiKey.";
 
 function invalidSyncRequest(issue: SchemaIssue.Issue): InvalidSyncRequest {
   const field = syncRequestIssues(issue).issues[0]?.path?.[0];
@@ -77,18 +86,7 @@ function invalidSyncRequest(issue: SchemaIssue.Issue): InvalidSyncRequest {
 const holdsNoCopy = (status: ReplicaStatus): status is NoCopyStatus =>
   status.state === "never-synced" || status.copy === null;
 
-const STOPPED =
-  "The sync stopped before it finished. Call sync again: it continues from the last write.";
-
-type Outcome = Extract<
-  ReplicaStatus,
-  { state: "ready" | "refused" | "failed" }
->;
-
-interface Saved {
-  readonly outcome: Outcome | null;
-  readonly started: boolean;
-}
+type Waiter = () => void;
 
 interface Copier {
   readonly held: HeldRowStore;
@@ -150,11 +148,10 @@ function outcomeOf(
 }
 
 function reasonOf(exit: Exit.Exit<void, unknown>): string {
-  return Exit.isFailure(exit) ? messageOf(exit.cause) : STOPPED;
+  return Exit.isFailure(exit) ? messageOf(Cause.squash(exit.cause)) : STOPPED;
 }
 
-function messageOf(cause: Cause.Cause<unknown>): string {
-  const error = Cause.squash(cause);
+function messageOf(error: unknown): string {
   return Error.isError(error) ? error.message : String(error);
 }
 
@@ -180,12 +177,18 @@ export class Replica
   extends DurableObject<ReplicaEnv>
   implements ReplicaMethods
 {
-  #copier: Promise<Copier> | undefined;
-  #source: Promise<Source> | undefined;
-  #syncSource: Source | undefined;
-  #pending: SyncRequest | undefined;
-  #syncing: Promise<void> | undefined;
-  #erasures = 0;
+  #life: Lifecycle<Waiter>;
+  #effects: Promise<unknown> = Promise.resolve();
+  #copier: Copier | undefined;
+  #source: Source | undefined;
+
+  constructor(ctx: DurableObjectState, env: ReplicaEnv) {
+    super(ctx, env);
+    this.#makeStateTable();
+    const { life, effects } = start<Waiter>(this.#saved());
+    this.#life = life;
+    this.#run(effects);
+  }
 
   protected rowStore(): RowStore {
     return abortOnFailedWrite(durableObjectRowStore(this.ctx.storage), () =>
@@ -195,51 +198,52 @@ export class Replica
     );
   }
 
+  /** Runs one effect of the lifecycle, and gives the event of its end when it has one. */
+  protected async perform(
+    effect: LifecycleEffect<Waiter>,
+  ): Promise<LifecycleEvent<Waiter> | undefined> {
+    switch (effect.type) {
+      case "save":
+        this.#save(effect.saved);
+        return undefined;
+      case "set-alarm":
+        await this.ctx.storage.setAlarm(
+          Temporal.Now.instant().epochMilliseconds,
+        );
+        return undefined;
+      case "start-sync":
+        await this.#startSync(effect.request, effect.before);
+        return undefined;
+      case "close-source":
+        await this.#closeSource();
+        return undefined;
+      case "delete-all":
+        await this.#deleteAll();
+        return { type: "erased" };
+      case "answer":
+        for (const waiter of effect.waiters) waiter();
+        return undefined;
+    }
+  }
+
   async sync(input: unknown): Promise<ReplicaStatus | InvalidSyncRequest> {
     const request = decodeSyncRequest(input);
     if (Result.isFailure(request))
       return invalidSyncRequest(request.failure.issue);
-    if (this.#syncing === undefined && this.#pending === undefined) {
-      this.#pending = request.success;
-      this.#save({ ...this.#saved(), started: true });
-      await this.ctx.storage.setAlarm(Temporal.Now.instant().epochMilliseconds);
-    }
+    await this.#ask((waiter) => ({
+      type: "sync",
+      request: request.success,
+      waiter,
+    }));
     return this.status();
   }
 
-  async alarm(): Promise<void> {
-    const request = this.#pending;
-    this.#pending = undefined;
-    if (request === undefined) {
-      const saved = this.#saved();
-      if (saved.started)
-        this.#save({ outcome: this.#stopped(saved), started: false });
-      return;
-    }
-    const erasures = this.#erasures;
-    const syncing = this.#runSync(request).then((outcome) => {
-      if (erasures === this.#erasures) this.#save({ outcome, started: false });
-    });
-    this.#syncing = syncing;
-    try {
-      await syncing;
-    } finally {
-      this.#syncing = undefined;
-    }
+  alarm(): Promise<void> {
+    return this.#ask((waiter) => ({ type: "alarm", waiter }));
   }
 
-  async status(): Promise<ReplicaStatus> {
-    const saved = this.#saved();
-    const copy = saved.outcome?.copy ?? null;
-    if (this.#syncing !== undefined || this.#pending !== undefined) {
-      const source = this.#syncSource;
-      const progress = source
-        ? (await Effect.runPromise(source.sync.status)).progress
-        : null;
-      return { state: "syncing", progress, copy };
-    }
-    if (saved.started) return this.#stopped(saved);
-    return saved.outcome ?? { state: "never-synced" };
+  status(): Promise<ReplicaStatus> {
+    return this.#withProgress(statusOf(this.#life));
   }
 
   query(args: CliArguments): Promise<CliAnswer> {
@@ -262,16 +266,8 @@ export class Replica
     return Effect.runPromise(answerCli.guide(args));
   }
 
-  async erase(): Promise<void> {
-    this.#forgetCopy();
-    const current = this.#source;
-    this.#source = undefined;
-    if (current !== undefined) await this.#close(await current);
-    await this.#syncing;
-    const copier = this.#copier;
-    this.#copier = undefined;
-    (await copier)?.close();
-    await this.ctx.storage.deleteAll();
+  erase(): Promise<void> {
+    return this.#ask((waiter) => ({ type: "erase", waiter }));
   }
 
   async source(): Promise<SourceOffer> {
@@ -281,8 +277,50 @@ export class Replica
     };
   }
 
-  #saved(): Saved {
+  #ask(event: (waiter: Waiter) => LifecycleEvent<Waiter>): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#dispatch(event(resolve));
+    return promise;
+  }
+
+  #dispatch(event: LifecycleEvent<Waiter>): void {
+    const { life, effects } = step(this.#life, event);
+    this.#life = life;
+    this.#run(effects);
+  }
+
+  #run(effects: readonly LifecycleEffect<Waiter>[]): void {
+    for (const effect of effects)
+      this.#inOrder(async () => {
+        const end = await this.perform(effect);
+        if (end !== undefined) this.#dispatch(end);
+      }).catch((error: unknown) => this.#fail(error));
+  }
+
+  #inOrder<T>(task: () => Promise<T>): Promise<T> {
+    const done = this.#effects.then(task);
+    this.#effects = done.catch(() => undefined);
+    return done;
+  }
+
+  #fail(error: unknown): never {
+    return this.ctx.abort(
+      `A step of the replica failed: the object starts again from its last write. ${messageOf(error)}`,
+    );
+  }
+
+  async #withProgress<S extends ReplicaStatus>(status: S): Promise<S> {
+    const source = this.#source;
+    if (status.state !== "syncing" || source === undefined) return status;
+    const { progress } = await Effect.runPromise(source.sync.status);
+    return { ...status, progress };
+  }
+
+  #makeStateTable(): void {
     this.ctx.storage.sql.exec(STATE_TABLE);
+  }
+
+  #saved(): Saved {
     const [row] = this.ctx.storage.sql
       .exec("select outcome, started from replica_state")
       .toArray();
@@ -304,62 +342,49 @@ export class Replica
     );
   }
 
-  #forgetCopy(): void {
-    this.#erasures++;
-    this.#pending = undefined;
-    this.#save({ outcome: null, started: false });
+  async #deleteAll(): Promise<void> {
+    this.#copier?.close();
+    this.#copier = undefined;
+    await this.ctx.storage.deleteAll();
+    this.#makeStateTable();
   }
 
-  #stopped({ outcome }: Saved): Outcome {
-    return { state: "failed", reason: STOPPED, copy: outcome?.copy ?? null };
+  async #openCopier(): Promise<Copier> {
+    const held = heldRowStore(this.rowStore(), {
+      limitBytes: HELD_LIMIT_BYTES,
+    });
+    const pages = openPageStore(held, { cacheBytes: CACHE_BYTES });
+    const engine = await loadSqliteWasm({
+      wasm: engineModule,
+      storage: "custom",
+      install: pages.install,
+      trampolines: sqliteWasmTrampolines,
+    });
+    const driver = wasmReplicaDriver(engine, {
+      tokenizerVersion: BUILD.tokenizerVersion,
+    });
+    return {
+      held,
+      pages,
+      sharedDriver: { ...driver, close: () => undefined },
+      close: driver.close,
+    };
   }
 
-  #copy(): Promise<Copier> {
-    this.#copier ??= (async () => {
-      const held = heldRowStore(this.rowStore(), {
-        limitBytes: HELD_LIMIT_BYTES,
-      });
-      const pages = openPageStore(held, { cacheBytes: CACHE_BYTES });
-      const engine = await loadSqliteWasm({
-        wasm: engineModule,
-        storage: "custom",
-        install: pages.install,
-        trampolines: sqliteWasmTrampolines,
-      });
-      const driver = wasmReplicaDriver(engine, {
-        tokenizerVersion: BUILD.tokenizerVersion,
-      });
-      return {
-        held,
-        pages,
-        sharedDriver: { ...driver, close: () => undefined },
-        close: driver.close,
-      };
-    })();
-    return this.#copier;
-  }
-
-  #openReader(): Promise<Source> {
-    return this.#openSource(undefined);
-  }
-
-  #openSync(request: SyncRequest): Promise<Source> {
-    return this.#openSource(request);
-  }
-
-  async #openSource(sync: SyncRequest | undefined): Promise<Source> {
-    const copier = await this.#copy();
+  async #openSource(request: SyncRequest | undefined): Promise<Source> {
+    this.#copier ??= await this.#openCopier();
+    const copier = this.#copier;
     const scope = Scope.makeUnsafe();
     const layer = layerWebApiSource({
       driver: Effect.succeed(copier.sharedDriver),
       initial: {
         source: "web-api",
-        apiKey: Redacted.make(sync?.apiKey ?? ""),
+        apiKey: Redacted.make(request?.apiKey ?? ""),
         poolDirectory: "/replica",
         ...(this.env.ZOTERO_API_BASE_URL !== undefined && {
           baseUrl: this.env.ZOTERO_API_BASE_URL,
         }),
-        ...(sync && { consentedUserID: sync.userID }),
+        ...(request && { consentedUserID: request.userID }),
         logLevel: null,
       },
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
@@ -377,17 +402,10 @@ export class Replica
     };
   }
 
-  #replaceSource(next: () => Promise<Source>): Promise<Source> {
-    const previous = this.#source;
-    const opening = (async () => {
-      if (previous !== undefined) await this.#close(await previous);
-      return next();
-    })();
-    this.#source = opening;
-    return opening;
-  }
-
-  async #close(source: Source): Promise<void> {
+  async #closeSource(): Promise<void> {
+    const source = this.#source;
+    if (source === undefined) return;
+    this.#source = undefined;
     while (source.readers > 0) {
       source.idle = Promise.withResolvers();
       await source.idle.promise;
@@ -395,17 +413,20 @@ export class Replica
     await Effect.runPromise(Scope.close(source.scope, Exit.void));
   }
 
+  async #borrowSource(): Promise<Source> {
+    this.#source ??= await this.#openSource(undefined);
+    this.#source.readers++;
+    return this.#source;
+  }
+
   async #read(
     command: QueryCliCommand,
     answer: (source: AnswerSource) => Effect.Effect<CliAnswer>,
   ): Promise<CliAnswer> {
-    const erasures = this.#erasures;
-    const status = await this.status();
-    if (holdsNoCopy(status)) return noCopyAnswer(command, status);
-    if (erasures !== this.#erasures) return this.#read(command, answer);
-    this.#source ??= this.#openReader();
-    const source = await this.#source;
-    source.readers++;
+    const status = statusOf(this.#life);
+    if (holdsNoCopy(status))
+      return noCopyAnswer(command, await this.#withProgress(status));
+    const source = await this.#inOrder(() => this.#borrowSource());
     try {
       return await Effect.runPromise(
         answer({
@@ -420,23 +441,28 @@ export class Replica
     }
   }
 
-  async #runSync(request: SyncRequest): Promise<Outcome> {
-    const before = this.#saved().outcome?.copy ?? null;
-    const opening = this.#replaceSource(() => this.#openSync(request));
-    const source = await opening;
-    this.#syncSource = source;
-    if (before === null)
-      source.copier.pages.setCacheBytes(FIRST_SYNC_CACHE_BYTES);
+  async #startSync(request: SyncRequest, before: Copy | null): Promise<void> {
+    await this.#closeSource();
+    const source = await this.#openSource(request);
+    this.#source = source;
+    this.#sync(source, before).then(
+      (outcome) => this.#dispatch({ type: "synced", outcome }),
+      (error: unknown) => this.#fail(error),
+    );
+  }
+
+  async #sync(
+    { connection, sync, copier }: Source,
+    before: Copy | null,
+  ): Promise<Outcome> {
+    if (before === null) copier.pages.setCacheBytes(FIRST_SYNC_CACHE_BYTES);
     try {
-      const exit = await Effect.runPromiseExit(source.connection.refresh);
-      const status = await Effect.runPromise(source.sync.status);
-      source.copier.held.flush();
+      const exit = await Effect.runPromiseExit(connection.refresh);
+      const status = await Effect.runPromise(sync.status);
+      copier.held.flush();
       return outcomeOf(exit, status, before);
     } finally {
-      source.copier.pages.setCacheBytes(CACHE_BYTES);
-      this.#syncSource = undefined;
-      if (this.#source === opening) this.#source = undefined;
-      await this.#close(source);
+      copier.pages.setCacheBytes(CACHE_BYTES);
     }
   }
 }
