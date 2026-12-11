@@ -1,0 +1,93 @@
+import type {
+  ChunkSettings,
+  FileFacts,
+  RowStore,
+  StoredChunk,
+} from "./row-store.ts";
+
+export function memoryRowStore(): RowStore {
+  const rows = { read: 0, written: 0 };
+  let settings: ChunkSettings | undefined;
+  const files = new Map<string, FileFacts>();
+  const chunks = new Map<string, Map<number, Uint8Array>>();
+  let undo: (() => void)[] | undefined;
+
+  const chunksOf = (file: string) => {
+    let held = chunks.get(file);
+    if (!held) chunks.set(file, (held = new Map<number, Uint8Array>()));
+    return held;
+  };
+  const setFile = (file: string, facts: FileFacts | undefined) => {
+    const before = files.get(file);
+    undo?.push(() => (before ? files.set(file, before) : files.delete(file)));
+    if (facts) files.set(file, facts);
+    else files.delete(file);
+    rows.written++;
+  };
+  const setChunk = (
+    file: string,
+    index: number,
+    data: Uint8Array | undefined,
+  ) => {
+    const held = chunksOf(file);
+    const before = held.get(index);
+    undo?.push(() => (before ? held.set(index, before) : held.delete(index)));
+    if (data) held.set(index, data);
+    else held.delete(index);
+    rows.written++;
+  };
+
+  return {
+    rows,
+    readSettings() {
+      if (settings) rows.read++;
+      return settings;
+    },
+    writeSettings(next) {
+      const before = settings;
+      undo?.push(() => {
+        settings = before;
+      });
+      settings = next;
+      rows.written++;
+    },
+    readFile(file) {
+      const facts = files.get(file);
+      if (facts) rows.read++;
+      return facts;
+    },
+    writeFile: setFile,
+    deleteFile(file) {
+      for (const index of chunksOf(file).keys())
+        setChunk(file, index, undefined);
+      if (files.has(file)) setFile(file, undefined);
+    },
+    readChunks(file, from, to) {
+      const found: StoredChunk[] = [];
+      for (const [index, data] of chunksOf(file))
+        if (index >= from && index < to) found.push({ index, data });
+      rows.read += found.length;
+      return found.toSorted((a, b) => a.index - b.index);
+    },
+    writeChunk(file, { index, data }) {
+      setChunk(file, index, data);
+    },
+    deleteChunks(file, from) {
+      for (const index of chunksOf(file).keys())
+        if (index >= from) setChunk(file, index, undefined);
+    },
+    transaction(body) {
+      if (undo) return body();
+      const log: (() => void)[] = [];
+      undo = log;
+      try {
+        return body();
+      } catch (error) {
+        for (const restore of log.toReversed()) restore();
+        throw error;
+      } finally {
+        undo = undefined;
+      }
+    },
+  };
+}

@@ -15,6 +15,7 @@ export {
 export {
   makeRequestPause,
   MAX_CONCURRENT_REQUESTS,
+  RATE_LIMIT_DELAYS_SECONDS,
   type RequestPause,
   type RequestPauses,
   type WebApiClientOptions,
