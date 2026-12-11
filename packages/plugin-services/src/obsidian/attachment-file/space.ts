@@ -3,8 +3,21 @@ import type {
   StoreFailed,
   StoreUsage,
 } from "#worker/attachment-file/store.ts";
-import type { Effect, Stream } from "effect";
-import { Context, Option, Schema } from "effect";
+import type { Stream } from "effect";
+import {
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Schema,
+  SubscriptionRef,
+} from "effect";
+
+import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+
+import { KEPT_ITEMS_KEY, keptItemsOf } from "#core/attachment-file/keep.ts";
+import { AttachmentStore } from "#worker/attachment-file/store.ts";
 
 /**
  * The space that files which are not kept may use on this device, in bytes.
@@ -47,8 +60,11 @@ export interface AttachmentSpaceShape {
    * failure is logged and shows in the view.
    */
   readonly evict: Effect.Effect<void>;
-  /** Evicts with a limit of zero: every file that is not kept and not open. */
-  readonly clear: Effect.Effect<Eviction, StoreFailed>;
+  /**
+   * Evicts with a limit of zero: every file that is not kept and not open.
+   * It fails with no removal when the kept set cannot be read.
+   */
+  readonly clear: Effect.Effect<Eviction, StoreFailed | DeviceStorageError>;
 }
 
 /** The storage of attachment files; `None` in a build with no ZotLit Cloud. */
@@ -56,3 +72,93 @@ export class AttachmentSpace extends Context.Service<
   AttachmentSpace,
   Option.Option<AttachmentSpaceShape>
 >()("zotlit/attachment-file/AttachmentSpace") {}
+
+/**
+ * The storage of attachment files over the store of this vault. `open` gives
+ * the attachments that a tab shows now. The kept set and the limit are read
+ * from their device keys at each call, so the first eviction after a start
+ * and a Keep download in flight see the kept set as the device key holds it.
+ */
+export const layerAttachmentSpace = <R>(
+  open: Effect.Effect<readonly string[], never, R>,
+) =>
+  Layer.effect(
+    AttachmentSpace,
+    Effect.gen(function* () {
+      const store = yield* AttachmentStore;
+      const device = yield* DeviceStorage;
+      const context = yield* Effect.context<R>();
+      const openNow = Effect.provideContext(open, context);
+      const view = yield* SubscriptionRef.make<SpaceView>({ kind: "reading" });
+
+      const keptItems = Effect.map(device.load(KEPT_ITEMS_KEY), (raw) => [
+        ...keptItemsOf(raw),
+      ]);
+      const limit = device.load(SPACE_LIMIT_KEY).pipe(
+        Effect.map((raw) => spaceLimitOf(raw)),
+        Effect.orElseSucceed(() => DEFAULT_SPACE_LIMIT),
+      );
+
+      /** Shows the usage that `read` answers, or that the store failed. */
+      const shown = <A>(
+        read: Effect.Effect<A, StoreFailed>,
+        usageOf: (answer: A) => StoreUsage,
+      ) =>
+        read.pipe(
+          Effect.tap((answer) =>
+            SubscriptionRef.set(view, { kind: "read", usage: usageOf(answer) }),
+          ),
+          Effect.tapError((failure) =>
+            SubscriptionRef.set(view, { kind: "unavailable", failure }),
+          ),
+        );
+
+      const evictTo = Effect.fnUntraced(function* (bytes: number) {
+        const kept = yield* keptItems;
+        const tabs = yield* openNow;
+        return yield* shown(
+          store.evict(bytes, { keptItems: kept, open: tabs }),
+          (eviction) => eviction.usage,
+        );
+      });
+
+      const evict = Effect.flatMap(limit, (bytes) => evictTo(bytes)).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Files that are not kept were not evicted", error),
+        ),
+        Effect.withSpan("AttachmentSpace.evict"),
+      );
+
+      return AttachmentSpace.of(
+        Option.some({
+          limit,
+          setLimit: Effect.fn("AttachmentSpace.setLimit")(function* (
+            next: SpaceLimit,
+          ) {
+            yield* device
+              .save(SPACE_LIMIT_KEY, next)
+              .pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("The space limit was not saved", error),
+                ),
+              );
+            yield* evict;
+          }),
+          view: SubscriptionRef.get(view),
+          changes: SubscriptionRef.changes(view),
+          refresh: keptItems.pipe(
+            Effect.flatMap((kept) =>
+              shown(store.usage(kept), (usage) => usage),
+            ),
+            Effect.asVoid,
+            Effect.catch((error) =>
+              Effect.logWarning("The space in use was not read", error),
+            ),
+            Effect.withSpan("AttachmentSpace.refresh"),
+          ),
+          evict,
+          clear: evictTo(0).pipe(Effect.withSpan("AttachmentSpace.clear")),
+        }),
+      );
+    }),
+  );
