@@ -7,8 +7,6 @@ import type {
 import type { Cause, Effect } from "effect";
 import { Option, Schema } from "effect";
 
-import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
-
 /**
  * Where Zotero syncs the attachment files of My Library, in the order the
  * setting lists them.
@@ -21,13 +19,19 @@ export const FILE_SYNC_SOURCES = [
 export type FileSyncSourceId = (typeof FILE_SYNC_SOURCES)[number];
 
 /**
+ * The plan of the ZotLit account on this device, as AccountPlanState names it
+ * (obsidian-kit), which a host-free module cannot import.
+ */
+export type CloudPlan = "signed-out" | "unknown" | "none" | "active";
+
+/**
  * The source of My Library while no choice is stored. `cloud` is the plan of
  * the ZotLit account on this device, `null` on a build with no ZotLit Cloud.
  * ZotLit Cloud reads when it can read for this user: signed in and not known
  * to lack a plan. Zotero storage reads otherwise.
  */
 export function defaultFileSyncSource(
-  cloud: AccountPlanState | null,
+  cloud: CloudPlan | null,
 ): FileSyncSourceId {
   return cloud === "active" || cloud === "unknown"
     ? "zotlit-cloud"

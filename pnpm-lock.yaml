@@ -158,6 +158,9 @@ catalogs:
     '@logtape/logtape':
       specifier: ^2.0.7
       version: 2.1.0
+    '@noble/hashes':
+      specifier: ^2.4.0
+      version: 2.4.0
     '@pnpm/find-workspace-dir':
       specifier: ^1000.1.5
       version: 1000.1.5
@@ -2520,6 +2523,9 @@ importers:
       '@effect/platform-browser':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.4.0
       '@tanstack/query-core':
         specifier: 'catalog:'
         version: 5.102.8
@@ -2608,6 +2614,9 @@ importers:
       '@zotlit/search-tokenizer':
         specifier: workspace:*
         version: link:../search-tokenizer
+      '@zotlit/web-library':
+        specifier: workspace:*
+        version: link:../web-library
       happy-dom:
         specifier: 'catalog:'
         version: 20.9.0

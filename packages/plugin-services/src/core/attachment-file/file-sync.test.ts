@@ -1,9 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
-
 import type {
+  CloudPlan,
   FileSyncSource,
   FileSyncSourceId,
   LibraryKind,
@@ -128,7 +127,7 @@ it("answers the source for each library kind, choice and build", () => {
 });
 
 const DEFAULTS: readonly (readonly [
-  plan: AccountPlanState | null,
+  plan: CloudPlan | null,
   reads: FileSyncSourceId,
 ])[] = [
   // A build with no ZotLit Cloud.

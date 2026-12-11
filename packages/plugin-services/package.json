@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@effect/platform-browser": "catalog:",
+    "@noble/hashes": "catalog:",
     "@tanstack/query-core": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
@@ -49,6 +50,7 @@
     "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",
+    "@zotlit/web-library": "workspace:*",
     "happy-dom": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
