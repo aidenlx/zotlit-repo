@@ -1,5 +1,8 @@
 import type { FileIdentity } from "#worker/attachment-file/source.ts";
-import type { EvictionGuard } from "#worker/attachment-file/store.ts";
+import type {
+  EvictionGoal,
+  EvictionGuard,
+} from "#worker/attachment-file/store.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 
@@ -8,6 +11,7 @@ import {
   makeDeviceStorage,
 } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { AttachmentSpaceShape } from "./space.ts";
 import {
@@ -75,6 +79,7 @@ const withSpace = <A, E>(
       ] as const) {
         yield* store.open(file, owner);
         yield* store.write(file, 0, new Uint8Array(SIZE).fill(1));
+        yield* store.close(file);
       }
       const space = yield* spaceOf.pipe(
         Effect.provide(layerAttachmentSpace(Effect.succeed(open))),
@@ -172,13 +177,13 @@ describe("the storage of attachment files", () => {
     "evicts down to the limit of the device key, with the kept set and the open tabs",
     () =>
       Effect.gen(function* () {
-        const calls: [number, EvictionGuard][] = [];
+        const calls: [EvictionGoal, EvictionGuard][] = [];
         const recording = stubService<AttachmentStore["Service"]>(
           "AttachmentStore",
           {
-            evict: (limit, guard) =>
+            evict: (goal, guard) =>
               Effect.sync(() => {
-                calls.push([limit, guard]);
+                calls.push([goal, guard]);
                 return { freed: 0, files: 0, usage: { kept: 0, notKept: 0 } };
               }),
           },
@@ -206,8 +211,8 @@ describe("the storage of attachment files", () => {
           open: [ownerB.attachmentKey],
         };
         expect(calls).toEqual([
-          [5e9, guard],
-          [1e9, guard],
+          [{ kind: "fit", limit: 5e9 }, guard],
+          [{ kind: "fit", limit: 1e9 }, guard],
         ]);
         expect(limits).toEqual([DEFAULT_SPACE_LIMIT, 1e9]);
       }),
@@ -307,5 +312,43 @@ describe("the storage of attachment files", () => {
           b: true,
         });
       }),
+  );
+
+  it.effect(
+    "never removes a file that a source opened after the open tabs were read and before the eviction ran",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* makeFileStore(memoryStoreFolder());
+          for (const [file, owner] of [
+            [fileA, ownerA],
+            [fileB, ownerB],
+          ] as const) {
+            yield* store.open(file, owner);
+            yield* store.write(file, 0, new Uint8Array(SIZE).fill(1));
+            yield* store.close(file);
+          }
+          const { storage } = deviceKeys();
+          // The tabs are read first, with no tab of A; the open of A lands
+          // before the eviction joins the store's queue.
+          const tabsThenOpen = store
+            .open(fileA, ownerA)
+            .pipe(
+              cannotFail("An open of the store in memory does not fail"),
+              Effect.as([]),
+            );
+          const space = yield* spaceOf.pipe(
+            Effect.provide(layerAttachmentSpace(tabsThenOpen)),
+            Effect.provideService(AttachmentStore, store),
+            Effect.provideService(DeviceStorage, storage),
+          );
+          const cleared = yield* space.clear;
+          expect({
+            freed: cleared.freed,
+            a: yield* holds(store, fileA),
+            b: yield* holds(store, fileB),
+          }).toEqual({ freed: SIZE, a: true, b: false });
+        }),
+      ),
   );
 });

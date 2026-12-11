@@ -84,8 +84,24 @@ export interface StoreUsage {
 }
 
 /**
- * What eviction leaves in place. The page gives both on each call, so the
- * store keeps no copy of either that could disagree with the page.
+ * How far an eviction goes.
+ *
+ * - `fit`: after an open or a new limit. It removes the least recently opened
+ *   files that are not kept until the files that are not kept use at most
+ *   `limit` bytes. A file with no owner record, or a torn one, stays: the
+ *   store cannot show that it is not kept.
+ * - `clear`: the user's clear. It removes every file that is not kept and not
+ *   in use, also one with no owner record and one that holds no counted byte.
+ */
+export type EvictionGoal =
+  | { readonly kind: "fit"; readonly limit: number }
+  | { readonly kind: "clear" };
+
+/**
+ * What eviction leaves in place besides the files that a source has open in
+ * this session, which the store knows itself. The page gives both on each
+ * call, so the store keeps no copy of either that could disagree with the
+ * page.
  */
 export interface EvictionGuard {
   /**
@@ -93,7 +109,10 @@ export interface EvictionGuard {
    * the owner record of one of its attachments names one of these items.
    */
   readonly keptItems: readonly string[];
-  /** Attachments that a tab shows: their files stay, kept or not. */
+  /**
+   * Attachments that a tab shows, also one that has not loaded since a
+   * restart: their files stay, kept or not.
+   */
   readonly open: readonly string[];
 }
 
@@ -123,10 +142,16 @@ export class AttachmentStore extends Context.Service<
     find(
       attachmentKey: string,
     ): Effect.Effect<Option.Option<StoredAttachment>, StoreFailed>;
+    /**
+     * Records the open of `file` by `owner` and answers what is present. The
+     * file is in use from here until a `close` of it: no eviction removes it.
+     */
     open(
       file: FileIdentity,
       owner: FileOwner,
     ): Effect.Effect<PresenceMap, StoreFailed>;
+    /** Ends one use of `file` that an `open` began. */
+    close(file: FileIdentity): Effect.Effect<void, StoreFailed>;
     read(
       file: FileIdentity,
       offset: number,
@@ -140,11 +165,12 @@ export class AttachmentStore extends Context.Service<
     /** Removes the bytes of `file` and each attachment that names it. */
     drop(file: FileIdentity): Effect.Effect<void, StoreFailed>;
     /**
-     * Removes the least recently opened files that are neither kept nor open
-     * until the files that are not kept use at most `limit` bytes.
+     * Removes files that are neither kept nor in use, as far as `goal` says.
+     * A file is in use when a source has it open in this session or a tab of
+     * `guard.open` shows it; the store checks both in the call that removes.
      */
     evict(
-      limit: number,
+      goal: EvictionGoal,
       guard: EvictionGuard,
     ): Effect.Effect<Eviction, StoreFailed>;
     usage(keptItems: readonly string[]): Effect.Effect<StoreUsage, StoreFailed>;

@@ -23,6 +23,7 @@ import {
 import type { FileIdentity, Md5 } from "./source.ts";
 import type {
   AttachmentStore,
+  EvictionGoal,
   EvictionGuard,
   StoredAttachment,
   StoreUsage,
@@ -184,6 +185,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   let index: Index | null = null;
 
+  /** The files that a source has open in this session: opens not yet closed. */
+  const inUse = new Map<Md5, number>();
+
   /** Marks a file as changed, so that the next count reads it again. */
   const touch = (md5: Md5) =>
     Effect.sync(() => {
@@ -204,19 +208,29 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return { owners, files };
   });
 
+  /**
+   * The bytes written of a file, or the length of its data when its log holds
+   * no range (an eviction cut after the log went, a first write cut before
+   * its record): the store cannot tell which bytes that data holds.
+   */
   const recordOf = Effect.fnUntraced(function* (md5: Md5) {
     const present = yield* presence(md5);
     const head = yield* decoded({ kind: "head", md5 }, decodeHead);
+    const data = yield* handle({ kind: "data", md5 }, "existing");
+    const length = Option.isSome(data)
+      ? yield* attempt(() => data.value.getSize())
+      : 0;
     return {
-      bytes: presentBytes(present),
+      bytes: present.length > 0 ? presentBytes(present) : length,
       openedAt: head?.openedAt ?? Number.NEGATIVE_INFINITY,
     };
   });
 
   /**
    * Every file of the folder, each with the attachments that name it. A file
-   * that no owner names (the bytes of a late write after `drop`) is listed
-   * with no owner, so it is never kept and the first to evict.
+   * that no owner names (the bytes of a late write after `drop`, a torn owner
+   * record) is listed with no owner: it counts as not kept, and only a clear
+   * removes it.
    */
   const inventory = Effect.gen(function* () {
     const current = index ?? (yield* readIndex);
@@ -293,8 +307,18 @@ export const makeFileStore = Effect.fnUntraced(function* (
         });
         index?.owners.set(attachmentKey, next);
       }
-      return yield* presence(file.md5);
+      const present = yield* presence(file.md5);
+      inUse.set(file.md5, (inUse.get(file.md5) ?? 0) + 1);
+      return present;
     }, serial),
+    close: (file: FileIdentity) =>
+      serial(
+        Effect.sync(() => {
+          const uses = (inUse.get(file.md5) ?? 0) - 1;
+          if (uses > 0) inUse.set(file.md5, uses);
+          else inUse.delete(file.md5);
+        }),
+      ).pipe(Effect.withSpan("AttachmentStore.close")),
     read: Effect.fn("AttachmentStore.read")(function* (
       file: FileIdentity,
       offset: number,
@@ -335,12 +359,15 @@ export const makeFileStore = Effect.fnUntraced(function* (
       });
     }, serial),
     evict: Effect.fn("AttachmentStore.evict")(function* (
-      limit: number,
+      goal: EvictionGoal,
       guard: EvictionGuard,
     ) {
       const files = yield* inventory;
       const isKept = keptBy(guard.keptItems);
-      const open = new Set(guard.open);
+      const tabs = new Set(guard.open);
+      const isInUse = (file: StoredFile) =>
+        inUse.has(file.md5) ||
+        file.owners.some(({ attachmentKey }) => tabs.has(attachmentKey));
       const usage = usageOf(files, isKept);
       let notKept = usage.notKept;
       let freed = 0;
@@ -349,11 +376,12 @@ export const makeFileStore = Effect.fnUntraced(function* (
         .filter(
           (file) =>
             !isKept(file) &&
-            !file.owners.some(({ attachmentKey }) => open.has(attachmentKey)),
+            !isInUse(file) &&
+            (goal.kind === "clear" || file.owners.length > 0),
         )
         .sort((a, b) => a.openedAt - b.openedAt);
       for (const file of oldestFirst) {
-        if (notKept <= limit) break;
+        if (goal.kind === "fit" && notKept <= goal.limit) break;
         yield* removeFile(file);
         notKept -= file.bytes;
         freed += file.bytes;

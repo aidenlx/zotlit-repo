@@ -115,11 +115,19 @@ export async function run(): Promise<unknown> {
       times.sort((a, b) => a - b);
       yield* store.write(leftover, 0, bytes.slice(0, RANGE));
       const evicted = yield* Effect.exit(
-        store.evict(0, { keptItems: [owner.itemKey], open: [] }),
+        store.evict(
+          { kind: "clear" },
+          { keptItems: [owner.itemKey], open: [] },
+        ),
+      );
+      const whileOpen = yield* store.evict(
+        { kind: "clear" },
+        { keptItems: [], open: [] },
       );
       return {
         presence,
         evictedLeftover: evicted._tag,
+        openFileFreed: whileOpen.freed,
         equal: whole._tag === "Some" && equal(whole.value, bytes),
         answered,
         medianMs: (times[4]! + times[5]!) / 2,
@@ -146,6 +154,7 @@ export async function run(): Promise<unknown> {
     equal: reopened.equal,
     answered: reopened.answered,
     evictedLeftover: reopened.evictedLeftover,
+    openFileFreed: reopened.openFileFreed,
     removed,
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,

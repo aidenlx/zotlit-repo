@@ -972,7 +972,10 @@ it.effect(
       const keep = someKeep(t.keep);
       yield* keep.keep(ITEM);
       yield* settled(keep);
-      const cleared = yield* t.store.evict(0, { keptItems: [ITEM], open: [] });
+      const cleared = yield* t.store.evict(
+        { kind: "clear" },
+        { keptItems: [ITEM], open: [] },
+      );
       expect({
         state: stateOf(keep),
         freed: cleared.freed,

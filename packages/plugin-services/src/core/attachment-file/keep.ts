@@ -1,5 +1,9 @@
-import type { SourceReadFailed } from "#worker/attachment-file/source.ts";
 import type {
+  FileIdentity,
+  SourceReadFailed,
+} from "#worker/attachment-file/source.ts";
+import type {
+  AttachmentStore,
   ByteRange,
   FileOwner,
   PresenceMap,
@@ -170,6 +174,20 @@ export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
   failed: "failed",
 };
 
+/**
+ * What the store holds of `file`, read with an open that ends at once. A
+ * file of a kept item is safe from eviction because it is kept, so Keep holds
+ * no open of it.
+ */
+export const storedPresence = (
+  store: AttachmentStore["Service"],
+  file: FileIdentity,
+  owner: FileOwner,
+) =>
+  store
+    .open(file, owner)
+    .pipe(Effect.ensuring(Effect.ignore(store.close(file))));
+
 /** Large sequential reads: the store keeps them as written. */
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 /**
@@ -245,7 +263,7 @@ export const fillFile = Effect.fnUntraced(function* (
       return yield* reads;
     }),
   );
-  const stored = yield* store.open(file, owner);
+  const stored = yield* storedPresence(store, file, owner);
   if (rangesToKeep(stored, file.size).length > 0)
     return yield* StoreFailed.make({
       message: "The attachment store lacks part of a file after its download",

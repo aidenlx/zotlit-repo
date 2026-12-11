@@ -49,6 +49,7 @@ import type {
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
+  FileOwner,
   PresenceMap,
   StoredAttachment,
   StoreFailed,
@@ -370,6 +371,16 @@ export const layerMobileTargetOpener = Layer.effect(
       yield* notifier.show({ title: m.notice_open_mobile_update_webview() });
     });
 
+    /**
+     * Opens `file` in the store for this open. It stays in use, so no eviction
+     * removes it, until the open ends: the Reader shows its tab, whose state
+     * names it from then on, or the open fails.
+     */
+    const openInUse = (file: FileIdentity, owner: FileOwner) =>
+      Effect.acquireRelease(store.open(file, owner), () =>
+        Effect.ignore(store.close(file)),
+      );
+
     const storedOf = (
       key: string,
       onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
@@ -379,7 +390,7 @@ export const layerMobileTargetOpener = Layer.effect(
           Option.isNone(found)
             ? Effect.succeed(Option.none<StoredFile>())
             : Effect.map(
-                store.open(found.value.file, found.value.owner),
+                openInUse(found.value.file, found.value.owner),
                 (presence) => Option.some({ ...found.value, presence }),
               ),
         ),
@@ -506,7 +517,7 @@ export const layerMobileTargetOpener = Layer.effect(
         itemKey: itemKey.value,
         name: answer.name,
       };
-      const presence = yield* store.open(located, owner).pipe(
+      const presence = yield* openInUse(located, owner).pipe(
         Effect.asSome,
         Effect.catchTag("StoreFailed", (failure) =>
           Effect.as(onStoreFailed(failure), Option.none()),
@@ -540,7 +551,7 @@ export const layerMobileTargetOpener = Layer.effect(
         yield* notify(choice.tellAfter, attachment);
       if (outcome.kind === "reader") yield* evictLater;
       return outcome;
-    });
+    }, Effect.scoped);
 
     const resolver: SourceResolver = {
       owner: SOURCE_OWNER,
@@ -552,6 +563,7 @@ export const layerMobileTargetOpener = Layer.effect(
           );
         return run(
           choose(attachment, key, logStoreFailure).pipe(
+            Effect.scoped,
             Effect.tapError((error) =>
               Effect.logWarning("Restore failed on Mobile", error),
             ),

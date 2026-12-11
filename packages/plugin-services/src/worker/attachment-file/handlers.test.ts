@@ -47,7 +47,15 @@ describe("the attachment store over RPC", () => {
       const whole = yield* store.read(file, 0, 32);
       const found = yield* store.find(owner.attachmentKey);
       const kept = yield* store.usage([owner.itemKey]);
-      const evicted = yield* store.evict(0, { keptItems: [], open: [] });
+      const whileOpen = yield* store.evict(
+        { kind: "clear" },
+        { keptItems: [], open: [] },
+      );
+      yield* store.close(file);
+      const evicted = yield* store.evict(
+        { kind: "clear" },
+        { keptItems: [], open: [] },
+      );
       yield* store.open(file, owner);
       yield* store.write(file, 0, bytes);
       yield* store.drop(file);
@@ -58,6 +66,7 @@ describe("the attachment store over RPC", () => {
       expect(whole).toEqual(Option.some(bytes));
       expect(found).toEqual(Option.some({ file, owner }));
       expect(kept).toEqual({ kept: 32, notKept: 0 });
+      expect(whileOpen.freed).toBe(0);
       expect(evicted).toEqual({
         freed: 32,
         files: 1,

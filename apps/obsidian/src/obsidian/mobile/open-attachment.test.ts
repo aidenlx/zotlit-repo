@@ -284,6 +284,8 @@ interface Stand {
   readonly changes?: Stream.Stream<"connected" | "absent">;
   /** The read of the replica that names the item of the attachment fails. */
   readonly replicaFails?: boolean;
+  /** Runs while the Reader shows the source, before its tab is there. */
+  readonly whileShowing?: () => Promise<void>;
 }
 
 function standOf(stand: Stand) {
@@ -301,6 +303,7 @@ function standOf(stand: Stand) {
     },
     openSource: async (source, options) => {
       opened.push({ source, options });
+      await stand.whileShowing?.();
       return stand.shows === false
         ? null
         : stubService<
@@ -1250,10 +1253,13 @@ it.effect(
         Effect.gen(function* () {
           const store = yield* makeFileStore(folder);
           const found = yield* store.find(ANNOTATION.attachmentKey);
-          const eviction = yield* store.evict(0, {
-            keptItems: [STORED_OWNER.itemKey],
-            open: [],
-          });
+          const eviction = yield* store.evict(
+            { kind: "clear" },
+            {
+              keptItems: [STORED_OWNER.itemKey],
+              open: [],
+            },
+          );
           return {
             owners: Option.toArray(found).map(({ owner }) => owner.itemKey),
             freed: eviction.freed,
@@ -1266,4 +1272,36 @@ it.effect(
         ...after,
       }).toEqual({ outcome: "reader", read: PDF, owners: [], freed: 0 });
     }),
+);
+
+it.effect(
+  "keeps the file of an open in use until the Reader has shown its tab, and no longer after",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        serveR2();
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const context = yield* Effect.context<never>();
+        const run = Effect.runPromiseWith(context);
+        const clear = () =>
+          run(
+            Effect.map(
+              store.evict({ kind: "clear" }, { keptItems: [], open: [] }),
+              ({ freed }) => freed,
+            ),
+          );
+        const freed: number[] = [];
+        yield* openWith(ANNOTATION, {
+          store,
+          reads: [[0, PDF.byteLength]],
+          whileShowing: async () => {
+            await run(store.write(FILE, 0, PDF));
+            freed.push(await clear());
+          },
+        });
+        const afterShown = yield* Effect.promise(() => clear());
+        freed.push(afterShown);
+        expect(freed).toEqual([0, PDF.byteLength]);
+      }),
+    ),
 );

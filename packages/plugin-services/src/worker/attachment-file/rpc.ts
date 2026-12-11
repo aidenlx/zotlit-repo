@@ -50,13 +50,20 @@ export class AttachmentStoreRpc extends RpcGroup.make(
     },
     error: StoreFailed,
   }),
+  Rpc.make("Close", {
+    payload: { file: FileIdentitySchema },
+    error: StoreFailed,
+  }),
   Rpc.make("Drop", {
     payload: { file: FileIdentitySchema },
     error: StoreFailed,
   }),
   Rpc.make("Evict", {
     payload: {
-      limit: Offset,
+      goal: Schema.Union([
+        Schema.Struct({ kind: Schema.Literal("fit"), limit: Offset }),
+        Schema.Struct({ kind: Schema.Literal("clear") }),
+      ]),
       keptItems: Schema.Array(Schema.String),
       open: Schema.Array(Schema.String),
     },

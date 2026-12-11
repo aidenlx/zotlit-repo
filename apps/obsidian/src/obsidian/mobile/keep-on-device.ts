@@ -45,6 +45,7 @@ import {
   rangesToKeep,
   READ_STOP,
   stepDownload,
+  storedPresence,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
@@ -323,7 +324,10 @@ export const layerKeepOnDevice = (
           const stored = yield* store.find(attachmentKey);
           if (Option.isSome(stored)) {
             const { file, owner } = stored.value;
-            const presence = yield* store.open(file, { ...owner, itemKey });
+            const presence = yield* storedPresence(store, file, {
+              ...owner,
+              itemKey,
+            });
             if (rangesToKeep(presence, file.size).length === 0) {
               yield* report({
                 kind: "start",
@@ -355,7 +359,7 @@ export const layerKeepOnDevice = (
           )
             yield* store.drop(stored.value.file);
           const owner = { attachmentKey, itemKey, name: answer.name };
-          const presence = yield* store.open(located, owner);
+          const presence = yield* storedPresence(store, located, owner);
           yield* report({
             kind: "start",
             done: presentBytes(presence),

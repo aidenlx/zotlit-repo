@@ -24,8 +24,10 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * bytes before its range record, so a lost or torn record leaves the range
  * missing. A torn tail of the log is ignored, and a range counts only up to
  * the length of `<md5>`, so a store that the system cleared reads as empty.
- * A torn head or owner reads as absent: the file is the oldest to evict, or
- * the attachment is not found and is opened again from its source.
+ * A torn head reads as absent: the file is the oldest to evict. A torn owner
+ * reads as absent: the attachment is not found and is opened again from its
+ * source, and until then its file belongs to no attachment, which only a
+ * clear removes.
  */
 export const FILES_FOLDER = "files";
 

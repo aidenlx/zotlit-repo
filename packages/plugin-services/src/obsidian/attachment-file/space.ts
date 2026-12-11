@@ -1,4 +1,5 @@
 import type {
+  EvictionGoal,
   Eviction,
   StoreFailed,
   StoreUsage,
@@ -73,14 +74,15 @@ export interface AttachmentSpaceShape {
   /** Reads the space in use into the view. */
   readonly refresh: Effect.Effect<void>;
   /**
-   * Removes the least recently opened files that are not kept and not open
+   * Removes the least recently opened files that are not kept and not in use
    * until the files that are not kept fit the limit. Run after each open; a
    * failure is logged and shows in the view.
    */
   readonly evict: Effect.Effect<void>;
   /**
-   * Evicts with a limit of zero: every file that is not kept and not open.
-   * It fails with no removal when the kept set cannot be read.
+   * Removes every file that is not kept and not in use, also one that belongs
+   * to no attachment. It fails with no removal when the kept set cannot be
+   * read.
    */
   readonly clear: Effect.Effect<Eviction, StoreFailed | KeptItemsUnreadable>;
 }
@@ -148,16 +150,18 @@ export const layerAttachmentSpace = <R>(
           ),
         );
 
-      const evictTo = Effect.fnUntraced(function* (bytes: number) {
+      const evictTo = Effect.fnUntraced(function* (goal: EvictionGoal) {
         const kept = yield* keptItems;
         const tabs = yield* openNow;
         return yield* shown(
-          store.evict(bytes, { keptItems: kept, open: tabs }),
+          store.evict(goal, { keptItems: kept, open: tabs }),
           (eviction) => eviction.usage,
         );
       });
 
-      const evict = Effect.flatMap(limit, (bytes) => evictTo(bytes)).pipe(
+      const evict = Effect.flatMap(limit, (bytes) =>
+        evictTo({ kind: "fit", limit: bytes }),
+      ).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Files that are not kept were not evicted", error),
         ),
@@ -192,7 +196,9 @@ export const layerAttachmentSpace = <R>(
             Effect.withSpan("AttachmentSpace.refresh"),
           ),
           evict,
-          clear: evictTo(0).pipe(Effect.withSpan("AttachmentSpace.clear")),
+          clear: evictTo({ kind: "clear" }).pipe(
+            Effect.withSpan("AttachmentSpace.clear"),
+          ),
         }),
       );
     }),

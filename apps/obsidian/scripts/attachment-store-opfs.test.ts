@@ -10,7 +10,7 @@ import { attachmentStoreRoot } from "./web-worker.ts";
 const SIZE = 8 * 1024 * 1024;
 
 it.skipIf(!testElectron)(
-  "reads ranges written out of order to OPFS back as the file after the store closes, evicts bytes that have no head and no owner, and reads a removed folder as empty",
+  "reads ranges written out of order to OPFS back as the file after the store closes, evicts bytes that have no head and no owner, keeps a file that is open, and reads a removed folder as empty",
   async () => {
     const source = exported(
       await builtModule({
@@ -42,6 +42,7 @@ it.skipIf(!testElectron)(
       equal: true,
       answered: 10,
       evictedLeftover: "Success",
+      openFileFreed: 0,
       removed: { found: "None", presence: [], read: "None" },
       dead: "StoreFailed",
       readRoundTripMs: anyNumber,
