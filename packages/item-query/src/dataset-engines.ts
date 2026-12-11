@@ -64,6 +64,7 @@ export const ITEM_ENGINE: QueryEngine = queryEngine<
   SeekCandidateLeaf
 >({
   id: "items",
+  readsRecentRows: true,
   filterField,
   lowerCandidate: lowerItemCandidate,
   lowerSweep: lowerTextSweep,
