@@ -794,6 +794,10 @@ tester.run("no-hand-subscribe pipe forms", noHandSubscribe, {
       code: "runtime.runFork(Stream.runDrain(stream.pipe(Stream.tap(paint))));",
       errors: [{ messageId: "subscribe" }],
     },
+    {
+      code: "const run = stream.pipe(Stream.runForEach(paint));\nruntime.runFork(run);",
+      errors: [{ messageId: "subscribe" }],
+    },
   ],
 });
 
@@ -805,6 +809,8 @@ tester.run("family-key", familyKey, {
     `${atomImport}Atom.family((page: number) => Atom.make(page));`,
     `${atomImport}Atom.family((side: "left" | "right") => Atom.make(side));`,
     "family((file: TFile) => make(file));",
+    `${atomImport}const row = (path: string) => Atom.make(path);\nAtom.family(row);`,
+    `${atomImport}function row(path: string) { return Atom.make(path); }\nAtom.family(row);`,
     `${atomImport}type Path = string;\nAtom.family((path: Path) => Atom.make(path));`,
     `${atomImport}import type { Brand } from "effect";\ntype Path = string & Brand.Brand<"Path">;\nAtom.family((path: Path) => Atom.make(path));`,
     `${atomImport}import type { Brand } from "effect";\nAtom.family((path: Brand.Branded<string, "Path">) => Atom.make(path));`,
@@ -827,6 +833,14 @@ tester.run("family-key", familyKey, {
       errors: [{ messageId: "key" }],
     },
     {
+      code: `${atomImport}type Key = string | TFile;\nAtom.family((key: Key) => Atom.make(key));`,
+      errors: [{ messageId: "key" }],
+    },
+    {
+      code: `${atomImport}const row = (file: TFile) => Atom.make(file.path);\nAtom.family(row);`,
+      errors: [{ messageId: "key" }],
+    },
+    {
       code: 'import { family, make } from "effect/reactivity/Atom";\nfamily((file: TFile) => make(file.path));',
       errors: [{ messageId: "key" }],
     },
@@ -842,6 +856,7 @@ tester.run("sync-async-dispose", syncAsyncDispose, {
     "const held = { [Symbol.dispose]() { close(); } };",
     "const held = { async [Symbol.asyncDispose]() { await close(); } };",
     "const held = { [Symbol.asyncDispose]: () => worker.terminate() };",
+    "class Held { async [Symbol.asyncDispose]() { return closeAll(); } }",
     "class Held { [Symbol.asyncDispose](): Promise<void> { return Promise.resolve(this.inner[Symbol.asyncDispose]()); } }",
   ],
   invalid: [
@@ -973,6 +988,14 @@ tester.run("service-method-span", serviceMethodSpan, {
       errors: [{ messageId: "name" }],
     },
     {
+      code: `${ledgerTag}const impl = { get: (key: string) => Effect.succeed(key) };\nLedger.of(impl);`,
+      errors: [{ messageId: "span" }],
+    },
+    {
+      code: `${ledgerTag}Ledger.of({ get: Effect.fn(function* (key: string) { return key; }) });`,
+      errors: [{ messageId: "span" }],
+    },
+    {
       code: `${ledgerTag}Layer.effect(Ledger, Effect.gen(function* () { return { get: (key: string) => Effect.succeed(key) }; }));`,
       errors: [{ messageId: "span" }],
     },
@@ -996,6 +1019,10 @@ tester.run("layer-name", layerName, {
   invalid: [
     {
       code: `${ledgerFile}export const LedgerLive = Layer.effect(Ledger, makeLedger);`,
+      errors: [{ messageId: "name" }],
+    },
+    {
+      code: `${ledgerFile}export const LedgerWired = Layer.provide(Layer.succeed(Ledger, impl), layerOther);`,
       errors: [{ messageId: "name" }],
     },
     {

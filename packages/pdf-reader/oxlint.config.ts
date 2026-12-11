@@ -6,6 +6,10 @@ import baseConfig, {
   nodeAllowed,
   baseImports,
 } from "@zotlit/config/oxlint";
+import {
+  noticePath,
+  registryProviderPath,
+} from "@zotlit/config/oxlint-plugin-code";
 import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
@@ -42,6 +46,18 @@ export default defineConfig({
       files: ["src/core/state/atoms.ts"],
       jsPlugins: [jsPlugin("oxlint-plugin-services.ts")],
       rules: { "zotlit-services/atom-registry-make": "off" },
+    },
+    {
+      // The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
+      files: ["src/obsidian/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(baseImports, {
+            add: [noticePath, registryProviderPath],
+          }),
+        ],
+      },
     },
     {
       // macOS Look Up needs the desktop app's Electron.

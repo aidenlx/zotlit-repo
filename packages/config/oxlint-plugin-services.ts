@@ -622,7 +622,14 @@ export const noHandSubscribe: Rule = {
         const callee = node.callee as AstNode;
         if (calledName(callee) !== "runFork") return;
         const [effect] = node.arguments as readonly AstNode[];
-        if (isStreamSubscription(effect))
+        const alias =
+          effect?.type === "Identifier"
+            ? constOf(definitionOf(context, effect))?.init
+            : undefined;
+        if (
+          isStreamSubscription(effect) ||
+          isStreamSubscription(alias ?? undefined)
+        )
           context.report({ node, messageId: "subscribe" });
       },
     };
@@ -1576,8 +1583,11 @@ function aliasText(path: string, name: string): string | undefined {
 
 /** An imported alias is read as text: a string, number or literal type, or a branded one. */
 function isKeyAliasText(text: string | undefined): boolean {
-  const value = text?.trim() ?? "";
-  return /^(?:string|number|["'`\d])/u.test(value) || value.includes("Brand");
+  const parts = (text ?? "").split("|").map((part) => part.trim());
+  return parts.every(
+    (part) =>
+      /^(?:string|number|["'`\d])/u.test(part) || part.includes("Brand"),
+  );
 }
 
 function isKeyType(
@@ -1637,7 +1647,17 @@ export const familyKey: Rule = {
           })
         )
           return;
-        const [make] = node.arguments as readonly Fn[];
+        const [given] = node.arguments as readonly Fn[];
+        const definition =
+          given?.type === "Identifier"
+            ? definitionOf(context, given)
+            : undefined;
+        const make: Fn | undefined =
+          definition?.type === "FunctionName"
+            ? definition.node
+            : given?.type === "Identifier"
+              ? (constOf(definition)?.init ?? undefined)
+              : given;
         const key =
           make && FUNCTION_TYPES.has(make.type) ? make.params?.[0] : undefined;
         if (!isKeyType(context, annotationOf(key)))
@@ -1694,9 +1714,11 @@ export const syncAsyncDispose: Rule = {
       )
         return;
       const resolves = returnedValues(fn).some(isEmptyResolve);
+      // An async disposer that returns another Promise, such as `return closeAll()`, waits for it.
       const awaitsNothing =
         fn.async === true &&
-        !someInBody(fn.body, (at) => at.type === "AwaitExpression");
+        !someInBody(fn.body, (at) => at.type === "AwaitExpression") &&
+        !returnedValues(fn).some((at) => at?.type === "CallExpression");
       if (resolves || awaitsNothing)
         context.report({ node: member as never, messageId: "sync" });
     };
@@ -1959,6 +1981,16 @@ export const serviceMethodSpan: Rule = {
         return local ? targetOf(local.init, seen) : { kind: "other" };
       }
       const callee = value.type === "CallExpression" ? value.callee : undefined;
+      // An Effect.fn with no name takes no span.
+      const [body] =
+        value.type === "CallExpression" ? (value.arguments ?? []) : [];
+      if (
+        isMemberOf(callee, effect, (name) => name === "fn") &&
+        body &&
+        FUNCTION_TYPES.has(body.type) &&
+        ((body as Fn).params?.length ?? 0) > 0
+      )
+        return { kind: "method" };
       if (
         callee?.type === "CallExpression" &&
         isMemberOf(callee.callee, effect, (name) => name === "fn")
@@ -2012,6 +2044,8 @@ export const serviceMethodSpan: Rule = {
     ): readonly AstNode[] => {
       if (!node || seen.has(node)) return [];
       seen.add(node);
+      const bare = unwrapped(node);
+      if (bare !== node) return objectsOf(bare, seen);
       if (node.type === "ObjectExpression") return [node];
       if (node.type === "Identifier") {
         const definition = definitionOf(context, node);
@@ -2062,11 +2096,11 @@ export const serviceMethodSpan: Rule = {
           callee.computed ||
           callee.property?.name !== "of" ||
           callee.object?.type !== "Identifier" ||
-          implementation?.type !== "ObjectExpression" ||
           !isServiceTag(context, callee.object)
         )
           return;
-        checkImplementation(callee.object.name as string, implementation);
+        for (const object of objectsOf(implementation, new Set()))
+          checkImplementation(callee.object.name as string, object);
       },
     };
   },
@@ -2085,6 +2119,11 @@ function providedTag(node: AstNode | null | undefined): AstNode | undefined {
         callee.object.name === "Layer"
       ) {
         const [tag] = at.arguments ?? [];
+        // `Layer.provide(Layer.succeed(Tag, impl), deps)` provides the inner layer's tag.
+        if (tag?.type === "CallExpression") {
+          at = tag;
+          continue;
+        }
         return tag?.type === "Identifier" ? tag : undefined;
       }
       at = callee;
