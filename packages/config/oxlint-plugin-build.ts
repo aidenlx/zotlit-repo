@@ -365,6 +365,10 @@ function propertyValue(object: ObjectNode, name: string) {
 export const strictExecutionOrder: Rule = {
   meta: {
     type: "problem",
+    docs: {
+      description:
+        "Require output.strictExecutionOrder in the rolldownOptions of a plugin build.",
+    },
     messages: {
       missing:
         "Set output: { strictExecutionOrder: true } in rolldownOptions. Without it, Effect's re-export paths can load before their initialization, and the plugin fails to load.",

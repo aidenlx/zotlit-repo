@@ -109,6 +109,10 @@ function isDeclared(scope: OxcScope, name: string): boolean {
 const noRestrictedGlobals: AstRule = {
   meta: {
     type: "suggestion",
+    docs: {
+      description:
+        "Disallow the globals that the Obsidian guidelines restrict; only the owner module reads localStorage.",
+    },
     schema: [],
     messages: { restricted: "Unexpected use of '{{name}}'. {{message}}" },
   },
