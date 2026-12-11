@@ -59,8 +59,8 @@ export type ZoteroStorageReason = Extract<
 
 /**
  * How the source reaches Zotero. `fetch` sends the requests that carry the
- * key to the Web API, always with `redirect: "error"`; the page's `fetch`
- * when absent. `files` reads the signed address of the file host, which
+ * key to the Web API, always with `redirect: "manual"`, so a redirect is an
+ * answer and never a second request; the page's `fetch` when absent. `files` reads the signed address of the file host, which
  * sends no CORS headers, and carries no key.
  */
 export interface ZoteroStorageTransport {
@@ -82,13 +82,32 @@ export interface ZoteroStorage {
 /** Zotero's link modes of a file in its storage: an imported file or URL. */
 const STORED_FILE_LINK_MODES: ReadonlySet<number> = new Set([0, 1]);
 
+/** The longest file address the source uses; the measured one has 611 characters. */
+const FILE_ADDRESS_MAX = 4096;
+
 /**
- * How long a signed address serves: it lives 60 s and the dataserver hands
- * out the same one for 45 s (zotero-dataserver@318c442
- * model/Attachments.inc.php:28, 106), so one older than that is asked again
- * before a download.
+ * The address of a file on the file host, as `/file/view/url` answers it:
+ * one absolute `https:` address with no user and no password, of at most
+ * `FILE_ADDRESS_MAX` printable characters. The host is not checked: Zotero
+ * sets it, and the file host never gets the key.
  */
-const ADDRESS_FRESH_MS = 45_000;
+type FileAddress = string & { readonly FileAddress: unique symbol };
+
+function fileAddressOf(body: string): FileAddress | null {
+  const address = body.trim();
+  if (address.length > FILE_ADDRESS_MAX || !/^[\x21-\x7e]+$/.test(address))
+    return null;
+  const url = URL.parse(address);
+  return url !== null &&
+    url.protocol === "https:" &&
+    url.username === "" &&
+    url.password === ""
+    ? (address as FileAddress)
+    : null;
+}
+
+/** The status of the file host for an address that has expired (measured on 2026-12-11). */
+const EXPIRED = 410;
 
 /**
  * The pause after a 429 with no Retry-After: the first step of the sync's
@@ -119,12 +138,12 @@ const md5Of = (bytes: Uint8Array) =>
   Array.from(md5(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 type Located =
-  | { readonly kind: "address"; readonly url: string }
+  | { readonly kind: "address"; readonly url: FileAddress }
   | { readonly kind: "unavailable"; readonly reason: ZoteroStorageReason };
 
 /**
  * Zotero storage as a whole source. The Web API key goes only to the Web
- * API, with `redirect: "error"`; the file host gets the signed address with
+ * API, with `redirect: "manual"`; the file host gets the signed address with
  * no key. The size comes from the file host before any download, and a file
  * over `WHOLE_FILE_LIMIT` is never downloaded. Backoff on any answer, a 429,
  * and a 503 with Retry-After pause the source: while the pause holds, it
@@ -166,7 +185,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
                     transport.fetch,
                   ),
               FetchHttpClient.RequestInit,
-              { redirect: "error", credentials: "omit", cache: "no-store" },
+              { redirect: "manual", credentials: "omit", cache: "no-store" },
             ),
         ),
     }).pipe(
@@ -229,7 +248,13 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
             ),
           ),
         );
-        return { kind: "address", url: body.trim() };
+        const url = fileAddressOf(body);
+        if (url === null)
+          return yield* failed(
+            "failed",
+            "Zotero answered something other than one https address to the request for a file address",
+          );
+        return { kind: "address", url };
       }
       case 403:
         return { kind: "unavailable", reason: { kind: "no-file-access" } };
@@ -250,9 +275,9 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
     }
   });
 
-  /** The size that the file host gives for `url`, or `null` when it gives none. */
+  /** The size that the file host gives for `url`, or `null` when it gives no positive size. */
   const sizeAt = Effect.fnUntraced(function* (
-    url: string,
+    url: FileAddress,
   ): Effect.fn.Return<number | null | "offline", SourceReadFailed> {
     const sent = yield* transport.files
       .execute(HttpClientRequest.head(url))
@@ -271,7 +296,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         `The file host answered ${response.status} to the size request`,
       );
     const length = Number(response.headers["content-length"] ?? Number.NaN);
-    return Number.isSafeInteger(length) && length >= 0 ? length : null;
+    return Number.isSafeInteger(length) && length > 0 ? length : null;
   });
 
   const locate: ZoteroStorage["locate"] = Effect.fnUntraced(
@@ -294,6 +319,8 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         };
       const located = yield* addressOf(access, attachment);
       if (located.kind === "unavailable") return located;
+      // The replica's size passed the limit above, so the larger of the two
+      // sizes is under it here.
       const size = yield* sizeAt(located.url);
       if (size === "offline")
         return { kind: "unavailable", reason: { kind: "offline" } };
@@ -302,41 +329,40 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
           kind: "unavailable",
           reason: { kind: "over-size-limit", size, limit: WHOLE_FILE_LIMIT },
         };
-      let address = located.url;
-      let askedAt = yield* Clock.currentTimeMillis;
-
-      /** The address again when it is too old to serve a whole download. */
-      const fresh = Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        if (now - askedAt < ADDRESS_FRESH_MS) return address;
+      /**
+       * A GET of the located address. An address that has expired by then (a
+       * slow HEAD, a suspended app) is asked again once, and its size checked
+       * again, before a second GET.
+       */
+      const get = (url: FileAddress) =>
+        transport.files.execute(HttpClientRequest.get(url)).pipe(
+          Effect.mapError((error) => {
+            const told = transportOf(error, "The download");
+            return told === "offline"
+              ? failed("offline", "The file host could not be reached")
+              : told;
+          }),
+        );
+      const renewed = Effect.gen(function* () {
         const again = yield* addressOf(access, attachment);
         if (again.kind === "unavailable")
           return yield* failed(
-            again.reason.kind === "offline" ? "offline" : "refused",
+            again.reason.kind === "offline" ? "offline" : "failed",
             `Zotero gave no new file address: ${again.reason.kind}`,
           );
         const sizeNow = yield* sizeAt(again.url);
         if (sizeNow === "offline")
           return yield* failed("offline", "The file host could not be reached");
+        if (sizeNow === null)
+          return yield* failed("failed", "The file host gave no size");
         if (sizeNow !== size)
           return yield* failed("changed", "The file changed in Zotero storage");
-        address = again.url;
-        askedAt = now;
-        return address;
+        return yield* get(again.url);
       });
 
       const download = Effect.gen(function* () {
-        const url = yield* fresh;
-        const response = yield* transport.files
-          .execute(HttpClientRequest.get(url))
-          .pipe(
-            Effect.mapError((error) => {
-              const told = transportOf(error, "The download");
-              return told === "offline"
-                ? failed("offline", "The file host could not be reached")
-                : told;
-            }),
-          );
+        const first = yield* get(located.url);
+        const response = first.status === EXPIRED ? yield* renewed : first;
         if (response.status !== 200)
           return yield* failed(
             "failed",

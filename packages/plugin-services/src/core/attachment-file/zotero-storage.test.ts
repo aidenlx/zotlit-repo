@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Redacted, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
@@ -72,10 +72,17 @@ function standOf(
     );
   }
   const redirects: string[] = [];
+  /** As a page's fetch treats a redirect: it throws for `error`, hands it over for `manual`, and follows it otherwise. */
   const fetch: typeof globalThis.fetch = async (input, init) => {
     redirects.push(String(init?.redirect));
     if (options.offline) throw new TypeError("Failed to fetch");
-    return api.handle(new Request(input, init));
+    const response = await api.handle(new Request(input, init));
+    const location = response.headers.get("location");
+    if (response.status < 300 || response.status >= 400 || location === null)
+      return response;
+    if (init?.redirect === "error") throw new TypeError("Failed to fetch");
+    if (init?.redirect === "manual") return response;
+    return api.handle(new Request(location, { ...init, redirect: "manual" }));
   };
   const send = async ({
     url,
@@ -116,12 +123,18 @@ const attachment = (
   ...overrides,
 });
 
+/** An exit as the user or a log could see it: "" for a success, else each error's message and the cause in full. */
+const told = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isSuccess(exit)
+    ? ""
+    : `${Cause.pretty(exit.cause)} ${JSON.stringify(exit.cause)}`;
+
 const ADDRESS = { to: "api", method: "GET", file: true, key: "valid" };
 const HEAD = { to: "files", method: "HEAD", file: false, key: "absent" };
 const GET = { to: "files", method: "GET", file: false, key: "absent" };
 
 it.effect(
-  "opens a file in Zotero storage: the key goes to the Web API alone with redirect error, the file host gets HEAD and one GET with no key, and the md5 matches",
+  "opens a file in Zotero storage: the key goes to the Web API alone with redirect manual, the file host gets HEAD and one GET with no key, and the md5 matches",
   () =>
     Effect.gen(function* () {
       const stand = standOf([{ key: "PDF2STOR" }]);
@@ -152,7 +165,7 @@ it.effect(
         located: [ADDRESS, HEAD],
         sent: [ADDRESS, HEAD, GET],
         bytes: PDF,
-        redirects: ["error"],
+        redirects: ["manual"],
         fileHeaders: [[], []],
       });
     }),
@@ -399,23 +412,186 @@ it.effect(
     }),
 );
 
+const answerOfAddress = (body: string): FakeRule => ({
+  match: ({ path }) => path.endsWith("/file/view/url"),
+  answer: {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+    body,
+  },
+});
+
 it.effect(
-  "asks for the address again before a download that starts 45 seconds after it was given",
+  "refuses, with no request to it, a file address that is not one absolute https address with no user or password of at most 4,096 characters, and names neither the address nor its host",
+  () =>
+    Effect.gen(function* () {
+      const long = `${FAKE_FILE_HOST}/signed-x/`;
+      const refused = [
+        "http://files.zotero.net/signed-x/a.pdf",
+        "file:///etc/hosts",
+        "javascript:alert(1)",
+        "https://user:pw@files.zotero.net/signed-x/a.pdf",
+        "https://:pw@files.zotero.net/signed-x/a.pdf",
+        "/signed-x/a.pdf",
+        "",
+        "https://files.zotero.net/signed-x/a.pdf https://evil.example/b",
+        "https://files.zotero.net/signed-x/a.pdf\nhttps://evil.example/b",
+        `${long}${"a".repeat(4097 - long.length)}`,
+        `${long}${"a".repeat(1_000_000)}`,
+      ];
+      using logs = captureLogRecords();
+      const stand = standOf([{ key: "PDF2STOR" }]);
+      const storage = yield* stand.make;
+      const exits = [];
+      for (const body of refused) {
+        stand.api.inject(answerOfAddress(`${body}\n`));
+        const exit = yield* Effect.exit(
+          storage.locate(stand.access, attachment("PDF2STOR")),
+        );
+        exits.push(exit);
+      }
+      const told = JSON.stringify([
+        exits,
+        logs.records.map(({ text, properties }) => [text, properties]),
+      ]);
+      const refusedSent = stand.sent();
+      stand.api.clearRequests();
+      stand.api.inject(
+        answerOfAddress(`${long}${"a".repeat(4096 - long.length)}\n`),
+      );
+      const atBound = yield* Effect.exit(
+        storage.locate(stand.access, attachment("PDF2STOR")),
+      );
+      expect({
+        reasons: exits.map((exit) =>
+          Exit.isFailure(exit)
+            ? Cause.findErrorOption(exit.cause).pipe(
+                Option.map((error) => error.reason),
+                Option.getOrNull,
+              )
+            : "answered",
+        ),
+        sent: refusedSent,
+        told: ["zotero.net", "evil", "signed-x", "hosts", "alert", "pw"].filter(
+          (word) => told.includes(word),
+        ),
+        atBound: Exit.isFailure(atBound),
+        atBoundSent: stand.sent(),
+      }).toEqual({
+        reasons: refused.map(() => "failed"),
+        sent: refused.map(() => ADDRESS),
+        told: [],
+        atBound: true,
+        atBoundSent: [ADDRESS, HEAD],
+      });
+    }),
+);
+
+it.effect(
+  "gives a redirect from the request for a file address the reason of an unusable answer, not offline, and follows it nowhere",
   () =>
     Effect.gen(function* () {
       const stand = standOf([{ key: "PDF2STOR" }]);
+      stand.api.inject({
+        match: ({ path }) => path.endsWith("/file/view/url"),
+        answer: {
+          status: 302,
+          headers: { Location: "https://evil.example/elsewhere" },
+        },
+      });
+      stand.api.inject({
+        match: ({ path }) => path.endsWith("/file/view/url"),
+        answer: { status: 500 },
+      });
+      const storage = yield* stand.make;
+      const reasonOf = Effect.map(
+        Effect.flip(storage.locate(stand.access, attachment("PDF2STOR"))),
+        (error) => error.reason,
+      );
+      const redirected = yield* reasonOf;
+      const unusable = yield* reasonOf;
+      expect({
+        redirected,
+        unusable,
+        hosts: [...new Set(stand.api.requests.map(({ host }) => host))],
+      }).toEqual({
+        redirected: "failed",
+        unusable: "failed",
+        hosts: [stand.api.baseUrl.replace(/\/$/, "")].map(
+          (base) => new URL(base).origin,
+        ),
+      });
+    }),
+);
+
+it.effect(
+  "sends no GET when the file host gives a size of 0 bytes, also when the replica names a size",
+  () =>
+    Effect.gen(function* () {
+      const stand = standOf([{ key: "PDF2STOR" }]);
+      stand.api.inject({
+        match: ({ host, method }) =>
+          host === FAKE_FILE_HOST && method === "HEAD",
+        answer: { status: 200, headers: { "Content-Length": "0" } },
+      });
       const storage = yield* stand.make;
       const answer = yield* storage.locate(
         stand.access,
-        attachment("PDF2STOR"),
+        attachment("PDF2STOR", {
+          file: { md5: md5Of(PDF), size: 5 * 1024 * 1024 },
+        }),
       );
-      if (answer.kind !== "file" || answer.source.kind !== "whole")
-        return expect.fail("no whole file");
-      yield* TestClock.adjust("45 seconds");
-      const bytes = yield* answer.source.download;
-      expect({ bytes, sent: stand.sent() }).toEqual({
-        bytes: PDF,
-        sent: [ADDRESS, HEAD, ADDRESS, HEAD, GET],
+      expect({ answer, sent: stand.sent() }).toEqual({
+        answer: {
+          kind: "unavailable",
+          reason: {
+            kind: "over-size-limit",
+            size: null,
+            limit: WHOLE_FILE_LIMIT,
+          },
+        },
+        sent: [ADDRESS, HEAD],
+      });
+    }),
+);
+
+it.effect(
+  "asks for a new address once when the download meets an expired one, checks its size, and downloads; a second expired answer fails the download",
+  () =>
+    Effect.gen(function* () {
+      const expired = (times: number): FakeRule => ({
+        match: ({ host, method }) =>
+          host === FAKE_FILE_HOST && method === "GET",
+        answer: { status: 410, body: "This link has expired" },
+        times,
+      });
+      const stand = standOf([{ key: "PDF2STOR" }]);
+      const storage = yield* stand.make;
+      const downloadOf = Effect.gen(function* () {
+        const answer = yield* storage.locate(
+          stand.access,
+          attachment("PDF2STOR"),
+        );
+        if (answer.kind !== "file" || answer.source.kind !== "whole")
+          return expect.fail("no whole file");
+        return yield* answer.source.download;
+      });
+      stand.api.inject(expired(1));
+      const renewed = yield* downloadOf;
+      const renewedSent = stand.sent();
+      stand.api.clearRequests();
+      stand.api.inject(expired(2));
+      const twice = yield* Effect.flip(downloadOf);
+      expect({
+        renewed,
+        renewedSent,
+        twice: twice.reason,
+        twiceSent: stand.sent(),
+      }).toEqual({
+        renewed: PDF,
+        renewedSent: [ADDRESS, HEAD, GET, ADDRESS, HEAD, GET],
+        twice: "failed",
+        twiceSent: [ADDRESS, HEAD, GET, ADDRESS, HEAD, GET],
       });
     }),
 );
@@ -434,31 +610,55 @@ it.effect(
           host === FAKE_FILE_HOST && method === "GET",
         answer: { status: 500 },
       });
+      stand.api.inject({
+        match: ({ host, method }) =>
+          host === FAKE_FILE_HOST && method === "HEAD",
+        answer: { status: 503 },
+        times: 2,
+      });
       const storage = yield* stand.make;
       const outcomes: unknown[] = [];
-      for (const key of ["PDF2STOR", "BROKEN23", "PDF2STOR"]) {
-        const answer = yield* storage.locate(stand.access, attachment(key));
-        outcomes.push(answer);
-        if (answer.kind === "file" && answer.source.kind === "whole") {
-          const downloaded = yield* Effect.exit(answer.source.download);
-          outcomes.push(downloaded);
-        }
+      for (const key of [
+        "PDF2STOR",
+        "PDF2STOR",
+        "PDF2STOR",
+        "BROKEN23",
+        "PDF2STOR",
+      ]) {
+        const located = yield* Effect.exit(
+          storage.locate(stand.access, attachment(key)),
+        );
+        outcomes.push(told(located));
+        if (Exit.isFailure(located)) continue;
+        const answer = located.value;
+        if (answer.kind !== "file" || answer.source.kind !== "whole") continue;
+        const downloaded = yield* Effect.exit(answer.source.download);
+        outcomes.push(told(downloaded));
       }
       const offline = standOf([{ key: "PDF2STOR" }], { offline: true });
       const unreachable = yield* offline.make;
       const offlineExit = yield* Effect.exit(
         unreachable.locate(offline.access, attachment("PDF2STOR")),
       );
-      outcomes.push(offlineExit);
-      const told = JSON.stringify([
+      outcomes.push(told(offlineExit));
+      const all = JSON.stringify([
         outcomes,
         logs.records.map(({ text, properties }) => [text, properties]),
       ]);
       expect({
         logged: logs.records.some(({ text }) => text.includes("file address")),
-        key: told.includes(KEY),
-        host: told.includes("files.zotero.net"),
-        signed: told.includes("signed-"),
-      }).toEqual({ logged: true, key: false, host: false, signed: false });
+        failures: outcomes.filter(
+          (outcome) => typeof outcome === "string" && outcome.length > 0,
+        ).length,
+        key: all.includes(KEY),
+        host: all.includes("files.zotero.net"),
+        signed: all.includes("signed-"),
+      }).toEqual({
+        logged: true,
+        failures: 4,
+        key: false,
+        host: false,
+        signed: false,
+      });
     }),
 );
