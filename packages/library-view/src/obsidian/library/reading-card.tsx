@@ -41,6 +41,7 @@ import { serializeQueryFile } from "@zotlit/query-views/core/query-view/query-fi
 import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import {
   LOADING_TEXT,
+  noteCellState,
   ReaderLink,
   ZoteroNoteLink,
 } from "@zotlit/query-views/obsidian/query-view/table-layout.tsx";
@@ -213,8 +214,8 @@ export class ReadingCard extends Component {
     return this.#deps.items;
   }
 
-  get createsNotes(): boolean {
-    return this.#deps.literatureNotes.canCreate;
+  get literatureNotes(): ReadingCardDeps["literatureNotes"] {
+    return this.#deps.literatureNotes;
   }
 
   get readers(): TargetOpenGesture {
@@ -388,9 +389,13 @@ function InfoLine({
 
 function CardBody({ card }: { card: ReadingCard }) {
   const key = useCardState((s) => s.key);
+  const notes = card.literatureNotes;
+  const note = useSyncExternalStore(
+    (listener) => notes.on("changed", listener),
+    () => (key === null ? "no-note" : noteCellState(notes, key)),
+  );
   const item = useCardState((s) => s.item);
   const loading = useCardState((s) => s.loading);
-  const noted = useCardState((s) => s.noted);
   const disclosures = useCardState((s) => s.disclosures);
   const titleId = useUniqueId();
   const fieldsId = useUniqueId();
@@ -539,14 +544,14 @@ function CardBody({ card }: { card: ReadingCard }) {
                 {m.library_view_menu_open_pdf()}
               </Button>
             )}
-            {(noted || card.createsNotes) && (
+            {note !== "no-note" && (
               <Button
                 {...(!item?.pdf && { variant: "cta" as const })}
-                icon={noted ? "notebook-pen" : "file-plus"}
+                icon={note === "note" ? "notebook-pen" : "file-plus"}
                 data-library-card-action="note"
                 onClick={() => items.openNote(key, false)}
               >
-                {noted
+                {note === "note"
                   ? m.library_view_menu_open_note()
                   : m.library_view_menu_write_note()}
               </Button>
