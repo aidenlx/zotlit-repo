@@ -227,29 +227,24 @@ describe("makeWebDav", () => {
       }),
   );
 
-  it.effect(
-    "reads a ZIP of one range with one GET of it, and takes a server's Accept-Ranges as Range support",
-    () =>
-      Effect.gen(function* () {
-        const small = new TextEncoder().encode("%PDF-1.7 small");
-        const one = standWith([{ bytes: small }]);
-        const oneSource = yield* located(one, attachment(small));
-        const { file } = yield* downloaded(oneSource);
-        const advertised = standWith([{ bytes: PDF }], { acceptRanges: true });
-        advertised.stand.files.set(`${KEY}.prop`, propXml(md5Of(PDF)));
-        yield* located(advertised, attachment(PDF));
-        expect({
-          file: new TextDecoder().decode(file),
-          one: shape(one.stand.requests),
-        }).toEqual({
-          file: "%PDF-1.7 small",
-          one: [
-            `GET ${KEY}.prop bytes=0-4095`,
-            `HEAD ${KEY}.zip`,
-            `GET ${KEY}.zip bytes=0-${one.zip.length - 1}`,
-          ],
-        });
-      }),
+  it.effect("reads a ZIP of one range with one GET of it", () =>
+    Effect.gen(function* () {
+      const small = new TextEncoder().encode("%PDF-1.7 small");
+      const one = standWith([{ bytes: small }]);
+      const oneSource = yield* located(one, attachment(small));
+      const { file } = yield* downloaded(oneSource);
+      expect({
+        file: new TextDecoder().decode(file),
+        one: shape(one.stand.requests),
+      }).toEqual({
+        file: "%PDF-1.7 small",
+        one: [
+          `GET ${KEY}.prop bytes=0-4095`,
+          `HEAD ${KEY}.zip`,
+          `GET ${KEY}.zip bytes=0-${one.zip.length - 1}`,
+        ],
+      });
+    }),
   );
 
   it.effect(
@@ -280,6 +275,57 @@ describe("makeWebDav", () => {
             limit: WHOLE_FILE_LIMIT,
           },
           over: [`GET ${KEY}.prop bytes=0-4095`, `HEAD ${KEY}.zip`],
+        });
+      }),
+  );
+
+  it.effect(
+    "takes Range support only from a 206 with its own Content-Range to the ranged GET of .prop, not from Accept-Ranges",
+    () =>
+      Effect.gen(function* () {
+        const big = new Uint8Array(WHOLE_FILE_LIMIT + 1);
+        /** Says Accept-Ranges: bytes, then answers each ranged GET with 200 and the whole file. */
+        const lying = { acceptRanges: true, ranges: false } as const;
+        const over = standWith([{ bytes: big }], lying);
+        const overReason = yield* reasonOf(over, attachment(big));
+        const under = standWith([{ bytes: PDF, method: 8 }], lying);
+        const { file } = yield* Effect.flatMap(
+          located(under, attachment(PDF)),
+          (source) => downloaded(source),
+        );
+        const otherRange = standWith([{ bytes: big }], {
+          partial: ({ path, file: prop, start, end }) =>
+            path.endsWith(".prop")
+              ? {
+                  contentRange: `bytes ${start}-${end}/${prop.length + 1}`,
+                  body: prop.subarray(start, end + 1),
+                }
+              : null,
+        });
+        const otherReason = yield* reasonOf(otherRange, attachment(big));
+        const noRange = {
+          kind: "no-range",
+          size: over.zip.length,
+          limit: WHOLE_FILE_LIMIT,
+        };
+        expect({
+          overReason,
+          over: shape(over.stand.requests),
+          same: Buffer.from(file).equals(Buffer.from(PDF)),
+          under: shape(under.stand.requests),
+          otherReason,
+          other: shape(otherRange.stand.requests),
+        }).toEqual({
+          overReason: noRange,
+          over: [`GET ${KEY}.prop bytes=0-4095`, `HEAD ${KEY}.zip`],
+          same: true,
+          under: [
+            `GET ${KEY}.prop bytes=0-4095`,
+            `HEAD ${KEY}.zip`,
+            `GET ${KEY}.zip`,
+          ],
+          otherReason: noRange,
+          other: [`GET ${KEY}.prop bytes=0-4095`, `HEAD ${KEY}.zip`],
         });
       }),
   );

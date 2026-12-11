@@ -139,6 +139,7 @@ const MTIME = regex("<mtime>\\s*(\\d{1,13})\\s*</mtime>", "u");
 const SECONDS = regex("^\\s*(\\d{1,10})\\s*$", "u");
 const HASH = regex("<hash>\\s*([\\da-fA-F]{32})\\s*</hash>", "u");
 const RANGE_TOTAL = regex("/(\\d+)$", "u");
+const PROP_RANGE = regex("^bytes 0-(\\d+)/(\\d+)$", "u");
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -245,6 +246,29 @@ const asReadFailure = (reason: WebDavReason): SourceReadFailed => {
 const isReason = (
   told: WebDavReason | SourceReadFailed,
 ): told is WebDavReason => !("_tag" in told);
+
+/**
+ * The server showed that it answers `Range`: it answered the ranged GET of
+ * `.prop` with a 206 whose `Content-Range` names the bytes it sent, from
+ * the start. `.prop` is a few hundred bytes, so a server that sends it whole
+ * costs nothing; a header that only claims `Range` is no proof, because a
+ * whole answer to a ranged GET of a large ZIP ends the app. The ZIP is taken
+ * to be served as `.prop` is, as Zotero writes both into one folder.
+ */
+function answersRange(
+  response: HttpClientResponse.HttpClientResponse,
+  bytes: number,
+): boolean {
+  if (response.status !== 206) return false;
+  const told = PROP_RANGE.exec(response.headers["content-range"]?.trim() ?? "");
+  if (told === null) return false;
+  const end = Number(told[1]);
+  return (
+    bytes > 0 &&
+    end === bytes - 1 &&
+    end === Math.min(PROP_BYTES, Number(told[2])) - 1
+  );
+}
 
 /** Splits `range` into ranges of at most `step` bytes, in order. */
 export function stepsOf(range: ByteRange, step: number): readonly ByteRange[] {
@@ -378,10 +402,9 @@ type Got =
  * The user's WebDAV server as a whole source. Each request goes to an address
  * under the root that the user entered, with Basic credentials and no
  * tracing span that would name the address. The size of the ZIP comes from a
- * HEAD before any GET of it. A server that showed that it answers `Range` (a
- * 206 to the ranged GET of `.prop`, or `Accept-Ranges: bytes` on the ZIP)
- * is read in ranges of `rangeBytes`; any other server only up to
- * `WHOLE_FILE_LIMIT`, in one GET.
+ * HEAD before any GET of it. A server that showed that it answers `Range`
+ * (see `answersRange`) is read in ranges of `rangeBytes`; any other server
+ * only up to `WHOLE_FILE_LIMIT`, in one GET.
  */
 export function makeWebDav(
   files: HttpClient.HttpClient,
@@ -624,10 +647,8 @@ export function makeWebDav(
       yield* Effect.logDebug("The WebDAV server answered .prop").pipe(
         Effect.annotateLogs({ status: propAnswer.status }),
       );
-      const propText = yield* propAnswer.text.pipe(
-        Effect.mapError(() => failed("offline", "The answer stopped")),
-      );
-      const said = propOf(propText);
+      const propBytes = yield* bodyOf(propAnswer);
+      const said = propOf(new TextDecoder().decode(propBytes));
       if (said === null) return unavailable({ kind: "unreadable-zip" });
       if (said.md5 !== null && said.md5 !== file.md5)
         return unavailable({ kind: "file-changed" });
@@ -644,9 +665,7 @@ export function makeWebDav(
           size: null,
           limit: WHOLE_FILE_LIMIT,
         });
-      const ranged =
-        propAnswer.status === 206 ||
-        /\bbytes\b/iu.test(headAnswer.headers["accept-ranges"] ?? "");
+      const ranged = answersRange(propAnswer, propBytes.byteLength);
       if (!ranged && size > WHOLE_FILE_LIMIT)
         return unavailable({ kind: "no-range", size, limit: WHOLE_FILE_LIMIT });
 

@@ -32,6 +32,19 @@ export interface DavStandOptions {
   readonly offline?: boolean;
   /** Leaves out the Content-Length of a HEAD. */
   readonly noLength?: boolean;
+  /** Throws as requestUrl does with no network from the request of this index on. */
+  readonly offlineFrom?: number;
+  /**
+   * Answers a ranged GET with this Content-Range and body in place of the
+   * honest 206, or `null` to answer it honestly. `start` and `end` are
+   * the bytes that the Range header names, `end` included.
+   */
+  readonly partial?: (asked: {
+    readonly path: string;
+    readonly file: Uint8Array;
+    readonly start: number;
+    readonly end: number;
+  }) => { readonly contentRange: string; readonly body: Uint8Array } | null;
 }
 
 export const DAV_ORIGIN = "https://dav.example.org";
@@ -78,7 +91,11 @@ export function davStand(options: DavStandOptions = {}) {
       record({ method, path, range, signedIn, bytes: response.arrayBuffer.byteLength });
       return response;
     };
-    if (options.offline) {
+    if (
+      options.offline ||
+      (options.offlineFrom !== undefined &&
+        requests.length >= options.offlineFrom)
+    ) {
       record({ method, path, range, signedIn, bytes: 0 });
       throw new Error("net::ERR_INTERNET_DISCONNECTED");
     }
@@ -103,6 +120,11 @@ export function davStand(options: DavStandOptions = {}) {
       const start = Number(asked[1]);
       const end = Math.min(Number(asked[2]), file.length - 1);
       if (start >= file.length) return done(answer(416, {}));
+      const told = options.partial?.({ path, file, start, end }) ?? null;
+      if (told !== null)
+        return done(
+          answer(206, { "content-range": told.contentRange }, told.body),
+        );
       return done(
         answer(
           206,
