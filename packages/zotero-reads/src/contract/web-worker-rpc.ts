@@ -23,6 +23,7 @@ export const ReplicaWorkerInitSchema = Schema.Struct({
   config: WebApiReadsConfigSchema,
   logs: Transferable.MessagePort,
   budgetBytes: Schema.optionalKey(Schema.Int),
+  objectsPerRequest: Schema.optionalKey(Schema.Int),
 });
 export type ReplicaWorkerInit = typeof ReplicaWorkerInitSchema.Type;
 

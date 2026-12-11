@@ -18,7 +18,11 @@ import { startReplicaWorker } from "#client/web-worker.ts";
 const root = mkdtempSync(join(tmpdir(), "zotlit-replica-root-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const startReads = (api: ReturnType<typeof seededApi>, replicaFolder: string) =>
+const startReads = (
+  api: ReturnType<typeof seededApi>,
+  replicaFolder: string,
+  budgetBytes?: number,
+) =>
   Effect.gen(function* () {
     const channel = yield* workerChannel;
     serveZoteroReadsReplica(channel.scope, {
@@ -30,6 +34,7 @@ const startReads = (api: ReturnType<typeof seededApi>, replicaFolder: string) =>
       replicaFolder,
       searchTokenizer: null,
       spawn: channel.spawn,
+      budgetBytes,
     });
   });
 
@@ -50,6 +55,30 @@ describe("the desktop Worker root of the online library", () => {
           { type: "group", groupID: 900, name: "Lab" },
         ]);
         expect(existsSync(join(folder, "zotero-replica.sqlite"))).toBe(true);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.effect(
+    "asks for 100 items in one request, as the Zotero desktop client does, with a budget of 64 MiB",
+    () =>
+      Effect.gen(function* () {
+        const api = seededApi(SEED, { userID: 42, username: "reader" });
+        for (let index = 0; index < 150; index++)
+          api.api.user.putItem({
+            key: `MANY${String(index).padStart(4, "0")}`,
+            itemType: "journalArticle",
+          });
+        const reads = yield* startReads(
+          api,
+          join(root, "zotlit", "wide-vault"),
+          64 * 1024 ** 2,
+        );
+        yield* reads.Refresh();
+        const widths = api.api.requests
+          .filter((request) => request.query.itemKey !== undefined)
+          .map((request) => request.query.itemKey!.split(",").length);
+        expect(Math.max(...widths)).toBe(100);
       }).pipe(Effect.scoped),
     30_000,
   );
