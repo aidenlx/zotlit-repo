@@ -51,6 +51,15 @@ it.effect("takes the spelling of a folder that the vault holds", () =>
   }),
 );
 
+it.effect("uses the vault root when the location names a file", () =>
+  Effect.gen(function* () {
+    const vault = vaultWithNote("blocker.txt");
+    vault.add("blocker.txt");
+    const found = yield* folderOf(vault);
+    expect(found).toBe("/");
+  }),
+);
+
 it.effect("puts the subfolder at the vault root for a note not yet saved", () =>
   Effect.gen(function* () {
     const vault = vaultWithNote("./images");
