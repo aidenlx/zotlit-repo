@@ -65,12 +65,11 @@ describe("verifyAgentDocs", () => {
     await expect(
       verifyAgentDocs({
         step,
-        generated: async () => {},
         guides: async () => {
           throw new Error("packages/db/AGENTS.md: 2,400 words");
         },
       }),
     ).rejects.toThrow("packages/db/AGENTS.md: 2,400 words");
-    expect(steps).toEqual(["Generated artifacts", "Agent guides"]);
+    expect(steps).toEqual(["Agent guides"]);
   });
 });

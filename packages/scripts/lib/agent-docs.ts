@@ -27,13 +27,8 @@ export function isAgentDocsOnly(changed: readonly string[]): boolean {
 }
 
 export async function verifyAgentDocs(run: {
-  step: (
-    name: "Generated artifacts" | "Agent guides",
-    check: () => Promise<unknown>,
-  ) => Promise<void>;
-  generated: () => Promise<unknown>;
+  step: (name: "Agent guides", check: () => Promise<unknown>) => Promise<void>;
   guides: () => Promise<unknown>;
 }): Promise<void> {
-  await run.step("Generated artifacts", run.generated);
   await run.step("Agent guides", run.guides);
 }

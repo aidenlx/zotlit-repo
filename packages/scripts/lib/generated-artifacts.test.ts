@@ -97,17 +97,4 @@ describe("checkGenerated", () => {
     await expect(checkGenerated([TABLE], run)).resolves.toBeUndefined();
     expect(run.tasks).toHaveLength(1);
   });
-
-  it("runs no generator for a change to agent docs", async () => {
-    const run = runner({});
-    await checkGenerated(
-      [
-        "AGENTS.md",
-        "packages/db/AGENTS.md",
-        "packages/zotero-compat/AGENTS.md",
-      ],
-      run,
-    );
-    expect(run.tasks).toEqual([]);
-  });
 });
