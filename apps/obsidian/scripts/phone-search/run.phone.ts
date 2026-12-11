@@ -16,6 +16,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { MAX_LEASE_MS } from "@zotlit/scripts/desktop-slot";
 import { acquireDeviceSlot } from "@zotlit/scripts/device-slot";
+import { delay } from "@zotlit/shared/async";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 import {
   newApiKey,
@@ -73,8 +74,10 @@ import type {
 } from "./query-report.ts";
 import {
   CONTROL_SURFACE,
+  phoneCells,
   queryMarkdown,
   queryProblems,
+  sampleLine,
 } from "./query-report.ts";
 import type { PhoneReport } from "./report.ts";
 import {
@@ -112,7 +115,9 @@ const transport = ANDROID
       gap: (silence) =>
         process.stdout.write(`The page on the phone gave ${told(silence)}\n`),
       hang: async (silence) => {
-        process.stdout.write(`${await hangRecord(OUT, told(silence))}\n`);
+        const record = await hangRecord(OUT, told(silence));
+        process.stdout.write(`The record of the hang is in ${record}\n`);
+        return record;
       },
     });
 afterAll(() => transport.close());
@@ -802,8 +807,9 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
 
 const QUERY_PROFILE = (process.env.PHONE_PROFILE ?? "collector") as ProfileName;
 const QUERY_SAMPLES = Number(process.env.PHONE_SAMPLES ?? "3");
-const SUGGESTER_ONLY = process.env.PHONE_CELLS === "suggester";
-const LIBRARY_ONLY = process.env.PHONE_CELLS === "library";
+const CELLS = phoneCells(process.env.PHONE_CELLS);
+const SUGGESTER_ONLY = CELLS === "suggester";
+const LIBRARY_ONLY = CELLS === "library";
 const WINDOW = { seconds: 60, settleMs: 2000 } as const;
 interface Surface {
   readonly surface: string;
@@ -1203,17 +1209,18 @@ describe.runIf(MODE === "query")(
                 const worker = probe
                   ? await probe.stop().catch(() => null)
                   : null;
-                await new Promise((resolve) => setTimeout(resolve, 3000));
-                surface.runs.push({
+                await delay(3000);
+                const sampled: SurfaceRun = {
                   ...prepared,
                   ...opened,
                   readyMs: ready,
                   webContentMiB: footprint(launchedAt, startedAt, endedAt),
                   worker,
                   load,
-                });
+                };
+                surface.runs.push(sampled);
                 process.stdout.write(
-                  `${surface.surface} at ${state.parents} items, run ${sample + 1}: ${JSON.stringify(surface.runs.at(-1))}\n`,
+                  `${sampleLine({ surface: surface.surface, items: state.parents, sample: sample + 1 }, sampled)}\n`,
                 );
               }
             const pickerRuns: PickerRun[] = [];
@@ -1240,7 +1247,7 @@ describe.runIf(MODE === "query")(
               const worker = probe
                 ? await probe.stop().catch(() => null)
                 : null;
-              await new Promise((resolve) => setTimeout(resolve, 3000));
+              await delay(3000);
               pickerRuns.push({
                 ...typed,
                 readyMs: ready,
