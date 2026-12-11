@@ -152,17 +152,6 @@ describe("turbo.json root task dependencies", { timeout: 30_000 }, () => {
   });
 });
 
-it.each(["build", "lint", "test"])(
-  "@zotlit/docs#%s generates the Paraglide messages its source imports",
-  { timeout: 30_000 },
-  (task) => {
-    expect(
-      scheduled([`@zotlit/docs#${task}`]).has("@zotlit/docs#generate:messages"),
-      `add "generate:messages" to the dependsOn of ${task} in apps/docs/turbo.json`,
-    ).toBe(true);
-  },
-);
-
 const SCRIPTS = "packages/scripts";
 const TRANSIT = "@zotlit/scripts#transit";
 

@@ -111,10 +111,10 @@ describe("readsReferences", () => {
   it.each([
     "AGENTS.md",
     "docs/adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md",
-    "apps/docs/docs/adr/0004-docs-chrome-adapts-owned-fumadocs-slots.md",
+    "apps/obsidian/docs/adr/0085-pdf-annotation-marks-and-creation-toolbar-are-vanilla-dom.md",
     "apps/obsidian/docs/obsidian-errors.md",
     "skills/zotlit-query/SKILL.md",
-    "apps/docs/DESIGN.md",
+    "packages/obsidian-kit/DESIGN.md",
     "packages/account/models/MANIFEST.md",
     "packages/db/drizzle/ZOTERO_MIGRATION.md",
     ".github/pull_request_template.md",
@@ -127,7 +127,6 @@ describe("readsReferences", () => {
     "licences/sqlite-wasm-LICENSE.md",
     "packages/scripts/lib/fixture/vault-pages/Scan target.md",
     "packages/zotero-reads/src/worker/web-api-machine.table.md",
-    "apps/docs/content/docs/index.md",
   ])("skips %s", (path) => {
     expect(readsReferences(path)).toBe(false);
   });

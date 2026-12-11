@@ -111,7 +111,6 @@ describe("the shipped code", () => {
       expect(linuxOnly).toEqual(
         expect.arrayContaining([
           "./",
-          "@zotlit/docs",
           "@zotlit/e2e",
           "@zotlit/resources",
           "@zotlit/scripts",

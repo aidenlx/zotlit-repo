@@ -25,8 +25,6 @@ describe("isAgentDoc", () => {
   it.each([
     "apps/obsidian/src/services/note-import/turndown/__snapshots__/zt-note-example.md",
     "packages/scripts/lib/fixture/vault-pages/Scan target.md",
-    "apps/docs/content/docs/reference/templates/data.mdx",
-    "apps/docs/content/docs/index.md",
     "pnpm-lock.yaml",
     "apps/obsidian/src/main.ts",
     ".claude/settings.json",

@@ -62,21 +62,6 @@ packs into a local registry, commits into the bare clone
 `.scratch/publish-remote/<plugin>.git` of the plugin's publish repository, pushes no tag, and prints
 the commands a real run executes.
 
-## Docs deployment
-
-```sh
-gh workflow run docs-deploy.yml                    # Pre-release Docs from next
-gh workflow run docs-deploy.yml -f ref=<commit>
-```
-
-While the repository variable `BETA_DEPLOYER` is `zotlit-site`, the workflow
-skips the beta line, because Workers Builds of `aidenlx/zotlit-site` deploys
-beta (ZotLit Home ADR 0011). Delete the variable to deploy beta from here again.
-
-The docs build pins the archive URLs of the agent skills to `GITHUB_SHA`, which
-GitHub Actions sets for every step. The URLs stay correct when an earlier
-`.turbo` directory is restored.
-
 ## Site build
 
 `site-build.yml` calls the Deploy Hook of the Worker `zotlit-docs-beta` on a
@@ -90,8 +75,9 @@ starts nothing.
 
 ## Cloudflare configuration
 
-The docs deployment needs these values in `aidenlx/zotlit-repo`, the repository
-that runs it:
+`next` has no docs workflow: Workers Builds of `aidenlx/zotlit-site` builds the
+site (ZotLit Home ADR 0011). Until the production cutover, the docs workflows of
+`stable` deploy zotlit.com and need these values in `aidenlx/zotlit-repo`:
 
 - Secret `CLOUDFLARE_API_TOKEN` — `cf deploy` and the Previews of
   `docs-preview.yml`

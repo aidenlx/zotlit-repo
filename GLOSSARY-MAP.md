@@ -9,7 +9,6 @@
 - [ZotLit Reader](./apps/reader/GLOSSARY.md) — the second Obsidian plugin: the ZotLit PDF Reader for every vault PDF, with no ZotLit and no Zotero, and the Reader API through which a client plugin extends its view
 - [Obsidian i18n](./packages/obsidian-i18n/GLOSSARY.md) — Messages, JSON Language Packs, their isolated runtime, and the headless Obsidian lifecycle
 - [ZotLit Protocol](./packages/protocol/GLOSSARY.md) — the wire format between ZotLit Companion, the Zotero add-on, and the Obsidian plugin: permanent `obsidian://` URIs versus ephemeral version-gated HTTP requests
-- [ZotLit Documentation](./apps/docs/GLOSSARY.md) — user-facing naming and framing rules for the docs site (zotlit.com)
 - [ZotLit Companion](./apps/zotero/GLOSSARY.md) — the Zotero-side add-on: what it observes in Zotero, and how it keeps Zotero's database readable by the Obsidian plugin
 - [Fixture](./packages/scripts/GLOSSARY.md) — the generated, disposable test environment (Zotero data + profile + vault) and its build vocabulary
 
