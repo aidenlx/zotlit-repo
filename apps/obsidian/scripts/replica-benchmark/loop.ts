@@ -57,7 +57,7 @@ const pluginDir = join(packageRoot, ".scratch/replica-benchmark/plugin");
 const resultsDir = join(packageRoot, ".scratch/replica-benchmark/results");
 const IOS_EVAL = join(
   workspaceRoot,
-  ".agents/skills/obsidian-debug/mobile/ios-eval.py",
+  ".agents/skills/obsidian-debug-mobile/scripts/ios-eval.py",
 );
 const log = (...line: unknown[]) =>
   process.stdout.write(

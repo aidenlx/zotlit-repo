@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+import { readFile } from "node:fs/promises";
+
+import { cli, evaluate, EXIT_USAGE, fail, heldDevice } from "./phone.mjs";
+
+const EXIT_NO_ANSWER = 2;
+
+const { values, positionals } = cli({
+  usage: "eval.mjs <file|-> [--seconds <n>] [--env <NAME>]... [--secret <NAME>]...",
+  options: {
+    seconds: { type: "string", default: "120" },
+    env: { type: "string", multiple: true, default: [] },
+    secret: { type: "string", multiple: true, default: [] },
+  },
+  positionals: [1, 1],
+  help: `
+Evaluates one JavaScript expression in the Obsidian page of the held phone and
+prints its settled value. Run it inside pnpm device-slot run --device pixel|iphone.
+<file> holds the expression; - reads it from stdin.
+
+--seconds <n>     how long to wait for the value (default 120).
+--env <NAME>      gives the page the value of the Mac's environment variable NAME
+                  as env.NAME: the expression runs as ((env) => (<expression>))({...}).
+--secret <NAME>   the same as --env for a secret. The value goes to the phone
+                  through a pipe, never through a file or an argument, and each
+                  copy of it in the output is replaced by [NAME]. The script
+                  refuses an expression that holds the value itself.
+
+Example, with an invented value:
+  DEMO_KEY=abc123 pnpm device-slot run --device pixel -- node .agents/skills/obsidian-debug-mobile/scripts/eval.mjs --secret DEMO_KEY - <<<'env.DEMO_KEY.length'`,
+  exits: {
+    0: "the value",
+    1: "ERROR …: the expression threw, or Obsidian does not run (the message says what to do)",
+    2: "no answer in time (TIMEOUT, NO ANSWER, NO PAGE)",
+    3: "the page reloaded under the expression (iPhone)",
+    4: "another evaluation holds the inspector of the iPhone (DEVICE BUSY)",
+  },
+});
+
+const seconds = Number(values.seconds);
+if (!(seconds > 0)) fail("--seconds takes a number of seconds", EXIT_USAGE);
+const [source] = positionals;
+const expression = source === "-" ? await new Response(process.stdin).text() : await readFile(source, "utf8");
+const env = {};
+for (const name of [...values.env, ...values.secret]) {
+  const value = process.env[name];
+  if (!value) fail(name + " is empty in this environment: set it in the command that runs eval.mjs", EXIT_USAGE);
+  env[name] = value;
+}
+const secrets = values.secret.map((name) => [name, env[name]]);
+for (const [name, value] of secrets)
+  if (expression.includes(value)) fail("the expression holds the value of " + name + ": write env." + name + " in its place, and delete each file that holds the value", EXIT_USAGE);
+
+const code = Object.keys(env).length === 0 ? expression : "((env) => (" + expression.trim().replace(/;$/, "") + "))(" + JSON.stringify(env) + ")";
+const result = await evaluate(await heldDevice(), code, seconds);
+const hide = (text) => secrets.reduce((out, [name, value]) => out.replaceAll(value, "[" + name + "]").replaceAll(JSON.stringify(value).slice(1, -1), "[" + name + "]"), text);
+process.stdout.write(hide(result.stdout));
+process.stderr.write(hide(result.stderr.split("\n").filter((line) => line.trim() && !line.includes(" INFO ")).join("\n")));
+process.exitCode = /^TIMEOUT/m.test(result.stdout) ? EXIT_NO_ANSWER : result.code;

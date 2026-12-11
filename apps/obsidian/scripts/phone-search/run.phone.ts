@@ -103,7 +103,10 @@ const PORT = Number(process.env.PHONE_PORT ?? (ANDROID ? "8766" : "8765"));
 const DEADLINE_SECONDS = Number(process.env.PHONE_DEADLINE ?? "1800");
 let phase = "the start";
 let tier = "";
-const PING = join(REPO, ".agents/skills/obsidian-debug/mobile/ios-ping.js");
+const PING = join(
+  REPO,
+  ".agents/skills/obsidian-debug-mobile/scripts/ios-ping.js",
+);
 const transport = ANDROID
   ? androidTransport({
       serial: SERIAL,

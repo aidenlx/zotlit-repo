@@ -1,6 +1,6 @@
 # What differs in Obsidian's iOS WebView
 
-Observed on one iPhone SE (2nd generation, iPhone12,8) with iOS 18.6, its WebKit (the user agent gives the frozen token `AppleWebKit/605.1.15`) and Obsidian 1.15.1, in 2026-11 and on 2026-12-11. Every timing below is that phone's. [android-platform.md](android-platform.md) holds the same facts for Android, and the two differ. Desktop tests pass on all of these, because Node and Electron provide what the device lacks. Confirm a fact on the device with [`mobile/ios-eval.py`](mobile/ios-eval.py) or [`mobile/worker-probe.js`](mobile/worker-probe.js) when the system version moved, and make a device check an acceptance criterion of any ticket that depends on one.
+Observed on one iPhone SE (2nd generation, iPhone12,8) with iOS 18.6, its WebKit (the user agent gives the frozen token `AppleWebKit/605.1.15`) and Obsidian 1.15.1, in 2026-11 and on 2026-12-11. Every timing below is that phone's. [android-platform.md](android-platform.md) holds the same facts for Android, and the two differ. Desktop tests pass on all of these, because Node and Electron provide what the device lacks. Confirm a fact on the device with [`scripts/ios-eval.py`](scripts/ios-eval.py) or [`scripts/worker-probe.js`](scripts/worker-probe.js) when the system version moved, and make a device check an acceptance criterion of any ticket that depends on one.
 
 ## Identity
 
