@@ -971,7 +971,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect((await formulaUnderlines(["nope"])).marks).toEqual(["nope"]);
     const hovered = await obRun(
       run.vaultId,
-      async (_context, { popupSelector }) => {
+      async ({ page: pageHelpers }, { popupSelector }) => {
         const field = activeDocument
           .querySelector<HTMLElement>(popupSelector)!
           .querySelector<HTMLElement>("[data-chooser-page]")!
@@ -985,7 +985,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             clientY: r.top + r.height / 2,
           }),
         );
-        await new Promise((r) => setTimeout(r, 800));
+        await pageHelpers.observeFor(
+          800,
+          "a hover on a formula error underline opens no tooltip within the hover delay of the editor",
+        );
         return [
           ...mark.ownerDocument.querySelectorAll<HTMLElement>(
             ".cm-tooltip-hover, .cm-tooltip-lint",

@@ -330,21 +330,17 @@ describe("Search of the Zotero database file", () => {
       await obRun(
         run.vaultId,
         async ({ app, page }, { query }) => {
-          await page.until(`the Citation Suggester open on ${query}`, () =>
-            app.workspace.editorSuggest.suggests.some(
-              (candidate) =>
-                candidate.constructor.name === "CitationEditorSuggest" &&
-                candidate.isOpen &&
-                candidate.context?.query === query,
-            ),
+          const citations = await page.until(
+            `the Citation Suggester open on ${query}`,
+            () =>
+              app.workspace.editorSuggest.suggests.find(
+                (candidate) =>
+                  candidate.constructor.name === "CitationEditorSuggest" &&
+                  candidate.isOpen &&
+                  candidate.context?.query === query,
+              ),
           );
-          await new Promise<void>((painted) => {
-            requestAnimationFrame(() => {
-              requestAnimationFrame(() => {
-                painted();
-              });
-            });
-          });
+          await page.stands(citations.suggestEl, "the Citation Suggester");
         },
         { query },
       );
