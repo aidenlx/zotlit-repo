@@ -17,6 +17,7 @@ export type {
   LegacyTextRequest,
   MenuItem,
   ReaderHost,
+  ReaderLogRecord,
 } from "#/core/host.ts";
 export type { AttachContext } from "#/core/extensions/host.ts";
 export { mountExtensible, mountReader } from "#/core/reader.ts";

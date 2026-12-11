@@ -8,6 +8,7 @@ import {
   Option,
   Semaphore,
   Stream,
+  SubscriptionRef,
 } from "effect";
 import { HttpClient } from "effect/http";
 import type { Menu } from "obsidian";
@@ -75,6 +76,8 @@ export interface KeepOnDeviceShape {
   release(itemKey: string): Effect.Effect<void>;
   /** Downloads what each kept item lacks, with no notice. */
   readonly fill: Effect.Effect<void>;
+  /** Emits at once, then after each change of what `status` answers. */
+  readonly changes: Stream.Stream<void>;
 }
 
 /** Keep on this device; `None` in a build with no ZotLit Cloud. */
@@ -85,7 +88,7 @@ export class KeepOnDevice extends Context.Service<
 
 const STORED_FILE_LINK_MODES = new Set([0, 1]);
 
-const percentOf = (download: ItemKeep) =>
+export const percentOf = (download: ItemKeep) =>
   download.state === "running" && download.total > 0
     ? Math.floor((download.done / download.total) * 100)
     : 0;
@@ -260,6 +263,8 @@ export const layerKeepOnDevice = (
       const fibers = yield* FiberMap.make<string>();
       const oneFile = yield* Semaphore.make(1);
       const downloads = new Map<string, Map<string, FileDownload>>();
+      const version = yield* SubscriptionRef.make(0);
+      const touched = SubscriptionRef.update(version, (n) => n + 1);
       const saved = yield* device
         .load(KEPT_ITEMS_KEY)
         .pipe(Effect.orElseSucceed(() => null));
@@ -286,6 +291,7 @@ export const layerKeepOnDevice = (
           Effect.catch((error) =>
             Effect.logWarning("The kept set was not saved", error),
           ),
+          Effect.andThen(touched),
         );
 
       const pdfsOf = Effect.fnUntraced(function* (itemKey: string) {
@@ -389,8 +395,9 @@ export const layerKeepOnDevice = (
         ),
       );
 
-      const fillItem = (itemKey: string, onChange: Effect.Effect<void>) =>
+      const fillItem = (itemKey: string, notice: Effect.Effect<void>) =>
         Effect.gen(function* () {
+          const onChange = Effect.andThen(notice, touched);
           const pdfs = yield* pdfsOf(itemKey).pipe(
             Effect.catch((error) =>
               Effect.as(
@@ -526,6 +533,7 @@ export const layerKeepOnDevice = (
         keep,
         release,
         fill,
+        changes: SubscriptionRef.changes(version).pipe(Stream.as(undefined)),
       };
 
       yield* workspace.onZotLitMenu(

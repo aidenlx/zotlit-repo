@@ -25,6 +25,8 @@ import { m } from "#paraglide/messages.js";
 
 按 `Ctrl+Enter`（macOS 上为 `Cmd+Enter`）会在新面板中打开笔记，按 `Shift+Enter` 则改为打开文献的 PDF，按 `Esc` 可关闭快速切换器。完整的快捷键列表请参阅[快速切换器参考](/docs/reference/commands#quick-switcher)。
 
+在手机或平板上，运行同一命令并轻点一篇文献，即可打开它的文献笔记。如果该文献尚无笔记，[文库视图](/docs/how-to/use-library-view#phone)会打开并选中这篇文献，其所在行提供 <UiLabel name={m.library_view_menu_open_pdf()} /> 及其他操作。如需创建新笔记，请在电脑上使用 ZotLit。
+
 文献笔记仅在文献尚无笔记时才会创建；打开现有笔记不会更改已有文本。你在笔记中写下的内容始终属于你：在当前的默认模板下，后续更新笔记只会刷新其属性并保留正文文本，而标注分节则会自动更新。
 
 <Accordions multiple>

@@ -243,6 +243,7 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   expect(commands.length).toBeGreaterThan(0);
   expect(commands).toContain("insert-citation");
   expect(commands).toContain("open-library-view");
+  expect(commands).toContain("note-quick-switcher");
   expect(ribbons).toEqual([ZOTLIT_MARK_ICON]);
   expect(editorSuggests).toHaveLength(1);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);

@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { GhostButton } from "@zotlit/obsidian-kit/components/ghost-button.tsx";
 import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
-import { downloadFile } from "@zotlit/obsidian-kit/file-save.ts";
+import { saveFile } from "@zotlit/obsidian-kit/file-save.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
@@ -26,6 +26,7 @@ import {
   useQueryViewState,
 } from "./model.ts";
 import { resultCountText } from "./results.ts";
+import type { ResultTable } from "./table.ts";
 import { toCSV, toHTML, toTSV } from "./table.ts";
 import type { QueryView } from "./view.tsx";
 
@@ -52,11 +53,13 @@ export async function copyResults(view: QueryView): Promise<void> {
   }
 }
 
+export const saveResults = (name: string, table: ResultTable) =>
+  saveFile(new Blob([toCSV(table)], { type: "text/csv" }), `${name}.csv`);
+
 export function exportResults(view: QueryView): void {
   const name = view.state.getState().view?.name || m.query_view_results_menu();
-  downloadFile(
-    new Blob([toCSV(view.table())], { type: "text/csv" }),
-    `${name}.csv`,
+  view.runTask(saveResults(name, view.table()), () =>
+    m.query_view_export_failed(),
   );
 }
 

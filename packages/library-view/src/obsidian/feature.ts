@@ -7,6 +7,8 @@ import type { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { openSettingsTab } from "@zotlit/obsidian-kit/open-settings.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
+import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   defineFeature,
@@ -26,6 +28,7 @@ import {
   showInLibraryFileMenu,
 } from "./library/show-in-library-actions.ts";
 import { showInLibraryLink } from "./library/show-in-library-link.ts";
+import { registerQuickSwitch } from "./quick-switch/register.ts";
 import { layerReleaseActions } from "./release/actions.ts";
 import { updateNoticesItem } from "./release/settings-row.ts";
 
@@ -65,6 +68,8 @@ export const libraryView = defineFeature({
     const { plugin, app, manifest, bridge, read } = ctx;
     const registry = read(ViewRegistry);
     const { welcome, recovery } = read(LibraryViewHost);
+    const navigation = read(LiteratureNoteNavigation);
+    const opener = read(TargetOpener);
     registerLibraryView(plugin, {
       ...ctx.handlesOf(queryViews).queryViewDeps,
       annotationView: read(AnnotationViewLink),
@@ -75,15 +80,24 @@ export const libraryView = defineFeature({
           openSettingsTab(app, manifest.id, ["settings_page_zotero"]),
       },
       items: itemActions({
-        navigation: read(LiteratureNoteNavigation),
+        navigation,
         registry,
         app,
         citationTemplate: citationTemplateOf(
           bridge,
           read(Effect.context<Template | Profile>()),
         ),
-        opener: read(TargetOpener),
+        opener,
       }),
+    });
+    registerQuickSwitch(plugin, {
+      app,
+      lookup: bindItemLookup(bridge, read(ItemLookup)),
+      settings: read(PluginSettings),
+      bridge,
+      registry,
+      navigation,
+      opener,
     });
     const show = read(ShowInLibrary);
     return {
