@@ -15,5 +15,3 @@ Inside Effect, a resource's lifetime is its `Scope`. Acquire with `Effect.acquir
 Stacks and scopes meet only at the boundary where non-Effect code owns an Effect lifetime: `openScope()` and `buildRuntime()` put the scope's close, or the runtime's disposal, on the caller's stack (`stack.defer(…)`).
 
 In tests: `using` / `await using` for routine cleanup; manual `[Symbol.dispose]()` calls only when exercising disposal behavior itself.
-
-Gotcha: `await using` does not support destructuring — acquire first, then destructure (`await using h = …; const { a, b } = h;`).
