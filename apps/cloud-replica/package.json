@@ -5,6 +5,7 @@
   "description": "The Cloud Replica: a Cloudflare Worker script with one Durable Object class that keeps a copy of the Zotero library of one account, syncs it from the Zotero Web API and answers ZotLit Query on it",
   "type": "module",
   "imports": {
+    "#scripts/*": "./scripts/*",
     "#*": "./src/*"
   },
   "exports": {
@@ -20,18 +21,15 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/drizzle-sqlite-wasm": "workspace:*",
-    "@zotlit/item-query": "workspace:*",
     "@zotlit/page-store": "workspace:*",
     "@zotlit/query-views": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",
     "@zotlit/web-library": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
-    "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@zotlit/db-testing": "workspace:*",
     "miniflare": "catalog:",
     "oxlint": "catalog:",
     "typescript": "catalog:",

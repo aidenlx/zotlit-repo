@@ -1,0 +1,20 @@
+declare module "cloudflare:workers" {
+  export interface DurableObjectState {
+    readonly storage: import("@zotlit/page-store/durable-object").DurableObjectSqlStorage & {
+      setAlarm(scheduledTime: number): Promise<void>;
+      deleteAll(): Promise<void>;
+    };
+    abort(reason?: string): never;
+  }
+
+  export abstract class DurableObject<Env = unknown> {
+    protected readonly ctx: DurableObjectState;
+    protected readonly env: Env;
+    constructor(ctx: DurableObjectState, env: Env);
+  }
+}
+
+declare module "*.wasm" {
+  const module: WebAssembly.Module;
+  export default module;
+}

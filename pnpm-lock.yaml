@@ -449,9 +449,6 @@ importers:
       '@zotlit/drizzle-sqlite-wasm':
         specifier: workspace:*
         version: link:../../packages/drizzle-sqlite-wasm
-      '@zotlit/item-query':
-        specifier: workspace:*
-        version: link:../../packages/item-query
       '@zotlit/page-store':
         specifier: workspace:*
         version: link:../../packages/page-store
@@ -467,9 +464,6 @@ importers:
       '@zotlit/zotero-reads':
         specifier: workspace:*
         version: link:../../packages/zotero-reads
-      drizzle-orm:
-        specifier: 'catalog:'
-        version: 1.0.0-rc.6(@cloudflare/workers-types@5.20261207.1)(effect@4.2.0)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -477,9 +471,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
-      '@zotlit/db-testing':
-        specifier: workspace:*
-        version: link:../../packages/db-testing
       miniflare:
         specifier: 'catalog:'
         version: 5.20261207.1(@types/node@26.1.2)
@@ -15190,6 +15181,7 @@ snapshots:
       effect: 4.2.0
       valibot: 1.5.0(typescript@7.0.2)
       zod: 4.6.7
+    optional: true
 
   dunder-proto@1.0.1:
     dependencies:

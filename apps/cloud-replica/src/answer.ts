@@ -1,0 +1,160 @@
+import { Effect, FileSystem, Stream } from "effect";
+
+import type { DeliveryFailure } from "@zotlit/query-views/obsidian/item-query/delivery.ts";
+import { deliverAnswer } from "@zotlit/query-views/obsidian/item-query/delivery.ts";
+import {
+  QUERY_COMMAND,
+  QUERY_GUIDE_COMMAND,
+  QUERY_SCHEMA_COMMAND,
+  QUERY_VALUES_COMMAND,
+  deliveryDiagnostic,
+  diagnostic,
+  failure,
+  rejectionDiagnostic,
+} from "@zotlit/query-views/worker/item-query/contract.ts";
+import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
+import {
+  decodeSchemaArguments,
+  decodeValues,
+  queryDecoder,
+} from "@zotlit/query-views/worker/item-query/decode.ts";
+import {
+  decodeGuideArguments,
+  renderGuide,
+} from "@zotlit/query-views/worker/item-query/guide.ts";
+import { makeQueryJobRunner } from "@zotlit/query-views/worker/item-query/job.ts";
+import type { QueryCommand } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
+import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
+import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
+import type { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
+import type { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
+
+import type { CliAnswer, CliArguments } from "./interface.ts";
+
+export interface AnswerSource {
+  readonly connection: Connection["Service"];
+  readonly budgetBytes: number;
+  readonly pluginVersion: string;
+}
+
+const runner = makeQueryJobRunner({ meter: {} });
+let jobs = 0;
+const decodeQuery = queryDecoder(() => true);
+const NO_VAULT = { name: "", path: "" };
+const NO_ATTACHMENT_FILES = { dataDir: null, baseAttachmentPath: null };
+const noFileSystem = FileSystem.layerNoop({});
+
+function answerJob(
+  command: QueryCommand,
+  { connection, budgetBytes }: AnswerSource,
+): Effect.Effect<CliAnswer> {
+  const exported = command.schema ? undefined : command.query?.export;
+  const answer = Stream.unwrap(
+    Effect.gen(function* () {
+      const client = yield* connection.borrow;
+      const revision = connection.libraryRevision;
+      const recentRows =
+        connection.recentRows !== undefined && (yield* connection.recentRows);
+      return runner.answer(
+        {
+          ...command,
+          id: `cloud-${++jobs}`,
+          vault: NO_VAULT,
+          scope: MY_LIBRARY_SCOPE,
+          attachmentPaths: NO_ATTACHMENT_FILES,
+          measure: false,
+        },
+        {
+          client,
+          identity: connection.identity(client),
+          budgetBytes,
+          ...(revision && {
+            libraryRevision: (id: number) => revision(client, id),
+          }),
+          ...(recentRows && { recentRows }),
+        },
+      );
+    }),
+  ).pipe(Stream.provide(noFileSystem));
+  return deliverAnswer({
+    command: command.command,
+    target:
+      exported === undefined
+        ? { kind: "inline" }
+        : { kind: "file", path: exported.path, format: exported.format },
+    answer,
+    files: undefined,
+  }).pipe(replyFailure(command.command));
+}
+
+function replyFailure(command: QueryCliCommand) {
+  return (
+    reply: Effect.Effect<
+      CliAnswer,
+      DbUnavailable | QueryFailed | DeliveryFailure
+    >,
+  ): Effect.Effect<CliAnswer> =>
+    reply.pipe(
+      Effect.catchTags({
+        DbUnavailable: (error) =>
+          Effect.succeed(
+            failure(command, diagnostic("source-unavailable", error.message)),
+          ),
+        QueryFailed: (error) =>
+          Effect.succeed(failure(command, error.diagnostic)),
+        DeliveryFailure: ({ code, message }) =>
+          Effect.succeed(
+            failure(command, deliveryDiagnostic(code, message, command)),
+          ),
+      }),
+    );
+}
+
+type Rejection = Parameters<typeof rejectionDiagnostic>[0];
+
+function decoded<A>(
+  command: QueryCliCommand,
+  decode: Effect.Effect<A, Rejection>,
+  answer: (request: A) => Effect.Effect<CliAnswer>,
+): Effect.Effect<CliAnswer> {
+  return decode.pipe(
+    Effect.matchEffect({
+      onFailure: (rejection) =>
+        Effect.succeed(failure(command, rejectionDiagnostic(rejection))),
+      onSuccess: answer,
+    }),
+  );
+}
+
+export const answerCli = {
+  query: (args: CliArguments, source: AnswerSource) =>
+    decoded(QUERY_COMMAND, decodeQuery(args), (query) =>
+      answerJob(
+        { schema: false, dataset: query.from, command: QUERY_COMMAND, query },
+        source,
+      ),
+    ),
+  values: (args: CliArguments, source: AnswerSource) =>
+    decoded(QUERY_VALUES_COMMAND, decodeValues(args), (values) =>
+      answerJob(
+        { schema: false, command: QUERY_VALUES_COMMAND, values },
+        source,
+      ),
+    ),
+  schema: (args: CliArguments, source: AnswerSource) =>
+    decoded(QUERY_SCHEMA_COMMAND, decodeSchemaArguments(args), ({ from }) =>
+      answerJob(
+        {
+          schema: true,
+          ...(from === undefined ? {} : { dataset: from }),
+          command: QUERY_SCHEMA_COMMAND,
+          pluginVersion: source.pluginVersion,
+        },
+        source,
+      ),
+    ),
+  guide: (args: CliArguments) =>
+    decoded(QUERY_GUIDE_COMMAND, decodeGuideArguments(args), (topic) =>
+      Effect.succeed(renderGuide(topic)),
+    ),
+};
