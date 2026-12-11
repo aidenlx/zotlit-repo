@@ -34,7 +34,7 @@ const u32 = (value: number) => {
   new DataView(bytes.buffer).setUint32(0, value >>> 0, true);
   return bytes;
 };
-const join = (parts: readonly Uint8Array[]) => {
+const join = (parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> => {
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of parts) {
@@ -48,7 +48,7 @@ const join = (parts: readonly Uint8Array[]) => {
 export function zipOf(
   entries: readonly ZipEntryInput[],
   options: ZipOptions = {},
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
   let offset = 0;

@@ -21,7 +21,7 @@ function planned(zip: Uint8Array): ZipPlan {
 }
 
 /** The entry's data, read from the span in pieces of `piece` bytes. */
-function dataOf(zip: Uint8Array, plan: ZipPlan, piece: number) {
+function dataOf(zip: Uint8Array<ArrayBuffer>, plan: ZipPlan, piece: number) {
   const read = entryReader(plan);
   const parts: number[] = [];
   for (let at = plan.span.start; at < plan.span.end; at += piece) {
