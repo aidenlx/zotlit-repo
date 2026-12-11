@@ -5,6 +5,10 @@ type Rule = Parameters<RuleTester["run"]>[1];
 export const l10nArgsString: Rule = {
   meta: {
     type: "problem",
+    docs: {
+      description:
+        "Require l10nArgs(id, args) or JSON.stringify for the value of setL10nArgs.",
+    },
     messages: {
       object:
         'Pass l10nArgs(id, args) from src/lib/l10n.ts. Zotero writes the value to data-l10n-args without serializing it, so an object becomes "[object Object]" and Fluent plural selection stops working.',

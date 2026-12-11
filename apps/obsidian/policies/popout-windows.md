@@ -1,7 +1,5 @@
 # Pop-out windows
 
-- Use `node.doc` / `node.win` for window-local DOM and timers; use `activeDocument` / `activeWindow` only when focus owns the operation. Background work that stands in no window is listed by name in `oxlint.config.ts`.
-- Observe sizes with `observeResize` from `@zotlit/obsidian-kit/observe-resize.ts`. A `ResizeObserver` reports only elements in the window whose constructor made it, so the main window's never reports an element in a pop-out.
-- Use `node.instanceOf(NodeType)` and `event.instanceOf(EventType)` for DOM and UI-event checks.
+- Use `node.doc` for window-local DOM; use `activeDocument` only when focus owns the operation.
 - Rebind migrated renderers with `onWindowMigrated`; move roots and overlay portals to the destination document.
 - Verify window-sensitive behavior in both the main window and a pop-out. See [Obsidian's pop-out guide](https://obsidian.md/blog/how-to-update-plugins-to-support-pop-out-windows/).

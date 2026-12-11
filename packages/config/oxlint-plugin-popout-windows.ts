@@ -56,7 +56,7 @@ export const noCrossWindowInstanceof: Rule = {
     },
     messages: {
       crossWindow:
-        "Use `{{replacement}}`; global DOM constructors do not match pop-out window objects (see policies/popout-windows.md).",
+        "Use `{{replacement}}`; global DOM constructors do not match pop-out window objects.",
     },
     schema: [],
   },
@@ -106,7 +106,7 @@ export const noGlobalTimer: Rule = {
     },
     messages: {
       globalTimer:
-        "Call {{name}} on node.win, or on activeWindow when focus owns the work; a global timer runs on the main window, not the pop-out (see policies/popout-windows.md).",
+        "Call {{name}} on node.win, or on activeWindow when focus owns the work; a global timer runs on the main window, not the pop-out.",
     },
     schema: [],
   },
@@ -156,7 +156,7 @@ export const noGlobalResizeObserver: Rule = {
     },
     messages: {
       globalResizeObserver:
-        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of the element's own window (el.win); the ResizeObserver of the main window or of the focused window never reports an element in another window (see policies/popout-windows.md).",
+        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of the element's own window (el.win); the ResizeObserver of the main window or of the focused window never reports an element in another window.",
     },
     schema: [],
   },

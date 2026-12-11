@@ -26,6 +26,10 @@ function testCallee(callee: CallNode["callee"]): boolean {
 export const noTrackerReference: Rule = {
   meta: {
     type: "suggestion",
+    docs: {
+      description:
+        "Disallow an issue or pull request reference in a comment or a test name.",
+    },
     messages: {
       comment:
         "Write the reason in this comment. `{{reference}}` binds it to the issue tracker.",
@@ -72,6 +76,10 @@ const description = /\s--\s*\S/;
 export const requireDescription: Rule = {
   meta: {
     type: "suggestion",
+    docs: {
+      description:
+        "Require a reason after ` -- ` in an oxlint or eslint disable comment.",
+    },
     messages: {
       missing:
         "Give the reason the rule is wrong here after ` -- `: `oxlint-disable-next-line <rule> -- <reason>`. The release scanner rejects a directive with no reason.",

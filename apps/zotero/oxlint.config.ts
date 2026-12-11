@@ -44,7 +44,7 @@ const zoteroHttp = {
 const monkeyAround = {
   name: "monkey-around",
   message:
-    "The reader lives in the content compartment, and around() reparents prototypes across compartments, which trips Gecko's security membrane. Patch a reader method by plain assignment and restore it on dispose (apps/zotero/policies/reader-patching.md).",
+    "The reader lives in the content compartment, and around() reparents prototypes across compartments, which trips Gecko's security membrane. Patch a reader method by plain assignment and restore it on dispose (apps/zotero/docs/reader-patching.md).",
 };
 
 const companionImports = restrictImports(baseImports, { add: [monkeyAround] });
