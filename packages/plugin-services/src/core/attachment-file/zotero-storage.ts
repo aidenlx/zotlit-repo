@@ -4,7 +4,6 @@ import type {
   WholeSource,
 } from "#worker/attachment-file/source.ts";
 import { md5 } from "@noble/hashes/legacy.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import { Clock, Effect, Redacted, Ref } from "effect";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -115,7 +114,9 @@ const transportOf = (
     ? "offline"
     : failed("failed", `${what} failed: ${error.reason._tag}`);
 
-const md5Of = (bytes: Uint8Array) => bytesToHex(md5(bytes));
+/** The md5 as lowercase hex, with no Uint8Array.prototype.toHex (Android System WebView 133 lacks it). */
+const md5Of = (bytes: Uint8Array) =>
+  Array.from(md5(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 type Located =
   | { readonly kind: "address"; readonly url: string }
