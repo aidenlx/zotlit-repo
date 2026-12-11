@@ -46,7 +46,6 @@ export default defineConfig({
       imports: kernelImports,
     }),
     {
-      // The helper that the rule points to.
       files: ["src/effect-stream.ts"],
       rules: { "zotlit-services/no-hand-subscribe": "off" },
     },

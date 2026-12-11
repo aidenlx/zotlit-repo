@@ -166,7 +166,10 @@ export default defineConfig({
       // Codegen scripts read src/ by relative path; the @/ alias resolves only for the bundler.
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": ["error", scriptImports],
+        "no-restricted-imports": [
+          "error",
+          restrictImports(scriptImports, { add: [messageFacade] }),
+        ],
       },
     },
   ],

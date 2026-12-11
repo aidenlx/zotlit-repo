@@ -1,3 +1,4 @@
+import { sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 import { resolveSource } from "./oxlint-ast.ts";
@@ -93,7 +94,7 @@ export const noMessageInCli: Rule = {
     },
   },
   create(context) {
-    const filename = context.filename.split("\\").join("/");
+    const filename = context.filename.split(sep).join("/");
     if (TEST_SUPPORT.test(filename)) return {};
     let cli = CLI_PATH.test(filename);
     const facades: ImportNode[] = [];

@@ -116,7 +116,6 @@ export default defineConfig({
       },
     },
     {
-      // setupLogging() configures the sinks.
       files: ["src/lib/logger.ts"],
       rules: {
         "no-restricted-imports": [
