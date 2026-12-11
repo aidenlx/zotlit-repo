@@ -33,7 +33,7 @@ export function changedItemsSince(
   }>(
     sql`select i.libraryID as libraryID, max(i.version) as version, max(${clientVersion}) as clientVersion,
       count(*) as items, max(i.itemID) as lastItemID, max(i.clientDateModified) as modified
-      from items as i group by i.libraryID`,
+      from items as i not indexed group by i.libraryID`,
   );
   const mark: ItemChangeMark = {
     modified: rows.reduce(
@@ -65,15 +65,17 @@ export function changedItemsSince(
     parentKey: string | null;
     groupID: number | null;
   }>(
-    sql`select i.key as key, p.key as parentKey, g.groupID as groupID
+    sql`with m(libraryID, version, clientVersion) as materialized (
+        select cast(key as integer), value ->> 0, value ->> 1 from json_each(${JSON.stringify(before.versions)}))
+      select i.key as key, p.key as parentKey, g.groupID as groupID
       from items as i
       left join itemAttachments as a on a.itemID = i.itemID
       left join itemNotes as n on n.itemID = i.itemID
       left join items as p on p.itemID = coalesce(a.parentItemID, n.parentItemID)
       left join groups as g on g.libraryID = i.libraryID
-      left join json_each(${JSON.stringify(before.versions)}) as m on cast(m.key as integer) = i.libraryID
+      left join m on m.libraryID = i.libraryID
       where i.itemID > ${before.lastItemID} or i.clientDateModified >= ${before.modified}
-        or i.version > coalesce(m.value ->> 0, -1) or ${clientVersion} > coalesce(m.value ->> 1, -1)
+        or i.version > coalesce(m.version, -1) or ${clientVersion} > coalesce(m.clientVersion, -1)
       limit ${limit + 1}`,
   );
   if (changed.length > limit) return { mark, items: null };
