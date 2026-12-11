@@ -23,6 +23,7 @@ const ZOTERO = { userID: 7_700_102, username: "e2e-browser" } as const;
 const ZOTERO_KEY = "e2e0000000000000000000l5";
 const NOTED = { item: "LVNTED22", title: "Coastal erosion survey" };
 const BARE = { item: "LVBARE22", title: "Glacier retreat survey" };
+const COLLECTION = { key: "LVCOLL22", name: "Field surveys" };
 const NOTE_PATH = `${NOTED.title}.md`;
 const LIBRARY_VIEW = "zotlit-library";
 
@@ -31,6 +32,11 @@ const capture = (name: string) =>
 
 function libraryOf(api: FakeZoteroApi) {
   const added = "2026-12-01T10:00:00Z";
+  api.user.putCollection({
+    ...COLLECTION,
+    parentCollection: false,
+    relations: {},
+  });
   for (const { item, title } of [NOTED, BARE])
     api.user.putItem({
       key: item,
@@ -41,7 +47,7 @@ function libraryOf(api: FakeZoteroApi) {
       ],
       date: "2021",
       tags: [],
-      collections: [],
+      collections: [COLLECTION.key],
       relations: {},
       dateAdded: added,
       dateModified: added,
@@ -61,7 +67,10 @@ const runCommand = (id: string) =>
 const libraryView = () =>
   inObsidian(
     ({ app }, { type }) => {
-      const view = app.workspace.getLeavesOfType(type)[0]?.view.containerEl;
+      const view = app.workspace
+        .getLeavesOfType(type)
+        .map((leaf) => leaf.view.containerEl)
+        .find((el) => el.offsetParent !== null);
       const active = view?.ownerDocument.activeElement;
       const visible = (el: Element | null | undefined): el is HTMLElement =>
         el instanceof HTMLElement && el.offsetParent !== null;
@@ -91,7 +100,11 @@ async function tap(selector: string, text: string) {
     (_context, { selector, text }) => {
       const target = Array.from(
         document.querySelectorAll<HTMLElement>(selector),
-      ).find((candidate) => candidate.textContent.includes(text));
+      ).find(
+        (candidate) =>
+          candidate.offsetParent !== null &&
+          candidate.textContent.includes(text),
+      );
       if (!target) throw new Error(`No ${selector} shows ${text}`);
       const box = target.getBoundingClientRect();
       return {
@@ -110,6 +123,26 @@ const shown = (item: string, title: string) =>
       card === title && rows.some((row) => row.item === item && row.selected),
     what: `the Library View to select ${title} and show it in the Reading Card`,
   });
+
+/** The size of the details toggle of the first expandable row of the Library tree, and the touch size of the theme. */
+const treeToggle = () =>
+  inObsidian(
+    ({ app }, { type }) => {
+      const view = app.workspace
+        .getLeavesOfType(type)
+        .map((leaf) => leaf.view.containerEl)
+        .find((el) => el.offsetParent !== null);
+      const toggle = view?.querySelector<HTMLElement>("[data-library-expand]");
+      if (!toggle || toggle.offsetParent === null) return null;
+      const style = getComputedStyle(toggle);
+      return {
+        height: style.height,
+        width: style.width,
+        touch: style.getPropertyValue("--touch-size-s").trim(),
+      };
+    },
+    { type: LIBRARY_VIEW },
+  );
 
 const suggestions = () =>
   inObsidian(
@@ -155,10 +188,17 @@ describe("The Library View and the quick switcher on Android", () => {
   });
 
   afterAll(async () => {
+    await inObsidian(
+      ({ app }, { type }) => {
+        app.workspace.detachLeavesOfType(type);
+        app.workspace.detachLeavesOfType("markdown");
+      },
+      { type: LIBRARY_VIEW },
+    );
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed, shows a tapped row in the Reading Card, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
+  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -197,6 +237,29 @@ describe("The Library View and the quick switcher on Android", () => {
     });
     await capture("arrived");
     expect(arrived.typing, "the search box has the focus").toBe(false);
+
+    await waitForDevice(
+      () =>
+        inObsidian(() => {
+          const shown = document.querySelectorAll<HTMLElement>(".notice");
+          for (const notice of shown) notice.click();
+          return shown.length;
+        }, undefined),
+      {
+        ready: (shown) => shown === 0,
+        what: "the notices of an earlier journey to close",
+      },
+    );
+    await tap("[data-library-tree-toggle]", "");
+    const toggle = await waitForDevice(treeToggle, {
+      ready: (size) => size !== null,
+      what: "the Library tree to show the details toggle of My Library",
+    });
+    await capture("tree");
+    expect(toggle?.height, "the details toggle has the touch size").toBe(
+      toggle?.touch,
+    );
+    await tap("[data-library-tree-toggle]", "");
 
     await tap("[data-query-papers-row]", NOTED.title);
     await shown(NOTED.item, NOTED.title);
