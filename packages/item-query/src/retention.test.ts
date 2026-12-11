@@ -272,11 +272,13 @@ it.each([
     );
     expect(run.exit._tag).toBe("Success");
     expect(scanned).toHaveLength(BULK_ITEMS);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    scavenge();
-    expect(scanned.filter((row) => row.deref()).length).toBeLessThan(
-      BULK_ITEMS / 10,
-    );
+    let kept = BULK_ITEMS;
+    for (let turn = 0; turn < 10 && kept >= BULK_ITEMS / 10; turn++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      scavenge();
+      kept = scanned.filter((row) => row.deref()).length;
+    }
+    expect(kept).toBeLessThan(BULK_ITEMS / 10);
   },
 );
 

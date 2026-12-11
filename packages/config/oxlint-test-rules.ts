@@ -47,6 +47,7 @@ export const testRules = {
       "zotlit-tests/no-source-text",
       "zotlit-tests/no-internal-mock",
       "zotlit-tests/no-test-output",
+      "zotlit-tests/no-fixed-wait",
     ),
     on(
       FIXTURES,
@@ -80,6 +81,7 @@ export const testRules = {
     on(
       ["packages/e2e/src/**/*.ts"],
       "zotlit-tests/no-eval-capture",
+      "zotlit-tests/no-press-before-stands",
       "zotlit-tests/no-typed-arg-name",
       "zotlit-tests/no-poll-adapter",
       "zotlit-tests/no-poll-wrapper",

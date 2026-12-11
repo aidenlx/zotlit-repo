@@ -182,9 +182,22 @@ export function createRunVaultGuard(
   };
 }
 
+let registered = false;
+
+/** Fails each case of a journey file that registers no Run Vault Guard, because the tabs and files of its cases would stay for the next case. */
+export function requireRunVaultGuard(): void {
+  beforeEach(() => {
+    if (!registered)
+      throw new Error(
+        "Register the Run Vault Guard in this file: registerEndToEndRunHooks() for the shared Fixture, or registerRunVaultGuard for a vault of its own (packages/e2e/AGENTS.md).",
+      );
+  });
+}
+
 export function registerRunVaultGuard(
   ...args: Parameters<typeof createRunVaultGuard>
 ): void {
+  registered = true;
   const guard = createRunVaultGuard(...args);
   beforeEach((context) => {
     // Runs after the `afterEach` hooks, so a held run shows what the case left.

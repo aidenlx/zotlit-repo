@@ -283,13 +283,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             });
           });
 
-          const menu = await page.menu("More options", () =>
-            page.press(
+          const moreOptions = await page.stands(
+            () =>
               view.contentEl.querySelector<HTMLElement>(
                 "[data-annot-view-more-options]",
               ),
-              "More options",
-            ),
+            "More options",
+          );
+          const menu = await page.menu("More options", () =>
+            page.press(moreOptions, "More options"),
           );
           menu.press(filterLabel);
           const modal = await page.until("annotation filter modal", () =>

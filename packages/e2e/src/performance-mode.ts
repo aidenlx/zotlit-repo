@@ -1,3 +1,6 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 export const E2E_PERFORMANCE_ENV = "ZOTLIT_E2E_PERFORMANCE";
 
 /** The machine that the timing limits were measured on. Change it together with the baseline in the ADR. */
@@ -9,6 +12,17 @@ export const REFERENCE_MACHINE = {
 
 export function checkPerformanceBudgets(assertBudgets: () => void): void {
   if (process.env[E2E_PERFORMANCE_ENV] === "1") assertBudgets();
+}
+
+/** The desktop journey files in the folder that call checkPerformanceBudgets, which pnpm e2e:performance runs. */
+export async function performanceFiles(folder: string): Promise<string[]> {
+  const files: string[] = [];
+  for (const name of (await readdir(folder)).toSorted()) {
+    if (!name.endsWith(".e2e.ts") || name.startsWith("paired-")) continue;
+    const source = await readFile(join(folder, name), "utf8");
+    if (source.includes("checkPerformanceBudgets(")) files.push(name);
+  }
+  return files;
 }
 
 export function otherMachine(machine: {

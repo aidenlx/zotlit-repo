@@ -44,7 +44,11 @@ await test("a generated Fixture stays unchanged and gives byte-identical seeded 
       execFileSync(process.execPath, [prepare, source, destination], {
         cwd: repo,
       });
-      if (destination === first) await delay(1100);
+      if (destination === first) {
+        const now = () => Temporal.Now.instant().epochMilliseconds;
+        const nextSecond = (Math.floor(now() / 1000) + 1) * 1000;
+        while (now() < nextSecond) await delay(nextSecond - now());
+      }
     }
     assert.equal(await digest(database(source)), original);
     assert.equal(await digest(database(first)), await digest(database(second)));
