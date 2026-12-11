@@ -189,6 +189,20 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
+  "records at debug why a restored source tab shows a refusal, with the owner of the resolver",
+  async () => {
+    const { resolvers } = await restoreTrial();
+    expect(resolvers.refusals).toEqual([
+      { owner: "throws", reason: null, error: "Error" },
+      { owner: "null", reason: "no-source", error: null },
+      { owner: "shapeless", reason: "no-source", error: null },
+      { owner: "late-throw", reason: null, error: "Error" },
+    ]);
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
   "restores a source tab before its owner adds a resolver, and shows the PDF when the resolver comes",
   async () => {
     const { resolvers } = await restoreTrial();

@@ -1,4 +1,4 @@
-import type { RangedDocumentSource } from "#/core/index.ts";
+import type { RangedDocumentSource, ReaderLogRecord } from "#/core/index.ts";
 import type { ReadStall } from "#/obsidian/source-state.ts";
 import { describe, expect, it } from "vitest";
 
@@ -29,11 +29,16 @@ function scripted(answers: Answer[]) {
 
 function watched(source: RangedDocumentSource) {
   const events: (ReadStall | null | "changed-event")[] = [];
-  const reads = watchReads(source, {
-    stalled: (stall) => events.push(stall),
-    changed: () => events.push("changed-event"),
-  });
-  return { reads, events };
+  const records: ReaderLogRecord[] = [];
+  const reads = watchReads(
+    source,
+    {
+      stalled: (stall) => events.push(stall),
+      changed: () => events.push("changed-event"),
+    },
+    { log: (record) => records.push(record) },
+  );
+  return { reads, events, records };
 }
 
 function track<T>(promise: Promise<T>) {
@@ -148,5 +153,45 @@ describe("watchReads", () => {
     expect(pending.error).toBeInstanceOf(Error);
     expect(failing.calls).toHaveLength(1);
     expect(second.events).toEqual(["gone", null]);
+  });
+
+  it("records each failed read it retries at once, each stall and each Try again at debug, with no key or name of the source", async () => {
+    const { source } = scripted([
+      { reason: "offline" },
+      { reason: "failed" },
+      { reason: "changed" },
+    ]);
+    const { reads, records } = watched(source);
+    void reads.source.read(0, 8, signal());
+    await flush();
+    reads.retry();
+    await flush();
+    expect(records).toEqual([
+      {
+        level: "debug",
+        area: "source",
+        message: "Retrying a failed read",
+        fields: { offset: 0, length: 8, reason: "offline" },
+      },
+      {
+        level: "debug",
+        area: "source",
+        message: "A read stalled",
+        fields: { offset: 0, length: 8, reason: "failed" },
+      },
+      {
+        level: "debug",
+        area: "source",
+        message: "Retrying stalled reads",
+        fields: { reads: 1 },
+      },
+      {
+        level: "debug",
+        area: "source",
+        message: "A read stalled",
+        fields: { offset: 0, length: 8, reason: "changed" },
+      },
+    ]);
+    expect(JSON.stringify(records)).not.toContain("a.pdf");
   });
 });

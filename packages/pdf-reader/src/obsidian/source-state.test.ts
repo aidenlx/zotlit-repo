@@ -1,4 +1,4 @@
-import type { DocumentSource } from "#/core/index.ts";
+import type { DocumentSource, ReaderLogRecord } from "#/core/index.ts";
 import type {
   ReadStall,
   SavedSource,
@@ -173,12 +173,12 @@ describe("parseSavedSource", () => {
 });
 
 describe("askResolver", () => {
+  const records: ReaderLogRecord[] = [];
   const ask = (resolve: (key: string) => unknown) =>
-    askResolver(
-      { owner: "cloud", resolve: resolve as never },
-      SAVED,
-      new AbortController().signal,
-    );
+    askResolver({ owner: "cloud", resolve: resolve as never }, SAVED, {
+      signal: new AbortController().signal,
+      log: (record) => records.push(record),
+    });
 
   it("reads a throw, a rejection and an answer that is no source as a refusal", async () => {
     expect(
@@ -205,6 +205,34 @@ describe("askResolver", () => {
       { kind: "refused", message: null },
       { kind: "refused", message: null },
     ]);
+  });
+
+  it("records why it read an answer as a refusal at debug, with the owner and no key, name or message", async () => {
+    records.length = 0;
+    await ask(() => {
+      throw new TypeError("Failed to fetch https://example.com/K1");
+    });
+    await ask(() =>
+      Promise.reject(
+        Object.assign(new Error("x"), {
+          reason: "signed-out",
+          message: "Sign in to open this PDF.",
+        }),
+      ),
+    );
+    await ask(async () => null);
+    const refusal = (fields: object) => ({
+      level: "debug",
+      area: "source",
+      message: "The resolver gave no source",
+      fields: { owner: "cloud", ...fields },
+    });
+    expect(records).toEqual([
+      refusal({ reason: null, error: "TypeError" }),
+      refusal({ reason: "signed-out", error: "Error" }),
+      refusal({ reason: "no-source", error: null }),
+    ]);
+    expect(JSON.stringify(records)).not.toMatch(/K1|paper|example|Sign in/);
   });
 
   it("gives the source of an answer that is one", async () => {

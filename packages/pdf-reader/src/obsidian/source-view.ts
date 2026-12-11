@@ -7,11 +7,13 @@ import type {
   SourceMount,
   SourcePhase,
 } from "#/obsidian/source-state.ts";
+import * as Effect from "effect/Effect";
 import type { Menu, WorkspaceLeaf } from "obsidian";
 import { ItemView, Scope } from "obsidian";
 
 import type { SourceResolver } from "@zotlit/reader-api";
 
+import { logNow } from "#/core/internal/log.ts";
 import { bindReaderKeys } from "#/obsidian/keys.ts";
 import { watchReads } from "#/obsidian/source-reads.ts";
 import {
@@ -112,6 +114,11 @@ export abstract class PdfSourceView extends ItemView {
     const step = sourceStep(this.#phase, event, (owner) =>
       layer.resolverOf(owner),
     );
+    this.#record("A source view took a step", {
+      event: event.kind,
+      from: this.#phase?.kind ?? null,
+      step: step.kind,
+    });
     switch (step.kind) {
       case "stay":
         return;
@@ -149,16 +156,20 @@ export abstract class PdfSourceView extends ItemView {
     this.#release();
     const reads =
       source.kind === "ranged"
-        ? watchReads(source, {
-            stalled: (stall) => {
-              if (reads === this.#reads)
-                this.#dispatch({ kind: "stalled", stall });
+        ? watchReads(
+            source,
+            {
+              stalled: (stall) => {
+                if (reads === this.#reads)
+                  this.#dispatch({ kind: "stalled", stall });
+              },
+              changed: () => {
+                if (reads === this.#reads)
+                  this.#dispatch({ kind: "changed", here: this.#here() });
+              },
             },
-            changed: () => {
-              if (reads === this.#reads)
-                this.#dispatch({ kind: "changed", here: this.#here() });
-            },
-          })
+            this.readerLayer(),
+          )
         : null;
     const mounted = this.readerLayer().mountSource({
       element: this.contentEl,
@@ -178,11 +189,27 @@ export abstract class PdfSourceView extends ItemView {
     const resolving = new AbortController();
     this.#resolving = resolving;
     this.#setPhase(phase);
-    void askResolver(resolver, phase.saved, resolving.signal).then((answer) => {
-      if (this.#resolving !== resolving) return;
+    void askResolver(resolver, phase.saved, {
+      signal: resolving.signal,
+      log: this.readerLayer().log,
+    }).then((answer) => {
+      if (this.#resolving !== resolving) {
+        this.#record("A source view dropped a late answer", {
+          owner: phase.saved.owner,
+        });
+        return;
+      }
       this.#resolving = null;
       this.#dispatch({ kind: "answered", answer });
     });
+  }
+
+  #record(message: string, fields: Record<string, unknown>): void {
+    logNow(
+      this.readerLayer(),
+      "source",
+      Effect.logDebug(message).pipe(Effect.annotateLogs(fields)),
+    );
   }
 
   #here(): SourceMount {

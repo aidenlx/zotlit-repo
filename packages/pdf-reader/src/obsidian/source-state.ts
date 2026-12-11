@@ -1,6 +1,7 @@
 import type {
   DocumentSource,
   RangedDocumentSource,
+  ReaderHost,
   ReaderStringKey,
   WholeDocumentSource,
 } from "#/core/index.ts";
@@ -9,6 +10,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import type { SourceResolver } from "@zotlit/reader-api";
+
+import { logNow } from "#/core/internal/log.ts";
 
 /**
  * What a source view keeps in its view state: what names the source to its
@@ -199,12 +202,18 @@ export function savedOf(source: DocumentSource): SavedSource | null {
   };
 }
 
-/** The text of a resolver's rejection when it is a `SourceRefusal`. */
-function refusalText(error: unknown): string | null {
+/** The reason and text of a resolver's rejection when it is a `SourceRefusal`. */
+function refusalOf(error: unknown): {
+  readonly reason: string | null;
+  readonly message: string | null;
+} {
   const fields = fieldsOf(error);
-  if (!fields) return null;
-  const { reason, message } = fields;
-  return typeof reason === "string" && isText(message) ? message : null;
+  const reason = typeof fields?.reason === "string" ? fields.reason : null;
+  const message = fields?.message;
+  return {
+    reason,
+    message: reason !== null && isText(message) ? message : null,
+  };
 }
 
 /**
@@ -215,8 +224,21 @@ function refusalText(error: unknown): string | null {
 export async function askResolver(
   resolver: SourceResolver,
   saved: SavedSource,
-  signal: AbortSignal,
+  { signal, log }: { readonly signal: AbortSignal } & Pick<ReaderHost, "log">,
 ): Promise<ResolverAnswer> {
+  const refused = (
+    message: string | null,
+    fields: { readonly reason: string | null; readonly error: string | null },
+  ): ResolverAnswer => {
+    logNow(
+      { log },
+      "source",
+      Effect.logDebug("The resolver gave no source").pipe(
+        Effect.annotateLogs({ owner: saved.owner, ...fields }),
+      ),
+    );
+    return { kind: "refused", message };
+  };
   try {
     const source = parseSource(
       await resolver.resolve(saved.key, signal),
@@ -224,9 +246,13 @@ export async function askResolver(
     );
     return source
       ? { kind: "source", source }
-      : { kind: "refused", message: null };
+      : refused(null, { reason: "no-source", error: null });
   } catch (error) {
-    return { kind: "refused", message: refusalText(error) };
+    const { reason, message } = refusalOf(error);
+    return refused(message, {
+      reason,
+      error: error instanceof Error ? error.name : typeof error,
+    });
   }
 }
 

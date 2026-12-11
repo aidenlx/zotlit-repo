@@ -1,4 +1,4 @@
-import type { PdfReader } from "#/core/index.ts";
+import type { PdfReader, ReaderLogRecord } from "#/core/index.ts";
 import type { App, ItemView, PluginManifest, WorkspaceLeaf } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -42,6 +42,7 @@ export interface ResolversReport {
     readonly afterBoth: TabShot;
   };
   readonly unhandled: readonly string[];
+  readonly refusals: readonly Readonly<Record<string, unknown>>[];
 }
 
 export interface RestoreTrialReport {
@@ -118,11 +119,19 @@ function shotOf(
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-async function resolverTrial(
-  app: App,
-  plugin: TrialPlugin,
-  registration: Registration,
-): Promise<ResolversReport> {
+interface Trial {
+  readonly app: App;
+  readonly plugin: TrialPlugin;
+  readonly registration: Registration;
+  readonly records: readonly ReaderLogRecord[];
+}
+
+async function resolverTrial({
+  app,
+  plugin,
+  registration,
+  records,
+}: Trial): Promise<ResolversReport> {
   const { api } = registration;
   const unhandled: string[] = [];
   const onUnhandled = (event: PromiseRejectionEvent) => {
@@ -236,6 +245,9 @@ async function resolverTrial(
     restoredFirst,
     sameOwner: { asked: stackAsked, afterBoth },
     unhandled,
+    refusals: records
+      .filter(({ message }) => message === "The resolver gave no source")
+      .map(({ fields }) => fields),
   };
 }
 
@@ -250,9 +262,11 @@ export async function run(): Promise<RestoreTrialReport> {
   const plugin = new TrialPlugin(app, manifest);
   plugin.load();
   const restored: boolean[] = [];
+  const records: ReaderLogRecord[] = [];
   const registration = registerPdfReader(plugin, {
     viewType: "trial-pdf",
     engine: testEngine(),
+    log: (record) => records.push(record),
     extensions: [
       {
         id: "probe",
@@ -307,7 +321,12 @@ export async function run(): Promise<RestoreTrialReport> {
     resolved,
     restored: [...restored],
   };
-  const resolvers = await resolverTrial(app, plugin, registration);
+  const resolvers = await resolverTrial({
+    app,
+    plugin,
+    registration,
+    records,
+  });
   plugin.unload();
   secondPane.remove();
   return { saved, before, after, resolvers };
