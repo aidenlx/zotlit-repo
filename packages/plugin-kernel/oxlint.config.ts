@@ -50,6 +50,11 @@ export default defineConfig({
       rules: { "zotlit-services/no-hand-subscribe": "off" },
     },
     {
+      // The function that the rule points to.
+      files: ["src/atom-registry.ts"],
+      rules: { "zotlit-services/atom-registry-make": "off" },
+    },
+    {
       // The helper that the rule points to.
       files: ["src/effect-scope.ts"],
       rules: { "zotlit-services/scope-closed": "off" },

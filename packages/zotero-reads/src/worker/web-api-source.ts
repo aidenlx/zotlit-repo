@@ -686,7 +686,7 @@ export function layerWebApiSource(
         yield* logDebug("Web Library Replica removed");
       }).pipe(Effect.withSpan("WebLibrarySync.removeReplica"));
 
-      const stopSync = (syncId: number) =>
+      const stopSync = Effect.fn("WebLibrarySync.stopSync")((syncId: number) =>
         Effect.suspend(() => {
           const entry = running;
           if (
@@ -711,31 +711,33 @@ export function layerWebApiSource(
             ),
             true,
           );
-        }).pipe(Effect.withSpan("WebLibrarySync.stopSync"));
+        }),
+      );
 
-      const configure = (next: ReadsConfig) =>
-        Effect.gen(function* () {
-          if (next.source !== "web-api") {
-            yield* logWarning(
-              "Ignored a database file configuration on the Web API source",
-            );
-            return;
-          }
-          const before = config;
-          config = next;
-          if (
-            sameRemote(before, next) &&
-            before.zoteroLocale === next.zoteroLocale &&
-            before.consentedUserID === next.consentedUserID
-          )
-            return;
-          const stale = running;
-          if (stale?.fiber) {
-            stale.superseded = true;
-            yield* Fiber.interrupt(stale.fiber);
-          }
-          yield* Effect.forkIn(Effect.ignore(refresh), lifetime);
-        });
+      const configure = Effect.fn("Connection.configure")(function* (
+        next: ReadsConfig,
+      ) {
+        if (next.source !== "web-api") {
+          yield* logWarning(
+            "Ignored a database file configuration on the Web API source",
+          );
+          return;
+        }
+        const before = config;
+        config = next;
+        if (
+          sameRemote(before, next) &&
+          before.zoteroLocale === next.zoteroLocale &&
+          before.consentedUserID === next.consentedUserID
+        )
+          return;
+        const stale = running;
+        if (stale?.fiber) {
+          stale.superseded = true;
+          yield* Fiber.interrupt(stale.fiber);
+        }
+        yield* Effect.forkIn(Effect.ignore(refresh), lifetime);
+      });
 
       const status = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;

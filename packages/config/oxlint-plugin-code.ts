@@ -63,6 +63,21 @@ export const hoverPopoverPath: ImportPath = {
     "Extend HoverPopover from @zotlit/obsidian-kit/hover-popover.ts; it cancels Obsidian's popover timers on the window that armed them and keeps a popover in its own window (see policies/hover-popover.md).",
 };
 
+export const noticePath: ImportPath = {
+  name: "obsidian",
+  importNames: ["Notice"],
+  allowTypeImports: true,
+  message:
+    "Show a notice through the Notifier service (@zotlit/obsidian-kit/notifier.ts) in Effect code, and through BaseNotice (@zotlit/obsidian-kit/notice.ts) or toast.promise (@zotlit/obsidian-kit/toast.ts) at a Promise edge (apps/obsidian/policies/ui-seams.md).",
+};
+
+export const registryProviderPath: ImportPath = {
+  name: "@effect/atom-react",
+  importNames: ["RegistryProvider"],
+  message:
+    "Provide a registry with ViewRegistryProvider or LocalRegistryProvider (@zotlit/obsidian-kit/view-atoms.ts): RegistryProvider makes its registry with React's scheduler, which picks setImmediate in Electron and can starve the renderer (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
+};
+
 export const effectWrapperModules: RestrictedModule[] = [
   {
     files: ["**/packages/plugin-kernel/src/effect.ts"],
@@ -122,6 +137,8 @@ export const commonImports = restrictImports(baseImports, {
     ...etaEnginePaths,
     semverPath,
     hoverPopoverPath,
+    noticePath,
+    registryProviderPath,
   ],
 });
 
@@ -205,6 +222,7 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "zotlit-services/service-tag-id": "error",
     "zotlit-services/no-plain-service-adapters": "error",
     "zotlit-services/no-hand-subscribe": "error",
+    "zotlit-services/family-key": "error",
     "zotlit-services/cli-command-registration": "error",
     "zotlit-effect-style/no-tacit": "error",
     "shadcn/no-restyle": ["error", { allow: ["layout"] }],
@@ -370,7 +388,12 @@ export function pluginCodeOverrides({
         "**/__fixtures__.ts",
         "**/__mocks__/**",
       ],
-      rules: { "zotlit-services/obsidian-capabilities": "error" },
+      rules: {
+        "zotlit-services/obsidian-capabilities": "error",
+        "zotlit-services/layer-name": "error",
+        "zotlit-services/no-signal-in-effect-api": "error",
+        "zotlit-services/service-method-span": "error",
+      },
     },
     {
       // A test double needs no span; Effect.fn spans matter in plugin code.

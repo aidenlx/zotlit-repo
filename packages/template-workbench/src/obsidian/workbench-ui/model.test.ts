@@ -1,8 +1,9 @@
 import type { WorkbenchDocumentKind } from "#core/document/index.ts";
 import { Effect, Queue } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vitest";
+
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 
 import { fakeHost, TEST_RUNTIME } from "./__fixtures__/test-host.tsx";
 import { createWorkbenchEditor } from "./editor.tsx";
@@ -64,10 +65,7 @@ function open(
     kind && kind !== "profile" ? "Body" : DEFAULT_PROFILE_SOURCE,
     kind ? { kind } : {},
   );
-  const registry = AtomRegistry.make({
-    defaultIdleTTL: 0,
-    timeoutResolution: 1,
-  });
+  const registry = makeAtomRegistry({ idleTTL: 0 });
   const data = itemData();
   const editor = createWorkbenchEditor({
     host,

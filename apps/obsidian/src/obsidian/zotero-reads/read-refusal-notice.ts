@@ -1,11 +1,11 @@
 import { Effect } from "effect";
-import { Notice } from "obsidian";
 
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ReadTooLarge } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export function readRefusalNotice() {
-  let visible: Notice | undefined;
+  let visible: BaseNotice | undefined;
   const messages = {
     record: m.online_library_read_large_record,
     queue: m.online_library_read_queue_full,
@@ -15,6 +15,6 @@ export function readRefusalNotice() {
     Effect.sync(() => {
       const text = messages[error.reason]();
       if (visible?.containerEl.isConnected) visible.setMessage(text);
-      else visible = new Notice(text);
+      else visible = new BaseNotice(text);
     });
 }

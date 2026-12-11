@@ -8,7 +8,7 @@ import {
 } from "effect";
 import type { Duration } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import type { HoverParent, Scope } from "obsidian";
 import { vi } from "vitest";
 import type { Mock } from "vitest";
@@ -618,7 +618,7 @@ export function readerSurface(
   initial: Parameters<typeof initialReaderSurfaceState>[0],
 ): ReaderSurface {
   return {
-    registry: AtomRegistry.make(),
+    registry: makeAtomRegistry(),
     model: makeReaderSurfaceModel(initialReaderSurfaceState(initial)),
   };
 }
