@@ -17,6 +17,12 @@ export const supportedVersions = {
     latest: "10.0.10",
     why: "writes and Zotero-Server-ID start at 10.0.0 (77f2432, a37a9e7)",
   },
+  stream: {
+    repo: "zotero-stream-server",
+    minimum: "fdf7e9f0",
+    latest: "fdf7e9f0",
+    why: "one server, one version",
+  },
   betterBibtex: {
     repo: "zotero-better-bibtex",
     minimum: "v9.0.28",

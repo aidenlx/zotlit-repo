@@ -10,6 +10,7 @@ import {
 import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 
+import { memorySocket } from "./__fixtures__.ts";
 import {
   localOrigin,
   makeClient,
@@ -360,5 +361,51 @@ describe("a failed call through makeClient keeps the API key out of its failure"
           ).toBe("DecodeError");
         }),
       );
+  });
+});
+
+describe("a stream event keeps the API key out of its decoded value and its failure", () => {
+  const created = (topics: unknown) =>
+    JSON.stringify({
+      event: "subscriptionsCreated",
+      subscriptions: [{ apiKey: KEY, topics }],
+      errors: [
+        {
+          apiKey: KEY,
+          topic: "/groups/1",
+          error: "Topic is not valid for provided API key",
+        },
+      ],
+    });
+
+  it.effect("a subscriptionsCreated that decodes", () => {
+    const server = memorySocket();
+    return server.connect(({ events }) =>
+      Effect.gen(function* () {
+        server.receive(created(["/users/1"]));
+        const decoded = yield* Stream.runCollect(Stream.take(events, 1));
+        expect(decoded).toHaveLength(1);
+        expect(leaks(renderings(decoded))).toEqual([]);
+      }),
+    );
+  });
+
+  it.effect("a subscriptionsCreated that fails to decode", () => {
+    const server = memorySocket();
+    return server.connect(({ events }) =>
+      exchange(
+        Effect.gen(function* () {
+          server.receive(created("not a list"));
+          return yield* Stream.runDrain(events);
+        }),
+      ).pipe(
+        Effect.map((exit) =>
+          expect(failureOf(exit)).toMatchObject({
+            _tag: "InvalidStreamEvent",
+            event: "subscriptionsCreated",
+          }),
+        ),
+      ),
+    );
   });
 });

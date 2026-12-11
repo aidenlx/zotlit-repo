@@ -1,4 +1,4 @@
-import { Effect, Redacted } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
@@ -7,11 +7,12 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import type { WebApiFetch } from "@zotlit/web-library";
 import {
   crossOriginFetch,
   FakeZoteroApi,
+  layerWebApiFetch,
 } from "@zotlit/web-library/fake-zotero-api";
+import type { WebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 import {
   newApiKey,
   READ_ALL_ACCESS,
@@ -137,10 +138,9 @@ export function memoryWebApiSource(
 ) {
   return layerWebApiSource({
     driver: Effect.map(engine, (loaded) => wasmReplicaDriver(loaded)),
-    fetch: seeded.fetch,
     initial: webApiConfig(seeded.key, { consentedUserID: keyOwner(seeded) }),
     ...options,
-  });
+  }).pipe(Layer.provide(layerWebApiFetch(seeded.fetch)));
 }
 
 export function mobileWebApiSource(
@@ -161,10 +161,9 @@ export function mobileWebApiSource(
         }),
       }),
     ),
-    fetch: seeded.fetch,
     initial: webApiConfig(seeded.key, { consentedUserID: keyOwner(seeded) }),
     ...options,
-  });
+  }).pipe(Layer.provide(layerWebApiFetch(seeded.fetch)));
 }
 
 export function nodeWebApiSource(
@@ -180,8 +179,7 @@ export function nodeWebApiSource(
 ) {
   return layerWebApiSource({
     driver: Effect.sync(() => nodeReplicaDriver(directory, { searchTokenizer })),
-    fetch: seeded.fetch,
     initial: webApiConfig(seeded.key, { consentedUserID: keyOwner(seeded) }),
     ...options,
-  });
+  }).pipe(Layer.provide(layerWebApiFetch(seeded.fetch)));
 }

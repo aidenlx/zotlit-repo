@@ -36,16 +36,6 @@ import { readVersionPages, VersionMapInvalid } from "./version-pages.ts";
 const isReplicaStorageError = Schema.is(ReplicaStorageError);
 const isVersionMapInvalid = Schema.is(VersionMapInvalid);
 
-export type WebApiFetch = (
-  url: URL,
-  init: {
-    readonly method: "GET";
-    readonly headers: Readonly<Record<string, string>>;
-    readonly redirect: "error";
-    readonly signal: AbortSignal;
-  },
-) => Promise<Response>;
-
 const HEADER_SAFE_KEY = /^[\x21-\x7e]+$/;
 
 export function isHeaderSafeKey(apiKey: Redacted.Redacted<string>): boolean {
@@ -77,7 +67,6 @@ export interface RequestPauses {
 
 export interface WebApiClientOptions {
   readonly apiKey: Redacted.Redacted<string>;
-  readonly fetch: WebApiFetch;
   readonly baseUrl?: string;
   readonly onWait?: (untilMillis: number) => void;
   readonly pauses?: RequestPauses;
@@ -114,9 +103,8 @@ export const decodeAnswer = {
 
 const connect = ({
   apiKey,
-  fetch,
   baseUrl,
-}: Pick<WebApiClientOptions, "apiKey" | "fetch"> & { baseUrl: string }) =>
+}: Pick<WebApiClientOptions, "apiKey"> & { baseUrl: string }) =>
   makeClient(ZoteroWebApi, {
     baseUrl,
     transformClient: (client) =>
@@ -128,21 +116,11 @@ const connect = ({
             "Zotero-Schema-Version": String(ZOTERO_VOCABULARY.version),
           }),
         ),
-        (response) =>
-          response.pipe(
-            Effect.provideService(FetchHttpClient.Fetch, (url, init) =>
-              fetch(url as URL, init as Parameters<WebApiFetch>[1]),
-            ),
-            Effect.provideService(FetchHttpClient.RequestInit, {
-              redirect: "error",
-            }),
-          ),
+        Effect.provideService(FetchHttpClient.RequestInit, {
+          redirect: "error",
+        }),
       ),
-  }).pipe(
-    Effect.map(({ webApi }) => webApi),
-    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the Web API client is the entry point of its fetch transport
-    Effect.provide(FetchHttpClient.layer),
-  );
+  }).pipe(Effect.map(({ webApi }) => webApi));
 
 export type WebApiMethods = Effect.Success<ReturnType<typeof connect>>;
 
@@ -237,12 +215,11 @@ function release(response: HttpClientResponse.HttpClientResponse) {
 
 export const makeWebApiClient = Effect.fnUntraced(function* ({
   apiKey,
-  fetch,
   baseUrl = WEB_API_ORIGIN,
   onWait,
   pauses,
 }: WebApiClientOptions) {
-  const api = yield* connect({ apiKey, fetch, baseUrl });
+  const api = yield* connect({ apiKey, baseUrl });
   const permits = yield* Semaphore.make(MAX_CONCURRENT_REQUESTS);
   const endpoint = pauses?.endpoint ?? (yield* makeRequestPause);
   const credential = pauses?.credential ?? (yield* makeRequestPause);

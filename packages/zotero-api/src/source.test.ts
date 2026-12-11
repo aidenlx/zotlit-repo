@@ -4,13 +4,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   Source,
+  StreamCloseReasons,
+  StreamMessages,
   supportedVersions,
   ZoteroLocalApi,
   ZoteroWebApi,
 } from "./index.ts";
 
 const CITATION =
-  /^(?:zotero|zotero-dataserver|zotero-better-bibtex)@[^:]+:[^:]+:[1-9]\d*$/;
+  /^(?:zotero|zotero-dataserver|zotero-better-bibtex|zotero-stream-server)@[^:]+:[^:]+:[1-9]\d*$/;
 
 const endpoints: {
   readonly name: string;
@@ -37,6 +39,15 @@ const collect = {
 };
 HttpApi.reflect(ZoteroWebApi, collect);
 HttpApi.reflect(ZoteroLocalApi, collect);
+for (const [name, { source }] of [
+  ...Object.entries(StreamMessages),
+  ...Object.entries(StreamCloseReasons),
+])
+  endpoints.push({
+    name: `stream.${name}`,
+    group: "stream",
+    citations: source,
+  });
 
 describe.each(endpoints)("$name", ({ group, citations }) => {
   const { repo, minimum, latest } = supportedVersions[group];

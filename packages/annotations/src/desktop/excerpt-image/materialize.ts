@@ -15,7 +15,6 @@ import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
 
 import { attachmentFolderPath } from "@zotlit/obsidian-kit/attachment-folder.ts";
 import { joinFolderPath } from "@zotlit/obsidian-kit/ensure-folder.ts";
-import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
@@ -222,7 +221,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
 }): Effect.fn.Return<
   MaterializedExcerpt,
   never,
-  FileManager | FileSystem.FileSystem | Vault | VaultDisk
+  FileSystem.FileSystem | Vault | VaultDisk
 > {
   const { request, outcome, settings } = options;
   if (!settings["attachment.import"])

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
 
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
+import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import {
   FAKE_FILE_HOST,
@@ -39,11 +40,6 @@ interface Stored {
   readonly group?: boolean;
 }
 
-/**
- * The Zotero storage source over the fake Web API: `fetch` carries the Web
- * API requests and records each `redirect`; `files` is the requestUrl client
- * of the device over the fake file host.
- */
 function standOf(
   files: readonly Stored[],
   options: { offline?: boolean } = {},
@@ -99,7 +95,9 @@ function standOf(
       text: "",
     };
   };
-  const make = makeZoteroStorage({ fetch, files: requestUrlHttpClient(send) });
+  const make = makeZoteroStorage({ files: requestUrlHttpClient(send) }).pipe(
+    Effect.provide(layerFakeFetch(fetch)),
+  );
   const access = { apiKey: Redacted.make(KEY), baseUrl: api.baseUrl };
   const sent = () =>
     api.requests.map(({ host, method, path, key }) => ({
