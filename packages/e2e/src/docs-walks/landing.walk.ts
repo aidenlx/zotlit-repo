@@ -15,6 +15,7 @@ import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts"
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { siteCheckout } from "@zotlit/scripts/site-checkout";
 
 import type { DocsWalk } from "./docs-walk.ts";
 import {
@@ -37,7 +38,7 @@ const m = await import("@zotlit/plugin-messages/messages.ts");
 const SLUG = "landing";
 const WINDOW = { width: 1024, height: 640 };
 const POSTER = { width: 1600, height: 1000 };
-const IMAGES = join(root, "apps", "docs", "public", "img", "landing");
+const images = () => join(siteCheckout(root), "public", "img", "landing");
 const CAPTURES = join(root, ".scratch", "docs-walks", SLUG);
 
 const SANDVE = {
@@ -89,7 +90,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
   async function poster(name: string): Promise<void> {
     if (!captureRequested()) return;
     await walk.capture(name);
-    await mkdir(IMAGES, { recursive: true });
+    await mkdir(images(), { recursive: true });
     await execFileAsync("cwebp", [
       "-quiet",
       "-q",
@@ -99,7 +100,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
       String(POSTER.height),
       join(CAPTURES, `${name}.png`),
       "-o",
-      join(IMAGES, `${name}.webp`),
+      join(images(), `${name}.webp`),
     ]);
   }
 
@@ -1060,7 +1061,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
     const page = join(CAPTURES, `${EXPORTED_NAME}.png`);
     await rm(page, { force: true });
     await execFileAsync("qlmanage", ["-t", "-s", "2400", "-o", CAPTURES, docx]);
-    await mkdir(IMAGES, { recursive: true });
+    await mkdir(images(), { recursive: true });
     await wordPoster(page, join(CAPTURES, "word.png"));
     await execFileAsync("cwebp", [
       "-quiet",
@@ -1068,7 +1069,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
       "90",
       join(CAPTURES, "word.png"),
       "-o",
-      join(IMAGES, "word.webp"),
+      join(images(), "word.webp"),
     ]);
   });
 });

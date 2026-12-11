@@ -20,7 +20,6 @@ const config: KnipConfig = {
   ignoreWorkspaces: ["packages/pdfjs-dist", "packages/pdfjs"],
   ignore: ["packages/pdf-structure/src/vendor/**"],
   ignoreIssues: {
-    "apps/docs/src/components/ui/**": ["exports", "types"],
     "packages/plugin-kernel/src/effect-vitest.ts": ["exports"],
     "packages/annotations/src/__fixtures__/excerpt-image/renderer-{hash,host}.ts":
       ["exports"],
@@ -103,9 +102,6 @@ const config: KnipConfig = {
         "vite.serve.config.ts",
       ],
       vite: false,
-    },
-    "apps/docs": {
-      entry: ["src/routes/**/*.{ts,tsx}", "scripts/*.ts", "*.config.ts"],
     },
     "packages/db": {
       entry: ["scripts/*.ts"],

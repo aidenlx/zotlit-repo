@@ -94,11 +94,11 @@ describe("checkAdrNames", () => {
       checkAdrNames([
         "docs/adr/0001-first.md",
         "docs/adr/0001-again.md",
-        "apps/docs/docs/adr/12-Short.md",
+        "apps/obsidian/docs/adr/12-Short.md",
       ]),
     ).toEqual([
       "docs/adr/0001-again.md has the number 0001 of docs/adr/0001-first.md: give it the next free number of docs/adr.",
-      "apps/docs/docs/adr/12-Short.md: name an ADR NNNN-kebab-case-title.md, with the next free four-digit number of apps/docs/docs/adr.",
+      "apps/obsidian/docs/adr/12-Short.md: name an ADR NNNN-kebab-case-title.md, with the next free four-digit number of apps/obsidian/docs/adr.",
     ]);
   });
 });

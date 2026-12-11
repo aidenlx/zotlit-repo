@@ -39,14 +39,13 @@ describe("interactionFiles", () => {
     ).toHaveLength(4);
   });
 
-  it("leaves out tests, tooling, docs and logic files", () => {
+  it("leaves out tests, tooling and logic files", () => {
     expect(
       interactionFiles(
         paths(
           "packages/account/src/obsidian/account-row.test.tsx",
           "packages/e2e/src/journeys/account.tsx",
           "packages/scripts/lib/try-section.ts",
-          "apps/docs/src/components/hero.tsx",
           "packages/account/src/core/sign-in-attempt.ts",
           ".github/workflows/ci.yml",
         ),

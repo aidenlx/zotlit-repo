@@ -27,8 +27,8 @@ pnpm --filter @zotlit/plugin-messages generate:language-packs
 
 ## Adding or changing a message
 
-1. Add or edit the key in `messages/en.json`. Use `snake_case`; keys prefixed
-   `docs_` belong only to the docs site.
+1. Add or edit the key in `messages/en.json`. Use `snake_case`. The docs site keeps its
+   `docs_` messages in zotlit-site, and `pnpm lint:messages` refuses a `docs_` key here.
    Companion copy (Zotero preferences, menus, Database Status) goes under the
    nested `zotero` object: [Localization](../../../apps/zotero/policies/localization.md) gives
    the attribute shape and Fluent ID mapping; [English wording](#english-wording) covers Title Case. The plugin carries

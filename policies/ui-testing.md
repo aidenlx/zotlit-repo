@@ -11,4 +11,4 @@ Build **humble views**: keep components thin and move presentation decisions, co
   1. **DOM-output contracts** where the DOM or CodeMirror tree is the direct transformation output (CodeMirror 6 extensions, Markdown/HTML post-processors, vanilla-DOM renderers) and combinatorial inputs belong in fast Node-hosted tests.
   2. **Reusable headless UI primitives** in `packages/ui` and `packages/obsidian-kit` verifying their own DOM and ARIA semantics.
 
-  Prove Obsidian host primitives (`Menu` timers, `Scope` stacks, `keymap`, focus restoration, layout, CSS) in the running app. Docs-site UI follows the same split: pure Node functions plus E2E or a browser check (`apps/docs` runs zero simulated-DOM tests).
+  Prove Obsidian host primitives (`Menu` timers, `Scope` stacks, `keymap`, focus restoration, layout, CSS) in the running app. Docs-site UI follows the same split: pure Node functions plus E2E or a browser check (zotlit-site runs zero simulated-DOM tests).

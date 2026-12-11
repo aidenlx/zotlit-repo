@@ -43,12 +43,6 @@ const utilities = {
 } as const;
 const surfaces = [
   {
-    merger: "apps/docs/src/lib/cn.ts",
-    name: "cn",
-    prefix: "",
-    themes: ["apps/docs/src/design-tokens.css", "apps/docs/src/styles.css"],
-  },
-  {
     merger: "packages/plugin-kernel/src/tw.ts",
     name: "cn",
     prefix: "zt:",
@@ -89,10 +83,6 @@ for (const { merger, name, prefix, themes } of surfaces) {
 }
 
 const kits = [
-  {
-    registry: "apps/docs/registry.json",
-    folder: "apps/docs/src/components/ui/",
-  },
   {
     registry: "packages/obsidian-kit/registry.json",
     folder: "packages/obsidian-kit/src/components/",

@@ -1022,8 +1022,8 @@ Message, Message Input, Language Pack, Language Pack Lifecycle, and Locale
 Alias use the canonical definitions in
 [`@zotlit/obsidian-i18n`](../../packages/obsidian-i18n/GLOSSARY.md).
 
-ZotLit configures English as its base locale, excludes `docs_` Messages from
-plugin artifacts, maps Obsidian's `zh` Locale Alias to `zh-CN`, and owns its
+ZotLit configures English as its base locale, excludes the Messages of other
+hosts from plugin artifacts, maps Obsidian's `zh` Locale Alias to `zh-CN`, and owns its
 release locations, consent copy, notices, and settings UI.
 
 ### Protocol

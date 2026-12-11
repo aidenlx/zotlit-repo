@@ -46,7 +46,6 @@ export interface EnvironmentDirective {
   environment: string;
 }
 
-const docsComponentTest = regex("^apps/docs/.*\\.test\\.tsx$");
 const domWorkspaces = new Set([
   "apps/obsidian",
   "apps/reader",
@@ -75,14 +74,9 @@ function workspaceOf(file: string) {
 export interface DomTestTree {
   projects: VitestProject[];
   directives: EnvironmentDirective[];
-  files: string[];
 }
 
-export function domTestErrors({
-  projects,
-  directives,
-  files,
-}: DomTestTree): string[] {
+export function domTestErrors({ projects, directives }: DomTestTree): string[] {
   const errors: string[] = [];
   const exempt = (file: string) => domWorkspaces.has(workspaceOf(file));
   for (const { config, name, environment } of projects)
@@ -93,9 +87,6 @@ export function domTestErrors({
   for (const { file, line, environment } of directives)
     if (isNonNodeEnvironment(environment) && !exempt(file))
       errors.push(`${file}:${line}: ${environment} environment. ${domFix}`);
-  for (const file of files)
-    if (docsComponentTest.test(file))
-      errors.push(`${file}: docs component test. ${domFix}`);
   return errors;
 }
 
@@ -232,6 +223,6 @@ export async function checkTestPolicy(
         `${file}: Oxlint reads only the nearest config of a file, so this one takes test rules away from its folder. Move its entries to the config above it.`,
       );
   }
-  errors.push(...domTestErrors({ projects, directives, files }));
+  errors.push(...domTestErrors({ projects, directives }));
   return errors;
 }

@@ -1,10 +1,18 @@
-export function cliKeyProblems(keys: readonly string[]): string[] {
-  return keys
-    .filter((key) => key.startsWith("cli_"))
-    .map(
-      (key) =>
-        `${key}: write the text of a zotlit:* command as an English literal beside its handler (zotlit-messages/no-message-in-cli), and remove this key from every locale in messages/.`,
-    );
+const REFUSED_KEY_PREFIXES = {
+  cli_: "write the text of a zotlit:* command as an English literal beside its handler (zotlit-messages/no-message-in-cli), and",
+  docs_:
+    "the docs site keeps its docs_* messages in messages/ of aidenlx/zotlit-site (ZotLit Home ADR 0011). Add it there, and",
+} as const;
+
+export function catalogKeyProblems(keys: readonly string[]): string[] {
+  return keys.flatMap((key) =>
+    Object.entries(REFUSED_KEY_PREFIXES)
+      .filter(([prefix]) => key.startsWith(prefix))
+      .map(
+        ([, reason]) =>
+          `${key}: ${reason} remove this key from every locale in messages/.`,
+      ),
+  );
 }
 
 const OLD_COMPANION_NAME = /\b(?:Zotero companion|companion plugin)\b/giu;

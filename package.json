@@ -41,7 +41,7 @@
     "lint:nightly-e2e-notify": "node packages/scripts/scripts/check-nightly-e2e-notify.ts",
     "lint:release-workflow": "node packages/scripts/scripts/check-release-workflow.ts",
     "lint:styles": "node packages/scripts/scripts/check-styles.ts",
-    "lint:design": "pnpm --filter @zotlit/docs --filter @zotlit/obsidian-kit lint:design",
+    "lint:design": "pnpm --filter @zotlit/obsidian-kit lint:design",
     "lint:agent-guides": "node packages/scripts/scripts/check-agent-guides.ts",
     "lint:messages": "node packages/scripts/scripts/check-messages.ts",
     "lint:unused": "node packages/scripts/scripts/check-unused-code.ts",

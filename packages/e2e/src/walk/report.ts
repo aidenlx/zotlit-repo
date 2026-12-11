@@ -292,7 +292,7 @@ function putObject(
       "pnpm",
       [
         "--filter",
-        "@zotlit/docs",
+        "@zotlit/e2e",
         "exec",
         "cf",
         "r2",
@@ -317,7 +317,7 @@ function putObject(
       else
         reject(
           new Error(
-            `The upload of ${basename(file)} to the bucket ${EVIDENCE_BUCKET} failed (exit ${code}). Log in to Cloudflare with the cf CLI of @zotlit/docs, then report again.\n${Buffer.concat(errors).toString().trim().split("\n").slice(-3).join("\n")}`,
+            `The upload of ${basename(file)} to the bucket ${EVIDENCE_BUCKET} failed (exit ${code}). Log in to Cloudflare with the cf CLI of @zotlit/e2e, then report again.\n${Buffer.concat(errors).toString().trim().split("\n").slice(-3).join("\n")}`,
           ),
         );
     });

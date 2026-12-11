@@ -797,7 +797,7 @@ tester.run("no-mounted-view-test", noMountedViewTest, {
   valid: [
     {
       code: 'import { renderToStaticMarkup } from "react-dom/server";',
-      filename: "apps/docs/src/lib/collections.test.ts",
+      filename: "packages/notes/src/render.test.ts",
     },
     {
       code: 'import { createRoot } from "react-dom/client";',
