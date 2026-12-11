@@ -225,7 +225,10 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
       Layer.provide(
         layerFileSync(
           Effect.map(mobileFileSources, (sources) => [
-            ...sources,
+            ...sources.filter(
+              ({ id }) =>
+                !(stand.sources ?? []).some((other) => other.id === id),
+            ),
             ...(stand.sources ?? []),
           ]),
           Effect.succeed("zotlit-cloud" as const),
@@ -290,6 +293,12 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
           ),
         ),
         Layer.succeed(AccountEntry, AccountEntry.of(Option.none())),
+        Layer.succeed(
+          LibrarySource,
+          stubService<LibrarySource["Service"]>("LibrarySource", {
+            webApi: Effect.succeed(null),
+          }),
+        ),
       ]),
     ),
   );
@@ -929,30 +938,37 @@ it.effect("answers the item menu of the Library View with the same rows", () =>
   }),
 );
 
-it.effect("shows nothing in a build with no ZotLit Cloud", () =>
-  Effect.gen(function* () {
-    const { r2 } = serveR2();
-    const t = yield* keepWith({ cloud: false });
-    const itemMenu = new Menu();
-    t.workspace.trigger("zotlit:item-menu", itemMenu, {
-      source: "library-view",
-      indexedKey: ITEM,
-    });
-    const fileMenu = new Menu();
-    keepFileMenu(t.keep, () => {})(
-      fileMenu as never,
-      stubService<FileMenuContext>("FileMenuContext", { itemKey: ITEM }),
-    );
-    yield* pause;
-    yield* pause;
+it.effect(
+  "offers Keep from Zotero storage in a build with no ZotLit Cloud",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2();
+      const t = yield* keepWith({ cloud: false });
+      const itemMenu = new Menu();
+      t.workspace.trigger("zotlit:item-menu", itemMenu, {
+        source: "library-view",
+        indexedKey: ITEM,
+      });
+      const fileMenu = new Menu();
+      keepFileMenu(t.keep, () => {})(
+        fileMenu as never,
+        stubService<FileMenuContext>("FileMenuContext", { itemKey: ITEM }),
+      );
+      yield* pause;
+      yield* pause;
 
-    expect({
-      keep: Option.isNone(t.keep),
-      itemMenu: itemMenu.items.length,
-      fileMenu: fileMenu.items.length,
-      reads: r2.asked.length,
-    }).toEqual({ keep: true, itemMenu: 0, fileMenu: 0, reads: 0 });
-  }),
+      expect({
+        keep: Option.isSome(t.keep),
+        itemMenu: itemMenu.items.map((item) => item.title),
+        fileMenu: fileMenu.items.map((item) => item.title),
+        reads: r2.asked.length,
+      }).toEqual({
+        keep: true,
+        itemMenu: [m.keep_menu_keep()],
+        fileMenu: [m.keep_menu_keep()],
+        reads: 0,
+      });
+    }),
 );
 
 it.effect(
@@ -1437,17 +1453,17 @@ it.effect(
     }),
 );
 
-it.effect("adds no control in a build with no ZotLit Cloud", () =>
+it.effect("adds its control in a build with no ZotLit Cloud", () =>
   Effect.gen(function* () {
     serveR2();
     const t = yield* keepWith({ cloud: false });
     const c = yield* controlWith(t);
     const tab = c.open(FIRST);
-    yield* pause;
+    yield* until(() => controlOf(tab.slot) !== null);
 
-    expect({ added: c.added.count, slot: tab.slot.childElementCount }).toEqual({
-      added: 0,
-      slot: 0,
+    expect({ added: c.added.count, control: controlOf(tab.slot) }).toEqual({
+      added: 1,
+      control: NOT_KEPT,
     });
   }),
 );

@@ -204,7 +204,7 @@ export function refusalNotice(
         ],
       };
     case "no-api-key":
-      return { title: m.notice_open_mobile_no_api_key() };
+      return { title: m.notice_open_mobile_no_api_key(), actions: onZotero };
     case "rate-limited":
       return { title: m.notice_open_mobile_rate_limited() };
     case "file-changed":

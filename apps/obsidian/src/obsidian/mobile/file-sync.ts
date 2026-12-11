@@ -1,4 +1,4 @@
-import { Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 
 import {
@@ -9,11 +9,22 @@ import {
 import type { AccountFiles } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
+import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import type {
   FileSyncSource,
   RangedFileSyncSource,
+  WholeFileSyncSource,
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { defaultFileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import type {
+  ZoteroStorage,
+  ZoteroStorageTransport,
+} from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
+import { makeZoteroStorage } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 /**
  * ZotLit Cloud as a source: it reads ranges on demand, a signed-out account
@@ -43,18 +54,111 @@ export const zotlitCloudSource = (
     ),
 });
 
-/** The sources of a Mobile build: ZotLit Cloud when the build has its line. */
+/**
+ * How Zotero storage reaches Zotero on a phone: the page's `fetch` for the
+ * Web API, which allows the origin of Obsidian and never follows a redirect
+ * with the key, and Obsidian's requestUrl for the file host, which sends no
+ * CORS headers.
+ */
+export class ZoteroStorageNetwork extends Context.Reference<ZoteroStorageTransport>(
+  "zotlit/attachment-file/ZoteroStorageNetwork",
+  { defaultValue: () => ({ files: requestUrlHttpClient() }) },
+) {}
+
+const notRead = (what: string) =>
+  SourceReadFailed.make({
+    reason: "failed",
+    message: `The online library could not tell ${what}`,
+  });
+
+/** The file name in a Zotero storage path (`storage:<name>`). */
+const storedName = (path: string | null, key: string) =>
+  path?.startsWith("storage:") ? path.slice("storage:".length) : `${key}.pdf`;
+
+/**
+ * Zotero storage as a source: it downloads a whole file with the API key of
+ * the online library, for My Library and each group library, and needs that
+ * key first. The replica gives the md5, the size and the link mode.
+ */
+export const zoteroStorageSource = (
+  library: LibrarySource["Service"],
+  storage: ZoteroStorage,
+): WholeFileSyncSource => ({
+  id: "zotero-storage",
+  shape: "whole",
+  need: Effect.map(library.webApi, (access) =>
+    access === null ? ({ kind: "no-api-key" } as const) : null,
+  ),
+  locate: ({ key, groupID }) =>
+    Effect.gen(function* () {
+      const access = yield* library.webApi;
+      if (access === null)
+        return yield* SourceReadFailed.make({
+          reason: "refused",
+          message: "The online library has no API key",
+        });
+      const { reads } = library;
+      const indexedKey = formatIndexedKey(key, groupID);
+      const identity = yield* reads
+        .SourceIdentity({})
+        .pipe(Effect.mapError(() => notRead("its account")));
+      const userID = identity.kind === "web-api" ? identity.userID : null;
+      if (groupID === null && userID === null)
+        return yield* notRead("its account");
+      const file = yield* reads
+        .AttachmentFile({ attachmentKey: indexedKey })
+        .pipe(Effect.mapError(() => notRead("the file of an attachment")));
+      const { attachments } = yield* reads
+        .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
+        .pipe(Effect.mapError(() => notRead("an attachment")));
+      const row = attachments.find(
+        (attachment) => attachment.indexedKey === indexedKey,
+      );
+      return yield* storage.locate(access, {
+        library:
+          groupID === null
+            ? { type: "users", id: userID! }
+            : { type: "groups", id: groupID },
+        key,
+        linkMode: row?.linkMode ?? null,
+        file,
+        name: storedName(row?.path ?? null, key),
+      });
+    }),
+});
+
+/**
+ * The sources of a Mobile build: Zotero storage on every build, and ZotLit
+ * Cloud when the build has its line.
+ */
 export const mobileFileSources = Effect.gen(function* () {
   const cloud = yield* CloudFiles;
   const plan = yield* AccountPlan;
   const http = yield* HttpClient.HttpClient;
+  const library = yield* LibrarySource;
+  const network = yield* ZoteroStorageNetwork;
+  const storage = yield* makeZoteroStorage(network);
+  const zotero = zoteroStorageSource(library, storage);
   return Option.match(cloud, {
-    onNone: (): FileSyncSource[] => [],
-    onSome: (files) => [zotlitCloudSource(files, plan, http)],
+    onNone: (): FileSyncSource[] => [zotero],
+    onSome: (files) => [zotero, zotlitCloudSource(files, plan, http)],
   });
+});
+
+/**
+ * The source of My Library with no stored choice: ZotLit Cloud when this
+ * build has it and the account can read from it, else Zotero storage.
+ */
+export const mobileDefaultSource = Effect.gen(function* () {
+  const cloud = yield* CloudFiles;
+  const plan = yield* AccountPlan;
+  if (Option.isNone(cloud)) return defaultFileSyncSource(null);
+  return defaultFileSyncSource(
+    Option.isNone(plan) ? "signed-out" : yield* plan.value.current,
+  );
 });
 
 export const layerMobileFileSync = layerFileSync(
   mobileFileSources,
-  Effect.succeed("zotlit-cloud" as const),
+  mobileDefaultSource,
 ).pipe(Layer.provide(layerFileHttpClient));

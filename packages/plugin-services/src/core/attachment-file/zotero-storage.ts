@@ -58,19 +58,14 @@ export type ZoteroStorageReason = Extract<
   }
 >;
 
-/** `fetch` as the Web API request sends it. */
-export type WebApiFetch = (
-  url: URL,
-  init: RequestInit & { readonly redirect: "error" },
-) => Promise<Response>;
-
 /**
  * How the source reaches Zotero. `fetch` sends the requests that carry the
- * key to the Web API; `files` reads the signed address of the file host,
- * which sends no CORS headers, and carries no key.
+ * key to the Web API, always with `redirect: "error"`; the page's `fetch`
+ * when absent. `files` reads the signed address of the file host, which
+ * sends no CORS headers, and carries no key.
  */
 export interface ZoteroStorageTransport {
-  readonly fetch: WebApiFetch;
+  readonly fetch?: typeof globalThis.fetch;
   readonly files: HttpClient.HttpClient;
 }
 
@@ -161,15 +156,16 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
             ),
           ),
           (response) =>
-            response.pipe(
-              Effect.provideService(FetchHttpClient.Fetch, (url, init) =>
-                transport.fetch(url as URL, { ...init, redirect: "error" }),
-              ),
-              Effect.provideService(FetchHttpClient.RequestInit, {
-                redirect: "error",
-                credentials: "omit",
-                cache: "no-store",
-              }),
+            Effect.provideService(
+              transport.fetch === undefined
+                ? response
+                : Effect.provideService(
+                    response,
+                    FetchHttpClient.Fetch,
+                    transport.fetch,
+                  ),
+              FetchHttpClient.RequestInit,
+              { redirect: "error", credentials: "omit", cache: "no-store" },
             ),
         ),
     }).pipe(

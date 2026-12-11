@@ -15,7 +15,7 @@ import type { FakeRule } from "@zotlit/web-library/fake-zotero-api";
 import type { Group } from "@zotlit/zotero-api";
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 
-import type { WebApiFetch, ZoteroStorageAttachment } from "./zotero-storage.ts";
+import type { ZoteroStorageAttachment } from "./zotero-storage.ts";
 import { makeZoteroStorage, WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
 
 import { Md5 } from "#worker/attachment-file/source.ts";
@@ -72,10 +72,10 @@ function standOf(
     );
   }
   const redirects: string[] = [];
-  const fetch: WebApiFetch = async (url, init) => {
-    redirects.push(init.redirect);
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    redirects.push(String(init?.redirect));
     if (options.offline) throw new TypeError("Failed to fetch");
-    return api.handle(new Request(url, init));
+    return api.handle(new Request(input, init));
   };
   const send = async ({
     url,
