@@ -19,6 +19,7 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import {
+  clearLogFile,
   LOG_FILE_KEPT_BYTES,
   LOG_FILE_MAX_BYTES,
   openVaultFileSink,
@@ -165,6 +166,29 @@ describe("openVaultFileSink", () => {
       expect(messages.at(-1)).toBe("newest");
       expect(messages).not.toContain("old 0");
       expect(old.endsWith(`${lines.at(-2)!}\n`)).toBe(true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps every record written after a clear below its cap", () =>
+    Effect.gen(function* () {
+      const { adapter, file } = makeAdapter(
+        undefined,
+        "x".repeat(LOG_FILE_MAX_BYTES - 1),
+      );
+      const sink = yield* openFileLogging(adapter);
+      yield* clearLogFile(adapter, "log.jsonl");
+
+      const pad = "x".repeat(1000);
+      const count = Math.ceil((LOG_FILE_KEPT_BYTES * 1.5) / pad.length);
+      for (let n = 0; n < count; n++)
+        yield* Effect.logInfo(`after clear ${n}`).pipe(
+          Effect.annotateLogs({ pad }),
+        );
+      yield* sink.close;
+
+      const lines = (file.text ?? "").split("\n").filter(Boolean);
+      expect(lines).toHaveLength(count);
+      expect(lines[0]).toContain('"message":"after clear 0"');
     }).pipe(Effect.scoped),
   );
 

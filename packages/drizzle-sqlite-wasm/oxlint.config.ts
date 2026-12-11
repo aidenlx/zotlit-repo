@@ -18,6 +18,11 @@ export default defineConfig({
       rules: { "typescript/no-explicit-any": "off" },
     },
     {
+      // The memory VFS methods take the parameters of the sqlite3_vfs and sqlite3_io_methods C signatures.
+      files: ["src/__fixtures__/memory-vfs.ts"],
+      rules: { "max-params": "off" },
+    },
+    {
       // jitMappers tests with new Function whether the host allows generated code.
       files: ["src/sqlite-wasm.ts"],
       rules: { "typescript/no-implied-eval": "off" },

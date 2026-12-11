@@ -11,7 +11,10 @@ import {
 } from "@zotlit/scripts/obsidian-manifest";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { floorApis, missingAtFloor } from "@zotlit/scripts/shell/floor-apis";
-import { aboveFloorSyntax } from "@zotlit/scripts/shell/floor-syntax";
+import {
+  aboveFloorSyntax,
+  floorSyntaxError,
+} from "@zotlit/scripts/shell/floor-syntax";
 
 import { WORKER_ALLOW, WORKER_FLOOR } from "./worker-floor.ts";
 
@@ -84,9 +87,7 @@ async function workerSource(): Promise<string> {
     parseSync("pdf.worker.js", chunk.code).program,
   );
   if (above.length > 0) {
-    throw new Error(
-      `The PDF.js worker bundle holds syntax that the Mobile floor cannot parse:\n${above.join("\n")}`,
-    );
+    throw new Error(floorSyntaxError("The PDF.js worker bundle", above));
   }
   return chunk.code;
 }
