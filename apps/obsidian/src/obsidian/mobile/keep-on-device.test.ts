@@ -572,6 +572,14 @@ it("adds the redirect case to the stop of a WebDAV server that refused the user 
   expect(notice.lines).toEqual([m.notice_open_mobile_webdav_refused_address()]);
 });
 
+it("names no ZotLit Cloud when a WebDAV ZIP holds several files", () => {
+  const { title } = stopNotice(
+    keepStopOf("webdav", { kind: "several-files" }),
+    { signIn: () => {}, open: () => {} },
+  );
+  expect(title).not.toContain("ZotLit Cloud");
+});
+
 it("titles the notice of each stop with its own message", () => {
   const actions = { signIn: () => {}, open: () => {} };
   const reasons: KeepStop[] = [

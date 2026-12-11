@@ -1067,11 +1067,11 @@ export const noFixedWait: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects, in a test case, a hook or a helper of the file, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers), of the global sleep of Obsidian (sleep with no binding, or sleep on window, activeWindow, globalThis or self) or of a helper of the file that returns one, and a counted microtask flush: an await of Promise.resolve() beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers.",
+        "Rejects, in a test case, a hook, a helper of the file or a page callback of obRun, obRunUntil or readQueryViewUntil, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers), of the global sleep of Obsidian (sleep with no binding, or sleep on window, activeWindow, globalThis or self) or of a helper of the file that returns one, and a counted microtask flush or frame: an await of Promise.resolve() or of one requestAnimationFrame beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it, and one frame passes, since the next frame is a browser event; a frame requested inside a frame counts frames. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers. A page callback that tests a delay of the product or watches a window in which nothing may happen calls page.observeFor.",
     },
     schema: [],
     messages: {
-      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor or expect.poll; a fixed sleep or a counted microtask flush passes or fails by timing (policies/test-timing.md).",
+      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor, expect.poll, obRunUntil or page.until; a fixed sleep, a counted microtask flush or counted frames pass or fail by timing (policies/test-timing.md).",
     },
   },
   create(context) {
@@ -1146,10 +1146,14 @@ export const noFixedWait: Rule = {
               ? (only.expression as AnyNode)
               : undefined
             : ((block as AnyNode | null) ?? undefined);
-        return body?.type === "CallExpression" &&
-          timerCalls.has(calledName(body) ?? "")
-          ? "timer"
-          : undefined;
+        if (body?.type !== "CallExpression") return undefined;
+        const timer = calledName(body) ?? "";
+        if (!timerCalls.has(timer)) return undefined;
+        // One frame passes like one flush: the next frame is a browser event. A frame inside a frame counts frames.
+        return timer === "requestAnimationFrame" &&
+          !body.arguments.some((argument) => callsFrame(argument))
+          ? "flush"
+          : "timer";
       }
       if (node.type !== "CallExpression") return undefined;
       const { callee } = node;
@@ -1197,13 +1201,14 @@ export const noFixedWait: Rule = {
         fn = fn.parent;
       return fn;
     }
-    /** Whether the function is a case, a hook or a suite body. */
+    /** Whether the function is a case, a hook, a suite body or a callback that a page transport runs in the page. */
     function caseBody(fn: AnyNode): boolean {
       const holder = fn.parent;
       return (
         holder?.type === "CallExpression" &&
         holder.callee !== fn &&
-        caseCalls.has(rootName(holder.callee) ?? "")
+        (caseCalls.has(rootName(holder.callee) ?? "") ||
+          pageTransports.has(calledName(holder) ?? ""))
       );
     }
     /** Whether the wait runs in a case, a hook, or a helper that the file or a case declares, and not in a fake. */
@@ -1323,6 +1328,31 @@ export const noFixedWait: Rule = {
 };
 
 const pollCalls = new Set(["obRunUntil", "readQueryViewUntil"]);
+
+/** Whether the node holds a call of requestAnimationFrame. */
+function callsFrame(node: AnyNode): boolean {
+  if (
+    node.type === "CallExpression" &&
+    calledName(node) === "requestAnimationFrame"
+  )
+    return true;
+  return Object.entries(node).some(
+    ([key, value]) =>
+      key !== "parent" &&
+      (Array.isArray(value)
+        ? value.some(
+            (item) =>
+              typeof item === "object" &&
+              item !== null &&
+              "type" in item &&
+              callsFrame(item as AnyNode),
+          )
+        : typeof value === "object" &&
+          value !== null &&
+          "type" in value &&
+          callsFrame(value as AnyNode)),
+  );
+}
 
 function calledName(node: CallNode): string | undefined {
   const { callee } = node;

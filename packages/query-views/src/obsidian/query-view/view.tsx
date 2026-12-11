@@ -1,4 +1,5 @@
 import type { ItemRowGestures } from "#core/query-view/item-rows.ts";
+import type { OnDeviceFiles } from "#core/query-view/on-device.ts";
 import type {
   QueryFile,
   QueryFileDataset,
@@ -182,6 +183,7 @@ export interface QueryViewHost {
   layouts?: readonly string[];
   defaults?: () => QueryViewDefaults;
   rows?: ItemRowGestures;
+  onDevice?: OnDeviceFiles | undefined;
   reason?: (row: QueryViewRow) => string | null;
   fields?: (view: QueryFileView) => readonly string[];
   empty?: ComponentType<{ fallback: string }>;
@@ -630,6 +632,10 @@ export class QueryView extends Component implements HistorySurface {
 
   get rows(): ItemRowGestures | undefined {
     return this.#host.rows;
+  }
+
+  get onDevice(): OnDeviceFiles | undefined {
+    return this.#host.onDevice;
   }
 
   reason(row: QueryViewRow): string | null {

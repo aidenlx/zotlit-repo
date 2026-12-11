@@ -130,6 +130,7 @@ describe("ZoteroReadsWebWorker", () => {
                   "unusedkey000000000000000",
                   "http://127.0.0.1:9",
                 ),
+                send: fakeRequestUrl({ handle: fetch }),
               },
             ),
           );

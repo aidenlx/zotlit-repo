@@ -41,7 +41,6 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   AttachmentRef,
   FileSyncSourceId,
-  LibraryKind,
   SourceNeed,
   SourceReason,
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
@@ -74,6 +73,7 @@ import {
   missingRanges,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 const openFailedNotice = (error: unknown) =>
@@ -122,8 +122,6 @@ export function openAttachmentKeys(
  *
  * | Refusal | Why it stands here |
  * |---|---|
- * | `no-cloud` | The build offers no source; no step of the user helps. |
- * | `group-library` | The build cannot offer the source of the library; signing in would not help. |
  * | the need of the source | A sign-in, the API key of the online library, or the WebDAV address, user name and password. |
  * | the answer of the source | Offline, no plan, no file, a web snapshot, a file over the limit, a key with no file access, a pause. |
  * | `reader` | A free step, worth it only once the source holds the file. |
@@ -132,8 +130,6 @@ export function openAttachmentKeys(
  * `not-in-source` and `offline` name the source that answered.
  */
 export type OpenRefusal =
-  | { readonly kind: "no-cloud" }
-  | { readonly kind: "group-library" }
   | SourceNeed
   | {
       readonly kind: "not-in-source" | "offline";
@@ -210,8 +206,6 @@ export function refusalNotice(
           },
         ];
   switch (refusal.kind) {
-    case "group-library":
-      return { title: m.notice_open_mobile_group_library(), actions: onZotero };
     case "not-in-source":
       return {
         title: NOT_IN_SOURCE[refusal.source](),
@@ -243,8 +237,6 @@ export function refusalNotice(
       return { title: m.notice_open_mobile_file_changed() };
     case "several-files":
       return { title: m.notice_open_mobile_several_files(), actions: onZotero };
-    case "no-cloud":
-      return { title: m.notice_open_mobile_unsupported(), actions: onZotero };
     case "plan-required":
       return {
         title: m.notice_open_mobile_plan_required(),
@@ -367,14 +359,6 @@ const direct = (name: string, located: AttachmentSource): Choice =>
         limit: WHOLE_FILE_LIMIT,
       })
     : chosen(name, located);
-
-const unoffered = (
-  library: LibraryKind,
-  resolution: "unregistered" | "no-source",
-): OpenRefusal =>
-  resolution === "unregistered" && library === "group"
-    ? { kind: "group-library" }
-    : { kind: "no-cloud" };
 
 const readsNoRange = SourceReadFailed.make({
   reason: "failed",
@@ -696,7 +680,10 @@ export const layerMobileTargetOpener = Layer.effect(
       const kind = attachment.groupID === null ? "my-library" : "group";
       const resolution = yield* fileSync.resolve(kind);
       if (resolution.kind !== "source")
-        return refuse(unoffered(kind, resolution.kind));
+        return yield* cannotFail(
+          "A phone offers Zotero storage, which reads each library",
+          resolution,
+        );
       const { source: from } = resolution;
       const later =
         from.shape === "ranged"

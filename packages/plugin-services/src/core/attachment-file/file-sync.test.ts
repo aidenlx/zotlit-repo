@@ -133,6 +133,20 @@ it("never answers a source that the build does not offer", () => {
   }).toEqual({ outside: [], ids: new Set(ALL) });
 });
 
+it("answers a source for each library and stored choice on a build that offers Zotero storage", () => {
+  const unanswered = (["my-library", "group"] as const).flatMap((library) =>
+    [null, ...ALL].flatMap((stored) =>
+      subsets(ALL)
+        .filter((ids) => ids.includes("zotero-storage"))
+        .flatMap((ids) => {
+          const { kind } = resolveFileSource(library, stored, offer(ids));
+          return kind === "source" ? [] : [{ library, stored, ids, kind }];
+        }),
+    ),
+  );
+  expect(unanswered).toEqual([]);
+});
+
 it("reads a choice from a device key, and no choice from any other value", () => {
   expect(
     [...ALL, null, undefined, "dropbox", 1, ["webdav"]].map((raw) =>

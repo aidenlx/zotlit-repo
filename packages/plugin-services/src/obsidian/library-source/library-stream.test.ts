@@ -378,6 +378,32 @@ describe("libraryStream", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "keeps the backoff after a subscription of 60 seconds, also hours after the clock started",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust("3 hours");
+        const stream = yield* setup();
+        const first = yield* subscribed(stream);
+        first.close(1006);
+        yield* stream.next("unsubscribed");
+        yield* sleepArmed("10 seconds");
+        yield* TestClock.adjust("10 seconds");
+        const second = yield* stream.server.nextSocket;
+        yield* stream.subscribe(second);
+        yield* stream.next("subscribed");
+        yield* stream.next("changed");
+        yield* TestClock.adjust("60 seconds");
+        second.close(1006);
+        yield* stream.next("unsubscribed");
+        yield* stream.quiet;
+        yield* TestClock.adjust("19 seconds");
+        yield* stream.opened(2);
+        yield* TestClock.adjust("1 second");
+        yield* stream.opened(3);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("writes no key and no frame in a log", () => {
     const logs = captureLogRecords();
     return Effect.gen(function* () {

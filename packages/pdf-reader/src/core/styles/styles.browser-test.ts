@@ -116,7 +116,6 @@ export async function run(): Promise<StylesReport> {
   prependStyles(obsidianCss);
   document.body.classList.add("theme-light");
   await frame();
-  await frame();
   const after = capture(reader);
   const controlAfter = snapshot(control.firstElementChild!);
   const differences = Object.fromEntries(

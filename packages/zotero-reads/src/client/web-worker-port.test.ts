@@ -18,7 +18,6 @@ import { SEED } from "#__fixtures__/reads-seed.ts";
 import { seededApi, webApiConfig } from "#__fixtures__/web-api.ts";
 import { workerChannel } from "#__fixtures__/worker-channel.ts";
 import { serveZoteroReadsReplica } from "#desktop/serve-replica.ts";
-import { layerWebApiRequestPort } from "#worker/serve-web-api.ts";
 import { serveZoteroReadsWeb } from "#worker/serve-web.ts";
 
 const folders = mkdtempSync(join(tmpdir(), "zotlit-request-port-"));
@@ -32,10 +31,7 @@ const ROOTS = [
     start: (seeded: SeededApi) =>
       Effect.gen(function* () {
         const channel = yield* workerChannel;
-        serveZoteroReadsWeb(channel.scope, {
-          httpClient: layerWebApiRequestPort,
-          queryJobs,
-        });
+        serveZoteroReadsWeb(channel.scope, { queryJobs });
         return yield* startWebWorker(
           {
             code: {
@@ -59,10 +55,7 @@ const ROOTS = [
     start: (seeded: SeededApi) =>
       Effect.gen(function* () {
         const channel = yield* workerChannel;
-        serveZoteroReadsReplica(channel.scope, {
-          httpClient: layerWebApiRequestPort,
-          queryJobs,
-        });
+        serveZoteroReadsReplica(channel.scope, { queryJobs });
         return yield* startReplicaWorker("/* worker */", {
           config: webApiConfig(seeded.key),
           replicaFolder: mkdtempSync(join(folders, "vault-")),

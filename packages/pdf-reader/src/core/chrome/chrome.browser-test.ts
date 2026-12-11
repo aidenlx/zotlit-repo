@@ -15,7 +15,6 @@ import {
   mountFixture,
   nextEvent,
   part,
-  pause,
   stateWhere,
   testEngine,
   within,
@@ -269,8 +268,7 @@ async function toolbar(engine: PdfEngine): Promise<ChromeReport["toolbar"]> {
     )
   ).pageIndex;
   reader.set({ showPageLabels: false });
-  await frame();
-  await frame();
+  await until("the page numbers", () => inputOf(reader).type === "number");
   const numberInput = inputOf(reader);
   const numberCount = part(reader, "page-count").textContent ?? "";
   reader.set({ zoom: 10 });
@@ -490,7 +488,12 @@ async function sidebar(engine: PdfEngine): Promise<ChromeReport["sidebar"]> {
   await within("settled on page 1", reader.settled());
   reader.set({ sidebar: { panel: "outline" } });
   await until("the outline again", () => rows().length >= 3);
-  await pause(300);
+  await until(
+    "the outline pages again",
+    () =>
+      rows().filter((row) => row.lastElementChild?.tagName === "SPAN").length >=
+      2,
+  );
   const reactivated = rows().some((row) => row.hasAttribute("data-active"));
   reader.set({ showPageLabels: false });
   await frame();
@@ -570,11 +573,20 @@ async function contained(
     () =>
       reader.root.querySelectorAll("[data-zpr-part='thumbnail']").length > 0,
   );
-  await pause(200);
+  await until(
+    "the painted current thumbnail",
+    () =>
+      reader.root.querySelector(
+        "[data-zpr-part='thumbnail'][data-current] canvas[data-painted]",
+      ) !== null,
+  );
   scrolls.push(outer.scrollTop);
   await reader.navigate({ pageIndex: 3 });
   await within("contained page 4", reader.settled());
-  await pause(200);
+  await until(
+    "the current thumbnail in view",
+    () => part(reader, "thumbnails").scrollTop > 0,
+  );
   scrolls.push(outer.scrollTop);
   const list = part(reader, "thumbnails").scrollTop;
   outer.remove();

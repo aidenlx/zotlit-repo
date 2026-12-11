@@ -279,4 +279,36 @@ describe("the HttpClient of a Worker over a request port", () => {
         port2.close();
       }),
   );
+
+  it.effect(
+    "removes the listener of the Worker side and closes its port at unload",
+    () =>
+      Effect.gen(function* () {
+        const { port1, port2 } = new MessageChannel();
+        let closed = false;
+        const worker: HttpMessagePort = {
+          set onmessage(receive: HttpMessagePort["onmessage"]) {
+            port2.onmessage = receive;
+          },
+          get onmessage() {
+            return port2.onmessage;
+          },
+          postMessage: (message, transfer) =>
+            port2.postMessage(message, transfer),
+          close: () => {
+            closed = true;
+            port2.close();
+          },
+        };
+        const scope = yield* Scope.make();
+        yield* Layer.build(
+          layerPortHttpClient(worker, { concurrency: 4 }),
+        ).pipe(Scope.provide(scope));
+        expect(port2.onmessage).not.toBeNull();
+        yield* Scope.close(scope, Exit.void);
+        expect(port2.onmessage).toBeNull();
+        expect(closed).toBe(true);
+        port1.close();
+      }),
+  );
 });

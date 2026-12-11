@@ -4,7 +4,11 @@
   "tasks": {
     "generate:schema": {
       "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.ts"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.test.ts",
+        "$TURBO_ROOT$/oxfmt.config.ts"
+      ],
       "outputs": ["generated/**"],
       "outputLogs": "errors-only"
     },

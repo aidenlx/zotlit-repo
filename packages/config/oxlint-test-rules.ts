@@ -50,6 +50,10 @@ export const testRules = {
       "zotlit-tests/no-fixed-wait",
     ),
     on(
+      ["**/*.e2e.ts", "**/*.browser-test.{ts,tsx}"],
+      "zotlit-tests/no-fixed-wait",
+    ),
+    on(
       FIXTURES,
       "zotlit-tests/no-internal-mock",
       "zotlit-tests/no-mounted-view-test",

@@ -1,6 +1,6 @@
 import type {} from "#__fixtures__/request-budget-reporter.ts";
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,9 +9,11 @@ import type { TestContext } from "vitest";
 import { afterAll, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import {
   crossOriginFetch,
+  fakeRequestUrl,
   FakeZoteroApi,
 } from "@zotlit/web-library/fake-zotero-api";
 import {
@@ -22,6 +24,11 @@ import { workloadController } from "@zotlit/web-library/fake-zotero-api/workload
 import { WORKLOAD_USER } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import type { MemoryWebSocket } from "@zotlit/zotero-api/memory-socket";
 import { memoryStreamServer } from "@zotlit/zotero-api/memory-socket";
+import {
+  countRequestsInWaits,
+  rateLimitNextSync,
+  withFakeTimers,
+} from "@zotlit/zotero-reads/__fixtures__/rate-limited-sync.ts";
 import { webApiConfig } from "@zotlit/zotero-reads/__fixtures__/web-api.ts";
 import { workerChannel } from "@zotlit/zotero-reads/__fixtures__/worker-channel.ts";
 import {
@@ -44,6 +51,7 @@ import {
   setup,
   streamFrame,
   subscribeStream,
+  SYNCED,
 } from "#__fixtures__/library-source.ts";
 
 const BUDGET_FILE =
@@ -74,49 +82,48 @@ const meetsBudget = (
 };
 
 const WORKLOAD = "small@2#1/scattered-edits";
-const SYNCS = ["first sync", "changed sync", "no-change sync"] as const;
-const SAFELISTED_HEADERS = new Set([
-  "accept",
-  "accept-language",
-  "content-language",
-  "content-type",
-  "range",
-]);
-
-const browserWorkerFetch = (api: FakeZoteroApi) => {
+const SYNCS = [
+  "first sync",
+  "changed sync",
+  "no-change sync",
+  "rate-limited sync",
+] as const;
+const preflightedFetch = (api: FakeZoteroApi) => {
   const send = crossOriginFetch((url, init) =>
     api.handle(new Request(url, init)),
   );
-  const preflighted = new Set<string>();
+  return async (input: string | URL, init: RequestInit) => {
+    await api.handle(
+      new Request(input, {
+        method: "OPTIONS",
+        headers: { Origin: "app://obsidian.md" },
+      }),
+    );
+    return send(new URL(input), init as Parameters<typeof send>[1]);
+  };
+};
+
+const countedSend = (send: HttpPortSend) => {
   let inFlight = 0;
   let mostInFlight = 0;
-  const fetch = async (input: string | URL, init: RequestInit) => {
-    const url = String(input);
-    const custom = Object.keys(init.headers ?? {}).filter(
-      (name) => !SAFELISTED_HEADERS.has(name.toLowerCase()),
-    );
+  const counted: HttpPortSend = async (request) => {
     inFlight++;
     mostInFlight = Math.max(mostInFlight, inFlight);
     try {
       await new Promise((resolve) => setImmediate(resolve));
-      if (custom.length > 0 && !preflighted.has(url)) {
-        preflighted.add(url);
-        await api.handle(
-          new Request(url, {
-            method: "OPTIONS",
-            headers: { Origin: "app://obsidian.md" },
-          }),
-        );
-      }
-      return await send(new URL(url), init as Parameters<typeof send>[1]);
+      return await send(request);
     } finally {
       inFlight--;
     }
   };
-  return { fetch, mostInFlight: () => mostInFlight };
+  return { send: counted, mostInFlight: () => mostInFlight };
 };
 
-const startHost = (host: "desktop" | "Mobile", key: string) =>
+const startHost = (
+  host: "desktop" | "Mobile",
+  send: HttpPortSend,
+  key: string,
+) =>
   Effect.gen(function* () {
     const channel = yield* workerChannel;
     const options = {
@@ -125,6 +132,7 @@ const startHost = (host: "desktop" | "Mobile", key: string) =>
     const shared = {
       config: webApiConfig(key),
       spawn: channel.spawn,
+      send,
       budgetBytes: 64 * 1024 ** 2,
     };
     if (host === "desktop") {
@@ -158,7 +166,7 @@ const startHost = (host: "desktop" | "Mobile", key: string) =>
 
 for (const host of ["desktop", "Mobile"] as const)
   it.effect(
-    `counts the requests of the ${host} Worker root in three syncs of ${WORKLOAD}`,
+    `counts the requests of the ${host} Worker root in four syncs of ${WORKLOAD}`,
     (context) =>
       Effect.gen(function* () {
         const api = new FakeZoteroApi(WORKLOAD_USER);
@@ -166,16 +174,27 @@ for (const host of ["desktop", "Mobile"] as const)
         api.addKey(key, READ_ALL_ACCESS);
         const workload = workloadController(api);
         workload.serve(WORKLOAD);
-        const browser = browserWorkerFetch(api);
-        vi.stubGlobal("fetch", browser.fetch);
+        vi.stubGlobal("fetch", preflightedFetch(api));
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => vi.unstubAllGlobals()),
         );
-        const reads = yield* startHost(host, key);
+        const counted = countRequestsInWaits(fakeRequestUrl(api));
+        const sent = countedSend(counted.send);
+        const reads = yield* startHost(host, sent.send, key);
         for (const sync of SYNCS) {
           if (sync === "changed sync") workload.advance(WORKLOAD);
+          if (sync === "rate-limited sync") {
+            meetsBudget(
+              context,
+              `${host}, requests in flight at most`,
+              sent.mostInFlight(),
+            );
+            rateLimitNextSync(api);
+          }
           api.clearRequests();
-          yield* reads.Refresh();
+          yield* sync === "rate-limited sync"
+            ? withFakeTimers(reads.Refresh())
+            : reads.Refresh();
           for (const method of ["GET", "OPTIONS"] as const)
             meetsBudget(
               context,
@@ -183,11 +202,19 @@ for (const host of ["desktop", "Mobile"] as const)
               api.requests.filter((request) => request.method === method)
                 .length,
             );
+          meetsBudget(
+            context,
+            `${host}, ${sync}, other methods`,
+            api.requests.filter(
+              (request) =>
+                request.method !== "GET" && request.method !== "OPTIONS",
+            ).length,
+          );
         }
         meetsBudget(
           context,
-          `${host}, requests in flight at most`,
-          browser.mostInFlight(),
+          `${host}, rate-limited sync, requests in a wait`,
+          counted.inWaits(),
         );
       }).pipe(Effect.scoped),
     60_000,
@@ -200,6 +227,7 @@ interface Scenario {
   readonly step: "10 seconds" | "1 minute";
   readonly socket?: (socket: MemoryWebSocket) => Effect.Effect<void>;
   readonly minute?: (socket: MemoryWebSocket, minute: number) => void;
+  readonly commands?: boolean;
 }
 
 const changeEachTenMinutes = () => {
@@ -214,6 +242,19 @@ const changeEachTenMinutes = () => {
 
 const SCENARIOS: Readonly<Record<string, () => Scenario>> = {
   "quiet stream": () => ({ stream: true, step: "1 minute" }),
+  "stream reports the committed version each 10 minutes": () => ({
+    stream: true,
+    step: "1 minute",
+    minute: (socket, minute) => {
+      if (minute % 10 === 5)
+        socket.receive(
+          streamFrame("topicUpdated", {
+            topic: "/users/42",
+            version: SYNCED.libraries[0]!.committedVersion,
+          }),
+        );
+    },
+  }),
   "no stream": () => ({ stream: false, step: "1 minute" }),
   "no stream, each sync fails": () => ({
     stream: false,
@@ -240,6 +281,7 @@ const SCENARIOS: Readonly<Record<string, () => Scenario>> = {
   "stream closes 60 s after each subscription": () => ({
     stream: true,
     step: "10 seconds",
+    commands: true,
     socket: (socket) =>
       Effect.gen(function* () {
         yield* subscribeStream(socket, KEY);
@@ -305,7 +347,70 @@ for (const [name, make] of Object.entries(SCENARIOS))
               `${at}, connections` as Quantity,
               server.sockets.length,
             );
+          if (scenario.commands)
+            meetsBudget(
+              context,
+              `${at}, commands on one connection at most` as Quantity,
+              Math.max(...server.sockets.map((socket) => socket.sent.length)),
+            );
         }
+      }).pipe(Effect.scoped),
+    60_000,
+  );
+
+const DURING_SYNC_NOW = {
+  "a change during Sync now": { changes: 1, fails: false },
+  "3 changes during one long Sync now": { changes: 3, fails: false },
+  "a change during Sync now, each sync fails": { changes: 1, fails: true },
+} as const;
+
+for (const [name, { changes, fails }] of Object.entries(DURING_SYNC_NOW))
+  it.effect(
+    `counts the syncs in the 2 hours after Sync now: ${name}`,
+    (context) =>
+      Effect.gen(function* () {
+        const server = yield* memoryStreamServer;
+        const built = yield* setup({
+          source: "web-api",
+          key: KEY,
+          urlOverride: false,
+          webSocket: server.open,
+        });
+        const source = yield* serviceOf(built);
+        const worker = built.workers[0]!;
+        const socket = yield* server.nextSocket;
+        yield* subscribeStream(socket, KEY);
+        yield* settle;
+        const outcome = fails ? offline : Effect.void;
+        const held = Deferred.makeUnsafe<void>();
+        built.behaviour.refresh = Effect.andThen(Deferred.await(held), outcome);
+        const syncing = yield* Effect.forkChild(Effect.exit(source.syncNow), {
+          startImmediately: true,
+        });
+        yield* settle;
+        const before = refreshesOf(worker);
+        for (let change = 0; change < changes; change++) {
+          socket.receive(
+            streamFrame("topicUpdated", {
+              topic: "/users/42",
+              version: 8 + change,
+            }),
+          );
+          yield* TestClock.adjust("1 minute");
+          yield* settle;
+        }
+        built.behaviour.refresh = outcome;
+        yield* Deferred.succeed(held, undefined);
+        yield* Fiber.join(syncing);
+        for (let minute = 0; minute < 120; minute++) {
+          yield* TestClock.adjust("1 minute");
+          yield* settle;
+        }
+        meetsBudget(
+          context,
+          `${name}, 2 h, syncs after Sync now` as Quantity,
+          refreshesOf(worker) - before,
+        );
       }).pipe(Effect.scoped),
     60_000,
   );
