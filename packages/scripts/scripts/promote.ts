@@ -9,6 +9,7 @@ import {
 } from "@zotlit/config/repositories";
 
 import { getWorkspaceRoot } from "#package-roots";
+import { cutoverRefusal, DOCS_DEPLOY_WORKFLOW } from "#release/cutover-gate";
 import {
   forwardPortCheck,
   forwardPortReport,
@@ -128,7 +129,21 @@ async function prepare(
     console.error(
       `\npromote: ${gaps.length} released version entr${gaps.length === 1 ? "y" : "ies"} of ${argv.stable} ${gaps.length === 1 ? "differs" : "differ"} from ${argv.next}:\n${gaps.map((gap) => `  ${gap}`).join("\n")}\nThe promotion takes the versions files of ${argv.next}. For each entry, bring it to ${argv.next} in a pull request (the forward port of the release commit brings it). When ${argv.next} removed or changed the entry on purpose, keep that: change the entry on ${argv.stable} to match in a pull request to ${argv.stable}.`,
     );
-  if (missing.length > 0 || gaps.length > 0) return "blocked";
+  const removesDocsDeploy =
+    (
+      await git({
+        nothrow: true,
+      })`git cat-file -e ${`${stable}:${DOCS_DEPLOY_WORKFLOW}`}`
+    ).exitCode === 0 &&
+    (
+      await git({
+        nothrow: true,
+      })`git cat-file -e ${`${next}:${DOCS_DEPLOY_WORKFLOW}`}`
+    ).exitCode !== 0;
+  const refusal = removesDocsDeploy ? await cutoverRefusal() : undefined;
+  if (refusal !== undefined) console.error(`\n${refusal}`);
+  if (missing.length > 0 || gaps.length > 0 || refusal !== undefined)
+    return "blocked";
 
   if (
     (
