@@ -1,4 +1,11 @@
+export type { PageStoreCounters } from "./chunk-store.ts";
 export { memoryRowStore } from "./memory-row-store.ts";
+export {
+  openPageStore,
+  PageStoreSettingsMismatch,
+  type PageStore,
+  type PageStoreOptions,
+} from "./page-store.ts";
 export type {
   ChunkSettings,
   FileFacts,
