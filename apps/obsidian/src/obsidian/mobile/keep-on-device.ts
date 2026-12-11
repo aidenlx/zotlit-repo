@@ -292,7 +292,7 @@ function outcomeNotice(
   }
 }
 
-export interface KeepMenu {
+interface KeepMenu {
   readonly keep: KeepOnDeviceShape;
   readonly run: (effect: Effect.Effect<void>) => void;
   readonly section: string;

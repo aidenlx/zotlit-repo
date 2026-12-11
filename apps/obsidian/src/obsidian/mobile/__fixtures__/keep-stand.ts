@@ -73,7 +73,6 @@ export const fileOf = (key: string): SourceFile => ({
   name: `${key}.pdf`,
 });
 
-
 export const located = (key: string): FileLocation => ({
   kind: "located",
   file: {
@@ -345,16 +344,17 @@ export const isDone =
     status.download?.state === "done" &&
     status.download.files === files;
 
+interface Shown {
+  readonly notifier: ReturnType<typeof testNotifier>;
+  readonly shown: Queue.Queue<void>;
+}
+
 /**
  * Keeps `itemKey` and waits until the keep ends: Keep shows the notice of its
  * download, then its outcome.
  */
 export const keepToEnd = Effect.fnUntraced(function* (
-  t: {
-    readonly keep: Option.Option<KeepOnDeviceShape>;
-    readonly notifier: ReturnType<typeof testNotifier>;
-    readonly shown: Queue.Queue<void>;
-  },
+  t: Shown & { readonly keep: Option.Option<KeepOnDeviceShape> },
   itemKey: string = ITEM,
 ) {
   const before = t.notifier.notices.length;
@@ -364,10 +364,7 @@ export const keepToEnd = Effect.fnUntraced(function* (
 
 /** Waits until Keep has shown `count` notices. */
 export const noticesShown = Effect.fnUntraced(function* (
-  t: {
-    readonly notifier: ReturnType<typeof testNotifier>;
-    readonly shown: Queue.Queue<void>;
-  },
+  t: Shown,
   count: number,
 ) {
   while (t.notifier.notices.length < count) yield* Queue.take(t.shown);
@@ -375,10 +372,7 @@ export const noticesShown = Effect.fnUntraced(function* (
 
 /** Waits until the latest notice that Keep showed is titled `title`. */
 export const noticeShown = Effect.fnUntraced(function* (
-  t: {
-    readonly notifier: ReturnType<typeof testNotifier>;
-    readonly shown: Queue.Queue<void>;
-  },
+  t: Shown,
   title: string,
 ) {
   while (titles(t.notifier).at(-1) !== title) yield* Queue.take(t.shown);

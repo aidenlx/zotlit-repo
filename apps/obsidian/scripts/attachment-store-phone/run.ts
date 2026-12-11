@@ -42,7 +42,7 @@ const probe = await readFile(probePath, "utf8").catch((error: unknown) => {
   throw new Error(`${probePath} is missing; build the probe first: ${BUILD}`);
 });
 const mobile = join(root, ".agents", "skills", "obsidian-debug", "mobile");
-const evaluator =
+const [command, args]: [string, string[]] =
   platform === "android"
     ? ["node", [join(mobile, "cdp-eval.mjs"), "-", "120"]]
     : [
@@ -60,7 +60,6 @@ const evaluator =
       ];
 
 function evaluate(step: string, expression: string) {
-  const [command, args] = evaluator as [string, string[]];
   return new Promise<string>((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["pipe", "pipe", "inherit"] });
     let out = "";

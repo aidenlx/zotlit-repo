@@ -39,6 +39,7 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
+  AttachmentRef,
   FileSyncSourceId,
   LibraryKind,
   SourceNeed,
@@ -411,10 +412,7 @@ const NO_ACTIONS: RefusalActions = {
 
 interface OpenRequest {
   readonly target: OpenTarget;
-  readonly attachment: {
-    readonly key: string;
-    readonly groupID: number | null;
-  };
+  readonly attachment: AttachmentRef;
   readonly pane: PaneType | boolean;
 }
 
@@ -489,7 +487,7 @@ export const layerMobileTargetOpener = Layer.effect(
 
     const notify = Effect.fnUntraced(function* (
       refusal: OpenRefusal,
-      attachment: { key: string; groupID: number | null },
+      attachment: AttachmentRef,
     ) {
       yield* Effect.logDebug("Open refused on Mobile").pipe(
         Effect.annotateLogs({ attachmentKey: attachment.key, ...refusal }),
@@ -514,10 +512,7 @@ export const layerMobileTargetOpener = Layer.effect(
       );
     });
 
-    const refused = (
-      refusal: OpenRefusal,
-      attachment: { key: string; groupID: number | null },
-    ) =>
+    const refused = (refusal: OpenRefusal, attachment: AttachmentRef) =>
       Effect.as(notify(refusal, attachment), {
         kind: "failed",
       } satisfies OpenOutcome);
@@ -715,7 +710,7 @@ export const layerMobileTargetOpener = Layer.effect(
     });
 
     const choose = Effect.fnUntraced(function* (
-      attachment: { readonly key: string; readonly groupID: number | null },
+      attachment: AttachmentRef,
       indexedKey: string,
       onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
     ) {

@@ -38,7 +38,7 @@ type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
  * | `item` | The top-level item that holds the PDF, by its Indexed Key. |
  * | `unnamed` | The replica cannot name the item, so nothing can be kept. |
  */
-export type SourceItem =
+type SourceItem =
   | { readonly kind: "item"; readonly itemKey: string }
   | { readonly kind: "unnamed" };
 
@@ -48,7 +48,7 @@ export type SourceItem =
  * the item, and holds no state of its own, so the control and the menu of a
  * literature note always show the same.
  */
-export type KeepControlState =
+type KeepControlState =
   | { readonly kind: "unnamed" }
   | { readonly kind: "not-kept"; readonly itemKey: string }
   | { readonly kind: "kept"; readonly itemKey: string }
@@ -64,7 +64,7 @@ export type KeepControlState =
     };
 
 /** The state of the control for the item of the open PDF, kept as `status` tells. */
-export function keepControlState(
+function keepControlState(
   itemKey: string,
   status: KeepStatus,
 ): KeepControlState {
@@ -80,7 +80,7 @@ export function keepControlState(
 const NO_ACTIONS = { signIn: () => {}, open: () => {} };
 
 /** The look of the control in a state, and the text beside its icon. */
-export function keepControlLook(
+function keepControlLook(
   state: KeepControlState,
 ): IconButtonSpec & { readonly text: string } {
   switch (state.kind) {
@@ -139,7 +139,7 @@ function tapOf(state: KeepControlState, keep: KeepOnDeviceShape) {
 
 const UNNAMED: SourceItem = { kind: "unnamed" };
 
-export const KEEP_CONTROL_ID = "zotlit-keep-on-device";
+const KEEP_CONTROL_ID = "zotlit-keep-on-device";
 
 /**
  * Keep on this device in the `toolbar-end` of each source view of ZotLit, while
