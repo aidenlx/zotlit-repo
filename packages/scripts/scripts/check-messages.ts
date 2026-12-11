@@ -9,6 +9,7 @@ import {
   unusedMessageKeys,
 } from "#message-usage";
 import { getWorkspaceRoot } from "#package-roots";
+import { cliKeyProblems, companionNameProblems } from "#public-copy";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const baselinePath = join(import.meta.dirname, "../unused-messages.json");
@@ -17,6 +18,7 @@ const SOURCES = [
   "apps/*/{src,content,scripts,addon}/**/*.{ts,tsx,mts,js,mjs,mdx,xhtml,html}",
   "packages/*/{src,scripts}/**/*.{ts,tsx,mts,js,mjs}",
 ];
+const PUBLIC_COPY = ["messages/*.json", "apps/docs/content/**/*.{md,mdx}"];
 const READS_NO_KEY = [
   "**/node_modules/**",
   "**/dist/**",
@@ -40,6 +42,20 @@ const unused = unusedMessageKeys(
     text: readFileSync(join(root, file), "utf8"),
   })),
 );
+
+const copyProblems = [
+  ...cliKeyProblems(keys.map(({ key }) => key)),
+  ...companionNameProblems(
+    globSync(PUBLIC_COPY, { cwd: root, exclude: READS_NO_KEY }).map((file) => ({
+      path: file,
+      text: readFileSync(join(root, file), "utf8"),
+    })),
+  ),
+];
+if (copyProblems.length > 0) {
+  console.error(copyProblems.join("\n"));
+  process.exitCode = 1;
+}
 
 if (process.argv.includes("--write-baseline")) {
   writeFileSync(baselinePath, `${JSON.stringify(unused, null, 2)}\n`);
