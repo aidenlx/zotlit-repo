@@ -73,7 +73,7 @@ binary with the same interface keeps it.
    back after a plugin run that stopped before its end.
    To run the pass on an Android phone, set `PHONE_DEVICE=android` and
    `PHONE_SERIAL` to the serial that `adb devices -l` lists. Prepare the phone
-   as the obsidian-debug skill's Android guide says. The pass reaches the
+   as the obsidian-debug-mobile skill's Android guide says. The pass reaches the
    Obsidian page over adb and the Chrome DevTools Protocol on
    `PHONE_CDP_PORT` (9234), serves the library to the phone through
    `adb reverse` on `PHONE_PORT` (8766), and starts Obsidian again with `am`.

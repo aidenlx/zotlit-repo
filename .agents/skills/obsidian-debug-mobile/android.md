@@ -1,6 +1,6 @@
 # Obsidian on Android
 
-The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`mobile/`](mobile/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device).
+The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`scripts/`](scripts/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device).
 
 **Hold the device first.** Every session on this Mac shares the phones and the running emulators, and each runs one Obsidian. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold. Outside the `run` command, pass `-s <serial>` to every adb call. Restart adb only with `pnpm device-slot repair`.
 
@@ -61,7 +61,7 @@ Read the screen with `adb exec-out screencap -p > .scratch/<task>/screen.png`, t
 ## Attach
 
 1. Start Obsidian when `adb shell pidof md.obsidian` prints nothing: `adb shell am start -W -n md.obsidian/.MainActivity`.
-2. Evaluate a file or stdin with [`mobile/cdp-eval.mjs`](mobile/cdp-eval.mjs) (`node .agents/skills/obsidian-debug/mobile/cdp-eval.mjs <file|-> [seconds]`). It awaits a returned promise and prints the value or `ERROR <exceptionDetails>`.
+2. Evaluate a file or stdin with [`scripts/cdp-eval.mjs`](scripts/cdp-eval.mjs) (`node .agents/skills/obsidian-debug-mobile/scripts/cdp-eval.mjs <file|-> [seconds]`). It awaits a returned promise and prints the value or `ERROR <exceptionDetails>`.
 3. A fresh install opens on onboarding, and the WebView is already attachable there. Create a disposable vault by clicking through it in the page: "Create a vault" → "Continue without sync" → set the name input (dispatch an `input` event) → click "App storage" → "Create a vault". Then confirm `app.vault.getName()`. With a vault already open, `app.openVaultChooser()` reloads the page to "Manage vaults": attach again, click "Create new vault", and continue as above.
 
 ## Move files and run a plugin build
@@ -70,7 +70,7 @@ The emulator reaches the Mac's LAN address and the Mac's loopback at `10.0.2.2`.
 
 ## Workers and errors
 
-pdf.js and other libraries run in Blob-URL Workers, whose console the page never sees. [`mobile/cdp-watch.mjs`](mobile/cdp-watch.mjs) evaluates a file and prints the exceptions and console output of the page (`P`) and of every Worker (`W`). Old page entries come first; read the `W` lines and the entries after your action.
+pdf.js and other libraries run in Blob-URL Workers, whose console the page never sees. [`scripts/cdp-watch.mjs`](scripts/cdp-watch.mjs) evaluates a file and prints the exceptions and console output of the page (`P`) and of every Worker (`W`). Old page entries come first; read the `W` lines and the entries after your action.
 
 When a plugin fails to load with a `SyntaxError`, the WebView cannot parse a syntax of `main.js`. Send the file text to `Runtime.compileScript` (`persistScript: false`); its `exceptionDetails` give the line and column, and the code there names the syntax.
 
@@ -78,7 +78,7 @@ A view's own state is the source of truth for a load: a Reader can resolve `when
 
 ## Start-up time and memory
 
-- **Start-up:** relaunch from the Mac (`adb shell am force-stop md.obsidian`, then `am start -W -n md.obsidian/.MainActivity`), and read the breakdown with [`mobile/startup-time.js`](mobile/startup-time.js). Emulator times run on a software GPU; compare them with each other, not with a device.
+- **Start-up:** relaunch from the Mac (`adb shell am force-stop md.obsidian`, then `am start -W -n md.obsidian/.MainActivity`), and read the breakdown with [`scripts/startup-time.js`](scripts/startup-time.js). Emulator times run on a software GPU; compare them with each other, not with a device.
 - **Memory:** the page runs in the WebView renderer process, not in `md.obsidian`. Find it with `adb shell ps -A | grep sandboxed_process` and read `adb shell dumpsys meminfo <pid>` (TOTAL PSS / RSS). `performance.memory` gives the JS heap only.
 
 ## Clean up

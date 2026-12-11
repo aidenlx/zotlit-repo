@@ -1,10 +1,10 @@
 # Obsidian on a real iPhone
 
-The Mac drives the iPhone's Obsidian WebView through Web Inspector with `pymobiledevice3`. Scripts in [`mobile/`](mobile/) do the evaluation. Any agent with shell access on the Mac can attach; the owner does what only a hand can do (unlock the phone, answer a permission prompt).
+The Mac drives the iPhone's Obsidian WebView through Web Inspector with `pymobiledevice3`. Scripts in [`scripts/`](scripts/) do the evaluation. Any agent with shell access on the Mac can attach; the owner does what only a hand can do (unlock the phone, answer a permission prompt).
 
 **Hold the phone first.** Every session on this Mac shares it, and it runs one Obsidian. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold.
 
-**Drive it with the skill's tools.** Evaluate through [`mobile/ios-eval.py`](mobile/ios-eval.py), starting from a template in [`mobile/`](mobile/). When the device goes silent, ping it and follow [the table](#when-the-device-goes-silent).
+**Drive it with the skill's tools.** Evaluate through [`scripts/ios-eval.py`](scripts/ios-eval.py), starting from a template in [`scripts/`](scripts/). When the device goes silent, ping it and follow [the table](#when-the-device-goes-silent).
 
 Before you design or debug against a platform fact (an API, the vault ID, storage, memory), read [ios-platform.md](ios-platform.md): the iOS WebView differs from the desktop renderer in ways that the desktop tests do not show.
 
@@ -17,11 +17,11 @@ Before you design or debug against a platform fact (an API, the vault ID, storag
    uvx pymobiledevice3@11.54.0 webinspector opened-tabs --timeout 6
    ```
 
-3. **Evaluate.** Run a JavaScript file or stdin through [`mobile/ios-eval.py`](mobile/ios-eval.py) (`<file|-> [seconds]`). It awaits the expression inside the page and prints the settled value.
+3. **Evaluate.** Run a JavaScript file or stdin through [`scripts/ios-eval.py`](scripts/ios-eval.py) (`<file|-> [seconds]`). It awaits the expression inside the page and prints the settled value.
 
    ```sh
-   uv run --no-project --with pymobiledevice3==11.54.0 python .agents/skills/obsidian-debug/mobile/ios-eval.py \
-     .agents/skills/obsidian-debug/mobile/ios-ping.js 20
+   uv run --no-project --with pymobiledevice3==11.54.0 python .agents/skills/obsidian-debug-mobile/scripts/ios-eval.py \
+     .agents/skills/obsidian-debug-mobile/scripts/ios-ping.js 20
    ```
 
    Expect vault, `visibility: "visible"` and a `timeOrigin`. Confirm the vault name before any vault write.
@@ -83,7 +83,7 @@ For a fresh vault, run `app.openVaultChooser()`: the page reloads (`ios-eval.py`
 
 ## Workers
 
-The inspector session shows the page only. [`mobile/worker-probe.js`](mobile/worker-probe.js) is the template for both Worker jobs: edit `probe` to run a check inside a Blob-URL Worker and get its value back, or set `vaultPath` to start a built Worker text from the vault and get its `error` events with message, line and column. A Worker that fails at load reaches its RPC client as an error with no message, so start the text this way to read the cause.
+The inspector session shows the page only. [`scripts/worker-probe.js`](scripts/worker-probe.js) is the template for both Worker jobs: edit `probe` to run a check inside a Blob-URL Worker and get its value back, or set `vaultPath` to start a built Worker text from the vault and get its `error` events with message, line and column. A Worker that fails at load reaches its RPC client as an error with no message, so start the text this way to read the cause.
 
 Create, await and end each Worker within one evaluation, as `worker-probe.js` does, and [start a fresh process](#start-a-fresh-process) before a Worker check in a page that has run earlier probes. Twice, a home-made session that kept a Blob Worker alive across evaluations in such a page got no answer to the evaluation that created the Worker (iOS 18.6, cause not settled); after a relaunch the unchanged `worker-probe.js` answered.
 
@@ -104,7 +104,7 @@ The page has no memory API. Read memory from the Mac:
 
 ## Start-up time
 
-Obsidian's own number for each plugin is the `communityPlugins.<id>` row of Settings → General → "Check for slow startup" → timer button. [Start a fresh process](#start-a-fresh-process) once per sample, then read the breakdown with [`mobile/startup-time.js`](mobile/startup-time.js). The first start after a new `main.js` is the "first start after an update"; later ones are daily starts.
+Obsidian's own number for each plugin is the `communityPlugins.<id>` row of Settings → General → "Check for slow startup" → timer button. [Start a fresh process](#start-a-fresh-process) once per sample, then read the breakdown with [`scripts/startup-time.js`](scripts/startup-time.js). The first start after a new `main.js` is the "first start after an update"; later ones are daily starts.
 
 ## Search pass
 

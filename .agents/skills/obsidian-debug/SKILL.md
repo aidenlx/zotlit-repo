@@ -5,22 +5,14 @@ description: |
   Use after editing plugin UI or behavior to confirm the change works in the real app, when
   debugging why something looks wrong at runtime, or when another skill says "verify in Obsidian."
   Also use when the user asks to test, check, run, or screenshot the plugin, or to inspect
-  desktop Obsidian with CDP, iOS with Safari Web Inspector, or Android with adb and CDP,
-  or the Obsidian of an e2e journey's Run Container.
+  desktop Obsidian with CDP or the Obsidian of an e2e journey's Run Container.
 ---
 
 # Debug Loop
 
 Drive the running Obsidian app to verify plugin changes. The DOM is the source of truth.
 
-**iOS** — for a real iPhone, follow [ios.md](ios.md) to attach to the Obsidian WebView, install a
-plugin build, run a long measurement, and read start-up time, memory and page kills from the Mac.
-Before code depends on an API, the vault ID, storage or memory on Mobile, read
-[ios-platform.md](ios-platform.md) and [android-platform.md](android-platform.md).
-
-**Android** — follow [android.md](android.md) to set up the global emulator or a USB device, choose
-the emulator image for a WebView version (the Mobile floor), attach to the Obsidian WebView and its
-Workers, install a plugin build, and read start-up time and memory.
+**Phone or emulator** — use [obsidian-debug-mobile](../obsidian-debug-mobile/SKILL.md).
 
 **E2E journey** — to write or debug a journey, hold its Run Container as [Inspect a held run](../../../packages/e2e/AGENTS.md#inspect-a-held-run) says.
 Run each call in [Loop](#loop) and [DevTools](devtools.md) as
