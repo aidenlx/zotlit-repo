@@ -4241,6 +4241,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           columns!.scrollTop = overflow;
           if (columns!.scrollTop !== from) await scrolled;
+          await new Promise((r) => requestAnimationFrame(r));
           return {
             overflows: overflow > 0,
             scrolled: columns!.scrollTop > 0,
@@ -5907,6 +5908,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               );
               list!.scrollTop = top;
               if (list!.scrollTop !== from) await scrolled;
+              await new Promise((r) => requestAnimationFrame(r));
             };
             const input = el.querySelector<HTMLElement>(
               "[data-library-search] input",
