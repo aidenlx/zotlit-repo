@@ -11,7 +11,7 @@ export const WebWorkerInitSchema = Schema.Struct({
   storage: Schema.Literals(["opfs-sahpool", "memory"]),
   config: WebApiReadsConfigSchema,
   logs: Transferable.MessagePort,
-  requests: Schema.optionalKey(Transferable.MessagePort),
+  requests: Transferable.MessagePort,
   budgetBytes: Schema.optionalKey(Schema.Int),
 });
 export type WebWorkerInit = typeof WebWorkerInitSchema.Type;
@@ -23,7 +23,7 @@ export const ReplicaWorkerInitSchema = Schema.Struct({
   ),
   config: WebApiReadsConfigSchema,
   logs: Transferable.MessagePort,
-  requests: Schema.optionalKey(Transferable.MessagePort),
+  requests: Transferable.MessagePort,
   budgetBytes: Schema.optionalKey(Schema.Int),
   objectsPerRequest: Schema.optionalKey(Schema.Int),
 });

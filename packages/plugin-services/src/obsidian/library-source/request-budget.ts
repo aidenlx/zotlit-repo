@@ -1,14 +1,3 @@
-// The budget of the requests that ZotLit sends to the Zotero Web API and of the
-// connections that it opens to the Zotero stream. `pnpm check:requests` measures
-// each row and fails when a measured value is higher or lower than its budget. To
-// change a budget, set the row to the measured value in the pull request that
-// changes the code, and give the reason in that pull request.
-//
-// The OPTIONS rows model a browser Worker in Node. A Run Container counted 59
-// OPTIONS for 60 GET in a first sync of 5,000 items. The Worker roots send through
-// fetch; when they send through requestUrl (branch perf/web-api-request-url), the
-// OPTIONS rows go to 0.
-
 export interface BudgetRow {
   readonly budget: number;
   readonly measures: string;
@@ -21,9 +10,14 @@ export const REQUEST_BUDGET = {
       "GET requests of the first sync: the desktop Worker root, 100 objects in one request, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "desktop, first sync, OPTIONS": {
-    budget: 81,
+    budget: 0,
     measures:
-      "CORS preflights of the first sync: the desktop Worker root sends through fetch, and a browser Worker sends one OPTIONS for each address with no entry in its preflight cache",
+      "CORS preflights of the first sync: the desktop Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "desktop, first sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of the first sync with a method that is not GET or OPTIONS, such as HEAD or POST: the desktop Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "desktop, changed sync, GET": {
     budget: 12,
@@ -31,9 +25,14 @@ export const REQUEST_BUDGET = {
       "GET requests of a sync after the change set: the desktop Worker root, 100 objects in one request, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "desktop, changed sync, OPTIONS": {
-    budget: 10,
+    budget: 0,
     measures:
-      "CORS preflights of a sync after the change set: the desktop Worker root sends through fetch, and a browser Worker sends one OPTIONS for each address with no entry in its preflight cache",
+      "CORS preflights of a sync after the change set: the desktop Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "desktop, changed sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of a sync after the change set with a method that is not GET or OPTIONS, such as HEAD or POST: the desktop Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "desktop, no-change sync, GET": {
     budget: 5,
@@ -41,9 +40,14 @@ export const REQUEST_BUDGET = {
       "GET requests of a sync with no change: the desktop Worker root, 100 objects in one request, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "desktop, no-change sync, OPTIONS": {
-    budget: 1,
+    budget: 0,
     measures:
-      "CORS preflights of a sync with no change: the desktop Worker root sends through fetch, and a browser Worker sends one OPTIONS for each address with no entry in its preflight cache",
+      "CORS preflights of a sync with no change: the desktop Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "desktop, no-change sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of a sync with no change with a method that is not GET or OPTIONS, such as HEAD or POST: the desktop Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "desktop, requests in flight at most": {
     budget: 4,
@@ -56,9 +60,14 @@ export const REQUEST_BUDGET = {
       "GET requests of the first sync: the Mobile Worker root, 50 objects in one request, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "Mobile, first sync, OPTIONS": {
-    budget: 129,
+    budget: 0,
     measures:
-      "CORS preflights of the first sync: the Mobile Worker root sends through fetch, and a browser Worker sends one OPTIONS for each address with no entry in its preflight cache",
+      "CORS preflights of the first sync: the Mobile Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "Mobile, first sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of the first sync with a method that is not GET or OPTIONS, such as HEAD or POST: the Mobile Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "Mobile, changed sync, GET": {
     budget: 12,
@@ -66,9 +75,14 @@ export const REQUEST_BUDGET = {
       "GET requests of a sync after the change set: the Mobile Worker root, 50 objects in one request, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "Mobile, changed sync, OPTIONS": {
-    budget: 10,
+    budget: 0,
     measures:
-      "CORS preflights of a sync after the change set: the Mobile Worker root sends through fetch, and a browser Worker sends one OPTIONS for each address with no entry in its preflight cache",
+      "CORS preflights of a sync after the change set: the Mobile Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "Mobile, changed sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of a sync after the change set with a method that is not GET or OPTIONS, such as HEAD or POST: the Mobile Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "Mobile, no-change sync, GET": {
     budget: 5,
@@ -76,9 +90,14 @@ export const REQUEST_BUDGET = {
       "GET requests of a sync with no change: the Mobile Worker root, 50 objects in one request, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "Mobile, no-change sync, OPTIONS": {
-    budget: 1,
+    budget: 0,
     measures:
-      "CORS preflights of a sync with no change: the Mobile Worker root sends through fetch, and a browser Worker sends one OPTIONS for each address with no entry in its preflight cache",
+      "CORS preflights of a sync with no change: the Mobile Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "Mobile, no-change sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of a sync with no change with a method that is not GET or OPTIONS, such as HEAD or POST: the Mobile Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "Mobile, requests in flight at most": {
     budget: 4,
@@ -104,6 +123,26 @@ export const REQUEST_BUDGET = {
     budget: 1,
     measures:
       "Connections to the Zotero stream in 6 hours of TestClock: an active user, the stream subscribed and no change",
+  },
+  "stream reports the committed version each 10 minutes, 2 h, syncs": {
+    budget: 1,
+    measures:
+      "Syncs that LibrarySource starts in 2 hours of TestClock: an active user, the stream subscribed, and a topicUpdated each 10 minutes with the version that the replica committed",
+  },
+  "stream reports the committed version each 10 minutes, 2 h, connections": {
+    budget: 1,
+    measures:
+      "Connections to the Zotero stream in 2 hours of TestClock: an active user, the stream subscribed, and a topicUpdated each 10 minutes with the version that the replica committed",
+  },
+  "stream reports the committed version each 10 minutes, 6 h, syncs": {
+    budget: 1,
+    measures:
+      "Syncs that LibrarySource starts in 6 hours of TestClock: an active user, the stream subscribed, and a topicUpdated each 10 minutes with the version that the replica committed",
+  },
+  "stream reports the committed version each 10 minutes, 6 h, connections": {
+    budget: 1,
+    measures:
+      "Connections to the Zotero stream in 6 hours of TestClock: an active user, the stream subscribed, and a topicUpdated each 10 minutes with the version that the replica committed",
   },
   "no stream, 2 h, syncs": {
     budget: 3,
@@ -185,6 +224,18 @@ export const REQUEST_BUDGET = {
     measures:
       "Connections to the Zotero stream in 6 hours of TestClock: an active user, and the network closes the stream 60 s after each subscription",
   },
+  "stream closes 60 s after each subscription, 2 h, commands on one connection at most":
+    {
+      budget: 1,
+      measures:
+        "The most commands that LibrarySource sends on one connection to the Zotero stream in 2 hours of TestClock: an active user, and the network closes the stream 60 s after each subscription",
+    },
+  "stream closes 60 s after each subscription, 6 h, commands on one connection at most":
+    {
+      budget: 1,
+      measures:
+        "The most commands that LibrarySource sends on one connection to the Zotero stream in 6 hours of TestClock: an active user, and the network closes the stream 60 s after each subscription",
+    },
   "inactive user, 2 h, syncs": {
     budget: 2,
     measures:

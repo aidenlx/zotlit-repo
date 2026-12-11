@@ -93,8 +93,7 @@ export interface StartWebWorkerOptions {
   readonly budgetBytes?: number;
   readonly storage?: "opfs-sahpool" | "memory";
   readonly spawn?: (url: string) => Worker;
-  /** Serves the `requests` port of a Worker root that sends its Web API requests through it. */
-  readonly send?: HttpPortSend;
+  readonly send: HttpPortSend;
 }
 
 export interface StartReplicaWorkerOptions {
@@ -103,8 +102,7 @@ export interface StartReplicaWorkerOptions {
   readonly replicaFolder: string;
   readonly searchTokenizer: ReplicaWorkerInit["searchTokenizer"];
   readonly spawn?: (url: string) => Worker;
-  /** Serves the `requests` port of a Worker root that sends its Web API requests through it. */
-  readonly send?: HttpPortSend;
+  readonly send: HttpPortSend;
 }
 
 const script = (parts: BlobPart[]) =>
@@ -117,12 +115,12 @@ const script = (parts: BlobPart[]) =>
 
 interface WorkerPorts {
   readonly logs: MessagePort;
-  readonly requests?: MessagePort;
+  readonly requests: MessagePort;
 }
 
 const connectWebApiWorker = Effect.fnUntraced(function* (
   spawn: () => Worker,
-  send: HttpPortSend | undefined,
+  send: HttpPortSend,
   initialMessage: (ports: WorkerPorts) => Layer.Layer<RpcWorker.InitialMessage>,
 ): Effect.fn.Return<
   RpcClient.FromGroup<typeof ZoteroReadsWeb, RpcClientError.RpcClientError>,
@@ -132,16 +130,14 @@ const connectWebApiWorker = Effect.fnUntraced(function* (
   const workers: ClosingWorkers = new Map();
   yield* Effect.addFinalizer(() => terminateWhenClosed(workers));
   const logs = new MessageChannel();
-  const requests = send && new MessageChannel();
+  const requests = new MessageChannel();
   yield* Layer.build(
     Layer.merge(
       layerHostLogPort(logs.port1, {
         malformedMessage: "Ignored a malformed Zotero reads worker log record",
         category: ["zotero-reads"],
       }),
-      requests
-        ? layerHostHttpPort(requests.port1, send, ["zotero-reads"])
-        : Layer.empty,
+      layerHostHttpPort(requests.port1, send, ["zotero-reads"]),
     ),
   );
   const protocol = yield* Layer.build(
@@ -155,7 +151,7 @@ const connectWebApiWorker = Effect.fnUntraced(function* (
       Layer.provide(
         initialMessage({
           logs: logs.port2,
-          ...(requests && { requests: requests.port2 }),
+          requests: requests.port2,
         }),
       ),
     ),
