@@ -169,6 +169,80 @@ describe("the Web API captures", () => {
     ).toBe(false);
   });
 
+  it("refuse a record whose named field, at any level, holds a value of another type", () => {
+    const capture = read("web-api-public-group.json") as {
+      items: Record<string, unknown>[];
+      collections: Record<string, unknown>[];
+    };
+    const item = capture.items[0]!;
+    const data = item.data as Record<string, unknown>;
+    const meta = item.meta as Record<string, Record<string, unknown>>;
+    const library = item.library as Record<string, unknown>;
+    const collection = capture.collections[0]!;
+    const wrongData = {
+      key: "",
+      version: 1.5,
+      itemType: 5,
+      parentItem: true,
+      creators: [{ creatorType: "author" }],
+      tags: [{ tag: 1 }],
+      collections: [1],
+      relations: { "dc:replaces": 5 },
+      dateAdded: 1,
+      dateModified: 1,
+      deleted: 2,
+      inPublications: 1,
+      note: 1,
+      linkMode: 1,
+      contentType: 1,
+      charset: 1,
+      filename: 1,
+      path: 1,
+      md5: 5,
+      mtime: "1",
+      lastRead: "1",
+      annotationType: 1,
+      annotationAuthorName: 1,
+      annotationText: 1,
+      annotationComment: 1,
+      annotationColor: 1,
+      annotationPageLabel: 1,
+      annotationSortIndex: 1,
+      annotationPosition: 1,
+    };
+    const wrong = [
+      { ...item, key: 5 },
+      { ...item, version: "12" },
+      { ...item, library: { ...library, type: "org" } },
+      { ...item, library: { ...library, id: "4603023" } },
+      {
+        ...item,
+        meta: {
+          ...meta,
+          createdByUser: { ...meta.createdByUser, username: 5 },
+        },
+      },
+      { ...item, meta: { ...meta, lastModifiedByUser: { id: 1 } } },
+      { ...item, meta: { ...meta, createdByUser: undefined } },
+      { ...item, data: undefined },
+      ...Object.entries(wrongData).map(([name, value]) => ({
+        ...item,
+        data: { ...data, [name]: value },
+      })),
+    ];
+    for (const record of wrong)
+      expect(Schema.is(Item)(record), JSON.stringify(record)).toBe(false);
+    expect(
+      Schema.is(Collection)({
+        ...collection,
+        data: {
+          ...(collection.data as Record<string, unknown>),
+          parentCollection: true,
+        },
+      }),
+    ).toBe(false);
+  });
+
   it("accept the empty answers of the public group", () => {
     expect(Schema.is(VersionMap)({})).toBe(true);
     expect(
