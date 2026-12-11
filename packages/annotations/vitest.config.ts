@@ -7,6 +7,7 @@ import {
   obsidianMock,
   obsidianSetupFile,
   packageSource,
+  reactDependents,
 } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
@@ -36,7 +37,7 @@ export default defineConfig({
     clearMocks: true,
     server: {
       deps: {
-        inline: ["@effect/atom-react"],
+        inline: reactDependents(import.meta.dirname),
       },
     },
     setupFiles: [obsidianSetupFile],

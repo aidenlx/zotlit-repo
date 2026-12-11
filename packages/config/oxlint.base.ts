@@ -124,6 +124,17 @@ export const zustandPattern = {
     "Keep view state in Effect Atom (effect/reactivity) and read it through view atoms, so each fact has one owner and a read stops when its leaf closes (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
 };
 
+/** These fixtures hold the settings slices, view services and setting tab of @zotlit/plugin-services alone, so only its own tests import them, through #__fixtures__. */
+export const pluginServicesOwnFixturePaths = [
+  "platform-settings",
+  "view-atoms",
+  "setting-tab",
+].map((fixture) => ({
+  name: `@zotlit/plugin-services/__fixtures__/${fixture}.ts`,
+  message:
+    "This fixture holds only the slices, view services and setting tab of @zotlit/plugin-services, so a test of another package that uses it runs without the slices of its own features. Build the fixture from the caller's definition: settingsOf (__fixtures__/settings.ts) with the caller's settings definition, settingTabHarness (__fixtures__/setting-tab-harness.ts) with the caller's tab services, and the caller's own view-service layer.",
+}));
+
 export const baseImports = restrictImports(
   { patterns: [], paths: [] },
   {
@@ -134,6 +145,7 @@ export const baseImports = restrictImports(
       ...itemQuerySchemaPaths,
       ...uniqueIdPaths,
       fileSystemAdapterPath,
+      ...pluginServicesOwnFixturePaths,
     ],
   },
 );
