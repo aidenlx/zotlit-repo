@@ -33,7 +33,7 @@ export const zotlitCloudSource = (
         state === "signed-out" ? ({ kind: "signed-out" } as const) : null,
       ),
   }),
-  locate: (key) =>
+  locate: ({ key }) =>
     openCloudFile(files, key).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     ),
@@ -54,6 +54,7 @@ export const mobileFileSources = Effect.gen(function* () {
   });
 });
 
-export const layerMobileFileSync = layerFileSync(mobileFileSources).pipe(
-  Layer.provide(layerFileHttpClient),
-);
+export const layerMobileFileSync = layerFileSync(
+  mobileFileSources,
+  Effect.succeed("zotlit-cloud" as const),
+).pipe(Layer.provide(layerFileHttpClient));

@@ -23,6 +23,11 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
+  FileSyncSourceId,
+  SourceNeed,
+  SourceReason,
+} from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import type {
   DownloadEvent,
   FileDownload,
   ItemKeep,
@@ -41,6 +46,7 @@ import {
   stepDownload,
   storedPresence,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
@@ -55,6 +61,8 @@ import {
   ZoteroReads,
 } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+
+import { ZOTERO_KEYS_URL } from "./open-attachment.ts";
 
 /** What a menu shows for a top-level item. */
 export type KeepStatus =
@@ -116,14 +124,56 @@ export function stopNotice(
       };
     case "offline":
       return { title: m.keep_stop_offline() };
+    case "zotero-storage-offline":
+      return { title: m.keep_stop_zotero_storage_offline() };
     case "not-in-source":
       return { title: m.keep_stop_not_in_cloud() };
+    case "not-in-zotero-storage":
+      return { title: m.keep_stop_not_in_zotero_storage() };
+    case "no-api-key":
+      return { title: m.keep_stop_no_api_key() };
+    case "no-file-access":
+      return {
+        title: m.keep_stop_no_file_access(),
+        actions: [
+          {
+            label: m.notice_open_mobile_key_settings_action(),
+            run: () => actions.open(ZOTERO_KEYS_URL),
+          },
+        ],
+      };
+    case "rate-limited":
+      return { title: m.keep_stop_rate_limited() };
+    case "over-size-limit":
+      return {
+        title: m.keep_stop_over_size({
+          limit: Math.round(WHOLE_FILE_LIMIT / (1024 * 1024)),
+        }),
+      };
+    case "file-changed":
+      return { title: m.keep_stop_file_changed() };
     case "several-files":
       return { title: m.keep_stop_several_files() };
     case "store-failed":
       return { title: m.keep_stop_store_failed() };
     case "failed":
       return { title: m.keep_stop_failed() };
+  }
+}
+
+/** The stop of a download for the need or the answer of a source. */
+export function keepStopOf(
+  source: FileSyncSourceId,
+  reason: SourceNeed | SourceReason,
+): KeepStop {
+  const storage = source === "zotero-storage";
+  switch (reason.kind) {
+    case "not-in-source":
+      return storage ? "not-in-zotero-storage" : "not-in-source";
+    case "offline":
+      return storage ? "zotero-storage-offline" : "offline";
+    default:
+      return reason.kind;
   }
 }
 
@@ -341,12 +391,13 @@ export const layerKeepOnDevice = (
             return yield* Effect.fail<KeepStop>("failed");
           const { source } = resolution;
           const need = yield* source.need;
-          if (need !== null) return yield* Effect.fail<KeepStop>(need.kind);
+          if (need !== null)
+            return yield* Effect.fail(keepStopOf(source.id, need));
           const answer = yield* source
-            .locate(attachmentKey)
+            .locate({ key: attachmentKey, groupID: null })
             .pipe(Effect.mapError((): KeepStop => "failed"));
           if (answer.kind === "unavailable")
-            return yield* Effect.fail<KeepStop>(answer.reason.kind);
+            return yield* Effect.fail(keepStopOf(source.id, answer.reason));
           const located = answer.source;
           if (located.kind !== "ranged")
             return yield* Effect.fail<KeepStop>("failed");

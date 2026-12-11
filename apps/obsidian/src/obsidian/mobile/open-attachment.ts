@@ -30,7 +30,12 @@ import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { LibraryKind } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import type {
+  FileSyncSourceId,
+  LibraryKind,
+  SourceNeed,
+  SourceReason,
+} from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
@@ -100,18 +105,26 @@ export function openAttachmentKeys(
  * |---|---|
  * | `no-cloud` | The build offers no source; no step of the user helps. |
  * | `group-library` | The build cannot offer the source of the library; signing in would not help. |
- * | `signed-out` | The source reads only for a signed-in account. |
- * | the answer of the source | Offline, no plan, no file or a web snapshot. |
+ * | the need of the source | A sign-in, or the API key of the online library. |
+ * | the answer of the source | Offline, no plan, no file, a web snapshot, a file over the limit, a key with no file access, a pause. |
  * | `reader` | A free step, worth it only once the source holds the file. |
+ * | `file-changed` | The download differs from the file that the replica names. |
+ *
+ * `not-in-source` and `offline` name the source that answered.
  */
 export type OpenRefusal =
   | { readonly kind: "no-cloud" }
   | { readonly kind: "group-library" }
-  | { readonly kind: "signed-out" }
+  | SourceNeed
+  | {
+      readonly kind: "not-in-source" | "offline";
+      readonly source: FileSyncSourceId;
+    }
   | Exclude<
       FileUnavailableReason,
-      { readonly kind: "over-size-limit" | "group-library" }
+      { readonly kind: "not-in-source" | "offline" | "group-library" }
     >
+  | { readonly kind: "file-changed" }
   | {
       readonly kind: "reader";
       readonly status: Exclude<ReaderStatus, "connected">;
@@ -120,9 +133,16 @@ export type OpenRefusal =
 export interface RefusalActions {
   /** The zotero.org page of the attachment, when the library has one. */
   readonly web: string | null;
+  /** The build has ZotLit Cloud, so a notice may name it. */
+  readonly cloud: boolean;
   readonly signIn: () => void;
   readonly open: (url: string) => void;
 }
+
+/** The page of zotero.org where a user sets what a key may read. */
+export const ZOTERO_KEYS_URL = "https://www.zotero.org/settings/keys";
+
+const MIB = 1024 * 1024;
 
 const READER_TITLES: Record<
   Exclude<ReaderStatus, "connected">,
@@ -154,7 +174,39 @@ export function refusalNotice(
     case "group-library":
       return { title: m.notice_open_mobile_group_library(), actions: onZotero };
     case "not-in-source":
-      return { title: m.notice_open_mobile_not_in_cloud(), actions: onZotero };
+      return {
+        title:
+          refusal.source === "zotero-storage"
+            ? m.notice_open_mobile_not_in_zotero_storage()
+            : m.notice_open_mobile_not_in_cloud(),
+        actions: onZotero,
+      };
+    case "over-size-limit":
+      return {
+        title: m.notice_open_mobile_over_size({
+          limit: Math.round(refusal.limit / MIB),
+        }),
+        ...(actions.cloud && {
+          lines: [m.notice_open_mobile_over_size_cloud()],
+        }),
+        actions: onZotero,
+      };
+    case "no-file-access":
+      return {
+        title: m.notice_open_mobile_no_file_access(),
+        actions: [
+          {
+            label: m.notice_open_mobile_key_settings_action(),
+            run: () => actions.open(ZOTERO_KEYS_URL),
+          },
+        ],
+      };
+    case "no-api-key":
+      return { title: m.notice_open_mobile_no_api_key() };
+    case "rate-limited":
+      return { title: m.notice_open_mobile_rate_limited() };
+    case "file-changed":
+      return { title: m.notice_open_mobile_file_changed() };
     case "several-files":
       return { title: m.notice_open_mobile_several_files(), actions: onZotero };
     case "no-cloud":
@@ -177,7 +229,12 @@ export function refusalNotice(
         ],
       };
     case "offline":
-      return { title: m.notice_open_mobile_offline() };
+      return {
+        title:
+          refusal.source === "zotero-storage"
+            ? m.notice_open_mobile_zotero_storage_offline()
+            : m.notice_open_mobile_offline(),
+      };
     case "reader": {
       const { action } = readerStatusCopy(refusal.status);
       return {
@@ -268,8 +325,18 @@ const readsNoRange = SourceReadFailed.make({
 const sourceRefusal = (reason: string, message: string) =>
   Object.assign(new Error(message), { reason });
 
+/** The refusal of a source's need or answer, with the source it names. */
+const answered = (
+  source: FileSyncSourceId,
+  reason: SourceNeed | SourceReason,
+): OpenRefusal =>
+  reason.kind === "not-in-source" || reason.kind === "offline"
+    ? { kind: reason.kind, source }
+    : reason;
+
 const NO_ACTIONS: RefusalActions = {
   web: null,
+  cloud: false,
   signIn: () => {},
   open: () => {},
 };
@@ -325,6 +392,7 @@ export const layerMobileTargetOpener = Layer.effect(
     const connection = yield* ReaderConnection;
     const entry = yield* AccountEntry;
     const fileSync = yield* FileSync;
+    const cloud = fileSync.offered.some(({ id }) => id === "zotlit-cloud");
     const app = yield* ObsidianApp;
     const bridge = yield* scopedBridge;
     const store = yield* AttachmentStore;
@@ -366,6 +434,7 @@ export const layerMobileTargetOpener = Layer.effect(
       yield* notifier.show(
         refusalNotice(refusal, {
           web,
+          cloud,
           signIn: () => {
             if (Option.isSome(entry))
               bridge.runAndForget(entry.value.activate(activeDocument.body));
@@ -491,13 +560,14 @@ export const layerMobileTargetOpener = Layer.effect(
       const need = yield* from.need;
       const answer =
         need === null
-          ? yield* from.locate(attachment.key)
+          ? yield* from.locate(attachment)
           : ({ kind: "unavailable", reason: need } as const);
       if (answer.kind === "unavailable") {
-        if (Option.isNone(stored)) return refuse(answer.reason);
+        const refusal = answered(from.id, answer.reason);
+        if (Option.isNone(stored)) return refuse(refusal);
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(file, presence, later);
-        return chosen(owner.name, source, answer.reason);
+        return chosen(owner.name, source, refusal);
       }
       const located = answer.source;
       if (located.kind !== "ranged") return chosen(answer.name, located);

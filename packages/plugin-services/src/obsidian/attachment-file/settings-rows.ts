@@ -226,7 +226,7 @@ export function fileSyncItems(
 ): SettingDefinitionItem<SettingsKey>[] {
   const sync = ctx.tab.sync(Effect.serviceOption(FileSync));
   if (Option.isNone(sync) || sync.value.offered.length < 2) return [];
-  const { offered, choice } = sync.value;
+  const { offered, choice, byDefault } = sync.value;
   const service = sync.value;
   return [
     {
@@ -249,7 +249,10 @@ export function fileSyncItems(
                 dropdown.addOption(id, SOURCE_NAMES[id]());
               const read = resolveFileSource(
                 "my-library",
-                ctx.tab.sync(choice),
+                {
+                  stored: ctx.tab.sync(choice),
+                  byDefault: ctx.tab.sync(byDefault),
+                },
                 offered,
               );
               if (read.kind === "source") dropdown.setValue(read.source.id);

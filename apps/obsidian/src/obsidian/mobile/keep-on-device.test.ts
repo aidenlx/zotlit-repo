@@ -221,6 +221,7 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
             ...sources,
             ...(stand.sources ?? []),
           ]),
+          Effect.succeed("zotlit-cloud" as const),
         ).pipe(Layer.provide(layerFileHttpClient)),
       ),
       Layer.provide([
@@ -1522,7 +1523,7 @@ function otherSource(asked: string[]): FileSyncSource {
     id: "webdav",
     shape: "ranged",
     need: Effect.succeed(null),
-    locate: (key) =>
+    locate: ({ key }) =>
       Effect.sync(() => {
         asked.push(key);
         return { kind: "file", name: `${key}.pdf`, source: ranged(key) };

@@ -7,6 +7,8 @@ import type {
 import type { Cause, Effect } from "effect";
 import { Option, Schema } from "effect";
 
+import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
+
 /**
  * Where Zotero syncs the attachment files of My Library, in the order the
  * setting lists them.
@@ -19,11 +21,18 @@ export const FILE_SYNC_SOURCES = [
 export type FileSyncSourceId = (typeof FILE_SYNC_SOURCES)[number];
 
 /**
- * The source of My Library while no choice is stored. ZotLit Cloud stays the
- * default while it is the only source a build offers, so a reader who opens
- * files from it keeps doing so with no choice made.
+ * The source of My Library while no choice is stored. `cloud` is the plan of
+ * the ZotLit account on this device, `null` on a build with no ZotLit Cloud.
+ * ZotLit Cloud reads when it can read for this user: signed in and not known
+ * to lack a plan. Zotero storage reads otherwise.
  */
-export const DEFAULT_FILE_SYNC_SOURCE: FileSyncSourceId = "zotlit-cloud";
+export function defaultFileSyncSource(
+  cloud: AccountPlanState | null,
+): FileSyncSourceId {
+  return cloud === "active" || cloud === "unknown"
+    ? "zotlit-cloud"
+    : "zotero-storage";
+}
 
 /**
  * The stored choice is a device key of the vault, as the library source and
@@ -43,8 +52,20 @@ export function fileSyncChoiceOf(raw: unknown): FileSyncSourceId | null {
 
 export type LibraryKind = "my-library" | "group";
 
-/** What the user does before a source reads for them. */
-export type SourceNeed = { readonly kind: "signed-out" };
+/** An attachment as a source looks it up: its key in its library. */
+export interface AttachmentRef {
+  readonly key: string;
+  /** `null` for My Library. */
+  readonly groupID: number | null;
+}
+
+/**
+ * What the user does before a source reads for them: sign in to ZotLit, or
+ * give the online library an API key.
+ */
+export type SourceNeed =
+  | { readonly kind: "signed-out" }
+  | { readonly kind: "no-api-key" };
 
 /** Why a source has no file to read for one attachment. */
 export type SourceReason = Extract<
@@ -53,7 +74,10 @@ export type SourceReason = Extract<
     readonly kind:
       | "not-in-source"
       | "several-files"
+      | "over-size-limit"
       | "plan-required"
+      | "no-file-access"
+      | "rate-limited"
       | "offline";
   }
 >;
@@ -64,7 +88,7 @@ interface SourceOf<Need> {
   readonly need: Effect.Effect<Need | null>;
   /** The file of one attachment, or why the source has none. */
   locate(
-    attachmentKey: string,
+    attachment: AttachmentRef,
   ): Effect.Effect<AttachmentFileAnswer<SourceReason>, Cause.YieldableError>;
 }
 
@@ -80,7 +104,10 @@ export interface RangedFileSyncSource<
   network(attachmentKey: string): Effect.Effect<RangedSource, SourceReadFailed>;
 }
 
-/** A source that downloads a whole file before the Reader shows it. */
+/**
+ * A source that downloads a whole file before the Reader shows it. The size
+ * of its answer is known before the download starts.
+ */
 export interface WholeFileSyncSource<Need = SourceNeed> extends SourceOf<Need> {
   readonly shape: "whole";
 }
@@ -108,26 +135,28 @@ export type SourceResolution<S extends { readonly id: FileSyncSourceId }> =
 /**
  * The source that reads the attachments of a library, from the sources that
  * this build offers. A group library reads from Zotero storage, as Zotero
- * syncs it. My Library reads from the stored choice, or from the default when
+ * syncs it. My Library reads from the stored choice, or from `byDefault` when
  * none is stored or the build cannot offer the stored one.
  */
 export function resolveFileSource<S extends { readonly id: FileSyncSourceId }>(
   library: LibraryKind,
-  stored: FileSyncSourceId | null,
+  {
+    stored,
+    byDefault,
+  }: {
+    readonly stored: FileSyncSourceId | null;
+    readonly byDefault: FileSyncSourceId;
+  },
   offered: readonly S[],
 ): SourceResolution<S> {
   if (offered.length === 0) return { kind: "no-source" };
   const find = (id: FileSyncSourceId) =>
     offered.find((source) => source.id === id);
-  const wanted =
-    library === "group"
-      ? "zotero-storage"
-      : (stored ?? DEFAULT_FILE_SYNC_SOURCE);
+  const wanted = library === "group" ? "zotero-storage" : (stored ?? byDefault);
   const chosen = find(wanted);
   if (chosen !== undefined)
     return { kind: "source", source: chosen, fellBackFrom: null };
-  const fallback =
-    library === "group" ? undefined : find(DEFAULT_FILE_SYNC_SOURCE);
+  const fallback = library === "group" ? undefined : find(byDefault);
   return fallback === undefined
     ? { kind: "unregistered", source: wanted }
     : { kind: "source", source: fallback, fellBackFrom: wanted };

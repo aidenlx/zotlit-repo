@@ -39,10 +39,15 @@ export type FileUnavailableReason =
   | { readonly kind: "several-files" }
   | {
       readonly kind: "over-size-limit";
-      readonly size: number;
+      /** `null` when the source did not tell the size. */
+      readonly size: number | null;
       readonly limit: number;
     }
   | { readonly kind: "plan-required" }
+  /** The credential reads the library but not its files. */
+  | { readonly kind: "no-file-access" }
+  /** The source asked for a pause that still holds. */
+  | { readonly kind: "rate-limited" }
   | { readonly kind: "offline" }
   | { readonly kind: "group-library" };
 

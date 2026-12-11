@@ -10,10 +10,11 @@ import type {
 } from "#worker/attachment-file/store.ts";
 import { Effect, Option, Schema } from "effect";
 
+import { INDEXED_KEY_RE, parseIndexedKey } from "@zotlit/zotero-types/keys";
+
 import type { StoreBackedSourceOptions } from "./stored-source.ts";
 import { storeBackedSource } from "./stored-source.ts";
 
-import { ZoteroKey } from "#worker/attachment-file/layout.ts";
 import {
   missingRanges,
   presentBytes,
@@ -24,8 +25,9 @@ import {
  * Keep on this device: the items whose PDF files stay whole in the attachment
  * store of this vault on this device.
  *
- * - The kept set holds top-level items of My Library, not files: each PDF of a
- *   kept item is kept, also one that Zotero adds to it later.
+ * - The kept set holds top-level items by their Indexed Key, not files: each
+ *   PDF of a kept item is kept, also one that Zotero adds to it later. An item
+ *   of My Library is its item key, as the set held before group libraries.
  * - It is a device key of the vault (`app.saveLocalStorage`), so Obsidian Sync
  *   carries none of it to another device, and a store that the system cleared
  *   still knows what to download again. Eviction reads the kept set from
@@ -33,38 +35,58 @@ import {
  */
 export const KEPT_ITEMS_KEY = "zotlit-kept-items";
 
-export const KeptItems = Schema.Array(ZoteroKey);
+export const KeptItem = Schema.String.check(
+  Schema.isPattern(INDEXED_KEY_RE),
+).pipe(Schema.brand("KeptItem"));
+export type KeptItem = typeof KeptItem.Type;
+
+export const KeptItems = Schema.Array(KeptItem);
 
 const decodeKept = Schema.decodeUnknownOption(KeptItems);
-const isZoteroKey = Schema.is(ZoteroKey);
+const isKeptItem = Schema.is(KeptItem);
 
 /**
  * The kept set that a device key holds, each entry read on its own: an entry
- * that is not an item key is left out, and a value that is no list is empty.
+ * that is not an Indexed Key is left out, and a value that is no list is
+ * empty.
  */
-export function keptItemsOf(raw: unknown): ReadonlySet<ZoteroKey> {
-  return new Set(Array.isArray(raw) ? raw.filter(isZoteroKey) : []);
+export function keptItemsOf(raw: unknown): ReadonlySet<KeptItem> {
+  return new Set(Array.isArray(raw) ? raw.filter(isKeptItem) : []);
 }
 
 /**
- * The kept set as eviction reads it: `None` when the device key holds a value
- * that does not decode as a whole, because then no file can be shown to be
- * not kept. A missing key is an empty set.
+ * The kept set as eviction reads it, as the item keys that the owner records
+ * of the store name: `None` when the device key holds a value that does not
+ * decode as a whole, because then no file can be shown to be not kept. A
+ * missing key is an empty set.
  */
 export function wholeKeptItemsOf(
   raw: unknown,
-): Option.Option<ReadonlySet<ZoteroKey>> {
+): Option.Option<ReadonlySet<string>> {
   if (raw === null || raw === undefined) return Option.some(new Set());
-  return Option.map(decodeKept(raw), (items) => new Set(items));
+  return Option.map(
+    decodeKept(raw),
+    (items) => new Set(items.map((item) => parseIndexedKey(item)!.key)),
+  );
 }
 
-/** Why a download stopped before the file was whole. */
+/**
+ * Why a download stopped before the file was whole. `offline` and
+ * `not-in-source` name ZotLit Cloud; Zotero storage has its own.
+ */
 export type KeepStop =
   | "signed-out"
+  | "no-api-key"
   | "plan-required"
+  | "no-file-access"
+  | "rate-limited"
   | "offline"
+  | "zotero-storage-offline"
   | "not-in-source"
+  | "not-in-zotero-storage"
   | "several-files"
+  | "over-size-limit"
+  | "file-changed"
   | "store-failed"
   | "failed";
 

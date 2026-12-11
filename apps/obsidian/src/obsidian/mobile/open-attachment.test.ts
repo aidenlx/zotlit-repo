@@ -104,6 +104,7 @@ afterEach(() => {
 const titleAndLabels = (refusal: OpenRefusal) => {
   const notice = refusalNotice(refusal, {
     web: WEB,
+    cloud: false,
     signIn: () => {},
     open: () => {},
   });
@@ -116,7 +117,7 @@ it.each<[OpenRefusal, string[]]>([
     [m.notice_open_mobile_group_library(), m.notice_open_mobile_web_action()],
   ],
   [
-    { kind: "not-in-source" },
+    { kind: "not-in-source", source: "zotlit-cloud" },
     [m.notice_open_mobile_not_in_cloud(), m.notice_open_mobile_web_action()],
   ],
   [
@@ -135,7 +136,10 @@ it.each<[OpenRefusal, string[]]>([
     { kind: "signed-out" },
     [m.notice_open_mobile_signed_out(), m.settings_account_sign_in_action()],
   ],
-  [{ kind: "offline" }, [m.notice_open_mobile_offline()]],
+  [
+    { kind: "offline", source: "zotlit-cloud" },
+    [m.notice_open_mobile_offline()],
+  ],
   [
     { kind: "reader", status: "install" },
     [
@@ -170,8 +174,8 @@ it.each<[OpenRefusal, string[]]>([
 
 it("offers zotero.org only where the library has a page for the attachment", () => {
   const notice = refusalNotice(
-    { kind: "not-in-source" },
-    { web: null, signIn: () => {}, open: () => {} },
+    { kind: "not-in-source", source: "zotlit-cloud" },
+    { web: null, cloud: false, signIn: () => {}, open: () => {} },
   );
   expect(notice.actions).toEqual([]);
 });
@@ -181,6 +185,7 @@ it("sends each action of a notice where it names", () => {
   let signIns = 0;
   const actions = {
     web: WEB,
+    cloud: false,
     signIn: () => {
       signIns++;
     },
@@ -189,7 +194,7 @@ it("sends each action of a notice where it names", () => {
     },
   };
   for (const refusal of [
-    { kind: "not-in-source" },
+    { kind: "not-in-source", source: "zotlit-cloud" },
     { kind: "plan-required" },
     { kind: "signed-out" },
     { kind: "reader", status: "install" },
@@ -346,6 +351,7 @@ function standOf(stand: Stand) {
       ...sources,
       ...(stand.sources ?? []),
     ]),
+    Effect.succeed("zotlit-cloud" as const),
   ).pipe(Layer.provide(layerFileHttpClient));
   const layer = layerMobileTargetOpener.pipe(
     Layer.provide(fileSync),
@@ -1348,7 +1354,7 @@ function otherSource(asked: string[]): FileSyncSource {
     id: "webdav",
     shape: "ranged",
     need: Effect.succeed(null),
-    locate: (key) =>
+    locate: ({ key }) =>
       Effect.sync(() => {
         asked.push(key);
         return { kind: "file", name: "WebDAV 2020.pdf", source: ranged };

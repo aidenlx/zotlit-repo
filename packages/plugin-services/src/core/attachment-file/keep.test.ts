@@ -34,23 +34,23 @@ const presence = (...ranges: (readonly [number, number])[]): PresenceMap =>
   presenceOf(ranges.map(([start, end]) => ({ start, end })));
 
 describe("the kept set", () => {
-  it("reads each item key that a device key holds, and leaves out an entry that is not one", () => {
+  it("reads each Indexed Key that a device key holds, and leaves out an entry that is not one", () => {
     expect([
-      keptItemsOf(["ABCD2345", "WXYZ6789"]),
+      keptItemsOf(["ABCD2345", "WXYZ6789g17"]),
       keptItemsOf(null),
       keptItemsOf("ABCD2345"),
       keptItemsOf(["ABCD2345", "not a key"]),
     ]).toEqual([
-      new Set(["ABCD2345", "WXYZ6789"]),
+      new Set(["ABCD2345", "WXYZ6789g17"]),
       new Set(),
       new Set(),
       new Set(["ABCD2345"]),
     ]);
   });
 
-  it("gives eviction no kept set when the device key holds a value that does not decode as a whole", () => {
+  it("gives eviction the item keys of the kept set, and none when the device key holds a value that does not decode as a whole", () => {
     expect([
-      wholeKeptItemsOf(["ABCD2345", "WXYZ6789"]),
+      wholeKeptItemsOf(["ABCD2345", "WXYZ6789g17"]),
       wholeKeptItemsOf(null),
       wholeKeptItemsOf([]),
       wholeKeptItemsOf("ABCD2345"),
