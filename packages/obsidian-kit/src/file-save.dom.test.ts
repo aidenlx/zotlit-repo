@@ -66,6 +66,28 @@ describe("saveFile", () => {
         );
       }),
   );
+
+  it.effect(
+    "numbers the name on mobile when the vault already holds that name",
+    () =>
+      Effect.gen(function* () {
+        setMockPlatform({ isMobile: true });
+        const source = new MemoryVault();
+        source.add("Items.csv", "earlier export");
+        source.add("Items 1.csv", "earlier export");
+        const notifier = testNotifier();
+        yield* saveFile(blob(), "Items.csv").pipe(
+          Effect.provide([layerVaultFrom(source), notifier.layer]),
+        );
+        expect(source.contents.get("Items.csv")).toBe("earlier export");
+        expect(new Uint8Array(source.binaries.get("Items 2.csv")!)).toEqual(
+          BYTES,
+        );
+        expect(notifier.notices.map((n) => n.messages.map(noticeText))).toEqual(
+          [["Saved Items 2.csv in your vault."]],
+        );
+      }),
+  );
 });
 
 const localEpoch = (wallTime: string): number =>

@@ -212,7 +212,11 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       if (unloading) return null;
       const hostContext: ReaderSourceContext = {
         kind: "view",
-        source: { key: source.key, name: source.name },
+        source: {
+          key: source.key,
+          name: source.name,
+          owner: source.owner ?? null,
+        },
         view,
         restored,
         unloading: () => unloading,

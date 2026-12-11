@@ -6,7 +6,7 @@ The interop contract between ZotLit Reader (the provider) and a plugin that exte
 
 The contract crosses between two plugins, each with its own Effect and Preact copy. Values that cross are plain: functions, promises, plain objects, DOM nodes and Obsidian objects. A failure is a rejected promise whose error has a `reason` string.
 
-`openSource` shows a `DocumentSource` with no vault file in a view of its own type. An extension's `attach` takes the context of a vault file, and its optional `attachSource` takes the context of a source view (`ReaderSourceContext`: the source's key and name, no file); an extension with no `attachSource` stays off source views.
+`openSource` shows a `DocumentSource` with no vault file in a view of its own type. An extension's `attach` takes the context of a vault file, and its optional `attachSource` takes the context of a source view (`ReaderSourceContext`: the source's key, name and owner, no file); an extension with no `attachSource` stays off source views.
 
 A source with an `owner` comes back after a restart: its view keeps the owner, the owner's name, key and name in its state, and asks the `SourceResolver` that the owner added with `addSourceResolver` for the source again. The view reads the resolver's answer as a source or a refusal: a throw, a rejection or an answer that is no source is a refusal. Of two resolvers of one owner, the last added answers, and its removal gives back the one before. The view also asks again when a read fails with `changed`. A ranged `read` returns a new buffer on each call, because pdf.js takes ownership of it.
 

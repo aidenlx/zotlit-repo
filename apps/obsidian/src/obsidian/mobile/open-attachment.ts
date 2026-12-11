@@ -64,7 +64,7 @@ type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
 type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 
-const SOURCE_OWNER = "zotlit-attachment";
+export const SOURCE_OWNER = "zotlit-attachment";
 const SOURCE_OWNER_NAME = "ZotLit";
 
 /**
@@ -275,6 +275,32 @@ interface OpenRequest {
   readonly pane: PaneType | boolean;
 }
 
+/**
+ * The top-level item of the attachment as the replica names it: its parent,
+ * or the attachment itself when it stands alone. `None` when the replica
+ * cannot tell, so Open stores nothing that eviction could read as not kept.
+ */
+export const itemKeyOf = (
+  reads: LibrarySource["Service"]["reads"],
+  attachment: { readonly key: string },
+  indexedKey: string,
+) =>
+  reads
+    .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
+    .pipe(
+      Effect.map(({ attachments, parentItems }) => {
+        const found = attachments.find(
+          (candidate) => candidate.indexedKey === indexedKey,
+        );
+        if (found === undefined) return Option.none<string>();
+        if (found.parentItemID === null) return Option.some(attachment.key);
+        return Option.fromNullishOr(
+          parentItems.find(({ itemID }) => itemID === found.parentItemID)?.key,
+        );
+      }),
+      Effect.orElseSucceed(() => Option.none<string>()),
+    );
+
 const subpathOf = (target: OpenTarget) =>
   target.kind === "annotation"
     ? formatAnnotationSubpath({
@@ -403,29 +429,6 @@ export const layerMobileTargetOpener = Layer.effect(
         ),
       );
 
-    /**
-     * The top-level item of the attachment as the replica names it: its parent,
-     * or the attachment itself when it stands alone. `None` when the replica
-     * cannot tell, so Open stores nothing that eviction could read as not kept.
-     */
-    const itemKeyOf = (attachment: { key: string }, indexedKey: string) =>
-      library.reads
-        .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
-        .pipe(
-          Effect.map(({ attachments, parentItems }) => {
-            const found = attachments.find(
-              (candidate) => candidate.indexedKey === indexedKey,
-            );
-            if (found === undefined) return Option.none<string>();
-            if (found.parentItemID === null) return Option.some(attachment.key);
-            return Option.fromNullishOr(
-              parentItems.find(({ itemID }) => itemID === found.parentItemID)
-                ?.key,
-            );
-          }),
-          Effect.orElseSucceed(() => Option.none<string>()),
-        );
-
     const throughStore = (
       file: FileIdentity,
       presence: PresenceMap,
@@ -510,7 +513,7 @@ export const layerMobileTargetOpener = Layer.effect(
             Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
           );
       if (!usable) return chosen(answer.name, located);
-      const itemKey = yield* itemKeyOf(attachment, indexedKey);
+      const itemKey = yield* itemKeyOf(library.reads, attachment, indexedKey);
       if (Option.isNone(itemKey)) return chosen(answer.name, located);
       const owner = {
         attachmentKey: attachment.key,

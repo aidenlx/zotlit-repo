@@ -27,6 +27,7 @@ import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.t
 import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
   extendFeature,
+  registration,
   serviceGroup,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { zoteroPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/zotero.ts";
@@ -36,6 +37,7 @@ import {
 } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import { layerKeepControl } from "./keep-control.ts";
 import {
   KeepOnDevice,
   keepFileMenu,
@@ -149,6 +151,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
     ),
     ...mobileStandIns,
   ],
+  registrations: [registration("KeepControl", layerKeepControl)],
   settingTab: {
     slots: { [zoteroPageSlots.sync]: (ctx) => attachmentSpaceItems(ctx) },
   },
