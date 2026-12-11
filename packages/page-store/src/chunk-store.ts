@@ -13,7 +13,8 @@ export interface PageStoreCounters {
 }
 
 export interface ChunkCommit {
-  readonly chunks: readonly { index: number; bytes: Uint8Array }[];
+  /** Read once, in order: the commit keeps no decoded chunk that the cache drops. */
+  readonly chunks: Iterable<{ index: number; bytes: Uint8Array }>;
   readonly deleteFrom: number | undefined;
   readonly size: number | undefined;
 }
@@ -59,21 +60,29 @@ export class ChunkStore {
   }
 
   commit(file: string, { chunks, deleteFrom, size }: ChunkCommit): void {
-    const encoded = chunks.map(({ index, bytes }) => ({
-      index,
-      data: zstdCompressSync(bytes, { params: this.#params }),
-    }));
-    this.#rows.transaction(() => {
-      if (deleteFrom !== undefined) this.#rows.deleteChunks(file, deleteFrom);
-      for (const chunk of encoded) this.#rows.writeChunk(file, chunk);
-      if (size !== undefined) this.#rows.writeFile(file, { size });
-    });
     if (deleteFrom !== undefined) this.forget(file, deleteFrom);
-    for (const [at, { index, bytes }] of chunks.entries()) {
+    const encoded: { index: number; data: Uint8Array }[] = [];
+    let rawBytes = 0;
+    for (const { index, bytes } of chunks) {
+      encoded.push({
+        index,
+        data: zstdCompressSync(bytes, { params: this.#params }),
+      });
+      rawBytes += bytes.length;
       this.#remember(key(file, index), bytes);
-      this.#rawBytesPut += bytes.length;
-      this.#storedBytesPut += encoded[at]!.data.length;
     }
+    try {
+      this.#rows.transaction(() => {
+        if (deleteFrom !== undefined) this.#rows.deleteChunks(file, deleteFrom);
+        for (const chunk of encoded) this.#rows.writeChunk(file, chunk);
+        if (size !== undefined) this.#rows.writeFile(file, { size });
+      });
+    } catch (error) {
+      this.forget(file, 0);
+      throw error;
+    }
+    this.#rawBytesPut += rawBytes;
+    for (const { data } of encoded) this.#storedBytesPut += data.length;
   }
 
   forget(file: string, from: number): void {
