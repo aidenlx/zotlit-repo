@@ -6,6 +6,8 @@ const PRODUCT_ROOT =
 const TEST_PATH =
   /(?:\.test\.|\.spec\.|\/__fixtures__\/|\/__mocks__\/|\/tests?\/)/;
 
+const DOCS_MESSAGE = "docs_";
+
 export interface ChangedFile {
   readonly filename: string;
   readonly messageKeys?: readonly string[];
@@ -28,7 +30,7 @@ export function interactionFiles(files: readonly ChangedFile[]): string[] {
   return files
     .filter(({ filename, messageKeys }) =>
       filename.startsWith("messages/")
-        ? messageKeys === undefined || messageKeys.length > 0
+        ? (messageKeys?.some((key) => !key.startsWith(DOCS_MESSAGE)) ?? true)
         : PRODUCT_ROOT.test(filename) &&
           UI_FILE.test(filename) &&
           !TEST_PATH.test(filename),

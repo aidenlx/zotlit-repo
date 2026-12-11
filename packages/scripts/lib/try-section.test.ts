@@ -55,21 +55,23 @@ describe("interactionFiles", () => {
 });
 
 describe("interactionFiles on Messages", () => {
-  it("counts a change of a plugin Message", () => {
+  it("leaves out a change of only docs site Messages", () => {
+    expect(
+      interactionFiles([
+        { filename: "messages/en.json", messageKeys: ["docs_hero_title"] },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("counts a change of a plugin Message beside docs site Messages", () => {
     expect(
       interactionFiles([
         {
           filename: "messages/zh-CN.json",
-          messageKeys: ["settings_log_open_file_name"],
+          messageKeys: ["docs_hero_title", "settings_log_open_file_name"],
         },
       ]),
     ).toEqual(["messages/zh-CN.json"]);
-  });
-
-  it("leaves out a Messages file whose keys did not change", () => {
-    expect(
-      interactionFiles([{ filename: "messages/en.json", messageKeys: [] }]),
-    ).toEqual([]);
   });
 
   it("counts a Messages file whose keys were not read", () => {
