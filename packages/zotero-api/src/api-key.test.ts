@@ -20,7 +20,6 @@ import {
 
 const KEY = "made-up-api-key-7Qx2Vb9";
 
-/** Sets the key the way each caller of makeClient sets it. */
 const withKey = (client: HttpClient.HttpClient) =>
   Client.mapRequest(
     client,
@@ -76,7 +75,6 @@ function failingBody(headers: Record<string, string> = {}): Response {
 
 const SHOW = { depth: Infinity, showHidden: true, getters: true } as const;
 
-/** Every string that a walk over the own properties of a value reaches. */
 function reachableStrings(root: unknown): string[] {
   const strings: string[] = [];
   const seen = new Set<object>();
@@ -118,7 +116,6 @@ function causeChain(value: unknown): unknown[] {
   return chain;
 }
 
-/** The value in each form that code can log, inspect, serialize or send. */
 function renderings(value: unknown): Record<string, string> {
   const forms: Record<string, string> = {
     String: String(value),
@@ -155,7 +152,6 @@ function leaks(forms: Record<string, string>): string[] {
     .map(([name]) => name);
 }
 
-/** A logger that keeps each record and the lines the Effect formatters write. */
 function captureLogs() {
   const records: unknown[] = [];
   const logger = Logger.make((options) => {
@@ -172,7 +168,6 @@ function captureLogs() {
   return { records, layer: Logger.layer([logger]) };
 }
 
-/** Runs a call, logs its failure at each level, and keeps the records. */
 const exchange = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
   const logs = captureLogs();
   return effect.pipe(
