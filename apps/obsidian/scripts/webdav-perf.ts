@@ -209,10 +209,9 @@ const readOnce = Effect.fnUntraced(function* (options: {
   readonly store: string | null;
 }) {
   const dav = makeWebDav(options.client, options.rangeBytes);
+  const { store } = options;
   const handle =
-    options.store === null
-      ? null
-      : yield* Effect.promise(() => open(options.store!, "w"));
+    store === null ? null : yield* Effect.promise(() => open(store, "w"));
   const started = performance.now();
   const answer = yield* dav.locate(
     {

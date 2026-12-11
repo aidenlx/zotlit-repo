@@ -263,11 +263,7 @@ function answersRange(
   const told = PROP_RANGE.exec(response.headers["content-range"]?.trim() ?? "");
   if (told === null) return false;
   const end = Number(told[1]);
-  return (
-    bytes > 0 &&
-    end === bytes - 1 &&
-    end === Math.min(PROP_BYTES, Number(told[2])) - 1
-  );
+  return end === bytes - 1 && end === Math.min(PROP_BYTES, Number(told[2])) - 1;
 }
 
 /** Splits `range` into ranges of at most `step` bytes, in order. */
