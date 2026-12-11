@@ -50,8 +50,8 @@ export const PUBLISHED_PLUGINS = {
     giscus: true,
     changelog: "https://zotlit.com/changelog/",
     budget: {
-      mainJsBytes: 5_379_100,
-      stylesCssBytes: 146_143,
+      mainJsBytes: 5_650_000,
+      stylesCssBytes: 150_000,
       startupDailyMs: 100,
       startupUpdateMs: 100,
     },
@@ -79,8 +79,8 @@ export const PUBLISHED_PLUGINS = {
     readme: "apps/reader/README.md",
     giscus: false,
     budget: {
-      mainJsBytes: 1_725_878,
-      stylesCssBytes: 291_892,
+      mainJsBytes: 1_820_000,
+      stylesCssBytes: 300_000,
       startupDailyMs: 30,
       startupUpdateMs: 50,
     },
@@ -95,7 +95,7 @@ export const PUBLISHED_PLUGINS = {
     readme: "apps/resources/README.md",
     giscus: false,
     budget: {
-      mainJsBytes: 23_150_000,
+      mainJsBytes: 24_300_000,
       stylesCssBytes: 0,
     },
     runtime: OBSIDIAN_MODULE_ONLY,

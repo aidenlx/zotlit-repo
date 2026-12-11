@@ -18,17 +18,6 @@ export const FILE_SYNC_SOURCES = [
 ] as const;
 export type FileSyncSourceId = (typeof FILE_SYNC_SOURCES)[number];
 
-export type CloudPlan = "signed-out" | "unknown" | "none" | "active";
-
-/** `cloud` is `null` on a build with no ZotLit Cloud. */
-export function defaultFileSyncSource(
-  cloud: CloudPlan | null,
-): FileSyncSourceId {
-  return cloud === "active" || cloud === "unknown"
-    ? "zotlit-cloud"
-    : "zotero-storage";
-}
-
 /**
  * The stored choice is a device key of the vault, as the library source and
  * the name of the API key's secret are: what a source needs, a sign-in or a
@@ -127,23 +116,20 @@ export type SourceResolution<S extends { readonly id: FileSyncSourceId }> =
 /**
  * The source that reads the attachments of a library, from the sources that
  * this build offers. A group library reads from Zotero storage, as Zotero
- * syncs it. My Library reads from the stored choice, or from `byDefault` when
- * none is stored or the build cannot offer the stored one.
+ * syncs it. My Library reads from the stored choice; with none stored, or one
+ * the build cannot offer, from ZotLit Cloud on a build that offers it and from
+ * Zotero storage on one that does not.
  */
 export function resolveFileSource<S extends { readonly id: FileSyncSourceId }>(
   library: LibraryKind,
-  {
-    stored,
-    byDefault,
-  }: {
-    readonly stored: FileSyncSourceId | null;
-    readonly byDefault: FileSyncSourceId;
-  },
+  stored: FileSyncSourceId | null,
   offered: readonly S[],
 ): SourceResolution<S> {
   if (offered.length === 0) return { kind: "no-source" };
   const find = (id: FileSyncSourceId) =>
     offered.find((source) => source.id === id);
+  const byDefault =
+    find("zotlit-cloud") === undefined ? "zotero-storage" : "zotlit-cloud";
   const wanted = library === "group" ? "zotero-storage" : (stored ?? byDefault);
   const chosen = find(wanted);
   if (chosen !== undefined)

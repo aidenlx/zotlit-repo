@@ -20,7 +20,8 @@ import {
   OAuthError,
 } from "@zotlit/cloud-contract";
 
-import type { CloudConfig } from "./cloud.ts";
+import type { AccountPage, CloudConfig } from "./cloud.ts";
+import { accountPage } from "./cloud.ts";
 import { Refusal, refusalOf } from "./refusal.ts";
 import type { CallbackParams } from "./state.ts";
 import { TokenFailure } from "./state.ts";
@@ -102,8 +103,8 @@ const DEFAULT_POLL_SECONDS = 5;
 export interface DeviceCode {
   readonly deviceCode: Redacted.Redacted;
   readonly userCode: string;
-  readonly verificationUri: string;
-  readonly verificationUriComplete: string;
+  readonly verificationUri: AccountPage;
+  readonly verificationUriComplete: AccountPage;
   readonly expiresInSeconds: number;
   readonly intervalSeconds: number;
 }
@@ -237,6 +238,25 @@ const completeUriOf = (answer: DeviceCodeAnswer) =>
   isFilled(answer.verification_uri_complete)
     ? answer.verification_uri_complete
     : `${answer.verification_uri}${answer.verification_uri.includes("?") ? "&" : "?"}${new URLSearchParams({ user_code: answer.user_code })}`;
+
+const signInPage = (config: CloudConfig, text: string, status: number) =>
+  Option.match(accountPage(config, text), {
+    onSome: (page) => Effect.succeed(page),
+    onNone: () => {
+      const url = URL.parse(text);
+      return Effect.logWarning(
+        "The sign-in page is not on the account site; opened nothing",
+      ).pipe(
+        Effect.annotateLogs({
+          scheme: url?.protocol ?? "unparsable",
+          host: url?.host ?? "",
+        }),
+        Effect.andThen(
+          Effect.fail(TokenRequestFailed.make({ reason: "malformed", status })),
+        ),
+      );
+    },
+  });
 
 export function isSecureIssuer(issuer: string): boolean {
   if (!URL.canParse(issuer)) return false;
@@ -462,8 +482,16 @@ export const oauthClient = Effect.gen(function* () {
         return {
           deviceCode: answer.device_code,
           userCode: answer.user_code,
-          verificationUri: answer.verification_uri,
-          verificationUriComplete: completeUriOf(answer),
+          verificationUri: yield* signInPage(
+            config,
+            answer.verification_uri,
+            status,
+          ),
+          verificationUriComplete: yield* signInPage(
+            config,
+            completeUriOf(answer),
+            status,
+          ),
           expiresInSeconds: answer.expires_in,
           intervalSeconds: answer.interval ?? DEFAULT_POLL_SECONDS,
         } satisfies DeviceCode;

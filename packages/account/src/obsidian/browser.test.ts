@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Stream } from "effect";
-import { expect } from "vitest";
+import { Effect, Fiber, Option, Stream } from "effect";
+import { expect, expectTypeOf } from "vitest";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
@@ -13,7 +13,15 @@ import {
   openSignInPage,
 } from "./browser.ts";
 
-const SIGN_IN = "https://account.test/api/auth/oauth2/authorize?state=s";
+import { SCRIPTED_CLOUD } from "#__fixtures__/scripted-cloud.ts";
+import { accountPage } from "#core/cloud.ts";
+
+const SIGN_IN = Option.getOrThrow(
+  accountPage(
+    SCRIPTED_CLOUD,
+    "https://account.test/api/auth/oauth2/authorize?state=s",
+  ),
+);
 
 function page(inApp?: "answers" | "refuses") {
   const calls: string[] = [];
@@ -216,3 +224,10 @@ it.effect(
       expect(desktop.calls).toEqual([]);
     }),
 );
+
+it("takes only an address on the account site, so an unchecked string cannot reach the browser", () => {
+  const browser = makeBrowser(page().value, { isAndroidApp: false });
+
+  expectTypeOf<string>().not.toExtend<Parameters<typeof browser.open>[0]>();
+  expectTypeOf<string>().not.toExtend<Parameters<typeof openSignInPage>[1]>();
+});

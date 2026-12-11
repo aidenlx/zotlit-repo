@@ -13,6 +13,7 @@ import {
 } from "@zotlit/plugin-kernel/worker/machine/replay.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import type { AccountPage } from "./cloud.ts";
 import { accountRows, identityText } from "./page-model.ts";
 import { SignOutState } from "./sign-out.ts";
 import type { AccountEvent as Event } from "./state.ts";
@@ -122,8 +123,9 @@ const startTimePasses = AccountEvent.StartTimePasses({
 
 const CODE = {
   userCode: "WDJBMJHT",
-  verificationUri: "https://account.test/device",
-  verificationUriComplete: "https://account.test/device?user_code=WDJBMJHT",
+  verificationUri: "https://account.test/device" as AccountPage,
+  verificationUriComplete:
+    "https://account.test/device?user_code=WDJBMJHT" as AccountPage,
 };
 const gettingCode = RowState.SigningIn({
   attempt: { id: "second", config: CONFIG, via: Via.Getting() },

@@ -69,6 +69,12 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       paths: ["packages/zotero-reads/src/worker/web-api-machine.table.md"],
     },
   ],
+  [
+    {
+      task: "@zotlit/item-query#generate:schema",
+      paths: ["packages/item-query/generated"],
+    },
+  ],
 ];
 
 export interface GeneratedRun {
@@ -97,8 +103,6 @@ export async function checkGenerated({
 export const UNGATED_GENERATORS: Readonly<Record<string, string>> = {
   "@zotlit/docs#generate:messages":
     "writes src/paraglide, which git ignores; the docs tasks build it",
-  "@zotlit/item-query#generate:schema":
-    "writes generated/query.schema.json, which git ignores",
   "@zotlit/plugin-messages#generate:language-packs":
     "writes generated/, which git ignores; the lint and test tasks build it",
   "@zotlit/reader-messages#generate:language-packs":

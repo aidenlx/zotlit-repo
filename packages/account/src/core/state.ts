@@ -4,7 +4,7 @@ import { Data, Option, Schema } from "effect";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { Machine } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
-import type { CloudConfig } from "./cloud.ts";
+import type { AccountPage, CloudConfig } from "./cloud.ts";
 import type { RefusalKind } from "./refusal.ts";
 import { Refusal } from "./refusal.ts";
 import type { SignOutState } from "./sign-out.ts";
@@ -35,8 +35,8 @@ export const Warning = Data.taggedEnum<Warning>();
 
 export interface SignInCode {
   readonly userCode: string;
-  readonly verificationUri: string;
-  readonly verificationUriComplete: string;
+  readonly verificationUri: AccountPage;
+  readonly verificationUriComplete: AccountPage;
 }
 
 export type Via = Data.TaggedEnum<{
