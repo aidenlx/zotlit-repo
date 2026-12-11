@@ -88,8 +88,9 @@ export async function hangRecord(dir: string, what: string): Promise<string> {
     ``,
     mac,
   ].join("\n");
-  writeFileSync(join(dir, "hang.md"), record);
-  return record;
+  const path = join(dir, "hang.md");
+  writeFileSync(path, record);
+  return path;
 }
 
 export function iosTransport(repo: string): PhoneTransport {
