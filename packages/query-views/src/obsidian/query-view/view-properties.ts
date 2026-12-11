@@ -138,12 +138,13 @@ export function viewProperties(
 ): ViewProperties {
   const dataset = view.from ?? "annotations";
   const properties = datasetProperties(dataset);
-  const showsNote = view.type === "table" && dataset === "items";
+  const { literatureNotes } = DATASETS[dataset];
+  const showsNote = view.type === "table" && literatureNotes;
   const fits = (path: string) =>
     path === LITERATURE_NOTE
       ? showsNote
       : isVaultProperty(path)
-        ? dataset === "items"
+        ? literatureNotes
         : fitsDataset(path, dataset);
   const defaults = [
     ...DATASETS[dataset].engine.defaultFields.filter((field) =>
@@ -192,9 +193,7 @@ export function viewProperties(
     ...shown,
     ...Object.keys(file?.formulas ?? {}).map(formulaProperty),
     ...(showsNote ? [LITERATURE_NOTE] : []),
-    ...(dataset === "items"
-      ? vaultNames.map((name) => vaultProperty(name))
-      : []),
+    ...(literatureNotes ? vaultNames.map((name) => vaultProperty(name)) : []),
     ...datasetProperties(dataset),
   ]);
   const unused = unusedSettings(view);

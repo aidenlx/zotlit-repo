@@ -123,6 +123,10 @@ const BY_ITEM_COLLECTION = byList(
 
 export interface DatasetSpec {
   readonly engine: QueryDataset;
+  /** Each row is an Item with a Literature Note, so the view offers the note and its vault properties. */
+  readonly literatureNotes: boolean;
+  /** The rows show the last use of the Use Ledger, so a change of the ledger runs the view again. */
+  readonly readsUseLedger: boolean;
   readonly name: () => string;
   readonly empty: () => string;
   readonly search: () => string;
@@ -133,6 +137,8 @@ export interface DatasetSpec {
 export const DATASETS: Readonly<Record<QueryFileDataset, DatasetSpec>> = {
   annotations: {
     engine: ANNOTATIONS,
+    literatureNotes: false,
+    readsUseLedger: false,
     name: m.query_view_dataset_annotations,
     empty: m.query_view_no_results_annotations,
     search: m.query_view_search_annotations,
@@ -164,6 +170,8 @@ export const DATASETS: Readonly<Record<QueryFileDataset, DatasetSpec>> = {
   },
   attachments: {
     engine: ATTACHMENTS,
+    literatureNotes: false,
+    readsUseLedger: false,
     name: m.query_view_dataset_attachments,
     empty: m.query_view_no_results_attachments,
     search: m.query_view_search_attachments,
@@ -179,6 +187,8 @@ export const DATASETS: Readonly<Record<QueryFileDataset, DatasetSpec>> = {
   },
   items: {
     engine: ITEMS,
+    literatureNotes: true,
+    readsUseLedger: true,
     name: m.query_view_dataset_items,
     empty: m.query_view_no_results_items,
     search: m.query_view_search_items,
@@ -212,7 +222,7 @@ export function grouping(
 }
 
 export function usesAffectRows(dataset: QueryFileDataset | undefined): boolean {
-  return dataset === "items";
+  return datasetSpec(dataset).readsUseLedger;
 }
 
 export type QueryViewRevision = "query-data" | "database" | "library-scope";

@@ -17,13 +17,15 @@ export interface QueryLayout {
   readonly icon: string;
 }
 
+export const ANNOTATIONS_LAYOUT: QueryLayout = {
+  type: "annotations",
+  datasets: ["annotations"],
+  name: () => m.query_view_layout_annotations(),
+  icon: "highlighter",
+};
+
 export const QUERY_LAYOUTS: readonly QueryLayout[] = [
-  {
-    type: "annotations",
-    datasets: ["annotations"],
-    name: () => m.query_view_layout_annotations(),
-    icon: "highlighter",
-  },
+  ANNOTATIONS_LAYOUT,
   TABLE_LAYOUT,
   LIST_LAYOUT,
   CARDS_LAYOUT,

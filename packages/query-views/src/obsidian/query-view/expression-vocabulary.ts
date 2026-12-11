@@ -81,7 +81,8 @@ export function useFilterExpressions(
           formulas: formulas ?? {},
           context,
           custom,
-          ...(dataset === "items" && vaultNames && { vaultNames }),
+          ...(datasetSpec(dataset).literatureNotes &&
+            vaultNames && { vaultNames }),
         }),
       ),
     [properties, formulas, context, custom, vaultNames],

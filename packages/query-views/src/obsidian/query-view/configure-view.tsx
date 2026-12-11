@@ -18,7 +18,12 @@ import { useUniqueId } from "@zotlit/ui";
 import { CardsLayoutFields, cardsLayoutOptions } from "./cards-layout.tsx";
 import { DATASETS } from "./datasets.ts";
 import type { AnnotationsLayoutOptions } from "./layouts.ts";
-import { annotationsLayoutOptions, CARD_WIDTH, layoutsFor } from "./layouts.ts";
+import {
+  ANNOTATIONS_LAYOUT,
+  annotationsLayoutOptions,
+  CARD_WIDTH,
+  layoutsFor,
+} from "./layouts.ts";
 import { ListLayoutFields, listLayoutOptions } from "./list-layout.tsx";
 import { shownFile, useQueryViewState } from "./model.ts";
 import type { ViewNameIssue } from "./view-edits.ts";
@@ -161,7 +166,7 @@ export function ConfigureViewFields({
           ))}
         </Dropdown>
       </Chooser.PageField>
-      {shown.type === "annotations" && (
+      {shown.type === ANNOTATIONS_LAYOUT.type && (
         <AnnotationsLayoutFields
           options={annotationsLayoutOptions(shown)}
           set={set}

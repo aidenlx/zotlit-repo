@@ -47,6 +47,7 @@ import {
   QUERY_ID_MAX_LENGTH,
   QUERY_OUTPUT_FORMATS,
 } from "#worker/item-query/contract.ts";
+import { CLI_DATASETS } from "#worker/item-query/datasets.ts";
 
 export { rejectionDiagnostic } from "#worker/item-query/contract.ts";
 
@@ -415,11 +416,11 @@ export function queryDecoder(
 function recovery(params: CliData, rejection: CliRejection): CliRejection {
   const { parameter, issue } = rejection;
   if (parameter === "item" || parameter === "attachment") {
+    const from = QUERY_DATASETS.find((id) => id === params.from) ?? "items";
     const field =
-      params.from === "annotations" ||
-      (params.from === "attachments" && parameter === "item")
-        ? `${parameter}.indexedKey`
-        : "indexedKey";
+      CLI_DATASETS[from].dataset.definition(parameter) === undefined
+        ? "indexedKey"
+        : `${parameter}.indexedKey`;
     return amendRejection(rejection, {
       hint: `Use filter='${field} == "<key>"' to select by Indexed Key.`,
     });
