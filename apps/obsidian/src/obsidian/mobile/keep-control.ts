@@ -63,16 +63,13 @@ export type KeepControlState =
       readonly reason: KeepStop;
     };
 
-/** The state of the control for the item of the open PDF. */
+/** The state of the control for the item of the open PDF, kept as `status` tells. */
 export function keepControlState(
-  item: SourceItem,
-  status: (itemKey: string) => KeepStatus,
+  itemKey: string,
+  status: KeepStatus,
 ): KeepControlState {
-  if (item.kind === "unnamed") return { kind: "unnamed" };
-  const { itemKey } = item;
-  const current = status(itemKey);
-  if (!current.kept) return { kind: "not-kept", itemKey };
-  const { download } = current;
+  if (!status.kept) return { kind: "not-kept", itemKey };
+  const { download } = status;
   if (download?.state === "running")
     return { kind: "downloading", itemKey, percent: percentOf(download) };
   if (download?.state === "failed")
@@ -192,8 +189,12 @@ export const layerKeepControl = Layer.effectDiscard(
         Stream.mapEffect(lookups, () => itemOf(key)),
         keep.changes,
       ).pipe(
-        Stream.map(([item]) =>
-          keepControlState(item, (itemKey) => keep.status(itemKey)),
+        Stream.mapEffect(([item]) =>
+          item.kind === "unnamed"
+            ? Effect.succeed<KeepControlState>({ kind: "unnamed" })
+            : Effect.map(keep.status(item.itemKey), (status) =>
+                keepControlState(item.itemKey, status),
+              ),
         ),
       );
 

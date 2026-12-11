@@ -2,8 +2,10 @@
 import { expect, it } from "@effect/vitest";
 import {
   Context,
+  Deferred,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Option,
   PubSub,
@@ -41,6 +43,7 @@ import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
+import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -94,10 +97,10 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
 import { mobileFileSources } from "./file-sync.ts";
 import { layerKeepControl } from "./keep-control.ts";
-import type { KeepOnDeviceShape } from "./keep-on-device.ts";
+import type { KeepOnDeviceShape, KeepStatus } from "./keep-on-device.ts";
 import {
-  addKeepItems,
   KeepOnDevice,
+  keepEntries,
   keepFileMenu,
   layerKeepOnDevice,
   keepStopOf,
@@ -174,7 +177,17 @@ function serveR2() {
     removed: new Set<string>(),
     offline: false,
     release: () => {},
+    /** Waits until R2 has been asked `count` requests. */
+    requested: (count: number) =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            if (r2.asked.length >= count) resolve();
+            else waiting.push({ count, resolve });
+          }),
+      ),
   };
+  const waiting: { count: number; resolve: () => void }[] = [];
   let gate = new Promise<void>((resolve) => {
     r2.release = resolve;
   });
@@ -185,6 +198,8 @@ function serveR2() {
       const key = new URL(request.url).pathname.split("/").at(-1)!;
       const range = request.headers.get("range") ?? "";
       const index = r2.asked.push(`${key} ${range}`) - 1;
+      for (const wait of waiting)
+        if (r2.asked.length >= wait.count) wait.resolve();
       r2.inFlight++;
       r2.most = Math.max(r2.most, r2.inFlight);
       try {
@@ -241,6 +256,7 @@ interface KeepLibrary {
 
 const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   const notifier = testNotifier();
+  const shown = yield* Queue.unbounded<void>();
   const folder = stand.folder ?? memoryStoreFolder();
   const store = yield* makeFileStore(folder);
   const device = stand.device ?? new Map<string, unknown>();
@@ -293,7 +309,19 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
         ),
       ),
       Layer.provide([
-        notifier.layer,
+        Layer.effect(
+          Notifier,
+          Effect.gen(function* () {
+            const service = yield* Notifier;
+            return Notifier.of({
+              ...service,
+              show: (message, options) =>
+                service
+                  .show(message, options)
+                  .pipe(Effect.tap(Queue.offer(shown, undefined))),
+            });
+          }),
+        ).pipe(Layer.provide(notifier.layer)),
         Layer.succeed(AttachmentStore, stand.store?.(store) ?? store),
         layerDeviceStorageFrom({
           loadLocalStorage: (key) => device.get(key) ?? null,
@@ -377,6 +405,7 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
     library,
     account,
     notifier,
+    shown,
     workspace,
   };
 });
@@ -388,14 +417,26 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
  */
 const pause = TestClock.withLive(Effect.sleep("2 millis"));
 
-/** Polls until `ready` holds, at most 400 steps; answers whether it did. */
-const until = Effect.fnUntraced(function* (ready: () => boolean) {
-  for (let i = 0; i < 400; i++) {
-    if (ready()) return true;
-    yield* pause;
-  }
-  return false;
-});
+/** A wait that polls ran out; `cause` is the last error of its check. */
+class StillWaiting extends Schema.TaggedError<
+  StillWaiting,
+  { readonly brand: unique symbol }
+>()("StillWaiting", {
+  cause: Schema.Defect(),
+}) {}
+
+/**
+ * Polls until `check` passes, at most 400 steps, for work that offers no
+ * signal; fails the case with the last error of `check`.
+ */
+const until = (check: () => void) =>
+  Effect.try({
+    try: check,
+    catch: (cause) => StillWaiting.make({ cause }),
+  }).pipe(
+    Effect.tapError(() => pause),
+    Effect.retry({ times: 400 }),
+  );
 
 /**
  * Fires the triggers of a fill that wait: waits until a trigger holds its
@@ -404,8 +445,12 @@ const until = Effect.fnUntraced(function* (ready: () => boolean) {
  */
 const fireTriggers = TestClock.testClockWith((clock) =>
   Effect.gen(function* () {
-    const waiting = yield* until(() => clock.stateUnsafe().sleeps.length > 0);
-    expect(waiting, "a trigger of a fill waits").toBe(true);
+    yield* until(() =>
+      expect(
+        clock.stateUnsafe().sleeps.length,
+        "a trigger of a fill waits",
+      ).toBeGreaterThan(0),
+    );
     yield* clock.adjust("5 millis");
   }),
 );
@@ -413,13 +458,78 @@ const fireTriggers = TestClock.testClockWith((clock) =>
 const someKeep = (keep: Option.Option<KeepOnDeviceShape>) =>
   Option.getOrThrowWith(keep, () => new Error("KeepOnDevice is None"));
 
-const stateOf = (keep: KeepOnDeviceShape) => {
-  const status = keep.status(ITEM);
-  return status.kept ? (status.download?.state ?? "none") : "not kept";
-};
+const stateOf = (keep: KeepOnDeviceShape) =>
+  Effect.map(keep.status(ITEM), (status) =>
+    status.kept ? (status.download?.state ?? "none") : "not kept",
+  );
 
-const settled = (keep: KeepOnDeviceShape) =>
-  until(() => !["running", "none"].includes(stateOf(keep)));
+/** Waits on the changes of Keep until the status of `itemKey` meets `ready`. */
+const statusWhen = (
+  keep: KeepOnDeviceShape,
+  ready: (status: KeepStatus) => boolean,
+  itemKey = ITEM,
+) =>
+  keep.changes.pipe(
+    Stream.mapEffect(() => keep.status(itemKey)),
+    Stream.filter((status) => ready(status)),
+    Stream.runHead,
+    Effect.asVoid,
+  );
+
+const settled = (keep: KeepOnDeviceShape, itemKey = ITEM) =>
+  statusWhen(
+    keep,
+    (status) =>
+      !status.kept ||
+      (status.download !== null && status.download.state !== "running"),
+    itemKey,
+  );
+
+const isDone =
+  (files: number) =>
+  (status: KeepStatus): boolean =>
+    status.kept &&
+    status.download?.state === "done" &&
+    status.download.files === files;
+
+/**
+ * Keeps `itemKey` and waits until the keep ends: Keep shows the notice of its
+ * download, then its outcome.
+ */
+const keepToEnd = Effect.fnUntraced(function* (
+  t: {
+    readonly keep: Option.Option<KeepOnDeviceShape>;
+    readonly notifier: ReturnType<typeof testNotifier>;
+    readonly shown: Queue.Queue<void>;
+  },
+  itemKey: string = ITEM,
+) {
+  const before = t.notifier.notices.length;
+  yield* someKeep(t.keep).keep(itemKey);
+  yield* noticesShown(t, before + 2);
+});
+
+/** Waits until Keep has shown `count` notices. */
+const noticesShown = Effect.fnUntraced(function* (
+  t: {
+    readonly notifier: ReturnType<typeof testNotifier>;
+    readonly shown: Queue.Queue<void>;
+  },
+  count: number,
+) {
+  while (t.notifier.notices.length < count) yield* Queue.take(t.shown);
+});
+
+/** Waits until the latest notice that Keep showed is titled `title`. */
+const noticeShown = Effect.fnUntraced(function* (
+  t: {
+    readonly notifier: ReturnType<typeof testNotifier>;
+    readonly shown: Queue.Queue<void>;
+  },
+  title: string,
+) {
+  while (titles(t.notifier).at(-1) !== title) yield* Queue.take(t.shown);
+});
 
 const isWhole = (store: AttachmentStore["Service"], key: string) =>
   Effect.gen(function* () {
@@ -440,21 +550,15 @@ it.effect("keeps a PDF that Zotero adds to a kept item later", () =>
     const t = yield* keepWith();
     const keep = someKeep(t.keep);
 
-    yield* keep.keep(ITEM);
-    yield* settled(keep);
+    yield* keepToEnd(t);
     const first = yield* isWhole(t.store, FIRST);
     t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER)]);
     yield* PubSub.publish(t.events, { _tag: "changed" });
     yield* fireTriggers;
-    yield* until(() => {
-      const status = keep.status(ITEM);
-      return status.kept && status.download?.state === "done"
-        ? status.download.files === 2
-        : false;
-    });
+    yield* statusWhen(keep, isDone(2));
     const later = yield* isWhole(t.store, LATER);
 
-    expect({ first, later, status: keep.status(ITEM) }).toEqual({
+    expect({ first, later, status: yield* keep.status(ITEM) }).toEqual({
       first: true,
       later: true,
       status: { kept: true, download: { state: "done", files: 2 } },
@@ -471,9 +575,8 @@ it.effect(
       const device = new Map<string, unknown>();
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const keep = someKeep((yield* keepWith({ folder, device })).keep);
-          yield* keep.keep(ITEM);
-          yield* settled(keep);
+          const t = yield* keepWith({ folder, device });
+          yield* keepToEnd(t);
         }),
       );
       const saved = device.get(KEPT_ITEMS_KEY);
@@ -481,17 +584,14 @@ it.effect(
       folder.clear();
 
       const restarted = yield* keepWith({ folder, device });
-      let whole = false;
-      for (let i = 0; i < 200 && !whole; i++) {
-        yield* pause;
-        whole = yield* isWhole(restarted.store, FIRST);
-      }
+      const keep = someKeep(restarted.keep);
+      yield* statusWhen(keep, isDone(1));
 
       expect({
         saved,
         again: r2.asked.length - before,
-        whole,
-        kept: someKeep(restarted.keep).status(ITEM).kept,
+        whole: yield* isWhole(restarted.store, FIRST),
+        kept: (yield* keep.status(ITEM)).kept,
       }).toEqual({ saved: [ITEM], again: 5, whole: true, kept: true });
     }),
 );
@@ -507,10 +607,8 @@ it.effect("resumes from the ranges the store already holds", () =>
       name: "A.pdf",
     });
     yield* t.store.write(file, 0, FILES[FIRST]!.bytes.slice(0, 16));
-    const keep = someKeep(t.keep);
 
-    yield* keep.keep(ITEM);
-    yield* settled(keep);
+    yield* keepToEnd(t);
 
     expect({ asked: r2.asked, whole: yield* isWhole(t.store, FIRST) }).toEqual({
       asked: [
@@ -531,14 +629,12 @@ it.effect("has at most two ranges of a file in flight", () =>
     const keep = someKeep(t.keep);
 
     yield* keep.keep(ITEM);
-    yield* until(() => r2.asked.length >= 2);
-    yield* pause;
-    yield* pause;
+    yield* r2.requested(2);
     const held = r2.asked.length;
     r2.release();
     yield* settled(keep);
 
-    expect({ held, most: r2.most, state: stateOf(keep) }).toEqual({
+    expect({ held, most: r2.most, state: yield* stateOf(keep) }).toEqual({
       held: 2,
       most: 2,
       state: "done",
@@ -556,14 +652,12 @@ it.effect(
       const keep = someKeep(t.keep);
 
       yield* keep.keep(ITEM);
-      yield* until(() => r2.asked.length >= 4);
-      const running = stateOf(keep);
+      yield* r2.requested(4);
+      const running = yield* stateOf(keep);
       const progress = t.notifier.notices[0]!;
       const cancel = noticeContentOf(progress.messages.at(-1)).actions![0]!;
       cancel.run();
-      yield* until(() => stateOf(keep) === "not kept");
-      yield* pause;
-      yield* pause;
+      yield* noticeShown(t, m.keep_notice_cancelled());
       r2.release();
       reopen();
       r2.holdFrom = Number.POSITIVE_INFINITY;
@@ -573,8 +667,7 @@ it.effect(
       };
       const asked = r2.asked.length;
 
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
+      yield* keepToEnd(t);
 
       expect({
         running,
@@ -655,11 +748,10 @@ it.effect.each<[KeepStop, Stand, AccountPlanState, () => string]>([
     t.account.plan = plan;
     const keep = someKeep(t.keep);
 
-    yield* keep.keep(ITEM);
-    yield* settled(keep);
+    yield* keepToEnd(t);
 
     expect({
-      status: keep.status(ITEM),
+      status: yield* keep.status(ITEM),
       notice: titles(t.notifier).at(-1),
       locates: t.account.locates.length,
       reads: r2.asked.length,
@@ -681,22 +773,23 @@ it.effect(
       const t = yield* keepWith();
       const keep = someKeep(t.keep);
 
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
-      for (let i = 0; i < 10; i++) yield* pause;
+      yield* keepToEnd(t);
       r2.offline = false;
-      for (let i = 0; i < 10; i++) yield* pause;
-      const stopped = keep.status(ITEM);
+      const stopped = yield* keep.status(ITEM);
       window.dispatchEvent(new Event("online"));
       yield* fireTriggers;
-      yield* until(
-        () => stateOf(keep) === "running" || stateOf(keep) === "done",
+      yield* statusWhen(
+        keep,
+        (status) =>
+          status.kept &&
+          (status.download?.state === "running" ||
+            status.download?.state === "done"),
       );
       yield* settled(keep);
 
       expect({
         stopped,
-        after: keep.status(ITEM),
+        after: yield* keep.status(ITEM),
         whole: yield* isWhole(t.store, FIRST),
       }).toEqual({
         stopped: {
@@ -722,10 +815,8 @@ it.effect(
         name: "A.pdf",
       });
       yield* t.store.write(old, 0, new Uint8Array(16));
-      const keep = someKeep(t.keep);
 
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
+      yield* keepToEnd(t);
       const found = yield* t.store.find(FIRST);
       const oldBytes = yield* t.store.read(old, 0, 16);
 
@@ -760,10 +851,9 @@ it.effect(
         Option.isSome(bytes),
       );
 
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
+      yield* keepToEnd(t);
       const stopped = {
-        status: keep.status(ITEM),
+        status: yield* keep.status(ITEM),
         notice: titles(t.notifier).at(-1),
         found: yield* Effect.map(t.store.find(FIRST), (found) =>
           Option.isSome(found),
@@ -774,7 +864,7 @@ it.effect(
       const asked = r2.asked.length;
       yield* PubSub.publish(t.events, { _tag: "changed" });
       yield* fireTriggers;
-      yield* until(() => stateOf(keep) === "done");
+      yield* statusWhen(keep, isDone(1));
       const found = yield* t.store.find(FIRST);
       const bytes = Option.isSome(found)
         ? yield* t.store.read(found.value.file, 0, found.value.file.size)
@@ -782,7 +872,7 @@ it.effect(
 
       expect({
         stopped,
-        after: keep.status(ITEM),
+        after: yield* keep.status(ITEM),
         md5: Option.map(found, ({ file }) => file.md5),
         bytes: Option.getOrNull(bytes),
         objects: [
@@ -825,11 +915,10 @@ it.effect(
       yield* t.store.write(file, 0, FILES[FIRST]!.bytes);
       const keep = someKeep(t.keep);
 
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
+      yield* keepToEnd(t);
 
       expect({
-        status: keep.status(ITEM),
+        status: yield* keep.status(ITEM),
         locates: t.account.locates.length,
         reads: r2.asked.length,
       }).toEqual({
@@ -853,15 +942,15 @@ it.effect(
       ]);
       const keep = someKeep(t.keep);
 
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
+      yield* keepToEnd(t);
 
-      expect({ status: keep.status(ITEM), locates: t.account.locates }).toEqual(
-        {
-          status: { kept: true, download: { state: "done", files: 1 } },
-          locates: [FIRST],
-        },
-      );
+      expect({
+        status: yield* keep.status(ITEM),
+        locates: t.account.locates,
+      }).toEqual({
+        status: { kept: true, download: { state: "done", files: 1 } },
+        locates: [FIRST],
+      });
     }),
 );
 
@@ -874,8 +963,7 @@ it.effect(
       t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER), pdf(THIRD)]);
       const keep = someKeep(t.keep);
 
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
+      yield* keepToEnd(t);
       const steps = t.notifier.notices[0]!.messages.map((message) => {
         const progress = noticeContentOf(message).progress;
         return typeof progress === "object"
@@ -886,7 +974,7 @@ it.effect(
       expect({
         falls: steps.filter((percent, i) => i > 0 && percent < steps[i - 1]!),
         hundreds: steps.filter((percent) => percent === 100).length,
-        status: keep.status(ITEM),
+        status: yield* keep.status(ITEM),
       }).toEqual({
         falls: [],
         hundreds: 2,
@@ -962,56 +1050,62 @@ it("titles the notice of each stop with its own message", () => {
   ]);
 });
 
-const rowsOf = (keep: KeepOnDeviceShape, itemKey = ITEM) => {
-  const menu = new Menu();
-  const ran: unknown[] = [];
-  addKeepItems(menu as never, itemKey, {
-    keep,
-    run: (effect) => ran.push(effect),
-    section: "open",
-  });
-  return menu.items.map((item) => ({
-    title: item.title,
-    checked: item.checked ?? false,
-  }));
+/** The rows of the menu of an item, as Keep answers its status. */
+const rowsOf = (keep: KeepOnDeviceShape, itemKey = ITEM) =>
+  Effect.map(keep.status(itemKey), (status) => keepEntries(status));
+
+const KEEP_ROW = {
+  title: m.keep_menu_keep(),
+  icon: "arrow-down-to-line",
+  checked: false,
+  action: "keep",
 };
+const KEPT_ROW = { ...KEEP_ROW, checked: true, action: "release" };
+const RETRY_ROW = {
+  title: m.keep_menu_retry(),
+  icon: "rotate-ccw",
+  checked: null,
+  action: "keep",
+};
+const stopRow = (percent: number) => ({
+  title: m.keep_menu_stop({ percent }),
+  icon: "circle-stop",
+  checked: null,
+  action: "release",
+});
 
 it.effect("gives the menu rows of each state of a kept item", () =>
   Effect.gen(function* () {
     const { r2, reopen } = serveR2();
     const t = yield* keepWith();
     const keep = someKeep(t.keep);
-    const unkept = rowsOf(keep);
+    const unkept = yield* rowsOf(keep);
     r2.holdFrom = 2;
     yield* keep.keep(ITEM);
-    yield* until(() => r2.asked.length >= 4);
-    const running = rowsOf(keep);
+    yield* r2.requested(4);
+    const running = yield* rowsOf(keep);
     r2.offline = true;
     r2.release();
-    yield* settled(keep);
-    const failed = rowsOf(keep);
+    yield* noticesShown(t, 2);
+    const failed = yield* rowsOf(keep);
     r2.offline = false;
     reopen();
     r2.holdFrom = Number.POSITIVE_INFINITY;
-    yield* keep.keep(ITEM);
-    yield* settled(keep);
-    const done = rowsOf(keep);
+    yield* keepToEnd(t);
+    const done = yield* rowsOf(keep);
 
     expect({
       unkept,
       running,
       failed,
       done,
-      group: rowsOf(keep, "PRNT2345g118"),
+      group: yield* rowsOf(keep, "PRNT2345g118"),
     }).toEqual({
-      unkept: [{ title: m.keep_menu_keep(), checked: false }],
-      running: [{ title: m.keep_menu_stop({ percent: 40 }), checked: false }],
-      failed: [
-        { title: m.keep_menu_keep(), checked: true },
-        { title: m.keep_menu_retry(), checked: false },
-      ],
-      done: [{ title: m.keep_menu_keep(), checked: true }],
-      group: [{ title: m.keep_menu_keep(), checked: false }],
+      unkept: [KEEP_ROW],
+      running: [stopRow(40)],
+      failed: [KEPT_ROW, RETRY_ROW],
+      done: [KEPT_ROW],
+      group: [KEEP_ROW],
     });
   }),
 );
@@ -1041,12 +1135,10 @@ it.effect(
         indexedKey: ITEM,
       });
       const fileMenu = new Menu();
-      keepFileMenu(t.keep, () => {})(
+      keepFileMenu(t.keep, { runSync: Effect.runSync, runAndForget: () => {} })(
         fileMenu as never,
         stubService<FileMenuContext>("FileMenuContext", { itemKey: ITEM }),
       );
-      yield* pause;
-      yield* pause;
 
       expect({
         keep: Option.isSome(t.keep),
@@ -1071,7 +1163,7 @@ it.effect(
       const t = yield* keepWith();
       const keep = someKeep(t.keep);
       yield* keep.keep(ITEM);
-      yield* until(() => r2.asked.length >= 3);
+      yield* r2.requested(3);
       const space = yield* Effect.map(AttachmentSpace, (found) =>
         Option.getOrThrow(found),
       ).pipe(
@@ -1091,7 +1183,7 @@ it.effect(
       expect({
         freed: cleared.freed,
         kept: cleared.usage.kept > 0,
-        state: stateOf(keep),
+        state: yield* stateOf(keep),
         whole: yield* isWhole(t.store, FIRST),
       }).toEqual({ freed: 0, kept: true, state: "done", whole: true });
     }),
@@ -1118,14 +1210,13 @@ it.effect(
       );
       const t = yield* keepWith({ folder });
       const keep = someKeep(t.keep);
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
+      yield* keepToEnd(t);
       const cleared = yield* t.store.evict(
         { kind: "clear" },
         { keptItems: [ITEM], open: [] },
       );
       expect({
-        state: stateOf(keep),
+        state: yield* stateOf(keep),
         freed: cleared.freed,
         whole: yield* isWhole(t.store, FIRST),
       }).toEqual({ state: "done", freed: 0, whole: true });
@@ -1169,6 +1260,8 @@ const controlWith = Effect.fnUntraced(function* (
   const extensions: ControlExtension[] = [];
   const tabs = new Set<SourceTab>();
   const added = { count: 0, removed: 0 };
+  /** Offered each time the layer removes its extension. */
+  const removals = yield* Queue.unbounded<void>();
   const attach = (tab: SourceTab, extension: ControlExtension) => {
     const context: SourceContext = {
       reader: stubService<SourceContext["reader"]>("PdfReader", {
@@ -1198,6 +1291,7 @@ const controlWith = Effect.fnUntraced(function* (
         added.removed++;
         extensions.splice(extensions.indexOf(extension), 1);
         for (const tab of tabs) detach(tab, extension);
+        Queue.offerUnsafe(removals, undefined);
       };
     },
   });
@@ -1274,7 +1368,7 @@ const controlWith = Effect.fnUntraced(function* (
       },
     };
   };
-  return { open, extensions, added };
+  return { open, extensions, added, removals };
 });
 
 /** What the control in `slot` shows, or null when it shows none. */
@@ -1294,19 +1388,35 @@ const controlOf = (slot: HTMLElement) => {
 const tap = (slot: HTMLElement) =>
   slot.querySelector<HTMLElement>("[role=button]")!.click();
 
+/**
+ * Waits until the control in `slot` shows `want`, after the case took the
+ * signal of the state that it renders from: the control renders on its own
+ * subscription to Keep and the replica, which gives no signal of a render.
+ */
+const shows = (slot: HTMLElement, want: unknown) =>
+  until(() => expect(controlOf(slot)).toEqual(want));
+
 /** Selects the row titled `title` in the file menu of the literature note. */
 const selectInMenu = Effect.fnUntraced(function* (
   keep: Option.Option<KeepOnDeviceShape>,
   title: string,
 ) {
   const menu = new Menu();
-  const ran: Effect.Effect<void>[] = [];
-  keepFileMenu(keep, (effect) => ran.push(effect))(
+  const ran: Effect.Effect<Exit.Exit<unknown, unknown>>[] = [];
+  keepFileMenu(keep, {
+    runSync: Effect.runSync,
+    runAndForget: (effect) => {
+      ran.push(Effect.exit(effect));
+    },
+  })(
     menu as never,
     stubService<FileMenuContext>("FileMenuContext", { itemKey: ITEM }),
   );
   menu.items.find((item) => item.title === title)?.click();
-  for (const effect of ran) yield* effect;
+  for (const effect of ran) {
+    const exit = yield* effect;
+    expect(Exit.isSuccess(exit)).toBe(true);
+  }
 });
 
 const NOT_KEPT = {
@@ -1331,10 +1441,6 @@ it.effect(
       const keep = someKeep(t.keep);
       const c = yield* controlWith(t);
       const tab = c.open(FIRST);
-      const seen = (want: unknown) =>
-        until(
-          () => JSON.stringify(controlOf(tab.slot)) === JSON.stringify(want),
-        );
       const RUNNING = {
         label: m.keep_menu_stop({ percent: 40 }),
         pressed: true,
@@ -1342,46 +1448,35 @@ it.effect(
         text: "40%",
       };
 
-      const unkept = yield* seen(NOT_KEPT);
-      const unkeptMenu = rowsOf(keep);
+      yield* shows(tab.slot, NOT_KEPT);
+      const unkeptMenu = yield* rowsOf(keep);
       r2.holdFrom = 2;
       tap(tab.slot);
-      yield* until(() => r2.asked.length >= 4);
-      const running = yield* seen(RUNNING);
-      const runningMenu = rowsOf(keep);
+      yield* r2.requested(4);
+      yield* shows(tab.slot, RUNNING);
+      const runningMenu = yield* rowsOf(keep);
       tap(tab.slot);
-      const stopped = yield* seen(NOT_KEPT);
-      const stoppedMenu = rowsOf(keep);
+      yield* noticeShown(t, m.keep_notice_cancelled());
+      yield* shows(tab.slot, NOT_KEPT);
+      const stoppedMenu = yield* rowsOf(keep);
       r2.holdFrom = Number.POSITIVE_INFINITY;
       r2.release();
       yield* selectInMenu(t.keep, m.keep_menu_keep());
       yield* settled(keep);
-      const keptFromMenu = yield* seen(KEPT);
+      yield* shows(tab.slot, KEPT);
       yield* selectInMenu(t.keep, m.keep_menu_keep());
-      const unkeptFromMenu = yield* seen(NOT_KEPT);
+      yield* shows(tab.slot, NOT_KEPT);
 
       expect({
-        unkept,
         unkeptMenu,
-        running,
         runningMenu,
-        stopped,
         stoppedMenu,
-        keptFromMenu,
-        unkeptFromMenu,
-        kept: keep.status(ITEM).kept,
+        kept: (yield* keep.status(ITEM)).kept,
         device: t.device.get(KEPT_ITEMS_KEY) ?? null,
       }).toEqual({
-        unkept: true,
-        unkeptMenu: [{ title: m.keep_menu_keep(), checked: false }],
-        running: true,
-        runningMenu: [
-          { title: m.keep_menu_stop({ percent: 40 }), checked: false },
-        ],
-        stopped: true,
-        stoppedMenu: [{ title: m.keep_menu_keep(), checked: false }],
-        keptFromMenu: true,
-        unkeptFromMenu: true,
+        unkeptMenu: [KEEP_ROW],
+        runningMenu: [stopRow(40)],
+        stoppedMenu: [KEEP_ROW],
         kept: false,
         device: null,
       });
@@ -1402,48 +1497,38 @@ it.effect(
             reason: { kind: "plan-required" },
           }),
       });
+      const stoppedLook = (reason: string) => ({
+        label: m.keep_control_stopped({ reason }),
+        pressed: true,
+        disabled: false,
+        text: "",
+      });
       const looks = [];
       for (const [t, reason] of [
         [signedOut, m.keep_stop_signed_out()],
         [ended, m.keep_stop_plan_required()],
       ] as const) {
+        const keep = someKeep(t.keep);
         const tab = (yield* controlWith(t)).open(FIRST);
-        yield* until(() => controlOf(tab.slot)?.label === m.keep_menu_keep());
+        yield* shows(tab.slot, NOT_KEPT);
         tap(tab.slot);
-        yield* until(
-          () =>
-            controlOf(tab.slot)?.label === m.keep_control_stopped({ reason }),
+        yield* statusWhen(
+          keep,
+          (status) => status.kept && status.download?.state === "failed",
         );
-        looks.push({
-          control: controlOf(tab.slot),
-          menu: rowsOf(someKeep(t.keep)),
-        });
+        yield* shows(tab.slot, stoppedLook(reason));
+        const menu = yield* rowsOf(keep);
+        looks.push({ control: controlOf(tab.slot), menu });
       }
 
-      const stoppedMenu = [
-        { title: m.keep_menu_keep(), checked: true },
-        { title: m.keep_menu_retry(), checked: false },
-      ];
       expect(looks).toEqual([
         {
-          control: {
-            label: m.keep_control_stopped({ reason: m.keep_stop_signed_out() }),
-            pressed: true,
-            disabled: false,
-            text: "",
-          },
-          menu: stoppedMenu,
+          control: stoppedLook(m.keep_stop_signed_out()),
+          menu: [KEPT_ROW, RETRY_ROW],
         },
         {
-          control: {
-            label: m.keep_control_stopped({
-              reason: m.keep_stop_plan_required(),
-            }),
-            pressed: true,
-            disabled: false,
-            text: "",
-          },
-          menu: stoppedMenu,
+          control: stoppedLook(m.keep_stop_plan_required()),
+          menu: [KEPT_ROW, RETRY_ROW],
         },
       ]);
     }),
@@ -1458,21 +1543,18 @@ it.effect(
       const c = yield* controlWith(t);
       const first = c.open(FIRST);
       const later = c.open(LATER);
-      yield* until(() => controlOf(later.slot)?.label === m.keep_menu_keep());
+      yield* shows(first.slot, NOT_KEPT);
+      yield* shows(later.slot, NOT_KEPT);
       tap(first.slot);
-      yield* settled(someKeep(t.keep));
-      const both = yield* until(
-        () =>
-          controlOf(first.slot)?.label === KEPT.label &&
-          controlOf(later.slot)?.label === KEPT.label,
-      );
+      yield* statusWhen(someKeep(t.keep), isDone(1));
+      yield* shows(first.slot, KEPT);
+      yield* shows(later.slot, KEPT);
 
       expect({
-        both,
         first: controlOf(first.slot),
         later: controlOf(later.slot),
         device: t.device.get(KEPT_ITEMS_KEY),
-      }).toEqual({ both: true, first: KEPT, later: KEPT, device: [ITEM] });
+      }).toEqual({ first: KEPT, later: KEPT, device: [ITEM] });
     }),
 );
 
@@ -1487,15 +1569,15 @@ it.effect(
       const other = c.open(FIRST, "other-plugin");
       const unowned = c.open(FIRST, null);
       const group = c.open(`${FIRST}g118`);
-      yield* until(() => controlOf(ours.slot) !== null);
-      yield* pause;
+      yield* shows(ours.slot, NOT_KEPT);
+      yield* shows(group.slot, NOT_KEPT);
 
       expect({
         ours: controlOf(ours.slot),
         other: other.slot.childElementCount,
         unowned: unowned.slot.childElementCount,
         group: controlOf(group.slot),
-        groupMenu: rowsOf(someKeep(t.keep), "PRNT2345g118"),
+        groupMenu: yield* rowsOf(someKeep(t.keep), "PRNT2345g118"),
         vault: c.extensions.map((extension) => [
           extension.id,
           "attach" in extension,
@@ -1505,7 +1587,7 @@ it.effect(
         other: 0,
         unowned: 0,
         group: NOT_KEPT,
-        groupMenu: [{ title: m.keep_menu_keep(), checked: false }],
+        groupMenu: [KEEP_ROW],
         vault: [["zotlit-keep-on-device", false]],
       });
     }),
@@ -1519,28 +1601,24 @@ it.effect(
       const t = yield* keepWith();
       const replica = { replicaFails: true };
       const tab = (yield* controlWith(t, replica)).open(FIRST);
-      yield* until(() => controlOf(tab.slot) !== null);
+      const UNNAMED = {
+        label: m.keep_control_unnamed(),
+        pressed: false,
+        disabled: true,
+        text: "",
+      };
+      yield* shows(tab.slot, UNNAMED);
       tap(tab.slot);
-      yield* pause;
-      yield* pause;
       const unnamed = controlOf(tab.slot);
-      const device = t.device.get(KEPT_ITEMS_KEY) ?? null;
       replica.replicaFails = false;
       yield* PubSub.publish(t.events, { _tag: "changed" });
-      const named = yield* until(
-        () => controlOf(tab.slot)?.label === m.keep_menu_keep(),
-      );
+      yield* shows(tab.slot, NOT_KEPT);
 
-      expect({ unnamed, device, named }).toEqual({
-        unnamed: {
-          label: m.keep_control_unnamed(),
-          pressed: false,
-          disabled: true,
-          text: "",
-        },
-        device: null,
-        named: true,
-      });
+      expect({
+        unnamed,
+        named: controlOf(tab.slot),
+        device: t.device.get(KEPT_ITEMS_KEY) ?? null,
+      }).toEqual({ unnamed: UNNAMED, named: NOT_KEPT, device: null });
     }),
 );
 
@@ -1550,7 +1628,7 @@ it.effect("adds its control in a build with no ZotLit Cloud", () =>
     const t = yield* keepWith({ cloud: false });
     const c = yield* controlWith(t);
     const tab = c.open(FIRST);
-    yield* until(() => controlOf(tab.slot) !== null);
+    yield* shows(tab.slot, NOT_KEPT);
 
     expect({ added: c.added.count, control: controlOf(tab.slot) }).toEqual({
       added: 1,
@@ -1566,21 +1644,27 @@ it.effect(
       serveR2();
       const t = yield* keepWith();
       const connection = yield* Queue.unbounded<"connected" | "absent">();
+      const watching = yield* Deferred.make<void>();
       const c = yield* controlWith(t, {
-        connection: Stream.fromQueue(connection),
+        connection: Stream.fromQueue(connection).pipe(
+          Stream.onStart(Deferred.succeed(watching, undefined)),
+        ),
       });
       const restored = c.open(FIRST);
-      yield* pause;
+      yield* Deferred.await(watching);
       const before = restored.slot.childElementCount;
       yield* Queue.offer(connection, "connected");
-      const shown = yield* until(() => controlOf(restored.slot) !== null);
+      yield* shows(restored.slot, NOT_KEPT);
       yield* Queue.offer(connection, "absent");
-      const gone = yield* until(() => restored.slot.childElementCount === 0);
+      yield* Queue.take(c.removals);
 
-      expect({ before, shown, gone, added: c.added }).toEqual({
+      expect({
+        before,
+        gone: restored.slot.childElementCount,
+        added: c.added,
+      }).toEqual({
         before: 0,
-        shown: true,
-        gone: true,
+        gone: 0,
         added: { count: 1, removed: 1 },
       });
     }),
@@ -1592,21 +1676,22 @@ it.effect(
     Effect.gen(function* () {
       serveR2();
       const t = yield* keepWith();
-      const keep = someKeep(t.keep);
       const scope = yield* Scope.make();
       const c = yield* controlWith(t, {}, scope);
       const closed = c.open(FIRST);
       const open = c.open(LATER);
-      yield* until(() => controlOf(open.slot) !== null);
+      // A control that stays: it shows when the others would have followed.
+      const witness = (yield* controlWith(t)).open(FIRST);
+      yield* shows(open.slot, NOT_KEPT);
+      yield* shows(witness.slot, NOT_KEPT);
       const closedRoot = closed.slot.firstElementChild!;
       closed.close();
       const afterClose = closed.slot.childElementCount;
       const openRoot = open.slot.firstElementChild!;
       yield* Scope.close(scope, Exit.void);
       const afterUnload = open.slot.childElementCount;
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
-      yield* pause;
+      yield* keepToEnd(t);
+      yield* shows(witness.slot, KEPT);
 
       expect({
         afterClose,
@@ -1655,8 +1740,7 @@ it.effect(
       const device = new Map<string, unknown>();
       const t = yield* keepWith({ device, sources: [otherSource(asked)] });
       const keep = someKeep(t.keep);
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
+      yield* keepToEnd(t);
       const fromCloud = [...t.account.locates];
       const fetched = r2.asked.length;
 
@@ -1665,12 +1749,7 @@ it.effect(
       t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER)]);
       yield* PubSub.publish(t.events, { _tag: "changed" });
       yield* fireTriggers;
-      yield* until(() => {
-        const status = keep.status(ITEM);
-        return status.kept && status.download?.state === "done"
-          ? status.download.files === 2
-          : false;
-      });
+      yield* statusWhen(keep, isDone(2));
       const first = yield* isWhole(t.store, FIRST);
       const later = yield* isWhole(t.store, LATER);
 
@@ -1755,12 +1834,6 @@ function wholeSource(
 
 const GROUP_ITEM = `${ITEM}g118`;
 
-const groupSettled = (keep: KeepOnDeviceShape) =>
-  until(() => {
-    const status = keep.status(GROUP_ITEM);
-    return status.kept && status.download?.state !== "running";
-  });
-
 /** A group item that holds FIRST, as the replica names it. */
 const withGroupItem = (t: { readonly library: KeepLibrary }) => {
   t.library.items.set(GROUP_ITEM, 8);
@@ -1778,14 +1851,13 @@ it.effect(
       const t = yield* keepWith({ sources: [wholeSource(downloads)] });
       withGroupItem(t);
       const keep = someKeep(t.keep);
-      yield* keep.keep(GROUP_ITEM);
-      yield* groupSettled(keep);
+      yield* keepToEnd(t, GROUP_ITEM);
       const found = yield* t.store.find(FIRST);
       const usage = yield* t.store.usage([
         ...Option.getOrThrow(wholeKeptItemsOf(t.device.get(KEPT_ITEMS_KEY))),
       ]);
       expect({
-        status: keep.status(GROUP_ITEM),
+        status: yield* keep.status(GROUP_ITEM),
         kept: t.device.get(KEPT_ITEMS_KEY),
         downloads,
         r2: r2.asked,
@@ -1819,10 +1891,9 @@ it.effect(
       });
       withGroupItem(t);
       const keep = someKeep(t.keep);
-      yield* keep.keep(GROUP_ITEM);
-      yield* groupSettled(keep);
+      yield* keepToEnd(t, GROUP_ITEM);
       expect({
-        status: keep.status(GROUP_ITEM),
+        status: yield* keep.status(GROUP_ITEM),
         kept: t.device.get(KEPT_ITEMS_KEY),
         downloads,
         outcome: noticeText(t.notifier.notices.at(-1)!.messages.at(-1)!),
@@ -1854,9 +1925,8 @@ it.effect(
         pdf(LATER, { groupID: 118, indexedKey: `${LATER}g118` }),
       ]);
       const keep = someKeep(t.keep);
-      yield* keep.keep(GROUP_ITEM);
-      yield* groupSettled(keep);
-      expect({ log, status: keep.status(GROUP_ITEM) }).toEqual({
+      yield* keepToEnd(t, GROUP_ITEM);
+      expect({ log, status: yield* keep.status(GROUP_ITEM) }).toEqual({
         log: [
           `locate ${FIRST}`,
           `download ${FIRST}`,
@@ -1883,21 +1953,24 @@ it.effect(
       const keep = someKeep(t.keep);
       const fillOnce = Effect.gen(function* () {
         const reads = t.library.fileReads;
+        const ran = yield* statusWhen(
+          keep,
+          (status) => status.kept && status.download?.state === "running",
+          GROUP_ITEM,
+        ).pipe(Effect.forkChild({ startImmediately: true }));
         yield* PubSub.publish(t.events, { _tag: "changed" });
         yield* fireTriggers;
-        const read = yield* until(() => t.library.fileReads > reads);
-        yield* groupSettled(keep);
-        return read;
+        yield* Fiber.join(ran);
+        yield* settled(keep, GROUP_ITEM);
+        return t.library.fileReads > reads;
       });
 
-      yield* keep.keep(GROUP_ITEM);
-      yield* groupSettled(keep);
+      yield* keepToEnd(t, GROUP_ITEM);
       const first = [...downloads];
       const filled = yield* fillOnce;
       const afterFill = [...downloads];
-      const menu = rowsOf(keep, GROUP_ITEM);
-      yield* keep.keep(GROUP_ITEM);
-      yield* groupSettled(keep);
+      const menu = yield* rowsOf(keep, GROUP_ITEM);
+      yield* keepToEnd(t, GROUP_ITEM);
       const afterRetry = [...downloads];
       const retryNotice = titles(t.notifier).at(-1);
       t.library.files.set(`${FIRST}g118`, { ...named, mtime: 2 });
@@ -1907,7 +1980,7 @@ it.effect(
         first,
         filled,
         afterFill,
-        status: keep.status(GROUP_ITEM),
+        status: yield* keep.status(GROUP_ITEM),
         menu,
         afterRetry,
         retryNotice,
@@ -1921,10 +1994,7 @@ it.effect(
           kept: true,
           download: { state: "failed", reason: "file-changed" },
         },
-        menu: [
-          { title: m.keep_menu_keep(), checked: true },
-          { title: m.keep_menu_retry(), checked: false },
-        ],
+        menu: [KEPT_ROW, RETRY_ROW],
         afterRetry: [FIRST],
         retryNotice: m.keep_stop_file_changed(),
         changed: true,
@@ -1945,11 +2015,10 @@ it.effect(
       });
       withGroupItem(t);
       const keep = someKeep(t.keep);
-      yield* keep.keep(GROUP_ITEM);
-      yield* groupSettled(keep);
+      yield* keepToEnd(t, GROUP_ITEM);
       expect({
         downloads,
-        status: keep.status(GROUP_ITEM),
+        status: yield* keep.status(GROUP_ITEM),
         notice: titles(t.notifier).at(-1),
       }).toEqual({
         downloads: [FIRST],
@@ -1983,10 +2052,9 @@ it.effect(
       });
       withGroupItem(t);
       const keep = someKeep(t.keep);
-      yield* keep.keep(GROUP_ITEM);
-      yield* groupSettled(keep);
+      yield* keepToEnd(t, GROUP_ITEM);
       expect({
-        status: keep.status(GROUP_ITEM),
+        status: yield* keep.status(GROUP_ITEM),
         notice: titles(t.notifier).at(-1),
       }).toEqual({
         status: {
@@ -2046,10 +2114,9 @@ it.effect(
               device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
             });
             const keep = someKeep(t.keep);
-            yield* keep.keep(ITEM);
-            yield* settled(keep);
+            yield* keepToEnd(t);
             return {
-              status: keep.status(ITEM),
+              status: yield* keep.status(ITEM),
               notice: titles(t.notifier).at(-1),
             };
           }),
@@ -2077,8 +2144,7 @@ it.effect(
         device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
       });
       const keep = someKeep(t.keep);
-      yield* keep.keep(ITEM);
-      yield* settled(keep);
+      yield* keepToEnd(t);
       const file = { md5: DAV_MD5, size: DAV_PDF.byteLength };
       const presence = yield* storedPresence(t.store, file, {
         attachmentKey: FIRST,
@@ -2087,7 +2153,7 @@ it.effect(
       });
       const stored = yield* t.store.read(file, 0, DAV_PDF.byteLength);
       expect({
-        status: keep.status(ITEM),
+        status: yield* keep.status(ITEM),
         presence,
         same: Option.map(stored, (read) =>
           Buffer.from(read).equals(Buffer.from(DAV_PDF)),

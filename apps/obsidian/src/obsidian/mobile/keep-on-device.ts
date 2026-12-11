@@ -6,6 +6,8 @@ import {
   FiberMap,
   Layer,
   Option,
+  Predicate,
+  Schema,
   Semaphore,
   Stream,
   SubscriptionRef,
@@ -19,6 +21,7 @@ import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
@@ -77,7 +80,7 @@ export type KeepStatus =
 
 export interface KeepOnDeviceShape {
   /** Read with no wait, so that a menu can build its rows. */
-  status(itemKey: string): KeepStatus;
+  status(itemKey: string): Effect.Effect<KeepStatus>;
   /** Adds the item to the kept set and downloads its PDFs with a notice. */
   keep(itemKey: string): Effect.Effect<void>;
   /** Removes the item from the kept set and stops its download. */
@@ -198,6 +201,19 @@ export function stopNotice(
   }
 }
 
+/** A download of a kept item stopped before its file was whole. */
+class KeepStopped extends Schema.TaggedError<
+  KeepStopped,
+  { readonly brand: unique symbol }
+>()("KeepStopped", {
+  reason: Schema.declare((input: unknown): input is KeepStop =>
+    Predicate.isString(input),
+  ),
+}) {}
+
+const stopWith = (reason: KeepStop) =>
+  Effect.fail(KeepStopped.make({ reason }));
+
 const storeStop = (failure: StoreFailed): KeepStop =>
   isOutOfSpace(failure) ? "device-full" : "store-failed";
 
@@ -282,60 +298,85 @@ export interface KeepMenu {
   readonly section: string;
 }
 
+/** A row of Keep on this device in the menu of an item. */
+export interface KeepEntry {
+  readonly title: string;
+  readonly icon: string;
+  /** The check of the row, or null for a row that shows none. */
+  readonly checked: boolean | null;
+  readonly action: "keep" | "release";
+}
+
+/** The rows of Keep on this device for an item with `status`. */
+export function keepEntries(status: KeepStatus): readonly KeepEntry[] {
+  const download = status.kept ? status.download : null;
+  if (download?.state === "running")
+    return [
+      {
+        title: m.keep_menu_stop({ percent: percentOf(download) }),
+        icon: "circle-stop",
+        checked: null,
+        action: "release",
+      },
+    ];
+  const keepRow: KeepEntry = {
+    title: m.keep_menu_keep(),
+    icon: "arrow-down-to-line",
+    checked: status.kept,
+    action: status.kept ? "release" : "keep",
+  };
+  if (download?.state !== "failed") return [keepRow];
+  return [
+    keepRow,
+    {
+      title: m.keep_menu_retry(),
+      icon: "rotate-ccw",
+      checked: null,
+      action: "keep",
+    },
+  ];
+}
+
 /**
  * The rows of Keep on this device for a top-level item of any library, in
  * `section`; the kept set names it by its Indexed Key.
  */
-export function addKeepItems(
+const addKeepItems = Effect.fnUntraced(function* (
   menu: Menu,
   itemKey: string,
   { keep, run, section }: KeepMenu,
-): void {
+) {
   const parsed = parseIndexedKey(itemKey);
   if (parsed === null) return;
   const key = formatIndexedKey(parsed.key, parsed.groupID);
-  const status = keep.status(key);
-  const download = status.kept ? status.download : null;
-  if (download?.state === "running") {
-    menu.addItem((item) =>
+  const status = yield* keep.status(key);
+  for (const entry of keepEntries(status))
+    menu.addItem((item) => {
       item
         .setSection(section)
-        .setTitle(m.keep_menu_stop({ percent: percentOf(download) }))
-        .setIcon("circle-stop")
-        .onClick(() => run(keep.release(key))),
-    );
-    return;
-  }
-  menu.addItem((item) =>
-    item
-      .setSection(section)
-      .setTitle(m.keep_menu_keep())
-      .setIcon("arrow-down-to-line")
-      .setChecked(status.kept)
-      .onClick(() => run(status.kept ? keep.release(key) : keep.keep(key))),
-  );
-  if (download?.state === "failed")
-    menu.addItem((item) =>
-      item
-        .setSection(section)
-        .setTitle(m.keep_menu_retry())
-        .setIcon("rotate-ccw")
-        .onClick(() => run(keep.keep(key))),
-    );
-}
+        .setTitle(entry.title)
+        .setIcon(entry.icon)
+        .onClick(() =>
+          run(entry.action === "keep" ? keep.keep(key) : keep.release(key)),
+        );
+      if (entry.checked !== null) item.setChecked(entry.checked);
+    });
+});
 
 /** The file-menu segment of a Literature Note: the rows of its item. */
 export function keepFileMenu(
   keep: Option.Option<KeepOnDeviceShape>,
-  run: (effect: Effect.Effect<void>) => void,
+  bridge: Pick<EffectBridge, "runSync" | "runAndForget">,
 ): FileMenuSegment {
   return (menu, { itemKey }) => {
     if (Option.isSome(keep) && itemKey !== null)
-      addKeepItems(menu, itemKey, {
-        keep: keep.value,
-        run,
-        section: MENU_SECTION.info,
-      });
+      bridge.runSync(
+        addKeepItems(menu, itemKey, {
+          keep: keep.value,
+          run: (effect) => bridge.runAndForget(effect),
+          section: MENU_SECTION.info,
+        }),
+      );
   };
 }
 
@@ -359,6 +400,20 @@ const fillTriggers = (reads: ZoteroReads["Service"], quiet: Duration.Input) =>
     { concurrency: "unbounded" },
   ).pipe(Stream.debounce(quiet));
 
+/** The downloads of the files of an item, by attachment key. */
+type Downloads = ReadonlyMap<string, FileDownload>;
+
+/** The kept set, and the downloads of each item that ran since the start. */
+interface KeepState {
+  readonly kept: ReadonlySet<string>;
+  readonly downloads: ReadonlyMap<string, Downloads>;
+}
+
+const summaryOf = (state: KeepState, itemKey: string) => {
+  const files = state.downloads.get(itemKey);
+  return files === undefined ? null : itemKeep(files.values());
+};
+
 export interface KeepOnDeviceOptions extends KeepOptions {
   /** How long the triggers of a fill settle before it starts. */
   readonly quiet: Duration.Input;
@@ -381,13 +436,22 @@ export const layerKeepOnDevice = (
       const workspace = yield* Workspace;
       const fibers = yield* FiberMap.make<string>();
       const oneFile = yield* Semaphore.make(1);
-      const downloads = new Map<string, Map<string, FileDownload>>();
-      const version = yield* SubscriptionRef.make(0);
-      const touched = SubscriptionRef.update(version, (n) => n + 1);
       const saved = yield* device
         .load(KEPT_ITEMS_KEY)
-        .pipe(Effect.orElseSucceed(() => null));
-      let kept: ReadonlySet<string> = keptItemsOf(saved);
+        .pipe(
+          Effect.catch((error) =>
+            Effect.as(
+              Effect.logWarning(
+                "Could not read the kept set; starting empty",
+              ).pipe(Effect.annotateLogs({ error })),
+              null,
+            ),
+          ),
+        );
+      const state = yield* SubscriptionRef.make<KeepState>({
+        kept: keptItemsOf(saved),
+        downloads: new Map(),
+      });
 
       const actions: StopActions = {
         signIn: () => {
@@ -399,18 +463,35 @@ export const layerKeepOnDevice = (
         },
       };
 
-      const save = (next: ReadonlySet<string>) =>
-        Effect.suspend(() => {
-          kept = next;
-          return device.save(
-            KEPT_ITEMS_KEY,
-            next.size === 0 ? null : [...next],
+      const save = (kept: ReadonlySet<string>) =>
+        device
+          .save(KEPT_ITEMS_KEY, kept.size === 0 ? null : [...kept])
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("The kept set was not saved").pipe(
+                Effect.annotateLogs({ error }),
+              ),
+            ),
           );
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("The kept set was not saved", error),
-          ),
-          Effect.andThen(touched),
+
+      /** Updates the downloads of an item, while it has any. */
+      const updateFiles = (
+        itemKey: string,
+        next: (files: Downloads) => Downloads,
+      ) =>
+        SubscriptionRef.update(state, (current) => {
+          const files = current.downloads.get(itemKey);
+          return files === undefined
+            ? current
+            : {
+                ...current,
+                downloads: new Map(current.downloads).set(itemKey, next(files)),
+              };
+        });
+
+      const summary = (itemKey: string) =>
+        Effect.map(SubscriptionRef.get(state), (current) =>
+          summaryOf(current, itemKey),
         );
 
       const pdfsOf = Effect.fnUntraced(function* (itemKey: string) {
@@ -442,7 +523,7 @@ export const layerKeepOnDevice = (
 
       const unlessNotTheFile = (
         attachment: AttachmentRef,
-        download: Effect.Effect<void, KeepStop>,
+        download: Effect.Effect<void, KeepStopped>,
       ) =>
         Effect.gen(function* () {
           const indexedKey = formatIndexedKey(
@@ -458,10 +539,10 @@ export const layerKeepOnDevice = (
             failed?.md5 === named.md5 &&
             failed.mtime === named.mtime
           )
-            return yield* Effect.fail<KeepStop>("file-changed");
+            return yield* stopWith("file-changed");
           yield* download.pipe(
-            Effect.tapError((stop) =>
-              stop === "file-changed" && named !== null
+            Effect.tapError(({ reason }) =>
+              reason === "file-changed" && named !== null
                 ? Effect.sync(() => notTheFile.set(indexedKey, named))
                 : Effect.void,
             ),
@@ -483,8 +564,8 @@ export const layerKeepOnDevice = (
           itemKey: string,
           report: (event: DownloadEvent) => Effect.Effect<void>,
         ): Effect.fn.Return<
-          { readonly download: Effect.Effect<void, KeepStop> } | null,
-          KeepStop | StoreFailed
+          { readonly download: Effect.Effect<void, KeepStopped> } | null,
+          KeepStopped | StoreFailed
         > {
           const attachmentKey = attachment.key;
           const stored = yield* store.find(attachmentKey);
@@ -507,18 +588,19 @@ export const layerKeepOnDevice = (
           const resolution = yield* fileSync.resolve(
             attachment.groupID === null ? "my-library" : "group",
           );
-          if (resolution.kind !== "source")
-            return yield* Effect.fail<KeepStop>("failed");
+          if (resolution.kind !== "source") return yield* stopWith("failed");
           const { source } = resolution;
           const need = yield* source.need;
           if (need !== null)
-            return yield* Effect.fail(keepStopOf(source.id, need));
+            return yield* stopWith(keepStopOf(source.id, need));
           const located = Effect.gen(function* () {
             const answer = yield* source
               .locate(attachment)
-              .pipe(Effect.mapError((): KeepStop => "failed"));
+              .pipe(
+                Effect.mapError(() => KeepStopped.make({ reason: "failed" })),
+              );
             if (answer.kind === "unavailable")
-              return yield* Effect.fail(keepStopOf(source.id, answer.reason));
+              return yield* stopWith(keepStopOf(source.id, answer.reason));
             const file = answer.source;
             if (
               Option.isSome(stored) &&
@@ -540,15 +622,15 @@ export const layerKeepOnDevice = (
                   (written) => report({ kind: "progress", bytes: written }),
                 ).pipe(
                   Effect.catchTag("SourceReadFailed", (error) =>
-                    Effect.fail(wholeStop(source.id, error.reason)),
+                    stopWith(wholeStop(source.id, error.reason)),
                   ),
                 );
                 if (rangesToKeep(whole, file.size).length > 0)
-                  return yield* Effect.fail<KeepStop>("store-failed");
+                  return yield* stopWith("store-failed");
                 yield* report({ kind: "finish" });
               }).pipe(
                 Effect.catchTag("StoreFailed", (failure) =>
-                  Effect.fail(storeStop(failure)),
+                  stopWith(storeStop(failure)),
                 ),
               );
               return { download };
@@ -558,10 +640,13 @@ export const layerKeepOnDevice = (
               report,
               options,
             ).pipe(
-              Effect.mapError((error): KeepStop =>
-                error._tag === "SourceReadFailed"
-                  ? READ_STOP[error.reason]
-                  : storeStop(error),
+              Effect.mapError((error) =>
+                KeepStopped.make({
+                  reason:
+                    error._tag === "SourceReadFailed"
+                      ? READ_STOP[error.reason]
+                      : storeStop(error),
+                }),
               ),
             );
             return { download };
@@ -572,25 +657,23 @@ export const layerKeepOnDevice = (
             (next) => next.download,
           ).pipe(
             Effect.catchTag("StoreFailed", (failure) =>
-              Effect.fail(storeStop(failure)),
+              stopWith(storeStop(failure)),
             ),
           );
           return { download: unlessNotTheFile(attachment, download) };
         },
         Effect.catchTag("StoreFailed", (failure) =>
-          Effect.fail(storeStop(failure)),
+          stopWith(storeStop(failure)),
         ),
       );
 
       const fillItem = (itemKey: string, notice: Effect.Effect<void>) =>
         Effect.gen(function* () {
-          const onChange = Effect.andThen(notice, touched);
           const pdfs = yield* pdfsOf(itemKey).pipe(
             Effect.catch((error) =>
               Effect.as(
-                Effect.logWarning(
-                  "The PDFs of a kept item were not read",
-                  error,
+                Effect.logWarning("The PDFs of a kept item were not read").pipe(
+                  Effect.annotateLogs({ error }),
                 ),
                 null,
               ),
@@ -601,21 +684,27 @@ export const layerKeepOnDevice = (
             reason: "failed",
             total: 0,
           };
-          const items = new Map<string, FileDownload>(
+          const files: Downloads = new Map(
             pdfs === null
               ? [["", unread]]
               : pdfs.map((key): [string, FileDownload] => [key, QUEUED]),
           );
-          downloads.set(itemKey, items);
-          yield* onChange;
+          yield* SubscriptionRef.update(state, (current) => ({
+            ...current,
+            downloads: new Map(current.downloads).set(itemKey, files),
+          }));
+          yield* notice;
           const reportOf = (key: string) => (event: DownloadEvent) =>
             Effect.andThen(
-              Effect.sync(() => {
-                items.set(key, stepDownload(items.get(key) ?? QUEUED, event));
-              }),
-              onChange,
+              updateFiles(itemKey, (current) =>
+                new Map(current).set(
+                  key,
+                  stepDownload(current.get(key) ?? QUEUED, event),
+                ),
+              ),
+              notice,
             );
-          const sized: [string, Effect.Effect<void, KeepStop>][] = [];
+          const sized: [string, Effect.Effect<void, KeepStopped>][] = [];
           const item = parseIndexedKey(itemKey);
           const groupID = item?.groupID ?? null;
           for (const key of pdfs ?? []) {
@@ -624,7 +713,7 @@ export const layerKeepOnDevice = (
               item?.key ?? itemKey,
               reportOf(key),
             ).pipe(
-              Effect.catch((reason) =>
+              Effect.catchTag("KeepStopped", ({ reason }) =>
                 Effect.as(reportOf(key)({ kind: "fail", reason }), null),
               ),
             );
@@ -634,111 +723,141 @@ export const layerKeepOnDevice = (
             yield* oneFile
               .withPermits(1)(download)
               .pipe(
-                Effect.catch((reason) =>
+                Effect.catchTag("KeepStopped", ({ reason }) =>
                   reportOf(key)({ kind: "fail", reason }),
                 ),
               );
         }).pipe(
           Effect.onInterrupt(() =>
-            Effect.sync(() => {
-              const items = downloads.get(itemKey);
-              for (const [key, download] of items ?? [])
-                items?.set(key, stepDownload(download, { kind: "cancel" }));
-            }),
+            updateFiles(
+              itemKey,
+              (files) =>
+                new Map(
+                  Array.from(files, ([key, download]) => [
+                    key,
+                    stepDownload(download, { kind: "cancel" }),
+                  ]),
+                ),
+            ),
           ),
           Effect.annotateLogs({ itemKey }),
         );
 
-      const summary = (itemKey: string) => {
-        const items = downloads.get(itemKey);
-        return items === undefined ? null : itemKeep(items.values());
-      };
-
       const withNotice = (itemKey: string) =>
         Effect.gen(function* () {
-          const progress = (): NoticeContent => {
-            const download = summary(itemKey);
-            return {
-              title: m.keep_notice_downloading(),
-              progress:
-                download?.state === "running" && download.total > 0
-                  ? { value: download.done, max: download.total }
-                  : download?.state === "done"
-                    ? { value: 1, max: 1 }
-                    : "indeterminate",
-              actions: [
-                {
-                  label: m.modal_cancel(),
-                  run: () => bridge.runAndForget(release(itemKey)),
-                },
-              ],
-            };
-          };
-          const notice = yield* notifier.show(progress(), { duration: 0 });
+          const progress = (download: ItemKeep | null): NoticeContent => ({
+            title: m.keep_notice_downloading(),
+            progress:
+              download?.state === "running" && download.total > 0
+                ? { value: download.done, max: download.total }
+                : download?.state === "done"
+                  ? { value: 1, max: 1 }
+                  : "indeterminate",
+            actions: [
+              {
+                label: m.modal_cancel(),
+                run: () => bridge.runAndForget(release(itemKey)),
+              },
+            ],
+          });
+          const started = yield* summary(itemKey);
+          const notice = yield* notifier.show(progress(started), {
+            duration: 0,
+          });
           yield* fillItem(
             itemKey,
-            Effect.suspend(() => notice.setMessage(progress())),
+            Effect.flatMap(summary(itemKey), (download) =>
+              notice.setMessage(progress(download)),
+            ),
           ).pipe(Effect.ensuring(notice.hide));
-          const download = summary(itemKey);
+          const download = yield* summary(itemKey);
           const outcome =
             download === null ? null : outcomeNotice(download, actions);
           if (outcome !== null) yield* notifier.show(outcome);
         });
 
       const keep = Effect.fn("KeepOnDevice.keep")(function* (itemKey: string) {
-        yield* save(new Set([...kept, itemKey]));
-        downloads.set(itemKey, new Map([["", QUEUED]]));
+        const kept = yield* SubscriptionRef.modify(state, (current) => {
+          const next = new Set(current.kept).add(itemKey);
+          return [
+            next,
+            {
+              kept: next,
+              downloads: new Map(current.downloads).set(
+                itemKey,
+                new Map([["", QUEUED]]),
+              ),
+            },
+          ];
+        });
+        yield* save(kept);
         yield* FiberMap.run(fibers, itemKey, withNotice(itemKey));
       });
 
       const release = Effect.fn("KeepOnDevice.release")(function* (
         itemKey: string,
       ) {
-        const running = summary(itemKey)?.state === "running";
-        const next = new Set(kept);
-        next.delete(itemKey);
-        yield* save(next);
+        const [kept, running] = yield* SubscriptionRef.modify(
+          state,
+          (current) => {
+            const next = new Set(current.kept);
+            next.delete(itemKey);
+            const download = summaryOf(current, itemKey);
+            return [
+              [next, download?.state === "running"] as const,
+              { ...current, kept: next },
+            ];
+          },
+        );
+        yield* save(kept);
         yield* FiberMap.remove(fibers, itemKey);
-        downloads.delete(itemKey);
+        yield* SubscriptionRef.update(state, (current) => {
+          const downloads = new Map(current.downloads);
+          downloads.delete(itemKey);
+          return { ...current, downloads };
+        });
         if (running) yield* notifier.show(m.keep_notice_cancelled());
       });
 
-      const fill = Effect.suspend(() =>
-        Effect.forEach(
+      const fill = Effect.gen(function* () {
+        const { kept } = yield* SubscriptionRef.get(state);
+        yield* Effect.forEach(
           [...kept],
           (itemKey) =>
             FiberMap.run(fibers, itemKey, fillItem(itemKey, Effect.void), {
               onlyIfMissing: true,
             }).pipe(Effect.flatMap((fiber) => Fiber.await(fiber))),
           { concurrency: 1, discard: true },
-        ),
-      ).pipe(Effect.withSpan("KeepOnDevice.fill"));
+        );
+      }).pipe(Effect.withSpan("KeepOnDevice.fill"));
 
       yield* Effect.forkScoped(
         Stream.runForEach(fillTriggers(reads, options.quiet), () => fill),
       );
 
       const shape: KeepOnDeviceShape = {
-        status: (itemKey) =>
-          kept.has(itemKey)
-            ? { kept: true, download: summary(itemKey) }
-            : { kept: false },
+        status: Effect.fn("KeepOnDevice.status")(function* (
+          itemKey: string,
+        ): Effect.fn.Return<KeepStatus> {
+          const current = yield* SubscriptionRef.get(state);
+          return current.kept.has(itemKey)
+            ? { kept: true, download: summaryOf(current, itemKey) }
+            : { kept: false };
+        }),
         keep,
         release,
         fill,
-        changes: SubscriptionRef.changes(version).pipe(Stream.as(undefined)),
+        changes: SubscriptionRef.changes(state).pipe(Stream.as(undefined)),
       };
 
       yield* workspace.onZotLitMenu(
         "zotlit:item-menu",
         (menu, { indexedKey }) =>
-          Effect.sync(() =>
-            addKeepItems(menu, indexedKey, {
-              keep: shape,
-              run: (effect) => bridge.runAndForget(effect),
-              section: MENU_SECTION.open,
-            }),
-          ),
+          addKeepItems(menu, indexedKey, {
+            keep: shape,
+            run: (effect) => bridge.runAndForget(effect),
+            section: MENU_SECTION.open,
+          }),
       );
 
       return KeepOnDevice.of(Option.some(shape));
