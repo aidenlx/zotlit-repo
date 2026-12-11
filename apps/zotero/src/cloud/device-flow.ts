@@ -92,9 +92,13 @@ function afterPoll(
     case "SlowDown":
       return { ...flow, intervalMs: flow.intervalMs + SLOW_DOWN_MS };
     case "Unanswered":
+      // Back off, and never below the interval that ZotLit Cloud gave.
       return {
         ...flow,
-        intervalMs: Math.min(flow.intervalMs * 2, MAX_UNANSWERED_INTERVAL_MS),
+        intervalMs: Math.max(
+          flow.intervalMs,
+          Math.min(flow.intervalMs * 2, MAX_UNANSWERED_INTERVAL_MS),
+        ),
       };
     case "Approved":
       return { _tag: "Minting" };

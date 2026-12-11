@@ -2491,7 +2491,8 @@
     },
     "prefs_cloud_stop_note": "The connection stays on your ZotLit account page. Remove it there. Until then, a phone that uses it keeps syncing files.",
     "cloud_credential_name": "Zotero on {host}",
-    "cloud_credential_name_fallback": "Zotero on this computer"
+    "cloud_credential_name_fallback": "Zotero on this computer",
+    "cloud_upload_address_refused": "ZotLit Cloud gave an upload address outside its storage, so Zotero sent no file. Sync again later."
   },
   "settings_profile_match_status": [
     {

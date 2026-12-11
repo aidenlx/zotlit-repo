@@ -17,7 +17,12 @@ export function launchExternalUrl(url: string): void {
     return;
   } catch (error) {
     if (!isMissingPrincipalFailure(error)) throw error;
-    logger.warn("retrying external launch with a system principal", { url });
+    // The query can hold a sign-in code, so the log names the scheme and host.
+    const { protocol, host } = URL.canParse(url) ? new URL(url) : {};
+    logger.warn("retrying external launch with a system principal", {
+      scheme: protocol,
+      host,
+    });
   }
 
   const { io, scriptSecurityManager } = Services;

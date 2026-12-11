@@ -65,6 +65,9 @@ export function decodeDeviceCode(
     answer.verification_uri_complete,
   );
   if (page === undefined) return failed("failed");
+  // RFC 8628 3.2: a missing interval is 5 s. An interval of 0 is taken as
+  // missing, so the add-on never polls without a pause.
+  const interval = answer.interval ?? 0;
   return {
     _tag: "Issued",
     code: {
@@ -72,7 +75,7 @@ export function decodeDeviceCode(
       userCode: answer.user_code,
       page,
       expiresInMs: answer.expires_in * 1000,
-      intervalMs: (answer.interval ?? DEFAULT_INTERVAL_S) * 1000,
+      intervalMs: (interval > 0 ? interval : DEFAULT_INTERVAL_S) * 1000,
     },
   };
 }

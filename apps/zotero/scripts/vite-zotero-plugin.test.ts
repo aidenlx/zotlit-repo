@@ -58,12 +58,18 @@ describe("the cloud code in main.js", () => {
       mainOf("production"),
     ]);
 
-    const cloudCode = ["zotlit-prefs-pane-load", "/webdav_credentials"];
+    const cloudCode = [
+      "zotlit-prefs-pane-load",
+      "/webdav_credentials",
+      "r2.cloudflarestorage.com",
+    ];
     expect(cloudCode.map((text) => none.includes(text))).toEqual([
+      false,
       false,
       false,
     ]);
     expect(cloudCode.map((text) => production.includes(text))).toEqual([
+      true,
       true,
       true,
     ]);

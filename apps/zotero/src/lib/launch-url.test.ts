@@ -1,3 +1,5 @@
+import type { LogRecord } from "@logtape/logtape";
+import { configure, reset } from "@logtape/logtape";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { launchExternalUrl } from "./launch-url.ts";
@@ -75,6 +77,33 @@ describe("launchExternalUrl", () => {
 
     expect(recorders.loaded).toEqual([
       { spec: LINK, principal: SYSTEM_PRINCIPAL },
+    ]);
+  });
+
+  it("logs only the scheme and host of the address when it repeats the launch", async () => {
+    const logs: LogRecord[] = [];
+    await configure({
+      reset: true,
+      sinks: { memory: (record) => logs.push(record) },
+      loggers: [
+        { category: "zotlit", lowestLevel: "trace", sinks: ["memory"] },
+        { category: ["logtape", "meta"], lowestLevel: "warning", sinks: [] },
+      ],
+    });
+    installGlobals(() => {
+      throw missingPrincipalFailure();
+    });
+
+    try {
+      launchExternalUrl(
+        "https://account-beta.zotlit.com/device?user_code=WDJB-MJHT",
+      );
+    } finally {
+      await reset();
+    }
+
+    expect(logs.map((record) => record.properties)).toEqual([
+      { scheme: "https:", host: "account-beta.zotlit.com" },
     ]);
   });
 

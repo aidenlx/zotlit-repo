@@ -11,6 +11,7 @@ import { registerNotify } from "./notify/index.ts";
 import { registerPrefPane } from "./prefs/index.ts";
 import type { DatabaseStatus } from "./status/index.ts";
 import { registerDatabaseStatus } from "./status/index.ts";
+import { registerDirectUpload } from "./storage/direct-upload.ts";
 
 export interface PluginData {
   id: string;
@@ -39,6 +40,7 @@ export class ZotLitZotero {
     // A build with no cloud line leaves the cloud code out of main.js.
     if (__CLOUD_LINE__ !== null) {
       stack.use(registerCloud(__CLOUD_LINE__, this.#data.version));
+      stack.use(registerDirectUpload(__CLOUD_LINE__));
     }
     stack.use(await registerMenus(this.#data.id));
     const notify = stack.use(await registerNotify());
