@@ -1,3 +1,4 @@
+import type { PluginManifest } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
@@ -7,6 +8,7 @@ import {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { DOCS_SITE_URL } from "@zotlit/plugin-kernel/constants.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { BelowFloorHost } from "./below-floor.ts";
 import {
@@ -149,7 +151,8 @@ it("asks an iPhone below the floor to update iOS", () => {
 
 it("asks for no update at the floor and copies the details for a help request", async () => {
   const open = vi.fn();
-  const writeText = vi.fn(() => Promise.resolve());
+  const written = Promise.resolve();
+  const writeText = vi.fn(() => written);
   vi.stubGlobal("open", open);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   const host = { ...HOST, userAgent: UA.emulator133 };
@@ -169,7 +172,8 @@ it("asks for no update at the floor and copies the details for a help request", 
   ]);
   const shown = Notice.instances.length;
   run(content, "Copy details");
-  await vi.waitFor(() => expect(Notice.instances.length).toBe(shown + 1));
+  await written;
+  expect(Notice.instances).toHaveLength(shown + 1);
   expect(writeText).toHaveBeenCalledWith(
     [
       "ZotLit Reader 1.0.0 could not start.",
@@ -209,16 +213,23 @@ it("tells how to check the iOS version when the device does not report it", () =
 it("shows the notice for the platform and user agent of the running app", async () => {
   setMockPlatform({ isDesktopApp: false, isMobile: true, isIosApp: true });
   vi.stubGlobal("navigator", { userAgent: UA.iphone175 });
-  const plugin = {
-    manifest: { name: "ZotLit", version: "2.3.0" },
-  } as ShellEntryPlugin;
+  const plugin = stubService<ShellEntryPlugin>("Plugin", {
+    manifest: stubService<PluginManifest>("PluginManifest", {
+      name: "ZotLit",
+      version: "2.3.0",
+    }),
+  });
   const shown = Notice.instances.length;
 
   await expect(belowFloorStart(FLOOR)(plugin)).resolves.toBeUndefined();
 
   const [notice] = Notice.instances.slice(shown);
   expect(notice?.message).toContain(
-    "This device has iOS 17.5. ZotLit needs iOS 18.6 or later.",
+    m.notice_below_floor_ios_found({
+      plugin: "ZotLit",
+      found: "17.5",
+      needed: FLOOR.ios,
+    }),
   );
   expect(notice?.buttons.map(({ text }) => text)).toEqual(["Open guide"]);
 });

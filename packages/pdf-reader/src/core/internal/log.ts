@@ -28,7 +28,7 @@ export const logTo =
         new Set([
           Logger.make(({ message, logLevel, fiber, date }) => {
             const level = LEVELS[logLevel];
-            const [text] = Arr.isArray(message) ? message : [message];
+            const [text] = Arr.ensure(message);
             if (!level || typeof text !== "string") return;
             const fields: Record<string, unknown> = {
               ...fiber.getRef(References.CurrentLogAnnotations),

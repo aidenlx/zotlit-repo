@@ -17,7 +17,6 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
-    // the item filters embed an Indexed Key list as a JSON array of strings
     jsonWireText([
       "src/obsidian/library/atoms.ts",
       "src/obsidian/library/card-model.ts",

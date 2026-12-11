@@ -32,7 +32,12 @@ const isPaper = ({ data }: { data: Record<string, unknown> }) =>
   !CHILD_TYPES.includes(String(data.itemType)) &&
   data.deleted === undefined;
 
-/** The collector workload at about 1,000 papers; ten of the 70 newest papers have 1,000 authors each. */
+const PAPER_COUNT = 1000;
+const HEAVY_PAPER_STRIDE = 7;
+const HEAVY_PAPER_OFFSET = 3;
+const HEAVY_PAPER_COUNT = 10;
+const AUTHORS_PER_HEAVY_PAPER = 1000;
+
 function heavyAuthors() {
   const profile = PROFILES.collector;
   const api = new FakeZoteroApi({
@@ -42,7 +47,7 @@ function heavyAuthors() {
   });
   generateAccount(
     api,
-    profile.account(1000 / profile.account(1).user.items),
+    profile.account(PAPER_COUNT / profile.account(1).user.items),
     1,
   );
   const items = [...api.user.items.values()];
@@ -52,11 +57,11 @@ function heavyAuthors() {
     .toSorted((a, b) =>
       String(b.data.dateAdded).localeCompare(String(a.data.dateAdded)),
     )
-    .filter((_, i) => i % 7 === 3)
-    .slice(0, 10);
+    .filter((_, i) => i % HEAVY_PAPER_STRIDE === HEAVY_PAPER_OFFSET)
+    .slice(0, HEAVY_PAPER_COUNT);
   for (const [i, paper] of papers.entries())
     (paper.data as { creators: unknown }).creators = Array.from(
-      { length: 1000 },
+      { length: AUTHORS_PER_HEAVY_PAPER },
       (_, n) => ({
         ...people[(n * 7 + i) % people.length]!,
         creatorType: "author",
@@ -69,12 +74,11 @@ function heavyAuthors() {
     api,
     key,
     fetch: fakeApiFetch(api),
-    papers: Math.min(count, 1000),
+    papers: Math.min(count, PAPER_COUNT),
     heavy: new Set(papers.map(({ data }) => String(data.key))),
   };
 }
 
-/** The request of the Library View's Recent rows, planned as the view plans it. */
 function recentRequest() {
   const node = DEFAULT_LIBRARY_VIEW_DOCUMENT.node;
   const query = libraryViewQuery(DEFAULT_LIBRARY_VIEW_DOCUMENT, {
@@ -137,6 +141,8 @@ describe("Recent of the Library View on an online library", () => {
     const heavy = rows.filter((row) => library.heavy.has(row.indexedKey));
     expect(heavy).toHaveLength(library.heavy.size);
     for (const row of heavy)
-      expect(row.values["creatorLine"]).toMatchObject({ count: 1000 });
+      expect(row.values["creatorLine"]).toMatchObject({
+        count: AUTHORS_PER_HEAVY_PAPER,
+      });
   }, 120_000);
 });

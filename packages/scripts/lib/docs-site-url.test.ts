@@ -17,6 +17,12 @@ describe("parseDocsSiteUrl", () => {
     );
   });
 
+  it("rejects a value that is not an absolute address", () => {
+    expect(() => parseDocsSiteUrl("beta.zotlit.com")).toThrow(
+      "DOCS_SITE_URL must be an absolute origin",
+    );
+  });
+
   it("rejects an address with a path", () => {
     expect(() => parseDocsSiteUrl("https://zotlit.com/docs")).toThrow(
       "DOCS_SITE_URL must be an origin with no path",

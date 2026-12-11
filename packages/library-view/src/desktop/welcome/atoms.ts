@@ -6,6 +6,7 @@ import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidi
 import { requireDialog } from "@zotlit/obsidian-desktop/require.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -129,29 +130,29 @@ export const setFolderCommand = viewRuntime.fn((path: string) =>
   ),
 );
 
-export const locateZoteroCommand = viewRuntime.fn(() =>
-  Effect.gen(function* () {
-    const pref = yield* ZoteroPref;
-    const current = yield* pref.current;
-    const dialogChoice = yield* Effect.tryPromise({
-      try: () =>
-        requireDialog().showOpenDialog({
-          title: m.settings_db_data_dir_dialog_title(),
-          defaultPath: current.dataDir,
-          properties: ["openDirectory"],
-        }),
-      catch: (cause) => DataDirDialogFailed.make({ cause }),
-    });
-    if (!dialogChoice.canceled && dialogChoice.filePaths.length > 0)
-      yield* pref.setDataDir(dialogChoice.filePaths[0]!);
-  }).pipe(
-    Effect.catchCauseIf(
-      (cause) => !Cause.hasInterruptsOnly(cause),
-      (error) =>
-        Effect.logError("Failed to open Zotero data directory dialog", {
-          error,
-        }),
-    ),
-    withLogCategory("views", "welcome"),
+export const locateZotero = Effect.gen(function* () {
+  const pref = yield* ZoteroPref;
+  const current = yield* pref.current;
+  const dialogChoice = yield* Effect.tryPromise({
+    try: () =>
+      requireDialog().showOpenDialog({
+        title: m.settings_db_data_dir_dialog_title(),
+        defaultPath: current.dataDir,
+        properties: ["openDirectory"],
+      }),
+    catch: (cause) => DataDirDialogFailed.make({ cause }),
+  });
+  if (!dialogChoice.canceled && dialogChoice.filePaths.length > 0)
+    yield* pref.setDataDir(dialogChoice.filePaths[0]!);
+}).pipe(
+  recover(
+    (error) =>
+      Effect.logError("Failed to open Zotero data directory dialog", {
+        error,
+      }),
+    Effect.void,
   ),
+  withLogCategory("views", "welcome"),
 );
+
+export const locateZoteroCommand = viewRuntime.fn(() => locateZotero);

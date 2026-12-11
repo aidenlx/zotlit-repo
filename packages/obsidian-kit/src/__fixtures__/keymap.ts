@@ -1,4 +1,4 @@
-import { Scope } from "obsidian";
+import { Platform, Scope } from "obsidian";
 import type { App, Keymap, Modifier } from "obsidian";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -34,8 +34,11 @@ function heldModifiers(
   event: KeyboardEvent,
 ): boolean {
   if (modifiers === null) return true;
+  const named: readonly string[] = modifiers.map((modifier) =>
+    modifier === "Mod" ? (Platform.isMacOS ? "Meta" : "Ctrl") : modifier,
+  );
   return Object.entries(MODIFIER_HELD).every(
-    ([name, held]) => modifiers.includes(name as Modifier) === held(event),
+    ([name, held]) => named.includes(name) === held(event),
   );
 }
 
