@@ -1768,6 +1768,8 @@
   "notice_below_floor_copy": "Copy details",
   "notice_below_floor_copied": "Details copied.",
   "notice_below_floor_copied_next": "Select Get help, then paste the details into your question.",
+  "notice_below_floor_copy_failed": "Could not copy the details.",
+  "notice_below_floor_copy_failed_next": "Take a screenshot of the details below, select Get help, then attach the screenshot to your question.",
   "notice_below_floor_get_help": "Get help",
   "notice_below_floor_open_play": "Open Google Play",
   "notice_below_floor_open_guide": "Open guide",

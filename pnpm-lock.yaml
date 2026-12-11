@@ -281,6 +281,9 @@ catalogs:
     liquidjs:
       specifier: ^10.27.2
       version: 10.29.0
+    miniflare:
+      specifier: 5.20261207.1
+      version: 5.20261207.1
     monkey-around:
       specifier: 3.0.0
       version: 3.0.0
@@ -1630,6 +1633,9 @@ importers:
       '@zotlit/db-testing':
         specifier: workspace:*
         version: link:../db-testing
+      miniflare:
+        specifier: 'catalog:'
+        version: 5.20261207.1(@types/node@26.1.2)
       oxlint:
         specifier: 'catalog:'
         version: 1.94.0(oxlint-tsgolint@7.0.2008)
