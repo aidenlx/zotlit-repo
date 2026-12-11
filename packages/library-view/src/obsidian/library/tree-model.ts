@@ -49,6 +49,7 @@ export interface TreeSession {
   readonly tagFilter: string;
   readonly revision: number;
   readonly enabled: boolean;
+  readonly listSettled: boolean;
 }
 export const patchTree =
   (patch: Partial<TreeSession>) =>
@@ -90,9 +91,11 @@ export function makeTreeModel() {
     tagFilter: "",
     revision: 0,
     enabled: false,
+    listSettled: false,
   });
   const revision = Atom.map(session, (s) => s.revision);
   const enabled = Atom.map(session, (s) => s.enabled);
+  const listSettled = Atom.map(session, (s) => s.listSettled);
   const all = Atom.map(session, (s) => s.all);
   const target = Atom.withLabel(
     Atom.make((get) => nodeKey(get(session).node)),
@@ -162,6 +165,7 @@ export function makeTreeModel() {
     get(resolvedLibraryScopeAtom);
     const noted = get(notedItemKeysAtom);
     if (!get(enabled)) return Effect.succeed(null);
+    if (!get(listSettled)) return Effect.never;
     const node = get.once(session).node;
     const scope = scopeForLibrary(get.once(libraryScopeStateAtom));
     const notes = {
@@ -170,6 +174,7 @@ export function makeTreeModel() {
     };
     const hasNote = nodeCount(node, ["has-note"], { scope, notes });
     return Effect.gen(function* () {
+      yield* get.resultOnce(loaded, { suspendOnWaiting: true });
       const query = yield* QueryService;
       const rowsOf = (facets: readonly ReadingStateFacet[]) => {
         const { request, count } = nodeCount(node, facets, { scope, notes });

@@ -18,6 +18,7 @@ import {
 } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
@@ -592,4 +593,89 @@ it.effect(
       );
       expect(onView).toBe(false);
     }),
+);
+
+const countsHost = Effect.fnUntraced(function* () {
+  const sent: QueryViewRequest[] = [];
+  const treeStarted = yield* Deferred.make<void>();
+  const treeRead = yield* Deferred.make<void>();
+  const host = yield* Effect.acquireDisposable(
+    Effect.promise(() =>
+      makeLibraryHost({
+        services: Layer.mergeAll(
+          Layer.mock(LibraryScope, {
+            changes: Stream.make({
+              current: scope,
+              all: scope,
+              invalid: false,
+              effective: { mode: "all" },
+              libraryRows: null,
+            }),
+            libraries: Effect.succeed(LIBRARIES),
+          }),
+          Layer.mock(QueryService, {
+            run: (request) =>
+              Effect.gen(function* () {
+                sent.push(request);
+                if (request.group === "collections[]") {
+                  yield* Deferred.succeed(treeStarted, undefined);
+                  yield* Deferred.await(treeRead);
+                }
+                return EMPTY;
+              }),
+          }),
+        ),
+      }),
+    ),
+  );
+  const model = makeTreeModel();
+  const release = host.registry.mount(model.state);
+  const releaseStats = host.registry.mount(model.stats);
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      releaseStats();
+      release();
+    }),
+  );
+  host.registry.update(model.session, patchTree({ node: { kind: "recent" } }));
+  host.registry.update(model.session, refreshTree);
+  yield* Deferred.await(treeStarted);
+  const counts = () =>
+    sent.filter(({ group, limit }) => group === undefined && limit === null);
+  const settle = Effect.repeat(
+    Effect.promise(() => yieldToMain()),
+    { times: 4 },
+  );
+  return {
+    host,
+    model,
+    counts,
+    settle,
+    endTree: Deferred.succeed(treeRead, undefined),
+  };
+});
+
+it.effect("counts the facets only after the tree has read its counts", () =>
+  Effect.gen(function* () {
+    const { host, model, counts, settle, endTree } = yield* countsHost();
+    host.registry.update(model.session, patchTree({ listSettled: true }));
+    yield* settle;
+    expect(counts()).toEqual([]);
+    yield* endTree;
+    yield* waitForRead(host.registry, model.stats);
+    expect(counts()).toHaveLength(4);
+  }),
+);
+
+it.effect("counts the facets only after the list has settled", () =>
+  Effect.gen(function* () {
+    const { host, model, counts, settle, endTree } = yield* countsHost();
+    yield* endTree;
+    yield* waitForRead(host.registry, model.loaded);
+    yield* settle;
+    expect(counts()).toEqual([]);
+    host.registry.update(model.session, patchTree({ listSettled: true }));
+    yield* waitForRead(host.registry, model.stats);
+    expect(counts()).toHaveLength(4);
+  }),
 );

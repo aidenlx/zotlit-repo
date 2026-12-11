@@ -695,6 +695,7 @@ export class LibraryView extends ItemView {
     this.tree.showTags(doc.tags);
     this.tree.refresh();
     await this.search.open(doc.search);
+    void this.query.settled.then(() => this.tree.showListSettled());
   }
 
   #saveDocument(
