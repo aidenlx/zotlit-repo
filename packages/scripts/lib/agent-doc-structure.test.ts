@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkAdrNames,
   checkClaudeImports,
+  checkFeatureRecipes,
   checkGlossaryMap,
   checkNoSubmodules,
 } from "./agent-doc-structure.ts";
@@ -121,6 +122,58 @@ describe("checkNoSubmodules", () => {
     ).toEqual([
       ".gitmodules: the repository has no submodules (ADR 0082). Vendor upstream files with packages/scripts/scripts/vendor-upstream.ts.",
       "packages/pdfjs-dist is a submodule (ADR 0082): vendor its files with packages/scripts/scripts/vendor-upstream.ts instead.",
+    ]);
+  });
+});
+
+describe("checkFeatureRecipes", () => {
+  const dir = ".agents/skills/verify-zotlit-plugin/features";
+  const recipe = [
+    "# Insert a citation",
+    "",
+    "The user inserts a citation.",
+    "",
+    "## Sub-features",
+    "",
+    "```sh",
+    "## not a heading",
+    "```",
+    "",
+    "## How to get to it (user POV)",
+    "## Driving it with mise run walk",
+    "## Gotchas",
+  ].join("\n");
+
+  it("passes recipes that the index lists, each with the four sections in order", () => {
+    expect(
+      checkFeatureRecipes(
+        [`${dir}/README.md`, `${dir}/insert-citation.md`],
+        read({
+          [`${dir}/README.md`]:
+            "- [Insert a citation](./insert-citation.md) covers it.",
+          [`${dir}/insert-citation.md`]: recipe,
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reports a recipe that the index leaves out, a missing opening paragraph and sections out of order", () => {
+    expect(
+      checkFeatureRecipes(
+        [`${dir}/README.md`, `${dir}/search.md`],
+        read({
+          [`${dir}/README.md`]: "- nothing yet",
+          [`${dir}/search.md`]: [
+            "# Search",
+            "## Gotchas",
+            "## Sub-features",
+          ].join("\n"),
+        }),
+      ),
+    ).toEqual([
+      `${dir}/search.md is a feature recipe that ${dir}/README.md does not list: add a line that links it under "Features" in ${dir}/README.md.`,
+      `${dir}/search.md: start the recipe with an H1 title and then one paragraph that says what the user does.`,
+      `${dir}/search.md: give the recipe the H2 sections "Sub-features", "How to get to it (user POV)", "Driving it with mise run walk", "Gotchas", in this order and no others; it has "Gotchas", "Sub-features".`,
     ]);
   });
 });

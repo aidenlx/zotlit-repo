@@ -16,6 +16,7 @@ import {
 import {
   checkAdrNames,
   checkClaudeImports,
+  checkFeatureRecipes,
   checkGlossaryMap,
   checkNoSubmodules,
 } from "#agent-doc-structure";
@@ -144,6 +145,7 @@ for (const key of DOC_REFERENCE_BASELINE) {
 failures.push(
   ...checkClaudeImports(tracked, readText),
   ...checkGlossaryMap(readText("GLOSSARY-MAP.md"), tracked),
+  ...checkFeatureRecipes(tracked, readText),
   ...checkAdrNames(tracked),
   ...checkNoSubmodules(index),
 );
