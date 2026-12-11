@@ -1341,6 +1341,139 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+const minutesActive = (
+  count: number,
+  each?: (minute: number) => Effect.Effect<void>,
+) =>
+  Effect.gen(function* () {
+    for (let minute = 0; minute < count; minute++) {
+      if (each) yield* each(minute);
+      yield* TestClock.adjust("1 minute");
+      yield* settle;
+    }
+  });
+
+const offline = Effect.fail(DbUnavailable.make({ message: "offline" }));
+
+for (const [hours, base, counts] of [
+  [2, 25, { noStream: 6, refused: 8, changes: 17 }],
+  [6, 73, { noStream: 14, refused: 16, changes: 45 }],
+] as const) {
+  it.effect(
+    `starts no more syncs than the base (${base}) in ${hours} hours with no stream when each sync fails`,
+    () =>
+      Effect.gen(function* () {
+        const built = yield* setup({ source: "web-api", key: KEY });
+        built.behaviour.refresh = offline;
+        yield* serviceOf(built);
+        yield* minutesActive(hours * 60);
+        const syncs = refreshesOf(built.workers[0]!);
+        expect(syncs).toBeLessThanOrEqual(base);
+        expect(syncs).toBe(counts.noStream);
+      }).pipe(Effect.scoped),
+    120_000,
+  );
+
+  it.effect(
+    `starts no more syncs than the base (${base}) in ${hours} hours when the stream refuses the key and each sync fails`,
+    () =>
+      Effect.gen(function* () {
+        const server = yield* memoryStreamServer;
+        const built = yield* setup({
+          source: "web-api",
+          key: KEY,
+          urlOverride: false,
+          webSocket: server.open,
+        });
+        built.behaviour.refresh = offline;
+        yield* Effect.forever(
+          Effect.gen(function* () {
+            const socket = yield* server.nextSocket;
+            yield* Effect.gen(function* () {
+              socket.receive(streamFrame("connected", { retry: 10_000 }));
+              yield* socket.nextSent;
+              socket.close(4403);
+            }).pipe(Effect.forkScoped({ startImmediately: true }));
+          }),
+        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* serviceOf(built);
+        yield* minutesActive(hours * 60);
+        const syncs = refreshesOf(built.workers[0]!);
+        expect(syncs).toBeLessThanOrEqual(base);
+        expect(syncs).toBe(counts.refused);
+      }).pipe(Effect.scoped),
+    120_000,
+  );
+
+  it.effect(
+    `starts no more syncs than the base (${base}) in ${hours} hours with the stream subscribed, a change each 10 minutes and each sync failing`,
+    () =>
+      Effect.gen(function* () {
+        const server = yield* memoryStreamServer;
+        const built = yield* setup({
+          source: "web-api",
+          key: KEY,
+          urlOverride: false,
+          webSocket: server.open,
+        });
+        built.behaviour.refresh = offline;
+        yield* serviceOf(built);
+        const socket = yield* server.nextSocket;
+        yield* subscribeStream(socket, KEY);
+        let version = 100;
+        yield* minutesActive(hours * 60, (minute) =>
+          Effect.sync(() => {
+            if (minute % 10 === 5)
+              socket.receive(
+                streamFrame("topicUpdated", {
+                  topic: "/users/42",
+                  version: version++,
+                }),
+              );
+          }),
+        );
+        const syncs = refreshesOf(built.workers[0]!);
+        expect(syncs).toBeLessThanOrEqual(base);
+        expect(syncs).toBe(counts.changes);
+      }).pipe(Effect.scoped),
+    120_000,
+  );
+}
+
+it.effect(
+  "starts fewer syncs and connections than the base (25) in 2 hours when the network closes the stream 60 seconds after each subscription",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* memoryStreamServer;
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        urlOverride: false,
+        webSocket: server.open,
+      });
+      yield* Effect.forever(
+        Effect.gen(function* () {
+          const socket = yield* server.nextSocket;
+          yield* Effect.gen(function* () {
+            yield* subscribeStream(socket, KEY);
+            yield* Effect.sleep("60 seconds");
+            socket.close(1006);
+          }).pipe(Effect.forkScoped({ startImmediately: true }));
+        }),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* serviceOf(built);
+      for (let step = 0; step < 720; step++) {
+        yield* TestClock.adjust("10 seconds");
+        yield* settle;
+      }
+      expect({
+        syncs: refreshesOf(built.workers[0]!),
+        connections: server.sockets.length,
+      }).toEqual({ syncs: 16, connections: 16 });
+    }).pipe(Effect.scoped),
+  120_000,
+);
+
 it.effect(
   "follows the focus of the app through one subscription for the whole session",
   () =>

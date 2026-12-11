@@ -1,5 +1,5 @@
 import type { Redacted } from "effect";
-import { Duration, Effect, Equal, Queue, Stream } from "effect";
+import { Clock, Duration, Effect, Equal, Queue, Stream } from "effect";
 import type { Socket } from "effect/socket";
 
 import type {
@@ -71,6 +71,7 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
       let retryMs = Duration.toMillis(FIRST_RETRY);
       let failures = 0;
       let subscribed = false;
+      let subscribedAt = 0;
       const handle = (event: StreamEvent, send: StreamConnection["send"]) =>
         Effect.gen(function* () {
           switch (event.event) {
@@ -83,12 +84,12 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
             case "subscriptionsCreated":
               if (event.subscriptions.length === 0) return;
               subscribed = true;
+              subscribedAt = yield* Clock.currentTimeMillis;
               yield* emit("subscribed");
               yield* Effect.logInfo(
                 "The Zotero stream reports the changes of the libraries",
               );
               if (failures > 0) yield* emit("changed");
-              failures = 0;
               return;
             default: {
               const committed = yield* ports.committed;
@@ -116,7 +117,12 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
       for (;;) {
         const error = yield* connection;
         const reason = error._tag === "StreamClosed" ? error.reason : "dropped";
-        if (subscribed) yield* emit("unsubscribed");
+        const closedAt = yield* Clock.currentTimeMillis;
+        if (subscribed) {
+          yield* emit("unsubscribed");
+          if (closedAt - subscribedAt >= Duration.toMillis(LONGEST_RETRY))
+            failures = 0;
+        }
         subscribed = false;
         failures++;
         yield* Effect.logInfo("The Zotero stream closed").pipe(

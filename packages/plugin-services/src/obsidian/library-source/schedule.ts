@@ -1,13 +1,7 @@
-import {
-  Duration,
-  Effect,
-  Exit,
-  Option,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Duration, Effect, Exit, Stream, SubscriptionRef } from "effect";
 
 export const RECOVERY_DELAY = Duration.minutes(5);
+export const LONGEST_RECOVERY_DELAY = Duration.minutes(60);
 export const NO_STREAM_INTERVAL = Duration.minutes(60);
 
 export type StreamSignal = "subscribed" | "unsubscribed" | "changed";
@@ -22,7 +16,14 @@ interface Plan {
   readonly due: boolean;
   readonly active: boolean;
   readonly subscribed: boolean;
+  readonly failures: number;
 }
+
+const recoveryDelay = (failures: number) =>
+  Math.min(
+    Duration.toMillis(RECOVERY_DELAY) * 2 ** (failures - 1),
+    Duration.toMillis(LONGEST_RECOVERY_DELAY),
+  );
 
 export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
   function* <E, R, RS>(
@@ -33,6 +34,7 @@ export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
       due: false,
       active: false,
       subscribed: false,
+      failures: 0,
     });
     const change = (patch: Partial<Plan>) =>
       SubscriptionRef.update(plan, (before) => ({ ...before, ...patch }));
@@ -63,20 +65,29 @@ export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
         ),
       ),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* Stream.runForEach(Stream.drop(synced, 1), () =>
+      change({ failures: 0 }),
+    ).pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* Effect.forever(
+      Effect.gen(function* () {
+        yield* until((now) => now.failures > 0);
+        const { failures } = yield* SubscriptionRef.get(plan);
+        const fired = yield* until((now) => now.failures === 0).pipe(
+          Effect.as(false),
+          Effect.timeoutOrElse({
+            duration: recoveryDelay(failures),
+            orElse: () => Effect.as(change({ due: true }), true),
+          }),
+        );
+        if (fired) yield* until((now) => now.failures !== failures);
+      }),
+    ).pipe(Effect.forkScoped({ startImmediately: true }));
     const run = Effect.gen(function* () {
       const exit = yield* Effect.exit(sync);
-      if (Exit.isSuccess(exit)) return;
-      const head = yield* Stream.runHead(synced);
-      const seen = Option.getOrElse(head, () => 0);
-      yield* Stream.runHead(
-        Stream.filter(synced, (count) => count > seen),
-      ).pipe(
-        Effect.timeoutOrElse({
-          duration: RECOVERY_DELAY,
-          orElse: () => change({ due: true }),
-        }),
-        Effect.forkScoped({ startImmediately: true }),
-      );
+      yield* SubscriptionRef.update(plan, (before) => ({
+        ...before,
+        failures: Exit.isSuccess(exit) ? 0 : before.failures + 1,
+      }));
     });
     yield* run;
     for (;;) {

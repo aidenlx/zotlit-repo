@@ -41,6 +41,9 @@ const setup = Effect.fn("setup")(function* (options: {
       settled,
       Effect.map(Queue.size(started), (size) => expect(size).toBe(0)),
     ),
+    hold: Effect.sync(() => {
+      gate = Deferred.makeUnsafe<void>();
+    }),
     release: Effect.suspend(() => {
       const held = gate;
       gate = null;
@@ -48,6 +51,9 @@ const setup = Effect.fn("setup")(function* (options: {
     }),
     succeed: Effect.sync(() => {
       fails = false;
+    }),
+    fail: Effect.sync(() => {
+      fails = true;
     }),
   };
 });
@@ -174,4 +180,83 @@ it.effect(
       yield* TestClock.adjust("1 hour");
       yield* schedule.quiet;
     }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "makes one more sync after a later sync for the changes that arrive during it",
+  () =>
+    Effect.gen(function* () {
+      const schedule = yield* setup({ active: true });
+      yield* schedule.started;
+      yield* schedule.signal("subscribed");
+      yield* schedule.hold;
+      yield* schedule.signal("changed");
+      yield* schedule.started;
+      yield* schedule.signal("changed");
+      yield* schedule.signal("changed");
+      yield* schedule.quiet;
+      yield* schedule.release;
+      yield* schedule.started;
+      yield* schedule.quiet;
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "waits 5, 10, 20, 40, 60 and 60 minutes before the recovery syncs while each sync fails",
+  () =>
+    Effect.gen(function* () {
+      const schedule = yield* setup({ active: true, fails: true });
+      yield* schedule.started;
+      yield* schedule.signal("subscribed");
+      for (const minutes of [5, 10, 20, 40, 60, 60]) {
+        yield* sleepArmed(`${minutes} minutes`);
+        yield* TestClock.adjust(`${minutes - 1} minutes`);
+        yield* schedule.quiet;
+        yield* TestClock.adjust("1 minute");
+        yield* schedule.started;
+      }
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "starts no second recovery for a sync that fails while a recovery waits",
+  () =>
+    Effect.gen(function* () {
+      const schedule = yield* setup({ active: true, fails: true });
+      yield* schedule.started;
+      yield* schedule.signal("subscribed");
+      yield* sleepArmed("5 minutes");
+      yield* TestClock.adjust("2 minutes");
+      yield* schedule.signal("changed");
+      yield* schedule.started;
+      yield* TestClock.adjust("3 minutes");
+      yield* schedule.started;
+      yield* sleepArmed("20 minutes");
+      yield* TestClock.adjust("19 minutes");
+      yield* schedule.quiet;
+      yield* TestClock.adjust("1 minute");
+      yield* schedule.started;
+    }).pipe(Effect.scoped),
+);
+
+it.effect("waits 5 minutes again for the recovery after a good sync", () =>
+  Effect.gen(function* () {
+    const schedule = yield* setup({ active: true, fails: true });
+    yield* schedule.started;
+    yield* schedule.signal("subscribed");
+    yield* sleepArmed("5 minutes");
+    yield* TestClock.adjust("5 minutes");
+    yield* schedule.started;
+    yield* schedule.succeed;
+    yield* schedule.signal("changed");
+    yield* schedule.started;
+    yield* TestClock.adjust("1 hour");
+    yield* schedule.quiet;
+    yield* schedule.fail;
+    yield* schedule.signal("changed");
+    yield* schedule.started;
+    yield* sleepArmed("5 minutes");
+    yield* TestClock.adjust("5 minutes");
+    yield* schedule.started;
+  }).pipe(Effect.scoped),
 );
