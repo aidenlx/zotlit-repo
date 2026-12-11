@@ -13,7 +13,7 @@ import {
   openWelcomeView,
   registerWelcomeView,
 } from "./library/welcome-register.ts";
-import { locateZoteroCommand } from "./welcome/atoms.ts";
+import { locateZotero } from "./welcome/atoms.ts";
 import { WelcomeBanner } from "./welcome/banner.tsx";
 import { resourcesGroup } from "./welcome/settings-resources.ts";
 import { createSetupActions } from "./welcome/setup-actions.ts";
@@ -50,8 +50,9 @@ export const libraryView = extendFeature(obsidianLibraryView, {
             ),
             recovery: {
               kind: "locate-zotero",
-              locate: (registry) =>
-                registry.set(locateZoteroCommand, undefined),
+              locate: locateZotero.pipe(
+                Effect.withSpan("LibraryViewHost.locate"),
+              ),
             },
           }),
         ),

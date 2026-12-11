@@ -2,7 +2,10 @@ import type { Effect, Option, Stream } from "effect";
 import { Context } from "effect";
 import type { Component } from "obsidian";
 
-import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type {
+  ViewRegistryHandle,
+  ViewServices,
+} from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 
 export interface LibraryWelcomeHost {
@@ -24,11 +27,10 @@ export interface LibraryWelcome extends Component {
 
 export type OpenLibraryWelcome = (host: LibraryWelcomeHost) => LibraryWelcome;
 
-/** What the view offers while the library is unavailable. */
 export type LibraryRecovery =
   | {
       readonly kind: "locate-zotero";
-      readonly locate: (registry: ViewRegistryHandle) => void;
+      readonly locate: Effect.Effect<void, never, ViewServices>;
     }
   | {
       readonly kind: "online-library";

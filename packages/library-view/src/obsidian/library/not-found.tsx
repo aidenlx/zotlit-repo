@@ -12,6 +12,7 @@ import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { PaneState } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { held, ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
@@ -27,6 +28,7 @@ export interface ZoteroSetupActions {
 
 export interface ZoteroNotFoundDeps {
   registry: ViewRegistryHandle;
+  run: ViewRun;
   setupActions: ZoteroSetupActions;
 }
 
@@ -56,7 +58,7 @@ export class ZoteroNotFound extends Component {
   }
 
   override onload(): void {
-    const { registry, setupActions } = this.#deps;
+    const { registry, run, setupActions } = this.#deps;
     const { shell, tree, list, note } = this.#slots;
     this.#note = this.#mount(note, null);
     const update = (reads: ZoteroReadsState) => {
@@ -65,7 +67,7 @@ export class ZoteroNotFound extends Component {
       shell.toggleAttribute("data-zotero-missing", missing);
       this.#note?.render(
         refreshFailed({ reads }) ? (
-          <RefreshFailedNote registry={registry} actions={setupActions} />
+          <RefreshFailedNote run={run} actions={setupActions} />
         ) : null,
       );
       if (was && !missing) this.#found();
@@ -76,7 +78,7 @@ export class ZoteroNotFound extends Component {
     this.#mount(tree, <TreeNotFound recovery={setupActions.recovery} />);
     this.#mount(
       list,
-      <ListNotFound registry={registry} actions={setupActions} />,
+      <ListNotFound registry={registry} run={run} actions={setupActions} />,
     );
   }
 
@@ -112,11 +114,11 @@ function TreeNotFound({ recovery }: { recovery: LibraryRecovery }) {
 }
 
 interface RecoveryProps {
-  registry: ViewRegistryHandle;
+  run: ViewRun;
   actions: ZoteroSetupActions;
 }
 
-function RefreshFailedNote({ registry, actions }: RecoveryProps) {
+function RefreshFailedNote({ run, actions }: RecoveryProps) {
   const { recovery, openSettings } = actions;
   return (
     <Notice
@@ -131,10 +133,7 @@ function RefreshFailedNote({ registry, actions }: RecoveryProps) {
           {m.library_view_refresh_failed()}
         </span>
         {recovery.kind === "locate-zotero" ? (
-          <Button
-            icon="folder-search"
-            onClick={() => recovery.locate(registry)}
-          >
+          <Button icon="folder-search" onClick={() => run(recovery.locate)}>
             {m.library_view_locate()}
           </Button>
         ) : (
@@ -147,7 +146,11 @@ function RefreshFailedNote({ registry, actions }: RecoveryProps) {
   );
 }
 
-function ListNotFound({ registry, actions }: RecoveryProps) {
+function ListNotFound({
+  registry,
+  run,
+  actions,
+}: RecoveryProps & { registry: ViewRegistryHandle }) {
   const { recovery, openSettings } = actions;
   const settings = (variant?: "cta") => (
     <Button variant={variant} icon="settings" onClick={openSettings}>
@@ -179,7 +182,7 @@ function ListNotFound({ registry, actions }: RecoveryProps) {
           <Button
             variant="cta"
             icon="folder-search"
-            onClick={() => recovery.locate(registry)}
+            onClick={() => run(recovery.locate)}
           >
             {m.library_view_locate()}
           </Button>

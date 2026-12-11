@@ -92,7 +92,7 @@ async function openView(
           )
         : Option.none(),
       setupActions: {
-        recovery: { kind: "locate-zotero", locate: () => {} },
+        recovery: { kind: "locate-zotero", locate: Effect.void },
         openSettings: () => {},
       },
       annotationView: { showItem: Option.none() },

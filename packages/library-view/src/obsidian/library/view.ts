@@ -596,6 +596,7 @@ export class LibraryView extends ItemView {
       new ZoteroNotFound(
         {
           registry: this.#deps.registry,
+          run: this.#runner.run,
           setupActions: this.#deps.setupActions,
         },
         {
