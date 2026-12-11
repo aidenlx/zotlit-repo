@@ -29,6 +29,7 @@ async function input(
     floor: floor.text,
     wasm: new Uint8Array(wasm.arrayBuffer),
     tokenizerVersion: info.tokenizerVersion,
+    send: requestUrl,
     build: info,
   };
 }

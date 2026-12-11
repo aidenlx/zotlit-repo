@@ -4,7 +4,6 @@ import type { WorkbenchModel } from "#obsidian/workbench-ui/index.tsx";
 // @vitest-environment happy-dom
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type {
   App,
   Command,
@@ -36,6 +35,7 @@ import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { registerFileMenu } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 
@@ -98,7 +98,7 @@ function workbenchView(
     leaf: { value: leaf },
     file: { value: file },
     isDefaultProfile: { value: isDefaultProfile },
-    registry: { value: AtomRegistry.make() },
+    registry: { value: makeAtomRegistry() },
     workbench: { value: workbench },
     onResize: { value: () => {} },
     ...Object.fromEntries(

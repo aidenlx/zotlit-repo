@@ -6,7 +6,6 @@ import {
   FiberHandle,
   Layer,
   Option,
-  Semaphore,
   Stream,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -26,7 +25,7 @@ import type { BrowserOpenFailed, PageEnd } from "./ports.ts";
 import { Browser, PendingStore } from "./ports.ts";
 import { failedRead } from "./read-failure.ts";
 import { makeRevocationQueue } from "./revocation-queue.ts";
-import { makeSession } from "./session.ts";
+import { makeSession, outsideTokenLock } from "./session.ts";
 import type { PageOwner } from "./sheet.ts";
 import { SheetEvent, SheetMachine } from "./sheet.ts";
 import { makeSignInAttempt } from "./sign-in-attempt.ts";
@@ -77,10 +76,8 @@ export const layerAccount = (options: AccountOptions) =>
       const machine = yield* run(AccountMachine);
       const revocationQueue = yield* makeRevocationQueue({ clientFor });
       const sheet = yield* run(SheetMachine);
-      const tokenLock = yield* Semaphore.make(1);
       const session = yield* makeSession({
         clientFor,
-        lock: tokenLock,
         ended: (end) =>
           Effect.option(
             machine.send(
@@ -149,7 +146,7 @@ export const layerAccount = (options: AccountOptions) =>
         access: session.access,
       });
 
-      const api: AccountApi = {
+      const api = {
         me: session.readMe(requests.me).pipe(Effect.withSpan("Account.api.me")),
         files: {
           locate: Effect.fn("Account.api.files.locate")((key: string) =>
@@ -213,7 +210,7 @@ export const layerAccount = (options: AccountOptions) =>
         vaultId: options.vaultId,
         cloud: options.config,
         clientFor,
-        lock: tokenLock,
+        lock: session.lock,
         row: machine,
         begin: session.beginInLock,
         signedIn: load,
@@ -229,7 +226,8 @@ export const layerAccount = (options: AccountOptions) =>
           apply(AccountEvent.SessionRestored({ session: sessionId })),
         ),
       );
-      if (restored === "usable") yield* Effect.forkScoped(load);
+      if (restored === "usable")
+        yield* Effect.forkScoped(outsideTokenLock(load));
       yield* revocationQueue.restore(config);
       yield* attempt.restore(restored !== "absent");
 
@@ -239,7 +237,7 @@ export const layerAccount = (options: AccountOptions) =>
       }).pipe(Effect.withSpan("Account.reload"));
 
       const signOut = Effect.gen(function* () {
-        const left = yield* Semaphore.withPermit(tokenLock)(
+        const left = yield* session.lock(
           Effect.gen(function* () {
             const ended = yield* session.endInLock;
             if (Option.isNone(ended)) return Option.none();
@@ -289,15 +287,20 @@ export const layerAccount = (options: AccountOptions) =>
         changes,
         signIn: attempt.signIn,
         continueSignIn: attempt.continueSignIn,
-        signInWithCode: attempt.signInWithCode,
-        cancelSignIn: attempt.cancel,
+        signInWithCode: outsideTokenLock(attempt.signInWithCode),
+        cancelSignIn: outsideTokenLock(attempt.cancel),
         openCodePage: attempt.openCodePage,
         openCloudPage,
-        receiveCallback: attempt.receiveCallback,
+        receiveCallback: Effect.fnUntraced(function* (params: CallbackParams) {
+          return yield* outsideTokenLock(attempt.receiveCallback(params));
+        }),
         receiveSignedOut,
-        reload,
-        signOut,
-        api,
+        reload: outsideTokenLock(reload),
+        signOut: outsideTokenLock(signOut),
+        api: {
+          me: outsideTokenLock(api.me),
+          files: { locate: (key) => outsideTokenLock(api.files.locate(key)) },
+        },
       });
     }),
   ).pipe(Layer.provide([SecureRandom.layerWebCrypto, Digest.layerWebCrypto]));

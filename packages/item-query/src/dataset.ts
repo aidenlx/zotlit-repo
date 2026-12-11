@@ -89,6 +89,7 @@ export interface CandidateParentRelation {
 
 export interface CandidateDataset<Leaf = ParentCandidateLeaf> {
   readonly id: "items" | "attachments" | "annotations";
+  readonly readsRecentRows?: true;
   readonly lowerCandidate: (
     node: FilterNode<never>,
     sources: CandidateSources,

@@ -84,6 +84,21 @@ const fakeWorkers = Effect.gen(function* () {
   return { spawned };
 });
 
+const objectUrls = Effect.gen(function* () {
+  const created: string[] = [];
+  const revoked: string[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+    const url = `blob:parse-worker-${created.length}`;
+    created.push(url);
+    return url;
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
+    revoked.push(url);
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()));
+  return { created, revoked };
+});
+
 it.effect(
   "accepts readiness from a worker that starts before the next task",
   () =>
@@ -185,10 +200,11 @@ it.effect(
 );
 
 it.effect(
-  "restarts after a worker death, drops the dead worker's reply, and terminates on scope close",
+  "restarts after a worker death, drops the dead worker's reply, and terminates and revokes on scope close",
   () =>
     Effect.gen(function* () {
       const { spawned } = yield* fakeWorkers;
+      const { created, revoked } = yield* objectUrls;
       const workers = yield* Effect.gen(function* () {
         const client = yield* makeRecoveringParseClient(
           connectParseWorker("worker source"),
@@ -223,10 +239,68 @@ it.effect(
           generation: 3,
         });
         expect(first.terminated).toBe(true);
+        expect(revoked).toEqual(created.slice(0, 1));
         expect(second.terminated).toBe(false);
         return [first, second];
       }).pipe(Effect.scoped);
       expect(workers.every((worker) => worker.terminated)).toBe(true);
+      expect(created).toHaveLength(2);
+      expect(revoked).toEqual(created);
+    }),
+);
+
+it.effect.each(["error", "messageerror"])(
+  "replaces a worker that sends an %s event while no parse waits",
+  (type) =>
+    Effect.gen(function* () {
+      const { spawned } = yield* fakeWorkers;
+      const client = yield* makeRecoveringParseClient(
+        connectParseWorker("worker source"),
+      );
+      yield* client.start;
+      const first = yield* Queue.take(spawned);
+      first.dispatchEvent(new MessageEvent("message", { data: [0] }));
+      first.dispatchEvent(
+        Object.assign(new Event(type), { message: "Worker crashed" }),
+      );
+      yield* TestClock.adjust(100);
+      expect(first.terminated).toBe(true);
+      const second = yield* Queue.take(spawned);
+      second.dispatchEvent(new MessageEvent("message", { data: [0] }));
+      const pending = yield* client
+        .parse({ path: "draft.md", generation: 1, text: "" })
+        .pipe(Effect.forkChild);
+      let request = yield* Queue.take(second.sent);
+      while (request._tag !== "Request")
+        request = yield* Queue.take(second.sent);
+      second.reply(request.id, "draft.md", 1);
+      const reply = yield* Fiber.join(pending);
+      expect(reply).toMatchObject({ path: "draft.md", generation: 1 });
+    }),
+);
+
+it.effect(
+  "replaces a stalled worker after its only caller abandons the parse",
+  () =>
+    Effect.gen(function* () {
+      const { spawned } = yield* fakeWorkers;
+      const client = yield* makeRecoveringParseClient(
+        connectParseWorker("worker source"),
+      );
+      yield* client.start;
+      const first = yield* Queue.take(spawned);
+      first.dispatchEvent(new MessageEvent("message", { data: [0] }));
+      const abandoned = yield* client
+        .parse({ path: "draft.md", generation: 1, text: "" })
+        .pipe(Effect.forkChild);
+      const request = yield* Queue.take(first.sent);
+      expect(request._tag).toBe("Request");
+      yield* Fiber.interrupt(abandoned);
+      yield* TestClock.adjust("15 seconds");
+      expect(first.terminated).toBe(true);
+      yield* TestClock.adjust(100);
+      const second = yield* Queue.take(spawned);
+      expect(second).not.toBe(first);
     }),
 );
 

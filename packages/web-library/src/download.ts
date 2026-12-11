@@ -1,7 +1,7 @@
 import { Clock, Duration, Effect, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroWriteDatabase } from "@zotlit/db";
 import {
   absentKeys,
   appendInbox,
@@ -165,17 +165,17 @@ type Synchronous<A> = A &
   (A extends void ? NotThenable : unknown);
 
 export type ReplicaStage = <A>(
-  write: (db: ZoteroDatabase) => Synchronous<A>,
+  write: (db: ZoteroWriteDatabase) => Synchronous<A>,
 ) => A;
 
 export const stageOn =
-  (db: ZoteroDatabase): ReplicaStage =>
+  (db: ZoteroWriteDatabase): ReplicaStage =>
   (write) =>
     write(db);
 
 function storage<A>(
   stage: ReplicaStage,
-  write: (db: ZoteroDatabase) => Synchronous<A>,
+  write: (db: ZoteroWriteDatabase) => Synchronous<A>,
 ): Effect.Effect<A, ReplicaStorageError> {
   return Effect.try({
     try: () => stage(write),
@@ -378,7 +378,7 @@ const fetchVersions = Effect.fnUntraced(function* (
   objectType: SyncObjectType,
   { since, anchor }: { since: number; anchor: number },
 ) {
-  const write = (op: (db: ZoteroDatabase) => void) => {
+  const write = (op: (db: ZoteroWriteDatabase) => void) => {
     try {
       run.stage(op);
     } catch (cause) {

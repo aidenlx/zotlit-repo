@@ -7,7 +7,7 @@
 
 ## Version
 
-Raise `VERSION` in `src/lib.rs` when the tokens or the record rules change. An index stores the version it was built with, and a difference rebuilds it.
+Show each change of the tokens or the record rules in a smoke string of `fixtures/smoke.json`: `scripts/index-version.test.ts` then asks for a new `VERSION` in `src/lib.rs`. An index stores the version it was built with, and a difference rebuilds it.
 
 ## Build
 

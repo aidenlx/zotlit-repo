@@ -7,7 +7,7 @@ import { expect } from "vitest";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { browserScheduler } from "./browser-scheduler.ts";
-import { buildRuntime } from "./effect-layer.ts";
+import { buildRuntime, startRuntime } from "./effect-layer.ts";
 
 class Probe extends Context.Service<Probe, { value: number }>()(
   "zotlit/effect-layer/Probe",
@@ -46,8 +46,7 @@ it.effect("reads the loaded value synchronously after the graph builds", () =>
     const pending = yield* Effect.forkChild(
       Effect.promise(async () => {
         await using stack = new AsyncDisposableStack();
-        const runtime = buildRuntime(layer, stack);
-        await runtime.context();
+        const runtime = await startRuntime(layer, stack);
         return runtime.runSync(Probe.use(Effect.succeed)).value;
       }),
     );
@@ -84,8 +83,7 @@ it.effect("unwinds the startup stack before rejecting a failed graph", () =>
         stack.defer(() => {
           released.push("startup");
         });
-        const runtime = buildRuntime(layer, stack);
-        await runtime.context();
+        await startRuntime(layer, stack);
       }),
     );
 

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Effect, Redacted } from "effect";
 
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroWriteDatabase } from "@zotlit/db";
 import {
   closeState,
   createReplica,
@@ -66,7 +66,7 @@ export interface SyncHarnessOptions {
 }
 
 export function expectReplicaInvariants(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   options?: ReplicaCheckOptions,
 ): void {
   const violations = replicaViolations(db, options);
@@ -76,18 +76,18 @@ export function expectReplicaInvariants(
     );
 }
 
-export function isBuilding(db: ZoteroDatabase): boolean {
+export function isBuilding(db: ZoteroWriteDatabase): boolean {
   return hasTable(db, "replicaBuildSearch");
 }
 
-const downloads = new WeakMap<ZoteroDatabase, DownloadReport>();
+const downloads = new WeakMap<ZoteroWriteDatabase, DownloadReport>();
 
-const inboxRows = (db: ZoteroDatabase) =>
+const inboxRows = (db: ZoteroWriteDatabase) =>
   Number(
     db.get<{ n: number }>(sql`select count(*) as n from replicaInbox`)!.n,
   );
 
-function stagedOnce(db: ZoteroDatabase, appended: number[]): ReplicaStage {
+function stagedOnce(db: ZoteroWriteDatabase, appended: number[]): ReplicaStage {
   const stage = stageOn(db);
   return (write) => {
     const before = inboxRows(db);
@@ -97,7 +97,7 @@ function stagedOnce(db: ZoteroDatabase, appended: number[]): ReplicaStage {
   };
 }
 
-export function downloadTo(db: ZoteroDatabase, options: DownloadOptions) {
+export function downloadTo(db: ZoteroWriteDatabase, options: DownloadOptions) {
   const appended: number[] = [];
   return downloadReplica(stagedOnce(db, appended), {
     build: isBuilding(db),
@@ -118,7 +118,7 @@ export function downloadTo(db: ZoteroDatabase, options: DownloadOptions) {
 }
 
 export function runClose(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   {
     built = [],
     listed = db
@@ -168,7 +168,7 @@ export function runClose(
 }
 
 export function applyDownloaded(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   {
     now = Temporal.Now.instant(),
     locale,
@@ -300,7 +300,7 @@ export function syncAndApply(harness: SyncHarness) {
   }));
 }
 
-export function libraryVersions(db: ZoteroDatabase): Record<string, number> {
+export function libraryVersions(db: ZoteroWriteDatabase): Record<string, number> {
   return Object.fromEntries(
     db
       .all<{ type: string; groupID: number | null; version: number }>(

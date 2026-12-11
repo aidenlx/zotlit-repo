@@ -9,7 +9,7 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { startRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type {
   FileMenuSegment,
   FolderMenuSegment,
@@ -60,11 +60,10 @@ export async function createShellRuntime<F extends readonly Feature[]>(
   },
 ): Promise<ShellRuntime<F>> {
   const built = makeGraphBuilt();
-  const runtime = buildRuntime(
+  const runtime = await startRuntime(
     pluginGraph(plugin, host, { languagePack, built: built.layer }),
     stack,
   );
-  await runtime.context();
   built.settle();
   const bridge = effectBridge(runtime);
   // The order on the stack: an unload disposes the feature hooks first, interrupts

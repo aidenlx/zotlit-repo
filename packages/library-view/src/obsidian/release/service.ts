@@ -57,15 +57,18 @@ export function layerRelease(options: {
       const bridge = yield* scopedBridge;
       let stopped = false;
 
-      const hasV1Templates = (folderPath: string): Effect.Effect<boolean> =>
-        Effect.map(
-          vault.getFolderByPath(folderPath),
-          (folder) =>
-            folder?.children.some(
-              (child) =>
-                child instanceof TFile && V1_EJECTED_TEMPLATE.test(child.name),
-            ) ?? false,
-        );
+      const hasV1Templates = Effect.fn("Release.hasV1Templates")(
+        (folderPath: string) =>
+          Effect.map(
+            vault.getFolderByPath(folderPath),
+            (folder) =>
+              folder?.children.some(
+                (child) =>
+                  child instanceof TFile &&
+                  V1_EJECTED_TEMPLATE.test(child.name),
+              ) ?? false,
+          ),
+      );
 
       const openReleaseNote = Effect.gen(function* () {
         const url = releaseNoteUrl(options.version);

@@ -1,10 +1,10 @@
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Command } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 
 import { makeAnnotViewModel } from "@zotlit/annotations/obsidian/annot-view/model.ts";
 import type { FollowMode } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import { DEFAULT_FOLLOW_MODE } from "@zotlit/annotations/obsidian/annot-view/view-state.ts";
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { FollowModeCommandTarget } from "./register.ts";
@@ -34,7 +34,7 @@ function view(
 
 function register(
   target: FollowModeCommandTarget | null,
-  registry = AtomRegistry.make(),
+  registry = makeAtomRegistry(),
 ) {
   const commands: Command[] = [];
   addFollowModeCommands(
@@ -114,7 +114,7 @@ describe("the five Follow Mode commands", () => {
 
   it("reads the Follow Mode the registry holds for the view", () => {
     const target = view();
-    const registry = AtomRegistry.make();
+    const registry = makeAtomRegistry();
     const release = registry.mount(target.model.state);
     const { byName } = register(target, registry);
     const followActiveTab = byName(

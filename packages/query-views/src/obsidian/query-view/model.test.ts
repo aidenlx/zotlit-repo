@@ -3,10 +3,10 @@ import type {
   QueryViewRow,
 } from "#worker/item-query/query-view.ts";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vitest";
 
 import { nameDictionary } from "@zotlit/item-query";
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 
 import {
   defaultsOf,
@@ -84,7 +84,7 @@ const mistake: NonNullable<Answer["formulaDiagnostics"]>[string] = {
 };
 
 function loadingView(text: string) {
-  const registry = AtomRegistry.make();
+  const registry = makeAtomRegistry();
   const model = makeQueryViewModel();
   holdQueryViewModel(registry, model);
   const state = queryStateHandle(registry, model);

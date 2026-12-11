@@ -84,6 +84,7 @@ export function inFlightSlot<A, E>(
     return fiber;
   };
   return {
+    // oxlint-disable-next-line zotlit-services/join-forked -- the callers share one fiber, so an interrupted caller leaves it to the others
     join: Effect.suspend(() => Fiber.join(begin())),
     start: () => void begin(),
     running: () => current !== null,

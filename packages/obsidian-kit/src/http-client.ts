@@ -4,10 +4,10 @@ import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
 import { requestUrl } from "obsidian";
 
-// The statuses that prohibit a body.
-const NULL_BODY_STATUS: ReadonlySet<number> = new Set([
-  101, 103, 204, 205, 304,
-]);
+import {
+  sentHeaders,
+  webResponse,
+} from "@zotlit/plugin-kernel/worker/web-response.ts";
 
 export type RequestUrl = (
   request: RequestUrlParam,
@@ -50,13 +50,6 @@ export function requestUrlHttpClient(
 export const layerRequestUrlHttpClient: Layer.Layer<HttpClient.HttpClient> =
   Layer.sync(HttpClient.HttpClient, () => requestUrlHttpClient());
 
-function sentHeaders(
-  request: HttpClientRequest.HttpClientRequest,
-): Record<string, string> {
-  const { "content-length": _length, ...headers } = request.headers;
-  return headers;
-}
-
 function requestBody(
   request: HttpClientRequest.HttpClientRequest,
 ): Effect.Effect<
@@ -84,17 +77,6 @@ function requestBody(
       }),
     }),
   );
-}
-
-function webResponse(
-  status: number,
-  headers: Readonly<Record<string, string>>,
-  body: ArrayBuffer,
-): Response {
-  return new Response(NULL_BODY_STATUS.has(status) ? null : body, {
-    status,
-    headers,
-  });
 }
 
 function transportError(

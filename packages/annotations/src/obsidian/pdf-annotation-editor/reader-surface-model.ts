@@ -5,9 +5,9 @@ import type {
 import type { Scope } from "effect";
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
-import { scheduleBrowserTask } from "@zotlit/plugin-kernel/browser-scheduler.ts";
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
 import type {
@@ -45,7 +45,7 @@ export const readerSurfaceRegistry: Effect.Effect<
   never,
   Scope.Scope
 > = Effect.acquireRelease(
-  Effect.sync(() => AtomRegistry.make({ scheduleTask: scheduleBrowserTask })),
+  Effect.sync(() => makeAtomRegistry()),
   (registry) => Effect.sync(() => registry.dispose()),
 );
 

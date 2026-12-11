@@ -66,6 +66,29 @@ export function sqliteError(
   });
 }
 
+export function guarded<T extends object>(
+  failure: (error: unknown) => unknown,
+  surface: T,
+): T {
+  for (const key of Reflect.ownKeys(surface)) {
+    const method: unknown = Object.getOwnPropertyDescriptor(
+      surface,
+      key,
+    )?.value;
+    if (typeof method !== "function") continue;
+    Object.defineProperty(surface, key, {
+      value: (...args: unknown[]) => {
+        try {
+          return Reflect.apply(method, surface, args) as unknown;
+        } catch (error) {
+          throw failure(error);
+        }
+      },
+    });
+  }
+  return surface;
+}
+
 export function storageError(
   storage: StorageKind,
   reason: StorageFailure,

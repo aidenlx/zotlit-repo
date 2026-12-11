@@ -2,12 +2,12 @@ import type { WorkbenchModel } from "#obsidian/workbench-ui/index.tsx";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { WorkspaceLeaf } from "obsidian";
 import { vi } from "vitest";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { findWorkbenchLayout, openWorkbenchLayout } from "./layout.ts";
@@ -27,7 +27,7 @@ function setup() {
   const rootSplit = container();
   const editors: WorkspaceLeaf[] = [];
   const explorers: WorkspaceLeaf[] = [];
-  const registry = AtomRegistry.make();
+  const registry = makeAtomRegistry();
   const moves = new WeakMap<WorkspaceLeaf, (next: Container) => void>();
   const leaf = (at: Container, view?: TemplateWorkbenchView) => {
     let held = at;

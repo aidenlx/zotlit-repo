@@ -4,17 +4,13 @@ import { $ } from "zx";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import { E2E_PERFORMANCE_ENV } from "./performance-mode.ts";
+import { E2E_PERFORMANCE_ENV, performanceFiles } from "./performance-mode.ts";
 import { E2E_RESULTS_ENV, newE2eResultsDir } from "./results-dir.ts";
 
-const files = [
-  "src/citation-index.e2e.ts",
-  "src/citation-scan.e2e.ts",
-  "src/query-cli.e2e.ts",
-  "src/literature-notes.e2e.ts",
-  "src/online-library-sync.e2e.ts",
-];
 const root = await getWorkspaceRoot(import.meta.dirname);
+const files = (await performanceFiles(import.meta.dirname)).map(
+  (name) => `src/${name}`,
+);
 const results = newE2eResultsDir();
 const report = join(results, "results.json");
 const { exitCode } = await $({

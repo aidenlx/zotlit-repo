@@ -1,6 +1,6 @@
 # @zotlit/account
 
-- `core/session.ts` — `Account` owns `tokenLock` and holds it around `beginInLock` and `endInLock`; the session takes it itself in `access` and the forced refresh, so call `session.access` and `api.me` outside it: one permit, no re-entry, a deadlock.
+- `core/session.ts` owns `tokenLock` and gives it out as `session.lock`; `Account` holds it around `beginInLock` and `endInLock`.
 - `core/session-record.ts` — `session-record.released.json` holds the record text that each release writes: add a shape there when a release first writes it, and leave each entry as it is.
 - `core/api.ts` — add contract endpoints here.
 - Only Mobile code imports `core/file-source.ts`.

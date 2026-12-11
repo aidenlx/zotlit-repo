@@ -1,12 +1,12 @@
 import { Array as Arr, Effect } from "effect";
 
 import {
-  createSortedQueryPages,
   ItemQueryDatabase,
   readRecentRowCount,
   readRecentTopRows,
   readRecentUsedRows,
   sortOperation,
+  sortedQueryPages,
   HYDRATE_CHUNK_SIZE,
   ITEM_ID_WINDOW_SIZE,
   readMaxItemID,
@@ -16,6 +16,7 @@ import type {
   ItemQueryReaderError,
   RecentRow,
   ScanRow,
+  SortedQueryPages,
 } from "@zotlit/db/item-query";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -92,9 +93,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
   run: QueryRun<I>,
   begin: (summary: QuerySummary) => Effect.Effect<QueryConsumer<A, E, R>, E, R>,
 ): Effect.Effect<A, ItemQueryReaderError | E, ItemQueryDatabase | R> {
-  type Spool = ReturnType<
-    typeof createSortedQueryPages<Match<I["scan"]>, GroupValue>
-  >;
+  type Spool = SortedQueryPages<Match<I["scan"]>, GroupValue>;
   const consume = (disk?: Spool) =>
     Effect.gen(function* () {
       const { libraries, query } = run;
@@ -410,23 +409,20 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
     });
   if (run.query.limit !== null) return consume();
   return Effect.gen(function* () {
-    const database = yield* ItemQueryDatabase;
-    const { budgetBytes } = database;
+    const { budgetBytes } = yield* ItemQueryDatabase;
     if (budgetBytes === undefined) return yield* consume();
     const tuning = yield* ItemQueryTuning;
     const compare = byKeysThenKey<I["scan"]>(run.sort, run.libraries);
     return yield* Effect.acquireUseRelease(
-      sortOperation(() =>
-        createSortedQueryPages<Match<I["scan"]>, GroupValue>(database.client, {
-          budgetBytes,
-          mergeStepSize: sizeWithin(tuning.mergeStepSize, Infinity),
-          grouped: run.query.group !== undefined,
-          compare: (a, b) =>
-            a.group !== b.group
-              ? compareGroups(a.group!, b.group!)
-              : compare(a, b),
-        }),
-      ),
+      sortedQueryPages<Match<I["scan"]>, GroupValue>({
+        budgetBytes,
+        mergeStepSize: sizeWithin(tuning.mergeStepSize, Infinity),
+        grouped: run.query.group !== undefined,
+        compare: (a, b) =>
+          a.group !== b.group
+            ? compareGroups(a.group!, b.group!)
+            : compare(a, b),
+      }),
       consume,
       (spool) => Effect.sync(() => spool.close()),
     );
@@ -452,7 +448,7 @@ function takesRecentRows<I extends { scan: ScanRow }>(
   return (
     recentRows === true &&
     !tuning.forceScan &&
-    run.dataset.id === "items" &&
+    run.dataset.readsRecentRows === true &&
     run.filter === undefined &&
     run.query.group === undefined &&
     run.query.limit !== null &&

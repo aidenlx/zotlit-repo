@@ -405,18 +405,23 @@ export function fieldSearchTerms(
   return terms;
 }
 
+const ZOTERO_NAMES_OF_DATASET: Readonly<
+  Record<DatasetId, (path: string) => readonly string[]>
+> = {
+  items: (path) => [
+    ...zoteroNames(path),
+    ...(FIELD_ALIASES[path] ? zoteroNames(FIELD_ALIASES[path]) : []),
+    ...(SPECIFIC_FIELDS.get(path) ?? []).flatMap(zoteroNames),
+  ],
+  attachments: () => [],
+  annotations: () => [],
+};
+
 function buildTerms(dataset: DatasetId, path: string): readonly string[] {
   for (const [prefix, parent] of PARENTS)
     if (dataset !== parent && path.startsWith(prefix))
       return fieldSearchTerms(parent, path.slice(prefix.length));
-  const zotero =
-    dataset === "items"
-      ? [
-          ...zoteroNames(path),
-          ...(FIELD_ALIASES[path] ? zoteroNames(FIELD_ALIASES[path]) : []),
-          ...(SPECIFIC_FIELDS.get(path) ?? []).flatMap(zoteroNames),
-        ]
-      : [];
+  const zotero = ZOTERO_NAMES_OF_DATASET[dataset](path);
   return [
     ...new Set(
       [...ownTerms(dataset, path), ...zotero].map((term) => term.toLowerCase()),

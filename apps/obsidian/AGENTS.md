@@ -4,7 +4,7 @@ ZotLit's desktop and Mobile Obsidian host. Feature code lives in packages; this 
 
 ## Host wiring
 
-- `src/services/citations/`, `notes/`, and `template-workbench/` hold tests across feature packages. Change production behavior in the owning package.
+- `src/services/citations/`, `notes/`, and `template-workbench/` hold tests across feature packages.
 - `src/obsidian/` holds the app code that loads on Mobile.
 
 Read [Services](policies/services.md) for services/features; use `/obsidian-settings` for settings pages.
