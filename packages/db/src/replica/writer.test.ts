@@ -664,7 +664,7 @@ describe("the file of an attachment", () => {
       filename: "paper.pdf",
       ...(file.md5 !== undefined && { md5: file.md5 }),
       ...(file.mtime !== undefined && { mtime: file.mtime }),
-    } as WebApiItemData,
+    },
   });
   const fileOf = (db: ReturnType<typeof openReplica>["db"], key: string) =>
     getAttachmentFile(db, 1, key);

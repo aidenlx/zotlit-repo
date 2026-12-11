@@ -201,9 +201,9 @@ export class FakeLibrary {
         meta: item.meta ?? {},
         ...(enclosure && {
           file:
-            enclosure.length === undefined
-              ? { zip: true }
-              : { size: enclosure.length },
+            typeof enclosure.length === "number"
+              ? { size: enclosure.length }
+              : { zip: true },
         }),
       });
       this.version = Math.max(this.version, version);
