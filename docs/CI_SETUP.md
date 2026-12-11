@@ -69,9 +69,24 @@ gh workflow run docs-deploy.yml                    # Pre-release Docs from next
 gh workflow run docs-deploy.yml -f ref=<commit>
 ```
 
+While the repository variable `BETA_DEPLOYER` is `zotlit-site`, the workflow
+skips the beta line, because Workers Builds of `aidenlx/zotlit-site` deploys
+beta (ZotLit Home ADR 0011). Delete the variable to deploy beta from here again.
+
 The docs build pins the archive URLs of the agent skills to `GITHUB_SHA`, which
 GitHub Actions sets for every step. The URLs stay correct when an earlier
 `.turbo` directory is restored.
+
+## Site build
+
+`site-build.yml` calls the Deploy Hook of the Worker `zotlit-docs-beta` on a
+push to `next` that changes a file that the site build of `aidenlx/zotlit-site`
+reads: the message catalogs, `project.inlang`, the Query Schema, and the
+`SKILL.md` and `agents/openai.yaml` of each skill. Workers Builds then builds
+beta from `next` of zotlit-site, and the build clones the head of `next` of
+this repository (ZotLit Home ADR 0011). The secret
+`SITE_BETA_DEPLOY_HOOK` holds the hook URL; while it is not set, the job
+starts nothing.
 
 ## Cloudflare configuration
 
