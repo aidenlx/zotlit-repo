@@ -44,7 +44,9 @@ import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep
 import {
   KEPT_ITEMS_KEY,
   rangesToKeep,
+  wholeKeptItemsOf,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import {
   AttachmentSpace,
@@ -193,13 +195,18 @@ interface Stand {
   readonly sources?: readonly FileSyncSource[];
 }
 
+interface KeepLibrary {
+  readonly items: Map<string, number>;
+  readonly attachments: Map<number, Attachment[]>;
+}
+
 const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   const notifier = testNotifier();
   const folder = stand.folder ?? memoryStoreFolder();
   const store = yield* makeFileStore(folder);
   const device = stand.device ?? new Map<string, unknown>();
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
-  const library = {
+  const library: KeepLibrary = {
     items: new Map([[ITEM, ITEM_ID]]),
     attachments: new Map<number, Attachment[]>([[ITEM_ID, [pdf(FIRST)]]]),
   };
@@ -904,7 +911,7 @@ it.effect("gives the menu rows of each state of a kept item", () =>
         { title: m.keep_menu_retry(), checked: false },
       ],
       done: [{ title: m.keep_menu_keep(), checked: true }],
-      group: [],
+      group: [{ title: m.keep_menu_keep(), checked: false }],
     });
   }),
 );
@@ -1363,7 +1370,7 @@ it.effect(
 );
 
 it.effect(
-  "attaches only to a source view of ZotLit: none on another plugin's source or a source with no owner, none on a vault PDF, none on a group item",
+  "attaches only to a source view of ZotLit, a group item's too: none on another plugin's source or a source with no owner, none on a vault PDF",
   () =>
     Effect.gen(function* () {
       serveR2();
@@ -1390,8 +1397,8 @@ it.effect(
         ours: NOT_KEPT,
         other: 0,
         unowned: 0,
-        group: null,
-        groupMenu: [],
+        group: NOT_KEPT,
+        groupMenu: [{ title: m.keep_menu_keep(), checked: false }],
         vault: [["zotlit-keep-on-device", false]],
       });
     }),
@@ -1576,6 +1583,131 @@ it.effect(
         cloudAfterChange: [],
         r2AfterChange: [],
         asked: [LATER],
+      });
+    }),
+);
+
+/**
+ * Zotero storage as a whole source of each file in `FILES`: `answer` can
+ * give a reason in place of the file. Each download is counted.
+ */
+function wholeSource(
+  downloads: string[],
+  answer: (key: string) => "file" | "over-size-limit" = () => "file",
+): FileSyncSource {
+  return {
+    id: "zotero-storage",
+    shape: "whole",
+    need: Effect.succeed(null),
+    locate: ({ key }) =>
+      Effect.sync(() =>
+        answer(key) === "over-size-limit"
+          ? {
+              kind: "unavailable",
+              reason: {
+                kind: "over-size-limit",
+                size: WHOLE_FILE_LIMIT + 1,
+                limit: WHOLE_FILE_LIMIT,
+              },
+            }
+          : {
+              kind: "file",
+              name: `${key}.pdf`,
+              source: {
+                kind: "whole",
+                md5: FILES[key]!.md5,
+                size: FILES[key]!.bytes.byteLength,
+                download: Effect.sync(() => {
+                  downloads.push(key);
+                  return FILES[key]!.bytes;
+                }),
+              },
+            },
+      ),
+  };
+}
+
+const GROUP_ITEM = `${ITEM}g118`;
+
+const groupSettled = (keep: KeepOnDeviceShape) =>
+  until(() => {
+    const status = keep.status(GROUP_ITEM);
+    return status.kept && status.download?.state !== "running";
+  });
+
+/** A group item that holds FIRST, as the replica names it. */
+const withGroupItem = (t: { readonly library: KeepLibrary }) => {
+  t.library.items.set(GROUP_ITEM, 8);
+  t.library.attachments.set(8, [
+    pdf(FIRST, { groupID: 118, indexedKey: `${FIRST}g118` }),
+  ]);
+};
+
+it.effect(
+  "keeps a group item from Zotero storage with one whole download, and eviction counts its file as kept",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2();
+      const downloads: string[] = [];
+      const t = yield* keepWith({ sources: [wholeSource(downloads)] });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      yield* keep.keep(GROUP_ITEM);
+      yield* groupSettled(keep);
+      const found = yield* t.store.find(FIRST);
+      const usage = yield* t.store.usage([
+        ...Option.getOrThrow(wholeKeptItemsOf(t.device.get(KEPT_ITEMS_KEY))),
+      ]);
+      expect({
+        status: keep.status(GROUP_ITEM),
+        kept: t.device.get(KEPT_ITEMS_KEY),
+        downloads,
+        r2: r2.asked,
+        owner: Option.map(found, ({ owner }) => owner),
+        usage,
+        outcome: noticeText(t.notifier.notices.at(-1)!.messages.at(-1)!),
+      }).toEqual({
+        status: { kept: true, download: { state: "done", files: 1 } },
+        kept: [GROUP_ITEM],
+        downloads: [FIRST],
+        r2: [],
+        owner: Option.some({
+          attachmentKey: FIRST,
+          itemKey: ITEM,
+          name: `${FIRST}.pdf`,
+        }),
+        usage: { kept: FILES[FIRST]!.bytes.byteLength, notKept: 0 },
+        outcome: m.keep_notice_done({ count: 1 }),
+      });
+    }),
+);
+
+it.effect(
+  "leaves an item kept whose PDF is over the limit of a whole download, downloads nothing, and stops with the reason",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const downloads: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads, () => "over-size-limit")],
+      });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      yield* keep.keep(GROUP_ITEM);
+      yield* groupSettled(keep);
+      expect({
+        status: keep.status(GROUP_ITEM),
+        kept: t.device.get(KEPT_ITEMS_KEY),
+        downloads,
+        outcome: noticeText(t.notifier.notices.at(-1)!.messages.at(-1)!),
+      }).toEqual({
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "over-size-limit" },
+        },
+        kept: [GROUP_ITEM],
+        downloads: [],
+        outcome: m.keep_stop_over_size({ limit: 20 }),
       });
     }),
 );

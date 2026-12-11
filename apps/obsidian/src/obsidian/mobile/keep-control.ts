@@ -20,7 +20,7 @@ import {
   readsReadable,
   ZoteroReads,
 } from "@zotlit/zotero-reads/client/service.ts";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { KeepOnDeviceShape, KeepStatus } from "./keep-on-device.ts";
 import { KeepOnDevice, percentOf, stopNotice } from "./keep-on-device.ts";
@@ -35,13 +35,11 @@ type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
  *
  * | Kind | Why |
  * |---|---|
- * | `item` | The top-level item of My Library that holds the PDF. |
- * | `group` | A group library: ZotLit Cloud holds My Library only, so the menu of the item has no Keep row either. |
+ * | `item` | The top-level item that holds the PDF, by its Indexed Key. |
  * | `unnamed` | The replica cannot name the item, so nothing can be kept. |
  */
 export type SourceItem =
   | { readonly kind: "item"; readonly itemKey: string }
-  | { readonly kind: "group" }
   | { readonly kind: "unnamed" };
 
 /**
@@ -65,12 +63,11 @@ export type KeepControlState =
       readonly reason: KeepStop;
     };
 
-/** The state of the control, or null where it is absent: a group item. */
+/** The state of the control for the item of the open PDF. */
 export function keepControlState(
   item: SourceItem,
   status: (itemKey: string) => KeepStatus,
-): KeepControlState | null {
-  if (item.kind === "group") return null;
+): KeepControlState {
   if (item.kind === "unnamed") return { kind: "unnamed" };
   const { itemKey } = item;
   const current = status(itemKey);
@@ -149,7 +146,7 @@ export const KEEP_CONTROL_ID = "zotlit-keep-on-device";
 
 /**
  * Keep on this device in the `toolbar-end` of each source view of ZotLit, while
- * the ZotLit Reader is connected. A build with no ZotLit Cloud adds none.
+ * the ZotLit Reader is connected. A build that offers no source adds none.
  */
 export const layerKeepControl = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -165,12 +162,14 @@ export const layerKeepControl = Layer.effectDiscard(
     const itemOf = (key: string): Effect.Effect<SourceItem> => {
       const attachment = parseIndexedKey(key);
       if (attachment === null) return Effect.succeed(UNNAMED);
-      if (attachment.groupID !== null) return Effect.succeed({ kind: "group" });
       return Effect.map(
         itemKeyOf(library.reads, attachment, key),
         Option.match({
           onNone: () => UNNAMED,
-          onSome: (itemKey): SourceItem => ({ kind: "item", itemKey }),
+          onSome: (itemKey): SourceItem => ({
+            kind: "item",
+            itemKey: formatIndexedKey(itemKey, attachment.groupID),
+          }),
         }),
       );
     };
@@ -220,8 +219,7 @@ export const layerKeepControl = Layer.effectDiscard(
         });
         const stop = bridge.subscribe(statesOf(host.source.key), (state) => {
           current = state;
-          root.hidden = state === null;
-          if (state === null) return;
+          root.hidden = false;
           const look = keepControlLook(state);
           updateIconButton(button, look);
           text.setText(look.text);

@@ -23,6 +23,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
+  AttachmentRef,
   FileSyncSourceId,
   SourceNeed,
   SourceReason,
@@ -37,6 +38,7 @@ import type {
 import {
   fillFile,
   itemKeep,
+  writeWholeFile,
   KEEP_OPTIONS,
   KEPT_ITEMS_KEY,
   keptItemsOf,
@@ -50,6 +52,7 @@ import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/z
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
+import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type { StoreFailed } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
   AttachmentStore,
@@ -60,7 +63,7 @@ import {
   readsReadable,
   ZoteroReads,
 } from "@zotlit/zotero-reads/client/service.ts";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { ZOTERO_KEYS_URL } from "./open-attachment.ts";
 
@@ -177,6 +180,24 @@ export function keepStopOf(
   }
 }
 
+/** The stop of the download of a whole source for why the download failed. */
+function wholeStop(
+  source: FileSyncSourceId,
+  reason: SourceReadFailed["reason"],
+): KeepStop {
+  switch (reason) {
+    case "offline":
+      return keepStopOf(source, { kind: "offline" });
+    case "gone":
+      return keepStopOf(source, { kind: "not-in-source" });
+    case "changed":
+      return "file-changed";
+    case "refused":
+    case "failed":
+      return "failed";
+  }
+}
+
 function outcomeNotice(
   download: ItemKeep,
   actions: StopActions,
@@ -204,8 +225,8 @@ export interface KeepMenu {
 }
 
 /**
- * The rows of Keep on this device for a top-level item, in `section`. An item
- * of a group library gets none: ZotLit Cloud holds My Library only.
+ * The rows of Keep on this device for a top-level item of any library, in
+ * `section`; the kept set names it by its Indexed Key.
  */
 export function addKeepItems(
   menu: Menu,
@@ -213,8 +234,9 @@ export function addKeepItems(
   { keep, run, section }: KeepMenu,
 ): void {
   const parsed = parseIndexedKey(itemKey);
-  if (parsed === null || parsed.groupID !== null) return;
-  const status = keep.status(parsed.key);
+  if (parsed === null) return;
+  const key = formatIndexedKey(parsed.key, parsed.groupID);
+  const status = keep.status(key);
   const download = status.kept ? status.download : null;
   if (download?.state === "running") {
     menu.addItem((item) =>
@@ -222,7 +244,7 @@ export function addKeepItems(
         .setSection(section)
         .setTitle(m.keep_menu_stop({ percent: percentOf(download) }))
         .setIcon("circle-stop")
-        .onClick(() => run(keep.release(parsed.key))),
+        .onClick(() => run(keep.release(key))),
     );
     return;
   }
@@ -232,9 +254,7 @@ export function addKeepItems(
       .setTitle(m.keep_menu_keep())
       .setIcon("arrow-down-to-line")
       .setChecked(status.kept)
-      .onClick(() =>
-        run(status.kept ? keep.release(parsed.key) : keep.keep(parsed.key)),
-      ),
+      .onClick(() => run(status.kept ? keep.release(key) : keep.keep(key))),
   );
   if (download?.state === "failed")
     menu.addItem((item) =>
@@ -242,7 +262,7 @@ export function addKeepItems(
         .setSection(section)
         .setTitle(m.keep_menu_retry())
         .setIcon("rotate-ccw")
-        .onClick(() => run(keep.keep(parsed.key))),
+        .onClick(() => run(keep.keep(key))),
     );
 }
 
@@ -356,19 +376,21 @@ export const layerKeepOnDevice = (
 
       /**
        * Learns the size of a file before any file of the item downloads: the
-       * store answers a file it names, and the source of My Library the rest.
-       * Answers the download of what the store lacks, or null for a whole
-       * stored file.
+       * store answers a file it names, and the source of the item's library
+       * the rest. Answers the download of what the store lacks, or null for a
+       * whole stored file. A whole source downloads the file in one request,
+       * under the limit that its size was checked against.
        */
       const sizeOf = Effect.fnUntraced(
         function* (
-          attachmentKey: string,
+          attachment: AttachmentRef,
           itemKey: string,
           report: (event: DownloadEvent) => Effect.Effect<void>,
         ): Effect.fn.Return<
           { readonly download: Effect.Effect<void, KeepStop> } | null,
           KeepStop | StoreFailed
         > {
+          const attachmentKey = attachment.key;
           const stored = yield* store.find(attachmentKey);
           if (Option.isSome(stored)) {
             const { file, owner } = stored.value;
@@ -386,7 +408,9 @@ export const layerKeepOnDevice = (
               return null;
             }
           }
-          const resolution = yield* fileSync.resolve("my-library");
+          const resolution = yield* fileSync.resolve(
+            attachment.groupID === null ? "my-library" : "group",
+          );
           if (resolution.kind !== "source")
             return yield* Effect.fail<KeepStop>("failed");
           const { source } = resolution;
@@ -394,13 +418,11 @@ export const layerKeepOnDevice = (
           if (need !== null)
             return yield* Effect.fail(keepStopOf(source.id, need));
           const answer = yield* source
-            .locate({ key: attachmentKey, groupID: null })
+            .locate(attachment)
             .pipe(Effect.mapError((): KeepStop => "failed"));
           if (answer.kind === "unavailable")
             return yield* Effect.fail(keepStopOf(source.id, answer.reason));
           const located = answer.source;
-          if (located.kind !== "ranged")
-            return yield* Effect.fail<KeepStop>("failed");
           if (
             Option.isSome(stored) &&
             (stored.value.file.md5 !== located.md5 ||
@@ -414,6 +436,26 @@ export const layerKeepOnDevice = (
             done: presentBytes(presence),
             total: located.size,
           });
+          if (located.kind === "whole") {
+            const download = Effect.gen(function* () {
+              const bytes = yield* located.download.pipe(
+                Effect.mapError((error) => wholeStop(source.id, error.reason)),
+              );
+              yield* writeWholeFile(
+                { store, file: located, presence, bytes },
+                (written) => report({ kind: "progress", bytes: written }),
+              );
+              const whole = yield* storedPresence(store, located, owner);
+              if (rangesToKeep(whole, located.size).length > 0)
+                return yield* Effect.fail<KeepStop>("store-failed");
+              yield* report({ kind: "finish" });
+            }).pipe(
+              Effect.catchTag("StoreFailed", () =>
+                Effect.fail<KeepStop>("store-failed"),
+              ),
+            );
+            return { download };
+          }
           const download = fillFile(
             {
               store,
@@ -472,8 +514,14 @@ export const layerKeepOnDevice = (
               onChange,
             );
           const sized: [string, Effect.Effect<void, KeepStop>][] = [];
+          const item = parseIndexedKey(itemKey);
+          const groupID = item?.groupID ?? null;
           for (const key of pdfs ?? []) {
-            const next = yield* sizeOf(key, itemKey, reportOf(key)).pipe(
+            const next = yield* sizeOf(
+              { key, groupID },
+              item?.key ?? itemKey,
+              reportOf(key),
+            ).pipe(
               Effect.catch((reason) =>
                 Effect.as(reportOf(key)({ kind: "fail", reason }), null),
               ),
