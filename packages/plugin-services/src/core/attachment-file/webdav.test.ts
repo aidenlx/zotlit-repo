@@ -224,6 +224,41 @@ describe("makeWebDav", () => {
       }),
   );
 
+  it.effect(
+    "signs in with a user name and a password outside ASCII as their UTF-8 bytes in Base64, as Zotero does",
+    () =>
+      Effect.gen(function* () {
+        const stand = standWith([{ bytes: PDF, method: 0 }], {
+          user: "Jürgen Müller",
+          password: "pässwörd: 密码 🔑",
+        });
+        yield* located(stand, attachment(PDF));
+        expect(stand.stand.requests.map(({ signedIn }) => signedIn)).toEqual([
+          true,
+          true,
+          true,
+        ]);
+      }),
+  );
+
+  it.effect(
+    "reads a file whose md5 begins with zero bytes as the file the library names",
+    () =>
+      Effect.gen(function* () {
+        const file = new TextEncoder().encode("%PDF-1.7 zero 1417");
+        const stand = standWith([{ bytes: file, method: 0 }]);
+        const source = yield* located(stand, attachment(file));
+        const { file: read } = yield* downloaded(source);
+        expect({
+          md5: source.md5,
+          same: Buffer.from(read).equals(file),
+        }).toEqual({
+          md5: "0006673e21f7e5d293dbc15d2c180192",
+          same: true,
+        });
+      }),
+  );
+
   it.effect("reads a ZIP of one range with one GET of it", () =>
     Effect.gen(function* () {
       const small = new TextEncoder().encode("%PDF-1.7 small");

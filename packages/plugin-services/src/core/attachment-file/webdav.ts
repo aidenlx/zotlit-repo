@@ -5,6 +5,7 @@ import type {
 import type { ByteRange } from "#worker/attachment-file/store.ts";
 import { md5 } from "@noble/hashes/legacy.js";
 import { Effect, Fiber, Redacted, Result, Schema } from "effect";
+import { Base64, Hex } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
@@ -176,15 +177,10 @@ export function propOf(text: string): PropFile | null {
 const failed = (reason: SourceReadFailed["reason"], message: string) =>
   SourceReadFailed.make({ reason, message });
 
-const hexOf = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-
-const basicOf = ({ user, password }: WebDavAccess) => {
-  const bytes = new TextEncoder().encode(
-    `${Redacted.value(user)}:${Redacted.value(password)}`,
+const basicOf = ({ user, password }: WebDavAccess) =>
+  Redacted.make(
+    `Basic ${Base64.encode(`${Redacted.value(user)}:${Redacted.value(password)}`)}`,
   );
-  return Redacted.make(`Basic ${btoa(String.fromCharCode(...bytes))}`);
-};
 
 /**
  * Why a request got no answer, told by its kind alone: its request names the
@@ -297,7 +293,7 @@ function outputOf<E>(
           "unreadable",
           "The entry holds fewer bytes than its directory states",
         );
-      if (hexOf(hash.digest()) !== expected)
+      if (Hex.encode(hash.digest()) !== expected)
         return yield* failed(
           "changed",
           "The file on the WebDAV server is not the file that the library names",

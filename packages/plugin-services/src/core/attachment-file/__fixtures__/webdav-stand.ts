@@ -55,7 +55,7 @@ export function davStand(options: DavStandOptions = {}) {
   const files = new Map<string, Uint8Array>();
   const requests: DavRequest[] = [];
   const listeners: ((request: DavRequest) => void)[] = [];
-  const basic = `Basic ${btoa(`${options.user ?? "reader"}:${options.password ?? "s3cret pass"}`)}`;
+  const basic = `Basic ${Buffer.from(`${options.user ?? "reader"}:${options.password ?? "s3cret pass"}`, "utf8").toString("base64")}`;
   const record = (request: DavRequest) => {
     requests.push(request);
     for (const listen of listeners) listen(request);
