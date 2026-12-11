@@ -211,8 +211,8 @@ export type Item = typeof Item.Type;
 /**
  * The md5, mtime and stored size of an attachment's file, each `null` when
  * the item has none or has a value that is not a usable fact: Zotero clients
- * write md5 as hex and mtime as whole milliseconds, but the dataserver checks
- * neither on an item write (zotero-dataserver@318c442:model/Items.inc.php:1861),
+ * write md5 as hex and mtime as whole milliseconds, but the dataserver stores
+ * any md5 a client writes (zotero-dataserver@318c442:model/Items.inc.php:1850),
  * so one odd item must not stop the read of its library. `unusable` names the
  * members that had such a value.
  */
