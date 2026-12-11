@@ -11,10 +11,12 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import {
   acquireDesktopSlot,
   DesktopSlotBlockedError,
+  readDesktopSlotStatus,
   SLOT_HOST,
 } from "./desktop-slot.ts";
 import type { Device, DeviceHost } from "./device-slot.ts";
 import {
+  acquireDeviceSlot,
   describeDevices,
   DEVICE_DIR_ENV,
   DEVICE_SLOT_ENV,
@@ -25,6 +27,7 @@ import {
   readDeviceStatus,
   reattachIphones,
   repairAdb,
+  repairIphones,
 } from "./device-slot.ts";
 
 const PIXEL = "PIXEL0SERIAL00";
@@ -335,6 +338,92 @@ describe("the iPhone that usbmuxd dropped", () => {
     const mac = fakeMac({ mux: muxEntry(IPHONE, "USB") });
     await reattachIphones(await readDevices(mac), mac);
     expect(mac.calls).not.toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  const REATTACHED = muxEntry(IPHONE, "USB");
+  const run = (env: Record<string, string> = {}) =>
+    ({
+      manual: true,
+      insideOwnHold: true,
+      command: "the reader check",
+      signals: false,
+      host: { ...SLOT_HOST, env },
+    }) as const;
+
+  it("is left alone by a run for the Pixel", async () => {
+    const serial = process.env.ANDROID_SERIAL;
+    onTestFinished(() => {
+      if (serial === undefined) delete process.env.ANDROID_SERIAL;
+      else process.env.ANDROID_SERIAL = serial;
+    });
+    const mac = fakeMac({
+      adb: { [PIXEL]: "device" },
+      afterReplug: REATTACHED,
+    });
+    using _slot = await acquireDeviceSlot("pixel", run(), {
+      host: mac,
+      dir: await tempDir(),
+    });
+    expect(mac.calls).not.toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  it("is re-enumerated by a waiter only once the waiter holds it", async () => {
+    const dir = await tempDir();
+    const held = await hold(dir, IPHONE, "iPhone");
+    const mac = fakeMac({ afterReplug: REATTACHED });
+    const waiter = acquireDeviceSlot(
+      "iphone",
+      { ...run(), pollMs: 10 },
+      { host: mac, dir },
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await readDesktopSlotStatus({
+              admission: deviceAdmission(
+                { serial: IPHONE, name: "iPhone" },
+                dir,
+              ),
+            })
+          ).waiters.length,
+      )
+      .toBe(1);
+    expect(mac.calls).not.toContain(`reenumerate ${IPHONE_PORT}`);
+    held.release();
+    using _slot = await waiter;
+    expect(mac.calls).toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  it("is re-enumerated by a run inside its holder's own hold", async () => {
+    const dir = await tempDir();
+    using held = await hold(dir, IPHONE, "iPhone");
+    const mac = fakeMac({ afterReplug: REATTACHED });
+    using _slot = await acquireDeviceSlot(
+      "iphone",
+      run({ [DEVICE_SLOT_ENV]: held.owner.token }),
+      { host: mac, dir },
+    );
+    expect(mac.calls).toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  it("is left alone by repair while a session holds it, and repair names the holder", async () => {
+    const dir = await tempDir();
+    using _hold = await hold(dir, IPHONE, "iPhone");
+    const mac = fakeMac({ afterReplug: REATTACHED });
+    const { held } = await repairIphones({ host: mac, dir });
+    expect(mac.calls).not.toContain(`reenumerate ${IPHONE_PORT}`);
+    expect(held.join("\n")).toContain(`pid ${process.pid} (the reader check)`);
+  });
+
+  it("is re-enumerated by repair while no session holds it", async () => {
+    const mac = fakeMac({ afterReplug: REATTACHED });
+    const { iphones, held } = await repairIphones({
+      host: mac,
+      dir: await tempDir(),
+    });
+    expect(held).toEqual([]);
+    expect(findDevice(iphones, "iphone").link).toBe("device");
   });
 });
 

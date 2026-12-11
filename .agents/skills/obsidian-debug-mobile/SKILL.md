@@ -42,14 +42,14 @@ Seen on the Pixel 7a (Android 17, WebView 158) and the iPhone (iOS 18.6) with Ob
 - A launch command that answers with a new pid started the app again. `pymobiledevice3 developer dvt launch` prints `Process launched with pid <n>`, and its default is `--kill-existing`.
 - `uv` and `uvx` are not on PATH outside mise. Run pymobiledevice3 as `mise x uv@0.13.13 -- uv run --no-project --with pymobiledevice3==11.54.0 pymobiledevice3 …`.
 - This pnpm refuses `pnpm -s device-slot …` with exit 2. Write `pnpm device-slot …`.
-- usbmuxd can drop the iPhone while its USB device stays on the Mac, and it attaches the phone again only when the USB device appears anew. In the four drops of 2026-12-10 and 2026-12-11, adb lost the Pixel at the same time. In that state, `/Applications/Xcode.app/Contents/Developer/usr/bin/devicectl list devices` still shows the iPhone as connected, but pymobiledevice3 has no route.
+- usbmuxd can drop the iPhone while its USB device stays on the Mac, and it attaches the phone again only when the USB device appears anew. The cause is unknown. In each of the five drops of 2026-12-10 and 2026-12-11, adb lost the Pixel in the same window. In that state, `/Applications/Xcode.app/Contents/Developer/usr/bin/devicectl list devices` still shows the iPhone as connected, but pymobiledevice3 has no route.
 
 ## Rules and what enforces them
 
 | Rule | Enforced by |
 | --- | --- |
-| Hold the phone for the whole task | `device-slot`; each script exits 5 (`NO HOLD`) with no hold. Prose only for a raw `pymobiledevice3` or `adb` call: the hold is advisory, and nothing stops such a call |
-| Attach again an iPhone that usbmuxd dropped, with no cable | `device-slot run` and `repair`: they re-enumerate its USB device with [`usb-reenumerate.c`](../../../packages/scripts/lib/usb-reenumerate.c), as a new plug does; `device-slot.test.ts` |
+| Hold the phone for the whole task | `device-slot`; each script exits 5 (`NO HOLD`) with no hold. A raw `pymobiledevice3` or `adb` call: prose only, as nothing stops it |
+| Attach again an iPhone that usbmuxd dropped, with no cable | `device-slot run` after it gives the hold, and `repair` for a phone that no session holds: they re-enumerate its USB device with [`usb-reenumerate.c`](../../../packages/scripts/lib/usb-reenumerate.c), as a new plug does; `device-slot.test.ts` |
 | Tell "not connected", "on the cable but dropped by usbmuxd" (with the time of the drop) and "reachable" apart | `linkProblem` and `readDropTimes` in `device-slot.ts`; `device-slot.test.ts` |
 | Restart adb only when it lost an Android device | `repairAdb`: a restart re-enumerates each Android device, so it leaves adb running when adb lists them all |
 | Bring Obsidian back with no restart | `background.mjs`: it launches with `--no-kill-existing` or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |

@@ -44,8 +44,7 @@ export interface Device {
   name: string;
   link?: string;
   location?: number;
-  /** In Mac time, from the log of usbmuxd. */
-  dropped?: string;
+  usbmuxdDropMacLocalTime?: string;
 }
 
 export interface DeviceHost {
@@ -199,7 +198,9 @@ export async function readDevices(
 export function linkProblem(device: Device): string | undefined {
   if (device.link === "device") return undefined;
   if (device.platform === "ios") {
-    const when = device.dropped ? ` at ${device.dropped} (Mac time)` : "";
+    const when = device.usbmuxdDropMacLocalTime
+      ? ` at ${device.usbmuxdDropMacLocalTime} (Mac time)`
+      : "";
     return `its USB device is on the Mac, but usbmuxd dropped its link${when}. Run pnpm device-slot repair: it attaches the phone again with no cable. If repair cannot, the owner connects the cable again`;
   }
   if (device.link === undefined) {
@@ -212,6 +213,17 @@ export function linkProblem(device: Device): string | undefined {
 }
 
 export function findDevice(devices: readonly Device[], query: string): Device {
+  const device = pickDevice(devices, query);
+  const problem = linkProblem(device);
+  if (problem) {
+    throw new DeviceUnreachableError(
+      `${label(device)} is not reachable: ${problem}.`,
+    );
+  }
+  return device;
+}
+
+function pickDevice(devices: readonly Device[], query: string): Device {
   const wanted = query.toLowerCase();
   const exact = devices.filter(({ serial }) => serial === query);
   const found =
@@ -227,17 +239,15 @@ export function findDevice(devices: readonly Device[], query: string): Device {
         : `"${query}" is not connected to this Mac. Connected: ${listed || "no device"}.`,
     );
   }
-  const problem = linkProblem(device);
-  if (problem) {
-    throw new DeviceUnreachableError(
-      `${label(device)} is not reachable: ${problem}.`,
-    );
-  }
   return device;
 }
 
 function isDroppedIphone(device: Device): boolean {
   return device.platform === "ios" && device.link !== "device";
+}
+
+function canReattach(device: Device): device is Device & { location: number } {
+  return isDroppedIphone(device) && device.location !== undefined;
 }
 
 /**
@@ -248,20 +258,17 @@ export async function reattachIphones(
   devices: readonly Device[],
   host: DeviceHost = DEVICE_HOST,
 ): Promise<Device[]> {
-  const dropped = devices.filter(
-    (device) => isDroppedIphone(device) && device.location !== undefined,
-  );
+  const dropped = devices.filter(canReattach);
   if (dropped.length === 0) return [...devices];
-  const tried = await Promise.allSettled(
-    dropped.map((device) => host.reenumerate(device.location!)),
+  await Promise.all(
+    dropped.map((device) =>
+      host.reenumerate(device.location).catch((error: unknown) => {
+        console.error(
+          `Device Slot: could not attach ${label(device)} again: ${(error as Error).message}`,
+        );
+      }),
+    ),
   );
-  tried.forEach((result, index) => {
-    if (result.status === "rejected") {
-      console.error(
-        `Device Slot: could not attach ${label(dropped[index]!)} again: ${(result.reason as Error).message}`,
-      );
-    }
-  });
   let now = await readDevices(host);
   const waiting = () =>
     dropped.some(({ serial }) =>
@@ -301,10 +308,8 @@ export async function readDropTimes(
     if (found) last.set(found.groups.serial, found.groups.time);
   }
   return devices.map((device) => {
-    const dropped = isDroppedIphone(device)
-      ? last.get(device.serial)
-      : undefined;
-    return dropped ? { ...device, dropped } : device;
+    const time = isDroppedIphone(device) ? last.get(device.serial) : undefined;
+    return time ? { ...device, usbmuxdDropMacLocalTime: time } : device;
   });
 }
 
@@ -348,16 +353,30 @@ async function holderPlace(): Promise<string> {
 export async function acquireDeviceSlot(
   query: string,
   options: DesktopSlotOptions,
+  {
+    host = DEVICE_HOST,
+    dir = deviceStateDir(),
+  }: { host?: DeviceHost; dir?: string } = {},
 ): Promise<DesktopSlot> {
-  const device = findDevice(
-    await readDropTimes(await reattachIphones(await readDevices())),
-    query,
-  );
+  const device = pickDevice(await readDevices(host), query);
+  if (!canReattach(device))
+    findDevice(await readDropTimes([device], host), query);
   const slot = await acquireDesktopSlot({
     ...options,
-    admission: deviceAdmission(device),
+    admission: deviceAdmission(device, dir),
     worktree: await holderPlace(),
   });
+  if (canReattach(device)) {
+    try {
+      findDevice(
+        await readDropTimes(await reattachIphones([device], host), host),
+        device.serial,
+      );
+    } catch (error) {
+      slot.release();
+      throw error;
+    }
+  }
   if (device.platform === "android") process.env.ANDROID_SERIAL = device.serial;
   console.error(
     `Device Slot: ${label(device)} is yours. A call outside this command needs the prefix ${DEVICE_SLOT_ENV}=${slot.owner.token}.`,
@@ -481,6 +500,39 @@ export async function evictDeviceSlot(
     }
   }
   throw new Error(`Device Slot: ${target} names no holder.`);
+}
+
+export async function repairIphones({
+  host = DEVICE_HOST,
+  dir = deviceStateDir(),
+}: { host?: DeviceHost; dir?: string } = {}): Promise<{
+  iphones: Device[];
+  held: string[];
+}> {
+  const before = await readDeviceStatus({ host, dir });
+  const now = SLOT_HOST.now();
+  const held = new Map<string, string>();
+  const free: Device[] = [];
+  for (const { device, slot } of before) {
+    if (!device || !canReattach(device)) continue;
+    const holder = slot.holders.find(({ alive }) => alive);
+    if (holder) {
+      held.set(
+        device.serial,
+        `${label(device)}: usbmuxd dropped its link, and ${describeHolder(holder, now)} holds it. Repair leaves it alone, because a re-enumeration ends each open session to the phone. The holder attaches it again with pnpm device-slot run --device ${device.serial}`,
+      );
+    } else free.push(device);
+  }
+  const devices =
+    free.length > 0
+      ? await readDropTimes(await reattachIphones(free, host), host)
+      : before.flatMap(({ device }) => device ?? []);
+  return {
+    iphones: devices.filter(
+      ({ platform, serial }) => platform === "ios" && !held.has(serial),
+    ),
+    held: [...held.values()],
+  };
 }
 
 export async function repairAdb({

@@ -24,11 +24,9 @@ import {
   EXIT_DEVICE_UNREACHABLE,
   linkProblem,
   MEASURE_SILENCE_MS,
-  readDevices,
   readDeviceStatus,
-  readDropTimes,
-  reattachIphones,
   repairAdb,
+  repairIphones,
 } from "#device-slot";
 import { runHeld } from "#slot-run";
 
@@ -158,12 +156,11 @@ await yargs(hideBin(process.argv))
   )
   .command(
     "repair",
-    "attach again an iPhone that usbmuxd dropped (it re-enumerates the USB device, as a new plug does), and restart the adb server when it lost a phone that is on the cable; adb restarts only while no session holds an Android device, and gets its port forwards back",
+    "attach again an iPhone that usbmuxd dropped and no session holds (it re-enumerates the USB device, as a new plug does), and restart the adb server when it lost a phone that is on the cable; adb restarts only while no session holds an Android device, and gets its port forwards back",
     (y) => y,
     async () => {
-      const iphones = (
-        await readDropTimes(await reattachIphones(await readDevices()))
-      ).filter(({ platform }) => platform === "ios");
+      const { iphones, held } = await repairIphones();
+      for (const message of held) console.error(`${message}.`);
       const androids = (await repairAdb().catch(failed)).filter(
         ({ platform }) => platform === "android",
       );
@@ -175,7 +172,8 @@ await yargs(hideBin(process.argv))
           `${device.name} (${device.serial}): ${linkProblem(device)}.`,
         );
       }
-      if (lost.length > 0) process.exit(EXIT_DEVICE_UNREACHABLE);
+      if (lost.length > 0 || held.length > 0)
+        process.exit(EXIT_DEVICE_UNREACHABLE);
       console.log(
         "Device Slot: usbmuxd lists every iPhone on the cable, and adb every Android device.",
       );
