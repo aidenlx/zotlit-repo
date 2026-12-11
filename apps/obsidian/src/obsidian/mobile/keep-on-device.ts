@@ -529,14 +529,14 @@ export const layerKeepOnDevice = (
             });
             if (file.kind === "whole") {
               const download = Effect.gen(function* () {
-                yield* writeWholeFile({ store, source: file }, (written) =>
-                  report({ kind: "progress", bytes: written }),
+                const whole = yield* writeWholeFile(
+                  { store, source: file, owner },
+                  (written) => report({ kind: "progress", bytes: written }),
                 ).pipe(
                   Effect.catchTag("SourceReadFailed", (error) =>
                     Effect.fail(wholeStop(source.id, error.reason)),
                   ),
                 );
-                const whole = yield* storedPresence(store, file, owner);
                 if (rangesToKeep(whole, file.size).length > 0)
                   return yield* Effect.fail<KeepStop>("store-failed");
                 yield* report({ kind: "finish" });

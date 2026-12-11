@@ -488,6 +488,14 @@ describe("writeWholeFile", () => {
   const md5Of = (bytes: Uint8Array) =>
     Schema.decodeSync(Md5)(createHash("md5").update(bytes).digest("hex"));
   const KEY = "WEBDAV23";
+  const DAV_OWNER = {
+    attachmentKey: KEY,
+    itemKey: "WXYZ6789",
+    name: "Paper.pdf",
+  };
+  /** Another file that the store holds whole before each download. */
+  const OTHER = file;
+  const OTHER_OWNER = owner;
 
   /** The WebDAV source of a ZIP of `entry`, whose file the library names as `named`. */
   const davFile = Effect.fnUntraced(function* (
@@ -529,16 +537,22 @@ describe("writeWholeFile", () => {
     interruptAfterFirst = false,
   ) {
     const store = yield* makeFileStore(memoryStoreFolder());
+    yield* store.open(OTHER, OTHER_OWNER);
+    yield* store.write(OTHER, 0, BYTES);
+    yield* store.close(OTHER);
+    const before = yield* store.usage([]);
     const landed = yield* Deferred.make<void>();
     let written = 0;
     const fiber = yield* Effect.forkChild(
-      writeWholeFile({ store: wrap(store), source }, (bytes) =>
-        Effect.andThen(
-          Effect.sync(() => {
-            written += bytes;
-          }),
-          Deferred.succeed(landed, undefined),
-        ),
+      writeWholeFile(
+        { store: wrap(store), source, owner: DAV_OWNER },
+        (bytes) =>
+          Effect.andThen(
+            Effect.sync(() => {
+              written += bytes;
+            }),
+            Deferred.succeed(landed, undefined),
+          ),
       ),
     );
     if (interruptAfterFirst) {
@@ -546,15 +560,19 @@ describe("writeWholeFile", () => {
       yield* Fiber.interrupt(fiber);
     }
     const exit = yield* Fiber.await(fiber);
+    const stored = yield* store.usage([]);
+    const found = yield* store.find(DAV_OWNER.attachmentKey);
     return {
       failed: Exit.isFailure(exit),
       wroteFirst: written > 0,
-      stored: yield* store.usage([]),
+      stored,
+      before,
+      found: Option.isSome(found),
     };
   });
 
   it.effect(
-    "leaves no byte of the file in the store when its download fails or stops",
+    "leaves no byte of the file in the store when its download fails or stops, and the space of the files before it as it was",
     () =>
       Effect.gen(function* () {
         const file = new Uint8Array(randomBytes(6 * MIB));
@@ -634,7 +652,9 @@ describe("writeWholeFile", () => {
         const none = {
           failed: true,
           wroteFirst: true,
-          stored: { kept: 0, notKept: 0 },
+          stored: { kept: 0, notKept: SIZE },
+          before: { kept: 0, notKept: SIZE },
+          found: false,
         };
         expect(Object.fromEntries(cases)).toEqual({
           inflatesPastItsSize: none,
@@ -646,5 +666,307 @@ describe("writeWholeFile", () => {
         });
       }),
     60_000,
+  );
+});
+
+describe("whole downloads of one file", () => {
+  const PIECE = 64;
+
+  interface Attempt {
+    readonly source: WholeSource;
+    /** Each download that the source began: one request to the server. */
+    downloads: number;
+    /** Done once the piece at `holdAfter` is written. */
+    readonly landed: Deferred.Deferred<void>;
+    /** The download goes on after `holdAfter` once this is done. */
+    readonly gate: Deferred.Deferred<void>;
+  }
+
+  /**
+   * A whole source of `file` that hands it on in pieces of `PIECE` bytes. It
+   * waits for its gate after the piece at `holdAfter` and fails offline at the
+   * piece at `failAt`.
+   */
+  const attempt = Effect.fnUntraced(function* (
+    plan: { readonly holdAfter?: number; readonly failAt?: number } = {},
+  ) {
+    const landed = yield* Deferred.make<void>();
+    const gate = yield* Deferred.make<void>();
+    const state: Attempt = {
+      downloads: 0,
+      landed,
+      gate,
+      source: {
+        kind: "whole",
+        ...file,
+        download: (write) =>
+          Effect.gen(function* () {
+            state.downloads++;
+            for (let piece = 0; piece * PIECE < SIZE; piece++) {
+              if (piece === plan.failAt)
+                return yield* SourceReadFailed.make({
+                  reason: "offline",
+                  message: "the stand-in is offline",
+                });
+              yield* write(BYTES.slice(piece * PIECE, (piece + 1) * PIECE));
+              if (piece === plan.holdAfter) {
+                yield* Deferred.succeed(landed, undefined);
+                yield* Deferred.await(gate);
+              }
+            }
+          }),
+      },
+    };
+    return state;
+  });
+
+  /** A store whose owner records name `file`, as Open and Keep leave it before a download. */
+  const opened = Effect.gen(function* () {
+    const store = yield* makeFileStore(memoryStoreFolder());
+    yield* store.open(file, owner);
+    yield* store.close(file);
+    return store;
+  });
+
+  /** Each write of the store in order, by the name of the download that made it. */
+  const logged = (store: Store, writes: string[], name: string): Store => ({
+    ...store,
+    write: (target, offset, bytes) =>
+      Effect.andThen(
+        Effect.sync(() => void writes.push(name)),
+        store.write(target, offset, bytes),
+      ),
+  });
+
+  const write = (store: Store, download: Attempt) =>
+    writeWholeFile({ store, source: download.source, owner });
+
+  const held = (store: Store) =>
+    Effect.all(
+      {
+        whole: whole(store),
+        usage: store.usage([]),
+        found: Effect.map(store.find(owner.attachmentKey), (found) =>
+          Option.isSome(found),
+        ),
+      },
+      { concurrency: 1 },
+    );
+
+  const settle = Effect.repeat(Effect.yieldNow, { times: 50 });
+
+  const WHOLE = {
+    whole: true,
+    usage: { kept: 0, notKept: SIZE },
+    found: true,
+  };
+
+  /**
+   * Starts `first`, waits until its first piece is written, starts
+   * `second`, lets both run, and tells how each ended, what the store holds
+   * after, and whose writes reached the store in turn (one entry per run of
+   * writes of one download).
+   */
+  const together = Effect.fnUntraced(function* (
+    first: Attempt,
+    second: Attempt,
+  ) {
+    const store = yield* opened;
+    const writes: string[] = [];
+    const one = yield* Effect.forkChild(
+      write(logged(store, writes, "first"), first),
+    );
+    yield* Deferred.await(first.landed);
+    const two = yield* Effect.forkChild(
+      write(logged(store, writes, "second"), second),
+    );
+    yield* settle;
+    yield* Deferred.succeed(first.gate, undefined);
+    yield* Deferred.succeed(second.gate, undefined);
+    const firstExit = yield* Fiber.await(one);
+    const secondExit = yield* Fiber.await(two);
+    const after = yield* held(store);
+    return {
+      ...after,
+      first: Exit.isSuccess(firstExit),
+      second: Exit.isSuccess(secondExit),
+      turns: writes.filter((name, index) => name !== writes[index - 1]),
+    };
+  });
+
+  it.effect(
+    "keeps a whole file whole and found when a later download of it fails",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* opened;
+        const keep = yield* attempt();
+        yield* write(store, keep);
+        const failing = yield* attempt({ failAt: 1 });
+        const exit = yield* Effect.exit(write(store, failing));
+        const sequential = yield* held(store);
+
+        const failed = yield* attempt({ holdAfter: 0, failAt: 1 });
+        const later = yield* attempt();
+        const during = yield* together(failed, later);
+
+        expect({
+          sequential: {
+            ...sequential,
+            succeeded: Exit.isSuccess(exit),
+            downloads: failing.downloads,
+          },
+          during,
+        }).toEqual({
+          sequential: { ...WHOLE, succeeded: true, downloads: 0 },
+          during: {
+            ...WHOLE,
+            first: false,
+            second: true,
+            turns: ["first", "second"],
+          },
+        });
+      }),
+  );
+
+  it.effect(
+    "downloads a file once when two downloads of it start at once, and never writes the two into it together",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* attempt({ holdAfter: 0 });
+        const second = yield* attempt();
+
+        const outcome = yield* together(first, second);
+
+        expect({
+          ...outcome,
+          downloads: first.downloads + second.downloads,
+        }).toEqual({
+          ...WHOLE,
+          first: true,
+          second: true,
+          turns: ["first"],
+          downloads: 1,
+        });
+      }),
+  );
+
+  it.effect(
+    "keeps the file whole when the download that started second fails or is interrupted",
+    () =>
+      Effect.gen(function* () {
+        const fails = yield* attempt({ failAt: 1 });
+        const running = yield* attempt({ holdAfter: 0 });
+        const outcome = yield* together(running, fails);
+
+        const store = yield* opened;
+        const first = yield* attempt({ holdAfter: 0 });
+        const stops = yield* attempt({ holdAfter: 0 });
+        const one = yield* Effect.forkChild(write(store, first));
+        yield* Deferred.await(first.landed);
+        const two = yield* Effect.forkChild(write(store, stops));
+        yield* settle;
+        yield* Fiber.interrupt(two);
+        yield* Deferred.succeed(first.gate, undefined);
+        const firstExit = yield* Fiber.await(one);
+        const interrupted = yield* held(store);
+
+        expect({
+          fails: { ...outcome, downloads: fails.downloads },
+          interrupted: {
+            ...interrupted,
+            first: Exit.isSuccess(firstExit),
+            downloads: stops.downloads,
+          },
+        }).toEqual({
+          fails: {
+            ...WHOLE,
+            first: true,
+            second: true,
+            turns: ["first"],
+            downloads: 0,
+          },
+          interrupted: { ...WHOLE, first: true, downloads: 0 },
+        });
+      }),
+  );
+
+  it.effect(
+    "leaves none of a failed first download, and the download that waited makes the file whole itself",
+    () =>
+      Effect.gen(function* () {
+        const failing = yield* attempt({ holdAfter: 0, failAt: 1 });
+        const second = yield* attempt();
+        const one = yield* together(failing, second);
+
+        const bothFirst = yield* attempt({ holdAfter: 0, failAt: 1 });
+        const bothSecond = yield* attempt({ failAt: 2 });
+        const both = yield* together(bothFirst, bothSecond);
+
+        expect({
+          one: { ...one, downloads: second.downloads },
+          both,
+        }).toEqual({
+          one: {
+            ...WHOLE,
+            first: false,
+            second: true,
+            turns: ["first", "second"],
+            downloads: 1,
+          },
+          both: {
+            whole: false,
+            usage: { kept: 0, notKept: 0 },
+            found: false,
+            first: false,
+            second: false,
+            turns: ["first", "second"],
+          },
+        });
+      }),
+  );
+
+  it.effect(
+    "asks the source nothing for a file that the store holds whole",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* opened;
+        const first = yield* attempt();
+        yield* write(store, first);
+        const again = yield* attempt();
+
+        const presence = yield* write(store, again);
+
+        expect({ presence, downloads: again.downloads }).toEqual({
+          presence: presenceOf([{ start: 0, end: SIZE }]),
+          downloads: 0,
+        });
+      }),
+  );
+
+  it.effect(
+    "writes over the part of a file that a crash left, and eviction removes such a part",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* opened;
+        yield* store.write(file, 0, BYTES.slice(0, 100));
+        const download = yield* attempt();
+        yield* write(store, download);
+        const rewritten = yield* held(store);
+
+        const crashed = yield* opened;
+        yield* crashed.write(file, 0, BYTES.slice(0, 100));
+        const eviction = yield* crashed.evict(
+          { kind: "fit", limit: 0 },
+          { keptItems: [], open: [] },
+        );
+
+        expect({
+          rewritten: { ...rewritten, downloads: download.downloads },
+          evicted: { freed: eviction.freed, usage: eviction.usage },
+        }).toEqual({
+          rewritten: { ...WHOLE, downloads: 1 },
+          evicted: { freed: 100, usage: { kept: 0, notKept: 0 } },
+        });
+      }),
   );
 });

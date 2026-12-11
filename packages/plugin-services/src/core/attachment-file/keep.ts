@@ -227,42 +227,64 @@ export const storedPresence = (
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 
 /**
- * Writes the download of a whole source into the store, each piece at its
- * offset as it arrives, each reported in `onWritten`. Each piece is a copy,
- * so a message to the store's Worker carries that piece only. The source
- * hands on its last piece only after its md5 check, so the store holds the
- * file whole only when it is the file that the library names. A download
- * that fails or is interrupted after its first write drops the file, so the
- * store keeps none of its bytes. Open and Keep both write a whole download
- * here; it answers the presence of the whole file.
+ * Makes `source` whole in the store from its download, each piece written at
+ * its offset as it arrives and reported in `onWritten`. Each piece is a copy,
+ * so a message to the store's Worker carries that piece only. Open and Keep
+ * both write a whole download here, one download of an md5 at a time
+ * (`store.exclusive`), so no download writes into a file that another one
+ * writes or holds whole:
+ *
+ * - A file that the store holds whole downloads nothing.
+ * - The source hands on its last piece only after its md5 check, so the store
+ *   holds the file whole only when it is the file that the library names.
+ * - A download that wrote and did not leave the file whole (it failed, it was
+ *   interrupted, or the store lacks a piece) drops the file, so the store
+ *   keeps none of its bytes.
+ *
+ * Answers the presence of the file after: all of it, or none.
  */
 export const writeWholeFile = Effect.fnUntraced(function* (
   options: {
     readonly store: AttachmentStore["Service"];
     readonly source: WholeSource;
+    readonly owner: FileOwner;
   },
   onWritten: (bytes: number) => Effect.Effect<void> = () => Effect.void,
 ): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
-  const { store, source } = options;
-  let offset = 0;
-  let wrote = false;
-  yield* source
-    .download((bytes) =>
-      Effect.gen(function* () {
-        wrote = true;
-        yield* store.write(source, offset, bytes);
-        offset += bytes.byteLength;
-        yield* onWritten(bytes.byteLength);
-      }),
-    )
-    .pipe(
-      Effect.onExit((exit) =>
-        Exit.isFailure(exit) && wrote
-          ? Effect.ignore(store.drop(source))
-          : Effect.void,
-      ),
-    );
-  return presenceOf([{ start: 0, end: source.size }]);
+  const { store, source, owner } = options;
+  const holdsAll = (presence: PresenceMap) =>
+    missingRanges(presence, { start: 0, end: source.size }).length === 0;
+  return yield* store.exclusive(
+    source,
+    Effect.gen(function* () {
+      const before = yield* storedPresence(store, source, owner);
+      if (holdsAll(before)) return before;
+      let offset = 0;
+      let wrote = false;
+      yield* source
+        .download((bytes) =>
+          Effect.gen(function* () {
+            wrote = true;
+            yield* store.write(source, offset, bytes);
+            offset += bytes.byteLength;
+            yield* onWritten(bytes.byteLength);
+          }),
+        )
+        .pipe(
+          Effect.onExit((exit) =>
+            Exit.isFailure(exit) && wrote
+              ? Effect.ignore(store.drop(source))
+              : Effect.void,
+          ),
+        );
+      const after = yield* storedPresence(store, source, owner).pipe(
+        Effect.orElseSucceed(() => presenceOf([])),
+      );
+      if (holdsAll(after)) return after;
+      yield* Effect.ignore(store.drop(source));
+      return presenceOf([]);
+    }),
+  );
 });
 /**
  * At most this many ranges of a download between the start of their fetch and
