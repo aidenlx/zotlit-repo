@@ -117,6 +117,7 @@ export function makeTreeModel() {
     const libraries = get(availableLibrariesAtom);
     const widened = get(all) && get(canWiden);
     if (!get(enabled)) return Effect.succeed(null);
+    if (!get(listSettled)) return Effect.never;
     const selected = get.once(session).node;
     const shown = libraries.filter(
       ({ selector }) =>
@@ -136,6 +137,7 @@ export function makeTreeModel() {
     get(target);
     const noted = get(notedItemKeysAtom);
     if (!get(enabled)) return Effect.succeed(null);
+    if (!get(listSettled)) return Effect.never;
     const request = unreadCount(get.once(session).node, {
       find: (key) => (noted.has(key) ? { path: key, basename: key } : null),
     });
@@ -224,6 +226,7 @@ export function makeTreeModel() {
     get(resolvedLibraryScopeAtom);
     const scope = scopeForLibrary(get.once(libraryScopeStateAtom));
     if (!get(enabled)) return Effect.succeed(null);
+    if (!get(listSettled)) return Effect.never;
     return Effect.gen(function* () {
       const outcome = yield* (yield* QueryService).run(
         tagListRequest(get.once(session).node, selected, scope),

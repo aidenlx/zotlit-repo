@@ -312,6 +312,7 @@ it.effect(
       const release = host.registry.mount(model.state);
       yield* Effect.addFinalizer(() => Effect.sync(release));
       host.registry.update(model.session, refreshTree);
+      host.registry.update(model.session, patchTree({ listSettled: true }));
       yield* waitForRead(host.registry, model.loaded);
       yield* waitForRead(host.registry, model.tagList);
       yield* waitForRead(host.registry, model.unread);
@@ -445,6 +446,7 @@ it.effect("releases the tree's read snapshot when its leaf closes", () =>
     const release = host.registry.mount(model.state);
     yield* Effect.addFinalizer(() => Effect.sync(release));
     host.registry.update(model.session, refreshTree);
+    host.registry.update(model.session, patchTree({ listSettled: true }));
     yield* Deferred.await(started);
     expect(Deferred.isDoneUnsafe(released)).toBe(false);
     release();
@@ -639,26 +641,27 @@ const countsHost = Effect.fnUntraced(function* () {
   );
   host.registry.update(model.session, patchTree({ node: { kind: "recent" } }));
   host.registry.update(model.session, refreshTree);
-  yield* Deferred.await(treeStarted);
-  const counts = () =>
-    sent.filter(({ group, limit }) => group === undefined && limit === null);
-  const settle = Effect.repeat(
-    Effect.promise(() => yieldToMain()),
-    { times: 4 },
-  );
   return {
     host,
     model,
-    counts,
-    settle,
+    sent,
+    counts: () =>
+      sent.filter(({ group, limit }) => group === undefined && limit === null),
+    settle: Effect.repeat(
+      Effect.promise(() => yieldToMain()),
+      { times: 4 },
+    ),
+    treeStarted: Deferred.await(treeStarted),
     endTree: Deferred.succeed(treeRead, undefined),
   };
 });
 
 it.effect("counts the facets only after the tree has read its counts", () =>
   Effect.gen(function* () {
-    const { host, model, counts, settle, endTree } = yield* countsHost();
+    const { host, model, counts, settle, treeStarted, endTree } =
+      yield* countsHost();
     host.registry.update(model.session, patchTree({ listSettled: true }));
+    yield* treeStarted;
     yield* settle;
     expect(counts()).toEqual([]);
     yield* endTree;
@@ -667,15 +670,18 @@ it.effect("counts the facets only after the tree has read its counts", () =>
   }),
 );
 
-it.effect("counts the facets only after the list has settled", () =>
+it.effect("sends no tree read and no count until the list has settled", () =>
   Effect.gen(function* () {
-    const { host, model, counts, settle, endTree } = yield* countsHost();
-    yield* endTree;
-    yield* waitForRead(host.registry, model.loaded);
+    const { host, model, sent, counts, settle, treeStarted, endTree } =
+      yield* countsHost();
     yield* settle;
-    expect(counts()).toEqual([]);
+    expect(sent).toEqual([]);
     host.registry.update(model.session, patchTree({ listSettled: true }));
+    yield* treeStarted;
+    yield* endTree;
+    yield* waitForRead(host.registry, model.tagList);
     yield* waitForRead(host.registry, model.stats);
+    expect(sent.map(({ group }) => group)).toContain("tags[].name");
     expect(counts()).toHaveLength(4);
   }),
 );
