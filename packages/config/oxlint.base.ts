@@ -743,6 +743,7 @@ const baseConfig = defineConfig({
       rules: {
         "zotlit-services/effect-native-resources": "error",
         "zotlit-services/no-legacy-service": "error",
+        "zotlit-services/sync-async-dispose": "error",
       },
     },
     ...testRules.base,

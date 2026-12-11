@@ -1,9 +1,17 @@
+import { readFileSync } from "node:fs";
 import { sep } from "node:path";
 
-import type { AstNode, ModuleProgram, OxcNode, Rule } from "./oxlint-ast.ts";
+import type {
+  AstNode,
+  Context,
+  ModuleProgram,
+  OxcNode,
+  Rule,
+} from "./oxlint-ast.ts";
 import {
   constOf,
   definitionOf,
+  importOf,
   isAstNode,
   isEffectCode,
   isEffectEntry,
@@ -527,6 +535,21 @@ function isStreamRunForEach(node: AstNode | undefined): boolean {
   );
 }
 
+function isStreamSubscription(node: AstNode | undefined): boolean {
+  if (isStreamRunForEach(node)) return true;
+  if (node?.type !== "CallExpression") return false;
+  const { callee } = node;
+  const last = node.arguments?.at(-1);
+  if (callee?.type === "Identifier" && callee.name === "pipe")
+    return isStreamRunForEach(last);
+  return (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property?.name === "pipe" &&
+    (isStreamRunForEach(last) || isStreamSubscription(callee.object))
+  );
+}
+
 export const noHandSubscribe: Rule = {
   meta: {
     type: "problem",
@@ -546,7 +569,7 @@ export const noHandSubscribe: Rule = {
         const callee = node.callee as AstNode;
         if (calledName(callee) !== "runFork") return;
         const [effect] = node.arguments as readonly AstNode[];
-        if (isStreamRunForEach(effect))
+        if (isStreamSubscription(effect))
           context.report({ node, messageId: "subscribe" });
       },
     };
@@ -930,7 +953,7 @@ export const temporalInEffect: Rule = {
     },
     messages: {
       temporal:
-        "use Effect's `DateTime` in Effect code (`DateTime.Utc` for an instant, `DateTime.Zoned` where the zone matters, `DateTime.now` or `Clock` for the current time) and `Duration` for a span; plain code that keeps `Temporal` converts at the edge with `@zotlit/plugin-kernel/worker/effect-clock.ts`",
+        "use Effect's `DateTime` in Effect code (`DateTime.Utc` for an instant, `DateTime.Zoned` where the zone matters, `DateTime.now` or `Clock` for the current time) and `Duration` for a span; plain code that keeps `Temporal` converts at the edge with `@zotlit/plugin-kernel/worker/effect-clock.ts`, and a `Temporal.Instant` of a `@zotlit/db` row passes through Effect code with its type unnamed",
     },
     schema: [],
   },
@@ -1355,25 +1378,667 @@ export const joinForked: Rule = {
   },
 };
 
+type Fn = AstNode & {
+  readonly params?: readonly AstNode[];
+  readonly body?: AstNode | null;
+  readonly async?: boolean;
+  readonly returnType?: AstNode & { readonly typeAnnotation?: AstNode };
+};
+
+type Annotated = AstNode & {
+  readonly typeAnnotation?: AstNode & { readonly typeAnnotation?: AstNode };
+  readonly left?: Annotated;
+};
+
+type TypeParts = AstNode & {
+  readonly types?: readonly AstNode[];
+  readonly members?: readonly Annotated[];
+  readonly typeName?: AstNode & {
+    readonly left?: AstNode;
+    readonly right?: AstNode;
+  };
+};
+
+function annotationOf(param: AstNode | undefined): TypeParts | undefined {
+  const node: Annotated | undefined = param;
+  const target = node?.type === "AssignmentPattern" ? node.left : node;
+  return target?.typeAnnotation?.typeAnnotation;
+}
+
+function importedFrom(
+  context: Context,
+  node: AstNode | undefined,
+): { readonly source: string; readonly name: string } | undefined {
+  return node?.type === "Identifier"
+    ? importOf(definitionOf(context, node))
+    : undefined;
+}
+
+function isModuleMember(
+  context: Context,
+  callee: AstNode | undefined,
+  member: {
+    readonly module: (source: string) => boolean;
+    readonly name: string;
+  },
+): boolean {
+  if (callee?.type === "Identifier") {
+    const imported = importedFrom(context, callee);
+    return (
+      imported !== undefined &&
+      member.module(imported.source) &&
+      imported.name === member.name
+    );
+  }
+  if (
+    callee?.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.property?.name !== member.name
+  )
+    return false;
+  const imported = importedFrom(context, callee.object);
+  if (imported)
+    return member.module(
+      imported.name === "*"
+        ? imported.source
+        : `${imported.source}/${imported.name}`,
+    );
+  const nested = callee.object;
+  const namespace =
+    nested?.type === "MemberExpression" && !nested.computed
+      ? importedFrom(context, nested.object)
+      : undefined;
+  return (
+    namespace?.name === "*" &&
+    member.module(`${namespace.source}/${String(nested?.property?.name)}`)
+  );
+}
+
+function rootIdentifier(node: AstNode | undefined): AstNode | undefined {
+  for (let at = node; at;) {
+    if (at.type === "Identifier") return at;
+    if (at.type === "CallExpression") at = at.callee;
+    else if (at.type === "MemberExpression") at = at.object;
+    else return undefined;
+  }
+  return undefined;
+}
+
+function children(node: AstNode): AstNode[] {
+  const found: AstNode[] = [];
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue;
+    if (Array.isArray(value)) {
+      for (const item of value) if (isAstNode(item)) found.push(item);
+    } else if (isAstNode(value)) found.push(value);
+  }
+  return found;
+}
+
+function someInBody(node: AstNode, test: (node: AstNode) => boolean): boolean {
+  if (test(node)) return true;
+  return children(node).some(
+    (child) => !FUNCTION_TYPES.has(child.type) && someInBody(child, test),
+  );
+}
+
+function returnedValues(fn: Fn): readonly (AstNode | undefined)[] {
+  const { body } = fn;
+  if (!body) return [];
+  if (body.type !== "BlockStatement") return [body];
+  const returned: (AstNode | undefined)[] = [];
+  someInBody(body, (at) => {
+    if (at.type === "ReturnStatement")
+      returned.push((at as AstNode & { argument?: AstNode }).argument);
+    return false;
+  });
+  return returned;
+}
+
+const KEY_TYPES = new Set([
+  "TSStringKeyword",
+  "TSNumberKeyword",
+  "TSLiteralType",
+  "TSTemplateLiteralType",
+]);
+
+function isKeyType(node: TypeParts | undefined): boolean {
+  if (node?.type === "TSUnionType") return (node.types ?? []).every(isKeyType);
+  return node !== undefined && KEY_TYPES.has(node.type);
+}
+
+const isAtomModule = (source: string) => source === "effect/reactivity/Atom";
+
+export const familyKey: Rule = {
+  meta: {
+    type: "problem",
+    docs: { description: "Require a string or number key for Atom.family." },
+    messages: {
+      key: "Key an `Atom.family` by a `string` or `number`, such as a file's path, and resolve the object inside the atom: the family hashes an object key by structure, and hashing a `TFile`, which links to its folder and back, overflows the stack (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = node.callee as AstNode;
+        if (
+          !isModuleMember(context, callee, {
+            module: isAtomModule,
+            name: "family",
+          })
+        )
+          return;
+        const [make] = node.arguments as readonly Fn[];
+        const key =
+          make && FUNCTION_TYPES.has(make.type) ? make.params?.[0] : undefined;
+        if (!isKeyType(annotationOf(key)))
+          context.report({ node: (key ?? node) as never, messageId: "key" });
+      },
+    };
+  },
+};
+
+const PROMISE = new Set(["Promise"]);
+
+function isAsyncDisposeKey(node: AstNode | undefined): boolean {
+  return (
+    node?.type === "MemberExpression" &&
+    !node.computed &&
+    node.object?.type === "Identifier" &&
+    node.object.name === "Symbol" &&
+    node.property?.name === "asyncDispose"
+  );
+}
+
+function isEmptyResolve(node: AstNode | undefined): boolean {
+  const [value] = node?.arguments ?? [];
+  return (
+    node?.type === "CallExpression" &&
+    isMemberOf(node.callee, PROMISE, (name) => name === "resolve") &&
+    (value === undefined ||
+      value.type === "Literal" ||
+      (value.type === "Identifier" && value.name === "undefined"))
+  );
+}
+
+export const syncAsyncDispose: Rule = {
+  meta: {
+    type: "suggestion",
+    docs: {
+      description: "Require Symbol.dispose for cleanup that awaits nothing.",
+    },
+    messages: {
+      sync: "Implement `[Symbol.dispose]` (a `Disposable`) for cleanup that awaits nothing; an `[Symbol.asyncDispose]` that only resolves adds an async step to each disposal (policies/resource-disposal.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    const check = (node: unknown) => {
+      const member = node as AstNode & { key?: AstNode; value?: Fn | null };
+      const fn = member.value;
+      if (
+        !member.computed ||
+        !isAsyncDisposeKey(member.key) ||
+        !fn ||
+        !FUNCTION_TYPES.has(fn.type) ||
+        !fn.body
+      )
+        return;
+      const resolves = returnedValues(fn).some(isEmptyResolve);
+      const awaitsNothing =
+        fn.async === true &&
+        !someInBody(fn.body, (at) => at.type === "AwaitExpression");
+      if (resolves || awaitsNothing)
+        context.report({ node: member as never, messageId: "sync" });
+    };
+    return {
+      Property: check,
+      MethodDefinition: check,
+      PropertyDefinition: check,
+    };
+  },
+};
+
+function isSignalType(type: TypeParts | undefined): boolean {
+  if (type?.type === "TSUnionType" || type?.type === "TSIntersectionType")
+    return (type.types ?? []).some(isSignalType);
+  return (
+    type?.type === "TSTypeReference" &&
+    type.typeName?.type === "Identifier" &&
+    type.typeName.name === "AbortSignal"
+  );
+}
+
+function takesSignal(param: AstNode | undefined): boolean {
+  const type = annotationOf(param);
+  if (isSignalType(type)) return true;
+  const parts =
+    type?.type === "TSIntersectionType" || type?.type === "TSUnionType"
+      ? (type.types ?? [])
+      : [type];
+  return parts.some(
+    (part: TypeParts | undefined) =>
+      part?.type === "TSTypeLiteral" &&
+      (part.members ?? []).some((member) =>
+        isSignalType(member.typeAnnotation?.typeAnnotation),
+      ),
+  );
+}
+
+function isEffectType(type: TypeParts | undefined): boolean {
+  const name = type?.type === "TSTypeReference" ? type.typeName : undefined;
+  if (name?.type === "Identifier") return name.name === "Effect";
+  return (
+    name?.type === "TSQualifiedName" &&
+    name.left?.type === "Identifier" &&
+    name.left.name === "Effect" &&
+    name.right?.name === "Effect"
+  );
+}
+
+function isEffectValue(
+  node: AstNode | undefined,
+  effect: ReadonlySet<string>,
+): boolean {
+  const root = rootIdentifier(node);
+  return root !== undefined && effect.has(root.name as string);
+}
+
+export const noSignalInEffectApi: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Forbid an AbortSignal parameter on an API that returns an Effect.",
+    },
+    messages: {
+      signal:
+        "An API that returns an Effect cancels by interruption and takes no `AbortSignal`: a Promise inside it takes the signal of `Effect.tryPromise((signal) => …)` or `Effect.abortSignal`, and a plain caller that holds a signal passes it at the edge with `runPromiseExit(effect, { signal })` (apps/obsidian/policies/services.md, Cancellation).",
+    },
+    schema: [],
+  },
+  create(context) {
+    const effect = new Set(["Effect"]);
+    const returnsEffect = (fn: Fn): boolean => {
+      if (isEffectType(fn.returnType?.typeAnnotation)) return true;
+      if (fn.type === "FunctionExpression" && isEffectGenerator(fn, effect))
+        return true;
+      return (
+        fn.type === "ArrowFunctionExpression" &&
+        fn.body?.type !== "BlockStatement" &&
+        isEffectValue(fn.body ?? undefined, effect)
+      );
+    };
+    const check = (node: unknown) => {
+      const fn = node as Fn;
+      if (!returnsEffect(fn)) return;
+      for (const param of fn.params ?? [])
+        if (takesSignal(param))
+          context.report({ node: param as never, messageId: "signal" });
+    };
+    return {
+      ImportDeclaration: collectEffectNames(effect, context.filename),
+      FunctionDeclaration: check,
+      FunctionExpression: check,
+      ArrowFunctionExpression: check,
+      TSMethodSignature: check,
+      TSFunctionType: check,
+      TSDeclareFunction: check,
+    };
+  },
+};
+
+const isRegistryModule = (source: string) =>
+  source === "effect/reactivity/AtomRegistry";
+
+export const atomRegistryMake: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Require makeViewRegistry or makeAtomRegistry to make an atom registry.",
+    },
+    messages: {
+      make: "Make the registry with `makeViewRegistry` (@zotlit/obsidian-kit/view-atoms.ts) for a view, or `makeAtomRegistry` (@zotlit/plugin-kernel/atom-registry.ts) for a registry with no services. Both schedule with `scheduleBrowserTask`, so Effect does not pick `setImmediate` and starve the renderer, and both give a zero idle TTL a 1 ms timeout resolution, so no node timeout is `NaN` (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = node.callee as AstNode;
+        if (
+          isModuleMember(context, callee, {
+            module: isRegistryModule,
+            name: "make",
+          })
+        )
+          context.report({ node: callee as never, messageId: "make" });
+      },
+    };
+  },
+};
+
+type ClassNode = AstNode & {
+  readonly id?: AstNode;
+  readonly superClass?: AstNode | null;
+};
+
+function isServiceClass(node: ClassNode | undefined): boolean {
+  if (node?.type !== "ClassDeclaration" && node?.type !== "ClassExpression")
+    return false;
+  const root = rootIdentifier(node.superClass ?? undefined);
+  const service = root?.parent;
+  return (
+    root?.name === "Context" &&
+    service?.type === "MemberExpression" &&
+    service.property?.name === "Service"
+  );
+}
+
+const declaredTags = new Map<string, string>();
+
+function moduleDeclaresTag(path: string, name: string): boolean {
+  let text = declaredTags.get(path);
+  if (text === undefined) {
+    try {
+      text = readFileSync(path, "utf8");
+    } catch {
+      text = "";
+    }
+    declaredTags.set(path, text);
+  }
+  return text.includes(`class ${name} extends Context.Service<`);
+}
+
+function isServiceTag(context: Context, tag: AstNode): boolean {
+  const definition = definitionOf(context, tag);
+  if (definition?.type === "ClassName") return isServiceClass(definition.node);
+  const imported = importOf(definition);
+  if (!imported || imported.name === "*" || imported.name === "default")
+    return false;
+  const path = resolveSource(imported.source, context.filename);
+  return path.startsWith("/") && moduleDeclaresTag(path, imported.name);
+}
+
+type SpanTarget =
+  | { readonly kind: "method" }
+  | { readonly kind: "fn"; readonly name: unknown }
+  | { readonly kind: "other" };
+
+const LAYER = new Set(["Layer"]);
+const LAYER_MAKERS = new Set(["effect", "scoped", "succeed", "sync"]);
+
+function spanFits(name: string, tag: string, method: string): boolean {
+  const parts = name.split(".");
+  return (
+    parts[0] === tag &&
+    parts.at(-1) === method &&
+    (parts.length === 2 || parts.length === 3)
+  );
+}
+
+export const serviceMethodSpan: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        'Require Effect.fn("<Tag>.<method>") on each service method with arguments.',
+    },
+    messages: {
+      span: 'Trace the method with `Effect.fn("{{name}}")`, or `Effect.fnUntraced` on a per-message or per-item hot path, so its calls keep their span in traces and logs (apps/obsidian/policies/services.md, Service methods).',
+      name: "Name the span `{{name}}`, or `<Tag>.<implementation>.<method>` where one tag has several implementations: a service method's span names its tag and its method (apps/obsidian/policies/services.md, Service methods).",
+    },
+    schema: [],
+  },
+  create(context) {
+    const effect = new Set(["Effect"]);
+    const targetOf = (
+      value: AstNode | null | undefined,
+      seen = new Set<AstNode>(),
+    ): SpanTarget => {
+      if (!value || seen.has(value)) return { kind: "other" };
+      seen.add(value);
+      if (FUNCTION_TYPES.has(value.type)) {
+        const fn: Fn = value;
+        const returned = returnedValues(fn);
+        return (fn.params?.length ?? 0) > 0 &&
+          returned.length > 0 &&
+          returned.every((at) => isEffectValue(at, effect))
+          ? { kind: "method" }
+          : { kind: "other" };
+      }
+      if (value.type === "Identifier") {
+        const local = constOf(definitionOf(context, value));
+        return local ? targetOf(local.init, seen) : { kind: "other" };
+      }
+      const callee = value.type === "CallExpression" ? value.callee : undefined;
+      if (
+        callee?.type === "CallExpression" &&
+        isMemberOf(callee.callee, effect, (name) => name === "fn")
+      ) {
+        const [name] = callee.arguments ?? [];
+        return {
+          kind: "fn",
+          name: name?.type === "Literal" ? name.value : undefined,
+        };
+      }
+      return { kind: "other" };
+    };
+    const checkImplementation = (tag: string, implementation: AstNode) => {
+      const { properties } = implementation as AstNode & {
+        properties?: readonly (AstNode & {
+          key?: AstNode;
+          value?: AstNode;
+        })[];
+      };
+      for (const property of properties ?? []) {
+        const key = property.key?.name ?? property.key?.value;
+        if (
+          property.type !== "Property" ||
+          property.computed ||
+          typeof key !== "string"
+        )
+          continue;
+        const name = `${tag}.${key}`;
+        const target = targetOf(property.value);
+        if (target.kind === "method")
+          context.report({
+            node: property as never,
+            messageId: "span",
+            data: { name },
+          });
+        else if (
+          target.kind === "fn" &&
+          typeof target.name === "string" &&
+          !spanFits(target.name, tag, key)
+        )
+          context.report({
+            node: property as never,
+            messageId: "name",
+            data: { name },
+          });
+      }
+    };
+    const objectsOf = (
+      node: AstNode | null | undefined,
+      seen: Set<AstNode>,
+    ): readonly AstNode[] => {
+      if (!node || seen.has(node)) return [];
+      seen.add(node);
+      if (node.type === "ObjectExpression") return [node];
+      if (node.type === "Identifier") {
+        const definition = definitionOf(context, node);
+        const local = constOf(definition);
+        if (local) return objectsOf(local.init, seen);
+        return definition?.type === "FunctionName"
+          ? returnedValues(definition.node).flatMap((value) =>
+              objectsOf(value, seen),
+            )
+          : [];
+      }
+      if (FUNCTION_TYPES.has(node.type))
+        return returnedValues(node).flatMap((value) => objectsOf(value, seen));
+      if (node.type !== "CallExpression") return [];
+      const { callee } = node;
+      if (callee?.type === "MemberExpression" && callee.property?.name === "of")
+        return [];
+      if (
+        callee?.type === "MemberExpression" &&
+        callee.property?.name === "pipe"
+      )
+        return objectsOf(callee.object, seen);
+      if (isMemberOf(callee, effect, (name) => name === "gen"))
+        return (node.arguments ?? []).flatMap((argument) =>
+          objectsOf(argument, seen),
+        );
+      return callee?.type === "Identifier" ? objectsOf(callee, seen) : [];
+    };
+    return {
+      ImportDeclaration: collectEffectNames(effect, context.filename),
+      CallExpression(node) {
+        const callee = node.callee as AstNode;
+        const [implementation] = node.arguments as readonly AstNode[];
+        const layer = callee.type === "CallExpression" ? callee : node;
+        const [layerTag, layerBody] = (layer.arguments ??
+          []) as readonly AstNode[];
+        if (
+          isMemberOf(layer.callee, LAYER, (name) => LAYER_MAKERS.has(name)) &&
+          layerTag?.type === "Identifier" &&
+          isServiceTag(context, layerTag)
+        ) {
+          const body = layer === node ? layerBody : implementation;
+          for (const object of objectsOf(body, new Set()))
+            checkImplementation(layerTag.name as string, object);
+        }
+        if (
+          callee.type !== "MemberExpression" ||
+          callee.computed ||
+          callee.property?.name !== "of" ||
+          callee.object?.type !== "Identifier" ||
+          implementation?.type !== "ObjectExpression" ||
+          !isServiceTag(context, callee.object)
+        )
+          return;
+        checkImplementation(callee.object.name as string, implementation);
+      },
+    };
+  },
+};
+
+function providedTag(node: AstNode | null | undefined): unknown {
+  for (let at = node ?? undefined; at;) {
+    if (at.type === "ArrowFunctionExpression") {
+      const { body }: Fn = at;
+      at = body?.type === "BlockStatement" ? undefined : (body ?? undefined);
+    } else if (at.type === "CallExpression") {
+      const { callee } = at;
+      if (
+        callee?.type === "MemberExpression" &&
+        callee.object?.type === "Identifier" &&
+        callee.object.name === "Layer"
+      ) {
+        const [tag] = at.arguments ?? [];
+        return tag?.type === "Identifier" ? tag.name : undefined;
+      }
+      at = callee;
+    } else if (at.type === "MemberExpression") at = at.object;
+    else return undefined;
+  }
+  return undefined;
+}
+
+const LAYER_NAME = /^layer[A-Z0-9]/u;
+
+export const layerName: Rule = {
+  meta: {
+    type: "suggestion",
+    docs: {
+      description:
+        "Require the layer<Name> name on a service's exported Layer.",
+    },
+    messages: {
+      name: "Export the layer of {{tag}} as `layer<Name>` (`layerUseLedger`), or as a `layer<Name>(deps)` function when it takes plain inputs, so its callers find it by name.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const tags = new Set<string>();
+    const check = (id: AstNode | undefined, provided: unknown) => {
+      if (
+        typeof provided === "string" &&
+        tags.has(provided) &&
+        id?.type === "Identifier" &&
+        !LAYER_NAME.test(id.name as string)
+      )
+        context.report({
+          node: id as never,
+          messageId: "name",
+          data: { tag: provided },
+        });
+    };
+    return {
+      Program(program) {
+        for (const statement of (program as ModuleProgram).body ?? []) {
+          const node = statement as ClassNode & {
+            declaration?: ClassNode | null;
+          };
+          const declaration =
+            node.type === "ExportNamedDeclaration" ? node.declaration : node;
+          const name = declaration?.id?.name;
+          if (
+            typeof name === "string" &&
+            isServiceClass(declaration ?? undefined)
+          )
+            tags.add(name);
+        }
+      },
+      ExportNamedDeclaration(node) {
+        const { declaration } = node as AstNode & {
+          declaration?: Fn & {
+            id?: AstNode;
+            declarations?: readonly (AstNode & {
+              id?: AstNode;
+              init?: AstNode | null;
+            })[];
+          };
+        };
+        if (declaration?.type === "FunctionDeclaration")
+          for (const value of returnedValues(declaration))
+            check(declaration.id, providedTag(value));
+        for (const declarator of declaration?.declarations ?? [])
+          check(declarator.id, providedTag(declarator.init));
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-services" },
   rules: {
+    "atom-registry-make": atomRegistryMake,
     "build-runtime-in-tests": buildRuntimeInTests,
     "cli-command-registration": cliCommandRegistration,
     "clock-time": clockTime,
     "effect-native-resources": effectNativeResources,
+    "family-key": familyKey,
     "interrupt-predicate": interruptPredicate,
     "join-forked": joinForked,
+    "layer-name": layerName,
     "layer-stream-consumer": layerStreamConsumer,
     "no-default-runtime": noDefaultRuntime,
     "no-hand-subscribe": noHandSubscribe,
     "no-legacy-service": noLegacyService,
     "no-nanoevents": noNanoevents,
     "no-plain-service-adapters": noPlainServiceAdapters,
+    "no-signal-in-effect-api": noSignalInEffectApi,
     "obsidian-capabilities": obsidianCapabilities,
     "scope-closed": scopeClosed,
     "scoped-runner": scopedRunner,
+    "service-method-span": serviceMethodSpan,
     "service-tag-id": serviceTagId,
+    "sync-async-dispose": syncAsyncDispose,
     "temporal-in-effect": temporalInEffect,
     "timer-in-effect": timerInEffect,
     "worker-rpc": workerRpc,

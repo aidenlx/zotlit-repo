@@ -3,10 +3,12 @@ import { defineConfig } from "oxlint";
 import baseConfig, { promiseBridge } from "@zotlit/config/oxlint";
 import {
   hoverPopoverPath,
+  noticePath,
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
+  registryProviderPath,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
 import { restrictImports } from "@zotlit/config/restrict-imports";
@@ -50,6 +52,26 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           restrictImports(runtimeImports, { allow: [hoverPopoverPath] }),
+        ],
+      },
+    },
+    {
+      // LocalRegistryProvider passes scheduleBrowserTask to the one RegistryProvider.
+      files: ["src/view-atoms.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(runtimeImports, { allow: [registryProviderPath] }),
+        ],
+      },
+    },
+    {
+      // BaseNotice is the one class that extends Obsidian's Notice.
+      files: ["src/notice.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(runtimeImports, { allow: [noticePath] }),
         ],
       },
     },

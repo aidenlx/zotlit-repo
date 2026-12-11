@@ -12,6 +12,7 @@ export async function serializationProbe() {
     let disposed = false;
     {
       await using resource = {
+        // oxlint-disable-next-line zotlit-services/sync-async-dispose -- the probe checks that an async disposer survives serialization
         [Symbol.asyncDispose]: async () => { disposed = true; },
       };
       void resource;

@@ -3,22 +3,28 @@ import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
 import {
+  atomRegistryMake,
   buildRuntimeInTests,
   cliCommandRegistration,
   clockTime,
   effectNativeResources,
+  familyKey,
   interruptPredicate,
   joinForked,
+  layerName,
+  layerStreamConsumer,
   noDefaultRuntime,
   noHandSubscribe,
   noLegacyService,
   noNanoevents,
   noPlainServiceAdapters,
-  layerStreamConsumer,
+  noSignalInEffectApi,
   obsidianCapabilities,
   scopeClosed,
   scopedRunner,
+  serviceMethodSpan,
   serviceTagId,
+  syncAsyncDispose,
   temporalInEffect,
   timerInEffect,
   workerRpc,
@@ -758,6 +764,215 @@ tester.run("build-runtime-in-tests", buildRuntimeInTests, {
     {
       code: 'import * as Layers from "@zotlit/plugin-kernel/effect-layer.ts";\nLayers.buildRuntime(layer, stack);',
       errors: buildRuntimeError,
+    },
+  ],
+});
+
+tester.run("no-hand-subscribe pipe forms", noHandSubscribe, {
+  valid: [
+    "runtime.runFork(stream.pipe(Stream.map(toRow), Stream.runCollect));",
+  ],
+  invalid: [
+    {
+      code: "runtime.runFork(stream.pipe(Stream.runForEach(paint)));",
+      errors: [{ messageId: "subscribe" }],
+    },
+    {
+      code: "runtime.runFork(Stream.runForEach(stream, paint).pipe(Effect.catchCause(log)));",
+      errors: [{ messageId: "subscribe" }],
+    },
+    {
+      code: "runtime.runFork(pipe(stream, Stream.runForEach(paint)));",
+      errors: [{ messageId: "subscribe" }],
+    },
+  ],
+});
+
+const atomImport = 'import * as Atom from "effect/reactivity/Atom";\n';
+
+tester.run("family-key", familyKey, {
+  valid: [
+    `${atomImport}Atom.family((path: string) => Atom.make(path));`,
+    `${atomImport}Atom.family((page: number) => Atom.make(page));`,
+    `${atomImport}Atom.family((side: "left" | "right") => Atom.make(side));`,
+    "family((file: TFile) => make(file));",
+  ],
+  invalid: [
+    {
+      code: `${atomImport}Atom.family((file: TFile) => Atom.make(file.path));`,
+      errors: [{ messageId: "key" }],
+    },
+    {
+      code: `${atomImport}Atom.family((key) => Atom.make(key));`,
+      errors: [{ messageId: "key" }],
+    },
+    {
+      code: `${atomImport}Atom.family(makeRow);`,
+      errors: [{ messageId: "key" }],
+    },
+    {
+      code: 'import { family, make } from "effect/reactivity/Atom";\nfamily((file: TFile) => make(file.path));',
+      errors: [{ messageId: "key" }],
+    },
+    {
+      code: 'import { Atom } from "effect/reactivity";\nAtom.family((file: TFile) => Atom.make(file.path));',
+      errors: [{ messageId: "key" }],
+    },
+  ],
+});
+
+tester.run("sync-async-dispose", syncAsyncDispose, {
+  valid: [
+    "const held = { [Symbol.dispose]() { close(); } };",
+    "const held = { async [Symbol.asyncDispose]() { await close(); } };",
+    "const held = { [Symbol.asyncDispose]: () => worker.terminate() };",
+    "class Held { [Symbol.asyncDispose](): Promise<void> { return Promise.resolve(this.inner[Symbol.asyncDispose]()); } }",
+  ],
+  invalid: [
+    {
+      code: "class Held { [Symbol.asyncDispose]() { this.close(); return Promise.resolve(); } }",
+      errors: [{ messageId: "sync" }],
+    },
+    {
+      code: "const held = { [Symbol.asyncDispose]: () => Promise.resolve() };",
+      errors: [{ messageId: "sync" }],
+    },
+    {
+      code: "const held = { [Symbol.asyncDispose]: async () => { closed = true; } };",
+      errors: [{ messageId: "sync" }],
+    },
+    {
+      code: "class Held { async [Symbol.asyncDispose]() { this.close(); } }",
+      errors: [{ messageId: "sync" }],
+    },
+  ],
+});
+
+const effectOnly = 'import { Effect } from "effect";\n';
+
+tester.run("no-signal-in-effect-api", noSignalInEffectApi, {
+  valid: [
+    `${effectOnly}const read = (path: string) => Effect.tryPromise((signal) => fetch(path, { signal }));`,
+    "function run<A>(effect: Effect.Effect<A>, signal: AbortSignal): Promise<A> { return runtime.runPromise(effect, { signal }); }",
+    "const load = (signal: AbortSignal) => fetch(url, { signal });",
+  ],
+  invalid: [
+    {
+      code: `${effectOnly}const read = (path: string, signal: AbortSignal) => Effect.tryPromise(() => fetch(path, { signal }));`,
+      errors: [{ messageId: "signal" }],
+    },
+    {
+      code: "function read(path: string, { signal }: { signal?: AbortSignal }): Effect.Effect<Uint8Array> { return reads.read(path, signal); }",
+      errors: [{ messageId: "signal" }],
+    },
+    {
+      code: "interface Reads { read(path: string, signal: AbortSignal): Effect.Effect<Uint8Array>; }",
+      errors: [{ messageId: "signal" }],
+    },
+    {
+      code: "type Reads = { read: (options: { readonly signal: AbortSignal }) => Effect.Effect<void> };",
+      errors: [{ messageId: "signal" }],
+    },
+    {
+      code: `${effectOnly}const read = Effect.fn("Reads.read")(function* (signal: AbortSignal) { yield* Effect.void; });`,
+      errors: [{ messageId: "signal" }],
+    },
+  ],
+});
+
+tester.run("atom-registry-make", atomRegistryMake, {
+  valid: [
+    'import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";\nmakeViewRegistry(context);',
+    'import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";\nmakeAtomRegistry({ idleTTL: 0 });',
+    'import type * as AtomRegistry from "effect/reactivity/AtomRegistry";\nlet held: AtomRegistry.AtomRegistry | undefined;',
+    "Registry.make();",
+  ],
+  invalid: [
+    {
+      code: 'import * as AtomRegistry from "effect/reactivity/AtomRegistry";\nAtomRegistry.make();',
+      errors: [{ messageId: "make" }],
+    },
+    {
+      code: 'import * as AtomRegistry from "effect/reactivity/AtomRegistry";\nAtomRegistry.make({ defaultIdleTTL: 0 });',
+      errors: [{ messageId: "make" }],
+    },
+    {
+      code: 'import { make } from "effect/reactivity/AtomRegistry";\nmake();',
+      errors: [{ messageId: "make" }],
+    },
+    {
+      code: 'import { AtomRegistry } from "effect/reactivity";\nAtomRegistry.make();',
+      errors: [{ messageId: "make" }],
+    },
+    {
+      code: 'import * as Reactivity from "effect/reactivity";\nReactivity.AtomRegistry.make();',
+      errors: [{ messageId: "make" }],
+    },
+  ],
+});
+
+const ledgerTag =
+  'import { Context, Effect } from "effect";\nclass Ledger extends Context.Service<Ledger, Shape>()("zotlit/ledger/Ledger") {}\n';
+
+tester.run("service-method-span", serviceMethodSpan, {
+  valid: [
+    `${ledgerTag}Ledger.of({ get: Effect.fn("Ledger.get")((key: string) => Effect.succeed(key)) });`,
+    `${ledgerTag}Ledger.of({ search: Effect.fn("Ledger.local.search")(function* (query: string) { return query; }) });`,
+    `${ledgerTag}Ledger.of({ rows: Effect.fnUntraced(function* (count: number) { return count; }) });`,
+    `${ledgerTag}Ledger.of({ refresh: Effect.void, pick: (notes: readonly string[]) => notes[0] });`,
+    `${ledgerTag}const get = Effect.fn("Ledger.get")(function* (key: string) { return key; });\nLedger.of({ get });`,
+    'import { Effect } from "effect";\nGroup.of({ Find: (request: Request) => Effect.succeed(request) });',
+  ],
+  invalid: [
+    {
+      code: `${ledgerTag}Ledger.of({ get: (key: string) => Effect.succeed(key) });`,
+      errors: [{ messageId: "span" }],
+    },
+    {
+      code: `${ledgerTag}const get = (key: string) => Effect.gen(function* () { return key; });\nLedger.of({ get });`,
+      errors: [{ messageId: "span" }],
+    },
+    {
+      code: `${ledgerTag}Ledger.of({ get: Effect.fn("Ledger.read")((key: string) => Effect.succeed(key)) });`,
+      errors: [{ messageId: "name" }],
+    },
+    {
+      code: `${ledgerTag}const get = Effect.fn("UseLedger.get")(function* (key: string) { return key; });\nLedger.of({ get });`,
+      errors: [{ messageId: "name" }],
+    },
+    {
+      code: `${ledgerTag}Layer.effect(Ledger, Effect.gen(function* () { return { get: (key: string) => Effect.succeed(key) }; }));`,
+      errors: [{ messageId: "span" }],
+    },
+    {
+      code: `${ledgerTag}const makeLedger = Effect.gen(function* () { return { get: Effect.fn("Other.get")((key: string) => Effect.succeed(key)) }; });\nLayer.effect(Ledger, makeLedger);`,
+      errors: [{ messageId: "name" }],
+    },
+  ],
+});
+
+const ledgerFile =
+  'import { Context, Layer } from "effect";\nexport class Ledger extends Context.Service<Ledger, Shape>()("zotlit/ledger/Ledger") {}\n';
+
+tester.run("layer-name", layerName, {
+  valid: [
+    `${ledgerFile}export const layerLedger = Layer.effect(Ledger, makeLedger);`,
+    `${ledgerFile}export function layerLedgerFrom(source: Source) { return Layer.effect(Ledger, makeLedger(source)); }`,
+    `${ledgerFile}export const graph = Layer.mergeAll(layerLedger, layerOther);`,
+    'import { Layer } from "effect";\nexport const pluginGraph = Layer.effect(Other, makeOther);',
+  ],
+  invalid: [
+    {
+      code: `${ledgerFile}export const LedgerLive = Layer.effect(Ledger, makeLedger);`,
+      errors: [{ messageId: "name" }],
+    },
+    {
+      code: `${ledgerFile}export const ledgerLayer = (source: Source) => Layer.succeed(Ledger, makeLedger(source));`,
+      errors: [{ messageId: "name" }],
+    },
+    {
+      code: `${ledgerFile}export function provideLedger(source: Source) { return Layer.effect(Ledger)(makeLedger(source)).pipe(Layer.provide(layerOther)); }`,
+      errors: [{ messageId: "name" }],
     },
   ],
 });
