@@ -1,3 +1,7 @@
+import { Layer } from "effect";
+import type { HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
+
 import { regex } from "@zotlit/config/regex";
 
 import type {
@@ -9,10 +13,6 @@ import type {
   KeyDescription as WebApiKey,
   Library as WebApiLibrary,
 } from "@zotlit/zotero-api";
-
-import { Layer } from "effect";
-import type { HttpClient } from "effect/http";
-import { FetchHttpClient } from "effect/http";
 
 import type { FixtureApiControls } from "./api-controls.ts";
 
