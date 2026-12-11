@@ -51,9 +51,22 @@ const HOSTS = [
     host: "desktop",
     root: layerDesktopReplicaRoot,
     serve: serveZoteroReadsReplica,
+    requests: { GET: 21 },
   },
-  { host: "Mobile", root: layerWebReplicaRoot, serve: serveZoteroReadsWeb },
+  {
+    host: "Mobile",
+    root: layerWebReplicaRoot,
+    serve: serveZoteroReadsWeb,
+    requests: { GET: 21 },
+  },
 ] as const;
+
+const byMethod = (methods: readonly string[]) =>
+  Object.fromEntries(
+    Map.groupBy(methods, (method) => method)
+      .entries()
+      .map(([method, sent]) => [method, sent.length]),
+  );
 
 const hostServices = Layer.mergeAll(
   Layer.succeed(
@@ -95,9 +108,9 @@ const hostServices = Layer.mergeAll(
   FileSystem.layerNoop({}),
 );
 
-describe.each(HOSTS)("the $host host", ({ root, serve }) => {
+describe.each(HOSTS)("the $host host", ({ root, serve, requests }) => {
   it.effect(
-    "sends the Web API requests of its Worker through Obsidian's requestUrl, and none through fetch",
+    "sends the Web API requests of its sync through Obsidian's requestUrl, as many as its budget, and none through fetch",
     () =>
       Effect.gen(function* () {
         const seeded = seededApi(SEED, { userID: 42, username: "reader" });
@@ -122,10 +135,18 @@ describe.each(HOSTS)("the $host host", ({ root, serve }) => {
         yield* started.client.Refresh();
         const status = yield* started.client.SyncStatus();
         expect(status.problem).toBeNull();
-        expect(vi.mocked(send).mock.calls.length).toBe(
-          seeded.api.requests.length,
-        );
-        expect(seeded.api.requests.length).toBeGreaterThan(0);
+        expect(
+          byMethod(
+            vi
+              .mocked(send)
+              .mock.calls.map(([request]) =>
+                typeof request === "string" ? "GET" : (request.method ?? "GET"),
+              ),
+          ),
+        ).toEqual(requests);
+        expect(
+          byMethod(seeded.api.requests.map((request) => request.method)),
+        ).toEqual(requests);
         expect(fetched).toEqual([]);
       }).pipe(
         Effect.provide(root.pipe(Layer.provide(hostServices))),
