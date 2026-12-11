@@ -1,0 +1,272 @@
+{
+  "$comment": "query.schema.json of zotlit-repo 95e5c273c4b3ba2e4a79e237ca0888420995e65f, with only the names that the site check reads.",
+  "functions": [
+    {
+      "name": "if"
+    },
+    {
+      "name": "number"
+    },
+    {
+      "name": "min"
+    },
+    {
+      "name": "max"
+    },
+    {
+      "name": "now"
+    },
+    {
+      "name": "today"
+    },
+    {
+      "name": "date"
+    },
+    {
+      "name": "duration"
+    },
+    {
+      "name": "list"
+    }
+  ],
+  "methods": [
+    {
+      "on": "any",
+      "name": "toString"
+    },
+    {
+      "on": "any",
+      "name": "isType"
+    },
+    {
+      "on": "any",
+      "name": "isTruthy"
+    },
+    {
+      "on": "null",
+      "name": "isEmpty"
+    },
+    {
+      "on": "number",
+      "name": "isEmpty"
+    },
+    {
+      "on": "number",
+      "name": "round"
+    },
+    {
+      "on": "number",
+      "name": "ceil"
+    },
+    {
+      "on": "number",
+      "name": "floor"
+    },
+    {
+      "on": "number",
+      "name": "abs"
+    },
+    {
+      "on": "number",
+      "name": "toFixed"
+    },
+    {
+      "on": "string",
+      "name": "isEmpty"
+    },
+    {
+      "on": "string",
+      "name": "lower"
+    },
+    {
+      "on": "string",
+      "name": "startsWith"
+    },
+    {
+      "on": "string",
+      "name": "endsWith"
+    },
+    {
+      "on": "string",
+      "name": "contains"
+    },
+    {
+      "on": "string",
+      "name": "icontains"
+    },
+    {
+      "on": "string",
+      "name": "containsAny"
+    },
+    {
+      "on": "string",
+      "name": "containsAll"
+    },
+    {
+      "on": "string",
+      "name": "trim"
+    },
+    {
+      "on": "string",
+      "name": "title"
+    },
+    {
+      "on": "string",
+      "name": "repeat"
+    },
+    {
+      "on": "string",
+      "name": "reverse"
+    },
+    {
+      "on": "string",
+      "name": "slice"
+    },
+    {
+      "on": "string",
+      "name": "replace"
+    },
+    {
+      "on": "string",
+      "name": "split"
+    },
+    {
+      "on": "list",
+      "name": "isEmpty"
+    },
+    {
+      "on": "list",
+      "name": "contains"
+    },
+    {
+      "on": "list",
+      "name": "icontains"
+    },
+    {
+      "on": "list",
+      "name": "containsAny"
+    },
+    {
+      "on": "list",
+      "name": "containsAll"
+    },
+    {
+      "on": "list",
+      "name": "flat"
+    },
+    {
+      "on": "list",
+      "name": "join"
+    },
+    {
+      "on": "list",
+      "name": "reverse"
+    },
+    {
+      "on": "list",
+      "name": "slice"
+    },
+    {
+      "on": "list",
+      "name": "sort"
+    },
+    {
+      "on": "list",
+      "name": "unique"
+    },
+    {
+      "on": "list",
+      "name": "filter"
+    },
+    {
+      "on": "list",
+      "name": "map"
+    },
+    {
+      "on": "list",
+      "name": "reduce"
+    },
+    {
+      "on": "list",
+      "name": "within"
+    },
+    {
+      "on": "date",
+      "name": "isEmpty"
+    },
+    {
+      "on": "date",
+      "name": "date"
+    },
+    {
+      "on": "date",
+      "name": "time"
+    },
+    {
+      "on": "date",
+      "name": "format"
+    },
+    {
+      "on": "date",
+      "name": "relative"
+    },
+    {
+      "on": "regexp",
+      "name": "matches"
+    }
+  ],
+  "properties": [
+    {
+      "on": "string",
+      "name": "length"
+    },
+    {
+      "on": "list",
+      "name": "length"
+    },
+    {
+      "on": "date",
+      "name": "year"
+    },
+    {
+      "on": "date",
+      "name": "month"
+    },
+    {
+      "on": "date",
+      "name": "day"
+    },
+    {
+      "on": "date",
+      "name": "hour"
+    },
+    {
+      "on": "date",
+      "name": "minute"
+    },
+    {
+      "on": "date",
+      "name": "second"
+    },
+    {
+      "on": "date",
+      "name": "millisecond"
+    },
+    {
+      "on": "date",
+      "name": "timestamp"
+    }
+  ],
+  "types": [
+    "null",
+    "boolean",
+    "record",
+    "number",
+    "string",
+    "list",
+    "date",
+    "duration",
+    "regexp",
+    "error"
+  ]
+}
