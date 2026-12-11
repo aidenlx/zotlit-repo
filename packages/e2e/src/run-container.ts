@@ -41,9 +41,13 @@ import {
   e2eResultsDir,
   publishE2eResultsDir,
 } from "./results-dir.ts";
-import { SECRET_PREFIX, WALK_ENV } from "./walk/walk-mode.ts";
+import {
+  OWNER_LABEL,
+  VNC_ENV,
+  WORKTREE_LABEL,
+  runContainerArgs,
+} from "./run-container-args.ts";
 
-const VNC_ENV = "ZOTLIT_E2E_VNC";
 const launcherArgs = hideBin(process.argv);
 const help = yargs([])
   .scriptName("pnpm e2e")
@@ -80,8 +84,6 @@ if (launcherArgs.length === 1 && ["--help", "-h"].includes(launcherArgs[0]!)) {
 }
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
-const ownerLabel = "org.zotlit.e2e.owner";
-const worktreeLabel = "org.zotlit.e2e.worktree";
 
 const image = runImage(workspaceRoot);
 if (launcherArgs.length === 1 && launcherArgs[0] === "--image-tag") {
@@ -130,9 +132,9 @@ function removeStaleRuns(worktree: string): number {
     "ps",
     "--all",
     "--filter",
-    `label=${worktreeLabel}=${worktree}`,
+    `label=${WORKTREE_LABEL}=${worktree}`,
     "--format",
-    `{{.ID}} {{.Label "${ownerLabel}"}}`,
+    `{{.ID}} {{.Label "${OWNER_LABEL}"}}`,
   ]);
   if (!rows) return 0;
   let live = 0;
@@ -218,55 +220,21 @@ if (liveRuns === 0)
 
 const child = spawn(
   "docker",
-  [
-    "run",
-    "--rm",
-    "--init",
-    "--user",
-    `${runtimeUid}:${runtimeGid}`,
-    "--group-add",
-    "1000",
-    "--interactive",
-    "--memory=4g",
-    "--shm-size=1g",
-    "--name",
-    `zotlit-e2e-${worktree.slice(0, 12)}-${process.pid}`,
-    "--label",
-    `${worktreeLabel}=${worktree}`,
-    "--label",
-    `${ownerLabel}=${process.pid}`,
-    "--mount",
-    `type=bind,source=${workspaceRoot},target=/source,readonly`,
-    "--mount",
-    `type=bind,source=${results},target=/results`,
-    "--mount",
-    `type=volume,source=zotlit-e2e-pnpm-${process.arch}-u${runtimeUid},target=/pnpm-store`,
-    ...(liveRuns > 0
-      ? []
-      : [
-          "--mount",
-          `type=volume,source=${worktreeVolume},target=/workspace/worktree`,
-        ]),
-    "--env",
-    "ZOTLIT_E2E_RESULTS=/results",
-    "--env",
-    `ZOTLIT_E2E_HOST_RESULTS=${results}`,
-    "--env",
-    "ANNOTATION_SUGGESTER_ENABLED",
-    "--env",
-    E2E_PERFORMANCE_ENV,
-    "--env",
-    HOLD_ENV,
-    "--env",
-    WALK_ENV,
-    ...(repeat > 1 ? ["--env", `ZOTLIT_E2E_REPEAT=${repeat}`] : []),
-    ...Object.keys(process.env)
-      .filter((name) => name.startsWith(SECRET_PREFIX))
-      .flatMap((name) => ["--env", name]),
-    ...(vnc ? ["--publish", `127.0.0.1:${vnc}:5900`, "--env", VNC_ENV] : []),
-    image.tag,
-    ...vitestArgs,
-  ],
+  runContainerArgs({
+    uid: runtimeUid,
+    gid: runtimeGid,
+    worktree,
+    ownerPid: process.pid,
+    workspaceRoot,
+    results,
+    arch: process.arch,
+    worktreeVolume: liveRuns > 0 ? undefined : worktreeVolume,
+    repeat,
+    hostEnv: process.env,
+    vnc,
+    imageTag: image.tag,
+    vitestArgs,
+  }),
   { stdio: ["pipe", "inherit", "inherit"] },
 );
 child.stdin.on("error", (error: NodeJS.ErrnoException) => {

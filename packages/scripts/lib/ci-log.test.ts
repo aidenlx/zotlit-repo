@@ -131,13 +131,13 @@ describe("failedTurboTasks", () => {
     const raw = [
       " Tasks:    35 successful, 36 total",
       "Failed:    @zotlit/scripts#test",
-      `${ESCAPE}[31mFailed:    @zotlit/docs#test, @zotlit/scripts#test${ESCAPE}[39m`,
+      `${ESCAPE}[31mFailed:    @zotlit/e2e#test, @zotlit/scripts#test${ESCAPE}[39m`,
       " ERROR  run failed: command  exited (1)",
     ].join("\n");
 
     expect(failedTurboTasks(raw)).toEqual([
       "@zotlit/scripts#test",
-      "@zotlit/docs#test",
+      "@zotlit/e2e#test",
     ]);
   });
 

@@ -18,7 +18,7 @@ omitted:
 
 This file is the design source of the UI that ZotLit draws inside Obsidian:
 the views, popovers, menus and forms of the plugin. The docs site has its own
-source, `apps/docs/DESIGN.md`.
+source, the DESIGN.md of zotlit-site.
 
 The tokens are in `@src/theme.css`. `@registry.json` lists the components.
 The `obsidian-css` skill gives the way to write the classes. The lint

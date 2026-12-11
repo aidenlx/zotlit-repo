@@ -1,7 +1,10 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
+import { Effect } from "effect";
 
 import { onlineReadLimits } from "@zotlit/shared/worker-memory";
+
+import { itemQueryClient, sortOperation } from "./database.ts";
 
 export class ItemQuerySortRecordTooLarge extends RangeError {
   constructor() {
@@ -10,6 +13,17 @@ export class ItemQuerySortRecordTooLarge extends RangeError {
 }
 
 let nextJob = 0;
+
+export type SortedQueryPages<T, G> = ReturnType<
+  typeof createSortedQueryPages<T, G>
+>;
+
+export const sortedQueryPages = <T, G>(
+  options: Parameters<typeof createSortedQueryPages<T, G>>[1],
+) =>
+  Effect.flatMap(itemQueryClient, (client) =>
+    sortOperation(() => createSortedQueryPages<T, G>(client, options)),
+  );
 
 export function createSortedQueryPages<T, G>(
   db: ZoteroDatabase,

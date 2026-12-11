@@ -89,7 +89,7 @@ export function makePluginHost(plugin: Plugin & CliHost): PluginHostShape {
         return true;
       },
     ),
-    addSettingTab: (build) =>
+    addSettingTab: Effect.fn("PluginHost.addSettingTab")((build) =>
       Effect.acquireRelease(
         Effect.sync(() => {
           const tab = build(plugin);
@@ -98,6 +98,7 @@ export function makePluginHost(plugin: Plugin & CliHost): PluginHostShape {
         }),
         (tab) => Effect.sync(() => plugin.app.setting.removeSettingTab(tab)),
       ),
+    ),
     closeSettings: Effect.sync(() => plugin.app.setting.close()),
   };
 }

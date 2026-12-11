@@ -1,6 +1,7 @@
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vitest";
+
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 
 import { workbenchDocumentAtoms } from "./atoms.ts";
 import { WorkbenchDocumentController } from "./controller.ts";
@@ -27,10 +28,7 @@ frontmatter:
 `;
 
 function hold(controller: WorkbenchDocumentController) {
-  const registry = AtomRegistry.make({
-    defaultIdleTTL: 0,
-    timeoutResolution: 1,
-  });
+  const registry = makeAtomRegistry({ idleTTL: 0 });
   const current = Atom.make(controller);
   const atoms = workbenchDocumentAtoms(current);
   const held: readonly Atom.Atom<unknown>[] = [

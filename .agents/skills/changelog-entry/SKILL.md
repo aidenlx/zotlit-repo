@@ -5,7 +5,7 @@ description: Write a user-facing changelog entry for the docs site. Use when the
 
 # Changelog entry
 
-Writes a new entry in the docs site's changelog describing user-visible changes since the last release. [The docs site guide](../../../apps/docs/AGENTS.md) → Content pipeline names the config of the changelog collection.
+Writes a new entry in the docs site's changelog describing user-visible changes since the last release. The site guide `zotlit-site/AGENTS.md` → Content pipeline names the config of the changelog collection. `zotlit-site` names the site checkout: `ZOTLIT_SITE_DIR`, else the zotlit-site worktree of the same branch beside this checkout, else `zotlit-site` beside it. Merge the entry into the same line of zotlit-site (`next`, or `stable` for a hotfix) before the Release PR: `pnpm release` reads it there.
 
 The reader is a non-technical academic who uses Obsidian with Zotero for their research workflow. They care what they can *feel* — faster, smoother, newly possible — not how it was built. Describe benefits and observable differences; leave the mechanism out.
 
@@ -109,7 +109,7 @@ Read 2–3 recent entries in the changelog to match tone before writing.
 
 Frontmatter: copy the keys of a recent entry. `version` takes no leading `v`, `companion` is omitted when no Zotero companion ships, and `date` comes from step 2. All values must be **quoted strings**. The `description` becomes the clickable heading text on the changelog list page — keep it to a comma-separated list of the top 2–3 changes (e.g. "Per-device Zotero paths, web library links, reader window fix").
 
-Render each ZotLit UI label and command name as `apps/docs/policies/ui-labels.md` says.
+Render each ZotLit UI label and command name as `zotlit-site/policies/ui-labels.md` says.
 
 Write the entry and its Chinese edition beside the recent entries, named as theirs are, with the same frontmatter keys and components. Leave the files of other versions as they are.
 

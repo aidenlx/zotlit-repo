@@ -19,11 +19,10 @@ import {
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import type { LibraryNode } from "./document.ts";
-import { librariesOf } from "./document.ts";
+import { LIBRARY_SEARCH_LIMIT, librariesOf } from "./document.ts";
 import type { SearchFound } from "./search-box.tsx";
 import { sameLibrary } from "./tree.ts";
 
-const LIBRARY_SEARCH_LIMIT = 500;
 export interface SearchSession {
   readonly text: string;
   readonly everywhere: boolean;

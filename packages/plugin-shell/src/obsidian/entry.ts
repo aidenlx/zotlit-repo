@@ -3,7 +3,6 @@ import type {
   ObsidianProtocolHandler,
   Plugin,
 } from "obsidian";
-import { Notice } from "obsidian";
 
 import type {
   CliCommand,
@@ -55,8 +54,7 @@ export function shellEntry(
 
     /**
      * For external scripts and the End-to-end Run, which read it by name through
-     * Obsidian eval. In-bundle callers take explicit dependencies. It answers only
-     * after the start has committed.
+     * Obsidian eval. It answers only after the start has committed.
      */
     get services(): unknown {
       if (!this.#started) throw new Error("Plugin not loaded");
@@ -107,9 +105,10 @@ export function shellEntry(
         });
       }
       workspace.onLayoutReady(() => {
-        this.#start().catch((error: unknown) => {
+        this.#start().catch(async (error: unknown) => {
           // No onload awaits this start, and the entry has no Language Pack yet.
-          new Notice(`Failed to load plugin ${this.manifest.name}`);
+          const { BaseNotice } = await import("@zotlit/obsidian-kit/notice.ts");
+          new BaseNotice(`Failed to load plugin ${this.manifest.name}`);
           // oxlint-disable-next-line effecttsgo/global-console, zotlit-logging/effect-logging-only -- the entry module stays free of Effect
           console.error(`Plugin failure: ${this.manifest.id}`, error);
         });

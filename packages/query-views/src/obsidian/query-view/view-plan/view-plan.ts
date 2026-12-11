@@ -27,7 +27,7 @@ import { planVaultFilter } from "./vault-filter.ts";
 
 import { isVaultProperty } from "#core/query-view/query-file.ts";
 import { splitFilters } from "#core/query-view/view-plan/filter-split.ts";
-import { grouping } from "#obsidian/query-view/datasets.ts";
+import { datasetSpec, grouping } from "#obsidian/query-view/datasets.ts";
 import { layoutOf } from "#obsidian/query-view/layouts.ts";
 import { PAPERS_FIELDS } from "#obsidian/query-view/papers-layout.tsx";
 import { layoutRows } from "#obsidian/query-view/rows.ts";
@@ -167,7 +167,7 @@ export class ViewPlanner {
     host: VaultHost | null,
   ): VaultFilter {
     const keyPath =
-      (view.from ?? "annotations") === "items"
+      datasetSpec(view.from).engine.definition("item") === undefined
         ? "indexedKey"
         : "item.indexedKey";
     const key = JSON.stringify([vault, stranded, keyPath, host]);

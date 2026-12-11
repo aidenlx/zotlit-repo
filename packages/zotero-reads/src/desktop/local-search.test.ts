@@ -32,7 +32,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { afterAll } from "vitest";
 
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { getIndexedItemsByID, readDatabaseLayout } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import {
@@ -1778,9 +1778,9 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           }),
         };
       };
-      const batch = (db: ZoteroDatabase, next: LocalSearchFollow) =>
+      const batch = (db: ZoteroWriteDatabase, next: LocalSearchFollow) =>
         writeLocalSearchStep(db, next, 320);
-      const drain = (db: ZoteroDatabase, next: LocalSearchFollow) => {
+      const drain = (db: ZoteroWriteDatabase, next: LocalSearchFollow) => {
         while (batch(db, next) > 0);
         index.exec("detach database zotero");
       };

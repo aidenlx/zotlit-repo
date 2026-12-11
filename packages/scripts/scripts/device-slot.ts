@@ -26,6 +26,7 @@ import {
   MEASURE_SILENCE_MS,
   readDeviceStatus,
   repairAdb,
+  repairIphones,
 } from "#device-slot";
 import { runHeld } from "#slot-run";
 
@@ -52,7 +53,7 @@ A hold ends when its command ends or its process is gone. While another session 
 Inside run, ANDROID_SERIAL names the held device, so plain adb calls reach it.
 
 Environment:
-  ${DEVICE_SLOT_ENV}   the holder's token; the scripts in .agents/skills/obsidian-debug/mobile find the device by it
+  ${DEVICE_SLOT_ENV}   the holder's token; the scripts in .agents/skills/obsidian-debug-mobile/scripts find the device by it
   ${DEVICE_DIR_ENV}    the state directory (now ${deviceStateDir()})`;
 
 function fail(message: string, code: number): never {
@@ -155,21 +156,27 @@ await yargs(hideBin(process.argv))
   )
   .command(
     "repair",
-    "restart the adb server when it lost a phone that is on the cable; it runs only while no session holds an Android device, and puts the port forwards back",
+    "attach again an iPhone that usbmuxd dropped and no session holds (it re-enumerates the USB device, as a new plug does), and restart the adb server when it lost a phone that is on the cable; adb restarts only while no session holds an Android device, and gets its port forwards back",
     (y) => y,
     async () => {
-      const devices = await repairAdb().catch(failed);
-      const lost = devices.filter(
-        (device) =>
-          device.platform === "android" && linkProblem(device) !== undefined,
+      const { iphones, held } = await repairIphones();
+      for (const message of held) console.error(`${message}.`);
+      const androids = (await repairAdb().catch(failed)).filter(
+        ({ platform }) => platform === "android",
+      );
+      const lost = [...iphones, ...androids].filter(
+        (device) => linkProblem(device) !== undefined,
       );
       for (const device of lost) {
         console.error(
           `${device.name} (${device.serial}): ${linkProblem(device)}.`,
         );
       }
-      if (lost.length > 0) process.exit(EXIT_DEVICE_UNREACHABLE);
-      console.log("Device Slot: adb lists every connected Android device.");
+      if (lost.length > 0 || held.length > 0)
+        process.exit(EXIT_DEVICE_UNREACHABLE);
+      console.log(
+        "Device Slot: usbmuxd lists every iPhone on the cable, and adb every Android device.",
+      );
     },
   )
   .demandCommand(1)

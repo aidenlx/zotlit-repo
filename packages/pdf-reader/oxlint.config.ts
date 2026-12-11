@@ -6,6 +6,10 @@ import baseConfig, {
   nodeAllowed,
   baseImports,
 } from "@zotlit/config/oxlint";
+import {
+  noticePath,
+  registryProviderPath,
+} from "@zotlit/config/oxlint-plugin-code";
 import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
@@ -22,20 +26,35 @@ const zotlitPackagesExcept = (allowed: string[]) => ({
 
 const CORE_PACKAGES = ["@zotlit/pdfjs", "@zotlit/ui", "@zotlit/config/regex"];
 const otherPackages = zotlitPackagesExcept(CORE_PACKAGES);
-const coreImports = restrictImports(baseImports, { add: [otherPackages] });
+// The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
+const readerImports = restrictImports(baseImports, {
+  add: [noticePath, registryProviderPath],
+});
+const coreImports = restrictImports(readerImports, { add: [otherPackages] });
 
 export default defineConfig({
   extends: [baseConfig],
   jsPlugins: [
     jsPlugin("oxlint-plugin-obsidian-css.ts"),
     jsPlugin("oxlint-plugin-popout-windows.ts"),
+    "./lint/oxlint-plugin.ts",
   ],
   overrides: [
     secretAtSource,
     // The disposal signal races the Promises of pdf.js tasks.
     promiseBridge(["src/core/engine/engine.ts"]),
-    // Build scripts and test support run in Node.
-    nodeAllowed(["build/**", "test/**"]),
+    // Build scripts, lint rules and test support run in Node.
+    nodeAllowed(["build/**", "lint/**", "test/**"]),
+    {
+      // The reader core makes its one registry with its own scheduleBrowserTask (src/core/internal/scheduler.ts).
+      files: ["src/core/state/atoms.ts"],
+      jsPlugins: [jsPlugin("oxlint-plugin-services.ts")],
+      rules: { "zotlit-services/atom-registry-make": "off" },
+    },
+    {
+      files: ["src/obsidian/**"],
+      rules: { "no-restricted-imports": ["error", readerImports] },
+    },
     {
       // macOS Look Up needs the desktop app's Electron.
       files: ["src/obsidian/host.ts"],
@@ -60,6 +79,20 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": ["error", coreImports],
       },
+    },
+    {
+      files: ["src/core/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.test.ts",
+        "**/*.browser-test.ts",
+        // The scheduler runs each flow on readerServices.
+        "src/core/internal/scheduler.ts",
+        // DocumentLifetime owns the document Scopes and the public waiters that live across them.
+        "src/core/document/lifetime.ts",
+        // The engine outlives each document; a load runs under the caller's signal and the engine's disposal signal.
+        "src/core/engine/engine.ts",
+      ],
+      rules: { "zotlit-reader/document-scope": "error" },
     },
     {
       // Core tests run in Electron through the test launcher.

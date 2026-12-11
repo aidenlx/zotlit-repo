@@ -37,6 +37,32 @@ The local gate is `pnpm verify`.
 Every commit that reaches `next` has a
 [Conventional Commits](https://www.conventionalcommits.org/) subject.
 
+### The site check
+
+The site is in the private repo `zotlit-site`. beta.zotlit.com builds from
+it now. Until the production cutover C6, zotlit.com still deploys from
+`stable` of this repo (`docs-deploy.yml`). The site reads
+the Messages, the template contract, the query schema and the skills of this
+repo. A branch of `zotlit-site` with the same name as the pull request
+branch is the pair of the pull request. The `site` check reads the site
+manifest of the Preview of the pair. When there is no pair, the check reads
+the site manifest of beta.zotlit.com. The check uses the merge result of the
+pull request, and it fails in three cases:
+
+- The merge result does not have a name that the manifest lists. Keep the
+  name, or change the pair so that the site does not use the name.
+- The pull request changes an interface file, and no pair changes the site
+  content. An interface file is a Messages file with a changed key that does
+  not start with `docs_`, or a `.tsx` or `.css` file of the shipped code
+  ([`interactionFiles`](packages/scripts/lib/try-section.ts)). Change the
+  content in the pair. If the site needs no change, add a section `## 网站`
+  to the description and give the reason.
+- The pull request raises the version of the Obsidian plugin, and the site has
+  no changelog page for that version. Add the page in the pair.
+
+A push to the pair does not start the check. Run the check again after the
+Preview build of the pair. A pull request from a fork has no pair.
+
 ## Releasing
 
 ### Version policy
@@ -73,7 +99,7 @@ binary with the same interface keeps it.
    back after a plugin run that stopped before its end.
    To run the pass on an Android phone, set `PHONE_DEVICE=android` and
    `PHONE_SERIAL` to the serial that `adb devices -l` lists. Prepare the phone
-   as the obsidian-debug skill's Android guide says. The pass reaches the
+   as the obsidian-debug-mobile skill's Android guide says. The pass reaches the
    Obsidian page over adb and the Chrome DevTools Protocol on
    `PHONE_CDP_PORT` (9234), serves the library to the phone through
    `adb reverse` on `PHONE_PORT` (8766), and starts Obsidian again with `am`.
@@ -105,8 +131,16 @@ binary with the same interface keeps it.
 
 ### Promote next to stable
 
-`pnpm promote` (`mise run promote`) opens the promotion pull request from
-`next` to `stable`.
+`pnpm promote` (`mise run promote`) opens two promotion pull requests from
+`next` to `stable`: one in this repo and one in `zotlit-site`. It finds the
+`zotlit-site` checkout as `pnpm release` does, or takes `--site-cwd`. When a
+check fails in one repo, it pushes to neither. To start the check of a repo
+after a commit, give `--since <commit>` for this repo and
+`--site-since <commit>` for `zotlit-site`. A promotion that removes
+`.github/workflows/docs-deploy.yml` from `stable` waits for the production
+cutover C6: the command refuses it until
+`https://zotlit.com/site-manifest.json` answers 200 with `site.branch`
+"stable".
 
 ### Forward-port stable to next
 
@@ -139,7 +173,8 @@ commits of earlier issues. Answer each listed commit in one of two ways:
   comment on the issue: it changes only the version lines above and no
   `versions.json` entry, `next` already holds the change, or `next`
   replaces it on purpose. For a commit that `next` replaces on purpose, the
-  next promotion starts its check after it with `--since`.
+  next promotion starts its check after it with `--since` (`--site-since`
+  for a commit of `zotlit-site`).
 
 Close the issue when each listed commit is ported or answered.
 `pnpm promote --dry-run` is the check: it lists each commit of `stable`
@@ -150,7 +185,8 @@ use `pnpm promote --dry-run` to find the commits to port.
 ### Stable hotfix
 
 After `stable` holds a promoted release, a stable patch takes a pull request
-of the fix to `stable`, then `pnpm release --base stable` on `stable`;
+of the fix to `stable` and a pull request of its changelog entry to `stable`
+of `zotlit-site`, then `pnpm release --base stable` on `stable`;
 `release.yml` publishes it from `stable`. Until `stable` holds its first
 promoted release (2.3.0), cut the fix from the latest stable release tag
 instead, as the steps below say. On that path the hotfix commits reach
@@ -185,9 +221,11 @@ them.
    the hotfix version to the root `versions.json`, so the next stable shell
    lists it, and merge it after its CI passes. Then remove the hotfix
    worktree with `wt remove hotfix/2.3.1`.
-6. Open the changelog entry of the hotfix as a pull request to `stable`.
-   `stable` holds `docs-deploy.yml`, so the merge deploys zotlit.com. Bring
-   the same entry to `next` too. The site never builds from the hotfix tag.
+6. Open the changelog entry of the hotfix as a pull request to `stable` of
+   `zotlit-site`, and bring the same entry to `next` of `zotlit-site`. Until
+   the production cutover C6, zotlit.com still deploys from `stable` of this
+   repo: open the entry in the docs app of `stable` here too, so that its
+   merge deploys zotlit.com. The site never builds from the hotfix tag.
 
 ### ZotLit and ZotLit Reader
 

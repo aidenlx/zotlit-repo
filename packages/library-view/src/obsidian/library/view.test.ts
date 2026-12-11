@@ -91,6 +91,7 @@ async function openView(
               ),
           )
         : Option.none(),
+      onDevice: Option.none(),
       setupActions: {
         recovery: { kind: "locate-zotero", locate: Effect.void },
         openSettings: () => {},

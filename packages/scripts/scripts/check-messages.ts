@@ -9,16 +9,16 @@ import {
   unusedMessageKeys,
 } from "#message-usage";
 import { getWorkspaceRoot } from "#package-roots";
-import { cliKeyProblems, companionNameProblems } from "#public-copy";
+import { catalogKeyProblems, companionNameProblems } from "#public-copy";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const baselinePath = join(import.meta.dirname, "../unused-messages.json");
 
 const SOURCES = [
-  "apps/*/{src,content,scripts,addon}/**/*.{ts,tsx,mts,js,mjs,mdx,xhtml,html}",
+  "apps/*/{src,scripts,addon}/**/*.{ts,tsx,mts,js,mjs,xhtml,html}",
   "packages/*/{src,scripts}/**/*.{ts,tsx,mts,js,mjs}",
 ];
-const PUBLIC_COPY = ["messages/*.json", "apps/docs/content/**/*.{md,mdx}"];
+const PUBLIC_COPY = ["messages/*.json"];
 const READS_NO_KEY = [
   "**/node_modules/**",
   "**/dist/**",
@@ -44,7 +44,7 @@ const unused = unusedMessageKeys(
 );
 
 const copyProblems = [
-  ...cliKeyProblems(keys.map(({ key }) => key)),
+  ...catalogKeyProblems(keys.map(({ key }) => key)),
   ...companionNameProblems(
     globSync(PUBLIC_COPY, { cwd: root, exclude: READS_NO_KEY }).map((file) => ({
       path: file,

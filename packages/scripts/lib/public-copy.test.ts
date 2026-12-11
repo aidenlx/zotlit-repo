@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { cliKeyProblems, companionNameProblems } from "./public-copy.ts";
+import { catalogKeyProblems, companionNameProblems } from "./public-copy.ts";
 
-describe("cliKeyProblems", () => {
-  it("names each key of CLI text and passes the other keys", () => {
+describe("catalogKeyProblems", () => {
+  it("names each key of CLI text or of the docs site and passes the other keys", () => {
     expect(
-      cliKeyProblems(["cli_query_help", "settings_title", "zotero.cli_x"]),
+      catalogKeyProblems([
+        "cli_query_help",
+        "docs_hero_title",
+        "settings_title",
+        "zotero.cli_x",
+      ]),
     ).toEqual([
       "cli_query_help: write the text of a zotlit:* command as an English literal beside its handler (zotlit-messages/no-message-in-cli), and remove this key from every locale in messages/.",
+      "docs_hero_title: the docs site keeps its docs_* messages in messages/ of aidenlx/zotlit-site (ZotLit Home ADR 0011). Add it there, and remove this key from every locale in messages/.",
     ]);
   });
 });
@@ -32,7 +38,7 @@ describe("companionNameProblems", () => {
     expect(
       companionNameProblems([
         {
-          path: "apps/docs/content/docs/index.mdx",
+          path: "messages/en.json",
           text: "Install ZotLit Companion, the Zotero add-on. The Companion keeps Zotero's database readable.",
         },
       ]),

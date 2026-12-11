@@ -1,5 +1,5 @@
 import { recommended } from "@effect/tsgo/oxlint-presets";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OxlintOverride } from "oxlint";
@@ -29,6 +29,20 @@ export const itemQuerySchemaPaths = [
       "The generated Item Query Schema is build-only and must stay out of runtime bundles.",
   },
 ];
+
+/** The key type of each Zotero integer domain, as its packages/db/src/lib/zt-*.ts module declares it. */
+export function integerDomainTypes(): string[] {
+  const lib = join(import.meta.dirname, "../db/src/lib");
+  return readdirSync(lib)
+    .filter((name) => name.startsWith("zt-") && !name.includes(".test."))
+    .flatMap((name) =>
+      [
+        ...readFileSync(join(lib, name), "utf8").matchAll(
+          /(?<=^export type )\w+(?=\s*=\s*keyof\s+typeof\s)/gmu,
+        ),
+      ].map(([type]) => type),
+    );
+}
 
 export const fileSystemAdapterPath = {
   name: "obsidian",
@@ -124,6 +138,17 @@ export const zustandPattern = {
     "Keep view state in Effect Atom (effect/reactivity) and read it through view atoms, so each fact has one owner and a read stops when its leaf closes (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
 };
 
+/** These fixtures hold the settings slices, view services and setting tab of @zotlit/plugin-services alone, so only its own tests import them, through #__fixtures__. */
+export const pluginServicesOwnFixturePaths = [
+  "platform-settings",
+  "view-atoms",
+  "setting-tab",
+].map((fixture) => ({
+  name: `@zotlit/plugin-services/__fixtures__/${fixture}.ts`,
+  message:
+    "This fixture holds only the slices, view services and setting tab of @zotlit/plugin-services, so a test of another package that uses it runs without the slices of its own features. Build the fixture from the caller's definition: settingsOf (__fixtures__/settings.ts) with the caller's settings definition, settingTabHarness (__fixtures__/setting-tab-harness.ts) with the caller's tab services, and the caller's own view-service layer.",
+}));
+
 export const baseImports = restrictImports(
   { patterns: [], paths: [] },
   {
@@ -134,6 +159,7 @@ export const baseImports = restrictImports(
       ...itemQuerySchemaPaths,
       ...uniqueIdPaths,
       fileSystemAdapterPath,
+      ...pluginServicesOwnFixturePaths,
     ],
   },
 );
@@ -446,6 +472,7 @@ const baseConfig = defineConfig({
     join(import.meta.dirname, "oxlint-plugin-build.ts"),
     join(import.meta.dirname, "oxlint-plugin-classes.ts"),
     join(import.meta.dirname, "oxlint-plugin-comments.ts"),
+    join(import.meta.dirname, "oxlint-plugin-db.ts"),
     join(import.meta.dirname, "oxlint-plugin-errors.ts"),
     join(import.meta.dirname, "oxlint-plugin-keyboard.ts"),
     join(import.meta.dirname, "oxlint-plugin-messages.ts"),
@@ -459,6 +486,7 @@ const baseConfig = defineConfig({
     "zotlit-classes/no-ts-private": "error",
     "zotlit-comments/no-tracker-reference": "error",
     "zotlit-comments/require-description": "error",
+    "zotlit-db/account-user-id": "error",
     "zotlit-errors/no-effect-die": "error",
     "zotlit-errors/no-effect-or-die": "error",
     "zotlit-errors/no-throw-in-effect": "error",
@@ -622,7 +650,7 @@ const baseConfig = defineConfig({
           "plugin-messages",
           "config",
         ].map((name) => `**/packages/${name}/**`),
-        ...["zotero", "docs", "resources", "reader"].map(
+        ...["zotero", "resources", "reader"].map(
           (name) => `**/apps/${name}/**`,
         ),
       ],
@@ -720,11 +748,23 @@ const baseConfig = defineConfig({
     },
     {
       files: ["**/*.{ts,tsx,mts}"],
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
+      rules: { "zotlit-services/atom-registry-make": "error" },
+    },
+    {
+      files: ["**/*.{ts,tsx,mts}"],
+      excludeFiles: testSupportFiles,
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
+      rules: { "zotlit-services/build-runtime-in-tests": "error" },
+    },
+    {
+      files: ["**/*.{ts,tsx,mts}"],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
       rules: {
         "zotlit-services/effect-native-resources": "error",
         "zotlit-services/no-legacy-service": "error",
+        "zotlit-services/sync-async-dispose": "error",
       },
     },
     ...testRules.base,

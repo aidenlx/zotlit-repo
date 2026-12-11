@@ -16,7 +16,7 @@ Each End-to-end Run runs only in one **Run Container**: a container from one OCI
 ```text
 host: pnpm e2e [vitest args]
   Memory Gate (host)                 macOS pressure, or the Linux commit ratio
-  docker run <image> --init          no host X, Wayland, fonts or clipboard; no published ports
+  docker run <image> --init          no host X, Wayland, fonts or clipboard; only the opt-in VNC port, on loopback
     copy of the worktree             tracked + untracked-not-ignored files; node_modules and .turbo stay on a volume of the worktree
     pnpm install                     pnpm store in a named volume
     Xvfb :99 + herbstluftwm          a window manager, because some Obsidian features need one

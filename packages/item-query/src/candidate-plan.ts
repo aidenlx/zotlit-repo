@@ -97,12 +97,15 @@ const lowerCollections: Lowering = (node, { collectionPaths }) => {
   return { kind: "collection", collectionIDs };
 };
 
-const LOWERINGS: readonly Lowering[] = [
-  lowerTagContains,
-  lowerKeyEquals,
-  lowerFieldEquals,
-  lowerCollections,
-];
+export const LOWERINGS = {
+  tag: lowerTagContains,
+  key: lowerKeyEquals,
+  field: lowerFieldEquals,
+  collection: lowerCollections,
+} as const satisfies Record<
+  Exclude<SeekCandidateLeaf["kind"], "keys">,
+  Lowering
+>;
 
 function allOf<Leaf>(
   branches: readonly (CandidatePlan<Leaf> | null)[],
@@ -175,18 +178,21 @@ export function planCandidates<Item, Leaf = CandidateLeaf>(
 export const lowerItemCandidate: Lowering = (node, sources) => {
   const keys = lowerIndexedKeySelection(node, "items", sources.library);
   if (keys) return { kind: "keys", keys: keys.keys };
-  for (const lower of LOWERINGS) {
+  for (const lower of Object.values(LOWERINGS)) {
     const leaf = lower(node, sources);
     if (leaf) return leaf;
   }
   return null;
 };
 
-export type CandidateFallback =
-  | "candidate-cap-exceeded"
-  | "sparse-library"
-  | "relation-page-budget-exhausted"
-  | "parent-page-budget-exhausted";
+export const CANDIDATE_FALLBACKS = [
+  "candidate-cap-exceeded",
+  "sparse-library",
+  "relation-page-budget-exhausted",
+  "parent-page-budget-exhausted",
+] as const;
+
+export type CandidateFallback = (typeof CANDIDATE_FALLBACKS)[number];
 
 export const readCandidatePlan = Effect.fnUntraced(function* <Leaf>(
   plan: CandidatePlan<Leaf>,

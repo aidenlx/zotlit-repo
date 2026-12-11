@@ -173,6 +173,7 @@ it("waits for the browser Worker to close the database before releasing its owne
         wasm: new Uint8Array(),
         tokenizerVersion: 1,
         execute: Effect.runPromise,
+        send: requestUrl,
       },
       { apiUrl: "http://localhost", poolDirectory: "/test" },
     );

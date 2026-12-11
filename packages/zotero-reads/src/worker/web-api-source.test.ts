@@ -210,11 +210,37 @@ describe("the Web API source", () => {
   );
 
   it.effect(
-    "builds the replica on first open: loading, then ready, and a borrow waits for the build",
+    "builds the replica on first open: loading, then ready, and a read waits for the build with no time limit",
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, events, until } = yield* source(api);
+        const release = api.api.hold(
+          (request) => request.path === "/keys/current",
+        );
+        const { context, connection, events, until } = yield* source(api);
+        const fileSystem = yield* Layer.build(layerAbsentFileSystem);
+        const reads = yield* makeInProcessClient({
+          snapshotRevision,
+          itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
+        }).pipe(Effect.provideContext(Context.merge(context, fileSystem)));
+        const libraries = yield* Effect.forkChild(reads.Libraries({}));
+        const identity = yield* reads.SourceIdentity({});
+        expect(identity).toEqual({
+          kind: "web-api",
+          id: "web-api:unsynced",
+          userID: null,
+          username: null,
+        });
+        yield* TestClock.adjust("1 day");
+        expect(
+          libraries.pollUnsafe(),
+          "a read during the first build must wait for the build with no time limit",
+        ).toBeUndefined();
+        release();
+        const built = yield* Fiber.join(libraries);
+        expect(built).toContainEqual(
+          expect.objectContaining({ libraryID: 1, type: "user" }),
+        );
         const title = yield* read(connection, (client) => titleOf(client));
         expect(title).toBe("Main Study");
         yield* until(() =>

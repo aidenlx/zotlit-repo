@@ -22,6 +22,7 @@ export {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
   sortOperation,
+  ITEM_QUERY_READERS,
   type ItemQueryReader,
   type ItemQueryReaderError,
   ItemQueryStatementObserver,
@@ -99,6 +100,7 @@ export {
 } from "./parent-candidates.ts";
 
 export {
-  createSortedQueryPages,
   ItemQuerySortRecordTooLarge,
+  sortedQueryPages,
+  type SortedQueryPages,
 } from "./sorted-pages.ts";

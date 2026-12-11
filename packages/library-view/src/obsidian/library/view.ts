@@ -40,6 +40,7 @@ import type {
   ItemRowGestures,
   ShownRows,
 } from "@zotlit/query-views/core/query-view/item-rows.ts";
+import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import { saveAsQueryFile } from "@zotlit/query-views/obsidian/annot-view/save-query-file.ts";
 import { holdsPdf } from "@zotlit/query-views/obsidian/query-view/papers-layout.tsx";
@@ -118,6 +119,7 @@ export interface LibraryViewDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
   items: ItemActions;
   welcome: Option.Option<OpenLibraryWelcome>;
+  onDevice: Option.Option<OnDeviceFiles>;
   setupActions: ZoteroSetupActions;
   annotationView: AnnotationViewLink["Service"];
 }
@@ -300,6 +302,7 @@ export class LibraryView extends ItemView {
               : null,
         }),
       rows,
+      onDevice: Option.getOrUndefined(deps.onDevice),
       fields: (view) => libraryRowFields(view, this.tree.state.node),
       reason: (row) => {
         if (this.tree.state.node.kind !== "recent") return null;

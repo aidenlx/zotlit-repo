@@ -32,21 +32,6 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       paths: ["packages/db/src/contract/generated"],
     },
     {
-      task: "@zotlit/docs#generate:template-data",
-      paths: [
-        "apps/docs/content/docs/reference/templates/data.mdx",
-        "apps/docs/src/lib/template-contract/generated/page-model.json",
-      ],
-    },
-    {
-      task: "@zotlit/docs#generate:query-functions",
-      paths: ["apps/docs/content/docs/reference/functions-and-methods.mdx"],
-    },
-    {
-      task: "@zotlit/docs#generate:design-tokens",
-      paths: ["apps/docs/src/design-tokens.css"],
-    },
-    {
       task: "@zotlit/zotero-compat#generate:client-data",
       paths: [
         "packages/zotero-compat/src/isbn-ranges.ts",
@@ -101,8 +86,6 @@ export async function checkGenerated({
 }
 
 export const UNGATED_GENERATORS: Readonly<Record<string, string>> = {
-  "@zotlit/docs#generate:messages":
-    "writes src/paraglide, which git ignores; the docs tasks build it",
   "@zotlit/plugin-messages#generate:language-packs":
     "writes generated/, which git ignores; the lint and test tasks build it",
   "@zotlit/reader-messages#generate:language-packs":

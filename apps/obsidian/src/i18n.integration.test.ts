@@ -18,8 +18,8 @@ test("the plugin pack contains its shared labels and fits the runtime cap", () =
   expect(basePack.messages).toHaveProperty(["zotero.prefs_notify_section"]);
   expect(
     Object.keys(basePack.messages).filter((key) =>
-      ["docs_", "dev_replica_benchmark_", "reader_", "pdf_reader_"].some(
-        (prefix) => key.startsWith(prefix),
+      ["dev_replica_benchmark_", "reader_", "pdf_reader_"].some((prefix) =>
+        key.startsWith(prefix),
       ),
     ),
     "Another host's messages are in the Obsidian pack: add their prefix to EXCLUDE_MESSAGE_PREFIXES in packages/plugin-messages/scripts/language-pack-options.ts",

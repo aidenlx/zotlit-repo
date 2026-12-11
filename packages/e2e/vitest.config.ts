@@ -27,7 +27,7 @@ export default defineConfig({
         },
       },
     ],
-    setupFiles: ["./src/run-hold.ts"],
+    setupFiles: ["./src/run-hold.ts", "./src/run-vault-guard-setup.ts"],
     reporters: ["./src/reporter.ts", "json"],
     outputFile: { json: join(e2eResultsDir(), "results.json") },
     environment: "node",

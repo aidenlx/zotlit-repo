@@ -4,6 +4,6 @@
     "isolatedDeclarations": false,
     "types": ["node"]
   },
-  "include": ["./vitest.config.ts", "./build/**/*.ts"],
+  "include": ["./vitest.config.ts", "./build/**/*.ts", "./lint/**/*.ts"],
   "exclude": ["./node_modules", "./src/**/*", "./dist/**/*"]
 }

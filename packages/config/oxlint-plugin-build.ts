@@ -1,5 +1,5 @@
 import { parse as parseJsonc } from "jsonc-parser";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, matchesGlob, resolve, sep } from "node:path";
 import type { Expression } from "oxc-parser";
@@ -332,18 +332,8 @@ function appBuild(
   };
 }
 
-const TOOL_CONFIGS = [
-  "oxfmt.config.ts",
-  "oxlint.config.ts",
-  "vitest.config.ts",
-];
-const docsConfigs = readdirSync(join(root, "apps/docs")).filter(
-  (file) => file.endsWith(".config.ts") && !TOOL_CONFIGS.includes(file),
-);
-
 export const noUndeclaredEnv = undeclaredEnvRule([
   appBuild("obsidian", ["vite.config.ts"], ["build:dev", "dev"]),
-  appBuild("docs", docsConfigs, ["build"]),
 ]);
 
 type ObjectNode = Extract<
