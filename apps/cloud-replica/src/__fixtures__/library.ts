@@ -46,6 +46,25 @@ export async function advanceCase(
 }
 
 const SYNC_LIMIT_MS = 120_000;
+const ANSWER_LIMIT_MS = 30_000;
+
+/** Waits for `call`, and fails with `label` when it gives no answer in `limitMs`. */
+export function answered<T>(
+  label: string,
+  call: Promise<T>,
+  limitMs = ANSWER_LIMIT_MS,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    call,
+    new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${label} gave no answer in ${limitMs} ms`)),
+        limitMs,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 export async function syncToEnd(
   worker: ReplicaWorker,

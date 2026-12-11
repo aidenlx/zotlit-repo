@@ -8,6 +8,7 @@ import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 
 import {
   advanceCase,
+  answered,
   copyDigest,
   serveCase,
   syncToEnd,
@@ -46,10 +47,20 @@ test("a sync that stops when workerd stops continues on the next sync", async ()
   const clean = server.requests() - before;
 
   const start = server.requests();
-  await worker.call("stopped", "sync", served);
-  while (server.requests() - start < clean / 3)
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  await worker.restart();
+  const third = Promise.withResolvers<void>();
+  let seen = 0;
+  const release = server.api.hold(() => {
+    if (++seen < clean / 3) return false;
+    third.resolve();
+    return true;
+  });
+  try {
+    await worker.call("stopped", "sync", served);
+    await answered("a third of the requests of the sync", third.promise);
+    await worker.restart();
+  } finally {
+    release();
+  }
   expect(server.requests() - start).toBeLessThan(clean);
   const stopped = await waitForEnd(worker, "stopped");
   expect(stopped).toMatchObject({ state: "failed", reason: STOPPED });

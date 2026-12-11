@@ -5,9 +5,10 @@ import {
   Effect,
   Exit,
   Layer,
-  Option,
   Redacted,
+  Result,
   Schema,
+  SchemaIssue,
   Scope,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -48,7 +49,7 @@ import type {
   ReplicaStatus,
   SourceOffer,
 } from "./interface.ts";
-import { SyncRequest } from "./interface.ts";
+import { SYNC_REQUEST_RULES, SyncRequest } from "./interface.ts";
 import {
   BUDGET_BYTES,
   CACHE_BYTES,
@@ -56,13 +57,22 @@ import {
   HELD_LIMIT_BYTES,
 } from "./limits.ts";
 
-const INVALID_SYNC_REQUEST: InvalidSyncRequest = {
-  state: "invalid-request",
-  reason:
-    "The sync request must be an object with userID, a positive integer, and apiKey, a string that is not empty.",
-};
+const SYNC_REQUEST_SHAPE =
+  "The sync request must be an object with the fields userID and apiKey.";
 
-const decodeSyncRequest = Schema.decodeUnknownOption(SyncRequest);
+const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
+const syncRequestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
+
+function invalidSyncRequest(issue: SchemaIssue.Issue): InvalidSyncRequest {
+  const field = syncRequestIssues(issue).issues[0]?.path?.[0];
+  return {
+    state: "invalid-request",
+    reason:
+      field === "userID" || field === "apiKey"
+        ? SYNC_REQUEST_RULES[field]
+        : SYNC_REQUEST_SHAPE,
+  };
+}
 
 const holdsNoCopy = (status: ReplicaStatus): status is NoCopyStatus =>
   status.state === "never-synced" || status.copy === null;
@@ -187,9 +197,10 @@ export class Replica
 
   async sync(input: unknown): Promise<ReplicaStatus | InvalidSyncRequest> {
     const request = decodeSyncRequest(input);
-    if (Option.isNone(request)) return INVALID_SYNC_REQUEST;
+    if (Result.isFailure(request))
+      return invalidSyncRequest(request.failure.issue);
     if (this.#syncing === undefined && this.#pending === undefined) {
-      this.#pending = request.value;
+      this.#pending = request.success;
       this.#save({ ...this.#saved(), started: true });
       await this.ctx.storage.setAlarm(Temporal.Now.instant().epochMilliseconds);
     }
@@ -254,6 +265,7 @@ export class Replica
   async erase(): Promise<void> {
     this.#epoch++;
     this.#pending = undefined;
+    this.#save({ outcome: null, started: false });
     const current = this.#source;
     this.#source = undefined;
     if (current !== undefined) await this.#close(await current);
@@ -383,8 +395,10 @@ export class Replica
     command: QueryCliCommand,
     answer: (source: AnswerSource) => Effect.Effect<CliAnswer>,
   ): Promise<CliAnswer> {
+    const epoch = this.#epoch;
     const status = await this.status();
     if (holdsNoCopy(status)) return noCopyAnswer(command, status);
+    if (epoch !== this.#epoch) return this.#read(command, answer);
     this.#source ??= this.#openReader();
     const source = await this.#source;
     source.readers++;

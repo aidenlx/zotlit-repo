@@ -1,6 +1,11 @@
 import type { ServedCase } from "#__fixtures__/library.ts";
 import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
-import type { Copy, ReplicaStatus, SourceOffer } from "#interface.ts";
+import type {
+  Copy,
+  InvalidSyncRequest,
+  ReplicaStatus,
+  SourceOffer,
+} from "#interface.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import {
@@ -12,11 +17,13 @@ import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 
 import {
   advanceCase,
+  copyDigest,
   serveCase,
   syncToEnd,
   waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+import { SYNC_REQUEST_RULES } from "#interface.ts";
 import { buildFacts } from "#scripts/bundle.ts";
 
 const CASE = "small@2#1/scattered-edits";
@@ -40,6 +47,13 @@ const copyOf = (status: ReplicaStatus): Copy => {
   if (status.state !== "ready") throw new Error(JSON.stringify(status));
   return status.copy;
 };
+
+const valuesOf = (request: unknown): string[] =>
+  typeof request === "object" && request !== null
+    ? Object.values(request).flatMap(valuesOf)
+    : request === ""
+      ? []
+      : [String(request)];
 
 const versions = (copy: Copy) =>
   copy.libraries.map(({ library, version }) => [
@@ -113,21 +127,36 @@ describe("the Replica", () => {
     expect(server.requests() - start).toBe(one);
   });
 
-  test("sync refuses a request of a wrong shape and does not change the object", async () => {
+  test("sync refuses a request of a wrong shape, names the field and its rule, and does not change the object", async () => {
+    const shape =
+      "The sync request must be an object with the fields userID and apiKey.";
     const before = server.requests();
-    for (const request of [
-      null,
-      {},
-      { userID: served.userID },
-      { userID: String(served.userID), apiKey: served.apiKey },
-      { userID: 0, apiKey: served.apiKey },
-      { userID: 1.5, apiKey: served.apiKey },
-      { userID: served.userID, apiKey: "" },
-      { userID: served.userID, apiKey: 42 },
-    ])
-      expect(await worker.call("invalid", "sync", request)).toMatchObject({
-        state: "invalid-request",
-      });
+    for (const [request, reason] of [
+      [null, shape],
+      ["a request", shape],
+      [[served.userID, served.apiKey], shape],
+      [{}, SYNC_REQUEST_RULES.userID],
+      [{ userID: served.userID }, SYNC_REQUEST_RULES.apiKey],
+      [{ apiKey: served.apiKey }, SYNC_REQUEST_RULES.userID],
+      [
+        { userID: String(served.userID), apiKey: served.apiKey },
+        SYNC_REQUEST_RULES.userID,
+      ],
+      [{ userID: 0, apiKey: served.apiKey }, SYNC_REQUEST_RULES.userID],
+      [{ userID: -7, apiKey: served.apiKey }, SYNC_REQUEST_RULES.userID],
+      [{ userID: 1.5, apiKey: served.apiKey }, SYNC_REQUEST_RULES.userID],
+      [{ userID: served.userID, apiKey: "" }, SYNC_REQUEST_RULES.apiKey],
+      [{ userID: served.userID, apiKey: 42 }, SYNC_REQUEST_RULES.apiKey],
+    ] as const) {
+      const answer = await worker.call<InvalidSyncRequest>(
+        "invalid",
+        "sync",
+        request,
+      );
+      expect(answer).toEqual({ state: "invalid-request", reason });
+      for (const value of valuesOf(request))
+        expect(answer.reason).not.toContain(value);
+    }
     expect(await worker.call("invalid", "status")).toEqual({
       state: "never-synced",
     });
@@ -159,4 +188,30 @@ describe("the Replica", () => {
       state: "never-synced",
     });
   });
+
+  test.each(["erase", "query"] as const)(
+    "erase() and a query in one turn, %s first: the query opens no reader, and the next sync makes a clean copy",
+    async (first) => {
+      const object = `erase-race-${first}`;
+      copyOf(await syncToEnd(worker, object, served));
+      const { answer, storedRows } = await worker.call<{
+        answer: string;
+        storedRows: number;
+      }>(object, "eraseInOneTurnWithQuery", first, { fields: '["key"]' });
+      expect(storedRows).toBe(0);
+      expect(JSON.parse(answer)).toMatchObject({
+        ok: false,
+        diagnostic: {
+          code: "source-unavailable",
+          replica: { state: "never-synced" },
+        },
+      });
+
+      copyOf(await syncToEnd(worker, object, served));
+      copyOf(await syncToEnd(worker, `${object}-clean`, served));
+      expect(await copyDigest(worker, object)).toEqual(
+        await copyDigest(worker, `${object}-clean`),
+      );
+    },
+  );
 });

@@ -6,11 +6,15 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
-import { serveCase, syncToEnd, waitForEnd } from "#__fixtures__/library.ts";
+import {
+  answered,
+  serveCase,
+  syncToEnd,
+  waitForEnd,
+} from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 
 const CASE = "small@2#1/scattered-edits";
-const ANSWER_LIMIT_MS = 30_000;
 const STOPPED =
   "The sync stopped before it finished. Call sync again: it continues from the last write.";
 
@@ -36,20 +40,6 @@ afterAll(async () => {
   await server?.close();
 });
 
-function answered<T>(label: string, call: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    call,
-    new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(
-        () =>
-          reject(new Error(`${label} gave no answer in ${ANSWER_LIMIT_MS} ms`)),
-        ANSWER_LIMIT_MS,
-      );
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
 async function expectNoCopyAnswers(object: string, replica: ReplicaStatus) {
   for (const [method, command, args] of READS)
     expect(
@@ -64,14 +54,14 @@ async function expectNoCopyAnswers(object: string, replica: ReplicaStatus) {
 }
 
 async function stopFirstSync(object: string) {
-  let held = false;
+  const held = Promise.withResolvers<void>();
   const release = server.api.hold(() => {
-    held = true;
+    held.resolve();
     return true;
   });
   try {
     await worker.call(object, "sync", served);
-    while (!held) await new Promise((resolve) => setTimeout(resolve, 5));
+    await answered("the first request of the sync", held.promise);
     await worker.restart();
   } finally {
     release();

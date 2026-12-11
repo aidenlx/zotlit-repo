@@ -21,7 +21,17 @@ export const SyncRequest = Schema.Struct({
 });
 export type SyncRequest = typeof SyncRequest.Type;
 
-/** The answer of `sync` to a request that does not have the shape of {@link SyncRequest}. The object does not change. */
+/** The rule of each field of {@link SyncRequest}. The refusal of a wrong request gives the rule of the first wrong field. */
+export const SYNC_REQUEST_RULES = {
+  userID:
+    "userID must be a positive integer: the Zotero user ID that the key belongs to.",
+  apiKey: "apiKey must be a string that is not empty: the Zotero API key.",
+} as const satisfies Record<keyof SyncRequest, string>;
+
+/**
+ * The answer of `sync` to a request that does not have the shape of {@link SyncRequest}. The object does not change.
+ * `reason` names the first wrong field and its rule, and holds no value of the request.
+ */
 export interface InvalidSyncRequest {
   readonly state: "invalid-request";
   readonly reason: string;

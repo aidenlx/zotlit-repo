@@ -52,6 +52,16 @@ export class TestReplica extends Replica {
     this.#failChunkWrites = true;
   }
 
+  async eraseInOneTurnWithQuery(
+    first: "erase" | "query",
+    args: Readonly<Record<string, string>>,
+  ): Promise<{ answer: string; storedRows: number }> {
+    const erased = first === "erase" ? this.erase() : undefined;
+    const answer = this.query(args);
+    await (erased ?? this.erase());
+    return { answer: await answer, storedRows: this.storedRows() };
+  }
+
   rowCounts(): { read: number; written: number } {
     return this.#stores.reduce(
       (total, { rows }) => ({
