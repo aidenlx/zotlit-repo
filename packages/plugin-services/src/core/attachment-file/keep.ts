@@ -17,6 +17,7 @@ import { storeBackedSource } from "./stored-source.ts";
 
 import {
   missingRanges,
+  presenceOf,
   presentBytes,
   StoreFailed,
 } from "#worker/attachment-file/store.ts";
@@ -212,6 +213,30 @@ export const storedPresence = (
 
 /** Large sequential reads: the store keeps them as written. */
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Writes the download of a whole source into the store: each range that
+ * `presence` lacks, in steps of `KEEP_RANGE_BYTES`, each step reported in
+ * `onWritten`. Each step is a copy of its bytes, so a message to the store's
+ * Worker carries that step only. Open and Keep both write a whole download
+ * here; it answers the presence of the whole file.
+ */
+export const writeWholeFile = Effect.fnUntraced(function* (
+  options: {
+    readonly store: AttachmentStore["Service"];
+    readonly file: FileIdentity;
+    readonly presence: PresenceMap;
+    readonly bytes: Uint8Array;
+  },
+  onWritten: (bytes: number) => Effect.Effect<void> = () => Effect.void,
+): Effect.fn.Return<PresenceMap, StoreFailed> {
+  const { store, file, presence, bytes } = options;
+  for (const range of rangesToKeep(presence, file.size)) {
+    yield* store.write(file, range.start, bytes.slice(range.start, range.end));
+    yield* onWritten(range.end - range.start);
+  }
+  return presenceOf([{ start: 0, end: file.size }]);
+});
 /**
  * At most this many ranges of a download between the start of their fetch and
  * the end of their write to the store, also while the store is slow: a

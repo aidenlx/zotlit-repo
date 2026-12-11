@@ -1,5 +1,5 @@
 import type { Duration } from "effect";
-import { Effect, FiberHandle, Layer, Option, Scope } from "effect";
+import { Effect, FiberHandle, Layer, Option, Result, Scope } from "effect";
 import type { PaneType, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
@@ -36,6 +36,7 @@ import type {
   SourceNeed,
   SourceReason,
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { writeWholeFile } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
@@ -45,6 +46,7 @@ import type {
   FileIdentity,
   FileUnavailableReason,
   RangedSource,
+  WholeSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
@@ -520,10 +522,7 @@ export const layerMobileTargetOpener = Layer.effect(
     ) {
       const state = yield* connection.current;
       if (state.status !== "connected")
-        return yield* refused(
-          { kind: "reader", status: readerStatus(state, readerInstalled(app)) },
-          attachment,
-        );
+        return yield* refused(readerRefusal(state), attachment);
       const subpath = subpathOf(target);
       const reader = yield* Effect.tryPromise({
         try: () =>
@@ -535,6 +534,67 @@ export const layerMobileTargetOpener = Layer.effect(
       });
       if (reader === null) return yield* Effect.fail("not-shown" as const);
       return { kind: "reader" } satisfies OpenOutcome;
+    });
+
+    const readerRefusal = (
+      state: Exclude<ReaderConnectionState, { status: "connected" }>,
+    ): OpenRefusal => ({
+      kind: "reader",
+      status: readerStatus(state, readerInstalled(app)),
+    });
+
+    /**
+     * Downloads a whole source once the Reader can show it, writes it into
+     * the store and opens it from there, as a whole stored file of any source
+     * opens. When the store fails, the Reader gets the downloaded bytes. A
+     * download that is not the file the replica names asks the online
+     * library for a sync.
+     */
+    const downloadWhole = Effect.fnUntraced(function* (
+      {
+        from,
+        name,
+        located,
+        presence,
+      }: {
+        readonly from: FileSyncSourceId;
+        readonly name: string;
+        readonly located: WholeSource;
+        readonly presence: PresenceMap;
+      },
+      onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
+    ) {
+      const state = yield* connection.current;
+      if (state.status !== "connected") return refuse(readerRefusal(state));
+      const downloaded = yield* Effect.result(located.download);
+      if (Result.isFailure(downloaded)) {
+        const failure = downloaded.failure;
+        if (failure.reason === "offline")
+          return refuse({ kind: "offline", source: from });
+        if (failure.reason !== "changed") return yield* failure;
+        yield* Effect.forkIn(Effect.ignore(library.syncNow), scope);
+        return refuse({ kind: "file-changed" });
+      }
+      const bytes = downloaded.success;
+      const whole = yield* writeWholeFile({
+        store,
+        file: located,
+        presence,
+        bytes,
+      }).pipe(
+        Effect.asSome,
+        Effect.catchTag("StoreFailed", (failure) =>
+          Effect.as(onStoreFailed(failure), Option.none()),
+        ),
+      );
+      if (Option.isNone(whole))
+        return chosen(name, { ...located, download: Effect.succeed(bytes) });
+      const source = yield* throughStore(
+        located,
+        whole.value,
+        Effect.fail(readsNoRange),
+      );
+      return chosen(name, source);
     });
 
     const choose = Effect.fnUntraced(function* (
@@ -570,9 +630,9 @@ export const layerMobileTargetOpener = Layer.effect(
         return chosen(owner.name, source, refusal);
       }
       const located = answer.source;
-      if (located.kind !== "ranged") return chosen(answer.name, located);
-      if (Option.isSome(stored) && sameFile(stored.value.file, located)) {
-        const { file, owner, presence } = stored.value;
+      const same = Option.filter(stored, ({ file }) => sameFile(file, located));
+      if (located.kind === "ranged" && Option.isSome(same)) {
+        const { file, owner, presence } = same.value;
         const source = yield* throughStore(
           file,
           presence,
@@ -580,7 +640,7 @@ export const layerMobileTargetOpener = Layer.effect(
         );
         return chosen(owner.name, source);
       }
-      if (Option.isSome(stored))
+      if (Option.isSome(stored) && Option.isNone(same))
         yield* store
           .drop(stored.value.file)
           .pipe(
@@ -594,16 +654,32 @@ export const layerMobileTargetOpener = Layer.effect(
         itemKey: itemKey.value,
         name: answer.name,
       };
-      const presence = yield* openInUse(located, owner).pipe(
-        Effect.asSome,
-        Effect.catchTag("StoreFailed", (failure) =>
-          Effect.as(onStoreFailed(failure), Option.none()),
-        ),
+      const presence = Option.isSome(same)
+        ? Option.some(same.value.presence)
+        : yield* openInUse(located, owner).pipe(
+            Effect.asSome,
+            Effect.catchTag("StoreFailed", (failure) =>
+              Effect.as(onStoreFailed(failure), Option.none()),
+            ),
+          );
+      if (Option.isNone(presence)) return chosen(answer.name, located);
+      if (located.kind === "ranged") {
+        const source = yield* throughStore(
+          located,
+          presence.value,
+          Effect.succeed(located),
+        );
+        return chosen(answer.name, source);
+      }
+      return yield* downloadWhole(
+        {
+          from: from.id,
+          name: answer.name,
+          located,
+          presence: presence.value,
+        },
+        onStoreFailed,
       );
-      const source = Option.isSome(presence)
-        ? yield* throughStore(located, presence.value, Effect.succeed(located))
-        : located;
-      return chosen(answer.name, source);
     });
 
     const open = Effect.fnUntraced(function* (

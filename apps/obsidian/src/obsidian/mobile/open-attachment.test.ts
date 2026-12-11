@@ -51,7 +51,10 @@ import type {
   FileIdentity,
   RangedSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  Md5,
+  SourceReadFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
   AttachmentStore,
   StoreFailed,
@@ -141,6 +144,38 @@ it.each<[OpenRefusal, string[]]>([
     [m.notice_open_mobile_offline()],
   ],
   [
+    { kind: "offline", source: "zotero-storage" },
+    [m.notice_open_mobile_zotero_storage_offline()],
+  ],
+  [
+    { kind: "not-in-source", source: "zotero-storage" },
+    [
+      m.notice_open_mobile_not_in_zotero_storage(),
+      m.notice_open_mobile_web_action(),
+    ],
+  ],
+  [
+    {
+      kind: "over-size-limit",
+      size: 30 * 1024 * 1024,
+      limit: 20 * 1024 * 1024,
+    },
+    [
+      m.notice_open_mobile_over_size({ limit: 20 }),
+      m.notice_open_mobile_web_action(),
+    ],
+  ],
+  [
+    { kind: "no-file-access" },
+    [
+      m.notice_open_mobile_no_file_access(),
+      m.notice_open_mobile_key_settings_action(),
+    ],
+  ],
+  [{ kind: "no-api-key" }, [m.notice_open_mobile_no_api_key()]],
+  [{ kind: "rate-limited" }, [m.notice_open_mobile_rate_limited()]],
+  [{ kind: "file-changed" }, [m.notice_open_mobile_file_changed()]],
+  [
     { kind: "reader", status: "install" },
     [
       m.notice_open_mobile_reader_install(),
@@ -170,6 +205,28 @@ it.each<[OpenRefusal, string[]]>([
   ],
 ])("gives the refusal %j its own notice", (refusal, expected) => {
   expect(titleAndLabels(refusal)).toEqual(expected);
+});
+
+it("names ZotLit Cloud in the notice of a file over the limit only on a build that has it", () => {
+  const over = {
+    kind: "over-size-limit",
+    size: null,
+    limit: 20 * 1024 * 1024,
+  } as const;
+  const linesOf = (cloud: boolean) =>
+    refusalNotice(over, { web: WEB, cloud, signIn: () => {}, open: () => {} })
+      .lines ?? [];
+  expect({ release: linesOf(false), cloud: linesOf(true) }).toEqual({
+    release: [],
+    cloud: [m.notice_open_mobile_over_size_cloud()],
+  });
+  expect(
+    [
+      m.notice_open_mobile_over_size({ limit: 20 }),
+      m.notice_open_mobile_no_api_key(),
+      m.notice_open_mobile_not_in_zotero_storage(),
+    ].filter((text) => text.includes("ZotLit Cloud")),
+  ).toEqual([]);
 });
 
 it("offers zotero.org only where the library has a page for the attachment", () => {
@@ -311,6 +368,7 @@ function standOf(stand: Stand) {
   const opened: { source: DocumentSource; options: unknown }[] = [];
   const locates: string[] = [];
   const evictions = { count: 0 };
+  const syncs = { count: 0 };
   const resolvers: SourceResolver[] = [];
   const api = stubService<ReaderApi>("ReaderApi", {
     addSourceResolver: (resolver) => {
@@ -384,6 +442,9 @@ function standOf(stand: Stand) {
       Layer.succeed(
         LibrarySource,
         stubService<LibrarySource["Service"]>("LibrarySource", {
+          syncNow: Effect.sync(() => {
+            syncs.count++;
+          }),
           reads: stubService<LibrarySource["Service"]["reads"]>("ZoteroReads", {
             SourceIdentity: (() =>
               Effect.succeed({
@@ -471,7 +532,7 @@ function standOf(stand: Stand) {
       ),
     ]),
   );
-  return { layer, notifier, opened, locates, resolvers, evictions };
+  return { layer, notifier, opened, locates, resolvers, evictions, syncs };
 }
 
 /** Reads each range of `stand.reads` from a ranged source. */
@@ -498,7 +559,7 @@ const titlesOf = (notifier: ReturnType<typeof testNotifier>) =>
   );
 
 function openWith(target: OpenTarget, stand: Stand = {}) {
-  const { layer, notifier, opened, locates, evictions } = standOf(stand);
+  const { layer, notifier, opened, locates, evictions, syncs } = standOf(stand);
   return Effect.gen(function* () {
     const opener = yield* TargetOpener;
     const outcomes: OpenOutcome[] = [];
@@ -523,6 +584,7 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
       reads,
       evictionsAtOpen,
       evictions: evictions.count,
+      syncs: syncs.count,
     };
   }).pipe(Effect.provide(layer));
 }
@@ -1420,6 +1482,173 @@ it.effect(
         ],
         locates: ["ABCD2345", "ABCD2345"],
         stored: "webdav",
+      });
+    }),
+);
+
+/**
+ * Zotero storage as a whole source that holds the PDF: each locate and each
+ * download is counted, and `download` answers what the source downloads.
+ */
+function storageSource(
+  counts: { locates: number; downloads: number },
+  download: Effect.Effect<Uint8Array, SourceReadFailed> = Effect.succeed(PDF),
+): FileSyncSource {
+  return {
+    id: "zotero-storage",
+    shape: "whole",
+    need: Effect.succeed(null),
+    locate: () =>
+      Effect.sync(() => {
+        counts.locates++;
+        return {
+          kind: "file",
+          name: "Storage 2020.pdf",
+          source: {
+            kind: "whole",
+            md5: MD5,
+            size: PDF.byteLength,
+            download: Effect.suspend(() => {
+              counts.downloads++;
+              return download;
+            }),
+          },
+        };
+      }),
+  };
+}
+
+const fromStorage = (
+  counts: { locates: number; downloads: number },
+  stand: Stand = {},
+): Stand => ({
+  device: new Map([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+  ...stand,
+  sources: [storageSource(counts)],
+});
+
+it.effect(
+  "downloads a whole file once, writes it into the store, and opens it from the store as a whole stored file opens; the next open asks no source",
+  () =>
+    Effect.gen(function* () {
+      const counts = { locates: 0, downloads: 0 };
+      const folder = memoryStoreFolder();
+      const stand = fromStorage(counts, {
+        folder,
+        reads: [[0, PDF.byteLength]],
+      });
+      const first = yield* openWith(ANNOTATION, stand);
+      const afterFirst = { ...counts };
+      const second = yield* openWith(ANNOTATION, stand);
+      const stored = yield* storedIn(folder);
+
+      expect({
+        first: [first.outcome, first.titles, first.opened[0]?.source.kind],
+        name: first.opened[0]?.source.name,
+        reads: first.reads,
+        afterFirst,
+        second: [second.outcome, second.reads],
+        counts,
+        cloud: first.locates.length + second.locates.length,
+        stored,
+      }).toEqual({
+        first: [{ kind: "reader" }, [], "ranged"],
+        name: "Storage 2020.pdf",
+        reads: [PDF],
+        afterFirst: { locates: 1, downloads: 1 },
+        second: [{ kind: "reader" }, [PDF]],
+        counts: { locates: 1, downloads: 1 },
+        cloud: 0,
+        stored: {
+          found: Option.some({
+            file: FILE,
+            owner: { ...STORED_OWNER, name: "Storage 2020.pdf" },
+          }),
+          old: false,
+          current: true,
+        },
+      });
+    }),
+);
+
+it.effect(
+  "hands the Reader the downloaded file as a whole source only when the store fails",
+  () =>
+    Effect.gen(function* () {
+      const counts = { locates: 0, downloads: 0 };
+      const { outcome, opened } = yield* openWith(
+        ANNOTATION,
+        fromStorage(counts, { store: failingFind() }),
+      );
+      const [shown] = opened;
+      if (shown?.source.kind !== "whole")
+        return expect.fail("the Reader got no whole source");
+      const bytes = yield* Effect.promise(() =>
+        shown.source.kind === "whole"
+          ? shown.source.read(new AbortController().signal)
+          : Promise.reject(new Error("not whole")),
+      );
+      expect({ outcome, bytes, counts }).toEqual({
+        outcome: { kind: "reader" },
+        bytes: PDF,
+        counts: { locates: 1, downloads: 1 },
+      });
+    }),
+);
+
+it.effect("opens a whole stored file while signed out, with no request", () =>
+  Effect.gen(function* () {
+    const folder = yield* filled(memoryStoreFolder(), FILE, [
+      [0, PDF.byteLength],
+    ]);
+    const { outcome, titles, locates, reads } = yield* openWith(ANNOTATION, {
+      folder,
+      plan: "signed-out",
+      reads: [[0, PDF.byteLength]],
+    });
+    expect({ outcome, titles, locates: locates.length, reads }).toEqual({
+      outcome: { kind: "reader" },
+      titles: [],
+      locates: 0,
+      reads: [PDF],
+    });
+  }),
+);
+
+it.effect(
+  "downloads nothing while the Reader cannot show the file, and tells a changed file with a sync of the library, and offline by its source",
+  () =>
+    Effect.gen(function* () {
+      const noReader = { locates: 0, downloads: 0 };
+      const absent = yield* openWith(
+        ANNOTATION,
+        fromStorage(noReader, { reader: "absent" }),
+      );
+      const failing = (reason: "changed" | "offline") => {
+        const counts = { locates: 0, downloads: 0 };
+        return openWith(ANNOTATION, {
+          ...fromStorage(counts),
+          sources: [
+            storageSource(
+              counts,
+              Effect.fail(SourceReadFailed.make({ reason, message: reason })),
+            ),
+          ],
+        });
+      };
+      const changed = yield* failing("changed");
+      const offline = yield* failing("offline");
+      expect({
+        absent: [absent.titles, noReader],
+        changed: [changed.titles, changed.syncs, changed.opened.length],
+        offline: [offline.titles, offline.syncs],
+      }).toEqual({
+        absent: [
+          [m.notice_open_mobile_reader_install()],
+          { locates: 1, downloads: 0 },
+        ],
+        changed: [[m.notice_open_mobile_file_changed()], 1, 0],
+        offline: [[m.notice_open_mobile_zotero_storage_offline()], 0],
       });
     }),
 );
