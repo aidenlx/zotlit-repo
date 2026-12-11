@@ -50,6 +50,7 @@ type WebApiInit = Schema.Decoder<{
   readonly config: WebApiReadsConfig;
   readonly logs: MessagePort;
   readonly budgetBytes?: number;
+  readonly objectsPerRequest?: number;
 }>;
 
 export interface WebApiRoot<S extends WebApiInit> {
@@ -83,6 +84,7 @@ export function serveWebApiReads<S extends WebApiInit>(
         const source = layerWebApiSource({
           driver: root.driver(init, budgetBytes),
           budgetBytes,
+          objectsPerRequest: init.objectsPerRequest,
           fetch,
           initial: init.config,
         });
