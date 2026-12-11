@@ -1631,6 +1631,33 @@
   "notice_open_mobile_reader_turn_on": "Turn on ZotLit Reader to open attachments on this device.",
   "notice_open_mobile_reader_update": "Update {plugin} to open attachments on this device.",
   "notice_open_mobile_update_webview": "Update Android System WebView from Google Play so that ZotLit can keep attachment files on this device.",
+  "keep_menu_keep": "Keep on this device",
+  "keep_menu_stop": "Stop download ({percent}%)",
+  "keep_menu_retry": "Download again",
+  "keep_notice_downloading": "Downloading the PDFs of this item to this device…",
+  "keep_notice_no_pdf": "This item has no PDF yet. ZotLit downloads each PDF that is added to it.",
+  "keep_notice_done": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "The PDF of this item is on this device.",
+        "category=*": "The {formatted} PDFs of this item are on this device."
+      }
+    }
+  ],
+  "keep_notice_cancelled": "Download stopped. This item is no longer kept on this device.",
+  "keep_stop_signed_out": "Sign in to ZotLit to keep this item on this device.",
+  "keep_stop_plan_required": "Keeping files on this device needs a ZotLit Cloud Sync plan.",
+  "keep_stop_offline": "Could not reach ZotLit Cloud. The download continues when this device is online.",
+  "keep_stop_not_in_cloud": "ZotLit Cloud does not hold a PDF of this item. To add it, set up Zotero file sync on your ZotLit account page, then sync Zotero.",
+  "keep_stop_several_files": "ZotLit Cloud holds a PDF of this item together with other files, so ZotLit cannot keep it on this device.",
+  "keep_stop_store_failed": "ZotLit could not save files on this device.",
+  "keep_stop_failed": "The download to this device stopped because of an error.",
   "notice_protocol_invalid": "Invalid ZotLit protocol link.",
   "notice_protocol_update_obsidian": "Update ZotLit in Obsidian to use this version of ZotLit Companion, the Zotero add-on.",
   "notice_protocol_update_zotero": "Update ZotLit Companion, the Zotero add-on, to use this version of ZotLit.",
