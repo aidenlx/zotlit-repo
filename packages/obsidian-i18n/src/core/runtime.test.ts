@@ -403,7 +403,7 @@ describe("datetime arguments given as text", () => {
     stamps.setLogger(logger);
     return stamps;
   };
-  // What the runtime did with Temporal before it read text with Date.
+  // Temporal's own reading, which the runtime matches without Temporal.
   const temporalEpoch = (text: string) => {
     try {
       return Temporal.Instant.from(text).epochMilliseconds;

@@ -263,6 +263,14 @@ async function startPlugin(vault: MemoryVault) {
 
 const LOG_PATH = `zotlit/${LOG_FILENAME}`;
 
+const archivedMessages = (vault: MemoryVault) => {
+  const [archive] = [...vault.binaries.values()];
+  return strFromU8(unzipSync(new Uint8Array(archive!))[LOG_FILENAME]!)
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => (JSON.parse(line) as { message: string }).message);
+};
+
 it("saves an archive with the records from before a restart and a level change", async () => {
   setMockPlatform({ isMobile: true });
   const vault = new MemoryVault();
@@ -279,26 +287,12 @@ it("saves an archive with the records from before a restart and a level change",
   await second.saveArchive();
   await second.close();
 
-  const [archive] = [...vault.binaries.values()];
-  const entries = unzipSync(new Uint8Array(archive!));
-  const messages = strFromU8(entries[LOG_FILENAME]!)
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => (JSON.parse(line) as { message: string }).message);
-  expect(messages).toEqual([
+  expect(archivedMessages(vault)).toEqual([
     "before restart",
     "before level change",
     "after level change",
   ]);
 });
-
-const archivedMessages = (vault: MemoryVault) => {
-  const [archive] = [...vault.binaries.values()];
-  return strFromU8(unzipSync(new Uint8Array(archive!))[LOG_FILENAME]!)
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => (JSON.parse(line) as { message: string }).message);
-};
 
 it("saves an archive with only the records written after a clear", async () => {
   setMockPlatform({ isMobile: true });

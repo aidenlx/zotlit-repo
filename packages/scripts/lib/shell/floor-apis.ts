@@ -1,4 +1,5 @@
 import type { MobileFloor } from "#obsidian-manifest";
+import compat from "core-js-compat";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { ESTree, Plugin, Rollup } from "vite";
@@ -89,9 +90,6 @@ function coreJsApis(module: string): string[] {
 }
 
 export function missingAtFloor(floor: MobileFloor): MissingApis {
-  const compat = require("core-js-compat") as (options: object) => {
-    list: string[];
-  };
   const { version } = require("core-js/package.json") as { version: string };
   const missing = new Map<string, string[]>();
   for (const [key, target] of [

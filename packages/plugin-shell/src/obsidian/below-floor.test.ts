@@ -1,3 +1,4 @@
+import type { PluginManifest } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
@@ -209,9 +210,12 @@ it("tells how to check the iOS version when the device does not report it", () =
 it("shows the notice for the platform and user agent of the running app", async () => {
   setMockPlatform({ isDesktopApp: false, isMobile: true, isIosApp: true });
   vi.stubGlobal("navigator", { userAgent: UA.iphone175 });
-  const plugin = {
-    manifest: { name: "ZotLit", version: "2.3.0" },
-  } as ShellEntryPlugin;
+  const plugin = stubService<ShellEntryPlugin>("Plugin", {
+    manifest: stubService<PluginManifest>("PluginManifest", {
+      name: "ZotLit",
+      version: "2.3.0",
+    }),
+  });
   const shown = Notice.instances.length;
 
   await expect(belowFloorStart(FLOOR)(plugin)).resolves.toBeUndefined();

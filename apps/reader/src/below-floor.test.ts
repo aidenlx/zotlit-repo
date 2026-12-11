@@ -26,9 +26,12 @@ afterEach(() => {
   resetMockPlatform();
 });
 
-const plugin = {
-  manifest: { name: "ZotLit Reader", version: "1.0.0" },
-} as ShellEntryPlugin;
+const plugin = stubService<ShellEntryPlugin>("Plugin", {
+  manifest: stubService<PluginManifest>("PluginManifest", {
+    name: "ZotLit Reader",
+    version: "1.0.0",
+  }),
+});
 
 it.each([
   [

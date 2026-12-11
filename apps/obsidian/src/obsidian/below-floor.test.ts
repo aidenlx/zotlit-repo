@@ -1,3 +1,4 @@
+import type { PluginManifest } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
@@ -5,6 +6,7 @@ import {
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ShellEntryPlugin } from "@zotlit/plugin-shell/obsidian/entry.ts";
 
 import { start } from "./below-floor.ts";
@@ -18,9 +20,12 @@ afterEach(() => {
   resetMockPlatform();
 });
 
-const plugin = {
-  manifest: { name: "ZotLit", version: "1.0.0" },
-} as ShellEntryPlugin;
+const plugin = stubService<ShellEntryPlugin>("Plugin", {
+  manifest: stubService<PluginManifest>("PluginManifest", {
+    name: "ZotLit",
+    version: "1.0.0",
+  }),
+});
 
 it.each([
   [
