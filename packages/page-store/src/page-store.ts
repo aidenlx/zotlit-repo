@@ -9,6 +9,7 @@ const PAGE_STORE_VFS = "page-store";
 const WAL_REFUSAL =
   "the page store does not hold a WAL file: set journal_mode to truncate, delete, persist or memory";
 const WAL_FORMAT = 2;
+const DERIVED_SUFFIXES = ["-journal", "-wal", "-shm"] as const;
 
 const FALLBACK_METHODS = [
   "$xRandomness",
@@ -297,6 +298,8 @@ function installVfs(
             const create = (flags & capi.SQLITE_OPEN_CREATE) !== 0;
             let body: FileBody | undefined;
             if ((flags & capi.SQLITE_OPEN_MAIN_DB) !== 0 && !deleteOnClose) {
+              if (DERIVED_SUFFIXES.some((suffix) => path.endsWith(suffix)))
+                return capi.SQLITE_CANTOPEN;
               body = storedFile(path, create);
             } else {
               body = memory.get(path);

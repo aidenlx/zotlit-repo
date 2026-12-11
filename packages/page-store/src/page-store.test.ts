@@ -185,6 +185,41 @@ describe("the page store", () => {
     });
   });
 
+  it.each(["-journal", "-wal", "-shm"])(
+    "refuses to open or attach a database whose name ends in %s, writes no row, and keeps the database beside it",
+    async (suffix) => {
+      const rows = memoryRowStore();
+      const { engine } = await load(rows);
+      using _engine = engine;
+      const written = rows.rows.written;
+      expect(() => engine.open({ file: `library.sqlite${suffix}` })).toThrow(
+        "unable to open database",
+      );
+      expect(rows.rows.written).toBe(written);
+
+      using database = engine.open({ file: "library.sqlite" });
+      database.exec(
+        "pragma locking_mode = exclusive; create table notes (id integer primary key, body text not null)",
+      );
+      const before = rows.rows.written;
+      expect(() =>
+        database.exec(`attach '/library.sqlite${suffix}' as side`),
+      ).toThrow("unable to open database");
+      expect(rows.rows.written).toBe(before);
+      database.exec(`begin; ${fill(1, ROWS)}; commit`);
+
+      using second = await loadSqliteWasm({
+        wasm,
+        storage: "custom",
+        install: openPageStore(rows).install,
+      });
+      expect(noteCount(second, "library.sqlite")).toEqual({
+        notes: ROWS,
+        integrity: "ok",
+      });
+    },
+  );
+
   it("writes one row for each chunk that a commit changes", async () => {
     const rows = memoryRowStore();
     const { engine, pages } = await load(rows);
