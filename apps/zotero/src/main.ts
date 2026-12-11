@@ -37,7 +37,6 @@ export class ZotLitZotero {
       attachFluentToWindow(win);
     }
     await registerPrefPane(this.#data.id);
-    // A build with no cloud line leaves the cloud code out of main.js.
     if (__CLOUD_LINE__ !== null) {
       stack.use(registerCloud(__CLOUD_LINE__, this.#data.version));
       stack.use(registerDirectUpload(__CLOUD_LINE__));
