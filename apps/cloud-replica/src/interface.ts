@@ -11,21 +11,32 @@ export type CliArguments = Readonly<Record<string, string>>;
  */
 export type CliAnswer = string;
 
-/**
- * The request of `sync`. `userID` is the Zotero user ID that the key belongs to: a key of another user ends the sync as refused.
- * `apiKey` is the Zotero API key: the object keeps it in memory for one sync and never stores it.
- */
-export const SyncRequest = Schema.Struct({
-  userID: Schema.Int.check(Schema.isGreaterThan(0)),
-  apiKey: Schema.NonEmptyString,
-});
-export type SyncRequest = typeof SyncRequest.Type;
-
 export const SYNC_REQUEST_RULES = {
   userID:
     "userID must be a positive integer: the Zotero user ID that the key belongs to.",
   apiKey: "apiKey must be a string that is not empty: the Zotero API key.",
-} as const satisfies Record<keyof SyncRequest, string>;
+} as const;
+
+export const SYNC_REQUEST_SHAPE =
+  "The sync request must be an object with the fields userID and apiKey.";
+
+/**
+ * The request of `sync`. `userID` is the Zotero user ID that the key belongs to: a key of another user ends the sync as refused.
+ * `apiKey` is the Zotero API key: the object keeps it in memory for one sync and never stores it.
+ * Each check gives its rule as the message of its issue, and the message holds no value of the request.
+ */
+export const SyncRequest = Schema.Struct({
+  userID: Schema.Number.annotate({ message: SYNC_REQUEST_RULES.userID })
+    .check(
+      Schema.isInt({ message: SYNC_REQUEST_RULES.userID }),
+      Schema.isGreaterThan(0, { message: SYNC_REQUEST_RULES.userID }),
+    )
+    .annotateKey({ messageMissingKey: SYNC_REQUEST_RULES.userID }),
+  apiKey: Schema.String.annotate({ message: SYNC_REQUEST_RULES.apiKey })
+    .check(Schema.isNonEmpty({ message: SYNC_REQUEST_RULES.apiKey }))
+    .annotateKey({ messageMissingKey: SYNC_REQUEST_RULES.apiKey }),
+}).annotate({ message: SYNC_REQUEST_SHAPE });
+export type SyncRequest = typeof SyncRequest.Type;
 
 /**
  * The answer of `sync` to a request that does not have the shape of {@link SyncRequest}. The object does not change.

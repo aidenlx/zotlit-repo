@@ -50,7 +50,7 @@ import type {
   ReplicaStatus,
   SourceOffer,
 } from "./interface.ts";
-import { SYNC_REQUEST_RULES, SyncRequest } from "./interface.ts";
+import { SyncRequest } from "./interface.ts";
 import type {
   Lifecycle,
   LifecycleEffect,
@@ -69,19 +69,10 @@ import {
 const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
 const syncRequestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
-const SYNC_REQUEST_SHAPE =
-  "The sync request must be an object with the fields userID and apiKey.";
-
-function invalidSyncRequest(issue: SchemaIssue.Issue): InvalidSyncRequest {
-  const field = syncRequestIssues(issue).issues[0]?.path?.[0];
-  return {
-    state: "invalid-request",
-    reason:
-      field === "userID" || field === "apiKey"
-        ? SYNC_REQUEST_RULES[field]
-        : SYNC_REQUEST_SHAPE,
-  };
-}
+const invalidSyncRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
+  state: "invalid-request",
+  reason: syncRequestIssues(issue).issues[0]!.message,
+});
 
 const holdsNoCopy = (status: ReplicaStatus): status is NoCopyStatus =>
   status.state === "never-synced" || status.copy === null;
