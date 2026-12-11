@@ -18,6 +18,7 @@ describe("WebWorkerInitSchema", () => {
       logLevel: null,
     },
     logs: new MessageChannel().port2,
+    requests: new MessageChannel().port2,
   };
 
   it("carries the key as its value and decodes it to a redacted value", () => {
@@ -25,6 +26,7 @@ describe("WebWorkerInitSchema", () => {
     expect(inspect(decoded.config, { depth: 5 })).not.toContain(key);
     expect(JSON.stringify(decoded.config)).not.toContain(key);
     init.logs.close();
+    init.requests.close();
   });
 
   it.effect(
@@ -41,6 +43,7 @@ describe("WebWorkerInitSchema", () => {
         expect(String(failure)).not.toContain(key);
         expect(JSON.stringify(failure)).not.toContain(key);
         init.logs.close();
+        init.requests.close();
       }),
   );
 });

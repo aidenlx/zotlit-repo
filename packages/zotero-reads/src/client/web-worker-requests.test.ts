@@ -6,12 +6,11 @@ import { describe, expect } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
-import { layerWebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 
 import { startWebWorker } from "./web-worker.ts";
 
 import { SEED } from "#__fixtures__/reads-seed.ts";
-import { seededApi, webApiConfig } from "#__fixtures__/web-api.ts";
+import { fakeApiSend, seededApi, webApiConfig } from "#__fixtures__/web-api.ts";
 import { workerChannel } from "#__fixtures__/worker-channel.ts";
 import { serveZoteroReadsWeb } from "#worker/serve-web.ts";
 
@@ -21,7 +20,6 @@ const startReads = (api: ReturnType<typeof seededApi>, budgetBytes?: number) =>
   Effect.gen(function* () {
     const channel = yield* workerChannel;
     serveZoteroReadsWeb(channel.scope, {
-      httpClient: layerWebApiFetch(api.fetch),
       queryJobs: stubService<QueryJobRunner>("QueryJobRunner", {}),
     });
     return yield* startWebWorker(
@@ -37,6 +35,7 @@ const startReads = (api: ReturnType<typeof seededApi>, budgetBytes?: number) =>
         config: webApiConfig(api.key),
         storage: "memory",
         spawn: channel.spawn,
+        send: fakeApiSend(api.api),
         budgetBytes,
       },
     );

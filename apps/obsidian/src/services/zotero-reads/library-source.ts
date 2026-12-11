@@ -1,5 +1,6 @@
 import type { ZoteroReadsWebWorker } from "#obsidian/zotero-reads/web-worker-client.ts";
 import { Effect, FileSystem, Layer } from "effect";
+import { requestUrl } from "obsidian";
 
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -61,6 +62,7 @@ const layerNodeReplicaRoot = Layer.effect(
           config,
           replicaFolder: config.poolDirectory,
           searchTokenizer,
+          send: requestUrl,
         });
         return { kind: "ready", client } as const;
       }),

@@ -7,12 +7,11 @@ import { join } from "node:path";
 import { afterAll, describe, expect } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { layerWebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 
 import { serveZoteroReadsReplica } from "./serve-replica.ts";
 
 import { SEED } from "#__fixtures__/reads-seed.ts";
-import { seededApi, webApiConfig } from "#__fixtures__/web-api.ts";
+import { fakeApiSend, seededApi, webApiConfig } from "#__fixtures__/web-api.ts";
 import { workerChannel } from "#__fixtures__/worker-channel.ts";
 import { startReplicaWorker } from "#client/web-worker.ts";
 
@@ -27,7 +26,6 @@ const startReads = (
   Effect.gen(function* () {
     const channel = yield* workerChannel;
     serveZoteroReadsReplica(channel.scope, {
-      httpClient: layerWebApiFetch(api.fetch),
       queryJobs: stubService<QueryJobRunner>("QueryJobRunner", {}),
     });
     return yield* startReplicaWorker("/* worker */", {
@@ -35,6 +33,7 @@ const startReads = (
       replicaFolder,
       searchTokenizer: null,
       spawn: channel.spawn,
+      send: fakeApiSend(api.api),
       budgetBytes,
     });
   });

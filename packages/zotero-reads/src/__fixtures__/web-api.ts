@@ -13,6 +13,7 @@ import {
   layerWebApiFetch,
 } from "@zotlit/web-library/fake-zotero-api";
 import type { WebApiFetch } from "@zotlit/web-library/fake-zotero-api";
+import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import {
   newApiKey,
   READ_ALL_ACCESS,
@@ -38,6 +39,18 @@ export interface SeededApi {
   readonly api: FakeZoteroApi;
   readonly key: string;
   readonly fetch: WebApiFetch;
+}
+
+/** Obsidian's `requestUrl` over the fake API: no CORS, so no `Origin` and every header of the answer. */
+export function fakeApiSend(api: FakeZoteroApi): HttpPortSend {
+  return async ({ url, method, headers }) => {
+    const response = await api.handle(new Request(url, { method, headers }));
+    return {
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      arrayBuffer: await response.arrayBuffer(),
+    };
+  };
 }
 
 export function fakeApiFetch(api: FakeZoteroApi): WebApiFetch {

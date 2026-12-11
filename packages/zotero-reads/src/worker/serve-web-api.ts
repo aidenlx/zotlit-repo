@@ -1,14 +1,13 @@
 import type { DbUnavailable, WebApiReadsConfig } from "#contract/rpc.ts";
 import type { Schema } from "effect";
 import { Effect, FileSystem, Layer, Logger, Ref } from "effect";
-import type { HttpClient } from "effect/http";
-import { FetchHttpClient } from "effect/http";
 import { RpcServer, RpcWorker } from "effect/rpc";
 
 import {
   layerLibraryLogPort,
   makePortLogger,
 } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+import { layerPortHttpClient } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
@@ -41,13 +40,13 @@ export const layerReplicaRequests = ReplicaRequests.toLayer(
 
 export interface WebRootOptions {
   readonly budgetBytes?: number;
-  readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
   readonly queryJobs: QueryJobRunner;
 }
 
 type WebApiInit = Schema.Decoder<{
   readonly config: WebApiReadsConfig;
   readonly logs: MessagePort;
+  readonly requests: MessagePort;
   readonly budgetBytes?: number;
   readonly objectsPerRequest?: number;
 }>;
@@ -68,7 +67,6 @@ export function serveWebApiReads<S extends WebApiInit>(
   root: WebApiRoot<S>,
   {
     budgetBytes: fallbackBudget = workerMemoryBudgetBytes(),
-    httpClient = FetchHttpClient.layer,
     queryJobs,
   }: WebRootOptions,
 ): void {
@@ -85,7 +83,7 @@ export function serveWebApiReads<S extends WebApiInit>(
           budgetBytes,
           objectsPerRequest: init.objectsPerRequest,
           initial: init.config,
-        }).pipe(Layer.provide(httpClient));
+        }).pipe(Layer.provide(layerPortHttpClient(init.requests)));
         return Layer.mergeAll(
           handlersLayer({
             budgetBytes,
