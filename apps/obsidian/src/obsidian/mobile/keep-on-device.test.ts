@@ -460,8 +460,8 @@ it.effect(
     }),
 );
 
-it.effect.each<[KeepStop, Stand, AccountPlanState]>([
-  ["signed-out", {}, "signed-out"],
+it.effect.each<[KeepStop, Stand, AccountPlanState, () => string]>([
+  ["signed-out", {}, "signed-out", m.keep_stop_signed_out],
   [
     "plan-required",
     {
@@ -472,6 +472,7 @@ it.effect.each<[KeepStop, Stand, AccountPlanState]>([
         }),
     },
     "active",
+    m.keep_stop_plan_required,
   ],
   [
     "offline",
@@ -480,6 +481,7 @@ it.effect.each<[KeepStop, Stand, AccountPlanState]>([
         Effect.succeed({ kind: "unavailable", reason: { kind: "offline" } }),
     },
     "active",
+    m.keep_stop_offline,
   ],
   [
     "not-in-source",
@@ -491,6 +493,7 @@ it.effect.each<[KeepStop, Stand, AccountPlanState]>([
         }),
     },
     "active",
+    m.keep_stop_not_in_cloud,
   ],
   [
     "several-files",
@@ -502,8 +505,9 @@ it.effect.each<[KeepStop, Stand, AccountPlanState]>([
         }),
     },
     "active",
+    m.keep_stop_several_files,
   ],
-])("stops as %s with its notice", ([reason, stand, plan]) =>
+])("stops as %s with its notice", ([reason, stand, plan, title]) =>
   Effect.gen(function* () {
     const { r2 } = serveR2();
     const t = yield* keepWith(stand);
@@ -520,7 +524,7 @@ it.effect.each<[KeepStop, Stand, AccountPlanState]>([
       reads: r2.asked.length,
     }).toEqual({
       status: { kept: true, download: { state: "failed", reason } },
-      notice: stopNotice(reason, { signIn: () => {}, open: () => {} }).title,
+      notice: title(),
       locates: reason === "signed-out" ? 0 : 1,
       reads: 0,
     });
@@ -680,6 +684,45 @@ it.effect(
       });
     }),
 );
+
+it("titles the notice of each stop with its own message", () => {
+  const actions = { signIn: () => {}, open: () => {} };
+  const reasons: KeepStop[] = [
+    "signed-out",
+    "plan-required",
+    "offline",
+    "not-in-source",
+    "several-files",
+    "store-failed",
+    "failed",
+  ];
+  expect(
+    reasons.map((reason) => {
+      const notice = stopNotice(reason, actions);
+      return [
+        reason,
+        notice.title,
+        (notice.actions ?? []).map(({ label }) => label),
+      ];
+    }),
+  ).toEqual([
+    [
+      "signed-out",
+      m.keep_stop_signed_out(),
+      [m.settings_account_sign_in_action()],
+    ],
+    [
+      "plan-required",
+      m.keep_stop_plan_required(),
+      [m.notice_open_mobile_plans_action()],
+    ],
+    ["offline", m.keep_stop_offline(), []],
+    ["not-in-source", m.keep_stop_not_in_cloud(), []],
+    ["several-files", m.keep_stop_several_files(), []],
+    ["store-failed", m.keep_stop_store_failed(), []],
+    ["failed", m.keep_stop_failed(), []],
+  ]);
+});
 
 const rowsOf = (keep: KeepOnDeviceShape, itemKey = ITEM) => {
   const menu = new Menu();
