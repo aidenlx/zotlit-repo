@@ -32,20 +32,45 @@ export type ReadStall = "failed" | "gone" | "refused" | "changed";
  * with `changed` goes from `shown` to `resolving` again. `unreadable`: the
  * saved state names a source in a shape the view cannot read.
  */
-export type SourcePhase =
-  | { readonly kind: "waiting"; readonly saved: SavedSource }
-  | { readonly kind: "resolving"; readonly saved: SavedSource }
-  | {
-      readonly kind: "refused";
-      readonly saved: SavedSource;
-      readonly message: string | null;
-    }
-  | { readonly kind: "unreadable" }
-  | {
-      readonly kind: "shown";
-      readonly source: DocumentSource;
-      readonly stall: ReadStall | null;
-    };
+export type SourcePhase = Waiting | Resolving | Refused | Unreadable | Shown;
+
+/** Where the reader opens a source: a new offer opens at its start. */
+export interface SourceMount {
+  readonly restored: boolean;
+  readonly subpath: string | null;
+}
+
+interface Waiting {
+  readonly kind: "waiting";
+  readonly saved: SavedSource;
+  readonly mount: SourceMount;
+}
+
+interface Resolving {
+  readonly kind: "resolving";
+  readonly saved: SavedSource;
+  readonly mount: SourceMount;
+}
+
+interface Refused {
+  readonly kind: "refused";
+  readonly saved: SavedSource;
+  readonly message: string | null;
+}
+
+interface Unreadable {
+  readonly kind: "unreadable";
+}
+
+interface Shown {
+  readonly kind: "shown";
+  readonly source: DocumentSource;
+  readonly stall: ReadStall | null;
+}
+
+const OFFERED: SourceMount = { restored: false, subpath: null };
+const RESTORE: SourceMount = { restored: true, subpath: null };
+const UNREADABLE: Unreadable = { kind: "unreadable" };
 
 /** What a resolver's answer is once the view has read it. */
 export type ResolverAnswer =
@@ -186,6 +211,141 @@ export async function askResolver(
   } catch (error) {
     return { kind: "refused", message: refusalText(error) };
   }
+}
+
+/**
+ * What happens to a source view. `offered`: another plugin offered a source
+ * to its leaf. `opened`: Obsidian gave it a view state with no offer. `here`
+ * is where the reader stands when the event comes.
+ */
+export type SourceEvent =
+  | { readonly kind: "offered"; readonly value: unknown }
+  | { readonly kind: "opened"; readonly state: unknown }
+  | { readonly kind: "resolver-added" }
+  | { readonly kind: "answered"; readonly answer: ResolverAnswer }
+  | { readonly kind: "stalled"; readonly stall: ReadStall | null }
+  | { readonly kind: "changed"; readonly here: SourceMount }
+  | { readonly kind: "retry"; readonly here: SourceMount }
+  | { readonly kind: "closed" };
+
+/**
+ * What a source view does next. `show`: release the reader and mount the
+ * source. `wait`: listen for the owner's resolver. `ask`: ask the resolver.
+ * `end`: release the reader. `mark`: show a stall. `reread`: retry the
+ * stalled reads. Every step but `show` and `stay` names the next phase.
+ */
+export type SourceStep =
+  | { readonly kind: "stay" }
+  | {
+      readonly kind: "show";
+      readonly source: DocumentSource;
+      readonly mount: SourceMount;
+    }
+  | { readonly kind: "wait"; readonly phase: Waiting }
+  | {
+      readonly kind: "ask";
+      readonly phase: Resolving;
+      readonly resolver: SourceResolver;
+    }
+  | { readonly kind: "end"; readonly phase: Refused | Unreadable | null }
+  | { readonly kind: "mark"; readonly phase: Shown }
+  | { readonly kind: "reread"; readonly phase: Shown };
+
+const STAY: SourceStep = { kind: "stay" };
+
+function restore(
+  saved: SavedSource,
+  mount: SourceMount,
+  resolverOf: (owner: string) => SourceResolver | null,
+): SourceStep {
+  const resolver = resolverOf(saved.owner);
+  return resolver
+    ? { kind: "ask", phase: { kind: "resolving", saved, mount }, resolver }
+    : { kind: "wait", phase: { kind: "waiting", saved, mount } };
+}
+
+/** The step a source view takes on an event in a phase. */
+export function sourceStep(
+  phase: SourcePhase | null,
+  event: SourceEvent,
+  resolverOf: (owner: string) => SourceResolver | null,
+): SourceStep {
+  switch (event.kind) {
+    case "offered": {
+      const source = parseSource(event.value, null);
+      return source
+        ? { kind: "show", source, mount: OFFERED }
+        : { kind: "end", phase: UNREADABLE };
+    }
+    case "opened": {
+      if (phase) return STAY;
+      const saved = parseSavedSource(event.state);
+      if (saved) return restore(saved, RESTORE, resolverOf);
+      return namesSource(event.state)
+        ? { kind: "end", phase: UNREADABLE }
+        : STAY;
+    }
+    case "resolver-added": {
+      if (phase?.kind !== "waiting") return STAY;
+      const resolver = resolverOf(phase.saved.owner);
+      return resolver
+        ? { kind: "ask", phase: { ...phase, kind: "resolving" }, resolver }
+        : STAY;
+    }
+    case "answered": {
+      if (phase?.kind !== "resolving") return STAY;
+      const { answer } = event;
+      return answer.kind === "source"
+        ? { kind: "show", source: answer.source, mount: phase.mount }
+        : {
+            kind: "end",
+            phase: {
+              kind: "refused",
+              saved: phase.saved,
+              message: answer.message,
+            },
+          };
+    }
+    case "stalled":
+      return phase?.kind === "shown"
+        ? { kind: "mark", phase: { ...phase, stall: event.stall } }
+        : STAY;
+    case "changed": {
+      if (phase?.kind !== "shown") return STAY;
+      const saved = savedOf(phase.source);
+      const resolver = saved && resolverOf(saved.owner);
+      return saved && resolver
+        ? {
+            kind: "ask",
+            phase: { kind: "resolving", saved, mount: event.here },
+            resolver,
+          }
+        : { kind: "mark", phase: { ...phase, stall: "changed" } };
+    }
+    case "retry": {
+      if (phase?.kind === "refused")
+        return restore(phase.saved, RESTORE, resolverOf);
+      if (phase?.kind !== "shown" || phase.stall === null) return STAY;
+      if (phase.stall !== "changed")
+        return { kind: "reread", phase: { ...phase, stall: null } };
+      const saved = savedOf(phase.source);
+      return saved ? restore(saved, event.here, resolverOf) : STAY;
+    }
+    case "closed":
+      return { kind: "end", phase: null };
+  }
+}
+
+/** The name a source view shows as its title, or null for the reader's own. */
+export function sourceTitle(phase: SourcePhase | null): string | null {
+  if (!phase || phase.kind === "unreadable") return null;
+  return phase.kind === "shown" ? phase.source.name : phase.saved.name;
+}
+
+/** The source a source view keeps in its view state, if any. */
+export function savedOfPhase(phase: SourcePhase | null): SavedSource | null {
+  if (!phase || phase.kind === "unreadable") return null;
+  return phase.kind === "shown" ? savedOf(phase.source) : phase.saved;
 }
 
 export interface SourceStatus {

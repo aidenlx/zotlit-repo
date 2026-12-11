@@ -4,16 +4,12 @@ import type {
   ReaderHost,
   ReaderIntent,
 } from "#/core/index.ts";
-import type {
-  Mounted,
-  ReaderLayer,
-  SourceMountRequest,
-} from "#/obsidian/layer.ts";
+import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
 import type { WatchedReads } from "#/obsidian/source-reads.ts";
 import type {
-  ReadStall,
-  SavedSource,
+  SourceEvent,
+  SourceMount,
   SourcePhase,
 } from "#/obsidian/source-state.ts";
 import type { Menu, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
@@ -26,11 +22,10 @@ import { bindReaderKeys } from "#/obsidian/keys.ts";
 import { watchReads } from "#/obsidian/source-reads.ts";
 import {
   askResolver,
-  namesSource,
-  parseSavedSource,
-  parseSource,
-  savedOf,
+  savedOfPhase,
   sourceStatus,
+  sourceStep,
+  sourceTitle,
 } from "#/obsidian/source-state.ts";
 
 interface PendingMount {
@@ -287,10 +282,6 @@ export function isPdfReaderView(view: unknown): view is PdfReaderView {
   return view instanceof PdfReaderView;
 }
 
-type SourceMount = Pick<SourceMountRequest, "restored" | "subpath">;
-
-const RESTORE: SourceMount = { restored: true, subpath: null };
-
 const STATUS =
   "zpr-root zpr:pointer-events-none zpr:absolute zpr:inset-0 zpr:z-20 zpr:flex zpr:items-center zpr:justify-center zpr:p-4";
 const STATUS_CARD =
@@ -322,10 +313,7 @@ export abstract class PdfSourceView extends ItemView {
   }
 
   override getDisplayText(): string {
-    const phase = this.#phase;
-    if (!phase || phase.kind === "unreadable")
-      return this.readerLayer().displayName;
-    return phase.kind === "shown" ? phase.source.name : phase.saved.name;
+    return sourceTitle(this.#phase) ?? this.readerLayer().displayName;
   }
 
   override onload(): void {
@@ -337,13 +325,7 @@ export abstract class PdfSourceView extends ItemView {
 
   override getState(): Record<string, unknown> {
     const state = super.getState();
-    const phase = this.#phase;
-    const saved =
-      phase?.kind === "shown"
-        ? savedOf(phase.source)
-        : phase && "saved" in phase
-          ? phase.saved
-          : null;
+    const saved = savedOfPhase(this.#phase);
     return saved ? { ...state, source: saved } : state;
   }
 
@@ -353,15 +335,9 @@ export abstract class PdfSourceView extends ItemView {
   ): Promise<void> {
     await super.setState(state, result);
     const offered = this.readerLayer().claimSource(this.leaf);
-    if (offered) {
-      const source = parseSource(offered, null);
-      if (source) this.#show(source, { restored: false, subpath: null });
-      else this.#unreadable();
-    } else if (!this.#phase) {
-      const saved = parseSavedSource(state);
-      if (saved) this.#restore(saved, RESTORE);
-      else if (namesSource(state)) this.#unreadable();
-    }
+    this.#dispatch(
+      offered ? { kind: "offered", value: offered } : { kind: "opened", state },
+    );
     if (!this.#phase) result.close = true;
   }
 
@@ -386,91 +362,86 @@ export abstract class PdfSourceView extends ItemView {
   }
 
   protected override async onClose(): Promise<void> {
-    this.#cancel();
-    this.#release();
-    this.#setPhase(null);
+    this.#dispatch({ kind: "closed" });
     await super.onClose();
   }
 
-  #show(source: DocumentSource, options: SourceMount): void {
+  #dispatch(event: SourceEvent): void {
+    const layer = this.readerLayer();
+    const step = sourceStep(this.#phase, event, (owner) =>
+      layer.resolverOf(owner),
+    );
+    switch (step.kind) {
+      case "stay":
+        return;
+      case "show":
+        this.#show(step.source, step.mount);
+        return;
+      case "wait":
+        this.#cancel();
+        this.#setPhase(step.phase);
+        this.#waiting = layer.onResolvers(() =>
+          this.#dispatch({ kind: "resolver-added" }),
+        );
+        return;
+      case "ask":
+        this.#cancel();
+        this.#ask(step.resolver, step.phase);
+        return;
+      case "end":
+        this.#cancel();
+        this.#release();
+        this.#setPhase(step.phase);
+        return;
+      case "mark":
+        this.#setPhase(step.phase);
+        return;
+      case "reread":
+        this.#setPhase(step.phase);
+        this.#reads?.retry();
+        return;
+    }
+  }
+
+  #show(source: DocumentSource, mount: SourceMount): void {
     this.#cancel();
     this.#release();
     const reads =
       source.kind === "ranged"
         ? watchReads(source, {
-            stalled: (stall) => this.#stalled(reads, stall),
-            changed: () => this.#changed(reads),
+            stalled: (stall) => {
+              if (reads === this.#reads)
+                this.#dispatch({ kind: "stalled", stall });
+            },
+            changed: () => {
+              if (reads === this.#reads)
+                this.#dispatch({ kind: "changed", here: this.#here() });
+            },
           })
         : null;
     const mounted = this.readerLayer().mountSource({
       element: this.contentEl,
       source: reads?.source ?? source,
       view: this,
-      ...options,
+      ...mount,
     });
     this.#mounted = mounted;
     this.#reads = mounted && reads;
     this.#setPhase(mounted && { kind: "shown", source, stall: null });
   }
 
-  #unreadable(): void {
-    this.#cancel();
-    this.#release();
-    this.#setPhase({ kind: "unreadable" });
-  }
-
-  #restore(saved: SavedSource, options: SourceMount): void {
-    const layer = this.readerLayer();
-    const resolver = layer.resolverOf(saved.owner);
-    if (resolver) {
-      this.#resolve(saved, resolver, options);
-      return;
-    }
-    this.#cancel();
-    this.#setPhase({ kind: "waiting", saved });
-    this.#waiting = layer.onResolvers(() => {
-      const added = layer.resolverOf(saved.owner);
-      if (added) this.#resolve(saved, added, options);
-    });
-  }
-
-  #resolve(
-    saved: SavedSource,
+  #ask(
     resolver: SourceResolver,
-    options: SourceMount,
+    phase: Extract<SourcePhase, { readonly kind: "resolving" }>,
   ): void {
-    this.#cancel();
     const resolving = new AbortController();
     this.#resolving = resolving;
-    this.#setPhase({ kind: "resolving", saved });
-    void askResolver(resolver, saved, resolving.signal).then((answer) => {
+    this.#setPhase(phase);
+    void askResolver(resolver, phase.saved, resolving.signal).then((answer) => {
       if (this.#resolving !== resolving) return;
       this.#resolving = null;
-      if (answer.kind === "source") {
-        this.#show(answer.source, options);
-        return;
-      }
-      this.#release();
-      this.#setPhase({ kind: "refused", saved, message: answer.message });
+      this.#dispatch({ kind: "answered", answer });
     });
-  }
-
-  #stalled(reads: WatchedReads | null, stall: ReadStall | null): void {
-    const phase = this.#phase;
-    if (reads !== this.#reads || phase?.kind !== "shown") return;
-    this.#setPhase({ ...phase, stall });
-  }
-
-  #changed(reads: WatchedReads | null): void {
-    const phase = this.#phase;
-    if (reads !== this.#reads || phase?.kind !== "shown") return;
-    const saved = savedOf(phase.source);
-    const resolver = saved && this.readerLayer().resolverOf(saved.owner);
-    if (!saved || !resolver) {
-      this.#setPhase({ ...phase, stall: "changed" });
-      return;
-    }
-    this.#resolve(saved, resolver, this.#here());
   }
 
   #here(): SourceMount {
@@ -478,22 +449,6 @@ export abstract class PdfSourceView extends ItemView {
       restored: true,
       subpath: this.reader?.position()?.subpath ?? null,
     };
-  }
-
-  #retry(): void {
-    const phase = this.#phase;
-    if (phase?.kind === "refused") {
-      this.#restore(phase.saved, RESTORE);
-      return;
-    }
-    if (phase?.kind !== "shown" || phase.stall === null) return;
-    if (phase.stall === "changed") {
-      const saved = savedOf(phase.source);
-      if (saved) this.#restore(saved, this.#here());
-      return;
-    }
-    this.#setPhase({ ...phase, stall: null });
-    this.#reads?.retry();
   }
 
   #setPhase(phase: SourcePhase | null): void {
@@ -523,7 +478,9 @@ export abstract class PdfSourceView extends ItemView {
     if (status.retry) {
       card
         .createEl("button", { text: t("pdf_reader_source_retry") })
-        .addEventListener("click", () => this.#retry());
+        .addEventListener("click", () =>
+          this.#dispatch({ kind: "retry", here: this.#here() }),
+        );
     }
     this.#status = element;
   }
