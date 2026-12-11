@@ -185,7 +185,7 @@ export class Replica
   #syncSource: Source | undefined;
   #pending: SyncRequest | undefined;
   #syncing: Promise<void> | undefined;
-  #epoch = 0;
+  #erasures = 0;
 
   protected rowStore(): RowStore {
     return abortOnFailedWrite(durableObjectRowStore(this.ctx.storage), () =>
@@ -216,9 +216,9 @@ export class Replica
         this.#save({ outcome: this.#stopped(saved), started: false });
       return;
     }
-    const epoch = this.#epoch;
+    const erasures = this.#erasures;
     const syncing = this.#runSync(request).then((outcome) => {
-      if (epoch === this.#epoch) this.#save({ outcome, started: false });
+      if (erasures === this.#erasures) this.#save({ outcome, started: false });
     });
     this.#syncing = syncing;
     try {
@@ -263,9 +263,7 @@ export class Replica
   }
 
   async erase(): Promise<void> {
-    this.#epoch++;
-    this.#pending = undefined;
-    this.#save({ outcome: null, started: false });
+    this.#forgetCopy();
     const current = this.#source;
     this.#source = undefined;
     if (current !== undefined) await this.#close(await current);
@@ -304,6 +302,12 @@ export class Replica
       outcome === null ? "" : JSON.stringify(outcome),
       started ? 1 : 0,
     );
+  }
+
+  #forgetCopy(): void {
+    this.#erasures++;
+    this.#pending = undefined;
+    this.#save({ outcome: null, started: false });
   }
 
   #stopped({ outcome }: Saved): Outcome {
@@ -395,10 +399,10 @@ export class Replica
     command: QueryCliCommand,
     answer: (source: AnswerSource) => Effect.Effect<CliAnswer>,
   ): Promise<CliAnswer> {
-    const epoch = this.#epoch;
+    const erasures = this.#erasures;
     const status = await this.status();
     if (holdsNoCopy(status)) return noCopyAnswer(command, status);
-    if (epoch !== this.#epoch) return this.#read(command, answer);
+    if (erasures !== this.#erasures) return this.#read(command, answer);
     this.#source ??= this.#openReader();
     const source = await this.#source;
     source.readers++;

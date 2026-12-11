@@ -21,7 +21,6 @@ export const SyncRequest = Schema.Struct({
 });
 export type SyncRequest = typeof SyncRequest.Type;
 
-/** The rule of each field of {@link SyncRequest}. The refusal of a wrong request gives the rule of the first wrong field. */
 export const SYNC_REQUEST_RULES = {
   userID:
     "userID must be a positive integer: the Zotero user ID that the key belongs to.",

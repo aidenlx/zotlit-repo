@@ -48,7 +48,6 @@ export async function advanceCase(
 const SYNC_LIMIT_MS = 120_000;
 const ANSWER_LIMIT_MS = 30_000;
 
-/** Waits for `call`, and fails with `label` when it gives no answer in `limitMs`. */
 export function answered<T>(
   label: string,
   call: Promise<T>,
