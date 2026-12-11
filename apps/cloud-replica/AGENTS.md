@@ -10,7 +10,7 @@ A Worker script for ZotLit Cloud. It exports the Durable Object class `Replica`:
 - `src/answer.ts`: the CLI answers (`zotlit:query`, `-values`, `-schema`, `-guide`) over a ZoteroReads connection.
 - `src/limits.ts`: the memory budget, the held-commit limit and the chunk caches.
 - `scripts/bundle.ts`: bundles a Worker script for workerd. `node scripts/bundle.ts` writes `dist/`.
-- `scripts/perf.ts`: measures the first, later and no-change syncs of a workload case in workerd: `node apps/cloud-replica/scripts/perf.ts [case]` (default `large@1#1/scattered-edits`). It gives requests, rows written, wall time, the CPU time of the workerd process, the peak of the isolate's memory from the V8 inspector, and the size of each WebAssembly memory. With `GC_BEFORE_SAMPLE=1`, each memory sample comes after a garbage collection, so the peak counts live memory, and the times include the collections.
+- `scripts/perf.ts`: measures the first, later and no-change syncs of a workload case in workerd: `node apps/cloud-replica/scripts/perf.ts [case]` (default `large@1#1/scattered-edits`). It gives requests, rows written, wall time, the CPU time of the workerd process, the peak of the isolate's memory from the V8 inspector, and the size of each WebAssembly memory. With `GC_BEFORE_SAMPLE=1`, each memory sample is the lower of two readings, each after a garbage collection, so the peak counts live memory between tasks, and the times include the collections. A sample waits until the running task ends, so the peak does not include memory that a task holds while it runs. The peak does not include the WebAssembly memories.
 
 ## The lifecycle
 
