@@ -85,15 +85,15 @@ export class StoredFile {
     );
     if (shrunk && this.#kept % chunkSize !== 0)
       indices.add(Math.floor(this.#kept / chunkSize));
-    const chunks = Array.from(indices, (index) => {
+    const read = (index: number) => {
       const bytes = new Uint8Array(
         Math.min(chunkSize, this.#size - index * chunkSize),
       );
       this.read(bytes, index * chunkSize);
       return { index, bytes };
-    });
+    };
     this.#chunks.commit(this.name, {
-      chunks,
+      chunks: Iterator.from(indices).map(read),
       deleteFrom: shrunk ? Math.ceil(this.#kept / chunkSize) : undefined,
       size: this.#size === this.#storedSize ? undefined : this.#size,
     });
