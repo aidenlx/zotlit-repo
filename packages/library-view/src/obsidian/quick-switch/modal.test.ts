@@ -1,24 +1,32 @@
-import { Effect, Layer } from "effect";
+// @vitest-environment happy-dom
+import { Context, Effect, Layer, Option } from "effect";
 import type { App, Instruction, Modifier, WorkspaceLeaf } from "obsidian";
 import { Keymap, MarkdownView, Platform, TFile } from "obsidian";
-import { afterEach } from "vitest";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ObsidianOpenableAttachment } from "@zotlit/annotations/core/attachment-open/resolve.ts";
-import type { LiteratureNoteAttachmentsHandle } from "@zotlit/annotations/obsidian/attachment-open/handle.ts";
 import { makeItem } from "@zotlit/db/item-fixture";
+import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { DEFAULT_LITERATURE_NOTE_PROFILE } from "@zotlit/notes/obsidian/profile/settings.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
-import { Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { layerLiteratureNoteNavigation } from "@zotlit/query-views/desktop/query-view/note-ports.ts";
+import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
+import {
+  inProcessReadsService,
+  memoryOpener,
+  seedWorksSql,
+} from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -28,18 +36,16 @@ import type { QuickSwitchDeps } from "./register.ts";
 import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 
-const literatureNoteAttachments =
-  vi.fn<LiteratureNoteAttachmentsHandle["literatureNoteAttachments"]>();
-
 beforeEach(() => {
   vi.clearAllMocks();
-  Notice.instances.length = 0;
 });
 let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
   await cleanup.disposeAsync();
   cleanup = new AsyncDisposableStack();
 });
+
+const PAPER = "PAPER234";
 
 function file(path: string): TFile {
   return Object.assign(new TFile(), { path });
@@ -65,15 +71,6 @@ function searchHit(indexedKey: string): SearchHit {
   };
 }
 
-function openable(indexedKey: string): ObsidianOpenableAttachment {
-  return {
-    indexedKey,
-    label: `Attachment ${indexedKey}`,
-    openPath: `${indexedKey}.pdf`,
-    absolutePath: `/Zotero/storage/${indexedKey}/${indexedKey}.pdf`,
-  };
-}
-
 function profileSettings(profiles: { id: ProfileId; label: string }[] = []): {
   "note.default-profile": typeof DEFAULT_LITERATURE_NOTE_PROFILE;
   profiles: typeof profiles;
@@ -88,20 +85,23 @@ function onPlatform(isMacOS: boolean): void {
   vi.spyOn(Platform, "isMacOS", "get").mockReturnValue(isMacOS);
 }
 
+const searchDeps = (app: App = stubService<App>("App", {})) => ({
+  app,
+  lookup: stubService<QuickSwitchDeps["lookup"]>("ItemLookup", {
+    openSession: vi.fn(),
+  }),
+  settings: stubService<QuickSwitchDeps["settings"]>("PluginSettings", {
+    current: Effect.succeed(defaults),
+  }),
+  bridge: stubService<QuickSwitchDeps["bridge"]>("EffectBridge", {
+    runSync: Effect.runSync,
+  }),
+});
+
 function makeModal(): QuickSwitchModal {
-  const deps = stubService<QuickSwitchDeps>("QuickSwitchDeps", {
-    app: stubService<App>("App", {}),
-    lookup: stubService<QuickSwitchDeps["lookup"]>("ItemLookup", {
-      openSession: vi.fn(),
-    }),
-    settings: stubService<QuickSwitchDeps["settings"]>("PluginSettings", {
-      current: Effect.succeed(defaults),
-    }),
-    bridge: stubService<QuickSwitchDeps["bridge"]>("EffectBridge", {
-      runSync: Effect.runSync,
-    }),
-  });
-  return makeQuickSwitchModal(deps);
+  return new QuickSwitchModal(
+    stubService<QuickSwitchDeps>("QuickSwitchDeps", searchDeps()),
+  );
 }
 
 function findHandler(
@@ -125,6 +125,18 @@ function findExactHandler(
   )?.func;
 }
 
+function captureInstructions(isMacOS: boolean): string[] {
+  onPlatform(isMacOS);
+  let captured: Instruction[] = [];
+  vi.spyOn(QuickSwitchModal.prototype, "setInstructions").mockImplementation(
+    (instructions: Instruction[]) => {
+      captured = instructions;
+    },
+  );
+  makeModal();
+  return captured.map((i) => `${i.command} ${i.purpose}`);
+}
+
 describe("QuickSwitchModal keymap", () => {
   it("selects the highlighted suggestion when Mod+Enter fires", () => {
     onPlatform(true);
@@ -132,7 +144,7 @@ describe("QuickSwitchModal keymap", () => {
     const select = vi
       .spyOn(modal, "selectActiveSuggestion")
       .mockImplementation(() => {});
-    const evt = { metaKey: true } as KeyboardEvent;
+    const evt = new KeyboardEvent("keydown", { metaKey: true });
 
     const result = findHandler(modal, "Mod")?.(evt);
 
@@ -152,115 +164,175 @@ describe("QuickSwitchModal keymap", () => {
 });
 
 describe("QuickSwitchModal instructions", () => {
-  function capture(isMacOS: boolean): string[] {
-    onPlatform(isMacOS);
-    let captured: Instruction[] = [];
-    vi.spyOn(QuickSwitchModal.prototype, "setInstructions").mockImplementation(
-      (instructions: Instruction[]) => {
-        captured = instructions;
-      },
+  it("lists each chord with the macOS glyphs", () => {
+    expect(captureInstructions(true)).toEqual([
+      `↑↓ ${m.instruction_navigate()}`,
+      `↵ ${m.instruction_open_lit_note()}`,
+      `⌘↵ ${m.instruction_new_pane()}`,
+      `⇧↵ ${m.instruction_open_pdf()}`,
+      `⌥↵ ${m.instruction_show_in_library()}`,
+      `esc ${m.instruction_dismiss()}`,
+    ]);
+  });
+
+  it("names the modifiers off macOS", () => {
+    expect(captureInstructions(false)).toEqual(
+      expect.arrayContaining([
+        `Ctrl↵ ${m.instruction_new_pane()}`,
+        `Shift↵ ${m.instruction_open_pdf()}`,
+        `Alt↵ to show in library`,
+      ]),
     );
-    makeModal();
-    return captured.map((i) => i.command);
-  }
-
-  it("labels the new-pane chord with the macOS command glyph", () => {
-    expect(capture(true)).toContain("⌘↵");
-  });
-
-  it("labels the new-pane chord as Ctrl off macOS", () => {
-    expect(capture(false)).toContain("Ctrl↵");
-  });
-
-  it("advertises the PDF chord with the macOS shift glyph", () => {
-    expect(capture(true)).toContain("⇧↵");
-  });
-
-  it("advertises the PDF chord as Shift off macOS", () => {
-    expect(capture(false)).toContain("Shift↵");
   });
 });
 
-describe("QuickSwitchModal PDF chord", () => {
-  function pdfDeps(): {
-    deps: QuickSwitchDeps;
-    modal: QuickSwitchModal;
-    open: ReturnType<typeof vi.fn>;
-  } {
-    const open = vi.fn<QuickSwitchDeps["opener"]["open"]>(() =>
-      Effect.succeed({ kind: "reader" }),
-    );
-    onPlatform(true);
-    const deps = stubService<QuickSwitchDeps>("QuickSwitchDeps", {
-      app: stubService<App>("App", {}),
-      lookup: stubService<QuickSwitchDeps["lookup"]>("ItemLookup", {
-        openSession: vi.fn(),
-      }),
-      settings: stubService<QuickSwitchDeps["settings"]>("PluginSettings", {
-        current: Effect.succeed(defaults),
-      }),
-      bridge: stubService<QuickSwitchDeps["bridge"]>("EffectBridge", {
-        runSync: Effect.runSync,
-        runAndForget: (effect) => void Effect.runFork(effect),
-      }),
-      attachments: stubService<QuickSwitchDeps["attachments"]>(
-        "LiteratureNoteAttachments",
-        { literatureNoteAttachments },
+const PDF_KEY = "PDFA2345";
+const NO_PDF = "NPDF2345";
+
+/**
+ * A host whose vault has no folder on disk, as on Mobile: Open PDF gives the
+ * Item's first PDF to the host's opener.
+ */
+async function libraryEnv(
+  options: {
+    navigation?: QuickSwitchDeps["navigation"];
+    notes?: Record<string, TFile[]>;
+  } = {},
+) {
+  const reads = cleanup.use(
+    inProcessReadsService(
+      memoryOpener(() =>
+        seedWorksSql(
+          [
+            { itemID: 1, key: PAPER, citationKey: "doe2020" },
+            { itemID: 2, key: NO_PDF, citationKey: "roe2021" },
+          ],
+          [
+            {
+              key: PDF_KEY,
+              path: "storage:paper.pdf",
+              itemID: 20,
+              parentItemID: 1,
+              linkMode: 0,
+            },
+          ],
+        ),
+      ).open,
+    ),
+  );
+  const notifier = testNotifier();
+  const shown: string[] = [];
+  const host = cleanup.use(
+    await makeLibraryHost({
+      services: Layer.mergeAll(
+        notifier.layer,
+        Layer.succeed(VaultDiskOption, Option.none()),
+        Layer.mock(ZoteroReads, {
+          reads: reads.reads,
+          snapshot: Effect.succeed(reads.reads),
+        }),
+        Layer.mock(NoteIndex, {
+          whenIndexed: Effect.void,
+          getNotesByItemKey: (key) =>
+            Effect.succeed(options.notes?.[key] ?? []),
+        }),
+        Layer.mock(ShowInLibrary, {
+          show: (key) =>
+            Effect.sync(() => {
+              shown.push(key);
+            }),
+        }),
       ),
-      opener: stubService<QuickSwitchDeps["opener"]>("TargetOpener", { open }),
-    });
-    return { deps, modal: new QuickSwitchModal(deps), open };
-  }
+    }),
+  );
+  const opened: unknown[] = [];
+  const openItem = vi.fn<QuickSwitchDeps["navigation"]["openItem"]>(
+    () => Effect.void,
+  );
+  const deps = stubService<QuickSwitchDeps>("QuickSwitchDeps", {
+    ...searchDeps(),
+    registry: host.registry,
+    navigation: options.navigation ?? { openItem },
+    opener: {
+      open: (target, pane) =>
+        Effect.sync(() => {
+          opened.push({ target, pane });
+          return { kind: "reader" as const };
+        }),
+    },
+  });
+  return {
+    modal: new QuickSwitchModal(deps),
+    opened,
+    openItem,
+    shown,
+    notifier,
+  };
+}
 
-  it("resolves the Item's Attachments instead of its note on Shift+Enter", async () => {
-    const { modal, open } = pdfDeps();
-    const attachments = [openable("ATCH1")];
-    literatureNoteAttachments.mockResolvedValue({
-      attachments,
-      filesUnavailable: false,
-    });
+describe("QuickSwitchModal PDF chord", () => {
+  it("opens the Item's PDF instead of its note on Shift+Enter", async () => {
+    onPlatform(true);
+    const env = await libraryEnv();
 
-    await modal.onChooseSuggestion(searchHit("PAPER234"), {
-      shiftKey: true,
-    } as KeyboardEvent);
-
-    expect(literatureNoteAttachments).toHaveBeenCalledWith("PAPER234");
-    expect(open).toHaveBeenCalledExactlyOnceWith(
-      { kind: "attachment", attachmentKey: "ATCH1" },
-      false,
+    await env.modal.onChooseSuggestion(
+      searchHit(PAPER),
+      new KeyboardEvent("keydown", { shiftKey: true }),
     );
+
+    expect(env.opened).toEqual([
+      { target: { kind: "attachment", attachmentKey: PDF_KEY }, pane: false },
+    ]);
+    expect(env.openItem).not.toHaveBeenCalled();
   });
 
-  it("opens nothing, and shows no notice, when unload ends the lookup", async () => {
-    const { modal, open } = pdfDeps();
-    literatureNoteAttachments.mockResolvedValue(undefined);
-
-    await modal.onChooseSuggestion(searchHit("PAPER234"), {
-      shiftKey: true,
-    } as KeyboardEvent);
-
-    expect(open).not.toHaveBeenCalled();
-    expect(Notice.instances).toEqual([]);
-  });
-
-  it("honors Mod+Shift+Enter's new-pane request, however many Attachments resolve", async () => {
-    const { modal, open } = pdfDeps();
-    const opened = openable("ATCH1");
-    literatureNoteAttachments.mockResolvedValue({
-      attachments: [opened],
-      filesUnavailable: false,
-    });
+  it("honors Mod+Shift+Enter's new-pane request", async () => {
+    onPlatform(true);
+    const env = await libraryEnv();
     using _mod = vi.spyOn(Keymap, "isModEvent").mockReturnValue(true);
 
-    await modal.onChooseSuggestion(searchHit("PAPER234"), {
-      shiftKey: true,
-      metaKey: true,
-    } as KeyboardEvent);
-
-    expect(open).toHaveBeenCalledExactlyOnceWith(
-      { kind: "attachment", attachmentKey: "ATCH1" },
-      true,
+    await env.modal.onChooseSuggestion(
+      searchHit(PAPER),
+      new KeyboardEvent("keydown", { shiftKey: true, metaKey: true }),
     );
+
+    expect(env.opened).toEqual([
+      { target: { kind: "attachment", attachmentKey: PDF_KEY }, pane: true },
+    ]);
+  });
+
+  it("tells the user that a paper has no PDF", async () => {
+    onPlatform(true);
+    const env = await libraryEnv();
+
+    await env.modal.onChooseSuggestion(
+      searchHit(NO_PDF),
+      new KeyboardEvent("keydown", { shiftKey: true }),
+    );
+
+    expect(env.opened).toEqual([]);
+    expect(env.notifier.notices.map(({ messages }) => messages)).toEqual([
+      [m.notice_no_pdf_attachment()],
+    ]);
+  });
+});
+
+describe("QuickSwitchModal Show in Library chord", () => {
+  it("opens the Library View on the Item at Alt+Enter, and nothing else", async () => {
+    onPlatform(true);
+    const env = await libraryEnv();
+    const select = vi
+      .spyOn(env.modal, "selectActiveSuggestion")
+      .mockImplementation(() => {});
+    const evt = new KeyboardEvent("keydown", { altKey: true });
+    expect(findExactHandler(env.modal, ["Alt"])?.(evt)).toBe(false);
+    expect(select).toHaveBeenCalledWith(evt);
+
+    await env.modal.onChooseSuggestion(searchHit(PAPER), evt);
+
+    expect(env.shown).toEqual([PAPER]);
+    expect(env.openItem).not.toHaveBeenCalled();
+    expect(env.opened).toEqual([]);
   });
 });
 
@@ -330,11 +402,13 @@ describe("QuickSwitchModal Profile creation", () => {
         setActiveLeaf,
       }),
     });
-    const workspace = Object.assign(new MemoryWorkspace(), app.workspace);
+    const workspace = layerWorkspaceFrom(
+      Object.assign(new MemoryWorkspace(), app.workspace),
+    );
     const host = cleanup.use(
       await makeLibraryHost({
         services: Layer.mergeAll(
-          layerWorkspaceFrom(workspace),
+          workspace,
           testNotifier().layer,
           Layer.mock(NoteIndex, {
             whenIndexed: Effect.void,
@@ -355,18 +429,28 @@ describe("QuickSwitchModal Profile creation", () => {
         ),
       }),
     );
-    const deps = stubService<QuickSwitchDeps>("QuickSwitchDeps", {
+    const creation: InteractiveCreationPorts = {
       app,
+      createProfile: vi.fn(),
+      importProfile: vi.fn(),
+    };
+    const navigation = Effect.runSync(
+      Layer.build(
+        layerLiteratureNoteNavigation(creation).pipe(Layer.provide(workspace)),
+      ).pipe(
+        Effect.map((context) => Context.get(context, LiteratureNoteNavigation)),
+        Effect.scoped,
+      ),
+    );
+    const deps = stubService<QuickSwitchDeps>("QuickSwitchDeps", {
+      ...searchDeps(app),
       registry: host.registry,
-      creation: { app, createProfile: vi.fn(), importProfile: vi.fn() },
+      navigation,
       settings: stubService<QuickSwitchDeps["settings"]>("PluginSettings", {
         current: Effect.succeed({
           ...defaults,
           ...profileSettings([{ id: books, label: "Books" }]),
         }),
-      }),
-      bridge: stubService<QuickSwitchDeps["bridge"]>("EffectBridge", {
-        runSync: Effect.runSync,
       }),
     });
     return {
@@ -377,14 +461,17 @@ describe("QuickSwitchModal Profile creation", () => {
       getLeavesOfType,
       revealLeaf,
       setActiveLeaf,
-      modal: makeQuickSwitchModal(deps),
+      modal: new QuickSwitchModal(deps),
     };
   }
 
   it("opens an existing stamped note without a picker or a Profile change", async () => {
     const { modal, planCreations, openLinkText, itemReads } =
       await creationDeps(file("Books/Existing.md"));
-    await modal.onChooseSuggestion(searchHit("PAPER234"), {} as KeyboardEvent);
+    await modal.onChooseSuggestion(
+      searchHit("PAPER234"),
+      new KeyboardEvent("keydown"),
+    );
     expect(openLinkText).toHaveBeenCalledWith("Books/Existing.md", "", false, {
       active: true,
     });
@@ -422,7 +509,10 @@ describe("QuickSwitchModal Profile creation", () => {
     getLeavesOfType.mockReturnValue([leaf]);
     using _mod = vi.spyOn(Keymap, "isModEvent").mockReturnValue(newPane);
 
-    await modal.onChooseSuggestion(searchHit("PAPER234"), {} as KeyboardEvent);
+    await modal.onChooseSuggestion(
+      searchHit("PAPER234"),
+      new KeyboardEvent("keydown"),
+    );
     return {
       file: openFile,
       leaf,
@@ -474,7 +564,7 @@ describe("QuickSwitchModal Profile creation", () => {
     );
     const opening = modal.onChooseSuggestion(
       searchHit("PAPER234"),
-      {} as KeyboardEvent,
+      new KeyboardEvent("keydown"),
     );
     await entered.promise;
     deps.registry.dispose();
@@ -487,65 +577,14 @@ describe("QuickSwitchModal Profile creation", () => {
     const { modal, planCreations, openLinkText, itemReads } =
       await creationDeps();
     using _mod = vi.spyOn(Keymap, "isModEvent").mockReturnValue(true);
-    await modal.onChooseSuggestion(searchHit("PAPER234"), {
-      metaKey: true,
-    } as KeyboardEvent);
+    await modal.onChooseSuggestion(
+      searchHit("PAPER234"),
+      new KeyboardEvent("keydown", { metaKey: true }),
+    );
     expect(itemReads).toEqual(["PAPER234"]);
     expect(planCreations).toHaveBeenCalledOnce();
     expect(openLinkText).toHaveBeenCalledWith("Books/Paper.md", "", true, {
       active: true,
     });
-  });
-});
-
-function makeQuickSwitchModal(deps: QuickSwitchDeps): QuickSwitchModal {
-  return new QuickSwitchModal(deps);
-}
-
-describe("QuickSwitchModal Show in Library chord", () => {
-  it("opens the Library View on the Item at Alt+Enter, and nothing else", async () => {
-    onPlatform(true);
-    const showInLibrary = vi.fn(() => Promise.resolve());
-    const deps = stubService<QuickSwitchDeps>("QuickSwitchDeps", {
-      app: stubService<App>("App", {}),
-      lookup: stubService<QuickSwitchDeps["lookup"]>("ItemLookup", {
-        openSession: vi.fn(),
-      }),
-      settings: stubService<QuickSwitchDeps["settings"]>("PluginSettings", {
-        current: Effect.succeed(defaults),
-      }),
-      bridge: stubService<QuickSwitchDeps["bridge"]>("EffectBridge", {
-        runSync: Effect.runSync,
-      }),
-      showInLibrary,
-    });
-    const modal = new QuickSwitchModal(deps);
-    const select = vi
-      .spyOn(modal, "selectActiveSuggestion")
-      .mockImplementation(() => {});
-    const evt = { altKey: true } as KeyboardEvent;
-    expect(findExactHandler(modal, ["Alt"])?.(evt)).toBe(false);
-    expect(select).toHaveBeenCalledWith(evt);
-
-    await modal.onChooseSuggestion(searchHit("ABCD2345g7"), evt);
-    expect(showInLibrary).toHaveBeenCalledExactlyOnceWith("ABCD2345g7");
-    expect(literatureNoteAttachments).not.toHaveBeenCalled();
-  });
-
-  it("advertises the chord with the option glyph on macOS and Alt elsewhere", () => {
-    const commands = (isMacOS: boolean) => {
-      onPlatform(isMacOS);
-      let captured: Instruction[] = [];
-      vi.spyOn(
-        QuickSwitchModal.prototype,
-        "setInstructions",
-      ).mockImplementation((instructions: Instruction[]) => {
-        captured = instructions;
-      });
-      makeModal();
-      return captured.map((i) => `${i.command} ${i.purpose}`);
-    };
-    expect(commands(true)).toContain("⌥↵ to show in library");
-    expect(commands(false)).toContain("Alt↵ to show in library");
   });
 });

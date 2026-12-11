@@ -121,37 +121,7 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
   return {
     openNote: (indexedKey, pane) =>
       run(deps.navigation.openItem(indexedKey, pane)),
-    openPdf: (indexedKey, pane) =>
-      run(
-        Effect.gen(function* () {
-          const disk = yield* VaultDiskOption;
-          if (Option.isNone(disk)) {
-            const attachmentKey = yield* firstPdf(indexedKey);
-            if (attachmentKey === null) {
-              yield* Notifier.use((notifier) =>
-                notifier.show(m.notice_no_pdf_attachment()),
-              );
-              return;
-            }
-            yield* deps.opener.open(
-              { kind: "attachment", attachmentKey },
-              pane,
-            );
-            return;
-          }
-          const pdfs = yield* literatureNoteAttachments(indexedKey);
-          openAttachments(pdfs.attachments, {
-            reader: withFixedPane(
-              pdfPickerReader(
-                viewTargetOpener(deps.registry, deps.opener),
-                pdfs,
-              ),
-              pane,
-            ),
-            app: deps.app,
-          });
-        }),
-      ),
+    openPdf: (indexedKey, pane) => run(openItemPdf(deps, indexedKey, pane)),
     insertCitation: (indexedKey, target) =>
       run(
         Effect.gen(function* () {
@@ -236,6 +206,37 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
     },
   };
 }
+
+/**
+ * Opens the PDF of an Item: on a vault with a folder on disk, through the PDF
+ * picker; elsewhere, its first PDF through the host's opener.
+ */
+export const openItemPdf = Effect.fnUntraced(function* (
+  deps: Pick<ItemActionsDeps, "app" | "opener" | "registry">,
+  indexedKey: string,
+  pane: PaneType | boolean,
+) {
+  const disk = yield* VaultDiskOption;
+  if (Option.isNone(disk)) {
+    const attachmentKey = yield* firstPdf(indexedKey);
+    if (attachmentKey === null) {
+      yield* Notifier.use((notifier) =>
+        notifier.show(m.notice_no_pdf_attachment()),
+      );
+      return;
+    }
+    yield* deps.opener.open({ kind: "attachment", attachmentKey }, pane);
+    return;
+  }
+  const pdfs = yield* literatureNoteAttachments(indexedKey);
+  openAttachments(pdfs.attachments, {
+    reader: withFixedPane(
+      pdfPickerReader(viewTargetOpener(deps.registry, deps.opener), pdfs),
+      pane,
+    ),
+    app: deps.app,
+  });
+});
 
 const firstPdf = Effect.fnUntraced(function* (indexedKey: string) {
   const item = yield* readActionItem(indexedKey);
