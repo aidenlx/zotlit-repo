@@ -1,8 +1,8 @@
 # Obsidian on Android
 
-The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`scripts/`](scripts/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device).
+The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. The scripts of [SKILL.md](SKILL.md) do the common jobs on both. For a USB device, start at [A USB device](#a-usb-device).
 
-**Hold the device first.** Every session on this Mac shares the phones and the running emulators, and each runs one Obsidian. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold. Outside the `run` command, pass `-s <serial>` to every adb call. Restart adb only with `pnpm device-slot repair`.
+**Hold the device first**, as [SKILL.md](SKILL.md) tells. Outside the `run` command, pass `-s <serial>` to every adb call. Restart adb only with `pnpm device-slot repair`.
 
 Before you design or debug against a platform fact (the vault ID, storage), read [android-platform.md](android-platform.md): the Android WebView differs from the desktop renderer and from iOS.
 
@@ -53,20 +53,20 @@ The owner does what only a hand can do: settings on the phone, a prompt, the unl
 1. **Prepare the phone (owner, once).** Settings → About phone → tap Build number 7 times. Then Settings → System → Developer options → turn on USB debugging and Stay awake, which keeps the screen on while the cable is in. Install Obsidian from the Play Store.
 2. **Authorize.** Connect the cable. `adb devices -l` lists the serial as `unauthorized` until the owner accepts "Allow USB debugging?" with "Always allow from this computer". Continue when it reads `device`.
 3. **Keep Obsidian in front.** The WebView pauses when the screen locks or Obsidian leaves the foreground, and CDP calls end with `TIMEOUT`. Then ask the owner to unlock and bring Obsidian forward.
-4. **Give Obsidian a vault folder.** Obsidian opens only folders it holds file access for, and the auto-mode classifier refuses an `adb shell appops` grant. Have the owner create a vault in `Documents` through the app, which grants the access. Then `adb push <local vault>/. /sdcard/Documents/<vault>/` and reload with `app.commands.executeCommandById("app:reload")`. The PID stays the same across that reload.
+4. **Give Obsidian a vault folder.** Obsidian opens only folders it holds file access for, and the auto-mode classifier refuses an `adb shell appops` grant. Have the owner create a vault through the app, which grants the access. Put the files in it with `vault.mjs push`, which reads the folder from the page: a vault in app storage is under `/sdcard/Android/data/md.obsidian/files/`, not under `/sdcard/Documents/`. Then reload with `app.commands.executeCommandById("app:reload")`. The PID stays the same across that reload.
 5. **Attach** as below, and report the device model beside the three versions.
 
 Read the screen with `adb exec-out screencap -p > .scratch/<task>/screen.png`, then open the PNG: it shows the settings modal, native dialogs and states that the page DOM hides.
 
 ## Attach
 
-1. Start Obsidian when `adb shell pidof md.obsidian` prints nothing: `adb shell am start -W -n md.obsidian/.MainActivity`.
-2. Evaluate a file or stdin with [`scripts/cdp-eval.mjs`](scripts/cdp-eval.mjs) (`node .agents/skills/obsidian-debug-mobile/scripts/cdp-eval.mjs <file|-> [seconds]`). It awaits a returned promise and prints the value or `ERROR <exceptionDetails>`.
+1. Start Obsidian when `adb shell pidof md.obsidian` prints nothing: `relaunch.mjs`.
+2. Evaluate a file or stdin with `eval.mjs`. It awaits a returned promise and prints the value or `ERROR <exceptionDetails>`.
 3. A fresh install opens on onboarding, and the WebView is already attachable there. Create a disposable vault by clicking through it in the page: "Create a vault" → "Continue without sync" → set the name input (dispatch an `input` event) → click "App storage" → "Create a vault". Then confirm `app.vault.getName()`. With a vault already open, `app.openVaultChooser()` reloads the page to "Manage vaults": attach again, click "Create new vault", and continue as above.
 
-## Move files and run a plugin build
+## Move files
 
-The emulator reaches the Mac's LAN address and the Mac's loopback at `10.0.2.2`. Serve the files with `python3 -m http.server 8765 --bind 127.0.0.1`, fetch them in the page with the global `requestUrl`, and write them with `app.vault.adapter.writeBinary`. For a device, bind the LAN address in place of `127.0.0.1`; the macOS firewall asks once to let the server accept incoming connections, and the owner answers it. Android's `requestUrl` base64-encodes the whole body in Java, so a large file, such as a development `main.js`, crashes Obsidian with `OutOfMemoryError`: [Network in android-platform.md](android-platform.md#network) has the sizes. Fetch a large file with the page's `fetch` from a server that sends `Access-Control-Allow-Origin: *`. On a Pixel 7a with WebView 158 and Obsidian 1.15.1 on the Mac's Wi-Fi, a plain `http://` server at the Mac's LAN address answered `fetch` and `requestUrl` from the page by 2026-11-30. On 2026-12-11 the same phone, with Android 17, failed to connect to the Mac's LAN address (`ConnectException` in about 20 ms; the cause was not examined), while `http://localhost` through `adb reverse` ([Network in android-platform.md](android-platform.md#network)) answered. Install and enable a plugin build as in [ios.md](ios.md) ("Run a plugin build").
+`vault.mjs push` puts files in the vault, `serve.mjs` serves a folder to the page, and `install.mjs` installs a plugin build. All three reach the phone through `adb reverse` and a server on `127.0.0.1`: on 2026-12-11 the Pixel 7a with Android 17 failed to connect to the Mac's LAN address (`ConnectException` in about 20 ms), while `adb reverse` answered. The emulator also reaches the Mac's loopback at `10.0.2.2`. The scripts use `adb push` on Android, not `requestUrl`. In page code of your own, note that Android's `requestUrl` base64-encodes the whole body in Java, so a large file, such as a development `main.js`, crashes Obsidian with `OutOfMemoryError`: [Network in android-platform.md](android-platform.md#network) has the sizes. In page code, fetch a large file with the page's `fetch`; `serve.mjs` sends `Access-Control-Allow-Origin: *`.
 
 ## Workers and errors
 
@@ -78,9 +78,9 @@ A view's own state is the source of truth for a load: a Reader can resolve `when
 
 ## Start-up time and memory
 
-- **Start-up:** relaunch from the Mac (`adb shell am force-stop md.obsidian`, then `am start -W -n md.obsidian/.MainActivity`), and read the breakdown with [`scripts/startup-time.js`](scripts/startup-time.js). Emulator times run on a software GPU; compare them with each other, not with a device.
+- **Start-up:** `relaunch.mjs`, then read the breakdown with [`scripts/startup-time.js`](scripts/startup-time.js). Emulator times run on a software GPU; compare them with each other, not with a device.
 - **Memory:** the page runs in the WebView renderer process, not in `md.obsidian`. Find it with `adb shell ps -A | grep sandboxed_process` and read `adb shell dumpsys meminfo <pid>` (TOTAL PSS / RSS). `performance.memory` gives the JS heap only.
 
 ## Clean up
 
-Remove the forwards that you made, stop the file server and an emulator that you started (`adb -s <serial> emu kill`), and end the hold. Keep the global SDK and AVD for the next run. Report the target (emulator or device), the Android and WebView versions, and the results.
+Remove the forwards that you made, stop an emulator that you started (`adb -s <serial> emu kill`), and end the hold. The scripts remove their own forwards and servers. Keep the global SDK and AVD for the next run. Report the target (emulator or device), the Android and WebView versions, and the results.

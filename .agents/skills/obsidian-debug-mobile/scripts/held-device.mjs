@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const EXIT_NO_HOLD = 5;
+const IPHONE_UDID = /^[0-9A-F]{8}-[0-9A-F]{16}$|^[0-9a-f]{40}$/i;
 
 function heldSerial() {
   const token = process.env.ZOTLIT_DEVICE_SLOT;
@@ -18,11 +19,16 @@ function heldSerial() {
   process.exit(EXIT_NO_HOLD);
 }
 
-export async function obsidianPage() {
+export function heldDevice() {
   const serial = heldSerial();
+  return { serial, platform: IPHONE_UDID.test(serial) ? "ios" : "android" };
+}
+
+export async function obsidianPage() {
+  const { serial } = heldDevice();
   const adb = (...args) => execFileSync("adb", ["-s", serial, ...args], { encoding: "utf8" }).trim();
   const pid = adb("shell", "pidof md.obsidian || true");
-  if (!pid) throw new Error(`Obsidian does not run on ${serial}: adb shell am start -W -n md.obsidian/.MainActivity`);
+  if (!pid) throw new Error(`Obsidian does not run on ${serial}: start it with relaunch.mjs`);
   const port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`);
   process.on("exit", () => adb("forward", "--remove", `tcp:${port}`));
   const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());

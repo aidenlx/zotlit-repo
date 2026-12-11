@@ -11,6 +11,7 @@ socket.addEventListener("message", ({ data }) => {
   if (r.id !== 1) return;
   clearTimeout(timer);
   const v = r.result?.result?.value;
+  if (r.result?.exceptionDetails) process.exitCode = 1;
   console.log(r.result?.exceptionDetails ? "ERROR " + JSON.stringify(r.result.exceptionDetails).slice(0, 800) : typeof v === "string" ? v : JSON.stringify(v));
   socket.close();
 });
