@@ -1699,7 +1699,7 @@
   "keep_stop_plan_required": "Keeping files on this device needs a ZotLit Cloud Sync plan.",
   "keep_stop_offline": "Could not reach ZotLit Cloud. The download continues when this device is online.",
   "keep_stop_not_in_cloud": "ZotLit Cloud does not hold a PDF of this item. To add it, set up Zotero file sync on your ZotLit account page, then sync Zotero.",
-  "keep_stop_several_files": "ZotLit Cloud holds a PDF of this item together with other files, so ZotLit cannot keep it on this device.",
+  "keep_stop_several_files": "A PDF of this item is stored in one ZIP file together with other files, such as a web snapshot, so ZotLit cannot keep it on this device.",
   "keep_stop_store_failed": "ZotLit could not save files on this device.",
   "keep_stop_device_full": "ZotLit could not save files because this device is out of storage space.",
   "keep_stop_failed": "The download to this device stopped because of an error.",
