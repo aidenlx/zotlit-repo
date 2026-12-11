@@ -49,6 +49,10 @@ export interface CrashState {
   readonly integrity: string;
 }
 
+export interface WalState extends CrashState {
+  readonly walRefusal?: string;
+}
+
 interface DurableObjectState {
   readonly storage: DurableObjectSqlStorage & { readonly sql: { readonly databaseSize: number } };
   abort(reason?: string): void;
@@ -89,6 +93,8 @@ export class PageStoreObject {
           this.#abortAfter = Number(url.searchParams.get("abortAfter") ?? 0);
           this.#failAfter = Number(url.searchParams.get("failAfter") ?? 0);
           return Response.json(await this.#commit());
+        case "/wal":
+          return Response.json(await this.#wal());
         case "/abort":
           this.#ctx.abort("the test restarts the object");
           return new Response(null, { status: 500 });
@@ -233,6 +239,22 @@ export class PageStoreObject {
     this.#writes.chunks = 0;
     database.exec(`begin; ${fill(count + 1, count + NOTES)}; commit`);
     return this.#read(database);
+  }
+
+  async #wal(): Promise<WalState> {
+    using engine = await this.#engine(openPageStore(this.#rows()));
+    using database = engine.open({ file: "crash.sqlite" });
+    database.exec(
+      "pragma locking_mode = exclusive; pragma journal_mode = truncate; create table notes (id integer primary key, body text not null)",
+    );
+    let walRefusal: string | undefined;
+    try {
+      database.exec("pragma journal_mode = wal");
+    } catch (error) {
+      walRefusal = String(error);
+    }
+    database.exec(`begin; ${fill(1, NOTES)}; commit`);
+    return { walRefusal, ...this.#read(database) };
   }
 
   async #state(): Promise<CrashState> {

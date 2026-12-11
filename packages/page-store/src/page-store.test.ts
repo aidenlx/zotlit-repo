@@ -86,6 +86,7 @@ describe("the page store", () => {
     async (journal, locking) => {
       const rows = memoryRowStore();
       const first = await load(rows);
+      using _engine = first.engine;
       const writer = first.engine.open({ file: "library.sqlite" });
       writer.exec(
         `pragma locking_mode = ${locking}; pragma journal_mode = ${journal}; create table notes (id integer primary key, body text not null)`,
@@ -104,13 +105,43 @@ describe("the page store", () => {
         notes: ROWS,
         integrity: "ok",
       });
-      first.engine.close();
+    },
+  );
+
+  it.each(["truncate", "delete"])(
+    "refuses journal_mode = wal with locking_mode = exclusive, and keeps journal_mode = %s and its commits",
+    async (journal) => {
+      const rows = memoryRowStore();
+      const { engine } = await load(rows);
+      using _engine = engine;
+      using database = engine.open({ file: "library.sqlite" });
+      database.exec(
+        "pragma locking_mode = exclusive; create table notes (id integer primary key, body text not null)",
+      );
+      expect(() => database.exec("pragma journal_mode = wal")).toThrow(
+        "the page store does not hold a WAL file",
+      );
+      expect(database.db.get(`pragma journal_mode = ${journal}`)).toEqual({
+        journal_mode: journal,
+      });
+      database.exec(`begin; ${fill(1, ROWS)}; commit`);
+
+      using second = await loadSqliteWasm({
+        wasm,
+        storage: "custom",
+        install: openPageStore(rows).install,
+      });
+      expect(noteCount(second, "library.sqlite")).toEqual({
+        notes: ROWS,
+        integrity: "ok",
+      });
     },
   );
 
   it("writes one row for each chunk that a commit changes", async () => {
     const rows = memoryRowStore();
     const { engine, pages } = await load(rows);
+    using _engine = engine;
     using database = engine.open({ file: "library.sqlite" });
     database.exec(
       `pragma locking_mode = exclusive; pragma journal_mode = truncate; create table notes (id integer primary key, body text not null); ${fill(1, ROWS)}`,
@@ -120,7 +151,6 @@ describe("the page store", () => {
     const { rowsWritten } = pages.takeCounters();
     expect(rowsWritten).toBeGreaterThan(0);
     expect(rowsWritten).toBeLessThanOrEqual(2);
-    engine.close();
   });
 
   it("refuses an open with another chunk size or codec level than the row store holds", () => {

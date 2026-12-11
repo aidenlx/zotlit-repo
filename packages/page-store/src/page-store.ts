@@ -6,6 +6,8 @@ import type { ChunkSettings, RowStore } from "./row-store.ts";
 import { StoredFile } from "./stored-file.ts";
 
 const PAGE_STORE_VFS = "page-store";
+const WAL_REFUSAL =
+  "the page store does not hold a WAL file: set journal_mode to truncate, delete, persist or memory";
 
 const FALLBACK_METHODS = [
   "$xRandomness",
@@ -142,6 +144,12 @@ function installVfs(
     (pointer === 0 ? null : wasm.cstrToJs(pointer)) ??
     `temporary-${++temporary}`;
   const handle = (pointer: number) => handles.get(pointer)!;
+  const setsWal = (args: number) => {
+    const [, name, value] = wasm.cArgvToJs(3, args) ?? [];
+    return (
+      name?.toLowerCase() === "journal_mode" && value?.toLowerCase() === "wal"
+    );
+  };
   const failed = (method: string, error: unknown, code: Sqlite3Result) => {
     sqlite3.config.error(`page store: ${method} failed`, error);
     return code;
@@ -252,7 +260,11 @@ function installVfs(
           wasm.poke32(out, handle(file).lock.writer ? 1 : 0);
           return 0;
         },
-        xFileControl(file, op) {
+        xFileControl(file, op, args) {
+          if (op === capi.SQLITE_FCNTL_PRAGMA && setsWal(args)) {
+            wasm.pokePtr(args, wasm.allocCString(WAL_REFUSAL, false));
+            return capi.SQLITE_ERROR;
+          }
           if (op !== capi.SQLITE_FCNTL_COMMIT_PHASETWO)
             return capi.SQLITE_NOTFOUND;
           try {

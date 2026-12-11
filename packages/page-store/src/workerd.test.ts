@@ -11,6 +11,7 @@ import type {
   BuildOutcome,
   CaseOutcome,
   CrashState,
+  WalState,
 } from "./__fixtures__/workerd/worker.ts";
 
 const require = createRequire(import.meta.url);
@@ -145,6 +146,19 @@ describe("the engine on the page store in a Durable Object", () => {
 
     const after = await call<CrashState>("/state?object=failure");
     expect(after.instance).not.toBe(committed.instance);
+    expect(after).toMatchObject({ notes: 3000, integrity: "ok" });
+  });
+
+  it("refuses journal_mode = wal with locking_mode = exclusive, and keeps the commits after it over a restart", async () => {
+    const written = await call<WalState>("/wal?object=wal");
+    expect(written.walRefusal).toContain(
+      "the page store does not hold a WAL file",
+    );
+    expect(written.notes).toBe(3000);
+    await miniflare.dispatchFetch("http://workerd/abort?object=wal");
+
+    const after = await call<CrashState>("/state?object=wal");
+    expect(after.instance).not.toBe(written.instance);
     expect(after).toMatchObject({ notes: 3000, integrity: "ok" });
   });
 
