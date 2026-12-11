@@ -105,10 +105,6 @@ const decodeSourceViewState = Schema.decodeUnknownOption(
  */
 export const EVICT_AFTER_OPEN: Duration.Input = "3 seconds";
 
-/**
- * The attachments that a source view of ZotLit names in its view state, in
- * every tab, also one that has not loaded yet: eviction leaves their files.
- */
 export function openAttachmentKeys(
   leaves: readonly Pick<WorkspaceLeaf, "getViewState">[],
 ): readonly string[] {
@@ -154,15 +150,12 @@ export type OpenRefusal =
     };
 
 export interface RefusalActions {
-  /** The zotero.org page of the attachment, when the library has one. */
   readonly web: string | null;
-  /** The build has ZotLit Cloud, so a notice may name it. */
   readonly cloud: boolean;
   readonly signIn: () => void;
   readonly open: (url: string) => void;
 }
 
-/** The page of zotero.org where a user sets what a key may read. */
 export const ZOTERO_KEYS_URL = "https://www.zotero.org/settings/keys";
 
 const MIB = 1024 * 1024;
@@ -347,10 +340,6 @@ const holdsAll = ({ file, presence }: StoredFile) =>
 const sameFile = (a: FileIdentity, b: FileIdentity) =>
   a.md5 === b.md5 && a.size === b.size;
 
-/**
- * The source that Open shows for an attachment, or why it shows none. The
- * reason in `tellAfter` says why the part that is not stored does not load.
- */
 type Choice =
   | { readonly kind: "refused"; readonly refusal: OpenRefusal }
   | {
@@ -377,7 +366,6 @@ const direct = (name: string, located: AttachmentSource): Choice =>
       })
     : chosen(name, located);
 
-/** The refusal of a library that no source of the build reads. */
 const unoffered = (
   library: LibraryKind,
   resolution: "unregistered" | "no-source",
@@ -394,7 +382,6 @@ const readsNoRange = SourceReadFailed.make({
 const sourceRefusal = (reason: string, message: string) =>
   Object.assign(new Error(message), { reason });
 
-/** The refusal of a source's need or answer, with the source it names. */
 const answered = (
   source: FileSyncSourceId,
   reason: SourceNeed | SourceReason,
@@ -416,11 +403,6 @@ interface OpenRequest {
   readonly pane: PaneType | boolean;
 }
 
-/**
- * The top-level item of the attachment as the replica names it: its parent,
- * or the attachment itself when it stands alone. `None` when the replica
- * cannot tell, so Open stores nothing that eviction could read as not kept.
- */
 export const itemKeyOf = (
   reads: LibrarySource["Service"]["reads"],
   attachment: { readonly key: string },
@@ -534,11 +516,6 @@ export const layerMobileTargetOpener = Layer.effect(
       yield* notifier.show({ title: m.notice_open_mobile_update_webview() });
     });
 
-    /**
-     * Opens `file` in the store for this open. It stays in use, so no eviction
-     * removes it, until the open ends: the Reader shows its tab, whose state
-     * names it from then on, or the open fails.
-     */
     const openInUse = (file: FileIdentity, owner: FileOwner) =>
       Effect.acquireRelease(store.open(file, owner), () =>
         store

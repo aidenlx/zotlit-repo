@@ -1,10 +1,5 @@
-// Opens files of the maintainer's online library from Zotero storage with the
-// source that the phone runs (makeZoteroStorage), Node's fetch in place of the
-// page's fetch and requestUrl. Read-only. It prints sizes, statuses and
-// whether the md5 matches: no key, no address, no file name, no item key.
-//
-//   varlock run --path ~/.config/varlock-zotlit --inject vars \
-//     --filter ZOTERO_API_KEY -- node apps/obsidian/scripts/zotero-storage-live.ts
+// Read-only. It prints sizes, statuses and whether the md5 matches: no key, no
+// address, no file name, no item key.
 import { Effect, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { createHash } from "node:crypto";

@@ -59,14 +59,12 @@ export const FILES: Record<string, { bytes: Uint8Array; md5: Md5 }> = {
     bytes: bytesOf(56, 11),
     md5: Schema.decodeSync(Md5)("d".repeat(32)),
   },
-  /** FIRST as ZotLit Cloud holds it after it changed: another R2 object. */
   [NEW_FIRST]: {
     bytes: bytesOf(48, 13),
     md5: Schema.decodeSync(Md5)("e".repeat(32)),
   },
 };
 
-/** The file of `key` in `FILES`, as a source names it. */
 export const fileOf = (key: string): SourceFile => ({
   md5: FILES[key]!.md5,
   bytes: FILES[key]!.bytes,
@@ -101,9 +99,7 @@ export interface Stand {
   readonly locate?: (
     key: string,
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
-  /** Sources that the build offers besides those of a Mobile build. */
   readonly sources?: readonly FileSyncSource[];
-  /** The store that Keep gets, made from the store over the folder. */
   readonly store?: (
     store: AttachmentStore["Service"],
   ) => AttachmentStore["Service"];
@@ -112,9 +108,7 @@ export interface Stand {
 export interface KeepLibrary {
   readonly items: Map<string, number>;
   readonly attachments: Map<number, Attachment[]>;
-  /** The md5 and mtime that the replica names, by indexed key. */
   readonly files: Map<string, AttachmentFile>;
-  /** How many reads of an attachment's file the replica answered. */
   fileReads: number;
 }
 
@@ -251,7 +245,6 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
     ),
   );
   const keep = Context.get(context, KeepOnDevice);
-  // The start trigger: its fill runs here, before the test acts.
   if (Option.isSome(keep)) yield* fireTriggers;
   return {
     keep,
@@ -267,14 +260,8 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   };
 });
 
-/**
- * One step of a wait for work whose end the test cannot name: the fake R2
- * answers on the real event loop. The TestClock stays where it is, so no
- * trigger of a fill fires until the test calls `fireTriggers`.
- */
 const pause = TestClock.withLive(Effect.sleep("2 millis"));
 
-/** A wait that polls ran out; `cause` is the last error of its check. */
 class StillWaiting extends Schema.TaggedError<
   StillWaiting,
   { readonly brand: unique symbol }
@@ -282,10 +269,6 @@ class StillWaiting extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
-/**
- * Polls until `check` passes, at most 400 steps, for work that offers no
- * signal; fails the case with the last error of `check`.
- */
 export const until = (check: () => void) =>
   Effect.try({
     try: check,
@@ -295,11 +278,6 @@ export const until = (check: () => void) =>
     Effect.retry({ times: 400 }),
   );
 
-/**
- * Fires the triggers of a fill that wait: waits until a trigger holds its
- * quiet time on the TestClock, then moves the clock past it, so the fill
- * runs.
- */
 export const fireTriggers = TestClock.testClockWith((clock) =>
   Effect.gen(function* () {
     yield* until(() =>
@@ -315,7 +293,6 @@ export const fireTriggers = TestClock.testClockWith((clock) =>
 export const someKeep = (keep: Option.Option<KeepOnDeviceShape>) =>
   Option.getOrThrowWith(keep, () => new Error("KeepOnDevice is None"));
 
-/** Waits on the changes of Keep until the status of `itemKey` meets `ready`. */
 export const statusWhen = (
   keep: KeepOnDeviceShape,
   ready: (status: KeepStatus) => boolean,
@@ -349,10 +326,6 @@ interface Shown {
   readonly shown: Queue.Queue<void>;
 }
 
-/**
- * Keeps `itemKey` and waits until the keep ends: Keep shows the notice of its
- * download, then its outcome.
- */
 export const keepToEnd = Effect.fnUntraced(function* (
   t: Shown & { readonly keep: Option.Option<KeepOnDeviceShape> },
   itemKey: string = ITEM,
@@ -362,7 +335,6 @@ export const keepToEnd = Effect.fnUntraced(function* (
   yield* noticesShown(t, before + 2);
 });
 
-/** Waits until Keep has shown `count` notices. */
 export const noticesShown = Effect.fnUntraced(function* (
   t: Shown,
   count: number,
@@ -370,7 +342,6 @@ export const noticesShown = Effect.fnUntraced(function* (
   while (t.notifier.notices.length < count) yield* Queue.take(t.shown);
 });
 
-/** Waits until the latest notice that Keep showed is titled `title`. */
 export const noticeShown = Effect.fnUntraced(function* (
   t: Shown,
   title: string,
@@ -383,7 +354,6 @@ export const titles = (notifier: ReturnType<typeof testNotifier>) =>
     ({ messages }) => noticeText(messages.at(-1)!).split("\n")[0],
   );
 
-/** The rows of the menu of an item, as Keep answers its status. */
 export const rowsOf = (keep: KeepOnDeviceShape, itemKey = ITEM) =>
   Effect.map(keep.status(itemKey), (status) => keepEntries(status));
 

@@ -67,18 +67,10 @@ interface SourceTab {
 }
 
 interface ControlStand {
-  /** The read of the replica that names the item of an attachment fails. */
   readonly replicaFails?: boolean;
-  /** What the Reader connection goes through: connected once by default. */
   readonly connection?: Stream.Stream<"connected" | "absent">;
 }
 
-/**
- * The Keep control over `t.keep`, beside a stand-in of the ZotLit Reader
- * that attaches each extension to its source tabs as the Reader does: at
- * once to a tab that opens, late to the tabs open when it is added, and off
- * at close and at remove.
- */
 const controlWith = Effect.fnUntraced(function* (
   t: {
     readonly keep: Option.Option<KeepOnDeviceShape>;
@@ -90,7 +82,6 @@ const controlWith = Effect.fnUntraced(function* (
   const extensions: ControlExtension[] = [];
   const tabs = new Set<SourceTab>();
   const added = { count: 0, removed: 0 };
-  /** Offered each time the layer removes its extension. */
   const removals = yield* Queue.unbounded<void>();
   const attach = (tab: SourceTab, extension: ControlExtension) => {
     const context: SourceContext = {
@@ -179,7 +170,6 @@ const controlWith = Effect.fnUntraced(function* (
   return { open, extensions, added, removals };
 });
 
-/** What the control in `slot` shows, or null when it shows none. */
 const controlOf = (slot: HTMLElement) => {
   const root = slot.firstElementChild;
   if (root === null || !root.instanceOf(HTMLElement) || root.hidden === true)
@@ -196,15 +186,9 @@ const controlOf = (slot: HTMLElement) => {
 const tap = (slot: HTMLElement) =>
   slot.querySelector<HTMLElement>("[role=button]")!.click();
 
-/**
- * Waits until the control in `slot` shows `want`, after the case took the
- * signal of the state that it renders from: the control renders on its own
- * subscription to Keep and the replica, which gives no signal of a render.
- */
 const shows = (slot: HTMLElement, want: unknown) =>
   until(() => expect(controlOf(slot)).toEqual(want));
 
-/** Selects the row titled `title` in the file menu of the literature note. */
 const selectInMenu = Effect.fnUntraced(function* (
   keep: Option.Option<KeepOnDeviceShape>,
   title: string,
@@ -488,7 +472,6 @@ it.effect(
       const c = yield* controlWith(t, {}, scope);
       const closed = c.open(FIRST);
       const open = c.open(LATER);
-      // A control that stays: it shows when the others would have followed.
       const witness = (yield* controlWith(t)).open(FIRST);
       yield* shows(open.slot, NOT_KEPT);
       yield* shows(witness.slot, NOT_KEPT);

@@ -15,17 +15,12 @@ import type {
 import { downloadOfBytes } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
-/** A file that a source of the tests holds under an attachment key. */
 export interface SourceFile {
   readonly md5: Md5;
   readonly bytes: Uint8Array;
   readonly name: string;
 }
 
-/**
- * R2 as the stand-in answers it: the asked range of the file of the asked
- * key, 206. `entry` names each request in `asked`.
- */
 export function serveR2(
   fileOf: (key: string) => SourceFile,
   entry: (key: string, range: string) => string = (key, range) =>
@@ -36,12 +31,10 @@ export function serveR2(
     inFlight: 0,
     most: 0,
     holdFrom: Number.POSITIVE_INFINITY,
-    /** Requests from this index on of an object in `removed` answer 403. */
     removedFrom: Number.POSITIVE_INFINITY,
     removed: new Set<string>(),
     offline: false,
     release: () => {},
-    /** Waits until R2 has been asked `count` requests. */
     requested: (count: number) =>
       Effect.promise(
         () =>
@@ -94,7 +87,6 @@ export function serveR2(
   };
 }
 
-/** A ranged source with the id of WebDAV that holds `fileOf`, and records each locate. */
 export function otherSource(
   asked: string[],
   fileOf: (key: string) => SourceFile,
@@ -122,12 +114,6 @@ export function otherSource(
   };
 }
 
-/**
- * Zotero storage as a whole source of each file that `fileOf` names:
- * `overSize` gives the reason of a file over the limit in place of the
- * file, and `download` answers what the source downloads, the bytes of the
- * file by default.
- */
 export function storageSource(
   fileOf: (key: string) => SourceFile,
   options: {
@@ -180,11 +166,6 @@ export function storageSource(
 type AttachmentSourcesRead =
   LibrarySource["Service"]["reads"]["AttachmentSources"];
 
-/**
- * The read of the replica that names the item of each attachment: item 7,
- * PRNT2345. It fails while `replica.replicaFails` holds; `extra` adds to
- * each attachment.
- */
 export const attachmentSources = (
   replica: { readonly replicaFails?: boolean },
   extra: Partial<Attachment> = {},
@@ -214,7 +195,6 @@ export const attachmentSources = (
           }),
         )) as AttachmentSourcesRead;
 
-/** A device storage that holds `entries`. */
 export const deviceWith = (entries: Iterable<readonly [string, unknown]>) => {
   const device = new MemoryDeviceStorage();
   for (const [key, value] of entries) device.saveLocalStorage(key, value);

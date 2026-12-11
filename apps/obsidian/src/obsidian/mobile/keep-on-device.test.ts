@@ -801,12 +801,6 @@ it.effect(
     }),
 );
 
-/**
- * Zotero storage as a whole source of each file in `FILES`: `answer` can
- * give a reason in place of the file, or a download that is not the file
- * the library names. Each download is counted, and `log` records each
- * locate and download in order.
- */
 function wholeSource(
   downloads: string[],
   answer: (key: string) => "file" | "over-size-limit" | "changed" = () =>
@@ -836,7 +830,6 @@ function wholeSource(
 
 const GROUP_ITEM = `${ITEM}g118`;
 
-/** A group item that holds FIRST, as the replica names it. */
 const withGroupItem = (t: { readonly library: KeepLibrary }) => {
   t.library.items.set(GROUP_ITEM, 8);
   t.library.attachments.set(8, [
@@ -914,7 +907,7 @@ it.effect(
 );
 
 it.effect(
-  "asks Zotero storage for each file of an item just before its download, one file at a time",
+  "asks Zotero storage for each file of an item just before its download, as the address it answers expires within a minute, one file at a time",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);

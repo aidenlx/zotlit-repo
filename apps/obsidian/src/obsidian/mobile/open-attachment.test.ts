@@ -328,7 +328,6 @@ const STORED_OWNER = {
 
 type Store = AttachmentStore["Service"];
 
-/** Fills a store folder as an earlier open left it, and closes its handles. */
 const filled = (
   folder: MemoryStoreFolder,
   file: FileIdentity,
@@ -344,7 +343,6 @@ const filled = (
     }),
   );
 
-/** What the store in `folder` holds for the attachment, read after the open. */
 const storedIn = (folder: MemoryStoreFolder) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -371,14 +369,12 @@ const failingFind = (errorName?: string): Store => ({
     ),
 });
 
-/** PDF as a source holds it under `name`. */
 const pdfAs = (name: string) => (): SourceFile => ({
   md5: MD5,
   bytes: PDF,
   name,
 });
 
-/** R2 as the stand-in of ZotLit Cloud answers it: the asked range, 206; answers the range of each request. */
 const servePdf = () =>
   serveR2(pdfAs("Lovelace 2020.pdf"), (_key, range) => range).r2.asked;
 
@@ -387,14 +383,8 @@ const STORAGE_MD5 = Schema.decodeSync(Md5)(
 );
 const ZOTERO_KEY = "k3yOfTheSandboxReader012";
 
-/** The device keys of a user who chose ZotLit Cloud for My Library. */
 const cloudChosen = () => deviceWith([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]);
 
-/**
- * Zotero storage as the fake Web API serves it: the PDF is the file of the
- * attachment in My Library and in group 7, and `network` reaches it as the
- * phone does, the Web API by fetch and the file host by requestUrl.
- */
 function zoteroStand() {
   const api = new FakeZoteroApi({
     userID: 7654321,
@@ -443,11 +433,8 @@ function zoteroStand() {
 }
 
 interface Stand {
-  /** The folder of the store; an empty one by default. */
   readonly folder?: MemoryStoreFolder;
-  /** A store in place of the one over `folder`. */
   readonly store?: Store;
-  /** How many times to open the target in one plugin load. */
   readonly times?: number;
   readonly reader?: ReaderConnectionState["status"] | "incompatible-reader";
   readonly installed?: boolean;
@@ -458,17 +445,11 @@ interface Stand {
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
   readonly shows?: boolean;
   readonly reads?: readonly (readonly [offset: number, length: number])[];
-  /** What the Reader connection goes through; it stays as it is by default. */
   readonly changes?: Stream.Stream<"connected" | "absent">;
-  /** The read of the replica that names the item of the attachment fails. */
   readonly replicaFails?: boolean;
-  /** Runs while the Reader shows the source, before its tab is there. */
   readonly whileShowing?: () => Promise<void>;
-  /** The device keys of the vault; none by default. */
   readonly device?: MemoryDeviceStorage;
-  /** Sources that the build offers besides those of a Mobile build, or in place of one with the same id. */
   readonly sources?: readonly FileSyncSource[];
-  /** The online library has an API key; by default it has. */
   readonly apiKey?: boolean;
   readonly secrets?: ReadonlyMap<string, string>;
   /** The user's WebDAV server; an empty one by default. */
@@ -666,7 +647,6 @@ function standOf(stand: Stand) {
   };
 }
 
-/** Reads each range of `stand.reads` from a ranged source. */
 const readsOf = (source: DocumentSource | undefined, stand: Stand) =>
   Effect.gen(function* () {
     const reads: (Uint8Array | string)[] = [];
@@ -722,7 +702,6 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
   }).pipe(Effect.provide(layer));
 }
 
-/** Gives `key` to the resolver that ZotLit adds once the Reader connects, as a restored source view does. */
 function restoreWith(key: string, stand: Stand = {}) {
   const { layer, notifier, locates, resolvers } = standOf({
     ...stand,
@@ -1502,7 +1481,7 @@ it.effect(
     }),
 );
 
-it("names the attachments that a source view of ZotLit shows in any tab", () => {
+it("names the attachments that a source view of ZotLit shows in any tab, from its view state alone, so also in a tab that has not loaded yet", () => {
   const leaf = (state: unknown) => ({
     getViewState: () => ({
       type: "any",
@@ -1658,7 +1637,6 @@ it.effect(
     }),
 );
 
-/** Counts each locate and each download of a source in `counts`. */
 const counted = (counts: { locates: number; downloads: number }) => ({
   onLocate: () => {
     counts.locates++;

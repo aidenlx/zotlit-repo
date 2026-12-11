@@ -73,25 +73,18 @@ import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { ZOTERO_KEYS_URL } from "./open-attachment.ts";
 
-/** What a menu shows for a top-level item. */
 export type KeepStatus =
   | { readonly kept: false }
   | { readonly kept: true; readonly download: ItemKeep | null };
 
 export interface KeepOnDeviceShape {
-  /** Read with no wait, so that a menu can build its rows. */
   status(itemKey: string): Effect.Effect<KeepStatus>;
-  /** Adds the item to the kept set and downloads its PDFs with a notice. */
   keep(itemKey: string): Effect.Effect<void>;
-  /** Removes the item from the kept set and stops its download. */
   release(itemKey: string): Effect.Effect<void>;
-  /** Downloads what each kept item lacks, with no notice. */
   readonly fill: Effect.Effect<void>;
-  /** Emits at once, then after each change of what `status` answers. */
   readonly changes: Stream.Stream<void>;
 }
 
-/** Keep on this device; `None` in a build that offers no source. */
 export class KeepOnDevice extends Context.Service<
   KeepOnDevice,
   Option.Option<KeepOnDeviceShape>
@@ -201,7 +194,6 @@ export function stopNotice(
   }
 }
 
-/** A download of a kept item stopped before its file was whole. */
 class KeepStopped extends Schema.TaggedError<
   KeepStopped,
   { readonly brand: unique symbol }
@@ -229,7 +221,6 @@ const OFFLINE_STOP: Record<FileSyncSourceId, KeepStop> = {
   webdav: "webdav-offline",
 };
 
-/** The stop of a download for the need or the answer of a source. */
 export function keepStopOf(
   source: FileSyncSourceId,
   reason: SourceNeed | SourceReason,
@@ -251,7 +242,6 @@ export function keepStopOf(
   }
 }
 
-/** The stop of the download of a whole source for why the download failed. */
 function wholeStop(
   source: FileSyncSourceId,
   reason: SourceReadFailed["reason"],
@@ -298,16 +288,13 @@ interface KeepMenu {
   readonly section: string;
 }
 
-/** A row of Keep on this device in the menu of an item. */
 export interface KeepEntry {
   readonly title: string;
   readonly icon: string;
-  /** The check of the row, or null for a row that shows none. */
   readonly checked: boolean | null;
   readonly action: "keep" | "release";
 }
 
-/** The rows of Keep on this device for an item with `status`. */
 export function keepEntries(status: KeepStatus): readonly KeepEntry[] {
   const download = status.kept ? status.download : null;
   if (download?.state === "running")
@@ -337,10 +324,6 @@ export function keepEntries(status: KeepStatus): readonly KeepEntry[] {
   ];
 }
 
-/**
- * The rows of Keep on this device for a top-level item of any library, in
- * `section`; the kept set names it by its Indexed Key.
- */
 const addKeepItems = Effect.fnUntraced(function* (
   menu: Menu,
   itemKey: string,
@@ -363,7 +346,6 @@ const addKeepItems = Effect.fnUntraced(function* (
     });
 });
 
-/** The file-menu segment of a Literature Note: the rows of its item. */
 export function keepFileMenu(
   keep: Option.Option<KeepOnDeviceShape>,
   bridge: Pick<EffectBridge, "runSync" | "runAndForget">,
@@ -380,11 +362,6 @@ export function keepFileMenu(
   };
 }
 
-/**
- * The triggers of a fill: the plugin's start, a change of the library, the
- * library becoming readable, and the device coming online. They settle for
- * `quiet` before a fill starts.
- */
 const fillTriggers = (reads: ZoteroReads["Service"], quiet: Duration.Input) =>
   Stream.mergeAll(
     [
@@ -400,10 +377,8 @@ const fillTriggers = (reads: ZoteroReads["Service"], quiet: Duration.Input) =>
     { concurrency: "unbounded" },
   ).pipe(Stream.debounce(quiet));
 
-/** The downloads of the files of an item, by attachment key. */
 type Downloads = ReadonlyMap<string, FileDownload>;
 
-/** The kept set, and the downloads of each item that ran since the start. */
 interface KeepState {
   readonly kept: ReadonlySet<string>;
   readonly downloads: ReadonlyMap<string, Downloads>;
@@ -415,7 +390,6 @@ const summaryOf = (state: KeepState, itemKey: string) => {
 };
 
 export interface KeepOnDeviceOptions extends KeepOptions {
-  /** How long the triggers of a fill settle before it starts. */
   readonly quiet: Duration.Input;
 }
 
@@ -474,7 +448,6 @@ export const layerKeepOnDevice = (
             ),
           );
 
-      /** Updates the downloads of an item, while it has any. */
       const updateFiles = (
         itemKey: string,
         next: (files: Downloads) => Downloads,
@@ -513,12 +486,6 @@ export const layerKeepOnDevice = (
           .map(({ key }) => key);
       });
 
-      /**
-       * The attachments whose whole download was not the file that the
-       * library names, with the md5 and mtime that it named then, for the run
-       * of the plugin: such a file downloads again only once the library
-       * names another md5 or mtime for it.
-       */
       const notTheFile = new Map<string, AttachmentFile>();
 
       const unlessNotTheFile = (
@@ -549,16 +516,7 @@ export const layerKeepOnDevice = (
           );
         });
 
-      /**
-       * Learns the size of a file before any file of the item downloads: the
-       * store answers a file it names, and the source of the item's library
-       * the rest. Answers the download of what the store lacks, or null for a
-       * whole stored file. A whole source is asked for the file only when its
-       * download starts, as the address it answers expires within a minute;
-       * it downloads the file in one request, under the limit that its size
-       * was checked against.
-       */
-      const sizeOf = Effect.fnUntraced(
+      const downloadOf = Effect.fnUntraced(
         function* (
           attachment: AttachmentRef,
           itemKey: string,
@@ -708,7 +666,7 @@ export const layerKeepOnDevice = (
           const item = parseIndexedKey(itemKey);
           const groupID = item?.groupID ?? null;
           for (const key of pdfs ?? []) {
-            const next = yield* sizeOf(
+            const next = yield* downloadOf(
               { key, groupID },
               item?.key ?? itemKey,
               reportOf(key),
