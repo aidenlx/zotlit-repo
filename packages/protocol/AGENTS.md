@@ -4,9 +4,6 @@ Wire contracts for ZotLit ↔ Zotero HTTP requests and Obsidian Public URI Links
 
 ## Wire format
 
-- **HTTP-notify events** (`src/notify.ts`) — what Zotero actively pushes to `POST {host}/notify`. Implemented as Effect schemas (`notifyEventSchema` + its `Type`, `NotifyEvent`); the Local Server request app (`packages/plugin-services/src/obsidian/local-server/live-update-app.ts`) decodes request bodies with the schema.
-- **Public URI Links** (`src/url.ts`) — permanent `obsidian://zotlit/*` links opened through `Zotero.launchURL`. Read the action ids, builders, parsers, and schemas in `src/url.ts`; `src/wire-format.test.ts` is the canonical inventory of their emitted wire surface.
-
 Consumed by both `apps/zotero` (encoder) and `apps/obsidian` (decoder). See `GLOSSARY.md` for the compatibility vocabulary and transport boundaries.
 
 ### Extending the wire format
@@ -22,7 +19,6 @@ The two transports evolve under two different policies (see `GLOSSARY.md`).
 
 **Ephemeral HTTP Request** (`POST /notify`, `PUT …`, `notify.ts` + the `*RequestSchema` bodies) — strictly version-matched:
 
-- The compat check of `PROTOCOL_VERSION` (`src/version.ts`) gates every HTTP request (`426` on mismatch).
 - `src/http-surface.json` holds the HTTP headers and bodies of HEAD, except the `409` body, which the Companion can do without. `pnpm lint` compares it with the surface of the latest plugin tag and the latest Companion tag in its history, and says when `PROTOCOL_VERSION` needs a bump and when the file shows no reason for one. The file cannot show a changed meaning, or a value that only a handler, a `decodeTo` step or a check after `decodeTo` refuses. Put each check before `decodeTo`. When a change that the file cannot show breaks an older peer, give the field a new name and bump `PROTOCOL_VERSION`.
 - Add an optional field so that the newer peer keeps the old behavior when the field is absent or does not parse.
 
