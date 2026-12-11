@@ -118,6 +118,13 @@ export const datePattern = {
   message: dateFix,
 };
 
+export const argumentParserPaths = ["node:util", "util"].map((name) => ({
+  name,
+  importNames: ["parseArgs"],
+  message:
+    "Parse a script's arguments with yargs (yargs/helpers for hideBin), and put the detailed reference in its .epilogue(), so --help gives the whole contract (policies/cli-help.md).",
+}));
+
 export const zustandPattern = {
   group: ["zustand", "zustand/**"],
   message:
@@ -131,6 +138,7 @@ export const baseImports = restrictImports(
       parentImportPattern,
       datePattern,
       zustandPattern,
+      ...argumentParserPaths,
       ...itemQuerySchemaPaths,
       ...uniqueIdPaths,
       fileSystemAdapterPath,

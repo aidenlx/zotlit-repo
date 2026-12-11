@@ -4,7 +4,7 @@ Help text and reference live in code, generated from the same registries the han
 
 ## Node.js scripts
 
-Use yargs for argument parsing. The epilogue carries the detailed reference, built from the same constants the handlers run — agents read `--help` for the full contract.
+Build the yargs epilogue from the same constants the handlers run.
 
 A script that agents run prints plain text. A pass prints one result line. A failure ends with the failed step and the path of its full log.
 
