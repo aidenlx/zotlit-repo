@@ -1,17 +1,13 @@
-import type { PdfReader } from "#/core/index.ts";
 import type { App, ItemView, PluginManifest, WorkspaceLeaf } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { RangedDocumentSource } from "@zotlit/reader-api";
 
-import {
-  TrialPlugin,
-  trialApp,
-  trialLeaf,
-} from "#/obsidian/api.browser-test.ts";
 import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { addStyle, installStyles, testEngine, within } from "#test/reader.ts";
+import { recordWaiter } from "#test/records.ts";
+import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 
@@ -46,6 +42,7 @@ export interface ResolversReport {
     readonly afterBoth: TabShot;
   };
   readonly unhandled: readonly string[];
+  readonly refusals: readonly Readonly<Record<string, unknown>>[];
 }
 
 export interface RestoreTrialReport {
@@ -73,26 +70,32 @@ function cloudSource(): RangedDocumentSource {
   };
 }
 
-function pane(): HTMLElement {
+function pane(stack: DisposableStack): HTMLElement {
   const element = document.createElement("div");
   addStyle(
     element,
     "position: fixed; top: 0; left: 0; width: 600px; height: 400px;",
   );
   document.body.append(element);
+  stack.defer(() => element.remove());
   return element;
 }
 
 async function until<A>(
   label: string,
-  read: () => A | null | undefined,
+  read: () => A,
+  holds: (value: A) => boolean,
 ): Promise<A> {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const value = read();
-    if (value !== null && value !== undefined) return value;
+  let value = read();
+  for (let attempt = 0; attempt < 200 && !holds(value); attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 25));
+    value = read();
   }
-  throw new Error(`Timed out waiting for ${label}`);
+  if (!holds(value))
+    throw new Error(
+      `${label} did not hold; last read ${JSON.stringify(value)}`,
+    );
+  return value;
 }
 
 type Registration = ReturnType<typeof registerPdfReader>;
@@ -120,13 +123,23 @@ function shotOf(
   };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-async function resolverTrial(
-  app: App,
-  plugin: TrialPlugin,
-  registration: Registration,
-): Promise<ResolversReport> {
+interface Trial {
+  readonly app: App;
+  readonly plugin: TrialPlugin;
+  readonly registration: Registration;
+  readonly waiter: ReturnType<typeof recordWaiter>;
+  readonly stack: DisposableStack;
+}
+
+async function resolverTrial({
+  app,
+  plugin,
+  registration,
+  waiter,
+  stack,
+}: Trial): Promise<ResolversReport> {
   const { api } = registration;
   const unhandled: string[] = [];
   const onUnhandled = (event: PromiseRejectionEvent) => {
@@ -135,8 +148,11 @@ async function resolverTrial(
     event.preventDefault();
   };
   window.addEventListener("unhandledrejection", onUnhandled);
+  stack.defer(() =>
+    window.removeEventListener("unhandledrejection", onUnhandled),
+  );
   const restore = async (owner: string) => {
-    const leaf = trialLeaf(app, plugin, pane());
+    const leaf = trialLeaf(app, plugin, pane(stack));
     let rejected: string | null = null;
     await leaf
       .setViewState({
@@ -148,8 +164,13 @@ async function resolverTrial(
       .catch((error: unknown) => {
         rejected = error instanceof Error ? error.message : String(error);
       });
-    await settle();
     return () => shotOf(registration, leaf, rejected);
+  };
+  const answered = async (owner: string) => {
+    const answer = waiter.step("answered");
+    const shot = await restore(owner);
+    await answer;
+    return shot;
   };
 
   api.addSourceResolver({
@@ -158,23 +179,24 @@ async function resolverTrial(
       throw new Error("sync boom");
     },
   });
-  const throws = (await restore("throws"))();
+  const throws = (await answered("throws"))();
 
   api.addSourceResolver({
     owner: "null",
     resolve: async () => null as never,
   });
-  const answersNull = (await restore("null"))();
+  const answersNull = (await answered("null"))();
 
   api.addSourceResolver({
     owner: "shapeless",
     resolve: async () => ({ key: "k" }) as never,
   });
-  const answersShapeless = (await restore("shapeless"))();
+  const answersShapeless = (await answered("shapeless"))();
 
   const lateShot = await restore("late-throw");
   const waiting = lateShot();
   let addError: string | null = null;
+  const lateAnswer = waiter.step("answered");
   try {
     api.addSourceResolver({
       owner: "late-throw",
@@ -185,7 +207,7 @@ async function resolverTrial(
   } catch (error) {
     addError = error instanceof Error ? error.message : String(error);
   }
-  await settle();
+  await lateAnswer;
   const lateThrowing = { waiting, addError, after: lateShot() };
 
   api.addSourceResolver({
@@ -197,6 +219,7 @@ async function resolverTrial(
   const firstShot = await restore("late");
   const restoredWaiting = firstShot();
   const asked: string[] = [];
+  const firstAnswer = waiter.step("answered");
   api.addSourceResolver({
     owner: "late",
     resolve: async (key) => {
@@ -204,12 +227,10 @@ async function resolverTrial(
       return { ...cloudSource(), owner: "late" };
     },
   });
+  await firstAnswer;
   const restoredFirst = {
     waiting: restoredWaiting,
-    after: await until("the reader of the late resolver", () => {
-      const shot = firstShot();
-      return shot.reader ? shot : null;
-    }),
+    after: firstShot(),
     asked,
   };
 
@@ -229,8 +250,7 @@ async function resolverTrial(
   removeFirst();
   const afterBoth = (await restore("stack"))();
 
-  await settle();
-  window.removeEventListener("unhandledrejection", onUnhandled);
+  await nextTask();
   return {
     throws,
     answersNull,
@@ -240,6 +260,9 @@ async function resolverTrial(
     restoredFirst,
     sameOwner: { asked: stackAsked, afterBoth },
     unhandled,
+    refusals: waiter.records
+      .filter(({ message }) => message === "The resolver gave no source")
+      .map(({ fields }) => fields),
   };
 }
 
@@ -249,14 +272,18 @@ export async function run(): Promise<RestoreTrialReport> {
   const icons = document.createElement("style");
   icons.textContent = "svg { width: 16px; height: 16px; }";
   document.head.append(icons);
+  using stack = new DisposableStack();
   const app = trialApp();
   const manifest = { id: "trial", version: "9.9.9-trial" } as PluginManifest;
   const plugin = new TrialPlugin(app, manifest);
   plugin.load();
+  stack.defer(() => plugin.unload());
   const restored: boolean[] = [];
+  const waiter = recordWaiter();
   const registration = registerPdfReader(plugin, {
     viewType: "trial-pdf",
     engine: testEngine(),
+    log: waiter.log,
     extensions: [
       {
         id: "probe",
@@ -268,7 +295,7 @@ export async function run(): Promise<RestoreTrialReport> {
   });
   const { api } = registration;
 
-  const firstPane = pane();
+  const firstPane = pane(stack);
   const firstLeaf = trialLeaf(app, plugin, firstPane);
   Object.assign(app.workspace, { getLeaf: () => firstLeaf });
   await api.openSource(cloudSource());
@@ -278,10 +305,8 @@ export async function run(): Promise<RestoreTrialReport> {
   await first.navigate({ pageIndex: 4 });
   await until(
     "the kept position",
-    () =>
-      JSON.stringify(app.loadLocalStorage("trial-pdf:positions")).includes(
-        '"pageIndex":4',
-      ) || null,
+    () => JSON.stringify(app.loadLocalStorage("trial-pdf:positions")),
+    (positions) => positions.includes('"pageIndex":4'),
   );
   const before = { pageIndex: first.state.get().pageIndex };
   const saved = firstLeaf.view.getState();
@@ -296,12 +321,12 @@ export async function run(): Promise<RestoreTrialReport> {
       return cloudSource();
     },
   });
-  const secondPane = pane();
-  const secondLeaf = trialLeaf(app, plugin, secondPane);
+  const secondLeaf = trialLeaf(app, plugin, pane(stack));
+  const secondAnswer = waiter.step("answered");
   await secondLeaf.setViewState({ type: "trial-pdf-source", state: saved });
-  const second: PdfReader = await until("the restored reader", () =>
-    registration.readerOf(secondLeaf.view),
-  );
+  await secondAnswer;
+  const second = registration.readerOf(secondLeaf.view);
+  if (!second) throw new Error("The resolver's answer showed no reader");
   await within("restored ready", second.whenReady());
   await within("restored settled", second.settled());
   const after = {
@@ -311,8 +336,12 @@ export async function run(): Promise<RestoreTrialReport> {
     resolved,
     restored: [...restored],
   };
-  const resolvers = await resolverTrial(app, plugin, registration);
-  plugin.unload();
-  secondPane.remove();
+  const resolvers = await resolverTrial({
+    app,
+    plugin,
+    registration,
+    waiter,
+    stack,
+  });
   return { saved, before, after, resolvers };
 }
