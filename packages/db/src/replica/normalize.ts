@@ -1,7 +1,7 @@
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
 
 import { logLibrary } from "@zotlit/shared/logging";
-import { isSingleFieldCreator } from "@zotlit/zotero-api";
+import { isSingleFieldCreator, storedFileFacts } from "@zotlit/zotero-api";
 import type {
   Collection as WebApiCollection,
   Item as WebApiItem,
@@ -97,6 +97,9 @@ export type AttachmentRow = [
   charset: string | null,
   path: string | null,
   lastRead: number | null,
+  storageModTime: number | null,
+  storageHash: string | null,
+  size: number | null,
 ];
 export type AnnotationRow = [
   key: string,
@@ -238,6 +241,7 @@ export function normalize(
       data.deleted === true || data.deleted === 1 ? 1 : 0,
     ]);
   }
+  const unusableFiles: string[] = [];
   for (const item of records.items ?? []) {
     const { data } = item;
     const itemTypeID = vocabulary.itemTypeID(data.itemType);
@@ -285,7 +289,7 @@ export function normalize(
     normalizeRelations(batch, data);
     if (data.deleted === true || data.deleted === 1) batch.trash.push(data.key);
     if (CHILD_TYPES.has(data.itemType)) {
-      normalizeChild(batch, data, options);
+      normalizeChild(batch, item, { isGroup: options.isGroup, unusableFiles });
     } else if (data.deleted !== true && data.deleted !== 1) {
       const named = (name: string) => {
         const id = vocabulary.fieldForType(data.itemType, name)?.id;
@@ -319,6 +323,14 @@ export function normalize(
       ]);
     }
   }
+  if (unusableFiles.length > 0)
+    logLibrary({
+      level: "warn",
+      category: CATEGORY,
+      message:
+        "Stored {dropped} attachments without the file facts that Zotero sent in a form ZotLit cannot use: {keys}",
+      properties: { dropped: unusableFiles.length, keys: unusableFiles },
+    });
   return batch;
 }
 
@@ -508,9 +520,13 @@ function normalizeRelations(batch: ReplicaBatch, data: WebApiItemData): void {
 
 function normalizeChild(
   batch: ReplicaBatch,
-  data: WebApiItemData,
-  { isGroup }: NormalizeOptions,
+  item: WebApiItem,
+  {
+    isGroup,
+    unusableFiles,
+  }: { readonly isGroup: boolean; readonly unusableFiles: string[] },
 ): void {
+  const { data } = item;
   const parentKey =
     typeof data.parentItem === "string" && data.parentItem !== ""
       ? data.parentItem
@@ -528,6 +544,8 @@ function normalizeChild(
       ]);
   }
   if (isAttachment) {
+    const file = storedFileFacts(item);
+    if (file.unusable.length > 0) unusableFiles.push(data.key);
     batch.attachments.push([
       data.key,
       parentKey,
@@ -536,6 +554,9 @@ function normalizeChild(
       canonicalCharset(data.charset) ?? null,
       attachmentPath(data.linkMode, data) ?? null,
       isGroup ? null : (attachmentLastRead(data.lastRead) ?? null),
+      file.mtime,
+      file.md5,
+      file.size,
     ]);
   }
   if (data.itemType === "annotation") {

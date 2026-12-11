@@ -295,6 +295,19 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
         api.loadLibraries(pair.records);
         seedCollectionTree(api.user, { width: WAVE_SIZE });
         api.user.putItem({ key: "FUTR2TYP", itemType: "hologram" });
+        api.user.putItem(
+          {
+            key: "FILE2PDF",
+            itemType: "attachment",
+            linkMode: "imported_file",
+            contentType: "application/pdf",
+            filename: "paper.pdf",
+            md5: "0123456789abcdef0123456789abcdef",
+            mtime: 1700000000000,
+          },
+          {},
+          { file: { size: 1000 } },
+        );
         api.user.putItem({
           key: "WAIT2PNT",
           itemType: "note",

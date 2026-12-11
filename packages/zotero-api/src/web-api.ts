@@ -200,6 +200,13 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     "zotero-dataserver@318c442:model/Item.inc.php:4682",
     "zotero-dataserver@318c442:model/Item.inc.php:4497",
     "zotero-dataserver@318c442:model/Item.inc.php:4728",
+    "zotero-dataserver@318c442:model/Item.inc.php:4391",
+    "zotero-dataserver@318c442:model/Item.inc.php:4404",
+    "zotero-dataserver@318c442:model/Storage.inc.php:57",
+    "zotero-dataserver@318c442:model/Item.inc.php:4855",
+    "zotero-dataserver@318c442:model/Item.inc.php:4860",
+    "zotero-dataserver@318c442:model/Items.inc.php:1861",
+    "zotero-dataserver@318c442:misc/shard.sql:121",
   ]),
   HttpApiEndpoint.get("collections", "/:libraryType/:libraryID/collections", {
     params: library,

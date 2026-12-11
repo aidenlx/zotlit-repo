@@ -343,6 +343,9 @@ describe.each(CLIENTS)(
         db.run(
           sql`insert into itemRelations (itemID, predicateID, object) select (select min(itemID) from items), predicateID, 'http://zotero.org/users/1/items/ABCDEFGH' from relationPredicates where predicate = 'dc:relation'`,
         );
+        db.run(
+          sql`insert into replicaFileSizes (itemID, size) select itemID, 1000 from itemAttachments limit 1`,
+        );
         expect(replicaViolations(db)).toEqual([]);
         const found = LINKS.map(([table, column]) => {
           db.run(sql`savepoint link`);
