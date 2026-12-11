@@ -60,6 +60,7 @@ describe("the plan of a reader statement on a Zotero database without sqlite_sta
       plans.filter(
         (plan) => !plan.startsAtLibrary && plan.libraryStarts.length > 0,
       ),
+      "Write the Library term with unindexed(items.libraryID). Declare startsAtLibrary only for a statement that reads the whole Library.",
     ).toEqual([]);
   });
 

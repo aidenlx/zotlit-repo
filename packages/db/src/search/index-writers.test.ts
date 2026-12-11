@@ -7,7 +7,13 @@ const ROOT = join(import.meta.dirname, "../../../..");
 const WRITE =
   /\b(?:(?:insert(?:\s+or\s+\w+)?|replace)\s+into\s+(?:main\.)?itemIndex(?:Items)?\b(?!\s*\(\s*itemIndex\s*\))|(?:update|delete\s+from)\s+(?:main\.)?itemIndex(?:Items)?\b|delete\s+from\s+(?:main\.)?itemIndexPending\b)/iu;
 
-const SKIPPED = new Set(["node_modules", "dist", "__fixtures__", ".turbo"]);
+const SKIPPED = new Set([
+  "node_modules",
+  "dist",
+  "__fixtures__",
+  ".turbo",
+  ".scratch",
+]);
 const TEST = /\.(?:test|spec|bench|browser-test)\.ts$/u;
 
 function sourceFiles(directory: string): string[] {

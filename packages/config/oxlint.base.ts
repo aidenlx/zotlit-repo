@@ -35,12 +35,13 @@ export function integerDomainTypes(): string[] {
   const lib = join(import.meta.dirname, "../db/src/lib");
   return readdirSync(lib)
     .filter((name) => name.startsWith("zt-") && !name.includes(".test."))
-    .flatMap((name) => readFileSync(join(lib, name), "utf8").split("\n"))
-    .filter(
-      (line) =>
-        line.startsWith("export type ") && line.includes("= keyof typeof "),
-    )
-    .map((line) => line.slice("export type ".length, line.indexOf(" =")));
+    .flatMap((name) =>
+      [
+        ...readFileSync(join(lib, name), "utf8").matchAll(
+          /(?<=^export type )\w+(?=\s*=\s*keyof\s+typeof\s)/gmu,
+        ),
+      ].map(([type]) => type),
+    );
 }
 
 export const fileSystemAdapterPath = {
