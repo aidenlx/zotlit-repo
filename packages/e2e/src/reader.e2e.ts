@@ -1539,8 +1539,11 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const menus = () => activeDocument.querySelectorAll(".menu").length;
           const toggle: { menus: number; active: boolean }[] = [];
           for (let press = 0; press < 3; press++) {
-            await page.trusted(view.containerEl.win).click(trigger);
-            await new Promise((resolve) => setTimeout(resolve, 300));
+            const click = () =>
+              page.trusted(view.containerEl.win).click(trigger);
+            if (press === 1) await click();
+            else
+              await page.menu(`the display menu at press ${press + 1}`, click);
             await page.until(
               `the display menu after press ${press + 1}`,
               () => menus() > 0 === (press !== 1),

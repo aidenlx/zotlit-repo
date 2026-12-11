@@ -748,6 +748,7 @@ export async function replicaPoolNames(
 declare module "./page-helpers.ts" {
   interface PageScratch {
     onlineLibraryTimer?: typeof setTimeout;
+    onlineLibraryTicks?: number;
     onlineLibraryOtherWindow?: number;
     onlineLibraryReads?: { seen: string[]; stop: () => void };
     nativeWorker?: typeof Worker;
@@ -864,21 +865,36 @@ export async function shortenSyncInterval(
         return;
       }
       page.scratch.onlineLibraryTimer = native;
+      page.scratch.onlineLibraryTicks = 0;
       window.setTimeout = ((
         handler: TimerHandler,
         timeout?: number,
         ...rest: unknown[]
       ) =>
-        native(
-          handler,
-          timeout === interval ? shortMs : timeout,
-          ...rest,
-        )) as typeof setTimeout;
+        timeout === interval && typeof handler === "function"
+          ? native(
+              (...args: unknown[]) => {
+                page.scratch.onlineLibraryTicks =
+                  (page.scratch.onlineLibraryTicks ?? 0) + 1;
+                (handler as (...args: unknown[]) => void)(...args);
+              },
+              shortMs,
+              ...rest,
+            )
+          : native(
+              handler,
+              timeout === interval ? shortMs : timeout,
+              ...rest,
+            )) as typeof setTimeout;
       await app.plugins.enablePlugin("zotlit");
     },
     { shortMs, interval: SYNC_INTERVAL_MS },
     { timeoutMs: 120_000 },
   );
+}
+
+export async function scheduleTicks(vaultId: string): Promise<number> {
+  return obRun(vaultId, ({ page }) => page.scratch.onlineLibraryTicks ?? 0);
 }
 
 export async function installPackVariant(
