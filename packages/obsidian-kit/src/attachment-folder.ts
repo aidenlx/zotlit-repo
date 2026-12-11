@@ -22,7 +22,8 @@ export const attachmentFolderPath = (
         const location = yield* vault.attachmentLocation;
         const path = locationFolder(location, note?.parent ?? null);
         const held = yield* vault.getAbstractFileByPathInsensitive(path);
-        return normalizeFolderPath(held instanceof TFolder ? held.path : path);
+        if (held instanceof TFolder) return normalizeFolderPath(held.path);
+        return held ? "/" : normalizeFolderPath(path);
       });
 
 // As Obsidian's Vault.getAvailablePathForAttachments chooses the folder.
