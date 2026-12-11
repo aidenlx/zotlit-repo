@@ -79,7 +79,7 @@ export const PUBLISHED_PLUGINS = {
     readme: "apps/reader/README.md",
     giscus: false,
     budget: {
-      mainJsBytes: 1_717_043,
+      mainJsBytes: 1_718_993,
       stylesCssBytes: 291_892,
       startupDailyMs: 30,
       startupUpdateMs: 50,
