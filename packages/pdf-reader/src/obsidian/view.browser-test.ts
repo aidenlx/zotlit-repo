@@ -1,11 +1,6 @@
-import type {
-  DocumentSource,
-  PdfReader,
-  ReaderLogRecord,
-} from "#/core/index.ts";
+import type { DocumentSource, PdfReader } from "#/core/index.ts";
 import type { ReaderLayer, SourceMountRequest } from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
-import type { SourceEvent } from "#/obsidian/source-state.ts";
 import type { WorkspaceLeaf } from "obsidian";
 
 import type { SourceResolver } from "@zotlit/reader-api";
@@ -13,6 +8,7 @@ import type { SourceResolver } from "@zotlit/reader-api";
 import { sourceViewCreator } from "#/obsidian/source-view.ts";
 import { viewCreator } from "#/obsidian/view.ts";
 import { within } from "#test/reader.ts";
+import { recordWaiter } from "#test/records.ts";
 
 export interface ViewStateReport {
   readonly restored: Record<string, unknown>;
@@ -197,20 +193,7 @@ function rejection(fields: object): Promise<never> {
 }
 
 function restoreHarness() {
-  const waiters = new Set<{
-    readonly match: (record: ReaderLogRecord) => boolean;
-    readonly resolve: () => void;
-  }>();
-  const logged = (
-    label: string,
-    match: (record: ReaderLogRecord) => boolean,
-  ): Promise<void> => {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    waiters.add({ match, resolve });
-    return within(label, promise);
-  };
-  const step = (event: SourceEvent["kind"]) =>
-    logged(`the ${event} step`, ({ fields }) => fields["event"] === event);
+  const { log: record, logged, step } = recordWaiter();
   const offers = new Map<WorkspaceLeaf, DocumentSource>();
   const resolvers = new Map<string, SourceResolver>();
   const listeners = new Set<() => void>();
@@ -229,13 +212,7 @@ function restoreHarness() {
         offers.delete(leaf);
         return source;
       },
-      log: (record: ReaderLogRecord) => {
-        for (const waiter of waiters) {
-          if (!waiter.match(record)) continue;
-          waiters.delete(waiter);
-          waiter.resolve();
-        }
-      },
+      log: record,
       resolverOf: (owner: string) => resolvers.get(owner) ?? null,
       onResolvers: (listener: () => void) => {
         listeners.add(listener);
