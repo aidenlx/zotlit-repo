@@ -15,6 +15,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { readFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
@@ -40,6 +41,7 @@ import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" 
 import type {
   FakeRequest,
   FakeStoredFile,
+  WebApiFetch,
 } from "./__fixtures__/fake-zotero-api.ts";
 import { crossOriginFetch } from "./__fixtures__/fake-zotero-api.ts";
 import type { SyncHarness } from "./__fixtures__/harness.ts";
@@ -57,7 +59,6 @@ import { replicaRows } from "./__fixtures__/replica-rows.ts";
 import { newApiKey, READ_ALL_ACCESS } from "./__fixtures__/scenario.ts";
 import { generateAccount } from "./__fixtures__/workload-library.ts";
 import { PROFILES } from "./__fixtures__/workload-profiles.ts";
-import type { WebApiFetch } from "./index.ts";
 import { listKeyLibraries, verifyKey } from "./index.ts";
 
 const isParentKey = (parent: string | false | undefined): parent is string =>
@@ -1557,9 +1558,8 @@ describe("downloadReplica", () => {
           const verify = (key: string) =>
             verifyKey({
               apiKey: Redacted.make(key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
-            });
+            }).pipe(Effect.provide(FetchHttpClient.layer));
           const libraries = (key: string) =>
             Effect.flatMap(verify(key), (verified) =>
               listKeyLibraries(verified),
@@ -1732,10 +1732,12 @@ describe("downloadReplica", () => {
           const beside = harness.openReplica();
           const rebuilt = yield* downloadTo(beside.db, {
             apiKey: Redacted.make(harness.key),
-            fetch: (url, init) => globalThis.fetch(url, init),
             baseUrl: harness.server.url,
             writer: { locale: "en-GB" },
-          }).pipe(Effect.ensuring(Effect.sync(() => beside.close())));
+          }).pipe(
+            Effect.provide(FetchHttpClient.layer),
+            Effect.ensuring(Effect.sync(() => beside.close())),
+          );
           expect(rebuilt.libraries.map((library) => library.outcome)).toEqual([
             "staged",
             "failed",
@@ -1769,10 +1771,9 @@ describe("downloadReplica", () => {
           const download = (db: ReplicaClient["db"], locale = "en-US") =>
             downloadTo(db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               writer: { now, locale },
-            });
+            }).pipe(Effect.provide(FetchHttpClient.layer));
           yield* download(harness.replica.db);
           applyDownloaded(harness.replica.db, { now, locale: "en-US" });
           const user = harness.api.user;
@@ -1854,10 +1855,9 @@ describe("downloadReplica", () => {
           const download = (db: ReplicaClient["db"], locale = "en-US") =>
             downloadTo(db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               writer: { now, locale },
-            });
+            }).pipe(Effect.provide(FetchHttpClient.layer));
           const sameAsFresh = (locale: string) =>
             Effect.gen(function* () {
               const fresh = openNodeReplica();
@@ -1977,10 +1977,9 @@ describe("downloadReplica", () => {
           const beside = harness.openReplica();
           yield* downloadTo(beside.db, {
             apiKey: Redacted.make(harness.key),
-            fetch: (url, init) => globalThis.fetch(url, init),
             baseUrl: harness.server.url,
             writer: { now, locale: "en-GB" },
-          });
+          }).pipe(Effect.provide(FetchHttpClient.layer));
           applyDownloaded(beside.db, { now, locale: "en-GB" });
           harness.replaceReplica(beside);
           expect(lastRead()).toBe(1700000200);
@@ -1990,10 +1989,9 @@ describe("downloadReplica", () => {
             createReplica(fresh.db);
             yield* downloadTo(fresh.db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               writer: { now, locale: "en-GB" },
-            });
+            }).pipe(Effect.provide(FetchHttpClient.layer));
             applyDownloaded(fresh.db, { now, locale: "en-GB" });
             expect(
               fresh.db.get<{ lastRead: number | null }>(
@@ -3034,12 +3032,11 @@ describe("a first sync that stops and resumes", () => {
     return Effect.exit(
       downloadTo(harness.replica.db, {
         apiKey: Redacted.make(harness.key),
-        fetch: (url, init) => globalThis.fetch(url, init),
         baseUrl: harness.server.url,
         onProgress: () => {
           if (--left === 0) throw new Error("the app stops");
         },
-      }),
+      }).pipe(Effect.provide(FetchHttpClient.layer)),
     );
   };
   const resume = (harness: SyncHarness) =>
@@ -3055,9 +3052,8 @@ describe("a first sync that stops and resumes", () => {
         createReplica(fresh.db);
         yield* downloadTo(fresh.db, {
           apiKey: Redacted.make(harness.key),
-          fetch: (url, init) => globalThis.fetch(url, init),
           baseUrl: harness.server.url,
-        });
+        }).pipe(Effect.provide(FetchHttpClient.layer));
         applyDownloaded(fresh.db);
         return data(readerView(fresh.db));
       } finally {
@@ -3102,13 +3098,12 @@ describe("a first sync that stops and resumes", () => {
           const stopped = yield* Effect.exit(
             downloadTo(harness.replica.db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               onProgress: (event) => {
                 if (event.library.type === "group")
                   throw new Error("the app stops");
               },
-            }),
+            }).pipe(Effect.provide(FetchHttpClient.layer)),
           );
           expect(Exit.isFailure(stopped)).toBe(true);
           expect(
@@ -3258,13 +3253,12 @@ describe("a first sync that stops and resumes", () => {
           const stopped = yield* Effect.exit(
             downloadTo(harness.replica.db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               onProgress: (event) => {
                 if (event.phase === "items" && event.done >= 200)
                   throw new Error("the app stops");
               },
-            }),
+            }).pipe(Effect.provide(FetchHttpClient.layer)),
           );
           expect(Exit.isFailure(stopped)).toBe(true);
           expect(absentChecks(resumed)).toBe(0);
@@ -3332,14 +3326,13 @@ describe("a first sync that stops and resumes", () => {
           const stopped = yield* Effect.exit(
             downloadTo(harness.replica.db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               onProgress: (event) => {
                 events++;
                 if (event.phase === "items" && event.done >= 500)
                   throw new Error("the app stops");
               },
-            }),
+            }).pipe(Effect.provide(FetchHttpClient.layer)),
           );
           expect(Exit.isFailure(stopped)).toBe(true);
           const { db } = harness.replica;

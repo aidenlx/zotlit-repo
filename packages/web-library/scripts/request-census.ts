@@ -1,5 +1,6 @@
+import type { WebApiFetch } from "#__fixtures__/fake-zotero-api.ts";
 import type { LibraryCounts } from "#__fixtures__/workload-cases.ts";
-import type { DownloadReport, WebApiFetch } from "#index.ts";
+import type { DownloadReport } from "#index.ts";
 import { Effect, Redacted } from "effect";
 import { setTimeout as sleep } from "node:timers/promises";
 import yargs from "yargs";
@@ -8,6 +9,7 @@ import { hideBin } from "yargs/helpers";
 import { closeState, createReplica, drain } from "@zotlit/db/replica";
 import { openNodeReplica } from "@zotlit/db/replica/parity-pair";
 
+import { layerWebApiFetch } from "#__fixtures__/fake-zotero-api.ts";
 import {
   expectReplicaInvariants,
   isBuilding,
@@ -160,13 +162,12 @@ async function sync(phase: (typeof PHASES)[number]) {
     downloadReplica(stageOn(replica.db), {
       build: isBuilding(replica.db),
       apiKey: Redacted.make(server.apiKey),
-      fetch: record,
       baseUrl: server.url,
       objectsPerRequest: options.objectsPerRequest,
       ...(options.budgetMib !== undefined && {
         budgetBytes: options.budgetMib * 1024 ** 2,
       }),
-    }),
+    }).pipe(Effect.provide(layerWebApiFetch(record))),
   );
   apply(report);
   await sleep(250);

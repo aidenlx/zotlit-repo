@@ -22,6 +22,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { HttpClient } from "effect/http";
 
 import { closeState } from "@zotlit/db/replica";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -43,7 +44,6 @@ import type {
   AppliedLibrary as AppliedLibraryResult,
   DownloadReport,
   RequestPause,
-  WebApiFetch,
   WebLibrarySyncError,
 } from "@zotlit/web-library";
 import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
@@ -97,7 +97,6 @@ export class WebLibrarySync extends Context.Service<
 export interface WebApiSourceOptions {
   readonly budgetBytes?: number;
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
-  readonly fetch: WebApiFetch;
   readonly initial: WebApiReadsConfig;
   readonly holdBack?: Duration.Input;
   readonly slicing?: Partial<ApplySlicing>;
@@ -183,10 +182,11 @@ function sameRemote(a: WebApiReadsConfig, b: WebApiReadsConfig): boolean {
 
 export function layerWebApiSource(
   options: WebApiSourceOptions,
-): Layer.Layer<Connection | WebLibrarySync> {
+): Layer.Layer<Connection | WebLibrarySync, never, HttpClient.HttpClient> {
   return Layer.effectContext(
     Effect.gen(function* () {
       const lifetime = yield* Scope.Scope;
+      const http = yield* HttpClient.HttpClient;
       const lifecycle = yield* Semaphore.make(1);
       let config = options.initial;
       const budgetBytes = options.budgetBytes ?? workerMemoryBudgetBytes();
@@ -387,7 +387,6 @@ export function layerWebApiSource(
         const verified = yield* Effect.exit(
           verifyKey({
             apiKey: settings.apiKey,
-            fetch: options.fetch,
             baseUrl: settings.baseUrl,
             pauses: yield* pausesOf(settings),
             onWait: (until) => {
@@ -541,7 +540,6 @@ export function layerWebApiSource(
           downloadReplica(target.stage, {
             budgetBytes,
             apiKey: settings.apiKey,
-            fetch: options.fetch,
             baseUrl: settings.baseUrl,
             verified: libraries?.value ?? verified.value,
             build: builds,
@@ -621,7 +619,10 @@ export function layerWebApiSource(
           });
         yield* step({ _tag: "finished", changed });
         yield* logDebug("Web Library sync finished", { changed });
-      }).pipe(lifecycle.withPermits(1));
+      }).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        lifecycle.withPermits(1),
+      );
 
       const startSync = Effect.uninterruptible(
         Effect.gen(function* () {
