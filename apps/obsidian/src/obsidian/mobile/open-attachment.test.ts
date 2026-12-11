@@ -459,6 +459,8 @@ interface Stand {
   readonly secrets?: ReadonlyMap<string, string>;
   /** The user's WebDAV server; an empty one by default. */
   readonly webdav?: ReturnType<typeof davStand>;
+  /** The md5 and size that the replica names for the attachment; those of PDF by default. */
+  readonly replicaFile?: { readonly md5: Md5; readonly size: number | null };
 }
 
 /** The WebDAV settings of this device over the device keys and `secrets`. */
@@ -573,9 +575,11 @@ function standOf(stand: Stand) {
           reads: stubService<LibrarySource["Service"]["reads"]>("ZoteroReads", {
             AttachmentFile: (() =>
               Effect.succeed({
-                md5: STORAGE_MD5,
                 mtime: 1_700_000_000_000,
-                size: PDF.byteLength,
+                ...(stand.replicaFile ?? {
+                  md5: STORAGE_MD5,
+                  size: PDF.byteLength,
+                }),
               })) as LibrarySource["Service"]["reads"]["AttachmentFile"],
             SourceIdentity: (() =>
               Effect.succeed({
@@ -1849,6 +1853,9 @@ it.effect(
     }),
 );
 
+const md5Hex = (bytes: Uint8Array) =>
+  Schema.decodeSync(Md5)(createHash("md5").update(bytes).digest("hex"));
+
 /** The secret that holds the WebDAV password in the keychain of the test. */
 const DAV_SECRET = "zotlit-webdav-password";
 const DAV_SECRETS = new Map([[DAV_SECRET, "s3cret pass"]]);
@@ -1998,6 +2005,33 @@ it.effect(
         unreadable: [[m.notice_open_mobile_unreadable_zip()], 0, 0],
         newer: [[m.notice_open_mobile_file_changed()], 1, 0],
         noRange: [[m.notice_open_mobile_webdav_no_range({ limit: 20 })], 0, 0],
+      });
+    }),
+);
+
+it.effect(
+  "refuses a WebDAV file over 20 MiB when the store cannot hold it, as the Reader would hold it whole",
+  () =>
+    Effect.gen(function* () {
+      const big = new Uint8Array(20 * 1024 * 1024 + 1);
+      const webdav = davHolding({}, [{ bytes: big }], md5Hex(big));
+      const { outcome, titles, opened } = yield* openWith(ANNOTATION, {
+        device: webDavChosen(),
+        secrets: DAV_SECRETS,
+        webdav,
+        store: failingFind(),
+        replicaFile: { md5: md5Hex(big), size: null },
+      });
+      expect({
+        outcome,
+        titles,
+        opened: opened.length,
+        largest: Math.max(...webdav.requests.map(({ bytes }) => bytes)),
+      }).toEqual({
+        outcome: { kind: "failed" },
+        titles: [m.notice_open_mobile_over_size({ limit: 20 })],
+        opened: 0,
+        largest: 4 * 1024 * 1024,
       });
     }),
 );
