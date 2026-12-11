@@ -1,5 +1,13 @@
 import type { Duration } from "effect";
-import { Effect, FiberHandle, Layer, Option, Result, Scope } from "effect";
+import {
+  Effect,
+  FiberHandle,
+  Layer,
+  Option,
+  Result,
+  Schema,
+  Scope,
+} from "effect";
 import type { PaneType, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
@@ -79,6 +87,15 @@ type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 export const SOURCE_OWNER = "zotlit-attachment";
 const SOURCE_OWNER_NAME = "ZotLit";
 
+const decodeSourceViewState = Schema.decodeUnknownOption(
+  Schema.Struct({
+    source: Schema.Struct({
+      owner: Schema.Literal(SOURCE_OWNER),
+      key: Schema.String,
+    }),
+  }),
+);
+
 /**
  * How long after the last open eviction waits. The store serves one call at a
  * time, and the first count after a start reads every stored file (about
@@ -94,20 +111,12 @@ export const EVICT_AFTER_OPEN: Duration.Input = "3 seconds";
 export function openAttachmentKeys(
   leaves: readonly Pick<WorkspaceLeaf, "getViewState">[],
 ): readonly string[] {
-  return leaves.flatMap((leaf) => {
-    const { state } = leaf.getViewState();
-    const source: unknown =
-      typeof state === "object" && state !== null
-        ? (state as { readonly source?: unknown }).source
-        : undefined;
-    if (typeof source !== "object" || source === null) return [];
-    const { owner, key } = source as { owner?: unknown; key?: unknown };
-    const parsed =
-      owner === SOURCE_OWNER && typeof key === "string"
-        ? parseIndexedKey(key)
-        : null;
-    return parsed === null ? [] : [parsed.key];
-  });
+  return leaves.flatMap((leaf) =>
+    decodeSourceViewState(leaf.getViewState().state).pipe(
+      Option.flatMapNullishOr(({ source }) => parseIndexedKey(source.key)),
+      Option.match({ onNone: () => [], onSome: ({ key }) => [key] }),
+    ),
+  );
 }
 
 /**
@@ -516,8 +525,7 @@ export const layerMobileTargetOpener = Layer.effect(
     const logStoreFailure = (failure: StoreFailed) =>
       Effect.logWarning(
         "The attachment store failed, so Open reads from ZotLit Cloud with no cache",
-        failure,
-      );
+      ).pipe(Effect.annotateLogs({ error: failure }));
 
     const withoutStore = Effect.fnUntraced(function* (failure: StoreFailed) {
       yield* logStoreFailure(failure);
@@ -538,7 +546,15 @@ export const layerMobileTargetOpener = Layer.effect(
      */
     const openInUse = (file: FileIdentity, owner: FileOwner) =>
       Effect.acquireRelease(store.open(file, owner), () =>
-        Effect.ignore(store.close(file)),
+        store
+          .close(file)
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning(
+                "Could not close an attachment file after its open",
+              ).pipe(Effect.annotateLogs({ error })),
+            ),
+          ),
       );
 
     const storedOf = (
@@ -589,7 +605,12 @@ export const layerMobileTargetOpener = Layer.effect(
           ),
         catch: (cause) => ReaderOpenFailed.make({ cause }),
       });
-      if (reader === null) return yield* Effect.fail("not-shown" as const);
+      if (reader === null) {
+        yield* Effect.logDebug(
+          "The Reader showed no view, as when its tab closes while it loads",
+        ).pipe(Effect.annotateLogs({ attachmentKey: attachment.key }));
+        return { kind: "failed" } satisfies OpenOutcome;
+      }
       return { kind: "reader" } satisfies OpenOutcome;
     });
 
@@ -810,7 +831,9 @@ export const layerMobileTargetOpener = Layer.effect(
           choose(attachment, key, logStoreFailure).pipe(
             Effect.scoped,
             Effect.tapError((error) =>
-              Effect.logWarning("Restore failed on Mobile", error),
+              Effect.logWarning("Restore failed on Mobile").pipe(
+                Effect.annotateLogs({ error }),
+              ),
             ),
             Effect.mapError((error) =>
               sourceRefusal("failed", openFailedNotice(error)),
@@ -852,8 +875,11 @@ export const layerMobileTargetOpener = Layer.effect(
           }).pipe(
             recover(
               (cause) =>
-                Effect.logWarning("Open failed on Mobile", cause).pipe(
-                  Effect.annotateLogs({ attachmentKey: target.attachmentKey }),
+                Effect.logWarning("Open failed on Mobile").pipe(
+                  Effect.annotateLogs({
+                    attachmentKey: target.attachmentKey,
+                    cause,
+                  }),
                 ),
               Effect.succeed<OpenOutcome>({ kind: "failed" }),
             ),

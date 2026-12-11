@@ -33,6 +33,7 @@ import {
   noticeContentOf,
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import {
   resetMockPlatform,
   setMockPlatform,
@@ -392,9 +393,15 @@ const STORAGE_MD5 = Schema.decodeSync(Md5)(
 );
 const ZOTERO_KEY = "k3yOfTheSandboxReader012";
 
+/** A device storage that holds `entries`. */
+const deviceWith = (entries: Iterable<readonly [string, unknown]>) => {
+  const device = new MemoryDeviceStorage();
+  for (const [key, value] of entries) device.saveLocalStorage(key, value);
+  return device;
+};
+
 /** The device keys of a user who chose ZotLit Cloud for My Library. */
-const cloudChosen = () =>
-  new Map<string, unknown>([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]);
+const cloudChosen = () => deviceWith([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]);
 
 /**
  * Zotero storage as the fake Web API serves it: the PDF is the file of the
@@ -471,7 +478,7 @@ interface Stand {
   /** Runs while the Reader shows the source, before its tab is there. */
   readonly whileShowing?: () => Promise<void>;
   /** The device keys of the vault; none by default. */
-  readonly device?: Map<string, unknown>;
+  readonly device?: MemoryDeviceStorage;
   /** Sources that the build offers besides those of a Mobile build, or in place of one with the same id. */
   readonly sources?: readonly FileSyncSource[];
   /** The online library has an API key; by default it has. */
@@ -537,7 +544,7 @@ function standOf(stand: Stand) {
     stand.store
       ? Layer.succeed(AttachmentStore, stand.store)
       : Layer.effect(AttachmentStore, makeFileStore(folder));
-  const device = stand.device ?? new Map<string, unknown>();
+  const device = stand.device ?? new MemoryDeviceStorage();
   const extra = stand.sources ?? [];
   const fileSync = layerFileSync(
     Effect.map(mobileFileSources, (sources) => [
@@ -560,14 +567,7 @@ function standOf(stand: Stand) {
     Layer.provide(fileSync),
     Layer.provide([
       notifier.layer,
-      layerDeviceStorageFrom({
-        loadLocalStorage: (key) => device.get(key) ?? null,
-        saveLocalStorage: (key, value) => {
-          if (value) device.set(key, value);
-          else device.delete(key);
-        },
-        keys: () => [...device.keys()],
-      }),
+      layerDeviceStorageFrom(device),
       storeLayer,
       Layer.succeed(
         AttachmentSpace,
@@ -1092,29 +1092,38 @@ it.effect(
 );
 
 it.effect(
-  "tells the user that the attachment could not open when ZotLit Cloud fails or the Reader shows no view",
+  "tells the user that the attachment could not open when ZotLit Cloud fails",
   () =>
     Effect.gen(function* () {
       const failed = yield* openWith(ANNOTATION, {
         locate: () =>
           Effect.fail(AccountApiFailed.make({ category: "malformed" })),
       });
-      const notShown = yield* openWith(ANNOTATION, { shows: false });
       const invalid = yield* openWith({
         kind: "attachment",
         attachmentKey: "not a key",
       });
 
       expect(
-        [failed, notShown, invalid].map(({ titles, outcome }) => [
-          titles,
-          outcome,
-        ]),
+        [failed, invalid].map(({ titles, outcome }) => [titles, outcome]),
       ).toEqual([
-        [[m.notice_attachment_open_failed()], { kind: "failed" }],
         [[m.notice_attachment_open_failed()], { kind: "failed" }],
         [[], { kind: "unknown" }],
       ]);
+    }),
+);
+
+it.effect(
+  "shows no notice when the Reader shows no view, as when the user closes its tab while it loads",
+  () =>
+    Effect.gen(function* () {
+      const notShown = yield* openWith(ANNOTATION, { shows: false });
+
+      expect({
+        outcome: notShown.outcome,
+        titles: notShown.titles,
+        evictions: notShown.evictions,
+      }).toEqual({ outcome: { kind: "failed" }, titles: [], evictions: 0 });
     }),
 );
 
@@ -1544,6 +1553,10 @@ it("names the attachments that a source view of ZotLit shows in any tab", () => 
       }),
       leaf({ file: "Notes/Lovelace.md" }),
       leaf({ source: { owner: "zotlit-attachment", key: "not a key" } }),
+      leaf({ source: { owner: "zotlit-attachment", key: 2345 } }),
+      leaf({ source: { key: "IJKL2345" } }),
+      leaf({ source: "MNPQ2345" }),
+      leaf("ABCD2345"),
       leaf(undefined),
       leaf({
         source: { owner: "zotlit-attachment", key: "EFGH2345", name: "C.pdf" },
@@ -1649,7 +1662,7 @@ it.effect(
       const asked: string[] = [];
       const stand: Stand = {
         sources: [otherSource(asked)],
-        device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
         reads: [[0, 4]],
       };
       const tap = yield* openWith(ANNOTATION, stand);
@@ -1675,9 +1688,7 @@ it.effect(
   "opens from Zotero storage when the stored choice is a source this build cannot offer, says so once, and keeps the choice",
   () =>
     Effect.gen(function* () {
-      const device = new Map<string, unknown>([
-        [FILE_SYNC_SOURCE_KEY, "zotlit-cloud"],
-      ]);
+      const device = cloudChosen();
       const { outcomes, titles, locates } = yield* openWith(ANNOTATION, {
         device,
         cloud: false,
@@ -1688,7 +1699,7 @@ it.effect(
         outcomes,
         titles,
         locates,
-        stored: device.get(FILE_SYNC_SOURCE_KEY),
+        stored: device.loadLocalStorage(FILE_SYNC_SOURCE_KEY),
       }).toEqual({
         outcomes: [{ kind: "reader" }, { kind: "reader" }],
         titles: [
@@ -1741,7 +1752,7 @@ const fromStorage = (
   counts: { locates: number; downloads: number },
   stand: Stand = {},
 ): Stand => ({
-  device: new Map([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+  device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
   ...stand,
   sources: [storageSource(counts)],
 });
@@ -1903,17 +1914,15 @@ const md5Hex = (bytes: Uint8Array) =>
 const DAV_SECRET = "zotlit-webdav-password";
 const DAV_SECRETS = new Map([[DAV_SECRET, "s3cret pass"]]);
 
+const WEBDAV_CHOSEN = [
+  [FILE_SYNC_SOURCE_KEY, "webdav"],
+  [WEBDAV_KEYS.address, "https://dav.example.org/dav"],
+  [WEBDAV_KEYS.user, "reader"],
+  [WEBDAV_KEYS.password, DAV_SECRET],
+] as const;
+
 const webDavChosen = (without: readonly string[] = []) =>
-  new Map<string, unknown>(
-    (
-      [
-        [FILE_SYNC_SOURCE_KEY, "webdav"],
-        [WEBDAV_KEYS.address, "https://dav.example.org/dav"],
-        [WEBDAV_KEYS.user, "reader"],
-        [WEBDAV_KEYS.password, DAV_SECRET],
-      ] as const
-    ).filter(([key]) => !without.includes(key)),
-  );
+  deviceWith(WEBDAV_CHOSEN.filter(([key]) => !without.includes(key)));
 
 const davHolding = (
   options: Parameters<typeof davStand>[0] = {},
@@ -1994,8 +2003,8 @@ it.effect(
         ]);
       }
       const notAddress = yield* openWith(ANNOTATION, {
-        device: new Map([
-          ...webDavChosen(),
+        device: deviceWith([
+          ...WEBDAV_CHOSEN,
           [WEBDAV_KEYS.address, "dav.example.org/dav"],
         ]),
         secrets: DAV_SECRETS,
@@ -2068,7 +2077,7 @@ it.effect(
           ),
       };
       const { outcome, titles, opened } = yield* openWith(ANNOTATION, {
-        device: new Map([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
         store: full,
         replicaFile: { md5, size: big.byteLength },
         sources: [
