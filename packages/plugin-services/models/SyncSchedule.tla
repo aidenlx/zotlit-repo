@@ -55,7 +55,7 @@ VARIABLES
   recovery, recoveryLeft,              \* the recovery fiber: idle | wait | fired, Ticks left
   failuresMoved,                       \* failures changed after the recovery fiber read them
   forkedArmed, forkedDue,              \* RecoveryPerFailure: recoveries forked at this moment, and due to fire
-  loop,                                \* first | wait | run: the loop of runSyncSchedule
+  loop,                                \* first | firstRun | wait | run: the first run and the loop of runSyncSchedule
   sync,                                \* none | running: the one sync of makeSyncRuns
   streamState, streamFailed,           \* down | up | off | refused, and a close in this session
   causes, timerBeforeQuietHour,        \* why due is set: a 60-minute timer fired before 60 minutes with no subscription
@@ -111,7 +111,7 @@ OwnSyncStarts(cause) ==
 
 LoopRunsFirst ==                    \* yield* run, at plugin start
   /\ loop = "first"
-  /\ loop' = "run"
+  /\ loop' = "firstRun"
   /\ OwnSyncStarts({"start"})
   /\ UNCHANGED <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars,
                  streamState, streamFailed, causes, timerBeforeQuietHour, recoveryTooSoon, ghostVars,
@@ -212,14 +212,14 @@ SyncEnds(ok) ==
             /\ forkedArmed' = 0 /\ forkedDue' = 0
             /\ failuresMoved' = (recovery # "idle" /\ (failuresMoved \/ failures # 0))
             /\ UNCHANGED <<recovery, recoveryLeft>>
-       ELSE IF loop = "run"
+       ELSE IF loop \in {"firstRun", "run"}
          THEN /\ failures' = Bump(failures)
               /\ PromiseCountsFailure
               /\ forkedArmed' = IF RecoveryPerFailure THEN Min(forkedArmed + 1, 3) ELSE 0
               /\ failuresMoved' = (recovery # "idle")
               /\ UNCHANGED <<recovery, recoveryLeft, forkedDue>>
          ELSE UNCHANGED <<failures, ghostVars, recoveryVars>>  \* a failed sync of the user only
-  /\ loop' = IF loop = "run" THEN "wait" ELSE loop
+  /\ loop' = IF loop \in {"firstRun", "run"} THEN "wait" ELSE loop
   /\ due' = IF loop = "run" /\ DueClearedAfterRun THEN FALSE ELSE due
   /\ streamState' = IF ok /\ streamState = "refused" THEN "off" ELSE streamState   \* goodSyncs passed the count that the 4403 saw
   /\ UNCHANGED <<active, subscribed, noStreamWaits, noStreamLeft, streamFailed, causes,
@@ -355,7 +355,7 @@ TypeOK ==
   /\ recoveryLeft \in 0..LongestRecoveryTicks /\ owedAge \in 0..LongestRecoveryTicks
   /\ forkedArmed \in 0..3 /\ forkedDue \in 0..3
   /\ recovery \in {"idle", "wait", "fired"}
-  /\ loop \in {"first", "wait", "run"}
+  /\ loop \in {"first", "firstRun", "wait", "run"}
   /\ sync \in {"none", "running"}
   /\ streamState \in {"down", "up", "off", "refused"}
   /\ causes \subseteq {"stream", "timer"}

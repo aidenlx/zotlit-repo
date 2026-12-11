@@ -31,8 +31,8 @@ A change touches the covered code when it edits a listed function, constant or f
 ## Run
 
 ```sh
-mise run models                                    # every config of the repository, about 30 s with tlx
-mise run models -- SyncSchedule LibraryStream      # these two models, about 20 s with tlx
+mise run models                                    # every config of the repository, about 25 s with tlx
+mise run models -- SyncSchedule LibraryStream      # these two models, about 10 s with tlx
 mise run models -- SyncSchedule --keep .scratch/models   # keep each run folder
 ```
 
