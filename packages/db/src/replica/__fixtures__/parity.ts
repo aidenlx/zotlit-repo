@@ -168,6 +168,20 @@ export const DESKTOP_PREPARATION: Readonly<Record<string, PreparationStep>> = {
       }
     },
   },
+  syncedFiles: {
+    reason:
+      "itemAttachments.storageHash and storageModTime on stored files of both libraries (a trashed one included): a database that synced their files has the md5 and mtime that the Web API sends, and the scenario has none",
+    apply: (run) => {
+      for (const [key, libraryID, md5, mtime] of SYNCED_FILES)
+        run(
+          "update itemAttachments set storageHash = ?, storageModTime = ? where itemID = (select itemID from items where key = ? and libraryID = ?)",
+          md5,
+          mtime,
+          key,
+          libraryID,
+        );
+    },
+  },
   relations: {
     reason:
       "itemRelations added (dc:relation, owl:sameAs): the scenario has none, and the relation reader needs data",
@@ -198,6 +212,14 @@ export const DESKTOP_PREPARATION: Readonly<Record<string, PreparationStep>> = {
   },
 };
 
+export const SYNCED_FILES = [
+  ["PDF2LIVE", 1, "0123456789abcdef0123456789abcdef", 1700000000000],
+  ["WEB2LIVE", 1, "1123456789abcdef0123456789abcdef", 1700000001000],
+  ["PDF2SOLO", 1, "2123456789abcdef0123456789abcdef", 1700000002000],
+  ["PDF2TRSH", 1, "3123456789abcdef0123456789abcdef", 1700000003000],
+  ["PDF2GRUP", 2, "4123456789abcdef0123456789abcdef", 1700000004000],
+] as const;
+
 export const CITATION_KEYS = [
   ["ART2FULL", 1, "lovelace2020"],
   ["BK2MNTH2", 1, "2020"],
@@ -227,8 +249,6 @@ export const PARITY_LEAVES_OUT = {
     "the client numbers a new member after the last of its collection; the scenario numbers them by item",
   "itemAttachments.syncState":
     "the state of a local file, which the replica does not have",
-  "itemAttachments.storageModTime": "the state of a local file",
-  "itemAttachments.storageHash": "the state of a local file",
   "tags.nameNormalized": "search columns of the client; no reader reads them",
   "creators.firstNameNormalized":
     "search columns of the client; no reader reads them",
@@ -251,8 +271,6 @@ export const PARITY_LEAVES_OUT_SENTINELS: Readonly<Record<string, string | numbe
   "collections.clientDateModified": "1999-01-02 03:04:05",
   "collectionItems.orderIndex": 97,
   "itemAttachments.syncState": 3,
-  "itemAttachments.storageModTime": 123456789,
-  "itemAttachments.storageHash": "0123456789abcdef0123456789abcdef",
   "tags.nameNormalized": "sentinel",
   "creators.firstNameNormalized": "sentinel",
   "creators.lastNameNormalized": "sentinel",
