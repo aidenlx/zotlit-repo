@@ -910,6 +910,14 @@ it("tells the limit of the case in the notice of a file too large to keep, and a
   });
 });
 
+it("adds the redirect case to the stop of a WebDAV server that refused the user name and password", () => {
+  const notice = stopNotice("webdav-refused", {
+    signIn: () => {},
+    open: () => {},
+  });
+  expect(notice.lines).toEqual([m.notice_open_mobile_webdav_refused_address()]);
+});
+
 it("titles the notice of each stop with its own message", () => {
   const actions = { signIn: () => {}, open: () => {} };
   const reasons: KeepStop[] = [

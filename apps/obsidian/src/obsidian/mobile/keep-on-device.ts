@@ -168,7 +168,10 @@ export function stopNotice(
     case "webdav-setup":
       return { title: m.keep_stop_webdav_setup() };
     case "webdav-refused":
-      return { title: m.keep_stop_webdav_refused() };
+      return {
+        title: m.keep_stop_webdav_refused(),
+        lines: [m.notice_open_mobile_webdav_refused_address()],
+      };
     case "webdav-digest":
       return { title: m.keep_stop_webdav_digest() };
     case "webdav-offline":

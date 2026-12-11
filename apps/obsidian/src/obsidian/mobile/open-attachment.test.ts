@@ -273,6 +273,14 @@ it("names ZotLit Cloud in the notice of a file over the limit only on a build th
   ).toEqual([]);
 });
 
+it("adds the redirect case to the notice of a WebDAV server that refused the user name and password", () => {
+  const notice = refusalNotice(
+    { kind: "webdav-refused" },
+    { web: WEB, cloud: false, signIn: () => {}, open: () => {} },
+  );
+  expect(notice.lines).toEqual([m.notice_open_mobile_webdav_refused_address()]);
+});
+
 it("offers zotero.org only where the library has a page for the attachment", () => {
   const notice = refusalNotice(
     { kind: "not-in-source", source: "zotlit-cloud" },

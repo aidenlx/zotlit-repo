@@ -1669,6 +1669,7 @@
   "notice_open_mobile_file_changed": "This file changed in Zotero. Try again after the online library syncs.",
   "notice_open_mobile_webdav_setup": "Add the address, user name and password of your WebDAV server in Settings → ZotLit → Zotero to open files from it.",
   "notice_open_mobile_webdav_refused": "Your WebDAV server refused the user name and password. Check them in Settings → ZotLit → Zotero; they are the ones that Zotero uses.",
+  "notice_open_mobile_webdav_refused_address": "Also check that the address is the final one, with https:// if your server uses it, because the phone does not send the password on to an address that the server forwards it to.",
   "notice_open_mobile_webdav_digest": "Your WebDAV server asks for Digest sign-in, which ZotLit does not support. Set the server to accept Basic sign-in over https.",
   "notice_open_mobile_webdav_offline": "Could not reach your WebDAV server. Check the address, the internet connection, and that this device trusts the server's certificate.",
   "notice_open_mobile_not_on_webdav": "This file is not on your WebDAV server yet. Sync Zotero on the computer that has the file, then try again.",

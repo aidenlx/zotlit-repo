@@ -263,7 +263,10 @@ export function refusalNotice(
     case "webdav-setup":
       return { title: m.notice_open_mobile_webdav_setup() };
     case "webdav-refused":
-      return { title: m.notice_open_mobile_webdav_refused() };
+      return {
+        title: m.notice_open_mobile_webdav_refused(),
+        lines: [m.notice_open_mobile_webdav_refused_address()],
+      };
     case "webdav-digest":
       return { title: m.notice_open_mobile_webdav_digest() };
     case "no-range":
