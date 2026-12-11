@@ -6,6 +6,7 @@ import { PDFDataRangeTransport } from "@zotlit/pdfjs/lib";
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { testFetchData } from "#test/data.ts";
 import { bookPdf } from "#test/pdf.ts";
+import { observeFor } from "#test/reader.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
 
@@ -82,10 +83,6 @@ async function touch(document: HeadlessDocument, pageIndex: number) {
   await page.getTextContent();
 }
 
-function wait(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
 async function outcome(load: Promise<HeadlessDocument>): Promise<string> {
   return load.then(
     async (document) => {
@@ -146,7 +143,10 @@ export async function run(): Promise<RangedReport> {
   await using document = await engine.load(stub);
   await touch(document, 0);
   const firstPage = traffic(stub);
-  await wait(300);
+  await observeFor(
+    300,
+    "pdf.js asks for no byte range while the document is idle",
+  );
   const idle = since(traffic(stub), firstPage);
   await touch(document, document.proxy.numPages - 1);
   const lastPage = traffic(stub);

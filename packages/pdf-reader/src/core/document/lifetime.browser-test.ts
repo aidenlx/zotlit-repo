@@ -14,6 +14,7 @@ import {
   installStyles,
   mountFixture,
   nextEvent,
+  observeFor,
   onRender,
   pause,
   testEngine,
@@ -99,6 +100,18 @@ async function until(label: string, check: () => boolean): Promise<void> {
     if (performance.now() > deadline) throw new Error(`${label} timed out`);
     await frame();
   }
+}
+
+function resized(element: HTMLElement): Promise<void> {
+  const width = element.clientWidth;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const observer = new ResizeObserver(() => {
+    if (element.clientWidth === width) return;
+    observer.disconnect();
+    resolve();
+  });
+  observer.observe(element);
+  return promise;
 }
 
 function contextMenu(reader: PdfReader): void {
@@ -353,7 +366,10 @@ async function outlineAfterReload(
     );
   });
   const items = await within("the outline probe", probed);
-  await pause(300);
+  await observeFor(
+    300,
+    "the outline load that the reload stopped shows no row",
+  );
   return {
     items,
     rows: reader.root.querySelectorAll("[data-zpr-part='outline-item']").length,
@@ -368,9 +384,11 @@ async function thumbnailStopped(
   using mounted = mountFixture(engine, { source });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
+  const fitted = resized(reader.container);
   reader.set({ sidebar: { open: true, panel: "outline" } });
   await within("settled", reader.settled());
-  await pause(200);
+  await within("the fit to the open sidebar", fitted);
+  await within("settled after the fit", reader.settled());
   const page = (await reader.document.get()!.page(0))!;
   const proto = Object.getPrototypeOf(page) as PDFPageProxy;
   const tasks: Promise<string>[] = [];
