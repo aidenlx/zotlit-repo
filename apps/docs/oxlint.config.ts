@@ -86,7 +86,7 @@ export default defineConfig({
               {
                 name: "fetch",
                 message:
-                  "Read data through TanStack Query with Start's integration (https://tanstack.com/start/latest/docs/framework/react/guide/tanstack-query): queryOptions whose queryFn calls a createServerFn. A server function reads an outside API through the shared stale-while-revalidate cache.",
+                  "Read data through TanStack Query with Start's integration (https://tanstack.com/start/latest/docs/framework/react/guide/tanstack-query): queryOptions whose queryFn calls a createServerFn. A server function reads an outside API through cached() in src/lib/swr-cache.ts, the shared stale-while-revalidate cache.",
               },
             ],
           },
@@ -94,7 +94,7 @@ export default defineConfig({
       },
     },
     {
-      // The shared stale-while-revalidate cache is the one caller of outside APIs (AGENTS.md, Outside APIs).
+      // The shared stale-while-revalidate cache is the one caller of outside APIs.
       files: ["src/lib/swr-cache.ts"],
       rules: { "no-restricted-globals": ["error", dateGlobals] },
     },
