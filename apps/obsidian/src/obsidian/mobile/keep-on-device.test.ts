@@ -49,6 +49,7 @@ const ITEM = "PRNT2345";
 const FIRST = "ATTA2345";
 const LATER = "ATTB2345";
 const THIRD = "ATTC2345";
+const NEW_FIRST = "ATTN2345";
 const ITEM_ID = 7;
 
 const bytesOf = (size: number, seed: number) =>
@@ -66,6 +67,11 @@ const FILES: Record<string, { bytes: Uint8Array; md5: Md5 }> = {
   [THIRD]: {
     bytes: bytesOf(56, 11),
     md5: Schema.decodeSync(Md5)("d".repeat(32)),
+  },
+  /** FIRST as ZotLit Cloud holds it after it changed: another R2 object. */
+  [NEW_FIRST]: {
+    bytes: bytesOf(48, 13),
+    md5: Schema.decodeSync(Md5)("e".repeat(32)),
   },
 };
 
@@ -103,6 +109,9 @@ function serveR2() {
     inFlight: 0,
     most: 0,
     holdFrom: Number.POSITIVE_INFINITY,
+    /** Requests from this index on of an object in `removed` answer 403. */
+    removedFrom: Number.POSITIVE_INFINITY,
+    removed: new Set<string>(),
     offline: false,
     release: () => {},
   };
@@ -121,6 +130,8 @@ function serveR2() {
       try {
         if (index >= r2.holdFrom) await gate;
         if (r2.offline) throw new TypeError("Failed to fetch");
+        if (index >= r2.removedFrom && r2.removed.has(key))
+          return new Response(null, { status: 403 });
         const bytes = FILES[key]!.bytes;
         const [start = 0, end = 0] = range.slice(6).split("-").map(Number);
         return new Response(bytes.slice(start, end + 1), {
@@ -594,6 +605,73 @@ it.effect(
       }).toEqual({
         md5: Option.some(FILES[FIRST]!.md5),
         whole: true,
+        old: false,
+      });
+    }),
+);
+
+it.effect(
+  "drops the old bytes when the file changes in ZotLit Cloud during a download, and downloads the new file at the next fill",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2();
+      r2.removed.add(FIRST);
+      r2.removedFrom = 2;
+      const t = yield* keepWith({
+        locate: (key) =>
+          Effect.sync(() =>
+            r2.asked.length === 0 ? located(key) : located(NEW_FIRST),
+          ),
+      });
+      const keep = someKeep(t.keep);
+      const old = { md5: FILES[FIRST]!.md5, size: 40 };
+      const oldHeld = Effect.map(t.store.read(old, 0, 8), (bytes) =>
+        Option.isSome(bytes),
+      );
+
+      yield* keep.keep(ITEM);
+      yield* settled(keep);
+      const stopped = {
+        status: keep.status(ITEM),
+        notice: titles(t.notifier).at(-1),
+        found: yield* Effect.map(t.store.find(FIRST), (found) =>
+          Option.isSome(found),
+        ),
+        old: yield* oldHeld,
+        objects: [...new Set(r2.asked.map((asked) => asked.split(" ")[0]))],
+      };
+      const asked = r2.asked.length;
+      yield* PubSub.publish(t.events, { _tag: "changed" });
+      yield* until(() => stateOf(keep) === "done");
+      const found = yield* t.store.find(FIRST);
+      const bytes = Option.isSome(found)
+        ? yield* t.store.read(found.value.file, 0, found.value.file.size)
+        : Option.none();
+
+      expect({
+        stopped,
+        after: keep.status(ITEM),
+        md5: Option.map(found, ({ file }) => file.md5),
+        bytes: Option.getOrNull(bytes),
+        objects: [
+          ...new Set(r2.asked.slice(asked).map((a) => a.split(" ")[0])),
+        ],
+        old: yield* oldHeld,
+      }).toEqual({
+        stopped: {
+          status: {
+            kept: true,
+            download: { state: "failed", reason: "failed" },
+          },
+          notice: m.keep_stop_failed(),
+          found: false,
+          old: false,
+          objects: [FIRST],
+        },
+        after: { kept: true, download: { state: "done", files: 1 } },
+        md5: Option.some(FILES[NEW_FIRST]!.md5),
+        bytes: FILES[NEW_FIRST]!.bytes,
+        objects: [NEW_FIRST],
         old: false,
       });
     }),
