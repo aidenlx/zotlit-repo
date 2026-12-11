@@ -29,7 +29,7 @@ const values = await yargs(hideBin(process.argv))
   .epilogue(
     [
       "SQLite loads the library path without its suffix, so it reports the error of the real file.",
-      "The check compares the tokens, highlights, matches and distances of the smoke strings, checks a title with bytes that are not UTF-8, and finds each 1 to 4 character part of each CJK title of fixtures/cjk-titles.json with a phrase query.",
+      "The check compares the tokens, index entries, highlights, matches and distances of the smoke strings and the creator names, years and folded citation keys of the record strings, checks a title with bytes that are not UTF-8, and finds each 1 to 4 character part of each CJK title of fixtures/cjk-titles.json with a phrase query.",
       "After an intended rule change, --update writes the new expected results: format them with pnpm format:fix and review the diff.",
     ].join("\n"),
   )

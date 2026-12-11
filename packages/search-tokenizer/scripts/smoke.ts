@@ -9,17 +9,25 @@ export type Sql = {
   ): readonly Record<string, unknown>[];
 };
 
-type Outcome = {
-  tokens: unknown[];
-  vocabulary: unknown[];
-  queries: unknown[];
-  distances: unknown[];
-};
+export const INDEX_PARTS = [
+  "vocabulary",
+  "instances",
+  "names",
+  "years",
+  "folds",
+] as const;
+
+const PARTS = ["tokens", ...INDEX_PARTS, "queries", "distances"] as const;
+
+type Outcome = Record<(typeof PARTS)[number], unknown[]>;
 
 type Smoke = {
   documents: string[];
   queries: string[];
   distances: [string, string][];
+  names: [string, string, number, string][];
+  years: string[];
+  folds: string[];
   expected: Outcome | null;
 };
 
@@ -27,7 +35,11 @@ const fixtures = resolve(import.meta.dirname, "../fixtures");
 const smokePath = resolve(fixtures, "smoke.json");
 const LETTERS = /^[\p{L}\p{M}]+$/u;
 
-function value(sql: Sql, query: string, params: readonly string[]): unknown {
+function value(
+  sql: Sql,
+  query: string,
+  params: readonly (string | number)[],
+): unknown {
   return Object.values(sql.rows(query, params)[0] ?? {})[0];
 }
 
@@ -69,12 +81,21 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
     ]),
   );
   sql.exec("CREATE VIRTUAL TABLE smoke_vocabulary USING fts5vocab(smoke, row)");
+  sql.exec(
+    "CREATE VIRTUAL TABLE smoke_instances USING fts5vocab(smoke, instance)",
+  );
   const tokens = smoke.documents.map((document) =>
     parsed(value(sql, "SELECT zot_tokens(?)", [document])),
   );
   const vocabulary = sql
     .rows("SELECT term, doc, cnt FROM smoke_vocabulary ORDER BY term", [])
     .map(({ term, doc, cnt }) => [term, doc, cnt]);
+  const instances = sql
+    .rows(
+      'SELECT term, doc, "offset" FROM smoke_instances ORDER BY doc, "offset", term',
+      [],
+    )
+    .map(({ term, doc, offset }) => [term, doc, offset]);
   const queries = smoke.queries.map((query) => {
     const words = query.replaceAll('"', "").replace(/\*$/u, "");
     try {
@@ -103,7 +124,28 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
     b,
     value(sql, "SELECT zot_distance(?, ?)", [a, b]),
   ]);
-  return { tokens, vocabulary, queries, distances };
+  const names = smoke.names.map((fields) => [
+    ...fields,
+    value(sql, "SELECT zot_name(?, ?, ?, ?)", fields),
+  ]);
+  const years = smoke.years.map((date) => [
+    date,
+    value(sql, "SELECT zot_year(?)", [date]),
+  ]);
+  const folds = smoke.folds.map((key) => [
+    key,
+    value(sql, "SELECT zot_fold(?)", [key]),
+  ]);
+  return {
+    tokens,
+    vocabulary,
+    instances,
+    names,
+    years,
+    folds,
+    queries,
+    distances,
+  };
 }
 
 function cjkMisses(sql: Sql): string[] {
@@ -248,12 +290,7 @@ export function checkTokenizer(sql: Sql, update: boolean): string[] {
   const { expected } = smoke;
   if (expected === null)
     return [...failures, "fixtures/smoke.json has no expected results"];
-  for (const part of [
-    "tokens",
-    "vocabulary",
-    "queries",
-    "distances",
-  ] as const) {
+  for (const part of PARTS) {
     const want = expected[part];
     const got = actual[part];
     for (let index = 0; index < Math.max(want.length, got.length); index++) {
