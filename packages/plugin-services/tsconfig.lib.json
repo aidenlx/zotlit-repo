@@ -19,6 +19,7 @@
           "effect/PlatformError",
           "effect/reactivity",
           "effect/rpc",
+          "effect/socket",
           "effect/testing",
           "effect/workers"
         ]

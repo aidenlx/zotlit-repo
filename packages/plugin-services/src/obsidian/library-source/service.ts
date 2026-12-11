@@ -18,6 +18,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import type { RpcClient, RpcClientError } from "effect/rpc";
+import { Socket } from "effect/socket";
 import type { SecretStorage } from "obsidian";
 
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
@@ -39,8 +40,10 @@ import type {
 import { ZoteroReadsWeb } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 import { ZOTERO_SCHEMA_VERSION } from "@zotlit/zotero-types/vocabulary";
 
+import { userActivity } from "./activity.ts";
 import { makeConsent } from "./consent.ts";
 import { effectiveZoteroLanguage } from "./language.ts";
+import { libraryStream } from "./library-stream.ts";
 import { makeReadsFacade, unavailable } from "./reads-facade.ts";
 import { runSyncSchedule } from "./schedule.ts";
 import type { LibrarySourceView, OnlineLibraryStatus } from "./status.ts";
@@ -103,6 +106,8 @@ export interface LibrarySourcePorts {
   readonly onReadRefused?: (error: ReadTooLarge) => Effect.Effect<void>;
   readonly systemLanguage: Effect.Effect<string | null>;
   readonly focused: Stream.Stream<boolean>;
+  readonly input: Stream.Stream<void>;
+  readonly webSocket?: Socket.WebSocketConstructor["Service"];
   readonly secrets: Pick<SecretStorage, "getSecret">;
   readonly webApiUrlOverride?: Effect.Effect<unknown>;
   readonly serverSchemaVersion?: (
@@ -287,6 +292,17 @@ const makeLibrarySource = (
             (made) => ({ facade: made, reads: made.client }),
           );
     let serverSchemaVersion: number | null = null;
+    const streamKey =
+      yield* SubscriptionRef.make<Redacted.Redacted<string> | null>(null);
+    const goodSyncs = yield* SubscriptionRef.make(0);
+    const followStream = Effect.suspend(() =>
+      SubscriptionRef.set(
+        streamKey,
+        running?.config.baseUrl === WEB_API_ORIGIN
+          ? running.config.apiKey
+          : null,
+      ),
+    );
 
     interface Operation {
       readonly run: Effect.Effect<unknown, DbUnavailable>;
@@ -420,7 +436,10 @@ const makeLibrarySource = (
       running = null;
       if (before) runs.detach(before.client);
       return before
-        ? Effect.andThen(Scope.close(before.scope, Exit.void), showView)
+        ? Effect.andThen(
+            Scope.close(before.scope, Exit.void),
+            Effect.andThen(showView, followStream),
+          )
         : Effect.void;
     });
 
@@ -614,15 +633,20 @@ const makeLibrarySource = (
               yield* Effect.forkIn(checkSchema(now), now.scope, {
                 startImmediately: true,
               });
-              const sync = yield* refreshOnce(now, key);
-              if (sync.unconsentedUserID !== null) {
-                yield* enqueue(
-                  grantFirst(now, key, sync.unconsentedUserID),
-                  now,
-                );
-                yield* refreshOnce(now, key);
-              }
+              const first = yield* refreshOnce(now, key);
+              const sync =
+                first.unconsentedUserID === null
+                  ? first
+                  : yield* Effect.andThen(
+                      enqueue(
+                        grantFirst(now, key, first.unconsentedUserID),
+                        now,
+                      ),
+                      refreshOnce(now, key),
+                    );
               yield* verified(now);
+              if (sync.problem === null)
+                yield* SubscriptionRef.update(goodSyncs, (count) => count + 1);
             }).pipe(Effect.ensuring(Effect.sync(activity.ended)));
           }),
         });
@@ -724,6 +748,7 @@ const makeLibrarySource = (
           checked: null,
         };
         yield* status.set({ kind: "starting" });
+        yield* followStream;
         yield* reads
           .attach(
             { ...client, Changes: started.client.Changes },
@@ -797,6 +822,7 @@ const makeLibrarySource = (
       now.account = null;
       now.checked = null;
       runs.supersede(now.client);
+      yield* followStream;
       yield* showAccount;
       yield* now.client.Configure(next).pipe(Effect.ignore);
       yield* Effect.logInfo("The Zotero API key changed");
@@ -872,9 +898,9 @@ const makeLibrarySource = (
       );
 
     if (facade) {
-      const focused = yield* SubscriptionRef.make(false);
-      yield* Stream.runForEach(ports.focused, (on) =>
-        SubscriptionRef.set(focused, on),
+      const active = yield* SubscriptionRef.make(false);
+      yield* Stream.runForEach(userActivity(ports.focused, ports.input), (on) =>
+        SubscriptionRef.set(active, on),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* Stream.mergeAll(
         [Stream.as(Stream.drop(settings.changes, 1), undefined), pack.changes],
@@ -890,8 +916,29 @@ const makeLibrarySource = (
         ),
         Effect.forkScoped({ startImmediately: true }),
       );
+      const changes = ports.webSocket
+        ? libraryStream({
+            key: SubscriptionRef.changes(streamKey),
+            active: SubscriptionRef.changes(active),
+            synced: SubscriptionRef.changes(goodSyncs),
+            committed: Effect.suspend(() =>
+              running
+                ? Effect.map(
+                    running.client.SyncStatus(),
+                    ({ libraries }) => libraries,
+                  )
+                : Effect.succeed([]),
+            ).pipe(Effect.orElseSucceed(() => [])),
+          }).pipe(
+            Stream.provideService(Socket.WebSocketConstructor, ports.webSocket),
+          )
+        : Stream.empty;
       yield* Effect.forkScoped(
-        runSyncSchedule(syncStep(true), SubscriptionRef.changes(focused)),
+        runSyncSchedule(syncStep(true), {
+          active: SubscriptionRef.changes(active),
+          stream: changes,
+          synced: SubscriptionRef.changes(goodSyncs),
+        }),
         { startImmediately: true },
       );
     }

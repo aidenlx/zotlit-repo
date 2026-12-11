@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./fixtures/web-api-public-group.json": "./fixtures/web-api-public-group.json",
+    "./memory-socket": "./src/__fixtures__.ts",
     "./fixtures/web-api-sandbox-user.json": "./fixtures/web-api-sandbox-user.json",
     "./package.json": "./package.json"
   },

@@ -4,7 +4,7 @@ Plugin and Workers are one build, so their protocol has no version.
 
 ## The Web API source
 
-The renderer (`LibrarySource` of `@zotlit/plugin-services`) drives the refreshes and the account consent; the Worker has no timer.
+The renderer (`LibrarySource` of `@zotlit/plugin-services`) drives the refreshes and the account consent; the Worker has no timer and no socket. The renderer holds the WebSocket to the Zotero stream (`library-source/library-stream.ts`), and `library-source/schedule.ts` starts a refresh when the stream reports a change and the user is active.
 
 - **State.** The availability is one state machine, `worker/web-api-machine.ts`: `transition` is the only code that changes it, and `SyncStatus`, the read state and the change events are its projections.
 - `QueryAnswer` keeps a plain borrow. No test holds it.
