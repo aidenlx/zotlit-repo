@@ -4,7 +4,11 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 import { testDefaults } from "@zotlit/config/vitest";
-import { obsidianMock, obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
+import {
+  obsidianMock,
+  obsidianSetupFile,
+  reactDependents,
+} from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { READER_MESSAGES_DIRECTORY } from "@zotlit/reader-messages/language-pack-options";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
@@ -39,6 +43,11 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     environment: "node",
     clearMocks: true,
+    server: {
+      deps: {
+        inline: reactDependents(import.meta.dirname),
+      },
+    },
     setupFiles: [obsidianSetupFile],
     globalSetup: [
       ...testDefaults.globalSetup,

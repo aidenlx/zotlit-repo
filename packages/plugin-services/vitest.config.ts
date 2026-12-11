@@ -7,6 +7,7 @@ import {
   obsidianMock,
   obsidianSetupFile,
   packageSource,
+  reactDependents,
 } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
@@ -33,6 +34,11 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     environment: "node",
     clearMocks: true,
+    server: {
+      deps: {
+        inline: reactDependents(import.meta.dirname),
+      },
+    },
     setupFiles: [obsidianSetupFile],
     globalSetup: [
       ...testDefaults.globalSetup,
