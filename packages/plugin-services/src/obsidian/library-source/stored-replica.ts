@@ -106,13 +106,19 @@ export async function deleteVaultPool(
   } catch (cause) {
     if (!absent(cause)) throw cause;
   }
-  try {
-    await folder.removeEntry(name, { recursive: false });
-  } catch (cause) {
-    if (!domError(cause, "NotFoundError", "InvalidModificationError"))
-      throw cause;
+  if (await isEmpty(pool)) {
+    try {
+      await folder.removeEntry(name, { recursive: false });
+    } catch (cause) {
+      if (!absent(cause)) throw cause;
+    }
   }
   return "removed";
+}
+
+async function isEmpty(folder: OriginDirectory): Promise<boolean> {
+  for await (const _ of folder.values()) return false;
+  return true;
 }
 
 export const removeOriginDirectory = Effect.fn(
