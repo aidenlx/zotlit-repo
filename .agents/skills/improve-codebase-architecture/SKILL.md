@@ -10,7 +10,7 @@ Surface architectural friction and propose **deepening opportunities**: refactor
 
 This command is _informed_ by the project's domain model and built on a shared design vocabulary:
 
-- Call the Skill tool with "codebase-design" for the architecture vocabulary (**module**, **interface**, **depth**, **seam**, **adapter**, **leverage**, **locality**) and its principles (the deletion test, "the interface is the test surface", "one adapter = hypothetical seam, two = real"). Use these terms exactly in every suggestion, and don't drift into "component," "service," "API," or "boundary."
+- Use this architecture vocabulary exactly in every suggestion. A **module** is anything with an **interface** and an implementation, from a function to a package. The interface is everything a caller must know: the types, invariants, ordering, error modes and configuration. **Depth** is the behavior that a caller or a test reaches per unit of interface. A module is **deep** when a small interface hides much behavior, and **shallow** when the interface is nearly as complex as the implementation. A **seam** is the place where an interface lives, and an **adapter** is a concrete thing that fills it. Depth gives callers **leverage**, and it gives maintainers **locality**, so change, bugs and verification stay in one place. Apply three principles. The deletion test asks whether deleting a module concentrates complexity or only moves it. The interface is the test surface. One adapter makes a hypothetical seam, and two adapters make a real one. Use these terms in place of "component," "service," "API," or "boundary."
 - The domain language in the glossaries that `GLOSSARY-MAP.md` lists gives names to good seams; ADRs in `docs/adr/` record decisions this command should not re-litigate.
 
 ## Process
@@ -51,7 +51,7 @@ For each candidate, render a card with:
 
 End the report with a **Top recommendation** section: which candidate you'd tackle first and why.
 
-**Use the glossary vocabulary for the domain, and the `/codebase-design` vocabulary for the architecture.** If the glossary defines "Order," talk about "the Order intake module," not "the FooBarHandler," and not "the Order service."
+**Use the glossary vocabulary for the domain, and the architecture vocabulary above for the code.** If the glossary defines "Order," talk about "the Order intake module," not "the FooBarHandler," and not "the Order service."
 
 **ADR conflicts**: if a candidate contradicts an existing ADR, only surface it when the friction is real enough to warrant revisiting the ADR. Mark it clearly in the card (e.g. a warning callout: _"contradicts ADR-0007, but worth reopening because…"_). Don't list every theoretical refactor an ADR forbids.
 
@@ -61,11 +61,11 @@ Do NOT propose interfaces yet. After the file is written, ask the user: "Which o
 
 ### 3. Grilling loop
 
-Once the user picks a candidate, call the Skill tool with "grilling" to walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
+Once the user picks a candidate, follow the [grilling](../grilling/SKILL.md) skill to walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
 
 Side effects happen inline as decisions crystallize; call the Skill tool with "domain-modeling" to keep the domain model current as you go:
 
 - **Naming a deepened module after a concept not in its context's glossary?** Add the term to that glossary (`GLOSSARY-MAP.md` lists them).
 - **Sharpening a fuzzy term during the conversation?** Update that glossary right there.
 - **User rejects the candidate with a load-bearing reason?** Offer an ADR, framed as: _"Want me to record this as an ADR so future architecture reviews don't re-suggest it?"_ Only offer when the reason would actually be needed by a future explorer to avoid re-suggesting the same thing; skip ephemeral reasons ("not worth it right now") and self-evident ones.
-- **Want to explore alternative interfaces for the deepened module?** Call the Skill tool with "codebase-design" and use its design-it-twice parallel sub-agent pattern.
+- **Want to explore alternative interfaces for the deepened module?** Follow pstack's **architect** skill. It sketches two shapes and keeps the one whose callers need to know least.

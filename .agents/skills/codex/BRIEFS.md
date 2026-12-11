@@ -1,6 +1,6 @@
 # Briefs for an external agent
 
-The worker sees its brief, the repository and its own session, and nothing of the lead's conversation. Write the brief to `.scratch/<task>/BRIEF.md` inside the worktree the worker runs in, and launch with the one-sentence prompt `Read <absolute path to BRIEF.md> and carry it out exactly.` Create a `.scratch/<task>/` folder for each task to hold the brief, the log and the report.
+The worker sees its brief, the repository and its own session, and nothing of the lead's conversation. Write the brief to `.scratch/<task>/BRIEF.md` inside the worktree the worker runs in, and launch with a two-line prompt. Its first line is `Read <pstack>/skills/poteto-mode/worker.md before anything else.`, with `<pstack>` the folder of the installed pstack plugin. Its second line is `Read <absolute path to BRIEF.md> and carry it out.` Create a `.scratch/<task>/` folder for each task to hold the brief, the log and the report.
 
 ## Every brief
 

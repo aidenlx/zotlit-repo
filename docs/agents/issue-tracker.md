@@ -22,11 +22,6 @@ gh api --paginate repos/aidenlx/zotlit-repo/issues/<parent>/sub_issues \
 
 To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 means startable).
 
-## Specs and tickets
-
-- Label a spec (PRD) issue `spec`. Label each tracer-bullet implementation issue carved from it `ticket`.
-- A ticket is a sub-issue of its spec and declares blocking edges to the tickets that gate it.
-
 ## Test failures
 
 `test-failure` marks an issue for a failing test or a CI error, from any run. When you file one, add it beside the type label (`bug` or `ticket`). The nightly reports open their issues with it, so `gh issue list --label test-failure` lists the known failures: read that list first, and add your evidence to the open issue of the same failure.
@@ -50,15 +45,3 @@ Create a GitHub issue.
 ## When a skill says "fetch the relevant ticket"
 
 Read it with `gh issue view <number> --json number,title,body,labels,comments`.
-
-## Wayfinding operations
-
-Used by `/wayfinder`. The **map** is one issue with child issues as tickets.
-
-- **Map**: an issue labelled `wayfinder:map` that holds Notes, Decisions-so-far, and Fog.
-- **Child ticket**: a GitHub sub-issue linked to the map. If sub-issues are unavailable, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body.
-- **Ticket type**: apply `wayfinder:<type>`, where type is `research`, `prototype`, `grilling`, or `task`.
-- **Blocking**: use GitHub issue dependencies. If dependencies are unavailable, put `Blocked by: #<number>, #<number>` at the top of the child body.
-- **Frontier**: select the first open child that has no open blocker and no assignee, with the frontier query above.
-- **Claim**: run `gh issue edit <number> --add-assignee @me`.
-- **Resolve**: add the answer as a comment, close the child issue, and add a short result with its link to Decisions-so-far in the map.

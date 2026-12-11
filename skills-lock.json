@@ -1,19 +1,6 @@
 {
   "version": 2,
   "skills": {
-    "be-ambitious": {
-      "source": "robonuggets/be-ambitious",
-      "sourceType": "github",
-      "skillPath": "SKILL.md",
-      "computedHash": ""
-    },
-    "codebase-design": {
-      "source": "mattpocock/skills",
-      "ref": "v1.3.2",
-      "sourceType": "github",
-      "skillPath": "skills/engineering/codebase-design/SKILL.md",
-      "computedHash": ""
-    },
     "domain-modeling": {
       "source": "mattpocock/skills",
       "commit": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
@@ -48,20 +35,6 @@
       "sourceType": "github",
       "skillPath": "skills/productivity/to-questionnaire/SKILL.md",
       "computedHash": "0bcb2b31a45a3d176daa07c16d6532ee7819b802de081090c3fa856702767b13"
-    },
-    "to-spec": {
-      "source": "mattpocock/skills",
-      "ref": "v1.3.2",
-      "sourceType": "github",
-      "skillPath": "skills/engineering/to-spec/SKILL.md",
-      "computedHash": ""
-    },
-    "wayfinder": {
-      "source": "mattpocock/skills",
-      "ref": "v1.3.2",
-      "sourceType": "github",
-      "skillPath": "skills/engineering/wayfinder/SKILL.md",
-      "computedHash": ""
     },
     "writing-for-agents": {
       "source": "mattpocock/skills",

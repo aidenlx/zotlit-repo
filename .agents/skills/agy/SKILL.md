@@ -19,7 +19,8 @@ Write it as [BRIEFS.md](../codex/BRIEFS.md) describes, with the contract of its 
 From the worktree the work belongs to, with `<skill dir>` the folder of this file:
 
 ```bash
-agy -p "Read <absolute path to BRIEF.md> and carry it out exactly." \
+agy -p "Read <pstack>/skills/poteto-mode/worker.md before anything else.
+Read <absolute path to BRIEF.md> and carry it out." \
   --model gemini-4-neon-high --settings <skill dir>/guard.json \
   --output-format stream-json --print-timeout 40m \
   < /dev/null > .scratch/<task>/events.jsonl 2> .scratch/<task>/agy-log.txt
