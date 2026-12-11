@@ -51,6 +51,8 @@ const zoteroDatabase = {
   importNames: ["ZoteroDatabase"],
   message: sqlMessage,
 };
+const wallTime =
+  "Count with ItemQueryStatementObserver and ItemQuerySliceObserver; a bound on wall time depends on the load of the machine.";
 const itemQueryImports = restrictImports(baseImports, {
   add: [staticVocabulary, sqlAccess, zoteroDatabase],
 });
@@ -120,14 +122,64 @@ export default defineConfig({
           {
             ...dateGlobals,
             globals: [
-              ...dateGlobals.globals,
+              "Date",
+              "performance",
+              "process",
+              "setTimeout",
+              "setInterval",
+              "setImmediate",
+            ].map((name) => ({ name, message: wallTime })),
+          },
+        ],
+        "no-restricted-properties": [
+          "error",
+          ...[
+            ["Temporal", "Now"],
+            ["globalThis", "Temporal"],
+            ["self", "Temporal"],
+            ["window", "Temporal"],
+            ["vi", "getRealSystemTime"],
+            ["Effect", "clockWith"],
+            ["Effect", "timed"],
+            ["Effect", "sleep"],
+            ["Effect", "delay"],
+            ["Effect", "timeout"],
+            ["Effect", "timeoutOption"],
+            ["Effect", "timeoutOrElse"],
+          ].map(([object, property]) => ({
+            object,
+            property,
+            message: wallTime,
+          })),
+        ],
+        "no-restricted-imports": [
+          "error",
+          restrictImports(testImports, {
+            add: [
               {
-                name: "performance",
-                message:
-                  "Count with ItemQueryStatementObserver and ItemQuerySliceObserver; a bound on wall time depends on the load of the machine.",
+                group: [
+                  "node:perf_hooks",
+                  "perf_hooks",
+                  "node:process",
+                  "process",
+                  "node:os",
+                  "os",
+                  "node:timers",
+                  "node:timers/*",
+                  "timers",
+                  "timers/*",
+                  "effect/Clock",
+                  "effect/DateTime",
+                ],
+                message: wallTime,
+              },
+              {
+                name: "effect",
+                importNames: ["Clock", "DateTime"],
+                message: wallTime,
               },
             ],
-          },
+          }),
         ],
       },
     },

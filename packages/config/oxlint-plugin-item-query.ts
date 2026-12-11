@@ -2,10 +2,41 @@ import type { AstNode, Rule } from "./oxlint-ast.ts";
 
 const DATASET_NAMES = new Set(["items", "attachments", "annotations"]);
 
-const isDatasetName = (node: AstNode | null | undefined): boolean =>
-  node?.type === "Literal" &&
-  typeof node.value === "string" &&
-  DATASET_NAMES.has(node.value);
+const DESCRIPTORS = new Set([
+  "ITEMS",
+  "ATTACHMENTS",
+  "ANNOTATIONS",
+  "ITEM_ENGINE",
+  "ATTACHMENT_ENGINE",
+  "ANNOTATION_ENGINE",
+]);
+
+const LOOKUPS = new Set(["includes", "indexOf", "lastIndexOf", "has"]);
+
+type ListNode = AstNode & {
+  readonly elements?: readonly (AstNode | null)[];
+};
+
+const isDescriptor = (node: AstNode | null | undefined): boolean =>
+  node?.type === "Identifier" && DESCRIPTORS.has(node.name as string);
+
+/** A dataset name, a Query Dataset descriptor, or the id of a descriptor. */
+const isDataset = (node: AstNode | null | undefined): boolean =>
+  (node?.type === "Literal" &&
+    typeof node.value === "string" &&
+    DATASET_NAMES.has(node.value)) ||
+  isDescriptor(node) ||
+  (node?.type === "MemberExpression" &&
+    isDescriptor(node.object) &&
+    node.property?.name === "id");
+
+const isDatasetList = (node: AstNode | undefined): boolean =>
+  node?.type === "ArrayExpression"
+    ? ((node as ListNode).elements ?? []).some(isDataset)
+    : node?.type === "NewExpression" &&
+      node.callee?.type === "Identifier" &&
+      node.callee.name === "Set" &&
+      isDatasetList(node.arguments?.[0]);
 
 export const noDatasetBranch: Rule = {
   meta: {
@@ -25,12 +56,21 @@ export const noDatasetBranch: Rule = {
       BinaryExpression(node) {
         if (
           ["===", "!==", "==", "!="].includes(String(node.operator)) &&
-          (isDatasetName(node.left) || isDatasetName(node.right))
+          (isDataset(node.left) || isDataset(node.right))
         )
           context.report({ node, messageId: "branch" });
       },
       SwitchCase(node) {
-        if (isDatasetName(node.test))
+        if (isDataset(node.test)) context.report({ node, messageId: "branch" });
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (
+          callee?.type === "MemberExpression" &&
+          !callee.computed &&
+          LOOKUPS.has(callee.property?.name) &&
+          isDatasetList(callee.object)
+        )
           context.report({ node, messageId: "branch" });
       },
     };

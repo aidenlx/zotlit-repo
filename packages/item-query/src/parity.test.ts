@@ -48,7 +48,7 @@ type Tuning = NonNullable<RunOptions["tuning"]>;
 
 const FORCED_SCAN: Tuning = { forceScan: true };
 
-/** The filters that predate FILTER_MATCHES: each new filter pins its matches. */
+/** The filters that predate FILTER_MATCHES and still have no matches there: each new filter pins its matches. */
 const FILTERS_WITHOUT_MATCHES = 266;
 
 const PLANS: readonly { name: string; tuning: Tuning }[] = [
@@ -300,8 +300,8 @@ describe("parity of every plan with the forced scan", () => {
     it.runIf(highest)("pins the matches of each new filter", () => {
       expect(
         FILTERS.filter((filter) => !PINNED_FILTERS.includes(filter)).length,
-        "Give each new filter its Indexed Keys in FILTER_MATCHES.",
-      ).toBeLessThanOrEqual(FILTERS_WITHOUT_MATCHES);
+        "Give each new filter its Indexed Keys in FILTER_MATCHES. When you pin or remove an older filter, lower FILTERS_WITHOUT_MATCHES to this count.",
+      ).toBe(FILTERS_WITHOUT_MATCHES);
     });
 
     it.runIf(highest)("pins the matches of filters of the list only", () => {

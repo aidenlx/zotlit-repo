@@ -14,20 +14,27 @@ const offers = (
     matchesSearchTerm(term, query),
   );
 
+/** The fields that had no Search Terms when this test came: each new field gets its words. */
+const FIELDS_WITHOUT_TERMS: Readonly<
+  Record<Parameters<typeof fieldSearchTerms>[0], readonly string[]>
+> = {
+  items: ["custom", "attachments", "annotations", "notes"],
+  attachments: ["annotations", "item"],
+  annotations: ["position", "attachment", "item"],
+};
+
 describe("fieldSearchTerms", () => {
   it.each([ITEMS, ATTACHMENTS, ANNOTATIONS])(
-    "gives each value field of the $noun dataset words beside its name",
+    "gives each field of the $noun dataset words beside its name",
     (dataset) => {
       expect(
-        dataset.names.filter(
-          (name) =>
-            dataset.definition(name)?.shape.kind === "scalar" &&
-            fieldSearchTerms(dataset.id, name).every(
-              (term) => term === name.toLowerCase(),
-            ),
+        dataset.names.filter((name) =>
+          fieldSearchTerms(dataset.id, name).every(
+            (term) => term === name.toLowerCase(),
+          ),
         ),
-        "Give each of these fields its Search Terms in src/field-search-terms.ts.",
-      ).toEqual([]);
+        "Give each new field its Search Terms in src/field-search-terms.ts. When you give words to a field of FIELDS_WITHOUT_TERMS, remove it from that list.",
+      ).toEqual(FIELDS_WITHOUT_TERMS[dataset.id]);
     },
   );
 
