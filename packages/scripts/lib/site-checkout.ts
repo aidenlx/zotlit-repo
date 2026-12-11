@@ -34,9 +34,16 @@ export function siteCheckoutDir(
 
 export function siteCheckout(
   productRoot: string,
-  branch: string | null = currentBranch(productRoot),
+  branch?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const dir = siteCheckoutDir(productRoot, branch);
+  const dir = siteCheckoutDir(
+    productRoot,
+    env.ZOTLIT_SITE_DIR || branch !== undefined
+      ? (branch ?? null)
+      : currentBranch(productRoot),
+    { env },
+  );
   if (!existsSync(join(dir, SITE_ONLY_FILE)))
     throw new Error(
       `The docs site lives in a checkout of zotlit-site, and ${dir} has no ${SITE_ONLY_FILE}. Clone https://github.com/${SITE_REPOSITORY} to ${dir}, add a worktree of zotlit-site named ${basename(dir)}, or set ZOTLIT_SITE_DIR to a checkout.`,

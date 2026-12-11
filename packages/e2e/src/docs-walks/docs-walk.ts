@@ -257,7 +257,14 @@ export async function openDocsWalk(
       vaultCase: options.vaultCase ?? "demo",
       window: { width, height },
     }));
-  const images = join(siteCheckout(root), "public", "img", options.collection);
+  let siteImages: string | undefined;
+  const images = () =>
+    (siteImages ??= join(
+      siteCheckout(root),
+      "public",
+      "img",
+      options.collection,
+    ));
 
   const taken = new Map<string, string>();
   const shoot = async (layer: string, notice?: string) => {
@@ -314,12 +321,12 @@ export async function openDocsWalk(
       );
       const resolved = join(captures, `${name}.layout.json`);
       await writeFile(resolved, JSON.stringify(layout, null, 2));
-      await mkdir(images, { recursive: true });
+      await mkdir(images(), { recursive: true });
       await execFileAsync(
         process.execPath,
         [
           join(root, ".agents", "skills", "docs-screenshot", "compose.mjs"),
-          join(images, `${name}.webp`),
+          join(images(), `${name}.webp`),
           resolved,
         ],
         { windowsHide: true },
@@ -343,8 +350,8 @@ export async function openDocsWalk(
       } finally {
         await stopRecording(vaultId, frames, settings);
       }
-      await mkdir(images, { recursive: true });
-      const out = join(images, name);
+      await mkdir(images(), { recursive: true });
+      const out = join(images(), name);
       const override = settings.camera
         ? await readTrack(join(tracks, `${name}.json`))
         : undefined;
@@ -419,8 +426,8 @@ export async function openDocsWalk(
         join(frames, "sequence.json"),
         `${JSON.stringify(sequence, null, 2)}\n`,
       );
-      await mkdir(images, { recursive: true });
-      const out = join(images, name);
+      await mkdir(images(), { recursive: true });
+      const out = join(images(), name);
       await encodeClip(frames, out, { settings });
       await writeTake(takes, name, {
         recordedAt: Temporal.Now.instant().toString(),
@@ -501,8 +508,8 @@ export async function openDocsWalk(
           )
           .catch(() => false);
       }
-      await mkdir(images, { recursive: true });
-      const out = join(images, name);
+      await mkdir(images(), { recursive: true });
+      const out = join(images(), name);
       await encodeMovie(movie, out, { inset: dialog ? 24 : 0, settings });
       await writeTake(takes, name, {
         recordedAt: Temporal.Now.instant().toString(),

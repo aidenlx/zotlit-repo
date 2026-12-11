@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
@@ -9,7 +12,11 @@ import {
 } from "@zotlit/config/repositories";
 
 import { getWorkspaceRoot } from "#package-roots";
-import { cutoverRefusal, DOCS_DEPLOY_WORKFLOW } from "#release/cutover-gate";
+import {
+  cutoverRefusal,
+  DOCS_DEPLOY_WORKFLOW,
+  PRODUCTION_MANIFEST,
+} from "#release/cutover-gate";
 import {
   forwardPortCheck,
   forwardPortReport,
@@ -54,12 +61,22 @@ const argv = await yargs(hideBin(process.argv))
     describe:
       "check only the commits of the product's stable after this commit, for a stable that has no promotion yet",
   })
+  .option("site-since", {
+    type: "string",
+    describe:
+      "check only the commits of the site's stable after this commit, for a stable that has no promotion yet",
+  })
+  .option("production-manifest", {
+    type: "string",
+    default: PRODUCTION_MANIFEST,
+    hidden: true,
+  })
   .option("next", { type: "string", default: "next" })
   .option("stable", { type: "string", default: "stable" })
   .epilogue(
     `Opens a promotion pull request from next to stable in zotlit-repo and in zotlit-site (ZotLit Home ADR 0011). It checks both repositories before it pushes to either. Each promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next.
 
-Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version and minAppVersion of the generated manifest.json. An entry of a versions.json file is a change like any other. A released version entry of a versions.json file that only stable has, or whose value differs from next, also stops it: bring it to next in a pull request, or, when next removed or changed it on purpose, make stable match in a pull request to stable. A missing commit stops the promotion: forward-port it first, or start the check after it with --since when next replaces it on purpose.`,
+Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version and minAppVersion of the generated manifest.json. An entry of a versions.json file is a change like any other. A released version entry of a versions.json file that only stable has, or whose value differs from next, also stops it: bring it to next in a pull request, or, when next removed or changed it on purpose, make stable match in a pull request to stable. A missing commit stops the promotion: forward-port it first, or start the check after it with --since (--site-since for zotlit-site) when next replaces it on purpose. A promotion that removes ${DOCS_DEPLOY_WORKFLOW} from stable waits for the production cutover C6: it is refused until ${PRODUCTION_MANIFEST} answers 200 with site.branch "stable".`,
   )
   .strict()
   .wrap(null)
@@ -67,6 +84,10 @@ Before it builds the commit, it checks that each commit on stable since the last
 
 const STAT_LIMIT = 200;
 const { remote } = argv;
+if (argv.productionManifest !== PRODUCTION_MANIFEST && !process.env.VITEST) {
+  console.error("promote: --production-manifest is for the tests only.");
+  process.exit(1);
+}
 const productCwd = argv.cwd ?? (await getWorkspaceRoot(import.meta.dirname));
 const nextRef = `refs/remotes/${remote}/${argv.next}`;
 const stableRef = `refs/remotes/${remote}/${argv.stable}`;
@@ -75,6 +96,7 @@ interface Target {
   readonly cwd: string;
   readonly repo: string;
   readonly since?: string;
+  readonly sinceFlag: "--since" | "--site-since";
 }
 
 interface Promotion {
@@ -123,24 +145,25 @@ async function prepare(
   }
   if (missing.length > 0)
     console.error(
-      `\npromote: ${missing.length} commit(s) on ${argv.stable} of ${repo} are not found on ${argv.next}. For each one, either forward-port it to ${argv.next} (a pull request whose commit carries Forward-ported-from: <the full 40-character sha>), or, when ${argv.next} replaces it on purpose, start the check after it with --since <commit>.`,
+      `\npromote: ${missing.length} commit(s) on ${argv.stable} of ${repo} are not found on ${argv.next}. For each one, either forward-port it to ${argv.next} (a pull request whose commit carries Forward-ported-from: <the full 40-character sha>), or, when ${argv.next} replaces it on purpose, start the check after it with ${target.sinceFlag} <commit>.`,
     );
   if (gaps.length > 0)
     console.error(
       `\npromote: ${gaps.length} released version entr${gaps.length === 1 ? "y" : "ies"} of ${argv.stable} ${gaps.length === 1 ? "differs" : "differ"} from ${argv.next}:\n${gaps.map((gap) => `  ${gap}`).join("\n")}\nThe promotion takes the versions files of ${argv.next}. For each entry, bring it to ${argv.next} in a pull request (the forward port of the release commit brings it). When ${argv.next} removed or changed the entry on purpose, keep that: change the entry on ${argv.stable} to match in a pull request to ${argv.stable}.`,
     );
-  const removesDocsDeploy =
+  const holdsDocsDeploy = async (rev: string) =>
     (
       await git({
         nothrow: true,
-      })`git cat-file -e ${`${stable}:${DOCS_DEPLOY_WORKFLOW}`}`
-    ).exitCode === 0 &&
-    (
-      await git({
-        nothrow: true,
-      })`git cat-file -e ${`${next}:${DOCS_DEPLOY_WORKFLOW}`}`
-    ).exitCode !== 0;
-  const refusal = removesDocsDeploy ? await cutoverRefusal() : undefined;
+      })`git cat-file -e ${`${rev}:${DOCS_DEPLOY_WORKFLOW}`}`
+    ).exitCode === 0;
+  const refusal = await cutoverRefusal(
+    {
+      onStable: await holdsDocsDeploy(stable),
+      onNext: await holdsDocsDeploy(next),
+    },
+    { url: argv.productionManifest },
+  );
   if (refusal !== undefined) console.error(`\n${refusal}`);
   if (missing.length > 0 || gaps.length > 0 || refusal !== undefined)
     return "blocked";
@@ -211,43 +234,55 @@ async function open({
   title,
   branch,
   body,
-}: Promotion): Promise<boolean> {
+}: Promotion): Promise<string | undefined> {
   const git = $({ cwd, quiet: true });
   const opened = await git({
     nothrow: true,
   })`gh pr list --repo ${repo} --head ${branch} --base ${argv.stable} --state open --json url --jq .[].url`;
   if (opened.exitCode === 0 && opened.stdout.trim() !== "") {
     console.log(
-      `A promotion pull request for ${argv.next}@${short} is already open: ${opened.stdout.trim()}. Merge it with "Create a merge commit", or close it and delete ${branch} to open a new one.`,
+      `A promotion pull request for ${argv.next}@${short} is already open in ${repo}: ${opened.stdout.trim()}. Merge it with "Create a merge commit", or close it and delete ${branch} to open a new one.`,
     );
-    return true;
+    return opened.stdout.trim();
   }
   const others = await git({
     nothrow: true,
   })`gh pr list --repo ${repo} --base ${argv.stable} --state open --json url,headRefName --jq ${'.[] | select(.headRefName | startswith("promote/")) | .url'}`;
   if (others.exitCode === 0 && others.stdout.trim() !== "")
     console.log(
-      `An earlier promotion pull request is still open: ${others.stdout.trim().split("\n").join(", ")}. This run opens a second one for ${argv.next}@${short}; close the earlier one, so that only one promotion merges.`,
+      `An earlier promotion pull request is still open in ${repo}: ${others.stdout.trim().split("\n").join(", ")}. This run opens a second one for ${argv.next}@${short}; close the earlier one, so that only one promotion merges.`,
     );
+  const firstError = (stderr: string) =>
+    stderr
+      .split("\n")
+      .find((line) => /rejected|error|fatal|failed/i.test(line))
+      ?.trim() ?? stderr.trim().split("\n").at(-1);
   const pushed = await git({
     nothrow: true,
   })`git push -q ${remote} ${`${commit}:refs/heads/${branch}`}`;
   if (pushed.exitCode !== 0) {
     console.error(
-      `promote: the push of ${branch} to ${remote} of ${repo} failed: ${
-        pushed.stderr
-          .split("\n")
-          .find((line) => /rejected|error|fatal/.test(line))
-          ?.trim() ?? pushed.stderr.trim().split("\n").at(-1)
-      }. When ${branch} is left from an earlier promotion of the same commit, delete it (git push ${remote} --delete ${branch}) and run again.`,
+      `promote: the push of ${branch} to ${remote} of ${repo} failed: ${firstError(pushed.stderr)}. When ${branch} is left from an earlier promotion of the same commit, delete it (git -C ${cwd} push ${remote} --delete ${branch}) and run again.`,
     );
-    return false;
+    return undefined;
   }
-  const url = (
-    await git`gh pr create --repo ${repo} --base ${argv.stable} --head ${branch} --title ${title} --body ${body}`
-  ).stdout.trim();
+  const created = await git({
+    nothrow: true,
+  })`gh pr create --repo ${repo} --base ${argv.stable} --head ${branch} --title ${title} --body ${body}`;
+  if (created.exitCode !== 0) {
+    const bodyFile = join(
+      tmpdir(),
+      `promote-${repo.replaceAll("/", "-")}-${short}.md`,
+    );
+    await writeFile(bodyFile, body);
+    console.error(
+      `promote: ${branch} is pushed to ${repo}, but gh pr create failed: ${firstError(created.stderr || created.stdout)}. Open the pull request with: gh pr create --repo ${repo} --base ${argv.stable} --head ${branch} --title '${title}' --body-file ${bodyFile}`,
+    );
+    return undefined;
+  }
+  const url = created.stdout.trim();
   console.log(`Opened ${url}. Merge it with "Create a merge commit".`);
-  return true;
+  return url;
 }
 
 const targets: Target[] = [
@@ -255,8 +290,14 @@ const targets: Target[] = [
     cwd: productCwd,
     repo: argv.repo,
     ...(argv.since ? { since: argv.since } : {}),
+    sinceFlag: "--since",
   },
-  { cwd: argv.siteCwd ?? siteCheckout(productCwd, null), repo: argv.siteRepo },
+  {
+    cwd: argv.siteCwd ?? siteCheckout(productCwd, null),
+    repo: argv.siteRepo,
+    ...(argv.siteSince ? { since: argv.siteSince } : {}),
+    sinceFlag: "--site-since",
+  },
 ];
 const prepared = [];
 for (const target of targets) prepared.push(await prepare(target));
@@ -274,6 +315,16 @@ if (argv.dryRun) {
     );
   process.exit(0);
 }
-let failed = false;
-for (const promotion of promotions) if (!(await open(promotion))) failed = true;
-if (failed) process.exit(1);
+const urls: string[] = [];
+const failed: string[] = [];
+for (const promotion of promotions) {
+  const url = await open(promotion);
+  if (url === undefined) failed.push(promotion.target.repo);
+  else urls.push(url);
+}
+if (failed.length > 0) {
+  console.error(
+    `promote: the promotion of ${failed.join(" and ")} is not open. Open so far: ${urls.length === 0 ? "none" : urls.join(", ")}. Fix the step above, then open the rest; do not merge one promotion of a pair without the other.`,
+  );
+  process.exit(1);
+}

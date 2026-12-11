@@ -1,5 +1,8 @@
 import type { GitRepos } from "#git-repos";
 import { execFile } from "node:child_process";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -16,6 +19,13 @@ async function promote(
   site: string,
   ...args: string[]
 ): Promise<{ code: number; out: string }> {
+  return promoteWith({}, [cwd, site, ...args]);
+}
+
+async function promoteWith(
+  env: Record<string, string>,
+  [cwd = "", site = "", ...args]: string[],
+): Promise<{ code: number; out: string }> {
   try {
     const { stdout, stderr } = await run(
       "node",
@@ -31,7 +41,7 @@ async function promote(
         "example/site",
         ...args,
       ],
-      { cwd },
+      { cwd, env: { ...process.env, ...env } },
     );
     return { code: 0, out: stdout + stderr };
   } catch (error) {
@@ -39,6 +49,30 @@ async function promote(
     return { code: failed.code, out: failed.stdout + failed.stderr };
   }
 }
+
+async function manifestServer(
+  status: number,
+  body: string,
+): Promise<{ url: string; reads: () => number; close: () => Promise<void> }> {
+  let reads = 0;
+  const server = createServer((_, response) => {
+    reads += 1;
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/site-manifest.json`,
+    reads: () => reads,
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
+  };
+}
+
+const WORKFLOW = ".github/workflows/docs-deploy.yml";
 
 describe("pnpm promote", () => {
   let repos: GitRepos;
@@ -218,4 +252,171 @@ describe("pnpm promote", () => {
       "",
     );
   });
+
+  it("names --site-since for a site commit, and --site-since starts the site check after it", async () => {
+    await git(site, "switch", "-q", "-c", "stable-work", "origin/stable");
+    const replaced = await siteRepos.commit(site, "old.mdx", {
+      text: "old\n",
+      message: "docs: replaced on next",
+    });
+    await git(site, "push", "-q", "origin", "HEAD:stable");
+
+    const stopped = await promote(work, site, "--dry-run");
+
+    expect(stopped.code).toBe(1);
+    expect(stopped.out).toContain("of example/site are not found on next");
+    expect(stopped.out).toContain("--site-since <commit>");
+
+    const { code, out } = await promote(
+      work,
+      site,
+      "--dry-run",
+      "--site-since",
+      replaced,
+    );
+
+    expect(code).toBe(0);
+    expect(out).not.toContain("of example/site are not found");
+  });
+
+  describe("the cutover gate", () => {
+    let manifest: Awaited<ReturnType<typeof manifestServer>> | undefined;
+
+    afterEach(async () => {
+      await manifest?.close();
+      manifest = undefined;
+    });
+
+    async function stableHoldsTheWorkflow(onNext: "keep" | "remove") {
+      await git(work, "switch", "-q", "stable");
+      await mkdir(join(work, ".github/workflows"), { recursive: true });
+      await repos.commit(work, WORKFLOW, {
+        text: "name: docs-deploy\n",
+        message: "ci: deploy the docs",
+      });
+      await git(work, "push", "-q", "origin", "stable");
+      await git(work, "switch", "-q", "next");
+      await git(work, "merge", "-q", "--no-edit", "stable");
+      if (onNext === "remove") {
+        await git(work, "rm", "-q", WORKFLOW);
+        await git(work, "commit", "-q", "-m", "refactor: delete apps/docs");
+      }
+      await git(work, "push", "-q", "origin", "next");
+    }
+
+    it("refuses with exit 1 and pushes nothing when next removes docs-deploy.yml and the manifest answers 404", async () => {
+      await stableHoldsTheWorkflow("remove");
+      manifest = await manifestServer(404, "Not Found");
+
+      const { code, out } = await promote(
+        work,
+        site,
+        "--production-manifest",
+        manifest.url,
+      );
+
+      expect(code).toBe(1);
+      expect(manifest.reads()).toBe(1);
+      expect(out).toContain(`removes ${WORKFLOW} from stable`);
+      expect(out).toContain("answers 404");
+      expect(out).toContain("production cutover C6");
+      expect(out).toContain("Nothing was pushed.");
+      expect(
+        await git(work, "ls-remote", "origin", "refs/heads/promote/*"),
+      ).toBe("");
+    });
+
+    it("lets the promotion go when the manifest names site branch stable", async () => {
+      await stableHoldsTheWorkflow("remove");
+      manifest = await manifestServer(
+        200,
+        JSON.stringify({ site: { branch: "stable", commit: "a" } }),
+      );
+
+      const { code, out } = await promote(
+        work,
+        site,
+        "--dry-run",
+        "--production-manifest",
+        manifest.url,
+      );
+
+      expect(code).toBe(0);
+      expect(manifest.reads()).toBe(1);
+      expect(out).toContain("to stable in example/none");
+    });
+
+    it("reads no manifest when next keeps docs-deploy.yml", async () => {
+      await stableHoldsTheWorkflow("keep");
+      manifest = await manifestServer(404, "Not Found");
+
+      const { code, out } = await promote(
+        work,
+        site,
+        "--dry-run",
+        "--production-manifest",
+        manifest.url,
+      );
+
+      expect(code).toBe(0);
+      expect(manifest.reads()).toBe(0);
+      expect(out).not.toContain("production cutover C6");
+    });
+  });
+
+  it("names each failed step with its repository and a command to finish it", async () => {
+    const bin = join(repos.root, "bin");
+    await mkdir(bin);
+    await writeFile(
+      join(bin, "gh"),
+      '#!/bin/sh\nif [ "$2" = create ]; then echo "error: could not create the pull request" >&2; exit 1; fi\nexit 0\n',
+    );
+    await chmod(join(bin, "gh"), 0o755);
+    await siteRepos.commit(site, "page.mdx", {
+      text: "page\n",
+      message: "docs: a new page",
+    });
+    await git(site, "push", "-q", "origin", "next");
+    const short = (await git(site, "rev-parse", "origin/next")).slice(0, 12);
+    await git(
+      site,
+      "push",
+      "-q",
+      "origin",
+      `origin/stable:refs/heads/promote/${short}`,
+    );
+    await git(site, "push", "-q", "origin", `next:refs/heads/promote/${short}`);
+    await siteRepos.commit(site, "other.mdx", {
+      text: "other\n",
+      message: "docs: unrelated",
+    });
+    await git(
+      site,
+      "push",
+      "-q",
+      "-f",
+      "origin",
+      `HEAD:refs/heads/promote/${short}`,
+    );
+    await git(site, "reset", "-q", "--hard", "origin/next");
+
+    const { code, out } = await promoteWith(
+      { PATH: `${bin}:${process.env.PATH ?? ""}` },
+      [work, site],
+    );
+
+    expect(code).toBe(1);
+    expect(out).toContain(
+      "is pushed to example/none, but gh pr create failed: error: could not create the pull request",
+    );
+    expect(out).toContain(
+      "Open the pull request with: gh pr create --repo example/none --base stable --head promote/",
+    );
+    expect(out).toContain(
+      `git -C ${site} push origin --delete promote/${short}`,
+    );
+    expect(out).toContain(
+      "the promotion of example/none and example/site is not open. Open so far: none.",
+    );
+  }, 30_000);
 });

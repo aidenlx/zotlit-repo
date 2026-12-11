@@ -171,7 +171,8 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
 
 For a CI cache change:
 
-1. Run a clean docs build.
+1. Run a clean build of one workspace, such as
+   `pnpm exec turbo run build --filter=@zotlit/obsidian --force`.
 2. Run the same build again and confirm Turbo reports cache hits.
 3. Record the GitHub Actions durations for checkout, setup, install, build, and
    the complete job before and after the change.
