@@ -1,17 +1,30 @@
+import type {
+  FileSyncSource,
+  FileSyncSourceId,
+} from "#core/attachment-file/file-sync.ts";
+// @vitest-environment happy-dom
 import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Option } from "effect";
+import { TestClock } from "effect/testing";
 import type { App, PluginManifest } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import {
+  DropdownComponent,
+  renderRow,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import type { FileSyncShape } from "./file-sync.ts";
+import { FileSync } from "./file-sync.ts";
 import {
   attachmentSpaceItems,
   clearedNotice,
   clearUnkeptFiles,
+  fileSyncItems,
   spaceWords,
 } from "./settings-rows.ts";
 import type { AttachmentSpaceShape } from "./space.ts";
@@ -172,4 +185,94 @@ describe("the storage rows", () => {
     );
     expect(typeof desc === "string" && desc.includes("2 GB")).toBe(true);
   });
+});
+
+describe("the file sync source row", () => {
+  const contextWith = (
+    services: Context.Context<never>,
+  ): SettingTabContext => ({
+    tab: testSettingTab(services).tab,
+    app: stubService<App>("App", {}),
+    manifest: stubService<PluginManifest>("PluginManifest", {}),
+    slot: () => [],
+    whenShown: () => {},
+  });
+
+  const syncOf = (
+    ids: readonly FileSyncSourceId[],
+    stored: FileSyncSourceId | null,
+    chosen: FileSyncSourceId[] = [],
+  ) =>
+    Context.make(
+      FileSync,
+      stubService<FileSyncShape>("FileSync", {
+        offered: ids.map((id) =>
+          stubService<FileSyncSource>(`source ${id}`, { id }),
+        ),
+        choice: Effect.succeed(stored),
+        choose: (id) =>
+          Effect.sync(() => {
+            chosen.push(id);
+          }),
+      }),
+    );
+
+  it("gives no row while the build offers fewer than two sources", () => {
+    expect([
+      fileSyncItems(contextWith(Context.empty())),
+      fileSyncItems(contextWith(syncOf([], null))),
+      fileSyncItems(contextWith(syncOf(["zotlit-cloud"], "webdav"))),
+    ]).toEqual([[], [], []]);
+  });
+
+  it.effect(
+    "lists each offered source, shows the source that reads My Library, and stores the choice",
+    () =>
+      Effect.gen(function* () {
+        const chosen: FileSyncSourceId[] = [];
+        const [group, ...rest] = fileSyncItems(
+          contextWith(
+            syncOf(["zotero-storage", "zotlit-cloud"], "webdav", chosen),
+          ),
+        );
+        const row =
+          group !== undefined && "type" in group && group.type === "group"
+            ? group.items?.[0]
+            : undefined;
+        if (row === undefined)
+          return expect.fail("no row of the file sync source");
+        const setting = renderRow(row);
+        const dropdown = setting.components.find(
+          (control) => control instanceof DropdownComponent,
+        );
+        const shown = dropdown?.getValue();
+        dropdown?.choose("zotero-storage");
+        yield* TestClock.withLive(Effect.sleep("5 millis"));
+
+        expect({
+          rest,
+          id: row.id,
+          name: "name" in row ? row.name : null,
+          options: dropdown?.options,
+          shown,
+          chosen,
+        }).toEqual({
+          rest: [],
+          id: "settings_file_sync",
+          name: m.settings_file_sync_name(),
+          options: [
+            {
+              value: "zotero-storage",
+              label: m.settings_file_sync_zotero_storage(),
+            },
+            {
+              value: "zotlit-cloud",
+              label: m.settings_file_sync_zotlit_cloud(),
+            },
+          ],
+          shown: "zotlit-cloud",
+          chosen: ["zotero-storage"],
+        });
+      }),
+  );
 });

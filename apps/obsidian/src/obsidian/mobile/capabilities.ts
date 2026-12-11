@@ -10,8 +10,12 @@ import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { layerAttachmentStore } from "@zotlit/plugin-services/obsidian/attachment-file/service.ts";
-import { attachmentSpaceItems } from "@zotlit/plugin-services/obsidian/attachment-file/settings-rows.ts";
+import {
+  attachmentSpaceItems,
+  fileSyncItems,
+} from "@zotlit/plugin-services/obsidian/attachment-file/settings-rows.ts";
 import {
   AttachmentSpace,
   layerAttachmentSpace,
@@ -37,6 +41,7 @@ import {
 } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import { layerMobileFileSync } from "./file-sync.ts";
 import { layerKeepControl } from "./keep-control.ts";
 import {
   KeepOnDevice,
@@ -120,15 +125,19 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       ),
     ),
     serviceGroup(
+      "FileSync",
+      { provides: [FileSync], requires: [CloudFiles, AccountPlan] },
+      layerMobileFileSync,
+    ),
+    serviceGroup(
       "TargetOpener",
       {
         provides: [TargetOpener],
         requires: [
           LibrarySource,
           ReaderConnection,
-          AccountPlan,
           AccountEntry,
-          CloudFiles,
+          FileSync,
           AttachmentStore,
           AttachmentSpace,
         ],
@@ -139,13 +148,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       "KeepOnDevice",
       {
         provides: [KeepOnDevice],
-        requires: [
-          ZoteroReads,
-          AccountPlan,
-          AccountEntry,
-          CloudFiles,
-          AttachmentStore,
-        ],
+        requires: [ZoteroReads, AccountEntry, FileSync, AttachmentStore],
       },
       layerKeepOnDevice(),
     ),
@@ -153,7 +156,10 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
   ],
   registrations: [registration("KeepControl", layerKeepControl)],
   settingTab: {
-    slots: { [zoteroPageSlots.sync]: (ctx) => attachmentSpaceItems(ctx) },
+    slots: {
+      [zoteroPageSlots.source]: (ctx) => fileSyncItems(ctx),
+      [zoteroPageSlots.sync]: (ctx) => attachmentSpaceItems(ctx),
+    },
   },
   onload: ({ bridge, read }) => ({
     fileMenu: {
