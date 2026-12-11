@@ -1,15 +1,23 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Rolldown } from "vite";
 import { build } from "vite";
 
 import { readTokenizerVersion } from "@zotlit/search-tokenizer/pack-pins.ts";
 
 const require = createRequire(import.meta.url);
-const APP = join(import.meta.dirname, "..");
-const REPOSITORY = join(APP, "../..");
+export const APP = join(import.meta.dirname, "..");
+export const REPOSITORY = join(APP, "../..");
+
+/** The compatibility of the Worker script. `fetch_redirect_error` lets effect's fetch client send `redirect: "error"`. */
+export const COMPATIBILITY = {
+  compatibilityDate: "2026-12-01",
+  compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
+};
+
+const MAIN_MODULE = "worker.mjs";
 
 export interface WorkerModule {
   readonly type: "esm" | "wasm";
@@ -19,6 +27,9 @@ export interface WorkerModule {
 export interface WorkerBundle {
   readonly mainModule: string;
   readonly modules: Readonly<Record<string, WorkerModule>>;
+  /** The absolute path of each file that the modules hold: each bundled module and each WebAssembly module. */
+  readonly sources: readonly string[];
+  readonly exports: readonly string[];
 }
 
 export function buildFacts() {
@@ -36,6 +47,17 @@ export function buildFacts() {
 }
 
 export async function bundleWorker(entry: string): Promise<WorkerBundle> {
+  const wasm = new Map<string, string>();
+  const wasmModule = (id: string) => {
+    const file = isAbsolute(id) ? id : require.resolve(id);
+    const name = basename(file);
+    if ((wasm.get(name) ?? file) !== file)
+      throw new Error(
+        `The Worker imports two WebAssembly modules named ${name}: ${wasm.get(name)} and ${file}. Rename one of them.`,
+      );
+    wasm.set(name, file);
+    return `./${name}`;
+  };
   const result = (await build({
     configFile: false,
     logLevel: "warn",
@@ -60,38 +82,38 @@ export async function bundleWorker(entry: string): Promise<WorkerBundle> {
         input: entry,
         external: [/\.wasm$/, /^node:/, /^cloudflare:/],
         preserveEntrySignatures: "strict",
-        output: { format: "es", entryFileNames: "worker.mjs" },
+        output: {
+          format: "es",
+          entryFileNames: MAIN_MODULE,
+          paths: (id) => (id.endsWith(".wasm") ? wasmModule(id) : id),
+        },
       },
     },
   })) as Rolldown.RolldownOutput;
   const [worker] = result.output;
-  const from = dirname(entry);
-  const mainModule = relative(REPOSITORY, join(from, "worker.mjs"));
-  const modules: Record<string, WorkerModule> = {
-    [mainModule]: { type: "esm", contents: worker.code },
-  };
-  for (const specifier of worker.imports.filter((name) =>
-    name.endsWith(".wasm"),
-  ))
-    modules[relative(REPOSITORY, join(from, specifier))] = {
-      type: "wasm",
-      contents: new Uint8Array(
-        readFileSync(
-          specifier.startsWith(".")
-            ? join(from, specifier)
-            : require.resolve(specifier),
-        ),
+  return {
+    mainModule: MAIN_MODULE,
+    modules: {
+      [MAIN_MODULE]: { type: "esm", contents: worker.code },
+      ...Object.fromEntries(
+        [...wasm].map(([name, file]) => [
+          name,
+          { type: "wasm", contents: new Uint8Array(readFileSync(file)) },
+        ]),
       ),
-    };
-  return { mainModule, modules };
+    },
+    sources: [
+      ...worker.moduleIds.filter((id) => !id.startsWith("\0")),
+      ...wasm.values(),
+    ],
+    exports: worker.exports,
+  };
 }
 
 if (import.meta.main) {
   const bundle = await bundleWorker(join(APP, "src/index.ts"));
   const dist = join(APP, "dist");
-  for (const [name, { contents }] of Object.entries(bundle.modules)) {
-    const path = join(dist, relative(dirname(bundle.mainModule), name));
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, contents);
-  }
+  mkdirSync(dist, { recursive: true });
+  for (const [name, { contents }] of Object.entries(bundle.modules))
+    writeFileSync(join(dist, name), contents);
 }

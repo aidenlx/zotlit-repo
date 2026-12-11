@@ -66,7 +66,7 @@ export function answered<T>(
 }
 
 export async function syncToEnd(
-  worker: ReplicaWorker,
+  worker: Pick<ReplicaWorker, "call">,
   object: string,
   request: SyncRequest,
 ): Promise<ReplicaStatus> {
@@ -75,7 +75,7 @@ export async function syncToEnd(
 }
 
 export async function waitForEnd(
-  worker: ReplicaWorker,
+  worker: Pick<ReplicaWorker, "call">,
   object: string,
   limitMs = SYNC_LIMIT_MS,
 ): Promise<ReplicaStatus> {

@@ -5,13 +5,7 @@ import type { Request } from "miniflare";
 import { fetch, Miniflare, Response } from "miniflare";
 
 import type { WorkerBundle } from "#scripts/bundle.ts";
-import { bundleWorker } from "#scripts/bundle.ts";
-
-/** The compatibility of the Worker script. `fetch_redirect_error` lets effect's fetch client send `redirect: "error"`. */
-export const COMPATIBILITY = {
-  compatibilityDate: "2026-12-01",
-  compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
-};
+import { bundleWorker, COMPATIBILITY } from "#scripts/bundle.ts";
 
 let bundle: Promise<WorkerBundle> | undefined;
 

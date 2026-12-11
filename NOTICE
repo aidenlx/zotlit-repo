@@ -224,6 +224,11 @@ for the version that licences/manifest.json names:
   licences/sqlite-wasm-LICENSE.md — @sqlite.org/sqlite-wasm (Apache-2.0)
   licences/drizzle-orm-LICENSE    — drizzle-orm (Apache-2.0)
 
+The worker.mjs of the Cloud Replica Build (apps/cloud-replica/scripts/pack.ts)
+starts with the same generated licences. The build also holds this NOTICE, the
+LICENSE of this project, and NOTICE.sqlite-engine, a copy of
+packages/search-tokenizer/NOTICE for the Unicode tables in sqlite-engine.wasm.
+
 =========================================================================
 
 The Fixture contains third-party copies and adaptations of Sakima's song,

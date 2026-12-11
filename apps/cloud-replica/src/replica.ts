@@ -14,7 +14,7 @@ import {
 } from "effect";
 import { FetchHttpClient } from "effect/http";
 
-import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
+import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
 import { heldRowStore, openPageStore } from "@zotlit/page-store";
@@ -256,7 +256,7 @@ export class Replica
 
   async source(): Promise<SourceOffer> {
     return {
-      repository: `https://github.com/${RELEASE_REPOSITORY}`,
+      repository: `https://github.com/${SOURCE_REPOSITORY}`,
       commit: BUILD.commit,
     };
   }

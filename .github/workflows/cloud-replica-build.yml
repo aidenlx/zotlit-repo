@@ -1,0 +1,181 @@
+name: Cloud Replica Build
+
+on:
+  push:
+    branches: [next]
+  pull_request:
+    branches: [next]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-replica-build-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tokenizer:
+    name: Tokenizer Build
+    uses: ./.github/workflows/tokenizer-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+    permissions:
+      contents: read
+
+  tokenizer-store:
+    name: Store the Tokenizer Build
+    needs: tokenizer
+    if: github.event_name == 'push' && github.ref == 'refs/heads/next' && needs.tokenizer.outputs.stored == 'false'
+    uses: ./.github/workflows/tokenizer-store.yml
+    with:
+      digest: ${{ needs.tokenizer.outputs.digest }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+
+  build:
+    name: Build and check
+    needs: tokenizer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Tokenizer Build of this run
+        if: needs.tokenizer.outputs.stored == 'false'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: search-tokenizer-libraries
+          path: ${{ runner.temp }}/search-tokenizer-libraries
+      - uses: ./.github/actions/setup-workspace
+        env:
+          ZOTLIT_TOKENIZER_ARTIFACT: ${{ needs.tokenizer.outputs.stored == 'false' && format('{0}/search-tokenizer-libraries', runner.temp) || '' }}
+      - name: Tokenizer Build
+        env:
+          ZOTLIT_TOKENIZER_ARTIFACT: ${{ needs.tokenizer.outputs.stored == 'false' && format('{0}/search-tokenizer-libraries', runner.temp) || '' }}
+        run: node packages/search-tokenizer/scripts/tokenizer-build.ts
+      - name: Pack the Cloud Replica Build
+        id: pack
+        run: |
+          node apps/cloud-replica/scripts/pack.ts --out "$RUNNER_TEMP/cloud-replica" | tee -a "$GITHUB_STEP_SUMMARY"
+          file=$(ls "$RUNNER_TEMP"/cloud-replica/cloud-replica-*.tar.gz)
+          digest=${file##*/cloud-replica-}
+          echo "digest=${digest%.tar.gz}" >> "$GITHUB_OUTPUT"
+      - name: The source digest, the same build, the check of the consumer and the packed script in workerd
+        run: pnpm --filter @zotlit/cloud-replica exec vitest run scripts/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cloud-replica-build
+          path: ${{ runner.temp }}/cloud-replica/
+          if-no-files-found: error
+
+  ask:
+    name: Ask the store
+    needs: build
+    uses: ./.github/workflows/cloud-replica-store.yml
+    with:
+      digest: ${{ needs.build.outputs.digest }}
+    permissions:
+      contents: read
+
+  store:
+    name: Store the Cloud Replica Build
+    needs: [build, ask]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/next' && needs.ask.outputs.stored == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Only a run on next writes to the store
+        env:
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$REF" != refs/heads/next ] || [ "$EVENT" != push ]; then
+            echo "::error::Only a push to next writes to the store, and this is a $EVENT run on $REF."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/cloud-replica/scripts/store.ts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: cloud-replica-build
+          path: ${{ runner.temp }}/cloud-replica-build
+      - name: Check the Cloud Replica Build
+        id: check
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          BUILD: ${{ runner.temp }}/cloud-replica-build
+        run: |
+          if ! [[ $DIGEST =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::The source digest of the build job is not 64 hex characters."
+            exit 1
+          fi
+          asset="cloud-replica-$DIGEST.tar.gz"
+          if [ "$(ls "$BUILD")" != "$asset" ]; then
+            echo "::error::The artifact cloud-replica-build holds $(ls "$BUILD" | xargs), and the store takes only $asset."
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$BUILD/$asset" -C "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP/unpacked"
+          if [ "$(ls | sort | xargs)" != "$( (awk '{ print $2 }' SHA256SUMS; echo SHA256SUMS) | sort | xargs)" ]; then
+            echo "::error::The build holds other files than its SHA256SUMS lists."
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS
+          if [ "$(cat SOURCE_DIGEST)" != "$DIGEST" ] || [ "$(cat REVISION)" != "$GITHUB_SHA" ]; then
+            echo "::error::The build has the source digest $(cat SOURCE_DIGEST) and the revision $(cat REVISION), and this run is $DIGEST at $GITHUB_SHA."
+            exit 1
+          fi
+          read -r kind url <<< "$(node "$GITHUB_WORKSPACE/apps/cloud-replica/scripts/store.ts" look-up "$DIGEST")"
+          if [ "$kind" = found ]; then
+            echo "The store already holds $url, and it stays as it is."
+            exit 0
+          fi
+          {
+            echo "asset=$BUILD/$asset"
+            echo "url=$url"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.check.outputs.asset != ''
+        with:
+          subject-path: ${{ steps.check.outputs.asset }}
+      - name: Write the Cloud Replica Build to the store, once
+        if: steps.check.outputs.asset != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          ASSET: ${{ steps.check.outputs.asset }}
+          URL: ${{ steps.check.outputs.url }}
+        run: |
+          gh release view cloud-replica-builds --repo "$GITHUB_REPOSITORY" > /dev/null ||
+            gh release create cloud-replica-builds --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --title "Cloud Replica Builds" \
+              --notes "The Worker script of the Cloud Replica (apps/cloud-replica), one asset for each source digest (apps/cloud-replica/scripts/source-digest.ts). CI writes each asset once, from a push to next, with a build provenance attestation. apps/cloud-replica/AGENTS.md tells how to fetch and check one." ||
+            gh release view cloud-replica-builds --repo "$GITHUB_REPOSITORY" > /dev/null
+          if gh release upload cloud-replica-builds "$ASSET" --repo "$GITHUB_REPOSITORY"; then
+            echo "Stored $URL" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$(node apps/cloud-replica/scripts/store.ts look-up "$DIGEST" | cut -d ' ' -f 1)" = found ]; then
+            echo "Another run stored $URL first, and it stays as it is."
+          else
+            echo "::error::The upload of $URL failed, and the store does not serve it. Delete a broken asset of that name from the release cloud-replica-builds, then run again."
+            exit 1
+          fi
