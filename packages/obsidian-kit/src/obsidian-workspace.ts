@@ -224,7 +224,6 @@ export interface WorkspaceShape {
       info: MarkdownView | MarkdownFileInfo,
     ) => Effect.Effect<void, never, R>,
   ): Effect.Effect<void, never, R | Scope.Scope>;
-  /** A scoped hook on a menu that ZotLit raises with `raiseMenu`. */
   onZotLitMenu<E extends ZotLitMenuEvent, R = never>(
     event: E,
     handler: (

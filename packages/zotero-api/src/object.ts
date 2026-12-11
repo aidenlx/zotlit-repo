@@ -196,8 +196,6 @@ const object = <
     data,
   });
 
-// The file that Zotero storage holds for an attachment; `length` is its size
-// in bytes, absent for a snapshot stored as a ZIP.
 const Enclosure = withRest({ length: optional(Schema.Unknown) });
 
 export const Item = object(ItemData, { enclosure: optional(Enclosure) });

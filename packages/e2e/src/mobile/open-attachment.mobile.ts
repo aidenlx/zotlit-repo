@@ -281,8 +281,6 @@ describe("Open an attachment on Android", () => {
         { originsKey, origins, marker, sourceKey, setupFile },
       ) => {
         app.saveLocalStorage(originsKey, origins);
-        // The researcher chose ZotLit Cloud: with no choice, a signed-out
-        // account reads My Library from Zotero storage.
         app.saveLocalStorage(sourceKey, "zotlit-cloud");
         await app.vault.adapter.write(setupFile, JSON.stringify(marker));
         await app.plugins.disablePlugin("zotlit");
