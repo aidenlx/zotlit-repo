@@ -7,8 +7,6 @@ import { storageOrigins } from "@zotlit/cloud-contract/lines";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
-// Zotero's file sync settings of My Library (prefs extensions.zotero.sync.storage.*).
-// The password lives in the login manager, not here.
 export const ZoteroFileSync = Schema.Struct({
   enabled: Schema.Boolean,
   protocol: Schema.Literals(["zotero", "webdav"]),
@@ -21,7 +19,6 @@ export type ZoteroFileSync = typeof ZoteroFileSync.Type;
 
 export type StorageAddress = Pick<ZoteroFileSync, "scheme" | "url">;
 
-// What the add-on set and the settings it replaced. It holds no secret.
 export const FileSyncRecord = Schema.Struct({
   line: Schema.Literals(["production", "beta", "development"]),
   username: Schema.String,
@@ -92,8 +89,6 @@ export function encodeRecord(record: FileSyncRecord): string {
   return JSON.stringify(record);
 }
 
-// `enabled` is left out: a researcher who pauses file sync in Zotero still
-// uses ZotLit Cloud as the server, and keeps its password.
 function isOurs(record: FileSyncRecord, current: ZoteroFileSync): boolean {
   const address = lineAddress(record.line);
   return (
@@ -117,9 +112,6 @@ export function fileSyncState(
   return { _tag: "Off" };
 }
 
-// A record whose settings the researcher changed by hand stays, with its
-// login, so that changing them back uses ZotLit Cloud again. Stop, or the
-// next Use, removes it.
 export function readFileSyncState(port: ZoteroFileSyncPort): FileSyncState {
   return fileSyncState(decodeRecord(port.readRecord()), port.read());
 }

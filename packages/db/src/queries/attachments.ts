@@ -1,16 +1,15 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { Attachment, AttachmentFile } from "#lib/zt-attach.ts";
-import { and, eq, notExists, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { Schema } from "effect";
 
-import { Md5 } from "@zotlit/zotero-api";
+import { Count, Md5 } from "@zotlit/zotero-api";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
 import { defineQuery, defineKeyedQuery, itemIDOfKey } from "./_shared.ts";
 import { libraryGroupID } from "./libraries.ts";
 
-import { deletedItems, itemAttachments, items } from "#drizzle/schema.ts";
 import { readDatabaseLayout } from "#layout/index.ts";
 
 const attachmentFindOptions = {
@@ -208,35 +207,32 @@ export function getAttachmentByItemId(
 
 const attachmentFileQuery = defineQuery<{ libraryID: number; key: string }>()(
   (db, { placeholder }, { sizes }: { sizes: boolean }) =>
-    db
-      .select({
-        md5: itemAttachments.storageHash,
-        mtime: itemAttachments.storageModTime,
-        size: sizes
-          ? sql<
-              number | null
-            >`(select size from replicaFileSizes as s where s.itemID = ${itemAttachments.itemID})`.mapWith(
-              Number,
-            )
-          : sql<number | null>`null`,
-      })
-      .from(itemAttachments)
-      .innerJoin(items, eq(items.itemID, itemAttachments.itemID))
-      .where(
-        and(
-          eq(items.libraryID, placeholder("libraryID")),
-          eq(items.key, placeholder("key")),
-          notExists(
-            db
-              .select({ itemID: deletedItems.itemID })
-              .from(deletedItems)
-              .where(eq(deletedItems.itemID, items.itemID)),
+    db.query.itemAttachments.findMany({
+      columns: { storageHash: true, storageModTime: true },
+      where: {
+        RAW: (attachment) =>
+          itemIDOfKey(
+            attachment.itemID,
+            placeholder("libraryID"),
+            sql`= ${placeholder("key")}`,
           ),
-        ),
-      ),
+        item_itemID: { deletedItem: false },
+      },
+      extras: {
+        size: (attachment) =>
+          sizes
+            ? sql<
+                number | null
+              >`(select size from replicaFileSizes as s where s.itemID = ${attachment.itemID})`.mapWith(
+                Number,
+              )
+            : sql<number | null>`null`,
+      },
+    }),
 );
 
 const isMd5 = Schema.is(Md5);
+const isCount = Schema.is(Count);
 
 /**
  * The file that the library names for the attachment `key`, or `null` when
@@ -253,9 +249,7 @@ export function getAttachmentFile(
   const row = attachmentFileQuery
     .prepared(db, { sizes })
     .all({ libraryID, key })[0];
-  if (!row || !isMd5(row.md5)) return null;
-  const mtime = Number(row.mtime);
-  if (row.mtime === null || !Number.isSafeInteger(mtime) || mtime < 0)
+  if (!row || !isMd5(row.storageHash) || !isCount(row.storageModTime))
     return null;
-  return { md5: row.md5, mtime, size: row.size };
+  return { md5: row.storageHash, mtime: row.storageModTime, size: row.size };
 }

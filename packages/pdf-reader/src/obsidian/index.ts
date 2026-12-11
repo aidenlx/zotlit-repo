@@ -10,8 +10,5 @@ export type {
   PdfReaderRegistration,
 } from "#/obsidian/register.ts";
 export type { TakeoverState } from "#/obsidian/takeover.ts";
-export {
-  isPdfReaderView,
-  PdfReaderView,
-  PdfSourceView,
-} from "#/obsidian/view.ts";
+export { PdfSourceView } from "#/obsidian/source-view.ts";
+export { isPdfReaderView, PdfReaderView } from "#/obsidian/view.ts";

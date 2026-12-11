@@ -65,8 +65,6 @@ export function decodeDeviceCode(
     answer.verification_uri_complete,
   );
   if (page === undefined) return failed("failed");
-  // RFC 8628 3.2: a missing interval is 5 s. An interval of 0 is taken as
-  // missing, so the add-on never polls without a pause.
   const interval = answer.interval ?? 0;
   return {
     _tag: "Issued",
@@ -127,7 +125,6 @@ async function post(
   const response = await http.fetch(url, {
     ...init,
     method: "POST",
-    // ADR 0006 of ZotLit Home: a redirect would carry the grant elsewhere.
     redirect: "error",
     signal: http.signal,
   });
