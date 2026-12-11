@@ -28,12 +28,6 @@ const throttled = (tag: string, status: number) =>
     "retry-after": optional(Schema.String),
   });
 
-/**
- * The signed address of an attachment's file, as plain text that ends with a
- * newline. ItemsController sets text/plain, but api.zotero.org answers it as
- * application/json (measured on 2026-12-11), so the body decodes as text under
- * that type.
- */
 const fileAddress = HttpApiSchema.WithHeaders(
   Schema.String.pipe(HttpApiSchema.asText({ contentType: "application/json" })),
   paced,

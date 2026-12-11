@@ -17,6 +17,7 @@ export {
 } from "./local-write.ts";
 export {
   Collection,
+  Count,
   CslItem,
   Group,
   isSingleFieldCreator,

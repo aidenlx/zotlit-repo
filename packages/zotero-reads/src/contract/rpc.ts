@@ -27,7 +27,7 @@ import type {
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
-import { Md5, WEB_API_ORIGIN } from "@zotlit/zotero-api";
+import { Count, Md5, WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import type {
@@ -194,8 +194,6 @@ export const AttachmentWithParentKeySchema = Schema.Struct({
 type _AttachmentWithParentKey = Expect<
   Equals<typeof AttachmentWithParentKeySchema.Type, AttachmentWithParentKey>
 >;
-
-const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const AttachmentFileSchema = Schema.Struct({
   md5: Md5,
