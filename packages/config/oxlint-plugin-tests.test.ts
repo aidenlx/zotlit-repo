@@ -602,11 +602,19 @@ tester.run("no-press-before-stands", noPressBeforeStands, {
     `const leaf = app.workspace.getRightLeaf(false)!;
     await app.workspace.revealLeaf(leaf);
     el.click();`,
+    `obRun(id, async ({ app, page }) => {
+      const leaf = await app.workspace.ensureSideLeaf("outline", "right", { reveal: false });
+      page.press(leaf.view.containerEl, "the view");
+    })`,
   ],
   invalid: [
     `obRun(id, async ({ app, page }) => {
       const leaf = app.workspace.getRightLeaf(false)!;
       await app.workspace.revealLeaf(leaf);
+      page.press(leaf.view.containerEl.querySelector("button"), "the button");
+    })`,
+    `obRun(id, async ({ app, page }) => {
+      const leaf = await app.workspace.ensureSideLeaf("outline", "right", { active: true, reveal: true });
       page.press(leaf.view.containerEl.querySelector("button"), "the button");
     })`,
     `obRunUntil(id, async ({ app }) => {
@@ -650,6 +658,8 @@ tester.run("no-fixed-wait", noFixedWait, {
     'it("yields once", async () => { render(); await Promise.resolve(); render(); })',
     'const fakeFetch = () => { const fetch = async (url) => { await new Promise((r) => setImmediate(r)); return send(url); }; return fetch; }; it("syncs", async () => { await sync(fakeFetch()); })',
     'it("waits for the next second", async () => { const next = Math.ceil(Date.now() / 1000) * 1000; while (Date.now() < next) await delay(next - Date.now()); })',
+    'import { delay } from "./retry.ts"; it("retries", async () => { await delay(retryable); })',
+    'import { $ } from "zx"; it("runs", async () => { await $`ls`; })',
   ],
   invalid: [
     'it("sleeps", async () => { await new Promise((resolve) => setTimeout(resolve, 20)); })',
@@ -663,6 +673,10 @@ tester.run("no-fixed-wait", noFixedWait, {
     'it("flushes", async () => { for (let i = 0; i < 3; i++) await Promise.resolve(); })',
     'it.each([1, 2])("sleeps %i", async () => { await new Promise((r) => queueMicrotask(r)); })',
     'describe("x", () => { const settle = async () => { await new Promise((r) => setTimeout(r, 20)); }; it("settles", async () => { await settle(); }); })',
+    'import { delay } from "@zotlit/shared/async"; it("waits", async () => { await delay(50); })',
+    'import { delay as wait } from "@zotlit/shared/async"; afterEach(async () => { await wait(50); })',
+    'import { sleep } from "zx"; it("waits", async () => { await sleep(50); })',
+    'import { pause } from "#test/reader.ts"; it("waits", async () => { await pause(300); })',
   ].map((code) => ({ code, errors: [{ messageId: "wait" }] })),
 });
 

@@ -876,7 +876,7 @@ export const noPressBeforeStands: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects a press, click, tap, pointer event or CDP mouse or touch input in a serialized page callback after it reveals a sidebar leaf (revealLeaf or setViewState on a leaf from getRightLeaf or getLeftLeaf) when no stands call comes between the reveal and the first press.",
+        "Rejects a press, click, tap, pointer event or CDP mouse or touch input in a serialized page callback after it reveals a sidebar leaf (revealLeaf or setViewState on a leaf from getRightLeaf or getLeftLeaf, or ensureSideLeaf with reveal) when no stands call comes between the reveal and the first press.",
     },
     schema: [],
     messages: {
@@ -934,6 +934,22 @@ export const noPressBeforeStands: Rule = {
     function reveals(node: CallNode): boolean {
       const name = calledName(node);
       if (name === "revealLeaf") return isSideLeaf(node.arguments[0]);
+      if (name === "ensureSideLeaf") {
+        const options = node.arguments[2];
+        return (
+          options?.type === "ObjectExpression" &&
+          options.properties.some(
+            (property) =>
+              property.type === "Property" &&
+              property.key.type === "Identifier" &&
+              property.key.name === "reveal" &&
+              !(
+                property.value.type === "Literal" &&
+                property.value.value === false
+              ),
+          )
+        );
+      }
       return (
         name === "setViewState" &&
         node.callee.type === "MemberExpression" &&
@@ -1011,7 +1027,19 @@ const timerCalls = new Set([
   "requestAnimationFrame",
   "nextTick",
 ]);
-const timerModules = new Set(["timers/promises", "node:timers/promises"]);
+/**
+ * The modules that export a sleep, with the names of their sleeps ("*" when each export sleeps).
+ * A test imports its sleep from one of them; add a new shared sleep here.
+ */
+function sleepExports(source: unknown): "*" | readonly string[] | undefined {
+  if (typeof source !== "string") return undefined;
+  if (source === "timers/promises" || source === "node:timers/promises")
+    return "*";
+  if (source === "@zotlit/shared/async") return ["delay"];
+  if (source === "zx") return ["sleep"];
+  if (/(?:^|[/#])test\/reader(?:\.ts)?$/.test(source)) return ["pause"];
+  return undefined;
+}
 const caseCalls = new Set([
   "it",
   "test",
@@ -1038,7 +1066,7 @@ export const noFixedWait: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects, in a test case, a hook or a helper of the file, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises) or of a helper of the file that returns one, and a counted microtask flush: an await of Promise.resolve() beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers.",
+        "Rejects, in a test case, a hook or a helper of the file, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers) or of a helper of the file that returns one, and a counted microtask flush: an await of Promise.resolve() beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers.",
     },
     schema: [],
     messages: {
@@ -1227,9 +1255,18 @@ export const noFixedWait: Rule = {
     }
     return {
       ImportDeclaration(node) {
-        if (!timerModules.has(node.source.value)) return;
-        for (const specifier of node.specifiers)
-          timerImports.add(specifier.local.name);
+        const names = sleepExports(node.source.value);
+        if (names === undefined) return;
+        for (const specifier of node.specifiers) {
+          const imported =
+            specifier.type !== "ImportSpecifier"
+              ? undefined
+              : specifier.imported.type === "Identifier"
+                ? specifier.imported.name
+                : String(specifier.imported.value);
+          if (names === "*" || (imported && names.includes(imported)))
+            timerImports.add(specifier.local.name);
+        }
       },
       CallExpression(node) {
         if (

@@ -189,7 +189,7 @@ export function requireRunVaultGuard(): void {
   beforeEach(() => {
     if (!registered)
       throw new Error(
-        "Register the Run Vault Guard in this file: registerEndToEndRunHooks() for the shared Fixture, or registerRunVaultGuard for a vault of its own (packages/e2e/AGENTS.md).",
+        "Register the Run Vault Guard in this file: registerEndToEndRunHooks() from src/e2e-run-lifecycle.ts for the shared Fixture, or registerRunVaultGuard from src/run-vault-guard.ts for a vault of its own.",
       );
   });
 }
