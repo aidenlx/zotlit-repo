@@ -10,7 +10,7 @@ import type { EmbedRoute, TakeoverState } from "#/obsidian/takeover.ts";
 import type { PaneType, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { View } from "obsidian";
 
-import type { ReaderApi } from "@zotlit/reader-api";
+import type { ReaderApi, SourceResolver } from "@zotlit/reader-api";
 
 import { createPdfEngine, englishStrings } from "#/core/index.ts";
 import { pdfjsBuild } from "#/generated/pdfjs-build.ts";
@@ -57,6 +57,7 @@ export interface PdfReaderRegistration {
   addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
   routeEmbeds(route: EmbedRoute): () => void;
+  addSourceResolver(resolver: SourceResolver): () => void;
   readonly api: ReaderApi;
 }
 
@@ -161,6 +162,7 @@ export function registerPdfReader(
     addExtension: (extension) => layer.addExtension(extension),
     onClose: (listener) => layer.onClose(listener),
     routeEmbeds: (route) => takeover.routeEmbeds(route),
+    addSourceResolver: (resolver) => layer.addSourceResolver(resolver),
   };
   return {
     ...registration,

@@ -17,6 +17,7 @@ function readerApi(major: number, minor: number): ReaderApi {
     loadDocument: () => Promise.reject(new Error("not loaded in this test")),
     onClose: () => () => {},
     routeEmbeds: () => () => {},
+    addSourceResolver: () => () => {},
   };
 }
 

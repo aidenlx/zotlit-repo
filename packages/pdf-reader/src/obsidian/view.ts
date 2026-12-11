@@ -4,13 +4,34 @@ import type {
   ReaderHost,
   ReaderIntent,
 } from "#/core/index.ts";
-import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
+import type {
+  Mounted,
+  ReaderLayer,
+  SourceMountRequest,
+} from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
+import type { WatchedReads } from "#/obsidian/source-reads.ts";
+import type {
+  ReadStall,
+  SavedSource,
+  SourcePhase,
+} from "#/obsidian/source-state.ts";
 import type { Menu, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { EditableFileView, ItemView, Scope } from "obsidian";
 
+import type { SourceResolver } from "@zotlit/reader-api";
+
 import { fileOf, keptOf, keptValues } from "#/obsidian/kept.ts";
 import { bindReaderKeys } from "#/obsidian/keys.ts";
+import { watchReads } from "#/obsidian/source-reads.ts";
+import {
+  askResolver,
+  namesSource,
+  parseSavedSource,
+  parseSource,
+  savedOf,
+  sourceStatus,
+} from "#/obsidian/source-state.ts";
 
 interface PendingMount {
   readonly file: TFile;
@@ -266,14 +287,23 @@ export function isPdfReaderView(view: unknown): view is PdfReaderView {
   return view instanceof PdfReaderView;
 }
 
-interface Shown {
-  readonly source: DocumentSource;
-  readonly mounted: Mounted;
-}
+type SourceMount = Pick<SourceMountRequest, "restored" | "subpath">;
+
+const RESTORE: SourceMount = { restored: true, subpath: null };
+
+const STATUS =
+  "zpr-root zpr:pointer-events-none zpr:absolute zpr:inset-0 zpr:z-20 zpr:flex zpr:items-center zpr:justify-center zpr:p-4";
+const STATUS_CARD =
+  "zpr:pointer-events-auto zpr:flex zpr:flex-col zpr:items-center zpr:gap-2 zpr:rounded-md zpr:bg-popup zpr:p-4 zpr:text-center zpr:text-sm zpr:text-foreground zpr:shadow-md";
 
 export abstract class PdfSourceView extends ItemView {
   declare titleEl: HTMLElement;
-  #shown: Shown | null = null;
+  #phase: SourcePhase | null = null;
+  #mounted: Mounted | null = null;
+  #reads: WatchedReads | null = null;
+  #resolving: AbortController | null = null;
+  #waiting: (() => void) | null = null;
+  #status: HTMLElement | null = null;
 
   constructor(leaf: WorkspaceLeaf) {
     super(leaf);
@@ -284,7 +314,7 @@ export abstract class PdfSourceView extends ItemView {
   protected abstract readerLayer(): ReaderLayer;
 
   get reader(): PdfReader | null {
-    return this.#shown?.mounted.reader ?? null;
+    return this.#mounted?.reader ?? null;
   }
 
   override getIcon(): string {
@@ -292,7 +322,10 @@ export abstract class PdfSourceView extends ItemView {
   }
 
   override getDisplayText(): string {
-    return this.#shown?.source.name ?? this.readerLayer().displayName;
+    const phase = this.#phase;
+    if (!phase || phase.kind === "unreadable")
+      return this.readerLayer().displayName;
+    return phase.kind === "shown" ? phase.source.name : phase.saved.name;
   }
 
   override onload(): void {
@@ -302,20 +335,34 @@ export abstract class PdfSourceView extends ItemView {
     );
   }
 
+  override getState(): Record<string, unknown> {
+    const state = super.getState();
+    const phase = this.#phase;
+    const saved =
+      phase?.kind === "shown"
+        ? savedOf(phase.source)
+        : phase && "saved" in phase
+          ? phase.saved
+          : null;
+    return saved ? { ...state, source: saved } : state;
+  }
+
   override async setState(
     state: unknown,
     result: ClosingViewStateResult,
   ): Promise<void> {
     await super.setState(state, result);
-    const layer = this.readerLayer();
-    const source = layer.claimSource(this.leaf);
-    if (source) {
-      this.#release();
-      const mounted = layer.mountSource(this.contentEl, source, this);
-      this.#shown = mounted && { source, mounted };
-      this.titleEl.setText(this.getDisplayText());
+    const offered = this.readerLayer().claimSource(this.leaf);
+    if (offered) {
+      const source = parseSource(offered, null);
+      if (source) this.#show(source, { restored: false, subpath: null });
+      else this.#unreadable();
+    } else if (!this.#phase) {
+      const saved = parseSavedSource(state);
+      if (saved) this.#restore(saved, RESTORE);
+      else if (namesSource(state)) this.#unreadable();
     }
-    if (!this.#shown) result.close = true;
+    if (!this.#phase) result.close = true;
   }
 
   override setEphemeralState(state: unknown): void {
@@ -339,14 +386,160 @@ export abstract class PdfSourceView extends ItemView {
   }
 
   protected override async onClose(): Promise<void> {
+    this.#cancel();
     this.#release();
+    this.#setPhase(null);
     await super.onClose();
   }
 
+  #show(source: DocumentSource, options: SourceMount): void {
+    this.#cancel();
+    this.#release();
+    const reads =
+      source.kind === "ranged"
+        ? watchReads(source, {
+            stalled: (stall) => this.#stalled(reads, stall),
+            changed: () => this.#changed(reads),
+          })
+        : null;
+    const mounted = this.readerLayer().mountSource({
+      element: this.contentEl,
+      source: reads?.source ?? source,
+      view: this,
+      ...options,
+    });
+    this.#mounted = mounted;
+    this.#reads = mounted && reads;
+    this.#setPhase(mounted && { kind: "shown", source, stall: null });
+  }
+
+  #unreadable(): void {
+    this.#cancel();
+    this.#release();
+    this.#setPhase({ kind: "unreadable" });
+  }
+
+  #restore(saved: SavedSource, options: SourceMount): void {
+    const layer = this.readerLayer();
+    const resolver = layer.resolverOf(saved.owner);
+    if (resolver) {
+      this.#resolve(saved, resolver, options);
+      return;
+    }
+    this.#cancel();
+    this.#setPhase({ kind: "waiting", saved });
+    this.#waiting = layer.onResolvers(() => {
+      const added = layer.resolverOf(saved.owner);
+      if (added) this.#resolve(saved, added, options);
+    });
+  }
+
+  #resolve(
+    saved: SavedSource,
+    resolver: SourceResolver,
+    options: SourceMount,
+  ): void {
+    this.#cancel();
+    const resolving = new AbortController();
+    this.#resolving = resolving;
+    this.#setPhase({ kind: "resolving", saved });
+    void askResolver(resolver, saved, resolving.signal).then((answer) => {
+      if (this.#resolving !== resolving) return;
+      this.#resolving = null;
+      if (answer.kind === "source") {
+        this.#show(answer.source, options);
+        return;
+      }
+      this.#release();
+      this.#setPhase({ kind: "refused", saved, message: answer.message });
+    });
+  }
+
+  #stalled(reads: WatchedReads | null, stall: ReadStall | null): void {
+    const phase = this.#phase;
+    if (reads !== this.#reads || phase?.kind !== "shown") return;
+    this.#setPhase({ ...phase, stall });
+  }
+
+  #changed(reads: WatchedReads | null): void {
+    const phase = this.#phase;
+    if (reads !== this.#reads || phase?.kind !== "shown") return;
+    const saved = savedOf(phase.source);
+    const resolver = saved && this.readerLayer().resolverOf(saved.owner);
+    if (!saved || !resolver) {
+      this.#setPhase({ ...phase, stall: "changed" });
+      return;
+    }
+    this.#resolve(saved, resolver, this.#here());
+  }
+
+  #here(): SourceMount {
+    return {
+      restored: true,
+      subpath: this.reader?.position()?.subpath ?? null,
+    };
+  }
+
+  #retry(): void {
+    const phase = this.#phase;
+    if (phase?.kind === "refused") {
+      this.#restore(phase.saved, RESTORE);
+      return;
+    }
+    if (phase?.kind !== "shown" || phase.stall === null) return;
+    if (phase.stall === "changed") {
+      const saved = savedOf(phase.source);
+      if (saved) this.#restore(saved, this.#here());
+      return;
+    }
+    this.#setPhase({ ...phase, stall: null });
+    this.#reads?.retry();
+  }
+
+  #setPhase(phase: SourcePhase | null): void {
+    this.#phase = phase;
+    this.titleEl.setText(this.getDisplayText());
+    this.#status?.remove();
+    this.#status = null;
+    const status = sourceStatus(phase);
+    if (!status) return;
+    const { t } = this.readerLayer();
+    const element = this.contentEl.createDiv({
+      cls: STATUS,
+      attr: {
+        role: status.retry ? "alert" : "status",
+        "data-zpr-part": "source-status",
+        "data-phase": status.phase,
+        ...(status.reason ? { "data-reason": status.reason } : {}),
+      },
+    });
+    const card = element.createDiv({ cls: STATUS_CARD });
+    card.createEl("p", {
+      text:
+        "key" in status.text
+          ? t(status.text.key, status.text.vars)
+          : status.text.message,
+    });
+    if (status.retry) {
+      card
+        .createEl("button", { text: t("pdf_reader_source_retry") })
+        .addEventListener("click", () => this.#retry());
+    }
+    this.#status = element;
+  }
+
+  #cancel(): void {
+    this.#resolving?.abort();
+    this.#resolving = null;
+    this.#waiting?.();
+    this.#waiting = null;
+  }
+
   #release(): void {
-    const shown = this.#shown;
-    this.#shown = null;
-    shown?.mounted[Symbol.dispose]();
+    const mounted = this.#mounted;
+    this.#mounted = null;
+    this.#reads = null;
+    mounted?.[Symbol.dispose]();
   }
 }
 

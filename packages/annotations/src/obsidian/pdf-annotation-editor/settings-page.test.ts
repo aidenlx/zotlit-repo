@@ -48,6 +48,7 @@ function readerApi(major: number): ReaderApi {
     addExtension: () => () => {},
     onClose: () => () => {},
     routeEmbeds: () => () => {},
+    addSourceResolver: () => () => {},
   });
 }
 

@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import type { Scope } from "effect";
-import { Effect, Layer, Option, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 // @vitest-environment happy-dom
 import type { App, PluginManifest } from "obsidian";
 import { afterEach, vi } from "vitest";
@@ -14,7 +14,10 @@ import type {
   OpenTarget,
 } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
-import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import {
+  ConnectionRounds,
+  ReaderConnection,
+} from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { PRICING_URL } from "@zotlit/cloud-contract";
 import { formatAnnotationSubpath } from "@zotlit/db";
 import type { AnnotationSources, Attachment, Item } from "@zotlit/db";
@@ -22,6 +25,10 @@ import {
   noticeContentOf,
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import {
+  resetMockPlatform,
+  setMockPlatform,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
@@ -45,6 +52,7 @@ import { layerMobileTargetOpener, refusalNotice } from "./open-attachment.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
+type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 
 const MD5 = Schema.decodeSync(Md5)("0123456789abcdef0123456789abcdef");
 const OLD_MD5 = Schema.decodeSync(Md5)("fedcba9876543210fedcba9876543210");
@@ -71,6 +79,7 @@ const located: FileLocation = {
 };
 
 afterEach(() => {
+  resetMockPlatform();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -263,13 +272,22 @@ interface Stand {
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
   readonly shows?: boolean;
   readonly reads?: readonly (readonly [offset: number, length: number])[];
+  /** What the Reader connection goes through; it stays as it is by default. */
+  readonly changes?: Stream.Stream<"connected" | "absent">;
 }
 
-function openWith(target: OpenTarget, stand: Stand = {}) {
+function standOf(stand: Stand) {
   const notifier = testNotifier();
   const opened: { source: DocumentSource; options: unknown }[] = [];
   const locates: string[] = [];
+  const resolvers: SourceResolver[] = [];
   const api = stubService<ReaderApi>("ReaderApi", {
+    addSourceResolver: (resolver) => {
+      resolvers.push(resolver);
+      return () => {
+        resolvers.splice(resolvers.indexOf(resolver), 1);
+      };
+    },
     openSource: async (source, options) => {
       opened.push({ source, options });
       return stand.shows === false
@@ -331,7 +349,11 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
         ReaderConnection,
         ReaderConnection.of({
           current: Effect.succeed(state),
-          changes: Stream.never,
+          changes: stand.changes
+            ? Stream.map(stand.changes, (status) =>
+                status === "connected" ? state : { status },
+              )
+            : Stream.never,
         }),
       ),
       Layer.succeed(
@@ -376,18 +398,14 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
       ),
     ]),
   );
-  return Effect.gen(function* () {
-    const opener = yield* TargetOpener;
-    const outcomes: OpenOutcome[] = [];
-    for (let time = 0; time < (stand.times ?? 1); time++) {
-      const outcome = yield* opener.open(target, false);
-      outcomes.push(outcome);
-    }
-    const [outcome] = outcomes;
-    const [shown] = opened;
+  return { layer, notifier, opened, locates, resolvers };
+}
+
+/** Reads each range of `stand.reads` from a ranged source. */
+const readsOf = (source: DocumentSource | undefined, stand: Stand) =>
+  Effect.gen(function* () {
     const reads: (Uint8Array | string)[] = [];
     for (const [offset, length] of stand.reads ?? []) {
-      const source = shown?.source;
       if (source?.kind !== "ranged") break;
       const read = yield* Effect.promise(() =>
         source.read(offset, length, new AbortController().signal).then(
@@ -398,18 +416,66 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
       );
       reads.push(read);
     }
+    return reads;
+  });
+
+const titlesOf = (notifier: ReturnType<typeof testNotifier>) =>
+  notifier.notices.map(({ messages: [message] }) =>
+    typeof message === "string" ? message : message?.title,
+  );
+
+function openWith(target: OpenTarget, stand: Stand = {}) {
+  const { layer, notifier, opened, locates } = standOf(stand);
+  return Effect.gen(function* () {
+    const opener = yield* TargetOpener;
+    const outcomes: OpenOutcome[] = [];
+    for (let time = 0; time < (stand.times ?? 1); time++) {
+      const outcome = yield* opener.open(target, false);
+      outcomes.push(outcome);
+    }
+    const [outcome] = outcomes;
+    const [shown] = opened;
+    const reads = yield* readsOf(shown?.source, stand);
     return {
       outcome,
       outcomes,
       notices: notifier.notices.flatMap(({ messages: [message] }) =>
         typeof message === "string" ? [] : [noticeContentOf(message)],
       ),
-      titles: notifier.notices.map(({ messages: [message] }) =>
-        typeof message === "string" ? message : message?.title,
-      ),
+      titles: titlesOf(notifier),
       opened,
       locates,
       reads,
+    };
+  }).pipe(Effect.provide(layer));
+}
+
+/** Gives `key` to the resolver that ZotLit adds once the Reader connects, as a restored source view does. */
+function restoreWith(key: string, stand: Stand = {}) {
+  const { layer, notifier, locates, resolvers } = standOf({
+    ...stand,
+    changes: Stream.make("connected"),
+  });
+  return Effect.gen(function* () {
+    yield* TargetOpener;
+    const [resolver] = resolvers;
+    if (resolver === undefined)
+      return expect.fail("ZotLit added no source resolver");
+    const resolved = yield* Effect.promise(() =>
+      resolver.resolve(key, new AbortController().signal).then(
+        (source) => ({ source }),
+        (error: { readonly reason: string; readonly message: string }) => ({
+          refusal: { reason: error.reason, message: error.message },
+        }),
+      ),
+    );
+    const source = "source" in resolved ? resolved.source : undefined;
+    return {
+      resolved,
+      source,
+      titles: titlesOf(notifier),
+      locates,
+      reads: yield* readsOf(source, stand),
     };
   }).pipe(Effect.provide(layer));
 }
@@ -814,10 +880,11 @@ it.effect(
 );
 
 it.effect(
-  "reads from ZotLit Cloud with no cache when the store fails, and asks once in a load to update Android System WebView when OPFS refuses with SecurityError",
+  "reads from ZotLit Cloud with no cache when the store fails, and asks once in a load to update Android System WebView when OPFS refuses with SecurityError, on Android only",
   () =>
     Effect.gen(function* () {
       const ranges = serveR2();
+      setMockPlatform({ isMobile: true, isAndroidApp: true });
       const refused = yield* openWith(ANNOTATION, {
         store: failingFind("SecurityError"),
         times: 2,
@@ -827,10 +894,16 @@ it.effect(
         store: failingFind(),
         reads: [[4, 4]],
       });
+      setMockPlatform({ isAndroidApp: false, isIosApp: true });
+      const iPhone = yield* openWith(ANNOTATION, {
+        store: failingFind("SecurityError"),
+        reads: [[8, 4]],
+      });
 
       expect({
         refused: [refused.outcomes, refused.titles, refused.reads],
         dead: [dead.outcomes, dead.titles, dead.reads],
+        iPhone: [iPhone.outcomes, iPhone.titles, iPhone.reads],
         ranges,
       }).toEqual({
         refused: [
@@ -839,7 +912,8 @@ it.effect(
           [PDF.slice(0, 4)],
         ],
         dead: [[{ kind: "reader" }], [], [PDF.slice(4, 8)]],
-        ranges: ["bytes=0-3", "bytes=4-7"],
+        iPhone: [[{ kind: "reader" }], [], [PDF.slice(8, 12)]],
+        ranges: ["bytes=0-3", "bytes=4-7", "bytes=8-11"],
       });
     }),
 );
@@ -921,6 +995,157 @@ it.effect(
             current: true,
           },
         },
+      ]);
+    }),
+);
+
+it.effect(
+  "adds its source resolver to the ZotLit Reader while the Reader is connected, and takes it back when the Reader goes or ZotLit unloads",
+  () =>
+    Effect.gen(function* () {
+      const changes = yield* Queue.unbounded<"connected" | "absent">();
+      const rounds = yield* Queue.unbounded<string>();
+      const { layer, resolvers } = standOf({
+        changes: Stream.fromQueue(changes),
+      });
+      const owners = yield* Effect.gen(function* () {
+        yield* TargetOpener;
+        const owners: string[][] = [];
+        for (const status of ["connected", "absent", "connected"] as const) {
+          yield* Queue.offer(changes, status);
+          yield* Queue.take(rounds);
+          owners.push(resolvers.map(({ owner }) => owner));
+        }
+        return owners;
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(ConnectionRounds, {
+          settled: (state) => Queue.offerUnsafe(rounds, state.status),
+        }),
+      );
+
+      expect({ owners, unloaded: resolvers.length }).toEqual({
+        owners: [["zotlit-attachment"], [], ["zotlit-attachment"]],
+        unloaded: 0,
+      });
+    }),
+);
+
+it.effect(
+  "hands the ZotLit Reader each attachment source under the owner zotlit-attachment and its name ZotLit, keyed by the indexed key",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const cloud = yield* openWith(ANNOTATION);
+      const stored = yield* openWith(ANNOTATION, {
+        folder: yield* filled(memoryStoreFolder(), FILE, [[0, PDF.byteLength]]),
+      });
+
+      expect(
+        [...cloud.opened, ...stored.opened].map(({ source }) => [
+          source.owner,
+          source.ownerName,
+          source.key,
+        ]),
+      ).toEqual([
+        ["zotlit-attachment", "ZotLit", "ABCD2345"],
+        ["zotlit-attachment", "ZotLit", "ABCD2345"],
+      ]);
+    }),
+);
+
+it.effect(
+  "gives a restored source view a partly stored file that reads through the store, with the requests of a tap",
+  () =>
+    Effect.gen(function* () {
+      const reads = [[0, PDF.byteLength]] as const;
+      const tapRanges = serveR2();
+      const tap = yield* openWith(ANNOTATION, {
+        folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+        reads,
+      });
+      const restoreRanges = serveR2();
+      const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
+      const restore = yield* restoreWith("ABCD2345", { folder, reads });
+      const { source } = restore;
+
+      expect({
+        source: source && {
+          kind: source.kind,
+          key: source.key,
+          name: source.name,
+          owner: source.owner,
+        },
+        titles: restore.titles,
+        locates: restore.locates.length,
+        reads: restore.reads,
+        ranges: restoreRanges,
+        after: yield* storedIn(folder),
+      }).toEqual({
+        source: {
+          kind: "ranged",
+          key: "ABCD2345",
+          name: STORED_OWNER.name,
+          owner: "zotlit-attachment",
+        },
+        titles: [],
+        locates: tap.locates.length,
+        reads: tap.reads,
+        ranges: tapRanges,
+        after: {
+          found: Option.some({ file: FILE, owner: STORED_OWNER }),
+          old: false,
+          current: true,
+        },
+      });
+      expect(restoreRanges).toEqual([`bytes=8-${PDF.byteLength - 1}`]);
+    }),
+);
+
+it.effect(
+  "refuses a restore with the text of the notice that a tap shows, and shows no notice",
+  () =>
+    Effect.gen(function* () {
+      const signedOut = yield* restoreWith("ABCD2345", { plan: "signed-out" });
+      const offline = yield* restoreWith("ABCD2345", {
+        locate: () =>
+          Effect.succeed({ kind: "unavailable", reason: { kind: "offline" } }),
+      });
+      const unknown = yield* restoreWith("not a key");
+
+      expect(
+        [signedOut, offline, unknown].map(({ resolved, titles }) => [
+          resolved,
+          titles,
+        ]),
+      ).toEqual([
+        [
+          {
+            refusal: {
+              reason: "signed-out",
+              message: m.notice_open_mobile_signed_out(),
+            },
+          },
+          [],
+        ],
+        [
+          {
+            refusal: {
+              reason: "offline",
+              message: m.notice_open_mobile_offline(),
+            },
+          },
+          [],
+        ],
+        [
+          {
+            refusal: {
+              reason: "unknown",
+              message: m.notice_attachment_open_failed(),
+            },
+          },
+          [],
+        ],
       ]);
     }),
 );
