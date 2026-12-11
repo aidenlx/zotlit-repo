@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
@@ -197,41 +197,22 @@ async function servePlugin() {
   return server;
 }
 
-/**
- * Installs ZotLit Resource Pack turned off, as the Mobile Fixture does: the
- * online library reads its search component from the pack. ZotLit loads after
- * the pack is complete. The write of its main.js outlasts one call to the page,
- * so the page writes in the background and the host waits for the size of the
- * file.
- */
 async function installPack(origin: string) {
-  const dir = `.obsidian/plugins/${PACK_ID}`;
-  await inObsidian(({ app }, { dir }) => app.vault.adapter.mkdir(dir), { dir });
-  for (const name of ["manifest.json", "main.js"]) {
-    const path = `${dir}/${name}`;
-    const { size } = await stat(join(servedDirs[PACK_ID]!, name));
-    await inObsidian(
-      ({ app }, { url, path }) => {
-        void fetch(url)
-          .then((answer) => answer.arrayBuffer())
-          .then((bytes) => app.vault.adapter.writeBinary(path, bytes));
-      },
-      { url: `${origin}/${PACK_ID}/${name}`, path },
-    );
-    await waitForDevice(
-      () =>
-        inObsidian(
-          async ({ app }, { path }) =>
-            (await app.vault.adapter.stat(path))?.size ?? 0,
-          { path },
-        ),
-      {
-        ready: (written) => written === size,
-        what: `ZotLit Resource Pack to write ${name} of ${size} bytes`,
-        timeoutMs: 300_000,
-      },
-    );
-  }
+  await inObsidian(
+    async ({ app }, { origin, dir }) => {
+      await app.vault.adapter.mkdir(dir);
+      for (const name of ["manifest.json", "main.js"]) {
+        const answer = await fetch(`${origin}/${name}`);
+        if (!answer.ok) throw new Error(`${dir}/${name}: ${answer.status}`);
+        await app.vault.adapter.writeBinary(
+          `${dir}/${name}`,
+          await answer.arrayBuffer(),
+        );
+      }
+    },
+    { origin: `${origin}/${PACK_ID}`, dir: `.obsidian/plugins/${PACK_ID}` },
+    300_000,
+  );
 }
 
 export default async function setup() {

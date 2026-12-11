@@ -26,6 +26,7 @@ const BARE = { item: "LVBARE22", title: "Glacier retreat survey" };
 const COLLECTION = { key: "LVCOLL22", name: "Field surveys" };
 const NOTE_PATH = `${NOTED.title}.md`;
 const LIBRARY_VIEW = "zotlit-library";
+const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 
 const capture = (name: string) =>
   screenshot(join(e2eResultsDir(), `library-view-${name}.png`));
@@ -63,7 +64,6 @@ const runCommand = (id: string) =>
     { ready: (ran) => ran, what: `the command ${id} to run` },
   );
 
-/** What the researcher sees in the Library View. */
 const libraryView = () =>
   inObsidian(
     ({ app }, { type }) => {
@@ -94,7 +94,6 @@ const libraryView = () =>
     { type: LIBRARY_VIEW },
   );
 
-/** Taps the screen at the middle of the element that `selector` finds with `text`. */
 async function tap(selector: string, text: string) {
   const { x, y } = await inObsidian(
     (_context, { selector, text }) => {
@@ -124,7 +123,6 @@ const shown = (item: string, title: string) =>
     what: `the Library View to select ${title} and show it in the Reading Card`,
   });
 
-/** The size of the details toggle of the first expandable row of the Library tree, and the touch size of the theme. */
 const treeToggle = () =>
   inObsidian(
     ({ app }, { type }) => {
@@ -154,7 +152,6 @@ const suggestions = () =>
     undefined,
   );
 
-/** Types `query` in the quick switcher and taps the result `title`. */
 async function chooseInSwitcher(query: string, title: string) {
   await runCommand("zotlit:note-quick-switcher");
   await inObsidian(
@@ -189,11 +186,15 @@ describe("The Library View and the quick switcher on Android", () => {
 
   afterAll(async () => {
     await inObsidian(
-      ({ app }, { type }) => {
+      async ({ app }, { type, note, marker }) => {
         app.workspace.detachLeavesOfType(type);
         app.workspace.detachLeavesOfType("markdown");
+        const created = app.vault.getFileByPath(note);
+        if (created) await app.vault.delete(created);
+        if (await app.vault.adapter.exists(marker))
+          await app.vault.adapter.remove(marker);
       },
-      { type: LIBRARY_VIEW },
+      { type: LIBRARY_VIEW, note: NOTE_PATH, marker: SETUP_MARKER },
     );
     await zotero?.close();
   });
@@ -207,19 +208,17 @@ describe("The Library View and the quick switcher on Android", () => {
     });
 
     await inObsidian(
-      async ({ app }, { marker, note, noted }) => {
+      async ({ app }, { path, marker, note, noted }) => {
         await app.vault.create(
           note,
           `---\nzotero-key: ${noted}\n---\n\nMy reading of the survey.\n`,
         );
-        await app.vault.adapter.write(
-          ".obsidian/plugins/zotlit/mobile-fixture-setup.json",
-          JSON.stringify(marker),
-        );
+        await app.vault.adapter.write(path, JSON.stringify(marker));
         await app.plugins.disablePlugin("zotlit");
         await app.plugins.enablePlugin("zotlit");
       },
       {
+        path: SETUP_MARKER,
         marker: { address: zotero.url, key: ZOTERO_KEY, reset: true },
         note: NOTE_PATH,
         noted: NOTED.item,
