@@ -30,17 +30,13 @@ To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/
 
 A ticket gets one progress comment when its pull request merges — what changed, the merge SHA, the tests run, the review findings with their outcomes, open points with their exits — and is closed right after. Comments and assignees otherwise wait for that point.
 
-A pull request merges as [Branches and pull requests](../../AGENTS.md#branches-and-pull-requests) describes. After the last merge of a spec, close the spec and each ticket still open with `gh issue close`.
+A pull request merges as [Branches and pull requests](../../AGENTS.md#branches-and-pull-requests) describes.
 
 The tickets of a spec merge one by one, in dependency order: each branch starts from `origin/next` after the pull requests of its blockers merge.
 
 ## Pull requests as a triage surface
 
 External pull requests are not a request or triage surface. Triage GitHub issues only.
-
-## When a skill says "publish to the issue tracker"
-
-Create a GitHub issue.
 
 ## When a skill says "fetch the relevant ticket"
 

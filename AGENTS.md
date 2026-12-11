@@ -53,7 +53,7 @@ Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, t
 
 ## Working files
 
-Keep probes, logs, drafts, and intermediate output in the relevant workspace’s ignored `.scratch/` directory. Change an ADR or another maintained file under `docs/` only when the task names it.
+Keep probes, logs, drafts, and intermediate output in the relevant workspace’s ignored `.scratch/` directory.
 
 ## Worktrees
 

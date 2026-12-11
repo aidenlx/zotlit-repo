@@ -9,7 +9,10 @@ export const SKILL_LIMIT = 1200;
 
 export const SKILL_CEILINGS: Readonly<Record<string, number>> = {};
 
-export const UPSTREAM_SKILLS: ReadonlySet<string> = new Set(["grilling"]);
+export const UPSTREAM_SKILLS: ReadonlySet<string> = new Set([
+  "codebase-design",
+  "grilling",
+]);
 
 export interface SkillLockEntry {
   computedHash?: string;
