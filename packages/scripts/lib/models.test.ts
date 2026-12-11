@@ -99,6 +99,22 @@ SmallViewRules == {"A",
     ]);
   });
 
+  it("refuses a listed rule that reads a variable that the view leaves out", () => {
+    const withVars = `VARIABLES x, y, \\* the state
+  z
+Spec == Init
+Seen == z > 0   \\* y is in this comment only
+A == x = 1 /\\ Seen
+B == y = "z"
+SmallView == <<x, Pair>>
+Pair == y
+SmallViewRules == {"A", "B"}
+`;
+    expect(viewProblems("M-a", withView("B", "SmallView"), withVars)).toEqual([
+      "M-a: SmallViewRules lists A, which reads z; VIEW SmallView leaves them out",
+    ]);
+  });
+
   it("refuses a VIEW with no list of rules", () => {
     expect(viewProblems("M-a", withView("A", "OtherView"), model)).toEqual([
       "M-a: the model has no OtherViewRules, the rules that VIEW OtherView keeps sound",

@@ -122,9 +122,48 @@ export function configRules(cfg: string): string[] {
   return rules;
 }
 
+const identifiers = (text: string) => text.match(/[A-Za-z_]\w*/g) ?? [];
+
+/** The top-level definitions of a module, and its VARIABLES, each name with its text, comments removed. */
+function definitions(model: string): Map<string, string> {
+  const defs = new Map<string, string>();
+  let name: string | undefined;
+  const text = model
+    .replaceAll(/\(\*[\s\S]*?\*\)/g, "")
+    .replaceAll(/\\\*.*$/gm, "")
+    .replaceAll(/"[^"]*"/g, "");
+  for (const line of text.split("\n")) {
+    const head = /^VARIABLES?\b|^[A-Za-z_]\w*\s*(?:\([^)]*\))?\s*==/.exec(line);
+    if (head !== null) {
+      name = identifiers(head[0])[0] ?? "";
+      defs.set(name, line.slice(head[0].length));
+    } else if (/^\S/.test(line)) name = undefined;
+    else if (name !== undefined) defs.set(name, `${defs.get(name)}\n${line}`);
+  }
+  return defs;
+}
+
+/** The variables that a definition reads, through each operator that it calls, at any depth. */
+const variablesRead =
+  (defs: ReadonlyMap<string, string>, variables: ReadonlySet<string>) =>
+  (name: string): Set<string> => {
+    const read = new Set<string>();
+    const seen = new Set([name]);
+    const todo = [name];
+    for (let next = todo.pop(); next !== undefined; next = todo.pop())
+      for (const id of identifiers(defs.get(next) ?? ""))
+        if (variables.has(id)) read.add(id);
+        else if (defs.has(id) && !seen.has(id)) {
+          seen.add(id);
+          todo.push(id);
+        }
+    return read;
+  };
+
 /**
  * A VIEW merges states that differ only in the variables that it leaves out, so a config may
- * check with it only the rules that its model lists as `<View>Rules == {"Rule", ...}`.
+ * check with it only the rules that its model lists as `<View>Rules == {"Rule", ...}`, and each
+ * listed rule must read none of those variables.
  */
 export function viewProblems(
   config: string,
@@ -149,12 +188,29 @@ export function viewProblems(
       .map((rule) => rule.trim().replaceAll('"', ""))
       .filter(Boolean),
   );
-  return configRules(cfg)
-    .filter((rule) => !allowed.has(rule))
-    .map(
-      (rule) =>
-        `${config}: checks ${rule} with VIEW ${view}, which leaves out variables of the model; ${view}Rules does not list ${rule}`,
-    );
+  const defs = definitions(model);
+  const variables = new Set(
+    identifiers(defs.get("VARIABLES") ?? defs.get("VARIABLE") ?? ""),
+  );
+  const reads = variablesRead(defs, variables);
+  const kept = reads(view);
+  const unsound = [...allowed].flatMap((rule) => {
+    const dropped = [...reads(rule)].filter((v) => !kept.has(v));
+    return dropped.length === 0
+      ? []
+      : [
+          `${config}: ${view}Rules lists ${rule}, which reads ${dropped.join(", ")}; VIEW ${view} leaves them out`,
+        ];
+  });
+  return [
+    ...unsound,
+    ...configRules(cfg)
+      .filter((rule) => !allowed.has(rule))
+      .map(
+        (rule) =>
+          `${config}: checks ${rule} with VIEW ${view}, which leaves out variables of the model; ${view}Rules does not list ${rule}`,
+      ),
+  ];
 }
 
 export function uncontrolledRules(

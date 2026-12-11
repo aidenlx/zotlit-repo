@@ -12,7 +12,7 @@ ZotLit reads the library of a user from the Zotero Web API of another organisati
 
 ## The promises
 
-Each rule is one promise to the user. Read [promises.md](promises.md) before you judge a change: the promises in plain sentences, their harms and bounds, the two code defects of `next` (RecoveryWaits, ChangeServed), and the actions that can break each rule. TimersMerge and OneSyncAtReturn hold notes of a verifier, not promises. TypeOK checks the values of the model.
+Each rule is one promise to the user. Read [promises.md](promises.md) before you judge a change: the promises, their harms and bounds, the two code defects of `next` (RecoveryWaits, ChangeServed), the actions that can break each rule, and the ghosts of the promises.
 
 ## Covered code
 
@@ -31,28 +31,28 @@ A change touches the covered code when it edits a listed function, constant or f
 ## Run
 
 ```sh
-mise run models                                    # every config of the repository, about 25 s with tlx
+mise run models                                    # every config, about 25 s with tlx
 mise run models -- SyncSchedule LibraryStream      # these two models, about 10 s with tlx
 mise run models -- SyncSchedule --keep .scratch/models   # keep each run folder
 ```
 
-The runner (`packages/scripts/scripts/models.ts`) prints the tool that it uses: the command in `STATECHART`; else the statechart tool of zotlit-home with tlx (`STATECHART_ENGINE=tlc` for TLC); else the pinned pstack tool with TLC, which it downloads. GitHub has no zotlit-home: its Models workflow runs the pstack tool when a model, a covered file or the runner changes. TLC gives the same verdicts, more slowly.
+The runner (`packages/scripts/scripts/models.ts`) prints the tool that it uses: `STATECHART`; else the statechart tool of zotlit-home with tlx (`STATECHART_ENGINE=tlc` for TLC); else the pinned pstack tool with TLC. The Models workflow of GitHub runs the pstack tool when a model, a covered file or the runner changes.
 
-Read each run folder with the pstack `/statechart` skill: it gives each broken rule as its shortest path in plain words. The `report.md` of the run folder holds the same path.
+Read each run folder with the pstack `/statechart` skill; its `report.md` gives each broken rule as its shortest path.
 
 ## After a change to covered code
 
 1. Read the diff of the covered files from the sync commit. For each change, decide: no effect on what the models describe; the model no longer describes the code; the promise changed on purpose (cite the test, comment or commit that says so); or the promise may be broken.
 2. Change the model from the code, before you run it. A green run before this step proves nothing. One indivisible step of the code stays one action. Where the code allows two orders, enable both actions and let the check try both. An action that starts a sync or a connection, or makes a sync due, writes the variable of each rule that guards it (the cause, `active`, the wait, the window), also where a guard of the code keeps it true: then a removed guard breaks the rule. Keep the table of promises.md in step. A changed wait must stay a whole number of steps (5 minutes in SyncSchedule, 10 seconds in LibraryStream); for a wait that is not, make the step smaller and say what that costs.
 3. Change a rule only for a promise that changed on purpose. Never weaken a rule or a model to make a run pass.
-4. When a bound moves, lower its constant until the bound config breaks: the last value that holds is the bound, and its neg row takes that value minus 1. Change the numbers in promises.md and MANIFEST.md.
-5. Update MANIFEST.md for each config whose role or expected verdict changes, and run the two models. Then run `pnpm exec oxfmt packages/plugin-services/models/MANIFEST.md`.
+4. When a bound moves, up or down (its neg row then holds), lower its constant until the bound config breaks: the last value that holds is the bound, and its neg row takes that value minus 1. Change the numbers in promises.md and MANIFEST.md.
+5. Update MANIFEST.md for each config whose role or expected verdict changes, and run the two models. The design row does not check RecoveryWaits and ChangeServed: for a change that touches one, read its `-fixed` row, and check that its defect row breaks on the path of promises.md. Then run `pnpm exec oxfmt packages/plugin-services/models/MANIFEST.md`.
 6. When the check passes, break the new code the way the rule guards against, and confirm that a neg control breaks the rule. Add one when none does.
 7. Move the sync commit to a commit on `next` only after you confirmed that the models describe the code there.
 
 ## A failed check: a defect or a wrong model
 
-Replay the shortest path against the code, one action at a time. `schedule.test.ts` drives `runSyncSchedule` with `TestClock`, a held sync and stream signals; `library-stream.test.ts` drives the session with a fake socket. Reproduce a path there with a test that you run and do not commit.
+Replay the shortest path against the code, one action at a time. `schedule.test.ts` drives `runSyncSchedule` with `TestClock`, a held sync and stream signals; `library-stream.test.ts` drives the session with a fake socket. Reproduce a path there with a test that you run and do not commit: `pnpm --filter @zotlit/plugin-services exec vitest run src/obsidian/library-source`.
 
 - A step that cannot happen in the code means the model is wrong. Fix the model from the code and say what was wrong.
 - When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence. Change product code only when the user asks.
@@ -63,6 +63,6 @@ A config that expects `breaks` and now holds has lost its ability to fail: find 
 
 ## Scope
 
-[scope.md](scope.md) gives the bounds, what the steps of time hide, and what the models assume and leave out: read it before you trust a pass. The main gaps: the key change, the times inside one 5-minute step, and changes beyond 2 in the 60 minutes of HourBound.
+[scope.md](scope.md) gives the bounds, what the models hide, assume and leave out, and what no rule sees: read it before you trust a pass. The main gaps: the key change, the times inside one 5-minute step, and changes beyond 2 in the 60 minutes of HourBound.
 
 For drift that built up over many commits, run the pstack `/maintain-formal-verification-skill` with this skill as its input.

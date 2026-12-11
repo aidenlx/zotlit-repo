@@ -33,3 +33,9 @@ The checks are exhaustive only inside these bounds:
 - The stop of a sync (`stopSync`), the Worker that stops (`halt`), a supersede on a key change (`runs.supersede`).
 - A `syncStep` that starts no Worker request (`!facade`, `unavailable`): the models count it as a sync.
 - The requests inside one sync: a sync is one start. `request-budget.ts` and `pnpm check:requests` measure the requests of each sync against the fake API.
+
+## What no rule sees
+
+- **Fewer requests.** A wait that is too long, or a sync or a connection that does not come, breaks no rule: the rules guard against more requests, not fewer. ChangeServed is the one rule about a sync that must come, and it reads `due`: a change that keeps `due` but holds the loop with a new guard passes it.
+- **`activity.ts`.** The promises of the user away read `active`, the output of `activity.ts`. The models keep it free, so a change of `IDLE_AFTER` or of the events that count as activity breaks no rule.
+- **The lists of a VIEW.** The runner refuses a rule in `RulesViewRules` or `BoundViewRules` that reads a variable that the view leaves out. It reads the names in the text of the rule and of each operator that the rule calls, at any depth. It does not parse TLA+: a parameter or a `LET` name that is the same as a variable counts as a read, and it does not read a module that the model extends.

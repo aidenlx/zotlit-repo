@@ -32,7 +32,32 @@ An action that starts a sync or a connection, or makes a sync due, writes the va
 | InactiveNoSync | LoopTakesDue: SyncSchedule-neg-dueIgnoresActive |
 | HourBound | LoopTakesDue: SyncSchedule-neg-bound, SyncSchedule-neg-ef2184d02-bound |
 | TimersMerge, OneSyncAtReturn | LoopTakesDue: SyncSchedule-obs-timers, SyncSchedule-obs-return |
-| BackoffKept | Reconnects: LibraryStream-neg-ef2184d02; GoodSync: LibraryStream-neg-bed4f90fa |
+| BackoffKept | Reconnects: LibraryStream-neg-ef2184d02 (the change is in Subscribes: `failures = 0`), LibraryStream-neg-subscriptionTimeLost (the change is in Subscribes: no `subscribedAt`); GoodSync: LibraryStream-neg-bed4f90fa |
 | InactiveNoConnect | Reconnects: LibraryStream-neg-reconnectIgnoresActive; GoodSync: LibraryStream-neg-bed4f90fa |
 | ConnectBound | Reconnects: LibraryStream-neg-connections; GoodSync: LibraryStream-neg-bed4f90fa-connections |
 | ResyncBound | Subscribes: LibraryStream-neg-resyncs; Closes("invalidKey"): LibraryStream-obs-refuse-after-subscribe |
+
+BackoffKept reads `connectedEarly`, which only Reconnects and GoodSync write, so a change in another action (Subscribes, Closes) breaks it at the next connection.
+
+## The ghosts
+
+A ghost is a variable of the promise side. A ghost that reads a variable or an operator that models a value of the code changes together with the code, and then the rule cannot see the change. So each ghost reads only the events of the environment (the server, the user, a sync that ends, time) and the starts of syncs and connections, and the promise has its own constants: `PromisedWait` (LibraryStream) and `PromisedDelay`, `PromiseQuietTicks` (SyncSchedule), not `delayAfter`, `recoveryDelay` or `NO_STREAM_INTERVAL`.
+
+| Ghost | Reads a value of the code? |
+| --- | --- |
+| LibraryStream `closesInARow` | It read `upFor`, the model of `closedAt - subscribedAt`. Fixed: it reads `subscribedFor`. |
+| LibraryStream `subscribedFor` | No: Subscribes (`subscriptionsCreated` of the server) and Closes reset it, Tick adds 1 while subscribed. |
+| LibraryStream `waited` | No: Closes, GoodSync and Tick. Its cap was `LONGEST_RETRY`; fixed: `PromiseLongest`. |
+| LibraryStream `lastReason` | No: the reason that the server gives. The code reads the same reason in Closes, so a change of the reason that the code uses is a change of `Backoff` there. |
+| LibraryStream `syncedSinceRefusal` | No: GoodSync, a good sync of the environment. |
+| LibraryStream `Early` | It read `Backoff` and `MaxFail`, the model of `delayAfter`. Fixed: `PromisedWait` and `PromiseMaxFail`. |
+| SyncSchedule `quietTicks` | It read `subscribed`, the Plan value. Fixed: it reads `streamState = "up"`, the server. Its limit was `NO_STREAM_INTERVAL`; fixed: `PromiseQuietTicks`. |
+| SyncSchedule `failedInARow`, `owedFailures` | They read `loop` (the place of the code, not a value) and the outcome of the sync. Their cap was `MaxFail` of `recoveryDelay`; fixed: `PromiseBump`. |
+| SyncSchedule `recoveryOwed`, `owedAge` | No: the failures above, a good sync, Tick, and the recovery that the rule judges. `TooSoonForRecovery` read `Delay`; fixed: `PromisedDelay`. |
+| SyncSchedule `changeUnread` | No: the stream sets it, the start of a sync clears it. ChangeServed also reads `due`: see scope.md. |
+| SyncSchedule `causes`, `timerBeforeQuietHour` | `causes` names the action that set `due`; each cause has its own ghost: the timer `quietTicks`, the recovery `owedAge`, the stream an event of the server. |
+| `active` (both models) | It models `ports.active`, the output of `activity.ts`. The models keep it free, so no change of `activity.ts` enters them: see scope.md. |
+| The windows (both models) | No: they count the syncs, connections and `changed` that the code makes, at the action that makes each one. |
+| SyncSchedule `ownSyncThisMoment`, `atReturn` | Notes of a verifier, not promises. |
+
+A scratch model of each fix breaks its rule, and the model before the fix holds: `delayAfter` without the doubling (BackoffKept), a Plan that does not record `subscribed` and a timer that runs on (SyncHasCause), `recoveryDelay` without the doubling (RecoveryWaits, in SyncSchedule-defect-rearm-fixed).

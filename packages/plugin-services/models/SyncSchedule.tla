@@ -47,6 +47,15 @@ Delay(f) == Min(RecoveryTicks * 2^(f - 1), LongestRecoveryTicks)   \* recoveryDe
 MaxFail == CHOOSE f \in 1..LongestRecoveryTicks :
              Delay(f) = LongestRecoveryTicks /\ (f = 1 \/ Delay(f - 1) < LongestRecoveryTicks)
 Bump(f) == Min(f + 1, MaxFail)
+\* The promise, apart from recoveryDelay and NO_STREAM_INTERVAL: a recovery waits 5 minutes,
+\* 2 times longer for each failure in a row, to 60 minutes; the timer waits 60 minutes with no
+\* subscription. A change of the code values above does not change it.
+PromiseLongestRecovery == 12
+PromisedDelay(f) == Min(2^(f - 1), PromiseLongestRecovery)
+PromiseMaxFail == CHOOSE f \in 1..PromiseLongestRecovery :
+                    PromisedDelay(f) = PromiseLongestRecovery /\ (f = 1 \/ PromisedDelay(f - 1) < PromiseLongestRecovery)
+PromiseBump(f) == Min(f + 1, PromiseMaxFail)
+PromiseQuietTicks == 12
 Cap == K + M * MaxCh + 1
 
 VARIABLES
@@ -134,13 +143,13 @@ LoopTakesDue ==                     \* until(due && active), change({ due: false
 NoStreamFires ==                     \* timeoutOrElse: change({ due: true }), then wait again
   /\ noStreamWaits /\ noStreamLeft = 0
   /\ due' = TRUE /\ causes' = causes \cup {"timer"} /\ noStreamLeft' = NoStreamTicks
-  /\ timerBeforeQuietHour' = (timerBeforeQuietHour \/ quietTicks < NoStreamTicks)
+  /\ timerBeforeQuietHour' = (timerBeforeQuietHour \/ quietTicks < PromiseQuietTicks)
   /\ quietTicks' = 0
   /\ UNCHANGED <<active, subscribed, failures, noStreamWaits, recoveryVars, loop, sync, streamState,
                  streamFailed, ownSyncThisMoment, histVars, failedInARow, recoveryOwed, owedAge,
                  owedFailures, changeUnread, atReturn, windowVars>>
 
-TooSoonForRecovery == ~recoveryOwed \/ owedAge < Delay(owedFailures)
+TooSoonForRecovery == ~recoveryOwed \/ owedAge < PromisedDelay(owedFailures)
 
 RecoveryArms ==                      \* until(failures > 0), get the failures, sleep recoveryDelay
   /\ ~RecoveryPerFailure /\ recovery = "idle" /\ failures > 0
@@ -198,9 +207,9 @@ FiberMustAct ==
 \* RecoveryWaits, apart from the code: a failed run of the loop adds one to the failures in a row,
 \* and the first of them after a recovery starts the wait that the promise owes.
 PromiseCountsFailure ==
-  /\ failedInARow' = Bump(failedInARow)
+  /\ failedInARow' = PromiseBump(failedInARow)
   /\ IF recoveryOwed THEN UNCHANGED <<recoveryOwed, owedAge, owedFailures>>
-     ELSE recoveryOwed' = TRUE /\ owedAge' = 0 /\ owedFailures' = Bump(failedInARow)
+     ELSE recoveryOwed' = TRUE /\ owedAge' = 0 /\ owedFailures' = PromiseBump(failedInARow)
 
 SyncEnds(ok) ==
   /\ ~FiberMustAct
@@ -307,8 +316,8 @@ Tick ==
   /\ recoveryLeft' = IF recovery = "wait" THEN recoveryLeft - 1 ELSE recoveryLeft
   /\ forkedDue' = forkedArmed /\ forkedArmed' = 0
   /\ ownSyncThisMoment' = FALSE /\ atReturn' = "no"
-  /\ quietTicks' = IF subscribed THEN 0 ELSE Min(quietTicks + 1, NoStreamTicks)
-  /\ owedAge' = IF recoveryOwed THEN Min(owedAge + 1, LongestRecoveryTicks) ELSE owedAge
+  /\ quietTicks' = IF streamState = "up" THEN 0 ELSE Min(quietTicks + 1, PromiseQuietTicks)   \* the server, not the Plan
+  /\ owedAge' = IF recoveryOwed THEN Min(owedAge + 1, PromiseLongestRecovery) ELSE owedAge
   /\ IF InWindow
        THEN /\ windowAge' = windowAge + 1
             /\ window' = IF windowAge + 1 = WindowTicks THEN "done" ELSE "open"
@@ -350,9 +359,9 @@ TypeOK ==
   /\ {due, active, subscribed, noStreamWaits, failuresMoved, streamFailed, timerBeforeQuietHour,
       ownSyncThisMoment, syncWithNoCause, syncWhileInactive, recoveryTooSoon, twinTimerSyncs,
       twoSyncsAtReturn, recoveryOwed, changeUnread} \subseteq BOOLEAN
-  /\ failures \in 0..MaxFail /\ failedInARow \in 0..MaxFail /\ owedFailures \in 1..MaxFail
-  /\ noStreamLeft \in 0..NoStreamTicks /\ quietTicks \in 0..NoStreamTicks
-  /\ recoveryLeft \in 0..LongestRecoveryTicks /\ owedAge \in 0..LongestRecoveryTicks
+  /\ failures \in 0..MaxFail /\ failedInARow \in 0..PromiseMaxFail /\ owedFailures \in 1..PromiseMaxFail
+  /\ noStreamLeft \in 0..NoStreamTicks /\ quietTicks \in 0..PromiseQuietTicks
+  /\ recoveryLeft \in 0..LongestRecoveryTicks /\ owedAge \in 0..PromiseLongestRecovery
   /\ forkedArmed \in 0..3 /\ forkedDue \in 0..3
   /\ recovery \in {"idle", "wait", "fired"}
   /\ loop \in {"first", "firstRun", "wait", "run"}
