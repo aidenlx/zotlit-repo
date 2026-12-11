@@ -152,31 +152,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const frame = () => new Promise((r) => requestAnimationFrame(r));
           const title = () =>
             card!.querySelector<HTMLElement>("[data-library-card-title]");
-          await until("rows", () => row(toInput), 10000);
-          if (condition) {
-            view.card.registry.set(view.model.selection, { key: null });
-            await until(
-              "empty card",
-              () =>
-                card!.checkVisibility() &&
-                card!.querySelector("[data-library-card-empty]"),
-              10000,
-            );
-            await view.card.settled;
-            await frame();
-            await frame();
-          } else {
-            view.card.registry.set(view.model.selection, { key: fromInput });
-            await until(
-              "card",
-              () => card!.checkVisibility() && title()?.textContent,
-              10000,
-            );
-            await view.card.settled;
-            await frame();
-            await frame();
-            row(fromInput!)!.focus({ preventScroll: true });
-          }
           const sample = () => {
             const button = card!.querySelector<HTMLElement>(
               '[data-library-card-action="pdf"]',
@@ -197,6 +172,39 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               empty: !!card!.querySelector("[data-library-card-empty]"),
             };
           };
+          const atRest = () =>
+            until(
+              "the Reading Card at rest",
+              async () => {
+                const before = JSON.stringify(sample());
+                await frame();
+                return JSON.stringify(sample()) === before;
+              },
+              10000,
+            );
+          await until("rows", () => row(toInput), 10000);
+          if (condition) {
+            view.card.registry.set(view.model.selection, { key: null });
+            await until(
+              "empty card",
+              () =>
+                card!.checkVisibility() &&
+                card!.querySelector("[data-library-card-empty]"),
+              10000,
+            );
+            await view.card.settled;
+            await atRest();
+          } else {
+            view.card.registry.set(view.model.selection, { key: fromInput });
+            await until(
+              "card",
+              () => card!.checkVisibility() && title()?.textContent,
+              10000,
+            );
+            await view.card.settled;
+            await atRest();
+            row(fromInput!)!.focus({ preventScroll: true });
+          }
           const mutations: Switch["mutations"] = [];
           const observer = new MutationObserver(() =>
             mutations.push(title() ? title()!.textContent : null),
@@ -662,8 +670,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           await view.read;
           const frame = () => new Promise((r) => requestAnimationFrame(r));
-          await frame();
-          await frame();
           const el = view.contentEl;
           const cards = () =>
             [
@@ -680,6 +686,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               "[data-annot-view-loading]",
             ),
           });
+          await until(
+            "the annotation view at rest",
+            async () => {
+              const before = JSON.stringify(sample());
+              await frame();
+              return JSON.stringify(sample()) === before;
+            },
+            10000,
+          );
           const mutations: Step["mutations"] = [];
           let start = performance.now();
           const observer = new MutationObserver(() =>
@@ -4302,9 +4317,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await view.welcome.settled;
           await view.arrived;
           await view.searched;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const input = view.contentEl.querySelector<HTMLElement>(
             "[data-library-search] input",
           );
@@ -5023,13 +5035,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               },
               5000,
             );
-            await new Promise((r) =>
-              requestAnimationFrame(() => requestAnimationFrame(r)),
-            );
             const R = (n: Element | null) => {
               const r = n!.getBoundingClientRect();
               return { l: r.left, r: r.right, t: r.top, b: r.bottom };
             };
+            await until(
+              `the banner at rest at ${width}px`,
+              async () => {
+                const before = JSON.stringify(R(b));
+                await new Promise((r) => requestAnimationFrame(r));
+                return JSON.stringify(R(b)) === before;
+              },
+              5000,
+            );
             const all = (...s: string[]) => {
               for (const q of s) {
                 const n = [...b.querySelectorAll<HTMLElement>(q)];

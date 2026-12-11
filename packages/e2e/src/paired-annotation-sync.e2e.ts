@@ -392,7 +392,11 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           vaultId!,
           async (
             { app, zotlit, page: pageHelpers },
-            { key, toggle }: { key: string; toggle: string },
+            {
+              key,
+              toggle,
+              added,
+            }: { key: string; toggle: string; added: string },
           ) => {
             const { press, until } = pageHelpers;
             const { annotationRepository: repository, bridge } =
@@ -429,12 +433,20 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 !bridge.runSync(repository.tagDraftFor(key)),
               10000,
             ).catch(() => {});
-            await new Promise((resolve) => setTimeout(resolve, 300));
+            await until(
+              "the card shows the saved tag",
+              () => row() === `chips:${added}`,
+              10000,
+            ).catch(() => {});
+            await pageHelpers.observeFor(
+              300,
+              "no later render puts back the editor or an older tag list after the save; the echo of the write from Zotero has no signal in the page",
+            );
             observer.disconnect();
             record();
             return shown;
           },
-          { key: createdKey, toggle },
+          { key: createdKey, toggle, added },
         );
         expect(shown).toEqual(["editor", `chips:${added}`]);
         expect(await annotationTags(api, serverID, createdKey)).toEqual([

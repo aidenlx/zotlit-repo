@@ -637,7 +637,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           },
           { notePath, platformKey },
         );
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await obRun(vaultId!, ({ page: pageHelpers }) =>
+          pageHelpers.observeFor(
+            1000,
+            "an undo in the note must not reach the comment in Zotero; an undo that starts shows no state before its write, so no signal ends the window",
+          ),
+        );
         expect(await storedComment()).toBe(comment);
 
         expect(

@@ -1156,7 +1156,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until("Signature Hint", () =>
           document.querySelector<HTMLElement>(".zt-signature-hint")!,
         );
-        await new Promise((r) => setTimeout(r, 200));
+        await page.observeFor(
+          200,
+          "CodeMirror opens a completion list 100 ms after typing stops and shows no pending state, so the window lets a list that will open do so",
+        );
         if (
           document.querySelector<HTMLElement>(".cm-tooltip-autocomplete") !=
           null
@@ -1182,7 +1185,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ".cm-tooltip-autocomplete li[aria-selected]",
           )!,
         );
-        await new Promise((r) => setTimeout(r, 200));
+        await page.observeFor(
+          100,
+          "CodeMirror's completion list ignores Tab and Enter for 75 ms after it opens and shows no state for that delay",
+        );
         await key("Tab");
         await until(
           "Tab closes the list",
@@ -1228,7 +1234,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ".cm-tooltip-autocomplete li[aria-selected]",
             )!,
           );
-          await new Promise((r) => setTimeout(r, 200));
+          await page.observeFor(
+            100,
+            "CodeMirror's completion list ignores Tab and Enter for 75 ms after it opens and shows no state for that delay",
+          );
           await key(keyCode);
           await key(".");
           await until(`${name} saves the typed text`, () =>

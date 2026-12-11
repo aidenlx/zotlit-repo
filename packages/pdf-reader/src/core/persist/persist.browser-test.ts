@@ -7,7 +7,7 @@ import {
   fixtureSource,
   installStyles,
   mountFixture,
-  pause,
+  scrollHandled,
   stateWhere,
   testEngine,
   within,
@@ -193,8 +193,9 @@ export async function run(): Promise<PersistReport> {
   });
   await within("ready", embed.reader.whenReady());
   await within("settled", embed.reader.settled());
+  const handled = scrollHandled(embed.reader.container);
   embed.reader.container.scrollTop += 400;
-  await pause(300);
+  await within("the embed scroll", handled);
   const embedState = embed.reader.state.get();
   const positions = host.storage.get("positions") as {
     readonly fingerprint: string;

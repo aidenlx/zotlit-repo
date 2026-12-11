@@ -23,10 +23,6 @@ export interface RenderHitLayoutReport {
 
 const PHONE_WIDTH = 390;
 
-function frame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
 function visible(root: Element, selector: string): number {
   return [...root.querySelectorAll<HTMLElement>(selector)].filter((el) =>
     el.checkVisibility(),
@@ -48,8 +44,12 @@ async function measure({
   doc.body.replaceChildren(
     ...new DOMParser().parseFromString(html, "text/html").body.childNodes,
   );
-  await frame();
-  await frame();
+  const row = doc.body.querySelector<HTMLElement>(".zt-citations")!;
+  await new Promise<void>((resolve) => {
+    row.addEventListener("contentvisibilityautostatechange", (event) => {
+      if (!(event as ContentVisibilityAutoStateChangeEvent).skipped) resolve();
+    });
+  });
   const el = doc.body.querySelector(target)!;
   return {
     width: Math.round(el.getBoundingClientRect().width),

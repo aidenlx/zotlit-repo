@@ -1,6 +1,5 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import type { FileSystemAdapter, WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -65,6 +64,7 @@ import {
   replicaPoolHolds,
   replicaPoolNames,
   replicaRowCounts,
+  scheduleTicks,
   searchItems,
   SECOND_ACCOUNT,
   SECOND_ITEM,
@@ -105,8 +105,6 @@ const SERVED_POOLS = [REPLICA_FILE, BUILD_FILE].map((file) => [
 ]);
 const LOCAL_SEARCH_FILE = "zotero-search.sqlite";
 const SHORT_SYNC_INTERVAL_MS = 2_000;
-const SETTLE_MS = SHORT_SYNC_INTERVAL_MS * 2;
-const FIVE_PASSES_MS = SHORT_SYNC_INTERVAL_MS * 5;
 const QUERY_NOTE = "Online query.md";
 const ADDED_KEY = "ADDEDZL2";
 const commandTitle = `${targetItem.title}, synced by the command`;
@@ -1228,10 +1226,34 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         );
 
         await focusMainWindow(vaultId, false);
-        await delay(SETTLE_MS);
+        const away = await scheduleTicks(vaultId);
+        await obRunUntil(
+          vaultId,
+          async ({ page, zotlit }) => {
+            const s = zotlit.services;
+            const { syncing } = await s.bridge.runPromise(
+              s.librarySource.syncStatus,
+            );
+            return { ticks: page.scratch.onlineLibraryTicks ?? 0, syncing };
+          },
+          undefined,
+          {
+            ready: ({ ticks, syncing }) => ticks > away && !syncing,
+            what: "a pass of the schedule after the focus leaves, with no sync running",
+            tries: 60,
+          },
+        );
         const before = api.requests().length;
+        const passed = await scheduleTicks(vaultId);
         await edit(api.main, targetItem.key, { title: awayTitle });
-        await delay(FIVE_PASSES_MS);
+        await readUntil(
+          () => scheduleTicks(vaultId),
+          (ticks) => ticks >= passed + 5,
+          {
+            what: "five passes of the schedule while Obsidian has no focus",
+            tries: 120,
+          },
+        );
         expect(api.requests().length).toBe(before);
         expect(
           (await searchItems(vaultId, focusedTitle)).map(({ key }) => key),
@@ -2144,7 +2166,15 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           (read) => read.title === null,
           { what: "the online library to read no item after the removal" },
         );
-        await delay(FIVE_PASSES_MS);
+        const passed = await scheduleTicks(vaultId);
+        await readUntil(
+          () => scheduleTicks(vaultId),
+          (ticks) => ticks >= passed + 5,
+          {
+            what: "five passes of the schedule after the removal",
+            tries: 120,
+          },
+        );
         expect(api.requests().length).toBe(requests);
       } finally {
         await shortenSyncInterval(vaultId, null);
