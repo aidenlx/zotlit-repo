@@ -4,7 +4,7 @@ Plugin and Workers are one build, so their protocol has no version.
 
 ## The Web API source
 
-The Replica Store (`worker/replica-store.ts`) keeps the storage rules on one connection from a Replica Driver (`worker/replica-driver.ts`; adapters `worker/replica-driver-wasm.ts`, `desktop/replica-driver-node.ts`), which sets the pragmas of its platform. The renderer (`LibrarySource` of `@zotlit/plugin-services`) drives the refreshes and the account consent; the Worker has no timer.
+The renderer (`LibrarySource` of `@zotlit/plugin-services`) drives the refreshes and the account consent; the Worker has no timer.
 
 - **State.** The availability is one state machine, `worker/web-api-machine.ts`: `transition` is the only code that changes it, and `SyncStatus`, the read state and the change events are its projections.
 - **Invariants.** A change here keeps each of these; the named suite holds it.
