@@ -9,6 +9,7 @@ import type {
   AnnotationSources,
   AnnotViewAttachment,
   Attachment,
+  AttachmentFile,
   AttachmentWithParentKey,
   ChildNote,
   Creator,
@@ -26,7 +27,7 @@ import type {
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
-import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
+import { Md5, WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import type {
@@ -192,6 +193,17 @@ export const AttachmentWithParentKeySchema = Schema.Struct({
 });
 type _AttachmentWithParentKey = Expect<
   Equals<typeof AttachmentWithParentKeySchema.Type, AttachmentWithParentKey>
+>;
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+export const AttachmentFileSchema = Schema.Struct({
+  md5: Md5,
+  mtime: Count,
+  size: Schema.NullOr(Count),
+});
+type _AttachmentFile = Expect<
+  Equals<typeof AttachmentFileSchema.Type, AttachmentFile>
 >;
 
 type TagType = ItemTag["type"];

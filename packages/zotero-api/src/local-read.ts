@@ -57,12 +57,21 @@ export const itemJSON = [
   "zotero@9.0.0:chrome/content/zotero/xpcom/data/item.js:5763",
   "zotero@9.0.0:chrome/content/zotero/xpcom/data/item.js:5800",
   "zotero@9.0.0:chrome/content/zotero/xpcom/data/item.js:5815",
+  "zotero@9.0.0:chrome/content/zotero/xpcom/data/item.js:3541",
+  "zotero@9.0.0:chrome/content/zotero/xpcom/data/item.js:5775",
+  "zotero@9.0.0:chrome/content/zotero/xpcom/data/item.js:5779",
+  "zotero@9.0.0:chrome/content/zotero/xpcom/data/item.js:5934",
   "zotero@10.0.10:chrome/content/zotero/xpcom/data/dataObject.js:1503",
   "zotero@10.0.10:chrome/content/zotero/xpcom/data/dataObject.js:1504",
   "zotero@10.0.10:chrome/content/zotero/xpcom/data/item.js:6008",
   "zotero@10.0.10:chrome/content/zotero/xpcom/data/item.js:6054",
   "zotero@10.0.10:chrome/content/zotero/xpcom/data/item.js:6091",
   "zotero@10.0.10:chrome/content/zotero/xpcom/data/item.js:6106",
+  "zotero@10.0.10:chrome/content/zotero/xpcom/data/item.js:3828",
+  "zotero@10.0.10:chrome/content/zotero/xpcom/data/item.js:4114",
+  "zotero@10.0.10:chrome/content/zotero/xpcom/data/item.js:6228",
+  "zotero@10.0.10:chrome/content/zotero/xpcom/data/item.js:6232",
+  "zotero@10.0.10:chrome/content/zotero/xpcom/data/item.js:6233",
 ];
 
 export const LocalRead = HttpApiGroup.make("localRead").add(

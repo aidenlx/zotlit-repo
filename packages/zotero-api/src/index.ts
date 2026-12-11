@@ -22,6 +22,7 @@ export {
   isSingleFieldCreator,
   Item,
   KeyDescription,
+  Md5,
   VersionMap,
 } from "./object.ts";
 export type {

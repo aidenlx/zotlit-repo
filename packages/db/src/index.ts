@@ -134,7 +134,11 @@ export {
   type TemplateTag,
   tagTypeToName,
 } from "./lib/zt-tag.ts";
-export { type Attachment, linkModeToName } from "./lib/zt-attach.ts";
+export {
+  type Attachment,
+  type AttachmentFile,
+  linkModeToName,
+} from "./lib/zt-attach.ts";
 export {
   type CreatorFieldMode,
   creatorFieldModeToName,

@@ -1,10 +1,9 @@
 import type { Effect } from "effect";
 import { Schema } from "effect";
 
-export const Md5 = Schema.String.check(
-  Schema.isPattern(/^[0-9a-f]{32}$/u),
-).pipe(Schema.brand("Md5"));
-export type Md5 = typeof Md5.Type;
+import { Md5 } from "@zotlit/zotero-api";
+
+export { Md5 };
 
 export interface FileIdentity {
   readonly md5: Md5;

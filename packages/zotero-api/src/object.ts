@@ -74,6 +74,15 @@ const withRest = <const Fields extends Schema.Struct.Fields>(
 
 const optional = Schema.optionalKey;
 
+// The md5 of a stored file as a Zotero client writes it: the hex digest
+// (zotero@10.0.10:chrome/content/zotero/xpcom/utilities_internal.js:218).
+export const Md5 = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{32}$/u),
+).pipe(Schema.brand("Md5"));
+export type Md5 = typeof Md5.Type;
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 const isGroupID = (key: string) =>
   Number.isSafeInteger(Number(key)) && String(Number(key)) === key;
 
@@ -145,8 +154,8 @@ export const ItemData = withRest({
   charset: optional(Schema.String),
   filename: optional(Schema.String),
   path: optional(Schema.String),
-  md5: optional(Schema.NullOr(Schema.String)),
-  mtime: optional(Schema.NullOr(Schema.Finite)),
+  md5: optional(Schema.NullOr(Md5)),
+  mtime: optional(Schema.NullOr(Count)),
   lastRead: optional(Schema.NullOr(Schema.Finite)),
   annotationType: optional(Schema.String),
   annotationAuthorName: optional(Schema.String),
@@ -169,11 +178,18 @@ export const CollectionData = withRest({
 });
 export type CollectionData = typeof CollectionData.Type;
 
-const object = <Data extends Schema.Top>(data: Data) =>
+const object = <
+  Data extends Schema.Top,
+  Links extends Schema.Struct.Fields = Record<never, never>,
+>(
+  data: Data,
+  links?: Links,
+) =>
   withRest({
     key: Schema.NonEmptyString,
     version: Schema.Int,
     library: Library,
+    links: optional(withRest((links ?? {}) as Links)),
     meta: optional(
       withRest({
         createdByUser: optional(User),
@@ -183,7 +199,11 @@ const object = <Data extends Schema.Top>(data: Data) =>
     data,
   });
 
-export const Item = object(ItemData);
+// The file that Zotero storage holds for an attachment; `length` is its size
+// in bytes, absent for a snapshot stored as a ZIP.
+const Enclosure = withRest({ length: optional(Count) });
+
+export const Item = object(ItemData, { enclosure: optional(Enclosure) });
 export type Item = typeof Item.Type;
 export const Collection = object(CollectionData);
 export type Collection = typeof Collection.Type;
