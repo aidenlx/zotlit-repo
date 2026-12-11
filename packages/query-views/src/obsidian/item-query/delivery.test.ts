@@ -11,16 +11,13 @@ import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { AnswerTarget } from "./delivery.ts";
-import {
-  deliverAnswer,
-  DeliveryFailure,
-  INLINE_MAX_BYTES,
-} from "./delivery.ts";
+import { deliverAnswer, DeliveryFailure } from "./delivery.ts";
 
 import { ExportFileError } from "#core/item-query/export-files.ts";
 import {
   diagnostic,
   fileReceipt,
+  INLINE_MAX_BYTES,
   QUERY_COMMAND,
 } from "#worker/item-query/contract.ts";
 

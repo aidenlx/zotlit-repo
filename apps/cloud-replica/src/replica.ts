@@ -1,0 +1,451 @@
+import type { DurableObjectState } from "cloudflare:workers";
+import { DurableObject } from "cloudflare:workers";
+import {
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Redacted,
+  Result,
+  Schema,
+  SchemaIssue,
+  Scope,
+} from "effect";
+import { FetchHttpClient } from "effect/http";
+
+import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
+import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
+import { heldRowStore, openPageStore } from "@zotlit/page-store";
+import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
+import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
+import {
+  QUERY_COMMAND,
+  QUERY_SCHEMA_COMMAND,
+  QUERY_VALUES_COMMAND,
+} from "@zotlit/query-views/worker/item-query/contract.ts";
+import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
+import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
+import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
+import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
+import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
+import { wasmReplicaDriver } from "@zotlit/zotero-reads/worker/replica-driver-wasm.ts";
+import type { ReplicaDriver } from "@zotlit/zotero-reads/worker/replica-driver.ts";
+import {
+  layerWebApiSource,
+  WebLibrarySync,
+} from "@zotlit/zotero-reads/worker/web-api-source.ts";
+
+import type { AnswerSource } from "./answer.ts";
+import { answerCli, noCopyAnswer } from "./answer.ts";
+import { BUILD } from "./build.ts";
+import type {
+  CliAnswer,
+  CliArguments,
+  Copy,
+  InvalidSyncRequest,
+  NoCopyStatus,
+  ReplicaMethods,
+  ReplicaStatus,
+  SourceOffer,
+} from "./interface.ts";
+import { SyncRequest } from "./interface.ts";
+import type {
+  Lifecycle,
+  LifecycleEffect,
+  LifecycleEvent,
+  Outcome,
+  Saved,
+} from "./lifecycle.ts";
+import { STOPPED, start, statusOf, step } from "./lifecycle.ts";
+import {
+  BUDGET_BYTES,
+  CACHE_BYTES,
+  FIRST_SYNC_CACHE_BYTES,
+  HELD_LIMIT_BYTES,
+} from "./limits.ts";
+
+const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
+const syncRequestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
+
+const invalidSyncRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
+  state: "invalid-request",
+  reason: syncRequestIssues(issue).issues[0]!.message,
+});
+
+const holdsNoCopy = (status: ReplicaStatus): status is NoCopyStatus =>
+  status.state === "never-synced" || status.copy === null;
+
+type Waiter = () => void;
+
+interface Copier {
+  readonly held: HeldRowStore;
+  readonly pages: PageStore;
+  readonly sharedDriver: ReplicaDriver;
+  readonly close: () => void;
+}
+
+interface Source {
+  readonly copier: Copier;
+  readonly scope: Scope.Closeable;
+  readonly connection: Connection["Service"];
+  readonly sync: WebLibrarySync["Service"];
+  readers: number;
+  idle: PromiseWithResolvers<void> | undefined;
+}
+
+const STATE_TABLE =
+  "create table if not exists replica_state (id integer primary key check (id = 1), outcome text, started integer not null)";
+
+function copyOf(status: WebSyncStatus, syncedAt: string): Copy {
+  return {
+    syncedAt,
+    libraries: status.libraries.flatMap(({ library, committedVersion }) =>
+      committedVersion === null
+        ? []
+        : [
+            {
+              library: { type: library.type, id: library.id },
+              version: committedVersion,
+            },
+          ],
+    ),
+  };
+}
+
+function outcomeOf(
+  exit: Exit.Exit<void, unknown>,
+  status: WebSyncStatus,
+  before: Copy | null,
+): Outcome {
+  const { problem } = status;
+  if (Exit.isSuccess(exit) && problem === null)
+    return {
+      state: "ready",
+      copy: copyOf(status, Temporal.Now.instant().toString()),
+    };
+  if (
+    problem?._tag === "key-invalid" ||
+    problem?._tag === "no-access" ||
+    problem?._tag === "account-changed"
+  )
+    return { state: "refused", reason: problem.message, copy: before };
+  return {
+    state: "failed",
+    reason: problem?.message ?? reasonOf(exit),
+    copy: before,
+  };
+}
+
+function reasonOf(exit: Exit.Exit<void, unknown>): string {
+  return Exit.isFailure(exit) ? messageOf(Cause.squash(exit.cause)) : STOPPED;
+}
+
+function messageOf(error: unknown): string {
+  return Error.isError(error) ? error.message : String(error);
+}
+
+function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
+  return {
+    ...rows,
+    transaction: (body) => {
+      try {
+        return rows.transaction(body);
+      } catch {
+        return abort();
+      }
+    },
+  };
+}
+
+export interface ReplicaEnv {
+  /** The address of the Zotero Web API. Without it, `https://api.zotero.org`. */
+  readonly ZOTERO_API_BASE_URL?: string;
+}
+
+export class Replica
+  extends DurableObject<ReplicaEnv>
+  implements ReplicaMethods
+{
+  #life: Lifecycle<Waiter>;
+  #effects: Promise<unknown> = Promise.resolve();
+  #copier: Copier | undefined;
+  #source: Source | undefined;
+
+  constructor(ctx: DurableObjectState, env: ReplicaEnv) {
+    super(ctx, env);
+    this.#makeStateTable();
+    const { life, effects } = start<Waiter>(this.#saved());
+    this.#life = life;
+    this.#run(effects);
+  }
+
+  protected rowStore(): RowStore {
+    return abortOnFailedWrite(durableObjectRowStore(this.ctx.storage), () =>
+      this.ctx.abort(
+        "A write of the copy failed: the object starts again from its last write",
+      ),
+    );
+  }
+
+  protected async perform(effect: LifecycleEffect<Waiter>): Promise<void> {
+    switch (effect.type) {
+      case "save":
+        return this.#save(effect.saved);
+      case "set-alarm":
+        return this.ctx.storage.setAlarm(
+          Temporal.Now.instant().epochMilliseconds,
+        );
+      case "start-sync":
+        return this.#startSync(effect.request, effect.before);
+      case "close-source":
+      case "stop-sync":
+        return this.#closeSource();
+      case "delete-all":
+        await this.#deleteAll();
+        return this.#dispatch({ type: "erased" });
+      case "answer":
+        for (const waiter of effect.waiters) waiter();
+    }
+  }
+
+  async sync(input: unknown): Promise<ReplicaStatus | InvalidSyncRequest> {
+    const request = decodeSyncRequest(input);
+    if (Result.isFailure(request))
+      return invalidSyncRequest(request.failure.issue);
+    await this.#ask((waiter) => ({
+      type: "sync",
+      request: request.success,
+      waiter,
+    }));
+    return this.status();
+  }
+
+  alarm(): Promise<void> {
+    return this.#ask((waiter) => ({ type: "alarm", waiter }));
+  }
+
+  status(): Promise<ReplicaStatus> {
+    return this.#withProgress(statusOf(this.#life));
+  }
+
+  query(args: CliArguments): Promise<CliAnswer> {
+    return this.#read(QUERY_COMMAND, (source) => answerCli.query(args, source));
+  }
+
+  values(args: CliArguments): Promise<CliAnswer> {
+    return this.#read(QUERY_VALUES_COMMAND, (source) =>
+      answerCli.values(args, source),
+    );
+  }
+
+  schema(args: CliArguments): Promise<CliAnswer> {
+    return this.#read(QUERY_SCHEMA_COMMAND, (source) =>
+      answerCli.schema(args, source),
+    );
+  }
+
+  guide(args: CliArguments): Promise<CliAnswer> {
+    return Effect.runPromise(answerCli.guide(args));
+  }
+
+  erase(): Promise<void> {
+    return this.#ask((waiter) => ({ type: "erase", waiter }));
+  }
+
+  async source(): Promise<SourceOffer> {
+    return {
+      repository: `https://github.com/${RELEASE_REPOSITORY}`,
+      commit: BUILD.commit,
+    };
+  }
+
+  #ask(event: (waiter: Waiter) => LifecycleEvent<Waiter>): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#dispatch(event(resolve));
+    return promise;
+  }
+
+  #dispatch(event: LifecycleEvent<Waiter>): void {
+    const { life, effects } = step(this.#life, event);
+    this.#life = life;
+    this.#run(effects);
+  }
+
+  #run(effects: readonly LifecycleEffect<Waiter>[]): void {
+    for (const effect of effects)
+      this.#inOrder(() => this.perform(effect)).catch((error: unknown) =>
+        this.#fail(error),
+      );
+  }
+
+  #inOrder<T>(task: () => Promise<T>): Promise<T> {
+    const done = this.#effects.then(task);
+    this.#effects = done.catch(() => undefined);
+    return done;
+  }
+
+  #fail(error: unknown): never {
+    return this.ctx.abort(
+      `A step of the replica failed: the object starts again from its last write. ${messageOf(error)}`,
+    );
+  }
+
+  async #withProgress<S extends ReplicaStatus>(status: S): Promise<S> {
+    const source = this.#source;
+    if (status.state !== "syncing" || source === undefined) return status;
+    const { progress } = await Effect.runPromise(source.sync.status);
+    return { ...status, progress };
+  }
+
+  #makeStateTable(): void {
+    this.ctx.storage.sql.exec(STATE_TABLE);
+  }
+
+  #saved(): Saved {
+    const [row] = this.ctx.storage.sql
+      .exec("select outcome, started from replica_state")
+      .toArray();
+    const outcome = row?.outcome;
+    return {
+      outcome:
+        typeof outcome === "string" && outcome !== ""
+          ? (JSON.parse(outcome) as Outcome)
+          : null,
+      started: Number(row?.started ?? 0) === 1,
+    };
+  }
+
+  #save({ outcome, started }: Saved): void {
+    this.ctx.storage.sql.exec(
+      "insert into replica_state (id, outcome, started) values (1, ?, ?) on conflict (id) do update set outcome = excluded.outcome, started = excluded.started",
+      outcome === null ? "" : JSON.stringify(outcome),
+      started ? 1 : 0,
+    );
+  }
+
+  async #deleteAll(): Promise<void> {
+    this.#copier?.close();
+    this.#copier = undefined;
+    await this.ctx.storage.deleteAll();
+    this.#makeStateTable();
+  }
+
+  async #openCopier(): Promise<Copier> {
+    const held = heldRowStore(this.rowStore(), {
+      limitBytes: HELD_LIMIT_BYTES,
+    });
+    const pages = openPageStore(held, { cacheBytes: CACHE_BYTES });
+    const engine = await loadSqliteWasm({
+      wasm: engineModule,
+      storage: "custom",
+      install: pages.install,
+      trampolines: sqliteWasmTrampolines,
+    });
+    const driver = wasmReplicaDriver(engine, {
+      tokenizerVersion: BUILD.tokenizerVersion,
+    });
+    return {
+      held,
+      pages,
+      sharedDriver: { ...driver, close: () => undefined },
+      close: driver.close,
+    };
+  }
+
+  async #openSource(request: SyncRequest | undefined): Promise<Source> {
+    this.#copier ??= await this.#openCopier();
+    const copier = this.#copier;
+    const scope = Scope.makeUnsafe();
+    const layer = layerWebApiSource({
+      driver: Effect.succeed(copier.sharedDriver),
+      initial: {
+        source: "web-api",
+        apiKey: Redacted.make(request?.apiKey ?? ""),
+        poolDirectory: "/replica",
+        ...(this.env.ZOTERO_API_BASE_URL !== undefined && {
+          baseUrl: this.env.ZOTERO_API_BASE_URL,
+        }),
+        ...(request && { consentedUserID: request.userID }),
+        logLevel: null,
+      },
+      objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
+      budgetBytes: BUDGET_BYTES,
+      syncOnOpen: false,
+    }).pipe(Layer.provide(FetchHttpClient.layer));
+    const built = await Effect.runPromise(Layer.buildWithScope(layer, scope));
+    return {
+      copier,
+      scope,
+      connection: Context.get(built, Connection),
+      sync: Context.get(built, WebLibrarySync),
+      readers: 0,
+      idle: undefined,
+    };
+  }
+
+  async #closeSource(): Promise<void> {
+    const source = this.#source;
+    if (source === undefined) return;
+    this.#source = undefined;
+    while (source.readers > 0) {
+      source.idle = Promise.withResolvers();
+      await source.idle.promise;
+    }
+    await Effect.runPromise(Scope.close(source.scope, Exit.void));
+  }
+
+  async #borrowSource(): Promise<Source> {
+    this.#source ??= await this.#openSource(undefined);
+    this.#source.readers++;
+    return this.#source;
+  }
+
+  async #read(
+    command: QueryCliCommand,
+    answer: (source: AnswerSource) => Effect.Effect<CliAnswer>,
+  ): Promise<CliAnswer> {
+    const status = statusOf(this.#life);
+    if (holdsNoCopy(status))
+      return noCopyAnswer(command, await this.#withProgress(status));
+    const source = await this.#inOrder(() => this.#borrowSource());
+    try {
+      return await Effect.runPromise(
+        answer({
+          connection: source.connection,
+          budgetBytes: BUDGET_BYTES,
+          pluginVersion: BUILD.pluginVersion,
+        }),
+      );
+    } finally {
+      source.readers--;
+      if (source.readers === 0) source.idle?.resolve();
+    }
+  }
+
+  async #startSync(request: SyncRequest, before: Copy | null): Promise<void> {
+    await this.#closeSource();
+    const source = await this.#openSource(request);
+    this.#source = source;
+    this.#sync(source, before).then(
+      (outcome) => this.#dispatch({ type: "synced", outcome }),
+      (error: unknown) => this.#fail(error),
+    );
+  }
+
+  async #sync(
+    { connection, sync, copier }: Source,
+    before: Copy | null,
+  ): Promise<Outcome> {
+    if (before === null) copier.pages.setCacheBytes(FIRST_SYNC_CACHE_BYTES);
+    try {
+      const exit = await Effect.runPromiseExit(connection.refresh);
+      const status = await Effect.runPromise(sync.status);
+      copier.held.flush();
+      return outcomeOf(exit, status, before);
+    } finally {
+      copier.pages.setCacheBytes(CACHE_BYTES);
+    }
+  }
+}

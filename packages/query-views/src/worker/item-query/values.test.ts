@@ -1,6 +1,5 @@
 import { it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
-import type { CliData } from "obsidian";
 import { expect } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
@@ -8,7 +7,8 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
-import { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
+import type { CliData } from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 

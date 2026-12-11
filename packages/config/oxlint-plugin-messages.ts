@@ -77,7 +77,8 @@ export const noComputedMessage: Rule = {
 type ImportNode = Parameters<NonNullable<Visitor["ImportDeclaration"]>>[0];
 
 const CLI_PATH = /\/cli\/|\/(?:[\w-]+-)?cli(?:-[\w-]+)?\.tsx?$/;
-const CLI_MODULE = /\/obsidian-kit\/src\/cli-(?:command|params)\.ts$/;
+const CLI_MODULE =
+  /\/obsidian-kit\/src\/(?:cli-command|worker\/cli-params)\.ts$/;
 const TEST_SUPPORT = /\.test\.tsx?$|\/__fixtures__\//;
 const REGISTRARS = new Set(["registerCliCommand", "registerCliHandler"]);
 

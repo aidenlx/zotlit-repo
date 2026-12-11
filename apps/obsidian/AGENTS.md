@@ -21,7 +21,7 @@ The PDF Annotation Marks and Creation Toolbar use vanilla DOM; the Mark Popup ha
 
 ## CLI
 
-For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `cli-params.ts`; `packages/query-views/src/obsidian/item-query/decode.ts` shows parameter decoding. CLI guide sources live beside their handlers.
+For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `worker/cli-params.ts`; `packages/query-views/src/worker/item-query/decode.ts` shows parameter decoding. CLI guide sources live beside their handlers.
 
 For a CLI schema or downloadable resource, read `packages/template-workbench/src/core/cli/schema.ts`, [ADR 0019](../../docs/adr/0019-runtime-assets-ship-on-a-parallel-resource-release.md), and `packages/scripts/lib/shell/templates/.github/workflows/plugin-release.yml` for the pinned Resource Release contract.
 

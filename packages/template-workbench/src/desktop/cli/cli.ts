@@ -27,13 +27,13 @@ import type {
   TemplateFailure,
 } from "@zotlit/notes/obsidian/template/service.ts";
 import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
-import { catchRejection } from "@zotlit/obsidian-kit/cli-params.ts";
-import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import {
   DEFAULT_PROFILE,
   parseProfileSelector,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { catchRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";

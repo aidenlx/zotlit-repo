@@ -10,6 +10,8 @@ const WAL_REFUSAL =
   "the page store does not hold a WAL file: set journal_mode to truncate, delete, persist or memory";
 const WAL_FORMAT = 2;
 const DERIVED_SUFFIXES = ["-journal", "-wal", "-shm"] as const;
+const derivedNameRefusal = (name: string) =>
+  `the page store does not open ${name}: SQLite gives the names that end in -journal, -wal or -shm to the files of another database; choose another name for the database`;
 
 const FALLBACK_METHODS = [
   "$xRandomness",
@@ -35,6 +37,8 @@ export interface PageStore {
   readonly install: (sqlite3: Sqlite3Static) => string;
   /** The counts since the last call. */
   readonly takeCounters: () => PageStoreCounters;
+  /** Changes the byte limit of the cache of decoded chunks. */
+  readonly setCacheBytes: (bytes: number) => void;
 }
 
 export class PageStoreSettingsMismatch extends Error {
@@ -127,6 +131,7 @@ export function openPageStore(
   return {
     install: (sqlite3) => installVfs(sqlite3, rows, chunks),
     takeCounters: () => chunks.takeCounters(),
+    setCacheBytes: (bytes) => chunks.setCacheBytes(bytes),
   };
 }
 
@@ -299,7 +304,11 @@ function installVfs(
             let body: FileBody | undefined;
             if ((flags & capi.SQLITE_OPEN_MAIN_DB) !== 0 && !deleteOnClose) {
               if (DERIVED_SUFFIXES.some((suffix) => path.endsWith(suffix)))
-                return capi.SQLITE_CANTOPEN;
+                return failed(
+                  "xOpen",
+                  new Error(derivedNameRefusal(path)),
+                  capi.SQLITE_CANTOPEN,
+                );
               body = storedFile(path, create);
             } else {
               body = memory.get(path);

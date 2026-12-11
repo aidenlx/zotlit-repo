@@ -1,4 +1,5 @@
 export type { PageStoreCounters } from "./chunk-store.ts";
+export { heldRowStore, type HeldRowStore } from "./held-row-store.ts";
 export { memoryRowStore } from "./memory-row-store.ts";
 export {
   openPageStore,

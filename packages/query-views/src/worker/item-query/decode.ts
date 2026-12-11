@@ -1,6 +1,5 @@
 import type { QueryOutputFormat } from "#worker/item-query/contract.ts";
 import { Effect, Schema, SchemaIssue } from "effect";
-import type { CliData } from "obsidian";
 
 import { nameDictionary, UNLIMITED_LIMIT } from "@zotlit/item-query";
 import {
@@ -16,11 +15,12 @@ import {
   cliVariants,
   decodeCliParams,
   amendRejection,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
+  CliData,
   CliParamName,
   CliRejection,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import {
   compareSelectors,
   selectorKey,

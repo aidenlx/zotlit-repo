@@ -11,12 +11,12 @@ import {
   decodeCliParams,
   expectSourceParam,
   noCliParams,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
   CliOutput,
   CliParamName,
   CliRejection,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
 import type { CitationsIdentity, Diagnostic } from "./envelope.ts";
 import { diagnostic } from "./envelope.ts";

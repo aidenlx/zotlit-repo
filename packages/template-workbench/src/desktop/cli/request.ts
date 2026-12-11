@@ -22,12 +22,12 @@ import {
   decodeCliParams,
   expectSourceParam,
   noCliParams,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
   CliOutput,
   CliParamName,
   CliRejection,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { isIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Diagnostic } from "./envelope.ts";

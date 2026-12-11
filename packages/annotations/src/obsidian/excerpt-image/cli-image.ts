@@ -5,16 +5,16 @@ import type { CliData } from "obsidian";
 
 import { renderDiagnostic } from "@zotlit/item-query";
 import {
-  catchRejection,
-  cliIndexedKey,
-  cliParams,
-  decodeCliParams,
-} from "@zotlit/obsidian-kit/cli-params.ts";
-import {
   INVALID_ARGUMENT_HINT,
   SOURCE_UNAVAILABLE_HINT,
   createRenderedCliDiagnostics,
 } from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
+import {
+  catchRejection,
+  cliIndexedKey,
+  cliParams,
+  decodeCliParams,
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
 import type { ExcerptRequest } from "./contract.ts";
 import type {

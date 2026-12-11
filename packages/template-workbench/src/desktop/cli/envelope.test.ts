@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
+import { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { MissingTemplateError } from "@zotlit/templates/facade";
 
 import {

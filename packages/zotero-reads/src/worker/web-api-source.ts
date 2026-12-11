@@ -103,6 +103,7 @@ export interface WebApiSourceOptions {
   readonly slicing?: Partial<ApplySlicing>;
   readonly betweenSlices?: Effect.Effect<void>;
   readonly observer?: ReplicaObserver;
+  readonly syncOnOpen?: boolean;
 }
 
 interface RunningSync {
@@ -775,7 +776,7 @@ export function layerWebApiSource(
           _tag: "opened",
           committed: store.report().committed.complete,
         });
-      yield* startSync;
+      if (options.syncOnOpen ?? true) yield* startSync;
 
       return Context.make(
         Connection,

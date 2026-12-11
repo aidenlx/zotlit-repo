@@ -220,6 +220,32 @@ describe("the page store", () => {
     },
   );
 
+  it("gives the reason when it refuses a database name that SQLite derives", async () => {
+    const pages = openPageStore(memoryRowStore());
+    const errors: unknown[][] = [];
+    using engine = await loadSqliteWasm({
+      wasm,
+      storage: "custom",
+      install: (sqlite3) => {
+        sqlite3.config.error = (...args: unknown[]) => {
+          errors.push(args);
+        };
+        return pages.install(sqlite3);
+      },
+    });
+    expect(() => engine.open({ file: "library.sqlite-wal" })).toThrow(
+      "unable to open database",
+    );
+    expect(errors).toEqual([
+      [
+        "page store: xOpen failed",
+        new Error(
+          "the page store does not open /library.sqlite-wal: SQLite gives the names that end in -journal, -wal or -shm to the files of another database; choose another name for the database",
+        ),
+      ],
+    ]);
+  });
+
   it("writes one row for each chunk that a commit changes", async () => {
     const rows = memoryRowStore();
     const { engine, pages } = await load(rows);
@@ -233,6 +259,27 @@ describe("the page store", () => {
     const { rowsWritten } = pages.takeCounters();
     expect(rowsWritten).toBeGreaterThan(0);
     expect(rowsWritten).toBeLessThanOrEqual(2);
+  });
+
+  it("reads the chunks again from the row store after a lower cache limit drops them", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages } = await load(rows);
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -1; create table notes (id integer primary key, body text not null); ${fill(1, ROWS)}`,
+    );
+    const scan = () => {
+      pages.takeCounters();
+      database.db.get("select sum(length(body)) from notes");
+      return pages.takeCounters().rowsRead;
+    };
+    expect(scan()).toBe(0);
+    pages.setCacheBytes(0);
+    expect(scan()).toBeGreaterThan(0);
+    pages.setCacheBytes(32 * 1024 * 1024);
+    scan();
+    expect(scan()).toBe(0);
   });
 
   it("refuses an open with another chunk size or codec level than the row store holds", () => {

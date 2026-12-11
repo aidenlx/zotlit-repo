@@ -23,14 +23,11 @@ import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.t
 
 import {
   createQueryCancelHandler,
-  decodeGuideArguments,
   guideHandler,
   registerQueryCli,
 } from "./cli.ts";
-import { GUIDE_EXAMPLES, GUIDE_FILTERS, renderGuide } from "./guide.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
-import { queryDecoder } from "#obsidian/item-query/decode.ts";
 import {
   DIAGNOSTIC_HINTS,
   RESULT_TOO_LARGE_HINTS,
@@ -44,6 +41,13 @@ import {
   QUERY_VALUES_COMMAND,
   rejectionDiagnostic,
 } from "#worker/item-query/contract.ts";
+import { queryDecoder } from "#worker/item-query/decode.ts";
+import { decodeGuideArguments } from "#worker/item-query/guide.ts";
+import {
+  GUIDE_EXAMPLES,
+  GUIDE_FILTERS,
+  renderGuide,
+} from "#worker/item-query/guide.ts";
 
 const itemQueryGuideHandler = guideHandler;
 

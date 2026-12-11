@@ -279,6 +279,34 @@ describe("the Web API source", () => {
   );
 
   it.effect(
+    "opens an existing replica with no request when syncOnOpen is false, and a refresh syncs it",
+    () =>
+      Effect.gen(function* () {
+        const api = seeded();
+        const memoryEngine = yield* Effect.promise(() => loadMemoryEngine());
+        const engine = Effect.succeed(keptEngine(memoryEngine).engine);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { connection } = yield* source(api, { engine });
+            yield* connection.refresh;
+          }),
+        );
+        const before = api.api.requests.length;
+        const { connection, sync } = yield* source(api, {
+          engine,
+          syncOnOpen: false,
+        });
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
+        expect((yield* sync.status).syncing).toBe(false);
+        expect(api.api.requests.length).toBe(before);
+        const keyChecks = keysRequests(api);
+        yield* connection.refresh;
+        expect(keysRequests(api)).toBe(keyChecks + 1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "reports refreshing during a sync, and a refresh during a sync joins it",
     () =>
       Effect.gen(function* () {

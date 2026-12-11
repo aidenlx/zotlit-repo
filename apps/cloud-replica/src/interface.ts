@@ -1,0 +1,127 @@
+import { Schema } from "effect";
+
+import type { Diagnostic } from "@zotlit/query-views/worker/item-query/contract.ts";
+
+/** The arguments of a ZotLit Query CLI command, flag name to value, as `obsidian zotlit:query` takes them (ADR 0071). */
+export type CliArguments = Readonly<Record<string, string>>;
+
+/**
+ * One ZotLit Query CLI answer: the JSON envelope text, byte-equal to the text that the CLI prints.
+ * On an object with no copy, `query`, `values` and `schema` answer `ok: false` with a {@link NoCopyDiagnostic} at once.
+ */
+export type CliAnswer = string;
+
+export const SYNC_REQUEST_RULES = {
+  userID:
+    "userID must be a positive integer: the Zotero user ID that the key belongs to.",
+  apiKey: "apiKey must be a string that is not empty: the Zotero API key.",
+} as const;
+
+export const SYNC_REQUEST_SHAPE =
+  "The sync request must be an object with the fields userID and apiKey.";
+
+/**
+ * The request of `sync`. `userID` is the Zotero user ID that the key belongs to: a key of another user ends the sync as refused.
+ * `apiKey` is the Zotero API key: the object keeps it in memory for one sync and never stores it.
+ * Effect Schema puts the input value in its default issue messages ("Expected <type>, got <input>"). Thus each check gives its rule as its message, and no message holds a value of the request.
+ */
+export const SyncRequest = Schema.Struct({
+  userID: Schema.Number.annotate({ message: SYNC_REQUEST_RULES.userID })
+    .check(
+      Schema.isInt({ message: SYNC_REQUEST_RULES.userID }),
+      Schema.isGreaterThan(0, { message: SYNC_REQUEST_RULES.userID }),
+    )
+    .annotateKey({ messageMissingKey: SYNC_REQUEST_RULES.userID }),
+  apiKey: Schema.String.annotate({ message: SYNC_REQUEST_RULES.apiKey })
+    .check(Schema.isNonEmpty({ message: SYNC_REQUEST_RULES.apiKey }))
+    .annotateKey({ messageMissingKey: SYNC_REQUEST_RULES.apiKey }),
+}).annotate({ message: SYNC_REQUEST_SHAPE });
+export type SyncRequest = typeof SyncRequest.Type;
+
+/**
+ * The answer of `sync` to a request that does not have the shape of {@link SyncRequest}. The object does not change.
+ * `reason` names the first wrong field and its rule, and holds no value of the request.
+ */
+export interface InvalidSyncRequest {
+  readonly state: "invalid-request";
+  readonly reason: string;
+}
+
+export type SyncProgress =
+  | {
+      readonly phase: "download";
+      readonly done: number;
+      readonly total: number | null;
+    }
+  | { readonly phase: "apply"; readonly done: number; readonly total: number }
+  | { readonly phase: "waiting" };
+
+export interface LibraryCopy {
+  readonly library: { readonly type: "user" | "group"; readonly id: number };
+  readonly version: number;
+}
+
+/** The copy that queries read: the library versions of the last sync that committed, and its end time (ISO 8601). */
+export interface Copy {
+  readonly libraries: readonly LibraryCopy[];
+  readonly syncedAt: string;
+}
+
+export type ReplicaStatus =
+  | { readonly state: "never-synced" }
+  | {
+      readonly state: "syncing";
+      readonly progress: SyncProgress | null;
+      readonly copy: Copy | null;
+    }
+  | { readonly state: "ready"; readonly copy: Copy }
+  /** The key does not work for this account: Zotero refused it, it can read no library, or it belongs to another Zotero user. */
+  | {
+      readonly state: "refused";
+      readonly reason: string;
+      readonly copy: Copy | null;
+    }
+  | {
+      readonly state: "failed";
+      readonly reason: string;
+      readonly copy: Copy | null;
+    };
+
+type WithoutCopy<S> = S extends { readonly copy: Copy }
+  ? never
+  : S extends { readonly copy: Copy | null }
+    ? S & { readonly copy: null }
+    : S;
+
+/** The status of an object that holds no copy: no sync ran, the first sync runs, or the first sync was refused or failed. */
+export type NoCopyStatus = WithoutCopy<ReplicaStatus>;
+
+/** The diagnostic of a read on an object with no copy. `replica` is the answer of `status()` that says why. */
+export interface NoCopyDiagnostic extends Diagnostic {
+  readonly code: "source-unavailable";
+  readonly replica: NoCopyStatus;
+}
+
+export interface SourceOffer {
+  /** The address of the source repository of this Worker script (AGPL-3.0). */
+  readonly repository: string;
+  /** The commit that this build was made from. */
+  readonly commit: string;
+}
+
+export interface ReplicaMethods {
+  /** Starts a sync in the alarm of the object, or joins the sync that runs, and answers the state at once. */
+  sync(request: SyncRequest): Promise<ReplicaStatus | InvalidSyncRequest>;
+  status(): Promise<ReplicaStatus>;
+  /** `zotlit:query` on the copy. A query starts no sync, and waits for none. */
+  query(args: CliArguments): Promise<CliAnswer>;
+  /** `zotlit:query-values` on the copy. */
+  values(args: CliArguments): Promise<CliAnswer>;
+  /** `zotlit:query-schema`. */
+  schema(args: CliArguments): Promise<CliAnswer>;
+  /** `zotlit:query-guide`. */
+  guide(args: CliArguments): Promise<CliAnswer>;
+  /** Removes the copy and each row of the object. */
+  erase(): Promise<void>;
+  source(): Promise<SourceOffer>;
+}

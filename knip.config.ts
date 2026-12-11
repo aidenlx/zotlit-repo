@@ -128,6 +128,9 @@ const config: KnipConfig = {
         "src/__fixtures__/workerd/vitest.ts",
       ],
     },
+    "apps/cloud-replica": {
+      entry: ["src/index.ts", "src/__fixtures__/worker.ts", "scripts/*.ts"],
+    },
     "packages/page-store": {
       entry: [
         "src/__fixtures__/workerd/worker.ts",

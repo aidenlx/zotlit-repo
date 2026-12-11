@@ -1,0 +1,92 @@
+import type { ServedCase } from "#__fixtures__/library.ts";
+import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
+import type { ReplicaStatus } from "#interface.ts";
+import { afterAll, beforeAll, expect, test } from "vitest";
+
+import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
+import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
+
+import {
+  advanceCase,
+  answered,
+  copyDigest,
+  serveCase,
+  syncToEnd,
+  waitForEnd,
+} from "#__fixtures__/library.ts";
+import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+
+const CASE = "small@2#1/scattered-edits";
+const STOPPED =
+  "The sync stopped before it finished. Call sync again: it continues from the last write.";
+
+let server: WorkloadServer;
+let served: ServedCase;
+let worker: ReplicaWorker;
+
+beforeAll(async () => {
+  server = await startWorkloadServer();
+  served = await serveCase(server, CASE);
+  worker = await startReplicaWorker({ api: served.baseUrl });
+});
+
+afterAll(async () => {
+  await worker?.[Symbol.asyncDispose]();
+  await server?.close();
+});
+
+const expectEqualCopies = async (object: string) => {
+  const clean = await copyDigest(worker, "clean");
+  expect(clean.rows).toBeGreaterThan(0);
+  expect(await copyDigest(worker, object)).toEqual(clean);
+};
+
+test("a sync that stops when workerd stops continues on the next sync", async () => {
+  const before = server.requests();
+  await syncToEnd(worker, "clean", served);
+  const clean = server.requests() - before;
+
+  const start = server.requests();
+  const third = Promise.withResolvers<void>();
+  let seen = 0;
+  const release = server.api.hold(() => {
+    if (++seen < clean / 3) return false;
+    third.resolve();
+    return true;
+  });
+  try {
+    await worker.call("stopped", "sync", served);
+    await answered("a third of the requests of the sync", third.promise);
+    await worker.restart();
+  } finally {
+    release();
+  }
+  expect(server.requests() - start).toBeLessThan(clean);
+  const stopped = await waitForEnd(worker, "stopped");
+  expect(stopped).toMatchObject({ state: "failed", reason: STOPPED });
+
+  const resumed = await syncToEnd(worker, "stopped", served);
+  expect(resumed.state).toBe("ready");
+  await expectEqualCopies("stopped");
+});
+
+test("a failed chunk write ends the object, and the next sync continues from the last write", async () => {
+  await syncToEnd(worker, "failing", served);
+  await advanceCase(server, CASE);
+  const incarnation = await worker.call("failing", "incarnation");
+  await worker.call("failing", "failChunkWrites");
+  await worker.call("failing", "sync", served);
+  const failed = await waitForEnd(worker, "failing");
+  expect(failed).toMatchObject({ state: "failed", reason: STOPPED });
+  expect(failed.state === "failed" && failed.copy).not.toBeNull();
+
+  expect(await worker.call("failing", "incarnation")).not.toBe(incarnation);
+  const again = await syncToEnd(worker, "failing", served);
+  const clean = await syncToEnd(worker, "clean", served);
+  expect(again.state).toBe("ready");
+  expect(copyVersions(again)).toEqual(copyVersions(clean));
+  await expectEqualCopies("failing");
+});
+
+const copyVersions = (status: ReplicaStatus) =>
+  status.state === "ready" ? status.copy.libraries : null;

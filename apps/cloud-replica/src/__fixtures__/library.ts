@@ -1,0 +1,176 @@
+import { Context, Effect, Exit, Layer, Redacted, Scope } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { createHash } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
+import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
+import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
+import { WORKLOAD_CONTROL_PREFIX } from "@zotlit/web-library/fake-zotero-api/workload-server";
+import { nodeReplicaDriver } from "@zotlit/zotero-reads/desktop/replica-driver-node.ts";
+import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
+import { layerWebApiSource } from "@zotlit/zotero-reads/worker/web-api-source.ts";
+
+import { answerCli } from "#answer.ts";
+import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
+import { BUDGET_BYTES } from "#limits.ts";
+import { buildFacts } from "#scripts/bundle.ts";
+import type { ReplicaWorker } from "./miniflare.ts";
+import { searchStatement } from "./search.ts";
+
+export interface ServedCase extends SyncRequest {
+  readonly baseUrl: string;
+}
+
+export async function serveCase(
+  server: WorkloadServer,
+  name: string,
+): Promise<ServedCase> {
+  const response = await fetch(
+    `${server.url}${WORKLOAD_CONTROL_PREFIX}/serve?case=${encodeURIComponent(name)}`,
+  );
+  const { apiKey, userID, baseUrl } = (await response.json()) as ServedCase;
+  return { apiKey, userID, baseUrl };
+}
+
+export async function advanceCase(
+  server: WorkloadServer,
+  name: string,
+): Promise<void> {
+  const response = await fetch(
+    `${server.url}${WORKLOAD_CONTROL_PREFIX}/advance?case=${encodeURIComponent(name)}`,
+  );
+  if (!response.ok) throw new Error(await response.text());
+}
+
+const SYNC_LIMIT_MS = 120_000;
+const ANSWER_LIMIT_MS = 30_000;
+
+export function answered<T>(
+  label: string,
+  call: Promise<T>,
+  limitMs = ANSWER_LIMIT_MS,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    call,
+    new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${label} gave no answer in ${limitMs} ms`)),
+        limitMs,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+export async function syncToEnd(
+  worker: ReplicaWorker,
+  object: string,
+  request: SyncRequest,
+): Promise<ReplicaStatus> {
+  await worker.call(object, "sync", request);
+  return waitForEnd(worker, object);
+}
+
+export async function waitForEnd(
+  worker: ReplicaWorker,
+  object: string,
+  limitMs = SYNC_LIMIT_MS,
+): Promise<ReplicaStatus> {
+  const deadline = performance.now() + limitMs;
+  for (;;) {
+    const status = await worker.call<ReplicaStatus>(object, "status");
+    if (status.state !== "syncing") return status;
+    if (performance.now() > deadline)
+      throw new Error(
+        `The sync of ${object} did not end in ${limitMs} ms. The last status: ${JSON.stringify(status)}`,
+      );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+const KEY_STARTS_THAT_FIT_INLINE = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".split("");
+
+export async function copyDigest(
+  worker: ReplicaWorker,
+  object: string,
+  keyStarts: readonly string[] = KEY_STARTS_THAT_FIT_INLINE,
+): Promise<{ readonly rows: number; readonly sha256: string }> {
+  const hash = createHash("sha256");
+  let rows = 0;
+  for (const from of ["items", "attachments", "annotations"])
+    for (const character of keyStarts) {
+      const text = await worker.call<string>(object, "query", {
+        from,
+        library: "all",
+        filter: `key.startsWith("${character}")`,
+        sort: "key",
+        limit: "all",
+      });
+      const answer = JSON.parse(text) as { ok: boolean; rows?: unknown[] };
+      if (!answer.ok || answer.rows === undefined)
+        throw new Error(`The query of ${from} ${character} on ${object} failed: ${text}`);
+      rows += answer.rows.length;
+      hash.update(JSON.stringify(answer.rows));
+    }
+  return { rows, sha256: hash.digest("hex") };
+}
+
+const tokenizer = hostLibrary();
+
+export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
+  const scope = Scope.makeUnsafe();
+  const layer = layerWebApiSource({
+    driver: Effect.succeed(
+      nodeReplicaDriver(mkdtempSync(join(tmpdir(), "cloud-replica-node-")), {
+        searchTokenizer:
+          tokenizer === null
+            ? null
+            : { library: tokenizer, version: buildFacts().tokenizerVersion },
+      }),
+    ),
+    initial: {
+      source: "web-api",
+      apiKey: Redacted.make(apiKey),
+      baseUrl,
+      poolDirectory: "/replica",
+      consentedUserID: userID,
+      logLevel: null,
+    },
+    objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
+    budgetBytes: BUDGET_BYTES,
+    syncOnOpen: false,
+  }).pipe(Layer.provide(FetchHttpClient.layer));
+  const connection = Context.get(
+    await Effect.runPromise(Layer.buildWithScope(layer, scope)),
+    Connection,
+  );
+  const source = {
+    connection,
+    budgetBytes: BUDGET_BYTES,
+    pluginVersion: buildFacts().pluginVersion,
+  };
+  return {
+    sync: () => Effect.runPromise(connection.refresh),
+    query: (args: CliArguments) =>
+      Effect.runPromise(answerCli.query(args, source)),
+    values: (args: CliArguments) =>
+      Effect.runPromise(answerCli.values(args, source)),
+    schema: (args: CliArguments) =>
+      Effect.runPromise(answerCli.schema(args, source)),
+    search: (match: string) =>
+      tokenizer === null
+        ? Promise.resolve(null)
+        : Effect.runPromise(
+            Effect.scoped(
+              Effect.map(connection.borrow, (db) =>
+                db.all<{ key: string }>(searchStatement(match)).map(({ key }) => key),
+              ),
+            ),
+          ),
+    [Symbol.asyncDispose]: () =>
+      Effect.runPromise(Scope.close(scope, Exit.void)),
+  };
+}

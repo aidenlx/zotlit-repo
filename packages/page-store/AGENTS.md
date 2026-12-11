@@ -8,6 +8,7 @@ A SQLite VFS for the SQLite Engine that keeps each database file as rows of zstd
 - `src/stored-file.ts`: one database file. Written pages stay in memory until its commit.
 - `src/chunk-store.ts`: the codec, the cache of decoded chunks, the counters, and the write of one commit in one transaction of the row store.
 - `src/page-store.ts`: `openPageStore` and the VFS methods. Journal and temporary files stay in memory.
+- `src/held-row-store.ts`: a row store over another one that holds commits in memory up to a byte limit and writes them in one transaction. A chunk that several held commits change is one row. A stop loses the held commits, never part of one. Reads see held commits before they reach the store, so a caller must end the process on a failed write (the Replica calls `ctx.abort()`): else the engine keeps the changed pages, and the next write stores them.
 
 ## Rules
 

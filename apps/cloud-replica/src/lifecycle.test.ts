@@ -1,0 +1,285 @@
+import type { Copy, ReplicaStatus, SyncRequest } from "#interface.ts";
+import type {
+  Lifecycle,
+  LifecycleEffect,
+  LifecycleEvent,
+  Outcome,
+  Saved,
+} from "#lifecycle.ts";
+import { describe, expect, test } from "vitest";
+
+import { STOPPED, start, statusOf, step } from "#lifecycle.ts";
+
+type Life = Lifecycle<string>;
+type Effects = readonly LifecycleEffect<string>[];
+
+const FIRST: SyncRequest = { userID: 7, apiKey: "first key" };
+const SECOND: SyncRequest = { userID: 7, apiKey: "second key" };
+const COPY: Copy = {
+  libraries: [{ library: { type: "user", id: 7 }, version: 12 }],
+  syncedAt: "2026-12-01T00:00:00Z",
+};
+const READY: Outcome = { state: "ready", copy: COPY };
+const REFUSED: Outcome = { state: "refused", reason: "Forbidden", copy: COPY };
+
+const idle: Life = { phase: "idle", lastOutcome: READY };
+const waiting: Life = { phase: "waiting", lastOutcome: READY, request: FIRST };
+const syncing: Life = {
+  phase: "syncing",
+  lastOutcome: READY,
+  alarmWaiter: "alarm",
+};
+const stopping: Life = {
+  phase: "stopping",
+  syncAfterErase: null,
+  waiters: ["erase"],
+};
+const erasing: Life = {
+  phase: "erasing",
+  syncAfterErase: FIRST,
+  waiters: ["erase", "sync"],
+};
+
+const save = (outcome: Outcome | null, started: boolean) =>
+  ({ type: "save", saved: { outcome, started } }) as const;
+const answer = (...waiters: string[]) => ({ type: "answer", waiters }) as const;
+const SET_ALARM = { type: "set-alarm" } as const;
+const CLOSE_SOURCE = { type: "close-source" } as const;
+const STOP_SYNC = { type: "stop-sync" } as const;
+const DELETE_ALL = { type: "delete-all" } as const;
+
+const sync: LifecycleEvent<string> = {
+  type: "sync",
+  request: SECOND,
+  waiter: "later sync",
+};
+const erase: LifecycleEvent<string> = { type: "erase", waiter: "later erase" };
+const alarm: LifecycleEvent<string> = { type: "alarm", waiter: "later alarm" };
+const synced: LifecycleEvent<string> = { type: "synced", outcome: REFUSED };
+const erased: LifecycleEvent<string> = { type: "erased" };
+
+interface Row {
+  readonly name: string;
+  readonly life: Life;
+  readonly event: LifecycleEvent<string>;
+  readonly next: Life;
+  readonly effects: Effects;
+}
+const rows = (
+  table: readonly [string, Life, LifecycleEvent<string>, Life, Effects][],
+): Row[] =>
+  table.map(([name, life, event, next, effects]) => ({
+    name,
+    life,
+    event,
+    next,
+    effects,
+  }));
+
+interface StartRow {
+  readonly name: string;
+  readonly saved: Saved;
+  readonly life: Life;
+  readonly effects: Effects;
+}
+const startRows = (
+  table: readonly [string, Saved, Life, Effects][],
+): StartRow[] =>
+  table.map(([name, saved, life, effects]) => ({ name, saved, life, effects }));
+
+describe("the lifecycle of a Replica", () => {
+  test.each<Row>(
+    rows([
+      [
+        "idle, sync: save the request, set the alarm, answer",
+        idle,
+        sync,
+        { phase: "waiting", lastOutcome: READY, request: SECOND },
+        [save(READY, true), SET_ALARM, answer("later sync")],
+      ],
+      ["waiting, sync: join", waiting, sync, waiting, [answer("later sync")]],
+      ["syncing, sync: join", syncing, sync, syncing, [answer("later sync")]],
+      [
+        "stopping, sync: start after the erase",
+        stopping,
+        sync,
+        {
+          phase: "stopping",
+          syncAfterErase: SECOND,
+          waiters: ["erase", "later sync"],
+        },
+        [],
+      ],
+      [
+        "erasing, sync: join the sync that starts after the erase",
+        erasing,
+        sync,
+        {
+          phase: "erasing",
+          syncAfterErase: FIRST,
+          waiters: ["erase", "sync", "later sync"],
+        },
+        [],
+      ],
+      [
+        "idle, erase: close the reads, then remove each row",
+        idle,
+        erase,
+        { phase: "erasing", syncAfterErase: null, waiters: ["later erase"] },
+        [CLOSE_SOURCE, DELETE_ALL],
+      ],
+      [
+        "waiting, erase: the sync does not start",
+        waiting,
+        erase,
+        { phase: "erasing", syncAfterErase: null, waiters: ["later erase"] },
+        [CLOSE_SOURCE, DELETE_ALL],
+      ],
+      [
+        "syncing, erase: stop the sync",
+        syncing,
+        erase,
+        {
+          phase: "stopping",
+          syncAfterErase: null,
+          waiters: ["alarm", "later erase"],
+        },
+        [STOP_SYNC],
+      ],
+      [
+        "stopping, erase: join",
+        stopping,
+        erase,
+        {
+          phase: "stopping",
+          syncAfterErase: null,
+          waiters: ["erase", "later erase"],
+        },
+        [],
+      ],
+      [
+        "erasing, erase: join, and the sync asked for before does not start",
+        erasing,
+        erase,
+        {
+          phase: "erasing",
+          syncAfterErase: null,
+          waiters: ["erase", "sync", "later erase"],
+        },
+        [],
+      ],
+      [
+        "idle, alarm: nothing to sync",
+        idle,
+        alarm,
+        idle,
+        [answer("later alarm")],
+      ],
+      [
+        "waiting, alarm: start the sync",
+        waiting,
+        alarm,
+        { phase: "syncing", lastOutcome: READY, alarmWaiter: "later alarm" },
+        [{ type: "start-sync", request: FIRST, before: COPY }],
+      ],
+      [
+        "waiting for a first sync, alarm: start it with no copy",
+        { phase: "waiting", lastOutcome: null, request: FIRST },
+        alarm,
+        { phase: "syncing", lastOutcome: null, alarmWaiter: "later alarm" },
+        [{ type: "start-sync", request: FIRST, before: null }],
+      ],
+      ["syncing, alarm", syncing, alarm, syncing, [answer("later alarm")]],
+      ["stopping, alarm", stopping, alarm, stopping, [answer("later alarm")]],
+      ["erasing, alarm", erasing, alarm, erasing, [answer("later alarm")]],
+      ["idle, synced", idle, synced, idle, []],
+      ["waiting, synced", waiting, synced, waiting, []],
+      [
+        "syncing, synced: save the outcome, close the source of the sync, answer the alarm",
+        syncing,
+        synced,
+        { phase: "idle", lastOutcome: REFUSED },
+        [save(REFUSED, false), CLOSE_SOURCE, answer("alarm")],
+      ],
+      [
+        "stopping, synced: drop the outcome and remove each row",
+        stopping,
+        synced,
+        { phase: "erasing", syncAfterErase: null, waiters: ["erase"] },
+        [DELETE_ALL],
+      ],
+      ["erasing, synced", erasing, synced, erasing, []],
+      ["idle, erased", idle, erased, idle, []],
+      ["waiting, erased", waiting, erased, waiting, []],
+      ["syncing, erased", syncing, erased, syncing, []],
+      ["stopping, erased", stopping, erased, stopping, []],
+      [
+        "erasing, erased: no copy, answer each caller",
+        { phase: "erasing", syncAfterErase: null, waiters: ["erase", "sync"] },
+        erased,
+        { phase: "idle", lastOutcome: null },
+        [answer("erase", "sync")],
+      ],
+      [
+        "erasing with a sync asked for, erased: start it, then answer each caller",
+        erasing,
+        erased,
+        { phase: "waiting", lastOutcome: null, request: FIRST },
+        [save(null, true), SET_ALARM, answer("erase", "sync")],
+      ],
+    ]),
+  )("$name", ({ life, event, next, effects }) => {
+    expect(step(life, event)).toEqual({ life: next, effects });
+  });
+
+  test.each<StartRow>(
+    startRows([
+      [
+        "no sync ran",
+        { outcome: null, started: false },
+        { phase: "idle", lastOutcome: null },
+        [],
+      ],
+      [
+        "the last sync ended",
+        { outcome: REFUSED, started: false },
+        { phase: "idle", lastOutcome: REFUSED },
+        [],
+      ],
+      [
+        "a later sync stopped with the object",
+        { outcome: READY, started: true },
+        {
+          phase: "idle",
+          lastOutcome: { state: "failed", reason: STOPPED, copy: COPY },
+        },
+        [save({ state: "failed", reason: STOPPED, copy: COPY }, false)],
+      ],
+      [
+        "a first sync stopped with the object",
+        { outcome: null, started: true },
+        {
+          phase: "idle",
+          lastOutcome: { state: "failed", reason: STOPPED, copy: null },
+        },
+        [save({ state: "failed", reason: STOPPED, copy: null }, false)],
+      ],
+    ]),
+  )("start when $name", ({ saved, life, effects }) => {
+    expect(start<string>(saved)).toEqual({ life, effects });
+  });
+
+  test.each<[Life, ReplicaStatus]>([
+    [{ phase: "idle", lastOutcome: null }, { state: "never-synced" }],
+    [idle, READY],
+    [waiting, { state: "syncing", progress: null, copy: COPY }],
+    [
+      { phase: "syncing", lastOutcome: null, alarmWaiter: "alarm" },
+      { state: "syncing", progress: null, copy: null },
+    ],
+    [stopping, { state: "never-synced" }],
+    [erasing, { state: "never-synced" }],
+  ])("status of %j", (life, status) => {
+    expect(statusOf(life)).toEqual(status);
+  });
+});

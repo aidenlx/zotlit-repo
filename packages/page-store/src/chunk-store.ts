@@ -25,7 +25,7 @@ export class ChunkStore {
   readonly #rows: RowStore;
   readonly #params: Record<number, number>;
   readonly #cache = new Map<string, Uint8Array>();
-  readonly #cacheLimit: number;
+  #cacheLimit: number;
   #cacheBytes = 0;
   #rowsRead: number;
   #rowsWritten: number;
@@ -86,6 +86,11 @@ export class ChunkStore {
     }
   }
 
+  setCacheBytes(bytes: number): void {
+    this.#cacheLimit = bytes;
+    this.#evict();
+  }
+
   dirty(bytes: number): void {
     this.#dirtyBytes += bytes;
     this.#dirtyPeakBytes = Math.max(this.#dirtyPeakBytes, this.#dirtyBytes);
@@ -116,6 +121,10 @@ export class ChunkStore {
     }
     this.#cache.set(at, bytes);
     this.#cacheBytes += bytes.length;
+    this.#evict();
+  }
+
+  #evict(): void {
     for (const [oldest, held] of this.#cache) {
       if (this.#cacheBytes <= this.#cacheLimit) break;
       this.#cache.delete(oldest);
