@@ -747,6 +747,11 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("Configure", { payload: ReadsConfigSchema }),
   Rpc.make("SearchIndexStatus", { success: SearchIndexStateSchema }),
   Rpc.make("Ping", {}),
+  Rpc.make("AttachmentFile", {
+    payload: { attachmentKey: Schema.String, ...snapshot },
+    success: Schema.NullOr(AttachmentFileSchema),
+    error: ReadError,
+  }),
   Rpc.make("AttachmentsByKeys", {
     payload: {
       libraryID: Schema.Int,
