@@ -83,7 +83,6 @@ export function serveWebApiReads<S extends WebApiInit>(
         const source = layerWebApiSource({
           driver: root.driver(init, budgetBytes),
           budgetBytes,
-          betweenSlices: Effect.sleep("1 millis"),
           fetch,
           initial: init.config,
         });
