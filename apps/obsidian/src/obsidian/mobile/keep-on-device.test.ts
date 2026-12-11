@@ -249,6 +249,8 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
     ),
   );
   const keep = Context.get(context, KeepOnDevice);
+  // The start trigger: its fill runs here, before the test acts.
+  if (Option.isSome(keep)) yield* fireTriggers;
   return {
     keep,
     store,
@@ -264,13 +266,10 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
 
 /**
  * One step of a wait for work whose end the test cannot name: the fake R2
- * answers on the real event loop, and the triggers of a fill settle on the
- * TestClock.
+ * answers on the real event loop. The TestClock stays where it is, so no
+ * trigger of a fill fires until the test calls `fireTriggers`.
  */
-const pause = Effect.andThen(
-  TestClock.adjust("5 millis"),
-  TestClock.withLive(Effect.sleep("2 millis")),
-);
+const pause = TestClock.withLive(Effect.sleep("2 millis"));
 
 /** Polls until `ready` holds, at most 400 steps; answers whether it did. */
 const until = Effect.fnUntraced(function* (ready: () => boolean) {
@@ -280,6 +279,19 @@ const until = Effect.fnUntraced(function* (ready: () => boolean) {
   }
   return false;
 });
+
+/**
+ * Fires the triggers of a fill that wait: waits until a trigger holds its
+ * quiet time on the TestClock, then moves the clock past it, so the fill
+ * runs.
+ */
+const fireTriggers = TestClock.testClockWith((clock) =>
+  Effect.gen(function* () {
+    const waiting = yield* until(() => clock.stateUnsafe().sleeps.length > 0);
+    expect(waiting, "a trigger of a fill waits").toBe(true);
+    yield* clock.adjust("5 millis");
+  }),
+);
 
 const someKeep = (keep: Option.Option<KeepOnDeviceShape>) =>
   Option.getOrThrowWith(keep, () => new Error("KeepOnDevice is None"));
@@ -316,6 +328,7 @@ it.effect("keeps a PDF that Zotero adds to a kept item later", () =>
     const first = yield* isWhole(t.store, FIRST);
     t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER)]);
     yield* PubSub.publish(t.events, { _tag: "changed" });
+    yield* fireTriggers;
     yield* until(() => {
       const status = keep.status(ITEM);
       return status.kept && status.download?.state === "done"
@@ -558,6 +571,7 @@ it.effect(
       for (let i = 0; i < 10; i++) yield* pause;
       const stopped = keep.status(ITEM);
       window.dispatchEvent(new Event("online"));
+      yield* fireTriggers;
       yield* until(
         () => stateOf(keep) === "running" || stateOf(keep) === "done",
       );
@@ -642,6 +656,7 @@ it.effect(
       };
       const asked = r2.asked.length;
       yield* PubSub.publish(t.events, { _tag: "changed" });
+      yield* fireTriggers;
       yield* until(() => stateOf(keep) === "done");
       const found = yield* t.store.find(FIRST);
       const bytes = Option.isSome(found)
