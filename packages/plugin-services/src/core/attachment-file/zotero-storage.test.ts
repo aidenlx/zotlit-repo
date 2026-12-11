@@ -7,6 +7,7 @@ import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { RATE_LIMIT_DELAYS_SECONDS } from "@zotlit/web-library";
 import {
   FAKE_FILE_HOST,
   FakeZoteroApi,
@@ -379,6 +380,35 @@ it.effect(
 );
 
 it.effect(
+  "pauses for the first step of the sync's wait after a 429 with no Retry-After",
+  () =>
+    Effect.gen(function* () {
+      const stand = standOf([{ key: "PDF2STOR" }]);
+      const storage = yield* stand.make;
+      const locate = Effect.map(
+        storage.locate(stand.access, attachment("PDF2STOR")),
+        (answer) =>
+          answer.kind === "unavailable" ? answer.reason.kind : answer.kind,
+      );
+      stand.api.inject({
+        match: ({ path }) => path.endsWith("/file/view/url"),
+        answer: { status: 429, body: "Too many" },
+        times: 1,
+      });
+      const refused = yield* locate;
+      yield* TestClock.adjust(`${RATE_LIMIT_DELAYS_SECONDS[0] - 1} seconds`);
+      const during = yield* locate;
+      yield* TestClock.adjust("1 second");
+      const after = yield* locate;
+      expect([refused, during, after]).toEqual([
+        "rate-limited",
+        "rate-limited",
+        "file",
+      ]);
+    }),
+);
+
+it.effect(
   "fails a download as changed when its bytes are not the file that the replica names",
   () =>
     Effect.gen(function* () {
@@ -448,7 +478,7 @@ it.effect(
         );
         exits.push(exit);
       }
-      const told = JSON.stringify([
+      const toldText = JSON.stringify([
         exits,
         logs.records.map(({ text, properties }) => [text, properties]),
       ]);
@@ -471,7 +501,7 @@ it.effect(
         ),
         sent: refusedSent,
         told: ["zotero.net", "evil", "signed-x", "hosts", "alert", "pw"].filter(
-          (word) => told.includes(word),
+          (word) => toldText.includes(word),
         ),
         atBound: Exit.isFailure(atBound),
         atBoundSent: stand.sent(),

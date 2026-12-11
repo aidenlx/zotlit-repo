@@ -5,6 +5,7 @@ import type {
 } from "#worker/attachment-file/source.ts";
 import { md5 } from "@noble/hashes/legacy.js";
 import { Clock, Effect, Redacted, Ref } from "effect";
+import { Hex } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
@@ -133,9 +134,12 @@ const transportOf = (
     ? "offline"
     : failed("failed", `${what} failed: ${error.reason._tag}`);
 
-/** The md5 as lowercase hex, with no Uint8Array.prototype.toHex (Android System WebView 133 lacks it). */
-const md5Of = (bytes: Uint8Array) =>
-  Array.from(md5(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+const downloadFailed =
+  (offline: string) =>
+  (error: HttpClientError.HttpClientError): SourceReadFailed => {
+    const told = transportOf(error, "The download");
+    return told === "offline" ? failed("offline", offline) : told;
+  };
 
 type Located =
   | { readonly kind: "address"; readonly url: FileAddress }
@@ -197,6 +201,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         yield* pauseFor(retryAfter ?? RATE_LIMIT_PAUSE_SECONDS);
       if (response.status === 503 && retryAfter !== undefined)
         yield* pauseFor(retryAfter);
+      return retryAfter;
     });
 
   const addressOf = Effect.fnUntraced(function* (
@@ -227,7 +232,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
       return yield* sent.failure;
     }
     const response = sent.success;
-    yield* heed(response);
+    const retryAfter = yield* heed(response);
     yield* Effect.logDebug(
       "Zotero answered the request for a file address",
     ).pipe(Effect.annotateLogs({ status: response.status }));
@@ -256,10 +261,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
       case 429:
         return { kind: "unavailable", reason: { kind: "rate-limited" } };
       default:
-        if (
-          response.status === 503 &&
-          wholeSeconds(response.headers["retry-after"]) !== undefined
-        )
+        if (response.status === 503 && retryAfter !== undefined)
           return { kind: "unavailable", reason: { kind: "rate-limited" } };
         return yield* failed(
           "failed",
@@ -288,9 +290,9 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         "failed",
         `The file host answered ${response.status} to the size request`,
       );
-    const length = Number(
-      /^\d+$/.exec(response.headers["content-length"] ?? "")?.[0] ?? Number.NaN,
-    );
+    const header = response.headers["content-length"];
+    if (header === undefined || !/^\d+$/.test(header)) return null;
+    const length = Number(header);
     return Number.isSafeInteger(length) && length > 0 ? length : null;
   });
 
@@ -330,14 +332,13 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
        * again, before a second GET.
        */
       const get = (url: FileAddress) =>
-        transport.files.execute(HttpClientRequest.get(url)).pipe(
-          Effect.mapError((error) => {
-            const told = transportOf(error, "The download");
-            return told === "offline"
-              ? failed("offline", "The file host could not be reached")
-              : told;
-          }),
-        );
+        transport.files
+          .execute(HttpClientRequest.get(url))
+          .pipe(
+            Effect.mapError(
+              downloadFailed("The file host could not be reached"),
+            ),
+          );
       const renewed = Effect.gen(function* () {
         const again = yield* addressOf(access, attachment);
         if (again.kind === "unavailable")
@@ -364,15 +365,10 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
             `The file host answered ${response.status} to the download`,
           );
         const buffer = yield* response.arrayBuffer.pipe(
-          Effect.mapError((error) => {
-            const told = transportOf(error, "The download");
-            return told === "offline"
-              ? failed("offline", "The download stopped")
-              : told;
-          }),
+          Effect.mapError(downloadFailed("The download stopped")),
         );
         const bytes = new Uint8Array(buffer);
-        if (bytes.byteLength !== size || md5Of(bytes) !== file.md5)
+        if (bytes.byteLength !== size || Hex.encode(md5(bytes)) !== file.md5)
           return yield* failed(
             "changed",
             "The downloaded file is not the file that the library names",
