@@ -1,31 +1,29 @@
 #!/usr/bin/env node
-import type { ManifestRead, ManifestSource } from "#site-check";
-import { existsSync } from "node:fs";
-import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import {
-  BETA_MANIFEST_URL,
-  PRODUCTION_MANIFEST_URL,
   SITE_HEADING,
   checkSite,
-  decodeSiteManifest,
-  previewManifestUrl,
-  queryFunctionNames,
+  readJsonFile,
+  readProductNames,
   sourceLines,
-  templateFieldNames,
 } from "#site-check";
+import {
+  BETA_MANIFEST_URL,
+  LIVE_FETCH,
+  PRODUCTION_MANIFEST_URL,
+  chooseManifestSource,
+  fetchManifest,
+} from "#site-manifest";
 import { interactionFiles, readChangedFiles } from "#try-section";
 
-const ATTEMPTS = 4;
-const RETRY_DELAY_MS = 5000;
 const PLUGIN_PACKAGE = "apps/obsidian/package.json";
 
 const argv = await yargs(hideBin(process.argv))
   .usage(
-    `$0 --files <list> --base-dir <dir> --branch <name> --base <line>\n\nFail when a pull request breaks the site: the site manifest lists a name that the head no longer provides, the pull request changes interface files with no paired site change and no "## ${SITE_HEADING}" section in the description (the PR_BODY environment variable), or it raises the version of the Obsidian plugin and the site has no changelog page for it.`,
+    `$0 --files <list> --base-dir <dir> --branch <name> --base <line> [--fork]\n\nFail when a pull request breaks the site: the site manifest lists a name that the merge result does not provide, the pull request changes interface files with no paired site change and no "## ${SITE_HEADING}" section in the description (the PR_BODY environment variable), or it raises the version of the Obsidian plugin and the site has no changelog page for it.`,
   )
   .option("files", {
     describe: "file with the changed paths of the pull request, one per line",
@@ -33,7 +31,7 @@ const argv = await yargs(hideBin(process.argv))
     demandOption: true,
   })
   .option("base-dir", {
-    describe: `folder with the Messages files and ${PLUGIN_PACKAGE} of the merge base at their repository paths`,
+    describe: `folder with ${PLUGIN_PACKAGE} and the changed Messages files of the base, at their repository paths`,
     type: "string",
     demandOption: true,
   })
@@ -48,119 +46,59 @@ const argv = await yargs(hideBin(process.argv))
     choices: ["next", "stable"] as const,
     demandOption: true,
   })
+  .option("fork", {
+    describe: "the pull request comes from a fork, so it has no pair",
+    type: "boolean",
+    default: false,
+  })
   .epilogue(
-    `The check reads the names that the head provides from the working directory, which must be the root of the head checkout. It tries each manifest ${ATTEMPTS} times; a manifest that does not answer fails the check.`,
+    `Run it from the root of the merge result of the pull request: the check reads the names that the merge result provides from there. It tries each manifest ${LIVE_FETCH.attempts} times; a manifest that does not answer fails the check, and a 404 of a Preview means that the pull request has no pair.`,
   )
   .strict()
   .version(false)
   .parse();
 
-const readJson = async <T>(path: string): Promise<T> =>
-  JSON.parse(await readFile(path, "utf8")) as T;
-
-async function fetchManifest(url: string): Promise<ManifestRead | undefined> {
-  let last = "";
-  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-    if (attempt > 1)
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(15_000),
-    }).catch((error: unknown) => String(error));
-    if (typeof response === "string") {
-      last = response;
-      continue;
-    }
-    if (response.status === 404) return undefined;
-    if (response.ok) {
-      const json: unknown = await response.json().catch(() => undefined);
-      return { url, manifest: decodeSiteManifest(json, url) };
-    }
-    last = `HTTP ${response.status}`;
-  }
-  throw new Error(
-    `${url} did not answer after ${ATTEMPTS} attempts (last: ${last}). Run this check again when the site answers.`,
+async function run(): Promise<boolean> {
+  const choice = await chooseManifestSource(
+    { base: argv.base, branch: argv.branch, fork: argv.fork },
+    (url) => fetchManifest(url, LIVE_FETCH),
   );
-}
-
-async function manifestSource(): Promise<ManifestSource | undefined> {
-  if (argv.base === "stable") {
-    const line = await fetchManifest(PRODUCTION_MANIFEST_URL).catch(
-      () => undefined,
-    );
-    return line && { kind: "line", ...line };
-  }
-  const line = await fetchManifest(BETA_MANIFEST_URL);
-  if (line === undefined)
-    throw new Error(
-      `${BETA_MANIFEST_URL} answered 404. beta.zotlit.com must serve the site manifest of zotlit-site next.`,
-    );
-  const pair = await fetchManifest(previewManifestUrl(argv.branch));
-  if (pair !== undefined && pair.manifest.site.branch === argv.branch)
-    return { kind: "pair", ...pair, line };
-  return { kind: "line", ...line };
-}
-
-async function headNames() {
-  const { locales } = await readJson<{ locales: string[] }>(
-    "project.inlang/settings.json",
-  );
-  const messages = new Set<string>();
-  for (const locale of locales)
-    for (const key of Object.keys(
-      await readJson<object>(`messages/${locale}.json`),
-    ))
-      if (!key.startsWith("$")) messages.add(key);
-  const skills = (await readdir("skills", { withFileTypes: true }))
-    .filter(
-      (entry) =>
-        entry.isDirectory() &&
-        existsSync(join("skills", entry.name, "SKILL.md")),
-    )
-    .map((entry) => entry.name);
-  return {
-    messages,
-    templateFields: new Set(
-      templateFieldNames(
-        await readJson("packages/db/src/contract/generated/ir.json"),
-      ),
-    ),
-    queryFunctions: new Set(
-      queryFunctionNames(
-        await readJson("packages/item-query/generated/query.schema.json"),
-      ),
-    ),
-    skills: new Set(skills),
-  };
-}
-
-const pluginVersion = async (root: string) =>
-  (await readJson<{ version: string }>(join(root, PLUGIN_PACKAGE))).version;
-
-const source = await manifestSource();
-if (source === undefined) {
-  console.log(
-    `${PRODUCTION_MANIFEST_URL} serves no site manifest until zotlit.com moves to zotlit-site (step C6), so the site check passes a pull request into stable.`,
-  );
-} else {
-  for (const line of sourceLines(source)) console.log(line);
+  for (const note of choice.notes) console.log(note);
+  if (choice.source === undefined) return true;
+  for (const line of sourceLines(choice.source)) console.log(line);
+  const version = async (dir: string, missing: string) =>
+    (
+      await readJsonFile<{ version: string }>(
+        join(dir, PLUGIN_PACKAGE),
+        missing,
+      )
+    ).version;
   const failures = checkSite({
-    branch: argv.branch,
-    source,
-    head: await headNames(),
+    pairBranch: choice.pairBranch,
+    source: choice.source,
+    head: await readProductNames("."),
     interfaceFiles: interactionFiles(
       await readChangedFiles(argv.files, argv["base-dir"]),
     ),
     body: process.env.PR_BODY ?? "",
     pluginVersion: {
-      base: await pluginVersion(argv["base-dir"]),
-      head: await pluginVersion("."),
+      base: await version(
+        argv["base-dir"],
+        "The step that writes the files of the base did not write it. Run the check again.",
+      ),
+      head: await version(
+        ".",
+        "Run the check from the root of the merge result.",
+      ),
     },
   });
   for (const failure of failures) console.log(`FAIL ${failure}`);
-  console.log(
-    failures.length === 0
-      ? "The site check passed."
-      : `The site check failed: ${failures.length} problem(s) above.`,
-  );
-  if (failures.length > 0) process.exitCode = 1;
+  return failures.length === 0;
 }
+
+const passed = await run().catch((error: unknown) => {
+  console.log(`FAIL ${error instanceof Error ? error.message : String(error)}`);
+  return false;
+});
+console.log(passed ? "The site check passed." : "The site check failed.");
+if (!passed) process.exitCode = 1;

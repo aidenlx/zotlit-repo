@@ -50,6 +50,7 @@
     "#test-policy": "./lib/test-policy.ts",
     "#try-section": "./lib/try-section.ts",
     "#site-check": "./lib/site-check.ts",
+    "#site-manifest": "./lib/site-manifest.ts",
     "#snapshot-size": "./lib/snapshot-size.ts",
     "#stylesheet-importers": "./lib/stylesheet-importers.ts",
     "#zotero-rdp": "./lib/zotero-rdp.ts",

@@ -1,50 +1,11 @@
-import { Result, Schema } from "effect";
+import type { ManifestRead, ManifestSource } from "#site-manifest";
+import { readFile, readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { gt } from "semver";
 
 import { bodySection } from "#try-section";
 
 export const SITE_HEADING = "网站";
-
-const MANIFEST_PATH = "/site-manifest.json";
-export const BETA_MANIFEST_URL = `https://beta.zotlit.com${MANIFEST_PATH}`;
-export const PRODUCTION_MANIFEST_URL = `https://zotlit.com${MANIFEST_PATH}`;
-const PREVIEW_HOST = "zotlit-docs-beta.aiden-lx.workers.dev";
-
-// The SiteManifest interface of zotlit-site src/lib/site-manifest.ts, copied by ADR 0009.
-const Commit = Schema.Struct({
-  branch: Schema.NullOr(Schema.String),
-  commit: Schema.String,
-});
-const Names = Schema.Array(Schema.String);
-const SiteManifestSchema = Schema.Struct({
-  schema: Schema.Literal(1),
-  site: Commit,
-  product: Commit,
-  messages: Names,
-  templateFields: Names,
-  queryFunctions: Names,
-  skills: Names,
-  changelog: Names,
-  contentDigest: Schema.String,
-});
-export type SiteManifest = typeof SiteManifestSchema.Type;
-
-export function decodeSiteManifest(json: unknown, url: string): SiteManifest {
-  const manifest = Schema.decodeUnknownResult(SiteManifestSchema)(json);
-  if (Result.isFailure(manifest)) {
-    throw new Error(
-      `${url} is not a site manifest that this check can read: ${manifest.failure.message}. Compare SiteManifest in zotlit-site src/lib/site-manifest.ts with packages/scripts/lib/site-check.ts.`,
-    );
-  }
-  return manifest.success;
-}
-
-// Cloudflare names the Preview of a branch by its slug: lower case, each run of other characters as one "-".
-export const previewManifestUrl = (branch: string): string =>
-  `https://${branch
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-|-$/g, "")}-${PREVIEW_HOST}${MANIFEST_PATH}`;
 
 interface ContractNames {
   readonly types: Readonly<
@@ -64,7 +25,7 @@ interface ContractNames {
   readonly itemTypes: Readonly<Record<string, readonly string[]>>;
 }
 
-// The path format of templateFieldPaths in zotlit-site src/lib/template-contract/field-paths.ts, copied by ADR 0009.
+// The path format of templateFieldPaths in zotlit-site src/lib/template-contract/field-paths.ts, rebuilt from ir.json (ADR 0009).
 export function templateFieldNames(ir: ContractNames): string[] {
   return [
     ...Object.entries(ir.types).flatMap(([name, type]) => {
@@ -111,41 +72,74 @@ export function queryFunctionNames(vocabulary: QueryVocabulary): string[] {
   ];
 }
 
+const IR_PATH = "packages/db/src/contract/generated/ir.json";
+const QUERY_SCHEMA_PATH = "packages/item-query/generated/query.schema.json";
+const SKILL_FILES = ["SKILL.md", "agents/openai.yaml"] as const;
+
 const NAME_KINDS = [
-  { key: "messages", noun: "message key", source: "messages/*.json" },
   {
-    key: "templateFields",
-    noun: "template field",
-    source: "packages/db/src/contract/generated/ir.json",
+    key: "messages",
+    noun: "message key",
+    source: "the Messages file of the base locale",
   },
+  { key: "templateFields", noun: "template field", source: IR_PATH },
+  { key: "queryFunctions", noun: "query function", source: QUERY_SCHEMA_PATH },
   {
-    key: "queryFunctions",
-    noun: "query function",
-    source: "packages/item-query/generated/query.schema.json",
+    key: "skills",
+    noun: "skill",
+    source: `skills/<name>/${SKILL_FILES.join(" and ")}`,
   },
-  { key: "skills", noun: "skill", source: "skills/<name>/SKILL.md" },
 ] as const;
 
 export type ProductNames = Readonly<
   Record<(typeof NAME_KINDS)[number]["key"], ReadonlySet<string>>
 >;
 
-export interface ManifestRead {
-  readonly url: string;
-  readonly manifest: SiteManifest;
+export async function readJsonFile<T>(
+  path: string,
+  missing: string,
+): Promise<T> {
+  const text = await readFile(path, "utf8").catch(() => undefined);
+  if (text === undefined) throw new Error(`${path} is missing. ${missing}`);
+  return JSON.parse(text) as T;
 }
 
-export type ManifestSource =
-  | ({ readonly kind: "line" } & ManifestRead)
-  | ({ readonly kind: "pair"; readonly line: ManifestRead } & ManifestRead);
-
-export interface SiteCheckInput {
-  readonly branch: string;
-  readonly source: ManifestSource;
-  readonly head: ProductNames;
-  readonly interfaceFiles: readonly string[];
-  readonly body: string;
-  readonly pluginVersion: { readonly base: string; readonly head: string };
+export async function readProductNames(root: string): Promise<ProductNames> {
+  const read = <T>(path: string) =>
+    readJsonFile<T>(
+      join(root, path),
+      "The site check reads it from the merge result of the pull request. Merge the base branch into the pull request branch and run the check again.",
+    );
+  const { baseLocale } = await read<{ baseLocale: string }>(
+    "project.inlang/settings.json",
+  );
+  const messages = Object.keys(
+    await read<object>(`messages/${baseLocale}.json`),
+  ).filter((key) => !key.startsWith("$"));
+  const skills: string[] = [];
+  for (const entry of await readdir(join(root, "skills"), {
+    withFileTypes: true,
+  })) {
+    const files = await Promise.all(
+      SKILL_FILES.map((name) =>
+        stat(join(root, "skills", entry.name, name)).then(
+          () => true,
+          () => false,
+        ),
+      ),
+    );
+    if (entry.isDirectory() && files.every(Boolean)) skills.push(entry.name);
+  }
+  return {
+    messages: new Set(messages),
+    templateFields: new Set(
+      templateFieldNames(await read<ContractNames>(IR_PATH)),
+    ),
+    queryFunctions: new Set(
+      queryFunctionNames(await read<QueryVocabulary>(QUERY_SCHEMA_PATH)),
+    ),
+    skills: new Set(skills),
+  };
 }
 
 const describe = ({ url, manifest: { site, product } }: ManifestRead) =>
@@ -160,16 +154,33 @@ export function sourceLines(source: ManifestSource): string[] {
     : [`Site manifest of the line: ${describe(source)}`];
 }
 
+export interface SiteCheckInput {
+  readonly pairBranch: string | undefined;
+  readonly source: ManifestSource;
+  readonly head: ProductNames;
+  readonly interfaceFiles: readonly string[];
+  readonly body: string;
+  readonly pluginVersion: { readonly base: string; readonly head: string };
+}
+
 export function checkSite(input: SiteCheckInput): string[] {
-  const { branch, source, head, interfaceFiles, body, pluginVersion } = input;
+  const { pairBranch, source, head, interfaceFiles, body, pluginVersion } =
+    input;
   const { manifest } = source;
-  const pair = `a branch named ${branch} in zotlit-site`;
+  const pair =
+    pairBranch === undefined
+      ? undefined
+      : `a branch named ${pairBranch} in zotlit-site`;
   const failures = NAME_KINDS.flatMap(({ key, noun, source: file }) =>
     manifest[key]
       .filter((name) => !head[key].has(name))
       .map(
         (name) =>
-          `The site reads the ${noun} ${name}, and the head has no such name in ${file}. Keep the name, or push ${pair} that stops reading it and run this check again after its Preview build.`,
+          `The site reads the ${noun} ${name}, and the merge result has no such name in ${file}. ${
+            pair === undefined
+              ? "Keep the name."
+              : `Keep the name, or push ${pair} that stops reading it and run this check again after its Preview build.`
+          }`,
       ),
   );
   const pairChangesContent =
@@ -180,14 +191,24 @@ export function checkSite(input: SiteCheckInput): string[] {
     !pairChangesContent &&
     bodySection(body, SITE_HEADING) === undefined
   ) {
+    const section = `add a section "## ${SITE_HEADING}" to the description that tells why the site needs no change`;
     failures.push(
-      `The pull request changes interface files, and no paired site branch changes the site content. Either push ${pair} that changes content/ and run this check again after its Preview build, or add a "## ${SITE_HEADING}" section to the description that tells why the site needs no change.\n  ${interfaceFiles.slice(0, 10).join("\n  ")}`,
+      `The pull request changes interface files, and no paired site branch changes the site content. ${
+        pair === undefined
+          ? `Change the site first, or ${section}.`
+          : `Push ${pair} that changes content/, or ${section}. If the pair exists, wait for its Preview build and run this check again.`
+      }\n  ${interfaceFiles.slice(0, 10).join("\n  ")}`,
     );
   }
   const { base, head: version } = pluginVersion;
   if (gt(version, base) && !manifest.changelog.includes(version)) {
+    const page = `content/changelog/${version}.mdx and its zh-CN page (the changelog-entry skill)`;
     failures.push(
-      `The pull request raises the version of the Obsidian plugin from ${base} to ${version}, and the site has no changelog page for ${version}. Push ${pair} with content/changelog/${version}.mdx and its zh-CN page (the changelog-entry skill), and run this check again after its Preview build.`,
+      `The pull request raises the version of the Obsidian plugin from ${base} to ${version}, and the site has no changelog page for ${version}. ${
+        pair === undefined
+          ? `Add ${page} to zotlit-site first.`
+          : `Push ${pair} with ${page}, and run this check again after its Preview build.`
+      }`,
     );
   }
   return failures;

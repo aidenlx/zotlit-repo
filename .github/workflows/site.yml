@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   group: site-${{ github.event.pull_request.number }}
@@ -21,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
           persist-credentials: false
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
@@ -29,25 +28,24 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Install the dependencies of the scripts
         run: pnpm install --filter @zotlit/scripts --frozen-lockfile --ignore-scripts
-      - name: Changed files
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/files.txt"
-      - name: Files of the merge base
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+      - name: Changed files and the files of the base
         run: |
-          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq .merge_base_commit.sha)
-          { grep '^messages/.*\.json$' "$RUNNER_TEMP/files.txt" || true; echo apps/obsidian/package.json; } | sort -u | while IFS= read -r path; do
-            mkdir -p "$RUNNER_TEMP/base/$(dirname "$path")"
-            gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$path?ref=$base" > "$RUNNER_TEMP/base/$path" || rm -f "$RUNNER_TEMP/base/$path"
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/files.txt"
+          mkdir -p "$RUNNER_TEMP/base/apps/obsidian"
+          git show HEAD^1:apps/obsidian/package.json > "$RUNNER_TEMP/base/apps/obsidian/package.json"
+          { grep '^messages/.*\.json$' "$RUNNER_TEMP/files.txt" || true; } | while IFS= read -r path; do
+            if git cat-file -e "HEAD^1:$path" 2> /dev/null; then
+              mkdir -p "$RUNNER_TEMP/base/$(dirname "$path")"
+              git show "HEAD^1:$path" > "$RUNNER_TEMP/base/$path"
+            fi
           done
       - name: Check the pull request against the site manifest
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: node packages/scripts/scripts/check-site.ts --files "$RUNNER_TEMP/files.txt" --base-dir "$RUNNER_TEMP/base" --branch "$BRANCH" --base "$BASE_REF"
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          fork=()
+          if [ "$FORK" = true ]; then fork=(--fork); fi
+          node packages/scripts/scripts/check-site.ts --files="$RUNNER_TEMP/files.txt" --base-dir="$RUNNER_TEMP/base" --branch="$BRANCH" --base="$BASE_REF" "${fork[@]}"

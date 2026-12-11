@@ -1,5 +1,5 @@
 {
-  "$comment": "ir.json of zotlit-repo 95e5c273c4b3ba2e4a79e237ca0888420995e65f, the product commit of the beta site manifest below, with only the names that the site check reads.",
+  "$comment": "ir.json of zotlit-repo 95e5c273c4b3ba2e4a79e237ca0888420995e65f, the product commit of beta.json beside it, with only the names that the site check reads.",
   "types": {
     "NoteTemplateContext": {
       "kind": "object",
