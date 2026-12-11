@@ -1,5 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
-import { Cause, Context, Effect, Exit, Layer, Redacted, Scope } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+  Scope,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
@@ -8,6 +18,12 @@ import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
 import { heldRowStore, openPageStore } from "@zotlit/page-store";
 import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
 import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
+import {
+  QUERY_COMMAND,
+  QUERY_SCHEMA_COMMAND,
+  QUERY_VALUES_COMMAND,
+} from "@zotlit/query-views/worker/item-query/contract.ts";
+import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
 import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
@@ -20,23 +36,36 @@ import {
 } from "@zotlit/zotero-reads/worker/web-api-source.ts";
 
 import type { AnswerSource } from "./answer.ts";
-import { answerCli } from "./answer.ts";
+import { answerCli, noCopyAnswer } from "./answer.ts";
 import { BUILD } from "./build.ts";
 import type {
   CliAnswer,
   CliArguments,
   Copy,
+  InvalidSyncRequest,
+  NoCopyStatus,
   ReplicaMethods,
   ReplicaStatus,
   SourceOffer,
-  SyncRequest,
 } from "./interface.ts";
+import { SyncRequest } from "./interface.ts";
 import {
   BUDGET_BYTES,
   CACHE_BYTES,
   FIRST_SYNC_CACHE_BYTES,
   HELD_LIMIT_BYTES,
 } from "./limits.ts";
+
+const INVALID_SYNC_REQUEST: InvalidSyncRequest = {
+  state: "invalid-request",
+  reason:
+    "The sync request must be an object with userID, a positive integer, and apiKey, a string that is not empty.",
+};
+
+const decodeSyncRequest = Schema.decodeUnknownOption(SyncRequest);
+
+const holdsNoCopy = (status: ReplicaStatus): status is NoCopyStatus =>
+  status.state === "never-synced" || status.copy === null;
 
 const STOPPED =
   "The sync stopped before it finished. Call sync again: it continues from the last write.";
@@ -156,9 +185,11 @@ export class Replica
     );
   }
 
-  async sync(request: SyncRequest): Promise<ReplicaStatus> {
+  async sync(input: unknown): Promise<ReplicaStatus | InvalidSyncRequest> {
+    const request = decodeSyncRequest(input);
+    if (Option.isNone(request)) return INVALID_SYNC_REQUEST;
     if (this.#syncing === undefined && this.#pending === undefined) {
-      this.#pending = request;
+      this.#pending = request.value;
       this.#save({ ...this.#saved(), started: true });
       await this.ctx.storage.setAlarm(Temporal.Now.instant().epochMilliseconds);
     }
@@ -201,15 +232,19 @@ export class Replica
   }
 
   query(args: CliArguments): Promise<CliAnswer> {
-    return this.#read((source) => answerCli.query(args, source));
+    return this.#read(QUERY_COMMAND, (source) => answerCli.query(args, source));
   }
 
   values(args: CliArguments): Promise<CliAnswer> {
-    return this.#read((source) => answerCli.values(args, source));
+    return this.#read(QUERY_VALUES_COMMAND, (source) =>
+      answerCli.values(args, source),
+    );
   }
 
   schema(args: CliArguments): Promise<CliAnswer> {
-    return this.#read((source) => answerCli.schema(args, source));
+    return this.#read(QUERY_SCHEMA_COMMAND, (source) =>
+      answerCli.schema(args, source),
+    );
   }
 
   guide(args: CliArguments): Promise<CliAnswer> {
@@ -345,8 +380,11 @@ export class Replica
   }
 
   async #read(
+    command: QueryCliCommand,
     answer: (source: AnswerSource) => Effect.Effect<CliAnswer>,
   ): Promise<CliAnswer> {
+    const status = await this.status();
+    if (holdsNoCopy(status)) return noCopyAnswer(command, status);
     this.#source ??= this.#openReader();
     const source = await this.#source;
     source.readers++;

@@ -113,6 +113,27 @@ describe("the Replica", () => {
     expect(server.requests() - start).toBe(one);
   });
 
+  test("sync refuses a request of a wrong shape and does not change the object", async () => {
+    const before = server.requests();
+    for (const request of [
+      null,
+      {},
+      { userID: served.userID },
+      { userID: String(served.userID), apiKey: served.apiKey },
+      { userID: 0, apiKey: served.apiKey },
+      { userID: 1.5, apiKey: served.apiKey },
+      { userID: served.userID, apiKey: "" },
+      { userID: served.userID, apiKey: 42 },
+    ])
+      expect(await worker.call("invalid", "sync", request)).toMatchObject({
+        state: "invalid-request",
+      });
+    expect(await worker.call("invalid", "status")).toEqual({
+      state: "never-synced",
+    });
+    expect(server.requests()).toBe(before);
+  });
+
   test("a refused key keeps the copy readable", async () => {
     const apiKey = newApiKey();
     server.api.addKey(apiKey, READ_ALL_ACCESS);

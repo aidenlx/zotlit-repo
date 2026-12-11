@@ -3,6 +3,9 @@ declare module "cloudflare:workers" {
     readonly storage: import("@zotlit/page-store/durable-object").DurableObjectSqlStorage & {
       setAlarm(scheduledTime: number): Promise<void>;
       deleteAll(): Promise<void>;
+      readonly kv: {
+        list(): Iterable<[string, unknown]>;
+      };
     };
     abort(reason?: string): never;
   }

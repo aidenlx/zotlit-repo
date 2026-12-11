@@ -21,6 +21,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/drizzle-sqlite-wasm": "workspace:*",
+    "@zotlit/item-query": "workspace:*",
     "@zotlit/page-store": "workspace:*",
     "@zotlit/query-views": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",

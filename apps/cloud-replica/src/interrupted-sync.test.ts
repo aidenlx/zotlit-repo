@@ -8,6 +8,7 @@ import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 
 import {
   advanceCase,
+  copyDigest,
   serveCase,
   syncToEnd,
   waitForEnd,
@@ -17,12 +18,6 @@ import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 const CASE = "small@2#1/scattered-edits";
 const STOPPED =
   "The sync stopped before it finished. Call sync again: it continues from the last write.";
-const LISTING = {
-  limit: "all",
-  sort: "key",
-  fields:
-    '["key","title","date","creators","tags","collections","dateModified"]',
-};
 
 let server: WorkloadServer;
 let served: ServedCase;
@@ -39,8 +34,11 @@ afterAll(async () => {
   await server?.close();
 });
 
-const listing = (object: string) =>
-  worker.call<string>(object, "query", LISTING);
+const expectEqualCopies = async (object: string) => {
+  const clean = await copyDigest(worker, "clean");
+  expect(clean.rows).toBeGreaterThan(0);
+  expect(await copyDigest(worker, object)).toEqual(clean);
+};
 
 test("a sync that stops when workerd stops continues on the next sync", async () => {
   const before = server.requests();
@@ -58,7 +56,7 @@ test("a sync that stops when workerd stops continues on the next sync", async ()
 
   const resumed = await syncToEnd(worker, "stopped", served);
   expect(resumed.state).toBe("ready");
-  expect(await listing("stopped")).toBe(await listing("clean"));
+  await expectEqualCopies("stopped");
 });
 
 test("a failed chunk write ends the object, and the next sync continues from the last write", async () => {
@@ -76,7 +74,7 @@ test("a failed chunk write ends the object, and the next sync continues from the
   const clean = await syncToEnd(worker, "clean", served);
   expect(again.state).toBe("ready");
   expect(copyVersions(again)).toEqual(copyVersions(clean));
-  expect(await listing("failing")).toBe(await listing("clean"));
+  await expectEqualCopies("failing");
 });
 
 const copyVersions = (status: ReplicaStatus) =>

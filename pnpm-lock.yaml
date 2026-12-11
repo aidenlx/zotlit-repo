@@ -449,6 +449,9 @@ importers:
       '@zotlit/drizzle-sqlite-wasm':
         specifier: workspace:*
         version: link:../../packages/drizzle-sqlite-wasm
+      '@zotlit/item-query':
+        specifier: workspace:*
+        version: link:../../packages/item-query
       '@zotlit/page-store':
         specifier: workspace:*
         version: link:../../packages/page-store

@@ -39,9 +39,20 @@ test("no key reaches storage, a log line, an error or an answer", async () => {
       answers.push(String(error));
     }
   };
+  let failing = false;
+  server.api.inject({
+    match: ({ path }) => failing && path !== "/keys/current",
+    times: Number.MAX_SAFE_INTEGER,
+    answer: { status: 400, body: "Bad request" },
+  });
   const revoked = newApiKey();
   server.api.addKey(revoked, READ_ALL_ACCESS);
-  const keys = [served.apiKey, revoked, "a key that Zotero does not know"];
+  const keys = [
+    served.apiKey,
+    revoked,
+    "a key that Zotero does not know",
+    "with\nnew line",
+  ];
 
   await syncToEnd(worker, "keys", served);
   await advanceCase(server, CASE);
@@ -53,10 +64,15 @@ test("no key reaches storage, a log line, an error or an answer", async () => {
   await call("values", { kind: "tags" });
   await call("schema", {});
   await call("guide", {});
+  failing = true;
+  expect((await syncToEnd(worker, "keys", served)).state).toBe("failed");
+  failing = false;
+  await call("status");
+  await call("sync", { userID: String(served.userID), apiKey: served.apiKey });
   server.api.revokeKey(revoked);
   await syncToEnd(worker, "keys", { ...served, apiKey: revoked });
   await syncToEnd(worker, "keys", { ...served, apiKey: keys[2]! });
-  await call("sync", { ...served, apiKey: "with\nnew line" });
+  await call("sync", { ...served, apiKey: keys[3]! });
   await call("status");
   await call("source");
 
@@ -75,7 +91,10 @@ test("no key reaches storage, a log line, an error or an answer", async () => {
   expect(answers.join("\n")).toContain("zotlit:query-guide");
 
   const seen = [...answers, ...worker.answers, ...worker.logs].join("\n");
-  for (const key of keys) {
+  for (const key of keys.flatMap((key) => [
+    key,
+    JSON.stringify(key).slice(1, -1),
+  ])) {
     expect(await findText(key)).toEqual({
       storageRows: 0,
       copyRows: 0,

@@ -4,8 +4,8 @@ A Worker script for ZotLit Cloud. It exports the Durable Object class `Replica`:
 
 ## Where a change goes
 
-- `src/interface.ts`: the RPC interface as types. Each method takes and answers values that `JSON.stringify` keeps whole.
-- `src/replica.ts`: the object. A sync runs in its alarm; a query reads the copy with no sync.
+- `src/interface.ts`: the RPC interface as types, and the schema of the request of `sync`. Each method takes and answers values that `JSON.stringify` keeps whole.
+- `src/replica.ts`: the object. A sync runs in its alarm; a query reads the copy with no sync. `sync` decodes its request at the boundary and answers `invalid-request` for a wrong shape. When `status()` has no copy (no sync ran, the first sync runs, or the first sync was refused or failed), `query`, `values` and `schema` answer at once with `ok: false`, the code `source-unavailable` and that status in `diagnostic.replica`. They open no reader, so `erase()` and `sync()` never wait for one.
 - `src/answer.ts`: the CLI answers (`zotlit:query`, `-values`, `-schema`, `-guide`) over a ZoteroReads connection.
 - `src/limits.ts`: the memory budget, the held-commit limit and the chunk caches.
 - `scripts/bundle.ts`: bundles a Worker script for workerd. `node scripts/bundle.ts` writes `dist/`.

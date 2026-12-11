@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Stream } from "effect";
 
+import { renderDiagnostic } from "@zotlit/item-query";
 import type { DeliveryFailure } from "@zotlit/query-views/obsidian/item-query/delivery.ts";
 import { deliverAnswer } from "@zotlit/query-views/obsidian/item-query/delivery.ts";
 import {
@@ -29,7 +30,12 @@ import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts
 import type { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import type { CliAnswer, CliArguments } from "./interface.ts";
+import type {
+  CliAnswer,
+  CliArguments,
+  NoCopyDiagnostic,
+  NoCopyStatus,
+} from "./interface.ts";
 
 export interface AnswerSource {
   readonly connection: Connection["Service"];
@@ -108,6 +114,37 @@ function replyFailure(command: QueryCliCommand) {
           ),
       }),
     );
+}
+
+const NO_COPY_HINT =
+  "Read diagnostic.replica for the state of the copy. When no sync runs, call sync with a Zotero API key that can read the library. When status() gives ready, run the command again.";
+
+function noCopyMessage(replica: NoCopyStatus): string {
+  switch (replica.state) {
+    case "never-synced":
+      return "The replica holds no copy of the library: no sync ran.";
+    case "syncing":
+      return "The replica holds no copy of the library yet: the first sync runs.";
+    case "refused":
+      return `The replica holds no copy of the library: Zotero refused the key of the first sync. ${replica.reason}`;
+    case "failed":
+      return `The replica holds no copy of the library: the first sync did not finish. ${replica.reason}`;
+  }
+}
+
+export function noCopyAnswer(
+  command: QueryCliCommand,
+  replica: NoCopyStatus,
+): CliAnswer {
+  const value: NoCopyDiagnostic = {
+    ...renderDiagnostic({
+      code: "source-unavailable",
+      message: noCopyMessage(replica),
+      hint: NO_COPY_HINT,
+    }),
+    replica,
+  };
+  return failure(command, value);
 }
 
 type Rejection = Parameters<typeof rejectionDiagnostic>[0];

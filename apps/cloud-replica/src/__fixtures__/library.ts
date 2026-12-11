@@ -1,5 +1,6 @@
 import { Context, Effect, Exit, Layer, Redacted, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,6 +45,8 @@ export async function advanceCase(
   if (!response.ok) throw new Error(await response.text());
 }
 
+const SYNC_LIMIT_MS = 120_000;
+
 export async function syncToEnd(
   worker: ReplicaWorker,
   object: string,
@@ -56,12 +59,44 @@ export async function syncToEnd(
 export async function waitForEnd(
   worker: ReplicaWorker,
   object: string,
+  limitMs = SYNC_LIMIT_MS,
 ): Promise<ReplicaStatus> {
+  const deadline = performance.now() + limitMs;
   for (;;) {
     const status = await worker.call<ReplicaStatus>(object, "status");
     if (status.state !== "syncing") return status;
+    if (performance.now() > deadline)
+      throw new Error(
+        `The sync of ${object} did not end in ${limitMs} ms. The last status: ${JSON.stringify(status)}`,
+      );
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+}
+
+const KEY_STARTS_THAT_FIT_INLINE = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
+
+export async function copyDigest(
+  worker: ReplicaWorker,
+  object: string,
+): Promise<{ readonly rows: number; readonly sha256: string }> {
+  const hash = createHash("sha256");
+  let rows = 0;
+  for (const from of ["items", "attachments", "annotations"])
+    for (const character of KEY_STARTS_THAT_FIT_INLINE) {
+      const text = await worker.call<string>(object, "query", {
+        from,
+        library: "all",
+        filter: `key.startsWith("${character}")`,
+        sort: "key",
+        limit: "all",
+      });
+      const answer = JSON.parse(text) as { ok: boolean; rows?: unknown[] };
+      if (!answer.ok || answer.rows === undefined)
+        throw new Error(`The query of ${from} ${character} on ${object} failed: ${text}`);
+      rows += answer.rows.length;
+      hash.update(JSON.stringify(answer.rows));
+    }
+  return { rows, sha256: hash.digest("hex") };
 }
 
 const tokenizer = hostLibrary();

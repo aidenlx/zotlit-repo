@@ -62,33 +62,29 @@ export class TestReplica extends Replica {
     );
   }
 
-  storedRows(): number {
-    const tables = this.ctx.storage.sql
+  *#storage(): Generator<{ readonly table: string; readonly values: readonly unknown[] }> {
+    const sql = this.ctx.storage.sql;
+    for (const { name } of sql
       .exec("select name from sqlite_master where type = 'table' and name not like '_cf_%' and name not like 'sqlite_%'")
-      .toArray();
-    return tables.reduce(
-      (total, { name }) =>
-        total +
-        Number(
-          this.ctx.storage.sql.exec(`select count(*) as n from "${String(name)}"`).toArray()[0]!.n,
-        ),
-      0,
-    );
+      .toArray())
+      for (const row of sql.exec(`select * from "${String(name)}"`).toArray())
+        yield { table: String(name), values: Object.values(row) };
+    for (const entry of this.ctx.storage.kv.list())
+      yield { table: "_cf_KV", values: [...entry, JSON.stringify(entry[1])] };
+  }
+
+  storedRows(): number {
+    return this.#storage().reduce((total) => total + 1, 0);
   }
 
   async findText(text: string): Promise<TextHits> {
-    const sql = this.ctx.storage.sql;
     const tables: string[] = [];
     let storageRows = 0;
-    for (const { name } of sql
-      .exec("select name from sqlite_master where type = 'table' and name not like '_cf_%' and name not like 'sqlite_%'")
-      .toArray()) {
-      for (const row of sql.exec(`select * from "${String(name)}"`).toArray())
-        if (Object.values(row).some((value) => asText(value).includes(text))) {
-          storageRows++;
-          tables.push(`storage:${String(name)}`);
-        }
-    }
+    for (const { table, values } of this.#storage())
+      if (values.some((value) => asText(value).includes(text))) {
+        storageRows++;
+        tables.push(`storage:${table}`);
+      }
     let copyRows = 0;
     await this.#readStoredCopy((file, db) => {
       const names = db.all<{ name: string }>(

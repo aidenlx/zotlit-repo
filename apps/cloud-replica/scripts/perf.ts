@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
-import { advanceCase, serveCase, syncToEnd } from "#__fixtures__/library.ts";
+import { advanceCase, serveCase, waitForEnd } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 
 const CASE = process.argv[2] ?? "large@1#1/scattered-edits";
@@ -151,7 +151,8 @@ async function measure(name: string) {
   );
   const cpu = cpuSeconds(pid);
   const started = performance.now();
-  const status = await syncToEnd(worker, "perf", served);
+  await worker.call("perf", "sync", served);
+  const status = await waitForEnd(worker, "perf", 60 * 60_000);
   const wall = (performance.now() - started) / 1000;
   const peak = heap.peak();
   results.push({

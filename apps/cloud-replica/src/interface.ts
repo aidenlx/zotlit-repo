@@ -1,14 +1,30 @@
+import { Schema } from "effect";
+
+import type { Diagnostic } from "@zotlit/query-views/worker/item-query/contract.ts";
+
 /** The arguments of a ZotLit Query CLI command, flag name to value, as `obsidian zotlit:query` takes them (ADR 0071). */
 export type CliArguments = Readonly<Record<string, string>>;
 
-/** One ZotLit Query CLI answer: the JSON envelope text, byte-equal to the text that the CLI prints. */
+/**
+ * One ZotLit Query CLI answer: the JSON envelope text, byte-equal to the text that the CLI prints.
+ * On an object with no copy, `query`, `values` and `schema` answer `ok: false` with a {@link NoCopyDiagnostic} at once.
+ */
 export type CliAnswer = string;
 
-export interface SyncRequest {
-  /** The Zotero user ID that the key belongs to. A key of another user ends the sync as refused. */
-  readonly userID: number;
-  /** The Zotero API key. The object keeps it in memory for one sync and never stores it. */
-  readonly apiKey: string;
+/**
+ * The request of `sync`. `userID` is the Zotero user ID that the key belongs to: a key of another user ends the sync as refused.
+ * `apiKey` is the Zotero API key: the object keeps it in memory for one sync and never stores it.
+ */
+export const SyncRequest = Schema.Struct({
+  userID: Schema.Int.check(Schema.isGreaterThan(0)),
+  apiKey: Schema.NonEmptyString,
+});
+export type SyncRequest = typeof SyncRequest.Type;
+
+/** The answer of `sync` to a request that does not have the shape of {@link SyncRequest}. The object does not change. */
+export interface InvalidSyncRequest {
+  readonly state: "invalid-request";
+  readonly reason: string;
 }
 
 export type SyncProgress =
@@ -51,6 +67,21 @@ export type ReplicaStatus =
       readonly copy: Copy | null;
     };
 
+type WithoutCopy<S> = S extends { readonly copy: Copy }
+  ? never
+  : S extends { readonly copy: Copy | null }
+    ? S & { readonly copy: null }
+    : S;
+
+/** The status of an object that holds no copy: no sync ran, the first sync runs, or the first sync was refused or failed. */
+export type NoCopyStatus = WithoutCopy<ReplicaStatus>;
+
+/** The diagnostic of a read on an object with no copy. `replica` is the answer of `status()` that says why. */
+export interface NoCopyDiagnostic extends Diagnostic {
+  readonly code: "source-unavailable";
+  readonly replica: NoCopyStatus;
+}
+
 export interface SourceOffer {
   /** The address of the source repository of this Worker script (AGPL-3.0). */
   readonly repository: string;
@@ -60,9 +91,9 @@ export interface SourceOffer {
 
 export interface ReplicaMethods {
   /** Starts a sync in the alarm of the object, or joins the sync that runs, and answers the state at once. */
-  sync(request: SyncRequest): Promise<ReplicaStatus>;
+  sync(request: SyncRequest): Promise<ReplicaStatus | InvalidSyncRequest>;
   status(): Promise<ReplicaStatus>;
-  /** `zotlit:query` on the copy. A query starts no sync. */
+  /** `zotlit:query` on the copy. A query starts no sync, and waits for none. */
   query(args: CliArguments): Promise<CliAnswer>;
   /** `zotlit:query-values` on the copy. */
   values(args: CliArguments): Promise<CliAnswer>;
