@@ -29,6 +29,10 @@ import {
   KEPT_ITEMS_KEY,
   rangesToKeep,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import {
+  AttachmentSpace,
+  layerAttachmentSpace,
+} from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import type { FileMenuContext } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
@@ -908,4 +912,39 @@ it.effect("shows nothing in a build with no ZotLit Cloud", () =>
       reads: r2.asked.length,
     }).toEqual({ keep: true, itemMenu: 0, fileMenu: 0, reads: 0 });
   }),
+);
+
+it.effect(
+  "keeps the part of a file that a Keep download is filling out of a clear of files that are not kept",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2();
+      r2.holdFrom = 1;
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+      yield* keep.keep(ITEM);
+      yield* until(() => r2.asked.length >= 3);
+      const space = yield* Effect.map(AttachmentSpace, (found) =>
+        Option.getOrThrow(found),
+      ).pipe(
+        Effect.provide(layerAttachmentSpace(Effect.succeed([]))),
+        Effect.provideService(AttachmentStore, t.store),
+        Effect.provide(
+          layerDeviceStorageFrom({
+            loadLocalStorage: (key) => t.device.get(key) ?? null,
+            saveLocalStorage: () => {},
+            keys: () => [...t.device.keys()],
+          }),
+        ),
+      );
+      const cleared = yield* space.clear;
+      r2.release();
+      yield* settled(keep);
+      expect({
+        freed: cleared.freed,
+        kept: cleared.usage.kept > 0,
+        state: stateOf(keep),
+        whole: yield* isWhole(t.store, FIRST),
+      }).toEqual({ freed: 0, kept: true, state: "done", whole: true });
+    }),
 );

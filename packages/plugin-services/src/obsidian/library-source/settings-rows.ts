@@ -314,7 +314,8 @@ export const onlineLibraryDataRebuild = Effect.map(LibrarySource, (service) =>
   ),
 );
 
-function dataSize(bytes: number): string {
+/** A size in decimal units, as the settings show sizes: 1 GB is 10^9 bytes. */
+export function dataSize(bytes: number): string {
   const [unit, size] =
     bytes >= 1e9
       ? (["gigabyte", bytes / 1e9] as const)

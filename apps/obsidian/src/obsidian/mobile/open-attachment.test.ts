@@ -38,6 +38,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { FileIdentity } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
@@ -48,7 +49,11 @@ import {
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 
 import type { OpenRefusal } from "./open-attachment.ts";
-import { layerMobileTargetOpener, refusalNotice } from "./open-attachment.ts";
+import {
+  layerMobileTargetOpener,
+  openAttachmentKeys,
+  refusalNotice,
+} from "./open-attachment.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
@@ -280,6 +285,7 @@ function standOf(stand: Stand) {
   const notifier = testNotifier();
   const opened: { source: DocumentSource; options: unknown }[] = [];
   const locates: string[] = [];
+  const evictions = { count: 0 };
   const resolvers: SourceResolver[] = [];
   const api = stubService<ReaderApi>("ReaderApi", {
     addSourceResolver: (resolver) => {
@@ -317,6 +323,21 @@ function standOf(stand: Stand) {
     Layer.provide([
       notifier.layer,
       storeLayer,
+      Layer.succeed(
+        AttachmentSpace,
+        AttachmentSpace.of(
+          Option.some(
+            stubService<Option.Option.Value<AttachmentSpace["Service"]>>(
+              "AttachmentSpace",
+              {
+                evict: Effect.sync(() => {
+                  evictions.count++;
+                }),
+              },
+            ),
+          ),
+        ),
+      ),
       Layer.succeed(
         LibrarySource,
         stubService<LibrarySource["Service"]>("LibrarySource", {
@@ -398,7 +419,7 @@ function standOf(stand: Stand) {
       ),
     ]),
   );
-  return { layer, notifier, opened, locates, resolvers };
+  return { layer, notifier, opened, locates, resolvers, evictions };
 }
 
 /** Reads each range of `stand.reads` from a ranged source. */
@@ -425,7 +446,7 @@ const titlesOf = (notifier: ReturnType<typeof testNotifier>) =>
   );
 
 function openWith(target: OpenTarget, stand: Stand = {}) {
-  const { layer, notifier, opened, locates } = standOf(stand);
+  const { layer, notifier, opened, locates, evictions } = standOf(stand);
   return Effect.gen(function* () {
     const opener = yield* TargetOpener;
     const outcomes: OpenOutcome[] = [];
@@ -446,6 +467,7 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
       opened,
       locates,
       reads,
+      evictions: evictions.count,
     };
   }).pipe(Effect.provide(layer));
 }
@@ -1149,3 +1171,47 @@ it.effect(
       ]);
     }),
 );
+
+it.effect(
+  "evicts after each open that the Reader shows, and after no open it refuses or does not show",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const shown = yield* openWith(ANNOTATION, { times: 2 });
+      const notShown = yield* openWith(ANNOTATION, { shows: false });
+      const refused = yield* openWith(ANNOTATION, { cloud: false });
+      const noReader = yield* openWith(ANNOTATION, { reader: "absent" });
+      expect([
+        shown.outcomes.map(({ kind }) => kind),
+        shown.evictions,
+        notShown.evictions,
+        refused.evictions,
+        noReader.evictions,
+      ]).toEqual([["reader", "reader"], 2, 0, 0, 0]);
+    }),
+);
+
+it("names the attachments that a source view of ZotLit shows in any tab", () => {
+  const leaf = (state: unknown) => ({
+    getViewState: () => ({
+      type: "any",
+      state: state as Record<string, unknown>,
+    }),
+  });
+  expect(
+    openAttachmentKeys([
+      leaf({
+        source: { owner: "zotlit-attachment", key: "ABCD2345", name: "A.pdf" },
+      }),
+      leaf({
+        source: { owner: "another-plugin", key: "WXYZ6789", name: "B.pdf" },
+      }),
+      leaf({ file: "Notes/Lovelace.md" }),
+      leaf({ source: { owner: "zotlit-attachment", key: "not a key" } }),
+      leaf(undefined),
+      leaf({
+        source: { owner: "zotlit-attachment", key: "EFGH2345", name: "C.pdf" },
+      }),
+    ]),
+  ).toEqual(["ABCD2345", "EFGH2345"]);
+});

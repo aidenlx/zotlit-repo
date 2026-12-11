@@ -1,6 +1,6 @@
 import { Effect, Layer, Option, Scope } from "effect";
 import { HttpClient } from "effect/http";
-import type { PaneType } from "obsidian";
+import type { PaneType, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
 import {
@@ -38,6 +38,7 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
+import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
   AttachmentSource,
@@ -63,6 +64,29 @@ type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 
 const SOURCE_OWNER = "zotlit-attachment";
 const SOURCE_OWNER_NAME = "ZotLit";
+
+/**
+ * The attachments that a source view of ZotLit names in its view state, in
+ * every tab, also one that has not loaded yet: eviction leaves their files.
+ */
+export function openAttachmentKeys(
+  leaves: readonly Pick<WorkspaceLeaf, "getViewState">[],
+): readonly string[] {
+  return leaves.flatMap((leaf) => {
+    const { state } = leaf.getViewState();
+    const source: unknown =
+      typeof state === "object" && state !== null
+        ? (state as { readonly source?: unknown }).source
+        : undefined;
+    if (typeof source !== "object" || source === null) return [];
+    const { owner, key } = source as { owner?: unknown; key?: unknown };
+    const parsed =
+      owner === SOURCE_OWNER && typeof key === "string"
+        ? parseIndexedKey(key)
+        : null;
+    return parsed === null ? [] : [parsed.key];
+  });
+}
 
 /**
  * Why Open on Mobile shows a notice in place of the ZotLit Reader, in the
@@ -262,6 +286,7 @@ export const layerMobileTargetOpener = Layer.effect(
     const bridge = yield* scopedBridge;
     const http = yield* HttpClient.HttpClient;
     const store = yield* AttachmentStore;
+    const space = yield* AttachmentSpace;
     const scope = yield* Effect.scope;
     let webViewNoticeShown = false;
     const username = library.reads.SourceIdentity({}).pipe(
@@ -484,6 +509,8 @@ export const layerMobileTargetOpener = Layer.effect(
       );
       if (choice.tellAfter !== null && outcome.kind === "reader")
         yield* notify(choice.tellAfter, attachment);
+      if (outcome.kind === "reader" && Option.isSome(space))
+        yield* space.value.evict;
       return outcome;
     });
 

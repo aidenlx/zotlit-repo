@@ -160,6 +160,8 @@ export interface WorkspaceShape {
   readonly layoutReady: Effect.Effect<void>;
   readonly changes: Stream.Stream<WorkspaceEvent>;
   readonly windows: Effect.Effect<readonly Window[]>;
+  /** Every leaf of every window, also one that has not loaded its view yet. */
+  readonly leaves: Effect.Effect<readonly WorkspaceLeaf[]>;
   readonly getActiveFile: Effect.Effect<TFile | null>;
   readonly activeMarkdownView: Effect.Effect<MarkdownView | null>;
   readonly markdownViews: Effect.Effect<readonly MarkdownView[]>;
@@ -317,6 +319,13 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       });
       return [...windows];
     }).pipe(Effect.withSpan("Workspace.windows")),
+    leaves: Effect.sync(() => {
+      const leaves: WorkspaceLeaf[] = [];
+      source.iterateAllLeaves((leaf) => {
+        leaves.push(leaf);
+      });
+      return leaves;
+    }),
     sidebarRoots: Effect.sync(() => ({
       leftSplit: source.leftSplit,
       rightSplit: source.rightSplit,

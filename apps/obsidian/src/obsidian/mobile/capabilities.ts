@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import attachmentStoreWorker from "virtual:attachment-store-worker";
 
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
@@ -11,6 +11,11 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { layerAttachmentStore } from "@zotlit/plugin-services/obsidian/attachment-file/service.ts";
+import { attachmentSpaceItems } from "@zotlit/plugin-services/obsidian/attachment-file/settings-rows.ts";
+import {
+  AttachmentSpace,
+  layerAttachmentSpace,
+} from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import {
   layerWebLibrarySource,
@@ -24,6 +29,7 @@ import {
   extendFeature,
   serviceGroup,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import { zoteroPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/zotero.ts";
 import {
   layerQueryService,
   QueryService,
@@ -36,7 +42,10 @@ import {
   layerKeepOnDevice,
 } from "./keep-on-device.ts";
 import { mobileLibrarySourcePorts } from "./library-source.ts";
-import { layerMobileTargetOpener } from "./open-attachment.ts";
+import {
+  layerMobileTargetOpener,
+  openAttachmentKeys,
+} from "./open-attachment.ts";
 import { mobileStandIns } from "./stand-ins.ts";
 
 import { onlineLibraryCapabilities } from "#obsidian/online-library.ts";
@@ -92,6 +101,23 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       layerAttachmentStore(attachmentStoreWorker),
     ),
     serviceGroup(
+      "AttachmentSpace",
+      { provides: [AttachmentSpace], requires: [AttachmentStore, CloudFiles] },
+      Layer.unwrap(
+        Effect.map(CloudFiles, (cloud) =>
+          Option.isNone(cloud)
+            ? Layer.succeed(AttachmentSpace, AttachmentSpace.of(Option.none()))
+            : layerAttachmentSpace(
+                Effect.flatMap(Workspace, (workspace) =>
+                  Effect.map(workspace.leaves, (leaves) =>
+                    openAttachmentKeys(leaves),
+                  ),
+                ),
+              ),
+        ),
+      ),
+    ),
+    serviceGroup(
       "TargetOpener",
       {
         provides: [TargetOpener],
@@ -102,6 +128,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
           AccountEntry,
           CloudFiles,
           AttachmentStore,
+          AttachmentSpace,
         ],
       },
       layerMobileTargetOpener,
@@ -122,6 +149,9 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
     ),
     ...mobileStandIns,
   ],
+  settingTab: {
+    slots: { [zoteroPageSlots.sync]: (ctx) => attachmentSpaceItems(ctx) },
+  },
   onload: ({ bridge, read }) => ({
     fileMenu: {
       "keep-on-device": keepFileMenu(read(KeepOnDevice), (effect) =>
