@@ -323,6 +323,45 @@ describe("fillFile", () => {
   );
 
   it.effect(
+    "has at most two ranges fetched and not yet in the store while the store is held, and ends when it is released",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const net = yield* network;
+        const gate = yield* Deferred.make<void>();
+        let waiting = 0;
+        let most = 0;
+        const held: Store = {
+          ...store,
+          write: (target, offset, bytes) =>
+            Effect.suspend(() => {
+              waiting++;
+              most = Math.max(most, waiting);
+              return Deferred.await(gate);
+            }).pipe(
+              Effect.andThen(store.write(target, offset, bytes)),
+              Effect.ensuring(Effect.sync(() => void waiting--)),
+            ),
+        };
+
+        const running = yield* Effect.forkChild(fill(held, net));
+        for (let i = 0; i < 200; i++) yield* Effect.yieldNow;
+        const stalled = {
+          fetched: net.reads.length - net.inFlight,
+          waiting,
+        };
+        yield* Deferred.succeed(gate, undefined);
+        yield* Fiber.join(running);
+
+        expect({ stalled, most, whole: yield* whole(store) }).toEqual({
+          stalled: { fetched: 2, waiting: 2 },
+          most: 2,
+          whole: true,
+        });
+      }),
+  );
+
+  it.effect(
     "keeps the ranges that landed before a cancel, and the next fill reads only the rest",
     () =>
       Effect.gen(function* () {

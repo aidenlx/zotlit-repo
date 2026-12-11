@@ -141,9 +141,10 @@ export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
 /** Large sequential reads: the store keeps them as written. */
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 /**
- * At most this many reads in flight, so a download holds at most about
- * three copies of each (the fetched body, the copy that the read returns, the
- * message to the store's Worker) and never the whole file.
+ * At most this many ranges of a download between the start of their fetch and
+ * the end of their write to the store, also while the store is slow: a
+ * download holds at most this many ranges in memory, a few copies of each (the
+ * fetched body, the message to the store's Worker).
  */
 export const KEEP_CONCURRENT_RANGES = 2;
 
@@ -199,7 +200,7 @@ export const fillFile = Effect.fnUntraced(function* (
           rangesToKeep(presence, file.size, rangeBytes),
           (range) =>
             source
-              .read(range.start, range.end - range.start)
+              .fill(range)
               .pipe(
                 Effect.andThen(
                   report({ kind: "progress", bytes: range.end - range.start }),
