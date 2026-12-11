@@ -284,8 +284,6 @@ function resolveExpression(
   }
 }
 
-// The extended ISO 8601 form that Temporal.Instant and Temporal.PlainDate
-// print: a date, then an optional time with an optional UTC offset.
 const ISO_DATE_TIME = regex(
   `^(?<year>[+-]\\d{6}|\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})(?:[T ](?<hour>\\d{2})(?::(?<minute>\\d{2})(?::(?<second>\\d{2})(?:[.,](?<fraction>\\d{1,9}))?)?)?(?<offset>Z|(?<sign>[+-])(?<offsetHour>\\d{2})(?::(?<offsetMinute>\\d{2}))?)?)?$`,
   "i",
@@ -293,8 +291,7 @@ const ISO_DATE_TIME = regex(
 
 const MAX_EPOCH_MILLISECONDS = 8.64e15;
 
-// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's
-// days_from_civil).
+// Howard Hinnant's days_from_civil.
 function daysFromCivil(year: number, month: number, day: number): number {
   const y = month <= 2 ? year - 1 : year;
   const era = Math.floor(y / 400);
@@ -321,8 +318,6 @@ const daysInMonth = (year: number, month: number) =>
 const notIso = (text: string) =>
   new RangeError(`Not an ISO 8601 date or instant: ${text}`);
 
-// Reads text as Temporal.Instant.from does, else as Temporal.PlainDate.from
-// at UTC midnight. iOS 18.6 has no Temporal.
 function toEpochMilliseconds(argument: unknown): number {
   if (typeof argument === "number") return argument;
   const text = String(argument);

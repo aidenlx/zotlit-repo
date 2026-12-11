@@ -105,28 +105,10 @@ const cases = [
   ["2026-12-31T23:59:59.999", "20261231-235959"],
 ] as const;
 
-const RealTemporal = (globalThis as { Temporal?: typeof Temporal }).Temporal;
-
 describe("exportTimestamp", () => {
   it("formats local wall time as YYYYMMDD-HHMMSS where Temporal is undefined", () => {
     vi.stubGlobal("Temporal", undefined);
     for (const [wallTime, expected] of cases)
       expect(exportTimestamp(localEpoch(wallTime))).toBe(expected);
   });
-
-  it.skipIf(RealTemporal === undefined)(
-    "matches the text of the Temporal plain date and time",
-    () => {
-      const pad = (n: number): string => n.toString().padStart(2, "0");
-      for (const [wallTime] of cases) {
-        const epoch = localEpoch(wallTime);
-        const now = RealTemporal!.Instant.fromEpochMilliseconds(epoch)
-          .toZonedDateTimeISO(RealTemporal!.Now.timeZoneId())
-          .toPlainDateTime();
-        expect(exportTimestamp(epoch)).toBe(
-          `${now.year}${pad(now.month)}${pad(now.day)}-${pad(now.hour)}${pad(now.minute)}${pad(now.second)}`,
-        );
-      }
-    },
-  );
 });

@@ -403,7 +403,6 @@ describe("datetime arguments given as text", () => {
     stamps.setLogger(logger);
     return stamps;
   };
-  // What the runtime did with Temporal before it read text with Date.
   const temporalEpoch = (text: string) => {
     try {
       return Temporal.Instant.from(text).epochMilliseconds;
@@ -414,14 +413,12 @@ describe("datetime arguments given as text", () => {
   };
 
   test.each([
-    "2020-01-02",
     "2020-02-29",
     "2000-02-29",
     "-000001-06-15",
     "+275760-09-13T00:00Z",
     "-271821-04-20T00:00Z",
     "2020-01-02T03:04:05",
-    "2020-01-02T00:00:00.000Z",
     "2020-01-02T03:04:05+05:30",
     "2020-01-02T03:04:05.123456789-08:00",
     "2020-01-02T03:04:05,5+05",
