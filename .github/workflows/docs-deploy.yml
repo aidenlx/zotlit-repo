@@ -43,9 +43,15 @@ jobs:
         id: check
         env:
           BEFORE: ${{ github.event.before }}
+          LINE: ${{ steps.target.outputs.line }}
+          BETA_DEPLOYER: ${{ vars.BETA_DEPLOYER }}
         run: |
           deploy() { echo "deploy=true" >> "$GITHUB_OUTPUT"; echo "gate: deploy — $1"; exit 0; }
           skip()   { echo "deploy=false" >> "$GITHUB_OUTPUT"; echo "gate: skip — $1"; exit 0; }
+
+          if [ "$LINE" = beta ] && [ "$BETA_DEPLOYER" = zotlit-site ]; then
+            skip "Workers Builds of zotlit-site deploys beta (repository variable BETA_DEPLOYER)"
+          fi
 
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             deploy "manual dispatch"

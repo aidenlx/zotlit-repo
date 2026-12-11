@@ -69,6 +69,10 @@ gh workflow run docs-deploy.yml                    # Pre-release Docs from next
 gh workflow run docs-deploy.yml -f ref=<commit>
 ```
 
+While the repository variable `BETA_DEPLOYER` is `zotlit-site`, the workflow
+skips the beta line, because Workers Builds of `aidenlx/zotlit-site` deploys
+beta (ZotLit Home ADR 0011). Delete the variable to deploy beta from here again.
+
 The docs build pins the archive URLs of the agent skills to `GITHUB_SHA`, which
 GitHub Actions sets for every step. The URLs stay correct when an earlier
 `.turbo` directory is restored.
