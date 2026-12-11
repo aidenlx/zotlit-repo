@@ -36,8 +36,6 @@ const EFFECT_ALLOW: readonly AllowedUse[] = [
   },
 ];
 
-// The entry of main.js runs before the fill, and the below-floor notice
-// without it.
 export const ZOTLIT_PRE_FILL_APIS = {
   missing,
   floor: NO_FILLS,
@@ -62,7 +60,6 @@ export const ZOTLIT_PRE_FILL_APIS = {
   ),
 };
 
-// The ZoteroReads Web Worker and the citation parse Worker.
 export const ZOTLIT_WORKER_FLOOR_APIS = { missing, allow: EFFECT_ALLOW };
 
 export const ZOTLIT_FLOOR_APIS = {

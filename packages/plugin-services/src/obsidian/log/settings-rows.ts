@@ -132,7 +132,6 @@ const exportLogArchive = Effect.fn("SettingTab.exportLogArchive")(
   withLogCategory("setting-tab", "advanced"),
 );
 
-/** Asks once, empties the log file, and says that it did. */
 export const reportClearLogFile = Effect.fn("SettingTab.clearLogFile")(
   function* (
     adapter: Pick<LogFileAdapter, "write">,

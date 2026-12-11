@@ -53,7 +53,6 @@ const missing = missingAtFloor(mobileFloor);
 
 export const READER_FLOOR_APIS = { missing, allow: ALLOW };
 
-// The entry runs before the fill, and the below-floor notice without it.
 export const READER_PRE_FILL_APIS = {
   missing,
   floor: NO_FILLS,

@@ -18,7 +18,6 @@ export interface AllowedUse {
   readonly api: string;
   readonly module: string;
   readonly reason: string;
-  /** The count of feature-tested uses in the module, so a new use fails. */
   readonly uses: number;
 }
 
@@ -28,7 +27,6 @@ export interface FloorApiGate {
   readonly missing: MissingApis;
   readonly floor: Floor;
   readonly allow: readonly AllowedUse[];
-  /** Scan only the modules that these files reach through static imports. */
   readonly roots?: readonly string[];
 }
 
@@ -107,7 +105,7 @@ export function missingAtFloor(floor: MobileFloor): MissingApis {
       modules: "core-js/es",
       version,
     });
-    const present = new Set<string>(data.present);
+    const present = new Set<string>(data.presentDespiteCoreJs);
     for (const api of [...list.flatMap(coreJsApis), ...data.missing])
       if (!present.has(api) && !missing.get(api)?.includes(where))
         missing.set(api, [...(missing.get(api) ?? []), where]);
@@ -118,8 +116,6 @@ export function missingAtFloor(floor: MobileFloor): MissingApis {
 export const floorKeys = (floor: Floor): ReadonlySet<string> =>
   new Set(Object.values(floor).flat());
 
-// A method name that a built-in of the floor also has (`map`, `includes`)
-// says nothing about its receiver, so the scan reads only the rest.
 function sharedMethodNames(missing: MissingApis): ReadonlySet<string> {
   const shared = new Set<string>();
   for (const owner of Object.getOwnPropertyNames(globalThis)) {
@@ -178,16 +174,17 @@ function isReference(parent: Node | undefined, key: string): boolean {
   }
 }
 
-// `typeof X` tests a feature, and `x.union = 1` writes a property.
-const isUse = (parent: Node | undefined, key: string) =>
-  !(parent?.type === "UnaryExpression" && parent.operator === "typeof") &&
-  !(parent?.type === "AssignmentExpression" && key === "left") &&
-  parent?.type !== "UpdateExpression";
+const isFeatureTest = (parent: Node | undefined) =>
+  parent?.type === "UnaryExpression" && parent.operator === "typeof";
+
+const isWrite = (parent: Node | undefined, key: string) =>
+  (parent?.type === "AssignmentExpression" && key === "left") ||
+  parent?.type === "UpdateExpression";
 
 const MODULE_MARK = regex(`^ (?:\\.\\./)*(?<module>\\S+/\\S+)$`);
 const METHOD = regex(`^\\w+\\.prototype\\.(?<name>\\w+)$`);
 
-// An unminified chunk marks the start of each module with `// <path>`.
+// An unminified Rollup chunk marks the start of each module with `// <path>`.
 function moduleMarks(comments: Comments) {
   return comments.flatMap((comment) => {
     const module =
@@ -220,7 +217,7 @@ export function missingApiUses(
       module: marks.findLast((mark) => mark.start <= node.start)?.module,
     });
   walkScopes(program, ({ node, parent, key, resolve }) => {
-    if (!isUse(parent, key)) return;
+    if (isFeatureTest(parent) || isWrite(parent, key)) return;
     const globalName = (object: Node) =>
       object.type === "Identifier" && resolve(object.name) === undefined
         ? object.name
@@ -253,14 +250,12 @@ export function missingApiUses(
 
 export interface FloorApiReport {
   readonly failures: readonly string[];
-  /** The allowlist entry of each allowed use. */
   readonly allowed: readonly AllowedUse[];
 }
 
 export interface ScannedCode {
   readonly fileName: string;
   readonly code: string;
-  /** The module of a use that no module mark places. */
   readonly module?: string | undefined;
 }
 
@@ -296,7 +291,6 @@ export function aboveFloorApis(
   return { failures, allowed };
 }
 
-// The modules that run when a root runs: the root and its static imports.
 function staticGraph(
   context: PluginContext,
   roots: readonly string[],
@@ -313,8 +307,6 @@ function staticGraph(
   return graph;
 }
 
-// An allowlist entry fails the build when the count of its uses changes: a
-// new use needs its own reading, and an entry with no use goes away.
 export function floorApis(gate: FloorApiGate): Plugin {
   const counts = new Map<AllowedUse, number>();
   return {
