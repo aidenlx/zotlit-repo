@@ -20,6 +20,7 @@ import { defaultFileSyncSource } from "@zotlit/plugin-services/core/attachment-f
 import type { WebDav } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import { makeWebDav } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import type {
+  ZoteroLibraryRef,
   ZoteroStorage,
   ZoteroStorageTransport,
 } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
@@ -30,10 +31,6 @@ import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/t
 import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-/**
- * ZotLit Cloud as a source: it reads ranges on demand, a signed-out account
- * signs in first, and ZotLit Cloud answers whether the account has a plan.
- */
 export const zotlitCloudSource = (
   files: AccountFiles,
   plan: AccountPlan["Service"],
@@ -73,9 +70,12 @@ const notRead = (what: string) =>
     message: `The online library could not tell ${what}`,
   });
 
-/** The file name in a Zotero storage path (`storage:<name>`). */
+const STORAGE_PATH_PREFIX = "storage:";
+
 const storedName = (path: string | null, key: string) =>
-  path?.startsWith("storage:") ? path.slice("storage:".length) : `${key}.pdf`;
+  path?.startsWith(STORAGE_PATH_PREFIX)
+    ? path.slice(STORAGE_PATH_PREFIX.length)
+    : `${key}.pdf`;
 
 const replicaFileOf = Effect.fnUntraced(function* (
   reads: LibrarySource["Service"]["reads"],
@@ -99,11 +99,19 @@ const replicaFileOf = Effect.fnUntraced(function* (
   };
 });
 
-/**
- * Zotero storage as a source: it downloads a whole file with the API key of
- * the online library, for My Library and each group library, and needs that
- * key first. The replica gives the md5, the size and the link mode.
- */
+const libraryOf = Effect.fnUntraced(function* (
+  reads: LibrarySource["Service"]["reads"],
+  groupID: number | null,
+): Effect.fn.Return<ZoteroLibraryRef, SourceReadFailed> {
+  const identity = yield* reads
+    .SourceIdentity({})
+    .pipe(Effect.mapError(() => notRead("its account")));
+  if (groupID !== null) return { type: "groups", id: groupID };
+  if (identity.kind === "web-api" && identity.userID !== null)
+    return { type: "users", id: identity.userID };
+  return yield* notRead("its account");
+});
+
 export const zoteroStorageSource = (
   library: LibrarySource["Service"],
   storage: ZoteroStorage,
@@ -113,30 +121,17 @@ export const zoteroStorageSource = (
   need: Effect.map(library.webApi, (access) =>
     access === null ? ({ kind: "no-api-key" } as const) : null,
   ),
-  locate: (attachment) =>
-    Effect.gen(function* () {
-      const access = yield* library.webApi;
-      if (access === null)
-        return yield* SourceReadFailed.make({
-          reason: "refused",
-          message: "The online library has no API key",
-        });
-      const { groupID } = attachment;
-      const identity = yield* library.reads
-        .SourceIdentity({})
-        .pipe(Effect.mapError(() => notRead("its account")));
-      const userID = identity.kind === "web-api" ? identity.userID : null;
-      if (groupID === null && userID === null)
-        return yield* notRead("its account");
-      const known = yield* replicaFileOf(library.reads, attachment);
-      return yield* storage.locate(access, {
-        ...known,
-        library:
-          groupID === null
-            ? { type: "users", id: userID! }
-            : { type: "groups", id: groupID },
+  locate: Effect.fnUntraced(function* (attachment) {
+    const access = yield* library.webApi;
+    if (access === null)
+      return yield* SourceReadFailed.make({
+        reason: "refused",
+        message: "The online library has no API key",
       });
-    }),
+    const libraryRef = yield* libraryOf(library.reads, attachment.groupID);
+    const known = yield* replicaFileOf(library.reads, attachment);
+    return yield* storage.locate(access, { ...known, library: libraryRef });
+  }),
 });
 
 /** How the WebDAV source reaches the user's server on a phone: Obsidian's requestUrl, as the server sends no CORS headers. */
@@ -145,11 +140,6 @@ export class WebDavNetwork extends Context.Reference<HttpClient.HttpClient>(
   { defaultValue: () => requestUrlHttpClient() },
 ) {}
 
-/**
- * The user's WebDAV server as a source of My Library: it downloads a whole
- * file from the ZIP that Zotero wrote there, and needs the address, user name
- * and password of this device first. Group libraries never read from it.
- */
 export const webDavSource = (
   library: LibrarySource["Service"],
   account: WebDavAccount["Service"],
@@ -160,23 +150,18 @@ export const webDavSource = (
   need: Effect.map(account.readiness, (readiness) =>
     readiness.kind === "ready" ? null : ({ kind: "webdav-setup" } as const),
   ),
-  locate: (attachment) =>
-    Effect.gen(function* () {
-      const readiness = yield* account.readiness;
-      if (readiness.kind !== "ready")
-        return yield* SourceReadFailed.make({
-          reason: "refused",
-          message: "The WebDAV source is not set up on this device",
-        });
-      const known = yield* replicaFileOf(library.reads, attachment);
-      return yield* webdav.locate(readiness.access, known);
-    }),
+  locate: Effect.fnUntraced(function* (attachment) {
+    const readiness = yield* account.readiness;
+    if (readiness.kind !== "ready")
+      return yield* SourceReadFailed.make({
+        reason: "refused",
+        message: "The WebDAV source is not set up on this device",
+      });
+    const known = yield* replicaFileOf(library.reads, attachment);
+    return yield* webdav.locate(readiness.access, known);
+  }),
 });
 
-/**
- * The sources of a Mobile build: Zotero storage and WebDAV on every build,
- * and ZotLit Cloud when the build has its line.
- */
 export const mobileFileSources = Effect.gen(function* () {
   const cloud = yield* CloudFiles;
   const plan = yield* AccountPlan;
@@ -194,10 +179,6 @@ export const mobileFileSources = Effect.gen(function* () {
   });
 });
 
-/**
- * The source of My Library with no stored choice: ZotLit Cloud when this
- * build has it and the account can read from it, else Zotero storage.
- */
 export const mobileDefaultSource = Effect.gen(function* () {
   const cloud = yield* CloudFiles;
   const plan = yield* AccountPlan;
