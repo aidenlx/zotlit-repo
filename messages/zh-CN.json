@@ -1237,6 +1237,7 @@
   "settings_attachment_space_usage": "保留的文件：{kept}。未保留的文件：{notKept}，上限 {limit}。",
   "settings_attachment_space_reading": "正在读取此设备上的文件…",
   "settings_attachment_space_unavailable": "ZotLit 目前无法在此设备上保存文件，因此每个 PDF 都从 ZotLit Cloud 打开。",
+  "settings_attachment_space_kept_unreadable": "ZotLit 无法读取此设备上保留的条目列表，因此不会移除任何文件。",
   "settings_attachment_space_limit_name": "未保留文件的空间上限",
   "settings_attachment_space_limit_desc": "未保留的文件超过此空间时，ZotLit 会移除最久未打开的文件。保留的文件不计入；取消下载的条目不再保留。",
   "settings_attachment_space_clear_name": "清除未保留的文件",

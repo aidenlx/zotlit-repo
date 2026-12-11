@@ -4,7 +4,7 @@ import type {
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Schema } from "effect";
+import { Deferred, Effect, Fiber, Option, Schema } from "effect";
 
 import type { DownloadEvent, FileDownload, KeepOptions } from "./keep.ts";
 import {
@@ -14,6 +14,7 @@ import {
   QUEUED,
   rangesToKeep,
   stepDownload,
+  wholeKeptItemsOf,
 } from "./keep.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
@@ -33,7 +34,7 @@ const presence = (...ranges: (readonly [number, number])[]): PresenceMap =>
   presenceOf(ranges.map(([start, end]) => ({ start, end })));
 
 describe("the kept set", () => {
-  it("reads the item keys that a device key holds, and nothing from a value that does not decode", () => {
+  it("reads each item key that a device key holds, and leaves out an entry that is not one", () => {
     expect([
       keptItemsOf(["ABCD2345", "WXYZ6789"]),
       keptItemsOf(null),
@@ -43,7 +44,25 @@ describe("the kept set", () => {
       new Set(["ABCD2345", "WXYZ6789"]),
       new Set(),
       new Set(),
-      new Set(),
+      new Set(["ABCD2345"]),
+    ]);
+  });
+
+  it("gives eviction no kept set when the device key holds a value that does not decode as a whole", () => {
+    expect([
+      wholeKeptItemsOf(["ABCD2345", "WXYZ6789"]),
+      wholeKeptItemsOf(null),
+      wholeKeptItemsOf([]),
+      wholeKeptItemsOf("ABCD2345"),
+      wholeKeptItemsOf(["ABCD2345", "not a key"]),
+      wholeKeptItemsOf({ ABCD2345: true }),
+    ]).toEqual([
+      Option.some(new Set(["ABCD2345", "WXYZ6789"])),
+      Option.some(new Set()),
+      Option.some(new Set()),
+      Option.none(),
+      Option.none(),
+      Option.none(),
     ]);
   });
 });

@@ -56,6 +56,11 @@ export function spaceWords(
             : m.settings_attachment_space_unavailable(),
         warning: true,
       };
+    case "kept-unreadable":
+      return {
+        text: m.settings_attachment_space_kept_unreadable(),
+        warning: true,
+      };
   }
 }
 
@@ -167,7 +172,9 @@ function clearItem(
       });
       return ctx.tab.mount(
         paintEach(space.changes, (view) => {
-          button?.setDisabled(view.kind === "unavailable");
+          button?.setDisabled(
+            view.kind === "unavailable" || view.kind === "kept-unreadable",
+          );
         }),
       );
     },

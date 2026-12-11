@@ -268,7 +268,44 @@ describe("the storage of attachment files", () => {
           { concurrency: 1 },
         ),
       );
-      expect([error, a, b]).toEqual(["DeviceStorageError", true, true]);
+      expect([error, a, b]).toEqual(["KeptItemsUnreadable", true, true]);
     }),
+  );
+
+  it.effect(
+    "removes nothing and says the kept list could not be read when the device key holds a damaged kept set",
+    () =>
+      Effect.gen(function* () {
+        const { storage } = deviceKeys({
+          [KEPT_ITEMS_KEY]: [ownerA.itemKey, "not-a-key"],
+        });
+        const seen = yield* withSpace(storage, [], (space, store) =>
+          Effect.gen(function* () {
+            yield* space.evict;
+            const afterEvict = yield* space.view;
+            const cleared = yield* space.clear.pipe(
+              Effect.match({
+                onFailure: (error) => error._tag,
+                onSuccess: ({ freed }) => `freed ${freed}`,
+              }),
+            );
+            yield* space.refresh;
+            return {
+              afterEvict,
+              cleared,
+              afterRefresh: yield* space.view,
+              a: yield* holds(store, fileA),
+              b: yield* holds(store, fileB),
+            };
+          }),
+        );
+        expect(seen).toEqual({
+          afterEvict: { kind: "kept-unreadable" },
+          cleared: "KeptItemsUnreadable",
+          afterRefresh: { kind: "kept-unreadable" },
+          a: true,
+          b: true,
+        });
+      }),
   );
 });

@@ -32,10 +32,26 @@ export const KEPT_ITEMS_KEY = "zotlit-kept-items";
 export const KeptItems = Schema.Array(ZoteroKey);
 
 const decodeKept = Schema.decodeUnknownOption(KeptItems);
+const isZoteroKey = Schema.is(ZoteroKey);
 
-/** The kept set that a device key holds; a value that does not decode is empty. */
+/**
+ * The kept set that a device key holds, each entry read on its own: an entry
+ * that is not an item key is left out, and a value that is no list is empty.
+ */
 export function keptItemsOf(raw: unknown): ReadonlySet<ZoteroKey> {
-  return new Set(Option.getOrElse(decodeKept(raw), () => []));
+  return new Set(Array.isArray(raw) ? raw.filter(isZoteroKey) : []);
+}
+
+/**
+ * The kept set as eviction reads it: `None` when the device key holds a value
+ * that does not decode as a whole, because then no file can be shown to be
+ * not kept. A missing key is an empty set.
+ */
+export function wholeKeptItemsOf(
+  raw: unknown,
+): Option.Option<ReadonlySet<ZoteroKey>> {
+  if (raw === null || raw === undefined) return Option.some(new Set());
+  return Option.map(decodeKept(raw), (items) => new Set(items));
 }
 
 /** Why a download stopped before the file was whole. */

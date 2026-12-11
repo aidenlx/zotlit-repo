@@ -58,6 +58,13 @@ describe("the words of the space in use", () => {
     },
   );
 
+  it("says that the kept list could not be read, with no size", () => {
+    expect(spaceWords({ kind: "kept-unreadable" }, 2e9, false)).toEqual({
+      text: m.settings_attachment_space_kept_unreadable(),
+      warning: true,
+    });
+  });
+
   it("shows no size while the store is read", () => {
     expect(spaceWords({ kind: "reading" }, 2e9, false)).toEqual({
       text: m.settings_attachment_space_reading(),

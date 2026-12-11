@@ -13,10 +13,12 @@ import {
   SubscriptionRef,
 } from "effect";
 
-import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 
-import { KEPT_ITEMS_KEY, keptItemsOf } from "#core/attachment-file/keep.ts";
+import {
+  KEPT_ITEMS_KEY,
+  wholeKeptItemsOf,
+} from "#core/attachment-file/keep.ts";
 import { AttachmentStore } from "#worker/attachment-file/store.ts";
 
 /**
@@ -40,11 +42,27 @@ export function spaceLimitOf(raw: unknown): SpaceLimit {
   return Option.getOrElse(decodeLimit(raw), () => DEFAULT_SPACE_LIMIT);
 }
 
-/** What the storage rows show. `unavailable`: the store failed. */
+/**
+ * The kept set could not be read from its device key, or the key holds a
+ * value that does not decode as a whole: no file can be shown to be not kept.
+ */
+export class KeptItemsUnreadable extends Schema.TaggedError<
+  KeptItemsUnreadable,
+  { readonly brand: unique symbol }
+>()("KeptItemsUnreadable", {
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
+
+/**
+ * What the storage rows show. `unavailable`: the store failed.
+ * `kept-unreadable`: the kept set could not be read, so nothing is removed.
+ */
 export type SpaceView =
   | { readonly kind: "reading" }
   | { readonly kind: "read"; readonly usage: StoreUsage }
-  | { readonly kind: "unavailable"; readonly failure: StoreFailed };
+  | { readonly kind: "unavailable"; readonly failure: StoreFailed }
+  | { readonly kind: "kept-unreadable" };
 
 export interface AttachmentSpaceShape {
   readonly limit: Effect.Effect<SpaceLimit>;
@@ -64,7 +82,7 @@ export interface AttachmentSpaceShape {
    * Evicts with a limit of zero: every file that is not kept and not open.
    * It fails with no removal when the kept set cannot be read.
    */
-  readonly clear: Effect.Effect<Eviction, StoreFailed | DeviceStorageError>;
+  readonly clear: Effect.Effect<Eviction, StoreFailed | KeptItemsUnreadable>;
 }
 
 /** The storage of attachment files; `None` in a build with no ZotLit Cloud. */
@@ -91,9 +109,26 @@ export const layerAttachmentSpace = <R>(
       const openNow = Effect.provideContext(open, context);
       const view = yield* SubscriptionRef.make<SpaceView>({ kind: "reading" });
 
-      const keptItems = Effect.map(device.load(KEPT_ITEMS_KEY), (raw) => [
-        ...keptItemsOf(raw),
-      ]);
+      const keptItems = device.load(KEPT_ITEMS_KEY).pipe(
+        Effect.mapError((cause) =>
+          KeptItemsUnreadable.make({ message: cause.message, cause }),
+        ),
+        Effect.flatMap((raw) =>
+          Option.match(wholeKeptItemsOf(raw), {
+            onNone: () =>
+              Effect.fail(
+                KeptItemsUnreadable.make({
+                  message:
+                    "The kept set does not decode as a list of item keys",
+                }),
+              ),
+            onSome: (items) => Effect.succeed([...items]),
+          }),
+        ),
+        Effect.tapError(() =>
+          SubscriptionRef.set(view, { kind: "kept-unreadable" }),
+        ),
+      );
       const limit = device.load(SPACE_LIMIT_KEY).pipe(
         Effect.map((raw) => spaceLimitOf(raw)),
         Effect.orElseSucceed(() => DEFAULT_SPACE_LIMIT),

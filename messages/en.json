@@ -1663,6 +1663,7 @@
   "settings_attachment_space_usage": "Kept: {kept}. Not kept: {notKept} of {limit}.",
   "settings_attachment_space_reading": "Reading the files on this device…",
   "settings_attachment_space_unavailable": "ZotLit cannot save files on this device now, so each PDF opens from ZotLit Cloud.",
+  "settings_attachment_space_kept_unreadable": "ZotLit cannot read the list of kept items on this device, so it removes no files.",
   "settings_attachment_space_limit_name": "Space for files that are not kept",
   "settings_attachment_space_limit_desc": "When files that are not kept use more space than this, ZotLit removes the ones opened longest ago. Kept files do not count, and an item whose download you cancel is no longer kept.",
   "settings_attachment_space_clear_name": "Clear files that are not kept",
