@@ -21,6 +21,8 @@ export const INCLUDE_MESSAGES = [
   "settings_advanced_logging_heading",
   "settings_advanced_recovery_heading",
   "notice_export_log_file_failed",
+  "notice_log_file_clear_failed",
+  "notice_log_file_cleared",
   "notice_file_saved_in_vault",
   "notice_open_log_file_failed",
 ] as const;

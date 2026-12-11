@@ -78,6 +78,12 @@ const newestLines = (text: string, bytes: number): string => {
 const tryFile = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: logFileError });
 
+/** Empties the log file; the open sink appends its next records to it. */
+export const clearLogFile = (
+  adapter: Pick<LogFileAdapter, "write">,
+  path: string,
+): Effect.Effect<void, LogFileError> => tryFile(() => adapter.write(path, ""));
+
 export const openVaultFileSink = (
   adapter: LogFileAdapter,
   path: string,
