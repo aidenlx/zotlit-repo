@@ -166,10 +166,16 @@ export function registerDirectUpload(line: WorkerLine): Disposable {
         let upload: ZipUpload | undefined;
         try {
           upload = zipUpload(origin, args);
-        } catch {
-          upload = undefined;
+        } catch (error) {
+          logger.warning(
+            "could not read the upload call; passed it to Zotero",
+            {
+              error,
+            },
+          );
         }
         if (upload === undefined) return next.apply(this, args);
+        logger.debug("sending the ZIP to the bucket", { size: upload.size });
         return putInBucket({ next, self: this, line }, upload);
       },
   });

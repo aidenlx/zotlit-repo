@@ -233,7 +233,7 @@ export async function signInAndMint(
       now: deps.now(),
     });
     if (flow._tag !== "Code") return undefined;
-    logger.info("waiting for approval of the device code");
+    logger.debug("waiting for approval of the device code");
     deps.openPage(flow.page);
     while (flow._tag === "Code") {
       await deps.sleep(flow.intervalMs, deps.signal);
@@ -257,7 +257,7 @@ export async function signInAndMint(
           name: deps.credentialName,
           clientVersion: deps.clientVersion,
         });
-        logger.info("asked for a WebDAV credential", { answer: minted._tag });
+        logger.debug("asked for a WebDAV credential", { answer: minted._tag });
         dispatch(minted._tag === "Minted" ? { _tag: "Minted" } : minted);
         return minted._tag === "Minted" ? minted.login : undefined;
       }

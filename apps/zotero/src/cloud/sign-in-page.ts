@@ -12,7 +12,7 @@ declare const onAccountSite: unique symbol;
 export type SignInPage = string & { readonly [onAccountSite]: true };
 
 function onAccountSiteOf(line: WorkerLine, text: string) {
-  const url = URL.canParse(text) ? new URL(text) : undefined;
+  const url = URL.parse(text);
   if (
     url?.origin === lineOrigins(line).accountOrigin &&
     url.username === "" &&
