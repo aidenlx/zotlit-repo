@@ -154,6 +154,22 @@ describe("parseSavedSource", () => {
     expect(long?.name).toHaveLength(NAME_LIMIT);
     expect(long).not.toHaveProperty("ownerName");
   });
+
+  it("drops an owner name it cannot read and keeps the rest, and reads no source from a state that is no object", () => {
+    expect(
+      [5, "", null].map((ownerName) =>
+        parseSavedSource({ source: { ...SAVED, ownerName, extra: true } }),
+      ),
+    ).toEqual(Array(3).fill(UNNAMED));
+    expect(
+      [
+        null,
+        "state",
+        { source: "paper.pdf" },
+        { source: { ...SAVED, key: "" } },
+      ].map(parseSavedSource),
+    ).toEqual(Array(4).fill(null));
+  });
 });
 
 describe("askResolver", () => {

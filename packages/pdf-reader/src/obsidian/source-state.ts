@@ -4,6 +4,9 @@ import type {
   ReaderStringKey,
   WholeDocumentSource,
 } from "#/core/index.ts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import type { SourceResolver } from "@zotlit/reader-api";
 
@@ -104,15 +107,29 @@ function fieldsOf(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+const decodeSavedState = Schema.decodeUnknownOption(
+  Schema.Struct({
+    source: Schema.Struct({
+      owner: Schema.NonEmptyString,
+      ownerName: Schema.optionalKey(
+        Schema.NonEmptyString.pipe(
+          Schema.catchDecoding(() => Effect.succeedNone),
+        ),
+      ),
+      key: Schema.NonEmptyString,
+      name: Schema.NonEmptyString,
+    }),
+  }),
+);
+
 /** The source that a view state names, when it names one in full. */
 export function parseSavedSource(state: unknown): SavedSource | null {
-  const source = fieldsOf(fieldsOf(state)?.source);
-  if (!source) return null;
-  const { owner, ownerName, key, name } = source;
-  if (!isText(owner) || !isText(key) || !isText(name)) return null;
+  const saved = Option.getOrNull(decodeSavedState(state));
+  if (!saved) return null;
+  const { owner, ownerName, key, name } = saved.source;
   return {
     owner,
-    ...(isText(ownerName) ? { ownerName: bounded(ownerName) } : {}),
+    ...(ownerName === undefined ? {} : { ownerName: bounded(ownerName) }),
     key,
     name: bounded(name),
   };
