@@ -4,8 +4,8 @@
 
 The checks are exhaustive only inside these bounds:
 
-- **SyncSchedule:** one step of time is 5 minutes. `failures` stops at 5, where `recoveryDelay` reaches its 60 minutes. The configs of HourBound let the stream report at most 2 changes inside the 60 minutes that they count (`MaxCh`), and leave out Sync now (`Users = FALSE`). Outside those 60 minutes the stream can report any number of changes.
-- **LibraryStream:** one step of time is 10 seconds. `failures` stops at 7, where `delayAfter` reaches its 10 minutes. The window of ConnectBound and ResyncBound opens at a connection or at a changed that the session emits: the 60 minutes with the most of them start at one.
+- **SyncSchedule:** one step of time is 5 minutes. `failures` stops at `MaxFail`, which the model computes from `RECOVERY_DELAY` and `LONGEST_RECOVERY_DELAY`: 5, the first count where `recoveryDelay` reaches 60 minutes. The recovery fiber compares the count with a flag (`failuresMoved`), not with the number, so the stop hides no change of the count: the model shows the rearm defect at 60-minute waits too. The configs of HourBound let the stream report at most 2 changes inside the 60 minutes that they count (`MaxCh`), and leave out Sync now (`Users = FALSE`). Outside those 60 minutes the stream can report any number of changes.
+- **LibraryStream:** one step of time is 10 seconds. `failures` stops at `MaxFail`, which the model computes from `FIRST_RETRY` and `LONGEST_RETRY`: 7, the first count where `delayAfter` reaches 10 minutes. The window of ConnectBound and ResyncBound opens at a connection or at a changed that the session emits: the 60 minutes with the most of them start at one.
 
 ## What the steps hide
 
@@ -23,6 +23,10 @@ The checks are exhaustive only inside these bounds:
 - **A good sync** comes at any moment in LibraryStream: the model does not tie it to SyncSchedule.
 
 ## What the models leave out
+
+- Sync now while a sync runs. `syncNow` then joins `runs.current` and starts no sync. When no sync runs at `syncStep` and one begins before its `enqueue` runs, `runs.begin` returns that same run. So this branch starts no sync that a rule counts.
+- The joins that the models do not reach. SyncSchedule reaches the join defect only through Sync now. In the code, `syncStep(true)` also joins a sync that a key change or a change of the settings began (`configureNow`, `firstSync`).
+- The proposed fixes. SyncSchedule-defect-join-fixed keeps `due` through the join, so the outcome of the joined sync counts in `failures`; a fix in `syncStep` that begins its own sync after the join counts only its own sync.
 
 - A key change: `libraryStream` starts a new session (`Stream.switchMap`) with `failures = 0` and a connection at once, also while the user is not active. `selectKeySecret`, `followKey`, `reconfigure` and `firstSync` start a sync on a change of the key, the settings or the Resource Pack. Each is the user's own action or a settings change, and each can repeat with no bound.
 - `changesNothing` and `committed`: a `topicUpdated` at the committed version makes no sync. The models let each real change make a sync.

@@ -18,6 +18,8 @@ import {
   configRules,
   selectionProblems,
   controlsOf,
+  TYPE_RULE,
+  viewProblems,
   describeVerdict,
   judge,
   parseManifest,
@@ -269,18 +271,27 @@ async function check(): Promise<string[]> {
       if (result.problem !== undefined) problems.push(result.problem);
     }
     const rulesByConfig = new Map<string, string[]>();
-    for (const row of runnable)
-      rulesByConfig.set(
-        row.config,
-        configRules(await readFile(join(dir, `${row.config}.cfg`), "utf8")),
+    const modelText = new Map<string, string>();
+    for (const row of runnable) {
+      const cfg = await readFile(join(dir, `${row.config}.cfg`), "utf8");
+      rulesByConfig.set(row.config, configRules(cfg));
+      if (!modelText.has(row.model))
+        modelText.set(
+          row.model,
+          await readFile(join(dir, `${row.model}.tla`), "utf8"),
+        );
+      problems.push(
+        ...viewProblems(row.config, cfg, modelText.get(row.model) ?? ""),
       );
+    }
     const missing = uncontrolledRules(runnable, rulesByConfig);
     for (const model of models) {
       const rules = [
         ...new Set(
           runnable
             .filter((row) => row.model === model)
-            .flatMap((row) => rulesByConfig.get(row.config) ?? []),
+            .flatMap((row) => rulesByConfig.get(row.config) ?? [])
+            .filter((rule) => rule !== TYPE_RULE),
         ),
       ];
       const without = missing.get(model) ?? [];

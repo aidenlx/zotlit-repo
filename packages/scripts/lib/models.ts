@@ -14,6 +14,9 @@ export interface Verdict {
 
 const CONTROL_ROLES = new Set(["neg control", "observation"]);
 
+/** The type invariant of a model: it checks the model, not a promise, so no row must break it. */
+export const TYPE_RULE = "TypeOK";
+
 const cellsOf = (line: string) =>
   line
     .split(/(?<!\\)\|/)
@@ -119,6 +122,41 @@ export function configRules(cfg: string): string[] {
   return rules;
 }
 
+/**
+ * A VIEW merges states that differ only in the variables that it leaves out, so a config may
+ * check with it only the rules that its model lists as `<View>Rules == {"Rule", ...}`.
+ */
+export function viewProblems(
+  config: string,
+  cfg: string,
+  model: string,
+): string[] {
+  const words = cfg.split(/\s+/).filter(Boolean);
+  const at = words.indexOf("VIEW");
+  if (at === -1) return [];
+  const view = words[at + 1] ?? "";
+  const lines = model.split("\n");
+  const first = lines.findIndex((line) => line.startsWith(`${view}Rules ==`));
+  if (first === -1)
+    return [
+      `${config}: the model has no ${view}Rules, the rules that VIEW ${view} keeps sound`,
+    ];
+  const definition = lines.slice(first).join("\n");
+  const allowed = new Set(
+    definition
+      .slice(definition.indexOf("{") + 1, definition.indexOf("}"))
+      .split(",")
+      .map((rule) => rule.trim().replaceAll('"', ""))
+      .filter(Boolean),
+  );
+  return configRules(cfg)
+    .filter((rule) => !allowed.has(rule))
+    .map(
+      (rule) =>
+        `${config}: checks ${rule} with VIEW ${view}, which leaves out variables of the model; ${view}Rules does not list ${rule}`,
+    );
+}
+
 export function uncontrolledRules(
   rows: readonly ManifestRow[],
   rulesByConfig: ReadonlyMap<string, readonly string[]>,
@@ -127,7 +165,9 @@ export function uncontrolledRules(
   for (const model of new Set(rows.map((row) => row.model))) {
     const ofModel = rows.filter((row) => row.model === model);
     const rules = new Set(
-      ofModel.flatMap((row) => rulesByConfig.get(row.config) ?? []),
+      ofModel
+        .flatMap((row) => rulesByConfig.get(row.config) ?? [])
+        .filter((rule) => rule !== TYPE_RULE),
     );
     const controlled = new Set(
       ofModel

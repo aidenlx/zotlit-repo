@@ -15,66 +15,73 @@
    10 s in connected, committed and changesNothing, the scope that closes. *)
 EXTENDS Naturals
 
-CONSTANTS MaxConn,             \* ConnectBound: the most connections in 60 min
-          MaxSelf,             \* ResyncBound: the most changed that the session emits itself in 60 min
-          CheckWindow,         \* "none" | "connections" | "resyncs": what the window counts
+CONSTANTS MaxConn,              \* ConnectBound: the most connections in 60 min
+          MaxSelf,              \* ResyncBound: the most changed that the session emits itself in 60 min
+          CheckWindow,          \* what the window counts
           RefuseAfterSubscribe, \* FALSE: the stream server sends 4403 only before subscriptionsCreated
-          ResetAtSubscribe,    \* FALSE: code | TRUE: ef2184d02, failures = 0 at each subscription
-          RefusalSkipsWait     \* FALSE: code | TRUE: bed4f90fa, continue after the good sync that follows 4403
+          ResetAtSubscribe,     \* FALSE: code | TRUE: ef2184d02, failures = 0 at each subscription
+          RefusalSkipsWait,     \* FALSE: code | TRUE: bed4f90fa, continue after the good sync that follows 4403
+          ReconnectIgnoresActive \* FALSE: code | TRUE: control, no waitFor(ports.active) after the sleep
 
-Retry == 1                     \* retryMs: 10 s
-Longest == 60                  \* LONGEST_RETRY: 10 min
-RateWait == 6                  \* RATE_LIMIT_WAIT: 1 min
-MaxFail == 7                   \* 10 s * 2^6 = 640 s > 10 min: the wait no longer grows
-WindowTicks == 360             \* 60 min
+ASSUME /\ {MaxConn, MaxSelf} \subseteq Nat
+       /\ CheckWindow \in {"none", "connections", "resyncs"}
+       /\ {RefuseAfterSubscribe, ResetAtSubscribe, RefusalSkipsWait, ReconnectIgnoresActive} \subseteq BOOLEAN
+
+Retry == 1                      \* retryMs: 10 s
+Longest == 60                   \* LONGEST_RETRY
+RateWait == 6                   \* RATE_LIMIT_WAIT
+WindowTicks == 360
 Min(a, b) == IF a < b THEN a ELSE b
 Max(a, b) == IF a > b THEN a ELSE b
 Backoff(f, r) == LET b == Min(Retry * 2^(f - 1), Longest)    \* delayAfter
                  IN IF r = "rateLimited" THEN Max(b, RateWait) ELSE b
+\* The count of failures past which delayAfter stays at LONGEST_RETRY.
+MaxFail == CHOOSE f \in 1..Longest :
+             Backoff(f, "dropped") = Longest /\ (f = 1 \/ Backoff(f - 1, "dropped") < Longest)
 Bound == IF CheckWindow = "connections" THEN MaxConn ELSE MaxSelf
 
 VARIABLES
   phase,          \* start | open | up | refused | sleep: the session
-  failures,       \* failures of the session, saturated at MaxFail
+  failures,
   upFor,          \* Ticks since subscriptionsCreated, at most Longest
   left,           \* Ticks of Effect.sleep(delayAfter(...)) left
   active,         \* ports.active
-  gRun, gWait, gReason, gSynced, gUp,   \* the promise, kept apart from the code
-  hEarly, hInactive,                    \* history of broken promises
-  wPhase, wAge, wN                      \* the window of ConnectBound or ResyncBound
+  closesInARow, waited, lastReason, syncedSinceRefusal,   \* the promise, kept apart from the code
+  connectedEarly, connectedWhileInactive,
+  window, windowAge, countInWindow
 
-vars == <<phase, failures, upFor, left, active, gRun, gWait, gReason, gSynced, gUp,
-          hEarly, hInactive, wPhase, wAge, wN>>
-ghostVars == <<gRun, gWait, gReason, gSynced, gUp>>
-windowVars == <<wPhase, wAge, wN>>
+vars == <<phase, failures, upFor, left, active, closesInARow, waited, lastReason, syncedSinceRefusal,
+          connectedEarly, connectedWhileInactive, window, windowAge, countInWindow>>
+ghostVars == <<closesInARow, waited, lastReason, syncedSinceRefusal>>
+windowVars == <<window, windowAge, countInWindow>>
 
 Init ==
   /\ phase = "start" /\ failures = 0 /\ upFor = 0 /\ left = 0 /\ active \in BOOLEAN
-  /\ gRun = 0 /\ gWait = 0 /\ gReason = "none" /\ gSynced = FALSE /\ gUp = 0
-  /\ hEarly = FALSE /\ hInactive = FALSE
-  /\ wPhase = "before" /\ wAge = 0 /\ wN = 0
+  /\ closesInARow = 0 /\ waited = 0 /\ lastReason = "none" /\ syncedSinceRefusal = FALSE
+  /\ connectedEarly = FALSE /\ connectedWhileInactive = FALSE
+  /\ window = "before" /\ windowAge = 0 /\ countInWindow = 0
 
-InWindow == wPhase = "open"
+InWindow == window = "open"
 \* A counted step can open the window: the most steps in 60 minutes are in a window that starts at one.
 Count(kind) ==
-  IF CheckWindow = kind /\ wPhase = "before"
-    THEN \/ /\ wPhase' = "open" /\ wAge' = 0 /\ wN' = 1
-         \/ UNCHANGED <<wPhase, wAge, wN>>
-    ELSE /\ wN' = IF InWindow /\ CheckWindow = kind THEN Min(wN + 1, Bound + 1) ELSE wN
-         /\ UNCHANGED <<wPhase, wAge>>
-Early == gWait < Backoff(gRun, gReason) \/ (gReason = "invalidKey" /\ ~gSynced)
+  IF CheckWindow = kind /\ window = "before"
+    THEN \/ /\ window' = "open" /\ windowAge' = 0 /\ countInWindow' = 1
+         \/ UNCHANGED windowVars
+    ELSE /\ countInWindow' = IF InWindow /\ CheckWindow = kind THEN Min(countInWindow + 1, Bound + 1) ELSE countInWindow
+         /\ UNCHANGED <<window, windowAge>>
+Early == waited < Backoff(closesInARow, lastReason) \/ (lastReason = "invalidKey" /\ ~syncedSinceRefusal)
 
 SessionStarts ==                 \* the first connection of the session (the plugin starts, or a key)
   /\ phase = "start"
   /\ phase' = "open" /\ Count("connections")
-  /\ UNCHANGED <<failures, upFor, left, active, ghostVars, hEarly, hInactive>>
+  /\ UNCHANGED <<failures, upFor, left, active, ghostVars, connectedEarly, connectedWhileInactive>>
 
 Subscribes ==                    \* subscriptionsCreated with a subscription: emit subscribed, changed after a failure
   /\ phase = "open"
-  /\ phase' = "up" /\ upFor' = 0 /\ gUp' = 0
+  /\ phase' = "up" /\ upFor' = 0
   /\ IF failures > 0 THEN Count("resyncs") ELSE UNCHANGED windowVars
   /\ failures' = IF ResetAtSubscribe THEN 0 ELSE failures
-  /\ UNCHANGED <<left, active, gRun, gWait, gReason, gSynced, hEarly, hInactive>>
+  /\ UNCHANGED <<left, active, ghostVars, connectedEarly, connectedWhileInactive>>
 
 Closes(r) ==                     \* the socket closes with reason r; failures++
   /\ phase \in {"open", "up"}
@@ -85,47 +92,48 @@ Closes(r) ==                     \* the socket closes with reason r; failures++
         /\ IF r = "invalidKey"
              THEN phase' = "refused" /\ left' = left /\ Count("resyncs")   \* emit changed, wait for a good sync
              ELSE phase' = "sleep" /\ left' = Backoff(f, r) /\ UNCHANGED windowVars
-  /\ gRun' = Min((IF phase = "up" /\ gUp >= Longest THEN 0 ELSE gRun) + 1, MaxFail)
-  /\ gWait' = 0 /\ gReason' = r /\ gSynced' = FALSE
-  /\ upFor' = 0 /\ gUp' = 0
-  /\ UNCHANGED <<active, hEarly, hInactive>>
+  /\ closesInARow' = Min((IF phase = "up" /\ upFor >= Longest THEN 0 ELSE closesInARow) + 1, MaxFail)
+  /\ waited' = 0 /\ lastReason' = r /\ syncedSinceRefusal' = FALSE
+  /\ upFor' = 0
+  /\ UNCHANGED <<active, connectedEarly, connectedWhileInactive>>
 
 GoodSync ==                      \* ports.synced passes the count that it saw at the 4403
   /\ phase = "refused"
-  /\ gSynced' = TRUE /\ gWait' = 0
+  /\ syncedSinceRefusal' = TRUE /\ waited' = 0
+  /\ UNCHANGED <<failures, upFor, active, closesInARow, lastReason>>
   /\ IF RefusalSkipsWait
        THEN /\ phase' = "open" /\ left' = left /\ Count("connections")
-            /\ hEarly' = TRUE                         \* gWait' = 0 < every backoff
-            /\ hInactive' = (hInactive \/ ~active)
+            /\ connectedEarly' = (connectedEarly \/ Early')
+            /\ connectedWhileInactive' = (connectedWhileInactive \/ ~active)
        ELSE /\ phase' = "sleep" /\ left' = Backoff(failures, "invalidKey")
-            /\ UNCHANGED <<windowVars, hEarly, hInactive>>
-  /\ UNCHANGED <<failures, upFor, active, gRun, gReason, gUp>>
+            /\ UNCHANGED <<windowVars, connectedEarly, connectedWhileInactive>>
 
 Reconnects ==                    \* the sleep ended and waitFor(ports.active) passed: connection again
-  /\ phase = "sleep" /\ left = 0 /\ active
+  /\ phase = "sleep" /\ left = 0 /\ (active \/ ReconnectIgnoresActive)
   /\ phase' = "open" /\ Count("connections")
-  /\ hEarly' = (hEarly \/ Early)
-  /\ UNCHANGED <<failures, upFor, left, active, ghostVars, hInactive>>
+  /\ connectedEarly' = (connectedEarly \/ Early)
+  /\ connectedWhileInactive' = (connectedWhileInactive \/ ~active)
+  /\ UNCHANGED <<failures, upFor, left, active, ghostVars>>
 
 UserLeaves ==
   /\ active /\ active' = FALSE
-  /\ UNCHANGED <<phase, failures, upFor, left, ghostVars, hEarly, hInactive, windowVars>>
+  /\ UNCHANGED <<phase, failures, upFor, left, ghostVars, connectedEarly, connectedWhileInactive, windowVars>>
 
 UserReturns ==
   /\ ~active /\ active' = TRUE
-  /\ UNCHANGED <<phase, failures, upFor, left, ghostVars, hEarly, hInactive, windowVars>>
+  /\ UNCHANGED <<phase, failures, upFor, left, ghostVars, connectedEarly, connectedWhileInactive, windowVars>>
 
 Tick ==
   /\ phase # "start"
   /\ left' = IF phase = "sleep" /\ left > 0 THEN left - 1 ELSE left
   /\ upFor' = IF phase = "up" THEN Min(upFor + 1, Longest) ELSE upFor
-  /\ gUp' = IF phase = "up" THEN Min(gUp + 1, Longest) ELSE gUp
-  /\ gWait' = Min(gWait + 1, Longest)
+  /\ waited' = Min(waited + 1, Longest)
   /\ IF InWindow
-       THEN /\ wAge' = wAge + 1
-            /\ wPhase' = IF wAge + 1 = WindowTicks THEN "done" ELSE "open"
-       ELSE UNCHANGED <<wAge, wPhase>>
-  /\ UNCHANGED <<phase, failures, active, gRun, gReason, gSynced, hEarly, hInactive, wN>>
+       THEN /\ windowAge' = windowAge + 1
+            /\ window' = IF windowAge + 1 = WindowTicks THEN "done" ELSE "open"
+       ELSE UNCHANGED <<windowAge, window>>
+  /\ UNCHANGED <<phase, failures, active, closesInARow, lastReason, syncedSinceRefusal,
+                 connectedEarly, connectedWhileInactive, countInWindow>>
 
 Next ==
   \/ SessionStarts \/ Subscribes
@@ -134,18 +142,28 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* The configs of the bounds read only the code and the window.
-BoundView == <<phase, failures, upFor, left, active, wPhase, wAge, wN>>
+\* A VIEW merges the states that differ only in the variables that it leaves out. The runner
+\* refuses a config with VIEW BoundView that checks a rule outside BoundViewRules.
+BoundView == <<phase, failures, upFor, left, active, window, windowAge, countInWindow>>
+BoundViewRules == {"ConnectBound", "ResyncBound"}
 
-\* ---------- rules ----------
+TypeOK ==
+  /\ phase \in {"start", "open", "up", "refused", "sleep"}
+  /\ failures \in 0..MaxFail /\ closesInARow \in 0..MaxFail
+  /\ upFor \in 0..Longest /\ left \in 0..Longest /\ waited \in 0..Longest
+  /\ lastReason \in {"none", "dropped", "rateLimited", "invalidKey"}
+  /\ {active, syncedSinceRefusal, connectedEarly, connectedWhileInactive} \subseteq BOOLEAN
+  /\ window \in {"before", "open", "done"} /\ windowAge \in 0..WindowTicks
+  /\ countInWindow \in 0..(Bound + 1)
+
 \* P3. After a close, the next connection waits 10 s * 2^(n-1), at most 10 min, where n counts the closes
 \*     since the last subscription that stayed up 10 min; at least 1 min after a 4429; after a 4403,
 \*     a good sync first, and the wait from that sync.
-BackoffKept == ~hEarly
+BackoffKept == ~connectedEarly
 \* P4. While the user is not active, no connection starts, except the first of the session.
-InactiveNoConnect == ~hInactive
+InactiveNoConnect == ~connectedWhileInactive
 \* P5. In each 60 minutes, at most MaxConn connections start.
-ConnectBound == (InWindow /\ CheckWindow = "connections") => wN <= MaxConn
+ConnectBound == (InWindow /\ CheckWindow = "connections") => countInWindow <= MaxConn
 \* P5. In each 60 minutes, the session itself emits changed at most MaxSelf times.
-ResyncBound == (InWindow /\ CheckWindow = "resyncs") => wN <= MaxSelf
+ResyncBound == (InWindow /\ CheckWindow = "resyncs") => countInWindow <= MaxSelf
 ==============================================================================
