@@ -660,6 +660,8 @@ tester.run("no-fixed-wait", noFixedWait, {
     'it("waits for the next second", async () => { const next = Math.ceil(Date.now() / 1000) * 1000; while (Date.now() < next) await delay(next - Date.now()); })',
     'import { delay } from "./retry.ts"; it("retries", async () => { await delay(retryable); })',
     'import { $ } from "zx"; it("runs", async () => { await $`ls`; })',
+    'it("advances", async () => { await clock.sleep(d); })',
+    'const sleep = (ms) => clock.advance(ms); it("advances", async () => { await sleep(50); })',
   ],
   invalid: [
     'it("sleeps", async () => { await new Promise((resolve) => setTimeout(resolve, 20)); })',
@@ -677,6 +679,9 @@ tester.run("no-fixed-wait", noFixedWait, {
     'import { delay as wait } from "@zotlit/shared/async"; afterEach(async () => { await wait(50); })',
     'import { sleep } from "zx"; it("waits", async () => { await sleep(50); })',
     'import { pause } from "#test/reader.ts"; it("waits", async () => { await pause(300); })',
+    'it("waits", async () => { await sleep(50); })',
+    'it("waits", async () => { await activeWindow.sleep(50); })',
+    'it("waits", async () => { await window.sleep(50); })',
   ].map((code) => ({ code, errors: [{ messageId: "wait" }] })),
 });
 

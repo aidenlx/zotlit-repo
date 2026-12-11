@@ -1040,6 +1040,7 @@ function sleepExports(source: unknown): "*" | readonly string[] | undefined {
   if (/(?:^|[/#])test\/reader(?:\.ts)?$/.test(source)) return ["pause"];
   return undefined;
 }
+const windowObjects = new Set(["window", "activeWindow", "globalThis", "self"]);
 const caseCalls = new Set([
   "it",
   "test",
@@ -1066,7 +1067,7 @@ export const noFixedWait: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects, in a test case, a hook or a helper of the file, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers) or of a helper of the file that returns one, and a counted microtask flush: an await of Promise.resolve() beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers.",
+        "Rejects, in a test case, a hook or a helper of the file, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers), of the global sleep of Obsidian (sleep with no binding, or sleep on window, activeWindow, globalThis or self) or of a helper of the file that returns one, and a counted microtask flush: an await of Promise.resolve() beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers.",
     },
     schema: [],
     messages: {
@@ -1093,6 +1094,17 @@ export const noFixedWait: Rule = {
           : undefined;
       }
       return undefined;
+    }
+    function declared(node: Extract<AnyNode, { type: "Identifier" }>) {
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope != null;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (variable && variable.defs.length > 0) return true;
+      }
+      return false;
     }
     function returned(fn: AnyNode): AnyNode | undefined {
       if (
@@ -1149,6 +1161,20 @@ export const noFixedWait: Rule = {
       )
         return "flush";
       if (callee.type === "Identifier" && timerImports.has(callee.name))
+        return "timer";
+      // The global sleep of Obsidian, called bare or on a window object.
+      if (
+        callee.type === "Identifier" &&
+        callee.name === "sleep" &&
+        !declared(callee)
+      )
+        return "timer";
+      if (
+        callee.type === "MemberExpression" &&
+        callee.object.type === "Identifier" &&
+        windowObjects.has(callee.object.name) &&
+        staticName(callee) === "sleep"
+      )
         return "timer";
       if (
         callee.type === "MemberExpression" &&
