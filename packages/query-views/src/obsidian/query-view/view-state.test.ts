@@ -28,6 +28,18 @@ describe("layoutProblems", () => {
     ).views[0]!;
     expect(layoutProblems(view).join(" ")).toContain("kanban");
   });
+
+  it("names the dataset that each layout shows", () => {
+    const [annotations, table] = parseQueryFile(
+      "views:\n  - name: Cards\n    type: annotations\n    from: items\n  - name: Table\n    type: table\n    from: annotations\n",
+    ).views;
+    expect(layoutProblems(annotations!)).toEqual([
+      'The Annotations layout shows "from: annotations" only.',
+    ]);
+    expect(layoutProblems(table!).join(" ")).toContain(
+      'The Table layout shows "from: ',
+    );
+  });
 });
 
 describe("bodyShows", () => {

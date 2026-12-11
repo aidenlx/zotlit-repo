@@ -21,6 +21,7 @@ import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { composing } from "@zotlit/ui";
 
+import { DATASETS } from "./datasets.ts";
 import { shownView, useQueryViewState } from "./model.ts";
 import { propertyIcon } from "./property-icon.ts";
 import { NewFormulaPage, PropertyPage } from "./property-page.tsx";
@@ -128,7 +129,7 @@ export function PropertiesMenu({ view }: { view: QueryView }) {
             )
           }
           pages={view.can.propertyPages}
-          vaults={dataset === "items"}
+          vaults={DATASETS[dataset].literatureNotes}
         />
         <Chooser.Page>
           {(page) => {
