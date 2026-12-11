@@ -3,7 +3,7 @@ import { configure, reset } from "@logtape/logtape";
 import { Redacted } from "effect";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Fetch } from "./cloud-api.ts";
 import {
@@ -110,8 +110,7 @@ function run(fetchFn: Fetch, controller = new AbortController()) {
 }
 
 const logs: LogRecord[] = [];
-beforeEach(async () => {
-  logs.length = 0;
+beforeAll(async () => {
   await configure({
     reset: true,
     sinks: { memory: (record) => logs.push(record) },
@@ -121,8 +120,11 @@ beforeEach(async () => {
     ],
   });
 });
-afterEach(async () => {
+afterAll(async () => {
   await reset();
+});
+beforeEach(() => {
+  logs.length = 0;
 });
 
 describe("signing in with the device flow", () => {
@@ -247,13 +249,13 @@ describe("signing in with the device flow", () => {
       response.writeHead(307, { location: "/stolen" }).end();
     });
     await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve));
+    await using _server = local;
     const { port } = local.address() as AddressInfo;
     const flow = run((url, init) =>
       fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`, init),
     );
 
     expect(await flow.result).toBeUndefined();
-    local.close();
     expect(flow.last()).toEqual({ _tag: "Failed", reason: "offline" });
     expect(stolen).toEqual([]);
   });

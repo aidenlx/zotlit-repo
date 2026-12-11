@@ -1,7 +1,16 @@
 import type { LogRecord } from "@logtape/logtape";
 import { configure, reset } from "@logtape/logtape";
 import { around } from "monkey-around";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { registerDirectUpload, signedPut, zipUpload } from "./direct-upload.ts";
 
@@ -83,8 +92,7 @@ const zoteroPut = (observer = vi.fn()) => ({
 });
 
 const logs: LogRecord[] = [];
-beforeEach(async () => {
-  logs.length = 0;
+beforeAll(async () => {
   await configure({
     reset: true,
     sinks: { memory: (record) => logs.push(record) },
@@ -94,8 +102,14 @@ beforeEach(async () => {
     ],
   });
 });
-afterEach(async () => {
+afterAll(async () => {
   await reset();
+  delete (globalThis as { Localization?: unknown }).Localization;
+});
+beforeEach(() => {
+  logs.length = 0;
+});
+afterEach(() => {
   delete (globalThis as { Zotero?: unknown }).Zotero;
 });
 
