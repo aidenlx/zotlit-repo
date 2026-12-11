@@ -97,6 +97,9 @@ export type AttachmentRow = [
   charset: string | null,
   path: string | null,
   lastRead: number | null,
+  storageModTime: number | null,
+  storageHash: string | null,
+  size: number | null,
 ];
 export type AnnotationRow = [
   key: string,
@@ -285,7 +288,7 @@ export function normalize(
     normalizeRelations(batch, data);
     if (data.deleted === true || data.deleted === 1) batch.trash.push(data.key);
     if (CHILD_TYPES.has(data.itemType)) {
-      normalizeChild(batch, data, options);
+      normalizeChild(batch, item, options);
     } else if (data.deleted !== true && data.deleted !== 1) {
       const named = (name: string) => {
         const id = vocabulary.fieldForType(data.itemType, name)?.id;
@@ -508,7 +511,7 @@ function normalizeRelations(batch: ReplicaBatch, data: WebApiItemData): void {
 
 function normalizeChild(
   batch: ReplicaBatch,
-  data: WebApiItemData,
+  { data, links }: WebApiItem,
   { isGroup }: NormalizeOptions,
 ): void {
   const parentKey =
@@ -536,6 +539,9 @@ function normalizeChild(
       canonicalCharset(data.charset) ?? null,
       attachmentPath(data.linkMode, data) ?? null,
       isGroup ? null : (attachmentLastRead(data.lastRead) ?? null),
+      data.mtime ?? null,
+      data.md5 ?? null,
+      links?.enclosure?.length ?? null,
     ]);
   }
   if (data.itemType === "annotation") {

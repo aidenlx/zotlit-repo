@@ -56,6 +56,7 @@ export const LINKS = [
   ["itemNotes", "parentItemID", "items", "itemID"],
   ["itemAttachments", "itemID", "items", "itemID"],
   ["itemAttachments", "parentItemID", "items", "itemID"],
+  ["replicaFileSizes", "itemID", "itemAttachments", "itemID"],
   ["itemAnnotations", "itemID", "items", "itemID"],
   ["itemAnnotations", "parentItemID", "items", "itemID"],
   ["deletedItems", "itemID", "items", "itemID"],
