@@ -601,6 +601,7 @@ const baseConfig = defineConfig({
       files: [
         ...[
           "drizzle-sqlite-wasm",
+          "page-store",
           "db-testing",
           "e2e",
           "templates",

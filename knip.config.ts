@@ -132,6 +132,12 @@ const config: KnipConfig = {
         "src/__fixtures__/workerd/vitest.ts",
       ],
     },
+    "packages/page-store": {
+      entry: [
+        "src/__fixtures__/workerd/worker.ts",
+        "src/__fixtures__/workerd/vitest.ts",
+      ],
+    },
     "packages/resource-pack": {
       entry: ["src/**/*.browser-test.ts"],
     },

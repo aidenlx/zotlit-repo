@@ -1,0 +1,251 @@
+import type { PageStoreOptions, RowStore } from "#index.ts";
+import { sql } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { describe, expect, it } from "vitest";
+
+import { describeDriverConformance } from "@zotlit/db-testing/conformance";
+import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+
+import {
+  memoryRowStore,
+  openPageStore,
+  PageStoreSettingsMismatch,
+} from "#index.ts";
+
+const require = createRequire(import.meta.url);
+const wasm = readFileSync(
+  require.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm"),
+);
+
+async function load(rows: RowStore, options?: PageStoreOptions) {
+  const pages = openPageStore(rows, options);
+  const engine = await loadSqliteWasm({
+    wasm,
+    storage: "custom",
+    install: pages.install,
+  });
+  return { engine, pages };
+}
+
+const ROWS = 2000;
+const fill = (from: number, to: number) =>
+  `with recursive n(i) as (select ${from} union all select i + 1 from n where i < ${to}) insert into notes (id, body) select i, hex(randomblob(150)) || i from n`;
+
+function noteCount(engine: SqliteWasm, file: string) {
+  using database = engine.open({ file });
+  return {
+    notes: database.db.get<{ n: number }>("select count(*) as n from notes")?.n,
+    integrity: database.db.get<{ integrity_check: string }>(
+      "pragma integrity_check",
+    )?.integrity_check,
+  };
+}
+
+const conformance = await load(memoryRowStore());
+let files = 0;
+describeDriverConformance(
+  "sqlite-wasm on the page store over the memory row store",
+  {
+    open: (setup) => {
+      const database = conformance.engine.open({
+        file: `conformance-${++files}.sqlite`,
+      });
+      database.exec(setup);
+      return { db: database.db, [Symbol.dispose]: () => database.close() };
+    },
+    openReadOnly: (setup) => {
+      const file = `conformance-${++files}.sqlite`;
+      const writer = conformance.engine.open({ file });
+      writer.exec(setup);
+      writer.close();
+      const reader = conformance.engine.open({ file, readOnly: true });
+      return { db: reader.db, [Symbol.dispose]: () => reader.close() };
+    },
+    openShared: (setup) => {
+      const file = `conformance-${++files}.sqlite`;
+      const writer = conformance.engine.open({ file });
+      writer.exec(setup);
+      const reader = conformance.engine.open({ file });
+      return [
+        { db: writer.db, [Symbol.dispose]: () => writer.close() },
+        { db: reader.db, [Symbol.dispose]: () => reader.close() },
+      ];
+    },
+  },
+);
+
+describe("the page store", () => {
+  it.each([
+    ["delete", "normal"],
+    ["truncate", "exclusive"],
+    ["persist", "normal"],
+    ["memory", "exclusive"],
+  ])(
+    "gives a new engine each commit and no open transaction, with journal_mode = %s and locking_mode = %s",
+    async (journal, locking) => {
+      const rows = memoryRowStore();
+      const first = await load(rows);
+      using _engine = first.engine;
+      const writer = first.engine.open({ file: "library.sqlite" });
+      writer.exec(
+        `pragma locking_mode = ${locking}; pragma journal_mode = ${journal}; create table notes (id integer primary key, body text not null)`,
+      );
+      writer.exec(`begin; ${fill(1, ROWS)}; commit`);
+      writer.exec(
+        `begin; ${fill(ROWS + 1, 2 * ROWS)}; delete from notes where id % 3 = 0`,
+      );
+
+      using second = await loadSqliteWasm({
+        wasm,
+        storage: "custom",
+        install: openPageStore(rows).install,
+      });
+      expect(noteCount(second, "library.sqlite")).toEqual({
+        notes: ROWS,
+        integrity: "ok",
+      });
+    },
+  );
+
+  it.each([
+    ["pragma journal_mode = wal", "main"],
+    ["pragma journal_mode = WAL", "main"],
+    ["pragma journal_mode = 'wal'", "main"],
+    ["pragma journal_mode = w", "main"],
+    ["pragma journal_mode = wa", "main"],
+    ["pragma journal_mode = 'WA'", "main"],
+    ["pragma main.journal_mode(w)", "main"],
+    ["pragma other.journal_mode = wa", "other"],
+  ])(
+    "refuses `%s` with locking_mode = exclusive, and keeps the journal mode and the commits after it",
+    async (pragma, schema) => {
+      const rows = memoryRowStore();
+      const { engine } = await load(rows);
+      using _engine = engine;
+      using database = engine.open({ file: "library.sqlite" });
+      database.exec(
+        `pragma locking_mode = exclusive; attach '/other.sqlite' as other; pragma other.locking_mode = exclusive; create table ${schema}.notes (id integer primary key, body text not null)`,
+      );
+      expect(() => database.exec(pragma)).toThrow(
+        "the page store does not hold a WAL file",
+      );
+      expect(database.db.get(`pragma ${schema}.journal_mode`)).toEqual({
+        journal_mode: "delete",
+      });
+      database.exec(`begin; ${fill(1, ROWS)}; commit`);
+
+      using second = await loadSqliteWasm({
+        wasm,
+        storage: "custom",
+        install: openPageStore(rows).install,
+      });
+      expect(
+        noteCount(
+          second,
+          schema === "main" ? "library.sqlite" : "other.sqlite",
+        ),
+      ).toEqual({ notes: ROWS, integrity: "ok" });
+    },
+  );
+
+  it("refuses a commit that writes the WAL file format, and keeps the store as it was", async () => {
+    const rows = memoryRowStore();
+    const { engine } = await load(rows);
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `create table notes (id integer primary key, body text not null); ${fill(1, ROWS)}`,
+    );
+    const page = database.db.get<{ data: Uint8Array }>(
+      "select data from sqlite_dbpage where pgno = 1",
+    )!.data;
+    page.set([2, 2], 18);
+    const written = rows.rows.written;
+    let refusal: unknown;
+    try {
+      database.db.run(
+        sql`update sqlite_dbpage set data = ${page} where pgno = 1`,
+      );
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toHaveProperty("cause.code", "SQLITE_IOERR_WRITE");
+    expect(rows.rows.written).toBe(written);
+
+    using second = await loadSqliteWasm({
+      wasm,
+      storage: "custom",
+      install: openPageStore(rows).install,
+    });
+    expect(noteCount(second, "library.sqlite")).toEqual({
+      notes: ROWS,
+      integrity: "ok",
+    });
+  });
+
+  it.each(["-journal", "-wal", "-shm"])(
+    "refuses to open or attach a database whose name ends in %s, writes no row, and keeps the database beside it",
+    async (suffix) => {
+      const rows = memoryRowStore();
+      const { engine } = await load(rows);
+      using _engine = engine;
+      const written = rows.rows.written;
+      expect(() => engine.open({ file: `library.sqlite${suffix}` })).toThrow(
+        "unable to open database",
+      );
+      expect(rows.rows.written).toBe(written);
+
+      using database = engine.open({ file: "library.sqlite" });
+      database.exec(
+        "pragma locking_mode = exclusive; create table notes (id integer primary key, body text not null)",
+      );
+      const before = rows.rows.written;
+      expect(() =>
+        database.exec(`attach '/library.sqlite${suffix}' as side`),
+      ).toThrow("unable to open database");
+      expect(rows.rows.written).toBe(before);
+      database.exec(`begin; ${fill(1, ROWS)}; commit`);
+
+      using second = await loadSqliteWasm({
+        wasm,
+        storage: "custom",
+        install: openPageStore(rows).install,
+      });
+      expect(noteCount(second, "library.sqlite")).toEqual({
+        notes: ROWS,
+        integrity: "ok",
+      });
+    },
+  );
+
+  it("writes one row for each chunk that a commit changes", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages } = await load(rows);
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `pragma locking_mode = exclusive; pragma journal_mode = truncate; create table notes (id integer primary key, body text not null); ${fill(1, ROWS)}`,
+    );
+    pages.takeCounters();
+    database.exec("update notes set body = 'changed' where id = 1000");
+    const { rowsWritten } = pages.takeCounters();
+    expect(rowsWritten).toBeGreaterThan(0);
+    expect(rowsWritten).toBeLessThanOrEqual(2);
+  });
+
+  it("refuses an open with another chunk size or codec level than the row store holds", () => {
+    const rows = memoryRowStore();
+    openPageStore(rows);
+    expect(() => openPageStore(rows, { chunkSize: 32 * 1024 })).toThrow(
+      PageStoreSettingsMismatch,
+    );
+    expect(() => openPageStore(rows, { level: 3 })).toThrow(
+      PageStoreSettingsMismatch,
+    );
+    expect(() =>
+      openPageStore(rows, { chunkSize: 16 * 1024, level: 1 }),
+    ).not.toThrow();
+  });
+});

@@ -1,0 +1,119 @@
+import type { RowStore } from "#row-store.ts";
+import { describe, expect, it } from "vitest";
+
+import { ChunkStore } from "#chunk-store.ts";
+import { memoryRowStore } from "#memory-row-store.ts";
+import { StoredFile } from "#stored-file.ts";
+
+const CHUNK = 16 * 1024;
+const SETTINGS = { chunkSize: CHUNK, codec: "zstd", level: 1 } as const;
+
+const pattern = (length: number, seed: number) =>
+  Uint8Array.from({ length }, (_, at) => (at * 7 + seed) & 0xff);
+
+function open(rows: RowStore) {
+  const facts = rows.readFile("file") ?? { size: 0 };
+  return new StoredFile(
+    "file",
+    facts.size,
+    new ChunkStore(rows, SETTINGS, CHUNK * 8),
+  );
+}
+
+function committed(rows: RowStore, bytes: Uint8Array) {
+  const file = open(rows);
+  file.write(bytes, 0);
+  file.commit();
+  return file;
+}
+
+const contents = (file: StoredFile) => {
+  const bytes = new Uint8Array(file.size);
+  file.read(bytes, 0);
+  return bytes;
+};
+
+const chunkIndices = (rows: RowStore) =>
+  rows.readChunks("file", 0, Number.MAX_SAFE_INTEGER).map(({ index }) => index);
+
+describe("a stored file", () => {
+  it("reads zeros past the end and counts only the bytes before it", () => {
+    const rows = memoryRowStore();
+    committed(rows, pattern(10_000, 1));
+    const file = open(rows);
+    const tail = new Uint8Array(8192).fill(0xee);
+    expect(file.read(tail, 8192)).toBe(10_000 - 8192);
+    expect(tail.subarray(0, 10_000 - 8192)).toEqual(
+      pattern(10_000, 1).subarray(8192),
+    );
+    expect(tail.subarray(10_000 - 8192).every((byte) => byte === 0)).toBe(true);
+    expect(file.read(new Uint8Array(100), 20_000)).toBe(0);
+  });
+
+  it("drops the chunks past a shrink and reads zeros where the file grows again", () => {
+    const rows = memoryRowStore();
+    const file = committed(rows, pattern(3 * CHUNK, 2));
+    file.truncate(CHUNK + 1000);
+    file.write(pattern(10, 3), 2 * CHUNK);
+    file.commit();
+
+    const expected = new Uint8Array(2 * CHUNK + 10);
+    expected.set(pattern(3 * CHUNK, 2).subarray(0, CHUNK + 1000));
+    expected.set(pattern(10, 3), 2 * CHUNK);
+    expect(chunkIndices(rows)).toEqual([0, 1, 2]);
+    expect(contents(open(rows))).toEqual(expected);
+  });
+
+  it("keeps the size of a shrink without rows for the chunks past it", () => {
+    const rows = memoryRowStore();
+    const file = committed(rows, pattern(3 * CHUNK, 4));
+    file.truncate(CHUNK + 1000);
+    file.commit();
+
+    expect(chunkIndices(rows)).toEqual([0, 1]);
+    const reopened = open(rows);
+    expect(reopened.size).toBe(CHUNK + 1000);
+    expect(contents(reopened)).toEqual(
+      pattern(3 * CHUNK, 4).subarray(0, CHUNK + 1000),
+    );
+  });
+
+  it("grows over a gap with no rows for the chunks of the gap", () => {
+    const rows = memoryRowStore();
+    const file = committed(rows, pattern(1000, 5));
+    file.write(pattern(100, 6), 6 * CHUNK + 50);
+    file.commit();
+
+    expect(chunkIndices(rows)).toEqual([0, 6]);
+    const reopened = open(rows);
+    expect(reopened.size).toBe(6 * CHUNK + 150);
+    const expected = new Uint8Array(6 * CHUNK + 150);
+    expected.set(pattern(1000, 5));
+    expected.set(pattern(100, 6), 6 * CHUNK + 50);
+    expect(contents(reopened)).toEqual(expected);
+  });
+
+  it("writes only the chunk that a commit changes in part, with its other bytes kept", () => {
+    const rows = memoryRowStore();
+    committed(rows, pattern(3 * CHUNK, 7));
+    const file = open(rows);
+    const before = rows.rows.written;
+    file.write(pattern(100, 8), CHUNK + 5000);
+    file.commit();
+
+    expect(rows.rows.written - before).toBe(1);
+    const expected = pattern(3 * CHUNK, 7);
+    expected.set(pattern(100, 8), CHUNK + 5000);
+    expect(contents(open(rows))).toEqual(expected);
+  });
+
+  it("keeps the row store unchanged until the commit", () => {
+    const rows = memoryRowStore();
+    committed(rows, pattern(2 * CHUNK, 9));
+    const file = open(rows);
+    file.write(pattern(4096, 10), 4096);
+    file.truncate(CHUNK);
+
+    expect(contents(open(rows))).toEqual(pattern(2 * CHUNK, 9));
+  });
+});
