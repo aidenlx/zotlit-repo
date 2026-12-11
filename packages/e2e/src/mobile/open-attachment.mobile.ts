@@ -107,7 +107,7 @@ const pressInNotice = (text: string, label: string) =>
         document.querySelectorAll<HTMLElement>(".notice"),
       ).find((candidate) => candidate.textContent.includes(text));
       const button = Array.from(
-        notice?.querySelectorAll<HTMLElement>("button") ?? [],
+        notice?.querySelectorAll<HTMLElement>('[role="button"]') ?? [],
       ).find((candidate) => candidate.textContent.trim() === label);
       if (!button) throw new Error(`The notice "${text}" has no ${label}`);
       button.click();
@@ -165,7 +165,7 @@ const openPdfFromCard = (item: string) =>
   inObsidian(
     async (_context, { item }) => {
       const row = document.querySelector<HTMLElement>(
-        `[data-query-papers-row="${item}"]`,
+        `[data-query-papers-row="${item}"] [tabindex]`,
       );
       if (!row) throw new Error(`The Library View shows no row ${item}`);
       row.click();
@@ -173,7 +173,7 @@ const openPdfFromCard = (item: string) =>
         const button = document.querySelector<HTMLElement>(
           '[data-library-card-action="pdf"]',
         );
-        if (button && row.hasAttribute("data-selected")) {
+        if (button && row.getAttribute("aria-current") === "true") {
           button.click();
           return;
         }
@@ -268,7 +268,7 @@ describe("Open an attachment on Android", () => {
           accountOrigin: cloud.accountOrigin,
           apiOrigin: cloud.apiOrigin,
         },
-        marker: { address: zotero.url, key: ZOTERO_KEY },
+        marker: { address: zotero.url, key: ZOTERO_KEY, reset: true },
         sourceKey: FILE_SYNC_SOURCE_KEY,
       },
     );

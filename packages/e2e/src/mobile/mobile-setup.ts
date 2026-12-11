@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
@@ -30,6 +30,11 @@ const root = resolve(import.meta.dirname, "../../../..");
 const pluginDirs: Record<string, string> = {
   zotlit: join(root, "apps/obsidian/dist-dev"),
   "zotlit-reader": join(root, "apps/reader/dist-dev"),
+};
+const PACK_ID = "zotlit-resources";
+const servedDirs: Record<string, string> = {
+  ...pluginDirs,
+  [PACK_ID]: join(root, "apps/resources/dist-dev"),
 };
 const apkCache = join(root, ".scratch/android-e2e");
 const LOCK_MESSAGE = "another Mobile run holds the emulator";
@@ -178,7 +183,7 @@ async function servePlugin() {
       "http://host",
     ).pathname.split("/");
     response.setHeader("Access-Control-Allow-Origin", "*");
-    const dir = Object.hasOwn(pluginDirs, id) ? pluginDirs[id] : undefined;
+    const dir = Object.hasOwn(servedDirs, id) ? servedDirs[id] : undefined;
     if (!dir || !["main.js", "manifest.json", "styles.css"].includes(name)) {
       response.writeHead(404).end();
       return;
@@ -190,6 +195,43 @@ async function servePlugin() {
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return server;
+}
+
+/**
+ * Installs ZotLit Resource Pack turned off, as the Mobile Fixture does: the
+ * online library reads its search component from the pack. ZotLit loads after
+ * the pack is complete. The write of its main.js outlasts one call to the page,
+ * so the page writes in the background and the host waits for the size of the
+ * file.
+ */
+async function installPack(origin: string) {
+  const dir = `.obsidian/plugins/${PACK_ID}`;
+  await inObsidian(({ app }, { dir }) => app.vault.adapter.mkdir(dir), { dir });
+  for (const name of ["manifest.json", "main.js"]) {
+    const path = `${dir}/${name}`;
+    const { size } = await stat(join(servedDirs[PACK_ID]!, name));
+    await inObsidian(
+      ({ app }, { url, path }) => {
+        void fetch(url)
+          .then((answer) => answer.arrayBuffer())
+          .then((bytes) => app.vault.adapter.writeBinary(path, bytes));
+      },
+      { url: `${origin}/${PACK_ID}/${name}`, path },
+    );
+    await waitForDevice(
+      () =>
+        inObsidian(
+          async ({ app }, { path }) =>
+            (await app.vault.adapter.stat(path))?.size ?? 0,
+          { path },
+        ),
+      {
+        ready: (written) => written === size,
+        what: `ZotLit Resource Pack to write ${name} of ${size} bytes`,
+        timeoutMs: 300_000,
+      },
+    );
+  }
 }
 
 export default async function setup() {
@@ -276,15 +318,23 @@ export default async function setup() {
       { vaultName: "ZotLit E2E" },
     );
     await waitForDevice(
-      () => inObsidian(({ app }) => app.vault.getName(), undefined),
+      () =>
+        inObsidian(
+          ({ app }) => ({
+            name: app.vault.getName(),
+            ready: app.workspace.layoutReady,
+          }),
+          undefined,
+        ),
       {
-        ready: (name) => name === "ZotLit E2E",
-        what: "Obsidian to open the new vault",
+        ready: ({ name, ready }) => name === "ZotLit E2E" && ready,
+        what: "Obsidian to open the new vault and finish its start-up",
       },
     );
     const { port } = server.address() as AddressInfo;
     for (const reversed of [8898, 8897, port])
       await adb(["reverse", `tcp:${reversed}`, `tcp:${reversed}`]);
+    await installPack(`http://127.0.0.1:${port}`);
     await inObsidian(
       async ({ app }, { origin, ids }) => {
         for (const id of ids) {
