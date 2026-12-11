@@ -1,5 +1,5 @@
 import type { PdfReader } from "#/core/index.ts";
-import type { PluginManifest, ItemView } from "obsidian";
+import type { App, ItemView, PluginManifest, WorkspaceLeaf } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { RangedDocumentSource } from "@zotlit/reader-api";
@@ -15,6 +15,39 @@ import { addStyle, installStyles, testEngine, within } from "#test/reader.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 
+export interface TabShot {
+  readonly open: boolean;
+  readonly rejected: string | null;
+  readonly title: string | null;
+  readonly status: {
+    readonly phase: string | null;
+    readonly text: string | null;
+  } | null;
+  readonly reader: boolean;
+}
+
+export interface ResolversReport {
+  readonly throws: TabShot;
+  readonly answersNull: TabShot;
+  readonly answersShapeless: TabShot;
+  readonly lateThrowing: {
+    readonly waiting: TabShot;
+    readonly addError: string | null;
+    readonly after: TabShot;
+  };
+  readonly neverAnswers: TabShot;
+  readonly restoredFirst: {
+    readonly waiting: TabShot;
+    readonly after: TabShot;
+    readonly asked: readonly string[];
+  };
+  readonly sameOwner: {
+    readonly asked: readonly string[];
+    readonly afterBoth: TabShot;
+  };
+  readonly unhandled: readonly string[];
+}
+
 export interface RestoreTrialReport {
   readonly saved: Record<string, unknown>;
   readonly before: { readonly pageIndex: number };
@@ -25,6 +58,7 @@ export interface RestoreTrialReport {
     readonly resolved: readonly string[];
     readonly restored: readonly boolean[];
   };
+  readonly resolvers: ResolversReport;
 }
 
 function cloudSource(): RangedDocumentSource {
@@ -33,6 +67,7 @@ function cloudSource(): RangedDocumentSource {
     key: "cloud/navigation.pdf",
     name: "navigation.pdf",
     owner: "cloud",
+    ownerName: "Cloud",
     size: NAVIGATION.length,
     read: async (offset, length) => NAVIGATION.slice(offset, offset + length),
   };
@@ -58,6 +93,154 @@ async function until<A>(
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(`Timed out waiting for ${label}`);
+}
+
+type Registration = ReturnType<typeof registerPdfReader>;
+
+function shotOf(
+  registration: Registration,
+  leaf: WorkspaceLeaf,
+  rejected: string | null,
+): TabShot {
+  const view = (leaf.view ?? null) as ItemView | null;
+  const status = view?.contentEl.querySelector<HTMLElement>(
+    '[data-zpr-part="source-status"]',
+  );
+  return {
+    open: view !== null,
+    rejected,
+    title: view?.getDisplayText() ?? null,
+    status: status
+      ? {
+          phase: status.dataset.phase ?? null,
+          text: status.querySelector("p")?.textContent ?? null,
+        }
+      : null,
+    reader: registration.readerOf(view) !== null,
+  };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function resolverTrial(
+  app: App,
+  plugin: TrialPlugin,
+  registration: Registration,
+): Promise<ResolversReport> {
+  const { api } = registration;
+  const unhandled: string[] = [];
+  const onUnhandled = (event: PromiseRejectionEvent) => {
+    const reason: unknown = event.reason;
+    unhandled.push(reason instanceof Error ? reason.message : String(reason));
+    event.preventDefault();
+  };
+  window.addEventListener("unhandledrejection", onUnhandled);
+  const restore = async (owner: string) => {
+    const leaf = trialLeaf(app, plugin, pane());
+    let rejected: string | null = null;
+    await leaf
+      .setViewState({
+        type: "trial-pdf-source",
+        state: {
+          source: { owner, ownerName: "Trial", key: "k", name: "n.pdf" },
+        },
+      })
+      .catch((error: unknown) => {
+        rejected = error instanceof Error ? error.message : String(error);
+      });
+    await settle();
+    return () => shotOf(registration, leaf, rejected);
+  };
+
+  api.addSourceResolver({
+    owner: "throws",
+    resolve: () => {
+      throw new Error("sync boom");
+    },
+  });
+  const throws = (await restore("throws"))();
+
+  api.addSourceResolver({
+    owner: "null",
+    resolve: async () => null as never,
+  });
+  const answersNull = (await restore("null"))();
+
+  api.addSourceResolver({
+    owner: "shapeless",
+    resolve: async () => ({ key: "k" }) as never,
+  });
+  const answersShapeless = (await restore("shapeless"))();
+
+  const lateShot = await restore("late-throw");
+  const waiting = lateShot();
+  let addError: string | null = null;
+  try {
+    api.addSourceResolver({
+      owner: "late-throw",
+      resolve: () => {
+        throw new Error("late boom");
+      },
+    });
+  } catch (error) {
+    addError = error instanceof Error ? error.message : String(error);
+  }
+  await settle();
+  const lateThrowing = { waiting, addError, after: lateShot() };
+
+  api.addSourceResolver({
+    owner: "never",
+    resolve: () => new Promise(() => {}),
+  });
+  const neverAnswers = (await restore("never"))();
+
+  const firstShot = await restore("late");
+  const restoredWaiting = firstShot();
+  const asked: string[] = [];
+  api.addSourceResolver({
+    owner: "late",
+    resolve: async (key) => {
+      asked.push(key);
+      return { ...cloudSource(), owner: "late" };
+    },
+  });
+  const restoredFirst = {
+    waiting: restoredWaiting,
+    after: await until("the reader of the late resolver", () => {
+      const shot = firstShot();
+      return shot.reader ? shot : null;
+    }),
+    asked,
+  };
+
+  const stackAsked: string[] = [];
+  const stacked = (name: string) => ({
+    owner: "stack",
+    resolve: () => {
+      stackAsked.push(name);
+      return new Promise<never>(() => {});
+    },
+  });
+  const removeFirst = api.addSourceResolver(stacked("first"));
+  const removeSecond = api.addSourceResolver(stacked("second"));
+  await restore("stack");
+  removeSecond();
+  await restore("stack");
+  removeFirst();
+  const afterBoth = (await restore("stack"))();
+
+  await settle();
+  window.removeEventListener("unhandledrejection", onUnhandled);
+  return {
+    throws,
+    answersNull,
+    answersShapeless,
+    lateThrowing,
+    neverAnswers,
+    restoredFirst,
+    sameOwner: { asked: stackAsked, afterBoth },
+    unhandled,
+  };
 }
 
 export async function run(): Promise<RestoreTrialReport> {
@@ -126,9 +309,10 @@ export async function run(): Promise<RestoreTrialReport> {
     pageIndex: second.state.get().pageIndex,
     title: secondLeaf.view.getDisplayText(),
     resolved,
-    restored,
+    restored: [...restored],
   };
+  const resolvers = await resolverTrial(app, plugin, registration);
   plugin.unload();
   secondPane.remove();
-  return { saved, before, after };
+  return { saved, before, after, resolvers };
 }

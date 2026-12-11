@@ -25,8 +25,10 @@ import { fileOf, keptOf, keptValues } from "#/obsidian/kept.ts";
 import { bindReaderKeys } from "#/obsidian/keys.ts";
 import { watchReads } from "#/obsidian/source-reads.ts";
 import {
+  askResolver,
+  namesSource,
   parseSavedSource,
-  refusalText,
+  parseSource,
   savedOf,
   sourceStatus,
 } from "#/obsidian/source-state.ts";
@@ -287,6 +289,8 @@ export function isPdfReaderView(view: unknown): view is PdfReaderView {
 
 type SourceMount = Pick<SourceMountRequest, "restored" | "subpath">;
 
+const RESTORE: SourceMount = { restored: true, subpath: null };
+
 const STATUS =
   "zpr-root zpr:pointer-events-none zpr:absolute zpr:inset-0 zpr:z-20 zpr:flex zpr:items-center zpr:justify-center zpr:p-4";
 const STATUS_CARD =
@@ -319,7 +323,8 @@ export abstract class PdfSourceView extends ItemView {
 
   override getDisplayText(): string {
     const phase = this.#phase;
-    if (!phase) return this.readerLayer().displayName;
+    if (!phase || phase.kind === "unreadable")
+      return this.readerLayer().displayName;
     return phase.kind === "shown" ? phase.source.name : phase.saved.name;
   }
 
@@ -334,7 +339,11 @@ export abstract class PdfSourceView extends ItemView {
     const state = super.getState();
     const phase = this.#phase;
     const saved =
-      phase?.kind === "shown" ? savedOf(phase.source) : (phase?.saved ?? null);
+      phase?.kind === "shown"
+        ? savedOf(phase.source)
+        : phase && "saved" in phase
+          ? phase.saved
+          : null;
     return saved ? { ...state, source: saved } : state;
   }
 
@@ -343,11 +352,15 @@ export abstract class PdfSourceView extends ItemView {
     result: ClosingViewStateResult,
   ): Promise<void> {
     await super.setState(state, result);
-    const source = this.readerLayer().claimSource(this.leaf);
-    if (source) this.#show(source, { restored: false, subpath: null });
-    else if (!this.#phase) {
+    const offered = this.readerLayer().claimSource(this.leaf);
+    if (offered) {
+      const source = parseSource(offered, null);
+      if (source) this.#show(source, { restored: false, subpath: null });
+      else this.#unreadable();
+    } else if (!this.#phase) {
       const saved = parseSavedSource(state);
-      if (saved) this.#restore(saved);
+      if (saved) this.#restore(saved, RESTORE);
+      else if (namesSource(state)) this.#unreadable();
     }
     if (!this.#phase) result.close = true;
   }
@@ -400,18 +413,24 @@ export abstract class PdfSourceView extends ItemView {
     this.#setPhase(mounted && { kind: "shown", source, stall: null });
   }
 
-  #restore(saved: SavedSource): void {
+  #unreadable(): void {
+    this.#cancel();
+    this.#release();
+    this.#setPhase({ kind: "unreadable" });
+  }
+
+  #restore(saved: SavedSource, options: SourceMount): void {
     const layer = this.readerLayer();
     const resolver = layer.resolverOf(saved.owner);
     if (resolver) {
-      this.#resolve(saved, resolver, { restored: true, subpath: null });
+      this.#resolve(saved, resolver, options);
       return;
     }
     this.#cancel();
     this.#setPhase({ kind: "waiting", saved });
     this.#waiting = layer.onResolvers(() => {
       const added = layer.resolverOf(saved.owner);
-      if (added) this.#resolve(saved, added, { restored: true, subpath: null });
+      if (added) this.#resolve(saved, added, options);
     });
   }
 
@@ -424,25 +443,16 @@ export abstract class PdfSourceView extends ItemView {
     const resolving = new AbortController();
     this.#resolving = resolving;
     this.#setPhase({ kind: "resolving", saved });
-    resolver.resolve(saved.key, resolving.signal).then(
-      (source) => {
-        if (this.#resolving !== resolving) return;
-        this.#resolving = null;
-        this.#show(source, options);
-      },
-      (error: unknown) => {
-        if (this.#resolving !== resolving) return;
-        this.#resolving = null;
-        this.#release();
-        this.#setPhase({
-          kind: "refused",
-          saved,
-          message:
-            refusalText(error) ??
-            this.readerLayer().t("pdf_reader_source_refused"),
-        });
-      },
-    );
+    void askResolver(resolver, saved, resolving.signal).then((answer) => {
+      if (this.#resolving !== resolving) return;
+      this.#resolving = null;
+      if (answer.kind === "source") {
+        this.#show(answer.source, options);
+        return;
+      }
+      this.#release();
+      this.#setPhase({ kind: "refused", saved, message: answer.message });
+    });
   }
 
   #stalled(reads: WatchedReads | null, stall: ReadStall | null): void {
@@ -460,19 +470,28 @@ export abstract class PdfSourceView extends ItemView {
       this.#setPhase({ ...phase, stall: "changed" });
       return;
     }
-    this.#resolve(saved, resolver, {
+    this.#resolve(saved, resolver, this.#here());
+  }
+
+  #here(): SourceMount {
+    return {
       restored: true,
       subpath: this.reader?.position()?.subpath ?? null,
-    });
+    };
   }
 
   #retry(): void {
     const phase = this.#phase;
     if (phase?.kind === "refused") {
-      this.#restore(phase.saved);
+      this.#restore(phase.saved, RESTORE);
       return;
     }
     if (phase?.kind !== "shown" || phase.stall === null) return;
+    if (phase.stall === "changed") {
+      const saved = savedOf(phase.source);
+      if (saved) this.#restore(saved, this.#here());
+      return;
+    }
     this.#setPhase({ ...phase, stall: null });
     this.#reads?.retry();
   }
@@ -496,7 +515,10 @@ export abstract class PdfSourceView extends ItemView {
     });
     const card = element.createDiv({ cls: STATUS_CARD });
     card.createEl("p", {
-      text: "key" in status.text ? t(status.text.key) : status.text.message,
+      text:
+        "key" in status.text
+          ? t(status.text.key, status.text.vars)
+          : status.text.message,
     });
     if (status.retry) {
       card

@@ -141,7 +141,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     if (side) sourceSides.set(extension, side);
   }
   const closeListeners = new Set<() => void>();
-  const resolvers = new Map<string, SourceResolver>();
+  const resolvers = new Map<string, SourceResolver[]>();
   const resolverListeners = new Set<() => void>();
   const foundOpen = new WeakSet(options.foundOpen);
   let unloading = false;
@@ -160,7 +160,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       offers.delete(leaf);
       return source;
     },
-    resolverOf: (owner) => resolvers.get(owner) ?? null,
+    resolverOf: (owner) => resolvers.get(owner)?.at(-1) ?? null,
     onResolvers: (listener) => {
       resolverListeners.add(listener);
       return () => {
@@ -244,11 +244,19 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       };
     },
     addSourceResolver: (resolver) => {
-      resolvers.set(resolver.owner, resolver);
+      const stack = resolvers.get(resolver.owner) ?? [];
+      resolvers.set(resolver.owner, [...stack, resolver]);
       for (const listener of resolverListeners) listener();
+      let added = true;
       return () => {
-        if (resolvers.get(resolver.owner) === resolver)
-          resolvers.delete(resolver.owner);
+        if (!added) return;
+        added = false;
+        const current = resolvers.get(resolver.owner) ?? [];
+        const index = current.lastIndexOf(resolver);
+        resolvers.set(
+          resolver.owner,
+          current.filter((_, at) => at !== index),
+        );
       };
     },
     addExtension: (extension) => {

@@ -139,6 +139,13 @@ export interface RestoreReport {
     readonly aborted: boolean;
     readonly afterLateAnswer: Shot;
   };
+  readonly unnamed: Shot;
+  readonly unreadable: { readonly close: boolean; readonly shot: Shot };
+  readonly longNames: {
+    readonly saved: number;
+    readonly resolved: number;
+    readonly state: number;
+  };
 }
 
 export interface ReadsReport {
@@ -147,6 +154,11 @@ export interface ReadsReport {
     readonly after: Shot;
   };
   readonly changedNoResolver: Shot;
+  readonly changedRetry: {
+    readonly asked: readonly string[];
+    readonly oldReads: number;
+    readonly after: Shot;
+  };
   readonly failed: {
     readonly stalled: Shot;
     readonly retried: Shot;
@@ -154,7 +166,12 @@ export interface ReadsReport {
   };
 }
 
-const SAVED = { owner: "cloud", key: "cloud/K1", name: "paper.pdf" };
+const SAVED = {
+  owner: "cloud",
+  ownerName: "Cloud",
+  key: "cloud/K1",
+  name: "paper.pdf",
+};
 
 function ownedSource(
   name: string,
@@ -168,6 +185,7 @@ function ownedSource(
     key: SAVED.key,
     name,
     owner: SAVED.owner,
+    ownerName: SAVED.ownerName,
     size: 1024,
     read: (offset, length) => read(offset, length),
   };
@@ -191,7 +209,8 @@ function restoreHarness() {
     {
       displayName: "PDF",
       icon: "lucide-file-text",
-      t: (key: string) => key,
+      t: (key: string, vars?: Readonly<Record<string, string>>) =>
+        [key, ...Object.values(vars ?? {})].join(":"),
       claimSource: (leaf: WorkspaceLeaf) => {
         const source = offers.get(leaf) ?? null;
         offers.delete(leaf);
@@ -356,7 +375,42 @@ async function restore(): Promise<RestoreReport> {
   await closingView.close();
   answer.resolve(ownedSource("paper.pdf"));
   await settle();
+
+  const unnamedHarness = restoreHarness();
+  const { ownerName: _, ...unnamedSaved } = SAVED;
+  const unnamed = unnamedHarness.shot(
+    (await unnamedHarness.open({ source: unnamedSaved })).view,
+  );
+
+  const broken = restoreHarness();
+  const brokenView = await broken.open({ source: { owner: 1, key: "k" } });
+  const unreadable = {
+    close: brokenView.close,
+    shot: broken.shot(brokenView.view),
+  };
+
+  const long = "x".repeat(100_000);
+  const longHarness = restoreHarness();
+  const longSaved = (
+    await longHarness.open({ source: { ...SAVED, name: long } })
+  ).view;
+  longHarness.addResolver({
+    owner: "cloud",
+    resolve: async () => ownedSource(long),
+  });
+  const longResolved = (await longHarness.open({ source: SAVED })).view;
+  await settle();
+  const longState = longResolved.getState() as {
+    readonly source: { readonly name: string };
+  };
   return {
+    unnamed,
+    unreadable,
+    longNames: {
+      saved: longSaved.getDisplayText().length,
+      resolved: longResolved.getDisplayText().length,
+      state: longState.source.name.length,
+    },
     withResolver,
     lateResolver,
     refusing: { refused, retried, plainError },
@@ -390,16 +444,36 @@ async function reads(): Promise<ReadsReport> {
   const changed = { asked, after: changing.shot(changingView) };
 
   const stranded = restoreHarness();
+  let oldReads = 0;
   const strandedView = (
     await stranded.open(
       {},
-      ownedSource("paper.pdf", () => rejection({ reason: "changed" })),
+      ownedSource("paper.pdf", () => {
+        oldReads++;
+        return rejection({ reason: "changed" });
+      }),
     )
   ).view;
   stranded.shot(strandedView);
   void readFirst(stranded.mounts);
   await settle();
   const changedNoResolver = stranded.shot(strandedView);
+  const readsBefore = oldReads;
+  const retryAsked: string[] = [];
+  stranded.addResolver({
+    owner: "cloud",
+    resolve: async (key) => {
+      retryAsked.push(key);
+      return ownedSource("paper-v2.pdf");
+    },
+  });
+  click(strandedView);
+  await settle();
+  const changedRetry = {
+    asked: retryAsked,
+    oldReads: oldReads - readsBefore,
+    after: stranded.shot(strandedView),
+  };
 
   const failing = restoreHarness();
   let attempts = 0;
@@ -424,6 +498,7 @@ async function reads(): Promise<ReadsReport> {
   return {
     changed,
     changedNoResolver,
+    changedRetry,
     failed: { stalled, retried: failing.shot(failingView), delivered },
   };
 }
