@@ -39,8 +39,7 @@ description: |
 These rules come from Obsidian's guide for settings.
 
 - Put the general rows first, with no heading. Add group headings only when the page has two or
-  more sections. Name a heading by its subject: "Advanced", not "Advanced settings", "General" or
-  the plugin name.
+  more sections.
 - Save each change when the user makes it. Collect an entry of several fields, or a change that
   needs a warning and a confirmation, in a Modal with an explicit confirm button. The tab shows the
   result, for example as a `list` whose `addItem` opens the modal.
