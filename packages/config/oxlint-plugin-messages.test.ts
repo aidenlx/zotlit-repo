@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noComputedMessage } from "./oxlint-plugin-messages.ts";
+import { noComputedMessage, noMessageInCli } from "./oxlint-plugin-messages.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -51,6 +51,43 @@ tester.run("no-computed-message", noComputedMessage, {
     {
       code: 'import * as m from "#paraglide/messages.js";\nm[key]();',
       errors: [{ messageId: "computed" }],
+    },
+  ],
+});
+
+const root = "/repo/packages/notes/src";
+tester.run("no-message-in-cli", noMessageInCli, {
+  valid: [
+    {
+      code: plugin,
+      filename: `${root}/obsidian/note-feature/settings-page.ts`,
+    },
+    {
+      code: 'const line = "Writes the Literature Note of an item.";',
+      filename: `${root}/obsidian/cli/register.ts`,
+    },
+    { code: plugin, filename: `${root}/obsidian/cli/register.test.ts` },
+  ],
+  invalid: [
+    {
+      code: plugin,
+      filename: `${root}/obsidian/cli/register.ts`,
+      errors: [{ messageId: "cli" }],
+    },
+    {
+      code: plugin,
+      filename: `${root}/desktop/excerpt-image/register-cli.ts`,
+      errors: [{ messageId: "cli" }],
+    },
+    {
+      code: `${plugin}plugin.registerCliCommand("zotlit:pandoc", flags, handler);`,
+      filename: `${root}/desktop/pandoc/register.ts`,
+      errors: [{ messageId: "cli" }],
+    },
+    {
+      code: `${plugin}import { cliParams } from "../../../../obsidian-kit/src/cli-params.ts";`,
+      filename: `${root}/obsidian/item-query/decode.ts`,
+      errors: [{ messageId: "cli" }],
     },
   ],
 });

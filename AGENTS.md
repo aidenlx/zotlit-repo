@@ -27,37 +27,13 @@ Run commands from the repository root.
 
 ### Testing
 
-Prove behavior below the UI in the package that owns it. Keep UI views humble: test presentation decisions and view-atom transitions in Node, and prove view wiring and host behavior in `@zotlit/e2e` ([UI testing](policies/ui-testing.md)). Run a test that touches the file system, a child process, Electron or a display on Linux with `pnpm test:linux` before you open the pull request. Give each spec one journey for its user workflow, extending an existing one when it covers that workflow.
+Prove behavior below the UI in the package that owns it. Keep UI views humble: test presentation decisions and view-atom transitions in Node, and prove view wiring and host behavior in `@zotlit/e2e` ([UI testing](policies/ui-testing.md)). `pnpm test:linux` runs on this Mac the Linux tests that CI runs. Use it to reproduce a Linux-only CI failure. Give each spec one journey for its user workflow, extending an existing one when it covers that workflow.
 
 When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
-
-## Truth-first
-
-Correctness before agreement. Treat every user claim as unverified until checked. Reserve "you're right" for verified claims; lead with the correction, not fake agreement. Hold a verified conclusion when pushed back — revise only on new evidence, and say what changed your mind.
-
-## First principles
-
-Start with the user's goal and necessary constraints. Separate these from assumptions in the current design, test assumptions that affect the solution, and derive the simplest approach that meets the requirements. Evaluate existing patterns by the problem they solve.
 
 ## Target users
 
 ZotLit's primary users are non-technical academics: assume research expertise and little programming knowledge. Design around their research tasks, with familiar academic terms, useful defaults, and complete UI workflows for routine work. Explain choices in terms of research outcomes; introduce technical details when they help the user make a decision.
-
-## Affirmative specs
-
-Describe the target state — what exists and what to do. Negation activates the concept it tries to suppress, so state the replacement, not the rejection. If a contrast is needed, the positive target comes first ("Use X" / "Prefer X over Y"); keep "why not X" rationale out of the spec body.
-
-## Report language
-
-Write reports to the user in ASD-STE100 Simplified Technical English.
-
-## Surgical changes
-
-Every changed line traces to the user's request. Leave adjacent code, comments, and formatting as found. Remove only the orphans your own changes created; mention pre-existing dead code, don't delete it.
-
-## Speculative robustness
-
-Spend complexity on failures that happen. Before you add a guard, retry, lock or check for a race or security edge case that is speculative or very unlikely, tell the user the concrete failure, how likely it is and what the guard costs in complexity, and build it once they agree. A guard of this kind that is already in code you touch stays in place: report where it is, its failure, likelihood and cost, and the user decides. Keep the task's scope to what was asked.
 
 ## User-facing content
 
@@ -65,7 +41,7 @@ Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, t
 
 ## Working files
 
-Keep probes, logs, drafts, and intermediate output in the relevant workspace’s ignored `.scratch/` directory. Record accepted specs, progress, and handoffs on the owning [GitHub issue](docs/agents/issue-tracker.md), and private or cross-repository work on the issues of ZotLit Home (`aidenlx/zotlit-home`). Write an ADR that `/domain-modeling` offers once the user accepts it, and any other maintained file under `docs/` only with explicit user permission.
+Keep probes, logs, drafts, and intermediate output in the relevant workspace’s ignored `.scratch/` directory.
 
 ## Worktrees
 
@@ -73,7 +49,7 @@ Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree 
 
 ## Branches and pull requests
 
-`next` is the default branch: a push to it deploys beta.zotlit.com when the docs change, and `release.yml` publishes each app version on it that is not yet released, after the maintainer approves the run in the GitHub environment `release`. `stable` started at the tag `site-22` and holds the site that zotlit.com serves: a push to it deploys zotlit.com when the docs change. After the first promotion of `next` into `stable`, `release.yml` also publishes each app version on `stable` that is not yet released; before it, `stable` holds the `release.yml` of `site-22`, which runs on a push to `main` only. After that promotion, a push to `stable` also runs `forward-port.yml`, which opens an issue that lists the new commits of `stable`; port or answer each one as [Forward-port stable to next](CONTRIBUTING.md#forward-port-stable-to-next) tells. The plan or kickoff names the base of each pull request. One change that you can verify alone is one pull request with one owner. Follow the pstack flow: the owner proves the change in the real app, and a verifier that did not write it reads the diff before the owner's account of it, makes each check that the change relies on fail once, and posts PASS or FAIL with the head SHA. After a FAIL, the owner fixes the change and a fresh verifier checks the new head. Write the "why" in the PR body. Squash-merge; only a promotion of `next` into `stable` uses a merge commit. With base `next`, use Autopilot-full: the owner or the lead merges after a PASS on the current head and green CI, a Release PR included. With base `stable`, use Autopilot-stack: the maintainer approves and merges.
+`next` is the default branch: a push to it deploys beta.zotlit.com when the docs change, and `release.yml` publishes each app version on it that is not yet released, after the maintainer approves the run in the GitHub environment `release`. `stable` started at the tag `site-22` and holds the site that zotlit.com serves: a push to it deploys zotlit.com when the docs change. After the first promotion of `next` into `stable`, `release.yml` also publishes each app version on `stable` that is not yet released; before it, `stable` holds the `release.yml` of `site-22`, which runs on a push to `main` only. After that promotion, a push to `stable` also runs `forward-port.yml`, which opens an issue that lists the new commits of `stable`; port or answer each one as [Forward-port stable to next](CONTRIBUTING.md#forward-port-stable-to-next) tells. The plan or kickoff names the base of each pull request. Squash-merge; only a promotion of `next` into `stable` uses a merge commit. With base `next`, run pstack's Autopilot-full playbook; a Release PR merges the same way. With base `stable`, run Autopilot-stack: the maintainer approves and merges.
 
 A PR that changes an interaction has a section "试用", written by the owner: what is new, where to find it, how to try it, and what to expect. The maintainer tries it after the merge; the merge does not wait.
 

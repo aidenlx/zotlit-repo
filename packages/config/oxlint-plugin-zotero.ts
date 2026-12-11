@@ -44,7 +44,43 @@ export const l10nArgsString: Rule = {
   },
 };
 
+const CATEGORY_ROOT = ["zotlit", "zotero"];
+
+export const loggerCategory: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        'Require a getLogger category that is an array literal under ["zotlit", "zotero"].',
+    },
+    messages: {
+      category:
+        'Name the category as an array literal under the Companion\'s root: getLogger(["zotlit", "zotero", "<module>"]). The sink that setupLogging() in src/lib/logger.ts configures takes the records under that root.',
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const { callee } = node;
+        if (callee.type !== "Identifier" || callee.name !== "getLogger") return;
+        const [category] = node.arguments;
+        const rooted =
+          category?.type === "ArrayExpression" &&
+          CATEGORY_ROOT.every((segment, index) => {
+            const element = category.elements[index];
+            return element?.type === "Literal" && element.value === segment;
+          });
+        if (!rooted) context.report({ node, messageId: "category" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-zotero" },
-  rules: { "l10n-args-string": l10nArgsString },
+  rules: {
+    "l10n-args-string": l10nArgsString,
+    "logger-category": loggerCategory,
+  },
 };

@@ -54,7 +54,7 @@ form before Obsidian's own required-flag check can reject the call. See the
 
 ## Parameter diagnostics
 
-Keep the English diagnostic text stable under the [CLI text policy](../../policies/cli-text.md).
+Keep the English diagnostic text stable under the [CLI text rule](../../../../packages/config/oxlint-plugin-messages.ts).
 The [shared decoder](../../../../packages/obsidian-kit/src/cli-params.ts)
 checks undeclared tokens, including `--` forms and `vault` after the command
 name, before empty values and the first schema issue. Obsidian intercepts
@@ -115,7 +115,7 @@ Citation example. Leave each optional in the host registration because
 Obsidian checks required flags before invoking the handler. Keep the
 angle-bracket choice form for the format flag. Obsidian otherwise
 normalizes a bare format token before the handler can reject it.
-[CLI text policy](../../policies/cli-text.md) · [Workbench registration](../../../../packages/template-workbench/src/desktop/cli/register.ts) · [Workbench envelope](../../../../packages/template-workbench/src/desktop/cli/envelope.ts)
+[CLI text rule](../../../../packages/config/oxlint-plugin-messages.ts) · [Workbench registration](../../../../packages/template-workbench/src/desktop/cli/register.ts) · [Workbench envelope](../../../../packages/template-workbench/src/desktop/cli/envelope.ts)
 
 ### Workbench inspection and check answers
 
