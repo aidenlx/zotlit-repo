@@ -141,7 +141,6 @@ export const StreamMessages = {
       "zotero-stream-server@fdf7e9f0:server.js:247",
       "zotero-stream-server@fdf7e9f0:server.js:319",
       "zotero-stream-server@fdf7e9f0:server.js:323",
-      "zotero-stream-server@fdf7e9f0:zotero_api.js:61",
     ],
   },
   ...events,

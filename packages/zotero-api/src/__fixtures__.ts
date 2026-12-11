@@ -35,6 +35,10 @@ export function memorySocket() {
     receive: (...frames: string[]) => {
       for (const data of frames) emit("message", { type: "message", data });
     },
+    fail: () => {
+      ws.readyState = 3;
+      emit("error", { type: "error" });
+    },
     close: (code: number) => {
       ws.readyState = 3;
       emit("close", { type: "close", code, reason: "" });

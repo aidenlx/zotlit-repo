@@ -100,6 +100,12 @@ describe("connectStream", () => {
               added.apiKey &&
               Redacted.value(added.apiKey),
           ).toBe(KEY);
+          const removed = received[2];
+          expect(
+            removed?.event === "topicRemoved" &&
+              removed.apiKey &&
+              Redacted.value(removed.apiKey),
+          ).toBe(KEY);
         }),
       );
     },
@@ -186,6 +192,24 @@ describe("connectStream", () => {
           );
           expect(received.map((event) => event.event)).toEqual(["connected"]);
           expect(error).toMatchObject({ _tag: "StreamClosed", reason, code });
+        }),
+      );
+    },
+  );
+
+  it.effect(
+    "ends the events with StreamClosed dropped and no code when the transport fails with no close",
+    () => {
+      const server = memorySocket();
+      return server.connect(({ events }) =>
+        Effect.gen(function* () {
+          server.fail();
+          const error = yield* Effect.flip(Stream.runDrain(events));
+          expect(error).toMatchObject({
+            _tag: "StreamClosed",
+            reason: "dropped",
+            code: undefined,
+          });
         }),
       );
     },
