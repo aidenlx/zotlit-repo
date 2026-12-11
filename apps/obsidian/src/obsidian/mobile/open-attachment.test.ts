@@ -476,7 +476,6 @@ interface Stand {
   readonly sources?: readonly FileSyncSource[];
   /** The online library has an API key; by default it has. */
   readonly apiKey?: boolean;
-  /** The secrets of Obsidian's keychain, by name. */
   readonly secrets?: ReadonlyMap<string, string>;
   /** The user's WebDAV server; an empty one by default. */
   readonly webdav?: ReturnType<typeof davStand>;
@@ -484,7 +483,6 @@ interface Stand {
   readonly replicaFile?: { readonly md5: Md5; readonly size: number | null };
 }
 
-/** The WebDAV settings of this device over the device keys and `secrets`. */
 const webDavAccountOf = (secrets: ReadonlyMap<string, string> = new Map()) =>
   layerWebDavAccount.pipe(
     Layer.provide(
@@ -1902,11 +1900,9 @@ it.effect(
 const md5Hex = (bytes: Uint8Array) =>
   Schema.decodeSync(Md5)(createHash("md5").update(bytes).digest("hex"));
 
-/** The secret that holds the WebDAV password in the keychain of the test. */
 const DAV_SECRET = "zotlit-webdav-password";
 const DAV_SECRETS = new Map([[DAV_SECRET, "s3cret pass"]]);
 
-/** The device keys of a user who chose WebDAV and set it up, less `without`. */
 const webDavChosen = (without: readonly string[] = []) =>
   new Map<string, unknown>(
     (
@@ -1919,7 +1915,6 @@ const webDavChosen = (without: readonly string[] = []) =>
     ).filter(([key]) => !without.includes(key)),
   );
 
-/** A WebDAV server that holds the PDF of ABCD2345 as Zotero writes it. */
 const davHolding = (
   options: Parameters<typeof davStand>[0] = {},
   entries: Parameters<typeof zipOf>[0] = [{ bytes: PDF, method: 8 }],

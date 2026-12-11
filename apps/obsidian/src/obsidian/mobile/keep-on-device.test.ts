@@ -1963,7 +1963,6 @@ const DAV_MD5 = Schema.decodeSync(Md5)(
   createHash("md5").update(DAV_PDF).digest("hex"),
 );
 
-/** A WebDAV server that holds DAV_PDF as the file of FIRST. */
 const davWith = (options: DavStandOptions = {}) => {
   const dav = davStand(options);
   dav.files.set(`${FIRST}.zip`, zipOf([{ bytes: DAV_PDF }]));
@@ -1971,7 +1970,6 @@ const davWith = (options: DavStandOptions = {}) => {
   return dav;
 };
 
-/** The user's WebDAV server `dav` as the source of each file, which the library names as DAV_PDF. */
 function davSource(dav: ReturnType<typeof davStand>): FileSyncSource {
   const webdav = makeWebDav(requestUrlHttpClient(dav.send), 64 * 1024);
   const access = {

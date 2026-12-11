@@ -79,7 +79,6 @@ const notRead = (what: string) =>
 const storedName = (path: string | null, key: string) =>
   path?.startsWith("storage:") ? path.slice("storage:".length) : `${key}.pdf`;
 
-/** What the replica knows of the file of an attachment: its md5 and size, its link mode and its name. */
 const replicaFileOf = Effect.fnUntraced(function* (
   reads: LibrarySource["Service"]["reads"],
   { key, groupID }: AttachmentRef,

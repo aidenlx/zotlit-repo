@@ -4,7 +4,6 @@ import { regex } from "@zotlit/config/regex";
 
 const RANGE = regex("^bytes=(\\d+)-(\\d+)$", "u");
 
-/** One request that the stand-in got, as a test reads it. */
 export interface DavRequest {
   readonly method: string;
   readonly path: string;
@@ -16,15 +15,12 @@ export interface DavRequest {
 }
 
 export interface DavStandOptions {
-  /** The folder that Zotero writes to, under the stand's origin. */
   readonly root?: string;
   /** Answers a `Range` with 206; otherwise with 200 and the whole file. */
   readonly ranges?: boolean;
-  /** Says `Accept-Ranges: bytes` on a HEAD. */
   readonly acceptRanges?: boolean;
   readonly user?: string;
   readonly password?: string;
-  /** The challenge of a 401. */
   readonly challenge?: string;
   /** Answers each request with this status and no body. */
   readonly status?: number;
@@ -140,12 +136,10 @@ export function davStand(options: DavStandOptions = {}) {
     files,
     requests,
     send,
-    /** Calls `listen` with each request as it is answered. */
     onRequest: (listen: (request: DavRequest) => void) => listeners.push(listen),
   };
 }
 
-/** The `.prop` that Zotero writes for a file. */
 export const propXml = (md5: string, mtime = 1_765_400_000_000) =>
   new TextEncoder().encode(
     `<properties version="1"><mtime>${mtime}</mtime><hash>${md5}</hash></properties>`,

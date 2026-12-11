@@ -43,7 +43,6 @@ export type WholeDownload = <E>(
   write: (bytes: Uint8Array) => Effect.Effect<void, E>,
 ) => Effect.Effect<void, SourceReadFailed | E>;
 
-/** The most bytes of one piece of a whole download: one message to the store's Worker. */
 export const WHOLE_PIECE_BYTES = 2 * 1024 * 1024;
 
 export interface WholeSource extends FileIdentity {
@@ -100,13 +99,11 @@ export type FileUnavailableReason =
   | { readonly kind: "rate-limited" }
   | { readonly kind: "offline" }
   | { readonly kind: "group-library" }
-  /** The user's WebDAV server refused the user name and password. */
   | { readonly kind: "webdav-refused" }
   /** The user's WebDAV server asks for Digest authentication alone. */
   | { readonly kind: "webdav-digest" }
   /** The server sends no part of a file, and the file is over `limit`. */
   | { readonly kind: "no-range"; readonly size: number; readonly limit: number }
-  /** The file is stored in a form the plugin does not read. */
   | { readonly kind: "unreadable-zip" }
   /** The source holds a newer file than the one the library names. */
   | { readonly kind: "file-changed" };

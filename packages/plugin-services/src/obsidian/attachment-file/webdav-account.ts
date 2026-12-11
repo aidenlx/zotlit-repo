@@ -1,6 +1,6 @@
 import type {
   WebDavAccess,
-  WebDavSetup,
+  WebDavSetting,
 } from "#core/attachment-file/webdav.ts";
 import { Context, Effect, Equal, Layer, Redacted, Schema } from "effect";
 
@@ -10,28 +10,21 @@ import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 
 import { webDavAddressOf } from "#core/attachment-file/webdav.ts";
 
-/**
- * The device keys of the WebDAV source: the address and the user name as the
- * user entered them, and the name of the password's secret in Obsidian's
- * keychain, as the API key of the online library keeps its secret's name.
- * Each device sets them up, as it does the API key.
- */
 export const WEBDAV_KEYS = {
   address: "zotlit-webdav-address",
   user: "zotlit-webdav-user",
   password: "zotlit-webdav-password-secret",
-} as const satisfies Record<WebDavSetup, string>;
+} as const satisfies Record<WebDavSetting, string>;
 
-/** What the WebDAV source sends, or the values that this device lacks. */
 export type WebDavReadiness =
   | { readonly kind: "ready"; readonly access: WebDavAccess }
-  | { readonly kind: "setup"; readonly missing: readonly WebDavSetup[] };
+  | { readonly kind: "setup"; readonly missing: readonly WebDavSetting[] };
 
 export interface WebDavAccountShape {
   /** The value of a setting as the user entered it; for the password, its secret's name. */
-  entered(setting: WebDavSetup): Effect.Effect<string>;
+  entered(setting: WebDavSetting): Effect.Effect<string>;
   enter(
-    setting: WebDavSetup,
+    setting: WebDavSetting,
     value: string,
   ): Effect.Effect<void, DeviceStorageError>;
   /** An address that does not read as a WebDAV address counts as missing. */
@@ -45,7 +38,6 @@ class KeychainUnreadable extends Schema.TaggedError<
 
 const NO_PASSWORD = Redacted.make("");
 
-/** The address, user name and password of the user's WebDAV server on this device. */
 export class WebDavAccount extends Context.Service<
   WebDavAccount,
   WebDavAccountShape
@@ -56,7 +48,7 @@ export const layerWebDavAccount = Layer.effect(
   Effect.gen(function* () {
     const device = yield* DeviceStorage;
     const { secretStorage } = yield* ObsidianApp;
-    const entered = (setting: WebDavSetup) =>
+    const entered = (setting: WebDavSetting) =>
       device.load(WEBDAV_KEYS[setting]).pipe(
         Effect.map((value) => (typeof value === "string" ? value : "")),
         Effect.catch((error) =>
@@ -98,7 +90,7 @@ export const layerWebDavAccount = Layer.effect(
             password: secret,
           },
         } satisfies WebDavReadiness;
-      const missing: WebDavSetup[] = [];
+      const missing: WebDavSetting[] = [];
       if (address.kind !== "root") missing.push("address");
       if (user === "") missing.push("user");
       if (secret === null) missing.push("password");
@@ -107,7 +99,7 @@ export const layerWebDavAccount = Layer.effect(
     return WebDavAccount.of({
       entered,
       enter: Effect.fn("WebDavAccount.enter")(
-        (setting: WebDavSetup, value: string) =>
+        (setting: WebDavSetting, value: string) =>
           device.save(WEBDAV_KEYS[setting], value.trim() === "" ? null : value),
       ),
       readiness,

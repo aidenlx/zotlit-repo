@@ -502,7 +502,6 @@ describe("writeWholeFile", () => {
   /** The end of the file that a ranged read wrote before the download: pdf.js reads the end of a PDF first. */
   const TAIL = 64 * 1024;
 
-  /** The WebDAV source of a ZIP of `entry`, whose file the library names as `named`. */
   const davFile = Effect.fnUntraced(function* (
     entry: ZipEntryInput,
     named: Uint8Array,
@@ -771,7 +770,6 @@ describe("a whole download beside the file of its md5", () => {
   const write = (store: Store, from: Download, by = GROUP) =>
     writeWholeFile({ store, source: from.source, owner: by });
 
-  /** A store whose file of the md5 holds `ranges` from a ranged read of My Library. */
   const storeWith = Effect.fnUntraced(function* (
     folder: MemoryStoreFolder,
     ...ranges: (readonly [number, number])[]
@@ -786,7 +784,6 @@ describe("a whole download beside the file of its md5", () => {
 
   const presenceIn = (store: Store) => storedPresence(store, file, owner);
 
-  /** What the store holds of the file: its bytes, read whole, and whether My Library's attachment finds it. */
   const held = (store: Store) =>
     Effect.all(
       {
@@ -809,7 +806,6 @@ describe("a whole download beside the file of its md5", () => {
 
   const settle = Effect.repeat(Effect.yieldNow, { times: 50 });
 
-  /** Ends `running` after it landed: it fails at its next piece, or is interrupted. */
   const end = (
     how: "fails" | "interrupted",
     from: Download,

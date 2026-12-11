@@ -14,7 +14,6 @@ const ROUND_TRIPS = 10;
 const ROOT = "zotlit-attachment-store-test";
 const FOLDER = [ROOT, "vault", "files"];
 const file = { md5: Schema.decodeSync(Md5)("0".repeat(32)), size: SIZE };
-/** A file that a whole download writes into a part of its own. */
 const downloaded = {
   md5: Schema.decodeSync(Md5)("2".repeat(32)),
   size: 4 * RANGE,
@@ -87,7 +86,6 @@ async function removeFolder() {
   }
 }
 
-/** The names in the store folder that a whole download's part has. */
 async function partNames() {
   let directory = await navigator.storage.getDirectory();
   for (const name of FOLDER)

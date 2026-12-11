@@ -19,7 +19,6 @@ export interface MemoryStoreFolder extends StoreFolder {
   readonly removals: readonly string[];
   /** A copy of the bytes of an entry, open or not; `undefined` when no entry has the name. */
   contents(name: string): Uint8Array | undefined;
-  /** The bytes that the entries hold together. */
   bytes(): number;
   /**
    * The most bytes that the entries held together since the folder was made

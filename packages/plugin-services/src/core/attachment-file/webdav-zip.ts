@@ -1,17 +1,10 @@
 import type { ByteRange } from "#worker/attachment-file/store.ts";
 
-/**
- * How the one entry of an attachment's ZIP is stored. Zotero writes
- * `<KEY>.zip` to a WebDAV server for each attachment; a PDF attachment's ZIP
- * holds the PDF alone.
- */
 export type ZipMethod = "store" | "deflate";
 
-/** The one entry of a ZIP, as its central directory states it. */
 export interface ZipEntry {
   readonly method: ZipMethod;
   readonly compressedSize: number;
-  /** The size of the file: the read writes no byte past it. */
   readonly size: number;
   readonly localHeaderOffset: number;
 }
@@ -29,7 +22,6 @@ export interface ZipPlan {
   readonly span: ByteRange;
 }
 
-/** Why the plugin reads no file from a ZIP. */
 export type ZipRefusal =
   /** No end record of a ZIP on one disk in its last bytes, or no central directory where it points. */
   | { readonly kind: "no-directory" }
@@ -42,7 +34,6 @@ export type ZipRefusal =
   | { readonly kind: "outside" }
   /** A STORE entry whose two sizes differ, or a local header that states another method or other sizes than the directory. */
   | { readonly kind: "disagrees" }
-  /** A file larger than the store takes. */
   | { readonly kind: "too-large"; readonly size: number };
 
 const END_RECORD = 0x06_05_4b_50;
@@ -142,12 +133,7 @@ export function zipPlanOf(
   };
 }
 
-/**
- * The length of the local header at the start of `head`, `null` while
- * `head` is too short to tell, or why it is not the header of the planned
- * entry. A header with a data descriptor holds no sizes; the directory's
- * stand.
- */
+/** A local header with a data descriptor holds no sizes; the directory's stand. */
 function localHeaderLength(
   head: Uint8Array,
   plan: ZipPlan,

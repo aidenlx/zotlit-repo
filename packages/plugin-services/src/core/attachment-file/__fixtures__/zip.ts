@@ -44,7 +44,6 @@ const join = (parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> => {
   return out;
 };
 
-/** A ZIP as Zotero writes it to a WebDAV server, entry by entry. */
 export function zipOf(
   entries: readonly ZipEntryInput[],
   options: ZipOptions = {},

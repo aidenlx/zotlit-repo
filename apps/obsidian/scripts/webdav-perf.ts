@@ -107,7 +107,6 @@ function zipOf(file: Bytes, method: 0 | 8) {
   };
 }
 
-/** The answer of the folder to a request: status, headers and body. */
 function answerOf(
   files: ReadonlyMap<string, Bytes>,
   request: { path: string; method: string; range: string | undefined },
@@ -136,7 +135,6 @@ function answerOf(
   };
 }
 
-/** A WebDAV server of one folder that answers HEAD, GET and Range, as Apache or nginx do. */
 async function serve(
   files: ReadonlyMap<string, Bytes>,
   { host = "127.0.0.1", ranges = true } = {},
@@ -180,7 +178,6 @@ const wholeBodies = Effect.map(HttpClient.HttpClient, (client) =>
   ),
 );
 
-/** The folder from memory, with no network and no socket. */
 const inMemory = (files: ReadonlyMap<string, Bytes>) =>
   HttpClient.make((request, url) =>
     Effect.sync(() => {
@@ -200,7 +197,6 @@ const per100 = (ms: number, bytes: number) =>
   Number(((ms / 1000) * ((100 * MB) / bytes)).toFixed(3));
 const seconds = (ms: number) => Number((ms / 1000).toFixed(3));
 
-/** One open: locate and download the file into `store`, or into nothing. */
 const readOnce = Effect.fnUntraced(function* (options: {
   readonly root: string;
   readonly expected: Md5;
@@ -245,7 +241,6 @@ const readOnce = Effect.fnUntraced(function* (options: {
   return total;
 });
 
-/** Each stage alone on the same bytes, so the total can be read against them. */
 const stagesOf = Effect.fnUntraced(function* (options: {
   readonly root: string;
   readonly files: ReadonlyMap<string, Bytes>;

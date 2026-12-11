@@ -13,14 +13,12 @@ const PDF = new TextEncoder().encode(
 const planOf = (zip: Uint8Array, tail = zip.length, limit = LIMIT) =>
   zipPlanOf(zip.subarray(zip.length - tail), zip.length, limit);
 
-/** The plan of a ZIP that the test makes readable. */
 function planned(zip: Uint8Array): ZipPlan {
   const plan = planOf(zip);
   if (plan.kind !== "plan") throw new Error(`no plan: ${plan.kind}`);
   return plan;
 }
 
-/** The entry's data, read from the span in pieces of `piece` bytes. */
 function dataOf(zip: Uint8Array<ArrayBuffer>, plan: ZipPlan, piece: number) {
   const read = entryReader(plan);
   const parts: number[] = [];

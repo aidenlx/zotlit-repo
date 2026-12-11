@@ -225,21 +225,6 @@ export const storedPresence = (
 /** Large sequential reads: the store keeps them as written. */
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 
-/**
- * Makes `source` whole in the store from its download, each piece reported in
- * `onWritten`. Each piece is a copy, so a message to the store's Worker
- * carries that piece only. Open and Keep both write a whole download here.
- *
- * - A file that the store holds whole downloads nothing.
- * - The download writes into a part of its own (`store.begin`), which no
- *   read of the file sees. The source hands on its last piece only after its
- *   md5 check, so the part becomes the file (`store.commit`) only when it
- *   holds the file that the library names.
- * - A download that ends otherwise discards its part: its own bytes, and
- *   none that a ranged read or another download wrote.
- *
- * Answers the presence of the file after.
- */
 export const writeWholeFile = Effect.fnUntraced(function* (
   options: {
     readonly store: AttachmentStore["Service"];

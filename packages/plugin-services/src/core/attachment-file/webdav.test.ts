@@ -38,7 +38,6 @@ const PDF = Uint8Array.from([
   ...randomBytes(1_000_000),
 ]);
 
-/** A stand that holds `<KEY>.zip` of `entries` and its `.prop`. */
 function standWith(
   entries: readonly ZipEntryInput[],
   options: DavStandOptions & { readonly prop?: Uint8Array | null } = {},
@@ -76,7 +75,6 @@ const attachment = (
   ...overrides,
 });
 
-/** Downloads `source` into memory, recording each piece's length. */
 const downloaded = (source: WholeSource) =>
   Effect.gen(function* () {
     const pieces: number[] = [];
@@ -92,7 +90,6 @@ const downloaded = (source: WholeSource) =>
     return { file, pieces };
   });
 
-/** The source that the stand holds for `of`; the test fails with the reason when it holds none. */
 const located = (stand: ReturnType<typeof standWith>, of: WebDavAttachment) =>
   Effect.flatMap(stand.dav.locate(stand.access, of), (answer) =>
     answer.kind === "file"
@@ -284,7 +281,6 @@ describe("makeWebDav", () => {
     () =>
       Effect.gen(function* () {
         const big = new Uint8Array(WHOLE_FILE_LIMIT + 1);
-        /** Says Accept-Ranges: bytes, then answers each ranged GET with 200 and the whole file. */
         const lying = { acceptRanges: true, ranges: false } as const;
         const over = standWith([{ bytes: big }], lying);
         const overReason = yield* reasonOf(over, attachment(big));

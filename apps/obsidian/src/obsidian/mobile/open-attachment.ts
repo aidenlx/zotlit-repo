@@ -152,11 +152,6 @@ export const ZOTERO_KEYS_URL = "https://www.zotero.org/settings/keys";
 const MIB = 1024 * 1024;
 const GB = 1_000_000_000;
 
-/**
- * The title of a file too large to open: the limit of its case, in MB for
- * a whole download and in GB for the store's own, or that the server gave
- * no size.
- */
 function overSizeTitle({
   size,
   limit,
@@ -357,10 +352,6 @@ const chosen = (
   tellAfter: OpenRefusal | null = null,
 ): Choice => ({ kind: "chosen", name, source, tellAfter });
 
-/**
- * The located source for the Reader with no store between them: a whole file
- * only up to `WHOLE_FILE_LIMIT`, as the Reader holds it in memory.
- */
 const direct = (name: string, located: AttachmentSource): Choice =>
   located.kind === "whole" && located.size > WHOLE_FILE_LIMIT
     ? refuse({
@@ -603,7 +594,6 @@ export const layerMobileTargetOpener = Layer.effect(
       status: readerStatus(state, readerInstalled(app)),
     });
 
-    /** A file that is newer at its source than in the replica: the online library syncs, and Open says so. */
     const changedFile = Effect.as(
       Effect.forkIn(Effect.ignore(library.syncNow), scope),
       refuse({ kind: "file-changed" }),

@@ -37,44 +37,34 @@ export const WEBDAV_RANGE_BYTES = 4 * 1024 * 1024;
  */
 export type WebDavRoot = string & { readonly WebDavRoot: unique symbol };
 
-/** The address that the user entered, read as Zotero reads it, or why it is none. */
 export type WebDavAddress =
   | {
       readonly kind: "root";
       readonly root: WebDavRoot;
-      /** `http:`: the password travels unencrypted. */
       readonly clearText: boolean;
     }
   | { readonly kind: "empty" | "not-absolute" | "credentials" | "malformed" };
 
-/** What the source sends to the user's server: the folder and Basic credentials. */
 export interface WebDavAccess {
   readonly root: WebDavRoot;
   readonly user: Redacted.Redacted<string>;
   readonly password: Redacted.Redacted<string>;
 }
 
-/** A value of the WebDAV source that this device lacks. */
-export type WebDavSetup = "address" | "user" | "password";
+export type WebDavSetting = "address" | "user" | "password";
 
-/** What `<KEY>.prop` says of the file: its md5 when Zotero wrote one, and its mtime. */
 export interface PropFile {
   readonly md5: Md5 | null;
   readonly mtime: number;
 }
 
-/** What the replica knows of an attachment of My Library before any request. */
 export interface WebDavAttachment {
   readonly key: string;
-  /** Zotero's link mode; only an imported file or URL has a synced file. */
   readonly linkMode: number | null;
-  /** The md5 and size of the file that the replica names; `null`: none. */
   readonly file: { readonly md5: Md5; readonly size: number | null } | null;
-  /** The file name, shown as the title of the tab. */
   readonly name: string;
 }
 
-/** Why the WebDAV source has no file to read for one attachment. */
 export type WebDavReason = Extract<
   SourceReason,
   {
@@ -112,11 +102,6 @@ export interface WebDav {
   ): Effect.Effect<WebDavAnswer, SourceReadFailed>;
 }
 
-/**
- * The largest file that the source writes into the store: the smallest space
- * that a user can give the files that are not kept (1 GB). It also bounds the
- * bytes that an entry which states a false size can make the read write.
- */
 export const WEBDAV_FILE_LIMIT = 1_000_000_000;
 
 /**
@@ -132,7 +117,6 @@ const PROP_BYTES = 4096;
 /** Zotero's link modes of a synced file: an imported file or URL. */
 const SYNCED_LINK_MODES: ReadonlySet<number> = new Set([0, 1]);
 
-/** An item key, as Zotero names the files of an attachment. */
 const ITEM_KEY = /^[\dA-Z]{8}$/u;
 
 const MTIME = regex("<mtime>\\s*(\\d{1,13})\\s*</mtime>", "u");
@@ -195,7 +179,6 @@ const failed = (reason: SourceReadFailed["reason"], message: string) =>
 const hexOf = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
-/** The Authorization header of Basic authentication, as UTF-8. */
 const basicOf = ({ user, password }: WebDavAccess) => {
   const bytes = new TextEncoder().encode(
     `${Redacted.value(user)}:${Redacted.value(password)}`,
@@ -216,7 +199,6 @@ const unreached = (
     ? { kind: "offline" }
     : failed("failed", `${what} failed: ${error.reason._tag}`);
 
-/** The reason of a 401 or 403: a challenge that offers Digest and not Basic, else the user name and password. */
 const refusedBy = (
   response: HttpClientResponse.HttpClientResponse,
 ): WebDavReason => {
@@ -228,7 +210,6 @@ const refusedBy = (
     : { kind: "webdav-refused" };
 };
 
-/** A reason of `locate` as the failure of a download that met it. */
 const asReadFailure = (reason: WebDavReason): SourceReadFailed => {
   switch (reason.kind) {
     case "offline":
@@ -266,7 +247,6 @@ function answersRange(
   return end === bytes - 1 && end === Math.min(PROP_BYTES, Number(told[2])) - 1;
 }
 
-/** Splits `range` into ranges of at most `step` bytes, in order. */
 export function stepsOf(range: ByteRange, step: number): readonly ByteRange[] {
   const steps: ByteRange[] = [];
   for (let start = range.start; start < range.end; start += step)
@@ -274,12 +254,6 @@ export function stepsOf(range: ByteRange, step: number): readonly ByteRange[] {
   return steps;
 }
 
-/**
- * The file of the entry as it arrives: counted against its stated size,
- * hashed, and handed to `write` in pieces of `WHOLE_PIECE_BYTES`. The last
- * piece waits until `end` has checked the size and the md5, so a store that
- * holds every piece holds the file that the library names.
- */
 function outputOf<E>(
   size: number,
   expected: Md5,
@@ -334,11 +308,6 @@ function outputOf<E>(
   return { push, end };
 }
 
-/**
- * A DEFLATE stream of the entry: `write` hands it compressed bytes and waits
- * while `onOutput` takes what they inflate to, so the inflated bytes never
- * queue past one step. The scope ends the stream.
- */
 const inflaterOf = Effect.fnUntraced(function* <E>(
   onOutput: (chunk: Uint8Array) => Effect.Effect<void, SourceReadFailed | E>,
 ) {
@@ -366,7 +335,6 @@ const inflaterOf = Effect.fnUntraced(function* <E>(
       ),
     ),
   );
-  /** A step of the writer, which fails with the drain's own failure when the drain ended it. */
   const settle = (step: () => Promise<void>) =>
     Effect.tryPromise({ try: step, catch: broken }).pipe(
       Effect.catch(() =>
@@ -382,26 +350,16 @@ const inflaterOf = Effect.fnUntraced(function* <E>(
   };
 });
 
-/** The ZIP of one attachment: its address, the credentials, and its size from the HEAD. */
 interface ZipFile {
   readonly url: string;
   readonly auth: Redacted.Redacted<string>;
   readonly size: number;
 }
 
-/** What one GET of the ZIP got: its bytes, `whole` when the server sent all of it, or a reason. */
 type Got =
   | { readonly kind: "bytes"; readonly bytes: Bytes; readonly whole: boolean }
   | { readonly kind: "reason"; readonly reason: WebDavReason };
 
-/**
- * The user's WebDAV server as a whole source. Each request goes to an address
- * under the root that the user entered, with Basic credentials and no
- * tracing span that would name the address. The size of the ZIP comes from a
- * HEAD before any GET of it. A server that showed that it answers `Range`
- * (see `answersRange`) is read in ranges of `rangeBytes`; any other server
- * only up to `WHOLE_FILE_LIMIT`, in one GET.
- */
 export function makeWebDav(
   files: HttpClient.HttpClient,
   rangeBytes: number = WEBDAV_RANGE_BYTES,
@@ -431,7 +389,6 @@ export function makeWebDav(
       }),
     );
 
-  /** One GET of the ZIP: `range` of it, or all of it with `null`. */
   const getPart = Effect.fnUntraced(function* (
     zip: ZipFile,
     range: ByteRange | null,
@@ -502,7 +459,6 @@ export function makeWebDav(
     }
   });
 
-  /** A part of the span that a download fetches, as its bytes. */
   const fetchPart = (zip: ZipFile, range: ByteRange) =>
     Effect.flatMap(getPart(zip, range), (got) =>
       got.kind === "reason"
@@ -512,12 +468,6 @@ export function makeWebDav(
           ),
     );
 
-  /**
-   * The download of the planned entry. It fetches the span in ranges of
-   * `rangeBytes` with the next one in flight, takes its end from `held`,
-   * inflates or copies the entry, and hands the file to its writer: it holds
-   * `held`, two ranges and a piece at most.
-   */
   const downloadOf =
     ({
       zip,
@@ -578,7 +528,6 @@ export function makeWebDav(
         }),
       );
 
-  /** The answer to the request for .prop or the HEAD of the ZIP: a response to read, or a reason. */
   const answered = (
     sent: Result.Result<
       HttpClientResponse.HttpClientResponse,

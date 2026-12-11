@@ -1,5 +1,5 @@
 import type { FileSyncSourceId } from "#core/attachment-file/file-sync.ts";
-import type { WebDavSetup } from "#core/attachment-file/webdav.ts";
+import type { WebDavSetting } from "#core/attachment-file/webdav.ts";
 import type {
   SettingsKey,
   SettingTabContext,
@@ -287,21 +287,19 @@ export function fileSyncItems(
   ];
 }
 
-/** The control keys of the WebDAV settings, which the device keys of WebDavAccount hold. */
 export const WEBDAV_CONTROLS = {
   address: "zotlit.webdav-address",
   user: "zotlit.webdav-user",
   password: "zotlit.webdav-password",
-} as const satisfies Record<WebDavSetup, string>;
+} as const satisfies Record<WebDavSetting, string>;
 
 const webDavSettingOf = (key: string) =>
-  (Object.keys(WEBDAV_CONTROLS) as WebDavSetup[]).find(
+  (Object.keys(WEBDAV_CONTROLS) as WebDavSetting[]).find(
     (setting) => WEBDAV_CONTROLS[setting] === key,
   );
 
 const webDavAccount = Effect.serviceOption(WebDavAccount);
 
-/** Reads and writes the WebDAV settings in the device keys of WebDavAccount. */
 export const webDavControl = {
   claims: (key: string) => webDavSettingOf(key) !== undefined,
   read: (key: string) =>
@@ -328,7 +326,6 @@ export const webDavControl = {
     }),
 };
 
-/** What the address row says of an address: why it is none, or that it sends the password unencrypted. */
 export function webDavAddressWarning(entered: string): string | null {
   const address = webDavAddressOf(entered);
   switch (address.kind) {
@@ -345,12 +342,6 @@ export function webDavAddressWarning(entered: string): string | null {
   }
 }
 
-/**
- * The address, user name and password of the WebDAV source, shown while
- * My Library reads from WebDAV. The address row tells as the user types why
- * an address does not work, and that `http:` sends the password
- * unencrypted; the password is a secret of Obsidian's keychain.
- */
 function webDavItems(
   ctx: SettingTabContext,
   shown: () => boolean,

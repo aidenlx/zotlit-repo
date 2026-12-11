@@ -175,7 +175,6 @@ export class AttachmentStore extends Context.Service<
       file: FileIdentity,
       owner: FileOwner,
     ): Effect.Effect<PartId, StoreFailed>;
-    /** Writes `bytes` at `offset` of the file of the part. */
     stage(
       part: PartId,
       offset: number,

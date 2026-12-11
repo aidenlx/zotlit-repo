@@ -90,7 +90,6 @@ interface StoredFile extends FileRecord {
   readonly owners: readonly { attachmentKey: ZoteroKeyType; itemKey: string }[];
 }
 
-/** A whole download that writes into its own part: the bytes it wrote, for whom. */
 interface Part {
   readonly file: FileIdentity;
   readonly owner: { attachmentKey: ZoteroKeyType; itemKey: string };
@@ -137,7 +136,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
       handles.clear();
     }),
   );
-  /** No download outlives a start: the parts in the folder are a crash's. */
   yield* Effect.ignore(
     Effect.flatMap(folder.names, (names) =>
       Effect.forEach(
@@ -212,7 +210,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
         );
   };
 
-  /** Each running download as a file that eviction counts and never removes. */
   const partFiles = (): StoredFile[] =>
     Array.from(parts.values(), ({ file, owner, written }) => ({
       md5: file.md5,
