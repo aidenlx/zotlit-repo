@@ -202,6 +202,20 @@ export function savedOf(source: DocumentSource): SavedSource | null {
   };
 }
 
+export type SourceLog = Pick<ReaderHost, "log">;
+
+export function logSource(
+  host: SourceLog,
+  message: string,
+  fields: Readonly<Record<string, unknown>>,
+): void {
+  logNow(
+    host,
+    "source",
+    Effect.logDebug(message).pipe(Effect.annotateLogs(fields)),
+  );
+}
+
 /** The reason and text of a resolver's rejection when it is a `SourceRefusal`. */
 function refusalOf(error: unknown): {
   readonly reason: string | null;
@@ -224,24 +238,21 @@ function refusalOf(error: unknown): {
 export async function askResolver(
   resolver: SourceResolver,
   saved: SavedSource,
-  { signal, log }: { readonly signal: AbortSignal } & Pick<ReaderHost, "log">,
+  asking: { readonly signal: AbortSignal } & SourceLog,
 ): Promise<ResolverAnswer> {
   const refused = (
     message: string | null,
     fields: { readonly reason: string | null; readonly error: string | null },
   ): ResolverAnswer => {
-    logNow(
-      { log },
-      "source",
-      Effect.logDebug("The resolver gave no source").pipe(
-        Effect.annotateLogs({ owner: saved.owner, ...fields }),
-      ),
-    );
+    logSource(asking, "The resolver gave no source", {
+      owner: saved.owner,
+      ...fields,
+    });
     return { kind: "refused", message };
   };
   try {
     const source = parseSource(
-      await resolver.resolve(saved.key, signal),
+      await resolver.resolve(saved.key, asking.signal),
       saved.owner,
     );
     return source

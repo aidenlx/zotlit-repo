@@ -7,17 +7,16 @@ import type {
   SourceMount,
   SourcePhase,
 } from "#/obsidian/source-state.ts";
-import * as Effect from "effect/Effect";
 import type { Menu, WorkspaceLeaf } from "obsidian";
 import { ItemView, Scope } from "obsidian";
 
 import type { SourceResolver } from "@zotlit/reader-api";
 
-import { logNow } from "#/core/internal/log.ts";
 import { bindReaderKeys } from "#/obsidian/keys.ts";
 import { watchReads } from "#/obsidian/source-reads.ts";
 import {
   askResolver,
+  logSource,
   savedOfPhase,
   sourceStatus,
   sourceStep,
@@ -114,7 +113,7 @@ export abstract class PdfSourceView extends ItemView {
     const step = sourceStep(this.#phase, event, (owner) =>
       layer.resolverOf(owner),
     );
-    this.#record("A source view took a step", {
+    logSource(layer, "A source view took a step", {
       event: event.kind,
       from: this.#phase?.kind ?? null,
       step: step.kind,
@@ -194,7 +193,7 @@ export abstract class PdfSourceView extends ItemView {
       log: this.readerLayer().log,
     }).then((answer) => {
       if (this.#resolving !== resolving) {
-        this.#record("A source view dropped a late answer", {
+        logSource(this.readerLayer(), "A source view dropped a late answer", {
           owner: phase.saved.owner,
         });
         return;
@@ -202,14 +201,6 @@ export abstract class PdfSourceView extends ItemView {
       this.#resolving = null;
       this.#dispatch({ kind: "answered", answer });
     });
-  }
-
-  #record(message: string, fields: Record<string, unknown>): void {
-    logNow(
-      this.readerLayer(),
-      "source",
-      Effect.logDebug(message).pipe(Effect.annotateLogs(fields)),
-    );
   }
 
   #here(): SourceMount {

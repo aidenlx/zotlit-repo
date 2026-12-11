@@ -1,8 +1,7 @@
-import type { RangedDocumentSource, ReaderHost } from "#/core/index.ts";
-import type { ReadStall } from "#/obsidian/source-state.ts";
-import * as Effect from "effect/Effect";
+import type { RangedDocumentSource } from "#/core/index.ts";
+import type { ReadStall, SourceLog } from "#/obsidian/source-state.ts";
 
-import { logNow } from "#/core/internal/log.ts";
+import { logSource } from "#/obsidian/source-state.ts";
 
 export interface ReadEvents {
   stalled(stall: ReadStall | null): void;
@@ -44,17 +43,10 @@ function reasonOf(cause: unknown): string {
 export function watchReads(
   source: RangedDocumentSource,
   events: ReadEvents,
-  host: Pick<ReaderHost, "log">,
+  host: SourceLog,
 ): WatchedReads {
   const stalled = new Set<PendingRead>();
   let retrying = 0;
-
-  const record = (message: string, fields: Record<string, unknown>): void =>
-    logNow(
-      host,
-      "source",
-      Effect.logDebug(message).pipe(Effect.annotateLogs(fields)),
-    );
 
   const attempt = async ({
     offset,
@@ -86,7 +78,7 @@ export function watchReads(
     else if (pending.signal.aborted) pending.reject(outcome.cause);
     else {
       stalled.add(pending);
-      record("A read stalled", {
+      logSource(host, "A read stalled", {
         offset: pending.offset,
         length: pending.length,
         reason: outcome.reason,
@@ -120,7 +112,7 @@ export function watchReads(
     void (async () => {
       let outcome = await attempt(pending);
       if (!outcome.ok && !signal.aborted && !NO_RETRY.has(outcome.reason)) {
-        record("Retrying a failed read", {
+        logSource(host, "Retrying a failed read", {
           offset,
           length,
           reason: outcome.reason,
@@ -144,7 +136,7 @@ export function watchReads(
     retry: () => {
       const reads = [...stalled];
       stalled.clear();
-      record("Retrying stalled reads", { reads: reads.length });
+      logSource(host, "Retrying stalled reads", { reads: reads.length });
       retrying += reads.length;
       for (const pending of reads) {
         void attempt(pending).then((outcome) => {
