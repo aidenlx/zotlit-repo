@@ -25,7 +25,6 @@ function notAFolder(name: string): DOMException {
   return new DOMException(`${name} is a file`, "TypeMismatchError");
 }
 
-/** What `removeEntry` without `recursive` answers for a folder that holds something. */
 const notEmptyError = {
   chromium: "InvalidModificationError",
   webkit: "UnknownError",
