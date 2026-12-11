@@ -192,6 +192,10 @@ export class MockVault implements VaultSource {
     metadataCache.vault = this;
   }
 
+  getConfig(_key: "attachmentFolderPath"): string {
+    return "/";
+  }
+
   getMarkdownFiles(): TFile[] {
     return [...this.metadataCache.files.values()].filter(
       (file) => file.extension === "md",

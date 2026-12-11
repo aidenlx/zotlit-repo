@@ -56,6 +56,7 @@ export interface SyncHarness extends ScenarioApi {
 
 export interface SyncHarnessOptions {
   readonly budgetBytes?: number;
+  readonly objectsPerRequest?: number;
   readonly waveSize?: number;
   readonly access?: WebApiKey["access"];
   readonly openReplica?: () => ReplicaClient;
@@ -197,6 +198,7 @@ export function applyDownloaded(
 export function syncHarness({
   access,
   budgetBytes,
+  objectsPerRequest,
   waveSize,
   openReplica = openNodeReplica,
   onAnswer,
@@ -251,6 +253,7 @@ export function syncHarness({
           return Effect.flatMap(observed, (observedKey) =>
             downloadTo(replica.db, {
               budgetBytes,
+              ...(objectsPerRequest !== undefined && { objectsPerRequest }),
               ...(waveSize !== undefined && { waveSize }),
               ...client,
               ...observedKey,

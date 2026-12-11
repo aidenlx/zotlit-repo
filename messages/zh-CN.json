@@ -1324,6 +1324,8 @@
   "notice_below_floor_copy": "复制详细信息",
   "notice_below_floor_copied": "已复制详细信息。",
   "notice_below_floor_copied_next": "选择“获取帮助”，然后把详细信息粘贴到你的问题中。",
+  "notice_below_floor_copy_failed": "无法复制详细信息。",
+  "notice_below_floor_copy_failed_next": "截图下方的详细信息，选择“获取帮助”，然后把截图附到你的问题中。",
   "notice_below_floor_get_help": "获取帮助",
   "notice_below_floor_open_play": "打开 Google Play",
   "notice_below_floor_open_guide": "打开指南",
