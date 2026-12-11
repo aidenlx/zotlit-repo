@@ -1222,6 +1222,72 @@ function isEffectSync(
   );
 }
 
+const EFFECT_LAYER = "@zotlit/plugin-kernel/effect-layer.ts";
+
+function isEffectLayer(path: string): boolean {
+  return (
+    path === EFFECT_LAYER || path.endsWith("/plugin-kernel/src/effect-layer.ts")
+  );
+}
+
+export const buildRuntimeInTests: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Keep buildRuntime to tests and test support; other code takes its runtime from startRuntime.",
+    },
+    messages: {
+      build:
+        "Take the runtime from startRuntime (@zotlit/plugin-kernel/effect-layer.ts), which resolves after the graph is acquired: a synchronous read from a runtime of buildRuntime throws AsyncFiberError until runtime.context() resolves. buildRuntime is for tests and test support.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const namespaces = new Set<string>();
+    const check = (node: unknown) => {
+      const { source, specifiers } = node as {
+        readonly source?: { readonly value?: unknown } | null;
+        readonly specifiers?: readonly OxcNode[];
+      };
+      if (typeof source?.value !== "string") return;
+      if (!isEffectLayer(resolveSource(source.value, context.filename))) return;
+      for (const specifier of specifiers ?? []) {
+        const named = specifier as {
+          readonly type: string;
+          readonly imported?: { readonly name?: unknown };
+          readonly local?: { readonly name?: unknown };
+        };
+        if (named.type === "ImportNamespaceSpecifier") {
+          if (typeof named.local?.name === "string")
+            namespaces.add(named.local.name);
+          continue;
+        }
+        const name =
+          named.type === "ImportSpecifier"
+            ? named.imported?.name
+            : named.local?.name;
+        if (name === "buildRuntime")
+          context.report({ node: specifier, messageId: "build" });
+      }
+    };
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      MemberExpression(node) {
+        if (
+          node.object.type === "Identifier" &&
+          namespaces.has(node.object.name) &&
+          !node.computed &&
+          node.property.type === "Identifier" &&
+          node.property.name === "buildRuntime"
+        )
+          context.report({ node, messageId: "build" });
+      },
+    };
+  },
+};
+
 export const joinForked: Rule = {
   meta: {
     type: "problem",
@@ -1292,6 +1358,7 @@ export const joinForked: Rule = {
 export default {
   meta: { name: "zotlit-services" },
   rules: {
+    "build-runtime-in-tests": buildRuntimeInTests,
     "cli-command-registration": cliCommandRegistration,
     "clock-time": clockTime,
     "effect-native-resources": effectNativeResources,

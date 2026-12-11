@@ -3,6 +3,7 @@ import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
 import {
+  buildRuntimeInTests,
   cliCommandRegistration,
   clockTime,
   effectNativeResources,
@@ -729,6 +730,34 @@ tester.run("join-forked", joinForked, {
     {
       code: 'import { Effect, Fiber as F } from "effect";\nEffect.suspend(() => F.join(runtime.runFork(effect)))',
       errors: wait,
+    },
+  ],
+});
+
+const buildRuntimeError = [{ messageId: "build" }];
+
+tester.run("build-runtime-in-tests", buildRuntimeInTests, {
+  valid: [
+    'import { startRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";',
+    'import { buildRuntime } from "./other.ts";',
+    'import * as Layers from "@zotlit/plugin-kernel/effect-layer.ts";\nLayers.startRuntime(layer, stack);',
+  ],
+  invalid: [
+    {
+      code: 'import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";',
+      errors: buildRuntimeError,
+    },
+    {
+      code: 'import { buildRuntime as build } from "@zotlit/plugin-kernel/effect-layer.ts";',
+      errors: buildRuntimeError,
+    },
+    {
+      code: 'export { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";',
+      errors: buildRuntimeError,
+    },
+    {
+      code: 'import * as Layers from "@zotlit/plugin-kernel/effect-layer.ts";\nLayers.buildRuntime(layer, stack);',
+      errors: buildRuntimeError,
     },
   ],
 });
