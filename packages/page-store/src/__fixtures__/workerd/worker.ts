@@ -249,7 +249,7 @@ export class PageStoreObject {
     );
     let walRefusal: string | undefined;
     try {
-      database.exec("pragma journal_mode = wal");
+      database.exec("pragma journal_mode = wa");
     } catch (error) {
       walRefusal = String(error);
     }

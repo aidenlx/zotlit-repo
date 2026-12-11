@@ -149,7 +149,7 @@ describe("the engine on the page store in a Durable Object", () => {
     expect(after).toMatchObject({ notes: 3000, integrity: "ok" });
   });
 
-  it("refuses journal_mode = wal with locking_mode = exclusive, and keeps the commits after it over a restart", async () => {
+  it("refuses journal_mode = wa with locking_mode = exclusive, and keeps the commits after it over a restart", async () => {
     const written = await call<WalState>("/wal?object=wal");
     expect(written.walRefusal).toContain(
       "the page store does not hold a WAL file",

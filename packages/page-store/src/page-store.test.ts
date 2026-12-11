@@ -1,4 +1,5 @@
 import type { PageStoreOptions, RowStore } from "#index.ts";
+import { sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
@@ -108,21 +109,30 @@ describe("the page store", () => {
     },
   );
 
-  it.each(["truncate", "delete"])(
-    "refuses journal_mode = wal with locking_mode = exclusive, and keeps journal_mode = %s and its commits",
-    async (journal) => {
+  it.each([
+    ["pragma journal_mode = wal", "main"],
+    ["pragma journal_mode = WAL", "main"],
+    ["pragma journal_mode = 'wal'", "main"],
+    ["pragma journal_mode = w", "main"],
+    ["pragma journal_mode = wa", "main"],
+    ["pragma journal_mode = 'WA'", "main"],
+    ["pragma main.journal_mode(w)", "main"],
+    ["pragma other.journal_mode = wa", "other"],
+  ])(
+    "refuses `%s` with locking_mode = exclusive, and keeps the journal mode and the commits after it",
+    async (pragma, schema) => {
       const rows = memoryRowStore();
       const { engine } = await load(rows);
       using _engine = engine;
       using database = engine.open({ file: "library.sqlite" });
       database.exec(
-        "pragma locking_mode = exclusive; create table notes (id integer primary key, body text not null)",
+        `pragma locking_mode = exclusive; attach '/other.sqlite' as other; pragma other.locking_mode = exclusive; create table ${schema}.notes (id integer primary key, body text not null)`,
       );
-      expect(() => database.exec("pragma journal_mode = wal")).toThrow(
+      expect(() => database.exec(pragma)).toThrow(
         "the page store does not hold a WAL file",
       );
-      expect(database.db.get(`pragma journal_mode = ${journal}`)).toEqual({
-        journal_mode: journal,
+      expect(database.db.get(`pragma ${schema}.journal_mode`)).toEqual({
+        journal_mode: "delete",
       });
       database.exec(`begin; ${fill(1, ROWS)}; commit`);
 
@@ -131,12 +141,49 @@ describe("the page store", () => {
         storage: "custom",
         install: openPageStore(rows).install,
       });
-      expect(noteCount(second, "library.sqlite")).toEqual({
-        notes: ROWS,
-        integrity: "ok",
-      });
+      expect(
+        noteCount(
+          second,
+          schema === "main" ? "library.sqlite" : "other.sqlite",
+        ),
+      ).toEqual({ notes: ROWS, integrity: "ok" });
     },
   );
+
+  it("refuses a commit that writes the WAL file format, and keeps the store as it was", async () => {
+    const rows = memoryRowStore();
+    const { engine } = await load(rows);
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `create table notes (id integer primary key, body text not null); ${fill(1, ROWS)}`,
+    );
+    const page = database.db.get<{ data: Uint8Array }>(
+      "select data from sqlite_dbpage where pgno = 1",
+    )!.data;
+    page.set([2, 2], 18);
+    const written = rows.rows.written;
+    let refusal: unknown;
+    try {
+      database.db.run(
+        sql`update sqlite_dbpage set data = ${page} where pgno = 1`,
+      );
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toHaveProperty("cause.code", "SQLITE_IOERR_WRITE");
+    expect(rows.rows.written).toBe(written);
+
+    using second = await loadSqliteWasm({
+      wasm,
+      storage: "custom",
+      install: openPageStore(rows).install,
+    });
+    expect(noteCount(second, "library.sqlite")).toEqual({
+      notes: ROWS,
+      integrity: "ok",
+    });
+  });
 
   it("writes one row for each chunk that a commit changes", async () => {
     const rows = memoryRowStore();

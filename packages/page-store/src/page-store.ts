@@ -8,6 +8,7 @@ import { StoredFile } from "./stored-file.ts";
 const PAGE_STORE_VFS = "page-store";
 const WAL_REFUSAL =
   "the page store does not hold a WAL file: set journal_mode to truncate, delete, persist or memory";
+const WAL_FORMAT = 2;
 
 const FALLBACK_METHODS = [
   "$xRandomness",
@@ -147,9 +148,15 @@ function installVfs(
   const setsWal = (args: number) => {
     const [, name, value] = wasm.cArgvToJs(3, args) ?? [];
     return (
-      name?.toLowerCase() === "journal_mode" && value?.toLowerCase() === "wal"
+      name?.toLowerCase() === "journal_mode" &&
+      !!value &&
+      "wal".startsWith(value.toLowerCase())
     );
   };
+  const writesWalFormat = (body: FileBody, src: Uint8Array, offset: number) =>
+    body instanceof StoredFile &&
+    offset === 0 &&
+    (src[18] === WAL_FORMAT || src[19] === WAL_FORMAT);
   const failed = (method: string, error: unknown, code: Sqlite3Result) => {
     sqlite3.config.error(`page store: ${method} failed`, error);
     return code;
@@ -214,10 +221,11 @@ function installVfs(
         },
         xWrite(file, buffer, amount, offset) {
           try {
-            handle(file).body.write(
-              wasm.heap8u().subarray(buffer, buffer + amount),
-              Number(offset),
-            );
+            const { body } = handle(file);
+            const src = wasm.heap8u().subarray(buffer, buffer + amount);
+            if (writesWalFormat(body, src, Number(offset)))
+              throw new Error(WAL_REFUSAL);
+            body.write(src, Number(offset));
             return 0;
           } catch (error) {
             return failed("xWrite", error, capi.SQLITE_IOERR_WRITE);
