@@ -15126,6 +15126,7 @@ snapshots:
       effect: 4.2.0
       valibot: 1.5.0(typescript@7.0.2)
       zod: 4.6.7
+    optional: true
 
   dunder-proto@1.0.1:
     dependencies:
