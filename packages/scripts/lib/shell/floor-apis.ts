@@ -10,7 +10,7 @@ import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
 import { MOBILE_FLOOR_APIS } from "./mobile-floor-apis.ts";
 
-import { walkScopes } from "#scope-walk";
+import { isReference, walkScopes } from "#scope-walk";
 
 export const NO_FILLS: Floor = {};
 
@@ -89,11 +89,12 @@ function coreJsApis(module: string): string[] {
 
 export function missingAtFloor(floor: MobileFloor): MissingApis {
   const { version } = require("core-js/package.json") as { version: string };
-  const missing = new Map<string, string[]>();
-  for (const [key, target] of [
-    ["ios", "ios"],
-    ["androidWebView", "android"],
-  ] as const) {
+  const lacking = (
+    [
+      ["ios", "ios"],
+      ["androidWebView", "android"],
+    ] as const
+  ).flatMap(([key, target]) => {
     const data = MOBILE_FLOOR_APIS[key];
     if (data.version !== floor[key])
       throw new Error(
@@ -106,11 +107,16 @@ export function missingAtFloor(floor: MobileFloor): MissingApis {
       version,
     });
     const present = new Set<string>(data.presentDespiteCoreJs);
-    for (const api of [...list.flatMap(coreJsApis), ...data.missing])
-      if (!present.has(api) && !missing.get(api)?.includes(where))
-        missing.set(api, [...(missing.get(api) ?? []), where]);
-  }
-  return missing;
+    return [...new Set([...list.flatMap(coreJsApis), ...data.missing])]
+      .filter((api) => !present.has(api))
+      .map((api) => ({ api, where }));
+  });
+  return new Map(
+    [...Map.groupBy(lacking, ({ api }) => api)].map(([api, uses]) => [
+      api,
+      uses.map(({ where }) => where),
+    ]),
+  );
 }
 
 export const floorKeys = (floor: Floor): ReadonlySet<string> =>
@@ -151,29 +157,6 @@ const propertyName = (node: ESTree.MemberExpression) => {
   return typeof value === "string" ? value : undefined;
 };
 
-function isReference(parent: Node | undefined, key: string): boolean {
-  switch (parent?.type) {
-    case "MemberExpression":
-      return key !== "property" || parent.computed;
-    case "Property":
-    case "MethodDefinition":
-    case "PropertyDefinition":
-    case "AccessorProperty":
-      return key !== "key" || parent.computed;
-    case "LabeledStatement":
-    case "BreakStatement":
-    case "ContinueStatement":
-    case "ImportSpecifier":
-    case "ImportDefaultSpecifier":
-    case "ImportNamespaceSpecifier":
-    case "ExportSpecifier":
-    case "MetaProperty":
-      return false;
-    default:
-      return true;
-  }
-}
-
 const isFeatureTest = (parent: Node | undefined) =>
   parent?.type === "UnaryExpression" && parent.operator === "typeof";
 
@@ -200,13 +183,14 @@ export function missingApiUses(
   comments: Comments,
   missing: MissingApis,
 ): ApiUse[] {
-  const statics = new Set<string>();
-  const methods = new Map<string, string[]>();
-  for (const api of missing.keys()) {
-    const name = METHOD.exec(api)?.groups.name;
-    if (name) methods.set(name, [...(methods.get(name) ?? []), api]);
-    else if (api.includes(".")) statics.add(api);
-  }
+  const methods = Map.groupBy(
+    missing.keys(),
+    (api) => METHOD.exec(api)?.groups.name,
+  );
+  const statics = new Set(
+    methods.get(undefined)?.filter((api) => api.includes(".")),
+  );
+  methods.delete(undefined);
   for (const name of sharedMethodNames(missing)) methods.delete(name);
   const marks = moduleMarks(comments);
   const uses: ApiUse[] = [];
@@ -300,7 +284,10 @@ function staticGraph(
   for (const id of queue) {
     if (graph.has(id)) continue;
     const info = context.getModuleInfo(id);
-    if (!info) context.error(`The floor API gate cannot find the root ${id}`);
+    if (!info)
+      context.error(
+        `The floor API gate cannot find the root ${id}: name in \`roots\` only modules that the build includes`,
+      );
     graph.add(id);
     queue.push(...info.importedIds);
   }

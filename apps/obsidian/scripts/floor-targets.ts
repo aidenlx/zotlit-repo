@@ -1,4 +1,4 @@
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
 import {
   mobileFloorTargets,
@@ -8,6 +8,8 @@ import type { AllowedUse } from "@zotlit/scripts/shell/floor-apis";
 import { missingAtFloor, NO_FILLS } from "@zotlit/scripts/shell/floor-apis";
 
 import packageJson from "../package.json" with { type: "json" };
+
+const packageRoot = resolve(import.meta.dirname, "..");
 
 const mobileFloor = parseMobileFloor(packageJson);
 
@@ -55,8 +57,8 @@ export const ZOTLIT_PRE_FILL_APIS = {
       uses: 1,
     },
   ],
-  roots: ["../src/zt-main.ts", "../src/obsidian/below-floor.ts"].map((path) =>
-    fileURLToPath(new URL(path, import.meta.url)),
+  roots: ["src/zt-main.ts", "src/obsidian/below-floor.ts"].map((path) =>
+    resolve(packageRoot, path),
   ),
 };
 

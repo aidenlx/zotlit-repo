@@ -1,9 +1,10 @@
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
 import {
   mobileFloorTargets,
   parseMobileFloor,
 } from "@zotlit/scripts/obsidian-manifest";
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
 import type { AllowedUse } from "@zotlit/scripts/shell/floor-apis";
@@ -11,6 +12,9 @@ import { missingAtFloor, NO_FILLS } from "@zotlit/scripts/shell/floor-apis";
 
 import { READER_FLOOR } from "#floor.ts";
 import packageJson from "#package-manifest" with { type: "json" };
+
+const packageRoot = resolve(import.meta.dirname, "..");
+const workspaceRoot = await getWorkspaceRoot(packageRoot);
 
 const mobileFloor = parseMobileFloor(packageJson);
 
@@ -65,8 +69,8 @@ export const READER_PRE_FILL_APIS = {
       uses: 1,
     },
   ],
-  roots: ["../src/main.ts", "../src/below-floor.ts"].map((path) =>
-    fileURLToPath(new URL(path, import.meta.url)),
+  roots: ["src/main.ts", "src/below-floor.ts"].map((path) =>
+    join(packageRoot, path),
   ),
 };
 
@@ -77,11 +81,7 @@ export function floorPieceRoot(mode: string): EmbeddedWorkerOptions {
     entry: { fills: READER_FLOOR, from: import.meta.filename },
     runtime: RUNTIMES.webWorker,
     form: "deflated",
-    notices: {
-      fallbacks: fileURLToPath(
-        new URL("../../../licences/manifest.json", import.meta.url),
-      ),
-    },
+    notices: { fallbacks: join(workspaceRoot, "licences/manifest.json") },
     config: {
       mode,
       define: { "process.env.NODE_ENV": JSON.stringify(mode) },
