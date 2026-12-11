@@ -16,7 +16,6 @@ ZotLit validates with Effect Schema, in the Obsidian plugin, the Zotero plugin a
 ## Messages
 
 - Attach the caller-facing message to the check that raises it: a `Schema.makeFilter` that returns the message, or a check annotated with `{ message }`. The entry point answers the first issue: the parameter from the issue path, the message from the issue.
-- CLI wording follows [CLI text](../apps/obsidian/policies/cli-text.md).
 
 ## Obsidian CLI
 

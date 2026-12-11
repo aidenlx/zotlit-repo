@@ -30,7 +30,7 @@ the portable `SKILL.md` and product metadata such as `agents/openai.yaml`.
   (Pre-release Docs on the next push to `main`), which moves the pin.
 - Guide output, diagnostic prose, and command and flag descriptions are
   literal English, the agent-facing machine surface
-  ([CLI text policy](../../apps/obsidian/policies/cli-text.md)).
+  ([CLI text rule](../../packages/config/oxlint-plugin-messages.ts)).
 - A domain install needs the scheme (`npx skills add
   https://zotlit.com`); the skills CLI parses a bare domain as a git
   source.

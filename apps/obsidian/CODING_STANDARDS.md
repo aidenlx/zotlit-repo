@@ -4,7 +4,6 @@ Judgment calls that no check enforces. A review of a diff that touches these pat
 
 ## Policies
 
-- [CLI text](policies/cli-text.md)
 - [Events](policies/events.md)
 - [File operations](policies/file-ops.md)
 - [Hover popovers](policies/hover-popover.md)
