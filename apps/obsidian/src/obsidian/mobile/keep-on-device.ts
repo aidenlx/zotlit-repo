@@ -49,6 +49,7 @@ import {
   stepDownload,
   storedPresence,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { WEBDAV_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
@@ -154,6 +155,14 @@ export function stopNotice(
           limit: Math.round(WHOLE_FILE_LIMIT / (1024 * 1024)),
         }),
       };
+    case "over-file-limit":
+      return {
+        title: m.keep_stop_over_file_limit({
+          limit: Math.round(WEBDAV_FILE_LIMIT / 1_000_000_000),
+        }),
+      };
+    case "size-unknown":
+      return { title: m.keep_stop_size_unknown() };
     case "file-changed":
       return { title: m.keep_stop_file_changed() };
     case "webdav-setup":
@@ -207,6 +216,11 @@ export function keepStopOf(
       return OFFLINE_STOP[source];
     case "no-range":
       return "no-range";
+    case "over-size-limit":
+      if (reason.size === null) return "size-unknown";
+      return reason.limit > WHOLE_FILE_LIMIT
+        ? "over-file-limit"
+        : "over-size-limit";
     default:
       return reason.kind;
   }

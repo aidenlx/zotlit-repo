@@ -64,7 +64,10 @@ import {
   wholeKeptItemsOf,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import type { WebDavRoot } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
-import { makeWebDav } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
+import {
+  makeWebDav,
+  WEBDAV_FILE_LIMIT,
+} from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import {
@@ -94,6 +97,7 @@ import {
   KeepOnDevice,
   keepFileMenu,
   layerKeepOnDevice,
+  keepStopOf,
   stopNotice,
 } from "./keep-on-device.ts";
 import { SOURCE_OWNER } from "./open-attachment.ts";
@@ -887,6 +891,24 @@ it.effect(
       });
     }),
 );
+
+it("tells the limit of the case in the notice of a file too large to keep, and a size that the server did not give", () => {
+  const actions = { signIn: () => {}, open: () => {} };
+  const title = (size: number | null, limit: number) =>
+    stopNotice(
+      keepStopOf("webdav", { kind: "over-size-limit", size, limit }),
+      actions,
+    ).title;
+  expect({
+    whole: title(WHOLE_FILE_LIMIT + 1, WHOLE_FILE_LIMIT),
+    ranged: title(WEBDAV_FILE_LIMIT + 1, WEBDAV_FILE_LIMIT),
+    unknown: title(null, WHOLE_FILE_LIMIT),
+  }).toEqual({
+    whole: m.keep_stop_over_size({ limit: 20 }),
+    ranged: m.keep_stop_over_file_limit({ limit: 1 }),
+    unknown: m.keep_stop_size_unknown(),
+  });
+});
 
 it("titles the notice of each stop with its own message", () => {
   const actions = { signIn: () => {}, open: () => {} };

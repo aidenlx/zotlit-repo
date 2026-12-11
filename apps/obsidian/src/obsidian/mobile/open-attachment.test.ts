@@ -194,6 +194,17 @@ it.each<[OpenRefusal, string[]]>([
     ],
   ],
   [
+    { kind: "over-size-limit", size: 1_500_000_000, limit: 1_000_000_000 },
+    [
+      m.notice_open_mobile_over_file_limit({ limit: 1 }),
+      m.notice_open_mobile_web_action(),
+    ],
+  ],
+  [
+    { kind: "over-size-limit", size: null, limit: 20 * 1024 * 1024 },
+    [m.notice_open_mobile_size_unknown(), m.notice_open_mobile_web_action()],
+  ],
+  [
     { kind: "no-file-access" },
     [
       m.notice_open_mobile_no_file_access(),
@@ -254,6 +265,8 @@ it("names ZotLit Cloud in the notice of a file over the limit only on a build th
   expect(
     [
       m.notice_open_mobile_over_size({ limit: 20 }),
+      m.notice_open_mobile_over_file_limit({ limit: 1 }),
+      m.notice_open_mobile_size_unknown(),
       m.notice_open_mobile_no_api_key(),
       m.notice_open_mobile_not_in_zotero_storage(),
     ].filter((text) => text.includes("ZotLit Cloud")),

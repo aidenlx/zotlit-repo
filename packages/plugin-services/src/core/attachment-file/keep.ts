@@ -96,6 +96,8 @@ export type KeepStop =
   | "unreadable-zip"
   | "several-files"
   | "over-size-limit"
+  | "over-file-limit"
+  | "size-unknown"
   | "file-changed"
   | "store-failed"
   | "failed";

@@ -150,6 +150,22 @@ export interface RefusalActions {
 export const ZOTERO_KEYS_URL = "https://www.zotero.org/settings/keys";
 
 const MIB = 1024 * 1024;
+const GB = 1_000_000_000;
+
+/**
+ * The title of a file too large to open: the limit of its case, in MB for
+ * a whole download and in GB for the store's own, or that the server gave
+ * no size.
+ */
+function overSizeTitle({
+  size,
+  limit,
+}: Extract<OpenRefusal, { readonly kind: "over-size-limit" }>): string {
+  if (size === null) return m.notice_open_mobile_size_unknown();
+  return limit >= GB
+    ? m.notice_open_mobile_over_file_limit({ limit: Math.round(limit / GB) })
+    : m.notice_open_mobile_over_size({ limit: Math.round(limit / MIB) });
+}
 
 const READER_TITLES: Record<
   Exclude<ReaderStatus, "connected">,
@@ -199,9 +215,7 @@ export function refusalNotice(
       };
     case "over-size-limit":
       return {
-        title: m.notice_open_mobile_over_size({
-          limit: Math.round(refusal.limit / MIB),
-        }),
+        title: overSizeTitle(refusal),
         ...(actions.cloud && {
           lines: [m.notice_open_mobile_over_size_cloud()],
         }),
