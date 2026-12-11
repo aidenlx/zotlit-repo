@@ -226,6 +226,10 @@ export class LibraryTree extends Component {
     this.#update(refreshTree);
   }
 
+  showListRead(): void {
+    this.#patch({ listRead: true });
+  }
+
   render(el: HTMLElement): void {
     this.#mount(el, <TreePane tree={this} />);
   }
