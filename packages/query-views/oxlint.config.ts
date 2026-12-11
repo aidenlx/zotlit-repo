@@ -1,6 +1,10 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { jsonWireText, promiseBridge } from "@zotlit/config/oxlint";
+import baseConfig, {
+  jsonWireText,
+  jsPlugin,
+  promiseBridge,
+} from "@zotlit/config/oxlint";
 import {
   effectIndexPath,
   pluginCodeJsPlugins,
@@ -28,8 +32,11 @@ const jobImports = restrictImports(runtimeImports, {
 export default defineConfig({
   extends: [baseConfig],
   settings: pluginCodeSettings,
-  jsPlugins: pluginCodeJsPlugins,
-  rules: pluginCodeRules(runtimeImports),
+  jsPlugins: [...pluginCodeJsPlugins, jsPlugin("oxlint-plugin-item-query.ts")],
+  rules: {
+    ...pluginCodeRules(runtimeImports),
+    "zotlit-item-query/no-dataset-branch": "error",
+  },
   overrides: [
     // the Query View answer encodes each row with JSON.stringify, about twice as fast per row as a Schema encode (200k rows: 65 ms against 125 ms), and the page filter embeds a JSON array of Indexed Keys
     jsonWireText([
@@ -54,6 +61,11 @@ export default defineConfig({
       // A test's fake App stands in for the whole surface.
       files: ["src/obsidian/query-view/obsidian-private/*.test.ts"],
       rules: { "zotlit-private/no-unknown-cast": "off" },
+    },
+    {
+      // A test names the dataset it runs.
+      files: ["src/**/*.test.{ts,tsx}"],
+      rules: { "zotlit-item-query/no-dataset-branch": "off" },
     },
     {
       // The query job installs its own Scheduler.
