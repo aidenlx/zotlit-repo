@@ -16,6 +16,22 @@
           "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
         }
       ]
+    },
+    "test:requests": {
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/plugin-messages#generate:language-packs",
+        "@zotlit/search-tokenizer#libraries"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
+      ],
+      "cache": false,
+      "outputLogs": "full"
     }
   }
 }

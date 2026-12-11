@@ -4,6 +4,10 @@
 
 - `__fixtures__/` — test support for this package and its consumers. `platform-settings.ts`, `view-atoms.ts` and `setting-tab.ts` hold this package's own slices, view services and tab only, so only this package's tests import them.
 
+## Request budget
+
+`src/obsidian/library-source/request-budget.ts` holds the number of Web API requests and stream connections that ZotLit may make, one row for each quantity. `pnpm check:requests` measures each row against the fake API and the fake socket, prints a table, and fails when a value is higher or lower than its budget; the Test step of `pnpm verify` runs the same test. A change that moves a quantity sets its row to the measured value.
+
 ## Settings
 
 The settings are one flat key→value map, built from slices. A slice (`settingsSlice` in `core/settings/slice.ts`) holds the keys one owner keeps, their schemas and their defaults, and lives beside its owner. A key exists only in a program that holds its slice, so a module that reads a key and imports nothing from its slice imports it as a type: `import type {} from "#core/attachment-import/settings.ts";`. A feature adds a key to its own slice; it never adds one here. A default that depends on the host, such as a folder path, is null in the slice and the consumer resolves it, so synced settings hold no machine-specific value. Obsidian unload is synchronous, so the store leaves the Promise of its last write on the shared host object, and the next load awaits it.
