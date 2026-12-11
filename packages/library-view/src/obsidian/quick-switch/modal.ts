@@ -8,12 +8,14 @@ import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/ser
 import type { QuickSwitchDeps } from "./register.ts";
 import type { MissingNote } from "./result-actions.ts";
 import {
+  ACTION_KEYS,
   missingNoteOf,
-  RESULT_KEYS,
+  PANE_KEY,
   resultActionOf,
   resultEffect,
-  runInView,
 } from "./result-actions.ts";
+
+import { runItemAction } from "#obsidian/library/item-actions.ts";
 
 const GLYPHS: Record<Modifier, () => string> = {
   Mod: () => (Platform.isMacOS ? "⌘" : "Ctrl"),
@@ -23,11 +25,23 @@ const GLYPHS: Record<Modifier, () => string> = {
   Meta: () => (Platform.isMacOS ? "⌘" : "Win"),
 };
 
+const enterCommand = (modifiers: readonly Modifier[]) =>
+  `${modifiers.map((modifier) => GLYPHS[modifier]()).join("")}↵`;
+
 function resultInstructions(missing: MissingNote): Instruction[] {
-  return RESULT_KEYS.flatMap(({ modifiers, purpose }) => {
-    if (purpose === null) return [];
-    const glyphs = modifiers.map((modifier) => GLYPHS[modifier]()).join("");
-    return [{ command: `${glyphs}↵`, purpose: purpose(missing) }];
+  return ACTION_KEYS.flatMap(({ modifiers, purpose }) => {
+    const action = {
+      command: enterCommand(modifiers),
+      purpose: purpose(missing),
+    };
+    if (modifiers.length > 0) return [action];
+    return [
+      action,
+      {
+        command: enterCommand([PANE_KEY.modifier]),
+        purpose: PANE_KEY.purpose(),
+      },
+    ];
   });
 }
 
@@ -43,21 +57,23 @@ export class QuickSwitchModal extends ItemSearchModal {
       ...resultInstructions(missingNoteOf(deps.navigation)),
       { command: "esc", purpose: m.instruction_dismiss() },
     ]);
-    for (const { modifiers } of RESULT_KEYS) {
-      if (modifiers.length === 0) continue;
-      this.scope.register([...modifiers], "Enter", (evt) => {
-        this.selectActiveSuggestion(evt);
-        return false;
-      });
+    for (const { modifiers, opensInPane } of ACTION_KEYS) {
+      const chords = opensInPane
+        ? [modifiers, [PANE_KEY.modifier, ...modifiers]]
+        : [modifiers];
+      for (const chord of chords.filter((keys) => keys.length > 0))
+        this.scope.register([...chord], "Enter", (evt) => {
+          this.selectActiveSuggestion(evt);
+          return false;
+        });
     }
   }
 
   override onChooseSuggestion(
     hit: SearchHit,
     evt: MouseEvent | KeyboardEvent,
-    // oxlint-disable-next-line typescript/no-misused-promises -- tests await the returned promise, so the method stays async
-  ): Promise<void> {
-    return runInView(
+  ): void {
+    runItemAction(
       this.#deps.registry,
       resultEffect(this.#deps, {
         indexedKey: hit.item.indexedKey,

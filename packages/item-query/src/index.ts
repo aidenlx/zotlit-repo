@@ -81,7 +81,9 @@ export {
 export type { StaticType } from "./filter-plan.ts";
 export {
   CREATOR_LINE_SIZE,
+  creatorLineOf,
   projectedSortKey,
+  type CreatorLine,
   type LastActivitySource,
   type SortKey,
 } from "./fields.ts";

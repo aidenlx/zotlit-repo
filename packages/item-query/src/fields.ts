@@ -363,6 +363,30 @@ const creatorLineField: FieldDefinition = {
   },
 };
 
+export interface CreatorLine {
+  readonly shortNames: readonly string[];
+  readonly fullNames: readonly string[];
+  readonly etAl: boolean;
+}
+
+const lineNames = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.flatMap((name) =>
+        typeof name === "string" && name.trim() !== "" ? [name.trim()] : [],
+      )
+    : [];
+
+export function creatorLineOf(value: unknown): CreatorLine | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return null;
+  const line: Record<string, unknown> = { ...value };
+  return {
+    shortNames: lineNames(line.shortNames),
+    fullNames: lineNames(line.fullNames),
+    etAl: typeof line.count === "number" && line.count > CREATOR_LINE_SIZE,
+  };
+}
+
 const firstAuthorField: FieldDefinition = {
   shape: CREATOR_SHAPE,
   needs: CREATOR_NEEDS,

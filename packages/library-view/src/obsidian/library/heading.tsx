@@ -196,7 +196,7 @@ function onActivate(act: () => void) {
 }
 
 const CHIP = cn(
-  "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:in-[.is-mobile]:min-h-(--touch-size-xs) zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-focus",
+  "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:group-data-mobile/root:min-h-(--touch-size-xs) zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-focus",
 );
 
 function FilterChip({

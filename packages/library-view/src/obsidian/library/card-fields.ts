@@ -1,4 +1,5 @@
 import { resolveVenue } from "@zotlit/db";
+import { creatorLineOf } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { holdsPdf } from "@zotlit/query-views/obsidian/query-view/papers-layout.tsx";
@@ -194,7 +195,7 @@ const SHOWN_ELSEWHERE = [
 
 export interface CreatorNames {
   readonly names: readonly string[];
-  readonly count: number;
+  readonly etAl: boolean;
 }
 
 export function allCreatorNames(values: Values): CreatorNames {
@@ -204,24 +205,22 @@ export function allCreatorNames(values: Values): CreatorNames {
     .filter((creator) => creator.role === role)
     .map(creatorName)
     .filter((name) => name !== "");
-  return { names, count: names.length };
+  return {
+    names: names.slice(0, CREATOR_CAP),
+    etAl: names.length > CREATOR_CAP,
+  };
 }
 
 export function lineCreatorNames(values: Values): CreatorNames {
-  const line = record(values.creatorLine);
-  const names = list(line?.fullNames)
-    .map(text)
-    .filter((name) => name !== "");
-  const count = line?.count;
-  return { names, count: typeof count === "number" ? count : names.length };
+  const line = creatorLineOf(values.creatorLine);
+  return { names: line?.fullNames ?? [], etAl: line?.etAl ?? false };
 }
 
 export function cardHeader(
   values: Values,
-  { names, count }: CreatorNames,
+  { names, etAl }: CreatorNames,
 ): CardHeader {
-  const shown = names.slice(0, CREATOR_CAP);
-  const shownNames = shown.join(", ");
+  const shownNames = names.join(", ");
   const venue = venueOf(values);
   const source = [venue?.text ?? "", volumeText(values), text(values.pages)]
     .filter((part) => part !== "")
@@ -233,10 +232,9 @@ export function cardHeader(
     title: text(values.title),
     itemType,
     type: itemTypeLabel(itemType),
-    creators:
-      count > shown.length
-        ? m.query_view_papers_more_creators({ names: shownNames })
-        : shownNames,
+    creators: etAl
+      ? m.query_view_papers_more_creators({ names: shownNames })
+      : shownNames,
     venue: [source, yearOf(values)].filter((part) => part !== "").join(" · "),
     doi:
       doi === ""
