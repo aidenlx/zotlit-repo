@@ -15,6 +15,7 @@ import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts"
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { siteCheckout } from "@zotlit/scripts/site-checkout";
 
 import type { DocsWalk } from "./docs-walk.ts";
 import {
@@ -37,7 +38,7 @@ const m = await import("@zotlit/plugin-messages/messages.ts");
 const SLUG = "landing";
 const WINDOW = { width: 1024, height: 640 };
 const POSTER = { width: 1600, height: 1000 };
-const IMAGES = join(root, "apps", "docs", "public", "img", "landing");
+const IMAGES = join(siteCheckout(root), "public", "img", "landing");
 const CAPTURES = join(root, ".scratch", "docs-walks", SLUG);
 
 const SANDVE = {

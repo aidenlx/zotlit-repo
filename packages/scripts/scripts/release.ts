@@ -8,7 +8,6 @@ import type {
   ReleaseBase,
 } from "#release/prepare";
 import * as p from "@clack/prompts";
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { prerelease } from "semver";
@@ -39,6 +38,7 @@ import {
   releasePrBody,
 } from "#release/prepare";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
+import { siteCheckout } from "#site-checkout";
 
 const flags = parseReleaseArgs(process.argv.slice(2));
 if (flags.help) {
@@ -281,19 +281,29 @@ async function releaseBody(): Promise<string> {
 async function changelogEntry(): Promise<ChangelogEntry> {
   const zotlit = bumps.find((b) => b.app.name === "obsidian");
   if (zotlit === undefined) return { kind: "no-zotlit" };
-  const path = join(
-    workspaceRoot,
-    "apps/docs/content/changelog",
-    `${zotlit.next}.mdx`,
-  );
-  if (!existsSync(path)) return { kind: "missing", version: zotlit.next };
-  const messages = JSON.parse(
-    await readFile(join(workspaceRoot, "messages/en.json"), "utf-8"),
-  ) as Messages;
+  const site = $({
+    cwd: siteCheckout(workspaceRoot, releaseBranch),
+    quiet: true,
+  });
+  await site`git fetch -q origin ${releaseBranch}`;
+  const show = async (path: string) => {
+    const shown = await site({
+      nothrow: true,
+    })`git show ${`FETCH_HEAD:${path}`}`;
+    return shown.exitCode === 0 ? shown.stdout : undefined;
+  };
+  const page = await show(`content/changelog/${zotlit.next}.mdx`);
+  if (page === undefined) return { kind: "missing", version: zotlit.next };
+  const messages = {
+    ...(JSON.parse(
+      await readFile(join(workspaceRoot, "messages/en.json"), "utf-8"),
+    ) as Messages),
+    ...(JSON.parse((await show("messages/en.json")) ?? "{}") as Messages),
+  };
   return {
     kind: "entry",
     version: zotlit.next,
-    text: changelogText(await readFile(path, "utf-8"), messages),
+    text: changelogText(page, messages),
   };
 }
 

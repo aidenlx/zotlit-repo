@@ -8,7 +8,7 @@ description: |
 
 # Fumadocs page tree
 
-Page URLs and the sidebar both derive from the content directory layout plus per-folder `meta.json`. This file holds the traps. Read the rest in the `fumadocs-core` package that the docs site installs: `dist/source/plugins/slugs.js` (slugs) and the `src/source/page-tree/builder.ts` region of its `dist/dynamic-*.js` (the `pages` entries: groups, separators, links, `...`, `z...a`, `...dir`, `!item`). The fields that `meta.json` takes here are `metaSchema` in `apps/docs/content.config.ts`. Sidebar expansion (`defaultOpenLevel`, `defaultOpen`, `collapsible`) is `SidebarFolder` in `fumadocs-ui/dist/components/sidebar/base.js`; `fumadocs-ui` resolves to `@fumadocs/base-ui` (the docs site's `package.json`). The conventions page is `https://fumadocs.dev/docs/headless/page-conventions`.
+Page URLs and the sidebar both derive from the content directory layout plus per-folder `meta.json`. This file holds the traps. Read the rest in the `fumadocs-core` package that the docs site installs: `dist/source/plugins/slugs.js` (slugs) and the `src/source/page-tree/builder.ts` region of its `dist/dynamic-*.js` (the `pages` entries: groups, separators, links, `...`, `z...a`, `...dir`, `!item`). The fields that `meta.json` takes here are `metaSchema` in `zotlit-site/content.config.ts`. Sidebar expansion (`defaultOpenLevel`, `defaultOpen`, `collapsible`) is `SidebarFolder` in `fumadocs-ui/dist/components/sidebar/base.js`; `fumadocs-ui` resolves to `@fumadocs/base-ui` (the docs site's `package.json`). The conventions page is `https://fumadocs.dev/docs/headless/page-conventions`.
 
 ## Slugs
 

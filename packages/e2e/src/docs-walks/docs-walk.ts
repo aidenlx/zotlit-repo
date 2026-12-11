@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 import { expect } from "vitest";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { siteCheckout } from "@zotlit/scripts/site-checkout";
 
 import { prepareRunWindow } from "#background-throttling.ts";
 import { captureObsidianLayer } from "#docs-walks/capture.ts";
@@ -256,14 +257,7 @@ export async function openDocsWalk(
       vaultCase: options.vaultCase ?? "demo",
       window: { width, height },
     }));
-  const images = join(
-    root,
-    "apps",
-    "docs",
-    "public",
-    "img",
-    options.collection,
-  );
+  const images = join(siteCheckout(root), "public", "img", options.collection);
 
   const taken = new Map<string, string>();
   const shoot = async (layer: string, notice?: string) => {

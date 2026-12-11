@@ -13,12 +13,24 @@ const SCRIPT = join(import.meta.dirname, "../../scripts/promote.ts");
 
 async function promote(
   cwd: string,
+  site: string,
   ...args: string[]
 ): Promise<{ code: number; out: string }> {
   try {
     const { stdout, stderr } = await run(
       "node",
-      [SCRIPT, "--cwd", cwd, "--repo", "example/none", ...args],
+      [
+        SCRIPT,
+        "--cwd",
+        cwd,
+        "--repo",
+        "example/none",
+        "--site-cwd",
+        site,
+        "--site-repo",
+        "example/site",
+        ...args,
+      ],
       { cwd },
     );
     return { code: 0, out: stdout + stderr };
@@ -30,7 +42,9 @@ async function promote(
 
 describe("pnpm promote", () => {
   let repos: GitRepos;
+  let siteRepos: GitRepos;
   let work: string;
+  let site: string;
 
   beforeEach(async () => {
     repos = await makeGitRepos();
@@ -42,10 +56,15 @@ describe("pnpm promote", () => {
       message: "feat: next work",
     });
     await git(work, "push", "-q", "origin", "next", "stable");
+    siteRepos = await makeGitRepos();
+    site = await siteRepos.clone("site");
+    await git(site, "switch", "-q", "-c", "next", "origin/main");
+    await git(site, "push", "-q", "origin", "next", "next:stable");
   });
 
   afterEach(async () => {
     await repos.dispose();
+    await siteRepos.dispose();
   });
 
   it("stops with exit 1, names --since, and pushes nothing when a stable commit is missing", async () => {
@@ -56,7 +75,7 @@ describe("pnpm promote", () => {
     });
     await git(work, "push", "-q", "origin", "stable");
 
-    const { code, out } = await promote(work);
+    const { code, out } = await promote(work, site);
 
     expect(code).toBe(1);
     expect(out).toContain("MISSING");
@@ -68,7 +87,7 @@ describe("pnpm promote", () => {
   });
 
   it("builds a commit with the tree of next and the parents next and stable", async () => {
-    const { code, out } = await promote(work, "--dry-run");
+    const { code, out } = await promote(work, site, "--dry-run");
 
     const next = await git(work, "rev-parse", "origin/next");
     const stable = await git(work, "rev-parse", "origin/stable");
@@ -94,7 +113,7 @@ describe("pnpm promote", () => {
     await git(work, "merge", "-q", "--ff-only", "next");
     await git(work, "push", "-q", "origin", "stable");
 
-    const { code, out } = await promote(work);
+    const { code, out } = await promote(work, site);
 
     expect(code).toBe(0);
     expect(out).toContain("already holds next");
@@ -109,11 +128,11 @@ describe("pnpm promote", () => {
     });
     await git(work, "push", "-q", "origin", "stable");
 
-    const { code, out } = await promote(work);
+    const { code, out } = await promote(work, site);
 
     expect(code).toBe(1);
     expect(out).toContain("fix: only on stable");
-    expect(out).not.toContain("already holds");
+    expect(out).not.toContain("example/none: stable already holds");
   });
 
   it("stops at a released version entry that only stable lists, and keeps the tree of next", async () => {
@@ -131,7 +150,7 @@ describe("pnpm promote", () => {
     await git(work, "push", "-q", "origin", "stable");
     await git(work, "switch", "-q", "next");
 
-    const stopped = await promote(work, "--dry-run");
+    const stopped = await promote(work, site, "--dry-run");
 
     expect(stopped.code).toBe(1);
     expect(stopped.out).toContain(
@@ -149,7 +168,7 @@ describe("pnpm promote", () => {
     });
     await git(work, "push", "-q", "origin", "next");
 
-    const { code, out } = await promote(work, "--dry-run");
+    const { code, out } = await promote(work, site, "--dry-run");
 
     const promotion =
       regex("Promotion commit ([0-9a-f]{40})").exec(out)?.[1] ?? "";
@@ -158,4 +177,45 @@ describe("pnpm promote", () => {
       await git(work, "rev-parse", "origin/next^{tree}"),
     );
   }, 30_000);
+
+  it("opens a promotion in the site too, from the same run", async () => {
+    await siteRepos.commit(site, "page.mdx", {
+      text: "page\n",
+      message: "docs: a new page",
+    });
+    await git(site, "push", "-q", "origin", "next");
+
+    const { code, out } = await promote(work, site, "--dry-run");
+
+    const siteNext = await git(site, "rev-parse", "origin/next");
+    const promotion =
+      regex("Promotion commit ([0-9a-f]{40}) of example/site").exec(out)?.[1] ??
+      "";
+    expect(code).toBe(0);
+    expect(out).toContain('opens the pull request "chore: promote next@');
+    expect(out).toContain("to stable in example/none");
+    expect(out).toContain("to stable in example/site");
+    expect(await git(site, "log", "-1", "--format=%P", promotion)).toBe(
+      `${siteNext} ${await git(site, "rev-parse", "origin/stable")}`,
+    );
+  });
+
+  it("pushes to neither repository when the site stable has a commit that next lacks", async () => {
+    await git(site, "switch", "-q", "-c", "stable-work", "origin/stable");
+    await siteRepos.commit(site, "fix.mdx", {
+      text: "fix\n",
+      message: "fix(docs): only on site stable",
+    });
+    await git(site, "push", "-q", "origin", "HEAD:stable");
+
+    const { code, out } = await promote(work, site);
+
+    expect(code).toBe(1);
+    expect(out).toContain("fix(docs): only on site stable");
+    expect(out).toContain("of example/site are not found on next");
+    expect(out).toContain("Nothing was pushed.");
+    expect(await git(work, "ls-remote", "origin", "refs/heads/promote/*")).toBe(
+      "",
+    );
+  });
 });
