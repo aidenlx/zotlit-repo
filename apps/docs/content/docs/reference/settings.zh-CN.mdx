@@ -816,7 +816,7 @@ JavaScript (Eta) 模板受单设备开关保护。开启时会显示确认弹窗
 <UiLabel name={m.settings_log_level_off()} />
 、trace、debug、info、warning、error、fatal。
 
-当 <UiLabel name={m.settings_log_to_file_name()} /> 开启时，日志会追加到插件文件夹内的 `zotlit.log.jsonl` 中。此时会出现两行额外的操作：
+当 <UiLabel name={m.settings_log_to_file_name()} /> 开启时，日志会追加到插件文件夹内的 `zotlit.log.jsonl` 中。重启或更改日志级别后，该文件会保留已有记录。文件超过 2 MB 时，ZotLit 会删除最旧的记录，保留最新的 1 MB。此时会出现两行额外的操作：
 
 - <UiLabel name={m.settings_log_open_file_name()} />
   ：在系统编辑器中打开 JSONL 日志。

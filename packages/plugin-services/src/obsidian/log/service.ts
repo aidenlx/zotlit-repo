@@ -1,7 +1,6 @@
 import type { Settings } from "#obsidian/settings/service.ts";
 import type { Logger } from "effect";
 import { Context, Effect, Exit, Layer, Scope, Stream } from "effect";
-import type { DataAdapter } from "obsidian";
 
 import {
   releaseLogOutputs,
@@ -15,7 +14,7 @@ import type {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { consoleLogSink } from "@zotlit/plugin-kernel/log-console.ts";
 
-import type { LogFileError } from "./vault-sink.ts";
+import type { LogFileAdapter, LogFileError } from "./vault-sink.ts";
 import { openVaultFileSink } from "./vault-sink.ts";
 
 import { PluginSettings } from "#obsidian/settings/service.ts";
@@ -40,7 +39,7 @@ export class LogOutput extends Context.Service<
 
 export function layerLogOutput(
   directory: string | undefined,
-  adapter: Pick<DataAdapter, "write" | "append">,
+  adapter: LogFileAdapter,
 ): Layer.Layer<LogOutput> {
   const path = `${directory}/${LOG_FILENAME}`;
   return Layer.succeed(

@@ -829,7 +829,7 @@ Turning off <UiLabel name={m.settings_local_server_enabled_name()} /> stops Live
 <UiLabel name={m.settings_log_level_off()} />, trace, debug, info, warning,
 error, fatal.
 
-When <UiLabel name={m.settings_log_to_file_name()} /> is on, logs append to `zotlit.log.jsonl` inside the plugin folder. Two additional action rows appear:
+When <UiLabel name={m.settings_log_to_file_name()} /> is on, logs append to `zotlit.log.jsonl` inside the plugin folder. The file keeps its records across restarts and log level changes. When it grows past 2 MB, ZotLit removes the oldest records and keeps the newest 1 MB. Two additional action rows appear:
 
 - <UiLabel name={m.settings_log_open_file_name()} />: opens the JSONL log in the
   system editor.

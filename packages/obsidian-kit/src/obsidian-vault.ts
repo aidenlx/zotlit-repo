@@ -26,8 +26,13 @@ import { obsidianEventSource } from "#obsidian-event-source.ts";
 
 export function vaultTextWriter({
   vault,
-}: Pick<App, "vault">): Pick<DataAdapter, "write" | "append"> {
+}: Pick<App, "vault">): Pick<
+  DataAdapter,
+  "stat" | "read" | "write" | "append"
+> {
   return {
+    stat: (path) => vault.adapter.stat(path),
+    read: (path) => vault.adapter.read(path),
     write: (path, text, options) => vault.adapter.write(path, text, options),
     append: (path, text, options) => vault.adapter.append(path, text, options),
   };
