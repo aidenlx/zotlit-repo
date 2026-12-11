@@ -33,4 +33,4 @@ For an Obsidian host or feature package that uses views, vault state, services, 
 
 ## Shared desktop app
 
-- For changes to desktop admission, windows, clipboard, or vault ownership, check the [e2e standards](packages/e2e/CODING_STANDARDS.md). Verify that the guest uses isolated app state and that host tools preserve the developer’s desktop. Update the guide when the operating procedure changes and the relevant ADR when the decision changes.
+- For changes to desktop admission, windows, clipboard, or vault ownership, check the [e2e standards](packages/e2e/CODING_STANDARDS.md). Verify that the guest uses isolated app state and that host tools preserve the developer’s desktop. Update the guide when the operating procedure changes.
