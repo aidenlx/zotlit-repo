@@ -52,6 +52,32 @@ export class FileNotReadable extends problem<FileNotReadable>()(
   },
 ) {}
 
+export class ZoteroNotConnected extends problem<ZoteroNotConnected>()(
+  "ZoteroNotConnected",
+  {
+    code: "zotero_not_connected",
+    title:
+      "Connect Zotero to your ZotLit account. If you connected it before, Zotero no longer accepts the key: connect it again.",
+  },
+) {}
+
+export class ZoteroKeyRefused extends problem<ZoteroKeyRefused>()(
+  "ZoteroKeyRefused",
+  {
+    code: "zotero_key_refused",
+    title:
+      "Zotero no longer accepts the key of your connection. Connect Zotero again on the ZotLit account site.",
+  },
+) {}
+
+export class ZoteroUnavailable extends problem<ZoteroUnavailable>()(
+  "ZoteroUnavailable",
+  {
+    code: "zotero_unavailable",
+    title: "Zotero did not answer. Try again later.",
+  },
+) {}
+
 export class ResourceMissing extends problem<ResourceMissing>()(
   "ResourceMissing",
   { code: "resource_missing", title: "The object does not exist." },

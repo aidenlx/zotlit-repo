@@ -19,7 +19,7 @@ DOM handlers, component lifetimes and direct leaf edges stay on the Obsidian obj
 
 [`DESIGN.md`](DESIGN.md) holds the visual decisions of the plugin UI and [`registry.json`](registry.json) lists the kit. A package stylesheet that needs the theme of `src/theme.css` takes it with `@reference "@zotlit/obsidian-kit/theme.css"`.
 
-A file that the Reader plugin loads (the kit's root modules, `@zotlit/plugin-services`) joins classes with `cx` from `class-variance-authority`, which adds no merger to that bundle; other plugin UI merges with `cn`, which `utils.ts` re-exports.
+Plugin UI merges classes with `cn`, which `utils.ts` re-exports. The Reader build fails when the Reader reaches a class merger, so a module that the Reader loads (the kit's root modules, `@zotlit/plugin-services`) joins classes with `cx` from `class-variance-authority`.
 
 - **Add a component** when a second feature needs the same look. Model it on [`components/obsidian/icon-button.tsx`](src/components/obsidian/icon-button.tsx): one `cva` per part with each variant named by its job, merged at the call site as `cn(look({ variant }), className)`, and each state a `data-*` attribute. Give it a line in `DESIGN.md` → Components.
 - **Add a token** to `src/theme.css` as an alias of an Obsidian variable.

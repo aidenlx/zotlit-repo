@@ -23,7 +23,11 @@ import type { ProjectionJson } from "@zotlit/item-query";
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
-import { hasActiveMenu, showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
+import {
+  hasActiveMenu,
+  showMenuAtButton,
+  showMenuFromGesture,
+} from "@zotlit/obsidian-kit/menu.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
@@ -202,16 +206,6 @@ function addChipItems(menu: Menu, { item, edit, remove }: ChipMenu) {
     );
 }
 
-function showMenu(
-  menu: Menu,
-  anchor: HTMLElement,
-  pointer: globalThis.MouseEvent | null,
-) {
-  if (!pointer || (pointer.clientX === 0 && pointer.clientY === 0))
-    showMenuAtButton(menu, anchor);
-  else menu.setParentElement(anchor).showAtMouseEvent(pointer);
-}
-
 export function openChipMenu(
   chip: HTMLElement,
   pointer: globalThis.MouseEvent | null,
@@ -220,7 +214,7 @@ export function openChipMenu(
   if (hasActiveMenu(chip)) return null;
   const menu = new Menu();
   addChipItems(menu, item);
-  showMenu(menu, chip, pointer);
+  showMenuFromGesture(menu, chip, pointer);
   return menu;
 }
 
@@ -252,7 +246,7 @@ export function openListMenu(
       entry.setTitle(label);
       addChipItems(entry.setSubmenu(), item);
     });
-  showMenu(menu, cell, null);
+  showMenuAtButton(menu, cell);
   return menu;
 }
 

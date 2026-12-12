@@ -14,10 +14,10 @@ import {
   OAUTH_CLIENT_ID,
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
-  PRICING_URL,
   REQUEST_ID_HEADER,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
+import { lineOrigins } from "@zotlit/cloud-contract/lines";
 
 import type { KeySetFetch } from "./auth.ts";
 import type { Cloud } from "./index.ts";
@@ -251,7 +251,7 @@ describe("the cloud stand-in", () => {
         assert.deepInclude(refused, {
           _tag: "PlanRequired",
           code: "plan_required",
-          pricing_url: PRICING_URL,
+          pricing_url: lineOrigins("development").pricingUrl,
         });
       }),
   );
@@ -1125,7 +1125,7 @@ describe("the file route of the cloud stand-in", () => {
           id: KEY,
           size: PDF.byteLength,
           md5: createHash("md5").update(PDF).digest("hex"),
-          name: "storage/../Paper.pdf",
+          name: "Paper.pdf",
         });
         assert.deepStrictEqual(stored.md5, answer.body.md5);
         assert.isTrue(url.startsWith(`${cloud.filesOrigin}/raw/`));

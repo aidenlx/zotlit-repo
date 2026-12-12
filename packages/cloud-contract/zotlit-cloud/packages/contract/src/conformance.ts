@@ -7,7 +7,7 @@ import { API_PREFIX, RetryClass } from "./conventions.ts";
 import { ClientVersion } from "./middleware.ts";
 import { ERROR_CODES, RequestProblems, problemType } from "./problems.ts";
 
-export const SINGLETONS = ["account", "plan"] as const;
+export const SINGLETONS = ["account", "plan", "zotero_connection"] as const;
 
 export type Rule =
   | "path"

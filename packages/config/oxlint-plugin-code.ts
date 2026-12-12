@@ -210,6 +210,16 @@ export const readerImports = restrictImports(runtimeImports, {
   ],
 });
 
+/** The tooltip and menu rules of UI that Obsidian hosts (policies/tooltips.md, the obsidian-actions skill). */
+export const uiSeamRules: DummyRuleMap = {
+  "zotlit-design/tooltip-attrs": "error",
+  "zotlit-design/container-name": "error",
+  "zotlit-menu/item-look": "error",
+  "zotlit-menu/sync-construction": "error",
+  "zotlit-menu/anchor-to-control": "error",
+  "zotlit-menu/raised-menu-sections": "error",
+};
+
 export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
   return {
     "effecttsgo/global-console": "error",
@@ -219,9 +229,11 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "zotlit-obsidian/no-html-popover": "error",
     "zotlit-keyboard/no-layer-check": "error",
     "zotlit-menu/no-literal-section": "error",
+    ...uiSeamRules,
     "zotlit-services/service-tag-id": "error",
     "zotlit-services/no-plain-service-adapters": "error",
     "zotlit-services/no-hand-subscribe": "error",
+    "zotlit-services/query-observer-owner": "error",
     "zotlit-services/family-key": "error",
     "zotlit-services/cli-command-registration": "error",
     "zotlit-effect-style/no-tacit": "error",
@@ -397,9 +409,12 @@ export function pluginCodeOverrides({
       },
     },
     {
-      // A test double needs no span; Effect.fn spans matter in plugin code.
+      // A test double needs no span; Effect.fn spans matter in plugin code. A menu that a test builds needs no icon.
       files: TESTS,
-      rules: { "effecttsgo/effect-fn-opportunity": "off" },
+      rules: {
+        "effecttsgo/effect-fn-opportunity": "off",
+        "zotlit-menu/item-look": "off",
+      },
     },
     {
       files: ["src/**"],
@@ -461,7 +476,10 @@ export function pluginCodeOverrides({
         "**/__fixtures__.{ts,tsx}",
         "**/__mocks__/**",
       ],
-      rules: { "zotlit-obsidian/no-global-timer": "error" },
+      rules: {
+        "zotlit-obsidian/no-global-timer": "error",
+        "zotlit-obsidian/no-timer-yield": "error",
+      },
     },
     {
       files: ["src/**/*.tsx"],

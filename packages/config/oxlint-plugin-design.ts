@@ -10,6 +10,7 @@ type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type Attribute = Parameters<NonNullable<Visitor["JSXAttribute"]>>[0];
 type Node = NonNullable<Attribute["parent"]>;
+type Context = Parameters<NonNullable<Rule["create"]>>[0];
 
 function classFragments(node: Node | null | undefined): string[] {
   if (!node) return [];
@@ -135,8 +136,7 @@ export const annotationDesign: Rule = {
   meta: {
     type: "problem",
     docs: {
-      description:
-        "Keep the Annotation View's layout, type and tooltips accessible.",
+      description: "Keep the Annotation View's layout and type accessible.",
     },
     schema: [],
     messages: { design: "{{reason}} (Annotation View design)." },
@@ -147,23 +147,12 @@ export const annotationDesign: Rule = {
     return {
       JSXAttribute(node) {
         if (node.name.type !== "JSXIdentifier") return;
-        if (node.name.name === "title") report(node, "Use aria-label tooltips");
         if (node.name.name === "className") {
           const tokens = classFragments(node.value).flatMap((part) =>
             part.split(whitespace),
           );
           for (const reason of classProblems(tokens)) report(node, reason);
         }
-      },
-      CallExpression(node) {
-        if (
-          node.callee.type === "MemberExpression" &&
-          node.callee.property.type === "Identifier" &&
-          node.callee.property.name === "setAttribute" &&
-          node.arguments[0]?.type === "Literal" &&
-          node.arguments[0].value === "title"
-        )
-          report(node, "Use aria-label tooltips");
       },
       ImportDeclaration(node) {
         if (!node.source.value.endsWith(".css")) return;
@@ -180,9 +169,288 @@ export const annotationDesign: Rule = {
   },
 };
 
+const INTRINSIC = regex("^[a-z]");
+
+/** The string that `node` holds: a literal, a template with no expressions, or a `const` of this file that holds one. */
+function staticString(
+  context: Context,
+  node: Node | null | undefined,
+): string | undefined {
+  if (!node) return undefined;
+  if (node.type === "Literal")
+    return typeof node.value === "string" ? node.value : undefined;
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0)
+    return node.quasis[0]?.value.cooked ?? undefined;
+  if (node.type !== "Identifier") return undefined;
+  for (
+    let scope = context.sourceCode.getScope(node);
+    scope != null;
+    scope = scope.upper!
+  ) {
+    const def = scope.set.get(node.name)?.defs[0];
+    if (!def) continue;
+    const declarator = def.node;
+    return declarator.type === "VariableDeclarator" &&
+      declarator.parent?.type === "VariableDeclaration" &&
+      declarator.parent.kind === "const"
+      ? staticString(context, declarator.init)
+      : undefined;
+  }
+  return undefined;
+}
+
+/** The key of an object property, as written or through a `const`. */
+function propertyKey(context: Context, property: Node): string | undefined {
+  if (property.type !== "Property") return undefined;
+  if (!property.computed && property.key.type === "Identifier")
+    return property.key.name;
+  return staticString(context, property.key);
+}
+
+function objectKeys(
+  context: Context,
+  node: Node | null | undefined,
+): Map<string, Node> {
+  const keys = new Map<string, Node>();
+  if (node?.type === "ObjectExpression")
+    for (const property of node.properties) {
+      const key = propertyKey(context, property);
+      if (key !== undefined && property.type === "Property")
+        keys.set(key, property.value);
+    }
+  return keys;
+}
+
+function isIntrinsic(element: Node): boolean {
+  return (
+    element.type === "JSXOpeningElement" &&
+    element.name.type === "JSXIdentifier" &&
+    INTRINSIC.test(element.name.name)
+  );
+}
+
+function memberName(callee: Node): string | undefined {
+  return callee.type === "MemberExpression" &&
+    callee.property.type === "Identifier"
+    ? callee.property.name
+    : callee.type === "Identifier"
+      ? callee.name
+      : undefined;
+}
+
+/** The Obsidian DOM helpers and the index of their `DomElementInfo` argument. */
+const ELEMENT_INFO = new Map([
+  ["createEl", 1],
+  ["createSvg", 1],
+  ["createDiv", 0],
+  ["createSpan", 0],
+]);
+
+const ATTRIBUTE_SETTERS = new Set([
+  "setAttribute",
+  "setAttr",
+  "toggleAttribute",
+]);
+
+/** The attribute objects of an Obsidian DOM call: its `DomElementInfo` and that object's `attr`, or the object of `setAttrs`. */
+function attributeObjects(context: Context, node: Node): Map<string, Node>[] {
+  if (node.type !== "CallExpression") return [];
+  const name = memberName(node.callee);
+  if (name === "setAttrs") return [objectKeys(context, node.arguments[0])];
+  const index = name === undefined ? undefined : ELEMENT_INFO.get(name);
+  if (index === undefined) return [];
+  const info = objectKeys(context, node.arguments[index]);
+  return [info, objectKeys(context, info.get("attr"))];
+}
+
+export const tooltipAttrs: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Reject a title attribute on a DOM element; Obsidian shows its tooltip from aria-label.",
+    },
+    schema: [],
+    messages: {
+      jsx: "Spread tooltipAttrs(text) from @zotlit/obsidian-kit/utils.ts instead of a title attribute: Obsidian shows its tooltip from aria-label, and a title adds the browser's own tooltip beside it.",
+      dom: "Call setTooltip(el, text) from obsidian instead of setting a title attribute: Obsidian shows its tooltip from aria-label, and a title adds the browser's own tooltip beside it.",
+    },
+  },
+  create(context) {
+    return {
+      JSXAttribute(node) {
+        if (
+          node.name.type === "JSXIdentifier" &&
+          node.name.name === "title" &&
+          isIntrinsic(node.parent)
+        )
+          context.report({ node, messageId: "jsx" });
+      },
+      JSXSpreadAttribute(node) {
+        if (
+          isIntrinsic(node.parent) &&
+          objectKeys(context, node.argument).has("title")
+        )
+          context.report({ node, messageId: "jsx" });
+      },
+      CallExpression(node) {
+        const name = memberName(node.callee);
+        if (
+          name !== undefined &&
+          ATTRIBUTE_SETTERS.has(name) &&
+          node.callee.type === "MemberExpression" &&
+          staticString(context, node.arguments[0])?.toLowerCase() === "title"
+        )
+          context.report({ node, messageId: "dom" });
+        if (attributeObjects(context, node).some((keys) => keys.has("title")))
+          context.report({ node, messageId: "dom" });
+      },
+    };
+  },
+};
+
+/** Roles of a container: a pointer crosses its whole area, so a tooltip there opens over the content. */
+const CONTAINER_ROLES = new Set([
+  "application",
+  "article",
+  "banner",
+  "complementary",
+  "contentinfo",
+  "document",
+  "feed",
+  "figure",
+  "form",
+  "grid",
+  "group",
+  "list",
+  "listbox",
+  "log",
+  "main",
+  "menu",
+  "menubar",
+  "navigation",
+  "radiogroup",
+  "region",
+  "rowgroup",
+  "search",
+  "table",
+  "tablist",
+  "tabpanel",
+  "toolbar",
+  "tree",
+  "treegrid",
+]);
+
+/** Elements that are containers when they carry no role of their own. */
+const CONTAINER_TAGS = new Set([
+  "article",
+  "aside",
+  "dl",
+  "fieldset",
+  "footer",
+  "form",
+  "header",
+  "main",
+  "nav",
+  "ol",
+  "section",
+  "table",
+  "ul",
+]);
+
+/** The CodeMirror facets that set attributes on the editor or on its content. */
+const EDITOR_ATTRIBUTES = new Set(["contentAttributes", "editorAttributes"]);
+
+export const containerName: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Reject aria-label on a container: Obsidian shows aria-label as a tooltip over the whole area.",
+    },
+    schema: [],
+    messages: {
+      container:
+        "Name this container with aria-labelledby (a heading it shows, or a hidden element that holds the name): Obsidian shows aria-label as a tooltip whenever the pointer crosses it. Keep aria-label for controls.",
+    },
+  },
+  create(context) {
+    const containerRole = (role: Node | null | undefined) => {
+      const value = staticString(context, role);
+      return (
+        value !== undefined &&
+        value.split(whitespace).some((part) => CONTAINER_ROLES.has(part))
+      );
+    };
+    return {
+      JSXOpeningElement(node) {
+        if (!isIntrinsic(node) || node.name.type !== "JSXIdentifier") return;
+        let label: Node | undefined;
+        let role: Node | null | undefined;
+        let hasRole = false;
+        let editable = false;
+        for (const attribute of node.attributes) {
+          if (attribute.type === "JSXSpreadAttribute") {
+            const { argument } = attribute;
+            if (
+              argument.type === "CallExpression" &&
+              memberName(argument.callee) === "tooltipAttrs"
+            )
+              label = attribute;
+            const keys = objectKeys(context, argument);
+            if (keys.has("aria-label")) label = attribute;
+            if (keys.has("role")) {
+              hasRole = true;
+              role = keys.get("role");
+            }
+            continue;
+          }
+          if (attribute.name.type !== "JSXIdentifier") continue;
+          const name = attribute.name.name;
+          if (name === "aria-label") label = attribute;
+          if (name === "role") {
+            hasRole = true;
+            role =
+              attribute.value?.type === "JSXExpressionContainer"
+                ? attribute.value.expression
+                : attribute.value;
+          }
+          if (name === "contentEditable" || name === "contenteditable")
+            editable = true;
+        }
+        if (!label) return;
+        if (
+          containerRole(role) ||
+          editable ||
+          (!hasRole && CONTAINER_TAGS.has(node.name.name))
+        )
+          context.report({ node: label, messageId: "container" });
+      },
+      ObjectExpression(node) {
+        if (node.parent?.type === "JSXSpreadAttribute") return;
+        const keys = objectKeys(context, node);
+        if (keys.has("aria-label") && containerRole(keys.get("role")))
+          context.report({ node, messageId: "container" });
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (
+          callee.type === "MemberExpression" &&
+          memberName(callee) === "of" &&
+          EDITOR_ATTRIBUTES.has(memberName(callee.object) ?? "") &&
+          objectKeys(context, node.arguments[0]).has("aria-label")
+        )
+          context.report({ node, messageId: "container" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-design" },
   rules: {
     "annotation-view": annotationDesign,
+    "tooltip-attrs": tooltipAttrs,
+    "container-name": containerName,
   },
 };

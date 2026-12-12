@@ -124,8 +124,10 @@ it("meets the host scanner and worker budgets", async () => {
             assert.equal(applied?.citekeys.length, expected.citekeys.length);
             assert.equal(applied?.citekeys[0]?.raw, citekey);
             assert.equal(
-              harness.index.bridge.runSync(
-                harness.index.getAnnotationUses("EFGH6789"),
+              (
+                await harness.index.bridge.runPromise(
+                  harness.index.getAnnotationUses("EFGH6789"),
+                )
               ).length,
               expected.annotations.length,
             );

@@ -9,6 +9,7 @@ import baseConfig, {
 import {
   noticePath,
   registryProviderPath,
+  uiSeamRules,
 } from "@zotlit/config/oxlint-plugin-code";
 import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 import { restrictImports } from "@zotlit/config/restrict-imports";
@@ -73,6 +74,8 @@ export default defineConfig({
   jsPlugins: [
     jsPlugin("oxlint-plugin-obsidian-css.ts"),
     jsPlugin("oxlint-plugin-popout-windows.ts"),
+    jsPlugin("oxlint-plugin-design.ts"),
+    jsPlugin("oxlint-plugin-menu-sections.ts"),
     "./lint/oxlint-plugin.ts",
   ],
   overrides: [
@@ -102,6 +105,12 @@ export default defineConfig({
         "zotlit-css/no-ancestor-has-variant": "error",
         "zotlit-obsidian/no-html-popover": "error",
       },
+    },
+    {
+      // The reader shows Obsidian's tooltips and menus.
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: ["src/**/*.test.{ts,tsx}"],
+      rules: uiSeamRules,
     },
     {
       files: ["src/core/**/*.tsx"],

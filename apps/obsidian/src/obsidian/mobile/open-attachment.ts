@@ -14,6 +14,7 @@ import {
 import type { PaneType, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
+import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type {
   OpenOutcome,
@@ -31,7 +32,6 @@ import {
   readerStatus,
   readerStatusCopy,
 } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
-import { PRICING_URL } from "@zotlit/cloud-contract";
 import { formatAnnotationSubpath, itemWebUrl } from "@zotlit/db";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
@@ -276,7 +276,7 @@ export function refusalNotice(
         actions: [
           {
             label: m.notice_open_mobile_plans_action(),
-            run: () => actions.open(PRICING_URL),
+            run: () => actions.open(linePricingUrl()),
           },
         ],
       };

@@ -61,6 +61,7 @@ function startDrag(event: DragEvent<HTMLElement>): void {
   image.src = BLANK;
   doc.body.append(image);
   transfer.setDragImage(image, 0, 0);
+  // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- the browser copies the drag image after dragstart returns; one deferral, not a loop.
   doc.win.setTimeout(() => image.remove(), 0);
   doc.body.classList.add("is-grabbing");
 }
@@ -151,6 +152,7 @@ function swallowClick(win: Window): void {
     click.stopPropagation();
   };
   win.addEventListener("click", swallow, { capture: true, once: true });
+  // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- drops the listener once, after the click that ends the drag; not a loop.
   win.setTimeout(
     () => win.removeEventListener("click", swallow, { capture: true }),
     0,

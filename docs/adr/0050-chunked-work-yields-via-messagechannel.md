@@ -10,7 +10,7 @@ Long batch loops over the vault and the UI yield between fixed-size slices so th
 
 ## Consequences
 
-- Yield points in chunked main-thread loops use the shared `MessageChannel` primitive; `delay`/`setTimeout` remain fine for actual _delays_ (backoff, debounce), where wall-clock time is the point.
+- `zotlit-obsidian/no-timer-yield` refuses a timer of zero delay and `scheduler.yield()` in plugin code; `delay`/`setTimeout` remain fine for actual _delays_ (backoff, debounce), where wall-clock time is the point.
 - Background responsiveness is now a tested property of batch runs, not incidental to whether the window happens to be focused.
 
 The shared `yieldToMain` helper in `packages/plugin-kernel/src/yield-to-main.ts` uses the same MessageChannel task under Node and in Chromium. Vitest can exercise it without a test-specific implementation.

@@ -1411,6 +1411,7 @@ function dragGhost(
   setIcon(self, typeIcon(type));
   self.createSpan({ text: text || comment || "" });
   dataTransfer.setDragImage(ghost, 0, 0);
+  // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- the browser copies the drag image after dragstart returns; one deferral, not a loop.
   doc.win.setTimeout(() => ghost.remove(), 0);
 }
 

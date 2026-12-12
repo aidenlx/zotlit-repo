@@ -53,8 +53,6 @@ export type OAuthClientId = keyof typeof OAUTH_CLIENTS;
 export const isOAuthClientId = (id: unknown): id is OAuthClientId =>
   typeof id === "string" && Object.hasOwn(OAUTH_CLIENTS, id);
 
-export const PRICING_URL = "https://zotlit.com/pricing";
-
 export const DEVICE_CODE_GRANT_TYPE =
   "urn:ietf:params:oauth:grant-type:device_code";
 

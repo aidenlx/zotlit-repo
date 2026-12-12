@@ -21,6 +21,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 
 const VIRTUAL_MIN_ENTRIES = 100;
 
@@ -384,10 +385,14 @@ export function useVirtualRows({
   const complete = shown >= count;
   useEffect(() => {
     if (complete) return;
-    const win = own?.win ?? activeWindow;
-    const later = win.setTimeout(() => setDrawn(shown + step), 0);
-    return () => win.clearTimeout(later);
-  }, [complete, shown, step, own]);
+    let live = true;
+    void yieldToMain().then(() => {
+      if (live) setDrawn(shown + step);
+    });
+    return () => {
+      live = false;
+    };
+  }, [complete, shown, step]);
 
   const scrollTo = useCallback(
     (index: number) => {

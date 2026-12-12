@@ -18,6 +18,7 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 import { HOST_MODULES } from "@zotlit/scripts/shell/build";
 import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
+import { classMerger, entryGraph } from "@zotlit/scripts/shell/entry-graph";
 import { floorApis } from "@zotlit/scripts/shell/floor-apis";
 import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 import { obsidianBuildPlugin } from "@zotlit/scripts/shell/host-build";
@@ -128,6 +129,12 @@ export default defineConfig(({ mode }) => {
       effectEntryCheck("renderer"),
       preact(),
       tailwindcss(),
+      entryGraph(packageRoot, {
+        entry: "src/main.ts",
+        follow: "all",
+        refuse: classMerger,
+        fix: "Join the classes of a module that the Reader loads with cx from class-variance-authority, not cn (packages/obsidian-kit/AGENTS.md).",
+      }),
       obsidianBuildPlugin({
         packageRoot,
         workspaceRoot,
