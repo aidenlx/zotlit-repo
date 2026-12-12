@@ -33,7 +33,7 @@ function scoped(selector: Selector): Selector {
   return [ROOT, DESCENDANT, ...selector];
 }
 
-const FORM_CANVAS = "the appearance canvases of a check box precede its input (#setAnnotationCanvasMap of annotation_layer.js), so a later :checked sibling is that input";
+const FORM_CANVAS = "the appearance canvases of a check box precede its one input (#setAnnotationCanvasMap of annotation_layer.js), so a later :checked sibling is that input checked, and a later :enabled or :disabled sibling is that input";
 const EDITOR_OFF = "the Reader runs pdf.js with annotationEditorMode DISABLE, so this element never mounts";
 const VIEWER_APP = "an element of the pdf.js viewer app, which the Reader does not mount";
 
@@ -47,9 +47,9 @@ const PDFJS_HAS: readonly {
 }[] = [
   { selector: ".annotationLayer section:has(div.annotationContent) canvas.annotationContent", reason: `only the annotation editor adds a div.annotationContent, and ${EDITOR_OFF}` },
   { selector: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="checked"]:has(~ input:checked)', replace: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) canvas[data-canvas-name="checked"]:has(~ :checked)', reason: FORM_CANVAS },
-  { selector: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="checked"]:has(~ input:not(:checked))', replace: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) canvas[data-canvas-name="checked"]:not(:has(~ :checked))', reason: FORM_CANVAS },
+  { selector: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="checked"]:has(~ input:not(:checked))', replace: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) canvas[data-canvas-name="checked"]:where(:has(~ :enabled, ~ :disabled)):not(:has(~ :checked))', reason: FORM_CANVAS },
   { selector: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="unchecked"]:has(~ input:checked)', replace: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) canvas[data-canvas-name="unchecked"]:has(~ :checked)', reason: FORM_CANVAS },
-  { selector: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="unchecked"]:has(~ input:not(:checked))', replace: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) canvas[data-canvas-name="unchecked"]:not(:has(~ :checked))', reason: FORM_CANVAS },
+  { selector: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="unchecked"]:has(~ input:not(:checked))', replace: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) canvas[data-canvas-name="unchecked"]:where(:has(~ :enabled, ~ :disabled)):not(:has(~ :checked))', reason: FORM_CANVAS },
   { selector: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton):has([data-canvas-name="checked"]) input:checked', replace: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="checked"] ~ input:checked', reason: FORM_CANVAS },
   { selector: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton):has([data-canvas-name="unchecked"]) input:not(:checked)', replace: '.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="unchecked"] ~ input:not(:checked)', reason: FORM_CANVAS },
   { selector: "#addSignatureDialog .mainContainer #addSignatureActionContainer #addSignatureControls #horizontalContainer #addSignatureDescriptionContainer:has(input:disabled) > label", reason: VIEWER_APP },
