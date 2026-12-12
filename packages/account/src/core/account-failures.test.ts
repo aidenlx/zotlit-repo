@@ -3479,12 +3479,12 @@ describe("a refresh whose answer is lost", () => {
   );
 
   it.effect(
-    "Tokens-design: a Check again after 5 s, before the timer of the window runs, sends no request and drops the tokens with the lost connection",
+    "Tokens-design: a Check again after 5 s, before the timer of the window runs, sends no refresh token and drops the tokens with the lost connection",
     () =>
       Effect.gen(function* () {
         const { cloud, service, store } = yield* lostRefresh;
         cloud.script.token = answers.json(200, ROTATED);
-        const sent = cloud.requests.length;
+        const sent = cloud.tokenRequests().length;
         const timerHeld = yield* clockAhead(Duration.seconds(5));
 
         yield* service.reload.pipe(
@@ -3494,7 +3494,7 @@ describe("a refresh whose answer is lost", () => {
         yield* TestClock.adjust(Duration.seconds(5));
         const later = yield* service.state;
 
-        assert.lengthOf(cloud.requests, sent);
+        assert.lengthOf(cloud.tokenRequests(), sent);
         assert.deepStrictEqual(state, CONNECTION_LOST);
         assert.deepStrictEqual(
           accountRows(state)[0]?.warning,

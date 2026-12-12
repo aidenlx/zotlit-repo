@@ -239,10 +239,6 @@ export const makeSession = Effect.fnUntraced(function* ({
       return yield* unsent("transport", "answer");
   });
 
-  const resendable = Effect.flatMap(session.state, (state) =>
-    windowOpen(markOf(state)),
-  );
-
   const forcedRefresh = lock(
     Effect.gen(function* () {
       const current = yield* session.state;
@@ -272,9 +268,10 @@ export const makeSession = Effect.fnUntraced(function* ({
           };
         yield* Effect.option(session.send(TokensEvent.AccessTokenAExpires()));
       }
-      if (!(yield* resendable)) return yield* AccountSignedOut.make({});
       yield* notSent(config);
-      if (!(yield* resendable)) return yield* AccountSignedOut.make({});
+      const before = yield* session.state;
+      if (!(yield* windowOpen(markOf(before))))
+        return yield* AccountSignedOut.make({});
       const sent = yield* Effect.option(
         session.send(TokensEvent.RefreshSent()),
       );

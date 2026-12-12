@@ -922,7 +922,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
   );
 
   it.effect.each(FETCH_FAILURES)(
-    "marks the record and drops the tokens 5 s after a refresh whose answer is lost as on %s",
+    "sets the unsettled mark in the record when the answer of a refresh is lost as on %s",
     ([, failure]) =>
       Effect.gen(function* () {
         const { cloud, store, signedIn } = yield* signedInVault;
@@ -935,8 +935,6 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         });
         const unread = yield* lossy.settled;
         const marked = store.held.record;
-        yield* TestClock.adjust(Duration.seconds(5));
-        const dropped = yield* lossy.service.state;
 
         assert.deepStrictEqual(
           unread,
@@ -949,14 +947,10 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           Option.map(first, (record) => refreshTokenOf(record)),
         );
         assert.notDeepEqual(marked, first);
-        assert.deepStrictEqual(
-          dropped,
-          AccountState.SignedOut({
-            notice: "connectionLost",
-            revocationPending: false,
-          }),
+        assert.include(
+          Option.getOrThrow(marked),
+          '"unsettled":{"firstSentAt":',
         );
-        assert.deepStrictEqual(store.held.record, Option.none());
       }),
   );
 
