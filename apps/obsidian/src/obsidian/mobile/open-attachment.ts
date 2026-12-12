@@ -500,7 +500,6 @@ interface Track {
   ): Effect.Effect<void>;
   chose(source: FileSyncSourceId, stored: boolean): Effect.Effect<void>;
   addressed(ms: number, answer: string): Effect.Effect<void>;
-  preconnect(request: Effect.Effect<void>): Effect.Effect<void>;
   readonly downloading: Effect.Effect<void>;
   bytes(
     from: FileSyncSourceId,
@@ -589,7 +588,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
       bridge.runPromise(effect, { signal });
     const opens = makeOpens(() => bridge.runSync(Clock.currentTimeMillis));
     const fibers = yield* FiberMap.make<number>();
-    const preconnects = yield* FiberMap.make<number>();
 
     const stage = (
       entry: OpenEntry,
@@ -703,8 +701,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         if (!isRunning(entry.state)) return Effect.void;
         const { state } = opens.step(entry, event);
         if (isRunning(state)) return Effect.void;
-        return FiberMap.remove(preconnects, entry.trace.openId).pipe(
-          Effect.andThen(Effect.logInfo("An open of an attachment ended")),
+        return Effect.logInfo("An open of an attachment ended").pipe(
           Effect.annotateLogs({
             ...entry.trace,
             outcome: state.kind,
@@ -757,8 +754,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
         downloading: Effect.sync(() => {
           downloadFrom = opens.since(entry);
         }),
-        preconnect: (request) =>
-          Effect.asVoid(FiberMap.run(preconnects, trace.openId, request)),
         addressed: (ms, answer) =>
           Effect.suspend(() => {
             trace.addressMs = ms;
@@ -1158,14 +1153,13 @@ export const layerMobileTargetOpener = Layer.effectContext(
         need === null &&
         from.shape === "ranged" &&
         Option.isSome(stored) &&
-        !older
+        !older &&
+        !(yield* from.addressFirst ?? Effect.succeed(false))
       ) {
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(file, presence, later(file));
         return chosen(owner.name, source);
       }
-      if (need === null && from.shape === "ranged" && from.preconnect)
-        yield* track.preconnect(from.preconnect);
       const asked = yield* Clock.currentTimeMillis;
       const answer =
         need === null

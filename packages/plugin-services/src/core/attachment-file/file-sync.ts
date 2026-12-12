@@ -87,10 +87,10 @@ export interface RangedFileSyncSource extends SourceOf {
    */
   network(attachmentKey: string): Effect.Effect<RangedSource, SourceReadFailed>;
   /**
-   * A request that opens a connection to the host of the files before an
-   * address is asked, so that its handshake runs during that request.
+   * True when a file that the store holds in part asks for its address before
+   * it opens, as the source knows that this user may not read it now.
    */
-  readonly preconnect?: Effect.Effect<void>;
+  readonly addressFirst?: Effect.Effect<boolean>;
 }
 
 /**

@@ -40,7 +40,6 @@ export function serveR2(
     holdFrom: Number.POSITIVE_INFINITY,
     removedFrom: Number.POSITIVE_INFINITY,
     removed: new Set<string>(),
-    aborted: 0,
     offline: false,
     release: () => {},
     requested: (count: number) =>
@@ -60,9 +59,6 @@ export function serveR2(
     "fetch",
     async (input: Request | string, init?: RequestInit) => {
       const request = new Request(input, init);
-      request.signal.addEventListener("abort", () => {
-        r2.aborted++;
-      });
       const key = new URL(request.url).pathname.split("/").at(-1)!;
       const range = request.headers.get("range") ?? "";
       const index = r2.asked.push(entry(key, range)) - 1;
