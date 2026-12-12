@@ -62,6 +62,16 @@ const ATTACHMENT_CASES = [
     },
     pdf: false,
   },
+  {
+    paper: "PPR2URLP",
+    attachment: {
+      key: "ATT2URLP",
+      linkMode: 3,
+      contentType: "application/pdf",
+      path: null,
+    },
+    pdf: false,
+  },
   { paper: "PPR2NADA", attachment: null, pdf: false },
 ] as const;
 
