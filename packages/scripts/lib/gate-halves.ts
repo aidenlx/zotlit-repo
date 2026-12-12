@@ -3,6 +3,7 @@ export type GateHalf = "local" | "pr";
 const GATE_STEPS = {
   Format: "local",
   "Generated artifacts": "local",
+  "Vendored sources": "local",
   Lint: "local",
   "Snapshot size": "local",
   "Agent guides": "local",

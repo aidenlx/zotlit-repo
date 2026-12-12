@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
-import { cp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { cp, lstat, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -42,6 +43,10 @@ export async function installVendoredTree({
   for (const [file, content] of extracts) {
     await writeFile(join(dest, file), content);
   }
+  const sha256 = await hashVendoredFiles(dest, [
+    ...source.paths,
+    ...extracts.map(([file]) => file),
+  ]);
   await writeFile(
     join(dest, "provenance.json"),
     `${JSON.stringify(
@@ -57,11 +62,114 @@ export async function installVendoredTree({
             ]),
           ),
         }),
+        sha256,
       },
       null,
       2,
     )}\n`,
   );
+}
+
+async function hashVendoredFiles(
+  dest: string,
+  paths: readonly string[],
+): Promise<Record<string, string>> {
+  const files: string[] = [];
+  for (const path of paths) {
+    const stats = await lstat(join(dest, path)).catch(() => undefined);
+    if (stats === undefined) continue;
+    if (!stats.isDirectory()) {
+      files.push(path);
+      continue;
+    }
+    for (const entry of await readdir(join(dest, path), {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (!entry.isDirectory()) {
+        files.push(
+          relative(dest, join(entry.parentPath, entry.name))
+            .split(sep)
+            .join("/"),
+        );
+      }
+    }
+  }
+  return Object.fromEntries(
+    await Promise.all(
+      files.toSorted().map(
+        async (file) =>
+          [
+            file,
+            createHash("sha256")
+              .update(await readFile(join(dest, file)))
+              .digest("hex"),
+          ] as const,
+      ),
+    ),
+  );
+}
+
+interface VendoredProvenance {
+  readonly repository?: string;
+  readonly commit: string;
+  readonly paths: readonly string[];
+  readonly extracts?: Readonly<Record<string, string>>;
+  readonly sha256?: Readonly<Record<string, string>>;
+}
+
+function isVendoredProvenance(value: unknown): value is VendoredProvenance {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "commit" in value &&
+    typeof value.commit === "string" &&
+    "paths" in value &&
+    Array.isArray(value.paths)
+  );
+}
+
+export async function checkVendoredTrees(root: string): Promise<void> {
+  const problems: string[] = [];
+  const listed = await git(root, "ls-files", "--", "*provenance.json");
+  for (const file of listed.split("\n").filter(Boolean)) {
+    const provenance: unknown = JSON.parse(
+      await readFile(join(root, file), "utf8"),
+    );
+    if (!isVendoredProvenance(provenance)) continue;
+    const dest = dirname(file);
+    const source = `${provenance.repository ?? "the upstream repository"} at ${provenance.commit}`;
+    if (provenance.sha256 === undefined) {
+      problems.push(`${file} records no sha256 of the vendored files.`);
+      continue;
+    }
+    const actual = await hashVendoredFiles(join(root, dest), [
+      ...provenance.paths,
+      ...Object.keys(provenance.extracts ?? {}),
+    ]);
+    const recorded = provenance.sha256;
+    const differ = [
+      ...new Set([...Object.keys(recorded), ...Object.keys(actual)]),
+    ]
+      .toSorted()
+      .flatMap((path) =>
+        !Object.hasOwn(actual, path)
+          ? [`  missing ${path}`]
+          : !Object.hasOwn(recorded, path)
+            ? [`  added   ${path}`]
+            : recorded[path] === actual[path]
+              ? []
+              : [`  changed ${path}`],
+      );
+    if (differ.length > 0) {
+      problems.push(`${dest} differs from ${source}:\n${differ.join("\n")}`);
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `${problems.join("\n")}\nA vendored file stays as its provenance commit has it. Restore it with node packages/scripts/scripts/vendor-upstream.ts <source> <commit>; for a change, change the file upstream and vendor the new commit with the same command.`,
+    );
+  }
 }
 
 export async function resolveCheckoutCommit({

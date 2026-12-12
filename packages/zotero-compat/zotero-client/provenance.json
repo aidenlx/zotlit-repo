@@ -8,5 +8,11 @@
   ],
   "extracts": {
     "day-suffixes.json": "the date.daySuffixes entry of chrome/locale/*/zotero/zotero.properties"
+  },
+  "sha256": {
+    "app/assets/multilocale.txt": "ea1656dee3d39b8b194f264541474ca59c045a774ed23008c5a8a37d3449499c",
+    "chrome/content/zotero/xpcom/isbn.js": "9b51c15abe22788ce36a244da9546d03a4d8f7e6ba915b82c48257196ca5fafe",
+    "day-suffixes.json": "63ad0fffdd045c279edbb5a47c8a8f4424b392a2c5b6bb5c2a5d45fddbcbef4f",
+    "resource/schema/dateFormats.json": "b678e45178d242b3fca859e9fbeffc36926df01c7a6453c0e94e66ea6c24f376"
   }
 }
