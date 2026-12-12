@@ -54,11 +54,12 @@ const GOOGLE = "6353";
 const REDISCOVERY_MS = 15_000;
 const REATTACH_MS = 10_000;
 const USBMUXD = "/var/run/usbmuxd";
-const SKILL_SCRIPTS = join(
+const HANDOVER = join(
   import.meta.dirname,
-  "../../../.agents/skills/obsidian-debug-mobile/scripts",
+  "../../../.agents/skills/obsidian-debug-mobile/scripts/handover.mjs",
 );
-const HANDOVER = join(SKILL_SCRIPTS, "handover.mjs");
+/** handover.mjs ends itself after the longest path of its steps, 240 s; this ends one that a blocking call holds. A waiter that gave notice evicts a holder 2 min after its Lease, also in its end, and the next begin does an end that did not finish. */
+const HANDOVER_WATCHDOG_MS = 300_000;
 const USBMUX_LIST = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>MessageType</key><string>ListDevices</string><key>ClientVersionString</key><string>device-slot</string><key>ProgName</key><string>device-slot</string></dict></plist>`;
 
 export interface Device {
@@ -103,29 +104,10 @@ async function run(command: string, args: readonly string[]): Promise<string> {
     .stdout;
 }
 
-/** The longest begin or end of a hold, which handover-time.mjs sizes from its steps. A waiter that gave notice evicts a holder 2 min after its Lease, also in its end; the next begin does an end that did not finish. */
-async function handoverMs(): Promise<number> {
-  const time = (await import(
-    join(SKILL_SCRIPTS, "handover-time.mjs")
-  )) as Record<string, unknown>;
-  if (typeof time.HANDOVER_SECONDS !== "number")
-    throw new Error("handover-time.mjs gives no HANDOVER_SECONDS");
-  return time.HANDOVER_SECONDS * 1000;
-}
-
 async function handOver(
   phase: HandoverPhase,
   { token, slotDir }: { token: string; slotDir: string },
 ): Promise<void> {
-  let limitMs: number;
-  try {
-    limitMs = await handoverMs();
-  } catch (error) {
-    console.error(
-      `Device Slot: the ${phase} of the hold did not run: ${(error as Error).message}.`,
-    );
-    return;
-  }
   await new Promise<void>((resolve) => {
     const child = spawn(process.execPath, [HANDOVER, phase], {
       stdio: ["ignore", "inherit", "inherit"],
@@ -148,7 +130,7 @@ async function handOver(
     const timer = setTimeout(() => {
       timedOut = true;
       endGroup();
-    }, limitMs);
+    }, HANDOVER_WATCHDOG_MS);
     process.on("exit", endGroup);
     const done = () => {
       clearTimeout(timer);
@@ -171,9 +153,10 @@ async function handOver(
       done();
     });
     child.on("close", (_code, signal) => {
+      endGroup();
       if (signal)
         console.error(
-          `Device Slot: the ${phase} of the hold ended with ${signal}${timedOut ? ` after ${limitMs / 1000} s` : ""}; the next hold of this phone does its work at its begin.`,
+          `Device Slot: the ${phase} of the hold ended with ${signal}${timedOut ? ` after ${HANDOVER_WATCHDOG_MS / 1000} s` : ""}; the next hold of this phone does its work at its begin.`,
         );
       done();
     });
@@ -658,7 +641,6 @@ export async function acquireDeviceSlot(
   return slot;
 }
 
-/** A hold of a device for code in this process: the slot and the begin of the hold, and at its disposal the end of the hold before the release, as run gives a command. */
 export async function holdDevice(
   query: string,
   options: DesktopSlotOptions,

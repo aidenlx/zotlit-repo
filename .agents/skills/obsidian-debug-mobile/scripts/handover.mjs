@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
-import { PING_SECONDS, START_SECONDS, WIFI_SECONDS } from "./handover-time.mjs";
 import { adb, cli, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, waitForPage } from "./phone.mjs";
 
 const { positionals } = cli({
@@ -34,14 +33,28 @@ Each line that it prints says what the hold found or left, and what it repaired.
          does that.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
+    1: "it failed or ran past its time limit; the next hold of the phone does its work at its begin",
   },
 });
 
+/** A ping before the put-back, so that a page that does not answer costs this and not the time of a put-back. */
+const PING_SECONDS = 10;
+const WIFI_SECONDS = 20;
+const START_SECONDS = 50;
+/** The start command of Obsidian, the last ping of the wait for its page, and the adb calls, which have no limit of their own. */
+const SLACK_SECONDS = 60;
+/** The longest begin or end: a ping that the page does not answer, a new start of Obsidian, the wait for its page, and the put-back. The repair of the network runs beside them. The Device Slot ends a handover that a blocking call holds 60 s after it. */
+const LIMIT_SECONDS = PING_SECONDS + START_SECONDS + SWAP_SECONDS + SLACK_SECONDS;
+
+const say = (line) => console.error(`Device Slot: ${line}.`);
 const [phase] = positionals;
 if (phase !== "begin" && phase !== "end") throw new Error("give begin or end");
+setTimeout(() => {
+  say(`the ${phase} of the hold ran past ${LIMIT_SECONDS} s and stops; the next hold of this phone does its work at its begin`);
+  process.exit(1);
+}, LIMIT_SECONDS * 1000).unref();
 const device = await heldDevice();
 const record = join(device.dir, "handover.json");
-const say = (line) => console.error(`Device Slot: ${line}.`);
 
 function settlePage(tabs) {
   return `(async () => { ${defineBuilds(RESOURCE_PACK)}
