@@ -3,10 +3,12 @@ import { Effect } from "effect";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import {
@@ -55,6 +57,8 @@ export interface Admission {
   dir: () => string;
   tokenEnv: string;
   memoryGate: boolean;
+  /** The state dir of the Memory Gate, when it is not the dir of the slot. The machine gate and the Memory Guard read only desktopStateDir(). */
+  gateDir?: () => string;
   display: boolean;
   slotName: string;
   queueName: string;
@@ -91,6 +95,7 @@ const QUEUE_SEQ = "queue.seq";
 const ORPHAN_MS = 10 * SECOND;
 const STALE_TAKEOVER_MS = 30 * SECOND;
 const STALE_QUEUE_LOCK_MS = 10 * SECOND;
+const OWNER_LOCK = "owner.lock";
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export function formatDuration(ms: number): string {
@@ -116,9 +121,7 @@ export function removedLeaseFlag(args: readonly string[]): string | undefined {
 export function runExitCode(end: {
   code: number | null;
   signal: NodeJS.Signals | null;
-  leaseOver: boolean;
 }): number {
-  if (end.leaseOver) return EXIT_LEASE_ENDED;
   return end.code ?? 128 + (end.signal ? constants.signals[end.signal] : 0);
 }
 
@@ -170,6 +173,8 @@ export interface SlotOwner extends Omit<QueueTicket, "seq"> {
   pgid?: number;
   pgidStart?: string;
   manual?: boolean;
+  /** The latest end of a manual hold, whether or not a run waits. */
+  capEndsAt?: string;
 }
 
 interface HoldNotice {
@@ -194,6 +199,8 @@ type HoldKind =
       manual: true;
       silenceMs?: never;
       insideOwnHold?: boolean;
+      /** Ends the manual hold this long after its admission, also when no run waits. */
+      capMs?: number;
     };
 
 export type DesktopSlotOptions = HoldKind & {
@@ -239,6 +246,8 @@ export async function acquireDesktopSlot(
   const silenceMs = options.manual
     ? undefined
     : Math.min(options.silenceMs, MAX_LEASE_MS);
+  const capMs = options.manual ? options.capMs : undefined;
+  const gateDir = admission.gateDir?.() ?? dir;
   const waitMs = options.waitMs ?? admissionWaitMs();
   const watch: LeaseWatch = {
     dir,
@@ -289,6 +298,7 @@ export async function acquireDesktopSlot(
   });
   const { seq: _seq, ...record } = ticket;
   const dropTicket = () => rmSync(ticketPath(dir, ticket), { force: true });
+  const offTicket = host.onExit(dropTicket);
 
   let reported: { key: string; at: number } | undefined;
   const evicting = new Map<string, { at: number; killed: boolean }>();
@@ -388,12 +398,21 @@ export async function acquireDesktopSlot(
           const given = updateOwnerSync(dir, holder.token, (current) =>
             current.notice
               ? undefined
-              : { ...current, notice, leaseEndsAt: notice.endsAt },
+              : {
+                  ...current,
+                  notice,
+                  leaseEndsAt: isoOf(
+                    Math.min(
+                      epochOf(notice.endsAt),
+                      epochOf(current.capEndsAt),
+                    ),
+                  ),
+                },
           );
-          if (given) {
+          if (given?.leaseEndsAt) {
             noticed = true;
             log(
-              `${slotName}: gave the manual hold of pid ${holder.pid} (${holder.command}) ${formatDuration(NOTICE_MS)} of notice; it ends at ${notice.endsAt}, and then this run can take its slot.`,
+              `${slotName}: gave the manual hold of pid ${holder.pid} (${holder.command}) ${formatDuration(roundToSecond(epochOf(given.leaseEndsAt) - now()))} of notice; it ends at ${given.leaseEndsAt}, and then this run can take its slot.`,
             );
           }
         }
@@ -430,13 +449,18 @@ export async function acquireDesktopSlot(
     }
   } finally {
     dropTicket();
+    offTicket();
   }
 
+  const { token } = owner;
+  const offClaim = host.onExit(() => {
+    releaseIfHeld(dir, token);
+  });
   let gateAdmitted = false;
   try {
     if (admission.memoryGate) {
       gateAdmitted = await host.memoryGate({
-        dir,
+        dir: gateDir,
         waitMs: deadline - now(),
         pollMs: Math.max(pollMs, 100),
         log,
@@ -456,6 +480,8 @@ export async function acquireDesktopSlot(
         now: now(),
       }),
     );
+  } finally {
+    offClaim();
   }
   const admittedAt = now();
   const claimed = owner;
@@ -467,6 +493,7 @@ export async function acquireDesktopSlot(
       ...(silenceMs === undefined
         ? {}
         : { leaseEndsAt: isoOf(admittedAt + silenceMs) }),
+      ...(capMs === undefined ? {} : capAt(current, admittedAt + capMs)),
     })) ?? claimed;
   return heldSlot(watch, owner, {
     signals: options.signals ?? true,
@@ -539,7 +566,7 @@ export async function readDesktopSlotStatus(
     })),
     holders,
     waiters: await liveTickets(dir, host, { reap: false }),
-    lastGateStart: lastGateStart(dir)?.toString(),
+    lastGateStart: lastGateStart(admission.gateDir?.() ?? dir)?.toString(),
   };
 }
 
@@ -563,6 +590,8 @@ export async function evictDesktopSlot(options: {
   killAfterMs?: number;
   log?: (message: string) => void;
   host?: SlotHost;
+  /** Runs after the holder is gone and before its slot is free. */
+  beforeFree?: (owner: SlotOwner) => Promise<void>;
 }): Promise<SlotOwner> {
   const admission = options.admission ?? DESKTOP_ADMISSION;
   const { slotName } = admission;
@@ -595,6 +624,7 @@ export async function evictDesktopSlot(options: {
     while (host.now() < until && (await holds())) await host.sleep(100);
   }
   await endOrphanGroup(owner, { host, ownPgid: self.pgid, killAfterMs, log });
+  await options.beforeFree?.(owner);
   await takeOver(dir, host, owner);
   return owner;
 }
@@ -619,15 +649,21 @@ export function describeHolder(owner: SlotOwner, now: number): string {
   const progress = owner.progress
     ? `last progress ${owner.progress.at} (${owner.progress.what})`
     : "no progress yet";
+  const cap = owner.capEndsAt
+    ? `, ends at ${owner.capEndsAt} at the latest`
+    : "";
   const lease = owner.manual
     ? owner.notice
-      ? `manual hold, ${progress}, on notice for ${owner.notice.waiter}: ends ${owner.notice.endsAt}${overdue}`
-      : `manual hold, ${progress}, yields when a run waits`
+      ? `manual hold, ${progress}, on notice for ${owner.notice.waiter}: ends ${owner.leaseEndsAt}${overdue}`
+      : `manual hold, ${progress}, yields when a run waits${cap}`
     : `automated, ${progress}, silence limit ${formatDuration(owner.silenceMs ?? 0)}, Lease ends ${owner.leaseEndsAt ?? "after admission"}${overdue}`;
   return `pid ${owner.pid} (${owner.command}) in ${owner.worktree}${exclusive}, admitted ${owner.admittedAt}, ${lease}`;
 }
 
 export function describeLeaseEnd(owner: SlotOwner, now: number): string {
+  if (owner.manual && now >= epochOf(owner.capEndsAt)) {
+    return `the manual hold reached its cap of ${formatDuration(epochOf(owner.capEndsAt) - epochOf(owner.admittedAt))} at ${owner.capEndsAt}, counted from admission at ${owner.admittedAt}`;
+  }
   if (owner.manual) {
     return `the notice for ${owner.notice?.waiter ?? "a waiter"} ended at ${owner.leaseEndsAt}`;
   }
@@ -664,10 +700,19 @@ export function renewLease(
   };
 }
 
+/** A notice that a waiter gave during the gate wait ends no later than the cap. */
+function capAt(owner: SlotOwner, cap: number): Partial<SlotOwner> {
+  return {
+    capEndsAt: isoOf(cap),
+    leaseEndsAt: isoOf(Math.min(cap, epochOf(owner.leaseEndsAt))),
+  };
+}
+
 export function leaseVerdict(
   owner: SlotOwner,
   now: number,
 ): "holds" | "yields" | "ends" {
+  if (now >= epochOf(owner.capEndsAt)) return "ends";
   if (now < epochOf(owner.leaseEndsAt)) return "holds";
   return owner.notice ? "yields" : "ends";
 }
@@ -740,10 +785,10 @@ export function headPlan(seen: {
 
 export function reportDesktopProgress(
   what: string,
-  options: { dir?: string; host?: SlotHost } = {},
+  options: { dir?: string; host?: SlotHost; tokenEnv?: string } = {},
 ): void {
   const host = options.host ?? SLOT_HOST;
-  const token = host.env[DESKTOP_SLOT_ENV];
+  const token = host.env[options.tokenEnv ?? DESKTOP_SLOT_ENV];
   if (!token) return;
   updateOwnerSync(options.dir ?? desktopStateDir(), token, (owner) =>
     renewLease(owner, what, host.now()),
@@ -1016,6 +1061,7 @@ function updateOwnerSync(
   } catch {
     return undefined;
   }
+  using _lock = lockOwner(dir);
   const slots = slotIndices(names).filter(
     (index) => readOwnerSync(dir, index)?.token === token,
   );
@@ -1039,6 +1085,26 @@ function updateOwnerSync(
     }
   }
   return written ? next : undefined;
+}
+
+function lockOwner(dir: string): Disposable {
+  const path = join(dir, OWNER_LOCK);
+  for (;;) {
+    try {
+      mkdirSync(path);
+      return {
+        [Symbol.dispose]: () => {
+          rmSync(path, { recursive: true, force: true });
+        },
+      };
+    } catch (error) {
+      if (!isErrnoException(error, "EEXIST")) throw error;
+      const changed = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+      if (changed !== undefined && epochMs() - changed > STALE_QUEUE_LOCK_MS)
+        rmSync(path, { recursive: true, force: true });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
 }
 
 function parseRecord<T extends { token: string; pid: number }>(
@@ -1330,11 +1396,11 @@ function watchLease(
     const current = readOwnerSync(dir, owner.slots[0]!);
     if (current?.token !== owner.token) return stop();
     if (current.manual && reused) return;
-    const { notice } = current;
-    if (notice && announced !== notice.endsAt) {
+    const { notice, leaseEndsAt } = current;
+    if (notice && leaseEndsAt && announced !== notice.endsAt) {
       announced = notice.endsAt;
       log(
-        `${slotName}: ${notice.waiter} waits for a slot. This manual hold ends at ${notice.endsAt}, in ${formatDuration(roundToSecond(epochOf(notice.endsAt) - host.now()))}; save your work. It then ends its command's process group with exit ${EXIT_LEASE_ENDED}.`,
+        `${slotName}: ${notice.waiter} waits for a slot. This manual hold ends at ${leaseEndsAt}, in ${formatDuration(roundToSecond(epochOf(leaseEndsAt) - host.now()))}; save your work. It then ends its command's process group with exit ${EXIT_LEASE_ENDED}.`,
       );
     }
     const verdict = leaseVerdict(current, host.now());
@@ -1344,7 +1410,12 @@ function watchLease(
       (await liveTickets(dir, host, { reap: false })).length === 0
     ) {
       const { notice: _gone, leaseEndsAt: _end, ...rest } = current;
-      if (updateOwnerSync(dir, owner.token, () => ({ ...rest }))) {
+      if (
+        updateOwnerSync(dir, owner.token, () => ({
+          ...rest,
+          ...(rest.capEndsAt ? { leaseEndsAt: rest.capEndsAt } : {}),
+        }))
+      ) {
         announced = undefined;
         log(
           `${slotName}: no run waits any more, so this manual hold goes on; it yields again when a run waits.`,

@@ -13,11 +13,18 @@ import {
   paintAfterFailure,
   reportDesktopProgress,
 } from "@zotlit/scripts/desktop-slot";
+import { reportEmulatorProgress } from "@zotlit/scripts/device-slot";
 
 import { dedicatedDesktop } from "./dedicated-desktop.ts";
 import { e2eResultsDir, publishE2eResultsDir } from "./results-dir.ts";
 import type { HookSpan, ModuleTiming } from "./run-timings.ts";
 import { EACH_TEST, moduleTiming, runTimings } from "./run-timings.ts";
+
+/** Renews the Lease of the slot that this run holds: the Desktop Slot, or the Emulator Slot of pnpm e2e:mobile. */
+function reportProgress(what: string): void {
+  reportDesktopProgress(what);
+  reportEmulatorProgress(what);
+}
 
 export default class E2eReporter extends DefaultReporter {
   readonly #directory = e2eResultsDir();
@@ -43,13 +50,13 @@ export default class E2eReporter extends DefaultReporter {
   onTestModuleStart(
     module: Parameters<DefaultReporter["onTestModuleEnd"]>[0],
   ): void {
-    reportDesktopProgress(`started ${this.relative(module.moduleId)}`);
+    reportProgress(`started ${this.relative(module.moduleId)}`);
     this.log(`Running ${this.relative(module.moduleId)}`);
   }
 
   override onTestModuleCollected(module: TestModule): void {
     super.onTestModuleCollected(module);
-    reportDesktopProgress(`collected ${this.relative(module.moduleId)}`);
+    reportProgress(`collected ${this.relative(module.moduleId)}`);
   }
 
   override onTestModuleEnd(module: TestModule): void {
@@ -73,23 +80,23 @@ export default class E2eReporter extends DefaultReporter {
         })),
       ),
     );
-    reportDesktopProgress(`finished ${this.relative(module.moduleId)}`);
+    reportProgress(`finished ${this.relative(module.moduleId)}`);
   }
 
   override onTestCaseReady(test: TestCase): void {
     super.onTestCaseReady(test);
-    reportDesktopProgress(`started test "${test.fullName}"`);
+    reportProgress(`started test "${test.fullName}"`);
   }
 
   override onTestCaseResult(test: TestCase): void {
     super.onTestCaseResult(test);
-    reportDesktopProgress(`finished test "${test.fullName}"`);
+    reportProgress(`finished test "${test.fullName}"`);
   }
 
   override onHookStart(hook: ReportedHookContext): void {
     super.onHookStart(hook);
     this.#hookStarts.set(hookKey(hook), performance.now());
-    reportDesktopProgress(`started ${hook.name} of ${describeEntity(hook)}`);
+    reportProgress(`started ${hook.name} of ${describeEntity(hook)}`);
   }
 
   override onHookEnd(hook: ReportedHookContext): void {
@@ -107,7 +114,7 @@ export default class E2eReporter extends DefaultReporter {
       });
       this.#hookSpans.set(moduleId, spans);
     }
-    reportDesktopProgress(`finished ${hook.name} of ${describeEntity(hook)}`);
+    reportProgress(`finished ${hook.name} of ${describeEntity(hook)}`);
   }
 
   // oxlint-disable-next-line typescript/no-misused-promises -- Vitest awaits each reporter's onTestRunEnd (Reporter.onTestRunEnd returns Awaitable<void>), so the line prints before the run exits
