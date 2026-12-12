@@ -36,7 +36,7 @@ import {
   DEVICE_SLOT_ENV,
   deviceAdmission,
   DeviceUnreachableError,
-  EMULATOR_HOLD_MS,
+  HAND_HOLD_MS,
   emulatorAdmission,
   emulatorState,
   endDeviceHold,
@@ -373,7 +373,7 @@ describe("the Emulator Slot", () => {
       const holding = acquireEmulatorSlot(
         {
           manual: true,
-          capMs: EMULATOR_HOLD_MS,
+          capMs: HAND_HOLD_MS,
           signals: false,
           command: "hand",
           worktree: "/hand",
@@ -953,6 +953,29 @@ esac
     expect(held.output()).toContain(
       "Device Slot: put back the files of zotlit of before the put of 2026-12-12T13:05:00.000Z",
     );
+  });
+
+  it("refuses a call from outside the command of a hold, also with the hold's token, and caps a hold without --measure", async () => {
+    const { dir, env } = await macWithEmulator();
+    const held = await start(run("--", "sleep", "30"), env);
+    const path = join(dir, "emulator-5999/slot-0/owner.json");
+    await expect.poll(() => existsSync(path), { timeout: 10_000 }).toBe(true);
+    const owner = JSON.parse(await readFile(path, "utf8")) as SlotOwner;
+    expect(
+      Temporal.Instant.from(owner.capEndsAt!).epochMilliseconds -
+        Temporal.Instant.from(owner.admittedAt).epochMilliseconds,
+    ).toBe(HAND_HOLD_MS);
+    const outside = await start([CDP_EVAL, "-"], {
+      ...env,
+      [DEVICE_SLOT_ENV]: owner.token,
+    });
+    expect(await outside.code()).toBe(5);
+    expect(outside.output()).toContain(
+      `NO HOLD: this call runs outside the command of the hold of pid ${owner.pid}`,
+    );
+    const evicted = await start([SCRIPT, "evict", owner.token], env);
+    expect(await evicted.code()).toBe(0);
+    expect(await held.code()).toBe(143);
   });
 
   it("refuses an evaluation whose hold is over", async () => {

@@ -24,7 +24,7 @@ import {
   endDeviceHold,
   DeviceUnreachableError,
   EMULATOR_DEVICE,
-  EMULATOR_HOLD_MS,
+  HAND_HOLD_MS,
   evictDeviceSlot,
   EXIT_DEVICE_UNREACHABLE,
   isEmulatorQuery,
@@ -43,30 +43,29 @@ const epilogue = `A phone or an emulator runs one Obsidian, with one open vault 
 
 Device: a part of the name (pixel, iphone), a serial that status prints, or ${EMULATOR_DEVICE}.
 
-The device ${EMULATOR_DEVICE} is the Emulator Slot: the Android emulator ${SERIAL} of the AVD ${AVD}, which pnpm e2e:mobile also takes. It runs only inside a hold: run --device ${EMULATOR_DEVICE} passes the Memory Gate, boots it, runs the command, then stops it and waits until it is gone before the next holder gets the slot. A hand hold of it ends ${formatDuration(EMULATOR_HOLD_MS)} after its admission at the latest. Do not start an emulator of a ZotLit AVD outside this command.
+The device ${EMULATOR_DEVICE} is the Emulator Slot: the Android emulator ${SERIAL} of the AVD ${AVD}, which pnpm e2e:mobile also takes. It runs only inside a hold: run --device ${EMULATOR_DEVICE} passes the Memory Gate, boots it, runs the command, then stops it and waits until it is gone before the next holder gets the slot. Do not start an emulator of a ZotLit AVD outside this command.
   pnpm device-slot run --device ${EMULATOR_DEVICE} -- adb shell getprop ro.build.version.sdk
 
-Hold a device around one script:
+Hold a device around one job: put the job in one command, a script in .scratch/ or sh -c '…'.
   pnpm device-slot run --device pixel -- node .scratch/check.mjs
-Hold it while you make single calls: run this as a background task, read the token that it prints, and put ${DEVICE_SLOT_ENV}=<token> before each call. End with evict <token>.
-  pnpm device-slot run --device pixel -- sleep 86400
+A hold covers only its command and the processes that it starts. A script of .agents/skills/obsidian-debug-mobile/scripts that runs outside them exits 5 (NO HOLD), also with the token of the hold, so no call outlives the end of its hold.
 
 Exit codes of run:
   1    the emulator did not start; the message names the cause.
   ${EXIT_DEVICE_UNREACHABLE}   the Mac cannot reach the device; the message names the cause and who repairs it.
   ${EXIT_ADMISSION_BLOCKED}   another session has the device, the Memory Gate stayed closed, or the Memory Guard ended the run; the message names it. Run again later, or give a longer --wait.
-  ${EXIT_LEASE_ENDED}   the hold ended before the command did: a waiter's notice ran out, a hand hold of the emulator reached its cap, or a --measure command was silent or too long.
+  ${EXIT_LEASE_ENDED}   the hold ended before the command did: a waiter's notice ran out, a hold without --measure reached its cap of ${formatDuration(HAND_HOLD_MS)}, or a --measure command was silent or too long.
   ${EXIT_USAGE}    usage error.
   otherwise the command's code, or 128 plus the signal number.
 
-A hold ends when its command ends or its process is gone. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
+A hold ends when its command ends or its process is gone. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends; a hold without --measure ends ${formatDuration(HAND_HOLD_MS)} after its admission at the latest. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
 
 A put of a plugin build (install.mjs put) lasts for its hold: after the command, by each end, and before the phone is free, the Device Slot puts back the old files of each put that its owner does not keep (install.mjs keep). The next hold of the phone does it at its start for a hold that ended with no time for it.
 
 Inside run, ANDROID_SERIAL names the held device, so plain adb calls reach it.
 
 Environment:
-  ${DEVICE_SLOT_ENV}   the holder's token; the scripts in .agents/skills/obsidian-debug-mobile/scripts find the device by it
+  ${DEVICE_SLOT_ENV}   the holder's token; inside the command, the scripts in .agents/skills/obsidian-debug-mobile/scripts find the device by it
   ${DEVICE_DIR_ENV}    the state directory (now ${deviceStateDir()})`;
 
 function fail(message: string, code: number): never {
@@ -152,11 +151,7 @@ await yargs(hideBin(process.argv))
             waitMs,
             ...(argv.measure
               ? { silenceMs: MEASURE_SILENCE_MS }
-              : {
-                  manual: true,
-                  insideOwnHold: true,
-                  ...(emulator ? { capMs: EMULATOR_HOLD_MS } : {}),
-                }),
+              : { manual: true, capMs: HAND_HOLD_MS }),
           }),
         ...(emulator
           ? { start: (signal) => startHeldEmulator(signal) }

@@ -41,8 +41,8 @@ export const DEVICE_DIR_ENV = "ZOTLIT_DEVICE_DIR";
 export const EXIT_DEVICE_UNREACHABLE = 69;
 export const MEASURE_SILENCE_MS = 15 * 60_000;
 export const EMULATOR_DEVICE = "emulator";
-/** The longest hand hold of the Emulator Slot, so a forgotten hold gives back about 3.4 GiB of RAM. */
-export const EMULATOR_HOLD_MS = 30 * 60_000;
+/** The longest hold without --measure of a device, so a forgotten hold gives the device back, and the emulator about 3.4 GiB of RAM. */
+export const HAND_HOLD_MS = 30 * 60_000;
 const EMULATOR_NAME = "Android emulator";
 
 const APPLE = "1452";
@@ -495,7 +495,7 @@ export async function acquireDeviceSlot(
     const slot = await acquireEmulatorSlot(options, { dir });
     process.env.ANDROID_SERIAL = SERIAL;
     console.error(
-      `Emulator Slot: ${label({ name: EMULATOR_NAME, serial: SERIAL })} is yours. A call outside this command needs the prefix ${DEVICE_SLOT_ENV}=${slot.owner.token}.`,
+      `Emulator Slot: ${label({ name: EMULATOR_NAME, serial: SERIAL })} is yours for this command.`,
     );
     return slot;
   }
@@ -522,9 +522,7 @@ export async function acquireDeviceSlot(
     }
   }
   if (device.platform === "android") process.env.ANDROID_SERIAL = device.serial;
-  console.error(
-    `Device Slot: ${label(device)} is yours. A call outside this command needs the prefix ${DEVICE_SLOT_ENV}=${slot.owner.token}.`,
-  );
+  console.error(`Device Slot: ${label(device)} is yours for this command.`);
   if (!slot.reused)
     await host.handOver("begin", { token: slot.owner.token, dir });
   return slot;
