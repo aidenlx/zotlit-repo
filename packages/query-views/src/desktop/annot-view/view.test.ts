@@ -226,3 +226,19 @@ it("keeps the remembered choices of the next Item when the view leaves an Item w
   await view.read;
   expect(memoryOf(ITEM_A), "Item A keeps its own choices").toEqual(remembered);
 });
+
+it("shows the choices of the next Item when Zotero changes while the view moves to it", async () => {
+  const slow = Promise.withResolvers<void>();
+  const { view, until, zoteroChanged } = await openOnItemA({
+    reading: { [ITEM_B]: slow.promise },
+  });
+  view.pinItem(ITEM_B);
+  const changed = zoteroChanged();
+  slow.resolve();
+  await changed;
+  await until((s) => s.itemKey === ITEM_B && s.selectedAttachmentKey !== null);
+  expect(
+    view.snapshot.selectedColors,
+    "Item B does not show the color chosen for Item A",
+  ).toEqual([]);
+});
