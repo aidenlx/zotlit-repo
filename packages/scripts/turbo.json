@@ -12,6 +12,7 @@
         "scripts/obsidian-cli.ts",
         "scripts/obsidian-vault.ts",
         "scripts/vendor-upstream.ts",
+        "vendor-sources.ts",
         "!**/*.test.ts",
         "!lib/__fixtures__/**",
         "!lib/shell/__fixtures__/**",
