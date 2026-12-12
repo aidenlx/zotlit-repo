@@ -5,7 +5,7 @@ import type { App } from "obsidian";
 import { TFile } from "obsidian";
 
 import { PdfEmbed } from "#/obsidian/embed.ts";
-import { vaultSource, WHOLE_READ_LIMIT } from "#/obsidian/source.ts";
+import { vaultSource } from "#/obsidian/source.ts";
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import { onRender, testEngine, within } from "#test/reader.ts";
 
@@ -144,7 +144,7 @@ export async function run(): Promise<EmbedReport> {
   const tooLarge = staticEmbed(engine, {
     reports: tooLargeReports,
     steps: [],
-    size: WHOLE_READ_LIMIT,
+    size: 400 * 1024 * 1024,
   });
   await tooLarge.embed.loadFile();
   return {

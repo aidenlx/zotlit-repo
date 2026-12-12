@@ -22,7 +22,8 @@ export const RANGE_READ_FROM = 200 * 1024 * 1024;
  * when the researcher chooses "Load anyway". A whole read holds about twice
  * the file in the page, and iOS ends a page above its memory limit (1,536 MB
  * on a 3 GB iPhone). On an iPhone SE, this reader and Obsidian's own PDF view
- * both opened a 400 MB book, and both lost the page on a 625 MB one.
+ * both opened a 419 MB (399.8 MiB) book, and both lost the page on a 625 MB
+ * one.
  */
 export const WHOLE_READ_LIMIT = 400 * 1024 * 1024;
 
