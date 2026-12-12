@@ -52,7 +52,6 @@ export const LINKS: readonly LinkSpec[] = [
   { name: "local", bitsPerSecond: Infinity, latencyMs: 0 },
 ];
 
-/** Page n draws an uncompressed 256x256 gray image of 64 KiB; 200 pages under a page tree of 20 nodes of 10 pages make a file of about 13 MB with an xref table at the end. "front" writes the page tree first and then each page's objects in page order, so page 1 lies in the first chunk; "spread" writes the content streams first, the images next with page 1's image in the middle, and the page dictionaries and the page tree last, beside the xref table, as pdfTeX-like writers do. */
 export function layoutPdf(layout: Layout): Uint8Array {
   const pixels = new Uint8Array(IMAGE);
   const objects: string[] = ["<< /Type /Catalog /Pages 2 0 R >>"];
@@ -155,7 +154,6 @@ const clock = (() => {
   };
 })();
 
-/** A link of one bandwidth shared equally by the transfers in flight, each transfer starting after a fixed latency. */
 function throttled(
   bytes: Uint8Array,
   link: LinkSpec,

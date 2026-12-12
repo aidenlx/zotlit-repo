@@ -86,14 +86,32 @@ async function inflate(packed: string): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(inflated).arrayBuffer());
 }
 
-/**
- * Each read of a ranged source is a round trip of a chunk this size, and most
- * of a larger chunk is bytes the first page does not need: on 1 Mbit/s and
- * 300 ms of latency, 16 KiB opens a 13 MB file in 0.6 to 0.75 of the time of
- * pdf.js's 64 KiB (open-timeline.test.ts). The transport reads the first and
- * the last chunk at once, which pdf.js reads one after the other.
- */
 const RANGE_CHUNK = 16 * 1024;
+const STARTXREF_WINDOW = 1024;
+
+const rangeKey = (begin: number, end: number) => `${begin}:${end}`;
+
+function prefetchHeadAndTail(
+  source: RangedDocumentSource,
+  signal: AbortSignal,
+): Map<string, Promise<Uint8Array>> {
+  const { size } = source;
+  const tail =
+    Math.floor(Math.max(0, size - STARTXREF_WINDOW) / RANGE_CHUNK) *
+    RANGE_CHUNK;
+  const reads = new Map<string, Promise<Uint8Array>>();
+  for (const [begin, end] of [
+    [0, Math.min(RANGE_CHUNK, size)],
+    [tail, size],
+  ] as const) {
+    const key = rangeKey(begin, end);
+    if (reads.has(key)) continue;
+    const read = source.read(begin, end - begin, signal);
+    read.catch(() => undefined);
+    reads.set(key, read);
+  }
+  return reads;
+}
 
 class SourceTransport extends PDFDataRangeTransport {
   readonly failed: Promise<never>;
@@ -101,7 +119,7 @@ class SourceTransport extends PDFDataRangeTransport {
   readonly #aborted = new AbortController();
   readonly #signal: AbortSignal;
   readonly #fail: (error: PdfLoadError) => void;
-  readonly #early = new Map<string, Promise<Uint8Array>>();
+  readonly #prefetched: Map<string, Promise<Uint8Array>>;
 
   constructor(source: RangedDocumentSource, signal: AbortSignal) {
     super(source.size, null);
@@ -111,27 +129,15 @@ class SourceTransport extends PDFDataRangeTransport {
     failure.promise.catch(() => undefined);
     this.failed = failure.promise;
     this.#fail = failure.reject;
-    const { size } = source;
-    const tail =
-      Math.floor(Math.max(0, size - 1024) / RANGE_CHUNK) * RANGE_CHUNK;
-    for (const [begin, end] of [
-      [0, Math.min(RANGE_CHUNK, size)],
-      [tail, size],
-    ] as const) {
-      const key = `${begin}:${end}`;
-      if (this.#early.has(key)) continue;
-      const read = source.read(begin, end - begin, this.#signal);
-      read.catch(() => undefined);
-      this.#early.set(key, read);
-    }
+    this.#prefetched = prefetchHeadAndTail(source, this.#signal);
   }
 
   override requestDataRange(begin: number, end: number): void {
     const signal = this.#signal;
-    const key = `${begin}:${end}`;
-    const early = this.#early.get(key);
-    this.#early.delete(key);
-    (early ?? this.#source.read(begin, end - begin, signal)).then(
+    const key = rangeKey(begin, end);
+    const prefetched = this.#prefetched.get(key);
+    this.#prefetched.delete(key);
+    (prefetched ?? this.#source.read(begin, end - begin, signal)).then(
       (bytes) => {
         if (!signal.aborted) this.onDataRange(begin, bytes);
       },
