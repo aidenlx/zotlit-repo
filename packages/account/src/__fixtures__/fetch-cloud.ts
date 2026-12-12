@@ -18,8 +18,9 @@ export const transportOver = (fetch: typeof globalThis.fetch) =>
 export function fetchCloud() {
   const requests: FetchedRequest[] = [];
   const unanswered: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
+  const discovered: Answer = () => Response.json({});
   const script = {
-    discovery: (() => Response.json({})) as Answer,
+    discovery: discovered,
     token: unanswered,
     me: unanswered,
     revoke: unanswered,
