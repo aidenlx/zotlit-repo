@@ -21,10 +21,13 @@ export const ERROR_CODES = {
   resource_missing: 404,
   route_missing: 404,
   file_not_readable: 409,
+  zotero_not_connected: 409,
+  zotero_key_refused: 409,
   client_update_required: 426,
   rate_limited: 429,
   internal_error: 500,
   service_unavailable: 503,
+  zotero_unavailable: 503,
 } as const satisfies Record<string, ProblemStatus>;
 export type ErrorCode = keyof typeof ERROR_CODES;
 

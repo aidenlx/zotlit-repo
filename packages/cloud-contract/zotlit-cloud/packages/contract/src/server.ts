@@ -11,9 +11,11 @@ import {
   accountHandlers,
   fileHandlers,
   webdavCredentialHandlers,
+  zoteroConnectionHandlers,
 } from "./handlers.ts";
 import { httpConventions, layerRequestProblems } from "./http-conventions.ts";
 import {
+  AllowedClients,
   BearerAuth,
   CurrentAccount,
   ClientVersion,
@@ -26,12 +28,16 @@ export {
   AccountDirectory,
   AttachmentFiles,
   WebdavCredentials,
+  ZoteroConnections,
 } from "./handlers.ts";
 export type {
+  ConnectedZotero,
   FileRefusal,
   LocatedFile,
   MintedWebdavCredential,
   WebdavMintRefusal,
+  ZoteroConnectionRefusal,
+  ZoteroKeyCheckOutcome,
 } from "./handlers.ts";
 export { requestIdOf } from "./http-conventions.ts";
 
@@ -41,6 +47,7 @@ export class TokenVerifier extends Context.Service<
     readonly verify: (credential: Redacted.Redacted<string>) => Effect.Effect<
       {
         readonly accountId: string;
+        readonly clientId: string;
         readonly scopes: readonly string[];
       },
       Unauthorized | ServiceUnavailable,
@@ -56,17 +63,21 @@ export const layerBearerAuth = Layer.effect(
       bearer: Effect.fnUntraced(function* (handler, { credential, endpoint }) {
         const grant = yield* verifier.verify(credential);
         const required = Context.get(endpoint.annotations, RequiredScopes);
-        if (
+        const clients: readonly string[] = Context.get(
+          endpoint.annotations,
+          AllowedClients,
+        );
+        const refusal =
           required.length === 0 ||
           !required.every((scope) => grant.scopes.includes(scope))
-        ) {
+            ? "InsufficientScope"
+            : !clients.includes(grant.clientId)
+              ? "WrongClient"
+              : undefined;
+        if (refusal) {
           yield* logEvent(
             "api.refused",
-            {
-              outcome: "refused",
-              reason: "InsufficientScope",
-              accountId: grant.accountId,
-            },
+            { outcome: "refused", reason: refusal, accountId: grant.accountId },
             "Warn",
           );
           return yield* InsufficientScope.make({});
@@ -139,13 +150,25 @@ export const layerServedApi = <
     httpConventions(options),
   );
 
-export const layerZotlitApi = <E, R>(options: ServeOptions<E, R>) =>
+export interface ZotlitServeOptions<E, R> extends ServeOptions<E, R> {
+  readonly pricingUrl: Effect.Effect<string, E, R>;
+}
+
+export const layerZotlitApi = <E, R>({
+  pricingUrl,
+  ...options
+}: ZotlitServeOptions<E, R>) =>
   layerServedApi(
     ZotlitApi,
-    Layer.mergeAll(
-      accountHandlers,
-      webdavCredentialHandlers,
-      fileHandlers,
+    Layer.unwrap(
+      Effect.map(pricingUrl, (pricingUrl) =>
+        Layer.mergeAll(
+          accountHandlers(pricingUrl),
+          webdavCredentialHandlers(pricingUrl),
+          fileHandlers(pricingUrl),
+          zoteroConnectionHandlers,
+        ),
+      ),
     ).pipe(Layer.provideMerge(layerBearerAuth)),
     options,
   );

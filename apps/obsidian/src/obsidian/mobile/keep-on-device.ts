@@ -17,7 +17,7 @@ import {
 } from "effect";
 import type { Menu } from "obsidian";
 
-import { PRICING_URL } from "@zotlit/cloud-contract";
+import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
 import type { AttachmentFile } from "@zotlit/db";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
@@ -123,7 +123,7 @@ export function stopNotice(
         actions: [
           {
             label: m.notice_open_mobile_plans_action(),
-            run: () => actions.open(PRICING_URL),
+            run: () => actions.open(linePricingUrl()),
           },
         ],
       };

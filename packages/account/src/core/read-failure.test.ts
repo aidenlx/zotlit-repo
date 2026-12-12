@@ -7,10 +7,10 @@ import {
   ClientUpdateRequired,
   ERROR_CODES,
   InsufficientScope,
-  PRICING_URL,
 } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { ErrorCode } from "@zotlit/cloud-contract";
+import { lineOrigins } from "@zotlit/cloud-contract/lines";
 
 import { makeAccountApi } from "./api.ts";
 import { identityText, warningText } from "./page-model.ts";
@@ -62,11 +62,19 @@ const failureWith = (answer: Scripted) => Effect.flip(readWith(answer));
 const EXPECTED_WARNINGS: Record<ErrorCode, Warning> = {
   invalid_request: Warning.Other(),
   unauthorized: Warning.Other(),
-  plan_required: Warning.PlanRequired({ pricingUrl: PRICING_URL }),
+  plan_required: Warning.PlanRequired({
+    pricingUrl: lineOrigins("beta").pricingUrl,
+  }),
   insufficient_scope: Warning.Refused(),
   resource_missing: Warning.Other(),
   route_missing: Warning.Other(),
   file_not_readable: Warning.Other(),
+  zotero_not_connected: Warning.Other(),
+  zotero_key_refused: Warning.Other(),
+  zotero_unavailable: Warning.Unavailable({
+    retryAt: 60_000,
+    wait: "running",
+  }),
   client_update_required: Warning.UpdateRequired(),
   rate_limited: Warning.TooMany({ retryAt: 60_000, wait: "running" }),
   internal_error: Warning.ServerFailed({ requestId: "req_code" }),
@@ -106,10 +114,35 @@ describe("a read refused with each error code of the contract", () => {
   );
 });
 
+it.effect(
+  "opens the pricing address of the answer before the one of the line",
+  () =>
+    Effect.gen(function* () {
+      const error = yield* failureWith(
+        Effect.succeed({
+          status: 402,
+          body: JSON.stringify({
+            type: "https://zotlit.com/problems/plan_required",
+            status: 402,
+            title: BODY_TEXT,
+            code: "plan_required",
+            pricing_url: "https://account.test/billing",
+          }),
+          headers: { "content-type": "application/problem+json" },
+        }),
+      );
+
+      assert.deepStrictEqual(
+        failedRead(error).warning,
+        Warning.PlanRequired({ pricingUrl: "https://account.test/billing" }),
+      );
+    }),
+);
+
 describe("a read refused with a code that this version does not know", () => {
   it.effect.each([
     [400, Warning.Other()],
-    [402, Warning.PlanRequired({ pricingUrl: PRICING_URL })],
+    [402, Warning.PlanRequired({ pricingUrl: lineOrigins("beta").pricingUrl })],
     [403, Warning.Refused()],
     [404, Warning.Other()],
     [409, Warning.Other()],

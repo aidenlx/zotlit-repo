@@ -4,6 +4,7 @@ import { Effect, Fiber, Option, PubSub, Redacted, Schema } from "effect";
 import { createHash } from "node:crypto";
 import { afterEach, vi } from "vitest";
 
+import { lineOrigins } from "@zotlit/cloud-contract/lines";
 import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -579,6 +580,15 @@ it("names no ZotLit Cloud when a WebDAV ZIP holds several files", () => {
     { signIn: () => {}, open: () => {} },
   );
   expect(title).not.toContain("ZotLit Cloud");
+});
+
+it("opens the billing page of the cloud line from the plan action of a stop", () => {
+  const opened: string[] = [];
+  stopNotice("plan-required", {
+    signIn: () => {},
+    open: (url) => opened.push(url),
+  }).actions?.[0]?.run();
+  expect(opened).toEqual([lineOrigins("beta").pricingUrl]);
 });
 
 it("titles the notice of each stop with its own message", () => {

@@ -1,6 +1,5 @@
 export type WorkerLine = "production" | "beta" | "development";
 
-// Zotero reaches the storage Worker by its WebDAV address; the plugin never calls it.
 export const storageOrigins: Record<WorkerLine, string> = {
   production: "https://storage.zotlit.com",
   beta: "https://storage-beta.zotlit.com",
@@ -19,6 +18,7 @@ export function lineOrigins(line: WorkerLine) {
   return {
     accountOrigin,
     apiOrigin,
+    pricingUrl: `${accountOrigin}/billing`,
     apiAudience: `${apiOrigin}/`,
     issuer: `${accountOrigin}/api/auth`,
   };
