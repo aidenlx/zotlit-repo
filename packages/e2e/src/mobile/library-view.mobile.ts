@@ -672,16 +672,28 @@ describe("The Library View and the quick switcher on Android", () => {
     }
     await capture("pdf-mark-taps");
 
+    await waitForDevice(
+      () =>
+        inObsidian(() => {
+          const shown = document.querySelectorAll<HTMLElement>(".notice");
+          for (const notice of shown) notice.click();
+          return shown.length;
+        }, undefined),
+      {
+        ready: (shown) => shown === 0,
+        what: "the notices of the PDF mark taps to close",
+      },
+    );
     for (const place of [
       "PDF mark",
       "6 px beside the PDF mark",
       "title",
     ] as const) {
-      const other = await titleMiddle(BARE.item);
+      const other = await titleMiddle(NOTED.item);
       await longPressAt(other.x, other.y);
       await waitForDevice(menuItems, {
         ready: (items) => items.length > 0,
-        what: `a long press on ${BARE.title} to show its row menu`,
+        what: `a long press on ${NOTED.title} to show its row menu`,
       });
       await closeMenu();
       const box = await markBox(LONG.item);
