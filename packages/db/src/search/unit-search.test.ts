@@ -112,6 +112,15 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
+  it("gives the plain phrase when the vocabulary holds no longer term of the prefix", () => {
+    expect(
+      matchOf([term("deep"), term("machine learn")], {
+        prefixTerms: ["learn"],
+      })?.match,
+    ).toBe('"deep" AND "machine learn"');
+    expect(matchOf([term("zzq")], { prefixTerms: [] })?.match).toBe('"zzq"');
+  });
+
   it("says that it cut the alternatives of a prefix with more than 16 terms", () => {
     const prefixTerms = Array.from(
       { length: UNIT_PREFIX_TERMS + 1 },

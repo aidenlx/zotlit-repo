@@ -118,8 +118,10 @@ export function unitMatch(
 ): { readonly match: string; readonly cut: boolean } {
   const { prefix } = query;
   const alternatives = prefixTerms.slice(0, UNIT_PREFIX_TERMS);
+  const longer =
+    prefix !== null && alternatives.some((term) => term !== prefix.token);
   const clauses = query.positive.map(({ text }, index) =>
-    prefix !== null && index === query.positive.length - 1
+    longer && index === query.positive.length - 1
       ? `(${[text, ...alternatives.map((term) => prefix.lead + term)].map(phrase).join(" OR ")})`
       : phrase(text),
   );
@@ -170,7 +172,7 @@ export function unitPrefixTerms(
       sql`with recursive t(term, n) as (
           select (select term from unitIndexTerms where term >= ${token} and term < ${end} order by term limit 1), 1
           union all
-          select (select v.term from unitIndexTerms as v where v.term > t.term and v.term < ${end} order by v.term limit 1), t.n + 1
+          select (select v.term from unitIndexTerms as v where v.term >= (t.term || char(1)) and v.term < ${end} order by v.term limit 1), t.n + 1
             from t where t.term is not null and t.n < ${limit})
         select term from t where term is not null`,
     )
