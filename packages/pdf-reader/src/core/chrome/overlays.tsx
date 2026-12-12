@@ -13,6 +13,7 @@ import { useChrome } from "#/core/chrome/model.ts";
 const FAILURES: Readonly<Record<FailureReason, ReaderStringKey>> = {
   unreadable: "pdf_reader_error_unreadable",
   invalid: "pdf_reader_error_invalid",
+  "too-large": "pdf_reader_error_too_large",
   "password-cancelled": "pdf_reader_error_password_cancelled",
   "engine-disposed": "pdf_reader_error_engine_disposed",
 };
@@ -80,7 +81,7 @@ function PasswordPrompt(props: { readonly retry: boolean }): JSX.Element {
 }
 
 export function Overlays(): JSX.Element | null {
-  const { host, state } = useChrome();
+  const { host, state, actions } = useChrome();
   const { status, failure, passwordRetry } = useAtomValue(state);
   if (status === "password") return <PasswordPrompt retry={passwordRetry} />;
   if (status === "failed" && failure) {
@@ -97,6 +98,15 @@ export function Overlays(): JSX.Element | null {
         <p className="zpr:text-sm zpr:text-muted">
           {host.t(FAILURES[failure.reason])}
         </p>
+        {failure.reason === "too-large" && (
+          <button
+            type="button"
+            data-zpr-part="load-anyway"
+            onClick={() => actions.loadAnyway()}
+          >
+            {host.t("pdf_reader_load_anyway")}
+          </button>
+        )}
       </div>
     );
   }

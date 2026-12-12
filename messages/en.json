@@ -3076,6 +3076,8 @@
   "pdf_reader_password_cancel": "Cancel",
   "pdf_reader_error_unreadable": "The file cannot be read.",
   "pdf_reader_error_invalid": "The file is not a valid PDF.",
+  "pdf_reader_error_too_large": "This PDF is too large to open safely on this device. Loading it anyway may close Obsidian.",
+  "pdf_reader_load_anyway": "Load anyway",
   "pdf_reader_error_password_cancelled": "The PDF stays closed because it needs a password.",
   "pdf_reader_error_engine_disposed": "The PDF reader stopped. Open the file again.",
   "pdf_reader_source_waiting": "Waiting for the plugin that opened this PDF. If it is turned off, turn it on.",

@@ -4,8 +4,10 @@ import type {
   PdfEngine,
   PdfReader,
   ReaderState,
+  WatchedSource,
 } from "#/core/index.ts";
 
+import { PdfLoadError } from "#/core/index.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
 import { testHost } from "#test/host.ts";
 import {
@@ -38,6 +40,15 @@ export interface ChromeReport {
     readonly error: string;
     readonly reloadAfterCancel: Pick<ReaderState, "status" | "passwordRetry">;
     readonly reloadMessage: string;
+  };
+  readonly large: {
+    readonly refused: Pick<ReaderState, "status" | "failure">;
+    readonly message: string;
+    readonly button: string;
+    readonly loaded: Pick<ReaderState, "status" | "pageCount">;
+    readonly cardGone: boolean;
+    readonly reloadStatuses: readonly string[];
+    readonly picks: readonly boolean[];
   };
   readonly toolbar: {
     readonly labelInput: { readonly type: string; readonly value: string };
@@ -713,11 +724,71 @@ async function wheelOrigin(
   };
 }
 
+/** A source that Obsidian Mobile can read only whole, and that is too large to read whole unless the researcher chooses "Load anyway". */
+async function large(engine: PdfEngine): Promise<ChromeReport["large"]> {
+  const inner = fixtureSource("pdf-reader/navigation.pdf");
+  const picks: boolean[] = [];
+  const source: WatchedSource = {
+    key: inner.key,
+    name: inner.name,
+    read: (signal) => inner.read(signal),
+    watch: (onChange) => inner.watch?.(onChange) ?? (() => {}),
+    pick: async (_signal, options) => {
+      picks.push(options.large);
+      if (!options.large) throw PdfLoadError.make({ reason: "too-large" });
+      return inner;
+    },
+  };
+  using mounted = mountFixture(engine, { source });
+  const { reader } = mounted;
+  const refused = await within(
+    "the too-large card",
+    stateWhere(reader, ({ status }) => status === "failed"),
+  );
+  const card = () =>
+    reader.root.querySelector(
+      "[data-zpr-part='error'][data-reason='too-large']",
+    );
+  await until("the too-large card", () => card() !== null);
+  const message = card()?.querySelector("p")?.textContent ?? "";
+  const button = part<HTMLButtonElement>(reader, "load-anyway");
+  const buttonText = button.textContent ?? "";
+  button.click();
+  const loaded = await within(
+    "the load after Load anyway",
+    stateWhere(reader, ({ status }) => status === "ready"),
+  );
+  await until("the card goes", () => card() === null);
+  const reloadStatuses: string[] = [];
+  const off = reader.state.subscribe((state, previous) => {
+    if (state.status !== previous.status) reloadStatuses.push(state.status);
+  });
+  inner.change();
+  await within(
+    "the reload",
+    stateWhere(
+      reader,
+      ({ status }) => status === "ready" && reloadStatuses.length > 0,
+    ),
+  );
+  off();
+  return {
+    refused: { status: refused.status, failure: refused.failure },
+    message,
+    button: buttonText,
+    loaded: { status: loaded.status, pageCount: loaded.pageCount },
+    cardGone: card() === null,
+    reloadStatuses,
+    picks,
+  };
+}
+
 export async function run(): Promise<ChromeReport> {
   installStyles();
   using engine = testEngine();
   return {
     password: await password(engine),
+    large: await large(engine),
     toolbar: await toolbar(engine),
     sidebar: await sidebar(engine),
     clamped: await clamped(engine),
