@@ -14,6 +14,8 @@
     "./oxfmt": "./oxfmt.base.ts",
     "./vitest": "./vitest.base.ts",
     "./memory-gate": "./memory-gate.ts",
+    "./memory-guard": "./memory-guard.ts",
+    "./memory-host": "./memory-host.ts",
     "./regex": "./src/worker/regex.ts",
     "./repositories": "./src/worker/repositories.ts",
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",

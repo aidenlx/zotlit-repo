@@ -10,43 +10,52 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { constants } from "node:os";
 import { join } from "node:path";
 
 import { regex } from "@zotlit/config/regex";
 
-export const DESKTOP_DIR_ENV = "ZOTLIT_DESKTOP_DIR";
+import { guardMessage } from "./memory-guard.ts";
+import type { MacosMemory, MemoryConfig } from "./memory-host.ts";
+import {
+  compressorPercent,
+  DESKTOP_DIR_ENV,
+  defaultDesktopStateDir,
+  desktopStateDir,
+  EXIT_ADMISSION_BLOCKED,
+  isAlive,
+  MACOS_SYSCTL_ARGS,
+  MEMORY_RUNNING,
+  parseMacosMemory,
+  PRESSURE_LEVELS,
+  pressureName,
+  readMemoryConfig,
+  RERUN_ADVICE,
+} from "./memory-host.ts";
+
+export {
+  DESKTOP_DIR_ENV,
+  desktopStateDir,
+  EXIT_ADMISSION_BLOCKED,
+  isAlive,
+  MEMORY_RUNNING,
+} from "./memory-host.ts";
+
 export const MEMORY_GATE_ENV = "ZOTLIT_MEMORY_GATE";
 export const MEMORY_GATE_ADMITTED_ENV = "ZOTLIT_MEMORY_GATE_ADMITTED";
 
 export const DESKTOP_WAIT_ENV = "ZOTLIT_DESKTOP_WAIT";
-export const EXIT_ADMISSION_BLOCKED = 75;
 export const ADMISSION_DEADLINE_MS = 9 * 60_000;
 
-const MAX_COMMIT = 1.25;
-const MAX_CGROUP_USAGE = 0.9;
 const STALE_LOCK_MS = 10_000;
 const LAST_START = "last-start";
 const MEMORY_QUEUE = "memory-queue";
-const MEMORY_RUNNING = "memory-running";
 
 interface MemoryWaiter {
   token: string;
   pid: number;
   deadline: number;
   path?: string;
-}
-
-export function desktopStateDir(): string {
-  const override = process.env[DESKTOP_DIR_ENV];
-  if (override) return override;
-  return defaultDesktopStateDir();
-}
-
-function defaultDesktopStateDir(): string {
-  return process.platform === "win32"
-    ? join(tmpdir(), "zotlit-desktop")
-    : `/tmp/zotlit-desktop-${process.getuid?.()}`;
 }
 
 const UNIT_MS = { ms: 1, s: 1000, m: 60_000, min: 60_000, h: 3_600_000 };
@@ -68,16 +77,56 @@ export function admissionWaitMs(): number {
   return wait ? parseDuration(wait) : ADMISSION_DEADLINE_MS;
 }
 
-export function macosVerdict(level: number): string | undefined {
-  if (level === 1) return undefined;
-  return `macOS memory pressure is ${level === 2 ? "warning" : level === 4 ? "critical" : `level ${level}`}`;
+const UNIT_BYTES = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
+const TOP_SIZE = regex("^(?<count>[\\d.]+)(?<unit>[BKMG])");
+const SPACES = regex("\\s+");
+
+export function macosVerdict(
+  memory: MacosMemory,
+  config: Pick<MemoryConfig, "gatePressureLevel" | "gateCompressorPercent">,
+): string | undefined {
+  if (memory.pressureLevel >= PRESSURE_LEVELS[config.gatePressureLevel])
+    return `macOS memory pressure is ${pressureName(memory.pressureLevel)}`;
+  const share = compressorPercent(memory);
+  if (
+    config.gateCompressorPercent !== null &&
+    share >= config.gateCompressorPercent
+  )
+    return `the memory compressor holds ${share}% of memory, at or above ${config.gateCompressorPercent}%`;
+  return undefined;
 }
 
-function commitVerdict(committed: number, physical: number) {
+/** The largest memory footprints in the output of `top -l 1 -o mem -stats command,mem`, summed by program name. */
+export function largestHolders(top: string, count = 3): string {
+  const lines = top.split("\n");
+  const header = lines.findIndex((line) => line.trim().startsWith("COMMAND"));
+  const sums = new Map<string, { bytes: number; processes: number }>();
+  for (const line of lines.slice(header + 1)) {
+    const words = line.trim().split(SPACES);
+    const size = TOP_SIZE.exec(words.pop() ?? "")?.groups;
+    const name = words.join(" ");
+    if (!size || !name) continue;
+    const sum = sums.get(name) ?? { bytes: 0, processes: 0 };
+    sums.set(name, {
+      bytes: sum.bytes + Number(size.count) * UNIT_BYTES[size.unit],
+      processes: sum.processes + 1,
+    });
+  }
+  return [...sums]
+    .toSorted(([, a], [, b]) => b.bytes - a.bytes)
+    .slice(0, count)
+    .map(
+      ([name, { bytes, processes }]) =>
+        `${name}${processes > 1 ? ` x${processes}` : ""} ${(bytes / 1024 ** 3).toFixed(1)} GB`,
+    )
+    .join(", ");
+}
+
+function commitVerdict(committed: number, physical: number, max: number) {
   const ratio = committed / physical;
-  return ratio <= MAX_COMMIT
+  return ratio <= max
     ? undefined
-    : `memory committed at ${ratio.toFixed(2)}x physical, above ${MAX_COMMIT}x`;
+    : `memory committed at ${ratio.toFixed(2)}x physical, above ${max}x`;
 }
 
 const WindowsMemory = Schema.fromJsonString(
@@ -88,18 +137,30 @@ const WindowsMemory = Schema.fromJsonString(
   }),
 );
 
-export function windowsVerdict(os: {
-  TotalVisibleMemorySize: number;
-  TotalVirtualMemorySize: number;
-  FreeVirtualMemory: number;
-}): string | undefined {
+type LimitConfig = Pick<
+  MemoryConfig,
+  "maxCommitRatio" | "maxCgroupUsagePercent"
+>;
+
+export function windowsVerdict(
+  os: {
+    TotalVisibleMemorySize: number;
+    TotalVirtualMemorySize: number;
+    FreeVirtualMemory: number;
+  },
+  config: LimitConfig,
+): string | undefined {
   return commitVerdict(
     os.TotalVirtualMemorySize - os.FreeVirtualMemory,
     os.TotalVisibleMemorySize,
+    config.maxCommitRatio,
   );
 }
 
-export function linuxVerdict(meminfo: string): string | undefined {
+export function linuxVerdict(
+  meminfo: string,
+  config: LimitConfig,
+): string | undefined {
   const sizes = new Map(
     meminfo.split("\n").map((line) => {
       const [name = "", size = ""] = line.split(":");
@@ -114,17 +175,19 @@ export function linuxVerdict(meminfo: string): string | undefined {
   return commitVerdict(
     total - kib("MemAvailable") + kib("SwapTotal") - kib("SwapFree"),
     total,
+    config.maxCommitRatio,
   );
 }
 
 export function linuxCgroupVerdict(
   limitText: string,
   usageText: string,
+  config: LimitConfig,
 ): { reason?: string } | undefined {
   const limit = Number(limitText.trim());
   if (!Number.isFinite(limit) || limit <= 0) return undefined;
   const ratio = Number(usageText.trim()) / limit;
-  return ratio > MAX_CGROUP_USAGE
+  return ratio > config.maxCgroupUsagePercent / 100
     ? {
         reason: `cgroup memory use is ${Math.round(ratio * 100)}% of its limit`,
       }
@@ -167,13 +230,18 @@ function run(command: string, args: string[]) {
   });
 }
 
-const memoryVerdict = Effect.fnUntraced(function* () {
+export const readMacosMemory = Effect.fnUntraced(function* () {
+  const sysctl = yield* run("sysctl", MACOS_SYSCTL_ARGS);
+  const vmStat = yield* run("vm_stat", []);
+  return parseMacosMemory(sysctl, vmStat);
+});
+
+export const memoryVerdict = Effect.fnUntraced(function* (
+  config: MemoryConfig,
+) {
   if (process.platform === "darwin") {
-    const pressureLevel = yield* run("sysctl", [
-      "-n",
-      "kern.memorystatus_vm_pressure_level",
-    ]);
-    return macosVerdict(Number(pressureLevel));
+    const memory = yield* readMacosMemory();
+    return macosVerdict(memory, config);
   }
   if (process.platform === "win32") {
     const output = yield* run("powershell.exe", [
@@ -187,16 +255,17 @@ const memoryVerdict = Effect.fnUntraced(function* () {
         MemoryGateIoError.make({ operation: "read Windows memory", cause }),
       ),
     );
-    return windowsVerdict(os);
+    return windowsVerdict(os, config);
   }
   return yield* io("read Linux memory", () => {
     const cgroup = linuxCgroupVerdict(
       readCgroupMemory("memory.max"),
       readCgroupMemory("memory.current"),
+      config,
     );
     return cgroup
       ? cgroup.reason
-      : linuxVerdict(readFileSync("/proc/meminfo", "utf8"));
+      : linuxVerdict(readFileSync("/proc/meminfo", "utf8"), config);
   });
 });
 
@@ -212,22 +281,26 @@ export function lastGateStart(
   }
 }
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
-  }
-}
+let endsOnGuardNote = false;
 
 export function recordAdmittedRun(dir: string, pid: number = process.pid) {
   const running = join(dir, MEMORY_RUNNING);
   mkdirSync(running, { recursive: true });
   const marker = join(running, String(pid));
   writeFileSync(marker, "");
-  if (pid === process.pid)
-    process.once("exit", () => rmSync(marker, { force: true }));
+  if (pid !== process.pid) return;
+  process.once("exit", () => rmSync(marker, { force: true }));
+  if (endsOnGuardNote) return;
+  endsOnGuardNote = true;
+  process.on("SIGTERM", () => {
+    const ended = guardMessage(dir, process.pid);
+    if (ended) {
+      console.error(ended);
+      process.exit(EXIT_ADMISSION_BLOCKED);
+    }
+    if (process.listenerCount("SIGTERM") === 1)
+      process.exit(128 + constants.signals.SIGTERM);
+  });
 }
 
 function otherAdmittedRuns(dir: string): number {
@@ -294,10 +367,15 @@ interface StartVerdict {
   warning?: string;
 }
 
+interface StartRule {
+  readonly alone: boolean;
+  readonly config: MemoryConfig;
+}
+
 const tryStart = Effect.fnUntraced(function* (
   dir: string,
   waiter: MemoryWaiter,
-  alone: boolean,
+  { alone, config }: StartRule,
 ) {
   const lock = join(dir, `${LAST_START}.lock`);
   const now = yield* Clock.currentTimeMillis;
@@ -334,12 +412,14 @@ const tryStart = Effect.fnUntraced(function* (
         queueVerdict(dir, waiter, now),
       );
       if (queued) return { wait: queued };
-      const pressure = yield* memoryVerdict();
+      const pressure = yield* memoryVerdict(config);
       if (pressure) {
         const running = yield* io("read admitted runs", () =>
           runningVerdict(dir),
         );
         if (running) return { wait: `${pressure}, and ${running}` };
+        if (process.platform === "darwin" && config.loneRunWaits)
+          return { wait: pressure };
       }
       const started = yield* Clock.currentTimeMillis;
       yield* io("record admitted start", () => {
@@ -381,13 +461,16 @@ export interface MemoryGateOptions {
   log?: (message: string) => void;
 }
 
+const GATE_OFF = `Memory Gate: off: this run starts without the wait; it is recorded, so the Memory Guard can end it.`;
+
+const waitKind = (wait: string) =>
+  wait
+    .replaceAll(/\d+ admitted runs? (?:is|are)/g, "admitted runs")
+    .replaceAll(/[\d.]+/g, "#");
+
 export const passMemoryGate = Effect.fnUntraced(function* (
   options: MemoryGateOptions = {},
 ) {
-  const gate = yield* Config.String(MEMORY_GATE_ENV).pipe(
-    Config.withDefault(""),
-  );
-  if (gate === "off") return false;
   const admitted = yield* Config.String(MEMORY_GATE_ADMITTED_ENV).pipe(
     Config.withDefault(""),
   );
@@ -397,6 +480,25 @@ export const passMemoryGate = Effect.fnUntraced(function* (
   );
   const dir = options.dir ?? (configuredDir || defaultDesktopStateDir());
   const log = options.log ?? ((message: string) => console.error(message));
+  const gate = yield* Config.String(MEMORY_GATE_ENV).pipe(
+    Config.withDefault(""),
+  );
+  if (gate === "off") {
+    log(GATE_OFF);
+    yield* io("record the run", () => recordAdmittedRun(dir)).pipe(
+      Effect.catchTag("MemoryGateIoError", (error) =>
+        Effect.sync(() =>
+          log(
+            `Memory Gate: warning: the run is not recorded, so the Memory Guard cannot see it: ${String(error.cause)}`,
+          ),
+        ),
+      ),
+    );
+    return false;
+  }
+  const reading = yield* io("read the memory config", () => readMemoryConfig());
+  if (reading.problems.length > 0)
+    log(`Memory Gate: warning: ${reading.problems.join("; ")}.`);
   const waitText = yield* Config.String(DESKTOP_WAIT_ENV).pipe(
     Config.withDefault(""),
   );
@@ -422,16 +524,23 @@ export const passMemoryGate = Effect.fnUntraced(function* (
           return yield* Effect.fail(
             new MemoryGateClosedError(wait ?? "Admission Deadline passed"),
           );
-        const verdict = yield* tryStart(dir, waiter, options.alone ?? false);
+        const verdict = yield* tryStart(dir, waiter, {
+          alone: options.alone ?? false,
+          config: reading.config,
+        });
         wait = verdict.wait;
         if (!wait) {
           if (verdict.warning) log(`Memory Gate: warning: ${verdict.warning}.`);
           return true;
         }
-        const kind = wait.replace(/[\d.]+x physical|\d+ admitted runs?/, "");
-        if (kind !== reported) log(`Memory Gate: waiting: ${wait}`);
-        reported = kind;
         const left = deadline - (yield* Clock.currentTimeMillis);
+        const kind = waitKind(wait);
+        if (reported === undefined)
+          log(
+            `Memory Gate: waiting: ${wait}. The Admission Deadline is in ${Math.ceil(left / 60_000)} min.`,
+          );
+        else if (kind !== reported) log(`Memory Gate: waiting: ${wait}`);
+        reported = kind;
         yield* Effect.sleep(Math.min(options.pollMs ?? 100, Math.max(0, left)));
       }
     }),
@@ -447,7 +556,7 @@ export const passMemoryGateOrExit = (options: MemoryGateOptions = {}) =>
     Effect.catchTag("MemoryGateClosedError", (error) =>
       Effect.sync(() => {
         console.error(
-          `${error.message}\nReport this as blocked by the Memory Gate, not as a test failure. Exit ${EXIT_ADMISSION_BLOCKED}.`,
+          `${error.message}\nReport this as blocked by the Memory Gate, not as a test failure. ${RERUN_ADVICE} Exit ${EXIT_ADMISSION_BLOCKED}.`,
         );
         process.exit(EXIT_ADMISSION_BLOCKED);
       }),
