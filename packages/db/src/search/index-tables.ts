@@ -1,6 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 
+import { createUnitIndex } from "./units.ts";
+
 const SEARCH_INDEX_VERSION = 1;
 
 const SEARCH_INDEX_TABLES = [
@@ -102,6 +104,7 @@ export function createSearchIndex(
     sql`insert into itemIndexMeta (key, value)
       values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
   );
+  createUnitIndex(db, tokenizerVersion);
 }
 
 export function createReplicaSearchTables(
@@ -113,6 +116,7 @@ export function createReplicaSearchTables(
     sql`insert into itemIndexMeta (key, value)
       values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
   );
+  createUnitIndex(db, tokenizerVersion);
 }
 
 export const REPLICA_SEARCH_SHAPE = [SEARCH_INDEX_VERSION, SEARCH_TABLE_DDL];

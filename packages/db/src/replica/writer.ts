@@ -17,6 +17,7 @@ import { WAVE_SIZE, waves } from "./wave.ts";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { zoteroActivity } from "#queries/index-items.ts";
+import { changesWriteUnits, writeUnits } from "#search/units.ts";
 
 export type WriterMode = "build" | "delta";
 
@@ -115,6 +116,7 @@ interface WriterFacts {
   skipped: number;
   search: boolean;
   staged: boolean;
+  units: boolean;
 }
 
 function readFacts(db: ZoteroDatabase) {
@@ -132,6 +134,7 @@ function readFacts(db: ZoteroDatabase) {
       (select count(*) from replicaSkipped) as skipped,
       exists (select 1 from sqlite_schema where name = 'itemIndex') as search,
       exists (select 1 from sqlite_schema where name = 'replicaBuildSearch') as staged,
+      exists (select 1 from sqlite_schema where name = 'unitIndexMeta') as units,
       (select version from version where schema = 'globalSchema') as vocabulary`,
   )!;
   if (Number(facts.foreignKeys) !== 0) {
@@ -150,6 +153,7 @@ function readFacts(db: ZoteroDatabase) {
       skipped: Number(facts.skipped),
       search: Number(facts.search) === 1,
       staged: Number(facts.staged) === 1,
+      units: Number(facts.units) === 1 && changesWriteUnits(db),
     } satisfies WriterFacts,
     vocabulary: Number(facts.vocabulary ?? 0),
   };
@@ -791,6 +795,10 @@ export class ReplicaWriter {
       ])
         this.#children.add(id(key));
     }
+    if (this.#facts.units) {
+      writeUnits(db, list([...itemIDs.values()]));
+      yield;
+    }
     if (this.#facts.skipped > 0) {
       this.#facts.skipped -= db.all(
         forgetSkipped(libraryID, list(batch.items.map((row) => row[0]))),
@@ -924,6 +932,10 @@ export class ReplicaWriter {
           members: null,
           removing: true,
         });
+        if (this.#facts.units) {
+          writeUnits(db, list(ids(slice)));
+          yield;
+        }
         yield* this.#purgeTags(db);
       }
       for (const id of ids(doomed)) this.#affected.delete(id);

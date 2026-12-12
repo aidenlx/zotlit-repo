@@ -622,6 +622,23 @@ describe("renewing the Drizzle database", () => {
   });
 });
 
+describe("releasing the statements of a connection", () => {
+  it("finalizes each kept statement and prepares a statement again at its next run", () => {
+    using database = openNotes(["kept"]);
+    const statement = database.db
+      .select({ body: note.body })
+      .from(note)
+      .where(eq(note.id, sql.placeholder("id")))
+      .prepare();
+    expect(statement.get({ id: 1 })).toEqual({ body: "kept" });
+    expect(openStatements(database)).toBeGreaterThan(1);
+    database.releaseStatements();
+    expect(openStatements(database)).toBe(0);
+    expect(statement.get({ id: 1 })).toEqual({ body: "kept" });
+    expect(openStatements(database)).toBe(1);
+  });
+});
+
 describe("file names", () => {
   it.each([
     "my thesis#1.sqlite",
@@ -757,6 +774,7 @@ const moduleFailures: Failures = {
 
 const databaseFailures: Failures = {
   renew: () => closedDatabase().renew(),
+  releaseStatements: NO_FAILURE,
   inTransaction: () => closedDatabase().inTransaction(),
   exec: () => {
     using database = openNotes();

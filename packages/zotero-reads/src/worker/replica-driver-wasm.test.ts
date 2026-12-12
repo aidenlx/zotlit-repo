@@ -175,11 +175,11 @@ const LARGE_LIBRARIES = ((value) => {
   );
 })(process.env.ZOTLIT_TEST_LARGE_LIBRARIES);
 
-const synced = new Map<number, Uint8Array>();
+const synced = new Map<string, Uint8Array>();
 
-const replicaOf = (papers: readonly SyntheticPaper[]) =>
+const replicaOf = (papers: readonly SyntheticPaper[], annotated: boolean) =>
   Effect.gen(function* () {
-    const kept = synced.get(papers.length);
+    const kept = synced.get(`${papers.length} ${annotated}`);
     if (kept) return kept;
     synced.clear();
     const searchEngine = yield* Effect.promise(() => loadSearchEngine());
@@ -187,7 +187,7 @@ const replicaOf = (papers: readonly SyntheticPaper[]) =>
     yield* Effect.scoped(
       Effect.flatMap(
         Layer.build(
-          memoryWebApiSource(syntheticApi(papers, ACCOUNT), {
+          memoryWebApiSource(syntheticApi(papers, ACCOUNT, { annotated }), {
             engine: Effect.succeed(engine.engine),
           }),
         ),
@@ -196,17 +196,18 @@ const replicaOf = (papers: readonly SyntheticPaper[]) =>
     );
     using database = engine.engine.open({ file: REPLICA_FILE });
     const bytes = database.export();
-    synced.set(papers.length, bytes);
+    synced.set(`${papers.length} ${annotated}`, bytes);
     return bytes;
   });
 
 const replicaWithoutIndex = (
   papers: readonly SyntheticPaper[],
   fileCap: number,
+  annotated = false,
 ) =>
   Effect.gen(function* () {
-    const replica = yield* replicaOf(papers);
-    const seeded = syntheticApi(papers, ACCOUNT);
+    const replica = yield* replicaOf(papers, annotated);
+    const seeded = syntheticApi(papers, ACCOUNT, { annotated });
     const searchEngine = yield* Effect.promise(() => loadSearchEngine());
     const fresh = keptEngine(searchEngine);
     const engine = loaded!;
@@ -283,10 +284,32 @@ const sizeCases = (count: number) => {
     () =>
       Effect.gen(function* () {
         const papers = library();
-        const { engine, search, built, revise, revised, withinBudget } =
-          yield* replicaWithoutIndex(papers, INDEXED_SYNC_CAP);
+        const {
+          engine,
+          connection,
+          search,
+          built,
+          revise,
+          revised,
+          withinBudget,
+        } = yield* replicaWithoutIndex(papers, INDEXED_SYNC_CAP, true);
         heapPeak(engine);
         yield* built;
+        yield* connection.refresh;
+        const kept = yield* Effect.scoped(
+          Effect.map(connection.borrow, (db) =>
+            db.all(
+              "select sql from sqlite_stmt where sql like '%unitIndex%' and sql not like '%sqlite_stmt%' and sql not like '%''main''.''unitIndex_%'",
+            ),
+          ),
+        );
+        expect(kept).toEqual([]);
+        const units = yield* Effect.scoped(
+          Effect.map(connection.borrow, (db) =>
+            db.get<{ n: number }>("select count(*) as n from unitIndexUnits"),
+          ),
+        );
+        expect(units).toEqual({ n: papers.length * 6 });
         const found = yield* search.search({
           libraryIDs: [1],
           query: papers[0]!.title.slice(0, 1),

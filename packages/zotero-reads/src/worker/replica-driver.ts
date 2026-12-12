@@ -15,6 +15,7 @@ export interface ReplicaHandle {
   readonly commitApply: () => void;
   readonly checkpoint: () => void;
   readonly renew: () => ZoteroDatabase;
+  readonly releaseStatements: () => void;
   readonly close: () => void;
 }
 

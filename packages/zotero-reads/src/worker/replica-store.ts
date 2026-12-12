@@ -26,7 +26,12 @@ import {
   replicaStamp,
   storedAccountUserID,
 } from "@zotlit/db/replica";
-import { createReplicaSearchTables } from "@zotlit/db/search";
+import {
+  createReplicaSearchTables,
+  createUnitIndex,
+  isUnitIndexCurrent,
+  writeUnitStep,
+} from "@zotlit/db/search";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { describeStorageFailure } from "@zotlit/web-library";
@@ -146,6 +151,7 @@ export interface ReplicaStore {
     request: ApplyRequest,
   ) => Effect.Effect<boolean, WebSyncProblem>;
   readonly downloadEnded: Effect.Effect<void>;
+  readonly buildUnits: Effect.Effect<void, WebSyncProblem>;
   readonly libraries: Effect.Effect<CommittedReplica, WebSyncProblem>;
   readonly report: () => ReplicaStoreReport;
   readonly empty: (
@@ -771,6 +777,44 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     return writeOn(build, write, () => dropBroken(build));
   };
 
+  let unitsComplete: ReplicaHandle | null = null;
+
+  const buildUnits = Effect.gen(function* () {
+    const fullText = driver?.fullText;
+    const { phase } = state;
+    if (
+      !fullText ||
+      phase._tag !== "Open" ||
+      !state.committed.complete ||
+      phase.handle === unitsComplete
+    )
+      return;
+    const { handle } = phase;
+    const { tokenizerVersion } = fullText;
+    yield* storage("The replica could not create its unit index", () =>
+      stage((db) => {
+        if (!isUnitIndexCurrent(db, tokenizerVersion))
+          createUnitIndex(db, tokenizerVersion);
+      }),
+    );
+    let ranges = 0;
+    for (;;) {
+      if (state.phase._tag !== "Open" || handleOf(state.phase) !== handle)
+        return;
+      const written = yield* storage(
+        "The replica could not write its unit index",
+        () => stage(writeUnitStep),
+      );
+      if (written === 0) break;
+      ranges++;
+      yield* betweenSlices;
+    }
+    unitsComplete = handle;
+    if (ranges === 0) return;
+    handle.releaseStatements();
+    yield* checkpointOf(handle, "a unit build");
+  });
+
   const checkpointOf = (writer: ReplicaHandle, after: string) =>
     storage(`The replica could not checkpoint its file after ${after}`, () =>
       writer.checkpoint(),
@@ -1178,6 +1222,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     },
     apply,
     downloadEnded,
+    buildUnits,
     libraries,
     report: () => ({
       state: REPORTED[state.phase._tag],

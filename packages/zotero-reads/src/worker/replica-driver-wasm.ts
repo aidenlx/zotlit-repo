@@ -67,6 +67,7 @@ export function wasmReplicaDriver(
         commitApply: () => run("commit"),
         checkpoint: () => undefined,
         renew: () => database.renew(),
+        releaseStatements: () => database.releaseStatements(),
         close: () => database.close(),
       };
     },

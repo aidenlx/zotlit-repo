@@ -44,6 +44,7 @@ export interface SqliteWasmDatabase<
   readonly db: SqliteWasmDrizzle<TRelations>;
   readonly file: string;
   renew(): SqliteWasmDrizzle<TRelations>;
+  releaseStatements(): void;
   inTransaction(): boolean;
   exec(sql: string): void;
   run(sql: string): void;
@@ -407,7 +408,7 @@ class Connection implements SqliteWasmConnection {
     else statement.finalize();
   }
 
-  #finalizeStatements(): void {
+  releaseStatements(): void {
     for (const statement of this.#statements.values()) statement.finalize();
     this.#statements.clear();
     this.#schemaChangesRunOnce.clear();
@@ -448,7 +449,7 @@ class Connection implements SqliteWasmConnection {
 
   close(): void {
     const current = this.#current;
-    this.#finalizeStatements();
+    this.releaseStatements();
     this.#current = undefined;
     current?.close();
   }
@@ -480,7 +481,7 @@ class Connection implements SqliteWasmConnection {
       );
     }
     const data = databaseBytes(this.sqlite3, bytes);
-    this.#finalizeStatements();
+    this.releaseStatements();
     this.#current = undefined;
     database.close();
     try {
@@ -534,6 +535,9 @@ function openDatabase<TRelations extends AnyRelations>(
       connection.database();
       db = drizzle();
       return db;
+    },
+    releaseStatements() {
+      connection.releaseStatements();
     },
     inTransaction() {
       return connection.inTransaction();

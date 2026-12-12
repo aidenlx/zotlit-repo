@@ -19,6 +19,7 @@ import {
   localSearchPragmas,
   searchSizes,
   writeLocalSearchStep,
+  writeLocalUnitStep,
 } from "@zotlit/db/search";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
@@ -101,7 +102,9 @@ function detach(index: LocalIndex): void {
 function attach(index: LocalIndex, copy: ReadCopy): ZoteroWriteDatabase {
   if (index.attached === copy.sequence) return index.db;
   detach(index);
-  index.sqlite.prepare("attach database ? as zotero").run(copy.uri);
+  const attaching = index.sqlite.prepare("attach database ? as zotero");
+  attaching.setReadBigInts(true);
+  attaching.run(copy.uri);
   index.attached = copy.sequence;
   index.sqlite.exec(PRAGMAS.clone("zotero"));
   return index.db;
@@ -221,6 +224,25 @@ export const layerLocalItemSearch = (
         (state._tag === "Building" || state._tag === "Updating") &&
         state.sequence === sequence;
 
+      const buildUnits = (open: LocalIndex, copy: ReadCopy) =>
+        Effect.gen(function* () {
+          while (following(copy.sequence)) {
+            const written = yield* Effect.try({
+              try: () => writeLocalUnitStep(attach(open, copy)),
+              catch: toDbUnavailable,
+            });
+            if (written === 0) return;
+            yield* Effect.yieldNow;
+          }
+        }).pipe(
+          Effect.catch((error) =>
+            logWarning(
+              "The unit index of the local Zotero database could not be built",
+              error.message,
+            ),
+          ),
+        );
+
       const drain = (
         open: LocalIndex,
         copy: ReadCopy,
@@ -253,7 +275,15 @@ export const layerLocalItemSearch = (
               }
               yield* Effect.yieldNow;
             }
-            yield* become({ _tag: "Ready", sequence: copy.sequence });
+            if (state._tag === "Building")
+              yield* become({
+                _tag: "Updating",
+                sequence: copy.sequence,
+                fiber: state.fiber,
+              });
+            yield* buildUnits(open, copy);
+            if (following(copy.sequence))
+              yield* become({ _tag: "Ready", sequence: copy.sequence });
           }),
         ).pipe(
           Effect.catch((error) =>
@@ -320,7 +350,7 @@ export const layerLocalItemSearch = (
         }
         const follow = outcome.success;
         if (follow._tag === "update") {
-          if (follow.changes <= SIZES.batchRows) {
+          if (follow.changes <= SIZES.batchRows && !follow.units) {
             yield* become({ _tag: "Ready", sequence: copy.sequence });
             return null;
           }

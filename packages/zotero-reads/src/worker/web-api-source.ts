@@ -107,6 +107,7 @@ interface RunningSync {
   fiber?: Fiber.Fiber<void>;
   superseded?: boolean;
   applying?: boolean;
+  buildsUnits?: boolean;
   stopped?: boolean;
 }
 
@@ -280,6 +281,14 @@ export function layerWebApiSource(
           }),
         });
 
+      const unitsBuilt = store.buildUnits.pipe(
+        Effect.catch((problem) =>
+          logWarning("The replica could not build its unit index", {
+            problem: problem.message,
+          }),
+        ),
+      );
+
       const changedBy = (applied: readonly AppliedLibraryResult[]) =>
         applied.some((library) => library.changed);
 
@@ -370,6 +379,7 @@ export function layerWebApiSource(
         if (opened._tag === "Failure")
           return yield* unavailableError(opened.failure);
         if (opened.success) yield* step({ _tag: "committed" });
+        yield* unitsBuilt;
         const facts = yield* Effect.result(
           storage("The replica could not read its libraries", () =>
             store.stage((db) => ({
@@ -613,6 +623,10 @@ export function layerWebApiSource(
           return yield* DbUnavailable.make({
             message: "The replica is not available",
           });
+        if (changed) {
+          if (running) running.buildsUnits = true;
+          yield* unitsBuilt;
+        }
         yield* step({ _tag: "finished", changed });
         yield* logDebug("Web Library sync finished", { changed });
       }).pipe(
@@ -661,8 +675,9 @@ export function layerWebApiSource(
       const refresh = Effect.gen(function* () {
         for (;;) {
           const entry = yield* startSync;
+          const fetched = entry.buildsUnits === true;
           const exit = yield* Effect.exit(Deferred.await(entry.done));
-          if (Exit.isFailure(exit) && entry.superseded) continue;
+          if (fetched || (Exit.isFailure(exit) && entry.superseded)) continue;
           return yield* exit;
         }
       });
@@ -687,6 +702,7 @@ export function layerWebApiSource(
             entry?.id !== syncId ||
             !entry.fiber ||
             entry.applying ||
+            entry.buildsUnits ||
             entry.superseded
           )
             return Effect.as(

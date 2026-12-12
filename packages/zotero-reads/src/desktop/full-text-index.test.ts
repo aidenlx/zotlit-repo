@@ -1,11 +1,14 @@
 import type { MatchRulePaper } from "#__fixtures__/match-rules.ts";
 import type { SeededApi } from "#__fixtures__/web-api.ts";
-import type { ReplicaDriver } from "#worker/replica-driver.ts";
+import type { DbUnavailable } from "#contract/rpc.ts";
+import type { ReplicaDriver, ReplicaHandle } from "#worker/replica-driver.ts";
+import type { WebApiSourceOptions } from "#worker/web-api-source.ts";
 import { it } from "@effect/vitest";
-import { Context, DateTime, Effect, Layer } from "effect";
-import { mkdtempSync, rmSync } from "node:fs";
+import { Context, DateTime, Effect, Fiber, Layer } from "effect";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect } from "vitest";
 
 import { getIndexedItemsByID } from "@zotlit/db";
@@ -20,10 +23,12 @@ import type {
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
+import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import { searchIndexSettled } from "#__fixtures__/search-index.ts";
 import { seededApi, webApiConfig, keyOwner } from "#__fixtures__/web-api.ts";
+import { REPLICA_FILES } from "#contract/web-worker.ts";
 import { Connection } from "#worker/connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "#worker/item-search.ts";
 import { layerWebApiSource } from "#worker/web-api-source.ts";
@@ -168,13 +173,20 @@ function recordedDriver(
   };
 }
 
-const openReplica = (seeded: SeededApi, driver: ReplicaDriver) =>
+const openReplica = (
+  seeded: SeededApi,
+  driver: ReplicaDriver,
+  options: Partial<
+    Pick<WebApiSourceOptions, "observer" | "betweenSlices" | "syncOnOpen">
+  > = {},
+) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(
       Layer.provideMerge(
         layerFullTextItemSearch({ slipTerms: 8 }),
         layerWebApiSource({
           driver: Effect.succeed(driver),
+          ...options,
           initial: webApiConfig(seeded.key, {
             consentedUserID: keyOwner(seeded),
           }),
@@ -233,6 +245,35 @@ const freshResults = (seeded: SeededApi) =>
       return yield* allResults(fresh);
     }),
   );
+
+function unitState(rows: (text: string) => readonly Record<string, unknown>[]) {
+  const value = (text: string) => Object.values(rows(text)[0] ?? {})[0];
+  return {
+    mark: value("pragma user_version"),
+    libraries: rows("select libraryID, version from libraries"),
+    items: value("select count(*) from itemIndexItems"),
+    version: value("select value from unitIndexMeta where key = 'version'"),
+    cursor: value("select value from unitIndexMeta where key = 'cursor'"),
+    units: value("select count(*) from unitIndexUnits"),
+  };
+}
+
+function fileUnitState(directory: string) {
+  const path = join(directory, REPLICA_FILES[0]);
+  using db = new DatabaseSync(path, { readOnly: true });
+  return {
+    file: statSync(path).ino,
+    ...unitState((text) => db.prepare(text).all()),
+  };
+}
+
+const ABSTRACT_PAPER = {
+  key: "ABSTRACT",
+  itemType: "journalArticle",
+  title: "A paper with an abstract",
+  abstractNote: "Harbour ledgers of river towns",
+  creators: [],
+} as const;
 
 describe.skipIf(LIBRARY === null)(
   `the full-text index of the online library${LIBRARY === null ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})` : ""}`,
@@ -361,6 +402,143 @@ describe.skipIf(LIBRARY === null)(
             }),
           );
         }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "builds the units after the first sync: the commit of the sync is complete with no units, and the units are complete when the sync ends",
+      () =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
+          seeded.api.library({ type: "user", id: 42 }).putItem(ABSTRACT_PAPER);
+          const { driver } = recordedDriver(
+            mkdtempSync(join(replicas, "first-units-")),
+          );
+          let served: ReplicaHandle | undefined;
+          const state = () =>
+            unitState((text) => served!.db.all<Record<string, unknown>>(text));
+          const committed: ReturnType<typeof unitState>[] = [];
+          const replica = yield* openReplica(
+            seeded,
+            {
+              ...driver,
+              open: (file) => {
+                const handle = driver.open(file);
+                if (file === REPLICA_FILES[0]) served = handle;
+                return handle;
+              },
+            },
+            {
+              observer: {
+                staged: () => undefined,
+                applied: () => void committed.push(state()),
+              },
+            },
+          );
+          yield* replica.connection.refresh;
+          expect(
+            committed.map(({ mark, cursor, units, version }) => ({
+              complete: Number(mark) % 2 === 1,
+              cursor,
+              units,
+              version,
+            })),
+          ).toEqual([{ complete: true, cursor: 0, units: 0, version: 1 }]);
+          expect(state()).toMatchObject({
+            cursor: undefined,
+            units: 1,
+            version: 1,
+          });
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "syncs again for a refresh that comes while a sync builds its units, so that refresh gives the changes made after that sync fetched",
+      () =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(300)), ACCOUNT);
+          const library = seeded.api.library({ type: "user", id: 42 });
+          let applied = false;
+          let connection: Connection["Service"] | undefined;
+          let late: Fiber.Fiber<void, DbUnavailable> | undefined;
+          const replica = yield* openReplica(
+            seeded,
+            recordedDriver(mkdtempSync(join(replicas, "late-refresh-"))).driver,
+            {
+              syncOnOpen: false,
+              observer: {
+                staged: () => undefined,
+                applied: () => {
+                  if (applied) return;
+                  applied = true;
+                  library.updateItem(keyOf(1001), {
+                    title: "Quetzalcoatl after the fetch",
+                  });
+                },
+              },
+              betweenSlices: Effect.suspend(() =>
+                applied && !late && connection
+                  ? Effect.map(
+                      Effect.forkDetach(connection.refresh),
+                      (fiber) => {
+                        late = fiber;
+                      },
+                    )
+                  : Effect.yieldNow,
+              ),
+            },
+          );
+          connection = replica.connection;
+          yield* replica.connection.refresh;
+          const before = yield* replica.keys("quetzalcoatl");
+          yield* Fiber.join(late!);
+          const after = yield* replica.keys("quetzalcoatl");
+          expect({ before, after }).toEqual({
+            before: [],
+            after: [keyOf(1001)],
+          });
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect.each([
+      [
+        "an older unit version",
+        "update unitIndexMeta set value = 0 where key = 'version'",
+      ],
+      [
+        "no unit tables",
+        "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
+      ],
+    ] as const)(
+      "opens a replica that has %s with its item rows, its library version and its file, makes new unit tables, and asks for no item",
+      ([, change]) =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
+          seeded.api.library({ type: "user", id: 42 }).putItem(ABSTRACT_PAPER);
+          const directory = mkdtempSync(join(replicas, "old-units-"));
+          const synced = Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          yield* synced;
+          const before = fileUnitState(directory);
+          {
+            using db = new DatabaseSync(join(directory, REPLICA_FILES[0]), {
+              allowExtension: true,
+            });
+            loadSearchTokenizer(db, LIBRARY!);
+            db.exec(change);
+          }
+          const requests = seeded.api.requests.length;
+          yield* synced;
+          expect(fileUnitState(directory)).toEqual(before);
+          expect(
+            seeded.api.requests
+              .slice(requests)
+              .filter((request) => request.query.itemKey !== undefined),
+          ).toEqual([]);
+        }),
     );
 
     it.effect(

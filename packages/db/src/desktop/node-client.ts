@@ -34,6 +34,11 @@ export interface NodeConnection {
   client(): NodeDatabaseClient;
 }
 
+function safeInteger(value: number | bigint): number | bigint {
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : value;
+}
+
 type PreparedQueryConfig = Omit<
   SQLiteAsyncPreparedQueryConfig,
   "statement" | "run"
@@ -89,7 +94,16 @@ class StatementSetSession extends NodeSQLiteSession<typeof relations> {
         const row = ready(mode === "arrays").get(...(params as never[]));
         return row && mode === "objects" ? { ...row } : row;
       },
-      run: (params) => ready(false).run(...(params as never[])),
+      run: (params) => {
+        statement.setReadBigInts(true);
+        const { changes, lastInsertRowid } = statement.run(
+          ...(params as never[]),
+        );
+        return {
+          changes: safeInteger(changes),
+          lastInsertRowid: safeInteger(lastInsertRowid),
+        };
+      },
     };
     return new SQLiteAsyncPreparedQuery(
       "sync",
