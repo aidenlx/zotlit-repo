@@ -44,6 +44,7 @@ import type { LocalSearchFollow } from "@zotlit/db/search";
 import {
   followLocalSearchIndex,
   writeLocalSearchStep,
+  writeLocalUnitStep,
   writePendingSearchRecords,
 } from "@zotlit/db/search";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
@@ -82,7 +83,27 @@ function layoutOf(path: string) {
   return readDatabaseLayout(connectClient(copy));
 }
 
-function storedRecords(path: string): Record<string, unknown>[] {
+const UNITS = `select u.kind, u.itemID, u.parentItemID, u.libraryID, u.key,
+  (select group_concat(t.col || ':' || t.term, ' ' order by t.col, t."offset")
+    from temp.unitTerms as t where t.doc = u.unitID) as terms
+  from unitIndexUnits as u order by u.itemID, u.kind`;
+
+function unitRows(index: DatabaseSync): Record<string, unknown>[] {
+  index.exec(
+    "create virtual table if not exists temp.unitTerms using fts5vocab(main, unitIndex, instance)",
+  );
+  return index
+    .prepare(UNITS)
+    .all()
+    .map((row) => ({
+      ...row,
+      itemID: Number(row.itemID),
+      parentItemID: Number(row.parentItemID),
+      libraryID: Number(row.libraryID),
+    }));
+}
+
+function storedIndex(path: string) {
   using index = new DatabaseSync(":memory:", { allowExtension: true });
   loadSearchTokenizer(index, LIBRARY!);
   index.prepare("attach database ? as zotero").run(`file:${path}?mode=ro`);
@@ -93,12 +114,18 @@ function storedRecords(path: string): Record<string, unknown>[] {
     layout: layoutOf(path),
   });
   while (db.transaction((tx) => writePendingSearchRecords(tx, 7)) > 0);
-  return db.all<Record<string, unknown>>(STORED).map((row) => ({
-    ...row,
-    itemID: Number(row.itemID),
-    libraryID: Number(row.libraryID),
-  }));
+  while (writeLocalUnitStep(db) > 0);
+  return {
+    records: db.all<Record<string, unknown>>(STORED).map((row) => ({
+      ...row,
+      itemID: Number(row.itemID),
+      libraryID: Number(row.libraryID),
+    })),
+    units: unitRows(index),
+  };
 }
+
+const storedRecords = (path: string) => storedIndex(path).records;
 
 function seededDatabase(): string {
   const path = join(mkdtempSync(join(root, "zotero-")), "zotero.sqlite");
@@ -457,7 +484,7 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
-      "tells the change feed that the index builds, with its progress, and when it is ready",
+      "tells the change feed that the index builds, with its progress, that it answers while it builds the units, and when it is ready",
       () =>
         Effect.gen(function* () {
           const databasePath = seededDatabase();
@@ -469,7 +496,9 @@ describe.skipIf(LIBRARY === null)(
           const events = yield* reads.Changes().pipe(
             Stream.tap(() => Deferred.succeed(subscribed, undefined)),
             Stream.filter((event) => event._tag === "search-index"),
-            Stream.takeUntil((event) => event.state._tag !== "Building"),
+            Stream.takeUntil(
+              (event) => event.state._tag === "Ready" && !event.state.updating,
+            ),
             Stream.runCollect,
             Effect.forkScoped({ startImmediately: true }),
           );
@@ -481,9 +510,12 @@ describe.skipIf(LIBRARY === null)(
             done: 0,
             total: MATCH_RULE_PAPERS.length,
           });
-          expect(seen.at(-1)).toEqual({ _tag: "Ready", updating: false });
+          expect(seen.slice(-2)).toEqual([
+            { _tag: "Ready", updating: true },
+            { _tag: "Ready", updating: false },
+          ]);
           expect(
-            seen.slice(1, -1).every((step) => step._tag === "Building"),
+            seen.slice(1, -2).every((step) => step._tag === "Building"),
           ).toBe(true);
         }).pipe(Effect.scoped),
     );
@@ -1079,8 +1111,10 @@ function indexRecords(reader: DatabaseSync) {
 
 function indexState(reader: DatabaseSync) {
   reader.exec("insert into itemIndex (itemIndex) values ('integrity-check')");
+  reader.exec("insert into unitIndex (unitIndex) values ('integrity-check')");
   return {
     records: indexRecords(reader),
+    units: unitRows(reader),
     fts: reader.prepare(FTS_STATE).get(),
   };
 }
@@ -1261,6 +1295,51 @@ const CHANGES: Readonly<Record<string, ChangeCase>> = {
           )
           .run(child.itemID);
         save(zotero, [child.itemID], EDITED);
+      },
+    ],
+  },
+  "an annotation trashed and restored": {
+    steps: [
+      (zotero) => {
+        child.itemID = addAnnotation(
+          zotero,
+          addAttachment(zotero, articles(zotero, 1)[0]!),
+        );
+      },
+      (zotero) => trash(zotero, child.itemID, EDITED),
+      (zotero) => restore(zotero, child.itemID, RESTORED),
+    ],
+  },
+  "an annotated attachment moved to another paper": {
+    steps: [
+      (zotero) => {
+        child.itemID = addAttachment(zotero, articles(zotero, 1)[0]!);
+        addAnnotation(zotero, child.itemID);
+      },
+      (zotero) => {
+        zotero.db
+          .prepare(
+            "update itemAttachments set parentItemID = ? where itemID = ?",
+          )
+          .run(articles(zotero, 1)[1]!, child.itemID);
+        save(zotero, [child.itemID], EDITED);
+      },
+    ],
+  },
+  "an abstract added and edited": {
+    steps: [
+      (zotero) => {
+        const [itemID] = articles(zotero, 1);
+        setField(zotero, itemID!, ["abstractNote", "Fieldwork in 河川 towns"]);
+        save(zotero, [itemID!]);
+      },
+      (zotero) => {
+        const [itemID] = articles(zotero, 1);
+        setField(zotero, itemID!, [
+          "abstractNote",
+          "Harbour ledgers revisited",
+        ]);
+        save(zotero, [itemID!], EDITED);
       },
     ],
   },
@@ -1572,6 +1651,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
         );
         const { drained } = yield* drainsOf(reads);
         yield* searchUntilBuilt(reads, "");
+        yield* drained;
         using reader = indexReader(path);
         const building = yield* SubscriptionRef.make<{ _tag: string }[]>([]);
         yield* reads.Changes().pipe(
@@ -1629,7 +1709,9 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
             expect(draining(searchIndexStatus)).toBe(false);
           }
           const after = indexState(reader);
-          expect(after.records).toEqual(storedRecords(scenario.path));
+          const stored = storedIndex(scenario.path);
+          expect(after.records).toEqual(stored.records);
+          expect(after.units).toEqual(stored.units);
           expect(
             change.writes === undefined || [
               isDeepStrictEqual(after.fts, before.fts),
@@ -2280,9 +2362,12 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           path,
         });
         yield* Effect.scoped(
-          Effect.flatMap(openReads(config), (reads) =>
-            searchUntilBuilt(reads, ""),
-          ),
+          Effect.gen(function* () {
+            const reads = yield* openReads(config);
+            const { drained } = yield* drainsOf(reads);
+            yield* searchUntilBuilt(reads, "");
+            yield* drained;
+          }),
         );
         using observer = new DatabaseSync(path);
         const version = () =>
