@@ -113,6 +113,7 @@ export function PopoverHeader({
 }
 
 const rowClass = cn(
+  // oxlint-disable-next-line zotlit-css/native-control-layout -- a PopoverAction is a row of a Bases-style popover menu, and its whole look comes from these utilities, as an Obsidian menu item's does.
   "zt:flex zt:w-full zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:[corner-shape:var(--corner-shape)] zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-start zt:text-sm zt:text-foreground zt:hover:bg-muted",
 );
 

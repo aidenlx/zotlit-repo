@@ -55,8 +55,10 @@ pull request, and it fails in three cases:
   name, or change the pair so that the site does not use the name.
 - The pull request changes an interface file, and no pair changes the site
   content. An interface file is a Messages file with a changed key that does
-  not start with `docs_`, or a `.tsx` or `.css` file of the shipped code
-  ([`interactionFiles`](packages/scripts/lib/try-section.ts)). Change the
+  not start with `docs_`, a `.tsx` or `.css` file of the shipped code
+  ([`interactionFiles`](packages/scripts/lib/try-section.ts)), or the
+  theme-hook registry, whose names the theme-hooks reference of the site
+  lists ([`siteInterfaceFiles`](packages/scripts/lib/site-check.ts)). Change the
   content in the pair. If the site needs no change, add a section `## 网站`
   to the description and give the reason.
 - The pull request raises the version of the Obsidian plugin, and the site has

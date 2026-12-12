@@ -1,4 +1,14 @@
-const INKS = { "#1E3A5F": "ink", "#E8622C": "accent" } as const;
+/** The palette of docs/brand.md: the inks of the light and the dark logo files, and the knockout of the tile. */
+export const PALETTE = {
+  ink: { light: "#1E3A5F", dark: "#D8E2F0" },
+  accent: { light: "#E8622C", dark: "#F0793F" },
+  knockout: "#F5F2EA",
+} as const;
+
+const INKS = {
+  [PALETTE.ink.light]: "ink",
+  [PALETTE.accent.light]: "accent",
+} as const;
 
 type Ink = (typeof INKS)[keyof typeof INKS];
 

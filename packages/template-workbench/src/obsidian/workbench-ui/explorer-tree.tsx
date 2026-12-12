@@ -168,6 +168,7 @@ function SectionHeader({
         data-part="section-header"
         className={cn(
           iconButton(),
+          // oxlint-disable-next-line zotlit-css/native-control-layout -- the header is a clickable-icon that also holds the section's name, which takes the muted color of a tree heading.
           "zt:[--icon-size:var(--icon-xs)] zt:text-muted-foreground zt:focus-visible:shadow-(--input-box-shadow-focus)",
         )}
       >
