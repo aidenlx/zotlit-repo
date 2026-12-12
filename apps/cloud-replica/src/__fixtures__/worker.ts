@@ -186,6 +186,17 @@ export class TestReplica extends Replica {
     this.#commitReadsBeforeFailure = readsBefore;
   }
 
+  refuseStoreTables(): void {
+    this.ctx.storage.sql.exec("drop table page_store_staged");
+    this.ctx.storage.sql.exec(
+      "create index page_store_staged on page_store_files (size)",
+    );
+  }
+
+  allowStoreTables(): void {
+    this.ctx.storage.sql.exec("drop index page_store_staged");
+  }
+
   override async alarm(): Promise<void> {
     this.#alarmRuns++;
     try {
