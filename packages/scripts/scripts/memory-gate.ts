@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
-import { spawn } from "node:child_process";
+import { Effect } from "effect";
+import { execFileSync, spawn } from "node:child_process";
 import { constants } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -11,15 +13,26 @@ import {
   DESKTOP_WAIT_ENV,
   desktopStateDir,
   EXIT_ADMISSION_BLOCKED,
+  describeMacosMemory,
+  macosCritical,
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
+  readMacosMemory,
 } from "@zotlit/config/memory-gate";
+import {
+  endRun,
+  finishEndedRuns,
+  GUARD_POLL_MS,
+  guardMessage,
+  processTree,
+  runToEnd,
+} from "@zotlit/config/memory-guard";
 
 import { admitMemoryRun } from "#memory-admission";
 
 const EXIT_USAGE = 2;
 
-const epilogue = `The Memory Gate admits a heavy run in arrival order while the OS reports memory to spare. Under memory pressure a run waits while another admitted run is still running, and starts with a warning when none is.
+const epilogue = `The Memory Gate admits a heavy run in arrival order while the OS reports memory to spare. On macOS a run waits while memory pressure is above normal or the memory compressor holds a quarter of the memory; elsewhere it waits under memory pressure while another admitted run is still running. The Memory Guard (--guard) ends the newest admitted run while memory is critical, and that run exits ${EXIT_ADMISSION_BLOCKED} with the reason.
 
 Exit codes:
   ${EXIT_ADMISSION_BLOCKED}   the Admission Deadline passed with the gate still closed; blocked, not a failure.
@@ -46,7 +59,13 @@ function usage(message: string): never {
 
 const argv = await yargs(hideBin(process.argv))
   .scriptName("memory-gate")
-  .usage("node packages/scripts/scripts/memory-gate.ts -- <command> [args...]")
+  .usage(
+    "node packages/scripts/scripts/memory-gate.ts -- <command> [args...]\nnode packages/scripts/scripts/memory-gate.ts --guard",
+  )
+  .option("guard", {
+    type: "boolean",
+    describe: `run the Memory Guard (macOS): every ${GUARD_POLL_MS / 1000} s, at critical memory, end the newest admitted run`,
+  })
   .parserConfiguration({ "populate--": true })
   .epilogue(epilogue)
   .strict()
@@ -57,10 +76,44 @@ const argv = await yargs(hideBin(process.argv))
     usage(message);
   })
   .parseAsync();
+const now = () => Temporal.Now.instant();
+
+if (argv.guard) {
+  if (process.platform !== "darwin") usage("--guard runs on macOS only");
+  const dir = desktopStateDir();
+  console.log(`${now().toString()} Memory Guard: watching ${dir}`);
+  for (;;) {
+    const memory = await Effect.runPromise(readMacosMemory());
+    const nowMs = now().epochMilliseconds;
+    for (const pid of finishEndedRuns(dir, nowMs))
+      console.log(
+        `${now().toString()} Memory Guard: killed pid ${pid}, which still ran after SIGTERM`,
+      );
+    const critical = macosCritical(memory);
+    const run = critical ? runToEnd(dir, nowMs) : undefined;
+    if (critical && run) {
+      const pids = processTree(
+        execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" }),
+        run.pid,
+      );
+      endRun(dir, run.pid, {
+        reason: `${critical} (${describeMacosMemory(memory)})`,
+        atMs: nowMs,
+        pids,
+      });
+      console.log(
+        `${now().toString()} Memory Guard: ended pid ${run.pid}: ${critical}`,
+      );
+    }
+    await sleep(GUARD_POLL_MS);
+  }
+}
+
 const [command, ...args] = ((argv["--"] as unknown[] | undefined) ?? []).map(
   String,
 );
-if (!command) usage("name the command after: -- <command> [args...]");
+if (!command)
+  usage("name the command after: -- <command> [args...], or give --guard");
 
 const admitted = await admitMemoryRun();
 const options = {
@@ -82,5 +135,10 @@ child.on("error", (error) => {
   process.exit(127);
 });
 child.on("exit", (code, signal) => {
+  const ended = guardMessage(desktopStateDir(), process.pid);
+  if (ended) {
+    console.error(ended);
+    process.exit(EXIT_ADMISSION_BLOCKED);
+  }
   process.exit(code ?? 128 + (signal ? constants.signals[signal] : 0));
 });

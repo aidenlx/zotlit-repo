@@ -103,20 +103,20 @@ it.effect(
 );
 
 it.effect(
-  "starts under pressure, with a warning, when no other admitted run is running",
+  "on macOS, keeps a run waiting under pressure when no other admitted run is running",
   () =>
     Effect.gen(function* () {
       rmSync(join(dir, "memory-running"), { recursive: true });
-      const logs: string[] = [];
-      const admitted = yield* passMemoryGate({
-        dir,
-        deadline: 1000,
-        log: (message) => logs.push(message),
-      });
-      expect(admitted).toBe(true);
-      expect(logs).toEqual([
-        "Memory Gate: warning: macOS memory pressure is warning, with no other admitted run to wait for; this run starts.",
-      ]);
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(passMemoryGate({ dir, deadline: 1000, log: () => {} })),
+      );
+      yield* TestClock.adjust(1000);
+      const fiberResult = yield* Fiber.join(fiber);
+      expect(fiberResult).toEqual(
+        Exit.fail(
+          new MemoryGateClosedError("macOS memory pressure is warning"),
+        ),
+      );
     }),
 );
 

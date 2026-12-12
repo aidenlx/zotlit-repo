@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import {
@@ -18,6 +19,7 @@ import {
   EXIT_ADMISSION_BLOCKED,
   linuxCgroupVerdict,
   linuxVerdict,
+  macosCritical,
   macosVerdict,
   parseMacosMemory,
   MEMORY_GATE_ADMITTED_ENV,
@@ -129,25 +131,78 @@ it("expires a lock left by a killed run", async () => {
   expect(await ran()).toBe("ran\n");
 });
 
-it("starts under memory pressure, with a warning, when no admitted run is running", async () => {
+it("on macOS, keeps a run waiting under memory pressure when no admitted run is running", async () => {
   await writeFile(pressure, "2");
   const alone = gated({ [DESKTOP_WAIT_ENV]: "1s" });
-  expect(await alone.until(regex("this run starts"))).toContain(
-    "Memory Gate: warning: macOS memory pressure is warning, with no other admitted run to wait for",
+  expect(await alone.until(regex("blocked by the Memory Gate"))).toContain(
+    "still closed at the Admission Deadline: macOS memory pressure is warning.",
   );
-  expect(await alone.exit).toBe(0);
+  expect(await alone.exit).toBe(EXIT_ADMISSION_BLOCKED);
+  expect(await ran()).toBe("");
+});
+
+const REPORT_1231 = "1 664976 1033";
+const REPORT_1311 = "1 445710 1033";
+
+it("refuses a new run on the memory of the 12:31 jetsam report, at normal pressure", async () => {
+  await writeFile(pressure, REPORT_1231);
+  const refused = gated({ [DESKTOP_WAIT_ENV]: "1s" });
+  expect(await refused.until(regex("blocked by the Memory Gate"))).toContain(
+    "still closed at the Admission Deadline: the memory compressor holds 32% of memory, at or above 25%.",
+  );
+  expect(await refused.exit).toBe(EXIT_ADMISSION_BLOCKED);
+  expect(await ran()).toBe("");
+  await writeFile(pressure, REPORT_1311);
+  expect(await gated().exit).toBe(0);
   expect(await ran()).toBe("ran\n");
 });
 
-it("under memory pressure, a second run waits until the first one ends", async () => {
-  await writeFile(pressure, "2");
+it("ends an admitted run at critical memory, which prints why and exits 75", async () => {
+  const run = gated(
+    {},
+    `require("node:fs").appendFileSync(${JSON.stringify(journal)}, "ran\\n"); setInterval(() => {}, 1000)`,
+  );
+  while (!(await ran())) await sleep(20);
+  await writeFile(pressure, "1 700000 4096");
+  const guard = spawn(
+    process.execPath,
+    [
+      "--import",
+      new URL("./__fixtures__/memory-pressure.ts", import.meta.url).href,
+      SCRIPT,
+      "--guard",
+    ],
+    {
+      env: {
+        ...process.env,
+        [DESKTOP_DIR_ENV]: dir,
+        ZOTLIT_TEST_PRESSURE: pressure,
+      },
+      stdio: ["ignore", "ignore", "inherit"],
+    },
+  );
+  children.push(guard);
+  expect(await run.until(regex("Memory Guard: ended"))).toContain(
+    "the memory compressor holds 33% of memory, at or above 33%",
+  );
+  expect(await run.exit).toBe(EXIT_ADMISSION_BLOCKED);
+});
+
+it("under memory pressure on Linux, a second run waits until the first one ends", async () => {
+  const root = join(dir, "..");
+  await writeFile(
+    join(root, "meminfo"),
+    "MemTotal: 16777216 kB\nMemAvailable: 0 kB\nSwapTotal: 8388608 kB\nSwapFree: 0 kB\n",
+  );
+  const linux = { ZOTLIT_TEST_LINUX_MEMORY: root };
   const release = join(dir, "..", "release");
   const first = gated(
-    {},
+    linux,
     `const fs = require("node:fs"); fs.appendFileSync(${JSON.stringify(journal)}, "first\\n"); const wait = () => fs.existsSync(${JSON.stringify(release)}) ? 0 : setTimeout(wait, 20); wait();`,
+    "linux-memory.ts",
   );
   await first.until(regex("this run starts"));
-  const second = gated();
+  const second = gated(linux, undefined, "linux-memory.ts");
   expect(await second.until(regex("still running"))).toContain(
     "1 admitted run is still running",
   );
@@ -253,6 +308,15 @@ it("closes on the compressor share of the 12:31 jetsam report, and opens on the 
   expect(macosVerdict(mac(1, 414_982))).toBeUndefined();
   expect(macosVerdict(mac(2, 0))).toBe("macOS memory pressure is warning");
   expect(macosVerdict(mac(4, 0))).toBe("macOS memory pressure is critical");
+
+  expect(macosCritical(mac(1, 664_976))).toBeUndefined();
+  expect(macosCritical(mac(2, 727_000))).toBe(
+    "the memory compressor holds 35% of memory, at or above 33%",
+  );
+  expect(macosCritical(mac(4, 0))).toBe("macOS memory pressure is critical");
+  expect(macosCritical(mac(1, 0, 200))).toBe(
+    "only 200 MB of swap is free, below 256 MB",
+  );
 
   const windows = (committedGiB: number) => ({
     TotalVisibleMemorySize: 16 * GiB,

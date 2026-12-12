@@ -25,11 +25,13 @@ export const ADMISSION_DEADLINE_MS = 9 * 60_000;
 
 const MAX_COMMIT = 1.25;
 const CLOSED_COMPRESSOR_SHARE = 0.25;
+const CRITICAL_COMPRESSOR_SHARE = 0.33;
+const CRITICAL_SWAP_FREE_BYTES = 256 * 1024 ** 2;
 const MAX_CGROUP_USAGE = 0.9;
 const STALE_LOCK_MS = 10_000;
 const LAST_START = "last-start";
 const MEMORY_QUEUE = "memory-queue";
-const MEMORY_RUNNING = "memory-running";
+export const MEMORY_RUNNING = "memory-running";
 
 interface MemoryWaiter {
   token: string;
@@ -97,6 +99,7 @@ export function parseMacosMemory(sysctl: string, vmStat: string): MacosMemory {
   };
 }
 
+const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 function compressorReason(memory: MacosMemory, limit: number) {
@@ -106,13 +109,33 @@ function compressorReason(memory: MacosMemory, limit: number) {
     : undefined;
 }
 
-/** Closes the gate: a new run waits, and a new subagent is refused. */
+const PRESSURE_NAMES: Partial<Record<number, string>> = {
+  1: "normal",
+  2: "warning",
+  4: "critical",
+};
+const pressureName = (level: number) =>
+  PRESSURE_NAMES[level] ?? `level ${level}`;
+
+export function describeMacosMemory(memory: MacosMemory): string {
+  const pressure = pressureName(memory.pressureLevel);
+  const swap = Number.isFinite(memory.swapFreeBytes)
+    ? `, ${gb(memory.swapFreeBytes)} of swap free`
+    : "";
+  return `macOS memory pressure ${pressure}, compressor ${gb(memory.compressorBytes)} (${percent(memory.compressorBytes / memory.physicalBytes)} of ${gb(memory.physicalBytes)})${swap}`;
+}
+
 export function macosVerdict(memory: MacosMemory): string | undefined {
-  if (memory.pressureLevel === 2) return "macOS memory pressure is warning";
-  if (memory.pressureLevel === 4) return "macOS memory pressure is critical";
   if (memory.pressureLevel !== 1)
-    return `macOS memory pressure is level ${memory.pressureLevel}`;
+    return `macOS memory pressure is ${pressureName(memory.pressureLevel)}`;
   return compressorReason(memory, CLOSED_COMPRESSOR_SHARE);
+}
+
+export function macosCritical(memory: MacosMemory): string | undefined {
+  if (memory.pressureLevel === 4) return "macOS memory pressure is critical";
+  if (memory.swapFreeBytes < CRITICAL_SWAP_FREE_BYTES)
+    return `only ${Math.round(memory.swapFreeBytes / 1024 ** 2)} MB of swap is free, below ${CRITICAL_SWAP_FREE_BYTES / 1024 ** 2} MB`;
+  return compressorReason(memory, CRITICAL_COMPRESSOR_SHARE);
 }
 
 function commitVerdict(committed: number, physical: number) {
@@ -262,7 +285,7 @@ export function lastGateStart(
   }
 }
 
-function isAlive(pid: number): boolean {
+export function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -390,6 +413,7 @@ const tryStart = Effect.fnUntraced(function* (
           runningVerdict(dir),
         );
         if (running) return { wait: `${pressure}, and ${running}` };
+        if (process.platform === "darwin") return { wait: pressure };
       }
       const started = yield* Clock.currentTimeMillis;
       yield* io("record admitted start", () => {
