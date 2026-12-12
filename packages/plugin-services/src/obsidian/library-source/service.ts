@@ -615,6 +615,12 @@ const makeLibrarySource = (
         );
         if (Exit.isSuccess(checked) && Equal.equals(keyOf(now), key)) {
           now.checked = { key, sync: checked.value };
+          if (running === now)
+            yield* status.update((before) =>
+              before.kind === "running"
+                ? { ...before, sync: checked.value }
+                : before,
+            );
           yield* showView;
         }
         return yield* refreshOutcome(refreshed, checked);

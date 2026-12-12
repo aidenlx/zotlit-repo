@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { DateTime, Effect, Layer } from "effect";
+import { DateTime, Effect, Layer, SubscriptionRef } from "effect";
 import { describe } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -11,7 +11,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import type { OnlineLibraryStatus } from "./status.ts";
+import type { LibrarySourceView, OnlineLibraryStatus } from "./status.ts";
 import { formatSyncTime, statusText, viewOf } from "./status.ts";
 import type { SyncActionView } from "./sync-action.ts";
 import { syncActionOf, syncOnlineLibrary } from "./sync-action.ts";
@@ -182,6 +182,7 @@ const syncWith = Effect.fn("syncWith")(function* (
   after = idle,
 ) {
   const notifier = testNotifier();
+  const ref = yield* SubscriptionRef.make<LibrarySourceView>(idle);
   yield* syncOnlineLibrary.pipe(
     Effect.provide(
       Layer.merge(
@@ -189,8 +190,8 @@ const syncWith = Effect.fn("syncWith")(function* (
         Layer.succeed(
           LibrarySource,
           stubService<LibrarySource["Service"]>("LibrarySource", {
-            syncNow,
-            view: Effect.succeed(after),
+            syncNow: Effect.ensuring(syncNow, SubscriptionRef.set(ref, after)),
+            view: SubscriptionRef.get(ref),
           }),
         ),
       ),

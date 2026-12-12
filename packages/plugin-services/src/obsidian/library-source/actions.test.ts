@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { describe } from "vitest";
 
@@ -46,6 +46,7 @@ const setup = Effect.fn("setup")(function* (
 ) {
   const host = testPluginHost();
   const notifier = testNotifier();
+  const ref = yield* SubscriptionRef.make(idleAfter());
   yield* Layer.build(
     layerLibrarySourceActions.pipe(
       Layer.provide([
@@ -55,8 +56,11 @@ const setup = Effect.fn("setup")(function* (
           active: "web-api",
           reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
           kinds: ["file", "web-api"],
-          syncNow,
-          view: Effect.succeed(after),
+          syncNow: Effect.ensuring(
+            syncNow,
+            SubscriptionRef.set(ref, { ...after }),
+          ),
+          view: SubscriptionRef.get(ref),
         }),
       ]),
     ),

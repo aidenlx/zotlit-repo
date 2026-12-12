@@ -13,9 +13,7 @@ import {
 import { LibrarySource } from "./tag.ts";
 
 export interface SyncActionView {
-  /** The verb of the action. */
   readonly title: string;
-  /** The words of the status row in the settings. */
   readonly status: string;
   /** What a tap does; `null` while the action is disabled. */
   readonly tap: "sync" | "open-settings" | null;
@@ -45,11 +43,6 @@ export function syncActionOf(
   };
 }
 
-/**
- * Syncs the online library now and reports the outcome in a notice. A sync
- * can end with a problem and no failure, so the notice reads the status after
- * it.
- */
 export const syncOnlineLibrary: Effect.Effect<
   void,
   never,
