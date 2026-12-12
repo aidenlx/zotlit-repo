@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { indexMessages, stepLine } from "./emit.ts";
 import { stepLabel } from "./recording.ts";
 import { parseRequest } from "./request.ts";
+import { insert } from "./walk.ts";
 
 const VALUE = "zk-1234-secret";
 const env = { WALK_SECRET_ZOTERO_KEY: VALUE };
@@ -51,6 +52,37 @@ describe("a secret typed in a walk", () => {
     expect(() =>
       parseRequest(["type", "--secret", "WALK_SECRET_NOT_SET"], env),
     ).toThrow("Set WALK_SECRET_NOT_SET in the environment of mise run walk");
+  });
+
+  /** A CDP session whose focused field hides its text when `hides` is true; it records each inserted text. */
+  const focusedField = (hides: boolean) => {
+    const typed: unknown[] = [];
+    const session = {
+      send: (
+        method: string,
+        params?: { expression?: string; text?: string },
+      ) => {
+        if (method === "Input.insertText") typed.push(params?.text);
+        const asked = params?.expression?.includes('"password"') === true;
+        return Promise.resolve({ result: { value: asked && hides } });
+      },
+    } as Parameters<typeof insert>[0];
+    return { session, typed };
+  };
+
+  it("refuses a plain text in a field that hides its text, and types a secret there", async () => {
+    const { session, typed } = focusedField(true);
+    await expect(insert(session, VALUE)).rejects.toThrow(
+      /--secret WALK_SECRET_/,
+    );
+    await insert(session, { secret: "WALK_SECRET_ZOTERO_KEY", value: VALUE });
+    expect(typed).toEqual([VALUE]);
+  });
+
+  it("types a plain text in a field that shows its text", async () => {
+    const { session, typed } = focusedField(false);
+    await insert(session, "a title");
+    expect(typed).toEqual(["a title"]);
   });
 
   it("takes only a name that pnpm e2e passes to a journey", () => {
