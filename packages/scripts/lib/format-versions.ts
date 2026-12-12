@@ -76,6 +76,11 @@ export const formatVersions: readonly FormatVersion[] = [
     file: "packages/db/src/search/index-tables.ts",
     constant: "SEARCH_INDEX_VERSION",
   },
+  {
+    name: "Unit index",
+    file: "packages/db/src/search/units.ts",
+    constant: "UNIT_INDEX_VERSION",
+  },
 ];
 
 /** A numeric version in the src of a workspace that is not a ZotLit-owned persisted format, and the contract that sets it. */
