@@ -31,6 +31,12 @@ import {
   typeOf,
 } from "./filter-values.ts";
 import type { QueryClock } from "./query-clock.ts";
+import {
+  MAX_TEXT_LENGTH,
+  replacedRegExpLengthBound,
+  replacedTextLength,
+  textTooLong,
+} from "./text-limit.ts";
 
 export type ParameterType =
   | "string"
@@ -116,8 +122,6 @@ function outOfRange(
 }
 
 const MAX_REPEAT = 10_000;
-
-const MAX_REPEAT_LENGTH = 1_000_000;
 
 const MAX_PRECISION = 100;
 
@@ -430,12 +434,12 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           ),
       },
       repeat: {
-        description: `The text repeated \`count\` times, for a count from 0 to ${MAX_REPEAT} and a result of at most ${MAX_REPEAT_LENGTH} UTF-16 code units.`,
+        description: `The text repeated \`count\` times, for a count from 0 to ${MAX_REPEAT} and a result of at most ${MAX_TEXT_LENGTH} UTF-16 code units.`,
         parameters: [number("count")],
         returns: "string",
         call: (subject, [count]) =>
           isCount(count, MAX_REPEAT) &&
-          (subject as string).length * count <= MAX_REPEAT_LENGTH
+          (subject as string).length * count <= MAX_TEXT_LENGTH
             ? (subject as string).repeat(count)
             : outOfRange("repeat", 0, count),
       },
@@ -466,14 +470,24 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         ],
         returns: "string",
         call: (subject, [pattern = null, replacement]) => {
+          const text = subject as string;
+          const length = isRegexp(pattern)
+            ? replacedRegExpLengthBound(
+                text,
+                pattern.regexp,
+                replacement as string,
+              )
+            : replacedTextLength(
+                text,
+                pattern as string,
+                replacement as string,
+              );
+          if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
           if (isRegexp(pattern)) {
             pattern.regexp.lastIndex = 0;
-            return (subject as string).replace(
-              pattern.regexp,
-              replacement as string,
-            );
+            return text.replace(pattern.regexp, replacement as string);
           }
-          return (subject as string).replaceAll(
+          return text.replaceAll(
             pattern as string,
             () => replacement as string,
           );
@@ -561,10 +575,18 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The elements of the list as text joined by `separator`, with null as the empty text.",
         parameters: [string("separator")],
         returns: "string",
-        call: (subject, [separator]) =>
-          (subject as readonly FilterValue[])
-            .map((element) => (element === null ? "" : toText(element)))
-            .join(separator as string),
+        call: (subject, [separator]) => {
+          const texts = (subject as readonly FilterValue[]).map((element) =>
+            element === null ? "" : toText(element),
+          );
+          const length = texts.reduce(
+            (total, text) => total + text.length,
+            (separator as string).length * Math.max(0, texts.length - 1),
+          );
+          return length > MAX_TEXT_LENGTH
+            ? textTooLong("join", 0)
+            : texts.join(separator as string);
+        },
       },
       reverse: {
         description: "The list with its elements in reverse order.",
@@ -928,6 +950,8 @@ export function invoke(
     }
   }
   const result = definition.call(subject, args, clock);
+  if (typeof result === "string" && result.length > MAX_TEXT_LENGTH)
+    return textTooLong(name, Math.max(0, args.length - 1));
   return typeof result === "number" ? finite(result, name) : result;
 }
 

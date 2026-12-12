@@ -14,6 +14,7 @@ import {
   typeOf,
 } from "./filter-values.ts";
 import type { QueryClock } from "./query-clock.ts";
+import { MAX_TEXT_LENGTH, textTooLong } from "./text-limit.ts";
 
 type Bindings = ReadonlyMap<string, FilterValue>;
 
@@ -234,10 +235,11 @@ function binary<Item>(
       return compare(operator, [left, right], clock);
     case "+":
       if (typeof left === "string" || typeof right === "string") {
-        return (
-          (left === null ? "" : toText(left)) +
-          (right === null ? "" : toText(right))
-        );
+        const before = left === null ? "" : toText(left);
+        const after = right === null ? "" : toText(right);
+        return before.length + after.length > MAX_TEXT_LENGTH
+          ? textTooLong(operator, 1)
+          : before + after;
       }
       if (isList(left) && isList(right)) return [...left, ...right];
       if (isDate(left) && isDuration(right)) {

@@ -2,7 +2,7 @@ import type { Copy, ReplicaStatus, SyncRequest } from "./interface.ts";
 
 export type Outcome = Extract<
   ReplicaStatus,
-  { readonly state: "ready" | "refused" | "failed" }
+  { readonly state: "ready" | "refused" | "failed" | "outdated" }
 >;
 
 export interface Saved {
@@ -42,7 +42,8 @@ export type LifecycleEvent<Waiter> =
   | { readonly type: "erase"; readonly waiter: Waiter }
   | { readonly type: "alarm"; readonly waiter: Waiter }
   | { readonly type: "synced"; readonly outcome: Outcome }
-  | { readonly type: "erased" };
+  | { readonly type: "erased" }
+  | { readonly type: "copy-lost" };
 
 export type LifecycleEffect<Waiter> =
   | { readonly type: "save"; readonly saved: Saved }
@@ -55,6 +56,7 @@ export type LifecycleEffect<Waiter> =
   | { readonly type: "close-source" }
   | { readonly type: "stop-sync" }
   | { readonly type: "delete-all" }
+  | { readonly type: "check-copy" }
   | { readonly type: "answer"; readonly waiters: readonly Waiter[] };
 
 export interface Step<Waiter> {
@@ -64,6 +66,16 @@ export interface Step<Waiter> {
 
 export const STOPPED =
   "The sync stopped before it finished. Call sync again: it continues from the last write.";
+
+export const OUTDATED = {
+  state: "outdated",
+  reason:
+    "An update of ZotLit changed the format of the copy of the library. Call sync: it downloads the library again.",
+  copy: null,
+} as const satisfies Outcome;
+
+export const COPY_LOST =
+  "The store of the object holds no copy of the library. Call sync: it downloads the library again.";
 
 const save = <Waiter>(
   outcome: Outcome | null,
@@ -82,18 +94,27 @@ const SET_ALARM = { type: "set-alarm" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
+const CHECK_COPY = { type: "check-copy" } as const;
 
-export function start<Waiter>({ outcome, started }: Saved): Step<Waiter> {
+export function start<Waiter>(
+  { outcome, started }: Saved,
+  stamp: number,
+): Step<Waiter> {
+  const outdated = outcome?.copy != null && outcome.copy.stamp !== stamp;
   if (!started)
-    return { life: { phase: "idle", lastOutcome: outcome }, effects: [] };
-  const lastOutcome: Outcome = {
-    state: "failed",
-    reason: STOPPED,
-    copy: outcome?.copy ?? null,
-  };
+    return {
+      life: { phase: "idle", lastOutcome: outdated ? OUTDATED : outcome },
+      effects: [],
+    };
+  const lastOutcome: Outcome = outdated
+    ? OUTDATED
+    : { state: "failed", reason: STOPPED, copy: outcome?.copy ?? null };
   return {
     life: { phase: "idle", lastOutcome },
-    effects: [save(lastOutcome, false)],
+    effects: [
+      save(lastOutcome, false),
+      ...(lastOutcome.copy === null ? [] : [CHECK_COPY]),
+    ],
   };
 }
 
@@ -112,6 +133,8 @@ export function step<Waiter>(
       return onSynced(life, event.outcome);
     case "erased":
       return onErased(life);
+    case "copy-lost":
+      return onCopyLost(life);
   }
 }
 
@@ -223,6 +246,23 @@ function onErased<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
   return {
     life: { phase: "waiting", lastOutcome: null, request: life.syncAfterErase },
     effects: [save(null, true), SET_ALARM, answer(...life.waiters)],
+  };
+}
+
+function onCopyLost<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
+  if (
+    life.phase === "stopping" ||
+    life.phase === "erasing" ||
+    life.lastOutcome?.copy == null
+  )
+    return { life, effects: [] };
+  const lastOutcome: Outcome =
+    life.lastOutcome.state === "ready"
+      ? { state: "failed", reason: COPY_LOST, copy: null }
+      : { ...life.lastOutcome, copy: null };
+  return {
+    life: { ...life, lastOutcome },
+    effects: [save(lastOutcome, life.phase !== "idle")],
   };
 }
 

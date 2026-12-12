@@ -4,7 +4,7 @@ import type { PublishedPlugin } from "#shell/plugins";
 import { compile } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
 import type { Rule, Selector } from "lightningcss";
-import { transform } from "lightningcss";
+import { Features, transform } from "lightningcss";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -354,14 +354,40 @@ function namesElements(compound: readonly Part[]): boolean {
   );
 }
 
+const ROOT_ELEMENTS = new Set(["html", "body"]);
+
 function rootElement(compound: readonly Part[]): boolean {
   return compound.some(
     (part) =>
-      (part.type === "type" &&
-        (part.name === "html" || part.name === "body")) ||
-      (part.type === "pseudo-class" && part.kind === "root"),
+      (part.type === "type" && ROOT_ELEMENTS.has(part.name.toLowerCase())) ||
+      (part.type === "pseudo-class" &&
+        (part.kind === "root" ||
+          (MATCHES_ANY.has(part.kind) &&
+            selectorLists(part).some((each) =>
+              rootElement(compoundsOf(each).at(-1)!),
+            )))),
   );
 }
+
+// A compound pins its anchor to a few elements when it names a class, id or
+// attribute, itself or in each choice of :is(). An element name does not: in
+// Obsidian a div or an svg wraps the whole page, as html and body do.
+function pinsElement(compound: readonly Part[]): boolean {
+  return compound.some(
+    (part) =>
+      part.type === "class" ||
+      part.type === "id" ||
+      part.type === "attribute" ||
+      (part.type === "pseudo-class" &&
+        MATCHES_ANY.has(part.kind) &&
+        selectorLists(part).every((each) =>
+          pinsElement(compoundsOf(each).at(-1)!),
+        )),
+  );
+}
+
+const mayBeRoot = (element: readonly Part[]) =>
+  rootElement(element) || !pinsElement(element);
 
 function opensInsertFilter(argument: Selector): boolean {
   return argument.some(
@@ -382,7 +408,7 @@ type CostlyHas =
 
 const COSTLY_HAS: Record<CostlyHas, (file: string, text: string) => string> = {
   "root-anchor": (file, text) =>
-    `${file} holds ":has()" on html, :root or body before a combinator, in ${text}: once any sheet holds a ":has()" with no class on its right, Chromium restyles the whole page after each insert. Make :root the subject (":root:has(…)"), or set a data attribute on <html> from the code that owns the state (policies/has-selectors.md).`,
+    `${file} holds ":has()" before a combinator on an element that can be html or body or wrap the whole page, in ${text}: on html, :root or body, or on an element that names no class, id or attribute, as in ":has(.x) .y", "div:has(.x) .y" or ":not(html):has(.x) .y". Once any sheet holds a ":has()" with no class on its right, Chromium restyles the whole page after each insert. Anchor ":has()" on a class (".zt-owner:has(…) .target"), make :root the subject (":root:has(…)"), or set a data attribute on <html> from the code that owns the state (policies/has-selectors.md).`,
   "open-subject": (file, text) =>
     `${file} holds ":has()" before a combinator and ends with no class, id or attribute on its right, in ${text}: Chromium then restyles the whole subtree of each ":has()" anchor after each insert, and the whole page once any sheet anchors ":has()" on html or body. Name the target with a class or attribute and the ancestor outside ":is()": ":where(.owner):has(…) .target", in Tailwind zt:[:where(.zt-owner):has(…)_&]:… (policies/has-selectors.md).`,
   "nested-anchor": (file, text) =>
@@ -395,7 +421,16 @@ interface Position {
   readonly subject: boolean;
   readonly namedRight: boolean;
   readonly nested: boolean;
+  /** The parts of the compound that holds this selector inside :is(), :where() or :not(). */
+  readonly element: readonly Part[];
 }
+
+const TOP: Position = {
+  subject: true,
+  namedRight: true,
+  nested: false,
+  element: [],
+};
 
 function costlyHas(
   selector: Selector,
@@ -408,55 +443,182 @@ function costlyHas(
     const last = index === compounds.length - 1;
     const at: Position = last
       ? outer
-      : { subject: false, namedRight, nested: outer.nested };
+      : { subject: false, namedRight, nested: outer.nested, element: [] };
+    // The last compound of a selector in :is(), :where() or :not() matches the
+    // element of the compound around it: html:where(:has(.x)) anchors on html.
+    const element = last ? [...outer.element, ...compound] : compound;
     for (const part of compound) {
       if (isHas(part)) {
-        if (!at.subject && rootElement(compound)) found.add("root-anchor");
+        if (!at.subject && mayBeRoot(element)) found.add("root-anchor");
         if (!at.subject && !at.namedRight) found.add("open-subject");
         if (outer.nested && !last) found.add("nested-anchor");
         if (selectorLists(part).some(opensInsertFilter))
           found.add("open-argument");
       } else if (part.type === "pseudo-class" && SELECTOR_LISTS.has(part.kind))
         for (const each of selectorLists(part))
-          costlyHas(each, { ...at, nested: true }, found);
+          costlyHas(each, { ...at, nested: true, element }, found);
     }
   });
 }
 
-export function checkSelectors(file: string, css: string): string[] {
-  const lines = css.split("\n");
-  const failures: string[] = [];
-  transform({
+// The sheet with each comment and the text of each string turned to spaces,
+// so that their braces, parentheses and ":has(" read as nothing.
+function blankText(css: string): string {
+  let out = "";
+  let index = 0;
+  while (index < css.length) {
+    const char = css[index]!;
+    if (char === "\\") {
+      out += css.slice(index, index + 2);
+      index += 2;
+    } else if (char === "/" && css[index + 1] === "*") {
+      const end = css.indexOf("*/", index + 2);
+      const stop = end === -1 ? css.length : end + 2;
+      out += css.slice(index, stop).replaceAll(/[^\n]/g, " ");
+      index = stop;
+    } else if (char === '"' || char === "'") {
+      let stop = index + 1;
+      while (stop < css.length && css[stop] !== char && css[stop] !== "\n")
+        stop += css[stop] === "\\" ? 2 : 1;
+      out += char + " ".repeat(Math.min(stop, css.length) - index - 1);
+      if (stop < css.length) out += css[stop];
+      index = stop + 1;
+    } else {
+      out += char;
+      index++;
+    }
+  }
+  return out;
+}
+
+// Whether the rule at a place of the sheet, or a rule around it, holds :has().
+function holdsHas(code: string, line: number, column: number): boolean {
+  const offset =
+    code
+      .split("\n")
+      .slice(0, line - 1)
+      .reduce((sum, each) => sum + each.length + 1, 0) +
+    column -
+    1;
+  const around: string[] = [];
+  let start = 0;
+  let depth = 0;
+  for (let index = 0; index < Math.min(offset, code.length); index++) {
+    const char = code[index];
+    if (char === "\\") index++;
+    else if (char === "(") depth++;
+    else if (char === ")") depth = Math.max(0, depth - 1);
+    else if (depth > 0) continue;
+    else if (char === "{") {
+      around.push(code.slice(start, index));
+      start = index + 1;
+    } else if (char === "}") {
+      around.pop();
+      start = index + 1;
+    } else if (char === ";") start = index + 1;
+  }
+  const rest = code.slice(offset).search(/[{};]/);
+  around.push(code.slice(start, rest === -1 ? code.length : offset + rest));
+  return around.some((text) => text.toLowerCase().includes(":has("));
+}
+
+// The selectors of the style rules in a rule list, inside @media, @supports,
+// @layer, @container, a nested @scope and each other group rule.
+function styleSelectors(rules: readonly Rule[]): Selector[] {
+  return rules.flatMap((rule): Selector[] => {
+    if (rule.type === "style")
+      return [
+        ...rule.value.selectors,
+        ...styleSelectors(rule.value.rules ?? []),
+      ];
+    const inner = "value" in rule && (rule.value as { rules?: unknown }).rules;
+    return Array.isArray(inner) ? styleSelectors(inner as Rule[]) : [];
+  });
+}
+
+interface SheetReading {
+  readonly failures: string[];
+  readonly notes: string[];
+}
+
+function readSheet(file: string, css: string): SheetReading {
+  // A nested rule's selector is its parent's selector joined to its own, so
+  // read the sheet with its nesting written out. The same pass splits a
+  // selector list that holds a vendor pseudo-element and drops the
+  // ::-moz-selection rules, which Chromium does not apply.
+  const { code: flat, warnings } = transform({
     filename: file,
     code: Buffer.from(css),
+    errorRecovery: true,
+    include: Features.Nesting,
+  });
+  const failures: string[] = [];
+  const notes: string[] = [];
+  // lightningcss drops a rule that it cannot read, so the check below would not
+  // see it, while Chromium may still apply it.
+  const code = blankText(css);
+  for (const { message, loc } of warnings) {
+    const place = `at line ${loc.line}, column ${loc.column} (lightningcss: ${message})`;
+    if (holdsHas(code, loc.line, loc.column))
+      failures.push(
+        `${file} holds a rule with ":has()" that lightningcss reads with a warning, ${place}. The ":has()" check cannot see such a rule whole, and Chromium may still apply it. Write the rule so that lightningcss reads it with no warning (policies/has-selectors.md).`,
+      );
+    else
+      notes.push(
+        `${file}: lightningcss gives a warning ${place}, on a rule with no ":has()"`,
+      );
+  }
+  const lines = flat.toString().split("\n");
+  const preludeAt = (loc: { line: number; column: number }) =>
+    (lines[loc.line] ?? "").slice(loc.column - 1).split("{", 1)[0]!;
+  const report = (selector: Selector, at: Position, text: string) => {
+    const found = new Set<CostlyHas>();
+    costlyHas(selector, at, found);
+    for (const shape of found)
+      failures.push(COSTLY_HAS[shape](file, JSON.stringify(text.trim())));
+  };
+  transform({
+    filename: file,
+    code: flat,
     errorRecovery: true,
     visitor: {
       Rule: {
         style({ value: { selectors, loc } }) {
-          const line = lines[loc.line] ?? "";
-          const prelude = line.slice(loc.column - 1).split("{", 1)[0]!;
+          const prelude = preludeAt(loc);
           const texts = prelude.split(",");
           selectors.forEach((selector, index) => {
-            const found = new Set<CostlyHas>();
-            costlyHas(
+            report(
               selector,
-              { subject: true, namedRight: true, nested: false },
-              found,
+              TOP,
+              texts.length === selectors.length ? texts[index]! : prelude,
             );
-            const text = JSON.stringify(
-              (texts.length === selectors.length
-                ? texts[index]!
-                : prelude
-              ).trim(),
-            );
-            for (const shape of found)
-              failures.push(COSTLY_HAS[shape](file, text));
           });
+        },
+        // A rule inside @scope matches below its scope root, as a selector
+        // after a combinator does: @scope (html:has(.x)) { .y {} } is
+        // html:has(.x) .y.
+        scope({ value: { scopeStart, scopeEnd, rules, loc } }) {
+          const namedRight = styleSelectors(rules).every((each) =>
+            namesElements(compoundsOf(each).at(-1)!),
+          );
+          for (const selector of [...(scopeStart ?? []), ...(scopeEnd ?? [])])
+            report(
+              selector,
+              { subject: false, namedRight, nested: false, element: [] },
+              preludeAt(loc),
+            );
         },
       },
     },
   });
-  return failures;
+  return { failures, notes };
+}
+
+/** The failures of a sheet's selectors, and the notes on the lightningcss warnings it passes. */
+export const readSelectors = readSheet;
+
+export function checkSelectors(file: string, css: string): string[] {
+  return readSheet(file, css).failures;
 }
 
 interface Cascade {
@@ -646,12 +808,17 @@ export async function checkBundle(
     ),
   ];
   const requires = checkRequires("main.js", mainJs, plugin.runtime);
+  const selectors = readSelectors("styles.css", styles);
   return {
     name,
-    lines: [...sizes.map(({ line }) => line), ...pack.lines],
+    lines: [
+      ...sizes.map(({ line }) => line),
+      ...pack.lines,
+      ...selectors.notes,
+    ],
     failures: [
       ...sizes.flatMap(({ failure }) => (failure ? [failure] : [])),
-      ...checkSelectors("styles.css", styles),
+      ...selectors.failures,
       ...checkResetLayer("styles.css", styles),
       ...requires.failures,
       ...nodeWorkerFailures("main.js", mainJs),
