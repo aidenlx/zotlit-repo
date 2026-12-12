@@ -1,4 +1,10 @@
-import type { HeadlessDocument, RangedDocumentSource } from "#/core/index.ts";
+import type {
+  HeadlessDocument,
+  PdfEngine,
+  RangedDocumentSource,
+  ReaderState,
+  WatchedSource,
+} from "#/core/index.ts";
 import { Schema } from "effect";
 
 import { PDFDataRangeTransport } from "@zotlit/pdfjs/lib";
@@ -6,7 +12,7 @@ import { PDFDataRangeTransport } from "@zotlit/pdfjs/lib";
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { testFetchData } from "#test/data.ts";
 import { bookPdf } from "#test/pdf.ts";
-import { observeFor } from "#test/reader.ts";
+import { mountFixture, observeFor, stateWhere, within } from "#test/reader.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
 
@@ -24,12 +30,34 @@ export interface RangedReport {
   readonly firstPage: Traffic;
   readonly idle: Traffic;
   readonly lastPage: Traffic;
-  readonly unreadable: string;
+  readonly unreadable: {
+    readonly outcome: string;
+    readonly unhandled: readonly string[];
+  };
   readonly disposedDuringRead: {
     readonly outcome: string;
     readonly delivered: number;
     readonly errors: readonly string[];
   };
+  readonly watched: { readonly before: number; readonly after: number };
+  readonly wholeBytes: boolean;
+  readonly lateFailure: LateRead;
+  readonly lateChange: LateRead;
+  readonly lateChangeUnwatched: LateRead;
+  readonly earlyFailure: EarlyRead;
+}
+
+export interface EarlyRead {
+  readonly outcome: string;
+  readonly overlay: string | null;
+}
+
+export interface LateRead {
+  readonly outcome: string;
+  readonly warnings: number;
+  readonly failedReads: number;
+  readonly painted: boolean | null;
+  readonly overlay: string | null;
 }
 
 interface Stub extends RangedDocumentSource {
@@ -136,6 +164,186 @@ async function disposedDuringRead(bytes: Uint8Array) {
   }
 }
 
+/** Every read fails, so the load fails; a chunk that the engine read ahead and pdf.js never asked for must not reject unhandled. */
+async function unreadable(
+  bytes: Uint8Array,
+): Promise<RangedReport["unreadable"]> {
+  using engine = createPdfEngine({ idPrefix: "u", fetchData: testFetchData });
+  const unhandled: string[] = [];
+  const onRejection = (event: PromiseRejectionEvent) =>
+    unhandled.push(String(event.reason));
+  window.addEventListener("unhandledrejection", onRejection);
+  try {
+    const stub = rangedStub(bytes, () => Promise.reject(new Error("offline")));
+    const settled = await outcome(engine.load(stub));
+    await stub.settled();
+    await observeFor(100, "no read rejects unhandled after the failed load");
+    return { outcome: settled, unhandled };
+  } finally {
+    window.removeEventListener("unhandledrejection", onRejection);
+  }
+}
+
+async function watched() {
+  using engine = createPdfEngine({ idPrefix: "w", fetchData: testFetchData });
+  let bytes = bookPdf(3, 0);
+  const listeners = new Set<() => void>();
+  const source: WatchedSource = {
+    kind: "ranged",
+    key: "book.pdf",
+    name: "book.pdf",
+    get size() {
+      return bytes.length;
+    },
+    read: async (offset, length) => bytes.slice(offset, offset + length),
+    watch: (onChange) => {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+  };
+  using mounted = mountFixture(engine, { source });
+  const pages = async () => {
+    await within("ready", mounted.reader.whenReady());
+    return mounted.reader.document.get()?.proxy.numPages ?? 0;
+  };
+  const before = await pages();
+  bytes = bookPdf(5, 0);
+  for (const listener of listeners) listener();
+  return { before, after: await pages() };
+}
+
+/** A read fails after the document is open, as when the file loses its read permission or its disk goes away; the reader then goes to a page that it has not read. */
+async function lateRead(
+  bytes: Uint8Array,
+  {
+    failure,
+    shows,
+    watched = true,
+  }: {
+    readonly failure: Error;
+    readonly shows: "error" | "document";
+    readonly watched?: boolean;
+  },
+): Promise<LateRead> {
+  let warnings = 0;
+  using engine = createPdfEngine({
+    idPrefix: "l",
+    fetchData: testFetchData,
+    log: ({ level }) => {
+      if (level === "warn") warnings++;
+    },
+  });
+  let failing = false;
+  let failed = 0;
+  const failedRead = Promise.withResolvers<void>();
+  const stub = rangedStub(bytes, async (offset, length) => {
+    if (failing) {
+      failed++;
+      failedRead.resolve();
+      throw failure;
+    }
+    return bytes.slice(offset, offset + length);
+  });
+  const source: WatchedSource = watched
+    ? { ...stub, watch: () => () => {} }
+    : stub;
+  using mounted = mountFixture(engine, { source });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  failing = true;
+  void reader.navigate({ pageIndex: PAGES - 1 });
+  void reader.document.get()?.textContent(PAGES - 1);
+  await within("the failed read", failedRead.promise);
+  if (shows === "error")
+    await within(
+      "the error after the failed read",
+      stateWhere(reader, ({ status }) => status === "failed"),
+      5000,
+    ).catch(() => undefined);
+  else
+    await observeFor(
+      300,
+      "the reader keeps the document after a read that found the file changed",
+    );
+  return {
+    outcome: outcomeOf(reader.state.get()),
+    warnings,
+    failedReads: failed,
+    painted: reader.pageAt(PAGES - 1)?.rendered ?? null,
+    overlay:
+      reader.root
+        .querySelector("[data-zpr-part='error']")
+        ?.getAttribute("data-reason") ?? null,
+  };
+}
+
+function changed(): Error {
+  return Object.assign(new Error("book.pdf changed on disk"), {
+    reason: "changed",
+  });
+}
+
+function outcomeOf(state: ReaderState): string {
+  return state.status === "failed"
+    ? (state.failure?.reason ?? "failed")
+    : `still ${state.status}`;
+}
+
+/** A read fails after the engine loaded the document and before the reader shows it: the page labels that the reader waits for need a range that fails. */
+async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
+  using engine = createPdfEngine({ idPrefix: "e", fetchData: testFetchData });
+  let failing = false;
+  const failedRead = Promise.withResolvers<void>();
+  const stub = rangedStub(bytes, async (offset, length) => {
+    if (failing) {
+      failedRead.resolve();
+      throw new Error("EIO: i/o error");
+    }
+    return bytes.slice(offset, offset + length);
+  });
+  const shown: PdfEngine = {
+    load: async (source, options) => {
+      const document = await engine.load(source, options);
+      failing = true;
+      Object.assign(document.proxy, {
+        getPageLabels: () => document.textContent(PAGES - 1).then(() => null),
+      });
+      return document;
+    },
+    [Symbol.dispose]: () => {},
+  };
+  using mounted = mountFixture(shown, {
+    source: { ...stub, watch: () => () => {} },
+  });
+  const { reader } = mounted;
+  await within("the failed read", failedRead.promise);
+  await within(
+    "the error after the failed read",
+    stateWhere(reader, ({ status }) => status === "failed"),
+    5000,
+  ).catch(() => undefined);
+  return {
+    outcome: outcomeOf(reader.state.get()),
+    overlay:
+      reader.root
+        .querySelector("[data-zpr-part='error']")
+        ?.getAttribute("data-reason") ?? null,
+  };
+}
+
+async function wholeBytes() {
+  using engine = createPdfEngine({ idPrefix: "b", fetchData: testFetchData });
+  const bytes = bookPdf(3, 2 * 1024 * 1024);
+  await using document = await engine.load(rangedStub(bytes));
+  const data = await document.bytes();
+  return (
+    data?.length === bytes.length &&
+    data.every((byte, index) => byte === bytes[index])
+  );
+}
+
 export async function run(): Promise<RangedReport> {
   const bytes = bookPdf(PAGES, PADDING);
   using engine = createPdfEngine({ idPrefix: "r", fetchData: testFetchData });
@@ -156,11 +364,25 @@ export async function run(): Promise<RangedReport> {
     firstPage,
     idle,
     lastPage,
-    unreadable: await outcome(
-      engine.load(
-        rangedStub(bytes, () => Promise.reject(new Error("offline"))),
-      ),
-    ),
+    unreadable: await unreadable(bytes),
     disposedDuringRead: await disposedDuringRead(bytes),
+    watched: await watched(),
+    wholeBytes: await wholeBytes(),
+    lateFailure: await lateRead(bytes, {
+      failure: Object.assign(new Error("EACCES: permission denied"), {
+        code: "EACCES",
+      }),
+      shows: "error",
+    }),
+    lateChange: await lateRead(bytes, {
+      failure: changed(),
+      shows: "document",
+    }),
+    lateChangeUnwatched: await lateRead(bytes, {
+      failure: changed(),
+      shows: "error",
+      watched: false,
+    }),
+    earlyFailure: await earlyRead(bytes),
   };
 }

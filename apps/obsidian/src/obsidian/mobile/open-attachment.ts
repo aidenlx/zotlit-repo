@@ -11,7 +11,7 @@ import {
   Schema,
   Scope,
 } from "effect";
-import type { PaneType, WorkspaceLeaf } from "obsidian";
+import type { PaneType, ViewState, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
 import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
@@ -93,6 +93,7 @@ const openFailedNotice = (error: unknown) =>
     : m.notice_attachment_open_failed();
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
+type PdfReader = NonNullable<ReturnType<ReaderApi["readerOf"]>>;
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
 type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 type ReaderProgress = NonNullable<Parameters<SourceResolver["resolve"]>[2]>;
@@ -128,6 +129,12 @@ const decodeSourceViewState = Schema.decodeUnknownOption(
     }),
   }),
 );
+
+const showsSourceOf = (key: string, { state }: ViewState) =>
+  Option.exists(
+    decodeSourceViewState(state),
+    ({ source }) => source.key === key,
+  );
 
 /**
  * How long after the last open eviction waits. The store serves one call at a
@@ -408,6 +415,11 @@ const readsNoRange = SourceReadFailed.make({
   message: "A whole source reads no range.",
 });
 
+const replacedInStore = SourceReadFailed.make({
+  reason: "changed",
+  message: "The store holds a newer file of this attachment now.",
+});
+
 const sourceRefusal = (reason: string, message: string) =>
   Object.assign(new Error(message), { reason });
 
@@ -580,6 +592,44 @@ export const layerMobileTargetOpener = Layer.effectContext(
         withLogCategory("attachment-open"),
       );
 
+    const showsPdf = (leaf: WorkspaceLeaf) =>
+      Effect.map(
+        connection.current,
+        (reader) =>
+          reader.status === "connected" &&
+          reader.api.readerOf(leaf.view) !== null,
+      );
+
+    const leave = (tab: WorkspaceLeaf) => {
+      if (tab.history.backHistory.length > 0) void tab.history.back();
+      else tab.detach();
+    };
+
+    const letGo = (entry: OpenEntry) =>
+      Effect.gen(function* () {
+        const { tab, state } = entry;
+        if (tab === null) return;
+        const lets =
+          state.kind === "stopped" ||
+          (state.kind === "failed" && !(yield* showsPdf(tab)));
+        if (!lets) return;
+        entry.tab = null;
+        leave(tab);
+      });
+
+    const closeStaleTabs = (entry: OpenEntry) =>
+      Effect.gen(function* () {
+        const { staleTabs, attachmentKey } = entry;
+        entry.staleTabs = [];
+        if (attachmentKey === null) return;
+        for (const leaf of staleTabs)
+          if (
+            showsSourceOf(attachmentKey, leaf.getViewState()) &&
+            !(yield* showsPdf(leaf))
+          )
+            leaf.detach();
+      });
+
     const end = (entry: OpenEntry, event: OpenEvent) =>
       Effect.suspend(() => {
         if (!isRunning(entry.state)) return Effect.void;
@@ -593,6 +643,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ms: opens.since(entry),
           }),
           withLogCategory("attachment-open"),
+          Effect.andThen(state.kind === "failed" ? letGo(entry) : Effect.void),
         );
       });
 
@@ -601,7 +652,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
         if (!isRunning(entry.state)) return Effect.void;
         entry.trace.drawnMs = opens.since(entry);
         entry.trace.bytesBeforeDrawn = entry.trace.networkBytes;
-        return end(entry, { kind: "drawn" });
+        return Effect.andThen(
+          end(entry, { kind: "drawn" }),
+          closeStaleTabs(entry),
+        );
       });
 
     const trackOf = (
@@ -777,6 +831,18 @@ export const layerMobileTargetOpener = Layer.effectContext(
         ),
       );
 
+    const wholeNetwork = (attachmentKey: string, shown: FileIdentity) =>
+      store.find(attachmentKey).pipe(
+        Effect.orElseSucceed(() => Option.none()),
+        Effect.flatMap((found) =>
+          Effect.fail(
+            Option.exists(found, ({ file }) => !sameFile(file, shown))
+              ? replacedInStore
+              : readsNoRange,
+          ),
+        ),
+      );
+
     const throughStore = (
       file: FileIdentity,
       presence: PresenceMap,
@@ -786,49 +852,47 @@ export const layerMobileTargetOpener = Layer.effectContext(
         Effect.provideService(Scope.Scope, scope),
       );
 
-    const leafOf = (key: string) =>
+    const leavesOf = (key: string) =>
+      Effect.map(workspace.leaves, (leaves) =>
+        leaves.filter((leaf) => showsSourceOf(key, leaf.getViewState())),
+      );
+
+    const tabAfter = (key: string, before: ReadonlySet<WorkspaceLeaf>) =>
       Effect.map(
-        workspace.leaves,
-        (leaves) =>
-          leaves.find((leaf) =>
-            Option.exists(
-              decodeSourceViewState(leaf.getViewState().state),
-              ({ source }) => source.key === key,
-            ),
-          ) ?? null,
+        leavesOf(key),
+        (leaves) => leaves.find((leaf) => !before.has(leaf)) ?? null,
       );
 
     const tabsOpening = new Map<string, OpenEntry>();
-
-    const closeTab = (key: string) =>
-      Effect.gen(function* () {
-        if (isRunning(opens.ofAttachment(key)?.state ?? null)) return;
-        (yield* leafOf(key))?.detach();
-      });
 
     const tabOf = <A>(
       entry: OpenEntry,
       key: string,
       opening: () => Promise<A>,
     ) =>
-      Effect.callback<A, ReaderOpenFailed>((resume) => {
-        tabsOpening.set(key, entry);
-        const opened = () => {
-          if (tabsOpening.get(key) === entry) tabsOpening.delete(key);
-          if (entry.state.kind !== "stopped") return true;
-          bridge.runAndForget(closeTab(key));
-          resume(Effect.interrupt);
-          return false;
-        };
-        opening().then(
-          (value) => {
-            if (opened()) resume(Effect.succeed(value));
-          },
-          (cause: unknown) => {
-            if (opened()) resume(Effect.fail(ReaderOpenFailed.make({ cause })));
-          },
-        );
-      });
+      Effect.flatMap(leavesOf(key), (shown) =>
+        Effect.callback<A, ReaderOpenFailed>((resume) => {
+          tabsOpening.set(key, entry);
+          const opened = () => {
+            if (tabsOpening.get(key) === entry) tabsOpening.delete(key);
+            if (bridge.closed()) return false;
+            entry.tab = bridge.runSync(tabAfter(key, new Set(shown)));
+            bridge.runSync(letGo(entry));
+            if (entry.state.kind !== "stopped") return true;
+            resume(Effect.interrupt);
+            return false;
+          };
+          opening().then(
+            (value) => {
+              if (opened()) resume(Effect.succeed(value));
+            },
+            (cause: unknown) => {
+              if (opened())
+                resume(Effect.fail(ReaderOpenFailed.make({ cause })));
+            },
+          );
+        }),
+      );
 
     const show = Effect.fnUntraced(function* (
       { entry, target, attachment, pane }: TrackedOpen,
@@ -950,7 +1014,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const source = yield* throughStore(
         located,
         written.success,
-        Effect.fail(readsNoRange),
+        wholeNetwork(owner.attachmentKey, located),
       );
       return chosen(owner.name, source);
     });
@@ -968,13 +1032,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
           resolution,
         );
       const { source: from } = resolution;
-      const later = counted(
-        track,
-        from.id,
-        from.shape === "ranged"
-          ? from.network(attachment.key)
-          : Effect.fail(readsNoRange),
-      );
+      const later = (file: FileIdentity) =>
+        counted(
+          track,
+          from.id,
+          from.shape === "ranged"
+            ? from.network(attachment.key)
+            : wholeNetwork(attachment.key, file),
+        );
       const [{ usable, stored }, named] = yield* Effect.all(
         [
           storedOf(attachment.key, onStoreFailed),
@@ -999,7 +1064,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       if (Option.isSome(stored) && holdsAll(stored.value) && !older) {
         const { file, owner, presence } = stored.value;
         yield* track.chose(from.id, true);
-        const source = yield* throughStore(file, presence, later);
+        const source = yield* throughStore(file, presence, later(file));
         return chosen(owner.name, source);
       }
       yield* track.chose(from.id, false);
@@ -1018,7 +1083,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         { file, owner, presence }: StoredFile,
         refusal: OpenRefusal | null,
       ) =>
-        Effect.map(throughStore(file, presence, later), (source) =>
+        Effect.map(throughStore(file, presence, later(file)), (source) =>
           chosen(owner.name, source, { refusal, olderThanLibrary: older }),
         );
       const whole = Option.filter(stored, (file) => holdsAll(file));
@@ -1088,19 +1153,18 @@ export const layerMobileTargetOpener = Layer.effectContext(
       return yield* storedCopy(whole.value, null);
     });
 
-    const tabOpened = (entry: OpenEntry, key: string) =>
-      Effect.gen(function* () {
-        entry.leaf = yield* leafOf(key);
+    const tabOpened = (entry: OpenEntry) =>
+      Effect.suspend(() => {
         entry.trace.tabMs = opens.since(entry);
-        yield* stage(entry, "The Reader opened the tab of an open");
+        return stage(entry, "The Reader opened the tab of an open");
       });
 
     const join = (entry: OpenEntry) =>
       Effect.gen(function* () {
-        if (entry.leaf !== null)
-          yield* Effect.ignore(workspace.revealLeaf(entry.leaf));
+        if (entry.tab !== null)
+          yield* Effect.ignore(workspace.revealLeaf(entry.tab));
         yield* stage(entry, "A tap joined the open that runs", {
-          tab: entry.leaf !== null,
+          tab: entry.tab !== null,
         });
       });
 
@@ -1158,7 +1222,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         yield* end(entry, { kind: "failed", reason: "no-view" });
         return outcome;
       }
-      yield* tabOpened(entry, target.attachmentKey);
+      yield* tabOpened(entry);
       if (choice.tellAfter !== null) yield* tell(choice.tellAfter, attachment);
       yield* evictLater;
       return outcome;
@@ -1185,7 +1249,32 @@ export const layerMobileTargetOpener = Layer.effectContext(
         yield* end(entry, { kind: "failed", reason: "no-view" });
         return { kind: "failed" } satisfies OpenOutcome;
       }
-      yield* tabOpened(entry, target.attachmentKey);
+      yield* tabOpened(entry);
+      return { kind: "reader" } satisfies OpenOutcome;
+    });
+
+    const needOf = (attachment: AttachmentRef) =>
+      Effect.flatMap(
+        fileSync.resolve(attachment.groupID === null ? "my-library" : "group"),
+        (resolution) =>
+          resolution.kind === "source"
+            ? resolution.source.need
+            : Effect.succeed(null),
+      );
+
+    const showTab = Effect.fnUntraced(function* (
+      entry: OpenEntry,
+      target: OpenTarget,
+      {
+        tab,
+        reader,
+      }: { readonly tab: WorkspaceLeaf; readonly reader: PdfReader },
+    ) {
+      yield* Effect.ignore(workspace.revealLeaf(tab));
+      const subpath = subpathOf(target);
+      if (subpath) yield* Effect.promise(() => reader.navigate(subpath));
+      yield* stage(entry, "An open showed the tab of its PDF");
+      yield* drawn(entry);
       return { kind: "reader" } satisfies OpenOutcome;
     });
 
@@ -1202,9 +1291,21 @@ export const layerMobileTargetOpener = Layer.effectContext(
           }
           const open = { entry, target, attachment, pane };
           const state = yield* connection.current;
+          if (pane === false && state.status === "connected") {
+            const tabs = yield* leavesOf(target.attachmentKey);
+            entry.staleTabs = tabs.filter(
+              (tab) => state.api.readerOf(tab.view) === null,
+            );
+            for (const tab of tabs) {
+              const reader = state.api.readerOf(tab.view);
+              if (reader !== null)
+                return yield* showTab(entry, target, { tab, reader });
+            }
+          }
           if (
             state.status !== "connected" ||
-            state.api.api.minor < OPEN_PENDING_SINCE_MINOR
+            state.api.api.minor < OPEN_PENDING_SINCE_MINOR ||
+            (yield* needOf(attachment)) !== null
           )
             return yield* openNow(open);
           const shownName =
@@ -1259,8 +1360,28 @@ export const layerMobileTargetOpener = Layer.effectContext(
       );
     });
 
+    const stopOpen = (entry: OpenEntry, by: "library-view" | "tab") => {
+      bridge.runSync(
+        stage(entry, "An open was stopped", { by }).pipe(
+          Effect.andThen(end(entry, { kind: "stop" })),
+          Effect.andThen(letGo(entry)),
+        ),
+      );
+      entry.stop?.();
+      bridge.runAndForget(FiberMap.remove(fibers, entry.trace.openId));
+    };
+
     const resolver: SourceResolver = {
       owner: SOURCE_OWNER,
+      stop: (key, view) => {
+        const entry = opens.ofAttachment(key);
+        if (entry === undefined || !isRunning(entry.state)) {
+          leave(view.leaf);
+          return;
+        }
+        entry.tab = view.leaf;
+        stopOpen(entry, "tab");
+      },
       resolve: (key, signal, progress) => {
         const attachment = parseIndexedKey(key);
         if (attachment === null)
@@ -1294,8 +1415,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
                 yield* Effect.logWarning("Restore failed on Mobile").pipe(
                   Effect.annotateLogs({ error }),
                 );
-                yield* end(entry, { kind: "failed", reason: "error" });
                 if (tapped) yield* notifier.show(openFailedNotice(error));
+                yield* end(entry, { kind: "failed", reason: "error" });
               }),
             ),
             Effect.mapError((error) =>
@@ -1303,8 +1424,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ),
           );
           if (choice.kind === "refused") {
-            yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
             if (tapped) yield* notify(choice.refusal, attachment);
+            yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
             return yield* Effect.fail(
               sourceRefusal(
                 choice.refusal.kind,
@@ -1349,7 +1470,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         if (host.source.owner !== SOURCE_OWNER) return;
         const entry = opens.ofAttachment(host.source.key);
         if (entry === undefined || !isRunning(entry.state)) return;
-        if (host.view !== null) entry.leaf = host.view.leaf;
+        if (
+          host.view !== null &&
+          (entry.trace.via === "restore" || entry.trace.via === "retry")
+        )
+          entry.tab ??= host.view.leaf;
         const stops = [
           reader.on("page-rendered", () => bridge.runSync(drawn(entry))),
           reader.state.subscribe(({ status }) => {
@@ -1405,15 +1530,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
       },
       stop: (itemKey) => {
         const entry = opens.ofItem(itemKey);
-        if (entry === undefined || !isRunning(entry.state)) return;
-        bridge.runSync(
-          stage(entry, "An open was stopped", { by: "library-view" }).pipe(
-            Effect.andThen(end(entry, { kind: "stop" })),
-          ),
-        );
-        entry.leaf?.detach();
-        entry.stop?.();
-        bridge.runAndForget(FiberMap.remove(fibers, entry.trace.openId));
+        if (entry !== undefined && isRunning(entry.state))
+          stopOpen(entry, "library-view");
       },
     };
 

@@ -70,6 +70,7 @@ export type FluentMessages = {
   "zotlit-prefs-cloud-failed-not-saved": never;
   "zotlit-prefs-cloud-failed-offline": never;
   "zotlit-prefs-cloud-failed-plan": never;
+  "zotlit-prefs-cloud-files": never;
   "zotlit-prefs-cloud-in-use": never;
   "zotlit-prefs-cloud-limit": never;
   "zotlit-prefs-cloud-minting": never;
@@ -85,8 +86,15 @@ export type FluentMessages = {
   "zotlit-prefs-cloud-show-password": never;
   "zotlit-prefs-cloud-stop": never;
   "zotlit-prefs-cloud-stop-note": never;
+  "zotlit-prefs-cloud-storage-full": never;
+  "zotlit-prefs-cloud-storage-locked": never;
+  "zotlit-prefs-cloud-storage-make-space": never;
+  "zotlit-prefs-cloud-storage-near": { left: string | number };
   "zotlit-prefs-cloud-url": never;
   "zotlit-prefs-cloud-url-note": { scheme: string | number };
+  "zotlit-prefs-cloud-usage": { used: string | number; limit: string | number };
+  "zotlit-prefs-cloud-usage-failed": never;
+  "zotlit-prefs-cloud-usage-reading": never;
   "zotlit-prefs-cloud-use": never;
   "zotlit-prefs-cloud-username": never;
   "zotlit-prefs-cloud-verifying": never;

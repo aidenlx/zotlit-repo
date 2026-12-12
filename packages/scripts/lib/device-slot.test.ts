@@ -1,13 +1,26 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import {
+  chmod,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { DESKTOP_DIR_ENV } from "@zotlit/config/memory-gate";
+import { emulatorRecords, recordEmulator } from "@zotlit/config/memory-host";
+
+import { AVD } from "./android-emulator.ts";
+import type { SlotOwner } from "./desktop-slot.ts";
 import {
   acquireDesktopSlot,
   DesktopSlotBlockedError,
@@ -17,11 +30,16 @@ import {
 import type { Device, DeviceHost } from "./device-slot.ts";
 import {
   acquireDeviceSlot,
+  acquireEmulatorSlot,
   describeDevices,
   DEVICE_DIR_ENV,
   DEVICE_SLOT_ENV,
   deviceAdmission,
   DeviceUnreachableError,
+  EMULATOR_HOLD_MS,
+  emulatorAdmission,
+  emulatorState,
+  evictDeviceSlot,
   findDevice,
   readDevices,
   readDeviceStatus,
@@ -30,6 +48,7 @@ import {
   repairIphones,
 } from "./device-slot.ts";
 
+const SLOW_NOTICE = join(import.meta.dirname, "__fixtures__/slow-notice.ts");
 const PIXEL = "PIXEL0SERIAL00";
 const IPHONE = "00001111-0000AAAABBBBCCCC";
 const EMULATOR = "emulator-5554";
@@ -315,6 +334,212 @@ describe("the status", () => {
     expect(describeDevices(status, SLOT_HOST.now())).toContain(
       "(UNPLUGGED): NOT REACHABLE: it is not connected to this Mac.\n  In use: ",
     );
+  });
+});
+
+describe("the Emulator Slot", () => {
+  const SLOT_EMULATOR = "emulator-5570";
+
+  it("is not a phone: a name that only the emulator has names no device", async () => {
+    const mac = fakeMac({ adb: { [SLOT_EMULATOR]: "device" } });
+    await expect(
+      acquireDeviceSlot(
+        "android",
+        { manual: true, command: "by name", signals: false },
+        { host: mac, dir: await tempDir() },
+      ),
+    ).rejects.toThrow(
+      new DeviceUnreachableError(
+        `"android" is not connected to this Mac. Connected: Pixel 7a (${PIXEL}), iPhone (${IPHONE}).`,
+      ),
+    );
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps the cap of a hand hold when a waiter writes its notice during the admission",
+    { timeout: 30_000 },
+    async () => {
+      const dir = await tempDir();
+      const record = join(dir, "emulator-5570/slot-0/owner.json");
+      const gate = Promise.withResolvers<boolean>();
+      let now = SLOT_HOST.now();
+      let tick = () => Promise.resolve();
+      let ended = false;
+      const holding = acquireEmulatorSlot(
+        {
+          manual: true,
+          capMs: EMULATOR_HOLD_MS,
+          signals: false,
+          command: "hand",
+          worktree: "/hand",
+          log: () => undefined,
+          onLeaseEnd: () => {
+            ended = true;
+          },
+          host: {
+            ...SLOT_HOST,
+            env: {},
+            now: () => now,
+            processInfo: () => Promise.resolve({}),
+            every: (_ms, task) => {
+              tick = task;
+              return () => undefined;
+            },
+            memoryGate: () => gate.promise,
+          },
+        },
+        { dir },
+      );
+      await expect.poll(() => existsSync(record)).toBe(true);
+      const waiter = spawn(process.execPath, [SLOW_NOTICE, dir], {
+        stdio: "inherit",
+      });
+      onTestFinished(() => void waiter.kill("SIGKILL"));
+      const waited = once(waiter, "exit");
+      await expect
+        .poll(() => existsSync(join(dir, "paused")), { timeout: 10_000 })
+        .toBe(true);
+      gate.resolve(true);
+      using _slot = await holding;
+      await writeFile(join(dir, "resume"), "");
+      expect((await waited)[0]).toBe(0);
+
+      const owner = JSON.parse(await readFile(record, "utf8")) as SlotOwner;
+      expect(owner.notice).toBeDefined();
+      expect(owner.capEndsAt).toBeDefined();
+      now += 31 * 60_000;
+      await tick();
+      expect(ended).toBe(true);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "stops the emulator that an evicted holder left running before it frees the slot",
+    { timeout: 30_000 },
+    async () => {
+      const machine = await tempDir();
+      vi.stubEnv(DESKTOP_DIR_ENV, machine);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      const dir = await tempDir();
+      const qemu = join(await tempDir(), "qemu-system-aarch64");
+      await symlink(process.execPath, qemu);
+      const holder = spawn("sleep", ["60"]);
+      const emulator = spawn(qemu, [
+        "-e",
+        "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 500)); setInterval(() => {}, 1000);",
+        "--",
+        "-avd",
+        AVD,
+      ]);
+      onTestFinished(() => {
+        holder.kill("SIGKILL");
+        emulator.kill("SIGKILL");
+      });
+      const emulatorGone = once(emulator, "exit");
+      recordEmulator(machine, {
+        pid: emulator.pid!,
+        holder: holder.pid!,
+        avd: AVD,
+        startedMs: Temporal.Now.instant().epochMilliseconds,
+      });
+      const slot = await acquireDesktopSlot({
+        admission: { ...emulatorAdmission(dir), memoryGate: false },
+        command: "pnpm device-slot run --device emulator -- sleep 60",
+        manual: true,
+        signals: false,
+        host: {
+          ...SLOT_HOST,
+          pid: holder.pid!,
+          env: {},
+          processInfo: () => Promise.resolve({}),
+        },
+      });
+
+      await evictDeviceSlot(slot.owner.token, dir);
+      expect(emulator.exitCode ?? emulator.signalCode).not.toBeNull();
+      await emulatorGone;
+      expect(emulatorRecords(machine).size).toBe(0);
+      expect(
+        (await readDesktopSlotStatus({ admission: emulatorAdmission(dir) }))
+          .holders,
+      ).toEqual([]);
+    },
+  );
+
+  it("is the reserved serial, with no adb list, and passes the Memory Gate of the machine", async () => {
+    const serial = process.env.ANDROID_SERIAL;
+    onTestFinished(() => {
+      if (serial === undefined) delete process.env.ANDROID_SERIAL;
+      else process.env.ANDROID_SERIAL = serial;
+    });
+    const machine = await tempDir();
+    vi.stubEnv(DESKTOP_DIR_ENV, machine);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const dirs: string[] = [];
+    const mac = fakeMac({ adb: { "emulator-5580": "device" } });
+    const dir = await tempDir();
+    using slot = await acquireDeviceSlot(
+      "emulator",
+      {
+        manual: true,
+        command: "the emulator check",
+        signals: false,
+        host: {
+          ...SLOT_HOST,
+          env: {},
+          memoryGate: ({ dir: gate }) => {
+            dirs.push(gate);
+            return Promise.resolve(true);
+          },
+        },
+      },
+      { host: mac, dir },
+    );
+    expect(mac.calls).toEqual([]);
+    expect(slot.dir).toBe(join(dir, SLOT_EMULATOR));
+    expect(process.env.ANDROID_SERIAL).toBe(SLOT_EMULATOR);
+    expect(dirs).toEqual([machine]);
+  });
+
+  it.each([
+    { link: undefined, held: false, state: "idle" },
+    { link: undefined, held: true, state: "booting" },
+    { link: "offline", held: true, state: "booting" },
+    { link: "device", held: true, state: "running" },
+    { link: "device", held: false, state: "unheld" },
+  ] as const)(
+    "is $state with adb link $link and held $held",
+    ({ link, held, state }) => {
+      expect(emulatorState(link, held)).toBe(state);
+    },
+  );
+
+  it("shows a held emulator before its boot as booting, not as out of reach", async () => {
+    const dir = await tempDir();
+    const idle = await readDeviceStatus({ dir, host: fakeMac() });
+    expect(describeDevices(idle, SLOT_HOST.now())).toContain(
+      `Android emulator (${SLOT_EMULATOR}): idle: it runs only while a holder has the Emulator Slot`,
+    );
+    using _hold = await acquireDesktopSlot({
+      admission: { ...emulatorAdmission(dir), memoryGate: false },
+      command: "pnpm e2e:mobile",
+      worktree: "/mobile",
+      silenceMs: 60_000,
+      signals: false,
+      host: { ...SLOT_HOST, env: {} },
+    });
+    const booting = describeDevices(
+      await readDeviceStatus({ dir, host: fakeMac() }),
+      SLOT_HOST.now(),
+    );
+    expect(booting).toContain(
+      `Android emulator (${SLOT_EMULATOR}): booting for the holder of the Emulator Slot.\n  In use: pid ${process.pid} (pnpm e2e:mobile)`,
+    );
+    expect(booting).not.toContain(`(${SLOT_EMULATOR}): NOT REACHABLE`);
   });
 });
 

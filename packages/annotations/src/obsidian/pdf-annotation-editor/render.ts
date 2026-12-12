@@ -735,8 +735,27 @@ export interface MeasuredFont {
 }
 
 const measureContexts = new WeakMap<Document, CanvasRenderingContext2D>();
+let interfaceFonts = new WeakMap<Document, MeasuredFont>();
 
+/**
+ * The font of the interface, read once per document: each page draw asks for
+ * it, and a computed style read there forces a layout while the PDF scrolls.
+ */
 export function interfaceFont(window_: Window): MeasuredFont {
+  const document_ = window_.document;
+  const known = interfaceFonts.get(document_);
+  if (known) return known;
+  const font = readInterfaceFont(window_);
+  interfaceFonts.set(document_, font);
+  return font;
+}
+
+/** Drops each font read so far, once a theme or font change (css-change) may have changed it. */
+export function forgetInterfaceFonts(): void {
+  interfaceFonts = new WeakMap();
+}
+
+function readInterfaceFont(window_: Window): MeasuredFont {
   const document_ = window_.document;
   const { fontFamily: family } = window_.getComputedStyle(document_.body);
   return {

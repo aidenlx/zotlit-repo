@@ -55,6 +55,8 @@ A PR that changes an interaction has a section "试用", written by the owner: w
 
 The `site` check compares a product PR with the site in `zotlit-site`. A `zotlit-site` branch with the same name as the PR branch is the pair of the PR. When the PR changes an interface file and the site needs no change, write the reason in a section "网站" of the PR description. A push to the pair does not start the check. Run the check again after the Preview build of the pair. [The site check](CONTRIBUTING.md#the-site-check) lists the three failures.
 
+`zotlit-site` also copies some files of this repository byte for byte; the `provenance.json` at the root of `zotlit-site` `next` lists them. A PR here that changes a copied file lands alone: `zotlit-site` brings it in one refresh PR within the grace time of `vendor-upstream.ts --check` (72 hours).
+
 A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy. Agents run no deploy command.
 
 ## Effect

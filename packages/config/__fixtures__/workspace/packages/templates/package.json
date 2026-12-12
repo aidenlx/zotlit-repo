@@ -1,0 +1,12 @@
+{
+  "name": "@zotlit/templates",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#defaults/*": "./defaults/*"
+  },
+  "exports": {
+    "./defaults/*.eta": "./defaults/*.eta",
+    "./defaults/*.liquid": "./defaults/*.liquid"
+  }
+}

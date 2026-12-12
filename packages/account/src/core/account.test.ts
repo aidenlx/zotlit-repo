@@ -69,6 +69,8 @@ const readOf = (
   ...account,
   id: AccountId.make(account.id),
   plan_ends_at: planEndsAt,
+  storage:
+    planEndsAt === null ? null : { used_bytes: 0, quota_bytes: 25_000_000_000 },
 });
 const LATER = DateTime.toDateUtc(DateTime.makeUnsafe("2099-02-01T00:00:00Z"));
 const VAULT = "vault-a";

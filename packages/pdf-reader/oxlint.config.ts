@@ -103,6 +103,7 @@ export default defineConfig({
       files: ["src/**/*.{ts,tsx}"],
       rules: {
         "zotlit-css/no-ancestor-has-variant": "error",
+        "zotlit-css/no-open-has-argument": "error",
         "zotlit-obsidian/no-html-popover": "error",
         "zotlit-reader/zpr-prefix": "error",
       },

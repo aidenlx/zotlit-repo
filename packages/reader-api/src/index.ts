@@ -128,9 +128,9 @@ export interface SourceProgress {
 
 /**
  * Gives the source of a key: for a view that `openPending` opened, when a
- * source view of a source with this `owner` comes back after a restart, and
- * when a read of it fails with `changed`. A resolver may report its
- * `progress`, which the view shows while it waits (since 1.9).
+ * source view of a source with this `owner` comes back after a restart, after
+ * Back or Forward, and when a read of it fails with `changed`. A resolver may
+ * report its `progress`, which the view shows while it waits (since 1.9).
  */
 export interface SourceResolver {
   readonly owner: string;
@@ -139,6 +139,12 @@ export interface SourceResolver {
     signal: AbortSignal,
     progress?: (progress: SourceProgress) => void,
   ): Promise<DocumentSource>;
+  /**
+   * Ends a view of this owner's source whose Stop the person pressed while it
+   * loads: the owner gives the tab back to what it showed before, or closes
+   * it. With no `stop`, the Reader closes the tab. Since 1.9.
+   */
+  stop?(key: string, view: View): void;
 }
 
 export interface PageViewport {

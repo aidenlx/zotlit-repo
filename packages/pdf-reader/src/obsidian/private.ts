@@ -1,4 +1,10 @@
-import type { App, Component, TFile, ViewStateResult } from "obsidian";
+import type {
+  App,
+  Component,
+  DataAdapter,
+  TFile,
+  ViewStateResult,
+} from "obsidian";
 
 export interface EmbedContext {
   readonly app: App;
@@ -41,4 +47,25 @@ export interface ElectronWindow extends Window {
       getCurrentWebContents(): { showDefinitionForSelection(): void };
     };
   };
+}
+
+/** Obsidian's desktop FileSystemAdapter keeps Node's `fs/promises` as `fsPromises`; the Mobile adapter has neither member. */
+export interface NodeVaultAdapter extends DataAdapter {
+  readonly fsPromises: {
+    open(path: string, flags: "r"): Promise<NodeFileHandle>;
+  };
+  getFullPath(normalizedPath: string): string;
+  /** Stats the file again, and reports a change as the vault's `modify`. */
+  reconcileInternalFile?(normalizedPath: string): Promise<void>;
+}
+
+export interface NodeFileHandle {
+  stat(): Promise<{ readonly size: number; readonly mtimeMs: number }>;
+  read(
+    buffer: Uint8Array,
+    offset: number,
+    length: number,
+    position: number,
+  ): Promise<{ readonly bytesRead: number }>;
+  close(): Promise<void>;
 }

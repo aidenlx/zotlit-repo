@@ -191,6 +191,7 @@ export class LibraryView extends ItemView {
     };
   }
   #cardEl: HTMLElement | null = null;
+  #shellEl: HTMLElement | null = null;
   #columnEl: HTMLElement | null = null;
   #cardWidth: PaneWidth | null = null;
   #cardHeight: PaneWidth | null = null;
@@ -537,10 +538,11 @@ export class LibraryView extends ItemView {
     if (this.welcome) column.append(this.welcome.el);
     const shell = column.createDiv({
       cls: cn(
-        "zt:group zt:@container/library zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:@max-4xl/column:not-data-zotero-missing:has-[[data-library-card]:not([hidden])]:min-h-[min(36rem,100%)]",
+        "zt:group zt:@container/library zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:@max-4xl/column:not-data-zotero-missing:data-library-card-open:min-h-[min(36rem,100%)]",
       ),
       attr: { "data-library-shell": "" },
     });
+    this.#shellEl = shell;
     const frame = shell.createDiv({
       cls: cn("zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:@max-4xl:flex-col"),
     });
@@ -570,7 +572,7 @@ export class LibraryView extends ItemView {
       });
     this.#cardEl = cardEl;
     const collapseCard = (collapsed: boolean) => {
-      if (collapsed) cardEl.hidden = true;
+      if (collapsed) this.#setCardHidden(true);
       else this.#showCard();
     };
     this.#cardWidth = new PaneWidth(
@@ -814,11 +816,17 @@ export class LibraryView extends ItemView {
     const el = this.#cardEl;
     if (!el) return;
     const on = this.#storage.document().cardClosed !== true;
-    el.hidden = !on;
+    this.#setCardHidden(!on);
     this.#details?.show(on);
     this.#cardWidth?.apply();
     this.#cardHeight?.apply();
     this.#treeWidth?.apply();
+  }
+
+  #setCardHidden(hidden: boolean): void {
+    if (!this.#cardEl) return;
+    this.#cardEl.hidden = hidden;
+    this.#shellEl?.toggleAttribute("data-library-card-open", !hidden);
   }
 
   #revealCard(): void {

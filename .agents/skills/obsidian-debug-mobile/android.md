@@ -18,10 +18,9 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 yes | sdkmanager --licenses
 sdkmanager platform-tools emulator 'system-images;android-36;google_apis;arm64-v8a'
-printf 'no\n' | avdmanager create avd -n ZotLitAndroid36 -k 'system-images;android-36;google_apis;arm64-v8a'
 ```
 
-The AVD lands in `~/.android/avd`. Check first whether `avdmanager list avd` already lists it.
+The device slot creates the AVD `ZotLitE2E36` of this image in `~/.android/avd` at its first start.
 
 ## Choose the image by WebView version
 
@@ -40,11 +39,9 @@ An image takes several GB. Check free disk before `sdkmanager` (`df -h ~`); an e
 
 ## Boot and install
 
-1. Start the emulator in the background and keep it running:
-   `emulator -avd <avd> -no-window -no-audio -no-snapshot -memory 2560 -gpu swiftshader_indirect -no-metrics -port <even port>`. Give each running emulator its own port, so its serial is fixed (`-port 5560` gives `emulator-5560`).
-   If a sandboxed launch exits with signal 4 before boot, run it with access to Hypervisor.framework outside the command sandbox (`emulator -accel-check`).
-2. Wait for boot: `adb wait-for-device`, then until `adb shell getprop sys.boot_completed` prints `1`. With several devices, pass `-s <serial>` from `adb devices -l` to every adb call.
-3. Install the official APK: `gh release download -R obsidianmd/obsidian-releases --pattern '*.apk'`, then `adb install -r <apk>`. Record `adb shell getprop ro.build.version.release`, the WebView version from `adb shell dumpsys webviewupdate` and the Obsidian version (`adb shell dumpsys package md.obsidian | grep versionName`); an emulator can hold a different Obsidian version than the APK you downloaded. Report all three beside every result.
+1. Run the job inside a hold of the emulator: `pnpm device-slot run --device emulator -- <command>`. The hold passes the Memory Gate, boots `ZotLitE2E36` as `emulator-5570` with the pinned Obsidian installed, runs the command, and stops the emulator at its end. `pnpm device-slot --help` has the limits and the exit codes. pnpm e2e:mobile takes the same slot, so the two wait in one queue.
+   If the boot ends with signal 4 in a sandboxed shell, run the command with access to Hypervisor.framework outside the command sandbox (`emulator -accel-check`).
+2. Record `adb shell getprop ro.build.version.release`, the WebView version from `adb shell dumpsys webviewupdate` and the Obsidian version (`adb shell dumpsys package md.obsidian | grep versionName`). Report all three beside every result.
 
 ## A USB device
 
@@ -83,4 +80,4 @@ A view's own state is the source of truth for a load: a Reader can resolve `when
 
 ## Clean up
 
-Remove the forwards that you made, stop an emulator that you started (`adb -s <serial> emu kill`), and end the hold. The scripts remove their own forwards and servers. Keep the global SDK and AVD for the next run. Report the target (emulator or device), the Android and WebView versions, and the results.
+Remove the forwards that you made and end the hold; the end of the hold stops the emulator. The scripts remove their own forwards and servers. Keep the global SDK and AVD for the next run. Report the target (emulator or device), the Android and WebView versions, and the results.

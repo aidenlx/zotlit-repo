@@ -49,6 +49,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { PdfViewBinding } from "./binding.ts";
 import type { HostedReader } from "./hosted-reader.ts";
 import { bindingResources } from "./operations.ts";
+import { forgetInterfaceFonts } from "./render.ts";
 import type { MarkGestures } from "./selection.ts";
 import { toolColorStore } from "./tools.ts";
 
@@ -363,6 +364,7 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
         ),
       );
       yield* forkEach(workspace.changes, (event) => {
+        if (event._tag === "css-change") forgetInterfaceFonts();
         if (event._tag === "active-leaf-change") {
           for (const binding of bindings.values()) binding.placePopup();
           if (event.leaf) bindings.get(event.leaf.view)?.activate();

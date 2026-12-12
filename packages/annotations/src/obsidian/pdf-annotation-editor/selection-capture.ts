@@ -1,11 +1,16 @@
 import { Effect } from "effect";
 
-import type { Rect, TextLayerSelection } from "@zotlit/pdf-structure";
+import type {
+  PagePoint,
+  Rect,
+  TextLayerSelection,
+} from "@zotlit/pdf-structure";
 import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
+import type { Point } from "./hit-test.ts";
 import type { OverlayPageView } from "./render.ts";
 import { pageContentBox } from "./surface.ts";
 
@@ -51,6 +56,121 @@ export function selectionPagesOf(
       },
     ];
   });
+}
+
+export function textLayerOf(view: OverlayPageView): Element | null {
+  return view.div.querySelector(".textLayer");
+}
+
+/** The PDF point under a client point, in the page's own coordinates. */
+export function pagePointOf(
+  { pageIndex, view }: { pageIndex: number; view: OverlayPageView },
+  { x, y }: Point,
+): PagePoint | null {
+  const inverse = inverseTransform(view.viewport.transform);
+  if (!inverse) return null;
+  const box = pageContentBox(view.div);
+  const [px, py] = applyTransform(inverse, x - box.left, y - box.top);
+  return { pageIndex, x: px, y: py };
+}
+
+const BLANK = /\s/u;
+
+/**
+ * The centre of the first (or last) glyph a range holds in a page's text
+ * layer, as a PDF point: where the native selection starts or ends.
+ */
+export function edgeGlyph(
+  range: Range,
+  page: { pageIndex: number; view: OverlayPageView },
+  edge: "start" | "end",
+): (PagePoint & { glyph: "start" | "end" }) | null {
+  const layer = textLayerOf(page.view);
+  const clamped = layer && clampToNode(range, layer);
+  if (!layer || !clamped) return null;
+  const nodes: Text[] = [];
+  const walker = layer.doc.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    if (clamped.intersectsNode(node)) nodes.push(node as Text);
+  if (edge === "end") nodes.reverse();
+  for (const node of nodes) {
+    const text = node.data;
+    const from = node === clamped.startContainer ? clamped.startOffset : 0;
+    const to = node === clamped.endContainer ? clamped.endOffset : text.length;
+    const spans = Array.from(
+      text.slice(from, to).matchAll(/./gsu),
+      ({ 0: character, index }) => ({
+        start: from + index,
+        end: from + index + character.length,
+        character,
+      }),
+    );
+    if (edge === "end") spans.reverse();
+    const glyph = spans.find(({ character }) => !BLANK.test(character));
+    if (!glyph) continue;
+    const part = layer.doc.createRange();
+    part.setStart(node, glyph.start);
+    part.setEnd(node, glyph.end);
+    const [box] = part.getClientRects();
+    if (!box) continue;
+    const point = pagePointOf(page, {
+      x: (box.left + box.right) / 2,
+      y: (box.top + box.bottom) / 2,
+    });
+    return point && { ...point, glyph: edge };
+  }
+  return null;
+}
+
+/** The DOM position of an offset into a text layer's text. */
+export function layerPosition(
+  layer: Node,
+  offset: number,
+  prefer: "start" | "end",
+): { node: Node; offset: number } {
+  const walker = layer.doc.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  let start = 0;
+  let last: Text | null = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node as Text;
+    const end = start + text.data.length;
+    if (offset < end || (offset === end && prefer === "end"))
+      return { node: text, offset: Math.max(offset - start, 0) };
+    last = text;
+    start = end;
+  }
+  return last
+    ? { node: last, offset: last.data.length }
+    : { node: layer, offset: 0 };
+}
+
+/**
+ * How far a range's highlight on a page lies from rectangles saved there, in
+ * PDF units: the largest gap between the edges of their bounding boxes.
+ */
+export function distanceFrom(
+  range: Range,
+  { view }: { view: OverlayPageView },
+  rects: readonly Rect[],
+): number {
+  const drawn = boundsOf(
+    pdfRectsOf(pageContentBox(view.div), view.viewport.transform, [
+      ...range.getClientRects(),
+    ]),
+  );
+  const saved = boundsOf(rects);
+  if (!drawn || !saved) return Number.POSITIVE_INFINITY;
+  return Math.max(...drawn.map((edge, at) => Math.abs(edge - saved[at]!)));
+}
+
+function boundsOf(rects: readonly Rect[]): Rect | null {
+  if (rects.length === 0) return null;
+  return [
+    Math.min(...rects.map(([x1]) => x1)),
+    Math.min(...rects.map(([, y1]) => y1)),
+    Math.max(...rects.map(([, , x2]) => x2)),
+    Math.max(...rects.map(([, , , y2]) => y2)),
+  ];
 }
 
 function textOffset(layer: Node, node: Node, offset: number): number {

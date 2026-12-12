@@ -15,7 +15,11 @@ it("each rule of each lint plugin states what it rejects in meta.docs.descriptio
       )
       .map((name) => import(`./${name}`) as Promise<{ default?: unknown }>),
   );
-  const plugins = modules.map((module) => module.default).filter(isLintPlugin);
-  assert.ok(plugins.length > 20);
+  const exported = modules
+    .map((module) => module.default)
+    .filter((plugin) => plugin !== undefined);
+  const plugins = exported.filter(isLintPlugin);
+  assert.ok(plugins.length > 0);
+  assert.equal(plugins.length, exported.length);
   assertRuleDescriptions(plugins);
 });

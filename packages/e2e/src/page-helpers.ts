@@ -272,6 +272,21 @@ export function createPageHelpers(
         contents.sendInputEvent({ type: "mouseUp", ...at });
         await up;
       },
+      /** Clicks the middle of `el` `count` times, as a double or a triple click. */
+      clicks: async (el: Element, count: number) => {
+        const b = el.getBoundingClientRect();
+        const at = {
+          x: Math.round((b.left + b.width / 2) * zoom),
+          y: Math.round((b.top + b.height / 2) * zoom),
+          button: "left",
+        };
+        for (let clickCount = 1; clickCount <= count; clickCount++) {
+          const up = delivered("mouseup");
+          contents.sendInputEvent({ type: "mouseDown", ...at, clickCount });
+          contents.sendInputEvent({ type: "mouseUp", ...at, clickCount });
+          await up;
+        }
+      },
       drag: async (
         from: { x: number; y: number },
         to: { x: number; y: number },

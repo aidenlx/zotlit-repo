@@ -17,6 +17,7 @@ import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { dataSize } from "@zotlit/shared/storage-usage";
 import { ZOTERO_LOCALES } from "@zotlit/zotero-compat";
 
 import type {
@@ -304,20 +305,6 @@ export const onlineLibraryDataRebuild = Effect.map(LibrarySource, (service) =>
     Stream.drop(1),
   ),
 );
-
-export function dataSize(bytes: number): string {
-  const [unit, size] =
-    bytes >= 1e9
-      ? (["gigabyte", bytes / 1e9] as const)
-      : bytes >= 1e6
-        ? (["megabyte", bytes / 1e6] as const)
-        : (["kilobyte", bytes / 1e3] as const);
-  return new Intl.NumberFormat(undefined, {
-    style: "unit",
-    unit,
-    maximumFractionDigits: 1,
-  }).format(size);
-}
 
 export interface OtherFolderWords {
   readonly desc: string;

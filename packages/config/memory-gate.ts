@@ -283,6 +283,11 @@ export function lastGateStart(
 
 let endsOnGuardNote = false;
 
+/** Marks a SIGTERM listener that ends the run itself on a note of the Memory Guard, after it has stopped what the run holds. The gate's own listener then leaves the exit to it. */
+export const ENDS_RUN_ON_GUARD_NOTE = Symbol.for(
+  "zotlit.ends-run-on-guard-note",
+);
+
 export function recordAdmittedRun(dir: string, pid: number = process.pid) {
   const running = join(dir, MEMORY_RUNNING);
   mkdirSync(running, { recursive: true });
@@ -293,6 +298,12 @@ export function recordAdmittedRun(dir: string, pid: number = process.pid) {
   if (endsOnGuardNote) return;
   endsOnGuardNote = true;
   process.on("SIGTERM", () => {
+    if (
+      process
+        .listeners("SIGTERM")
+        .some((listener) => ENDS_RUN_ON_GUARD_NOTE in listener)
+    )
+      return;
     const ended = guardMessage(dir, process.pid);
     if (ended) {
       console.error(ended);
@@ -514,9 +525,13 @@ export const passMemoryGate = Effect.fnUntraced(function* (
         pid: process.pid,
         deadline,
       };
-      return waiter;
+      const leave = () => {
+        if (waiter.path) rmSync(waiter.path, { force: true });
+      };
+      process.on("exit", leave);
+      return { waiter, leave };
     }),
-    Effect.fnUntraced(function* (waiter) {
+    Effect.fnUntraced(function* ({ waiter }) {
       let reported: string | undefined;
       let wait: string | undefined;
       for (;;) {
@@ -544,9 +559,10 @@ export const passMemoryGate = Effect.fnUntraced(function* (
         yield* Effect.sleep(Math.min(options.pollMs ?? 100, Math.max(0, left)));
       }
     }),
-    (waiter) =>
+    ({ leave }) =>
       Effect.sync(() => {
-        if (waiter.path) rmSync(waiter.path, { force: true });
+        leave();
+        process.off("exit", leave);
       }),
   );
 });

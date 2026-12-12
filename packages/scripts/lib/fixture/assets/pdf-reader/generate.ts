@@ -669,6 +669,63 @@ const forms = buildPdf(
   { header: "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n", finalNewline: true },
 );
 
+const BUTTON_BOX = "0 g 1 w 0.5 0.5 17 17 re S";
+
+function buttonAppearance(content: string): PdfObject {
+  return contentStream(
+    content,
+    "/Type /XObject /Subtype /Form /BBox [0 0 18 18] /Resources << >> ",
+  );
+}
+
+function buttonWidget(entries: string, rect: string, on: string): string {
+  return `<< /Type /Annot /Subtype /Widget ${entries} /Rect [${rect}] /F 4 /P 3 0 R /MK << /BC [0 0 0] >> /AP << /N << /${on} 11 0 R /Off 12 0 R >> >> >>`;
+}
+
+const checkboxes = buildPdf(
+  [
+    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 4 0 R >> >> >> >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Annots [6 0 R 7 0 R 9 0 R 10 0 R] /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    contentStream(
+      [
+        "BT /F1 18 Tf 72 720 Td (Checkboxes and radio buttons) Tj ET",
+        chromeLines([
+          [654, "Agree, checked when the PDF opens:"],
+          [614, "Notify, unchecked when the PDF opens:"],
+          [574, "Format, B selected when the PDF opens:"],
+        ]),
+        "BT /F1 11 Tf 302 574 Td (A) Tj ET",
+        "BT /F1 11 Tf 362 574 Td (B) Tj ET",
+      ].join("\n"),
+    ),
+    buttonWidget(
+      "/FT /Btn /T (agree) /V /Yes /AS /Yes",
+      "280 650 298 668",
+      "Yes",
+    ),
+    buttonWidget(
+      "/FT /Btn /T (notify) /V /Off /AS /Off",
+      "280 610 298 628",
+      "Yes",
+    ),
+    "<< /FT /Btn /Ff 49152 /T (format) /V /B /Kids [9 0 R 10 0 R] >>",
+    buttonWidget("/Parent 8 0 R /AS /Off", "280 570 298 588", "A").replace(
+      "/AP << /N << /A 11 0 R",
+      "/AP << /N << /A 13 0 R",
+    ),
+    buttonWidget("/Parent 8 0 R /AS /B", "340 570 358 588", "B").replace(
+      "/AP << /N << /B 11 0 R",
+      "/AP << /N << /B 13 0 R",
+    ),
+    buttonAppearance(`${BUTTON_BOX} 3.5 9 m 7.5 4.5 l 14.5 14 l S`),
+    buttonAppearance(BUTTON_BOX),
+    buttonAppearance(`${BUTTON_BOX} 5 5 8 8 re f`),
+  ],
+  { header: "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n", finalNewline: true },
+);
+
 const THEME_RED = Buffer.from([200, 40, 40]);
 
 const theme = buildPdf(
@@ -705,6 +762,7 @@ for (const [name, bytes] of [
   ["mixed-sizes.pdf", mixedSizes],
   ["forms.pdf", forms],
   ["theme.pdf", theme],
+  ["checkboxes.pdf", checkboxes],
 ] as const) {
   writeFileSync(join(import.meta.dirname, name), bytes);
   console.log(`${createHash("sha256").update(bytes).digest("hex")}  ${name}`);

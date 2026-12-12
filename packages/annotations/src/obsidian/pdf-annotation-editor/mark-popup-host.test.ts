@@ -66,11 +66,15 @@ function host() {
   const selected = variant("selected row", { x: 220, y: 182 });
   const create = variant("create row", { x: 100, y: 300 });
   let shown = true;
+  const reads = { shown: 0 };
   const popupHost = new MarkPopupHost({
     parent,
     doc: () => document,
     surface,
-    shown: () => shown,
+    shown: () => {
+      reads.shown++;
+      return shown;
+    },
     variants: { selected, create },
   });
   return {
@@ -78,6 +82,7 @@ function host() {
     selected,
     create,
     host: popupHost,
+    reads,
     cover(covered: boolean) {
       shown = !covered;
     },
@@ -97,6 +102,16 @@ it("opens nothing while nothing floats", () => {
 
   expect(h.popup()).toBeNull();
   expect(h.selected.renders).toEqual([]);
+});
+
+it("reads no layout on a scroll while nothing floats", () => {
+  using h = host();
+  const before = h.reads.shown;
+
+  h.host.sync();
+  h.host.sync();
+
+  expect(h.reads.shown).toBe(before);
 });
 
 it("opens over a selected mark, at the point its anchor reads", () => {

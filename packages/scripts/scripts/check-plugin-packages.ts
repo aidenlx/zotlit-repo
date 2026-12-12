@@ -7,12 +7,9 @@ import { parse } from "yaml";
 import { packageEdgeErrors, readWorkspacePackages } from "#package-edges";
 import { packageExportFailures } from "#package-exports";
 import { getWorkspaceRoot } from "#package-roots";
-import {
-  configIncludes,
-  readConfig,
-  stylesheetSources,
-} from "#plugin-package-lists";
+import { configIncludes, stylesheetSources } from "#plugin-package-lists";
 import { pluginPackages, reviewedPluginPackages } from "#plugin-packages";
+import { readConfig } from "#read-config";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
 type HostName = Exclude<PublishedPluginName, "resources">;

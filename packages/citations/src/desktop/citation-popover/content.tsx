@@ -16,6 +16,7 @@ import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { CitationPopoverActions } from "./actions.ts";
+import { PopoverStatus } from "./status.tsx";
 
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
@@ -39,11 +40,11 @@ export function CitationPopoverContent({
 }: CitationPopoverContentProps) {
   if (unavailable) {
     return (
-      <div className={cn(blockClass, "zt:text-destructive")} role="status">
+      <PopoverStatus className={cn(blockClass, "zt:text-destructive")}>
         {unavailable === "database"
           ? m.citation_popover_database_unavailable()
           : m.citation_popover_item_unavailable()}
-      </div>
+      </PopoverStatus>
     );
   }
   return (

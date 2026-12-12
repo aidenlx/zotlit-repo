@@ -16,6 +16,7 @@ import { Platform } from "obsidian";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { dataSize } from "@zotlit/shared/storage-usage";
 
 import { FileSync, SOURCE_NAMES } from "./file-sync.ts";
 import type { AttachmentSpaceShape, SpaceLimit, SpaceView } from "./space.ts";
@@ -29,7 +30,6 @@ import { WebDavAccount } from "./webdav-account.ts";
 
 import { resolveFileSource } from "#core/attachment-file/file-sync.ts";
 import { webDavAddressOf } from "#core/attachment-file/webdav.ts";
-import { dataSize } from "#obsidian/library-source/settings-rows.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
 
 export interface SpaceWords {

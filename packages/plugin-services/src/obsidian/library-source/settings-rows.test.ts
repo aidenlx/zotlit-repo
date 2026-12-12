@@ -4,7 +4,7 @@ import { DateTime } from "effect";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { dataSize, otherFolderWords } from "./settings-rows.ts";
+import { otherFolderWords } from "./settings-rows.ts";
 import { formatSyncTime } from "./status.ts";
 import type { StoredReplicaFolder } from "./stored-replica.ts";
 
@@ -24,17 +24,6 @@ const detail = m.settings_online_data_folder_desc({
     maximumFractionDigits: 1,
   }).format(0),
   changed: formatSyncTime(toInstant(CHANGED)),
-});
-
-describe("dataSize", () => {
-  it("shows sizes in decimal units, 1 GB as 10^9 bytes", () => {
-    expect([2e9, 1_073_741_824, 340e6, 1500].map(dataSize)).toEqual([
-      "2 GB",
-      "1.1 GB",
-      "340 MB",
-      "1.5 kB",
-    ]);
-  });
 });
 
 describe("otherFolderWords", () => {

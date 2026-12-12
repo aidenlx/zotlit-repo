@@ -58,7 +58,15 @@ export interface FakeOptions {
   readonly line?: WorkerLine;
   readonly webdavUrl?: string;
   readonly filesUrl?: string;
+  readonly quotaBytes?: number;
 }
+
+const keepsFiles = (planUntil: Date | null | undefined, now: DateTime.Utc) =>
+  planUntil != null &&
+  DateTime.isLessThan(
+    now,
+    DateTime.add(DateTime.fromDateUnsafe(planUntil), { months: 1 }),
+  );
 
 const LOWER_BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 const randomText = (length: number) =>
@@ -110,11 +118,20 @@ export const layerFake = (options: FakeOptions) => {
         (entry) => entry.account.id === id,
       );
       if (!entry) return undefined;
-      const { account, planUntil } = entry;
-      const now = yield* Clock.currentTimeMillis;
+      const { account, planUntil, files } = entry;
+      const now = yield* DateTime.now;
       return {
         account,
-        planUntil: planUntil && planUntil.getTime() > now ? planUntil : null,
+        planUntil:
+          planUntil && planUntil.getTime() > DateTime.toEpochMillis(now)
+            ? planUntil
+            : null,
+        storage: keepsFiles(planUntil, now)
+          ? {
+              usedBytes: files.reduce((sum, file) => sum + file.size, 0),
+              quotaBytes: options.quotaBytes ?? 25_000_000_000,
+            }
+          : null,
       };
     }),
   });
@@ -126,14 +143,7 @@ export const layerFake = (options: FakeOptions) => {
       );
       if (!entry) return "AccountMissing" as const;
       const now = yield* DateTime.now;
-      if (
-        !entry.planUntil ||
-        !DateTime.isLessThan(
-          now,
-          DateTime.add(DateTime.fromDateUnsafe(entry.planUntil), { months: 1 }),
-        )
-      )
-        return "PlanRequired" as const;
+      if (!keepsFiles(entry.planUntil, now)) return "PlanRequired" as const;
       return {
         userName: randomText(12),
         secret: Redacted.make(randomText(26)),
