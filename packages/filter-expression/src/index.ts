@@ -1,9 +1,4 @@
-import type { Tree } from "@lezer/common";
-
-import { parser } from "./generated/parser.ts";
-import { syntaxFault } from "./syntax-fault.ts";
-
-export { parser };
+import { recover } from "./syntax-fault.ts";
 
 export interface ExpressionSyntaxError {
   from: number;
@@ -15,21 +10,11 @@ export interface ExpressionSyntaxError {
 }
 
 export interface ParseExpressionResult {
-  tree: Tree;
   error: ExpressionSyntaxError | null;
 }
 
 export function parseExpression(input: string): ParseExpressionResult {
-  const tree = parser.parse(input);
-  return { tree, error: hasError(tree) ? syntaxFault(input, tree) : null };
-}
-
-function hasError(tree: Tree): boolean {
-  const cursor = tree.cursor();
-  do {
-    if (cursor.type.isError) return true;
-  } while (cursor.next());
-  return false;
+  return { error: recover(input).error };
 }
 
 export {

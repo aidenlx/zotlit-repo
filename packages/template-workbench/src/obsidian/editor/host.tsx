@@ -22,14 +22,14 @@ import { renderSnippet } from "@zotlit/obsidian-kit/match-snippet.ts";
 
 import type { ExtractPartial } from "./extract-partial.ts";
 import { extractPartialMenu } from "./extract-partial.ts";
-import { obsidianPopupKeys } from "./field-popup.ts";
 import { templateHover } from "./hover.tsx";
 
-import { nativeCompletion } from "#core/editor/native-completion.ts";
 import {
   completionSuggestion,
   templateCompletion,
 } from "#core/language/index.ts";
+import { nativeCompletion } from "#core/workbench-ui/native-completion.ts";
+import { obsidianPopupKeys } from "#obsidian/workbench-ui/field-popup.ts";
 import {
   WorkbenchClipboardError,
   WorkbenchHostError,

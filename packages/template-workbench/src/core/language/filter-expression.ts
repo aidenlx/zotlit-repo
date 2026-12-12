@@ -3,10 +3,11 @@ import { LRLanguage, syntaxTree } from "@codemirror/language";
 import type { Extension, Range } from "@codemirror/state";
 import { Prec } from "@codemirror/state";
 import { Decoration, EditorView, keymap } from "@codemirror/view";
-import type { SyntaxNode, Tree } from "@lezer/common";
+import type { Tree } from "@lezer/common";
 import { highlightTree, styleTags } from "@lezer/highlight";
 
-import { parser } from "@zotlit/filter-expression";
+import type { ExpressionSyntaxNode } from "@zotlit/filter-expression/editor";
+import { expressionTree, parser } from "@zotlit/filter-expression/editor";
 
 import { decorationLayer, gapsAround } from "./decorations.ts";
 import { expressionClasses, expressionTag } from "./expression-tokens.ts";
@@ -39,7 +40,7 @@ export const filterExpressionLanguage = LRLanguage.define({
 
 function callees(tree: Tree): Span[] {
   const names: Span[] = [];
-  tree.iterate({
+  expressionTree(tree).iterate({
     enter(node) {
       if (node.name !== "Call") return;
       const callee = node.node.firstChild;
@@ -90,7 +91,9 @@ const literalSymbols = Prec.high(
     if (from !== to || view.compositionStarted || !pairedSymbols.includes(text))
       return false;
     const { state } = view;
-    let node: SyntaxNode | null = syntaxTree(state).resolveInner(from, -1);
+    let node: ExpressionSyntaxNode | null = expressionTree(
+      syntaxTree(state),
+    ).resolveInner(from, -1);
     while (node && node.name !== "String" && node.name !== "RegExp")
       node = node.parent;
     if (

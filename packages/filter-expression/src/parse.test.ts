@@ -1,7 +1,9 @@
 import type { SyntaxNode, Tree } from "@lezer/common";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { parseExpression, parser } from "./index.ts";
+import type { ExpressionNodeName } from "./editor.ts";
+import { parser } from "./editor.ts";
+import { parseExpression } from "./index.ts";
 
 const ERROR = "⚠";
 
@@ -744,7 +746,13 @@ describe("highlighting vocabulary", () => {
     "RegExp",
     "Array",
     "GroupedExpression",
-  ];
+  ] as const satisfies readonly (ExpressionNodeName | typeof ERROR)[];
+
+  it("types ExpressionNodeName as the names above without the error node", () => {
+    expectTypeOf<
+      Exclude<ExpressionNodeName, (typeof VOCABULARY)[number]>
+    >().toEqualTypeOf<never>();
+  });
 
   it("exposes exactly the named nodes and tokens above", () => {
     const exposed = parser.nodeSet.types
@@ -796,10 +804,8 @@ describe("highlighting vocabulary", () => {
 });
 
 describe("parseExpression", () => {
-  it("returns the parse tree and no error for well-formed input", () => {
-    const { tree, error } = parseExpression("x.y == 'z' || !w[0]");
-    expect(error).toBeNull();
-    expect(tree.topNode.firstChild?.name).toBe("LogicalExpression");
+  it("returns no error for well-formed input", () => {
+    expect(parseExpression("x.y == 'z' || !w[0]").error).toBeNull();
   });
 
   it("reports empty input as an error at the grammar boundary", () => {
@@ -857,10 +863,11 @@ describe("parseExpression", () => {
     expect(parseExpression("a b c").error).toMatchObject({ from: 2, to: 3 });
   });
 
-  it("still returns a recovery tree for malformed input", () => {
-    const { tree, error } = parseExpression("title.contains(");
-    expect(error).not.toBeNull();
-    expect(nodeNames(tree).length).toBeGreaterThan(1);
+  it("leaves the editor a recovery tree for malformed input", () => {
+    expect(parseExpression("title.contains(").error).not.toBeNull();
+    expect(nodeNames(parser.parse("title.contains(")).length).toBeGreaterThan(
+      1,
+    );
   });
 });
 

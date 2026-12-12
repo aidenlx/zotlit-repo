@@ -1560,8 +1560,60 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         version: before.version + 1,
         data: { ...before.data, name: renamed },
       };
-      await openZoteroPage();
-      await syncNow();
+      const syncLabel = () =>
+        obRun(
+          vaultId,
+          ({ app }) =>
+            app.workspace
+              .getLeavesOfType("zotlit-library")[0]
+              ?.view.containerEl.querySelector<HTMLElement>(
+                "[data-library-sync]",
+              )
+              ?.getAttribute("aria-label") ?? null,
+        );
+      await clearNotices(vaultId);
+      expect(
+        await obRun(vaultId, async ({ app }) => {
+          const action = app.workspace
+            .getLeavesOfType("zotlit-library")[0]
+            ?.view.containerEl.querySelector<HTMLElement>(
+              "[data-library-sync]",
+            );
+          const cdp = (
+            activeWindow as Window & {
+              electronWindow: { webContents: import("electron").WebContents };
+            }
+          ).electronWindow.webContents.debugger;
+          if (!cdp.isAttached()) cdp.attach("1.3");
+          const media = (value: string) =>
+            cdp.sendCommand("Emulation.setEmulatedMedia", {
+              features: [{ name: "prefers-reduced-motion", value }],
+            });
+          await media("reduce");
+          try {
+            action?.click();
+            const icon = action?.querySelector("svg");
+            if (!action || !icon) return null;
+            void getComputedStyle(action).opacity;
+            for (const animation of action.getAnimations()) animation.finish();
+            return {
+              reducedMotion: matchMedia("(prefers-reduced-motion: reduce)")
+                .matches,
+              running: action.hasAttribute("data-running"),
+              opacity: getComputedStyle(action).opacity,
+              spin: getComputedStyle(icon).animationName,
+            };
+          } finally {
+            await media("");
+            cdp.detach();
+          }
+        }),
+      ).toEqual({
+        reducedMotion: true,
+        running: true,
+        opacity: "0.4",
+        spin: "none",
+      });
       expect(
         await tree(
           (text) => text.includes(renamed),
@@ -1574,6 +1626,18 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           return (view as { e2eMark?: true } | undefined)?.e2eMark ?? false;
         }),
       ).toBe(true);
+      await readUntil(
+        syncLabel,
+        (shown) => {
+          const [verb, status] = shown?.split("\n") ?? [];
+          return (
+            verb === m.library_view_sync_action() &&
+            status !== undefined &&
+            upToDate.test(status)
+          );
+        },
+        { what: "the sync action to say that the library is up to date" },
+      );
     }, 120_000);
 
     it("offers to replace the data for a key of another account, and replaces the replica with that account's library", async () => {

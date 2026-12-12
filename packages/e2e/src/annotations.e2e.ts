@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
+import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { reachable } from "./e2e-run-fixture.ts";
@@ -21,6 +22,72 @@ import type {
   PagePdfReaderView,
   CodeMirrorElement,
 } from "./page-notes-types.ts";
+
+function pickSidebarColor(color: string | null) {
+  return obRun(
+    run.vaultId,
+    async ({ app, page }, { color, labels }) => {
+      const el = (
+        app.workspace.getLeavesOfType(
+          "zotero-annotation-view",
+        ) as AnnotationLeaf[]
+      )[0]?.view.containerEl;
+      const trigger = Array.from(
+        el?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [],
+      ).find(
+        (button) =>
+          button.getAttribute("aria-label") === labels.trigger ||
+          button.getAttribute("aria-label")!.startsWith(labels.active),
+      );
+      if (!trigger) return "no chooser";
+      page.press(trigger, "colour Chooser");
+      const list = await page.until("colour list opens", () => {
+        const list = Array.from(
+          document.querySelectorAll<HTMLElement>('[role="listbox"]'),
+        ).find(
+          (list) =>
+            document.getElementById(list.getAttribute("aria-labelledby")!)
+              ?.textContent === labels.list,
+        );
+        return list?.checkVisibility() ? list : null;
+      });
+      const row = Array.from(
+        list.querySelectorAll<HTMLElement>('[role="option"]'),
+      ).find((option) =>
+        color === null
+          ? option.textContent === labels.clear
+          : option
+              .querySelector<HTMLElement>('[style*="--zt-swatch-color"]')
+              ?.style.getPropertyValue("--zt-swatch-color")
+              .trim()
+              .toLowerCase() === color.toLowerCase(),
+      );
+      if (row) {
+        page.press(row, "colour row");
+        await page.until("colour filter applies", () =>
+          color === null
+            ? trigger.getAttribute("aria-label") === labels.trigger
+            : row.getAttribute("aria-selected") === "true",
+        );
+      }
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      return row ? "picked" : "no row";
+    },
+    {
+      color,
+      labels: {
+        trigger: run.m.annot_view_filter_color_trigger(),
+        active: run.m.annot_view_filter_color_trigger_active({
+          colors: "",
+        }),
+        list: run.m.annot_view_filter_color_list(),
+        clear: run.m.annot_view_filter_color_clear(),
+      },
+    },
+  );
+}
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -1332,74 +1399,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { notePath },
     );
 
-    const pickColor = (color: string | null) =>
-      obRun(
-        run.vaultId,
-        async ({ app, page }, { color, labels }) => {
-          const el = (
-            app.workspace.getLeavesOfType(
-              "zotero-annotation-view",
-            ) as AnnotationLeaf[]
-          )[0]?.view.containerEl;
-          const trigger = Array.from(
-            el?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [],
-          ).find(
-            (button) =>
-              button.getAttribute("aria-label") === labels.trigger ||
-              button.getAttribute("aria-label")!.startsWith(labels.active),
-          );
-          if (!trigger) return "no chooser";
-          page.press(trigger, "colour Chooser");
-          const list = await page.until("colour list opens", () => {
-            const list = Array.from(
-              document.querySelectorAll<HTMLElement>('[role="listbox"]'),
-            ).find(
-              (list) =>
-                document.getElementById(list.getAttribute("aria-labelledby")!)
-                  ?.textContent === labels.list,
-            );
-            return list?.checkVisibility() ? list : null;
-          });
-          const row = Array.from(
-            list.querySelectorAll<HTMLElement>('[role="option"]'),
-          ).find((option) =>
-            color === null
-              ? option.textContent === labels.clear
-              : option
-                  .querySelector<HTMLElement>('[style*="--zt-swatch-color"]')
-                  ?.style.getPropertyValue("--zt-swatch-color")
-                  .trim()
-                  .toLowerCase() === color.toLowerCase(),
-          );
-          if (row) {
-            page.press(row, "colour row");
-            await page.until("colour filter applies", () =>
-              color === null
-                ? trigger.getAttribute("aria-label") === labels.trigger
-                : row.getAttribute("aria-selected") === "true",
-            );
-          }
-          (document.activeElement ?? document.body).dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-          );
-          return row ? "picked" : "no row";
-        },
-        {
-          color,
-          labels: {
-            trigger: run.m.annot_view_filter_color_trigger(),
-            active: run.m.annot_view_filter_color_trigger_active({
-              colors: "",
-            }),
-            list: run.m.annot_view_filter_color_list(),
-            clear: run.m.annot_view_filter_color_clear(),
-          },
-        },
-      );
     let picked = false;
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
-      if (picked) await pickColor(null);
+      if (picked) await pickSidebarColor(null);
       await obRun(
         run.vaultId,
         async ({ app }, { layout, notePath, noteText, savedPath }) => {
@@ -1464,7 +1467,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       .sort();
     expect(ofColor.length).toBeGreaterThan(0);
     expect(ofColor.length).toBeLessThan(expected.length);
-    expect(await pickColor(color)).toBe("picked");
+    expect(await pickSidebarColor(color)).toBe("picked");
     picked = true;
     await obRunUntil(
       run.vaultId,
@@ -1693,4 +1696,136 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
   }, 180000);
+
+  it("keeps the colour filter of the next Item when the sidebar moves to it from an Item with a colour filter", async () => {
+    const itemA = annotationItem.key;
+    const itemB = "DMIANART";
+    const annotationsOf = (itemKey: string) => {
+      const item = ITEMS.find(({ key }) => key === itemKey)!;
+      const attachments = new Set(
+        ATTACHMENTS.filter(
+          ({ parentItemID }) => parentItemID === item.itemID,
+        ).map(({ itemID }) => itemID),
+      );
+      return ANNOTATIONS.filter(({ parentItemID }) =>
+        attachments.has(parentItemID),
+      );
+    };
+    const keysOf = (itemKey: string, color?: string) =>
+      annotationsOf(itemKey)
+        .filter(
+          (annotation) => color === undefined || annotation.color === color,
+        )
+        .map(({ key }) => key)
+        .sort();
+    const colorA = attachmentAnnotations[0]!.color;
+    const colorB = annotationsOf(itemB).find(
+      ({ color }) => color !== colorA,
+    )!.color;
+    expect(keysOf(itemB, colorB).length).toBeLessThan(keysOf(itemB).length);
+    const filterKeys = [itemA, itemB].map(
+      (key) => `zotlit-annot-filter-${key}`,
+    );
+
+    const saved = await obRun(
+      run.vaultId,
+      async ({ app }, { filterKeys }) => {
+        const saved = JSON.stringify({
+          layout: app.workspace.getLayout(),
+          filters: filterKeys.map((key) => app.loadLocalStorage(key) ?? null),
+        });
+        for (const key of filterKeys) app.saveLocalStorage(key, null);
+        return saved;
+      },
+      { filterKeys },
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        async ({ app }, { saved, filterKeys }) => {
+          const { layout, filters } = JSON.parse(saved) as {
+            layout: unknown;
+            filters: unknown[];
+          };
+          await app.workspace.changeLayout(layout);
+          filterKeys.forEach((key, index) =>
+            app.saveLocalStorage(key, filters[index]),
+          );
+        },
+        { saved, filterKeys },
+      );
+    });
+
+    const showItem = (itemKey: string) =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { itemKey }) => {
+          const type = "zotero-annotation-view";
+          let leaf = app.workspace.getLeavesOfType(type)[0] as
+            | AnnotationLeaf
+            | undefined;
+          if (!leaf) {
+            leaf = app.workspace.getRightLeaf(false)! as AnnotationLeaf;
+            await leaf.setViewState({
+              type,
+              state: { followMode: "pinned", pinnedItemKey: itemKey },
+              active: true,
+            });
+          } else leaf.view.pinItem(itemKey);
+          await app.workspace.revealLeaf(leaf);
+        },
+        { itemKey },
+      );
+    const cardsShow = (keys: string[], what: string) =>
+      obRunUntil(
+        run.vaultId,
+        async ({ app }) => {
+          const view = (
+            app.workspace.getLeavesOfType(
+              "zotero-annotation-view",
+            ) as AnnotationLeaf[]
+          )[0]?.view;
+          if (!view) return null;
+          await view.read;
+          return [
+            ...view.contentEl.querySelectorAll<HTMLElement>(
+              ".zt-annot-card[data-zotero-annotation-key]",
+            ),
+          ]
+            .map((card) => card.getAttribute("data-zotero-annotation-key")!)
+            .sort();
+        },
+        undefined,
+        { ready: (shown) => isDeepStrictEqual(shown, keys), tries: 80, what },
+      );
+
+    await showItem(itemB);
+    await cardsShow(
+      keysOf(itemB),
+      "the sidebar to show the Annotations of Item B",
+    );
+    expect(await pickSidebarColor(colorB)).toBe("picked");
+    await cardsShow(
+      keysOf(itemB, colorB),
+      "the sidebar to show the Annotations of Item B in its chosen colour",
+    );
+
+    await showItem(itemA);
+    await cardsShow(
+      keysOf(itemA),
+      "the sidebar to show the Annotations of Item A",
+    );
+    expect(await pickSidebarColor(colorA)).toBe("picked");
+    await cardsShow(
+      keysOf(itemA, colorA),
+      "the sidebar to show the Annotations of Item A in its chosen colour",
+    );
+
+    await showItem(itemB);
+    await cardsShow(
+      keysOf(itemB, colorB),
+      "the sidebar to show Item B again in the colour chosen for it",
+    );
+  });
 });

@@ -1,7 +1,10 @@
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
-import { noUnknownCast } from "../../../../packages/config/oxlint-plugin-private-api.ts";
+import {
+  guardedMember,
+  noUnknownCast,
+} from "../../../../packages/config/oxlint-plugin-private-api.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -21,5 +24,36 @@ tester.run("no-unknown-cast", noUnknownCast, {
       code: "const chooser = (suggest as unknown as { chooser: Chooser }).chooser",
       errors: [{ messageId: "unknownCast" }],
     },
+  ],
+});
+
+const options = [{ modules: ["**/guarded/*.ts"] }];
+
+const guarded = (code: string, count = 1) => ({
+  code,
+  options,
+  errors: Array.from({ length: count }, () => ({ messageId: "guardedMember" })),
+});
+
+tester.run("guarded-member", guardedMember, {
+  valid: [
+    { code: "const creator = registry.embedByExtension.pdf", options },
+    { code: "ctx.getSectionInfo(el)", options },
+    { code: 'const key = "embed" + "Registry"', options },
+    {
+      code: "const { replaceCode } = ctx",
+      options,
+      filename: "/repo/guarded/block-write.ts",
+    },
+  ],
+  invalid: [
+    guarded('app.embedRegistry?.registerExtension("x", creator)'),
+    guarded('app["embedRegistry"]'),
+    guarded('const registry: unknown = Reflect.get(app, "embedRegistry")'),
+    guarded("const registry = Reflect.get(app, `embedRegistry`)"),
+    guarded("const { replaceCode } = ctx", 2),
+    guarded('ctx?.replaceCode?.("next")'),
+    guarded('if ("replaceCode" in ctx) run()'),
+    guarded("interface Ctx { replaceCode?: (code: string) => void }"),
   ],
 });

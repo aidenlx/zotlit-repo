@@ -14,7 +14,7 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { buildTemplateDataExport } from "#core/data-explorer/export.ts";
-import { getSampleItem } from "#core/editor/selection-data.ts";
+import { getSampleItem } from "#core/workbench-ui/selection-data.ts";
 
 export interface TemplateDataExportTarget {
   indexedKey: string;
