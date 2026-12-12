@@ -649,6 +649,190 @@ describe("the file store", () => {
       }),
   );
 
+  it.effect(
+    "keeps the whole file of an attachment while a newer version is in part, and replaces it when the newer one is whole",
+    () =>
+      Effect.gen(function* () {
+        const foundOf = (store: Store) =>
+          Effect.map(store.find(ownerA.attachmentKey), (found) =>
+            Option.map(found, ({ file }) => file.md5),
+          );
+        const seen = yield* inStore(memoryStoreFolder(), (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerA);
+            for (const start of [0, 16, 32])
+              yield* writeRange(store, fileB, start);
+            const during = {
+              found: yield* foundOf(store),
+              old: yield* store.read(fileA, 0, SIZE),
+              usage: yield* store.usage([]),
+            };
+            yield* writeRange(store, fileB, 48);
+            const after = {
+              found: yield* foundOf(store),
+              old: yield* store.read(fileA, 0, SIZE),
+              usage: yield* store.usage([]),
+            };
+            return { during, after };
+          }),
+        );
+        expect(seen).toEqual({
+          during: {
+            found: Option.some(fileA.md5),
+            old: Option.some(bytesOf(fileA)),
+            usage: { kept: 0, notKept: SIZE + 48 },
+          },
+          after: {
+            found: Option.some(fileB.md5),
+            old: Option.none(),
+            usage: { kept: 0, notKept: SIZE },
+          },
+        });
+      }),
+  );
+
+  it.effect(
+    "keeps the whole file when the download of a newer version stops, also after a restart, and replaces it at the commit of the next download",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const foundOf = (store: Store) =>
+          Effect.map(store.find(ownerA.attachmentKey), (found) =>
+            Option.map(found, ({ file }) => file.md5),
+          );
+        const stopped = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerA);
+            const part = yield* store.begin(fileB, ownerA);
+            yield* store.stage(part, 0, range(fileB, 0, 32));
+            yield* store.discard(part);
+            return [yield* foundOf(store), yield* store.read(fileA, 0, SIZE)];
+          }),
+        );
+        const restarted = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            const before = [
+              yield* foundOf(store),
+              yield* store.read(fileA, 0, SIZE),
+            ];
+            yield* store.open(fileB, ownerA);
+            const part = yield* store.begin(fileB, ownerA);
+            yield* store.stage(part, 0, bytesOf(fileB));
+            const staged = yield* foundOf(store);
+            yield* store.commit(part);
+            return {
+              before,
+              staged,
+              after: yield* foundOf(store),
+              old: yield* store.read(fileA, 0, SIZE),
+              usage: yield* store.usage([]),
+            };
+          }),
+        );
+        expect({ stopped, restarted }).toEqual({
+          stopped: [Option.some(fileA.md5), Option.some(bytesOf(fileA))],
+          restarted: {
+            before: [Option.some(fileA.md5), Option.some(bytesOf(fileA))],
+            staged: Option.some(fileA.md5),
+            after: Option.some(fileB.md5),
+            old: Option.none(),
+            usage: { kept: 0, notKept: SIZE },
+          },
+        });
+      }),
+  );
+
+  it.effect(
+    "replaces at once a version that is not whole, and keeps the whole file when a third version replaces the newer one",
+    () =>
+      Effect.gen(function* () {
+        const seen = yield* inStore(memoryStoreFolder(), (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerA);
+            yield* writeRange(store, fileB, 0);
+            yield* store.open(fileC, ownerA);
+            yield* writeRange(store, fileC, 0);
+            const foundA = yield* store.find(ownerA.attachmentKey);
+            const third = {
+              found: Option.map(foundA, ({ file }) => file.md5),
+              b: yield* store.read(fileB, 0, 16),
+              usage: yield* store.usage([]),
+            };
+            yield* store.open(fileD, ownerB);
+            yield* writeRange(store, fileD, 0);
+            yield* store.open(fileB, ownerB);
+            const foundB = yield* store.find(ownerB.attachmentKey);
+            return {
+              third,
+              partly: {
+                found: Option.map(foundB, ({ file }) => file.md5),
+                d: yield* store.read(fileD, 0, 16),
+              },
+            };
+          }),
+        );
+        expect(seen).toEqual({
+          third: {
+            found: Option.some(fileA.md5),
+            b: Option.none(),
+            usage: { kept: 0, notKept: SIZE + 16 },
+          },
+          partly: { found: Option.some(fileB.md5), d: Option.none() },
+        });
+      }),
+  );
+
+  it.effect(
+    "evicts the older version of a file before any other file, and the newer one stays the attachment's file",
+    () =>
+      Effect.gen(function* () {
+        const seen = yield* inStore(memoryStoreFolder(), (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileC, ownerC);
+            yield* writeWhole(store, fileC);
+            yield* store.close(fileC);
+            yield* TestClock.adjust("1 second");
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.close(fileA);
+            yield* TestClock.adjust("1 second");
+            yield* store.open(fileB, ownerA);
+            yield* writeRange(store, fileB, 0);
+            yield* store.close(fileB);
+            const evicted = yield* store.evict(
+              { kind: "fit", limit: SIZE + 16 },
+              NOTHING_KEPT,
+            );
+            const found = yield* store.find(ownerA.attachmentKey);
+            return {
+              evicted,
+              found: Option.map(found, ({ file }) => file.md5),
+              reads: [
+                yield* store.read(fileA, 0, 16),
+                yield* store.read(fileB, 0, 16),
+                yield* store.read(fileC, 0, 16),
+              ].map(Option.isSome),
+            };
+          }),
+        );
+        expect(seen).toEqual({
+          evicted: {
+            freed: SIZE,
+            files: 1,
+            usage: { kept: 0, notKept: SIZE + 16 },
+          },
+          found: Option.some(fileB.md5),
+          reads: [false, true, true],
+        });
+      }),
+  );
+
   it.effect("refuses a key that is not a Zotero key", () =>
     Effect.gen(function* () {
       const failures = yield* inStore(memoryStoreFolder(), (store) =>

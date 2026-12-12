@@ -4,15 +4,22 @@ import { vi } from "vitest";
 import type { AnnotationSources, Attachment, Item } from "@zotlit/db";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import type {
+  FileSyncSource,
+  FileSyncSourceId,
+} from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
+  AttachmentSource,
   Md5,
   RangedSource,
+  WholeSource,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  downloadOfBytes,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { downloadOfBytes } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
 export interface SourceFile {
@@ -160,6 +167,95 @@ export function storageSource(
           },
         };
       }),
+  };
+}
+
+/** How a source that answered with a file fails to hand it on. */
+export type SourceFailure = "half" | "stop" | "refused" | "offline";
+
+export const SOURCE_FAILURES: SourceFailure[] = [
+  "half",
+  "stop",
+  "refused",
+  "offline",
+];
+
+/**
+ * A source of `kind` that answers with `file`, then reads as `failure`
+ * says: the network gone after the first half, a read that waits until it is
+ * stopped, a refusal, or the network gone before the first byte; with none,
+ * it reads the file. With `unanswered`, it answers that it cannot be
+ * reached, as with no network. `log` records each locate and read, and
+ * `waiting` once a read waits.
+ */
+export function scriptedSource(
+  kind: FileSyncSourceId,
+  file: SourceFile,
+  {
+    failure,
+    log,
+  }: {
+    readonly failure: SourceFailure | "unanswered" | null;
+    readonly log: string[];
+  },
+): FileSyncSource {
+  const { md5, bytes, name } = file;
+  const half = Math.floor(bytes.byteLength / 2);
+  const failed = (reason: "offline" | "refused") =>
+    SourceReadFailed.make({ reason, message: `The source read ${reason}` });
+  const waits = Effect.andThen(
+    Effect.sync(() => log.push("waiting")),
+    Effect.never,
+  );
+  const locate = (source: AttachmentSource) => () =>
+    Effect.sync(() => {
+      log.push("locate");
+      return failure === "unanswered"
+        ? ({ kind: "unavailable", reason: { kind: "offline" } } as const)
+        : ({ kind: "file", name, source } as const);
+    });
+  if (kind === "zotlit-cloud") {
+    const source: RangedSource = {
+      kind: "ranged",
+      md5,
+      size: bytes.byteLength,
+      read: (offset, length) =>
+        Effect.suspend(() => {
+          log.push("read");
+          if (failure === "stop") return waits;
+          if (failure === "refused") return Effect.fail(failed("refused"));
+          if (failure === "offline" || (failure === "half" && offset >= half))
+            return Effect.fail(failed("offline"));
+          return Effect.succeed(bytes.slice(offset, offset + length));
+        }),
+    };
+    return {
+      id: kind,
+      shape: "ranged",
+      need: Effect.succeed(null),
+      locate: locate(source),
+      network: () => Effect.succeed(source),
+    };
+  }
+  const source: WholeSource = {
+    kind: "whole",
+    md5,
+    size: bytes.byteLength,
+    download: (write) =>
+      Effect.gen(function* () {
+        log.push("read");
+        if (failure === "refused") return yield* failed("refused");
+        if (failure === "offline") return yield* failed("offline");
+        yield* write(bytes.slice(0, failure === null ? bytes.byteLength : half));
+        if (failure === "stop") return yield* waits;
+        if (failure === "half") return yield* failed("offline");
+      }),
+  };
+  return {
+    id: kind,
+    shape: "whole",
+    need: Effect.succeed(null),
+    locate: locate(source),
   };
 }
 

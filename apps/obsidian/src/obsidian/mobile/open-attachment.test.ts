@@ -98,12 +98,14 @@ import {
 import type { Group } from "@zotlit/zotero-api";
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 
-import type { SourceFile } from "./__fixtures__/file-sources.ts";
+import type { SourceFailure, SourceFile } from "./__fixtures__/file-sources.ts";
 import {
   attachmentSources,
   deviceWith,
   otherSource,
+  scriptedSource,
   serveR2,
+  SOURCE_FAILURES,
   storageSource,
 } from "./__fixtures__/file-sources.ts";
 import {
@@ -2449,6 +2451,355 @@ it.effect.each(SOURCE_KINDS)(
           usage: { kept: 0, notKept: OLD_PDF.byteLength },
         },
         compared: [OLD_MD5, MD5, "locate"],
+      });
+    }),
+);
+
+const OFFLINE_NOTICE: Record<SourceKind, () => string> = {
+  "zotlit-cloud": () => m.notice_open_mobile_offline(),
+  "zotero-storage": () => m.notice_open_mobile_zotero_storage_offline(),
+  webdav: () => m.notice_open_mobile_webdav_offline(),
+};
+
+const NEWER_PDF: SourceFile = { md5: MD5, bytes: PDF, name: "Zotero 2020.pdf" };
+
+const decoded = (reads: readonly (Uint8Array | string)[]) =>
+  reads.map((read) =>
+    typeof read === "string" ? read : new TextDecoder().decode(read),
+  );
+
+const openThrough = (
+  kind: SourceKind,
+  failure: SourceFailure | "unanswered" | null,
+  { folder, log = [] }: { folder: MemoryStoreFolder; log?: string[] },
+) =>
+  Effect.gen(function* () {
+    const open = openWith(ANNOTATION, {
+      folder,
+      device: deviceWith([[FILE_SYNC_SOURCE_KEY, kind]]),
+      sources: [scriptedSource(kind, NEWER_PDF, { failure, log })],
+      reads:
+        failure === null
+          ? [[0, PDF.byteLength]]
+          : [
+              [0, HALF],
+              [HALF, PDF.byteLength - HALF],
+            ],
+    });
+    if (failure !== "stop") {
+      const { outcome, reads, notices } = yield* open;
+      return Option.some({
+        outcome,
+        shown: decoded(reads),
+        notices: notices.map(({ title, lines }) => ({ title, lines })),
+      });
+    }
+    const running = yield* Effect.forkChild(open);
+    while (!log.includes("waiting")) yield* Effect.yieldNow;
+    yield* Fiber.interrupt(running);
+    return Option.none();
+  });
+
+const storeOf = (folder: MemoryStoreFolder) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const store = yield* makeFileStore(folder);
+      const found = yield* store.find("ABCD2345");
+      const old = yield* store.read(OLD_FILE, 0, OLD_PDF.byteLength);
+      const current = yield* store.read(FILE, 0, PDF.byteLength);
+      return {
+        found: Option.map(found, ({ file }) => file.md5),
+        old: Option.isSome(old),
+        current: Option.isSome(current),
+        usage: yield* store.usage([]),
+      };
+    }),
+  );
+
+const HALF = Math.floor(PDF.byteLength / 2);
+const OLD_PIECES = [OLD_SHOWN.slice(0, HALF), OLD_SHOWN.slice(HALF)];
+
+it.effect.each(
+  SOURCE_KINDS.flatMap((kind) =>
+    SOURCE_FAILURES.map((failure) => [kind, failure] as const),
+  ),
+)(
+  "keeps the whole stored file when the newer one from %s fails as %s, and opens it offline with the older-copy notice",
+  ([kind, failure]) =>
+    Effect.gen(function* () {
+      const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+      const first = yield* openThrough(kind, failure, { folder });
+      const afterFirst = yield* storeOf(folder);
+      const offline = yield* openThrough(kind, "unanswered", { folder });
+      const ranged = kind === "zotlit-cloud";
+      const olderCopy = (line: string | null) => ({
+        outcome: { kind: "reader" },
+        shown: OLD_PIECES,
+        notices: [
+          {
+            title: m.notice_open_mobile_older_copy(),
+            lines: line === null ? undefined : [line],
+          },
+        ],
+      });
+      const seenFirst = (): Option.Option<unknown> => {
+        if (failure === "stop") return Option.none();
+        if (!ranged)
+          return Option.some(
+            olderCopy(failure === "refused" ? null : OFFLINE_NOTICE[kind]()),
+          );
+        return Option.some({
+          outcome: { kind: "reader" },
+          shown:
+            failure === "half"
+              ? [SHOWN.slice(0, HALF), "offline"]
+              : [failure, failure],
+          notices: [],
+        });
+      };
+      expect({ first, afterFirst, offline }).toEqual({
+        first: seenFirst(),
+        afterFirst: {
+          found: Option.some(OLD_MD5),
+          old: true,
+          current: false,
+          usage: {
+            kept: 0,
+            notKept:
+              OLD_PDF.byteLength + (ranged && failure === "half" ? HALF : 0),
+          },
+        },
+        offline: Option.some(olderCopy(OFFLINE_NOTICE[kind]())),
+      });
+      const afterOffline = yield* storeOf(folder);
+      expect(afterOffline).toEqual(afterFirst);
+    }),
+);
+
+it.effect.each(SOURCE_KINDS)(
+  "replaces the whole stored file once the newer one from %s is whole, and the next open sends no request",
+  (kind) =>
+    Effect.gen(function* () {
+      const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+      const log: string[] = [];
+      const reads = (opened: Option.Option<{ readonly shown: unknown }>) =>
+        Option.map(opened, ({ shown }) => shown);
+      const firstOpen = yield* openThrough(kind, null, { folder, log });
+      const first = reads(firstOpen);
+      const sent = log.length;
+      const afterFirst = yield* storeOf(folder);
+      using logs = captureLogRecords("info");
+      const secondOpen = yield* openThrough(kind, null, { folder, log });
+      const second = reads(secondOpen);
+      expect({
+        first,
+        afterFirst,
+        second,
+        sentAgain: log.length - sent,
+        path: logs.records.find(({ rawMessage }) =>
+          rawMessage.startsWith("An open compared the stored file"),
+        )?.properties["path"],
+      }).toEqual({
+        first: Option.some([SHOWN]),
+        afterFirst: {
+          found: Option.some(MD5),
+          old: false,
+          current: true,
+          usage: { kept: 0, notKept: PDF.byteLength },
+        },
+        second: Option.some([SHOWN]),
+        sentAgain: 0,
+        path: "stored",
+      });
+    }),
+);
+
+it.effect(
+  "keeps the whole stored file while ZotLit Cloud is read by ranges for the newer one, and opens it with the older-copy notice when the phone goes offline after the first page",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+      const asked = servePdf();
+      const first = yield* openWith(ANNOTATION, { folder, reads: [[0, 8]] });
+      const afterFirst = yield* holdingsOf(folder);
+      const second = yield* openWith(ANNOTATION, {
+        folder,
+        locate: () =>
+          Effect.succeed({
+            kind: "unavailable",
+            reason: { kind: "offline" },
+          } as const),
+        reads: [
+          [0, 8],
+          [8, 13],
+        ],
+      });
+      const both = {
+        old: true,
+        current: false,
+        usage: { kept: 0, notKept: OLD_PDF.byteLength + 8 },
+      };
+      expect({
+        first: decoded(first.reads),
+        asked: asked.slice(),
+        afterFirst,
+        second: {
+          outcome: second.outcome,
+          notices: second.notices.map(({ title, lines }) => ({ title, lines })),
+          shown: decoded(second.reads),
+        },
+        afterSecond: yield* holdingsOf(folder),
+      }).toEqual({
+        first: ["%PDF-1.7"],
+        asked: ["bytes=0-7"],
+        afterFirst: both,
+        second: {
+          outcome: { kind: "reader" },
+          notices: [
+            {
+              title: m.notice_open_mobile_older_copy(),
+              lines: [m.notice_open_mobile_offline()],
+            },
+          ],
+          shown: ["%PDF-1.7", " an old file!"],
+        },
+        afterSecond: both,
+      });
+    }),
+);
+
+it.effect.each(SOURCE_KINDS)(
+  "opens the newer file from the store with no request after %s replaced the whole stored file",
+  (kind) =>
+    Effect.gen(function* () {
+      const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+      const one = sourceStand(kind, true);
+      const first = yield* openWith(ANNOTATION, {
+        ...one.stand,
+        folder,
+        reads: [[0, PDF.byteLength]],
+      });
+      const two = sourceStand(kind, true);
+      using logs = captureLogRecords("info");
+      const second = yield* openWith(ANNOTATION, {
+        ...two.stand,
+        folder,
+        reads: [[0, PDF.byteLength]],
+      });
+      expect(one.sent(first)).toBeGreaterThan(0);
+      expect({
+        sent: two.sent(second),
+        shown: decoded(second.reads),
+        located: logs.records.filter(
+          ({ rawMessage }) =>
+            rawMessage === "The source answered where the file is",
+        ).length,
+        path: logs.records.find(({ rawMessage }) =>
+          rawMessage.startsWith("An open compared the stored file"),
+        )?.properties["path"],
+      }).toEqual({ sent: 0, shown: [SHOWN], located: 0, path: "stored" });
+    }),
+);
+
+it.effect(
+  "opens the whole stored file with the older-copy notice while the WebDAV server still names its md5 and the online library a newer one, and asks for a sync",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+      const opened = yield* openWith(ANNOTATION, {
+        device: webDavChosen(),
+        secrets: DAV_SECRETS,
+        webdav: davHolding({}, [{ bytes: OLD_PDF, method: 8 }], OLD_MD5),
+        folder,
+        reads: [[0, OLD_PDF.byteLength]],
+      });
+      expect({
+        outcome: opened.outcome,
+        notices: opened.notices.map(({ title, lines }) => ({ title, lines })),
+        shown: decoded(opened.reads),
+        syncs: opened.syncs,
+        held: yield* holdingsOf(folder),
+      }).toEqual({
+        outcome: { kind: "reader" },
+        notices: [
+          {
+            title: m.notice_open_mobile_older_copy(),
+            lines: [m.notice_open_mobile_file_changed()],
+          },
+        ],
+        shown: [OLD_SHOWN],
+        syncs: 1,
+        held: {
+          old: true,
+          current: false,
+          usage: { kept: 0, notKept: OLD_PDF.byteLength },
+        },
+      });
+    }),
+);
+
+it.effect.each([
+  [
+    "a ZotLit Cloud plan",
+    { plan: "none" as AccountPlanState, locate: answering("plan-required") },
+    [
+      m.notice_open_mobile_plan_required(),
+      m.notice_open_mobile_use_zotero_storage(),
+    ],
+  ],
+  [
+    "a sign-in to ZotLit",
+    { plan: "signed-out" as AccountPlanState },
+    [
+      m.notice_open_mobile_signed_out(),
+      m.notice_open_mobile_use_zotero_storage(),
+    ],
+  ],
+  [
+    "a Zotero API key",
+    {
+      device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+      apiKey: false,
+    },
+    [m.notice_open_mobile_no_api_key()],
+  ],
+  [
+    "a pause that Zotero asked for",
+    {
+      device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+      sources: [
+        {
+          id: "zotero-storage",
+          shape: "whole",
+          need: Effect.succeed(null),
+          locate: () =>
+            Effect.succeed({
+              kind: "unavailable",
+              reason: { kind: "rate-limited" },
+            }),
+        },
+      ] satisfies FileSyncSource[],
+    },
+    [m.notice_open_mobile_rate_limited()],
+  ],
+] as const)(
+  "opens the whole stored file with the older-copy notice when the newer one needs %s",
+  ([, stand, lines]) =>
+    Effect.gen(function* () {
+      const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+      const opened = yield* openWith(ANNOTATION, {
+        ...stand,
+        folder,
+        reads: [[0, OLD_PDF.byteLength]],
+      });
+      expect({
+        outcome: opened.outcome,
+        notices: opened.notices.map(({ title, lines }) => ({ title, lines })),
+        shown: decoded(opened.reads),
+      }).toEqual({
+        outcome: { kind: "reader" },
+        notices: [{ title: m.notice_open_mobile_older_copy(), lines }],
+        shown: [OLD_SHOWN],
       });
     }),
 );

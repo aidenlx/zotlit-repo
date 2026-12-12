@@ -367,7 +367,7 @@ interface StoredFile extends StoredAttachment {
 }
 
 interface StoredFallback {
-  readonly refusal: OpenRefusal;
+  readonly refusal: OpenRefusal | null;
   readonly olderThanLibrary: boolean;
 }
 
@@ -718,6 +718,13 @@ export const layerMobileTargetOpener = Layer.effectContext(
         kind: "failed",
       } satisfies OpenOutcome);
 
+    const tell = (fallback: StoredFallback, attachment: AttachmentRef) =>
+      fallback.refusal === null
+        ? Effect.asVoid(
+            notifier.show({ title: m.notice_open_mobile_older_copy() }),
+          )
+        : notify(fallback.refusal, attachment, fallback.olderThanLibrary);
+
     const logStoreFailure = (failure: StoreFailed) =>
       Effect.logWarning(
         "The attachment store failed, so Open reads from ZotLit Cloud with no cache",
@@ -854,10 +861,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
       status: readerStatus(state, readerInstalled(app)),
     });
 
-    const changedFile = Effect.as(
-      Effect.forkIn(Effect.ignore(library.syncNow), scope),
-      refuse({ kind: "file-changed" }),
-    );
+    const syncSoon = Effect.forkIn(Effect.ignore(library.syncNow), scope);
+
+    const changedFile = Effect.as(syncSoon, refuse({ kind: "file-changed" }));
 
     /**
      * Downloads a whole source once the Reader can show it, writes it into
@@ -969,15 +975,17 @@ export const layerMobileTargetOpener = Layer.effectContext(
           ? from.network(attachment.key)
           : Effect.fail(readsNoRange),
       );
-      const { usable, stored } = yield* storedOf(attachment.key, onStoreFailed);
-      const replicaMd5 = Option.isSome(stored)
-        ? yield* library.reads
-            .AttachmentFile({ attachmentKey: indexedKey })
-            .pipe(
-              Effect.map((named) => named?.md5 ?? null),
-              Effect.orElseSucceed(() => null),
-            )
-        : null;
+      const [{ usable, stored }, named] = yield* Effect.all(
+        [
+          storedOf(attachment.key, onStoreFailed),
+          library.reads.AttachmentFile({ attachmentKey: indexedKey }).pipe(
+            Effect.map((file) => file?.md5 ?? null),
+            Effect.orElseSucceed(() => null),
+          ),
+        ],
+        { concurrency: 2 },
+      );
+      const replicaMd5 = Option.isSome(stored) ? named : null;
       const older =
         Option.isSome(stored) &&
         replicaMd5 !== null &&
@@ -1006,16 +1014,23 @@ export const layerMobileTargetOpener = Layer.effectContext(
           (yield* Clock.currentTimeMillis) - asked,
           answer.kind === "file" ? "file" : answer.reason.kind,
         );
+      const storedCopy = (
+        { file, owner, presence }: StoredFile,
+        refusal: OpenRefusal | null,
+      ) =>
+        Effect.map(throughStore(file, presence, later), (source) =>
+          chosen(owner.name, source, { refusal, olderThanLibrary: older }),
+        );
+      const whole = Option.filter(stored, (file) => holdsAll(file));
       if (answer.kind === "unavailable") {
         const refusal = answered(from.id, answer.reason);
-        if (refusal.kind === "file-changed") return yield* changedFile;
+        if (refusal.kind === "file-changed") {
+          if (Option.isNone(whole)) return yield* changedFile;
+          yield* syncSoon;
+          return yield* storedCopy(whole.value, refusal);
+        }
         if (Option.isNone(stored)) return refuse(refusal);
-        const { file, owner, presence } = stored.value;
-        const source = yield* throughStore(file, presence, later);
-        return chosen(owner.name, source, {
-          refusal,
-          olderThanLibrary: older,
-        });
+        return yield* storedCopy(stored.value, refusal);
       }
       const located = answer.source;
       const same = Option.filter(stored, ({ file }) => sameFile(file, located));
@@ -1029,12 +1044,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
         return chosen(owner.name, source);
       }
-      if (Option.isSome(stored) && Option.isNone(same))
-        yield* store
-          .drop(stored.value.file)
-          .pipe(
-            Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
-          );
       if (!usable) return direct(answer.name, unstored);
       const itemKey = yield* itemKeyOf(library.reads, attachment, indexedKey);
       if (Option.isNone(itemKey)) return direct(answer.name, unstored);
@@ -1060,11 +1069,23 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
         return chosen(answer.name, source);
       }
-      return yield* downloadWhole(
+      const download = downloadWhole(
         { from: from.id, owner, located: unstored },
         onStoreFailed,
         track,
       );
+      if (Option.isNone(whole)) return yield* download;
+      const downloaded = yield* Effect.result(download);
+      if (Result.isSuccess(downloaded)) {
+        const choice = downloaded.success;
+        if (choice.kind === "chosen" || choice.refusal.kind === "reader")
+          return choice;
+        return yield* storedCopy(whole.value, choice.refusal);
+      }
+      yield* Effect.logWarning(
+        "The download of the newer file failed, so Open shows the stored file",
+      ).pipe(Effect.annotateLogs({ error: downloaded.failure }));
+      return yield* storedCopy(whole.value, null);
     });
 
     const tabOpened = (entry: OpenEntry, key: string) =>
@@ -1138,12 +1159,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         return outcome;
       }
       yield* tabOpened(entry, target.attachmentKey);
-      if (choice.tellAfter !== null)
-        yield* notify(
-          choice.tellAfter.refusal,
-          attachment,
-          choice.tellAfter.olderThanLibrary,
-        );
+      if (choice.tellAfter !== null) yield* tell(choice.tellAfter, attachment);
       yield* evictLater;
       return outcome;
     }, Effect.scoped);
@@ -1297,11 +1313,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             );
           }
           if (tapped && choice.tellAfter !== null)
-            yield* notify(
-              choice.tellAfter.refusal,
-              attachment,
-              choice.tellAfter.olderThanLibrary,
-            );
+            yield* tell(choice.tellAfter, attachment);
           yield* evictLater;
           return documentSource(
             { key, name: choice.name, source: choice.source },

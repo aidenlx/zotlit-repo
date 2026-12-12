@@ -51,9 +51,12 @@ import {
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 
+import type { SourceFailure } from "./__fixtures__/file-sources.ts";
 import {
   serveR2,
   otherSource,
+  scriptedSource,
+  SOURCE_FAILURES,
   storageSource,
   deviceWith,
 } from "./__fixtures__/file-sources.ts";
@@ -1378,16 +1381,140 @@ it.effect.each(KEEP_SOURCES)(
 );
 
 it.effect.each(KEEP_SOURCES)(
-  "keeps the older whole file and stops as offline when %s cannot be reached for the newer one",
+  "keeps the older whole file as the kept copy when %s cannot be reached for the newer one",
   (kind) =>
     Effect.gen(function* () {
-      const { seen, offline } = yield* keepStored(kind, {
+      const { seen } = yield* keepStored(kind, {
         stored: "old",
         named: "current",
         online: false,
       });
       expect(seen).toEqual({
-        status: { kept: true, download: { state: "failed", reason: offline } },
+        status: DONE,
+        stored: Option.some(OLD_MD5),
+        whole: true,
+        old: true,
+        usage: { kept: KEPT_OLD.byteLength, notKept: 0 },
+      });
+    }),
+);
+
+const STOPPED_BY: Record<
+  KeepSource,
+  Record<Exclude<SourceFailure, "stop">, KeepStop>
+> = {
+  "zotlit-cloud": {
+    half: "offline",
+    offline: "offline",
+    refused: "plan-required",
+  },
+  "zotero-storage": {
+    half: "zotero-storage-offline",
+    offline: "zotero-storage-offline",
+    refused: "failed",
+  },
+  webdav: {
+    half: "webdav-offline",
+    offline: "webdav-offline",
+    refused: "webdav-refused",
+  },
+};
+
+const keptOldWith = Effect.fnUntraced(function* (stand: Stand) {
+  const t = yield* keepWith(stand);
+  yield* t.store.open(KEPT_OLD_FILE, {
+    attachmentKey: FIRST,
+    itemKey: ITEM,
+    name: "A.pdf",
+  });
+  yield* t.store.write(KEPT_OLD_FILE, 0, KEPT_OLD);
+  return t;
+});
+
+const heldOld = (store: AttachmentStore["Service"]) =>
+  Effect.gen(function* () {
+    const found = yield* store.find(FIRST);
+    const old = yield* store.read(KEPT_OLD_FILE, 0, KEPT_OLD.byteLength);
+    return {
+      stored: Option.map(found, ({ file }) => file.md5),
+      whole: yield* isWhole(store, FIRST),
+      old: Option.isSome(old),
+      usage: yield* store.usage([ITEM]),
+    };
+  });
+
+it.effect.each(
+  KEEP_SOURCES.flatMap((kind) =>
+    SOURCE_FAILURES.map((failure) => [kind, failure] as const),
+  ),
+)(
+  "keeps the older whole file of a kept paper when the newer one from %s fails as %s, and logs why",
+  ([kind, failure]) =>
+    Effect.gen(function* () {
+      const log: string[] = [];
+      using logs = captureLogRecords("info");
+      const t = yield* keptOldWith({
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, kind]]),
+        sources: [scriptedSource(kind, fileOf(FIRST), { failure, log })],
+      });
+      t.library.files.set(FIRST, {
+        md5: FILES[FIRST]!.md5,
+        mtime: 1_700_000_000_000,
+        size: null,
+      });
+      const keep = someKeep(t.keep);
+      if (failure === "stop") {
+        yield* keep.keep(ITEM);
+        yield* until(() => expect(log).toContain("waiting"));
+        yield* keep.release(ITEM);
+        yield* settled(keep);
+      } else yield* keepToEnd(t);
+      const newerBytes = kind === "zotlit-cloud" && failure === "half" ? 24 : 0;
+      expect({
+        status: yield* keep.status(ITEM),
+        ...(yield* heldOld(t.store)),
+        stages: logs.records
+          .filter(({ rawMessage }) => rawMessage.startsWith("A keep "))
+          .flatMap(({ properties }) =>
+            [properties["path"], properties["reason"]].filter(
+              (value) => value !== undefined,
+            ),
+          ),
+      }).toEqual({
+        status: failure === "stop" ? { kept: false } : DONE,
+        stored: Option.some(OLD_MD5),
+        whole: true,
+        old: true,
+        usage: { kept: KEPT_OLD.byteLength + newerBytes, notKept: 0 },
+        stages:
+          failure === "stop"
+            ? ["locate"]
+            : ["locate", STOPPED_BY[kind][failure]],
+      });
+    }),
+);
+
+it.effect(
+  "keeps the older whole file of a kept paper when the user's WebDAV server goes offline in the middle of the newer one",
+  () =>
+    Effect.gen(function* () {
+      const dav = davWith({ offlineFrom: 4 });
+      const t = yield* keptOldWith({
+        sources: [davSource(dav)],
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+      });
+      t.library.files.set(FIRST, {
+        md5: DAV_MD5,
+        mtime: 1_700_000_000_000,
+        size: null,
+      });
+      yield* keepToEnd(t);
+      expect(dav.requests.length).toBeGreaterThan(0);
+      expect({
+        status: yield* someKeep(t.keep).status(ITEM),
+        ...(yield* heldOld(t.store)),
+      }).toEqual({
+        status: DONE,
         stored: Option.some(OLD_MD5),
         whole: true,
         old: true,
