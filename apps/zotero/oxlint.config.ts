@@ -65,14 +65,60 @@ const companionImports = restrictImports(baseImports, {
   add: [monkeyAround, logtapeConfigure],
 });
 
+const chromeMessage =
+  "Add UI through a Zotero registry: MenuManager, ItemTreeManager, ItemPaneManager, Reader.registerEventListener or PreferencePanes. Build nodes by hand only for a surface that no registry covers: allow that module in oxlint.config.ts with the reason, and remove its nodes from each open window on disposal (policies/chrome-injection.md).";
+
+const handBuiltChrome = [
+  "createXULElement",
+  "createElement",
+  "createElementNS",
+  "parseXULToFragment",
+  "cloneNode",
+  "importNode",
+  "insertAdjacentHTML",
+  "innerHTML",
+  "outerHTML",
+].map((property) => ({ property, message: chromeMessage }));
+
+const collectionTreeRow = {
+  property: "collectionTreeRow",
+  message:
+    "Zotero 10 removed collectionTreeRow, and its getter throws. Read the row through contextScope() in src/menus/collection-scope.ts, which tests for the Zotero 10 name collectionTreeRows first.",
+};
+
+interface RestrictedProperty {
+  readonly object?: string;
+  readonly property: string;
+  readonly message: string;
+}
+
+const companionProperties: readonly RestrictedProperty[] = [
+  zoteroPrefs,
+  zoteroDebug,
+  zoteroHttp,
+  collectionTreeRow,
+  ...handBuiltChrome,
+];
+
+/** The restricted properties of the Companion, less the entries that a file may use. */
+function restrictedProperties(
+  ...allowed: readonly RestrictedProperty[]
+): ["error", ...RestrictedProperty[]] {
+  return [
+    "error",
+    ...companionProperties.filter((entry) => !allowed.includes(entry)),
+  ];
+}
+
 export default defineConfig({
   extends: [nonEffectConfig],
   jsPlugins: [jsPlugin("oxlint-plugin-zotero.ts")],
   rules: {
     "zotlit-zotero/l10n-args-string": "error",
     "zotlit-zotero/logger-category": "error",
+    "zotlit-zotero/pref-global-flag": "error",
     "zotlit-runtime/no-node-builtin": ["error", { message: companionNodeFix }],
-    "no-restricted-properties": ["error", zoteroPrefs, zoteroDebug, zoteroHttp],
+    "no-restricted-properties": restrictedProperties(),
     "no-restricted-imports": ["error", companionImports],
   },
   overrides: [
@@ -100,15 +146,13 @@ export default defineConfig({
     {
       // The typed prefs wrapper itself calls Zotero.Prefs.
       files: ["src/prefs/index.ts"],
-      rules: {
-        "no-restricted-properties": ["error", zoteroDebug, zoteroHttp],
-      },
+      rules: { "no-restricted-properties": restrictedProperties(zoteroPrefs) },
     },
     {
       // The one patch of Zotero.HTTP.request: Zotero's WebDAV upload has no other hook. Zotero.HTTP is a chrome object, so around() crosses no content compartment.
       files: ["src/storage/direct-upload.ts"],
       rules: {
-        "no-restricted-properties": ["error", zoteroPrefs, zoteroDebug],
+        "no-restricted-properties": restrictedProperties(zoteroHttp),
         "no-restricted-imports": [
           "error",
           restrictImports(companionImports, { allow: [monkeyAround] }),
@@ -127,8 +171,31 @@ export default defineConfig({
     {
       // The log sink writes to Zotero.debug, and bootstrap reports a load failure before the sink exists.
       files: ["src/lib/logger.ts", "src/bootstrap.ts"],
+      rules: { "no-restricted-properties": restrictedProperties(zoteroDebug) },
+    },
+    {
+      // Zotero has no registry for a standalone item-pane sidenav button, so the Database Status control builds its own nodes (ADR 0023).
+      files: ["src/status/index.ts"],
       rules: {
-        "no-restricted-properties": ["error", zoteroPrefs, zoteroHttp],
+        "no-restricted-properties": restrictedProperties(...handBuiltChrome),
+      },
+    },
+    {
+      // ItemTreeManager places the cell that renderCell builds.
+      files: ["src/note-status/index.ts"],
+      rules: {
+        "no-restricted-properties": restrictedProperties(
+          ...handBuiltChrome.filter(
+            ({ property }) => property === "createElement",
+          ),
+        ),
+      },
+    },
+    {
+      // The one reader of the Zotero 9 name, after the Zotero 10 test.
+      files: ["src/menus/collection-scope.ts"],
+      rules: {
+        "no-restricted-properties": restrictedProperties(collectionTreeRow),
       },
     },
   ],

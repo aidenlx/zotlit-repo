@@ -14,6 +14,7 @@
   },
   "scripts": {
     "generate:client-data": "node scripts/generate-client-data.ts && oxfmt src/isbn-ranges.ts src/date-formats.ts",
+    "update-client": "node scripts/update-client.ts",
     "lint": "oxlint",
     "test": "vitest run"
   },

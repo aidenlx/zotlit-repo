@@ -361,6 +361,26 @@ it("takes Deny as a refusal, and asks again only on the next gesture", async () 
   ).toHaveLength(1);
 });
 
+it.each([
+  { reply: "a dropped connection", authorize: () => unreachable() },
+  {
+    reply: "a 403 with no Deny in its body",
+    authorize: () =>
+      new Response("{}", { status: 403, headers: denied().headers }),
+  },
+])(
+  "does not read $reply from Zotero's dialog as a Deny",
+  async ({ authorize }) => {
+    await using stack = new AsyncDisposableStack();
+    const { service, bridge } = await setup(stack, { authorize });
+
+    const result = await bridge.runPromise(service.authorize);
+
+    expect("failure" in result && result.failure.kind).not.toBe("denied");
+    expect(capabilityInput(service, bridge).authorized).toBe(false);
+  },
+);
+
 it("holds Zotero's cooldown, with the Retry-After it named", async () => {
   await using stack = new AsyncDisposableStack();
   const { requests, service, bridge } = await setup(stack, {
