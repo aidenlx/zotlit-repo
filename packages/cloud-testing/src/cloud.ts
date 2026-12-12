@@ -78,6 +78,8 @@ export interface Cloud extends AsyncDisposable {
     refusal: Refusals[Route],
   ) => void;
   readonly holdAccountReads: () => { readonly release: () => void };
+  readonly closeAccountHost: () => Promise<void>;
+  readonly openAccountHost: () => Promise<void>;
   readonly stop: () => Promise<void>;
 }
 
@@ -211,6 +213,8 @@ export async function startCloud({
         },
       };
     },
+    closeAccountHost: accountServer.close,
+    openAccountHost: accountServer.reopen,
     stop,
     [Symbol.asyncDispose]: stop,
   };

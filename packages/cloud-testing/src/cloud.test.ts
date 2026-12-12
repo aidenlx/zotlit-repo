@@ -142,6 +142,17 @@ const signIn = Effect.fnUntraced(function* (cloud: Cloud) {
   };
 });
 
+async function discoveryAnswer(cloud: Cloud) {
+  try {
+    const response = await fetch(
+      `${cloud.accountOrigin}/api/auth/.well-known/openid-configuration`,
+    );
+    return response.status;
+  } catch {
+    return "no answer";
+  }
+}
+
 async function keySetOf(cloud: Cloud) {
   const response = await fetch(`${cloud.accountOrigin}/api/auth/jwks`);
   return (await response.json()) as Awaited<ReturnType<KeySetFetch>>;
@@ -166,6 +177,30 @@ const apiClient = (cloud: Cloud, token: string, version = "1.0.0") =>
   );
 
 describe("the cloud stand-in", () => {
+  it.effect(
+    "answers no request while the account host is closed, then answers on the same origin and still refreshes the sign-in from before",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount({ ...ADA, ...PRO }));
+        const { refreshToken } = yield* signIn(cloud);
+
+        yield* Effect.promise(() => cloud.closeAccountHost());
+        const closed = yield* Effect.promise(() => discoveryAnswer(cloud));
+        yield* Effect.promise(() => cloud.openAccountHost());
+        const answered = yield* Effect.promise(() => discoveryAnswer(cloud));
+        const { status } = yield* tokenRequest(cloud, {
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          resource: audienceOf(cloud),
+        });
+
+        assert.strictEqual(closed, "no answer");
+        assert.strictEqual(answered, 200);
+        assert.strictEqual(status, 200);
+      }),
+  );
+
   it.effect(
     "returns api tokens from the authorization-code flow with PKCE",
     () =>

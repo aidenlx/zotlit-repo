@@ -49,6 +49,7 @@ import {
 } from "./state.ts";
 
 import { transportOver } from "#__fixtures__/fetch-cloud.ts";
+import { FETCH_FAILURES } from "#__fixtures__/fetch-failures.ts";
 import {
   memoryPendingStore,
   memoryRevocationStore,
@@ -74,6 +75,7 @@ const readOf = (
 });
 const LATER = DateTime.toDateUtc(DateTime.makeUnsafe("2099-02-01T00:00:00Z"));
 const VAULT = "vault-a";
+const DISCOVERY = "/api/auth/.well-known/openid-configuration";
 
 const refreshTokenOf = (record: string) =>
   (JSON.parse(record) as { readonly refreshToken: string }).refreshToken;
@@ -174,12 +176,16 @@ const vaultOver = Effect.fnUntraced(function* (
   store: ReturnType<typeof memoryTokenStore> = memoryTokenStore(),
   {
     losesTokenAnswers = 0,
+    lostAs = new TypeError("Failed to fetch"),
+    accountReaches = { now: true, failure: new TypeError("Failed to fetch") },
     revokesReach = { now: true },
     apiReaches = { now: true },
     pending = memoryPendingStore(),
     revoking = memoryRevocationStore(),
   }: {
     readonly losesTokenAnswers?: number;
+    readonly lostAs?: Error;
+    readonly accountReaches?: { now: boolean; readonly failure: Error };
     readonly revokesReach?: { now: boolean };
     readonly apiReaches?: { now: boolean };
     readonly pending?: ReturnType<typeof memoryPendingStore>;
@@ -192,8 +198,11 @@ const vaultOver = Effect.fnUntraced(function* (
   }[] = [];
   let toLose = losesTokenAnswers;
   const send: typeof fetch = (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    const url = new URL(input instanceof Request ? input.url : input);
+    const path = url.pathname;
     requests.push({ path, record: store.held.record });
+    if (!accountReaches.now && url.origin === cloud.accountOrigin)
+      return Promise.reject(accountReaches.failure);
     if (!revokesReach.now && path.endsWith("/oauth2/revoke"))
       return Promise.reject(new TypeError("Failed to fetch"));
     if (!apiReaches.now && path.startsWith("/v1/"))
@@ -201,7 +210,7 @@ const vaultOver = Effect.fnUntraced(function* (
     const answer = fetch(input, init);
     if (toLose === 0 || !path.endsWith("/oauth2/token")) return answer;
     toLose -= 1;
-    return answer.then(() => Promise.reject(new TypeError("Failed to fetch")));
+    return answer.then(() => Promise.reject(lostAs));
   };
   const browser = recordingBrowser();
   const context = yield* Layer.build(
@@ -398,8 +407,8 @@ describe("the account core against the cloud stand-in", () => {
           );
           assert.deepStrictEqual(vault.store.held.record, Option.none());
           assert.deepStrictEqual(
-            vault.requests.slice(-2).map(({ path }) => path),
-            ["/v1/account", "/api/auth/oauth2/token"],
+            vault.requests.slice(-3).map(({ path }) => path),
+            ["/v1/account", DISCOVERY, "/api/auth/oauth2/token"],
           );
         }
       }),
@@ -768,6 +777,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.isTrue(Option.isSome(first) && Option.isSome(second));
         assert.notDeepEqual(second, first);
         assert.deepStrictEqual(restarted.requests, [
+          { path: DISCOVERY, record: first },
           { path: "/api/auth/oauth2/token", record: first },
           { path: "/v1/account", record: second },
         ]);
@@ -802,7 +812,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(stale.held.record, Option.none());
         assert.deepStrictEqual(
           restarted.requests.map(({ path }) => path),
-          ["/api/auth/oauth2/token"],
+          [DISCOVERY, "/api/auth/oauth2/token"],
         );
       }),
   );
@@ -869,6 +879,81 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
       }),
   );
 
+  it.effect.each(FETCH_FAILURES)(
+    "keeps the session past 5 s with no unsettled mark and sends no refresh token at a start while each request to the account host fails as on %s, and refreshes at the next read after the host answers again",
+    ([, failure]) =>
+      Effect.gen(function* () {
+        const { cloud, account, store, signedIn } = yield* signedInVault;
+        yield* signedIn;
+        const first = store.held.record;
+        const accountReaches = { now: false, failure };
+
+        const restarted = yield* vaultOver(cloud, store, { accountReaches });
+        const unread = yield* restarted.settled;
+        yield* TestClock.adjust(Duration.seconds(6));
+        const later = yield* restarted.service.state;
+        const kept = store.held.record;
+        const tokensWhileUnanswered = restarted.tokenRequests();
+        accountReaches.now = true;
+        yield* restarted.service.reload;
+        const read = yield* restarted.service.state;
+
+        assert.deepStrictEqual(
+          unread,
+          AccountState.SignedIn({
+            account: AccountRead.Unread({ warning: Warning.Connection() }),
+          }),
+        );
+        assert.deepStrictEqual(later, unread);
+        assert.deepStrictEqual(kept, first);
+        assert.strictEqual(tokensWhileUnanswered, 0);
+        assert.deepStrictEqual(
+          read,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: readOf(account, PRO.planUntil),
+              warning: Warning.None(),
+            }),
+          }),
+        );
+        assert.strictEqual(restarted.tokenRequests(), 1);
+        assert.notDeepEqual(store.held.record, first);
+      }),
+  );
+
+  it.effect.each(FETCH_FAILURES)(
+    "sets the unsettled mark in the record when the answer of a refresh is lost as on %s",
+    ([, failure]) =>
+      Effect.gen(function* () {
+        const { cloud, store, signedIn } = yield* signedInVault;
+        yield* signedIn;
+        const first = store.held.record;
+
+        const lossy = yield* vaultOver(cloud, store, {
+          losesTokenAnswers: 1,
+          lostAs: failure,
+        });
+        const unread = yield* lossy.settled;
+        const marked = store.held.record;
+
+        assert.deepStrictEqual(
+          unread,
+          AccountState.SignedIn({
+            account: AccountRead.Unread({ warning: Warning.Connection() }),
+          }),
+        );
+        assert.deepStrictEqual(
+          Option.map(marked, (record) => refreshTokenOf(record)),
+          Option.map(first, (record) => refreshTokenOf(record)),
+        );
+        assert.notDeepEqual(marked, first);
+        assert.include(
+          Option.getOrThrow(marked),
+          '"unsettled":{"firstSentAt":',
+        );
+      }),
+  );
+
   it.effect(
     "Tokens-neg-noWindow: stays signed in when the answer of a refresh is lost and the same refresh token goes again within 5 s, inside the reuse window of the cloud, and another vault stays signed in",
     () =>
@@ -914,6 +999,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.isTrue(Option.isSome(second));
         assert.notDeepEqual(second, first);
         assert.deepStrictEqual(restarted.requests, [
+          { path: DISCOVERY, record: first },
           { path: "/api/auth/oauth2/token", record: first },
           { path: "/api/auth/oauth2/token", record: marked },
           { path: "/v1/account", record: second },
@@ -957,7 +1043,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(here.store.held.record, Option.none());
         assert.deepStrictEqual(
           lossy.requests.map(({ path }) => path),
-          ["/api/auth/oauth2/token"],
+          [DISCOVERY, "/api/auth/oauth2/token"],
         );
         const other = yield* vaultOver(here.cloud, there.store);
         const state = yield* other.settled;
@@ -1035,7 +1121,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         );
         assert.deepStrictEqual(
           lossy.requests.map(({ path }) => path),
-          ["/api/auth/oauth2/token"],
+          [DISCOVERY, "/api/auth/oauth2/token"],
         );
         assert.deepStrictEqual(here.store.held.record, Option.none());
         const restarted = yield* vaultOver(here.cloud, there.store);

@@ -46,7 +46,7 @@ const LATER_PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row and when the settings open again, shows in the storage row how much of the plan's storage is used, at once with a loading line of the same height before the first read ends, near and over the quota, after a failed read, in the month after the plan and with no plan, with Manage files opening the files page, shows the account again after a plugin reload, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
+  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row and when the settings open again, shows in the storage row how much of the plan's storage is used, at once with a loading line of the same height before the first read ends, near and over the quota, after a failed read, in the month after the plan and with no plan, with Manage files opening the files page, shows the account again after a plugin reload, keeps the sign-in with the connection line past 5 s at a start while the account host refuses each connection and shows the account at Check again once the host answers, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     const researcher = await cloud.createAccount({
@@ -1308,6 +1308,45 @@ describe.skipIf(!reachable)("Account", () => {
       await libraryRowShows(
         RESEARCHER.name,
         "the account row of the Library Tree to name the account again after the plugin reload",
+      );
+
+      await cloud.closeAccountHost();
+      await reloadPlugin();
+      await openSettingsHome();
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_load_failed_connection(),
+        "the Account group to keep the sign-in with the connection line at a start while the account host refuses each connection",
+      );
+      await obRun(
+        run.vaultId,
+        ({ page }) =>
+          page.observeFor(
+            6000,
+            "the 5 s resend window of a refresh passes with no drop of the sign-in",
+          ),
+        undefined,
+      );
+      await screenshot("start-host-closed");
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_load_failed_connection(),
+        "the Account group to keep the sign-in with the connection line 6 s after the failed start",
+      );
+      expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
+      await cloud.openAccountHost();
+      await pressAt(
+        {
+          row: m.settings_account_name(),
+          selector: ".clickable-icon",
+          label: m.settings_account_refresh_action(),
+        },
+        "Check again",
+      );
+      await rowShows(
+        m.settings_account_name(),
+        signedInAs,
+        "the Account group to show the account at Check again once the account host answers",
       );
 
       cleanup.defer(goOnline);
