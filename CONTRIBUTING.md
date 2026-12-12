@@ -46,7 +46,9 @@ repo. A branch of `zotlit-site` with the same name as the pull request
 branch is the pair of the pull request. The `site` check reads the site
 manifest of the Preview of the pair. When there is no pair, the check reads
 the site manifest of beta.zotlit.com. A pull request into `stable` has no
-pair: the check reads the site manifest of zotlit.com. The check uses the merge result of the
+pair: the check reads the site manifest of zotlit.com. A promotion (a branch
+`promote/…`) is the exception: its pair is the promotion of `zotlit-site`, so
+the check reads the site manifest of beta.zotlit.com. The check uses the merge result of the
 pull request, and it fails in three cases:
 
 - The merge result does not have a name that the manifest lists. Keep the

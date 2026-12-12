@@ -8,6 +8,7 @@ export const PRODUCTION_MANIFEST_URL = `https://zotlit.com${MANIFEST_PATH}`;
 const PREVIEW_LABEL_SUFFIX = "-zotlit-docs-beta";
 const PREVIEW_DOMAIN = "aiden-lx.workers.dev";
 const MAX_DNS_LABEL = 63;
+const PROMOTION_PREFIX = "promote/";
 
 // The SiteManifest interface of zotlit-site src/lib/site-manifest.ts, as an Effect Schema (ADR 0009).
 const Commit = Schema.Struct({
@@ -170,25 +171,37 @@ export async function chooseManifestSource(
   { base, branch, fork }: SourceRequest,
   read: (url: string) => Promise<ManifestRead | undefined>,
 ): Promise<SourceChoice> {
-  if (base === "stable") {
-    const line = await read(PRODUCTION_MANIFEST_URL);
-    if (line === undefined)
+  const site = async (url: string, siteBranch: string) => {
+    const manifest = await read(url);
+    if (manifest === undefined)
       throw new Error(
-        `${PRODUCTION_MANIFEST_URL} answered 404. zotlit.com must serve the site manifest of zotlit-site stable.`,
+        `${url} answered 404. ${new URL(url).host} must serve the site manifest of zotlit-site ${siteBranch}.`,
       );
+    return manifest;
+  };
+  if (base === "stable") {
+    const line = await site(PRODUCTION_MANIFEST_URL, "stable");
+    if (fork || !branch.startsWith(PROMOTION_PREFIX))
+      return {
+        source: { kind: "line", ...line },
+        pairBranch: undefined,
+        notes: [
+          "A pull request into stable has no pair: the check reads zotlit.com.",
+        ],
+      };
     return {
-      source: { kind: "line", ...line },
+      source: {
+        kind: "pair",
+        ...(await site(BETA_MANIFEST_URL, "next")),
+        line,
+      },
       pairBranch: undefined,
       notes: [
-        "A pull request into stable has no pair: the check reads zotlit.com.",
+        "A promotion into stable has the promotion of zotlit-site as its pair: the check reads beta.zotlit.com, which is site next built with product next.",
       ],
     };
   }
-  const line = await read(BETA_MANIFEST_URL);
-  if (line === undefined)
-    throw new Error(
-      `${BETA_MANIFEST_URL} answered 404. beta.zotlit.com must serve the site manifest of zotlit-site next.`,
-    );
+  const line = await site(BETA_MANIFEST_URL, "next");
   const onLine = (note: string, pairBranch?: string): SourceChoice => ({
     source: { kind: "line", ...line },
     pairBranch,

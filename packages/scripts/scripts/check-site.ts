@@ -42,7 +42,7 @@ const argv = await yargs(hideBin(process.argv))
     demandOption: true,
   })
   .option("base", {
-    describe: `base branch of the pull request: next reads ${BETA_MANIFEST_URL} and the Preview of the pair, stable reads ${PRODUCTION_MANIFEST_URL}`,
+    describe: `base branch of the pull request: next reads ${BETA_MANIFEST_URL} and the Preview of the pair, stable reads ${PRODUCTION_MANIFEST_URL} and, for a promote/ branch, ${BETA_MANIFEST_URL} as the pair`,
     choices: ["next", "stable"] as const,
     demandOption: true,
   })
