@@ -15,6 +15,7 @@
     "./log-formatter": "./src/log-formatter.ts",
     "./logging": "./src/logging.ts",
     "./platform": "./src/platform.ts",
+    "./search-string": "./src/search-string.ts",
     "./worker-memory": "./src/worker-memory.ts",
     "./sorted-runs": "./src/sorted-runs.ts",
     "./storage-usage": "./src/storage-usage.ts",
