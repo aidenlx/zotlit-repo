@@ -343,6 +343,51 @@ const forwardBytes = (id: string) =>
     { id },
   );
 
+const shownTab = () =>
+  inObsidian(({ app }) => {
+    let tabs = 0;
+    app.workspace.iterateRootLeaves(() => {
+      tabs++;
+    });
+    const leaf = app.workspace.getMostRecentLeaf();
+    return {
+      tabs,
+      shown: leaf?.view.getViewType() ?? null,
+      stop:
+        leaf?.view.containerEl.querySelector(
+          '[data-zpr-part="source-status"] button',
+        ) != null,
+    };
+  }, undefined);
+
+const besideLibraryView = () =>
+  inObsidian(({ app }) => {
+    const [library] = app.workspace.getLeavesOfType("zotlit-library");
+    if (!library) throw new Error("The Library View is not open");
+    app.workspace.setActiveLeaf(library, { focus: true });
+    const blank = app.workspace.getLeaf("tab");
+    app.workspace.setActiveLeaf(library, { focus: true });
+    return blank.id;
+  }, undefined);
+
+const stopInShownTab = () =>
+  inObsidian(({ app }) => {
+    app.workspace
+      .getMostRecentLeaf()
+      ?.view.containerEl.querySelector<HTMLElement>(
+        '[data-zpr-part="source-status"] button',
+      )
+      ?.click();
+  }, undefined);
+
+const closeTab = (id: string) =>
+  inObsidian(
+    ({ app }, { id }) => {
+      app.workspace.getLeafById(id)?.detach();
+    },
+    { id },
+  );
+
 const watchNotices = () =>
   inObsidian(() => {
     const shown: HTMLElement[] = [];
@@ -665,6 +710,32 @@ describe("Open an attachment on Android", () => {
       },
       { type: SOURCE_VIEW },
     );
+    const blank = await besideLibraryView();
+    const fromLibrary = await shownTab();
+    await holdRequests(cloud.apiOrigin, true);
+    await openPdfFromCard(ABSENT.item);
+    await waitForDevice(shownTab, {
+      ready: ({ shown, stop }) => shown === SOURCE_VIEW && stop,
+      what: "the tab of the PDF to show it loading, with Stop",
+    });
+    await capture("library-loading");
+    await stopInShownTab();
+    const stoppedInTab = await waitForDevice(shownTab, {
+      ready: ({ shown }) => shown !== SOURCE_VIEW,
+      what: "the tab of the PDF to close after Stop inside it",
+    });
+    await capture("library-stopped");
+    await holdRequests(cloud.apiOrigin, false);
+    await closeTab(blank);
+    expect(
+      await lastOpenEnd(),
+      "the open from the Library View that Stop inside the tab ended",
+    ).toEqual({ outcome: "stopped", via: "item" });
+    expect(
+      stoppedInTab,
+      "Stop inside the tab from the Library View shows the Library View",
+    ).toEqual(fromLibrary);
+
     const note = await openNote();
     const before = await noteTab(note);
     await watchNotices();
