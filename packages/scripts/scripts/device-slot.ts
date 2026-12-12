@@ -21,6 +21,7 @@ import {
   DEVICE_DIR_ENV,
   DEVICE_SLOT_ENV,
   deviceStateDir,
+  endDeviceHold,
   DeviceUnreachableError,
   EMULATOR_DEVICE,
   EMULATOR_HOLD_MS,
@@ -59,6 +60,8 @@ Exit codes of run:
   otherwise the command's code, or 128 plus the signal number.
 
 A hold ends when its command ends or its process is gone. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
+
+A put of a plugin build (install.mjs put) lasts for its hold: after the command, by each end, and before the phone is free, the Device Slot puts back the old files of each put that its owner does not keep (install.mjs keep). The next hold of the phone does it at its start for a hold that ended with no time for it.
 
 Inside run, ANDROID_SERIAL names the held device, so plain adb calls reach it.
 
@@ -155,7 +158,9 @@ await yargs(hideBin(process.argv))
                   ...(emulator ? { capMs: EMULATOR_HOLD_MS } : {}),
                 }),
           }),
-        ...(emulator ? { start: (signal) => startHeldEmulator(signal) } : {}),
+        ...(emulator
+          ? { start: (signal) => startHeldEmulator(signal) }
+          : { settle: (slot) => endDeviceHold(slot) }),
       }).catch(failed);
     },
   )

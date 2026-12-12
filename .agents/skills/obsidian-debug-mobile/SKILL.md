@@ -25,10 +25,10 @@ Each common job has one script in [`scripts/`](scripts/). Each script works on b
    | Start Obsidian again with a new page: start-up, memory, a fresh state | `relaunch.mjs` |
    | Print the vault folder; put files in the vault | `vault.mjs` |
    | Serve a folder of the Mac to the page while a command runs | `serve.mjs` |
-   | Install a plugin build or the Resource Pack; put the old files back | `install.mjs` |
+   | Install a plugin build or the Resource Pack for the hold; keep it after the hold for a trial | `install.mjs` |
 
    Page templates for `eval.mjs`: `ios-ping.js`, `startup-time.js`, `worker-probe.js`. `cdp-watch.mjs` shows the console of Android Workers.
-4. **Leave the vault as you found it.** Both phones have the vault `ReaderFloor` open, and other sessions use it. Run `install.mjs restore` for each build that you put in, in the same hold. When the hold ends first (exit 76), run the restore in your next hold. To leave another build there, tell the other sessions through rex first. Report what you left on the phones.
+4. **Leave the vault as you found it.** Both phones have the vault `ReaderFloor` open, and other sessions use it. A build that `install.mjs put` puts in lasts for its hold: the Device Slot puts the old files back when the hold ends, so you run no restore. Only when the owner asks to try a build, leave it with `install.mjs keep --reason "<whose trial, and why>"`, and report it.
 
 To set up a phone or an emulator, and for Workers, memory and start-up time, read [android.md](android.md) or [ios.md](ios.md). Before code depends on a platform fact (an API, the vault ID, storage, network, memory), read [android-platform.md](android-platform.md) and [ios-platform.md](ios-platform.md).
 
@@ -55,10 +55,12 @@ Seen on the Pixel 7a (Android 17, WebView 158) and the iPhone (iOS 18.6) with Ob
 | Put files in the folder of the open vault | `vault.mjs`: it reads the folder from the page, refuses another vault, and checks each size that the page reads |
 | Serve files on a route that the phone reaches, and stop the server | `serve.mjs`: `adb reverse` to `127.0.0.1` on Android, the LAN address on the iPhone, both removed at the end |
 | Keep the old build; install the Resource Pack, not enabled | `install.mjs` |
-| Put a build only over the build that you found, never over the backup of another put | `install.mjs put`: it refuses when a backup is there, names its date, and names `restore` and `--replace-backup` |
+| A build lasts only for the hold that put it | The Device Slot runs [`handover.mjs`](scripts/handover.mjs) at the start of each hold of a phone and after its command, by each end (exit, 76, signal), before the phone is free: it puts back each put that is not kept, and the start does it for a hold that ended with no time for it; `device-slot.test.ts`, `slot-run.test.ts` |
+| Put a plugin build only with `install.mjs` | `vault.mjs push` refuses a path in the plugins folder |
+| Keep the data and the log of the plugin when the old build comes back | The restore in [`builds.mjs`](scripts/builds.mjs) touches only the files of the put |
+| Leave a build after its hold only for a trial that the owner asked for | `install.mjs keep` records the owner and the reason; a later put stops on it and names both; `restore` needs `--end-keep`. Prose only: whether the trial is over |
 | Tell what to do when the phone drops during the hold | Each script: one message that names `pnpm device-slot status` or `repair`, and exit 69 |
 | Send a secret through a pipe, and keep it out of the output | `eval.mjs --secret`; it refuses code that holds the value |
 | Run pymobiledevice3 through mise and uv | The scripts. Prose only for a manual `pmd` call in ios.md |
 | Write `pnpm device-slot` | pnpm: exit 2 on `-s` |
-| Tell the other sessions before you leave another build in `ReaderFloor` | Prose only: whether a build can stay is a judgment. `install.mjs` prints the reminder |
 | Keep a secret out of `obsidian-cli.ts --code` on desktop | Prose only, in [obsidian-debug](../obsidian-debug/SKILL.md): the CLI cannot tell a secret from code |

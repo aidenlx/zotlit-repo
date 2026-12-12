@@ -7,29 +7,29 @@ import { EXIT_DEVICE_UNREACHABLE, linkProblem, readDevices } from "../../../../p
 export const EXIT_NO_HOLD = 5;
 export const EXIT_UNREACHABLE = EXIT_DEVICE_UNREACHABLE;
 
-function heldSerial() {
+/** The record of the hold that this call runs in: the slot-0/owner.json whose token is ZOTLIT_DEVICE_SLOT. */
+function heldSlot() {
   const token = process.env.ZOTLIT_DEVICE_SLOT;
   const root = process.env.ZOTLIT_DEVICE_DIR || `/tmp/zotlit-device-${process.getuid()}`;
-  const serial =
-    existsSync(root) &&
-    readdirSync(root).find((each) => {
-      const owner = join(root, each, "slot-0", "owner.json");
-      return existsSync(owner) && JSON.parse(readFileSync(owner, "utf8")).token === token;
-    });
-  if (serial) return serial;
+  for (const serial of existsSync(root) ? readdirSync(root) : []) {
+    const path = join(root, serial, "slot-0", "owner.json");
+    const owner = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
+    if (owner?.token === token) return { serial, owner };
+  }
   console.log("NO HOLD: take the Device Slot first; pnpm device-slot --help tells how");
   process.exit(EXIT_NO_HOLD);
 }
 
 export async function heldDevice() {
-  const serial = heldSerial();
+  const { serial, owner } = heldSlot();
   const device = (await readDevices()).find((each) => each.serial === serial);
   const problem = device ? linkProblem(device) : "it is not connected to this Mac. The owner connects the cable; when the cable is in, run pnpm device-slot repair";
   if (problem) {
     console.error(`The held phone is not reachable: ${problem}. Then run pnpm device-slot status, and run this script again when it shows the phone reachable.`);
     process.exit(EXIT_UNREACHABLE);
   }
-  return { serial, platform: device.platform };
+  const { token, pid, command, worktree } = owner;
+  return { serial, platform: device.platform, hold: { token, pid, command, worktree } };
 }
 
 export async function obsidianPage() {

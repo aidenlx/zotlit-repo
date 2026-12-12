@@ -3,12 +3,14 @@
  * that exits 500 ms after SIGTERM, as qemu does. Each step goes to the log.
  * It is an admitted run of the Memory Gate in ZOTLIT_DESKTOP_DIR. With
  * HELD_DEVICE_GATE=closed, the Memory Gate stays closed; with
- * HELD_DEVICE_SLOT=read-only, the record of the slot cannot change.
+ * HELD_DEVICE_SLOT=read-only, the record of the slot cannot change. With
+ * HELD_DEVICE_SETTLE=1, it holds a phone: no device starts, and the settle
+ * step logs whether the command's process group is still there.
  * Usage: node held-device.ts <slot dir> <log> <boot ms> <cap ms> -- <command...>
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, chmodSync } from "node:fs";
+import { appendFileSync, chmodSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -71,30 +73,51 @@ await runHeld({
       },
     };
   },
-  start: async (signal) => {
-    const device = spawn(
-      process.execPath,
-      [
-        "-e",
-        "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 500)); setInterval(() => {}, 1000);",
-      ],
-      { stdio: "ignore" },
-    );
-    note(`device ${device.pid}`);
-    const gone = once(device, "exit").then(() => {
-      note("device gone");
-    });
-    const stop = async () => {
-      device.kill("SIGTERM");
-      await gone;
-    };
-    try {
-      await delay(Number(bootMs), undefined, { signal });
-    } catch (error) {
-      await stop();
-      throw error;
-    }
-    note("booted");
-    return { [Symbol.asyncDispose]: stop };
-  },
+  ...(process.env.HELD_DEVICE_SETTLE === "1"
+    ? {
+        settle: (slot) => {
+          const { pgid } = JSON.parse(
+            readFileSync(join(slot.dir, "slot-0", "owner.json"), "utf8"),
+          ) as { pgid: number };
+          note(`settle, command ${groupAlive(pgid) ? "running" : "gone"}`);
+          return Promise.resolve();
+        },
+      }
+    : { start }),
 });
+
+function groupAlive(pgid: number): boolean {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function start(signal: AbortSignal) {
+  const device = spawn(
+    process.execPath,
+    [
+      "-e",
+      "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 500)); setInterval(() => {}, 1000);",
+    ],
+    { stdio: "ignore" },
+  );
+  note(`device ${device.pid}`);
+  const gone = once(device, "exit").then(() => {
+    note("device gone");
+  });
+  const stop = async () => {
+    device.kill("SIGTERM");
+    await gone;
+  };
+  try {
+    await delay(Number(bootMs), undefined, { signal });
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  note("booted");
+  return { [Symbol.asyncDispose]: stop };
+}

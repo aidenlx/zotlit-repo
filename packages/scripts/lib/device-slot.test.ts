@@ -39,6 +39,7 @@ import {
   EMULATOR_HOLD_MS,
   emulatorAdmission,
   emulatorState,
+  endDeviceHold,
   evictDeviceSlot,
   findDevice,
   readDevices,
@@ -111,6 +112,10 @@ function fakeMac({
   const mac: FakeMac = {
     calls: [],
     forwards: [...forwards],
+    handOver: (phase, { token }) => {
+      mac.calls.push(`handover ${phase} ${token}`);
+      return Promise.resolve();
+    },
     usbmux: () => Promise.resolve(muxed),
     reenumerate: (location) => {
       mac.calls.push(`reenumerate ${location}`);
@@ -692,6 +697,44 @@ describe("the repair of adb", () => {
   });
 });
 
+describe("the handover of a hold of a phone", () => {
+  const options = (env: Record<string, string> = {}) =>
+    ({
+      manual: true,
+      command: "the reader check",
+      signals: false,
+      host: { ...SLOT_HOST, env },
+    }) as const;
+
+  it("begins each hold with the hold's token, before the command runs", async () => {
+    const mac = fakeMac({ adb: { [PIXEL]: "device" } });
+    using slot = await acquireDeviceSlot("pixel", options(), {
+      host: mac,
+      dir: await tempDir(),
+    });
+    expect(mac.calls).toContain(`handover begin ${slot.owner.token}`);
+    await endDeviceHold(slot, mac);
+    expect(mac.calls.filter((call) => call.startsWith("handover"))).toEqual([
+      `handover begin ${slot.owner.token}`,
+      `handover end ${slot.owner.token}`,
+    ]);
+  });
+
+  it("leaves the begin and the end to the outer hold when a run is inside it", async () => {
+    const dir = await tempDir();
+    using held = await hold(dir, PIXEL, "Pixel 7a");
+    const mac = fakeMac({ adb: { [PIXEL]: "device" } });
+    using inner = await acquireDeviceSlot(
+      "pixel",
+      options({ [DEVICE_SLOT_ENV]: held.owner.token }),
+      { host: mac, dir },
+    );
+    await endDeviceHold(inner, mac);
+    expect(inner.reused).toBe(true);
+    expect(mac.calls.filter((call) => call.startsWith("handover"))).toEqual([]);
+  });
+});
+
 const SCRIPT = join(import.meta.dirname, "../scripts/device-slot.ts");
 const MOBILE = join(
   import.meta.dirname,
@@ -776,6 +819,62 @@ esac
     return (server.address() as AddressInfo).port;
   }
 
+  /** A page that answers each Runtime.evaluate with answer(expression). */
+  async function answeringPage(answer: (expression: string) => unknown) {
+    const server = createServer((request, response) => {
+      response.end(
+        JSON.stringify([
+          {
+            type: "page",
+            url: "http://localhost/",
+            webSocketDebuggerUrl: `ws://${request.headers.host}/`,
+          },
+        ]),
+      );
+    });
+    server.on("upgrade", (request, socket) => {
+      const accept = createHash("sha1")
+        .update(
+          `${request.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`,
+        )
+        .digest("base64");
+      socket.write(
+        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      );
+      let buffer = Buffer.alloc(0);
+      socket.on("data", (chunk: Buffer) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        for (let frame = readFrame(buffer); frame; frame = readFrame(buffer)) {
+          buffer = buffer.subarray(frame.size);
+          if (frame.opcode === 8) socket.end(Buffer.from([0x88, 0]));
+          if (frame.opcode !== 1) continue;
+          const { id, params } = JSON.parse(frame.text) as {
+            id: number;
+            params: { expression: string };
+          };
+          const text = Buffer.from(
+            JSON.stringify({
+              id,
+              result: { result: { value: answer(params.expression) } },
+            }),
+          );
+          const head =
+            text.length < 126
+              ? [0x81, text.length]
+              : [0x81, 126, text.length >> 8, text.length & 255];
+          socket.write(Buffer.concat([Buffer.from(head), text]));
+        }
+      });
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    onTestFinished(() => {
+      server.close();
+      server.closeAllConnections();
+    });
+    return (server.address() as AddressInfo).port;
+  }
+
   const run = (...rest: string[]) => [
     SCRIPT,
     "run",
@@ -815,6 +914,47 @@ esac
     expect(await held.code()).toBe(143);
   });
 
+  it("puts back the builds that the hold put after its command ends and before the phone is free", async () => {
+    const marker = join(await tempDir(), "ran");
+    let owner = "";
+    const handovers: { commandRan: boolean; held: boolean }[] = [];
+    const { dir, env } = await macWithEmulator({
+      pagePort: await answeringPage((expression) => {
+        if (!expression.includes("builds.puts()")) return "{}";
+        handovers.push({
+          commandRan: existsSync(marker),
+          held: existsSync(owner),
+        });
+        return JSON.stringify({
+          vault: "ReaderFloor",
+          restored:
+            handovers.length === 2
+              ? [
+                  {
+                    id: "zotlit",
+                    at: "2026-12-12T13:05:00.000Z",
+                    hold: { token: "", pid: 1, command: "put", worktree: "/w" },
+                    version: "2.0.0",
+                    errors: [],
+                  },
+                ]
+              : [],
+          stay: [],
+        });
+      }),
+    });
+    owner = join(dir, "emulator-5999/slot-0/owner.json");
+    const held = await start(run("--", "touch", marker), env);
+    expect(await held.code()).toBe(0);
+    expect(handovers).toEqual([
+      { commandRan: false, held: true },
+      { commandRan: true, held: true },
+    ]);
+    expect(held.output()).toContain(
+      "Device Slot: put back the files of zotlit of before the put of 2026-12-12T13:05:00.000Z",
+    );
+  });
+
   it("refuses an evaluation whose hold is over", async () => {
     const { env } = await macWithEmulator();
     const evaluation = await start([CDP_EVAL, "-"], {
@@ -833,21 +973,40 @@ esac
     "ends $script at its deadline when Android froze Obsidian $frozen",
     { timeout: 10_000 },
     async ({ script, frozen }) => {
-      const { env } = await macWithEmulator({
+      const { dir, env } = await macWithEmulator({
         pagePort: await frozenPage(frozen),
       });
+      using held = await hold(dir, "emulator-5999", "Android emulator");
       const call = await start(
-        run(
-          "--",
-          process.execPath,
-          join(MOBILE, script),
-          join(MOBILE, "ios-ping.js"),
-          "1",
-        ),
-        env,
+        [join(MOBILE, script), join(MOBILE, "ios-ping.js"), "1"],
+        { ...env, [DEVICE_SLOT_ENV]: held.owner.token },
       );
       expect(await call.code()).toBe(1);
       expect(call.output()).toContain("TIMEOUT");
     },
   );
 });
+
+function readFrame(
+  buffer: Buffer,
+): { opcode: number; text: string; size: number } | undefined {
+  if (buffer.length < 2) return undefined;
+  let length = buffer[1]! & 0x7f;
+  let offset = 2;
+  if (length === 126) {
+    if (buffer.length < 4) return undefined;
+    length = buffer.readUInt16BE(2);
+    offset = 4;
+  }
+  const mask = buffer.subarray(offset, offset + 4);
+  offset += 4;
+  if (buffer.length < offset + length) return undefined;
+  const payload = Buffer.from(buffer.subarray(offset, offset + length));
+  for (let index = 0; index < payload.length; index++)
+    payload[index] = payload[index]! ^ mask[index % 4]!;
+  return {
+    opcode: buffer[0]! & 0x0f,
+    text: payload.toString(),
+    size: offset + length,
+  };
+}

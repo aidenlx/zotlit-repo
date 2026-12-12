@@ -6,12 +6,12 @@ import type {
   DesktopSlotStatus,
   SlotOwner,
 } from "#desktop-slot";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -50,6 +50,12 @@ const GOOGLE = "6353";
 const REDISCOVERY_MS = 15_000;
 const REATTACH_MS = 10_000;
 const USBMUXD = "/var/run/usbmuxd";
+const HANDOVER = join(
+  import.meta.dirname,
+  "../../../.agents/skills/obsidian-debug-mobile/scripts/handover.mjs",
+);
+/** An end on the iPhone with a relaunch takes about 60 s; the waiter that gave notice evicts a holder 2 min after its Lease. */
+const HANDOVER_MS = 100_000;
 const USBMUX_LIST = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>MessageType</key><string>ListDevices</string><key>ClientVersionString</key><string>device-slot</string><key>ProgName</key><string>device-slot</string></dict></plist>`;
 
 export interface Device {
@@ -61,8 +67,15 @@ export interface Device {
   usbmuxdDropMacLocalTime?: string;
 }
 
+/** begin runs right after the admission to a phone, end after the command of the hold has ended and before the phone is free. */
+export type HandoverPhase = "begin" | "end";
+
 export interface DeviceHost {
   run: (command: string, args: readonly string[]) => Promise<string>;
+  handOver: (
+    phase: HandoverPhase,
+    hold: { token: string; dir: string },
+  ) => Promise<void>;
   usbmux: () => Promise<string>;
   sleep: (ms: number) => Promise<void>;
   reenumerate: (location: number) => Promise<void>;
@@ -70,6 +83,7 @@ export interface DeviceHost {
 
 export const DEVICE_HOST: DeviceHost = {
   run,
+  handOver,
   usbmux: listUsbmux,
   sleep: (ms) => delay(ms),
   reenumerate: async (location) => {
@@ -80,6 +94,49 @@ export const DEVICE_HOST: DeviceHost = {
 async function run(command: string, args: readonly string[]): Promise<string> {
   return (await promisify(execFile)(command, args, { maxBuffer: 1 << 26 }))
     .stdout;
+}
+
+/** Runs handover.mjs in the hold: it puts back the builds that puts left in the open vault. It reports a failure and never throws, so the hold still ends. */
+async function handOver(
+  phase: HandoverPhase,
+  { token, dir }: { token: string; dir: string },
+): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const child = spawn(process.execPath, [HANDOVER, phase], {
+      stdio: ["ignore", "inherit", "inherit"],
+      env: { ...process.env, [DEVICE_SLOT_ENV]: token, [DEVICE_DIR_ENV]: dir },
+      timeout: HANDOVER_MS,
+    });
+    const endWithHolder = () => child.kill("SIGKILL");
+    process.on("exit", endWithHolder);
+    child.on("error", (error) => {
+      process.off("exit", endWithHolder);
+      console.error(
+        `Device Slot: the ${phase} of the hold did not run: ${error.message}.`,
+      );
+      resolve();
+    });
+    child.on("close", (_code, signal) => {
+      process.off("exit", endWithHolder);
+      if (signal)
+        console.error(
+          `Device Slot: the ${phase} of the hold ended with ${signal} after ${HANDOVER_MS / 1000} s; the next hold of this phone does its work at its begin.`,
+        );
+      resolve();
+    });
+  });
+}
+
+/** The end of a hold of a phone: run by run, and by each holder that ends its hold itself. */
+export async function endDeviceHold(
+  slot: Pick<DesktopSlot, "owner" | "dir" | "reused">,
+  host: DeviceHost = DEVICE_HOST,
+): Promise<void> {
+  if (slot.reused || basename(slot.dir) === SERIAL) return;
+  await host.handOver("end", {
+    token: slot.owner.token,
+    dir: dirname(slot.dir),
+  });
 }
 
 export class DeviceUnreachableError extends Error {
@@ -468,6 +525,8 @@ export async function acquireDeviceSlot(
   console.error(
     `Device Slot: ${label(device)} is yours. A call outside this command needs the prefix ${DEVICE_SLOT_ENV}=${slot.owner.token}.`,
   );
+  if (!slot.reused)
+    await host.handOver("begin", { token: slot.owner.token, dir });
   return slot;
 }
 
