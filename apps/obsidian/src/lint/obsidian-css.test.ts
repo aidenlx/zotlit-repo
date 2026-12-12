@@ -203,8 +203,31 @@ tester.run("style-property", styleProperty, {
     '<div style={{ "--zt-annot-color": color }} />',
     'const shown = open ? ({ "--zt-panel-width": width } as CSSProperties) : undefined; <div style={shown} />',
     "<div style={{ color }} />",
+    'swatch.style.setProperty("--zt-annot-color", color)',
+    'const COLUMN_WIDTH = "--zt-column-width"; th.style.setProperty(COLUMN_WIDTH, width)',
+    'const { style } = el; style.setProperty(vertical ? "--zt-panel-height" : "--zt-panel-width", size)',
+    "el.style.setProperty(`--zt-${name}`, value)",
+    'el.style.setProperty("font-variant", "small-caps")',
+    "pane.style.setProperty(this.property, width)",
+    'area.setCssProps({ "--zt-text-draft-left": left, top })',
   ],
   invalid: [
+    {
+      code: 'el.style.setProperty("--gap", gap)',
+      errors: [{ messageId: "property", data: { name: "--gap" } }],
+    },
+    {
+      code: 'el.setCssProps({ "--gap": gap, left })',
+      errors: [{ messageId: "property", data: { name: "--gap" } }],
+    },
+    {
+      code: 'const GAP = "--gap"; const { style } = el; style.setProperty(GAP, gap)',
+      errors: [{ messageId: "property", data: { name: "--gap" } }],
+    },
+    {
+      code: "el.style.setProperty(`--row-${index}`, height)",
+      errors: [{ messageId: "property", data: { name: "--row-" } }],
+    },
     {
       code: '<div style={{ "--annot-color": color }} />',
       errors: [{ messageId: "property", data: { name: "--annot-color" } }],

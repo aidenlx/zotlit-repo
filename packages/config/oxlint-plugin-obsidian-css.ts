@@ -217,12 +217,77 @@ function propertyName(context: Context, property: AstNode): string | undefined {
   return quasis.length === 1 ? quasis[0]?.[1] : undefined;
 }
 
+/** The names that `node` can give a style property: a string, the head of a template, each branch of a conditional, and the value of a const. */
+function namesOf(
+  context: Context,
+  node: unknown,
+  seen = new Set<unknown>(),
+): [string, "whole" | "head"][] {
+  if (!isAstNode(node) || seen.has(node)) return [];
+  seen.add(node);
+  if (node.type === "Literal")
+    return typeof node.value === "string" ? [[node.value, "whole"]] : [];
+  if (
+    node.type === "TemplateLiteral" &&
+    "quasis" in node &&
+    Array.isArray(node.quasis) &&
+    "expressions" in node &&
+    Array.isArray(node.expressions)
+  ) {
+    const [head] = stringsOf(context, node.quasis[0]);
+    if (!head) return [];
+    return [[head[1], node.expressions.length === 0 ? "whole" : "head"]];
+  }
+  if (
+    node.type === "ConditionalExpression" &&
+    "consequent" in node &&
+    "alternate" in node
+  )
+    return [
+      ...namesOf(context, node.consequent, seen),
+      ...namesOf(context, node.alternate, seen),
+    ];
+  if (node.type === "Identifier")
+    return namesOf(context, constOf(definitionOf(context, node))?.init, seen);
+  return [];
+}
+
+function isForeignProperty(name: string, form: "whole" | "head"): boolean {
+  if (!name.startsWith("--") || name.startsWith("--zt-")) return false;
+  return form === "whole" || !"--zt-".startsWith(name);
+}
+
+/** `x.style.setProperty` or a `style` variable's `setProperty`. */
+function isSetProperty(callee: AstNode): boolean {
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.property?.type !== "Identifier" ||
+    callee.property.name !== "setProperty"
+  )
+    return false;
+  const target = callee.object;
+  return (
+    (target?.type === "Identifier" && target.name === "style") ||
+    (target?.type === "MemberExpression" &&
+      target.property?.type === "Identifier" &&
+      target.property.name === "style")
+  );
+}
+
+function isSetCssProps(callee: AstNode): boolean {
+  return (
+    callee.type === "MemberExpression" &&
+    callee.property?.type === "Identifier" &&
+    callee.property.name === "setCssProps"
+  );
+}
+
 export const styleProperty: Rule = {
   meta: {
     type: "suggestion",
     docs: {
       description:
-        "Rejects a custom property in a JSX style object whose name does not start with --zt-.",
+        "Rejects a custom property whose name does not start with --zt-, in a JSX style object, in style.setProperty(…) and in the object of setCssProps(…).",
     },
     messages: {
       property:
@@ -231,20 +296,37 @@ export const styleProperty: Rule = {
     schema: [],
   },
   create(context) {
+    const checkObject = (value: unknown) => {
+      for (const each of reach(context, value))
+        if (each.type === "Property") {
+          const name = propertyName(context, each);
+          if (name?.startsWith("--") && !name.startsWith("--zt-"))
+            context.report({
+              node: each as never,
+              messageId: "property",
+              data: { name },
+            });
+        }
+    };
     return {
       JSXAttribute(node) {
         if (node.name.type !== "JSXIdentifier" || node.name.name !== "style")
           return;
-        for (const each of reach(context, node.value))
-          if (each.type === "Property") {
-            const name = propertyName(context, each);
-            if (name?.startsWith("--") && !name.startsWith("--zt-"))
+        checkObject(node.value);
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        const [first] = node.arguments;
+        if (!isAstNode(callee)) return;
+        if (isSetCssProps(callee)) checkObject(first);
+        else if (isSetProperty(callee))
+          for (const [name, form] of namesOf(context, first))
+            if (isForeignProperty(name, form))
               context.report({
-                node: each as never,
+                node: first as never,
                 messageId: "property",
                 data: { name },
               });
-          }
       },
     };
   },

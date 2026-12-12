@@ -50,7 +50,10 @@ describe("each logo file takes the inks of the palette", () => {
         (attribute ?? declaration ?? "").trim().toUpperCase(),
       ),
     );
-  const logos = readdirSync(folder).filter((name) => name.endsWith(".svg"));
+  const logos = readdirSync(folder, {
+    encoding: "utf8",
+    recursive: true,
+  }).filter((name) => name.endsWith(".svg"));
 
   it.each(logos)("%s", (name) => {
     const svg = readFileSync(join(folder, name), "utf8");
