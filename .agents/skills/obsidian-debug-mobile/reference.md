@@ -11,6 +11,16 @@ Seen on the Pixel 7a (Android 17, WebView 158) and the iPhone (iOS 18.6) with Ob
 - `app.secretStorage` removes a secret with `deleteSecret(id)`. It has no `removeSecret`.
 - This pnpm refuses `pnpm -s device-slot …` with exit 2. Write `pnpm device-slot …`.
 
+## Leaves and taps
+
+Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line numbers of that file) and seen on the emulator on 2026-12-12.
+
+- A leaf becomes active on `pointerdown` (capture) and on `focusin` in its container (the constructor of the leaf, lines 68811 to 68820). `element.click()` sends only `click`, so it makes no leaf active.
+- `getLeaf(false)` gives `getUnpinnedLeaf()` (line 123490): the active leaf when it can navigate. A link or a file that opens after `element.click()` opens in the leaf that was active before, also when that leaf is a hidden tab.
+- `revealLeaf(leaf)` (line 123837) selects the tab of the leaf and focuses the container of the workspace, not the leaf. The active leaf does not change. A leaf is on the screen when it is the selected tab of its tab group: `leaf.parent.children[leaf.parent.currentTab] === leaf`.
+- `tap(<element or CSS selector>)` in an `eval.mjs` expression sends `pointerdown`, `pointerup` and `click` at the centre of the element. On Android, `adb shell input tap <x> <y>` is the equal from the Mac: x and y are screen pixels, so multiply the centre in CSS pixels by `devicePixelRatio` and add the place of the WebView on the screen.
+- On the emulator, tab A was active and `revealLeaf` selected tab B. Then `element.click()` on a link in B opened the link in A, a hidden tab, and B stayed on the screen. `tap()` on the same link opened it in B, the selected and active tab.
+
 ## Rules of the device tools
 
 | Rule | Enforced by |
@@ -25,4 +35,5 @@ Seen on the Pixel 7a (Android 17, WebView 158) and the iPhone (iOS 18.6) with Ob
 | Reach the held iPhone, not the first one that usbmuxd lists | A hold of an iPhone sets `PYMOBILEDEVICE3_UDID`, so a `pymobiledevice3` call with no `--udid` in the command reaches it; the scripts also pass `--udid` |
 | Run pymobiledevice3 through mise and uv | The scripts. Prose only for a manual `pmd` call in ios.md |
 | Write `pnpm device-slot` | pnpm: exit 2 on `-s` |
+| Make a leaf active as a finger does | `tap()` of `eval.mjs`. Prose only: page code that calls `element.click()` |
 | Keep a secret out of `obsidian-cli.ts --code` on desktop | Prose only, in [obsidian-debug](../obsidian-debug/SKILL.md): the CLI cannot tell a secret from code |
