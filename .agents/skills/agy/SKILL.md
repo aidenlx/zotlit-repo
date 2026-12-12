@@ -36,15 +36,16 @@ The runner starts agy with `guard.json`, stream events and the time limit, with 
 
 ## 3. Read the result
 
-The summary is one JSON object: `outcome`, `report` (the path of `report.md`), `conversation`, `denied` (each denied step as `tool` and `path`), `attempts`, `changed` (the tracked files of `--cwd` that the run changed) and `log`. Compare `changed` with the brief: a read-only brief leaves it empty.
+The summary is one JSON object: `outcome`, `cause` (why the run ended other than with a report, when the runner knows it), `report` (the path of `report.md`), `conversation`, `denied` (each denied step as `tool` and `path`), `attempts`, `changed` (the tracked files of `--cwd` that the run changed) and `log`. Compare `changed` with the brief: a read-only brief leaves it empty.
 
 | Exit | `outcome` | Meaning | Next |
 | --- | --- | --- | --- |
 | 0 | `report` | The run ended with its report | Accept it (step 5) |
-| 3 | `denied` | Three attempts ended at a denied step | Take each step in `denied` yourself, or rerun with `--add-dir` for a write outside the workspace |
-| 4 | `timeout` | The time limit ended the run; `report.md` holds the partial response | Read `git status`, then ask the user before more quota goes to it: continue with the remaining work and a new limit, or stop |
+| 3 | `denied` | The last attempt ended at a denied step with no continue left: three attempts, under 60 s of `--time` left, or no conversation id (`attempts` and `denied` tell which) | Take each step in `denied` yourself, or rerun with `--add-dir` for a write outside the workspace |
+| 4 | `timeout` | The time limit ended the run; `report` names the partial response when there is one | Read `git status`, then ask the user before more quota goes to it: continue with the remaining work and a new limit, or stop |
 | 5 | `quota` | The agy quota ran out | Tell the user the reset time that `agy-log.txt` names; continue after it |
-| 1 | `error` | agy failed | Read `agy-log.txt`; an unknown model lists the valid ids |
+| 1 | `error` | agy failed, the runner could not prepare the run (`--cwd`, the brief, `--out`), or a signal stopped it | Read `cause`; without one, `agy-log.txt`: an unknown model lists the valid ids |
+| 6 | `unavailable` | agy did not start; `cause` holds the system's message (`spawn agy ENOENT`: agy is not on `PATH`) | Run the panel without the agy seat, or install agy |
 
 ## A quick question
 
@@ -79,4 +80,4 @@ Follow [BRIEFS.md → Accept the result](../codex/BRIEFS.md#accept-the-result).
 | A read of `.env` or `.env.local` at the workspace root is refused, and the run goes on | `permissions.deny` in `guard.json` |
 | Every run has `guard.json`, stream events, a time limit and a closed stdin | `agy-agent.mjs` |
 | An attempt that ends at a denied step continues in its conversation, two times at most, inside the time limit | `agy-agent.mjs`, tested by `agy-agent.test.mjs` |
-| The summary names the outcome, each denied step and the tracked files that the run changed | `agy-agent.mjs`, tested by `agy-agent.test.mjs` |
+| The summary is the last stdout line of every run past the usage check, and names the outcome, its cause, each denied step and the tracked files that the run changed | `agy-agent.mjs`, tested by `agy-agent.test.mjs` |

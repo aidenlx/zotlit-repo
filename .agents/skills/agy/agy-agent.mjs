@@ -4,12 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-const EXIT = { report: 0, error: 1, usage: 2, denied: 3, timeout: 4, quota: 5 };
+const EXIT = { report: 0, error: 1, usage: 2, denied: 3, timeout: 4, quota: 5, unavailable: 6 };
 const RETRIES = 2;
 const MIN_ATTEMPT_SECONDS = 60;
 
-const { values: opt } = parseArgs({
-  options: {
+const usage =
+  'usage: agy-agent.mjs --cwd <dir> --out <dir> (--prompt <text> | --brief <file>) --model <id> --time <40m|90s|1h> [--conversation <id>] [--add-dir <dir>]... [--sandbox]';
+const opt = readArgs();
+function readArgs() {
+  try {
+    return parseArgs({
+      options: {
     cwd: { type: 'string' },
     out: { type: 'string' },
     prompt: { type: 'string' },
@@ -20,10 +25,13 @@ const { values: opt } = parseArgs({
     'add-dir': { type: 'string', multiple: true, default: [] },
     sandbox: { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
-  },
-});
-const usage =
-  'usage: agy-agent.mjs --cwd <dir> --out <dir> (--prompt <text> | --brief <file>) --model <id> --time <40m|90s|1h> [--conversation <id>] [--add-dir <dir>]... [--sandbox]';
+      },
+    }).values;
+  } catch (error) {
+    console.error(`${error.message}\n${usage}`);
+    process.exit(EXIT.usage);
+  }
+}
 if (opt.help) {
   console.log(usage);
   process.exit(0);
@@ -36,7 +44,6 @@ if (!opt.cwd || !opt.out || !opt.model || !limitSeconds || Boolean(opt.prompt) =
 
 const cwd = path.resolve(opt.cwd);
 const out = path.resolve(opt.out);
-fs.mkdirSync(out, { recursive: true });
 const eventsPath = path.join(out, 'events.jsonl');
 const logPath = path.join(out, 'agy-log.txt');
 const reportPath = path.join(out, 'report.md');
@@ -58,10 +65,19 @@ function trackedChanges() {
     if (!entry) continue;
     const file = entry.slice(3);
     if (entry[0] === 'R' || entry[0] === 'C') at += 1;
-    const full = path.join(cwd, file);
-    files.set(file, fs.existsSync(full) ? createHash('sha1').update(fs.readFileSync(full)).digest('hex') : 'deleted');
+    files.set(file, fingerprint(path.join(cwd, file)));
   }
   return files;
+}
+
+function fingerprint(full) {
+  try {
+    const stat = fs.statSync(full, { throwIfNoEntry: false });
+    if (!stat) return 'deleted';
+    return stat.isFile() ? createHash('sha1').update(fs.readFileSync(full)).digest('hex') : `modified ${stat.mtimeMs}`;
+  } catch (error) {
+    return error.code;
+  }
 }
 
 function deniedStep(steps) {
@@ -82,9 +98,7 @@ function runAttempt(prompt, conversation) {
   const events = fs.openSync(eventsPath, 'a');
   const log = fs.openSync(logPath, 'a');
   const child = spawn('agy', args, { cwd, stdio: ['ignore', 'pipe', log] });
-  const forward = () => child.kill('SIGTERM');
-  process.on('SIGINT', forward);
-  process.on('SIGTERM', forward);
+  current = child;
   let timedOut = false;
   const watchdog = setTimeout(() => {
     timedOut = true;
@@ -114,18 +128,22 @@ function runAttempt(prompt, conversation) {
     }
   });
   return new Promise((resolve) => {
+    let spawnError = null;
+    child.on('error', (error) => {
+      spawnError = error;
+    });
     child.on('close', (code) => {
       clearTimeout(watchdog);
-      process.off('SIGINT', forward);
-      process.off('SIGTERM', forward);
+      current = null;
       fs.closeSync(events);
       fs.closeSync(log);
-      resolve({ code, result, steps, conversation: id, timedOut });
+      resolve({ code, result, steps, conversation: id, timedOut, spawnError });
     });
   });
 }
 
-function classify({ result, timedOut }, logStart) {
+function classify({ result, timedOut, spawnError }, logStart) {
+  if (spawnError) return 'unavailable';
   const log = fs.readFileSync(logPath, 'utf8').slice(logStart);
   if (result?.status === 'SUCCESS' && result.response?.trim()) return 'report';
   if (/RESOURCE_EXHAUSTED|\b429\b/.test(log + JSON.stringify(result?.error ?? ''))) return 'quota';
@@ -134,35 +152,66 @@ function classify({ result, timedOut }, logStart) {
   return 'error';
 }
 
-const before = trackedChanges();
-let prompt = opt.prompt ?? `Read ${path.resolve(opt.brief)} and carry it out exactly.`;
+let current = null;
+let stopped = null;
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    stopped = signal;
+    current?.kill('SIGTERM');
+  });
+}
+
 let conversation = opt.conversation;
 const denied = [];
 let attempts = 0;
-let outcome;
+let outcome = 'error';
+let cause = null;
 let response = '';
-for (;;) {
-  attempts += 1;
-  say(`attempt ${attempts}${conversation ? ` continues ${conversation}` : ''}`);
-  const logStart = fs.existsSync(logPath) ? fs.statSync(logPath).size : 0;
-  const attempt = await runAttempt(prompt, conversation);
-  conversation = attempt.conversation;
-  response = attempt.result?.response ?? '';
-  outcome = classify(attempt, logStart);
-  say(`attempt ${attempts}: ${outcome} (agy exit ${attempt.code})`);
-  if (outcome !== 'denied') break;
-  const step = deniedStep(attempt.steps);
-  denied.push(step);
-  if (attempts > RETRIES || deadline - Date.now() < MIN_ATTEMPT_SECONDS * 1000 || !conversation) break;
-  prompt = [
-    `The run stopped at ${step.tool} of ${step.path}: a headless run cannot approve that action, so it was denied.`,
-    'Do not repeat it, by this tool or another one. Go on with the task without it,',
-    'and end with your report, which names the step you could not take.',
-  ].join(' ');
+let before = null;
+try {
+  await run();
+} catch (error) {
+  outcome = 'error';
+  cause = error.message;
 }
-if (response.trim()) fs.writeFileSync(reportPath, response);
 
-const after = trackedChanges();
+async function run() {
+  if (!fs.statSync(cwd).isDirectory()) throw new Error(`--cwd ${cwd} is not a directory`);
+  if (opt.brief) fs.accessSync(path.resolve(opt.brief), fs.constants.R_OK);
+  fs.mkdirSync(out, { recursive: true });
+  before = trackedChanges();
+  let prompt = opt.prompt ?? `Read ${path.resolve(opt.brief)} and carry it out exactly.`;
+  for (;;) {
+    if (stopped) {
+      cause = `stopped by ${stopped}`;
+      outcome = 'error';
+      return;
+    }
+    attempts += 1;
+    say(`attempt ${attempts}${conversation ? ` continues ${conversation}` : ''}`);
+    const logStart = fs.existsSync(logPath) ? fs.statSync(logPath).size : 0;
+    const attempt = await runAttempt(prompt, conversation);
+    conversation = attempt.conversation;
+    response = attempt.result?.response ?? '';
+    outcome = classify(attempt, logStart);
+    say(`attempt ${attempts}: ${outcome} (agy exit ${attempt.code})`);
+    if (attempt.spawnError) cause = `agy did not start: ${attempt.spawnError.message}`;
+    else if (stopped) cause = `stopped by ${stopped}`;
+    if (stopped && outcome !== 'report') outcome = 'error';
+    if (outcome !== 'denied' || stopped) break;
+    const step = deniedStep(attempt.steps);
+    denied.push(step);
+    if (attempts > RETRIES || deadline - Date.now() < MIN_ATTEMPT_SECONDS * 1000 || !conversation) break;
+    prompt = [
+      `The run stopped at ${step.tool} of ${step.path}: a headless run cannot approve that action, so it was denied.`,
+      'Do not repeat it, by this tool or another one. Go on with the task without it,',
+      'and end with your report, which names the step you could not take.',
+    ].join(' ');
+  }
+  if (response.trim()) fs.writeFileSync(reportPath, response);
+}
+
+const after = before && trackedChanges();
 const changed =
   before && after
     ? [...new Set([...before.keys(), ...after.keys()])].filter((file) => before.get(file) !== after.get(file)).sort()
@@ -170,12 +219,13 @@ const changed =
 console.log(
   JSON.stringify({
     outcome,
+    cause,
     report: response.trim() ? reportPath : null,
     conversation: conversation ?? null,
     denied,
     attempts,
     changed,
-    log: logPath,
+    log: fs.existsSync(logPath) ? logPath : null,
   }),
 );
 process.exit(EXIT[outcome]);

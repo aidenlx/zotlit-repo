@@ -27,7 +27,7 @@ after(() => {
   for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
 });
 
-function run(plan) {
+function run(plan, { agy = true, brief } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-agent-'));
   roots.push(root);
   const bin = path.join(root, 'bin');
@@ -35,7 +35,7 @@ function run(plan) {
   const out = path.join(root, 'out');
   fs.mkdirSync(bin);
   fs.mkdirSync(work);
-  fs.writeFileSync(path.join(bin, 'agy'), STUB, { mode: 0o755 });
+  if (agy) fs.writeFileSync(path.join(bin, 'agy'), STUB, { mode: 0o755 });
   fs.writeFileSync(path.join(work, 'package.json'), '{}\n');
   const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: work });
   git('init', '-q');
@@ -44,12 +44,23 @@ function run(plan) {
   const calls = path.join(root, 'calls.jsonl');
   const child = spawnSync(
     process.execPath,
-    [path.join(skill, 'agy-agent.mjs'), '--cwd', work, '--out', out, '--prompt', 'Review the change.', '--model', 'gemini-4-neon-low', '--time', '10m'],
+    [
+      path.join(skill, 'agy-agent.mjs'),
+      '--cwd',
+      work,
+      '--out',
+      out,
+      ...(brief ? ['--brief', path.join(root, brief)] : ['--prompt', 'Review the change.']),
+      '--model',
+      'gemini-4-neon-low',
+      '--time',
+      '10m',
+    ],
     {
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+        PATH: agy ? `${bin}${path.delimiter}${process.env.PATH}` : bin,
         AGY_STUB_PLAN: JSON.stringify(plan.map((step) => ({ ...step, events: fixture(step.events), touch: step.touch && path.join(work, step.touch) }))),
         AGY_STUB_CALLS: calls,
       },
@@ -59,7 +70,7 @@ function run(plan) {
   return {
     status: child.status,
     summary: JSON.parse(lines.at(-1)),
-    calls: fs.readFileSync(calls, 'utf8').trim().split('\n').map((line) => JSON.parse(line)),
+    calls: fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [],
     out,
   };
 }
@@ -104,4 +115,20 @@ test('the time limit ends the run with its own outcome', () => {
   assert.equal(status, 4);
   assert.equal(calls.length, 1);
   assert.deepEqual(summary.changed, []);
+});
+
+test('a PATH with no agy ends the run with its own outcome and the system message', () => {
+  const { status, summary } = run([], { agy: false });
+  assert.equal(summary.outcome, 'unavailable');
+  assert.equal(status, 6);
+  assert.match(summary.cause, /^agy did not start: spawn agy ENOENT/);
+  assert.equal(summary.attempts, 1);
+});
+
+test('an unreadable brief ends the run with an error that names it, and agy does not start', () => {
+  const { status, summary, calls } = run([{ events: 'report.jsonl' }], { brief: 'missing-brief.md' });
+  assert.equal(summary.outcome, 'error');
+  assert.equal(status, 1);
+  assert.match(summary.cause, /ENOENT.*missing-brief\.md/);
+  assert.equal(calls.length, 0);
 });
