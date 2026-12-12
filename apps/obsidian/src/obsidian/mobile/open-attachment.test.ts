@@ -23,6 +23,7 @@ import type {
   RequestUrlParam,
   RequestUrlResponse,
   View,
+  ViewState,
   WorkspaceLeaf,
 } from "obsidian";
 import { afterEach, vi } from "vitest";
@@ -492,24 +493,67 @@ interface Stand {
   readonly handshake?: boolean;
   readonly whilePending?: () => Promise<void>;
   readonly readerResolvesPendingTabs?: boolean;
+  readonly readerFails?: boolean;
+  /** An open note in the active tab, which Obsidian lends to a plain Open. */
+  readonly note?: boolean;
 }
+
+interface Shown {
+  readonly state: ViewState;
+  readonly eState: unknown;
+}
+
+const SOURCE_VIEW = "zotlit-pdf-source";
+
+const sourceShown = (key: string): Shown => ({
+  state: { type: SOURCE_VIEW, state: { source: { owner: SOURCE_OWNER, key } } },
+  eState: {},
+});
+
+const NOTE: Shown = {
+  state: { type: "markdown", state: { file: "Literature/Lovelace 2020.md" } },
+  eState: {
+    cursor: { from: { line: 12, ch: 4 }, to: { line: 12, ch: 4 } },
+    scroll: 340,
+  },
+};
 
 type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
 
-function drawAtOnce(extensions: readonly ReaderExtension[], key: string) {
+type AttachedReader = Parameters<
+  NonNullable<ReaderExtension["attachSource"]>
+>[0]["reader"];
+type ReaderStateListener = Parameters<AttachedReader["state"]["subscribe"]>[0];
+
+const drawAtOnce = (extensions: readonly ReaderExtension[], key: string) =>
+  attachAtOnce(extensions, key, "drawn");
+
+function attachAtOnce(
+  extensions: readonly ReaderExtension[],
+  key: string,
+  outcome: "drawn" | "failed",
+) {
   for (const extension of extensions) {
     const listeners: (() => void)[] = [];
     extension.attachSource?.({
-      reader: stubService<
-        Parameters<NonNullable<ReaderExtension["attachSource"]>>[0]["reader"]
-      >("PdfReader", {
+      reader: stubService<AttachedReader>("PdfReader", {
         on: (event: string, listener: (...args: never[]) => void) => {
-          if (event === "page-rendered") listeners.push(() => listener());
+          if (event === "page-rendered" && outcome === "drawn")
+            listeners.push(() => listener());
           return () => {};
         },
         state: {
           get: () => ({ status: "loading", pageIndex: 0, pageCount: 0 }),
-          subscribe: () => () => {},
+          subscribe: (listener: ReaderStateListener) => {
+            if (outcome === "failed")
+              listeners.push(() =>
+                listener(
+                  { status: "failed", pageIndex: 0, pageCount: 0 },
+                  { status: "loading", pageIndex: 0, pageCount: 0 },
+                ),
+              );
+            return () => {};
+          },
         },
       }),
       host: stubService<
@@ -560,26 +604,60 @@ function standOf(stand: Stand) {
   const readers = new Map<View, PdfReader>();
   const shownReader = () =>
     stubService<PdfReader>("PdfReader", { navigate: async () => "shown" });
-  const addTab = (key: string, shows: boolean) => {
-    const view = stubService<View>("View", {});
-    const asking = new AbortController();
+  const tabShowing = (shown: Shown) => {
+    let now = {
+      ...shown,
+      view: stubService<View>("View", {}),
+      asking: new AbortController(),
+    };
+    const back: Shown[] = [];
+    const show = (next: Shown) => {
+      now.asking.abort();
+      now = {
+        ...next,
+        view: stubService<View>("View", {}),
+        asking: new AbortController(),
+      };
+      return { view: now.view, signal: now.asking.signal };
+    };
     const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
-      view,
-      getViewState: () => ({
-        type: "zotlit-pdf-source",
-        state: { source: { owner: SOURCE_OWNER, key } },
-      }),
+      get view() {
+        return now.view;
+      },
+      getViewState: () => now.state,
+      getEphemeralState: () => now.eState,
+      setViewState: async ({ popstate, ...state }, eState) => {
+        if (!popstate && state.type === NOTE.state.type)
+          back.push({ state: now.state, eState: now.eState });
+        show({ state, eState });
+      },
       detach: () => {
-        asking.abort();
+        if (!tabs.leaves.includes(leaf)) return;
+        now.asking.abort();
         tabs.detached++;
         tabs.leaves.splice(tabs.leaves.indexOf(leaf), 1);
       },
     });
-    if (shows) readers.set(view, shownReader());
     tabs.leaves.push(leaf);
-    return { view, signal: asking.signal };
+    return {
+      leaf,
+      back,
+      show,
+      shown: (): Shown => ({ state: now.state, eState: now.eState }),
+      view: now.view,
+      signal: now.asking.signal,
+    };
   };
-  const ask = (key: string, { view, signal }: ReturnType<typeof addTab>) =>
+  const addTab = (key: string, shows: boolean) => {
+    const tab = tabShowing(sourceShown(key));
+    if (shows) readers.set(tab.view, shownReader());
+    return tab;
+  };
+  const note = stand.note ? tabShowing(NOTE) : null;
+  const ask = (
+    key: string,
+    { view, signal }: { readonly view: View; readonly signal: AbortSignal },
+  ) =>
     resolvers
       .at(-1)
       ?.resolve(key, signal)
@@ -587,7 +665,7 @@ function standOf(stand: Stand) {
         () => {
           if (signal.aborted) return;
           readers.set(view, shownReader());
-          drawAtOnce(extensions, key);
+          attachAtOnce(extensions, key, stand.readerFails ? "failed" : "drawn");
         },
         () => {},
       );
@@ -605,7 +683,14 @@ function standOf(stand: Stand) {
     openPending: async (source, options) => {
       pendings.push({ source, options });
       if (stand.shows === false) return false;
-      const tab = addTab(source.key, false);
+      const lent =
+        (options?.pane ?? false) === false &&
+        note !== null &&
+        tabs.leaves.includes(note.leaf) &&
+        note.shown().state.type === NOTE.state.type;
+      const tab = lent
+        ? note.show(sourceShown(source.key))
+        : addTab(source.key, false);
       if (stand.readerResolvesPendingTabs) void ask(source.key, tab);
       await stand.whilePending?.();
       tabs.answered++;
@@ -814,6 +899,7 @@ function standOf(stand: Stand) {
     pendings,
     tabs,
     addTab,
+    note,
     evictions,
     syncs,
     zotero: zotero.api,
@@ -2976,7 +3062,7 @@ it.effect(
       return yield* Effect.gen(function* () {
         const { opens, openItem } = yield* MobileOpens;
         openItem(ITEM_KEY, false);
-        while (!opens.ofItem(ITEM_KEY)?.leaf) yield* Effect.yieldNow;
+        while (!tabOpened(opens)) yield* Effect.yieldNow;
         openItem(ITEM_KEY, false);
         openItem(ITEM_KEY, false);
         const reported: unknown[] = [];
@@ -3087,7 +3173,7 @@ it.effect(
       return yield* Effect.gen(function* () {
         const { opens, openItem, stop } = yield* MobileOpens;
         openItem(ITEM_KEY, false);
-        while (!opens.ofItem(ITEM_KEY)?.leaf) yield* Effect.yieldNow;
+        while (!tabOpened(opens)) yield* Effect.yieldNow;
         stop(ITEM_KEY);
         const stopped = {
           state: opens.itemState(ITEM_KEY),
@@ -3124,7 +3210,7 @@ it.effect(
           seen.push(opens.itemState(ITEM_KEY)?.kind ?? "none"),
         );
         openItem(ITEM_KEY, false);
-        while (!opens.ofItem(ITEM_KEY)?.leaf) yield* Effect.yieldNow;
+        while (!tabOpened(opens)) yield* Effect.yieldNow;
         const reported: unknown[] = [];
         const source = yield* Effect.promise(() =>
           t.resolvers
@@ -3364,12 +3450,18 @@ const tap =
   ({ mobile }: OpenScene) =>
     Effect.sync(() => mobile.openItem(ITEM_KEY, pane));
 
+const pdfTabsOf = (t: ReturnType<typeof standOf>) =>
+  t.tabs.leaves.filter((leaf) => leaf.getViewState().type === SOURCE_VIEW);
+
+const tabOpened = (opens: MobileOpensShape["opens"]) =>
+  (opens.ofItem(ITEM_KEY)?.trace.tabMs ?? null) !== null;
+
 const tapWhenTabShown =
   (then: (scene: OpenScene) => void) => (scene: OpenScene) =>
     Effect.gen(function* () {
       scene.mobile.openItem(ITEM_KEY, false);
       scene.tabShown.resolve();
-      while (!scene.mobile.opens.ofItem(ITEM_KEY)?.leaf) yield* Effect.yieldNow;
+      while (!tabOpened(scene.mobile.opens)) yield* Effect.yieldNow;
       then(scene);
     });
 
@@ -3381,16 +3473,35 @@ const withTab =
       return tap(pane)(scene);
     });
 
+/**
+ * What the tab of an open note shows at the end: the note as it was, with its
+ * scroll, cursor and history, the PDF, or nothing, as the person closed it.
+ */
+type NoteEnd = "shown" | "changed" | "replaced" | "closed";
+
+const noteOf = ({ tabs, note }: ReturnType<typeof standOf>): NoteEnd | null => {
+  if (note === null) return null;
+  if (!tabs.leaves.includes(note.leaf)) return "closed";
+  if (note.shown().state.type !== NOTE.state.type) return "replaced";
+  return isDeepStrictEqual(note.shown(), NOTE) && note.back.length === 0
+    ? "shown"
+    : "changed";
+};
+
 interface TabEnd {
   readonly stand?: (answer: Deferred.Deferred<void>) => Stand;
   readonly act?: (scene: OpenScene) => Effect.Effect<void>;
   readonly tabs: number;
   readonly asked: number;
   readonly notices: readonly string[];
+  readonly note: NoteEnd;
 }
 
 const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
-  ["the first page drawn", { tabs: 1, asked: 1, notices: [] }],
+  [
+    "the first page drawn",
+    { tabs: 1, asked: 1, notices: [], note: "replaced" },
+  ],
   [
     "a sign-in that ZotLit Cloud needs",
     {
@@ -3398,6 +3509,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 0,
       notices: [m.notice_open_mobile_signed_out()],
+      note: "shown",
     },
   ],
   [
@@ -3411,6 +3523,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 0,
       notices: [m.notice_open_mobile_no_api_key()],
+      note: "shown",
     },
   ],
   [
@@ -3420,6 +3533,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 0,
       notices: [m.notice_open_mobile_webdav_setup()],
+      note: "shown",
     },
   ],
   [
@@ -3429,6 +3543,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [m.notice_open_mobile_not_in_cloud()],
+      note: "shown",
     },
   ],
   [
@@ -3438,6 +3553,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [m.notice_open_mobile_plan_required()],
+      note: "shown",
     },
   ],
   [
@@ -3447,6 +3563,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [m.notice_open_mobile_offline()],
+      note: "shown",
     },
   ],
   [
@@ -3464,6 +3581,17 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [m.notice_attachment_open_failed()],
+      note: "shown",
+    },
+  ],
+  [
+    "a Reader that fails before page 1",
+    {
+      stand: () => ({ readerFails: true }),
+      tabs: 1,
+      asked: 1,
+      notices: [],
+      note: "replaced",
     },
   ],
   [
@@ -3478,6 +3606,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [],
+      note: "shown",
     },
   ],
   [
@@ -3487,15 +3616,17 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [],
+      note: "shown",
     },
   ],
   [
     "the person closing the tab while it loads",
     {
-      act: tapWhenTabShown(({ t }) => t.tabs.leaves[0]?.detach()),
+      act: tapWhenTabShown(({ t }) => pdfTabsOf(t)[0]?.detach()),
       tabs: 0,
       asked: 1,
       notices: [],
+      note: "closed",
     },
   ],
   [
@@ -3505,6 +3636,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 1,
       asked: 1,
       notices: [],
+      note: "replaced",
     },
   ],
   [
@@ -3518,25 +3650,63 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 2,
       asked: 2,
       notices: [],
+      note: "replaced",
     },
   ],
   [
     "a tap on a paper whose PDF a tab shows",
-    { act: withTab(true), tabs: 1, asked: 0, notices: [] },
+    { act: withTab(true), tabs: 1, asked: 0, notices: [], note: "shown" },
   ],
   [
     "a tap on a paper whose tab shows no PDF, as a refused restored tab",
-    { act: withTab(false), tabs: 1, asked: 1, notices: [] },
+    { act: withTab(false), tabs: 1, asked: 1, notices: [], note: "replaced" },
+  ],
+  [
+    "a refusal of a tap on a paper whose tab shows no PDF",
+    {
+      stand: () => ({ locate: answering("not-in-source") }),
+      act: withTab(false),
+      tabs: 1,
+      asked: 1,
+      notices: [m.notice_open_mobile_not_in_cloud()],
+      note: "shown",
+    },
   ],
   [
     "Open in split of a paper whose PDF a tab shows",
-    { act: withTab(true, "split"), tabs: 2, asked: 1, notices: [] },
+    {
+      act: withTab(true, "split"),
+      tabs: 2,
+      asked: 1,
+      notices: [],
+      note: "shown",
+    },
+  ],
+  [
+    "a refusal of Open in split of a paper whose PDF a tab shows",
+    {
+      stand: () => ({ locate: answering("not-in-source") }),
+      act: withTab(true, "split"),
+      tabs: 1,
+      asked: 1,
+      notices: [m.notice_open_mobile_not_in_cloud()],
+      note: "shown",
+    },
   ],
 ];
 
-it.effect.each(TAB_ENDS)(
-  "leaves no tab without a Reader and no second tab of a PDF at the end of an open by %s",
-  ([, end]) =>
+const OPEN_PLACES = [
+  ["the Library View, in a tab of its own", false],
+  ["an open note, in the tab that Obsidian lends from it", true],
+] as const;
+
+it.effect.each(
+  TAB_ENDS.flatMap(([name, end]) =>
+    OPEN_PLACES.map(([place, note]) => [name, place, end, note] as const),
+  ),
+)(
+  "leaves no tab without a Reader, no second tab of a PDF and every other tab as it was at the end of an open by %s, from %s",
+  ([, , end, note]) =>
     Effect.gen(function* () {
       servePdf();
       const answer = yield* Deferred.make<void>();
@@ -3548,6 +3718,7 @@ it.effect.each(TAB_ENDS)(
         readerResolvesPendingTabs: true,
         locate: () => Deferred.await(answer).pipe(Effect.as(located)),
         whilePending: () => tabShown.promise,
+        note,
         ...end.stand?.(answer),
       });
       return yield* Effect.gen(function* () {
@@ -3563,15 +3734,17 @@ it.effect.each(TAB_ENDS)(
           yield* Effect.yieldNow;
         const observed = () => ({
           running: !ended(),
-          tabs: t.tabs.leaves.length,
+          tabs: pdfTabsOf(t).length,
           asked: t.pendings.length,
           notices: titlesOf(t.notifier),
+          note: noteOf(t),
         });
         const expected = {
           running: false,
           tabs: end.tabs,
           asked: end.asked,
           notices: end.notices,
+          note: note ? end.note : null,
         };
         for (
           let turn = 0;
