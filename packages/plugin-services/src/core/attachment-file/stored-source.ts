@@ -8,7 +8,15 @@ import type {
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
 import type { Scope } from "effect";
-import { Deferred, Effect, Exit, Latch, Option, Semaphore } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Exit,
+  Latch,
+  Option,
+  Semaphore,
+} from "effect";
 
 import { SourceReadFailed } from "#worker/attachment-file/source.ts";
 import {
@@ -115,6 +123,24 @@ export interface StoreBackedSource extends RangedSource {
 
 const lengthOf = (range: ByteRange) => range.end - range.start;
 
+const logRange =
+  (range: ByteRange, started: number) =>
+  (
+    log: (message: string) => Effect.Effect<void>,
+    message: string,
+    fields: Readonly<Record<string, unknown>> = {},
+  ) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      log(message).pipe(
+        Effect.annotateLogs({
+          begin: range.start,
+          end: range.end,
+          ms: now - started,
+          ...fields,
+        }),
+      ),
+    );
+
 /**
  * The ranged source of `file` that reads through the store. A fetch runs in
  * the scope, so a read that stops waiting leaves it to finish for the others
@@ -131,6 +157,8 @@ export const storeBackedSource = Effect.fnUntraced(function* (
   const idle = yield* Latch.make(true);
   let connected: RangedSource | undefined;
   let dropped = false;
+  let reads = 0;
+  let storeHits = 0;
 
   const network = connecting.withPermits(1)(
     Effect.suspend(() =>
@@ -236,7 +264,18 @@ export const storeBackedSource = Effect.fnUntraced(function* (
     range: ByteRange,
   ): Effect.Effect<Uint8Array, SourceReadFailed> =>
     Effect.gen(function* () {
+      const first = reads++ === 0;
+      const started = yield* Clock.currentTimeMillis;
       const segments = yield* plan(range);
+      if (first)
+        yield* logRange(range, started)(
+          Effect.logDebug,
+          "readRange of a store-backed source started its first read",
+          {
+            store: segments.filter(({ from }) => from === "store").length,
+            network: segments.filter(({ from }) => from === "pending").length,
+          },
+        );
       const parts = yield* Effect.forEach(
         segments,
         (segment) => partOf(segment),
@@ -246,23 +285,49 @@ export const storeBackedSource = Effect.fnUntraced(function* (
       segments.forEach((segment, index) => {
         bytes.set(parts[index]!, segment.range.start - range.start);
       });
+      if (first)
+        yield* logRange(range, started)(
+          Effect.logDebug,
+          "readRange of a store-backed source ended its first read",
+        );
       return bytes;
     });
 
   const fromStore = (range: ByteRange) =>
-    store.read(file, range.start, lengthOf(range)).pipe(
-      Effect.matchEffect({
-        onFailure: () => fromNetwork(range),
-        onSuccess: (stored) =>
-          Option.match(stored, {
-            onSome: (bytes) => Effect.succeed<Uint8Array>(bytes),
-            onNone: () =>
-              Effect.suspend(() => {
-                presence = presenceOf([]);
-                return readRange(range);
-              }),
-          }),
-      }),
+    Effect.flatMap(Clock.currentTimeMillis, (started) =>
+      store.read(file, range.start, lengthOf(range)).pipe(
+        Effect.matchEffect({
+          onFailure: (error) =>
+            logRange(range, started)(
+              Effect.logWarning,
+              "fromStore could not read a range, so the network reads it",
+              { error },
+            ).pipe(Effect.andThen(fromNetwork(range))),
+          onSuccess: (stored) =>
+            Option.match(stored, {
+              onSome: (bytes) =>
+                (storeHits++ === 0
+                  ? logRange(range, started)(
+                      Effect.logDebug,
+                      "fromStore gave its first range from the store",
+                    )
+                  : Effect.void
+                ).pipe(Effect.as<Uint8Array>(bytes)),
+              onNone: () =>
+                logRange(range, started)(
+                  Effect.logDebug,
+                  "fromStore found no range where the presence map had one, so readRange plans it again",
+                ).pipe(
+                  Effect.andThen(
+                    Effect.suspend(() => {
+                      presence = presenceOf([]);
+                      return readRange(range);
+                    }),
+                  ),
+                ),
+            }),
+        }),
+      ),
     );
 
   const partOf = (segment: Planned) =>

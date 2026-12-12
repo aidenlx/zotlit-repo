@@ -18,7 +18,8 @@ puts files in it. Run it inside pnpm device-slot run --device pixel|iphone.
          (/storage/emulated/0 is /sdcard), and /sdcard/Documents/<vault> is
          another folder that Obsidian does not open.
   push   copies a file, or each file of a folder, to <path in the vault>, then
-         checks the size that the page reads for each file.
+         checks the size that the page reads for each file. It refuses a path
+         in the plugins folder of the vault: install.mjs puts plugin builds.
          Android: adb push into the folder. iPhone: the page fetches each file
          with requestUrl from a server on the Mac and writes it with
          writeBinary; a file over 96 MiB is refused, since requestUrl ends
@@ -55,6 +56,9 @@ if (isPath) {
           return { local: path, pathInVault: into + "/" + relative(local, path) };
         })
     : [{ local, pathInVault: into }];
+  const plugins = place.config + "/plugins/";
+  const build = files.find(({ pathInVault }) => pathInVault.startsWith(plugins));
+  if (build) fail(build.pathInVault + " is in the plugins folder. Put a plugin build with install.mjs put: it records the hold, and the Device Slot puts the old files back when the hold ends", EXIT_USAGE);
   for (const { pathInVault, size } of await putFiles(device, place, files)) console.log(size + " B  " + pathInVault);
   console.log(files.length + " file(s) in " + place.folder);
 }
