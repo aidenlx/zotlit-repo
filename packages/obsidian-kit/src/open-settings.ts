@@ -56,22 +56,20 @@ export function revealSetting(
   app.setting.scrollToDefinition(tab, hit.definition);
   const row = tab.getElementForDefinition(hit.definition);
   const page = app.setting.getCurrentPageEl();
-  if (row && page) holdInView(page, row);
+  if (row && page) recentreOnResize(page, row);
 }
 
 const PERSON_INPUT = ["wheel", "pointerdown", "keydown"] as const;
 
-let releaseHeldRow = (): void => {};
+let stopRecentring = (): void => {};
 
 /**
- * A settings page slides in at the size it had when it opened, and settings in a
- * window of their own open before that window has a size, so the page grows after
- * the scroll that centred the row. The row is centred again each time the page
- * changes size, until the person acts in that window or the page no longer shows
- * the row.
+ * Obsidian slides a settings page in at the size it had when it opened, and opens
+ * its own settings window before that window has a size, so the page grows after
+ * the scroll that centred the row.
  */
-function holdInView(page: HTMLElement, row: HTMLElement): void {
-  releaseHeldRow();
+function recentreOnResize(page: HTMLElement, row: HTMLElement): void {
+  stopRecentring();
   const { win } = page;
   const resize = observeResize(page, [page], () => {
     if (row.isConnected) row.scrollIntoView({ block: "center" });
@@ -84,7 +82,7 @@ function holdInView(page: HTMLElement, row: HTMLElement): void {
   }
   for (const type of PERSON_INPUT)
     win.addEventListener(type, release, { capture: true, passive: true });
-  releaseHeldRow = release;
+  stopRecentring = release;
 }
 
 /**
