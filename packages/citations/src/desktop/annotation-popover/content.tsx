@@ -13,6 +13,8 @@ import type { ExcerptDisplayDemand } from "@zotlit/annotations/obsidian/excerpt-
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { PopoverStatus } from "#desktop/citation-popover/status.tsx";
+
 export type AnnotationPopoverContentProps =
   | { kind: "unavailable" }
   | {
@@ -27,15 +29,9 @@ const blockClass = cn("zt:flex zt:flex-col zt:gap-2 zt:px-3 zt:py-2");
 export function AnnotationPopoverContent(props: AnnotationPopoverContentProps) {
   if (props.kind === "unavailable") {
     return (
-      <div
-        className={cn(
-          blockClass,
-          "zt-citation-popover-status zt:text-muted-foreground",
-        )}
-        role="status"
-      >
+      <PopoverStatus className={cn(blockClass, "zt:text-muted-foreground")}>
         {m.annotation_popover_unavailable()}
-      </div>
+      </PopoverStatus>
     );
   }
   const { annotation, renderComment, excerpt } = props;

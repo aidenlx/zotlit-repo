@@ -49,6 +49,7 @@ import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-l
 
 import { createCitationPopoverActions } from "./actions.ts";
 import { CitationPopoverContent } from "./content.tsx";
+import { PopoverStatus } from "./status.tsx";
 
 import {
   describeCandidatesEffect,
@@ -636,13 +637,9 @@ function showFailure(visit: PopoverVisit): void {
   paint(
     visit,
     <>
-      <div
-        className="zt-citation-popover-status"
-        role="status"
-        data-citation-lookup-status="failed"
-      >
+      <PopoverStatus data-citation-lookup-status="failed">
         {m.citation_popover_database_unavailable()}
-      </div>
+      </PopoverStatus>
       {visit.state.content}
     </>,
   );
