@@ -67,7 +67,7 @@ export const libraryView = defineFeature({
   onload: (ctx) => {
     const { plugin, app, manifest, bridge, read } = ctx;
     const registry = read(ViewRegistry);
-    const { welcome, recovery, onDevice } = read(LibraryViewHost);
+    const { welcome, recovery, onDevice, opens } = read(LibraryViewHost);
     const navigation = read(LiteratureNoteNavigation);
     const opener = read(TargetOpener);
     registerLibraryView(plugin, {
@@ -89,6 +89,7 @@ export const libraryView = defineFeature({
           read(Effect.context<Template | Profile>()),
         ),
         opener,
+        opens,
       }),
     });
     registerQuickSwitch(plugin, {
@@ -99,6 +100,7 @@ export const libraryView = defineFeature({
       registry,
       navigation,
       opener,
+      opens,
     });
     const show = read(ShowInLibrary);
     return {

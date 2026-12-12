@@ -1,6 +1,16 @@
 import { expect, it } from "@effect/vitest";
 import type { Scope } from "effect";
-import { Effect, Layer, Option, Queue, Redacted, Schema, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 // @vitest-environment happy-dom
@@ -10,6 +20,7 @@ import type {
   PluginManifest,
   RequestUrlParam,
   RequestUrlResponse,
+  WorkspaceLeaf,
 } from "obsidian";
 import { afterEach, vi } from "vitest";
 
@@ -28,6 +39,7 @@ import {
   ReaderConnection,
 } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { PRICING_URL } from "@zotlit/cloud-contract";
+import type { Attachment, Item } from "@zotlit/db";
 import { formatAnnotationSubpath } from "@zotlit/db";
 import {
   noticeContentOf,
@@ -44,7 +56,9 @@ import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
@@ -97,9 +111,12 @@ import {
 import type { OpenRefusal } from "./open-attachment.ts";
 import {
   EVICT_AFTER_OPEN,
+  MobileOpens,
+  OPEN_PENDING_SINCE_MINOR,
   layerMobileTargetOpener,
   openAttachmentKeys,
   refusalNotice,
+  SOURCE_OWNER,
 } from "./open-attachment.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
@@ -455,6 +472,39 @@ interface Stand {
   readonly webdav?: ReturnType<typeof davStand>;
   /** The md5 and size that the replica names for the attachment; those of PDF by default. */
   readonly replicaFile?: { readonly md5: Md5; readonly size: number | null };
+  readonly readerMinor?: number;
+}
+
+type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
+
+function drawAtOnce(extensions: readonly ReaderExtension[], key: string) {
+  for (const extension of extensions) {
+    const listeners: (() => void)[] = [];
+    extension.attachSource?.({
+      reader: stubService<
+        Parameters<NonNullable<ReaderExtension["attachSource"]>>[0]["reader"]
+      >("PdfReader", {
+        on: (event: string, listener: (...args: never[]) => void) => {
+          if (event === "page-rendered") listeners.push(() => listener());
+          return () => {};
+        },
+        state: {
+          get: () => ({ status: "loading", pageIndex: 0, pageCount: 0 }),
+          subscribe: () => () => {},
+        },
+      }),
+      host: stubService<
+        Parameters<NonNullable<ReaderExtension["attachSource"]>>[0]["host"]
+      >("ReaderSourceContext", {
+        source: { key, name: "", owner: SOURCE_OWNER },
+        view: null,
+      }),
+      subpath: null,
+    });
+    queueMicrotask(() => {
+      for (const listener of listeners) listener();
+    });
+  }
 }
 
 const webDavAccountOf = (secrets: ReadonlyMap<string, string> = new Map()) =>
@@ -478,7 +528,33 @@ function standOf(stand: Stand) {
   const evictions = { count: 0 };
   const syncs = { count: 0 };
   const resolvers: SourceResolver[] = [];
+  const extensions: ReaderExtension[] = [];
+  const pendings: { source: unknown; options: unknown }[] = [];
+  const tabs = { leaves: [] as WorkspaceLeaf[], revealed: 0, detached: 0 };
   const api = stubService<ReaderApi>("ReaderApi", {
+    api: { major: 1, minor: stand.readerMinor ?? OPEN_PENDING_SINCE_MINOR - 1 },
+    addExtension: (extension) => {
+      extensions.push(extension);
+      return () => {
+        extensions.splice(extensions.indexOf(extension), 1);
+      };
+    },
+    openPending: async (source, options) => {
+      pendings.push({ source, options });
+      if (stand.shows === false) return false;
+      const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+        getViewState: () => ({
+          type: "zotlit-pdf-source",
+          state: { source: { owner: source.owner, key: source.key } },
+        }),
+        detach: () => {
+          tabs.detached++;
+          tabs.leaves.splice(tabs.leaves.indexOf(leaf), 1);
+        },
+      });
+      tabs.leaves.push(leaf);
+      return true;
+    },
     addSourceResolver: (resolver) => {
       resolvers.push(resolver);
       return () => {
@@ -488,6 +564,7 @@ function standOf(stand: Stand) {
     openSource: async (source, options) => {
       opened.push({ source, options });
       await stand.whileShowing?.();
+      if (stand.shows !== false) drawAtOnce(extensions, source.key);
       return stand.shows === false
         ? null
         : stubService<
@@ -577,6 +654,23 @@ function standOf(stand: Stand) {
               linkMode: 0,
               path: "storage:Zotero 2020.pdf",
             }),
+            ItemsByIndexedKeys: (({ indexedKeys }) =>
+              Effect.succeed(
+                new Map(
+                  indexedKeys.map((key) => [
+                    key,
+                    stubService<Item>("Item", { itemID: 7, key }),
+                  ]),
+                ),
+              )) as LibrarySource["Service"]["reads"]["ItemsByIndexedKeys"],
+            AttachmentsOf: (() =>
+              Effect.succeed([
+                stubService<Attachment>("Attachment", {
+                  indexedKey: "ABCD2345",
+                  contentType: "application/pdf",
+                  path: "storage:Zotero 2020.pdf",
+                }),
+              ])) as LibrarySource["Service"]["reads"]["AttachmentsOf"],
           }),
         }),
       ),
@@ -617,6 +711,16 @@ function standOf(stand: Stand) {
         ),
       ),
       Layer.succeed(
+        Workspace,
+        stubService<Workspace["Service"]>("Workspace", {
+          leaves: Effect.sync(() => tabs.leaves.slice()),
+          revealLeaf: () =>
+            Effect.sync(() => {
+              tabs.revealed++;
+            }),
+        }),
+      ),
+      Layer.succeed(
         ObsidianApp,
         stubService<App>("App", {
           plugins: stubService<App["plugins"]>("Plugins", {
@@ -639,6 +743,9 @@ function standOf(stand: Stand) {
     opened,
     locates,
     resolvers,
+    extensions,
+    pendings,
+    tabs,
     evictions,
     syncs,
     zotero: zotero.api,
@@ -2109,5 +2216,275 @@ it.effect(
         opened: 0,
         largest: 4 * 1024 * 1024,
       });
+    }),
+);
+
+const ITEM_KEY = "PRNT2345";
+const ATTACHMENT_KEY = "ABCD2345";
+
+const slowCloud = (
+  gate: Deferred.Deferred<void>,
+  readerMinor = OPEN_PENDING_SINCE_MINOR - 1,
+) => ({
+  device: cloudChosen(),
+  readerMinor,
+  changes: Stream.make("connected" as const),
+  locate: () => Deferred.await(gate).pipe(Effect.as(located)),
+});
+
+it.effect(
+  "asks ZotLit Cloud once and opens one tab for three taps during a slow open, as the second and third join the first",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate));
+      return yield* Effect.gen(function* () {
+        const opener = yield* TargetOpener;
+        const taps = yield* Effect.forEach(
+          [1, 2, 3],
+          () =>
+            Effect.forkChild(
+              opener.open(
+                { kind: "attachment", attachmentKey: ATTACHMENT_KEY },
+                false,
+              ),
+            ),
+          { concurrency: 1 },
+        );
+        while (t.locates.length === 0) yield* Effect.yieldNow;
+        yield* Deferred.succeed(gate, undefined);
+        const outcomes = yield* Fiber.joinAll(taps);
+        expect({
+          outcomes,
+          locates: t.locates.length,
+          tabs: t.opened.length,
+        }).toEqual({
+          outcomes: Array(3).fill({ kind: "reader" }),
+          locates: 1,
+          tabs: 1,
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "acknowledges a tap on Open PDF at once, before the slow source answers, and opens the Reader's tab before the address comes",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      return yield* Effect.gen(function* () {
+        const { opens, openItem } = yield* MobileOpens;
+        const woken: string[] = [];
+        opens.subscribeItem(ITEM_KEY, () =>
+          woken.push(opens.itemState(ITEM_KEY)?.kind ?? "none"),
+        );
+        openItem(ITEM_KEY, false);
+        const atTap = { state: opens.itemState(ITEM_KEY), woken: [...woken] };
+        while (t.pendings.length === 0) yield* Effect.yieldNow;
+        expect({
+          atTap,
+          pending: t.pendings[0],
+          locates: t.locates.length,
+          tabs: t.tabs.leaves.length,
+        }).toEqual({
+          atTap: { state: { kind: "asked" }, woken: ["asked"] },
+          pending: {
+            source: {
+              key: ATTACHMENT_KEY,
+              name: "Zotero 2020.pdf",
+              owner: SOURCE_OWNER,
+              ownerName: "ZotLit",
+            },
+            options: { pane: false },
+          },
+          locates: 0,
+          tabs: 1,
+        });
+        yield* Deferred.succeed(gate, undefined);
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "loads the PDF in the Reader's tab with progress from ZotLit Cloud, joins a second and third tap there, ends the open at the first page drawn, and logs a timeline of it",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      using logs = captureLogRecords("trace");
+      return yield* Effect.gen(function* () {
+        const { opens, openItem } = yield* MobileOpens;
+        openItem(ITEM_KEY, false);
+        while (!opens.ofItem(ITEM_KEY)?.leaf) yield* Effect.yieldNow;
+        openItem(ITEM_KEY, false);
+        openItem(ITEM_KEY, false);
+        const reported: unknown[] = [];
+        const resolving = yield* Effect.forkChild(
+          Effect.promise((signal) =>
+            t.resolvers
+              .at(-1)!
+              .resolve(ATTACHMENT_KEY, signal, (progress) =>
+                reported.push(progress),
+              ),
+          ),
+        );
+        yield* TestClock.adjust("300 millis");
+        yield* Deferred.succeed(gate, undefined);
+        const source = yield* Fiber.join(resolving);
+        const bytes =
+          source.kind === "ranged"
+            ? yield* Effect.promise(() =>
+                source.read(0, 8, new AbortController().signal),
+              )
+            : null;
+        const loading = opens.itemState(ITEM_KEY);
+        drawAtOnce(t.extensions, ATTACHMENT_KEY);
+        yield* Effect.promise(() => Promise.resolve());
+        const lines = logs.records.filter(
+          ({ properties }) => properties["openId"] === 1,
+        );
+        expect({
+          tabs: t.pendings.length,
+          revealed: t.tabs.revealed,
+          locates: t.locates.length,
+          read: bytes?.byteLength,
+          reported,
+          loading,
+          after: opens.itemState(ITEM_KEY),
+          timeline: lines.map(({ rawMessage, properties }) => [
+            rawMessage,
+            properties["ms"],
+          ]),
+          end: Object.fromEntries(
+            [
+              "openId",
+              "via",
+              "outcome",
+              "source",
+              "stored",
+              "addressMs",
+              "tabMs",
+              "networkReads",
+              "networkBytes",
+              "drawnMs",
+              "bytesBeforeDrawn",
+            ].map((name) => [name, lines.at(-1)?.properties[name]]),
+          ),
+        }).toEqual({
+          tabs: 1,
+          revealed: 2,
+          locates: 1,
+          read: 8,
+          reported: [
+            { from: "ZotLit Cloud", received: 0 },
+            { from: "ZotLit Cloud", received: 8 },
+          ],
+          loading: {
+            kind: "fetching",
+            from: "zotlit-cloud",
+            received: 8,
+            total: null,
+          },
+          after: null,
+          timeline: [
+            ["An open of the PDF of a paper was asked", 0],
+            ["The Reader opened the tab of an open", 0],
+            ["A tap joined the open that runs", 0],
+            ["A tap joined the open that runs", 0],
+            ["An open chose its source", 0],
+            ["The source answered where the file is", 300],
+            ["A range came from the network", undefined],
+            ["An open of an attachment ended", 300],
+          ],
+          end: {
+            openId: 1,
+            via: "item",
+            outcome: "opened",
+            source: "zotlit-cloud",
+            stored: false,
+            addressMs: 300,
+            tabMs: 0,
+            networkReads: 1,
+            networkBytes: 8,
+            drawnMs: 300,
+            bytesBeforeDrawn: 8,
+          },
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "stops an open from the Library View: its tab closes and the paper shows no open, and a tap after it starts again",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      return yield* Effect.gen(function* () {
+        const { opens, openItem, stop } = yield* MobileOpens;
+        openItem(ITEM_KEY, false);
+        while (!opens.ofItem(ITEM_KEY)?.leaf) yield* Effect.yieldNow;
+        stop(ITEM_KEY);
+        const stopped = {
+          state: opens.itemState(ITEM_KEY),
+          detached: t.tabs.detached,
+        };
+        openItem(ITEM_KEY, false);
+        while (t.pendings.length < 2) yield* Effect.yieldNow;
+        expect({ stopped, again: opens.itemState(ITEM_KEY) }).toEqual({
+          stopped: { state: null, detached: 1 },
+          again: { kind: "asked" },
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "opens a file the device holds with no progress: the Reader hears of no download and the paper shows no fetching",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const folder = yield* filled(memoryStoreFolder(), FILE, [
+        [0, PDF.byteLength],
+      ]);
+      const t = standOf({
+        device: cloudChosen(),
+        readerMinor: OPEN_PENDING_SINCE_MINOR,
+        folder,
+        changes: Stream.make("connected"),
+      });
+      return yield* Effect.gen(function* () {
+        const { opens, openItem } = yield* MobileOpens;
+        const seen: string[] = [];
+        opens.subscribeItem(ITEM_KEY, () =>
+          seen.push(opens.itemState(ITEM_KEY)?.kind ?? "none"),
+        );
+        openItem(ITEM_KEY, false);
+        while (!opens.ofItem(ITEM_KEY)?.leaf) yield* Effect.yieldNow;
+        const reported: unknown[] = [];
+        const source = yield* Effect.promise(() =>
+          t.resolvers
+            .at(-1)!
+            .resolve(ATTACHMENT_KEY, new AbortController().signal, (progress) =>
+              reported.push(progress),
+            ),
+        );
+        if (source.kind === "ranged")
+          yield* Effect.promise(() =>
+            source.read(0, PDF.byteLength, new AbortController().signal),
+          );
+        drawAtOnce(t.extensions, ATTACHMENT_KEY);
+        yield* Effect.promise(() => Promise.resolve());
+        expect({ reported, seen, locates: t.locates.length }).toEqual({
+          reported: [],
+          seen: ["asked", "none"],
+          locates: 0,
+        });
+      }).pipe(Effect.provide(t.layer));
     }),
 );

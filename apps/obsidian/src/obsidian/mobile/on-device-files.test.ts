@@ -6,6 +6,7 @@ import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-devic
 
 import type { KeepOnDeviceShape, KeepStatus } from "./keep-on-device.ts";
 import { onDeviceFiles } from "./on-device-files.ts";
+import { makeOpens } from "./open-progress.ts";
 
 const NOT_KEPT: KeepStatus = { kept: false };
 
@@ -58,7 +59,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { keep, set } = yield* keepOf();
-      const files = yield* onDeviceFiles(keep);
+      const files = yield* onDeviceFiles(
+        keep,
+        makeOpens(() => 0),
+      );
       const states = [];
       for (const status of [
         NOT_KEPT,
@@ -86,7 +90,10 @@ it.effect(
 it.effect("wakes the rows of an item whose state changed, and no other", () =>
   Effect.gen(function* () {
     const { keep, set } = yield* keepOf();
-    const files = yield* onDeviceFiles(keep);
+    const files = yield* onDeviceFiles(
+      keep,
+      makeOpens(() => 0),
+    );
     const first = yield* wakes(files, "PRNT2345");
     const second = yield* wakes(files, "SCND2345g118");
     const before = files.get("SCND2345g118");
@@ -119,7 +126,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { keep, set } = yield* keepOf();
-      const files = yield* onDeviceFiles(keep);
+      const files = yield* onDeviceFiles(
+        keep,
+        makeOpens(() => 0),
+      );
       const left = yield* wakes(files, "PRNT2345");
       const other = yield* wakes(files, "SCND2345");
       left.leave();

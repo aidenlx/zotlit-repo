@@ -54,20 +54,26 @@ function onControl(event: { target: EventTarget; currentTarget: Element }) {
   return control !== null && event.currentTarget.contains(control);
 }
 
+const selectionOfRow = (selected: string | null, key: string) => {
+  if (selected === null) return "none";
+  return selected === key ? "selected" : "other";
+};
+
 export function useItemRow(
   gestures: ItemRowGestures | undefined,
   key: string,
 ): HTMLAttributes<HTMLElement> & { "data-selected"?: "" } {
-  const selected = useSyncExternalStore(
+  const place = useSyncExternalStore(
     (listener) => gestures?.selection.subscribe(listener) ?? (() => {}),
-    () => gestures?.selection.getState().key ?? null,
+    () => selectionOfRow(gestures?.selection.getState().key ?? null, key),
   );
   if (!gestures) return {};
-  const stop = selected === null ? gestures.first() === key : selected === key;
+  const selected = place === "selected";
+  const stop = place === "none" ? gestures.first() === key : selected;
   return {
     [ITEM_ROW_ATTRIBUTE]: key,
-    "data-selected": selected === key ? "" : undefined,
-    "aria-current": selected === key ? "true" : undefined,
+    "data-selected": selected ? "" : undefined,
+    "aria-current": selected ? "true" : undefined,
     tabIndex: stop ? 0 : -1,
     draggable: true,
     onClick: (event: MouseEvent<HTMLElement>) => {

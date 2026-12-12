@@ -135,6 +135,7 @@ async function setup(
   renderCitation: ItemActionsDeps["citationTemplate"]["renderCitation"] = (
     cites,
   ) => cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
+  opens: ItemActionsDeps["opens"] = Option.none(),
 ) {
   const fixture = workspaceFixture();
   before(fixture);
@@ -216,6 +217,7 @@ async function setup(
     stubService<ItemActionsDeps>("ItemActionsDeps", {
       app,
       registry: host.registry,
+      opens,
       citationTemplate: { renderCitation },
       opener: {
         open: (target, pane) =>
@@ -551,4 +553,21 @@ it("tells the user that a paper has no PDF where the vault has no folder on disk
   expect(env.notifier.notices.map(({ messages }) => messages)).toEqual([
     [m.notice_no_pdf_attachment()],
   ]);
+});
+
+it("gives Open PDF to the open of the host where it has one, with no read of the paper and no opener", async () => {
+  const asked: [string, unknown][] = [];
+  const env = await setup(
+    undefined,
+    undefined,
+    Option.some({
+      openOrJoin: (itemKey, pane) => asked.push([itemKey, pane]),
+      stop: () => {},
+    }),
+  );
+  await env.actions.openPdf(KEY);
+  expect({ asked, opened: env.opened }).toEqual({
+    asked: [[KEY, false]],
+    opened: [],
+  });
 });

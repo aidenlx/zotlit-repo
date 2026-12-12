@@ -1,6 +1,6 @@
 import type { Effect, Option, Stream } from "effect";
 import { Context } from "effect";
-import type { Component } from "obsidian";
+import type { Component, PaneType } from "obsidian";
 
 import type {
   ViewRegistryHandle,
@@ -38,11 +38,17 @@ export type LibraryRecovery =
       readonly status: Stream.Stream<string>;
     };
 
+export interface ItemOpens {
+  openOrJoin(itemKey: string, pane: PaneType | boolean): void;
+  stop(itemKey: string): void;
+}
+
 export class LibraryViewHost extends Context.Service<
   LibraryViewHost,
   {
     readonly welcome: Option.Option<OpenLibraryWelcome>;
     readonly recovery: LibraryRecovery;
     readonly onDevice: Option.Option<OnDeviceFiles>;
+    readonly opens: Option.Option<ItemOpens>;
   }
 >()("zotlit/library-view/LibraryViewHost") {}

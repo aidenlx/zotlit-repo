@@ -27,6 +27,8 @@ import {
 } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 
 import { KeepOnDevice } from "./keep-on-device.ts";
+import { MobileOpens } from "./open-attachment.ts";
+import { makeOpens } from "./open-progress.ts";
 import { mobileStandIns } from "./stand-ins.ts";
 
 import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
@@ -126,12 +128,20 @@ it.effect(
       expect(sentence).toBe(m.settings_online_status_no_key());
     }).pipe(
       Effect.provide(
-        layerOf<LibraryViewHost, LibrarySource | KeepOnDevice>(
+        layerOf<LibraryViewHost, LibrarySource | KeepOnDevice | MobileOpens>(
           LibraryViewHost,
         ).pipe(
           Layer.provide([
             Layer.succeed(LibrarySource, source),
             Layer.succeed(KeepOnDevice, KeepOnDevice.of(Option.none())),
+            Layer.succeed(
+              MobileOpens,
+              MobileOpens.of({
+                opens: makeOpens(() => 0),
+                openItem: () => {},
+                stop: () => {},
+              }),
+            ),
           ]),
         ),
       ),

@@ -56,6 +56,7 @@ import {
 import { mobileLibrarySourcePorts } from "./library-source.ts";
 import {
   layerMobileTargetOpener,
+  MobileOpens,
   openAttachmentKeys,
 } from "./open-attachment.ts";
 import { mobileStandIns } from "./stand-ins.ts";
@@ -137,8 +138,9 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
     serviceGroup(
       "TargetOpener",
       {
-        provides: [TargetOpener],
+        provides: [TargetOpener, MobileOpens],
         requires: [
+          Workspace,
           LibrarySource,
           ReaderConnection,
           AccountEntry,
