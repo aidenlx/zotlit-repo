@@ -11,6 +11,7 @@ import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
@@ -1067,6 +1068,45 @@ it.effect(
           download: { state: "failed", reason: "device-full" },
         },
         notice: m.keep_stop_device_full(),
+      });
+    }),
+);
+
+it.effect(
+  "logs the store failure that stopped a download, with the handles of the store open",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const refused = StoreFailed.make({
+        message:
+          "1-1.part did not open with 251 handles of the store open: UnknownError: Invalid platform file handle",
+        errorName: "UnknownError",
+      });
+      const t = yield* keepWith({
+        sources: [wholeSource([])],
+        store: (store) => ({ ...store, stage: () => Effect.fail(refused) }),
+      });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      using logs = captureLogRecords("warning");
+      yield* keepToEnd(t, GROUP_ITEM);
+      expect({
+        status: yield* keep.status(GROUP_ITEM),
+        logs: logs.records.filter(
+          ({ properties }) => properties["error"] === refused,
+        ),
+      }).toMatchObject({
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "store-failed" },
+        },
+        logs: [
+          {
+            level: "warning",
+            rawMessage:
+              "The attachment store failed, so Keep on this device stopped",
+          },
+        ],
       });
     }),
 );

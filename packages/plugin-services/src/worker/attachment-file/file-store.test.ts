@@ -976,6 +976,53 @@ describe("the handles of the file store", () => {
       }),
   );
 
+  it.effect("closes the part of a discarded download and removes it", () =>
+    Effect.gen(function* () {
+      const handles = cappedHandles(memoryStoreFolder(), WEBKIT_HANDLES);
+      const whileOpen = yield* inStore(handles.folder, (store) =>
+        Effect.gen(function* () {
+          const part = yield* store.begin(fileA, ownerA);
+          yield* store.stage(part, 0, range(fileA, 0, 16));
+          yield* store.discard(part);
+          return handles.open();
+        }),
+      );
+      expect({
+        whileOpen,
+        names: yield* handles.folder.names,
+      }).toEqual({ whileOpen: 0, names: [] });
+    }),
+  );
+
+  it.effect(
+    "leaves a file whose open the file system refused out of use, so its handle closes and an eviction clears it",
+    () =>
+      Effect.gen(function* () {
+        const handles = cappedHandles(memoryStoreFolder(), 2);
+        const result = yield* inStore(handles.folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeRange(store, fileA, 0);
+            yield* store.close(fileA);
+            const part = yield* store.begin(fileB, ownerB);
+            const opened = yield* Effect.exit(store.open(fileA, ownerA));
+            yield* store.discard(part);
+            const afterOpen = handles.open();
+            const eviction = yield* store.evict(
+              { kind: "clear" },
+              NOTHING_KEPT,
+            );
+            return { opened: Exit.isFailure(opened), afterOpen, eviction };
+          }),
+        );
+        expect(result).toEqual({
+          opened: true,
+          afterOpen: 0,
+          eviction: { freed: 16, files: 1, usage: { kept: 0, notKept: 0 } },
+        });
+      }),
+  );
+
   it.effect(
     "names the handles of the store that were open when the file system refused one, in the error the page receives",
     () =>
