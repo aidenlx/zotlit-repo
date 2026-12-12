@@ -1680,7 +1680,6 @@
   "notice_open_mobile_over_size": "This PDF is larger than {limit} MB, the most that ZotLit downloads on a phone.",
   "notice_open_mobile_over_file_limit": "This PDF is larger than {limit} GB, the most that ZotLit stores on a phone.",
   "notice_open_mobile_size_unknown": "The server did not give the size of this PDF, and ZotLit downloads a file on a phone only when it knows its size.",
-  "notice_open_mobile_over_size_cloud": "ZotLit Cloud opens a PDF of any size, one part at a time.",
   "notice_open_mobile_no_file_access": "Your Zotero API key cannot read the files of this group library. On zotero.org, give the key access to this group; only members of the group can read its files.",
   "notice_open_mobile_key_settings_action": "Open key settings",
   "notice_open_mobile_rate_limited": "Zotero asked ZotLit to wait. Try again later.",

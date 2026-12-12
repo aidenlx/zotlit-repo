@@ -166,7 +166,6 @@ afterEach(() => {
 const titleAndLabels = (refusal: OpenRefusal) => {
   const notice = refusalNotice(refusal, {
     web: WEB,
-    cloud: false,
     signIn: () => {},
     open: () => {},
   });
@@ -272,21 +271,22 @@ it.each<[OpenRefusal, string[]]>([
   expect(titleAndLabels(refusal)).toEqual(expected);
 });
 
-it("names ZotLit Cloud in the notice of a file over the limit only on a build that has it", () => {
-  const over = {
-    kind: "over-size-limit",
-    size: null,
-    limit: 20 * 1024 * 1024,
-  } as const;
-  const linesOf = (cloud: boolean) =>
-    refusalNotice(over, { web: WEB, cloud, signIn: () => {}, open: () => {} })
-      .lines ?? [];
-  expect({ release: linesOf(false), cloud: linesOf(true) }).toEqual({
-    release: [],
-    cloud: [m.notice_open_mobile_over_size_cloud()],
-  });
+it("adds no line to the notice of a file over the limit or of a WebDAV server with no ranges, and names no ZotLit Cloud", () => {
+  const actions = { web: WEB, signIn: () => {}, open: () => {} };
+  const notices = [
+    refusalNotice(
+      { kind: "over-size-limit", size: null, limit: 20 * 1024 * 1024 },
+      actions,
+    ),
+    refusalNotice(
+      { kind: "no-range", size: 30 * 1024 * 1024, limit: 20 * 1024 * 1024 },
+      actions,
+    ),
+  ];
+  expect(notices.map((notice) => notice.lines ?? [])).toEqual([[], []]);
   expect(
     [
+      ...notices.map((notice) => notice.title),
       m.notice_open_mobile_over_size({ limit: 20 }),
       m.notice_open_mobile_over_file_limit({ limit: 1 }),
       m.notice_open_mobile_size_unknown(),
@@ -299,7 +299,7 @@ it("names ZotLit Cloud in the notice of a file over the limit only on a build th
 it("adds the redirect case to the notice of a WebDAV server that refused the user name and password", () => {
   const notice = refusalNotice(
     { kind: "webdav-refused" },
-    { web: WEB, cloud: false, signIn: () => {}, open: () => {} },
+    { web: WEB, signIn: () => {}, open: () => {} },
   );
   expect(notice.lines).toEqual([m.notice_open_mobile_webdav_refused_address()]);
 });
@@ -307,7 +307,7 @@ it("adds the redirect case to the notice of a WebDAV server that refused the use
 it("offers zotero.org only where the library has a page for the attachment", () => {
   const notice = refusalNotice(
     { kind: "not-in-source", source: "zotlit-cloud" },
-    { web: null, cloud: false, signIn: () => {}, open: () => {} },
+    { web: null, signIn: () => {}, open: () => {} },
   );
   expect(notice.actions).toEqual([]);
 });

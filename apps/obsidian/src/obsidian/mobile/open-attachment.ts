@@ -186,7 +186,6 @@ export type OpenRefusal =
 
 export interface RefusalActions {
   readonly web: string | null;
-  readonly cloud: boolean;
   readonly signIn: () => void;
   readonly open: (url: string) => void;
 }
@@ -253,9 +252,6 @@ export function refusalNotice(
     case "over-size-limit":
       return {
         title: overSizeTitle(refusal),
-        ...(actions.cloud && {
-          lines: [m.notice_open_mobile_over_size_cloud()],
-        }),
         actions: onZotero,
       };
     case "no-file-access":
@@ -310,9 +306,6 @@ export function refusalNotice(
       return {
         title: m.notice_open_mobile_webdav_no_range({
           limit: Math.round(refusal.limit / MIB),
-        }),
-        ...(actions.cloud && {
-          lines: [m.notice_open_mobile_over_size_cloud()],
         }),
         actions: onZotero,
       };
@@ -440,7 +433,6 @@ const answered = (
 
 const NO_ACTIONS: RefusalActions = {
   web: null,
-  cloud: false,
   signIn: () => {},
   open: () => {},
 };
@@ -555,7 +547,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const connection = yield* ReaderConnection;
     const entry = yield* AccountEntry;
     const fileSync = yield* FileSync;
-    const cloud = fileSync.offered.some(({ id }) => id === "zotlit-cloud");
     const app = yield* ObsidianApp;
     const workspace = yield* Workspace;
     const bridge = yield* scopedBridge;
@@ -803,7 +794,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
       );
       const notice = refusalNotice(refusal, {
         web,
-        cloud,
         signIn: () => {
           if (Option.isSome(entry))
             bridge.runAndForget(entry.value.activate(activeDocument.body));
