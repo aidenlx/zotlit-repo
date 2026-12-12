@@ -7,12 +7,11 @@ import sys
 import tempfile
 import time
 
-from pymobiledevice3.cli.webinspector import InspectorJsShell, webinspector_service
+from pymobiledevice3.cli.webinspector import webinspector_service
 from pymobiledevice3.lockdown import create_using_usbmux
 
 BUNDLE = "md.obsidian"
 CALL_SECONDS = 15.0
-LOCK_PATH = os.path.join(tempfile.gettempdir(), "obsidian-ios-inspector.lock")
 EXIT_ERROR, EXIT_NO_ANSWER, EXIT_RELOADED, EXIT_BUSY, EXIT_NO_HOLD = 1, 2, 3, 4, 5
 
 
@@ -27,8 +26,9 @@ def held_device() -> str:
     raise SystemExit(EXIT_NO_HOLD)
 
 
-def take_device(wait: float):
-    handle = open(LOCK_PATH, "a+")
+def take_device(udid: str, wait: float):
+    # One lock per iPhone: an evaluation on one phone does not wait for another phone.
+    handle = open(os.path.join(tempfile.gettempdir(), f"obsidian-ios-inspector-{udid}.lock"), "a+")
     deadline = time.monotonic() + wait
     while True:
         try:
@@ -50,12 +50,23 @@ async def evaluate(session, expression: str):
     return await asyncio.wait_for(session.runtime_evaluate(expression, return_by_value=True), CALL_SECONDS)
 
 
+async def obsidian_page(inspector):
+    pages = [entry for entry in await inspector.get_open_application_pages(timeout=1) if entry.application.bundle == BUNDLE]
+    # Obsidian 1.16 on iOS 27 also lists its sidebars as about:blank pages; the app is the capacitor:// page.
+    app_pages = [entry for entry in pages if entry.page.web_url.startswith("capacitor://")]
+    candidates = app_pages or pages
+    return (candidates[0] if len(candidates) == 1 else None), pages
+
+
 async def run(udid: str, source: str, timeout: float) -> int:
     lockdown = await create_using_usbmux(serial=udid)
     async with webinspector_service(lockdown) as inspector:
-        page = await InspectorJsShell.query_page(inspector, bundle_identifier=BUNDLE)
+        page, pages = await obsidian_page(inspector)
         if page is None:
-            print("NO PAGE: Obsidian is not open on the device")
+            if pages:
+                print("NO PAGE: Obsidian shows", len(pages), "pages, and not one capacitor:// page among them:", ", ".join(entry.page.web_url for entry in pages))
+            else:
+                print("NO PAGE: Obsidian is not open on the device")
             return EXIT_NO_ANSWER
         session = await inspector.inspector_session(page.application, page.page)
         await session.runtime_enable()
@@ -93,7 +104,7 @@ def main() -> None:
     udid = held_device()
     source = open(sys.argv[1]).read() if len(sys.argv) > 1 and sys.argv[1] != "-" else sys.stdin.read()
     timeout = float(sys.argv[2]) if len(sys.argv) > 2 else 120.0
-    device = take_device(wait=timeout)
+    device = take_device(udid, wait=timeout)
     try:
         code = asyncio.run(asyncio.wait_for(run(udid, source, timeout), timeout + 3 * CALL_SECONDS))
     except (asyncio.TimeoutError, TimeoutError):
