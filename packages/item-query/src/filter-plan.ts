@@ -1,7 +1,7 @@
 import { dynamicRegExp } from "@zotlit/config/regex";
 import {
   isIdentifierName,
-  MAX_EXPRESSION_DEPTH,
+  MAX_SYNTAX_TREE_DEPTH,
   parseExpressionAst,
   parsePartialExpressionAst,
 } from "@zotlit/filter-expression";
@@ -231,7 +231,7 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
           kind: "plain",
           code: "invalid-filter",
           at: parsed.tooDeep,
-          message: `The expression nests deeper than ${MAX_EXPRESSION_DEPTH} levels.`,
+          message: `The expression nests deeper than ${MAX_SYNTAX_TREE_DEPTH} levels.`,
           action: HINTS.depth,
         }
       : { kind: "syntax", fault: parsed.error };

@@ -20,7 +20,7 @@ export function parseExpression(input: string): ParseExpressionResult {
 export {
   isIdentifierName,
   isMemberName,
-  MAX_EXPRESSION_DEPTH,
+  MAX_SYNTAX_TREE_DEPTH,
   parseExpressionAst,
   parsePartialExpressionAst,
   toAst,

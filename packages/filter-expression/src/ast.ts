@@ -60,13 +60,12 @@ export type ExpressionNode =
   | (Positioned & { type: "array"; elements: ExpressionNode[] })
   | (Positioned & { type: "group"; expression: ExpressionNode });
 
-/** The deepest nesting of an expression: each operator, call, member access, list, pair of parentheses and token is one level of its syntax tree. */
-export const MAX_EXPRESSION_DEPTH = 300;
+export const MAX_SYNTAX_TREE_DEPTH = 300;
 
 export type ParseExpressionAstResult =
   | { ast: ExpressionNode; error: null }
   | { ast: null; error: ExpressionSyntaxError }
-  /** The expression nests deeper than {@link MAX_EXPRESSION_DEPTH}; `tooDeep` is the node at that depth, or the whole expression when the parser overflows. */
+  /** The expression nests deeper than {@link MAX_SYNTAX_TREE_DEPTH}; `tooDeep` is the node at that depth, or the whole expression when the parser overflows. */
   | { ast: null; error: null; tooDeep: Positioned };
 
 export function parseExpressionAst(input: string): ParseExpressionAstResult {
@@ -89,7 +88,7 @@ function pastDepth(tree: Tree): Positioned | null {
   const cursor = tree.cursor();
   let depth = 0;
   for (;;) {
-    if (depth > MAX_EXPRESSION_DEPTH) {
+    if (depth > MAX_SYNTAX_TREE_DEPTH) {
       cursor.parent();
       return { from: cursor.from, to: cursor.to };
     }
