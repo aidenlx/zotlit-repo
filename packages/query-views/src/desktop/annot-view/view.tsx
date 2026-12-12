@@ -901,35 +901,44 @@ export class AnnotationView extends ItemView implements HistorySurface {
       restoreFilter: memoryChanged,
     });
 
-    let placing = memoryChanged && this.#staged !== null;
-    load.defer(
-      this.#store.subscribe(
-        (s) => s.selectedAttachmentKey,
-        (attachmentKey) => {
-          if (placing) {
-            placing = false;
-            if (attachmentKey === followedAttachmentKey) return;
-          }
-          if (attachmentKey === null) return;
-          if (lockedAttachmentKey === null) {
-            this.#saveAttachmentSelection(memoryKey, attachmentKey);
-          }
-          void this.#showAnnotations(attachmentKey, { restoreFilter: false });
+    const remember = () => {
+      load.defer(
+        this.#store.subscribe(
+          (s) => s.selectedAttachmentKey,
+          (attachmentKey) => {
+            if (attachmentKey === null) return;
+            if (lockedAttachmentKey === null) {
+              this.#saveAttachmentSelection(memoryKey, attachmentKey);
+            }
+            void this.#showAnnotations(attachmentKey, { restoreFilter: false });
+          },
+        ),
+      );
+      load.defer(
+        this.#store.subscribe(
+          (s) => [s.selectedColors, s.selectedTags] as const,
+          ([colors, tags]) =>
+            this.#saveFilterSelection(memoryKey, { colors, tags }),
+          {
+            equalityFn: ([aColors, aTags], [bColors, bTags]) =>
+              aColors === bColors && aTags === bTags,
+          },
+        ),
+      );
+    };
+    const staged = memoryChanged ? this.#staged : null;
+    if (staged === null) remember();
+    else {
+      const placed = this.#store.subscribe(
+        (s) => s,
+        () => {
+          if (this.#staged === staged) return;
+          placed();
+          remember();
         },
-      ),
-    );
-
-    load.defer(
-      this.#store.subscribe(
-        (s) => [s.selectedColors, s.selectedTags] as const,
-        ([colors, tags]) =>
-          this.#saveFilterSelection(memoryKey, { colors, tags }),
-        {
-          equalityFn: ([aColors, aTags], [bColors, bTags]) =>
-            aColors === bColors && aTags === bTags,
-        },
-      ),
-    );
+      );
+      load.defer(placed);
+    }
 
     this.#deps.bridge.runSync(
       Effect.logDebug("Annot view loaded").pipe(
