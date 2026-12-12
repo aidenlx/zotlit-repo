@@ -93,7 +93,7 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
   for (const rows of Arr.chunksOf(found.rows, RANGE_HITS)) {
     const ranges = yield* turn((db) => unitRanges(db, rows, words));
     hits.push(
-      ...rows.map((row, index) => ({ ...row, ranges: ranges[index] ?? {} })),
+      ...rows.map((row, index) => ({ ...row, ranges: ranges[index]! })),
     );
   }
   return answer(hits, cut || found.seen >= window);

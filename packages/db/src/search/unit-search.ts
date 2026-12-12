@@ -76,7 +76,7 @@ export function unitQuery(
 ): UnitQuery | null {
   if (kinds?.length === 0) return null;
   const found = terms.flatMap((term, index) => {
-    const own = tokens[index] ?? [];
+    const own = tokens[index]!;
     return own.length === 0
       ? []
       : [{ term, index, phrase: bounded(unitTermText(term), own) }];
@@ -247,10 +247,10 @@ export function unitWindow(
             and a.itemID not in (select itemID from deletedItems)))
         limit ${limit})`,
   );
-  const counts = rows.find((row) => row.kind === null);
+  const counts = rows.find((row) => row.kind === null)!;
   return {
-    seen: Number(counts?.seen ?? 0),
-    ranked: Number(counts?.ranked ?? 0),
+    seen: Number(counts.seen),
+    ranked: Number(counts.ranked),
     rows: rows.flatMap((row): UnitRow[] =>
       row.kind === null
         ? []
@@ -304,8 +304,8 @@ export type UnitIndexMeta =
   | { readonly _tag: "building"; readonly cursor: number }
   | { readonly _tag: "ready" };
 
-const numberOrNull = (value: number | null | undefined): number | null =>
-  value === null || value === undefined ? null : Number(value);
+const numberOrNull = (value: number | null): number | null =>
+  value === null ? null : Number(value);
 
 export function readUnitIndexMeta(db: ZoteroDatabase): UnitIndexMeta {
   const tables = db.all(
@@ -319,15 +319,15 @@ export function readUnitIndexMeta(db: ZoteroDatabase): UnitIndexMeta {
       (select value from unitIndexMeta where key = 'tokenizer') as tokenizer,
       (select value from itemIndexMeta where key = 'tokenizer') as items,
       (select value from unitIndexMeta where key = 'cursor') as cursor`,
-  );
-  const tokenizer = numberOrNull(row?.tokenizer);
+  )!;
+  const tokenizer = numberOrNull(row.tokenizer);
   if (
-    numberOrNull(row?.version) !== UNIT_INDEX_VERSION ||
+    numberOrNull(row.version) !== UNIT_INDEX_VERSION ||
     tokenizer === null ||
-    tokenizer !== numberOrNull(row?.items)
+    tokenizer !== numberOrNull(row.items)
   )
     return { _tag: "outdated" };
-  const cursor = numberOrNull(row?.cursor);
+  const cursor = numberOrNull(row.cursor);
   return cursor === null ? { _tag: "ready" } : { _tag: "building", cursor };
 }
 
@@ -338,6 +338,6 @@ export function unitBuildProgress(
   const row = db.get<{ done: number; total: number }>(
     sql`select (select count(*) from items where itemID <= ${cursor}) as done,
       (select count(*) from items) as total`,
-  );
-  return { done: Number(row?.done ?? 0), total: Number(row?.total ?? 0) };
+  )!;
+  return { done: Number(row.done), total: Number(row.total) };
 }

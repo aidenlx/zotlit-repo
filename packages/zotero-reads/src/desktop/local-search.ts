@@ -503,9 +503,7 @@ export const layerLocalItemSearch = (
         ) {
           const search = config?.searchIndex ?? null;
           if (search === null || config === null)
-            return yield* Effect.succeed(
-              unitSearchUnavailable("search-tokenizer"),
-            );
+            return unitSearchUnavailable("search-tokenizer");
           return yield* current(units(request, search, config.databasePath));
         }),
         configure: Effect.fn("ItemSearch.local.configure")(function* (

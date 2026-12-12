@@ -217,9 +217,9 @@ export const layerAbsentItemSearch: Layer.Layer<ItemSearch> = Layer.succeed(
         component: "search-tokenizer",
       });
     }),
-    searchUnits: Effect.fn("ItemSearch.absent.searchUnits")(function* () {
-      return yield* Effect.succeed(unitSearchUnavailable("search-tokenizer"));
-    }),
+    searchUnits: Effect.fn("ItemSearch.absent.searchUnits")(() =>
+      Effect.succeed(unitSearchUnavailable("search-tokenizer")),
+    ),
     configure: Effect.fn("ItemSearch.absent.configure")(function* () {}),
     status: Effect.succeed<SearchIndexState>({
       _tag: "ComponentMissing",
