@@ -65,7 +65,7 @@ export function resultActionOf(evt: MouseEvent | KeyboardEvent): ResultAction {
 
 export type ResultPorts = Pick<
   ItemActionsDeps,
-  "app" | "opener" | "registry"
+  "app" | "opener" | "registry" | "opens"
 > & {
   navigation: Pick<
     LiteratureNoteNavigation["Service"],

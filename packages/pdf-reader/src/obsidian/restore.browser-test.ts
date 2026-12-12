@@ -232,6 +232,8 @@ async function resolverTrial({
     },
   });
   await firstAnswer;
+  for (let tries = 0; tries < 250 && firstShot().status !== null; tries++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
   const restoredFirst = {
     waiting: restoredWaiting,
     after: firstShot(),

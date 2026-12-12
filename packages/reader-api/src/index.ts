@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 8 } as const;
+export const READER_API = { major: 1, minor: 9 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -16,6 +16,12 @@ export interface ReaderApi {
     source: DocumentSource,
     options?: OpenOptions,
   ): Promise<PdfReader | null>;
+  /**
+   * Opens a view of a source whose file its owner's `SourceResolver` gives
+   * once the view is open: the view shows a loading state at once. Resolves
+   * whether a view shows it. Since 1.9.
+   */
+  openPending(source: PendingSource, options?: OpenOptions): Promise<boolean>;
   readerOf(view: View | null | undefined): PdfReader | null;
   loadDocument(
     source: DocumentSource,
@@ -101,14 +107,38 @@ export interface SourceRefusal {
   readonly message: string;
 }
 
+/** A source that `openPending` opens before its owner has its file. */
+export interface PendingSource {
+  readonly key: string;
+  readonly name: string;
+  readonly owner: string;
+  readonly ownerName?: string;
+}
+
 /**
- * Gives the source of a key again: when a source view of a source with this
- * `owner` comes back after a restart, and when a read of it fails with
- * `changed`.
+ * How far a resolver has come. `from` names the place the file comes from
+ * as the researcher knows it, such as "ZotLit Cloud"; `total` is the size of
+ * the whole download when the resolver knows it.
+ */
+export interface SourceProgress {
+  readonly from?: string;
+  readonly received: number;
+  readonly total?: number;
+}
+
+/**
+ * Gives the source of a key: for a view that `openPending` opened, when a
+ * source view of a source with this `owner` comes back after a restart, and
+ * when a read of it fails with `changed`. A resolver may report its
+ * `progress`, which the view shows while it waits (since 1.9).
  */
 export interface SourceResolver {
   readonly owner: string;
-  resolve(key: string, signal: AbortSignal): Promise<DocumentSource>;
+  resolve(
+    key: string,
+    signal: AbortSignal,
+    progress?: (progress: SourceProgress) => void,
+  ): Promise<DocumentSource>;
 }
 
 export interface PageViewport {

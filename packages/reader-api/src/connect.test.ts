@@ -13,6 +13,7 @@ function readerApi(major: number, minor: number): ReaderApi {
     addExtension: () => () => {},
     open: async () => "opened",
     openSource: async () => null,
+    openPending: async () => false,
     readerOf: () => null,
     loadDocument: () => Promise.reject(new Error("not loaded in this test")),
     onClose: () => () => {},

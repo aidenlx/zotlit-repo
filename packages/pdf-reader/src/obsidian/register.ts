@@ -10,7 +10,11 @@ import type { EmbedRoute, TakeoverState } from "#/obsidian/takeover.ts";
 import type { PaneType, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { View } from "obsidian";
 
-import type { ReaderApi, SourceResolver } from "@zotlit/reader-api";
+import type {
+  PendingSource,
+  ReaderApi,
+  SourceResolver,
+} from "@zotlit/reader-api";
 
 import { createPdfEngine, englishStrings } from "#/core/index.ts";
 import { pdfjsBuild } from "#/generated/pdfjs-build.ts";
@@ -18,6 +22,7 @@ import { makeReaderApi } from "#/obsidian/api.ts";
 import { PdfEmbed } from "#/obsidian/embed.ts";
 import { obsidianFetchData } from "#/obsidian/fetch-data.ts";
 import { makeLayer } from "#/obsidian/layer.ts";
+import { parseSavedSource } from "#/obsidian/source-state.ts";
 import { PdfSourceView, sourceViewCreator } from "#/obsidian/source-view.ts";
 import { makeTakeover } from "#/obsidian/takeover.ts";
 import { PdfReaderView, viewCreator } from "#/obsidian/view.ts";
@@ -47,6 +52,10 @@ export interface PdfReaderRegistration {
   open(file: TFile, options?: OpenOptions): Promise<PdfReaderView | null>;
   openSource(
     source: DocumentSource,
+    options?: OpenOptions,
+  ): Promise<PdfSourceView | null>;
+  openPending(
+    source: PendingSource,
     options?: OpenOptions,
   ): Promise<PdfSourceView | null>;
   views(): readonly PdfReaderView[];
@@ -141,12 +150,34 @@ export function registerPdfReader(
     },
     openSource: async (source, open = {}) => {
       const leaf = app.workspace.getLeaf(open.pane ?? false);
-      const withdraw = layer.offerSource(leaf, source);
+      const withdraw = layer.offerSource(leaf, {
+        kind: "source",
+        value: source,
+      });
       try {
         await leaf.setViewState(
           { type: sourceViewType, active: open.active ?? isActive(leaf) },
           open.subpath ? { subpath: open.subpath } : undefined,
         );
+      } finally {
+        withdraw();
+      }
+      return oursSource(leaf.view) ? leaf.view : null;
+    },
+    openPending: async (source, open = {}) => {
+      const saved = parseSavedSource({ source });
+      if (!saved) return null;
+      const leaf = app.workspace.getLeaf(open.pane ?? false);
+      const withdraw = layer.offerSource(leaf, {
+        kind: "pending",
+        saved,
+        subpath: open.subpath ?? null,
+      });
+      try {
+        await leaf.setViewState({
+          type: sourceViewType,
+          active: open.active ?? isActive(leaf),
+        });
       } finally {
         withdraw();
       }

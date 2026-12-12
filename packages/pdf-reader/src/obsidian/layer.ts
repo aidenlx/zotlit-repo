@@ -8,6 +8,7 @@ import type {
   ReaderHost,
   SurfaceKind,
 } from "#/core/index.ts";
+import type { SavedSource } from "#/obsidian/source-state.ts";
 import type { PdfSourceView } from "#/obsidian/source-view.ts";
 import type { PdfReaderView } from "#/obsidian/view.ts";
 import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
@@ -52,6 +53,14 @@ export interface MountRequest {
   readonly subpath: string | null;
 }
 
+export type SourceOffer =
+  | { readonly kind: "source"; readonly value: DocumentSource }
+  | {
+      readonly kind: "pending";
+      readonly saved: SavedSource;
+      readonly subpath: string | null;
+    };
+
 export interface Mounted extends Disposable {
   readonly reader: PdfReader;
 }
@@ -67,7 +76,7 @@ export interface ReaderLayer {
   readonly log: NonNullable<ReaderHost["log"]>;
   unloading(): boolean;
   claimRestored(leaf: WorkspaceLeaf): boolean;
-  claimSource(leaf: WorkspaceLeaf): DocumentSource | null;
+  claimSource(leaf: WorkspaceLeaf): SourceOffer | null;
   resolverOf(owner: string): SourceResolver | null;
   onResolvers(listener: () => void): () => void;
   mount(request: MountRequest): Mounted | null;
@@ -98,7 +107,7 @@ export interface LayerOptions {
 export interface OwnedLayer extends ReaderLayer, Disposable {
   addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
-  offerSource(leaf: WorkspaceLeaf, source: DocumentSource): () => void;
+  offerSource(leaf: WorkspaceLeaf, offer: SourceOffer): () => void;
   addSourceResolver(resolver: SourceResolver): () => void;
 }
 
@@ -133,7 +142,7 @@ function sourceSide(
 export function makeLayer(options: LayerOptions): OwnedLayer {
   const readers = new Map<PdfReader, LiveReader<ObsidianHostContext>>();
   const sourceReaders = new Map<PdfReader, LiveReader<ReaderSourceContext>>();
-  const offers = new Map<WorkspaceLeaf, DocumentSource>();
+  const offers = new Map<WorkspaceLeaf, SourceOffer>();
   const extensions = new Set(options.extensions);
   const sourceSides = new Map<
     ObsidianExtension,
@@ -160,9 +169,9 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     unloading: () => unloading,
     claimRestored: (leaf) => foundOpen.delete(leaf),
     claimSource: (leaf) => {
-      const source = offers.get(leaf) ?? null;
+      const offer = offers.get(leaf) ?? null;
       offers.delete(leaf);
-      return source;
+      return offer;
     },
     resolverOf: (owner) => resolvers.get(owner)?.at(-1) ?? null,
     onResolvers: (listener) => {
@@ -245,10 +254,10 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         },
       };
     },
-    offerSource: (leaf, source) => {
-      offers.set(leaf, source);
+    offerSource: (leaf, offer) => {
+      offers.set(leaf, offer);
       return () => {
-        if (offers.get(leaf) === source) offers.delete(leaf);
+        if (offers.get(leaf) === offer) offers.delete(leaf);
       };
     },
     addSourceResolver: (resolver) => {

@@ -6,6 +6,7 @@ import { logSource } from "#/obsidian/source-state.ts";
 export interface ReadEvents {
   stalled(stall: ReadStall | null): void;
   changed(): void;
+  received(bytes: number): void;
 }
 
 export interface WatchedReads {
@@ -74,8 +75,10 @@ export function watchReads(
   };
 
   const finish = (pending: PendingRead, outcome: Outcome): void => {
-    if (outcome.ok) pending.resolve(outcome.bytes);
-    else if (pending.signal.aborted) pending.reject(outcome.cause);
+    if (outcome.ok) {
+      events.received(outcome.bytes.byteLength);
+      pending.resolve(outcome.bytes);
+    } else if (pending.signal.aborted) pending.reject(outcome.cause);
     else {
       stalled.add(pending);
       logSource(host, "A read stalled", {

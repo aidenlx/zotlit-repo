@@ -38,7 +38,11 @@ function watched(source: RangedDocumentSource) {
   };
   const reads = watchReads(
     source,
-    { stalled: arrive, changed: () => arrive("changed-event") },
+    {
+      stalled: arrive,
+      changed: () => arrive("changed-event"),
+      received: () => {},
+    },
     { log: (record) => records.push(record) },
   );
   return { reads, events, records, next: () => arrival.promise };

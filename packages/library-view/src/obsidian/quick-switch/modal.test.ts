@@ -107,6 +107,7 @@ const searchDeps = (app: App = stubService<App>("App", {})) => ({
   bridge: stubService<QuickSwitchDeps["bridge"]>("EffectBridge", {
     runSync: Effect.runSync,
   }),
+  opens: Option.none(),
 });
 
 function makeModal(app?: App): QuickSwitchModal {

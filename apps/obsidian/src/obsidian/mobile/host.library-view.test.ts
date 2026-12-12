@@ -49,6 +49,8 @@ import {
 } from "./__fixtures__/keep-stand.ts";
 import { mobileFeatures } from "./features.ts";
 import { KeepOnDevice } from "./keep-on-device.ts";
+import { MobileOpens } from "./open-attachment.ts";
+import { makeOpens } from "./open-progress.ts";
 import { mobileStandIns } from "./stand-ins.ts";
 
 afterEach(() => {
@@ -93,6 +95,7 @@ const openPdfOnMobile = (indexedKey: string) => {
       {
         app: stubService<App>("App", {}),
         registry: stubService<ViewRegistryHandle>("ViewRegistryHandle", {}),
+        opens: Option.none(),
         opener: {
           ...opener,
           open: (target, pane) => {
@@ -215,16 +218,24 @@ const libraryViewHostLayer = () => {
   return group.layer as Layer.Layer<
     LibraryViewHost,
     never,
-    KeepOnDevice | LibrarySource | Notifier
+    KeepOnDevice | LibrarySource | MobileOpens | Notifier
   >;
 };
 
-const filesOn = (keep: KeepOnDevice["Service"]) =>
+const hostOn = (
+  keep: KeepOnDevice["Service"],
+  opens: MobileOpens["Service"] = MobileOpens.of({
+    opens: makeOpens(() => 0),
+    openItem: () => {},
+    stop: () => {},
+  }),
+) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(
       libraryViewHostLayer().pipe(
         Layer.provide([
           Layer.succeed(KeepOnDevice, keep),
+          Layer.succeed(MobileOpens, opens),
           Layer.succeed(
             LibrarySource,
             stubService<LibrarySource["Service"]>("LibrarySource", {
@@ -236,11 +247,16 @@ const filesOn = (keep: KeepOnDevice["Service"]) =>
         ]),
       ),
     );
-    return Option.getOrThrowWith(
-      Context.get(context, LibraryViewHost).onDevice,
-      () => new Error("The Library View got no files on the device"),
-    );
+    return Context.get(context, LibraryViewHost);
   });
+
+const filesOn = (keep: KeepOnDevice["Service"]) =>
+  Effect.map(hostOn(keep), ({ onDevice }) =>
+    Option.getOrThrowWith(
+      onDevice,
+      () => new Error("The Library View got no files on the device"),
+    ),
+  );
 
 const lookOf = (files: OnDeviceFiles, itemKey: string) => {
   const state = files.get(itemKey);
@@ -281,17 +297,20 @@ it.effect(
           percent: 40,
           icon: "arrow-down-to-line",
           label: m.keep_mark_downloading({ percent: 40 }),
+          progress: null,
         },
         stopped: {
           kind: "failed",
           reason: m.keep_stop_offline(),
           icon: "circle-alert",
           label: m.keep_mark_stopped(),
+          progress: null,
         },
         kept: {
           kind: "kept",
           icon: "circle-check",
           label: m.keep_mark_kept(),
+          progress: null,
         },
       });
     }),
@@ -334,6 +353,76 @@ it.effect(
         otherWakes: 0,
         other: { kind: "kept" },
         sameOther: true,
+      });
+    }),
+);
+
+it.effect(
+  "marks a paper whose PDF opens at once with the open's progress, in the slot of the kept mark, and wakes only that paper's row",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith();
+      t.library.items.set(OTHER, OTHER_ID);
+      const opens = makeOpens(() => 0);
+      const host = yield* hostOn(
+        t.keep,
+        MobileOpens.of({
+          opens,
+          openItem: (itemKey) => {
+            opens.begin({ itemKey, attachmentKey: null }, "item");
+          },
+          stop: () => {},
+        }),
+      );
+      const files = Option.getOrThrow(host.onDevice);
+      const wakes = new Map([
+        [ITEM, 0],
+        [OTHER, 0],
+      ]);
+      for (const itemKey of [ITEM, OTHER])
+        files.subscribe(itemKey, () =>
+          wakes.set(itemKey, (wakes.get(itemKey) ?? 0) + 1),
+        );
+      const before = lookOf(files, ITEM);
+      Option.getOrThrow(host.opens).openOrJoin(ITEM, false);
+      const tapped = lookOf(files, ITEM);
+      const entry = opens.ofItem(ITEM)!;
+      opens.step(entry, {
+        kind: "bytes",
+        from: "zotero-storage",
+        added: 1_200_000,
+        total: 10_000_000,
+      });
+      const fetching = lookOf(files, ITEM);
+      opens.step(entry, { kind: "drawn" });
+
+      expect({
+        before,
+        tapped,
+        fetching,
+        after: lookOf(files, ITEM),
+        wakes: Object.fromEntries(wakes),
+      }).toEqual({
+        before: null,
+        tapped: {
+          kind: "opening",
+          received: 0,
+          total: null,
+          icon: "arrow-down-to-line",
+          label: m.open_mark_opening(),
+          progress: null,
+        },
+        fetching: {
+          kind: "opening",
+          received: 1_200_000,
+          total: 10_000_000,
+          icon: "arrow-down-to-line",
+          label: m.open_mark_opening_progress({ progress: "12%" }),
+          progress: "12%",
+        },
+        after: null,
+        wakes: { [ITEM]: 3, [OTHER]: 0 },
       });
     }),
 );

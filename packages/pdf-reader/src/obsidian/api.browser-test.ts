@@ -15,6 +15,28 @@ import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 
+interface SourceStatusShot {
+  readonly phase: string | null;
+  readonly lines: readonly string[];
+  readonly buttons: readonly string[];
+}
+
+function sourceStatusOf(host: HTMLElement): SourceStatusShot | null {
+  const status = host.querySelector<HTMLElement>(
+    '[data-zpr-part="source-status"]',
+  );
+  return (
+    status && {
+      phase: status.dataset.phase ?? null,
+      lines: Array.from(status.querySelectorAll("p"), (p) => p.textContent),
+      buttons: Array.from(
+        status.querySelectorAll("button"),
+        (button) => button.textContent,
+      ),
+    }
+  );
+}
+
 interface Attached {
   readonly id: string;
   readonly subpath: string | null;
@@ -40,6 +62,13 @@ export interface ApiReport {
   };
   readonly loaded: { readonly pages: number };
   readonly rejected: { readonly reason: unknown };
+  readonly pending: {
+    readonly opened: boolean;
+    readonly waiting: SourceStatusShot | null;
+    readonly ready: SourceStatusShot | null;
+    readonly title: string | null;
+    readonly pages: number | null;
+  };
   readonly openedSource: {
     readonly status: string;
     readonly pages: number | null;
@@ -286,6 +315,61 @@ export async function run(): Promise<ApiReport> {
     reads,
   };
 
+  const pendingHost = document.createElement("div");
+  addStyle(
+    pendingHost,
+    "position: fixed; top: 0; left: 0; width: 600px; height: 400px;",
+  );
+  document.body.append(pendingHost);
+  const pendingLeaf = trialLeaf(app, plugin, pendingHost);
+  Object.assign(app.workspace, { getLeaf: () => pendingLeaf });
+  const arrived = Promise.withResolvers<void>();
+  api.addSourceResolver({
+    owner: "slow",
+    resolve: async (key, _signal, progress) => {
+      progress?.({
+        from: "Trial Cloud",
+        received: 2_500_000,
+        total: 13_000_000,
+      });
+      await arrived.promise;
+      return {
+        kind: "ranged",
+        key,
+        name: "navigation.pdf",
+        size: NAVIGATION.length,
+        read: async (offset, length) =>
+          NAVIGATION.slice(offset, offset + length),
+      };
+    },
+  });
+  const pendingOpened = await api.openPending({
+    key: "slow/navigation.pdf",
+    name: "navigation.pdf",
+    owner: "slow",
+    ownerName: "Trial",
+  });
+  const pendingWaiting = sourceStatusOf(pendingHost);
+  arrived.resolve();
+  for (
+    let tries = 0;
+    tries < 250 && registration.readerOf(pendingLeaf.view) === null;
+    tries++
+  )
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  const pendingReader = registration.readerOf(pendingLeaf.view);
+  if (!pendingReader) throw new Error("openPending showed no reader");
+  await within("pending ready", pendingReader.whenReady());
+  const pending = {
+    opened: pendingOpened,
+    waiting: pendingWaiting,
+    ready: sourceStatusOf(pendingHost),
+    title: pendingLeaf.view.getDisplayText(),
+    pages: pendingReader?.document.get()?.proxy.numPages ?? null,
+  };
+  await (pendingLeaf.view as ItemView).close();
+  pendingHost.remove();
+
   api.addExtension(sourceRecorder("source-early", events));
   api.addExtension({
     id: "file-only",
@@ -356,6 +440,7 @@ export async function run(): Promise<ApiReport> {
     loaded,
     rejected,
     openedSource,
+    pending,
     sourceExtensions,
     sourceAfterUnload,
     unload,

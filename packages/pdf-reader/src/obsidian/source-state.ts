@@ -24,6 +24,12 @@ export type ReadStall = "failed" | "gone" | "refused" | "changed";
 
 export type SourcePhase = Waiting | Resolving | Refused | Unreadable | Shown;
 
+export interface SourceProgress {
+  readonly from: string | null;
+  readonly received: number;
+  readonly total: number | null;
+}
+
 export interface SourceMount {
   readonly restored: boolean;
   readonly subpath: string | null;
@@ -39,6 +45,7 @@ interface Resolving {
   readonly kind: "resolving";
   readonly saved: SavedSource;
   readonly mount: SourceMount;
+  readonly progress?: SourceProgress;
 }
 
 interface Refused {
@@ -55,6 +62,12 @@ interface Shown {
   readonly kind: "shown";
   readonly source: DocumentSource;
   readonly stall: ReadStall | null;
+  readonly beforeFirstPage?: FirstPageLoad;
+}
+
+export interface FirstPageLoad {
+  readonly from: string | null;
+  readonly received: number;
 }
 
 const OFFERED: SourceMount = { restored: false, subpath: null };
@@ -89,6 +102,21 @@ function fieldsOf(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null
     ? (value as Record<string, unknown>)
     : null;
+}
+
+function countOf(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+export function progressOf(value: unknown): SourceProgress {
+  const fields = fieldsOf(value);
+  return {
+    from: isText(fields?.from) ? bounded(fields.from) : null,
+    received: countOf(fields?.received) ?? 0,
+    total: countOf(fields?.total),
+  };
 }
 
 const decodeSavedState = Schema.decodeUnknownOption(
@@ -190,6 +218,71 @@ export function logSource(
   );
 }
 
+export function loadTrace(
+  host: SourceLog,
+  now: () => number = () => performance.now(),
+): (event: SourceEvent, phase: SourcePhase | null) => void {
+  let openedAt: number | null = null;
+  let loggedAt = 0;
+  let received = 0;
+  return (event, phase) => {
+    if (
+      event.kind === "pending" ||
+      (event.kind === "retry" && phase?.kind === "refused")
+    ) {
+      openedAt = now();
+      loggedAt = 0;
+      received = 0;
+    }
+    if (openedAt === null) return;
+    const ms = now() - openedAt;
+    const line = (
+      message: string,
+      fields: Readonly<Record<string, unknown>> = {},
+    ) =>
+      logNow(
+        host,
+        "source",
+        Effect.logInfo(message).pipe(Effect.annotateLogs({ ms, ...fields })),
+      );
+    switch (event.kind) {
+      case "pending":
+        return line("A source view opened before its file");
+      case "retry":
+        return line("A source view asked for its file again");
+      case "answered":
+        received = 0;
+        return line("The owner answered a source view", {
+          answer: event.answer.kind,
+        });
+      case "drawn":
+        openedAt = null;
+        return line("A source view drew its first page", { received });
+      case "closed":
+        openedAt = null;
+        return line("A source view closed before its first page", {
+          received,
+        });
+      case "progress":
+        received = event.progress.received;
+        break;
+      case "received":
+        received += event.bytes;
+        break;
+      default:
+        return;
+    }
+    if (ms - loggedAt < 1000) return;
+    loggedAt = ms;
+    line("A source view is loading its file", {
+      received,
+      ...(event.kind === "progress"
+        ? { total: event.progress.total, from: event.progress.from }
+        : {}),
+    });
+  };
+}
+
 function refusalOf(error: unknown): {
   readonly reason: string | null;
   readonly message: string | null;
@@ -206,7 +299,10 @@ function refusalOf(error: unknown): {
 export async function askResolver(
   resolver: SourceResolver,
   saved: SavedSource,
-  asking: { readonly signal: AbortSignal } & SourceLog,
+  asking: {
+    readonly signal: AbortSignal;
+    readonly progress?: (progress: SourceProgress) => void;
+  } & SourceLog,
 ): Promise<ResolverAnswer> {
   const refused = (
     message: string | null,
@@ -220,7 +316,9 @@ export async function askResolver(
   };
   try {
     const source = parseSource(
-      await resolver.resolve(saved.key, asking.signal),
+      await resolver.resolve(saved.key, asking.signal, (progress) =>
+        asking.progress?.(progressOf(progress)),
+      ),
       saved.owner,
     );
     return source
@@ -237,6 +335,14 @@ export async function askResolver(
 
 export type SourceEvent =
   | { readonly kind: "offered"; readonly value: unknown }
+  | {
+      readonly kind: "pending";
+      readonly saved: SavedSource;
+      readonly subpath: string | null;
+    }
+  | { readonly kind: "progress"; readonly progress: SourceProgress }
+  | { readonly kind: "received"; readonly bytes: number }
+  | { readonly kind: "drawn" }
   | { readonly kind: "opened"; readonly state: unknown }
   | { readonly kind: "resolver-added" }
   | { readonly kind: "answered"; readonly answer: ResolverAnswer }
@@ -251,6 +357,7 @@ export type SourceStep =
       readonly kind: "show";
       readonly source: DocumentSource;
       readonly mount: SourceMount;
+      readonly from: string | null;
     }
   | { readonly kind: "wait"; readonly phase: Waiting }
   | {
@@ -259,7 +366,7 @@ export type SourceStep =
       readonly resolver: SourceResolver;
     }
   | { readonly kind: "end"; readonly phase: Refused | Unreadable | null }
-  | { readonly kind: "mark"; readonly phase: Shown }
+  | { readonly kind: "mark"; readonly phase: Resolving | Shown }
   | { readonly kind: "reread"; readonly phase: Shown };
 
 const STAY: SourceStep = { kind: "stay" };
@@ -284,8 +391,36 @@ export function sourceStep(
     case "offered": {
       const source = parseSource(event.value, null);
       return source
-        ? { kind: "show", source, mount: OFFERED }
+        ? { kind: "show", source, mount: OFFERED, from: null }
         : { kind: "end", phase: UNREADABLE };
+    }
+    case "pending":
+      return restore(
+        event.saved,
+        { restored: false, subpath: event.subpath },
+        resolverOf,
+      );
+    case "progress":
+      return phase?.kind === "resolving"
+        ? { kind: "mark", phase: { ...phase, progress: event.progress } }
+        : STAY;
+    case "received":
+      return phase?.kind === "shown" && phase.beforeFirstPage
+        ? {
+            kind: "mark",
+            phase: {
+              ...phase,
+              beforeFirstPage: {
+                ...phase.beforeFirstPage,
+                received: phase.beforeFirstPage.received + event.bytes,
+              },
+            },
+          }
+        : STAY;
+    case "drawn": {
+      if (phase?.kind !== "shown" || !phase.beforeFirstPage) return STAY;
+      const { beforeFirstPage: _, ...drawn } = phase;
+      return { kind: "mark", phase: drawn };
     }
     case "opened": {
       if (phase) return STAY;
@@ -306,7 +441,12 @@ export function sourceStep(
       if (phase?.kind !== "resolving") return STAY;
       const { answer } = event;
       return answer.kind === "source"
-        ? { kind: "show", source: answer.source, mount: phase.mount }
+        ? {
+            kind: "show",
+            source: answer.source,
+            mount: phase.mount,
+            from: phase.progress?.from ?? null,
+          }
         : {
             kind: "end",
             phase: {
@@ -356,26 +496,61 @@ export function savedOfPhase(phase: SourcePhase | null): SavedSource | null {
   return phase.kind === "shown" ? savedOf(phase.source) : phase.saved;
 }
 
+type StatusText =
+  | {
+      readonly key: ReaderStringKey;
+      readonly vars?: Readonly<Record<string, string>>;
+    }
+  | { readonly message: string };
+
 export interface SourceStatus {
   readonly phase: SourcePhase["kind"];
   readonly reason: ReadStall | null;
-  readonly text:
-    | {
-        readonly key: ReaderStringKey;
-        readonly vars?: Readonly<Record<string, string>>;
-      }
-    | { readonly message: string };
+  readonly text: StatusText;
+  readonly detail: StatusText | null;
   readonly retry: boolean;
+  readonly stop: boolean;
 }
 
 function named(
   saved: SavedSource,
   unnamed: ReaderStringKey,
   withName: ReaderStringKey,
-): SourceStatus["text"] {
+): StatusText {
   return saved.ownerName === undefined
     ? { key: unnamed }
     : { key: withName, vars: { plugin: saved.ownerName } };
+}
+
+const MEGABYTE = 1_000_000;
+
+export function formatBytes(bytes: number): string {
+  if (bytes < MEGABYTE)
+    return `${Math.max(1, Math.round(bytes / 1000)).toString()} KB`;
+  return `${(bytes / MEGABYTE).toFixed(1)} MB`;
+}
+
+function loadingText({ from }: FirstPageLoad): StatusText {
+  return from === null
+    ? { key: "pdf_reader_source_loading" }
+    : { key: "pdf_reader_source_loading_from", vars: { source: from } };
+}
+
+function receivedText({
+  received,
+  total = null,
+}: FirstPageLoad & { readonly total?: number | null }): StatusText | null {
+  if (total !== null && total > 0)
+    return {
+      key: "pdf_reader_source_received_of",
+      vars: { received: formatBytes(received), total: formatBytes(total) },
+    };
+  return received > 0
+    ? {
+        key: "pdf_reader_source_received",
+        vars: { received: formatBytes(received) },
+      }
+    : null;
 }
 
 const STATUS: {
@@ -391,39 +566,60 @@ const STATUS: {
       "pdf_reader_source_waiting",
       "pdf_reader_source_waiting_named",
     ),
+    detail: null,
     retry: false,
+    stop: false,
   }),
-  resolving: ({ saved }) => ({
+  resolving: ({ saved, progress }) => ({
     phase: "resolving",
     reason: null,
-    text: named(
-      saved,
-      "pdf_reader_source_resolving",
-      "pdf_reader_source_resolving_named",
-    ),
+    text: progress
+      ? loadingText(progress)
+      : named(
+          saved,
+          "pdf_reader_source_resolving",
+          "pdf_reader_source_resolving_named",
+        ),
+    detail: progress ? receivedText(progress) : null,
     retry: false,
+    stop: true,
   }),
   refused: ({ message }) => ({
     phase: "refused",
     reason: null,
     text: message === null ? { key: "pdf_reader_source_refused" } : { message },
+    detail: null,
     retry: true,
+    stop: false,
   }),
   unreadable: () => ({
     phase: "unreadable",
     reason: null,
     text: { key: "pdf_reader_source_refused" },
+    detail: null,
     retry: false,
+    stop: false,
   }),
-  shown: ({ source, stall }) =>
-    stall === null
-      ? null
-      : {
-          phase: "shown",
-          reason: stall,
-          text: { key: STALLS[stall] },
-          retry: stall !== "changed" || source.owner !== undefined,
-        },
+  shown: ({ source, stall, beforeFirstPage }) => {
+    if (stall !== null)
+      return {
+        phase: "shown",
+        reason: stall,
+        text: { key: STALLS[stall] },
+        detail: null,
+        retry: stall !== "changed" || source.owner !== undefined,
+        stop: false,
+      };
+    if (!beforeFirstPage) return null;
+    return {
+      phase: "shown",
+      reason: null,
+      text: loadingText(beforeFirstPage),
+      detail: receivedText(beforeFirstPage),
+      retry: false,
+      stop: true,
+    };
+  },
 };
 
 export function sourceStatus(phase: SourcePhase | null): SourceStatus | null {

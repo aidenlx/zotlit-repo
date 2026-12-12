@@ -42,6 +42,7 @@ export function fakeReaderApi(
     addExtension: () => () => {},
     open: async () => "file-missing",
     openSource: async () => null,
+    openPending: async () => false,
     readerOf: () => null,
     loadDocument: (source, options) => engine.load(source, options),
     onClose: () => () => {},

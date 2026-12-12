@@ -86,12 +86,16 @@ async function inflate(packed: string): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(inflated).arrayBuffer());
 }
 
+const RANGE_CHUNK = 128 * 1024;
+const STARTXREF_WINDOW = 1024;
+
 class SourceTransport extends PDFDataRangeTransport {
   readonly failed: Promise<never>;
   readonly #source: RangedDocumentSource;
   readonly #aborted = new AbortController();
   readonly #signal: AbortSignal;
   readonly #fail: (error: PdfLoadError) => void;
+  readonly #chunks = new Map<number, Promise<Uint8Array>>();
 
   constructor(source: RangedDocumentSource, signal: AbortSignal) {
     super(source.size, null);
@@ -101,13 +105,64 @@ class SourceTransport extends PDFDataRangeTransport {
     failure.promise.catch(() => undefined);
     this.failed = failure.promise;
     this.#fail = failure.reject;
+    this.#fetch(0, RANGE_CHUNK);
+    this.#fetch(Math.max(0, source.size - STARTXREF_WINDOW), source.size);
+  }
+
+  #fetch(begin: number, end: number): void {
+    const { size } = this.#source;
+    const stop = Math.min(size, end);
+    let run: number | null = null;
+    for (
+      let chunk = Math.floor(begin / RANGE_CHUNK) * RANGE_CHUNK;
+      ;
+      chunk += RANGE_CHUNK
+    ) {
+      const inside = chunk < stop;
+      if (inside && !this.#chunks.has(chunk)) {
+        run ??= chunk;
+        continue;
+      }
+      if (run !== null) this.#read(run, Math.min(size, chunk));
+      run = null;
+      if (!inside) return;
+    }
+  }
+
+  #read(begin: number, end: number): void {
+    const read = this.#source.read(begin, end - begin, this.#signal);
+    read.catch(() => undefined);
+    for (let chunk = begin; chunk < end; chunk += RANGE_CHUNK) {
+      const offset = chunk - begin;
+      this.#chunks.set(
+        chunk,
+        read.then((bytes) => bytes.subarray(offset, offset + RANGE_CHUNK)),
+      );
+    }
   }
 
   override requestDataRange(begin: number, end: number): void {
     const signal = this.#signal;
-    this.#source.read(begin, end - begin, signal).then(
-      (bytes) => {
-        if (!signal.aborted) this.onDataRange(begin, bytes);
+    const first = Math.floor(begin / RANGE_CHUNK) * RANGE_CHUNK;
+    this.#fetch(first, end);
+    const parts: Promise<Uint8Array>[] = [];
+    for (let chunk = first; chunk < end; chunk += RANGE_CHUNK) {
+      parts.push(this.#chunks.get(chunk)!);
+      this.#chunks.delete(chunk);
+    }
+    Promise.all(parts).then(
+      (chunks) => {
+        if (signal.aborted) return;
+        const range = new Uint8Array(end - begin);
+        let at = first;
+        for (const chunk of chunks) {
+          const from = Math.max(begin, at);
+          const to = Math.min(end, at + chunk.byteLength);
+          if (to > from)
+            range.set(chunk.subarray(from - at, to - at), from - begin);
+          at += chunk.byteLength;
+        }
+        this.onDataRange(begin, range);
       },
       (cause: unknown) => {
         if (!signal.aborted)
@@ -244,6 +299,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
               length: transport.length,
               disableAutoFetch: true,
               disableStream: true,
+              rangeChunkSize: RANGE_CHUNK,
             }
           : { data }),
         password: access.password,

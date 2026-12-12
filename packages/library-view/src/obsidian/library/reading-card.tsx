@@ -40,6 +40,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 import {
   onDeviceLook,
+  openingProgress,
   useOnDevice,
 } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { serializeQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
@@ -397,6 +398,48 @@ function InfoLine({
   );
 }
 
+function OpenPdfButton({
+  files,
+  itemKey,
+  items,
+}: {
+  files: OnDeviceFiles | undefined;
+  itemKey: string;
+  items: ItemActions;
+}) {
+  const state = useOnDevice(files, itemKey);
+  const opening = state?.kind === "opening" ? state : null;
+  const progress = opening && openingProgress(opening);
+  return (
+    <>
+      <Button
+        variant="cta"
+        icon={opening ? "arrow-down-to-line" : "file-text"}
+        aria-busy={opening !== null || undefined}
+        data-library-card-action="pdf"
+        data-library-card-opening={opening ? "" : undefined}
+        onClick={() => items.openPdf(itemKey, false)}
+      >
+        {opening
+          ? m.library_view_card_opening_pdf()
+          : m.library_view_menu_open_pdf()}
+        {progress !== null && (
+          <span className="zt:tabular-nums">{progress}</span>
+        )}
+      </Button>
+      {opening && (
+        <IconButton
+          icon="x"
+          className={TOUCH_TARGET_CLASS}
+          {...tooltipAttrs(m.library_view_card_stop_open())}
+          data-library-card-action="stop-open"
+          onClick={() => items.stopPdf(itemKey)}
+        />
+      )}
+    </>
+  );
+}
+
 function OnDeviceLine({
   files,
   itemKey,
@@ -416,7 +459,7 @@ function OnDeviceLine({
         <Icon name={look.icon} size="xs" />
       </FirstLine>
       <div className="zt:min-w-0">
-        <div>{look.label}</div>
+        <div className="zt:tabular-nums">{look.label}</div>
         {state.kind === "failed" && <div>{state.reason}</div>}
       </div>
     </div>
@@ -571,14 +614,11 @@ function CardBody({ card }: { card: ReadingCard }) {
           )}
           <div className="zt:mt-(--size-4-4) zt:flex zt:flex-wrap zt:items-center zt:gap-(--size-2-2)">
             {item?.pdf && (
-              <Button
-                variant="cta"
-                icon="file-text"
-                data-library-card-action="pdf"
-                onClick={() => items.openPdf(key, false)}
-              >
-                {m.library_view_menu_open_pdf()}
-              </Button>
+              <OpenPdfButton
+                files={card.onDevice}
+                itemKey={key}
+                items={items}
+              />
             )}
             {note !== "no-note" && (
               <Button

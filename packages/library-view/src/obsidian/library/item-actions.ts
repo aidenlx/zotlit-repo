@@ -1,3 +1,4 @@
+import type { ItemOpens } from "#obsidian/library/host-port.ts";
 import type { Scope } from "effect";
 import { Effect, Exit, Option, Schema } from "effect";
 import type { Editor, MarkdownFileInfo, PaneType } from "obsidian";
@@ -70,6 +71,7 @@ export type ItemActionsDeps = Pick<AttachmentOpenDeps, "app" | "opener"> & {
   citationTemplate: CitationTemplate;
   navigation: Pick<LiteratureNoteNavigation["Service"], "openItem">;
   openUri?: (uri: string) => void;
+  opens: Option.Option<ItemOpens>;
 };
 
 export interface CitationTarget {
@@ -81,6 +83,7 @@ export interface CitationTarget {
 export interface ItemActions {
   openNote(indexedKey: string, pane: PaneType | boolean): void;
   openPdf(indexedKey: string, pane: PaneType | boolean): void;
+  stopPdf(indexedKey: string): void;
   insertCitation(indexedKey: string, target?: CitationTarget): void;
   copyCitationKey(indexedKey: string): void;
   showInZotero(indexedKey: string): void;
@@ -129,6 +132,9 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
     openNote: (indexedKey, pane) =>
       run(deps.navigation.openItem(indexedKey, pane)),
     openPdf: (indexedKey, pane) => run(openItemPdf(deps, indexedKey, pane)),
+    stopPdf: (indexedKey) => {
+      if (Option.isSome(deps.opens)) deps.opens.value.stop(indexedKey);
+    },
     insertCitation: (indexedKey, target) =>
       run(
         Effect.gen(function* () {
@@ -215,10 +221,17 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
 }
 
 export const openItemPdf = Effect.fnUntraced(function* (
-  deps: Pick<ItemActionsDeps, "app" | "opener" | "registry">,
+  deps: Pick<ItemActionsDeps, "app" | "opener" | "registry" | "opens">,
   indexedKey: string,
   pane: PaneType | boolean,
 ) {
+  if (Option.isSome(deps.opens)) {
+    yield* Effect.logDebug("Open PDF went to the open of the host").pipe(
+      Effect.annotateLogs({ indexedKey }),
+    );
+    deps.opens.value.openOrJoin(indexedKey, pane);
+    return;
+  }
   const disk = yield* VaultDiskOption;
   const branch = Option.isNone(disk) ? "first-pdf" : "pdf-picker";
   yield* Effect.logDebug("Open PDF chose how to open the Item").pipe(

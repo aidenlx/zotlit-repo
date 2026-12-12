@@ -61,6 +61,7 @@ import { sha256Hex } from "@zotlit/zotero-reads/worker/snapshot/sha256.ts";
 
 import { KeepOnDevice } from "./keep-on-device.ts";
 import { onDeviceFiles } from "./on-device-files.ts";
+import { MobileOpens } from "./open-attachment.ts";
 
 const held = <A>(value: A): Stream.Stream<A> =>
   Stream.concat(Stream.succeed(value), Stream.never);
@@ -363,14 +364,18 @@ export const mobileStandIns = [
   ),
   serviceGroup(
     "LibraryViewHost",
-    { provides: [LibraryViewHost], requires: [LibrarySource, KeepOnDevice] },
+    {
+      provides: [LibraryViewHost],
+      requires: [LibrarySource, KeepOnDevice, MobileOpens],
+    },
     Layer.effect(
       LibraryViewHost,
       Effect.gen(function* () {
         const source = yield* LibrarySource;
         const keep = yield* KeepOnDevice;
+        const mobileOpens = yield* MobileOpens;
         const onDevice = yield* Effect.transposeOption(
-          Option.map(keep, (shape) => onDeviceFiles(shape)),
+          Option.map(keep, (shape) => onDeviceFiles(shape, mobileOpens.opens)),
         );
         const sync = yield* librarySync;
         return LibraryViewHost.of({
@@ -382,6 +387,10 @@ export const mobileStandIns = [
             ),
           },
           onDevice,
+          opens: Option.some({
+            openOrJoin: mobileOpens.openItem,
+            stop: mobileOpens.stop,
+          }),
           sync,
         });
       }),

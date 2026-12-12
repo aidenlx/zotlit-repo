@@ -1,7 +1,10 @@
 import type { Duration } from "effect";
 import {
+  Cause,
+  Clock,
   Context,
   Effect,
+  Exit,
   Fiber,
   FiberMap,
   Layer,
@@ -721,15 +724,50 @@ export const layerKeepOnDevice = (
             ],
           });
           const started = yield* summary(itemKey);
+          const startedAt = yield* Clock.currentTimeMillis;
+          let loggedAt = startedAt;
+          yield* Effect.logInfo("A keep of a paper started").pipe(
+            Effect.annotateLogs({ itemKey, ms: 0 }),
+          );
           const notice = yield* notifier.show(progress(started), {
             duration: 0,
           });
           yield* fillItem(
             itemKey,
-            Effect.flatMap(summary(itemKey), (download) =>
-              notice.setMessage(progress(download)),
+            Effect.gen(function* () {
+              const download = yield* summary(itemKey);
+              yield* notice.setMessage(progress(download));
+              const now = yield* Clock.currentTimeMillis;
+              if (download?.state !== "running" || now - loggedAt < 1000)
+                return;
+              loggedAt = now;
+              yield* Effect.logInfo("A keep of a paper runs").pipe(
+                Effect.annotateLogs({
+                  itemKey,
+                  done: download.done,
+                  total: download.total,
+                  ms: now - startedAt,
+                }),
+              );
+            }),
+          ).pipe(
+            Effect.ensuring(notice.hide),
+            Effect.onExit((exit) =>
+              Effect.gen(function* () {
+                yield* Effect.logInfo("A keep of a paper ended").pipe(
+                  Effect.annotateLogs({
+                    itemKey,
+                    ...(yield* summary(itemKey)),
+                    ...(Exit.isFailure(exit) &&
+                    Cause.hasInterruptsOnly(exit.cause)
+                      ? { state: "cancelled" }
+                      : {}),
+                    ms: (yield* Clock.currentTimeMillis) - startedAt,
+                  }),
+                );
+              }),
             ),
-          ).pipe(Effect.ensuring(notice.hide));
+          );
           const download = yield* summary(itemKey);
           const outcome =
             download === null ? null : outcomeNotice(download, actions);
