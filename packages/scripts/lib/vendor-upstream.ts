@@ -224,68 +224,48 @@ export async function checkoutDir(
   return branch !== "" && (await exists(pair)) ? pair : join(parent, name);
 }
 
-export async function vendoredDrift(
-  root: string,
-  repository: string,
+async function driftLines(
+  provenance: VendoredProvenance,
   checkout: string,
 ): Promise<string[]> {
-  const head = await git(checkout, "rev-parse", "HEAD");
-  const problems: string[] = [];
-  const listed = await git(root, "ls-files", "--", "*provenance.json");
-  for (const file of listed.split("\n").filter(Boolean)) {
-    const provenance: unknown = JSON.parse(
-      await readFile(join(root, file), "utf8"),
+  const extracts = provenance.extracts ?? {};
+  const follows = provenance.follows ?? {};
+  const recorded = provenance.sha256 ?? {};
+  const current = await hashCommittedFiles(checkout, [
+    ...provenance.paths,
+    ...Object.keys(follows),
+  ]);
+  const copied = new Set([
+    ...Object.keys(recorded).filter((path) => !Object.hasOwn(extracts, path)),
+    ...Object.keys(current).filter((path) => !Object.hasOwn(follows, path)),
+  ]);
+  const changed = [...copied]
+    .toSorted()
+    .flatMap((path) =>
+      !Object.hasOwn(current, path)
+        ? [`  gone    ${path}`]
+        : !Object.hasOwn(recorded, path)
+          ? [`  new     ${path}`]
+          : recorded[path] === current[path]
+            ? []
+            : [`  changed ${path}`],
     );
-    if (
-      !isVendoredProvenance(provenance) ||
-      provenance.repository !== `https://github.com/${repository}` ||
-      provenance.sha256 === undefined
-    ) {
-      continue;
-    }
-    const extracts = provenance.extracts ?? {};
-    const follows = provenance.follows ?? {};
-    const recorded = provenance.sha256;
-    const current = await hashCommittedFiles(checkout, [
-      ...provenance.paths,
-      ...Object.keys(follows),
-    ]);
-    const copied = new Set([
-      ...Object.keys(recorded).filter((path) => !Object.hasOwn(extracts, path)),
-      ...Object.keys(current).filter((path) => !Object.hasOwn(follows, path)),
-    ]);
-    const changed = [...copied]
-      .toSorted()
-      .flatMap((path) =>
-        !Object.hasOwn(current, path)
-          ? [`  gone    ${path}`]
-          : !Object.hasOwn(recorded, path)
-            ? [`  new     ${path}`]
-            : recorded[path] === current[path]
-              ? []
-              : [`  changed ${path}`],
-      );
-    const ports = Object.entries(follows)
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .flatMap(([path, follow]) =>
-        current[path] === follow.sha256
-          ? []
-          : [`  port    ${path} into ${follow.file} (${follow.change})`],
-      );
-    if (changed.length + ports.length > 0) {
-      problems.push(
-        [
-          `${file} records ${repository} at ${provenance.commit.slice(0, 12)}. At ${head.slice(0, 12)}, ${checkout} differs:`,
-          ...changed,
-          ...ports,
-          ...(ports.length > 0
-            ? ["Change the file of each port line by hand first."]
-            : []),
-        ].join("\n"),
-      );
-    }
-  }
-  return problems;
+  const ports = Object.entries(follows)
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .flatMap(([path, follow]) =>
+      current[path] === follow.sha256
+        ? []
+        : [`  port    ${path} into ${follow.file} (${follow.change})`],
+    );
+  return changed.length + ports.length === 0
+    ? []
+    : [
+        ...changed,
+        ...ports,
+        ...(ports.length > 0
+          ? ["Change the file of each port line by hand first."]
+          : []),
+      ];
 }
 
 async function hashCommittedFiles(
@@ -340,10 +320,20 @@ export async function checkVendoredDrift(
       }
       continue;
     }
-    const drift = await vendoredDrift(root, source.repository, checkout);
+    const provenance = await readProvenance(join(root, source.dest));
+    if (provenance?.sha256 === undefined) continue;
+    const head = await git(checkout, "rev-parse", "HEAD");
+    if (await behindCopy(checkout, head, provenance.commit)) {
+      notices.push(
+        `${name}: ${checkout} at ${head.slice(0, 12)} is behind the copy, which records ${provenance.commit.slice(0, 12)}; drift not checked. Update the checkout, for example git -C ${checkout} pull.`,
+      );
+      continue;
+    }
+    const drift = await driftLines(provenance, checkout);
     if (drift.length > 0) {
       problems.push(
-        `${drift.join("\n")}
+        `${join(source.dest, "provenance.json")} records ${source.repository} at ${provenance.commit.slice(0, 12)}. At ${head.slice(0, 12)}, ${checkout} differs:
+${drift.join("\n")}
 Copy the source again: node packages/scripts/scripts/vendor-upstream.ts ${name}
 A change to a copied file of ${source.repository} is a pair of pull requests: the change in ${source.repository}, and the new copy in this repository.`,
       );
@@ -353,14 +343,63 @@ A change to a copied file of ${source.repository} is a pair of pull requests: th
   return notices;
 }
 
+async function readProvenance(
+  dest: string,
+): Promise<VendoredProvenance | undefined> {
+  const text = await readFile(join(dest, "provenance.json"), "utf8").catch(
+    () => undefined,
+  );
+  const provenance: unknown = text === undefined ? text : JSON.parse(text);
+  return isVendoredProvenance(provenance) ? provenance : undefined;
+}
+
+async function behindCopy(
+  checkout: string,
+  head: string,
+  recorded: string,
+): Promise<boolean> {
+  return (await hasCommit(checkout, recorded))
+    ? await olderThan(checkout, head, recorded)
+    : (await git(checkout, "rev-parse", "--is-shallow-repository")) === "false";
+}
+
+async function olderThan(
+  checkout: string,
+  commit: string,
+  recorded: string,
+): Promise<boolean> {
+  return (
+    commit !== recorded &&
+    (await gitSucceeds(
+      checkout,
+      "merge-base",
+      "--is-ancestor",
+      commit,
+      recorded,
+    ))
+  );
+}
+
+async function hasCommit(checkout: string, commit: string): Promise<boolean> {
+  return await gitSucceeds(
+    checkout,
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${commit}^{commit}`,
+  );
+}
+
 export async function resolveCheckoutCommit({
   checkout,
   ref,
   paths,
+  dest,
 }: {
   readonly checkout: string;
   readonly ref: string;
   readonly paths: readonly string[];
+  readonly dest: string;
 }): Promise<string> {
   const changed = await git(checkout, "status", "--porcelain", "--", ...paths);
   if (changed !== "") {
@@ -368,7 +407,23 @@ export async function resolveCheckoutCommit({
       `${checkout} has uncommitted changes under the vendored paths. Commit or remove them first:\n${changed}`,
     );
   }
-  return await git(checkout, "rev-parse", "--verify", `${ref}^{commit}`);
+  const commit = await git(
+    checkout,
+    "rev-parse",
+    "--verify",
+    `${ref}^{commit}`,
+  );
+  const recorded = (await readProvenance(dest))?.commit;
+  if (
+    recorded !== undefined &&
+    (await hasCommit(checkout, recorded)) &&
+    (await olderThan(checkout, commit, recorded))
+  ) {
+    throw new Error(
+      `${ref} of ${checkout} is ${commit.slice(0, 12)}, which is older than the copy in ${dest} at ${recorded.slice(0, 12)}. A refresh does not move a copy back. Update the checkout, for example git -C ${checkout} pull, then copy again.`,
+    );
+  }
+  return commit;
 }
 
 export async function extractCheckoutPaths({
@@ -389,6 +444,18 @@ export async function extractCheckoutPaths({
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   return (await run("git", args, { cwd })).stdout.trimEnd();
+}
+
+async function gitSucceeds(cwd: string, ...args: string[]): Promise<boolean> {
+  return await run("git", args, { cwd }).then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === 1) {
+        return false;
+      }
+      throw error;
+    },
+  );
 }
 
 async function exists(path: string): Promise<boolean> {

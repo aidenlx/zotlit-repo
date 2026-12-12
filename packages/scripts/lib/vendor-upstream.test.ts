@@ -23,7 +23,6 @@ import {
   installVendoredTree,
   readPropertiesValue,
   resolveCheckoutCommit,
-  vendoredDrift,
 } from "./vendor-upstream.ts";
 
 const KEY = "date.daySuffixes";
@@ -176,14 +175,15 @@ describe("a source in a local checkout", () => {
 
   it("refuses a checkout with a changed or untracked file under the vendored paths", async () => {
     const { cwd } = await checkout();
+    const dest = await directory({});
     await writeFile(join(cwd, "contract/src/api.ts"), "edited\n");
     await expect(
-      resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths }),
+      resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths, dest }),
     ).rejects.toThrow(/uncommitted changes[^]*contract\/src\/api\.ts/);
     await git(cwd, "checkout", "--", "contract/src/api.ts");
     await writeFile(join(cwd, "contract/src/new.ts"), "untracked\n");
     await expect(
-      resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths }),
+      resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths, dest }),
     ).rejects.toThrow(/uncommitted changes[^]*contract\/src\/new\.ts/);
   });
 
@@ -191,7 +191,27 @@ describe("a source in a local checkout", () => {
     const { cwd, commit } = await checkout();
     await writeFile(join(cwd, "contract/package.json"), '{"edited":true}\n');
     expect(
-      await resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths }),
+      await resolveCheckoutCommit({
+        checkout: cwd,
+        ref: "HEAD",
+        paths,
+        dest: await directory({}),
+      }),
+    ).toBe(commit);
+  });
+
+  it("refuses a commit that is older than the copy, so a refresh does not move the copy back", async () => {
+    const { cwd, commit } = await checkout();
+    const dest = await directory({
+      "provenance.json": JSON.stringify({ commit, paths, sha256: {} }),
+    });
+    await expect(
+      resolveCheckoutCommit({ checkout: cwd, ref: "HEAD~1", paths, dest }),
+    ).rejects.toThrow(
+      /older than the copy[^]*Update the checkout, for example git -C/,
+    );
+    expect(
+      await resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths, dest }),
     ).toBe(commit);
   });
 
@@ -347,7 +367,9 @@ describe("drift of a copy from a checkout", () => {
     repos = undefined;
   });
 
-  async function copied(): Promise<{
+  async function copied(
+    sources: readonly VendoredSource[] = [source],
+  ): Promise<{
     repos: GitRepos;
     root: string;
     cloud: string;
@@ -371,16 +393,16 @@ describe("drift of a copy from a checkout", () => {
       paths: [...source.paths, "contract/ir.ts"],
       tree,
     });
-    const dest = join(root, source.dest);
-    await mkdir(dest, { recursive: true });
-    await installVendoredTree({ source, tree, dest, commit });
+    for (const each of sources) {
+      const dest = join(root, each.dest);
+      await mkdir(dest, { recursive: true });
+      await installVendoredTree({ source: each, tree, dest, commit });
+    }
     await git(root, "add", "-A");
     return { repos, root, cloud, commit };
   }
 
-  it("finds no drift in a shallow clone whose later commits change no copied file", async () => {
-    const { repos, root, cloud } = await copied();
-    await repos.commit(cloud, "contract/package.json", { text: "{}\n" });
+  async function shallowClone(repos: GitRepos, cloud: string): Promise<string> {
     await git(cloud, "push", "-q", "origin", "HEAD:main");
     const shallow = join(repos.root, "shallow");
     await git(
@@ -392,7 +414,19 @@ describe("drift of a copy from a checkout", () => {
       `file://${repos.remote}`,
       shallow,
     );
-    expect(await vendoredDrift(root, source.repository, shallow)).toEqual([]);
+    return shallow;
+  }
+
+  const failure = (check: Promise<string[]>): Promise<string> =>
+    check.then(
+      (notices) => `passed with ${JSON.stringify(notices)}`,
+      (error: Error) => error.message,
+    );
+
+  it("finds no drift when the later commits of the checkout change no copied file", async () => {
+    const { repos, root, cloud } = await copied();
+    await repos.commit(cloud, "contract/package.json", { text: "{}\n" });
+    expect(await checkVendoredDrift(root, { cloud: source }, {})).toEqual([]);
   });
 
   it("names each changed, new and gone file, and each port whose source changed", async () => {
@@ -403,32 +437,69 @@ describe("drift of a copy from a checkout", () => {
     await git(cloud, "rm", "-q", "contract/src/b.ts");
     await git(cloud, "commit", "-q", "-m", "remove b");
     const head = await git(cloud, "rev-parse", "HEAD");
-    expect(await vendoredDrift(root, source.repository, cloud)).toEqual([
+    expect(await failure(checkVendoredDrift(root, { cloud: source }, {}))).toBe(
       `packages/cloud/vendor/provenance.json records owner/cloud at ${commit.slice(0, 12)}. At ${head.slice(0, 12)}, ${cloud} differs:
   changed contract/src/a.ts
   gone    contract/src/b.ts
   new     contract/src/c.ts
   port    contract/ir.ts into src/ir.ts (Local types.)
-Change the file of each port line by hand first.`,
+Change the file of each port line by hand first.
+Copy the source again: node packages/scripts/scripts/vendor-upstream.ts cloud
+A change to a copied file of owner/cloud is a pair of pull requests: the change in owner/cloud, and the new copy in this repository.`,
+    );
+  });
+
+  it("compares a shallow clone that does not hold the recorded commit", async () => {
+    const { repos, root, cloud } = await copied();
+    await repos.commit(cloud, "contract/src/a.ts", { text: "a2\n" });
+    const shallow = await shallowClone(repos, cloud);
+    expect(
+      await failure(
+        checkVendoredDrift(
+          root,
+          { cloud: source },
+          { ZOTLIT_CLOUD_DIR: shallow },
+        ),
+      ),
+    ).toMatch(/differs:\n {2}changed contract\/src\/a\.ts\n/);
+  });
+
+  it("passes with a notice when the checkout is behind the copy", async () => {
+    const { repos, root, cloud, commit } = await copied();
+    await git(cloud, "reset", "-q", "--hard", "HEAD~1");
+    const parent = await git(cloud, "rev-parse", "HEAD");
+    const full = await repos.clone("full");
+    const seed = await git(full, "rev-parse", "HEAD");
+    const behind = (checkout: string, head: string) =>
+      `cloud: ${checkout} at ${head.slice(0, 12)} is behind the copy, which records ${commit.slice(0, 12)}; drift not checked. Update the checkout, for example git -C ${checkout} pull.`;
+    expect(await checkVendoredDrift(root, { cloud: source }, {})).toEqual([
+      behind(cloud, parent),
     ]);
+    expect(
+      await checkVendoredDrift(
+        root,
+        { cloud: source },
+        { ZOTLIT_CLOUD_DIR: full },
+      ),
+    ).toEqual([behind(full, seed)]);
   });
 
-  it("leaves out the copies of another repository", async () => {
-    const { repos, root, cloud } = await copied();
+  it("reads only the provenance.json in the folder of each source", async () => {
+    const license: VendoredSource = {
+      ...source,
+      dest: "packages/cloud/license",
+      paths: ["contract/LICENSE"],
+      follows: undefined,
+    };
+    const { repos, root, cloud } = await copied([source, license]);
     await repos.commit(cloud, "contract/src/a.ts", { text: "a2\n" });
-    expect(await vendoredDrift(root, "owner/other", cloud)).toEqual([]);
-  });
-
-  it("fails with the command that copies the source again", async () => {
-    const { repos, root, cloud } = await copied();
-    await repos.commit(cloud, "contract/src/a.ts", { text: "a2\n" });
-    const failure = checkVendoredDrift(root, { cloud: source }, {});
-    await expect(failure).rejects.toThrow(
-      /changed contract\/src\/a\.ts\n.*node packages\/scripts\/scripts\/vendor-upstream\.ts cloud\n/,
+    const message = await failure(
+      checkVendoredDrift(root, { cloud: source, license }, {}),
     );
-    await expect(failure).rejects.toThrow(
-      /a pair of pull requests: the change in owner\/cloud, and the new copy in this repository/,
-    );
+    expect(message).toContain("packages/cloud/vendor/provenance.json records");
+    expect(message).toContain("vendor-upstream.ts cloud\n");
+    expect(message).not.toContain("packages/cloud/license");
+    expect(message).not.toContain("vendor-upstream.ts license");
   });
 
   it("passes with a notice when no checkout is beside the repository", async () => {
@@ -442,15 +513,15 @@ Change the file of each port line by hand first.`,
   it("fails when the checkout variable names a folder that does not exist", async () => {
     const { repos, root } = await copied();
     const missing = join(repos.root, "missing");
-    await expect(
-      checkVendoredDrift(
-        root,
-        { cloud: source },
-        { ZOTLIT_CLOUD_DIR: missing },
+    expect(
+      await failure(
+        checkVendoredDrift(
+          root,
+          { cloud: source },
+          { ZOTLIT_CLOUD_DIR: missing },
+        ),
       ),
-    ).rejects.toThrow(
-      `cloud: ZOTLIT_CLOUD_DIR names ${missing}, which does not exist.`,
-    );
+    ).toBe(`cloud: ZOTLIT_CLOUD_DIR names ${missing}, which does not exist.`);
   });
 
   it("reads the checkout of the same branch first, with / as -", async () => {

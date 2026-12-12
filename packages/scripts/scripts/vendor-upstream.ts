@@ -24,9 +24,11 @@ const USAGE = `Usage: ${COMMAND} <${Object.keys(SOURCES).join("|")}> [ref] [--ch
 const REFERENCE = `<source> [ref]  Copy the paths of <source> at ref (default HEAD) and write its provenance.json.
                 A source with a checkout is read from --checkout, else from the folder in its
                 variable, else from ../<checkout>.<branch with / as ->, else from ../<checkout>.
+                It refuses a commit of the checkout that is older than the copy.
 --check         Fail when a copy differs from its provenance.json, or when the source of a copy
                 from a checkout differs from it at the HEAD of that checkout. With no checkout,
-                print a notice and pass. With the variable set to a folder that does not exist, fail.
+                or a checkout that is behind the copy, print a notice and pass. With the
+                variable set to a folder that does not exist, fail.
 
 Sources:
 ${Object.entries(SOURCES)
@@ -88,7 +90,7 @@ if (checkout !== undefined && !existsSync(checkout)) {
 const commit =
   checkout === undefined
     ? await resolveCommit(source.repository, ref)
-    : await resolveCheckoutCommit({ checkout, ref, paths: sourcePaths });
+    : await resolveCheckoutCommit({ checkout, ref, paths: sourcePaths, dest });
 const work = await mkdtemp(join(tmpdir(), "zotlit-vendor-"));
 
 try {
