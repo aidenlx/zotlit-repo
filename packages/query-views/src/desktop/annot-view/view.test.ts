@@ -1,0 +1,217 @@
+// @vitest-environment happy-dom
+import { Effect, Layer, Stream } from "effect";
+import type { App, WorkspaceLeaf } from "obsidian";
+import { Scope, debounce } from "obsidian";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { patchCards } from "@zotlit/annotations/obsidian/annot-view/model.ts";
+import type { AnnotState } from "@zotlit/annotations/obsidian/annot-view/state.ts";
+import type { AnnotViewAttachment } from "@zotlit/db";
+import {
+  resetMockPlatform,
+  setMockPlatform,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
+
+import type { AnnotViewDeps } from "./view.tsx";
+import { AnnotationView } from "./view.tsx";
+
+import { untilAtom } from "#__fixtures__/atom-until.ts";
+import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
+
+let cleanup = new AsyncDisposableStack();
+afterEach(async () => {
+  vi.useRealTimers();
+  resetMockPlatform();
+  await cleanup.disposeAsync();
+  cleanup = new AsyncDisposableStack();
+});
+
+const attachment = (indexedKey: string): AnnotViewAttachment => ({
+  itemID: 1,
+  indexedKey,
+  path: null,
+  annotCount: 1,
+});
+
+const ITEM_A = "ITEMAAAA";
+const ITEM_B = "ITEMBBBB";
+
+const ATTACHMENTS: Record<string, AnnotViewAttachment[]> = {
+  [ITEM_A]: [attachment("PDFAAAA1"), attachment("PDFAAAA2")],
+  [ITEM_B]: [attachment("PDFBBBB1")],
+};
+
+class OpenedAnnotationView extends AnnotationView {
+  override containerEl = document.createElement("div");
+
+  override onOpen(): Promise<void> {
+    return super.onOpen();
+  }
+}
+
+async function openView({
+  attachments = ATTACHMENTS,
+  reading = {},
+}: {
+  attachments?: Record<string, AnnotViewAttachment[]>;
+  reading?: Record<string, Promise<void>>;
+} = {}) {
+  setMockPlatform({ isMacOS: false });
+  const zotero = testEvent<ZoteroReadsEvent>();
+  let reads = 0;
+  const context = await Effect.runPromise(
+    Layer.build(
+      Layer.mergeAll(
+        layerUnreadViewServices,
+        Layer.mock(QueryService, {
+          run: () => Effect.succeed({ kind: "cancelled" }),
+        }),
+        Layer.mock(ZoteroReads, {
+          changes: Stream.make({
+            state: "ready" as const,
+            error: null,
+            moved: false,
+            dbFileMissing: false,
+            activeReadMode: null,
+          }),
+          events: zotero.stream,
+          reads: readsAnswering({
+            AnnotViewAttachments: ({ key }) =>
+              Effect.promise(async () => {
+                reads += 1;
+                await reading[key];
+                return attachments[key] ?? [];
+              }),
+            ItemsByIndexedKeys: () => Effect.succeed(new Map()),
+          }),
+        }),
+      ) as Layer.Layer<ViewServices>,
+    ).pipe(Effect.scoped),
+  );
+  const registry = makeViewRegistry(context, { idleTTL: 0 });
+  cleanup.defer(() => registry.dispose());
+  const storage = new Map<string, unknown>();
+  const app = stubService<App>("App", {
+    scope: new Scope(),
+    workspace: stubService<App["workspace"]>("Workspace", {
+      getMostRecentLeaf: () => null,
+      getActiveFile: () => null,
+      requestSaveLayout: debounce(() => Promise.resolve()),
+      on: () => ({}),
+    }),
+    loadLocalStorage: (key: string) => storage.get(key) ?? null,
+    saveLocalStorage: (key: string, value: unknown) => {
+      storage.set(key, value);
+    },
+  });
+  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+    updateHeader() {},
+  });
+  Object.defineProperty(leaf, "app", { value: app });
+  const view = new OpenedAnnotationView(
+    leaf,
+    stubService<AnnotViewDeps>("AnnotViewDeps", {
+      app,
+      registry,
+      bridge: { runSync: Effect.runSync },
+      literatureNotes: stubService<AnnotViewDeps["literatureNotes"]>(
+        "LiteratureNotes",
+        { on: () => () => {}, propertyNames: () => [], find: () => null },
+      ),
+      opener: stubService<AnnotViewDeps["opener"]>("Opener", {}),
+    }),
+  );
+  view.load();
+  await view.onOpen();
+  cleanup.defer(async () => {
+    await view.close();
+    await view.read;
+  });
+  const until = (holds: (state: AnnotState) => boolean) =>
+    untilAtom(registry, view.model.cards, holds);
+  const choose = (patch: Partial<AnnotState>) =>
+    registry.update(view.model.cards, patchCards(patch));
+  const memoryOf = (itemKey: string) =>
+    new Map([...storage].filter(([key]) => key.endsWith(itemKey)));
+  const zoteroChanged = async () => {
+    await zotero.whenSubscribers((count) => count > 0);
+    const before = reads;
+    zotero.emit({ _tag: "changed" });
+    await vi.waitFor(() => expect(reads).toBe(before + 1));
+    await view.read;
+  };
+  return { view, until, choose, memoryOf, zoteroChanged };
+}
+
+async function openOnItemA(options?: Parameters<typeof openView>[0]) {
+  const opened = await openView(options);
+  const { view, until, choose, memoryOf } = opened;
+  view.pinItem(ITEM_A);
+  await until((s) => s.itemKey === ITEM_A && s.selectedAttachmentKey !== null);
+  choose({ selectedAttachmentKey: "PDFAAAA2" });
+  choose({ selectedColors: ["#ff6666"] });
+  const remembered = memoryOf(ITEM_A);
+  expect(
+    [...remembered.values()],
+    "the view remembers both choices for Item A",
+  ).toEqual(["PDFAAAA2", JSON.stringify({ colors: ["#ff6666"], tags: [] })]);
+  return { ...opened, remembered };
+}
+
+it("keeps the choices of an Item when the next Item's Attachments arrive after the loading delay", async () => {
+  const slow = Promise.withResolvers<void>();
+  const { view, until, memoryOf, remembered } = await openOnItemA({
+    reading: { [ITEM_B]: slow.promise },
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  view.pinItem(ITEM_B);
+  await vi.runOnlyPendingTimersAsync();
+  vi.useRealTimers();
+  slow.resolve();
+  await until((s) => s.itemKey === ITEM_B && s.selectedAttachmentKey !== null);
+  expect(memoryOf(ITEM_A), "Item A keeps its own choices").toEqual(remembered);
+});
+
+it("keeps the choices of an Item when the next Item has no Attachments", async () => {
+  const { view, until, memoryOf, remembered } = await openOnItemA({
+    attachments: { ...ATTACHMENTS, [ITEM_B]: [] },
+  });
+  view.pinItem(ITEM_B);
+  await until((s) => s.itemKey === ITEM_B);
+  expect(memoryOf(ITEM_A), "Item A keeps its own choices").toEqual(remembered);
+});
+
+it("keeps the choices of an Item when the view stops following it", async () => {
+  const { view, until, memoryOf, remembered } = await openOnItemA();
+  view.gestures!.onUnpin();
+  await until((s) => s.itemKey === null);
+  expect(memoryOf(ITEM_A), "Item A keeps its own choices").toEqual(remembered);
+});
+
+it("keeps the choices of an Item that Zotero changed while it was shown", async () => {
+  const { view, until, memoryOf, remembered, zoteroChanged } =
+    await openOnItemA();
+  await zoteroChanged();
+  view.pinItem(ITEM_B);
+  await until((s) => s.itemKey === ITEM_B && s.selectedAttachmentKey !== null);
+  expect(memoryOf(ITEM_A), "Item A keeps its own choices").toEqual(remembered);
+});
+
+it("remembers a choice made on the next Item for that Item only", async () => {
+  const { view, until, choose, memoryOf, remembered } = await openOnItemA();
+  view.pinItem(ITEM_B);
+  await until((s) => s.itemKey === ITEM_B && s.selectedAttachmentKey !== null);
+  choose({ selectedColors: ["#5fb236"] });
+  expect(memoryOf(ITEM_A), "Item A keeps its own choices").toEqual(remembered);
+  expect(memoryOf(ITEM_B).get(`zotlit-annot-filter-${ITEM_B}`)).toBe(
+    JSON.stringify({ colors: ["#5fb236"], tags: [] }),
+  );
+});
