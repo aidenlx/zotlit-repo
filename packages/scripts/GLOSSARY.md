@@ -135,13 +135,19 @@ _Avoid_: lock timeout, wait timeout
 
 **Memory Gate**:
 The machine-wide check that admits a heavy run (a test invocation or an
-End-to-end Run) in arrival order while the OS reports that memory can grow. On macOS it is closed while memory pressure is above normal or the memory compressor holds a quarter of the memory, and a run waits while it is closed. On other systems, under memory pressure a run waits only while another admitted run is still running; with none running it starts with a warning. An admitted run counts as running until its process exits.
+End-to-end Run) in arrival order while the OS reports that memory can grow.
+Under memory pressure (on macOS, the kernel level warning or critical) a run
+waits only while another admitted run is still running; with none running it
+starts with a warning. The operator changes its limits in
+`~/.config/zotlit/memory.json`. An admitted run counts as running until its
+process exits, also with the gate off.
 _Avoid_: memory lock, memory slot
 
 **Memory Guard**:
-The macOS agent that ends admitted runs, newest first and 15 s apart, while
-memory is critical. An ended run prints why and exits 75, as a run that the
-Memory Gate blocks does.
+The macOS agent that logs each reading of memory pressure and ends each stray
+ZotLit Android emulator. It ends admitted runs, newest first, at critical
+memory only when the config file turns that on. An ended run prints why and
+exits 75, as a run that the Memory Gate blocks does.
 _Avoid_: OOM killer, memory watchdog
 
 **Disk Gate**:
