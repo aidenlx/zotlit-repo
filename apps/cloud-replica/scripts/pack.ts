@@ -24,6 +24,7 @@ import type { Manifest } from "./store.ts";
 import {
   assetName,
   buildDigest,
+  isCommit,
   PLACEHOLDER_COMMIT,
   sha256,
   tar,
@@ -53,6 +54,10 @@ export function withCommit(
   mainModule: string,
   commit: string,
 ): Map<string, Uint8Array> {
+  if (!isCommit(commit))
+    throw new Error(
+      `${JSON.stringify(commit)} is not a commit: give the 40 lower-case hex characters that git rev-parse HEAD prints.`,
+    );
   const script = Buffer.from(files.get(mainModule)!);
   const at =
     script.indexOf(`${COMMIT_KEY}${PLACEHOLDER_COMMIT}"`) + COMMIT_KEY.length;

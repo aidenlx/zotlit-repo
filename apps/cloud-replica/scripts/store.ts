@@ -22,6 +22,9 @@ export const SOURCE_REF = "refs/heads/next";
 export const PLACEHOLDER_COMMIT = "0".repeat(40);
 
 const DIGEST = /^[0-9a-f]{64}$/u;
+const COMMIT = /^[0-9a-f]{40}$/u;
+
+export const isCommit = (text: string): boolean => COMMIT.test(text);
 
 const encoder = new TextEncoder();
 
@@ -171,10 +174,17 @@ export function checkBuild(folder: string, digest: string): CheckedBuild {
       throw new Error(
         `The SHA-256 of ${name} differs from its line in SHA256SUMS. Do not deploy the build.`,
       );
-  const stored = read("BUILD_DIGEST").toString("utf8").trim();
-  if (stored !== digest)
+  const written = withSums(
+    new Map([...sums.keys()].map((name) => [name, read(name)])),
+  ).get("SHA256SUMS")!;
+  if (!read("SHA256SUMS").equals(written))
     throw new Error(
-      `The build has the build digest ${stored}, and ${digest} was asked for. Do not deploy it.`,
+      `SHA256SUMS is not in the form that pack.ts writes: one line "<SHA-256>  <name>" for each other file, in the order of the names. Do not deploy the build.`,
+    );
+  const stored = read("BUILD_DIGEST").toString("utf8");
+  if (stored !== `${digest}\n`)
+    throw new Error(
+      `The build has the build digest ${JSON.stringify(stored)}, and ${digest} was asked for. Do not deploy it.`,
     );
   const manifest = JSON.parse(
     read("manifest.json").toString("utf8"),
@@ -184,7 +194,12 @@ export function checkBuild(folder: string, digest: string): CheckedBuild {
     throw new Error(
       `The manifest names modules that the build does not hold: ${[manifest.mainModule, ...missing.map(({ name }) => name)].join(", ")}. Do not deploy it.`,
     );
-  const revision = read("REVISION").toString("utf8").trim();
+  const text = read("REVISION").toString("utf8");
+  const revision = text.endsWith("\n") ? text.slice(0, -1) : text;
+  if (!isCommit(revision))
+    throw new Error(
+      `REVISION holds ${JSON.stringify(text)}, which is not a commit of 40 lower-case hex characters. Do not deploy the build.`,
+    );
   const script = read(manifest.mainModule);
   const at = script.indexOf(revision);
   if (at < 0 || script.lastIndexOf(revision) !== at)

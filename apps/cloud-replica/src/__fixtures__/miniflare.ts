@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Request } from "miniflare";
@@ -30,13 +30,17 @@ export interface ReplicaWorker extends AsyncDisposable {
 
 export async function startReplicaWorker({
   api,
-  persist = mkdtempSync(join(tmpdir(), "cloud-replica-")),
+  persist,
   inspectorPort,
 }: {
   api: string;
   persist?: string;
   inspectorPort?: number;
 }): Promise<ReplicaWorker> {
+  await using stack = new AsyncDisposableStack();
+  const persistPath =
+    persist ??
+    stack.use(mkdtempDisposableSync(join(tmpdir(), "cloud-replica-"))).path;
   const allowed = new URL(api).origin;
   const { mainModule, modules } = await testBundle();
   const logs: string[] = [];
@@ -95,7 +99,7 @@ export async function startReplicaWorker({
           },
         },
       ],
-      resourcePersistencePath: persist,
+      resourcePersistencePath: persistPath,
       ...(inspectorPort !== undefined && { inspectorPort }),
       handleStructuredLogs: ({ message }) => {
         logs.push(message);
@@ -105,6 +109,8 @@ export async function startReplicaWorker({
     return miniflare;
   };
   let miniflare = await start();
+  stack.defer(() => miniflare.dispose());
+  const owned = stack.move();
   return {
     logs,
     answers,
@@ -142,8 +148,6 @@ export async function startReplicaWorker({
     },
     productionStatus: async () =>
       (await miniflare.dispatchFetch("http://replica/production")).status,
-    async [Symbol.asyncDispose]() {
-      await miniflare.dispose();
-    },
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
   };
 }

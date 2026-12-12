@@ -87,6 +87,63 @@ const HEAD = execFileSync("git", ["rev-parse", "HEAD"], {
   encoding: "utf8",
 }).trim();
 
+const OTHER_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
+const NOT_COMMITS = [
+  [
+    "code in the place of the commit",
+    `${HEAD}", "commit": (globalThis.injected = "ran"), "x": "`,
+  ],
+  ["an upper-case commit", "0123456789ABCDEF0123456789ABCDEF01234567"],
+  ["39 characters", HEAD.slice(0, 39)],
+  ["41 characters", `${HEAD}0`],
+  ["a space inside", `${HEAD.slice(0, 20)} ${HEAD.slice(21)}`],
+  ["a line end inside", `${HEAD.slice(0, 20)}\n${HEAD.slice(21)}`],
+  ["an empty text", ""],
+] as const;
+
+const script = (text: string) =>
+  new Map([["worker.mjs", new TextEncoder().encode(text)]]);
+const field = `var BUILD = {\n\t"commit": "${PLACEHOLDER_COMMIT}"\n};\n`;
+
+function copied(change: (folder: string) => void): string {
+  const folder = mkdtempSync(join(work, "changed-"));
+  cpSync(build.folder, folder, { recursive: true });
+  change(folder);
+  return folder;
+}
+
+const resummed = (change: (folder: string) => void) =>
+  copied((folder) => {
+    change(folder);
+    writeFileSync(
+      join(folder, "SHA256SUMS"),
+      readdirSync(folder)
+        .filter((file) => file !== "SHA256SUMS")
+        .toSorted()
+        .map((file) => `${sha256(readFileSync(join(folder, file)))}  ${file}\n`)
+        .join(""),
+    );
+  });
+
+const rewrite =
+  (name: string, change: (text: string) => string) => (folder: string) =>
+    writeFileSync(
+      join(folder, name),
+      change(readFileSync(join(folder, name), "utf8")),
+    );
+
+const withRevision = (commit: string, revision: string) =>
+  resummed((folder) => {
+    const main = join(folder, "worker.mjs");
+    writeFileSync(
+      main,
+      readFileSync(main, "latin1").replace(HEAD, () => commit),
+      "latin1",
+    );
+    writeFileSync(join(folder, "REVISION"), revision);
+  });
+
 describe("the packed Cloud Replica Worker", () => {
   test("two packs of one tree give the same tarball", async () => {
     const second = await pack(join(work, "second"));
@@ -187,31 +244,70 @@ describe("the packed Cloud Replica Worker", () => {
   ])(
     "the check of the consumer refuses %s with rewritten sums and the asked digest",
     (_, name, change) => {
-      const folder = mkdtempSync(join(work, "resummed-"));
-      cpSync(build.folder, folder, { recursive: true });
-      const changed = change(readFileSync(join(folder, name)));
-      expect(changed).not.toEqual(readFileSync(join(folder, name)));
-      writeFileSync(join(folder, name), changed);
-      writeFileSync(
-        join(folder, "SHA256SUMS"),
-        readdirSync(folder)
-          .filter((file) => file !== "SHA256SUMS")
-          .toSorted()
-          .map(
-            (file) => `${sha256(readFileSync(join(folder, file)))}  ${file}\n`,
-          )
-          .join(""),
-      );
+      const folder = resummed((copy) => {
+        const changed = change(readFileSync(join(copy, name)));
+        expect(changed).not.toEqual(readFileSync(join(copy, name)));
+        writeFileSync(join(copy, name), changed);
+      });
       expect(() => checkBuild(folder, packed.digest)).toThrow(
         /content of the build gives the build digest/,
       );
     },
   );
 
+  test.each([
+    [
+      "SHA256SUMS with a line twice",
+      () =>
+        copied(
+          rewrite(
+            "SHA256SUMS",
+            (text) => `${text.slice(0, text.indexOf("\n") + 1)}${text}`,
+          ),
+        ),
+      /SHA256SUMS is not in the form/,
+    ],
+    [
+      "SHA256SUMS with text after a name",
+      () =>
+        copied(
+          rewrite("SHA256SUMS", (text) =>
+            text.replace("  LICENSE\n", "  LICENSE  other\n"),
+          ),
+        ),
+      /SHA256SUMS is not in the form/,
+    ],
+    [
+      "a BUILD_DIGEST with spaces around the digest",
+      () => resummed(rewrite("BUILD_DIGEST", (text) => ` ${text.trim()} \n`)),
+      /build digest/,
+    ],
+  ])("the check of the consumer refuses %s", (_, changed, message) => {
+    expect(() => checkBuild(changed(), packed.digest)).toThrow(message);
+  });
+
+  test.each(NOT_COMMITS)(
+    "the check of the consumer refuses %s as the commit in REVISION and worker.mjs, with rewritten sums and the asked digest",
+    (_, commit) => {
+      const folder = withRevision(commit, commit === "" ? "" : `${commit}\n`);
+      expect(() => checkBuild(folder, packed.digest)).toThrow(
+        /REVISION holds .*, which is not a commit/,
+      );
+    },
+  );
+
+  test("the check of the consumer takes another commit, with no line end: only the attestation shows the commit", () => {
+    const folder = withRevision(OTHER_COMMIT, OTHER_COMMIT);
+    expect(checkBuild(folder, packed.digest).revision).toBe(OTHER_COMMIT);
+  });
+
+  test.each(NOT_COMMITS)("pack refuses %s as the commit", (_, commit) => {
+    expect(() => withCommit(script(field), "worker.mjs", commit)).toThrow(
+      /is not a commit/,
+    );
+  });
+
   test("puts the commit only in the place of BUILD.commit", () => {
-    const script = (text: string) =>
-      new Map([["worker.mjs", new TextEncoder().encode(text)]]);
-    const field = `var BUILD = {\n\t"commit": "${PLACEHOLDER_COMMIT}"\n};\n`;
     expect(
       String(withCommit(script(field), "worker.mjs", HEAD).get("worker.mjs")),
     ).toBe(field.replace(PLACEHOLDER_COMMIT, HEAD));
