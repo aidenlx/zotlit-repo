@@ -1173,6 +1173,7 @@ export type FixtureAsset =
   | "pdf-reader/chrome.pdf"
   | "pdf-reader/navigation.pdf"
   | "pdf-reader/forms.pdf"
+  | "pdf-reader/checkboxes.pdf"
   | "pdf-reader/password.pdf"
   | "pdf-reader/standard-fonts.pdf"
   | "pdf-reader/jbig2.pdf"
@@ -1218,6 +1219,7 @@ export const PDF_READER_PDFS: readonly FixtureAsset[] = [
   "pdf-reader/chrome.pdf",
   "pdf-reader/navigation.pdf",
   "pdf-reader/forms.pdf",
+  "pdf-reader/checkboxes.pdf",
   "pdf-reader/password.pdf",
   "pdf-reader/standard-fonts.pdf",
   "pdf-reader/jbig2.pdf",
