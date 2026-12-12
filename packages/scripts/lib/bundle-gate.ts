@@ -4,7 +4,7 @@ import type { PublishedPlugin } from "#shell/plugins";
 import { compile } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
 import type { Rule, Selector } from "lightningcss";
-import { transform } from "lightningcss";
+import { Features, transform } from "lightningcss";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -354,12 +354,18 @@ function namesElements(compound: readonly Part[]): boolean {
   );
 }
 
+const ROOT_ELEMENTS = new Set(["html", "body"]);
+
 function rootElement(compound: readonly Part[]): boolean {
   return compound.some(
     (part) =>
-      (part.type === "type" &&
-        (part.name === "html" || part.name === "body")) ||
-      (part.type === "pseudo-class" && part.kind === "root"),
+      (part.type === "type" && ROOT_ELEMENTS.has(part.name.toLowerCase())) ||
+      (part.type === "pseudo-class" &&
+        (part.kind === "root" ||
+          (MATCHES_ANY.has(part.kind) &&
+            selectorLists(part).some((each) =>
+              rootElement(compoundsOf(each).at(-1)!),
+            )))),
   );
 }
 
@@ -424,11 +430,19 @@ function costlyHas(
 }
 
 export function checkSelectors(file: string, css: string): string[] {
-  const lines = css.split("\n");
+  // A nested rule's selector is its parent's selector joined to its own, so
+  // check the selectors of the sheet with its nesting written out.
+  const flat = transform({
+    filename: file,
+    code: Buffer.from(css),
+    errorRecovery: true,
+    include: Features.Nesting,
+  }).code;
+  const lines = flat.toString().split("\n");
   const failures: string[] = [];
   transform({
     filename: file,
-    code: Buffer.from(css),
+    code: flat,
     errorRecovery: true,
     visitor: {
       Rule: {

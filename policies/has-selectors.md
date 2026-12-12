@@ -36,12 +36,12 @@ No check covers these. The reviewer reads each new `:has()` for them:
 
 ## Enforcement
 
-| Rule                                                       | What enforces it                                                                                                                            |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| No root anchor                                             | `checkSelectors` in `packages/scripts/lib/bundle-gate.ts` reads each built `styles.css` (`pnpm check:bundle`, run by `pnpm verify` and CI)  |
-| No open subject                                            | `checkSelectors`; the lint `zotlit-css/no-ancestor-has-variant` for Tailwind variants                                                       |
-| No `:has()` anchor inside `:is()`, `:where()` or `:not()`  | `checkSelectors`; the lint `zotlit-css/no-ancestor-has-variant` for Tailwind variants                                                       |
-| Only classes, ids and state pseudo-classes inside `:has()` | `checkSelectors`; the lint `zotlit-css/no-open-has-argument` for class strings                                                              |
-| No built sheet makes an insert restyle the page            | `measureStyleRecalc` in `pnpm check:bundle`: a `.callout` insert and a plain insert, each checked against a control rule known to be costly |
-| pdf.js rules                                               | the `PDFJS_HAS` table, which throws on a stale entry; `checkSelectors` on the Reader's `styles.css`                                         |
-| Unanchored `:has(x)`, `:has(~ x)` on a long list           | review, from this page                                                                                                                      |
+| Rule                                                       | What enforces it                                                                                                                                                        |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No root anchor                                             | `checkSelectors` in `packages/scripts/lib/bundle-gate.ts` reads each built `styles.css` with its nesting written out (`pnpm check:bundle`, run by `pnpm verify` and CI) |
+| No open subject                                            | `checkSelectors`; the lint `zotlit-css/no-ancestor-has-variant` for Tailwind variants                                                                                   |
+| No `:has()` anchor inside `:is()`, `:where()` or `:not()`  | `checkSelectors`; the lint `zotlit-css/no-ancestor-has-variant` for Tailwind variants                                                                                   |
+| Only classes, ids and state pseudo-classes inside `:has()` | `checkSelectors`; the lint `zotlit-css/no-open-has-argument` for class strings                                                                                          |
+| No built sheet makes an insert restyle the page            | `measureStyleRecalc` in `pnpm check:bundle`: a `.callout` insert and a plain insert, each checked against a control rule known to be costly                             |
+| pdf.js rules                                               | the `PDFJS_HAS` table, which throws on a stale entry; `checkSelectors` on the Reader's `styles.css`                                                                     |
+| Unanchored `:has(x)`, `:has(~ x)` on a long list           | review, from this page                                                                                                                                                  |
