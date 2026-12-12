@@ -1,7 +1,7 @@
 import { isAbsolute, relative, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { FIXTURE_PLUGIN_ID } from "./fixture/layout.ts";
+import { FIXTURE_PLUGIN_ID, getFixtureLayout } from "./fixture/layout.ts";
 import { isObsidianUnreachable } from "./obsidian-cli.ts";
 import type { VaultEntry } from "./obsidian-vault-registry.ts";
 import { findVaultId } from "./obsidian-vault-registry.ts";
@@ -290,10 +290,14 @@ export async function checkFixtureLink(
     profileDir?: unknown;
     databasePath?: unknown;
   };
-  if (inside(fixtureRoot, profileDir) && inside(fixtureRoot, databasePath)) {
+  const fixture = getFixtureLayout(fixtureRoot);
+  if (
+    inside(fixture.profileDir, profileDir) &&
+    inside(fixture.dataDir, databasePath)
+  ) {
     return id;
   }
   throw new Error(
-    `ZotLit in the Development Vault ${id} reads Zotero outside the Fixture at ${fixtureRoot}:\n  profile: ${String(profileDir)}\n  database: ${String(databasePath)}\nRun 'node packages/scripts/scripts/obsidian-vault.ts open ${vaultPath}' to link the Fixture again.`,
+    `ZotLit in the Development Vault ${id} reads Zotero outside the Fixture at ${fixtureRoot}:\n  profile: ${String(profileDir)}\n  database: ${String(databasePath)}\nAfter a check on a data fork, restore the Device Override that you saved (docs/fixture.md, "Write to a data fork"). Otherwise run 'node packages/scripts/scripts/obsidian-vault.ts open ${vaultPath}' to link the Fixture again.`,
   );
 }

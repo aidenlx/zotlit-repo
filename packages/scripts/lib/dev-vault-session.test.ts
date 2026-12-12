@@ -333,6 +333,26 @@ describe("the Development Vault check", () => {
     );
   });
 
+  it("fails while ZotLit reads a data fork of the Fixture, and names the saved Device Override", async () => {
+    const fork = join(FIXTURE_ROOT, "forks", "scan-check");
+    const obsidian = fakeObsidian(vaults({ open: false }));
+    await openRegisteredVault(obsidian.session, {
+      ...start,
+      plugins: PLUGINS,
+      openCode: `require('electron').ipcRenderer.sendSync('vault-open',${JSON.stringify(DEV_PATH)},false)`,
+      sync: async () => {},
+    });
+    obsidian.storage.set(
+      `${DEV}-${ZOTERO_PATHS_KEY}`,
+      JSON.stringify({ ...FIXTURE, dataDir: fork }),
+    );
+    await obsidian.session.call([`vault=${DEV}`, "plugin:reload", "id=zotlit"]);
+
+    await expect(checkFixtureLink(obsidian.session, check)).rejects.toThrow(
+      `database: ${join(fork, "zotero.sqlite")}\nAfter a check on a data fork, restore the Device Override that you saved`,
+    );
+  });
+
   it("passes while ZotLit reads the Fixture", async () => {
     const obsidian = fakeObsidian(vaults({ open: false }));
     await openRegisteredVault(obsidian.session, {
