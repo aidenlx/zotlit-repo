@@ -239,6 +239,7 @@ it.effect(
         {
           registry: host.registry,
           run: runner.run,
+          source: "file",
           setupActions: stubService<SetupActions>("SetupActions", {}),
         },
         { searchLibrary: () => {} },
@@ -273,6 +274,7 @@ it.effect(
         {
           registry: host.registry,
           run: runner.run,
+          source: "file",
           setupActions: stubService<SetupActions>("SetupActions", {}),
         },
         { searchLibrary: () => {} },
