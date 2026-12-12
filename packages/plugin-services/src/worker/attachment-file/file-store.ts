@@ -89,7 +89,6 @@ interface FileRecord {
 interface StoredFile extends FileRecord {
   readonly md5: Md5;
   readonly owners: readonly { attachmentKey: ZoteroKeyType; itemKey: string }[];
-  /** A newer version of it is in the store: eviction removes it first. */
   readonly superseded: boolean;
 }
 
@@ -121,6 +120,11 @@ const usageOf = (
         : { ...usage, notKept: usage.notKept + file.bytes },
     { kept: 0, notKept: 0 },
   );
+
+const supersededThenOldest = (a: StoredFile, b: StoredFile) =>
+  a.superseded === b.superseded
+    ? a.openedAt - b.openedAt
+    : Number(b.superseded) - Number(a.superseded);
 
 const keptBy = (keptItems: readonly string[]) => {
   const kept = new Set(keptItems);
@@ -374,14 +378,14 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const inventory = Effect.gen(function* () {
     const current = yield* loadedIndex;
     const versions = Array.from(current.owners, ([attachmentKey, record]) =>
-      [record.md5, record.newer].flatMap((md5) =>
+      [record.md5, record.newerInPart].flatMap((md5) =>
         md5 === null ? [] : [{ md5, attachmentKey, itemKey: record.itemKey }],
       ),
     ).flat();
     const owners = Map.groupBy(versions, ({ md5 }) => md5);
     const superseded = new Set(
       Array.from(current.owners.values(), (record) =>
-        record.newer === null ? [] : [record.md5],
+        record.newerInPart === null ? [] : [record.md5],
       ).flat(),
     );
     const files: StoredFile[] = [];
@@ -425,7 +429,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const retire = Effect.fnUntraced(function* (md5: Md5) {
     const current = yield* loadedIndex;
     for (const record of current.owners.values())
-      if (record.md5 === md5 || record.newer === md5) return;
+      if (record.md5 === md5 || record.newerInPart === md5) return;
     yield* removeEntries(md5);
   });
 
@@ -434,7 +438,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
     record: OwnerRecord,
     newer: Md5,
   ) {
-    yield* writeOwner(attachmentKey, { ...record, md5: newer, newer: null });
+    yield* writeOwner(attachmentKey, {
+      ...record,
+      md5: newer,
+      newerInPart: null,
+    });
     yield* retire(record.md5);
     return newer;
   });
@@ -448,7 +456,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
         { kind: "owner", attachmentKey },
         decodeOwner,
       );
-      if (record?.newer === file.md5)
+      if (record?.newerInPart === file.md5)
         yield* promote(attachmentKey, record, file.md5);
     }
   });
@@ -458,8 +466,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
     md5: Md5,
   ) {
     if (current === null) return { md5, newer: null, retired: [] };
-    if (current.md5 === md5) return { md5, newer: current.newer, retired: [] };
-    const others = [current.md5, current.newer].filter(
+    if (current.md5 === md5)
+      return { md5, newer: current.newerInPart, retired: [] };
+    const others = [current.md5, current.newerInPart].filter(
       (other): other is Md5 => other !== null && other !== md5,
     );
     if ((yield* isWhole(current.md5)) && !(yield* isWhole(md5)))
@@ -476,12 +485,16 @@ export const makeFileStore = Effect.fnUntraced(function* (
     for (const { attachmentKey } of file.owners) {
       const record = index?.owners.get(attachmentKey);
       const left =
-        record?.md5 === file.md5 ? record.newer : (record?.md5 ?? null);
+        record?.md5 === file.md5 ? record.newerInPart : (record?.md5 ?? null);
       if (record === undefined || left === null) {
         yield* remove({ kind: "owner", attachmentKey });
         index?.owners.delete(attachmentKey);
       } else
-        yield* writeOwner(attachmentKey, { ...record, md5: left, newer: null });
+        yield* writeOwner(attachmentKey, {
+          ...record,
+          md5: left,
+          newerInPart: null,
+        });
     }
   });
 
@@ -494,8 +507,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
       );
       if (!owner) return Option.none<StoredAttachment>();
       const md5 =
-        owner.newer !== null && (yield* isWhole(owner.newer))
-          ? yield* promote(key, owner, owner.newer)
+        owner.newerInPart !== null && (yield* isWhole(owner.newerInPart))
+          ? yield* promote(key, owner, owner.newerInPart)
           : owner.md5;
       const head = yield* decoded({ kind: "head", md5 }, decodeHead);
       return head
@@ -524,7 +537,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const { md5, newer, retired } = yield* versionsAfter(current, file.md5);
       if (
         current?.md5 !== md5 ||
-        current.newer !== newer ||
+        current.newerInPart !== newer ||
         current.itemKey !== itemKey ||
         current.name !== owner.name
       )
@@ -532,7 +545,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
           md5,
           itemKey,
           name: owner.name,
-          newer,
+          newerInPart: newer,
         });
       for (const old of retired) yield* retire(old);
       if (newer !== null)
@@ -615,11 +628,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
             !isInUse(file) &&
             (goal.kind === "clear" || file.owners.length > 0),
         )
-        .sort((a, b) =>
-          a.superseded === b.superseded
-            ? a.openedAt - b.openedAt
-            : Number(b.superseded) - Number(a.superseded),
-        );
+        .sort(supersededThenOldest);
       for (const file of oldestFirst) {
         if (goal.kind === "fit" && notKept <= goal.limit) break;
         yield* removeFile(file);

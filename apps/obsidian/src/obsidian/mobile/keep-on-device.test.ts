@@ -1251,7 +1251,6 @@ const keepSource = (kind: KeepSource, online: boolean) => {
         current: FILES[FIRST]!,
         sent: (t: { readonly account: { readonly locates: string[] } }) =>
           t.account.locates.length + r2.asked.length,
-        offline: "offline",
       };
     case "zotero-storage": {
       const log: string[] = [];
@@ -1263,7 +1262,6 @@ const keepSource = (kind: KeepSource, online: boolean) => {
         },
         current: FILES[FIRST]!,
         sent: () => log.length,
-        offline: "zotero-storage-offline",
       };
     }
     case "webdav": {
@@ -1275,7 +1273,6 @@ const keepSource = (kind: KeepSource, online: boolean) => {
         },
         current: { md5: DAV_MD5, bytes: DAV_PDF },
         sent: () => dav.requests.length,
-        offline: "webdav-offline",
       };
     }
   }
@@ -1318,7 +1315,6 @@ const keepStored = (
     const old = yield* t.store.read(KEPT_OLD_FILE, 0, 8);
     return {
       sent: source.sent(t),
-      offline: source.offline,
       size: currentBytes.byteLength,
       seen: {
         status: yield* someKeep(t.keep).status(ITEM),
@@ -1411,21 +1407,21 @@ it.effect.each(KEEP_SOURCES)(
 
 const STOPPED_BY: Record<
   KeepSource,
-  Record<Exclude<SourceFailure, "stop">, KeepStop>
+  Record<Exclude<SourceFailure, "waits-until-stopped">, KeepStop>
 > = {
   "zotlit-cloud": {
-    half: "offline",
-    offline: "offline",
+    "offline-at-half": "offline",
+    "offline-at-start": "offline",
     refused: "plan-required",
   },
   "zotero-storage": {
-    half: "zotero-storage-offline",
-    offline: "zotero-storage-offline",
+    "offline-at-half": "zotero-storage-offline",
+    "offline-at-start": "zotero-storage-offline",
     refused: "failed",
   },
   webdav: {
-    half: "webdav-offline",
-    offline: "webdav-offline",
+    "offline-at-half": "webdav-offline",
+    "offline-at-start": "webdav-offline",
     refused: "webdav-refused",
   },
 };
@@ -1473,13 +1469,14 @@ it.effect.each(
         size: null,
       });
       const keep = someKeep(t.keep);
-      if (failure === "stop") {
+      if (failure === "waits-until-stopped") {
         yield* keep.keep(ITEM);
         yield* until(() => expect(log).toContain("waiting"));
         yield* keep.release(ITEM);
         yield* settled(keep);
       } else yield* keepToEnd(t);
-      const newerBytes = kind === "zotlit-cloud" && failure === "half" ? 24 : 0;
+      const newerBytes =
+        kind === "zotlit-cloud" && failure === "offline-at-half" ? 24 : 0;
       expect({
         status: yield* keep.status(ITEM),
         ...(yield* heldOld(t.store)),
@@ -1491,13 +1488,13 @@ it.effect.each(
             ),
           ),
       }).toEqual({
-        status: failure === "stop" ? { kept: false } : DONE,
+        status: failure === "waits-until-stopped" ? { kept: false } : DONE,
         stored: Option.some(OLD_MD5),
         whole: true,
         old: true,
         usage: { kept: KEPT_OLD.byteLength + newerBytes, notKept: 0 },
         stages:
-          failure === "stop"
+          failure === "waits-until-stopped"
             ? ["locate"]
             : ["locate", STOPPED_BY[kind][failure]],
       });

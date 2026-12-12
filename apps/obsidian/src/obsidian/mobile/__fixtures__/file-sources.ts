@@ -170,24 +170,19 @@ export function storageSource(
   };
 }
 
-/** How a source that answered with a file fails to hand it on. */
-export type SourceFailure = "half" | "stop" | "refused" | "offline";
+export type SourceFailure =
+  | "offline-at-half"
+  | "waits-until-stopped"
+  | "refused"
+  | "offline-at-start";
 
 export const SOURCE_FAILURES: SourceFailure[] = [
-  "half",
-  "stop",
+  "offline-at-half",
+  "waits-until-stopped",
   "refused",
-  "offline",
+  "offline-at-start",
 ];
 
-/**
- * A source of `kind` that answers with `file`, then reads as `failure`
- * says: the network gone after the first half, a read that waits until it is
- * stopped, a refusal, or the network gone before the first byte; with none,
- * it reads the file. With `unanswered`, it answers that it cannot be
- * reached, as with no network. `log` records each locate and read, and
- * `waiting` once a read waits.
- */
 export function scriptedSource(
   kind: FileSyncSourceId,
   file: SourceFile,
@@ -195,7 +190,7 @@ export function scriptedSource(
     failure,
     log,
   }: {
-    readonly failure: SourceFailure | "unanswered" | null;
+    readonly failure: SourceFailure | "unreachable" | null;
     readonly log: string[];
   },
 ): FileSyncSource {
@@ -210,7 +205,7 @@ export function scriptedSource(
   const locate = (source: AttachmentSource) => () =>
     Effect.sync(() => {
       log.push("locate");
-      return failure === "unanswered"
+      return failure === "unreachable"
         ? ({ kind: "unavailable", reason: { kind: "offline" } } as const)
         : ({ kind: "file", name, source } as const);
     });
@@ -222,9 +217,9 @@ export function scriptedSource(
       read: (offset, length) =>
         Effect.suspend(() => {
           log.push("read");
-          if (failure === "stop") return waits;
+          if (failure === "waits-until-stopped") return waits;
           if (failure === "refused") return Effect.fail(failed("refused"));
-          if (failure === "offline" || (failure === "half" && offset >= half))
+          if (failure === "offline-at-start" || (failure === "offline-at-half" && offset >= half))
             return Effect.fail(failed("offline"));
           return Effect.succeed(bytes.slice(offset, offset + length));
         }),
@@ -245,10 +240,10 @@ export function scriptedSource(
       Effect.gen(function* () {
         log.push("read");
         if (failure === "refused") return yield* failed("refused");
-        if (failure === "offline") return yield* failed("offline");
+        if (failure === "offline-at-start") return yield* failed("offline");
         yield* write(bytes.slice(0, failure === null ? bytes.byteLength : half));
-        if (failure === "stop") return yield* waits;
-        if (failure === "half") return yield* failed("offline");
+        if (failure === "waits-until-stopped") return yield* waits;
+        if (failure === "offline-at-half") return yield* failed("offline");
       }),
   };
   return {

@@ -126,23 +126,42 @@ describe("the head", () => {
 
 describe("the owner", () => {
   it("reads back the md5, the item key and the name", () => {
-    const owner = { md5, itemKey, name: "Lovelace 論文.pdf", newer: null };
+    const owner = {
+      md5,
+      itemKey,
+      name: "Lovelace 論文.pdf",
+      newerInPart: null,
+    };
     expect(decodeOwner(encodeOwner(owner))).toEqual(owner);
   });
 
   it("reads back the md5 of a newer version, and a record from before as having none", () => {
     const newer = Schema.decodeSync(Md5)("b".repeat(32));
-    const owner = { md5, itemKey, name: "Lovelace 論文.pdf", newer };
+    const owner = {
+      md5,
+      itemKey,
+      name: "Lovelace 論文.pdf",
+      newerInPart: newer,
+    };
     const before = new TextEncoder().encode(`${md5}${itemKey}A.pdf\n`);
     expect([
       decodeOwner(encodeOwner(owner)),
       decodeOwner(before),
       decodeOwner(encodeOwner(owner).subarray(0, -1)),
-    ]).toEqual([owner, { md5, itemKey, name: "A.pdf", newer: null }, null]);
+    ]).toEqual([
+      owner,
+      { md5, itemKey, name: "A.pdf", newerInPart: null },
+      null,
+    ]);
   });
 
   it("reads a torn or foreign owner as absent", () => {
-    const bytes = encodeOwner({ md5, itemKey, name: "論文.pdf", newer: null });
+    const bytes = encodeOwner({
+      md5,
+      itemKey,
+      name: "論文.pdf",
+      newerInPart: null,
+    });
     expect(decodeOwner(bytes.subarray(0, 39))).toBeNull();
     expect(decodeOwner(bytes.subarray(0, 40))).toBeNull();
     expect(decodeOwner(bytes.subarray(0, 41))).toBeNull();

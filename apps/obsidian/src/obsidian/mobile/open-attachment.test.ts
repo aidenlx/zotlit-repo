@@ -2474,7 +2474,7 @@ const decoded = (reads: readonly (Uint8Array | string)[]) =>
 
 const openThrough = (
   kind: SourceKind,
-  failure: SourceFailure | "unanswered" | null,
+  failure: SourceFailure | "unreachable" | null,
   { folder, log = [] }: { folder: MemoryStoreFolder; log?: string[] },
 ) =>
   Effect.gen(function* () {
@@ -2490,7 +2490,7 @@ const openThrough = (
               [HALF, PDF.byteLength - HALF],
             ],
     });
-    if (failure !== "stop") {
+    if (failure !== "waits-until-stopped") {
       const { outcome, reads, notices } = yield* open;
       return Option.some({
         outcome,
@@ -2534,7 +2534,7 @@ it.effect.each(
       const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
       const first = yield* openThrough(kind, failure, { folder });
       const afterFirst = yield* storeOf(folder);
-      const offline = yield* openThrough(kind, "unanswered", { folder });
+      const offline = yield* openThrough(kind, "unreachable", { folder });
       const ranged = kind === "zotlit-cloud";
       const olderCopy = (line: string | null) => ({
         outcome: { kind: "reader" },
@@ -2547,7 +2547,7 @@ it.effect.each(
         ],
       });
       const seenFirst = (): Option.Option<unknown> => {
-        if (failure === "stop") return Option.none();
+        if (failure === "waits-until-stopped") return Option.none();
         if (!ranged)
           return Option.some(
             olderCopy(failure === "refused" ? null : OFFLINE_NOTICE[kind]()),
@@ -2555,9 +2555,9 @@ it.effect.each(
         return Option.some({
           outcome: { kind: "reader" },
           shown:
-            failure === "half"
+            failure === "offline-at-half"
               ? [SHOWN.slice(0, HALF), "offline"]
-              : [failure, failure],
+              : Array(2).fill(failure === "refused" ? "refused" : "offline"),
           notices: [],
         });
       };
@@ -2570,7 +2570,8 @@ it.effect.each(
           usage: {
             kept: 0,
             notKept:
-              OLD_PDF.byteLength + (ranged && failure === "half" ? HALF : 0),
+              OLD_PDF.byteLength +
+              (ranged && failure === "offline-at-half" ? HALF : 0),
           },
         },
         offline: Option.some(olderCopy(OFFLINE_NOTICE[kind]())),
