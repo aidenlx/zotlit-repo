@@ -23,10 +23,29 @@ import {
 import { AllowedClients, BearerAuth, RequiredScopes } from "./middleware.ts";
 import { OAUTH_CLIENT_ID, WEBDAV_SCOPE } from "./oauth.ts";
 
+const ByteCount = Schema.Int.pipe(
+  Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+);
+
+/**
+ * The bytes of the Zotero files that the account keeps in ZotLit Cloud and the
+ * quota of its plan. used_bytes can be above quota_bytes.
+ */
+export const StorageUsage = Schema.Struct({
+  used_bytes: ByteCount,
+  quota_bytes: ByteCount,
+});
+export type StorageUsage = typeof StorageUsage.Type;
+
+/**
+ * storage is null when the account has no plan and no export month after one.
+ * An api older than the field omits it.
+ */
 export const Account = resource("account", AccountId, {
   email: Schema.String,
   name: Schema.String,
   plan_ends_at: Schema.NullOr(Timestamp),
+  storage: Schema.optionalKey(Schema.NullOr(StorageUsage)),
 });
 export type Account = typeof Account.Type;
 
@@ -73,7 +92,7 @@ export type AttachmentKey = typeof AttachmentKey.Type;
 export const AttachmentFile = resource("file", AttachmentKey, {
   url: Schema.String,
   expires_at: Timestamp,
-  size: Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  size: ByteCount,
   md5: Schema.String,
   name: Schema.String,
 });
