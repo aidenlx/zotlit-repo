@@ -71,8 +71,6 @@ export function readWorkspacePackages(root: string): WorkspacePackage[] {
   });
 }
 
-const LIBRARY_VIEW_IMPORTERS = new Set(["@zotlit/obsidian", "@zotlit/e2e"]);
-
 function refusal(
   from: WorkspacePackage,
   to: WorkspacePackage,
@@ -81,11 +79,6 @@ function refusal(
     return "@zotlit/zotero-compat depends on no ZotLit package other than @zotlit/config: it is the standalone record of the values that the Zotero client computes, and the importer of @zotlit/db/replica calls it.";
   if (from.name === "@zotlit/annotations" && to.feature)
     return "The annotations feature imports no other feature. Take the capability as a port that the host fills, as AnnotationNoteActions (src/obsidian/annot-view/note-actions.ts) does.";
-  if (
-    to.name === "@zotlit/library-view" &&
-    !LIBRARY_VIEW_IMPORTERS.has(from.name)
-  )
-    return "Only the host (@zotlit/obsidian) and @zotlit/e2e import the Library View, which builds on the other features (docs/adr/0093-the-query-views-and-the-library-view-are-two-layered-packages-and-the-app-is-a-host.md). Give the capability a port that the host fills.";
   if (from.name === "@zotlit/citations" && to.name === "@zotlit/notes")
     return "The citations reach the notes feature only through the ports CitationTemplate, CitekeyNoteActions and ProfileStyles, which the host fills (docs/adr/0091-the-citations-are-one-layered-package.md). Add a member to a port.";
   return undefined;

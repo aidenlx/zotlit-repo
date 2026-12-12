@@ -22,7 +22,6 @@ const errorsOf = (from: WorkspacePackage, ...others: WorkspacePackage[]) =>
 
 describe("packageEdgeErrors", () => {
   const notes = pkg("@zotlit/notes", [], true);
-  const libraryView = pkg("@zotlit/library-view", [], true);
   const shared = pkg("@zotlit/shared");
   const config = pkg("@zotlit/config");
 
@@ -37,16 +36,6 @@ describe("packageEdgeErrors", () => {
     expect(
       errorsOf(pkg("@zotlit/annotations", ["@zotlit/shared"]), shared),
     ).toEqual([]);
-  });
-
-  it("lets only the host and the e2e journeys depend on the Library View", () => {
-    for (const host of ["@zotlit/obsidian", "@zotlit/e2e"])
-      expect(
-        errorsOf(pkg(host, ["@zotlit/library-view"]), libraryView),
-      ).toEqual([]);
-    expect(
-      errorsOf(pkg("@zotlit/account", ["@zotlit/library-view"]), libraryView),
-    ).toEqual([expect.stringContaining("Only the host (@zotlit/obsidian)")]);
   });
 
   it("lets @zotlit/zotero-compat depend on @zotlit/config alone", () => {
