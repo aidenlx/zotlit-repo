@@ -600,22 +600,21 @@ export const layerMobileTargetOpener = Layer.effectContext(
           reader.api.readerOf(leaf.view) !== null,
       );
 
-    const leave = (key: string, tab: WorkspaceLeaf) => {
-      if (!showsSourceOf(key, tab.getViewState())) return;
+    const leave = (tab: WorkspaceLeaf) => {
       if (tab.history.backHistory.length > 0) void tab.history.back();
       else tab.detach();
     };
 
     const letGo = (entry: OpenEntry) =>
       Effect.gen(function* () {
-        const { tab, state, attachmentKey } = entry;
-        if (tab === null || attachmentKey === null) return;
+        const { tab, state } = entry;
+        if (tab === null) return;
         const lets =
           state.kind === "stopped" ||
           (state.kind === "failed" && !(yield* showsPdf(tab)));
         if (!lets) return;
         entry.tab = null;
-        leave(attachmentKey, tab);
+        leave(tab);
       });
 
     const closeStaleTabs = (entry: OpenEntry) =>
@@ -1377,7 +1376,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       stop: (key, view) => {
         const entry = opens.ofAttachment(key);
         if (entry === undefined || !isRunning(entry.state)) {
-          leave(key, view.leaf);
+          leave(view.leaf);
           return;
         }
         entry.tab = view.leaf;
