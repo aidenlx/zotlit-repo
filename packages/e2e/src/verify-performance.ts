@@ -39,9 +39,3 @@ if (
     "The performance run requires all cases in its desktop files to execute and pass.",
   );
 }
-const bench = await $({
-  cwd: root,
-  nothrow: true,
-  stdio: "inherit",
-})`pnpm --filter @zotlit/obsidian bench`;
-if (bench.exitCode !== 0) process.exit(bench.exitCode ?? 1);

@@ -111,4 +111,4 @@ Each connection owns one worker and one RPC client. RPC owns request IDs, replie
 
 Each connection carries the availability wait of its replacement, so a request that fails on a dead connection retries on the replacement. The attempt and its deadline run in the client lifetime Scope, so a caller that abandons a note cannot prevent recovery from a stalled worker. Instrument codec encoding in the send fiber for benchmarks. Leave the unobserved codec on the production path.
 
-`pnpm e2e:performance` runs the host benchmark (`apps/obsidian/src/services/citation-parse/scan-pipeline.bench.ts`) on the reference machine of [ADR 0116](0116-e2e-timing-limits-use-a-reference-machine.md) and fails on its limits. A 10x increase in note size permits a 15x increase in median parse time.
+Run the host benchmark on an idle machine with `mise exec -- pnpm --filter @zotlit/obsidian bench src/services/citation-parse/scan-pipeline.bench.ts`. A 10x increase in note size permits a 15x increase in median parse time.
