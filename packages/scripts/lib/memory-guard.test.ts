@@ -20,11 +20,13 @@ import {
   guardMessage,
   MEMORY_GUARD_ENDS,
   processTree,
+  pruneEmulatorRecords,
   runToEnd,
   zotlitAvd,
 } from "@zotlit/config/memory-guard";
 import {
   admittedRuns,
+  emulatorRecords,
   isAlive,
   MEMORY_CONFIG_DEFAULTS,
   parseProcessTable,
@@ -285,6 +287,24 @@ it("with guardEndsRuns, ends the newest admitted run after guardCriticalSamples 
   expect(guardEnds(dir, 3)).toEqual([
     expect.objectContaining({ kind: "run", pid: newer.pid }),
   ]);
+});
+
+it("keeps the record of an emulator that started after the process table was read, and removes the record of an ended emulator", () => {
+  const nowMs = 1_000_000_000;
+  recordEmulator(dir, {
+    pid: 4101,
+    holder: 4100,
+    avd: "ZotLitNew",
+    startedMs: nowMs + 40,
+  });
+  recordEmulator(dir, {
+    pid: 4102,
+    holder: 4100,
+    avd: "ZotLitOld",
+    startedMs: nowMs - 600_000,
+  });
+  pruneEmulatorRecords({ dir, table: new Map(), nowMs });
+  expect([...emulatorRecords(dir).keys()]).toEqual([4101]);
 });
 
 it(

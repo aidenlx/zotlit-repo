@@ -203,8 +203,10 @@ export function zotlitAvd(command: string): string | undefined {
   return avd?.startsWith("ZotLit") ? avd : undefined;
 }
 
-export function pruneEmulatorRecords(dir: string, table: ProcessTable) {
+/** A record of a qemu that started after the table was read stays: the table cannot show that qemu yet. */
+export function pruneEmulatorRecords({ dir, table, nowMs }: GuardTick) {
   for (const [pid, record] of emulatorRecords(dir)) {
+    if (record.startedMs > nowMs - RECORD_START_MS) continue;
     const qemu = table.get(pid);
     if (!qemu || !sameStart(qemu.startMs, record.startedMs, RECORD_START_MS))
       removeEmulator(dir, pid);
@@ -327,7 +329,7 @@ function guardStep(dir: string, config: MemoryConfig, state: GuardState) {
         ),
       );
   }
-  pruneEmulatorRecords(dir, tick.table);
+  pruneEmulatorRecords(tick);
   if (config.endStrayEmulators) {
     for (const stray of strayEmulators(
       tick,
