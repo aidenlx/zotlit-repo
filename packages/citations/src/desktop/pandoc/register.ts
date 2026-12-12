@@ -6,7 +6,7 @@ import type {
 } from "#obsidian/pandoc/resolve.ts";
 import { Effect, FileSystem, Layer } from "effect";
 import { isAbsolute, relative } from "node:path";
-import type { CliData, CliFlag, CliFlags, TFile } from "obsidian";
+import type { CliFlag, CliFlags, TFile } from "obsidian";
 import { normalizePath } from "obsidian";
 
 import type { VersionedCliHost } from "@zotlit/obsidian-kit/cli-command.ts";
@@ -14,6 +14,7 @@ import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   catchRejection,
   cliMap,
@@ -166,7 +167,7 @@ export function registerPandocResolve(
       "Resolve the literature note links of one file to citation keys, for the ZotLit Pandoc filter",
     flags: resolveFlags(),
     handler: Effect.fn("PandocCli.resolve")(
-      function* (params: CliData) {
+      function* (params: CliInput) {
         const file = yield* decodeCliParams(params, resolveParams, {
           command: RESOLVE_COMMAND,
         });
@@ -223,7 +224,7 @@ export function registerPandocResolve(
       "Materialize the CSL file of one Zotero-installed style or of one note's style, for the ZotLit Pandoc filter",
     flags: cslFlags(),
     handler: Effect.fn("PandocCli.csl")(
-      function* (params: CliData) {
+      function* (params: CliInput) {
         const selected = yield* decodeCliParams(params, cslParams, {
           command: CSL_COMMAND,
         });

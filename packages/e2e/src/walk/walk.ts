@@ -19,7 +19,7 @@ export interface Acted {
 }
 
 async function evaluate<T>(
-  session: CdpSession,
+  session: Pick<CdpSession, "send">,
   expression: string,
 ): Promise<T> {
   const reply = (await session.send("Runtime.evaluate", {
@@ -261,8 +261,19 @@ export function secret(name: string): Secret {
 }
 
 const MASK_FOCUSED = `document.activeElement?.style?.setProperty("-webkit-text-security", "disc")`;
+const FOCUSED_HIDES_TEXT = `document.activeElement instanceof HTMLInputElement && document.activeElement.type === "password"`;
 
-async function insert(session: CdpSession, text: string | Secret) {
+export async function insert(
+  session: Pick<CdpSession, "send">,
+  text: string | Secret,
+) {
+  if (
+    typeof text === "string" &&
+    (await evaluate<boolean>(session, FOCUSED_HIDES_TEXT))
+  )
+    throw new Error(
+      "This field hides its text, so the step line, the caption and the report would show a secret. Put the value in a WALK_SECRET_<NAME> variable and use --secret WALK_SECRET_<NAME>.",
+    );
   if (typeof text !== "string") await evaluate(session, MASK_FOCUSED);
   await session.send("Input.insertText", {
     text: typeof text === "string" ? text : text.value,
