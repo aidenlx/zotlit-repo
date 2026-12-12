@@ -12,7 +12,7 @@ import { Cause, Schema } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import type { ReactNode } from "react";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
@@ -34,6 +34,7 @@ const notePanePartialBox = cn(
 );
 const notePanePartialProblem = cn(
   templateWorkbenchButton,
+  // oxlint-disable-next-line zotlit-css/native-control-layout -- the missing-partial button is an underlined chip inside the partial box, and its whole look comes from these utilities.
   "zt:shrink-0 zt:rounded-sm zt:px-1.5 zt:py-0.5 zt:underline",
 );
 const notePaneAnnotationToggle = chipIcon;
@@ -86,11 +87,12 @@ export function usePartialBoxes(
     [controller, slice],
   );
   const previewHost = useMemo(() => document.createElement("div"), []);
-  const pane = useRef<EditorView | null>(null);
   const hasHost = host !== undefined;
-  const extensions = useMemo(
+  const editor = useMemo(
     () =>
-      hasHost ? partialBoxes(boxes, previewHost, { pane, controller }) : [],
+      hasHost
+        ? partialBoxes(boxes, previewHost, controller)
+        : { extensions: [], expand: () => {} },
     [hasHost, boxes, previewHost, controller],
   );
   const expanded =
@@ -113,16 +115,12 @@ export function usePartialBoxes(
       }),
     [controller],
   );
-  const line =
-    expanded === null
-      ? null
-      : (pane.current?.state.doc.lineAt(expanded.call.to - range.from).to ??
-        null);
+  const expandedTo = expanded === null ? null : expanded.call.to - range.from;
   useEffect(() => {
-    pane.current?.dispatch({ effects: expandPartial.of(line) });
-  }, [line, extensions]);
+    editor.expand(expandedTo);
+  }, [editor, expandedTo]);
   return {
-    extensions,
+    extensions: editor.extensions,
     boxes: host && (
       <>
         {sites.map((site, index) =>
@@ -303,14 +301,12 @@ const expandPartial = StateEffect.define<number | null>();
 function partialBoxes(
   boxes: Map<number, HTMLElement>,
   previewHost: HTMLElement,
-  {
-    pane,
-    controller,
-  }: {
-    readonly pane: { current: EditorView | null };
-    readonly controller: WorkbenchDocumentController;
-  },
-): Extension {
+  controller: WorkbenchDocumentController,
+): {
+  readonly extensions: Extension;
+  readonly expand: (to: number | null) => void;
+} {
+  let pane: EditorView | null = null;
   function build(
     { doc, selection }: EditorState,
     expanded: number | null,
@@ -322,30 +318,30 @@ function partialBoxes(
       controller.language,
     ).map(({ call }) => call);
     const ranges = boxRanges(calls, boxes, selection);
-    if (
-      expanded !== null &&
-      calls.some((call) => doc.lineAt(call.to).to === expanded)
-    ) {
+    if (expanded !== null && calls.some((call) => call.to === expanded)) {
       ranges.push(
         Decoration.widget({
           widget: new PreviewWidget(previewHost),
           block: true,
           side: 1,
-        }).range(expanded),
+        }).range(doc.lineAt(expanded).to),
       );
     }
     return Decoration.set(ranges, true);
   }
 
-  return [
-    boxField(expandPartial, build),
-    ViewPlugin.define((view) => {
-      pane.current = view;
-      return {
-        destroy: () => {
-          if (pane.current === view) pane.current = null;
-        },
-      };
-    }),
-  ];
+  return {
+    extensions: [
+      boxField(expandPartial, build),
+      ViewPlugin.define((view) => {
+        pane = view;
+        return {
+          destroy: () => {
+            if (pane === view) pane = null;
+          },
+        };
+      }),
+    ],
+    expand: (to) => pane?.dispatch({ effects: expandPartial.of(to) }),
+  };
 }

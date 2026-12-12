@@ -11,11 +11,10 @@ export async function serializationProbe() {
     const counter = new Counter(increment(value));
     let disposed = false;
     {
-      await using resource = {
+      await using _resource = {
         // oxlint-disable-next-line zotlit-services/sync-async-dispose -- the probe checks that an async disposer survives serialization
         [Symbol.asyncDispose]: async () => { disposed = true; },
       };
-      void resource;
     }
     return { value: counter?.read(), disposed };
   };

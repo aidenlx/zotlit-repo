@@ -2,17 +2,16 @@ import type { readQueryViewUntil } from "./note-query-view.ts";
 import type * as Cli from "./obsidian-cli.ts";
 import { obRun } from "./obsidian-cli.ts";
 
-function proofs() {
+function _proofs() {
   // @ts-expect-error Query View reads take typed callbacks.
-  const queryViewReader: Parameters<typeof readQueryViewUntil>[1] =
+  const _queryViewReader: Parameters<typeof readQueryViewUntil>[1] =
     "JSON.stringify(true)";
-  void queryViewReader;
   void obRun("vault", ({ zotlit }) =>
     zotlit.services.bridge.runSync(zotlit.services.profile.getBuiltInSource),
   );
   void obRun("vault", ({ zotlit }) => {
     // @ts-expect-error Removed service members must fail before a desktop run.
-    void zotlit.services.noSuchService;
+    type _Removed = typeof zotlit.services.noSuchService;
   });
   void obRun(
     "vault",
@@ -23,7 +22,7 @@ function proofs() {
   );
   void obRun("vault", ({ reader }) => {
     // @ts-expect-error ZotLit's services are absent from ZotLit Reader's.
-    void reader.services.zoteroPref;
+    type _Absent = typeof reader.services.zoteroPref;
   });
   void obRun("vault", ({ page }) => page.reader.viewType);
   // @ts-expect-error Args follow the callback's declared input.
@@ -33,7 +32,6 @@ function proofs() {
   // @ts-expect-error A function cannot cross the JSON transport.
   void obRun("vault", () => ({ action: () => true }));
 }
-void proofs;
 
 type LegacyEvalExports = Extract<
   keyof typeof Cli,
@@ -45,5 +43,4 @@ type LegacyEvalExports = Extract<
   | "parseEvalReply"
   | "WINDOW_DOCUMENTS"
 >;
-const legacyEvalExports: Record<LegacyEvalExports, never> = {};
-void legacyEvalExports;
+const _legacyEvalExports: Record<LegacyEvalExports, never> = {};

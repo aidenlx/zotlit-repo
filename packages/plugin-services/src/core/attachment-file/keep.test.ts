@@ -402,7 +402,11 @@ describe("fillFile", () => {
             }).pipe(
               Effect.andThen(Deferred.await(gate)),
               Effect.andThen(store.write(target, offset, bytes)),
-              Effect.ensuring(Effect.sync(() => void waiting--)),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  waiting--;
+                }),
+              ),
             ),
         };
 

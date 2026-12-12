@@ -307,8 +307,30 @@ describe("checkStyleSources", () => {
     expect(await checkStyleSources(scratch, entry, "skips-tests")).toEqual([]);
   });
 
+  it("fails each utility that the important modifier makes important", async () => {
+    const entry = await sheet(
+      "important",
+      [
+        '@import "tailwindcss/theme.css" prefix(tw);',
+        '@import "tailwindcss/utilities.css" source(none) prefix(tw);',
+        '@source "./view.tsx";',
+      ].join("\n"),
+    );
+    await writeFile(
+      join(scratch, "important/src/view.tsx"),
+      "<i class=\"tw:p-1 tw:p-2! tw:!p-3 tw:hover:m-1! tw:content-['!']\" />",
+    );
+    const failures = await checkStyleSources(scratch, entry, "important");
+    expect(failures.map((failure) => failure.split('"')[1])).toEqual([
+      "tw:!p-3",
+      "tw:hover:m-1!",
+      "tw:p-2!",
+    ]);
+    expect(failures[0]).toContain("with !important");
+  });
+
   it.each(STYLESHEET_ENTRIES)(
-    "keeps the class names of test files out of $stylesheet",
+    "keeps test class names and important utilities out of $stylesheet",
     async ({ stylesheet, base }) => {
       expect(await checkStyleSources(workspace, stylesheet, base)).toEqual([]);
     },

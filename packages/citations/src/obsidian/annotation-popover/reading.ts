@@ -6,7 +6,6 @@ import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { Effect, Layer } from "effect";
 import type { MarkdownPostProcessorContext, MarkdownView } from "obsidian";
 import { MarkdownRenderChild } from "obsidian";
-import { createRoot } from "react-dom/client";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -38,6 +37,7 @@ import {
   CitekeyEditor,
   citekeyTreatment,
 } from "#obsidian/citekey-editor/service.ts";
+import { unmountInlineContent } from "#obsidian/pandoc/inline-content.tsx";
 import "./style.css";
 
 const LINK_SELECTOR = 'a.external-link[href^="zotero://open/"]';
@@ -126,7 +126,7 @@ export class AnnotationLinkReadingCore implements Disposable {
       );
       if (index === -1) {
         if (rendered.citation && status === "fresh") {
-          createRoot(rendered.anchor).unmount();
+          unmountInlineContent(rendered.anchor);
           rendered.anchor.classList.remove(themeHook.citation, CITATION_CLASS);
           rendered.citation = false;
         }

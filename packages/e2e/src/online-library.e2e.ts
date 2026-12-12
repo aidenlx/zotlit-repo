@@ -1594,7 +1594,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             action?.click();
             const icon = action?.querySelector("svg");
             if (!action || !icon) return null;
-            void getComputedStyle(action).opacity;
+            getComputedStyle(action).getPropertyValue("opacity");
             for (const animation of action.getAnimations()) animation.finish();
             return {
               reducedMotion: matchMedia("(prefers-reduced-motion: reduce)")

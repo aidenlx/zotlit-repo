@@ -114,7 +114,7 @@ export function useRecordGroups(view: QueryView): {
   const { literatureNotes: notes } = view.tableDeps;
   const vaultVersion = useVaultVersion(notes);
   return useMemo(() => {
-    void vaultVersion;
+    const _vaultVersion = vaultVersion;
     const properties = columns ?? [];
     const host = view.vaultHost();
     const groups: {

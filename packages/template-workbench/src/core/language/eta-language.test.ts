@@ -35,7 +35,7 @@ describe("eta grammar", () => {
     "<%= `%>` %>",
     "<% /* %> */ value %>",
     "<% /** %> **/ value %>",
-    '<%= "escaped \\\" %>" %>',
+    '<%= "escaped \\" %>" %>',
     "a <<%= value %>",
   ])("keeps the engine's final delimiter in %s", (source) => {
     const closers: string[] = [];

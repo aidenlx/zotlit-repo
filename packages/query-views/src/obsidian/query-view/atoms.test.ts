@@ -37,10 +37,9 @@ function result(rows: readonly QueryViewRow[]): QueryViewOutcome {
 }
 
 function harness(answers: QueryViewOutcome[]) {
-  const run = vi.fn((request: QueryViewRequest) => {
-    void request;
-    return Effect.succeed(answers.shift() ?? result([]));
-  });
+  const run = vi.fn((_request: QueryViewRequest) =>
+    Effect.succeed(answers.shift() ?? result([])),
+  );
   const layer = Layer.mock(QueryService, { run });
   const read = (
     request: QueryViewRequest,

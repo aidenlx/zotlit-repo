@@ -429,17 +429,22 @@ function useValueSuggest(
 }
 
 export const LINE = cn(
+  // oxlint-disable-next-line zotlit-css/native-control-layout -- a cell editor insets its text as a Bases table cell does, so that the text stays where the cell showed it.
   "zt:px-2 zt:py-[calc((var(--bases-table-row-height)-1lh)/2)]",
 );
 
 export const CHIPS = cn(LINE, "zt:leading-(--bases-table-row-height)");
 
 export const FIELD = cn(
+  // oxlint-disable-next-line zotlit-css/native-control-layout -- a cell editor draws no box of its own: it is transparent and takes the text color of a Bases table cell.
   "zt:relative zt:block zt:w-full zt:min-w-0 zt:bg-transparent zt:text-(--text-normal) zt:outline-none",
   LINE,
 );
 
-export const ONE_LINE = cn("zt:h-(--bases-table-row-height)");
+export const ONE_LINE = cn(
+  // oxlint-disable-next-line zotlit-css/native-control-layout -- a one-line cell editor is as tall as a row of the Bases table.
+  "zt:h-(--bases-table-row-height)",
+);
 
 export interface VaultEditorProps {
   readonly type: VaultPropertyType;
@@ -525,6 +530,7 @@ function FieldEditor({
         rows={1}
         className={cn(
           FIELD,
+          // oxlint-disable-next-line zotlit-css/native-control-layout -- the text editor grows with its text up to 300 px and then scrolls, so that a long value does not cover the table.
           "zt:field-sizing-content zt:max-h-75 zt:resize-none zt:overflow-y-auto zt:whitespace-pre-wrap",
         )}
       />
@@ -536,7 +542,12 @@ function FieldEditor({
         ref={field}
         type={type === "date" ? "date" : "datetime-local"}
         max={type === "date" ? "9999-12-31" : "9999-12-31T23:59:59"}
-        className={cn(FIELD, ONE_LINE, "zt:ps-7 zt:tabular-nums")}
+        className={cn(
+          FIELD,
+          ONE_LINE,
+          // oxlint-disable-next-line zotlit-css/native-control-layout -- the start padding is the room for the date icon that Obsidian puts at the start of a date input.
+          "zt:ps-7 zt:tabular-nums",
+        )}
       />
     );
   return (
@@ -793,6 +804,7 @@ function ListEditor({
                   type="text"
                   aria-labelledby={labelId}
                   value={draft.chip.text}
+                  // oxlint-disable-next-line zotlit-css/native-control-layout -- the chip input sits inside the pill of the chip that it edits, and the pill draws the box.
                   className="zt:[field-sizing:content] zt:w-full zt:min-w-0 zt:bg-transparent zt:p-0 zt:outline-none"
                   onInput={(event) =>
                     onDraft({
@@ -821,6 +833,7 @@ function ListEditor({
         value={draft.text}
         className={cn(
           FIELD,
+          // oxlint-disable-next-line zotlit-css/native-control-layout -- the input follows the chips on one line, inside the box that already has the cell padding.
           "zt:inline-block zt:[field-sizing:content] zt:w-auto zt:max-w-full zt:min-w-16 zt:p-0",
         )}
         onInput={(event) =>

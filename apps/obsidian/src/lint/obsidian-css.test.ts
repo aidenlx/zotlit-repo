@@ -3,9 +3,12 @@ import { describe, it } from "vitest";
 
 import {
   classInCn,
+  nativeControlLayout,
   noAncestorHasVariant,
   noObsidianClass,
   noSettingInReact,
+  styleProperty,
+  uiRoot,
 } from "../../../../packages/config/oxlint-plugin-obsidian-css.ts";
 
 RuleTester.describe = describe;
@@ -191,6 +194,187 @@ tester.run("no-ancestor-has-variant", noAncestorHasVariant, {
     {
       code: 'cva("zt:in-[.zt-card:has(:focus-visible)]:opacity-100")',
       errors: [{ messageId: "ancestorHas" }],
+    },
+  ],
+});
+
+tester.run("style-property", styleProperty, {
+  valid: [
+    '<div style={{ "--zt-annot-color": color }} />',
+    'const shown = open ? ({ "--zt-panel-width": width } as CSSProperties) : undefined; <div style={shown} />',
+    "<div style={{ color }} />",
+    'swatch.style.setProperty("--zt-annot-color", color)',
+    'const COLUMN_WIDTH = "--zt-column-width"; th.style.setProperty(COLUMN_WIDTH, width)',
+    'const { style } = el; style.setProperty(vertical ? "--zt-panel-height" : "--zt-panel-width", size)',
+    "el.style.setProperty(`--zt-${name}`, value)",
+    'el.style.setProperty("font-variant", "small-caps")',
+    "pane.style.setProperty(this.property, width)",
+    'area.setCssProps({ "--zt-text-draft-left": left, top })',
+  ],
+  invalid: [
+    {
+      code: 'el.style.setProperty("--gap", gap)',
+      errors: [{ messageId: "property", data: { name: "--gap" } }],
+    },
+    {
+      code: 'el.setCssProps({ "--gap": gap, left })',
+      errors: [{ messageId: "property", data: { name: "--gap" } }],
+    },
+    {
+      code: 'const GAP = "--gap"; const { style } = el; style.setProperty(GAP, gap)',
+      errors: [{ messageId: "property", data: { name: "--gap" } }],
+    },
+    {
+      code: "el.style.setProperty(`--row-${index}`, height)",
+      errors: [{ messageId: "property", data: { name: "--row-" } }],
+    },
+    {
+      code: '<div style={{ "--annot-color": color }} />',
+      errors: [{ messageId: "property", data: { name: "--annot-color" } }],
+    },
+    {
+      code: 'const vars = { "--icon-size": size }; <i style={vars as CSSProperties} />',
+      errors: [{ messageId: "property", data: { name: "--icon-size" } }],
+    },
+    {
+      code: 'const base = { "--gap": gap }; <i style={{ ...base, "--zt-gap": gap }} />',
+      errors: [{ messageId: "property", data: { name: "--gap" } }],
+    },
+    {
+      code: "<i style={{ [`--row`]: height }} />",
+      errors: [{ messageId: "property", data: { name: "--row" } }],
+    },
+  ],
+});
+
+tester.run("native-control-layout", nativeControlLayout, {
+  valid: [
+    '<button className="zt:flex zt:w-full zt:mt-2 zt:gap-1" />',
+    '<button className="zt:[&_svg]:size-4 zt:*:p-1" />',
+    '<button className="zt:text-sm zt:text-start zt:text-(length:--font-ui-small)" />',
+    '<div className="zt:bg-muted zt:p-2 zt:rounded-sm" />',
+    '<Button className="zt:p-2" />',
+    'el.createEl("div", { cls: "zt:p-2" })',
+    'el.createEl("button", { cls: "zt:flex" })',
+    'text.inputEl.addClass("zt:w-full")',
+  ],
+  invalid: [
+    {
+      code: '<button className="zt:bg-muted zt:flex" />',
+      errors: [
+        {
+          messageId: "appearance",
+          data: { element: "button", name: "zt:bg-muted" },
+        },
+      ],
+    },
+    {
+      code: '<input className={cn("zt:w-full", open && "zt:rounded-sm")} />',
+      errors: [
+        {
+          messageId: "appearance",
+          data: { element: "input", name: "zt:rounded-sm" },
+        },
+      ],
+    },
+    {
+      code: 'const look = cn("zt:hover:bg-(--background-modifier-hover)"); <select className={look} />',
+      errors: [
+        {
+          messageId: "appearance",
+          data: {
+            element: "select",
+            name: "zt:hover:bg-(--background-modifier-hover)",
+          },
+        },
+      ],
+    },
+    {
+      code: "<textarea className={`zt:border-0 ${extra}`} />",
+      errors: [
+        {
+          messageId: "appearance",
+          data: { element: "textarea", name: "zt:border-0" },
+        },
+      ],
+    },
+    {
+      code: '<button className="zt:px-2 zt:h-8 zt:text-(--text-accent)" />',
+      errors: [
+        {
+          messageId: "appearance",
+          data: { element: "button", name: "zt:px-2" },
+        },
+        {
+          messageId: "appearance",
+          data: { element: "button", name: "zt:h-8" },
+        },
+        {
+          messageId: "appearance",
+          data: { element: "button", name: "zt:text-(--text-accent)" },
+        },
+      ],
+    },
+    {
+      code: 'el.createEl("button", { cls: cn("zt:p-2") })',
+      errors: [
+        {
+          messageId: "appearance",
+          data: { element: "button", name: "zt:p-2" },
+        },
+      ],
+    },
+    {
+      code: 'text.inputEl.addClasses(["zt:w-full", "zt:bg-transparent"])',
+      errors: [
+        {
+          messageId: "appearance",
+          data: { element: "inputEl", name: "zt:bg-transparent" },
+        },
+      ],
+    },
+    {
+      code: 'button.buttonEl.classList.add("zt:rounded-full")',
+      errors: [
+        {
+          messageId: "appearance",
+          data: { element: "buttonEl", name: "zt:rounded-full" },
+        },
+      ],
+    },
+  ],
+});
+
+tester.run("ui-root", uiRoot, {
+  valid: [
+    'import { ItemView } from "obsidian"; class View extends ItemView { onOpen() { this.contentEl.addClass("zt-root"); } }',
+    'import { Modal } from "obsidian"; class Dialog extends Modal { onOpen() { frameDialog(this); } }',
+    'import { TextFileView } from "obsidian"; class View extends TextFileView { onload() { this.contentEl.addClass("zt-root", "zt-query-file"); } }',
+    'import { HoverPopover } from "@zotlit/obsidian-kit/hover-popover.ts"; class Popup extends HoverPopover { constructor() { super(); this.hoverEl.addClasses(["zt-root zt-popup"]); } }',
+    'import { SuggestModal } from "obsidian"; class Picker extends SuggestModal {}',
+    "class View extends Base {}",
+    'import { Modal } from "obsidian"; function open(app) { const modal = new Modal(app); modal.contentEl.addClass("zt-root"); }',
+  ],
+  invalid: [
+    {
+      code: 'import { ItemView } from "obsidian"; class View extends ItemView { onOpen() { createRoot(this.contentEl); } }',
+      errors: [{ messageId: "root", data: { name: "ItemView" } }],
+    },
+    {
+      code: 'import { ItemView as Base } from "obsidian"; export default class extends Base { /* zt-root */ }',
+      errors: [{ messageId: "root", data: { name: "ItemView" } }],
+    },
+    {
+      code: 'import { FileView } from "obsidian"; const View = class extends FileView { onOpen() { this.contentEl.addClass("zt-rooted"); } };',
+      errors: [{ messageId: "root", data: { name: "FileView" } }],
+    },
+    {
+      code: 'import { SingletonHoverPopover } from "@zotlit/obsidian-kit/singleton-hover-popover.ts"; class Popup extends SingletonHoverPopover {}',
+      errors: [{ messageId: "root", data: { name: "SingletonHoverPopover" } }],
+    },
+    {
+      code: 'import { Modal } from "obsidian"; function open(app) { const modal = new Modal(app); modal.open(); }',
+      errors: [{ messageId: "root", data: { name: "Modal" } }],
     },
   ],
 });

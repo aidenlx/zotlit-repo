@@ -312,6 +312,7 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/nested-effect-gen-yield": "error",
   "effecttsgo/new-promise": "error",
   "effecttsgo/new-schema-class": "error",
+  "effecttsgo/no-static-layer-on-service": "error",
   "effecttsgo/node-builtin-import": [
     "off",
     "zotlit-runtime/no-node-builtin rejects Node imports outside the Node runtime zones",
@@ -330,6 +331,10 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/prefer-effect-array": [
     "off",
     "native methods suffice; 18,500 rewrites, about 5,200 change a type or value, no bug class gained; bench in .scratch/effect-collections/RESULT.md",
+  ],
+  "effecttsgo/prefer-effect-number": [
+    "off",
+    "native number operations suffice; 408 hits, and the rewrite gains no bug class",
   ],
   "effecttsgo/prefer-effect-record": [
     "off",
@@ -378,6 +383,7 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/schema-union-of-literals": ["off", effectV3Reason],
   "effecttsgo/scope-in-layer-effect": ["off", effectV3Reason],
   "effecttsgo/service-not-as-class": "error",
+  "effecttsgo/sql-tagged-row-type-to-sql-schema": "error",
   "effecttsgo/strict-boolean-expressions": [
     "off",
     "with default options it reports 8,800 hits, mostly string and nullable-object conditions that read clearly; probe in .scratch/effect-rule-probe/RESULT.md",
@@ -511,6 +517,7 @@ const baseConfig = defineConfig({
     "zotlit-errors/no-throw-in-effect": "error",
     "zotlit-errors/no-exists-check-before-file-op": "error",
     "zotlit-keyboard/no-key-event-property": "error",
+    "zotlit-keyboard/ime-guard": "error",
     "zotlit-messages/no-computed-message": "error",
     "zotlit-messages/no-message-in-cli": "error",
     "zotlit-types/no-chained-type-assertions": "error",
@@ -545,6 +552,7 @@ const baseConfig = defineConfig({
     "zotlit-runtime/no-node-builtin": ["error", { message: nodeImportFix }],
     "zotlit-runtime/no-app-kind-branch": "error",
     "zotlit-runtime/no-file-url-pathname": "error",
+    "zotlit-runtime/no-fresh-root-unmount": "error",
     "zotlit-runtime/no-obsidian-global-at-load": "error",
     "zotlit-runtime/no-obsidian-sleep": "error",
     "zotlit-runtime/no-dynamic-module": [

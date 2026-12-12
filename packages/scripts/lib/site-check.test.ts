@@ -1,4 +1,9 @@
-import { mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,9 +13,11 @@ import ir from "./__fixtures__/site-manifest/ir.json" with { type: "json" };
 import vocabulary from "./__fixtures__/site-manifest/query.schema.json" with { type: "json" };
 import type { ProductNames, SiteCheckInput } from "./site-check.ts";
 import {
+  THEME_REGISTRY,
   checkSite,
   queryFunctionNames,
   readProductNames,
+  siteInterfaceFiles,
   templateFieldNames,
 } from "./site-check.ts";
 import type { ManifestSource, SiteManifest } from "./site-manifest.ts";
@@ -206,5 +213,24 @@ describe("checkSite", () => {
     ["lower", "2.3.0-beta.3", "2.3.0-beta.2"],
   ])("passes a plugin version that is %s", (_, base, head) => {
     expect(check({ pluginVersion: { base, head } })).toEqual([]);
+  });
+});
+
+describe("siteInterfaceFiles", () => {
+  it("counts a change of the theme registry, whose names the theme-hooks reference of the site lists", () => {
+    const files = siteInterfaceFiles([
+      { filename: THEME_REGISTRY },
+      { filename: "packages/plugin-kernel/src/brand.ts" },
+    ]);
+    expect(files).toEqual([THEME_REGISTRY]);
+    expect(check({ interfaceFiles: files })).toEqual([
+      expect.stringContaining(THEME_REGISTRY),
+    ]);
+  });
+
+  it("names the registry at its path in the repository", () => {
+    expect(
+      existsSync(join(import.meta.dirname, "../../..", THEME_REGISTRY)),
+    ).toBe(true);
   });
 });

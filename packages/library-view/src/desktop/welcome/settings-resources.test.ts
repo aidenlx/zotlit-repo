@@ -83,17 +83,21 @@ function libraryWorkspace() {
     },
   );
   const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", { view });
-  const workspace = stubService<SettingTabContext["app"]["workspace"]>(
-    "Workspace",
-    {
+  // tsrs 7.1.0-rc.3 reports a setActiveLeaf key in a Workspace object literal as deprecated, a false positive, so Object.assign adds it.
+  const workspace = Object.assign(
+    stubService<SettingTabContext["app"]["workspace"]>("Workspace", {
       getLeavesOfType: (type) => {
         queried.push(type);
         return [leaf];
       },
-      setActiveLeaf: (target: WorkspaceLeaf) => void focused.push(target),
       revealLeaf: (target) => {
         revealed.push(target);
         return Promise.resolve();
+      },
+    }),
+    {
+      setActiveLeaf: (target: WorkspaceLeaf) => {
+        focused.push(target);
       },
     },
   );
