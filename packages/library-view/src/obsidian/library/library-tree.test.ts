@@ -126,5 +126,15 @@ it.effect(
         { kind: "library", library: { type: "personal" } },
       ]);
       expect(know(nodeKey(SAVED))).toBe(false);
+      expect(
+        know(
+          nodeKey({
+            kind: "collection",
+            library: { type: "group", groupID: 7 },
+            path: ["Shared"],
+          }),
+        ),
+        "a Library the tree did not read keeps its Collections",
+      ).toBe(true);
     }),
 );
