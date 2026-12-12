@@ -1,4 +1,4 @@
-import type { FluentMessageArgs } from "#lib/l10n.ts";
+import type { FluentMessage, FluentMessageArgs } from "#lib/l10n.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
 import { getLogger } from "@logtape/logtape";
 import type { Redacted } from "effect";
@@ -24,6 +24,8 @@ import {
   useCloudFileSync,
 } from "./file-sync.ts";
 import { copyPassword, fillPasswordField } from "./password-field.ts";
+import type { StorageAnswer, StorageUsage } from "./storage-usage.ts";
+import { readStorageUsage, usageView } from "./storage-usage.ts";
 import { zoteroFileSyncPort as port } from "./zotero-port.ts";
 
 import { l10nArgs, requireMessage } from "#lib/l10n.ts";
@@ -44,6 +46,13 @@ function setText<I extends FluentMessageId>(
 ): void {
   element.setAttribute("data-l10n-id", id);
   if (args) element.setAttribute("data-l10n-args", l10nArgs(id, args));
+  else element.removeAttribute("data-l10n-args");
+}
+
+function setMessage(element: Element, message: FluentMessage): void {
+  element.setAttribute("data-l10n-id", message.id);
+  if ("args" in message)
+    element.setAttribute("data-l10n-args", JSON.stringify(message.args));
   else element.removeAttribute("data-l10n-args");
 }
 
@@ -70,6 +79,11 @@ function paneElements(doc: Document) {
     inUse: get("zotlit-cloud-in-use"),
     url: input("zotlit-cloud-url"),
     urlNote: get("zotlit-cloud-url-note"),
+    usage: get("zotlit-cloud-usage"),
+    usageNote: get("zotlit-cloud-usage-note"),
+    usageRoom: get("zotlit-cloud-usage-room"),
+    makeSpace: get("zotlit-cloud-make-space"),
+    files: get("zotlit-cloud-files"),
     username: input("zotlit-cloud-username"),
     password: input("zotlit-cloud-password"),
     showPassword: get("zotlit-cloud-show-password"),
@@ -124,15 +138,48 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   let flow: Flow = { _tag: "Idle" };
   let made: Redacted.Redacted<string> | undefined;
   let running: AbortController | undefined;
+  let usage: StorageUsage = { _tag: "Reading" };
+  let reading: AbortController | undefined;
 
   function showPassword(password: Redacted.Redacted<string> | undefined) {
     fillPasswordField(ui.password, password);
     ui.showPassword.hidden = password !== undefined;
   }
 
+  function renderUsage(): void {
+    const { line, note } = usageView(usage);
+    setMessage(ui.usage, line);
+    ui.usageNote.hidden = note === undefined;
+    if (!note) return;
+    setMessage(ui.usageRoom, note.text);
+    ui.makeSpace.hidden = !note.makeSpace;
+    ui.usageNote.style.fontWeight = note.strong ? "600" : "";
+  }
+
+  async function readUsage(): Promise<void> {
+    if (flow._tag !== "InUse") return;
+    reading?.abort();
+    const aborter = new window.AbortController();
+    reading = aborter;
+    const answer = await readStorageUsage(port, {
+      fetch: (url, init) => window.fetch(url, init),
+      signal: aborter.signal,
+    }).catch((error: unknown): StorageAnswer => {
+      if (!aborter.signal.aborted) {
+        logger.warning("could not read the storage use", { error });
+      }
+      return { _tag: "Failed" };
+    });
+    if (aborter.signal.aborted) return;
+    reading = undefined;
+    usage = answer;
+    renderUsage();
+  }
+
   function renderInUse(justMade: boolean): void {
     const record = decodeRecord(port.readRecord());
     if (!record) return;
+    renderUsage();
     const address = lineAddress(record.line);
     ui.url.value = addressText(address);
     setText(ui.urlNote, "zotlit-prefs-cloud-url-note", {
@@ -143,6 +190,8 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   }
 
   function clearInUse(): void {
+    reading?.abort();
+    usage = { _tag: "Reading" };
     ui.url.value = "";
     ui.username.value = "";
     showPassword(undefined);
@@ -174,9 +223,11 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
 
   function refresh(): void {
     const next = refreshedFlow(flow, readFileSyncState(port));
-    if (next === flow) return;
-    flow = next;
-    render();
+    if (next !== flow) {
+      flow = next;
+      render();
+    }
+    void readUsage();
   }
 
   async function confirmReplacing(server: string): Promise<boolean> {
@@ -233,6 +284,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     dispatch({ _tag: "Written" });
     await port.verify(window);
     dispatch({ _tag: "Verified" });
+    void readUsage();
   }
 
   async function stop(): Promise<void> {
@@ -288,6 +340,10 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     ],
     [ui.stop, act("stop", stop)],
     [
+      ui.files,
+      act("files", () => launchExternalUrl(lineOrigins(options.line).filesUrl)),
+    ],
+    [
       ui.showPassword,
       act("show-password", async () => showPassword(await passwordNow())),
     ],
@@ -310,8 +366,19 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   stack.defer(() => root.removeEventListener("showing", onShowing));
   root.addEventListener("unload", onUnload);
   stack.defer(() => root.removeEventListener("unload", onUnload));
+  const syncEnded = Zotero.Notifier.registerObserver(
+    {
+      notify(event: string) {
+        if (event === "finish") void readUsage();
+      },
+    },
+    ["sync"],
+    "zotlit-cloud-usage",
+  );
+  stack.defer(() => Zotero.Notifier.unregisterObserver(syncEnded));
   stack.defer(() => {
     running?.abort();
+    reading?.abort();
     made = undefined;
   });
 
