@@ -19,6 +19,7 @@ import {
   versionGaps,
 } from "#release/forward-port";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
+import { SITE_HEADING } from "#site-check";
 import { siteCheckout } from "#site-checkout";
 
 const argv = await yargs(hideBin(process.argv))
@@ -64,7 +65,7 @@ const argv = await yargs(hideBin(process.argv))
   .option("next", { type: "string", default: "next" })
   .option("stable", { type: "string", default: "stable" })
   .epilogue(
-    `Opens a promotion pull request from next to stable in zotlit-repo and in zotlit-site (ZotLit Home ADR 0011). It checks both repositories before it pushes to either. Each promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next.
+    `Opens a promotion pull request from next to stable in zotlit-repo and in zotlit-site (ZotLit Home ADR 0011). It checks both repositories before it pushes to either. Each promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next. When the promotion of zotlit-site changes no file in content/, the description of the zotlit-repo promotion gets a section "## ${SITE_HEADING}" that tells it, so that the site check of the promotion passes.
 
 Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version and minAppVersion of the generated manifest.json. An entry of a versions.json file is a change like any other. A released version entry of a versions.json file that only stable has, or whose value differs from next, also stops it: bring it to next in a pull request, or, when next removed or changed it on purpose, make stable match in a pull request to stable. A missing commit stops the promotion: forward-port it first, or start the check after it with --since (--site-since for zotlit-site) when next replaces it on purpose.`,
   )
@@ -87,6 +88,7 @@ interface Target {
 
 interface Promotion {
   readonly target: Target;
+  readonly stable: string;
   readonly commit: string;
   readonly short: string;
   readonly title: string;
@@ -195,7 +197,46 @@ async function prepare(
   console.log(
     `\nPromotion commit ${commit} of ${repo}: tree of ${argv.next} ${short}, parents ${short} and ${stable.slice(0, 12)}.`,
   );
-  return { target, commit, short, title, branch: `promote/${short}`, body };
+  return {
+    target,
+    stable,
+    commit,
+    short,
+    title,
+    branch: `promote/${short}`,
+    body,
+  };
+}
+
+// The files that contentDigest of zotlit-site src/lib/site-manifest.ts hashes: each blob in content/, by its path and object id. The mode has no effect.
+async function contentBlobs(cwd: string, rev: string): Promise<string> {
+  const { stdout } = await $({
+    cwd,
+    quiet: true,
+  })`git ls-tree -r -z ${rev} -- content`;
+  return stdout
+    .split("\0")
+    .flatMap((entry) => {
+      const [meta = "", path = ""] = entry.split("\t");
+      const [, type, oid] = meta.split(" ");
+      return type === "blob" ? [`${oid} ${path}`] : [];
+    })
+    .join("\n");
+}
+
+async function siteSection(site: Promotion): Promise<string | undefined> {
+  const { cwd } = site.target;
+  if (
+    (await contentBlobs(cwd, site.stable)) !==
+    (await contentBlobs(cwd, site.commit))
+  )
+    return undefined;
+  return [
+    `## ${SITE_HEADING}`,
+    "",
+    `The site promotion \`${site.branch}\` of ${site.target.repo} changes no file in \`content/\`: site \`${argv.next}\` at ${site.short} and site \`${argv.stable}\` at ${site.stable.slice(0, 12)} have the same content. The site check of each pull request into \`${argv.next}\` compared its change with the site of \`${argv.next}\`, so this promotion needs no change of the site content.`,
+    "",
+  ].join("\n");
 }
 
 async function open({
@@ -276,9 +317,17 @@ if (prepared.includes("blocked")) {
   console.error("Then promote again. Nothing was pushed.");
   process.exit(1);
 }
-const promotions = prepared.filter(
-  (promotion): promotion is Promotion => typeof promotion === "object",
-);
+const [product, site] = prepared;
+const section =
+  typeof product === "object" && typeof site === "object"
+    ? await siteSection(site)
+    : undefined;
+const promotions = [
+  typeof product === "object" && section !== undefined
+    ? { ...product, body: `${product.body}\n${section}` }
+    : product,
+  site,
+].filter((promotion): promotion is Promotion => typeof promotion === "object");
 if (argv.dryRun) {
   for (const { target, branch, title, body } of promotions)
     console.log(

@@ -1,4 +1,5 @@
 import type { GitRepos } from "#git-repos";
+import type { SiteManifest } from "#site-manifest";
 import { execFile } from "node:child_process";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,9 +9,48 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { regex } from "@zotlit/config/regex";
 
 import { git, makeGitRepos } from "#git-repos";
+import { SITE_HEADING, checkSite } from "#site-check";
+import { chooseManifestSource } from "#site-manifest";
+import { bodySection } from "#try-section";
 
 const run = promisify(execFile);
 const SCRIPT = join(import.meta.dirname, "../../scripts/promote.ts");
+const commit = { branch: "next", commit: "0".repeat(40) };
+const manifest: SiteManifest = {
+  schema: 1,
+  site: commit,
+  product: commit,
+  messages: [],
+  templateFields: [],
+  queryFunctions: [],
+  skills: [],
+  changelog: [],
+  contentDigest: "0".repeat(64),
+};
+
+const productBody = (out: string) =>
+  out.split("to stable in example/none.\n\n")[1]?.split("\nDry run:")[0] ?? "";
+
+// The site check of a promotion that changes an interface file, when beta.zotlit.com and zotlit.com have the same content digest.
+async function checkPromotion(body: string): Promise<string[]> {
+  const { source, pairBranch } = await chooseManifestSource(
+    { base: "stable", branch: "promote/0123456789ab", fork: false },
+    (url) => Promise.resolve({ url, manifest }),
+  );
+  return checkSite({
+    pairBranch,
+    source,
+    head: {
+      messages: new Set(),
+      templateFields: new Set(),
+      queryFunctions: new Set(),
+      skills: new Set(),
+    },
+    interfaceFiles: ["messages/en.json"],
+    body,
+    pluginVersion: { base: "2.3.0", head: "2.3.0" },
+  });
+}
 
 async function promote(
   cwd: string,
@@ -206,6 +246,59 @@ describe("pnpm promote", () => {
     expect(await git(site, "log", "-1", "--format=%P", promotion)).toBe(
       `${siteNext} ${await git(site, "rev-parse", "origin/stable")}`,
     );
+  });
+
+  it(`writes a section ${SITE_HEADING} that the site check accepts when the site promotion changes no file in content/`, async () => {
+    await mkdir(join(site, "content"));
+    await siteRepos.commit(site, "content/page.mdx", {
+      text: "page\n",
+      message: "docs: a page",
+    });
+    await git(site, "push", "-q", "origin", "next", "next:stable");
+    await siteRepos.commit(site, "app.ts", {
+      text: "code\n",
+      message: "fix: change only code",
+    });
+    await git(site, "push", "-q", "origin", "next");
+
+    const { code, out } = await promote(work, site, "--dry-run");
+
+    const body = productBody(out);
+    expect(code).toBe(0);
+    expect(out).toContain("to stable in example/site");
+    expect(bodySection(body, SITE_HEADING)).toContain(
+      "changes no file in `content/`",
+    );
+    expect(await checkPromotion(body)).toEqual([]);
+    expect(
+      await checkPromotion(body.replace(`## ${SITE_HEADING}`, "")),
+    ).toEqual([expect.stringContaining("no paired site branch")]);
+  });
+
+  it(`writes no section ${SITE_HEADING} when the site has no promotion, or when its promotion changes a file in content/`, async () => {
+    await mkdir(join(site, "content"));
+    await siteRepos.commit(site, "content/page.mdx", {
+      text: "page\n",
+      message: "docs: a page",
+    });
+    await git(site, "push", "-q", "origin", "next", "next:stable");
+
+    const none = await promote(work, site, "--dry-run");
+
+    await siteRepos.commit(site, "content/page.mdx", {
+      text: "page, changed\n",
+      message: "docs: change the page",
+    });
+    await git(site, "push", "-q", "origin", "next");
+
+    const changed = await promote(work, site, "--dry-run");
+
+    expect(none.code).toBe(0);
+    expect(none.out).not.toContain("to stable in example/site");
+    expect(productBody(none.out)).not.toContain(`## ${SITE_HEADING}`);
+    expect(changed.code).toBe(0);
+    expect(changed.out).toContain("to stable in example/site");
+    expect(productBody(changed.out)).not.toContain(`## ${SITE_HEADING}`);
   });
 
   it("pushes to neither repository when the site stable has a commit that next lacks", async () => {

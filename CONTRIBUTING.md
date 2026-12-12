@@ -138,7 +138,9 @@ binary with the same interface keeps it.
 `zotlit-site` checkout as `pnpm release` does, or takes `--site-cwd`. When a
 check fails in one repo, it pushes to neither. To start the check of a repo
 after a commit, give `--since <commit>` for this repo and
-`--site-since <commit>` for `zotlit-site`.
+`--site-since <commit>` for `zotlit-site`. When the promotion of
+`zotlit-site` changes no file in `content/`, the description of the promotion
+of this repo gets a section `## 网站` that tells it, so the site check passes.
 
 ### Forward-port stable to next
 
