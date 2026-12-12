@@ -317,6 +317,7 @@ declare module "obsidian" {
       result?: Pick<SettingsSearchResult, "entry">,
     ): void;
     scrollToDefinition(tab: SettingTab, definition: SettingDefinition): void;
+    getCurrentPageEl(): HTMLElement | undefined;
   }
 
   interface SettingsSearchIndex {
@@ -362,6 +363,9 @@ declare module "obsidian" {
   interface SettingTab {
     id: string;
     name: string;
+    getElementForDefinition(
+      definition: SettingDefinition,
+    ): HTMLElement | undefined;
   }
 
   interface ClickableToken {

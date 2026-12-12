@@ -224,6 +224,49 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           JSON.stringify(shown.rows) === JSON.stringify(expected),
         what,
       });
+    const keyRowShownBy = async (action: string) => {
+      await obRun(
+        vaultId,
+        ({ app, page }, { action }) => {
+          app.setting.close();
+          app.vault.setConfig("settingsPopoutWindow", true);
+          page.press(
+            app.workspace
+              .getLeavesOfType("zotlit-library")[0]
+              ?.view.containerEl.querySelector<HTMLElement>(action),
+            action,
+          );
+        },
+        { action },
+      );
+      await obRunUntil(
+        vaultId,
+        ({ app }, { row }) => {
+          const win = app.setting.getPopoutWindow();
+          const el = [
+            ...(win?.document.querySelectorAll<HTMLElement>(".setting-item") ??
+              []),
+          ].find(
+            (item) =>
+              item.querySelector(".setting-item-name")?.textContent === row,
+          );
+          if (!win || !el) return null;
+          const { top, bottom } = el.getBoundingClientRect();
+          return {
+            inView: top >= 0 && bottom <= win.innerHeight,
+            focused: el.contains(win.document.activeElement),
+          };
+        },
+        { row: keyRow },
+        {
+          ready: (shown) => shown?.inView === true && shown.focused,
+          what: `${action} to show the key row, with the focus, in the settings window`,
+        },
+      );
+      await obRun(vaultId, ({ app }) => {
+        app.setting.close();
+      });
+    };
     const statusShows = (pattern: RegExp, what: string) =>
       onlineStatusShows(vaultId, { name: names.status, pattern, what });
     const syncNow = async () => {
@@ -575,24 +618,13 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       expect(asked?.text).toContain(m.library_view_online_no_key());
       expect(asked?.text).toContain(m.library_view_online_no_key_body());
       expect(asked?.buttons).toEqual([m.library_view_sync_add_key()]);
-      await obRun(
-        vaultId,
-        ({ app, page }, { label }) => {
-          page.press(
-            app.workspace
-              .getLeavesOfType("zotlit-library")[0]
-              ?.view.containerEl.querySelector<HTMLElement>(
-                '[data-library-not-found="list"] button',
-              ),
-            label,
-          );
-        },
-        { label: m.library_view_sync_add_key() },
-      );
-      await rowsShow(
-        onlineRows,
-        "Add Zotero API key to open the Zotero settings with the key",
-      );
+      for (const action of [
+        '[data-library-not-found="list"] button',
+        "[data-library-sync]",
+      ])
+        await keyRowShownBy(action);
+      await openZoteroPage();
+      await rowsShow(onlineRows, "the Zotero settings with the key row");
 
       const releaseCollections = api.main.hold(
         (request) => request.query.collectionKey !== undefined,
