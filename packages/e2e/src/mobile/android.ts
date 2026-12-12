@@ -5,41 +5,20 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { regex } from "@zotlit/config/regex";
+import {
+  adb,
+  androidEnv,
+  androidHome,
+  OBSIDIAN_PACKAGE,
+  SERIAL,
+} from "@zotlit/scripts/android-emulator";
+
+export { adb } from "@zotlit/scripts/android-emulator";
 
 const execFileAsync = promisify(execFile);
 
-export const EMULATOR_PORT = 5570;
-export const SERIAL = `emulator-${EMULATOR_PORT}`;
-export const OBSIDIAN_PACKAGE = "md.obsidian";
 export const ACCOUNT_ORIGIN = "http://localhost:8898";
 export const API_ORIGIN = "http://127.0.0.1:8897";
-
-export const androidHome =
-  process.env.ANDROID_HOME ?? "/opt/homebrew/share/android-commandlinetools";
-
-export const androidEnv = {
-  ...Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => name !== "ZOTLIT_E2E_CLOUD_PASSWORD",
-    ),
-  ),
-  ANDROID_HOME: androidHome,
-  JAVA_HOME:
-    process.env.JAVA_HOME ??
-    "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
-};
-
-export async function adb(
-  args: readonly string[],
-  timeoutMs = 20_000,
-): Promise<string> {
-  const { stdout } = await execFileAsync(
-    `${androidHome}/platform-tools/adb`,
-    ["-s", SERIAL, ...args],
-    { timeout: timeoutMs, env: androidEnv, maxBuffer: 1 << 24 },
-  );
-  return stdout;
-}
 
 export async function savedLogcat(): Promise<string> {
   return (await adb(["logcat", "-d", "-v", "time"])).replaceAll(
@@ -120,28 +99,65 @@ export async function waitForDevice<T>(
   throw new Error(`${what}: ${JSON.stringify(last)}`);
 }
 
-const forwards = new Map<string, number>();
+export interface Target {
+  type: string;
+  url: string;
+  webSocketDebuggerUrl: string;
+}
 
-async function forwardPort(socket: string): Promise<number> {
-  const known = forwards.get(socket);
-  if (known !== undefined) return known;
-  const port = Number(
-    (await adb(["forward", "tcp:0", `localabstract:${socket}`])).trim(),
-  );
-  forwards.set(socket, port);
-  return port;
+/** An adb reconnect of the emulator removes each adb forward and each adb reverse. */
+export function adbLink(
+  run: (args: readonly string[], timeoutMs?: number) => Promise<string> = adb,
+  get: (url: string, init: RequestInit) => Promise<Response> = fetch,
+) {
+  const forwards = new Map<string, number>();
+  const reverses = new Set<string>();
+  const reverse = async (port: string) => {
+    await run(["reverse", `tcp:${port}`, `tcp:${port}`]);
+    reverses.add(port);
+  };
+  const list = async (socket: string) => {
+    let port = forwards.get(socket);
+    if (port === undefined) {
+      port = Number(
+        (await run(["forward", "tcp:0", `localabstract:${socket}`])).trim(),
+      );
+      forwards.set(socket, port);
+    }
+    const response = await get(`http://127.0.0.1:${port}/json/list`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    return (await response.json()) as Target[];
+  };
+  const targets = async (socket: string): Promise<Target[]> => {
+    const kept = forwards.has(socket);
+    try {
+      return await list(socket);
+    } catch (error) {
+      if (!kept || !(error instanceof TypeError)) throw error;
+      forwards.delete(socket);
+      await waitForDevice(() => run(["get-state"], 5_000), {
+        ready: (state) => state.trim() === "device",
+        what: "the emulator to be in adb again",
+        timeoutMs: 30_000,
+      });
+      for (const port of reverses) await reverse(port);
+      return list(socket);
+    }
+  };
+  return { reverse, targets };
+}
+
+const link = adbLink();
+
+export async function reverse(port: number | string): Promise<void> {
+  await link.reverse(String(port));
 }
 
 async function webViewSocket(): Promise<string> {
   const pid = (await adb(["shell", "pidof", OBSIDIAN_PACKAGE])).trim();
   if (pid === "") throw new Error("Obsidian is not running on the emulator");
   return `webview_devtools_remote_${pid}`;
-}
-
-interface Target {
-  type: string;
-  url: string;
-  webSocketDebuggerUrl: string;
 }
 
 async function evaluateIn(
@@ -152,12 +168,7 @@ async function evaluateIn(
     timeoutMs = 30_000,
   }: { expression: string; timeoutMs?: number },
 ): Promise<unknown> {
-  const port = await forwardPort(socket);
-  const targets = (await (
-    await fetch(`http://127.0.0.1:${port}/json/list`, {
-      signal: AbortSignal.timeout(10_000),
-    })
-  ).json()) as Target[];
+  const targets = await link.targets(socket);
   const target = targets.find(
     (candidate) =>
       candidate.type === "page" && candidate.url.startsWith(urlPrefix),

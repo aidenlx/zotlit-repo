@@ -13,7 +13,7 @@
 
 ## Styles
 
-The reader core runs outside Obsidian too, so its chrome uses the `zpr:` prefix, not the plugin's `zt:`: `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight. Its icon buttons are bare `<button data-zpr-control>` elements that `src/core/styles/obsidian-reset.css` returns to the layered utilities with `all: revert-layer`.
+The reader core runs outside Obsidian too, so its chrome uses `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight. Its icon buttons are bare `<button data-zpr-control>` elements that `src/core/styles/obsidian-reset.css` returns to the layered utilities with `all: revert-layer`.
 
 ## Browser tests
 

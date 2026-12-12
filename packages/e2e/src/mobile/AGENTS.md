@@ -10,6 +10,8 @@
 4. The cloud limits code sign-ins. Give the servers a local Redis of their own, and empty your local Redis between repeated runs.
 5. The Open journey and the Library View journey need no server of their own. Run one alone with `pnpm --filter @zotlit/e2e mobile src/mobile/<journey>.mobile.ts` after the build step of `pnpm e2e:mobile`.
 
+A run boots the emulator from the Ready Snapshot, which holds Obsidian and the Chrome set-up. The first run after a new APK, emulator, system image or `READY_RECIPE` (in `packages/scripts/lib/android-emulator.ts`) makes the snapshot, which takes 45 to 166 s on this Mac (more under a high load); each other run boots from it in about 3 s.
+
 ## What blocks a device run
 
 - **Custom Tab.** Read the top activity and the activity starts with adb (`dumpsys`, `logcat`). Read and click the pages of the Custom Tab through Chrome's DevTools socket `chrome_devtools_remote`, because UIAutomator reads Chrome's view tree, which changes with each Chrome update.

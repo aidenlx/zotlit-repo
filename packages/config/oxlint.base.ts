@@ -517,6 +517,7 @@ const baseConfig = defineConfig({
     "zotlit-errors/no-throw-in-effect": "error",
     "zotlit-errors/no-exists-check-before-file-op": "error",
     "zotlit-keyboard/no-key-event-property": "error",
+    "zotlit-keyboard/ime-guard": "error",
     "zotlit-messages/no-computed-message": "error",
     "zotlit-messages/no-message-in-cli": "error",
     "zotlit-types/no-chained-type-assertions": "error",
@@ -551,6 +552,7 @@ const baseConfig = defineConfig({
     "zotlit-runtime/no-node-builtin": ["error", { message: nodeImportFix }],
     "zotlit-runtime/no-app-kind-branch": "error",
     "zotlit-runtime/no-file-url-pathname": "error",
+    "zotlit-runtime/no-fresh-root-unmount": "error",
     "zotlit-runtime/no-obsidian-global-at-load": "error",
     "zotlit-runtime/no-obsidian-sleep": "error",
     "zotlit-runtime/no-dynamic-module": [

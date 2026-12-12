@@ -104,6 +104,7 @@ export default defineConfig({
       rules: {
         "zotlit-css/no-ancestor-has-variant": "error",
         "zotlit-obsidian/no-html-popover": "error",
+        "zotlit-reader/zpr-prefix": "error",
       },
     },
     {

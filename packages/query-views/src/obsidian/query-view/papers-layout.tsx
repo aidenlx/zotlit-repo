@@ -12,7 +12,7 @@ import {
   FirstLine,
   Icon,
 } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { itemTypeIcon } from "@zotlit/obsidian-kit/item-type-icon.ts";
+import { itemTypeIcon, PDF_ICON } from "@zotlit/obsidian-kit/item-type-icon.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -72,7 +72,7 @@ const MARK_SLOT = cn(
 const ATTACHMENT_KINDS = [
   {
     type: "pdf",
-    icon: "file-text",
+    icon: PDF_ICON,
     label: () => m.query_view_papers_attachment_pdf(),
   },
   {

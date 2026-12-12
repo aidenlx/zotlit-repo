@@ -491,4 +491,36 @@ describe("renderInlineContent", () => {
       vi.resetModules();
     }
   });
+
+  it("clears the container through the root that drew it, as react-dom requires", async () => {
+    vi.resetModules();
+    const drawnBy = new WeakMap<Element, object>();
+    vi.doMock("react-dom/client", () => ({
+      createRoot: (container: Element) => {
+        const root = {
+          render: () => {
+            drawnBy.set(container, root);
+            container.replaceChildren("drawn");
+          },
+          unmount: () => {
+            if (drawnBy.get(container) === root) container.replaceChildren();
+          },
+        };
+        return root;
+      },
+    }));
+    try {
+      const deferred = await import("./inline-content.tsx");
+      const container = document.createElement("div");
+
+      deferred.renderInlineContent(container, { nodes });
+      deferred.renderInlineContent(container, { nodes });
+      deferred.unmountInlineContent(container);
+
+      expect(container.hasChildNodes()).toBe(false);
+    } finally {
+      vi.doUnmock("react-dom/client");
+      vi.resetModules();
+    }
+  });
 });
