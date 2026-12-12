@@ -14,6 +14,7 @@ import {
   passMemoryGate,
   recordAdmittedRun,
 } from "@zotlit/config/memory-gate";
+import { MEMORY_CONFIG_ENV } from "@zotlit/config/memory-host";
 
 const probe = vi.hoisted(() =>
   vi.fn<typeof import("node:child_process").execFile>(),
@@ -36,6 +37,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "memory-gate-effect-"));
   vi.stubEnv(MEMORY_GATE_ENV, "");
   vi.stubEnv(MEMORY_GATE_ADMITTED_ENV, "");
+  vi.stubEnv(MEMORY_CONFIG_ENV, join(dir, "memory.json"));
   Object.defineProperty(process, "platform", { value: "darwin" });
   pressure(2);
   recordAdmittedRun(dir, process.ppid);
@@ -103,10 +105,22 @@ it.effect(
 );
 
 it.effect(
-  "on macOS, keeps a run waiting under pressure when no other admitted run is running",
+  "on macOS, starts a lone run under pressure, and keeps it waiting with loneRunWaits",
   () =>
     Effect.gen(function* () {
       rmSync(join(dir, "memory-running"), { recursive: true });
+      const logs: string[] = [];
+      const lone = yield* passMemoryGate({
+        dir,
+        deadline: 1000,
+        log: (message) => logs.push(message),
+      });
+      expect(lone).toBe(true);
+      expect(logs).toEqual([
+        "Memory Gate: warning: macOS memory pressure is warning, with no other admitted run to wait for; this run starts.",
+      ]);
+      rmSync(join(dir, "memory-running"), { recursive: true });
+      writeFileSync(join(dir, "memory.json"), '{"loneRunWaits": true}');
       const fiber = yield* Effect.forkChild(
         Effect.exit(passMemoryGate({ dir, deadline: 1000, log: () => {} })),
       );

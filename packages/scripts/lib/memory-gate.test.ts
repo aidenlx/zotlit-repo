@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -10,7 +11,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import {
@@ -20,20 +20,31 @@ import {
   largestHolders,
   linuxCgroupVerdict,
   linuxVerdict,
-  macosCritical,
   macosVerdict,
-  parseMacosMemory,
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
   recordAdmittedRun,
   windowsVerdict,
 } from "@zotlit/config/memory-gate";
+import { endRun, MEMORY_GUARD_ENDS } from "@zotlit/config/memory-guard";
+import {
+  MEMORY_CONFIG_DEFAULTS,
+  MEMORY_CONFIG_ENV,
+  parseMacosMemory,
+  readProcessTable,
+} from "@zotlit/config/memory-host";
 import { regex } from "@zotlit/config/regex";
 
 const SCRIPT = join(import.meta.dirname, "../scripts/memory-gate.ts");
+const PRESSURE_FIXTURE = new URL(
+  "./__fixtures__/memory-pressure.ts",
+  import.meta.url,
+).href;
+const ADMITTED_RUN = join(import.meta.dirname, "__fixtures__/admitted-run.ts");
 const GiB = 1024 * 1024;
 
 const children: ReturnType<typeof spawn>[] = [];
+let config: string;
 let dir: string;
 let journal: string;
 let lastStart: string;
@@ -44,6 +55,7 @@ beforeEach(async () => {
   dir = join(root, "state");
   await mkdir(dir);
   journal = join(root, "journal");
+  config = join(root, "memory.json");
   lastStart = join(dir, "last-start");
   pressure = join(root, "pressure");
   probes = join(root, "probes");
@@ -85,6 +97,7 @@ function gated(
         [DESKTOP_DIR_ENV]: dir,
         ZOTLIT_TEST_PRESSURE: pressure,
         ZOTLIT_TEST_PROBES: probes,
+        [MEMORY_CONFIG_ENV]: config,
         [MEMORY_GATE_ENV]: "",
         [MEMORY_GATE_ADMITTED_ENV]: "",
         ...env,
@@ -132,47 +145,68 @@ it("expires a lock left by a killed run", async () => {
   expect(await ran()).toBe("ran\n");
 });
 
-it("on macOS, keeps a run waiting under memory pressure when no admitted run is running", async () => {
+it("on macOS, starts a lone run under memory pressure with a warning, and keeps it waiting with loneRunWaits", async () => {
   await writeFile(pressure, "2");
-  const alone = gated({ [DESKTOP_WAIT_ENV]: "1s" });
-  expect(await alone.until(regex("blocked by the Memory Gate"))).toContain(
+  const lone = gated();
+  expect(await lone.until(regex("this run starts"))).toContain(
+    "Memory Gate: warning: macOS memory pressure is warning, with no other admitted run to wait for; this run starts.",
+  );
+  expect(await lone.exit).toBe(0);
+  await writeFile(config, JSON.stringify({ loneRunWaits: true }));
+  const waiting = gated({ [DESKTOP_WAIT_ENV]: "1s" });
+  expect(await waiting.until(regex("blocked by the Memory Gate"))).toContain(
     "still closed at the Admission Deadline: macOS memory pressure is warning.",
   );
-  expect(await alone.exit).toBe(EXIT_ADMISSION_BLOCKED);
-  expect(await ran()).toBe("");
-});
-
-const REPORT_1231 = "1 664976 1033";
-const REPORT_1311 = "1 445710 1033";
-
-it("refuses a new run on the memory of the 12:31 jetsam report, at normal pressure", async () => {
-  await writeFile(pressure, REPORT_1231);
-  const refused = gated({ [DESKTOP_WAIT_ENV]: "1s" });
-  expect(await refused.until(regex("blocked by the Memory Gate"))).toContain(
-    "still closed at the Admission Deadline: the memory compressor holds 32% of memory, at or above 25%.",
-  );
-  expect(await refused.exit).toBe(EXIT_ADMISSION_BLOCKED);
-  expect(await ran()).toBe("");
-  await writeFile(pressure, REPORT_1311);
-  expect(await gated().exit).toBe(0);
+  expect(await waiting.exit).toBe(EXIT_ADMISSION_BLOCKED);
   expect(await ran()).toBe("ran\n");
 });
 
-it("probes with exit 75 and the numbers while the gate is closed, and exit 0 while it is open", async () => {
-  const probe = async () => {
+const REPORT_1231 = "1 664976";
+
+it("admits a run on the memory of the 12:31 jetsam report, at level 1 as on next, and refuses it with gateCompressorPercent 25 and loneRunWaits", async () => {
+  await writeFile(pressure, REPORT_1231);
+  expect(await gated().exit).toBe(0);
+  await writeFile(
+    config,
+    JSON.stringify({ gateCompressorPercent: 25, loneRunWaits: true }),
+  );
+  const refused = gated({ [DESKTOP_WAIT_ENV]: "1s" });
+  const stderr = await refused.until(regex("blocked by the Memory Gate"));
+  expect(stderr).toContain(
+    "Memory Gate: waiting: the memory compressor holds 32% of memory, at or above 25%. The Admission Deadline is in 1 min.",
+  );
+  expect(stderr).toContain(
+    "still closed at the Admission Deadline: the memory compressor holds 32% of memory, at or above 25%.",
+  );
+  expect(stderr).toContain(
+    'Do not start the run again at once: do other work, and start it again when "node packages/scripts/scripts/memory-gate.ts --probe" in ZotLit Repo prints open.',
+  );
+  expect(await refused.exit).toBe(EXIT_ADMISSION_BLOCKED);
+  expect(await ran()).toBe("ran\n");
+});
+
+it("warns once about a bad config value and uses its default", async () => {
+  await writeFile(pressure, "2");
+  await writeFile(config, JSON.stringify({ loneRunWaits: "yes", extra: 1 }));
+  const run = gated();
+  expect(await run.until(regex("this run starts"))).toContain(
+    `Memory Gate: warning: ${config}: "loneRunWaits" must be true or false, not "yes"; the default false is used; ${config}: unknown key "extra"; it is ignored.`,
+  );
+  expect(await run.exit).toBe(0);
+});
+
+it("probes with the verdict, the numbers, the config, the admitted runs and the last ends of the Memory Guard", async () => {
+  const probe = async (env: NodeJS.ProcessEnv = {}) => {
     const child = spawn(
       process.execPath,
-      [
-        "--import",
-        new URL("./__fixtures__/memory-pressure.ts", import.meta.url).href,
-        SCRIPT,
-        "--probe",
-      ],
+      ["--import", PRESSURE_FIXTURE, SCRIPT, "--probe"],
       {
         env: {
           ...process.env,
           [DESKTOP_DIR_ENV]: dir,
+          [MEMORY_CONFIG_ENV]: config,
           ZOTLIT_TEST_PRESSURE: pressure,
+          ...env,
         },
         stdio: ["ignore", "pipe", "inherit"],
       },
@@ -184,45 +218,61 @@ it("probes with exit 75 and the numbers while the gate is closed, and exit 0 whi
     );
     return { code, output };
   };
-  await writeFile(pressure, REPORT_1231);
-  expect(await probe()).toEqual({
-    code: EXIT_ADMISSION_BLOCKED,
-    output:
-      "Memory Gate: closed: the memory compressor holds 32% of memory, at or above 25%. macOS memory pressure normal, compressor 10.1 GB (32% of 32.0 GB), 1.0 GB of swap free. Largest: com.apple.Virtua 5.6 GB, node x2 1.6 GB.\n",
-  });
-  await writeFile(pressure, REPORT_1311);
-  expect((await probe()).code).toBe(0);
-});
-
-it("ends an admitted run at critical memory, which prints why and exits 75", async () => {
-  const run = gated(
-    {},
-    `require("node:fs").appendFileSync(${JSON.stringify(journal)}, "ran\\n"); setInterval(() => {}, 1000)`,
+  await writeFile(pressure, "2 664976 17");
+  await writeFile(
+    config,
+    JSON.stringify({ guardEndsRuns: true, loneRunWaits: "yes" }),
   );
-  while (!(await ran())) await sleep(20);
-  await writeFile(pressure, "1 700000 4096");
-  const guard = spawn(
-    process.execPath,
-    [
-      "--import",
-      new URL("./__fixtures__/memory-pressure.ts", import.meta.url).href,
-      SCRIPT,
-      "--guard",
-    ],
-    {
-      env: {
-        ...process.env,
-        [DESKTOP_DIR_ENV]: dir,
-        ZOTLIT_TEST_PRESSURE: pressure,
-      },
-      stdio: ["ignore", "ignore", "inherit"],
-    },
+  anotherRunIsRunning();
+  const end = (pid: number) =>
+    JSON.stringify({
+      time: "2026-12-12T06:00:00Z",
+      kind: "stray-emulator",
+      pid,
+      avd: "ZotLitE2E36",
+      ageSeconds: 61,
+      reason: "stray",
+    });
+  await writeFile(
+    join(dir, MEMORY_GUARD_ENDS),
+    `${[1, 2, 3, 4].map(end).join("\n")}\n`,
   );
-  children.push(guard);
-  expect(await run.until(regex("Memory Guard: ended"))).toContain(
-    "the memory compressor holds 33% of memory, at or above 33%",
+  const closed = await probe();
+  expect(closed.code).toBe(EXIT_ADMISSION_BLOCKED);
+  expect(closed.output.split("\n")).toEqual([
+    "Memory Gate: closed: macOS memory pressure is warning.",
+    "macOS memory pressure warning, free 17%, compressor 10.1 GB (32% of 32.0 GB).",
+    "Largest: com.apple.Virtua 5.6 GB, node x2 1.6 GB.",
+    "Admitted runs running: 1.",
+    `Config: ${config}`,
+    '  gatePressureLevel: "warning" (default)',
+    "  gateCompressorPercent: null (default)",
+    "  loneRunWaits: false (default)",
+    "  maxCommitRatio: 1.25 (default)",
+    "  maxCgroupUsagePercent: 90 (default)",
+    '  guardLogPressureLevel: "warning" (default)',
+    "  guardEndsRuns: true (file)",
+    "  guardCriticalSamples: 2 (default)",
+    "  guardPollSeconds: 5 (default)",
+    "  guardSpacingSeconds: 15 (default)",
+    "  guardKillAfterSeconds: 10 (default)",
+    "  endStrayEmulators: true (default)",
+    "  strayEmulatorGraceSeconds: 60 (default)",
+    `Config problem: ${config}: "loneRunWaits" must be true or false, not "yes"; the default false is used`,
+    "Memory Guard ends, newest last:",
+    ...[2, 3, 4].map(
+      (pid) =>
+        `  2026-12-12T06:00:00Z stray-emulator pid ${pid} (ZotLitE2E36), age 61 s: stray`,
+    ),
+    "",
+  ]);
+  await writeFile(pressure, "1");
+  const open = await probe({ ZOTLIT_TEST_NO_TOP: "1" });
+  expect(open.code).toBe(0);
+  expect(open.output).toContain(
+    "Memory Gate: open.\nmacOS memory pressure normal",
   );
-  expect(await run.exit).toBe(EXIT_ADMISSION_BLOCKED);
+  expect(open.output).not.toContain("Largest:");
 });
 
 it("under memory pressure on Linux, a second run waits until the first one ends", async () => {
@@ -297,11 +347,21 @@ it("removes a killed waiter so the next run can start", async () => {
   expect(await ran()).toBe("ran\n");
 });
 
-it("runs at once with the gate off, with the command's exit code", async () => {
+it("with the gate off, starts at once without reading memory, records the run, and keeps the command's exit code", async () => {
+  anotherRunIsRunning();
+  await writeFile(pressure, "4");
   await writeFile(lastStart, now());
-  const ungated = gated({ [MEMORY_GATE_ENV]: "off" });
+  const marker = join(dir, "memory-running");
+  const ungated = gated(
+    { [MEMORY_GATE_ENV]: "off" },
+    `require("node:fs").appendFileSync(${JSON.stringify(journal)}, String(require("node:fs").existsSync(require("node:path").join(${JSON.stringify(marker)}, String(process.ppid)))))`,
+  );
+  expect(await ungated.until(regex("Memory Gate: off"))).toContain(
+    "Memory Gate: off: this run starts without the wait; it is recorded, so the Memory Guard can end it.",
+  );
   expect(await ungated.exit).toBe(0);
-  expect(await ran()).toBe("ran\n");
+  expect(await ran()).toBe("true");
+  expect(existsSync(join(marker, String(ungated.child.pid)))).toBe(false);
   const failing = gated({ [MEMORY_GATE_ENV]: "off" }, "process.exit(3)");
   expect(await failing.exit).toBe(3);
 });
@@ -316,52 +376,47 @@ it("is skipped under a run it already admitted", async () => {
 it("reads the macOS memory numbers from sysctl and vm_stat", () => {
   expect(
     parseMacosMemory(
-      "1\n34359738368\ntotal = 7168.00M  used = 6134.19M  free = 1033.81M  (encrypted)\n",
+      "1\n69\n34359738368\n",
       "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               53205.\nPages occupied by compressor:            664976.\n",
     ),
   ).toEqual({
     pressureLevel: 1,
+    freePercent: 69,
     physicalBytes: 34_359_738_368,
     compressorBytes: 664_976 * 16_384,
-    swapFreeBytes: 1033.81 * 1024 ** 2,
   });
 });
 
-it("closes on the compressor share of the 12:31 jetsam report, and opens on the earlier reports", () => {
-  const mac = (
-    pressureLevel: number,
-    compressorPages: number,
-    swapFreeMiB = 1033,
-  ) => ({
+it("closes at the configured pressure level, and on the compressor share only when the config names one", () => {
+  const mac = (pressureLevel: number, compressorPages: number) => ({
     pressureLevel,
+    freePercent: 50,
     physicalBytes: 2_097_152 * 16_384,
     compressorBytes: compressorPages * 16_384,
-    swapFreeBytes: swapFreeMiB * 1024 ** 2,
   });
-  expect(macosVerdict(mac(1, 664_976))).toBe(
+  const defaults = MEMORY_CONFIG_DEFAULTS;
+  expect(macosVerdict(mac(1, 664_976), defaults)).toBeUndefined();
+  expect(macosVerdict(mac(2, 0), defaults)).toBe(
+    "macOS memory pressure is warning",
+  );
+  expect(macosVerdict(mac(4, 0), defaults)).toBe(
+    "macOS memory pressure is critical",
+  );
+  const critical = { ...defaults, gatePressureLevel: "critical" } as const;
+  expect(macosVerdict(mac(2, 0), critical)).toBeUndefined();
+  const compressor = { ...defaults, gateCompressorPercent: 25 };
+  expect(macosVerdict(mac(1, 664_976), compressor)).toBe(
     "the memory compressor holds 32% of memory, at or above 25%",
   );
-  expect(macosVerdict(mac(1, 445_710))).toBeUndefined();
-  expect(macosVerdict(mac(1, 414_982))).toBeUndefined();
-  expect(macosVerdict(mac(2, 0))).toBe("macOS memory pressure is warning");
-  expect(macosVerdict(mac(4, 0))).toBe("macOS memory pressure is critical");
-
-  expect(macosCritical(mac(1, 664_976))).toBeUndefined();
-  expect(macosCritical(mac(2, 727_000))).toBe(
-    "the memory compressor holds 35% of memory, at or above 33%",
-  );
-  expect(macosCritical(mac(4, 0))).toBe("macOS memory pressure is critical");
-  expect(macosCritical(mac(1, 0, 200))).toBe(
-    "only 200 MB of swap is free, below 256 MB",
-  );
+  expect(macosVerdict(mac(1, 445_710), compressor)).toBeUndefined();
 
   const windows = (committedGiB: number) => ({
     TotalVisibleMemorySize: 16 * GiB,
     TotalVirtualMemorySize: 40 * GiB,
     FreeVirtualMemory: (40 - committedGiB) * GiB,
   });
-  expect(windowsVerdict(windows(20))).toBeUndefined();
-  expect(windowsVerdict(windows(24))).toBe(
+  expect(windowsVerdict(windows(20), defaults)).toBeUndefined();
+  expect(windowsVerdict(windows(24), defaults)).toBe(
     "memory committed at 1.50x physical, above 1.25x",
   );
 
@@ -373,8 +428,8 @@ it("closes on the compressor share of the 12:31 jetsam report, and opens on the 
       `SwapTotal:      ${8 * GiB} kB`,
       `SwapFree:       ${(8 - swapUsedGiB) * GiB} kB`,
     ].join("\n");
-  expect(linuxVerdict(meminfo(2, 4))).toBeUndefined();
-  expect(linuxVerdict(meminfo(0, 8))).toBe(
+  expect(linuxVerdict(meminfo(2, 4), defaults)).toBeUndefined();
+  expect(linuxVerdict(meminfo(0, 8), defaults)).toBe(
     "memory committed at 1.50x physical, above 1.25x",
   );
 });
@@ -397,19 +452,25 @@ it("documents itself under --help and rejects a missing command with exit 2", as
   expect(help.code).toBe(0);
   expect(help.output).toContain(`${MEMORY_GATE_ENV}=off`);
   expect(help.output).toContain(String(EXIT_ADMISSION_BLOCKED));
+  expect(help.output).toContain(MEMORY_CONFIG_ENV);
+  expect(help.output).toContain("guardEndsRuns");
   const missing = await cli();
   expect(missing.code).toBe(2);
   expect(missing.output).toContain("-- <command>");
 });
 
 it("reports pressure near the cgroup memory limit", () => {
-  expect(linuxCgroupVerdict("4294967296\n", "4026531840\n")).toEqual({
+  expect(
+    linuxCgroupVerdict("4294967296\n", "4026531840\n", MEMORY_CONFIG_DEFAULTS),
+  ).toEqual({
     reason: "cgroup memory use is 94% of its limit",
   });
 });
 
 it("accepts a limited cgroup with memory to spare", () => {
-  expect(linuxCgroupVerdict("4294967296", "2147483648")).toEqual({});
+  expect(
+    linuxCgroupVerdict("4294967296", "2147483648", MEMORY_CONFIG_DEFAULTS),
+  ).toEqual({});
 });
 
 it.each(["unlimited", "missing"])(
@@ -441,4 +502,49 @@ it("sums the largest footprints by program", () => {
       `${top.replace("PID    ", "")}com.apple.Virtua 5716M\nnode             1181M\nnode             498M\nWindowServer     2301M\nOblivion Helper  0B\n`,
     ),
   ).toBe("com.apple.Virtua 5.6 GB, WindowServer 2.2 GB, node x2 1.6 GB");
+});
+
+it("an admitted process prints the reason of the Memory Guard on SIGTERM and exits 75, and exits 143 on a SIGTERM without a note", async () => {
+  const admittedRun = async () => {
+    const child = spawn(
+      process.execPath,
+      ["--import", PRESSURE_FIXTURE, ADMITTED_RUN],
+      {
+        env: {
+          ...process.env,
+          [DESKTOP_DIR_ENV]: dir,
+          [MEMORY_CONFIG_ENV]: config,
+          ZOTLIT_TEST_PRESSURE: pressure,
+          [MEMORY_GATE_ENV]: "",
+          [MEMORY_GATE_ADMITTED_ENV]: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    children.push(child);
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => (stderr += String(chunk)));
+    const exit = once(child, "exit").then(([code]) => ({
+      code: code as number | null,
+      stderr,
+    }));
+    await once(child.stdout, "data");
+    return { child, exit };
+  };
+  const ended = await admittedRun();
+  const nowMs = Temporal.Now.instant().epochMilliseconds;
+  endRun(
+    { dir, table: readProcessTable(nowMs), nowMs },
+    { pid: ended.child.pid!, markedMs: nowMs },
+    "macOS memory pressure is critical",
+  );
+  const { code, stderr } = await ended.exit;
+  expect(code).toBe(EXIT_ADMISSION_BLOCKED);
+  expect(stderr).toContain("Memory Guard: ended this run at");
+  expect(stderr).toContain(
+    ": macOS memory pressure is critical. Do not start the run again at once",
+  );
+  const plain = await admittedRun();
+  plain.child.kill("SIGTERM");
+  expect((await plain.exit).code).toBe(128 + 15);
 });
