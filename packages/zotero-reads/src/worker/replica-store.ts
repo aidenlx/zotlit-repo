@@ -321,7 +321,6 @@ function openServed(
   const marked: MarkedFile[] = [];
   try {
     for (const file of REPLICA_FILES) {
-      // oxlint-disable-next-line zotlit-errors/no-exists-check-before-file-op -- the replica driver is no file system: open creates a database, so exists decides whether one is there to read
       if (file === building || !driver.exists(file)) continue;
       const handle = driver.open(file);
       let found: FileMark;
@@ -385,7 +384,6 @@ function openBuild(
     readonly target: RebuildTarget;
   },
 ): ReplicaHandle {
-  // oxlint-disable-next-line zotlit-errors/no-exists-check-before-file-op -- the replica driver is no file system: open creates a database, so exists decides whether one is there to read
   if (driver.exists(file)) {
     const held = driver.open(file);
     let continues: boolean;
@@ -1146,7 +1144,6 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     if (!handleOf(state.phase)) return;
     const file = otherFile(servedFile);
     yield* storage("The replica could not remove its rebuild", () => {
-      // oxlint-disable-next-line zotlit-errors/no-exists-check-before-file-op -- the replica driver is no file system: its remove of an absent database fails with no errno
       if (loaded.exists(file)) loaded.remove(file);
     });
   });

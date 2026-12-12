@@ -1,5 +1,6 @@
 import type { AstNode, Context, Rule } from "./oxlint-ast.ts";
 import {
+  declaredName,
   definitionOf,
   importOf,
   isAstNode,
@@ -446,7 +447,25 @@ const EFFECT_BRANCHERS = new Set([
   "andThen",
   "filterOrFail",
   "filterOrElse",
+  "pipe",
 ]);
+/** Namespaces whose functions pass a value on, so a check that goes in still decides what comes out. */
+const VALUE_NAMESPACES = new Set([
+  "Effect",
+  "Option",
+  "Exit",
+  "Result",
+  "Either",
+  "Predicate",
+]);
+const FS_MODULES = new Set([
+  "fs",
+  "node:fs",
+  "fs/promises",
+  "node:fs/promises",
+]);
+/** Receivers that are a file system: Node `fs`, Effect's `FileSystem` and a vault adapter. */
+const FS_RECEIVERS = new Set(["fs", "adapter"]);
 
 interface FlowNode extends AstNode {
   readonly test?: FlowNode;
@@ -457,11 +476,13 @@ interface FlowNode extends AstNode {
   readonly body?: FlowNode | readonly FlowNode[];
   readonly init?: FlowNode | null;
   readonly id?: FlowNode;
+  readonly key?: FlowNode;
   readonly argument?: FlowNode | null;
   readonly parent?: FlowNode | null;
   readonly arguments?: readonly FlowNode[];
   readonly callee?: FlowNode;
   readonly object?: FlowNode;
+  readonly property?: FlowNode;
 }
 
 function flowChildren(node: FlowNode): FlowNode[] {
@@ -486,16 +507,55 @@ function someDescendant(
   );
 }
 
-function calledName(call: FlowNode): string | undefined {
-  const callee = call.callee;
-  if (callee?.type === "Identifier") return callee.name as string;
+function propertyName(member: FlowNode): string | undefined {
+  const { property } = member;
+  if (!member.computed && property?.type === "Identifier")
+    return property.name as string;
   if (
-    callee?.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property?.type === "Identifier"
+    member.computed &&
+    property?.type === "Literal" &&
+    typeof property.value === "string"
   )
-    return callee.property.name as string;
+    return property.value;
   return undefined;
+}
+
+/** The called function's name, through an import rename or a const alias. */
+function calledName(context: Context, call: FlowNode): string | undefined {
+  const callee = call.callee;
+  if (callee?.type === "Identifier") return declaredName(context, callee);
+  if (callee?.type === "MemberExpression") return propertyName(callee);
+  return undefined;
+}
+
+function importsFileSystem(context: Context, name: FlowNode): boolean {
+  const source = importOf(definitionOf(context, name))?.source;
+  return source !== undefined && FS_MODULES.has(source);
+}
+
+function isFileSystem(context: Context, receiver: FlowNode): boolean {
+  if (receiver.type === "Identifier")
+    return (
+      FS_RECEIVERS.has(receiver.name as string) ||
+      importsFileSystem(context, receiver)
+    );
+  if (receiver.type !== "MemberExpression") return false;
+  const name = propertyName(receiver);
+  return (
+    (name !== undefined && FS_RECEIVERS.has(name)) ||
+    (name === "promises" && isFileSystem(context, receiver.object!))
+  );
+}
+
+/** An exists, access or stat call of Node `fs`, Effect's `FileSystem` or a vault adapter. */
+function isExistenceCheck(context: Context, call: FlowNode): boolean {
+  const callee = call.callee;
+  const name = calledName(context, call);
+  if (!callee || !name || !EXISTENCE_CHECKS.has(name)) return false;
+  if (callee.type === "Identifier") return importsFileSystem(context, callee);
+  return (
+    callee.type === "MemberExpression" && isFileSystem(context, callee.object!)
+  );
 }
 
 function exits(statement: FlowNode | null | undefined): boolean {
@@ -527,7 +587,7 @@ function following(statement: FlowNode): FlowNode[] {
 }
 
 /** The code whose run depends on the result of `check`. */
-function guarded(check: FlowNode): FlowNode[] {
+function guarded(context: Context, check: FlowNode): FlowNode[] {
   const right: FlowNode[] = [];
   let node = check;
   while (node.parent && PASS_THROUGH.has(node.parent.type)) {
@@ -535,10 +595,10 @@ function guarded(check: FlowNode): FlowNode[] {
       right.push(node.parent.right!);
     node = node.parent;
   }
-  return [...right, ...decided(node)];
+  return [...right, ...decided(context, node)];
 }
 
-function decided(node: FlowNode): FlowNode[] {
+function decided(context: Context, node: FlowNode): FlowNode[] {
   const parent = node.parent;
   if (!parent) return [];
   if (parent.type === "IfStatement" && parent.test === node)
@@ -549,34 +609,48 @@ function decided(node: FlowNode): FlowNode[] {
     ];
   if (parent.type === "ConditionalExpression" && parent.test === node)
     return [parent.consequent!, parent.alternate!];
-  if (
-    parent.type === "MemberExpression" &&
-    parent.object === node &&
-    parent.parent?.type === "CallExpression" &&
-    parent.parent.callee === parent
-  )
-    return [...(parent.parent.arguments ?? [])];
+  // A method of the result (.then, .catch, .pipe, info.isFile()) runs its arguments on it and passes a value on.
+  if (parent.type === "MemberExpression" && parent.object === node) {
+    const call = parent.parent;
+    if (call?.type === "CallExpression" && call.callee === parent)
+      return [...(call.arguments ?? []), ...guarded(context, call)];
+    return guarded(context, parent);
+  }
   if (
     parent.type === "CallExpression" &&
-    parent.arguments?.[0] === node &&
-    EFFECT_BRANCHERS.has(calledName(parent) ?? "")
-  )
-    return parent.arguments.slice(1);
+    parent.callee !== node &&
+    parent.arguments?.includes(node)
+  ) {
+    const others = parent.arguments.filter((argument) => argument !== node);
+    const owner =
+      parent.callee?.type === "MemberExpression"
+        ? parent.callee.object
+        : undefined;
+    if (
+      (parent.arguments[0] === node &&
+        EFFECT_BRANCHERS.has(calledName(context, parent) ?? "")) ||
+      (owner?.type === "Identifier" &&
+        VALUE_NAMESPACES.has(owner.name as string))
+    )
+      return [...others, ...guarded(context, parent)];
+    return [];
+  }
   if (
     parent.type === "VariableDeclarator" &&
     parent.init === node &&
     parent.id?.type === "Identifier"
   ) {
-    const name = parent.id.name;
+    const id = parent.id;
     const declaration = parent.parent;
     if (!declaration) return [];
     const uses: FlowNode[] = [];
     for (const statement of following(declaration))
       someDescendant(statement, (n) => {
-        if (n.type === "Identifier" && n.name === name) uses.push(n);
+        if (isReference(n) && n.name === id.name && sameBinding(context, n, id))
+          uses.push(n);
         return false;
       });
-    return uses.flatMap((use) => guarded(use));
+    return uses.flatMap((use) => guarded(context, use));
   }
   if (parent.type === "ExpressionStatement") {
     const block = parent.parent;
@@ -593,12 +667,52 @@ function decided(node: FlowNode): FlowNode[] {
   return [];
 }
 
+/** An identifier that names a binding, not a property name. */
+function isReference(node: FlowNode): boolean {
+  const parent = node.parent;
+  return (
+    node.type === "Identifier" &&
+    !(
+      parent?.type === "MemberExpression" &&
+      parent.property === node &&
+      !parent.computed
+    ) &&
+    !(parent?.type === "Property" && parent.key === node && !parent.computed)
+  );
+}
+
+function references(node: FlowNode): FlowNode[] {
+  const found: FlowNode[] = [];
+  someDescendant(node, (n) => {
+    if (isReference(n)) found.push(n);
+    return false;
+  });
+  return found;
+}
+
+function sameBinding(context: Context, a: FlowNode, b: FlowNode): boolean {
+  return definitionOf(context, a)?.node === definitionOf(context, b)?.node;
+}
+
+/** The same text, and each name in it bound to the same declaration. */
+function samePath(context: Context, a: FlowNode, b: FlowNode): boolean {
+  const text = (node: FlowNode) =>
+    context.sourceCode.getText(node as never).replaceAll(/\s+/gu, "");
+  if (text(a) !== text(b)) return false;
+  const left = references(a);
+  const right = references(b);
+  return (
+    left.length === right.length &&
+    left.every((name, index) => sameBinding(context, name, right[index]!))
+  );
+}
+
 export const noExistsCheckBeforeFileOp: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow an exists or stat check whose result decides a file operation on the same path.",
+        "Disallow an exists or stat check of Node fs, Effect's FileSystem or a vault adapter whose result decides a file operation on the same path.",
     },
     messages: {
       checkBeforeOperation:
@@ -607,34 +721,19 @@ export const noExistsCheckBeforeFileOp: Rule = {
     schema: [],
   },
   create(context) {
-    const text = (node: FlowNode) =>
-      context.sourceCode.getText(node as never).replaceAll(/\s+/gu, "");
     return {
       CallExpression(node) {
         const check = node as FlowNode;
-        const name = calledName(check);
         const [subject] = check.arguments ?? [];
-        if (!name || !EXISTENCE_CHECKS.has(name) || !subject) return;
-        const owner = check.callee?.object;
-        if (
-          owner?.type === "Identifier" &&
-          /^[A-Z]/u.test(owner.name as string)
-        )
-          return;
-        if (
-          subject.type === "Literal" ||
-          subject.type === "ArrowFunctionExpression"
-        )
-          return;
-        const path = text(subject);
-        const operated = guarded(check).some((branch) =>
+        if (!subject || !isExistenceCheck(context, check)) return;
+        const operated = guarded(context, check).some((branch) =>
           someDescendant(
             branch,
             (call) =>
               call.type === "CallExpression" &&
-              FILE_OPERATIONS.has(calledName(call) ?? "") &&
-              (call.arguments ?? []).some(
-                (argument) => text(argument) === path,
+              FILE_OPERATIONS.has(calledName(context, call) ?? "") &&
+              (call.arguments ?? []).some((argument) =>
+                samePath(context, argument, subject),
               ),
           ),
         );
