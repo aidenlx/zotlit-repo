@@ -180,9 +180,7 @@ describe.skipIf(process.platform === "win32")(
         events: ["acquired", "device", "booted", ...STOPPED],
         deviceAlive: false,
       });
-      expect(held.stderr()).toContain(
-        "Memory Guard: ended this run at",
-      );
+      expect(held.stderr()).toContain("Memory Guard: ended this run at");
       expect(held.stderr()).toContain(": macOS memory pressure is critical.");
     });
   },
