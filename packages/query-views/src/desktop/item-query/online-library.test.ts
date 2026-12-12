@@ -788,7 +788,11 @@ describe("ZotLit Query over a large online library", () => {
             const held = chunkHold;
             const answer = reads.QueryAnswer(payload, options);
             const { job } = payload;
-            if (held === undefined || !("query" in job) || !job.query?.export)
+            if (
+              held === undefined ||
+              !("query" in job) ||
+              job.query?.id !== "running"
+            )
               return answer;
             let chunks = 0;
             return answer.pipe(
