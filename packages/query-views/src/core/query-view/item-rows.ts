@@ -31,6 +31,7 @@ export interface ItemRowGestures {
   click(key: string, event: globalThis.MouseEvent): void;
   select(key: string): void;
   open(key: string, event: globalThis.MouseEvent): void;
+  readonly pdfMark?: (key: string, event: globalThis.MouseEvent) => void;
   menu(key: string, event: globalThis.MouseEvent): void;
   drag(key: string, event: DragEvent<HTMLElement>): void;
   shown(rows: ShownRows): void;
@@ -50,7 +51,7 @@ export const ITEM_ROW_REVEALED_ATTRIBUTE = "data-revealed";
 function onControl(event: { target: EventTarget; currentTarget: Element }) {
   const target = event.target as Node;
   if (!target.instanceOf(Element)) return false;
-  const control = target.closest("a, button");
+  const control = target.closest('a, button, [role="button"]');
   return control !== null && event.currentTarget.contains(control);
 }
 

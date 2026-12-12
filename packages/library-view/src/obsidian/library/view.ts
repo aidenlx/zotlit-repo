@@ -1,3 +1,4 @@
+import type { RowTap } from "#core/library/row-tap.ts";
 import type { LibrarySelection } from "#obsidian/library/model.ts";
 import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -109,6 +110,7 @@ import { LibraryViewStorage } from "./storage.ts";
 import { scopeForLibrary } from "./tree-model.ts";
 
 import { ZOTLIT_MARK_ICON } from "#core/library/icon.ts";
+import { answerRowTap } from "#core/library/row-tap.ts";
 import { DetailsToggle } from "#obsidian/library/details-toggle.tsx";
 import "./style.css";
 
@@ -268,13 +270,17 @@ export class LibraryView extends ItemView {
           });
         },
       },
-      click: (key) => this.#selectRow({ key }),
+      click: (key, event) => this.#tapRow("row", key, event),
       select: (key) => this.#selectRow({ key }),
       first: () =>
         this.query.state.getState().results?.records[0]?.row.indexedKey ?? null,
       open: (key, event) => {
         deps.items.openPdf(key, Keymap.isModEvent(event));
       },
+      ...(Platform.isMobile && {
+        pdfMark: (key: string, event: MouseEvent) =>
+          this.#tapRow("pdf-mark", key, event),
+      }),
       menu: (key, event) => {
         this.#selectRow({ key });
         const values = this.#rowValues(key);
@@ -849,6 +855,19 @@ export class LibraryView extends ItemView {
     if (on) {
       if (row) this.#scrollTo(row);
     } else row?.focus();
+  }
+
+  #tapRow(tap: RowTap, key: string, event: MouseEvent): void {
+    const answer = answerRowTap(tap, {
+      touch: Platform.isMobile,
+      cardClosed: this.#storage.document().cardClosed === true,
+    });
+    if (answer === "open-pdf") {
+      this.#deps.items.openPdf(key, Keymap.isModEvent(event));
+      return;
+    }
+    this.#selectRow({ key });
+    if (answer === "select-and-show-card") this.#setDetails(true);
   }
 
   #collapseTree(collapsed: boolean): void {

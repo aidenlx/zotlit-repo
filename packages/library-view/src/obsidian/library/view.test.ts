@@ -57,11 +57,13 @@ async function openView(
     withWelcome = true,
     sync = Option.none(),
     openSettings = () => {},
+    items = stubService<ItemActions>("ItemActions", {}),
     ...options
   }: WelcomeHostOptions & {
     withWelcome?: boolean;
     sync?: Option.Option<LibrarySync>;
     openSettings?: () => void;
+    items?: ItemActions;
   } = {},
 ) {
   const app = stubService<App>("App", {
@@ -109,12 +111,17 @@ async function openView(
         openSettings,
       },
       annotationView: { showItem: Option.none() },
-      items: stubService<ItemActions>("ItemActions", {}),
+      items,
       cardFocus: new QueryCardFocus(app),
       opener: stubService<LibraryViewDeps["opener"]>("Opener", {}),
       literatureNotes: stubService<LibraryViewDeps["literatureNotes"]>(
         "LiteratureNotes",
-        { on: () => () => {}, propertyNames: () => [], find: () => null },
+        {
+          on: () => () => {},
+          propertyNames: () => [],
+          find: () => null,
+          canCreate: false,
+        },
       ),
     }),
   );
@@ -361,6 +368,64 @@ it("reads the tree once a list read has failed because the database worker is go
   await view.onOpen();
   await treeRead();
   expect(view.query.state.getState().phase).toBe("failed");
+});
+
+async function openWithCardClosed(isMobile: boolean, items?: ItemActions) {
+  setMockPlatform({ isMobile, isMacOS: !isMobile });
+  cleanup.defer(resetMockPlatform);
+  const opened = await openView(
+    Layer.merge(
+      libraryScopeLayer(),
+      Layer.mock(QueryService, { run: () => Effect.succeed(LIST_ROWS) }),
+    ),
+    { withWelcome: false, ...(items && { items }) },
+  );
+  cleanup.defer(() => opened.view.close());
+  await opened.view.onOpen();
+  opened.view.card.host.close();
+  const card = opened.view.contentEl.querySelector<HTMLElement>(
+    "[data-library-card]",
+  );
+  if (!card) throw new Error("The Library View has no Reading Card");
+  return { ...opened, card, rows: opened.view.query.rows! };
+}
+
+const TAP = () => new MouseEvent("click");
+
+it("on Mobile, shows the Reading Card of a paper tapped while the card is closed, and keeps the card open", async () => {
+  const { view, card, rows, plugin } = await openWithCardClosed(true);
+  expect(card.hidden).toBe(true);
+  rows.click("1:ABCD2345", TAP());
+  expect({ selected: view.selected.key, hidden: card.hidden }).toEqual({
+    selected: "1:ABCD2345",
+    hidden: false,
+  });
+  const stored = () =>
+    (plugin.data as { "library.document"?: object })["library.document"];
+  await vi.waitFor(() => {
+    expect(stored()).toBeDefined();
+    expect(stored()).not.toHaveProperty("cardClosed");
+  });
+});
+
+it("on Mobile, opens the PDF of a paper from a tap on its PDF mark", async () => {
+  const openPdf = vi.fn();
+  const { rows } = await openWithCardClosed(
+    true,
+    stubService<ItemActions>("ItemActions", { openPdf }),
+  );
+  rows.pdfMark?.("1:ABCD2345", TAP());
+  expect(openPdf).toHaveBeenCalledWith("1:ABCD2345", false);
+});
+
+it("on desktop, selects a paper clicked while the Reading Card is closed and keeps the card closed, and the PDF mark takes no tap of its own", async () => {
+  const { view, card, rows } = await openWithCardClosed(false);
+  rows.click("1:ABCD2345", TAP());
+  expect({
+    selected: view.selected.key,
+    hidden: card.hidden,
+    pdfMark: rows.pdfMark,
+  }).toEqual({ selected: "1:ABCD2345", hidden: true, pdfMark: undefined });
 });
 
 const NO_ROWS_READ = Effect.succeed({

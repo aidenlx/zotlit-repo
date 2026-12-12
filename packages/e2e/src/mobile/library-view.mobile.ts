@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
@@ -24,6 +25,12 @@ const ZOTERO = { userID: 7_700_102, username: "e2e-browser" } as const;
 const ZOTERO_KEY = "e2e0000000000000000000l5";
 const NOTED = { item: "LVNTED22", title: "Coastal erosion survey" };
 const BARE = { item: "LVBARE22", title: "Glacier retreat survey" };
+const LONG = {
+  item: "LVLONG22",
+  pdf: "LVLPDF22",
+  title:
+    "Long-term monitoring of sediment transport, shoreline retreat and dune recovery along the eastern barrier islands after three successive storm seasons: a multi-method field survey",
+};
 const COLLECTION = { key: "LVCOLL22", name: "Field surveys" };
 const NOTE_PATH = `${NOTED.title}.md`;
 const LIBRARY_VIEW = "zotlit-library";
@@ -39,7 +46,7 @@ function libraryOf(api: FakeZoteroApi) {
     parentCollection: false,
     relations: {},
   });
-  for (const { item, title } of [NOTED, BARE])
+  for (const { item, title } of [NOTED, BARE, LONG])
     api.user.putItem({
       key: item,
       itemType: "journalArticle",
@@ -54,6 +61,22 @@ function libraryOf(api: FakeZoteroApi) {
       dateAdded: added,
       dateModified: added,
     });
+  api.user.putItem({
+    key: LONG.pdf,
+    itemType: "attachment",
+    parentItem: LONG.item,
+    linkMode: "imported_file",
+    title: "Full Text PDF",
+    contentType: "application/pdf",
+    charset: "",
+    filename: "Long 2021.pdf",
+    md5: null,
+    mtime: null,
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
 }
 
 const runCommand = (id: string) =>
@@ -123,6 +146,61 @@ const shown = (item: string, title: string) =>
       card === title && rows.some((row) => row.item === item && row.selected),
     what: `the Library View to select ${title} and show it in the Reading Card`,
   });
+
+const cardActions = () =>
+  inObsidian(() => {
+    const card = document.querySelector<HTMLElement>("[data-library-card]");
+    const navbar = document.querySelector<HTMLElement>(".mobile-navbar");
+    const floor = Math.min(
+      innerHeight,
+      navbar && navbar.offsetParent !== null
+        ? navbar.getBoundingClientRect().top
+        : Infinity,
+    );
+    const look = (selector: string) => {
+      const target = card?.querySelector<HTMLElement>(selector);
+      if (!target || target.offsetParent === null) return null;
+      const box = target.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2,
+      );
+      return {
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+        inView: box.bottom <= floor && hit !== null && target.contains(hit),
+      };
+    };
+    return {
+      pdf: look('[data-library-card-action="pdf"]'),
+      more: look('[data-library-card-action="more"]'),
+      close: look("[data-library-card-close]"),
+    };
+  }, undefined);
+
+const pdfMark = (item: string) =>
+  inObsidian(
+    (_context, { item }) => {
+      const box = document
+        .querySelector<HTMLElement>(
+          `[data-query-papers-row="${item}"] [data-query-papers-open-pdf]`,
+        )
+        ?.getBoundingClientRect();
+      return box
+        ? { width: Math.round(box.width), height: Math.round(box.height) }
+        : null;
+    },
+    { item },
+  );
+
+const notices = () =>
+  inObsidian(
+    () =>
+      Array.from(document.querySelectorAll<HTMLElement>(".notice"), (notice) =>
+        notice.textContent.trim(),
+      ),
+    undefined,
+  );
 
 const treeToggle = () =>
   inObsidian(
@@ -200,7 +278,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
+  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF and the card's actions in view at 44 px or more for a long title, opens the PDF from a tap on the row's PDF mark, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -264,6 +342,92 @@ describe("The Library View and the quick switcher on Android", () => {
     await tap("[data-query-papers-row]", NOTED.title);
     await shown(NOTED.item, NOTED.title);
     await capture("tapped-row");
+
+    await tap("[data-library-card-close]", "");
+    await waitForDevice(libraryView, {
+      ready: ({ card }) => card === null,
+      what: "the Reading Card to close",
+    });
+    await tap("[data-query-papers-row]", LONG.title.slice(0, 30));
+    await shown(LONG.item, LONG.title);
+    const actions = await cardActions();
+    await capture("long-title");
+    for (const action of [actions.pdf, actions.more, actions.close])
+      expect(action).toMatchObject({ inView: true });
+    for (const box of [
+      actions.pdf,
+      actions.more,
+      actions.close,
+      await pdfMark(LONG.item),
+    ]) {
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+    }
+
+    const theme = await inObsidian(
+      ({ app }) => app.vault.getConfig("theme"),
+      undefined,
+    );
+    const density =
+      Math.max(
+        ...(await adb(["shell", "wm", "density"]))
+          .split("\n")
+          .map((line) => Number(line.split(":")[1]))
+          .filter((dpi) => Number.isFinite(dpi)),
+      ) / 160;
+    try {
+      for (const [width, height] of [
+        [360, 800],
+        [320, 568],
+      ] as const) {
+        await adb([
+          "shell",
+          "wm",
+          "size",
+          `${Math.round(width * density)}x${Math.round(height * density)}`,
+        ]);
+        await waitForDevice(() => inObsidian(() => innerWidth, undefined), {
+          ready: (shown) => Math.abs(shown - width) <= 1,
+          what: `the WebView to be ${width} CSS px wide`,
+        });
+        const small = await waitForDevice(cardActions, {
+          ready: ({ pdf }) => pdf !== null,
+          what: `the Reading Card to show Open PDF at ${width} CSS px`,
+        });
+        for (const look of ["moonstone", "obsidian"] as const) {
+          await inObsidian(({ app }, { look }) => app.changeTheme(look), {
+            look,
+          });
+          await capture(`long-title-${width}-${look}`);
+        }
+        for (const action of [small.pdf, small.more, small.close])
+          expect(action, `at ${width}x${height}`).toMatchObject({
+            inView: true,
+          });
+      }
+    } finally {
+      await adb(["shell", "wm", "size", "reset"]);
+      await inObsidian(({ app }, { theme }) => app.changeTheme(theme), {
+        theme,
+      });
+    }
+
+    await tap(
+      `[data-query-papers-row="${LONG.item}"] [data-query-papers-open-pdf]`,
+      "",
+    );
+    await waitForDevice(notices, {
+      ready: (shown) =>
+        shown.some((notice) =>
+          notice.includes(m.notice_open_mobile_signed_out()),
+        ),
+      what: "a tap on the PDF mark to open the PDF, which asks the signed-out researcher to sign in",
+    });
+    await capture("pdf-mark");
+    await inObsidian(() => {
+      for (const notice of document.querySelectorAll<HTMLElement>(".notice"))
+        notice.click();
+    }, undefined);
 
     await chooseInSwitcher("glacier", BARE.title);
     await shown(BARE.item, BARE.title);

@@ -8,6 +8,7 @@ import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { resolveVenue } from "@zotlit/db";
 import { creatorLineOf } from "@zotlit/item-query";
+import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import {
   FirstLine,
   Icon,
@@ -303,6 +304,7 @@ function PaperRow({
     .filter((part) => part !== "")
     .join(" · ");
   const kind = mainAttachmentKind(values);
+  const pdfMark = kind?.type === "pdf" ? gestures?.pdfMark : undefined;
   const typeIcon = itemTypeIcon(text(values.itemType) || null);
   return (
     <>
@@ -344,7 +346,12 @@ function PaperRow({
             </div>
           )}
         </div>
-        <FirstLine className="zt:ms-(--size-2-1) zt:gap-1 zt:text-sm zt:text-(--icon-color)">
+        <FirstLine
+          className={cn(
+            "zt:ms-(--size-2-1) zt:gap-1 zt:text-sm zt:text-(--icon-color)",
+            pdfMark && "zt:-my-1.5 zt:h-auto zt:self-stretch",
+          )}
+        >
           <span className={MARK_SLOT} data-query-papers-slot="note">
             {note !== null && (
               <span className="zt:flex" data-query-papers-note="">
@@ -355,15 +362,30 @@ function PaperRow({
               </span>
             )}
           </span>
-          <span className={MARK_SLOT} data-query-papers-slot="attachment">
-            {kind && (
-              <span
-                className="zt:flex"
-                data-query-papers-attachment={kind.type}
-              >
-                <span className="zt:sr-only">{kind.label()}</span>
-                <Icon name={kind.icon} size="xs" />
-              </span>
+          <span
+            className={cn(MARK_SLOT, pdfMark && "zt:w-auto")}
+            data-query-papers-slot="attachment"
+          >
+            {pdfMark ? (
+              <IconButton
+                icon={PDF_ICON}
+                size="xs"
+                className="zt:min-h-(--touch-size-m) zt:min-w-(--touch-size-m)"
+                aria-label={m.library_view_menu_open_pdf()}
+                data-query-papers-attachment="pdf"
+                data-query-papers-open-pdf=""
+                onClick={(event) => pdfMark(item.key, event.nativeEvent)}
+              />
+            ) : (
+              kind && (
+                <span
+                  className="zt:flex"
+                  data-query-papers-attachment={kind.type}
+                >
+                  <span className="zt:sr-only">{kind.label()}</span>
+                  <Icon name={kind.icon} size="xs" />
+                </span>
+              )
             )}
           </span>
           <DeviceSlot files={onDevice} itemKey={item.key} />
