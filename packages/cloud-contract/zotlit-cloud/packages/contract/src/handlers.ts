@@ -1,4 +1,4 @@
-import { Redacted, Context, Effect } from "effect";
+import { Redacted, Context, DateTime, Effect } from "effect";
 import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -33,7 +33,7 @@ interface DirectoryEntry {
     readonly name: Redacted.Redacted<string>;
     readonly email: Redacted.Redacted<string>;
   };
-  readonly planUntil: Date | null;
+  readonly planUntil: DateTime.Utc | null;
   readonly storage: {
     readonly usedBytes: number;
     readonly quotaBytes: number;
@@ -52,7 +52,7 @@ export class AccountDirectory extends Context.Service<
 export interface MintedWebdavCredential {
   readonly userName: string;
   readonly secret: Redacted.Redacted<string>;
-  readonly created: Date;
+  readonly created: DateTime.Utc;
 }
 
 // Why the server makes no credential: the account no longer exists, or it has
@@ -75,7 +75,7 @@ export class WebdavCredentials extends Context.Service<
 
 export interface LocatedFile {
   readonly url: string;
-  readonly expiresAt: Date;
+  readonly expiresAt: DateTime.Utc;
   readonly size: number;
   readonly md5: string;
   readonly name: string;
@@ -153,7 +153,7 @@ export const accountHandlers = (pricingUrl: string) =>
             id: AccountId.make(account.id),
             email: Redacted.value(account.email),
             name: Redacted.value(account.name),
-            plan_ends_at: planUntil,
+            plan_ends_at: planUntil && DateTime.toDateUtc(planUntil),
             storage: storage && {
               used_bytes: storage.usedBytes,
               quota_bytes: storage.quotaBytes,
@@ -166,7 +166,7 @@ export const accountHandlers = (pricingUrl: string) =>
           const { planUntil } = yield* currentAccount;
           if (planUntil === null)
             return yield* PlanRequired.make({ pricing_url: pricingUrl });
-          return Plan.make({ ends_at: planUntil });
+          return Plan.make({ ends_at: DateTime.toDateUtc(planUntil) });
         }),
       );
   });
@@ -186,7 +186,7 @@ export const webdavCredentialHandlers = (pricingUrl: string) =>
           name,
           url: credentials.url,
           password: minted.secret,
-          created: minted.created,
+          created: DateTime.toDateUtc(minted.created),
         });
       }),
     ),
@@ -204,7 +204,7 @@ export const fileHandlers = (pricingUrl: string) =>
         return AttachmentFile.make({
           id,
           url: located.url,
-          expires_at: located.expiresAt,
+          expires_at: DateTime.toDateUtc(located.expiresAt),
           size: located.size,
           md5: located.md5,
           name: located.name,

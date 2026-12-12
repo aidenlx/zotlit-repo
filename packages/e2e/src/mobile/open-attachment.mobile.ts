@@ -37,9 +37,7 @@ const PDF_PATH = join(
   "packages/scripts/lib/fixture/assets/wilson-2014/wilson-2014.pdf",
 );
 const RESEARCHER = { email: "reader@zotlit.test", password: "a reader's pass" };
-const PLAN_UNTIL = DateTime.toDateUtc(
-  DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
-);
+const PLAN_UNTIL = DateTime.makeUnsafe("2099-06-15T12:00:00Z");
 const ZOTERO = { userID: 7_700_101, username: "e2e-reader" } as const;
 const ZOTERO_KEY = "e2e0000000000000000000r4";
 const HELD = { item: "R4HELD22", pdf: "R4PDF222", name: "Wilson 2014.pdf" };

@@ -36,12 +36,8 @@ const RESEARCHER = {
   name: "Ada",
   password: "a long test password",
 };
-const PLAN_UNTIL = DateTime.toDateUtc(
-  DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
-);
-const LATER_PLAN_UNTIL = DateTime.toDateUtc(
-  DateTime.makeUnsafe("2100-06-15T12:00:00Z"),
-);
+const PLAN_UNTIL = DateTime.makeUnsafe("2099-06-15T12:00:00Z");
+const LATER_PLAN_UNTIL = DateTime.makeUnsafe("2100-06-15T12:00:00Z");
 
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
@@ -1035,7 +1031,9 @@ describe.skipIf(!reachable)("Account", () => {
       ).toEqual({ open: true, tab: "zotlit", pages: 0 });
       await rowShows(
         m.settings_account_name(),
-        m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
+        m.settings_account_plan_until({
+          date: DateTime.toEpochMillis(PLAN_UNTIL),
+        }),
         "the account row that the Continue in Obsidian link revealed to show the account",
       );
 
@@ -1048,7 +1046,9 @@ describe.skipIf(!reachable)("Account", () => {
       await screenshot("settings-revealed");
       await rowShows(
         m.settings_account_name(),
-        m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
+        m.settings_account_plan_until({
+          date: DateTime.toEpochMillis(PLAN_UNTIL),
+        }),
         "the revealed account row to show the plan",
       );
       expect(
@@ -1099,7 +1099,9 @@ describe.skipIf(!reachable)("Account", () => {
       );
       await rowShows(
         m.settings_account_name(),
-        m.settings_account_plan_until({ date: LATER_PLAN_UNTIL.getTime() }),
+        m.settings_account_plan_until({
+          date: DateTime.toEpochMillis(LATER_PLAN_UNTIL),
+        }),
         "the Account group to show the plan that changed on the website after Check again in the row that the Account action revealed",
       );
       expect(await accountCard()).toMatchObject({
@@ -1263,9 +1265,7 @@ describe.skipIf(!reachable)("Account", () => {
       await reloadPlugin();
 
       cloud.setPlan(researcher.id, {
-        planUntil: DateTime.toDateUtc(
-          DateTime.subtract(DateTime.nowUnsafe(), { days: 1 }),
-        ),
+        planUntil: DateTime.subtract(DateTime.nowUnsafe(), { days: 1 }),
       });
       await reopenSettings();
       await rowShows(
