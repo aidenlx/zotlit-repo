@@ -1,7 +1,6 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { PlatformError } from "effect";
 import { Cause, Effect, Result, Schema } from "effect";
-import type { CliData } from "obsidian";
 
 import { renderDiagnostic } from "@zotlit/item-query";
 import {
@@ -9,6 +8,7 @@ import {
   SOURCE_UNAVAILABLE_HINT,
   createRenderedCliDiagnostics,
 } from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   catchRejection,
   cliIndexedKey,
@@ -85,7 +85,7 @@ function envelope(tail: object): string {
 }
 
 export const answerAnnotationImage = Effect.fn("AnnotationImageCli.answer")(
-  function* (params: CliData, ports: AnnotationImagePorts) {
+  function* (params: CliInput, ports: AnnotationImagePorts) {
     const { key } = yield* decodeCliParams(params, imageParams, {
       command: ANNOTATION_IMAGE_COMMAND,
     });

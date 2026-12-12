@@ -9,6 +9,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliData } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
@@ -34,7 +35,9 @@ function runAnnotationQuery(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
   params: CliData,
 ) {
-  return queryDecoder(isAbsolute)({ ...params, from: "annotations" }).pipe(
+  return queryDecoder(isAbsolute)(
+    cliInput({ ...params, from: "annotations" }),
+  ).pipe(
     Effect.flatMap((decoded) =>
       answerText(
         {

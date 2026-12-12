@@ -9,6 +9,7 @@ import {
   layerTestVaultDisk,
 } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -42,7 +43,9 @@ it.effect("publishes all citation commands and their parameter help", () =>
       key: { required: true, value: "<annotation-key>" },
     });
     expect(command("zotlit:cited-by").flags).toHaveProperty("citekey");
-    const handler = yield* command("zotlit:citations-guide").handler({});
+    const handler = yield* command("zotlit:citations-guide").handler(
+      cliInput({}),
+    );
     expect(handler).toContain("ZOTLIT-CITATIONS(1)");
   }),
 );

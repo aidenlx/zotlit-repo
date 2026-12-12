@@ -16,6 +16,31 @@ declare module "effect/Schema" {
 
 export type CliData = Readonly<Record<string, string>>;
 
+const cliInputBrand: unique symbol = Symbol("CliInput");
+
+/**
+ * The parameters of one zotlit:* call. They sit in a module-private map, not
+ * on the object, so only `decodeCliParams` and `splitCliInput` read them.
+ */
+export interface CliInput {
+  readonly [cliInputBrand]: true;
+}
+
+const cliInputs = new WeakMap<CliInput, CliData>();
+
+export function cliInput(data: CliData): CliInput {
+  const input: CliInput = Object.freeze({ [cliInputBrand]: true as const });
+  cliInputs.set(input, data);
+  return input;
+}
+
+function readCliInput(input: CliInput): CliData {
+  const data = cliInputs.get(input);
+  if (data === undefined)
+    throw new Error("A CliInput holds parameters only when cliInput made it");
+  return data;
+}
+
 export interface CliFlag {
   value?: string;
   description: string;
@@ -300,9 +325,36 @@ export const expectSourceParam = Schema.optionalKey(cliValue("expect-source"));
 export interface CliCommand {
   command: string;
   misplaced?: Readonly<Record<string, string>>;
+  recover?: (rejection: CliRejection, params: CliData) => CliRejection;
 }
 
 export function decodeCliParams<TSchema extends CliSchema>(
+  input: CliInput,
+  schema: TSchema,
+  options: CliCommand,
+): Effect.Effect<CliOutput<TSchema>, CliRejection> {
+  const params = readCliInput(input);
+  const decoded = decodeOpen(params, schema, options);
+  const { recover } = options;
+  return recover === undefined
+    ? decoded
+    : decoded.pipe(Effect.mapError((rejection) => recover(rejection, params)));
+}
+
+export function splitCliInput(
+  input: CliInput,
+  schema: CliSchema,
+): readonly [own: CliInput, rest: CliInput] {
+  const accepted = Object.keys(fieldsOf(schema));
+  const own: Record<string, string> = {};
+  const rest: Record<string, string> = {};
+  for (const [key, value] of Object.entries(readCliInput(input))) {
+    (accepted.includes(key.replace(/^--/, "")) ? own : rest)[key] = value;
+  }
+  return [cliInput(own), cliInput(rest)];
+}
+
+function decodeOpen<TSchema extends CliSchema>(
   params: CliData,
   schema: TSchema,
   options: CliCommand,

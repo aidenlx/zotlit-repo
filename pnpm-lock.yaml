@@ -437,6 +437,9 @@ importers:
       '@zotlit/item-query':
         specifier: workspace:*
         version: link:../../packages/item-query
+      '@zotlit/obsidian-kit':
+        specifier: workspace:*
+        version: link:../../packages/obsidian-kit
       '@zotlit/page-store':
         specifier: workspace:*
         version: link:../../packages/page-store

@@ -1,5 +1,5 @@
 import { Context, Effect, Layer } from "effect";
-import type { CliData, CliFlag, CliFlags } from "obsidian";
+import type { CliFlag, CliFlags } from "obsidian";
 
 import {
   readCitationData,
@@ -12,6 +12,7 @@ import type { VersionedCliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 
 import type { CheckServices } from "./check.ts";
 import {
@@ -286,9 +287,11 @@ export function registerTemplateWorkbench(
     Effect.provideContext(effect, context);
   const handle =
     <E>(
-      handler: (params: CliData) => Effect.Effect<string, E, WorkbenchServices>,
+      handler: (
+        params: CliInput,
+      ) => Effect.Effect<string, E, WorkbenchServices>,
     ) =>
-    (params: CliData) =>
+    (params: CliInput) =>
       provide(handler(params));
   const template = Context.get(context, Template);
   const profile = Context.get(context, Profile);

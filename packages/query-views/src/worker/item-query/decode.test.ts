@@ -3,6 +3,8 @@ import { Effect, Schema } from "effect";
 import { isAbsolute } from "node:path";
 import { describe, expect } from "vitest";
 
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type {
   CliData,
   CliRejection,
@@ -19,9 +21,9 @@ import * as decode from "./decode.ts";
 const desktopDecodeQuery = decode.queryDecoder(isAbsolute);
 
 const answered =
-  <T>(decoder: (params: CliData) => Effect.Effect<T, CliRejection>) =>
+  <T>(decoder: (params: CliInput) => Effect.Effect<T, CliRejection>) =>
   (params: CliData) =>
-    decoder(params).pipe(
+    decoder(cliInput(params)).pipe(
       Effect.catchTag("CliRejection", (rejection) =>
         Effect.succeed(decode.rejectionDiagnostic(rejection)),
       ),
@@ -62,7 +64,7 @@ describe("decodeQuery without arguments", () => {
     "crosses the worker seam unchanged for %j",
     (params) =>
       Effect.gen(function* () {
-        const query = yield* desktopDecodeQuery(params);
+        const query = yield* desktopDecodeQuery(cliInput(params));
 
         expect(acrossSeam(query)).toStrictEqual(query);
       }),
@@ -70,16 +72,18 @@ describe("decodeQuery without arguments", () => {
 
   it.effect("crosses the worker seam unchanged with every argument", () =>
     Effect.gen(function* () {
-      const query = yield* desktopDecodeQuery({
-        library: '["group:4815","personal"]',
-        filter: "true",
-        fields: '["title"]',
-        sort: '[{"field":"title","direction":"asc"}]',
-        limit: "3",
-        output: "/exports/items.json",
-        id: "export-a",
-        formulas: '{"__proto__":"date.year"}',
-      });
+      const query = yield* desktopDecodeQuery(
+        cliInput({
+          library: '["group:4815","personal"]',
+          filter: "true",
+          fields: '["title"]',
+          sort: '[{"field":"title","direction":"asc"}]',
+          limit: "3",
+          output: "/exports/items.json",
+          id: "export-a",
+          formulas: '{"__proto__":"date.year"}',
+        }),
+      );
 
       expect(acrossSeam(query)).toStrictEqual(query);
       expect(Object.getPrototypeOf(acrossSeam(query).formulas)).toBeNull();
@@ -208,7 +212,7 @@ describe("decodeQuery libraries", () => {
   it.effect("keeps the inner issue of a malformed Library selector", () =>
     Effect.gen(function* () {
       const request = yield* Effect.flip(
-        desktopDecodeQuery({ library: '["My Library"]' }),
+        desktopDecodeQuery(cliInput({ library: '["My Library"]' })),
       );
       expect(request).toMatchObject({
         parameter: "library",
@@ -295,7 +299,9 @@ describe("decodeQuery fields, filter, and sort", () => {
         location: { path: issue.path },
         found: issue.received === "Object" ? value : issue.received,
       });
-      const error = yield* Effect.flip(desktopDecodeQuery({ sort: value }));
+      const error = yield* Effect.flip(
+        desktopDecodeQuery(cliInput({ sort: value })),
+      );
       expect(error).toMatchObject({
         parameter: "sort",
         issue,
@@ -325,7 +331,9 @@ describe("decodeQuery fields, filter, and sort", () => {
         location: { path: issue.path },
         found: issue.received === "Object" ? value : issue.received,
       });
-      const error = yield* Effect.flip(desktopDecodeQuery({ fields: value }));
+      const error = yield* Effect.flip(
+        desktopDecodeQuery(cliInput({ fields: value })),
+      );
       expect(error).toMatchObject({
         parameter: "fields",
         issue,
@@ -459,7 +467,7 @@ describe("decodeQuery parameters", () => {
   it.effect("keeps received parameter order for a shell-split filter", () =>
     Effect.gen(function* () {
       const params = { filter: "itemType", "==": "true", '"book"': "true" };
-      const error = yield* Effect.flip(desktopDecodeQuery(params));
+      const error = yield* Effect.flip(desktopDecodeQuery(cliInput(params)));
       expect(error).toMatchObject({
         parameter: "==",
         received: Object.entries(params),
@@ -569,9 +577,11 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const rejection = yield* Effect.flip(
-        desktopDecodeQuery({
-          sort: '[{"field":"title","direction":"ascending"}]',
-        }),
+        desktopDecodeQuery(
+          cliInput({
+            sort: '[{"field":"title","direction":"ascending"}]',
+          }),
+        ),
       );
       const diagnostic = decode.rejectionDiagnostic(rejection);
       expect(diagnostic).toMatchObject({
@@ -591,7 +601,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const params = { filter: "itemType", "": "=", book: "true", limit: "5" };
-      const rejection = yield* Effect.flip(desktopDecodeQuery(params));
+      const rejection = yield* Effect.flip(
+        desktopDecodeQuery(cliInput(params)),
+      );
       expect(rejection).toMatchObject({
         parameter: "",
         received: Object.entries(params),
@@ -616,9 +628,8 @@ it.effect(
     }),
 );
 
-const decodeAnnotationQuery = answered((params) =>
-  desktopDecodeQuery({ ...params, from: "annotations" }),
-);
+const decodeAnnotationQuery = (params: CliData) =>
+  decodeQuery({ ...params, from: "annotations" });
 it.effect.each([
   ["items", "item", "indexedKey"],
   ["items", "attachment", "indexedKey"],
@@ -668,12 +679,14 @@ it.effect.each([
 it.effect("preserves shell-split evidence for Annotation filters", () =>
   Effect.gen(function* () {
     const request = yield* Effect.flip(
-      desktopDecodeQuery({
-        from: "annotations",
-        filter: "tags",
-        "==": "true",
-        '"figure"': "true",
-      }),
+      desktopDecodeQuery(
+        cliInput({
+          from: "annotations",
+          filter: "tags",
+          "==": "true",
+          '"figure"': "true",
+        }),
+      ),
     );
     expect(request).toMatchObject({ shellSplit: true });
     const annotationQuery = yield* decodeAnnotationQuery({
