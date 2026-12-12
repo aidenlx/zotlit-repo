@@ -148,7 +148,7 @@ export default defineConfig(({ mode }) => {
         follow: "static",
         refuse: (id, imports) =>
           effectPackage(id) ?? (imports.length > 0 ? isFeature(id) : undefined),
-        fix: "Start-up evaluates every static import of the entry before the layout is ready: import the module with import() inside load of shellEntry. A name that the entry needs from a feature, such as a link action, lives in a feature module that imports nothing.",
+        fix: "Start-up evaluates every static import of the entry, and every import() outside a function, before the layout is ready: import the module with import() inside load of shellEntry. A name that the entry needs from a feature, such as a link action, lives in a feature module that imports nothing.",
       }),
       obsidianBuildPlugin({
         packageRoot: import.meta.dirname,

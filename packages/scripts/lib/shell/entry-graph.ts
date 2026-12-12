@@ -5,7 +5,7 @@ import type { Plugin } from "vite";
 export interface EntryGraphRule {
   /** The source file of the entry, relative to the package root. */
   readonly entry: string;
-  /** "static" follows static imports only; "all" also follows import(). */
+  /** "static" follows static imports and the import() calls that the entry runs while it loads; "all" follows every import(). */
   readonly follow: "static" | "all";
   /** The name of what a module brings that the rule refuses, or undefined; imports holds the ids that the module imports. */
   readonly refuse: (
@@ -18,6 +18,31 @@ export interface EntryGraphRule {
 
 const path = (id: string) => id.split("?", 1)[0]!.replaceAll("\\", "/");
 
+interface AstNode {
+  readonly type: string;
+  readonly start: number;
+  readonly source?: AstNode & { readonly value?: unknown };
+}
+
+const functions = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+]);
+
+/** The import() calls outside every function body: they run while the module loads. */
+function loadTimeImports(node: unknown, found: AstNode[] = []): AstNode[] {
+  if (Array.isArray(node))
+    for (const child of node) loadTimeImports(child, found);
+  else if (node !== null && typeof node === "object" && "type" in node) {
+    const ast = node as AstNode;
+    if (functions.has(ast.type)) return found;
+    if (ast.type === "ImportExpression") found.push(ast);
+    for (const value of Object.values(node)) loadTimeImports(value, found);
+  }
+  return found;
+}
+
 /** Fails the build when the entry reaches a module that the rule refuses, and prints the import chain. */
 export function entryGraph(
   packageRoot: string,
@@ -25,8 +50,28 @@ export function entryGraph(
 ): Plugin {
   const root = path(packageRoot);
   const entryPath = `${root}/${entry}`;
+  /** The ids of the import() calls that the entry runs while it loads. */
+  let loadTime: string[] = [];
   return {
     name: "zotlit-entry-graph",
+    buildStart() {
+      loadTime = [];
+    },
+    async transform(code, id) {
+      if (follow !== "static" || path(id) !== entryPath) return;
+      for (const call of loadTimeImports(this.parse(code, { lang: "ts" }))) {
+        const specifier = call.source?.value;
+        const resolved =
+          typeof specifier === "string"
+            ? await this.resolve(specifier, id)
+            : null;
+        if (resolved === null)
+          this.error(
+            `${entry} runs an import() that the check cannot follow while it loads, at offset ${call.start}. Call import() inside a function.`,
+          );
+        loadTime.push(resolved.id);
+      }
+    },
     buildEnd(error) {
       if (error) return;
       const from = new Map<string, string | null>([[entryPath, null]]);
@@ -42,7 +87,9 @@ export function entryGraph(
           found.set(refused, id);
         for (const next of follow === "all"
           ? imports
-          : (info?.importedIds ?? []))
+          : id === entryPath
+            ? [...(info?.importedIds ?? []), ...loadTime]
+            : (info?.importedIds ?? []))
           if (!from.has(next)) {
             from.set(next, id);
             queue.push(next);
@@ -61,7 +108,7 @@ export function entryGraph(
         [...found]
           .map(
             ([refused, id]) =>
-              `${entry} reaches ${refused} through ${follow === "static" ? "static imports" : "its imports"}: ${chain(id)}. ${fix}`,
+              `${entry} reaches ${refused} through ${follow === "static" ? "the imports that it loads at start" : "its imports"}: ${chain(id)}. ${fix}`,
           )
           .join("\n"),
       );
