@@ -118,7 +118,8 @@ export interface PendingSource {
 /**
  * How far a resolver has come. `from` names the place the file comes from
  * as the researcher knows it, such as "ZotLit Cloud"; `total` is the size of
- * the whole download when the resolver knows it.
+ * the whole download when the resolver knows it. A progress with no `from`
+ * says that the first reads of the file are on the device.
  */
 export interface SourceProgress {
   readonly from?: string;

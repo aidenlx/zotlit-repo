@@ -77,14 +77,17 @@ it.skipIf(!testElectron)(
       opened: true,
       waiting: {
         phase: "resolving",
-        lines: ["Loading this PDF from Trial Cloud…", "2.5 MB of 13.0 MB"],
+        lines: [
+          "Loading this PDF from Trial Cloud…",
+          "2.5\u00A0MB of 13.0\u00A0MB",
+        ],
         buttons: ["Stop"],
       },
       ready: {
         phase: "shown",
         lines: [
           "Loading this PDF from Trial Cloud…",
-          expect.stringMatching(/^\d+ KB received$/),
+          expect.stringMatching(/^\d+\u00A0KB received$/),
         ],
         buttons: ["Stop"],
       },

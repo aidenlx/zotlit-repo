@@ -499,8 +499,9 @@ interface Track {
     path: "stored" | "locate",
   ): Effect.Effect<void>;
   chose(source: FileSyncSourceId, stored: boolean): Effect.Effect<void>;
+  readsFrom(source: FileSyncSourceId | "device"): Effect.Effect<void>;
   addressed(ms: number, answer: string): Effect.Effect<void>;
-  readonly downloading: Effect.Effect<void>;
+  downloading(from: FileSyncSourceId, total: number): Effect.Effect<void>;
   bytes(
     from: FileSyncSourceId,
     added: number,
@@ -731,6 +732,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       let received = 0;
       let loggedAt = 0;
       let downloadFrom = 0;
+      let sourceNamed = false;
       const { trace } = entry;
       return {
         compared: (stored, replica, path) =>
@@ -745,15 +747,26 @@ export const layerMobileTargetOpener = Layer.effectContext(
             trace.stored = stored;
             if (stored && isRunning(entry.state))
               opens.step(entry, { kind: "on-device" });
-            if (!stored) report?.({ from: SOURCE_NAMES[source](), received });
             return stage(entry, "An open chose its source", {
               source,
               stored,
             });
           }),
-        downloading: Effect.sync(() => {
-          downloadFrom = opens.since(entry);
-        }),
+        readsFrom: (source) =>
+          Effect.sync(() => {
+            if (source === "device" && !sourceNamed) return;
+            sourceNamed = source !== "device";
+            report?.(
+              source === "device"
+                ? { received }
+                : { from: SOURCE_NAMES[source](), received },
+            );
+          }),
+        downloading: (from, total) =>
+          Effect.sync(() => {
+            downloadFrom = opens.since(entry);
+            report?.({ from: SOURCE_NAMES[from](), received: 0, total });
+          }),
         addressed: (ms, answer) =>
           Effect.suspend(() => {
             trace.addressMs = ms;
@@ -1060,7 +1073,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
               download: downloadOfBytes(Effect.succeed(held)),
             })
           : null;
-      yield* track.downloading;
+      yield* track.downloading(from, located.size);
       const written = yield* Effect.result(
         writeWholeFile({ store: teeing, source: located, owner }),
       );
@@ -1120,6 +1133,15 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ? from.network(attachment.key)
             : wholeNetwork(attachment.key, file),
         );
+      const fromStore = (
+        file: FileIdentity,
+        presence: PresenceMap,
+        network: Effect.Effect<RangedSource, SourceReadFailed>,
+      ) =>
+        Effect.andThen(
+          presence.length > 0 ? track.readsFrom("device") : Effect.void,
+          throughStore(file, presence, network),
+        );
       const [{ usable, stored }, named] = yield* Effect.all(
         [
           storedOf(attachment.key, onStoreFailed),
@@ -1144,7 +1166,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       if (Option.isSome(stored) && holdsAll(stored.value) && !older) {
         const { file, owner, presence } = stored.value;
         yield* track.chose(from.id, true);
-        const source = yield* throughStore(file, presence, later(file));
+        const source = yield* fromStore(file, presence, later(file));
         return chosen(owner.name, source);
       }
       yield* track.chose(from.id, false);
@@ -1157,9 +1179,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
         !(yield* from.planEnded)
       ) {
         const { file, owner, presence } = stored.value;
-        const source = yield* throughStore(file, presence, later(file));
+        const source = yield* fromStore(file, presence, later(file));
         return chosen(owner.name, source);
       }
+      if (need === null) yield* track.readsFrom(from.id);
       const asked = yield* Clock.currentTimeMillis;
       const answer =
         need === null
@@ -1174,7 +1197,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         { file, owner, presence }: StoredFile,
         refusal: OpenRefusal | null,
       ) =>
-        Effect.map(throughStore(file, presence, later(file)), (source) =>
+        Effect.map(fromStore(file, presence, later(file)), (source) =>
           chosen(owner.name, source, { refusal, olderThanLibrary: older }),
         );
       const whole = Option.filter(stored, (file) => holdsAll(file));
@@ -1193,7 +1216,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const unstored = countedSource(track, from.id, located);
       if (unstored.kind === "ranged" && Option.isSome(same)) {
         const { file, owner, presence } = same.value;
-        const source = yield* throughStore(
+        const source = yield* fromStore(
           file,
           presence,
           Effect.succeed(unstored),
@@ -1218,7 +1241,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           );
       if (Option.isNone(presence)) return direct(answer.name, unstored);
       if (unstored.kind === "ranged") {
-        const source = yield* throughStore(
+        const source = yield* fromStore(
           located,
           presence.value,
           Effect.succeed(unstored),

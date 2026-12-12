@@ -3658,6 +3658,44 @@ const resolveOnce = (t: ReturnType<typeof standOf>, reported: unknown[] = []) =>
       ),
   );
 
+it.effect(
+  "names no network source to the Reader for a partly stored file, whose first reads are on the device, also after ZotLit Cloud was asked",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const offline = () =>
+        Effect.succeed<FileLocation>({
+          kind: "unavailable",
+          reason: { kind: "offline" },
+        });
+      const reports: unknown[][] = [];
+      for (const stand of [
+        { plan: "unknown" },
+        { plan: "none", locate: offline },
+      ] as const) {
+        const t = standOf({
+          device: cloudChosen(),
+          readerMinor: OPEN_PENDING_SINCE_MINOR,
+          folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+          changes: Stream.make("connected"),
+          ...stand,
+        });
+        const reported: unknown[] = [];
+        yield* Effect.gen(function* () {
+          const { opens, openItem } = yield* MobileOpens;
+          openItem(ITEM_KEY, false);
+          while (!tabOpened(opens)) yield* Effect.yieldNow;
+          yield* resolveOnce(t, reported);
+        }).pipe(Effect.provide(t.layer));
+        reports.push(reported);
+      }
+      expect(reports).toEqual([
+        [],
+        [{ from: "ZotLit Cloud", received: 0 }, { received: 0 }],
+      ]);
+    }),
+);
+
 const notInCloud = () =>
   Effect.succeed<FileLocation>({
     kind: "unavailable",
@@ -4615,7 +4653,7 @@ it.effect(
 );
 
 it.effect(
-  "logs a whole download from Zotero storage at info: its first bytes, its end with its bytes, and the end of the open with them",
+  "logs a whole download from Zotero storage at info: its first bytes, its end with its bytes, and the end of the open with them; the Reader hears its size before its first byte",
   () =>
     Effect.gen(function* () {
       const counts = { locates: 0, downloads: 0 };
@@ -4639,7 +4677,7 @@ it.effect(
         const end = lines.at(-1)?.properties;
         expect({
           answer: answer.kind,
-          reported: reported.at(-1),
+          reported: reported.slice(-2),
           lines: lines.map(({ rawMessage }) => rawMessage),
           ended: lines.find(
             ({ rawMessage }) => rawMessage === "The download of an open ended",
@@ -4647,11 +4685,14 @@ it.effect(
           end: [end?.["outcome"], end?.["networkReads"], end?.["networkBytes"]],
         }).toEqual({
           answer: "source",
-          reported: {
-            from: "Zotero storage",
-            received: PDF.byteLength,
-            total: PDF.byteLength,
-          },
+          reported: [
+            { from: "Zotero storage", received: 0, total: PDF.byteLength },
+            {
+              from: "Zotero storage",
+              received: PDF.byteLength,
+              total: PDF.byteLength,
+            },
+          ],
           lines: [
             "An open of the PDF of a paper was asked",
             "The Reader opened the tab of an open",

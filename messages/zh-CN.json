@@ -3013,6 +3013,8 @@
   "pdf_reader_source_retry": "重试",
   "pdf_reader_source_loading": "正在加载此 PDF…",
   "pdf_reader_source_loading_from": "正在从 {source} 加载此 PDF…",
+  "pdf_reader_source_connecting": "正在连接 {source}…",
+  "pdf_reader_source_downloading": "正在从 {source} 下载此 PDF（{size}）…",
   "pdf_reader_source_received": "已接收 {received}",
   "pdf_reader_source_received_of": "{received} / {total}",
   "pdf_reader_source_stop": "停止",

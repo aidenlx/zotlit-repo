@@ -67,9 +67,20 @@ interface Shown {
   readonly beforeFirstPage?: FirstPageLoad;
 }
 
-export interface FirstPageLoad {
-  readonly from: string | null;
-  readonly received: number;
+export type FirstPageLoad =
+  | {
+      readonly reads: "network";
+      readonly from: string;
+      readonly received: number;
+    }
+  | {
+      readonly reads: "device";
+      readonly received: number;
+      readonly arrived: Arrived | null;
+    };
+
+interface Arrived extends SourceProgress {
+  readonly from: string;
 }
 
 const OFFERED: SourceMount = { restored: false, subpath: null };
@@ -364,7 +375,7 @@ export type SourceStep =
       readonly kind: "show";
       readonly source: DocumentSource;
       readonly mount: SourceMount;
-      readonly from: string | null;
+      readonly load: FirstPageLoad;
     }
   | { readonly kind: "wait"; readonly phase: Waiting }
   | {
@@ -377,6 +388,23 @@ export type SourceStep =
   | { readonly kind: "reread"; readonly phase: Shown };
 
 const STAY: SourceStep = { kind: "stay" };
+
+const ON_DEVICE: FirstPageLoad = {
+  reads: "device",
+  received: 0,
+  arrived: null,
+};
+
+function firstPageLoad(
+  source: DocumentSource,
+  progress: SourceProgress | undefined,
+): FirstPageLoad {
+  if (!progress || progress.from === null) return ON_DEVICE;
+  const { from, received, total } = progress;
+  return source.kind === "ranged" && (total === null || received < total)
+    ? { reads: "network", from, received: 0 }
+    : { reads: "device", received: 0, arrived: { from, received, total } };
+}
 
 function restore(
   saved: SavedSource,
@@ -398,7 +426,7 @@ export function sourceStep(
     case "offered": {
       const source = parseSource(event.value, null);
       return source
-        ? { kind: "show", source, mount: OFFERED, from: null }
+        ? { kind: "show", source, mount: OFFERED, load: ON_DEVICE }
         : { kind: "end", phase: UNREADABLE };
     }
     case "pending":
@@ -452,7 +480,7 @@ export function sourceStep(
             kind: "show",
             source: answer.source,
             mount: phase.mount,
-            from: phase.progress?.from ?? null,
+            load: firstPageLoad(answer.source, phase.progress),
           }
         : {
             kind: "end",
@@ -582,31 +610,63 @@ const MEGABYTE = 1_000_000;
 
 export function formatBytes(bytes: number): string {
   if (bytes < MEGABYTE)
-    return `${Math.max(1, Math.round(bytes / 1000)).toString()} KB`;
-  return `${(bytes / MEGABYTE).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(bytes / 1000)).toString()}\u00A0KB`;
+  return `${(bytes / MEGABYTE).toFixed(1)}\u00A0MB`;
 }
 
-function loadingText({ from }: FirstPageLoad): StatusText {
+function loadingFrom(from: string | null): StatusText {
   return from === null
     ? { key: "pdf_reader_source_loading" }
     : { key: "pdf_reader_source_loading_from", vars: { source: from } };
 }
 
+function connecting(from: string): StatusText {
+  return { key: "pdf_reader_source_connecting", vars: { source: from } };
+}
+
+function progressText({ from, received, total }: SourceProgress): StatusText {
+  if (from === null || received > 0) return loadingFrom(from);
+  return total !== null && total > 0
+    ? {
+        key: "pdf_reader_source_downloading",
+        vars: { source: from, size: formatBytes(total) },
+      }
+    : connecting(from);
+}
+
+function firstPageText(load: FirstPageLoad): {
+  readonly text: StatusText;
+  readonly detail: StatusText | null;
+} {
+  if (load.reads === "network")
+    return load.received === 0
+      ? { text: connecting(load.from), detail: null }
+      : { text: loadingFrom(load.from), detail: receivedText(load) };
+  return load.arrived === null
+    ? { text: loadingFrom(null), detail: receivedText(load) }
+    : {
+        text: loadingFrom(load.arrived.from),
+        detail: receivedText(load.arrived),
+      };
+}
+
 function receivedText({
   received,
   total = null,
-}: FirstPageLoad & { readonly total?: number | null }): StatusText | null {
-  if (total !== null && total > 0)
-    return {
-      key: "pdf_reader_source_received_of",
-      vars: { received: formatBytes(received), total: formatBytes(total) },
-    };
-  return received > 0
+}: {
+  readonly received: number;
+  readonly total?: number | null;
+}): StatusText | null {
+  if (received === 0) return null;
+  return total !== null && total > 0
     ? {
+        key: "pdf_reader_source_received_of",
+        vars: { received: formatBytes(received), total: formatBytes(total) },
+      }
+    : {
         key: "pdf_reader_source_received",
         vars: { received: formatBytes(received) },
-      }
-    : null;
+      };
 }
 
 const STATUS: {
@@ -630,7 +690,7 @@ const STATUS: {
     phase: "resolving",
     reason: null,
     text: progress
-      ? loadingText(progress)
+      ? progressText(progress)
       : named(
           saved,
           "pdf_reader_source_resolving",
@@ -670,8 +730,7 @@ const STATUS: {
     return {
       phase: "shown",
       reason: null,
-      text: loadingText(beforeFirstPage),
-      detail: receivedText(beforeFirstPage),
+      ...firstPageText(beforeFirstPage),
       retry: false,
       stop: true,
     };
