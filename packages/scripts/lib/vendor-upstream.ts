@@ -14,6 +14,16 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
+export const DRIFT_GRACE_HOURS = 72;
+
+const HOUR_MS = 3_600_000;
+
+export interface DriftRun {
+  readonly env: NodeJS.ProcessEnv;
+  readonly nowMs: number;
+  readonly ci: boolean;
+}
+
 export interface VendoredExtract {
   readonly source: string;
   readonly build: (tree: string) => Promise<string>;
@@ -232,14 +242,20 @@ export async function checkoutDir(
   return branch !== "" && (await exists(pair)) ? pair : join(parent, name);
 }
 
-async function driftLines(
+interface Drift {
+  readonly line: string;
+  readonly path: string;
+  readonly recorded: string | undefined;
+}
+
+async function driftOf(
   provenance: VendoredProvenance,
   checkout: string,
-): Promise<string[]> {
+): Promise<Drift[]> {
   const extracts = provenance.extracts ?? {};
   const follows = provenance.follows ?? {};
   const recorded = provenance.sha256 ?? {};
-  const current = await hashCommittedFiles(checkout, [
+  const current = await hashCommittedFiles(checkout, "HEAD", [
     ...provenance.paths,
     ...Object.keys(follows),
   ]);
@@ -247,37 +263,139 @@ async function driftLines(
     ...Object.keys(recorded).filter((path) => !Object.hasOwn(extracts, path)),
     ...Object.keys(current).filter((path) => !Object.hasOwn(follows, path)),
   ]);
-  const changed = [...copied]
-    .toSorted()
-    .flatMap((path) =>
-      !Object.hasOwn(current, path)
-        ? [`  gone    ${path}`]
-        : !Object.hasOwn(recorded, path)
-          ? [`  new     ${path}`]
-          : recorded[path] === current[path]
-            ? []
-            : [`  changed ${path}`],
-    );
+  const changed = [...copied].toSorted().flatMap((path): Drift[] => {
+    const was = Object.hasOwn(recorded, path) ? recorded[path] : undefined;
+    const kind = !Object.hasOwn(current, path)
+      ? "gone   "
+      : was === undefined
+        ? "new    "
+        : was === current[path]
+          ? undefined
+          : "changed";
+    return kind === undefined
+      ? []
+      : [{ line: `  ${kind} ${path}`, path, recorded: was }];
+  });
   const ports = Object.entries(follows)
     .toSorted(([a], [b]) => a.localeCompare(b))
-    .flatMap(([path, follow]) =>
+    .flatMap(([path, follow]): Drift[] =>
       current[path] === follow.sha256
         ? []
-        : [`  port    ${path} into ${follow.file} (${follow.change})`],
+        : [
+            {
+              line: `  port    ${path} into ${follow.file} (${follow.change})`,
+              path,
+              recorded: follow.sha256,
+            },
+          ],
     );
-  return changed.length + ports.length === 0
-    ? []
-    : [
-        ...changed,
-        ...ports,
-        ...(ports.length > 0
-          ? ["Change the file of each port line by hand first."]
-          : []),
-      ];
+  return [...changed, ...ports];
+}
+
+interface HistoryStart {
+  readonly time: number;
+  readonly shallow: boolean;
+}
+
+type DriftAge =
+  | { readonly hours: number; readonly atLeast: boolean }
+  | { readonly hours?: undefined; readonly history: HistoryStart };
+
+async function driftAge(
+  checkout: string,
+  drifts: readonly Drift[],
+  nowMs: number,
+): Promise<DriftAge> {
+  const history = await historyStart(checkout);
+  const times = await Promise.all(
+    drifts.map(
+      async (drift) => await changeTime(checkout, drift, history.shallow),
+    ),
+  );
+  const exact = times.every((time) => time !== undefined);
+  const oldest = Math.min(
+    ...times.map((time) => time ?? (history.shallow ? history.time : Infinity)),
+  );
+  const hours = Math.floor((nowMs - oldest) / HOUR_MS);
+  return exact || hours > DRIFT_GRACE_HOURS
+    ? { hours, atLeast: !exact }
+    : { history };
+}
+
+async function historyStart(checkout: string): Promise<HistoryStart> {
+  const [time, shallow] = await Promise.all([
+    git(
+      checkout,
+      "log",
+      "--first-parent",
+      "--max-parents=0",
+      "--format=%ct",
+      "HEAD",
+    ),
+    git(checkout, "rev-parse", "--is-shallow-repository"),
+  ]);
+  return { time: Number(time) * 1000, shallow: shallow === "true" };
+}
+
+async function changeTime(
+  checkout: string,
+  drift: Drift,
+  shallow: boolean,
+): Promise<number | undefined> {
+  const changes = await git(
+    checkout,
+    "log",
+    "--first-parent",
+    "--format=%ct %P",
+    "HEAD",
+    "--",
+    drift.path,
+  );
+  for (const change of changes.split("\n").filter(Boolean)) {
+    const [time = "0", parent = ""] = change.split(" ");
+    if (parent === "" && shallow) return undefined;
+    const before =
+      parent === ""
+        ? undefined
+        : (await hashCommittedFiles(checkout, parent, [drift.path]))[
+            drift.path
+          ];
+    if (before === drift.recorded) return Number(time) * 1000;
+  }
+  return undefined;
+}
+
+function ageLines(
+  age: DriftAge,
+  checkout: string,
+  repository: string,
+): string[] {
+  if (age.hours === undefined) {
+    return age.history.shallow
+      ? [
+          `The age of the oldest change that the copy lacks is not known: ${checkout} holds the history back to ${Temporal.Instant.fromEpochMilliseconds(age.history.time).toString()} only.`,
+          `In CI the step fails without the age. Clone ${repository} with more history, for example git clone --shallow-since=${DRIFT_GRACE_HOURS + 24}.hours.ago --single-branch --branch next https://github.com/${repository}.git`,
+        ]
+      : [
+          `The age of the oldest change that the copy lacks is not known: no commit on the first-parent history of HEAD in ${checkout} has the recorded content, so the copy comes from a commit that is not on this branch.`,
+          "In CI the step fails without the age.",
+        ];
+  }
+  const old = `The oldest change that the copy lacks is ${age.atLeast ? "at least " : ""}${hoursText(age.hours)} old`;
+  return [
+    age.hours > DRIFT_GRACE_HOURS
+      ? `${old}, more than the grace time of ${hoursText(DRIFT_GRACE_HOURS)}.`
+      : `${old}. The step fails when it is more than ${hoursText(DRIFT_GRACE_HOURS)} old.`,
+  ];
+}
+
+function hoursText(hours: number): string {
+  return hours === 1 ? "1 hour" : `${hours} hours`;
 }
 
 async function hashCommittedFiles(
   checkout: string,
+  commit: string,
   paths: readonly string[],
 ): Promise<Record<string, string>> {
   const listing = await git(
@@ -285,7 +403,7 @@ async function hashCommittedFiles(
     "ls-tree",
     "-r",
     "-z",
-    "HEAD",
+    commit,
     "--",
     ...paths,
   );
@@ -310,7 +428,7 @@ async function hashCommittedFiles(
 export async function checkVendoredDrift(
   root: string,
   sources: Readonly<Record<string, VendoredSource>>,
-  env: NodeJS.ProcessEnv = process.env,
+  { env, nowMs, ci }: DriftRun,
 ): Promise<string[]> {
   const notices: string[] = [];
   const problems: string[] = [];
@@ -344,21 +462,29 @@ export async function checkVendoredDrift(
       continue;
     }
     const head = await git(checkout, "rev-parse", "HEAD");
-    if (await behindCopy(checkout, head, provenance.commit)) {
+    if (await behindCopy(checkout, { head, recorded: provenance.commit, ci })) {
       notices.push(
         `${name}: ${checkout} at ${head.slice(0, 12)} is behind the copy, which records ${provenance.commit.slice(0, 12)}; drift not checked. Update the checkout, for example git -C ${checkout} pull.`,
       );
       continue;
     }
-    const drift = await driftLines(provenance, checkout);
-    if (drift.length > 0) {
-      problems.push(
-        `${file} records ${source.repository} at ${provenance.commit.slice(0, 12)}. At ${head.slice(0, 12)}, ${checkout} differs:
-${drift.join("\n")}
-Copy the source again: node packages/scripts/scripts/vendor-upstream.ts ${name}
-A change to a copied file of ${source.repository} is a pair of pull requests: the change in ${source.repository}, and the new copy in this repository.`,
-      );
-    }
+    const drifts = await driftOf(provenance, checkout);
+    if (drifts.length === 0) continue;
+    const age = await driftAge(checkout, drifts, nowMs);
+    const fails = age.hours === undefined ? ci : age.hours > DRIFT_GRACE_HOURS;
+    (fails ? problems : notices).push(
+      [
+        `${file} records ${source.repository} at ${provenance.commit.slice(0, 12)}. At ${head.slice(0, 12)}, ${checkout} differs:`,
+        ...drifts.map((drift) => drift.line),
+        ...(drifts.some((drift) =>
+          Object.hasOwn(provenance.follows ?? {}, drift.path),
+        )
+          ? ["Change the file of each port line by hand first."]
+          : []),
+        ...ageLines(age, checkout, source.repository),
+        `Copy the source again: node packages/scripts/scripts/vendor-upstream.ts ${name}`,
+      ].join("\n"),
+    );
   }
   if (problems.length > 0) throw new Error(problems.join("\n"));
   return notices;
@@ -375,12 +501,17 @@ function notCopyRecord(file: string, name: string): string {
 
 async function behindCopy(
   checkout: string,
-  head: string,
-  recorded: string,
+  {
+    head,
+    recorded,
+    ci,
+  }: { readonly head: string; readonly recorded: string; readonly ci: boolean },
 ): Promise<boolean> {
   return (await hasCommit(checkout, recorded))
     ? await olderThan(checkout, head, recorded)
-    : (await git(checkout, "rev-parse", "--is-shallow-repository")) === "false";
+    : !ci &&
+        (await git(checkout, "rev-parse", "--is-shallow-repository")) ===
+          "false";
 }
 
 async function olderThan(
