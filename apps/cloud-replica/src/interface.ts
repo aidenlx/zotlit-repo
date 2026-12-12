@@ -93,7 +93,7 @@ type WithoutCopy<S> = S extends { readonly copy: Copy }
     ? S & { readonly copy: null }
     : S;
 
-/** The status of an object that holds no copy: no sync ran, the first sync runs, or the first sync was refused or failed. */
+/** The status of an object that holds no copy: no sync ran, the first sync runs, the first sync was refused or failed, or an erase runs. */
 export type NoCopyStatus = WithoutCopy<ReplicaStatus>;
 
 /** The diagnostic of a read on an object with no copy. `replica` is the answer of `status()` that says why. */
@@ -110,10 +110,10 @@ export interface SourceOffer {
 }
 
 export interface ReplicaMethods {
-  /** Starts a sync in the alarm of the object, or joins the sync that runs, and answers the state at once. */
+  /** Starts a sync in the alarm of the object, or joins the sync that runs, and answers the state. A new sync answers after its alarm is set. During an erase, `sync` answers after the erase, and the sync starts then. */
   sync(request: SyncRequest): Promise<ReplicaStatus | InvalidSyncRequest>;
   status(): Promise<ReplicaStatus>;
-  /** `zotlit:query` on the copy. A query starts no sync, and waits for none. */
+  /** `zotlit:query` on the copy. A query starts no sync and does not wait for the end of a sync. When the object holds a copy, the query waits until the steps of the lifecycle that came before it have run. */
   query(args: CliArguments): Promise<CliAnswer>;
   /** `zotlit:query-values` on the copy. */
   values(args: CliArguments): Promise<CliAnswer>;
@@ -121,7 +121,7 @@ export interface ReplicaMethods {
   schema(args: CliArguments): Promise<CliAnswer>;
   /** `zotlit:query-guide`. */
   guide(args: CliArguments): Promise<CliAnswer>;
-  /** Removes the copy and each row of the object. */
+  /** Removes the copy and each row of the object. It stops a sync that runs, and waits for each read that started before it. */
   erase(): Promise<void>;
   source(): Promise<SourceOffer>;
 }
