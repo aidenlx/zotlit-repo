@@ -636,7 +636,7 @@ function CardBody({ card }: { card: ReadingCard }) {
         data-library-card-columns=""
       >
         <div className="zt:flex zt:min-w-0 zt:flex-col">
-          <div className="zt:flex zt:min-h-(--icon-size) zt:items-center zt:gap-(--size-2-2) zt:pe-(--size-4-8)">
+          <div className="zt:flex zt:min-h-(--icon-size) zt:items-center zt:gap-(--size-2-2) zt:pe-(--size-4-8) zt:group-data-mobile/root:min-h-(--touch-size-m) zt:group-data-mobile/root:pe-(--touch-size-m)">
             {item?.type && (
               <div
                 className="zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-1.5 zt:text-xs zt:font-(--font-medium) zt:tracking-label zt:text-muted-foreground zt:uppercase"
