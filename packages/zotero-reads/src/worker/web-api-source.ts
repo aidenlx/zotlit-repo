@@ -58,17 +58,12 @@ import type {
   ReplicaObserver,
 } from "./replica-store.ts";
 import { APPLY_SLICE_MILLIS, makeReplicaStore } from "./replica-store.ts";
-import type {
-  SourceCommand,
-  SourceEvent,
-  SourceState,
-} from "./web-api-machine.ts";
+import type { SourceCommand, SourceEvent } from "./web-api-machine.ts";
 import {
   describe,
-  INITIAL,
+  makeSourceMachine,
   problemOfState,
   readState,
-  transition,
   unconsentedOf,
 } from "./web-api-machine.ts";
 
@@ -193,7 +188,7 @@ export function layerWebApiSource(
       let config = options.initial;
       const budgetBytes = options.budgetBytes ?? workerMemoryBudgetBytes();
       const slicing = { ...APPLY_SLICING, ...options.slicing };
-      let machine: SourceState = INITIAL;
+      const machine = makeSourceMachine();
       let running: RunningSync | null = null;
       let lastSyncId = 0;
       let rateWaitUntil = 0;
@@ -217,7 +212,7 @@ export function layerWebApiSource(
         });
 
       const readable = yield* SubscriptionRef.make<Readable>(
-        readState(machine),
+        readState(machine.state),
       );
       const store = yield* makeReplicaStore({
         driver: options.driver,
@@ -230,7 +225,7 @@ export function layerWebApiSource(
       });
 
       const { publish, changes } = yield* makeChangeFeed(() => [
-        { _tag: "state", ...readState(machine) },
+        { _tag: "state", ...readState(machine.state) },
       ]);
 
       const run = (command: SourceCommand) => {
@@ -245,11 +240,9 @@ export function layerWebApiSource(
       };
       const step = (event: SourceEvent) =>
         Effect.suspend(() => {
-          const before = machine;
-          const next = transition(before, event);
-          machine = next.state;
+          const { before, commands } = machine.step(event);
           return Effect.andThen(
-            SubscriptionRef.set(readable, readState(machine)),
+            SubscriptionRef.set(readable, readState(machine.state)),
             Effect.andThen(
               event._tag === "progress"
                 ? Effect.void
@@ -257,9 +250,9 @@ export function layerWebApiSource(
                     machine: "web-api-source",
                     from: describe(before),
                     event: event._tag,
-                    to: describe(next.state),
+                    to: describe(machine.state),
                   }),
-              Effect.forEach(next.commands, (command) => run(command), {
+              Effect.forEach(commands, (command) => run(command), {
                 concurrency: 1,
                 discard: true,
               }),
@@ -271,7 +264,7 @@ export function layerWebApiSource(
       });
       yield* Effect.addFinalizer(() => PubSub.shutdown(progressFeed));
       const progressTo = (progress: WebSyncProgress | null) => {
-        machine = transition(machine, { _tag: "progress", progress }).state;
+        machine.step({ _tag: "progress", progress });
         PubSub.publishUnsafe(progressFeed, progress);
       };
 
@@ -749,18 +742,20 @@ export function layerWebApiSource(
             ? read.success
             : { libraries: [], zoteroLocale: null };
         return {
-          state: readState(machine).state,
-          syncing: machine.activity.kind === "syncing",
+          state: readState(machine.state).state,
+          syncing: machine.state.activity.kind === "syncing",
           syncId: running?.id ?? null,
           waitingForReaders,
           problem:
-            read._tag === "Failure" ? read.failure : problemOfState(machine),
+            read._tag === "Failure"
+              ? read.failure
+              : problemOfState(machine.state),
           progress:
-            machine.activity.kind === "syncing"
-              ? machine.activity.progress
+            machine.state.activity.kind === "syncing"
+              ? machine.state.activity.progress
               : null,
           zoteroLocale: committed.zoteroLocale,
-          unconsentedUserID: unconsentedOf(machine),
+          unconsentedUserID: unconsentedOf(machine.state),
           ...(rateWaitUntil > now && {
             rateWaitUntil: toInstant(DateTime.makeUnsafe(rateWaitUntil)),
           }),
@@ -795,7 +790,7 @@ export function layerWebApiSource(
           ),
           identity: webApiSourceIdentity,
           pendingIdentity: Effect.sync(() => {
-            if (readState(machine).state === "loading")
+            if (readState(machine.state).state === "loading")
               return {
                 kind: "web-api" as const,
                 id: webApiSourceId(null),
