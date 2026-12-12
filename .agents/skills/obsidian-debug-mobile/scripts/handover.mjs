@@ -103,6 +103,7 @@ async function waitForWifi() {
   return now.wifi;
 }
 
+/** Airplane mode, and a Wi-Fi that does not come back after it, stay for the next holder, who does not see them: on 2026-12-12 the Wi-Fi of the Pixel came back 24 min after airplane mode, when the owner connected it by hand. */
 async function repairNetwork(wifiBefore, joinedBefore) {
   const now = await network();
   if (!now) return undefined;
