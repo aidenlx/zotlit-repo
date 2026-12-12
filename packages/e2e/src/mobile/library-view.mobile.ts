@@ -216,28 +216,28 @@ const rowAt = (x: number, y: number) =>
     { x, y },
   );
 
-const tapAt = async (x: number, y: number) => {
+const devicePoint = async (x: number, y: number) => {
   const ratio = await inObsidian(() => devicePixelRatio, undefined);
-  await adb([
-    "shell",
-    "input",
-    "tap",
+  return [
     String(Math.round(x * ratio)),
     String(Math.round(y * ratio)),
-  ]);
+  ] as const;
+};
+
+const tapAt = async (x: number, y: number) => {
+  await adb(["shell", "input", "tap", ...(await devicePoint(x, y))]);
 };
 
 const longPressAt = async (x: number, y: number) => {
-  const ratio = await inObsidian(() => devicePixelRatio, undefined);
-  const [deviceX, deviceY] = [x, y].map((at) => String(Math.round(at * ratio)));
+  const [deviceX, deviceY] = await devicePoint(x, y);
   await adb([
     "shell",
     "input",
     "swipe",
-    deviceX!,
-    deviceY!,
-    deviceX!,
-    deviceY!,
+    deviceX,
+    deviceY,
+    deviceX,
+    deviceY,
     "800",
   ]);
 };
