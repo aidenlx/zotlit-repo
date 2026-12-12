@@ -22,8 +22,7 @@ export interface SavedSource {
 
 export type ReadStall = "failed" | "gone" | "refused" | "changed" | "silent";
 
-/** How long a load before its first page waits for its next bytes; the first bytes of a session took 8 s on a Pixel over a VPN. */
-export const SILENT_AFTER_MS = 30_000;
+export const SILENCE_LIMIT_MS = 30_000;
 
 export type SourcePhase = Waiting | Resolving | Refused | Unreadable | Shown;
 
@@ -681,7 +680,7 @@ const STATUS: {
           stall === "silent"
             ? {
                 key: STALLS[stall],
-                vars: { seconds: String(SILENT_AFTER_MS / 1000) },
+                vars: { seconds: String(SILENCE_LIMIT_MS / 1000) },
               }
             : { key: STALLS[stall] },
         detail: null,

@@ -92,25 +92,11 @@ async function settle(reader: PdfReader | null): Promise<Outcome> {
   ]);
 }
 
-/**
- * Obsidian leaves the workspace's active leaf behind a tab that it shows when
- * revealLeaf showed that other tab, and getLeaf(false) gives that active
- * leaf. The first open goes into such a leaf; the second is a background open
- * into a tab that Obsidian does not show, as a tab restored at start.
- */
-export async function run(): Promise<OpenTabReport> {
-  setMockPlatform({ isMacOS: false, isDesktopApp: true });
-  installStyles();
-  const app = trialApp();
-  const manifest = { id: "trial", version: "9.9.9-trial" } as PluginManifest;
-  const plugin = new TrialPlugin(app, manifest);
-  plugin.load();
-  const registration = registerPdfReader(plugin, {
-    viewType: "trial-pdf",
-    engine: testEngine(),
-  });
-  const { api } = registration;
-
+async function activeLeafBehindShownTab(
+  app: App,
+  plugin: TrialPlugin,
+  registration: PdfReaderRegistration,
+): Promise<OpenTabReport["activeHidden"]> {
   const behind = hiddenTab(app, plugin);
   const pending = counted("cloud/behind.pdf");
   const activeView = { leaf: behind.leaf } satisfies Partial<View> as View;
@@ -121,18 +107,27 @@ export async function run(): Promise<OpenTabReport> {
       if (leaf === behind.leaf) behind.host.style.display = "";
     },
   });
-  api.addSourceResolver({ owner: "cloud", resolve: async () => pending });
-  await api.openPending({
+  registration.api.addSourceResolver({
+    owner: "cloud",
+    resolve: async () => pending,
+  });
+  await registration.api.openPending({
     key: pending.key,
     name: pending.name,
     owner: "cloud",
   });
-  const activeHidden = {
+  return {
     outcome: await settle(await readerIn(registration, behind.leaf)),
     shown: behind.shown(),
     read: pending.reads() > 0,
   };
+}
 
+async function backgroundOpenIntoHiddenTab(
+  app: App,
+  plugin: TrialPlugin,
+  registration: PdfReaderRegistration,
+): Promise<OpenTabReport["background"]> {
   const restored = hiddenTab(app, plugin);
   const source = counted("shelf.pdf");
   let shownByOpen = false;
@@ -148,11 +143,22 @@ export async function run(): Promise<OpenTabReport> {
   await observeFor(HIDDEN_MS, "a background open reads nothing while hidden");
   const readWhileHidden = source.reads() > 0;
   restored.host.style.display = "";
-  const background = {
-    readWhileHidden,
-    shownByOpen,
-    outcome: await settle(reader),
-  };
+  return { readWhileHidden, shownByOpen, outcome: await settle(reader) };
+}
 
-  return { activeHidden, background };
+export async function run(): Promise<OpenTabReport> {
+  setMockPlatform({ isMacOS: false, isDesktopApp: true });
+  installStyles();
+  const app = trialApp();
+  const manifest = { id: "trial", version: "9.9.9-trial" } as PluginManifest;
+  const plugin = new TrialPlugin(app, manifest);
+  plugin.load();
+  const registration = registerPdfReader(plugin, {
+    viewType: "trial-pdf",
+    engine: testEngine(),
+  });
+  return {
+    activeHidden: await activeLeafBehindShownTab(app, plugin, registration),
+    background: await backgroundOpenIntoHiddenTab(app, plugin, registration),
+  };
 }

@@ -1,7 +1,7 @@
 import type { RangedDocumentSource } from "#/core/index.ts";
 import type { ReadStall, SourceLog } from "#/obsidian/source-state.ts";
 
-import { logSource, SILENT_AFTER_MS } from "#/obsidian/source-state.ts";
+import { logSource, SILENCE_LIMIT_MS } from "#/obsidian/source-state.ts";
 
 export interface ReadEvents {
   stalled(stall: ReadStall | null): void;
@@ -41,8 +41,6 @@ function reasonOf(cause: unknown): string {
  * Wraps the reads of a ranged source: a failed read is retried once, then
  * stays pending as a stall until `retry`, so pdf.js keeps the pages it drew.
  * A read that gives fewer or more bytes than asked (a detached buffer) fails.
- * While a read waits for its bytes, `silent` fires when no read has given
- * bytes for `SILENT_AFTER_MS`.
  */
 export function watchReads(
   source: RangedDocumentSource,
@@ -52,24 +50,25 @@ export function watchReads(
   const stalled = new Set<PendingRead>();
   let retrying = 0;
   let waiting = 0;
-  let silence: ReturnType<typeof setTimeout> | undefined;
+  let countdown: ReturnType<typeof setTimeout> | undefined;
 
-  const listen = (): void => {
-    clearTimeout(silence);
-    silence =
+  const restartCountdownWhileWaiting = (): void => {
+    clearTimeout(countdown);
+    countdown =
       waiting > 0
-        ? setTimeout(() => events.silent(), SILENT_AFTER_MS)
+        ? setTimeout(() => events.silent(), SILENCE_LIMIT_MS)
         : undefined;
   };
 
   const asked = (count: number): void => {
     waiting += count;
-    if (silence === undefined) listen();
+    if (countdown === undefined) restartCountdownWhileWaiting();
   };
 
   const answered = (outcome: Outcome): void => {
     waiting--;
-    if (outcome.ok || waiting === 0) listen();
+    const bytesArrived = outcome.ok;
+    if (bytesArrived || waiting === 0) restartCountdownWhileWaiting();
   };
 
   const attempt = async ({

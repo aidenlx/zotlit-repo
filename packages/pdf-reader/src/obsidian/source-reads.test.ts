@@ -3,7 +3,7 @@ import type { ReadStall } from "#/obsidian/source-state.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { watchReads } from "#/obsidian/source-reads.ts";
-import { SILENT_AFTER_MS } from "#/obsidian/source-state.ts";
+import { SILENCE_LIMIT_MS } from "#/obsidian/source-state.ts";
 
 const BYTES = Uint8Array.from({ length: 256 }, (_, index) => index);
 
@@ -235,11 +235,11 @@ describe("watchReads while no bytes arrive", () => {
     void reads.source.read(8, 8, signal());
     await vi.advanceTimersByTimeAsync(20_000);
     open(0, 8);
-    await vi.advanceTimersByTimeAsync(SILENT_AFTER_MS - 1);
+    await vi.advanceTimersByTimeAsync(SILENCE_LIMIT_MS - 1);
     expect(events).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(events).toEqual(["silent"]);
-    await vi.advanceTimersByTimeAsync(SILENT_AFTER_MS * 2);
+    await vi.advanceTimersByTimeAsync(SILENCE_LIMIT_MS * 2);
     expect(events).toEqual(["silent"]);
   });
 
@@ -249,10 +249,10 @@ describe("watchReads while no bytes arrive", () => {
     const { reads, events } = watched(source);
     for (let index = 0; index < 4; index++) {
       void reads.source.read(index * 8, 8, signal());
-      await vi.advanceTimersByTimeAsync(SILENT_AFTER_MS - 1_000);
+      await vi.advanceTimersByTimeAsync(SILENCE_LIMIT_MS - 1_000);
       open(index, 8);
     }
-    await vi.advanceTimersByTimeAsync(SILENT_AFTER_MS * 3);
+    await vi.advanceTimersByTimeAsync(SILENCE_LIMIT_MS * 3);
     expect(events).toEqual([]);
   });
 });
