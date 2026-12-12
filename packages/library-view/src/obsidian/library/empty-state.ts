@@ -14,12 +14,11 @@ export interface EmptyStateAction {
   readonly label: string;
 }
 
-/** What the Library View shows in place of the papers while its library source does not read. */
 export interface EmptyState {
   readonly title: string;
   readonly body: string;
-  /** The first action is the call to action. */
-  readonly actions: readonly EmptyStateAction[];
+  readonly action: EmptyStateAction;
+  readonly more: readonly EmptyStateAction[];
 }
 
 const openSettings = (): EmptyStateAction => ({
@@ -32,18 +31,19 @@ function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
     return {
       title: m.library_view_online_no_key(),
       body: m.library_view_online_no_key_body(),
-      actions: [{ kind: "open-key", label: m.library_view_sync_add_key() }],
+      action: { kind: "open-key", label: m.library_view_sync_add_key() },
+      more: [],
     };
   const problem =
     status.kind === "running" ? status.sync.problem?._tag : undefined;
   return {
     title: m.library_view_online_unavailable(),
     body: statusText(status, formatSyncTime),
-    actions: [
+    action:
       problem === "key-invalid" || problem === "no-access"
         ? { kind: "open-key", label: m.library_view_sync_check_key() }
         : openSettings(),
-    ],
+    more: [],
   };
 }
 
@@ -55,9 +55,7 @@ export function emptyStates(
   return Stream.sync(() => ({
     title: m.library_view_not_found(),
     body: m.library_view_not_found_body(),
-    actions: [
-      { kind: "locate-zotero", label: m.library_view_locate() },
-      openSettings(),
-    ],
+    action: { kind: "locate-zotero", label: m.library_view_locate() },
+    more: [openSettings()],
   }));
 }

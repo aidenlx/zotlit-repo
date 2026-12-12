@@ -84,7 +84,8 @@ export const libraryView = defineFeature({
         recovery,
         openSettings: () =>
           openSettingsTab(app, manifest.id, ["settings_page_zotero"]),
-        openKey: () => revealSetting(app, manifest.id, ONLINE_KEY_ROW_ID),
+        openKeySetting: () =>
+          revealSetting(app, manifest.id, ONLINE_KEY_ROW_ID),
       },
       items: itemActions({
         navigation,

@@ -41,7 +41,6 @@ export type LibraryRecovery =
       readonly status: Stream.Stream<OnlineLibraryStatus>;
     };
 
-/** The recovery of a host whose library source is the online library. */
 export const onlineRecovery = (
   source: LibrarySource["Service"],
 ): LibraryRecovery => ({

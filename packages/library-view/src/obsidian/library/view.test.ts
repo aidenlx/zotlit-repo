@@ -56,12 +56,12 @@ async function openView(
   {
     withWelcome = true,
     sync = Option.none(),
-    openKey = () => {},
+    openKeySetting = () => {},
     ...options
   }: WelcomeHostOptions & {
     withWelcome?: boolean;
     sync?: Option.Option<LibrarySync>;
-    openKey?: () => void;
+    openKeySetting?: () => void;
   } = {},
 ) {
   const app = stubService<App>("App", {
@@ -108,7 +108,7 @@ async function openView(
       setupActions: {
         recovery: { kind: "locate-zotero", locate: Effect.void },
         openSettings: () => {},
-        openKey,
+        openKeySetting,
       },
       annotationView: { showItem: Option.none() },
       items: stubService<ItemActions>("ItemActions", {}),
@@ -396,7 +396,7 @@ const UP_TO_DATE: SyncActionView = {
 async function openWithSync(
   shown: SyncActionView,
   run: Effect.Effect<void> = Effect.void,
-  openKey: () => void = () => {},
+  openKeySetting: () => void = () => {},
 ) {
   const { view } = await openView(
     Layer.merge(
@@ -405,7 +405,7 @@ async function openWithSync(
     ),
     {
       withWelcome: false,
-      openKey,
+      openKeySetting,
       sync: Option.some({
         changes: Stream.concat(Stream.succeed(shown), Stream.never),
         run,
@@ -484,7 +484,7 @@ it("runs nothing for a tap while the online library syncs", async () => {
 });
 
 it("opens the Zotero API key in the settings from the sync action where no key is set", async () => {
-  const openKey = vi.fn();
+  const openKeySetting = vi.fn();
   const { action, menuEntry } = await openWithSync(
     {
       title: "Add Zotero API key",
@@ -494,11 +494,11 @@ it("opens the Zotero API key in the settings from the sync action where no key i
       problem: false,
     },
     Effect.void,
-    openKey,
+    openKeySetting,
   );
   action.click();
   menuEntry()?.click();
-  expect(openKey).toHaveBeenCalledTimes(2);
+  expect(openKeySetting).toHaveBeenCalledTimes(2);
 });
 
 it("marks the sync action when the last sync ended with a problem", async () => {

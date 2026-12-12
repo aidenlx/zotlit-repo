@@ -176,7 +176,8 @@ it.effect(
       expect(shown).toEqual({
         title: m.library_view_online_no_key(),
         body: m.library_view_online_no_key_body(),
-        actions: [{ kind: "open-key", label: m.library_view_sync_add_key() }],
+        action: { kind: "open-key", label: m.library_view_sync_add_key() },
+        more: [],
       });
     }),
 );
@@ -204,7 +205,8 @@ it.effect(
       expect(shown).toEqual({
         title: m.library_view_online_unavailable(),
         body: m.settings_online_problem_key_invalid(),
-        actions: [{ kind: "open-key", label: m.library_view_sync_check_key() }],
+        action: { kind: "open-key", label: m.library_view_sync_check_key() },
+        more: [],
       });
     }),
 );

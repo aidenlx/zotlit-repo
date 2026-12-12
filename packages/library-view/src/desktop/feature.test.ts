@@ -113,13 +113,11 @@ const checkKey = {
   kind: "open-key",
   label: m.library_view_sync_check_key(),
 } as const;
-const online = (
-  body: string,
-  action: EmptyState["actions"][number],
-): EmptyState => ({
+const online = (body: string, action: EmptyState["action"]): EmptyState => ({
   title: m.library_view_online_unavailable(),
   body,
-  actions: [action],
+  action,
+  more: [],
 });
 
 describe("the empty state of the Library View on desktop, where the library source does not read", () => {
@@ -131,10 +129,8 @@ describe("the empty state of the Library View on desktop, where the library sour
       {
         title: m.library_view_not_found(),
         body: m.library_view_not_found_body(),
-        actions: [
-          { kind: "locate-zotero", label: m.library_view_locate() },
-          openSettings,
-        ],
+        action: { kind: "locate-zotero", label: m.library_view_locate() },
+        more: [openSettings],
       },
     ],
     [
@@ -144,7 +140,8 @@ describe("the empty state of the Library View on desktop, where the library sour
       {
         title: m.library_view_online_no_key(),
         body: m.library_view_online_no_key_body(),
-        actions: [{ kind: "open-key", label: m.library_view_sync_add_key() }],
+        action: { kind: "open-key", label: m.library_view_sync_add_key() },
+        more: [],
       },
     ],
     [
