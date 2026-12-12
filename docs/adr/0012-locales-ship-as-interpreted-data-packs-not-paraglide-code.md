@@ -72,5 +72,4 @@ The runtime refuses packs above its size cap. When another host adds a group of 
 
 Choose the docs edition from Obsidian's current language. Obsidian's `zh`
 opens the `/zh-CN` edition even without an installed Language Pack.
-Other languages open the English edition. Keep this host lookup out of the
-shared constants imported by workers. [Documentation URL builder](../../packages/obsidian-kit/src/docs-url.ts)
+Other languages open the English edition. [Documentation URL builder](../../packages/obsidian-kit/src/docs-url.ts)

@@ -56,7 +56,7 @@ import {
   jsonRule,
   embeddedJsonE,
 } from "#core/language/index.ts";
-import { codePane } from "#obsidian/editor/editor-extension.ts";
+import { codePane } from "#obsidian/workbench-ui/editor-extension.ts";
 
 const sliceEditorSliceEditor = cn(
   "markdown-source-view mod-cm6 cm-s-obsidian zt:min-h-0",

@@ -13,17 +13,19 @@ The Workbench core, host-free, in `core/`:
 - `filter-fields/` — the conditions a filter offers over a Query Dataset, which the Profile Match and the Query View's Filter both offer.
 - `document/` — the Profile document: the document controller and its slices, the manifest patches, the note regions and the document atoms.
 - `render/` — rendering a Profile against an Item Snapshot, and the render diagnostics, failure attribution and reports.
-- `lint/` — the package's own oxlint plugin (`no-controller-source-slice`), which `oxlint.config.ts` loads.
+- `lint/` — the package's own oxlint plugin (`no-controller-source-slice`, `unit-order`), which `oxlint.config.ts` loads.
 
 The Obsidian layer: the component tree and the host and surfaces around it:
 
-- `workbench-ui/` — the Workbench UI: the components with their own `zt:` classes (`look.ts` shares class blocks, `workbench.css` the stylesheet), the Workbench model and the Render Scheduler, the host adapter contract (`host.tsx`), the native menu (`menu.ts`) and chooser (`suggester.ts`), and the Match editor's look hook (`match.look.ts`). Its text comes from the plugin's Message facade (`@zotlit/plugin-messages/messages.ts`).
-- `editor/` — the Obsidian host of the Workbench UI, which the View, the Data Explorer and the host's Query View share: the host (`host.tsx`), the Match pane, the editor extensions, hovers and completion, the Item and Annotation choice, the action runner (`actions.ts`) and the workspace's layout turn (`layout-turn.ts`).
+- `workbench-ui/` — the Workbench UI: the components with their own `zt:` classes (`look.ts` shares class blocks, `workbench.css` the stylesheet), the Workbench model and the Render Scheduler, the host adapter contract (`host.tsx`), the native menu (`menu.ts`) and chooser (`suggester.ts`), the Match editor's look hook (`match.look.ts`), the code pane and popup keys of its editors (`editor-extension.ts`, `field-popup.ts`), and in `core/workbench-ui/` the native completion and the sample Items. Its text comes from the plugin's Message facade (`@zotlit/plugin-messages/messages.ts`).
+- `editor/` — the Obsidian host of the Workbench UI, which the View, the Data Explorer and the host's Query View share: the host (`host.tsx`), the Match pane, hovers and completion, the Item and Annotation choice, the action runner (`actions.ts`), the workspace's layout turn (`layout-turn.ts`), and the failure of an Obsidian view (`errors.ts`).
 - `data-explorer/` — the Template Data Explorer, which the View embeds as its Fields Panel.
-- `view/` — the Template Workbench View, its Preview, its Match data, its opens, and the Customize flow (`desktop/view/customize.ts`).
 - `cli/` — the Template Workbench CLI: commands, the contract envelope, checks, inspection and the guide (`desktop/cli/guide.ts`).
+- `view/` — the Template Workbench View, its Preview, its Match data, its opens, and the Customize flow (`desktop/view/customize.ts`).
+- `profile-settings/` — the Profiles page of the settings and its Duplicate Profile action.
+- `protocol/` — the `obsidian://` handlers of the Workbench and their notices.
 
-A unit's source imports the units listed before it; a test may also read the Workbench UI's test host.
+`UNITS` in `oxlint.config.ts` orders these units, and the lint rule `zotlit-workbench/unit-order` refuses an import of a later unit; a test may also import the Workbench UI, such as its test host.
 
 ## Layers
 

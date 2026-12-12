@@ -11,6 +11,7 @@ export type ImportPattern = {
   group?: string[];
   regex?: string;
   importNames?: string[];
+  allowImportNames?: string[];
   allowTypeImports?: boolean;
   message?: string;
 };

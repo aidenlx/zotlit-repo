@@ -194,6 +194,7 @@ import {
   retainPreviewOutputs,
   makePreviewRenderer,
 } from "#desktop/view/preview/render.ts";
+import { ObsidianViewFailed } from "#obsidian/editor/errors.ts";
 import { partialCall } from "#obsidian/editor/extract-partial.ts";
 import {
   createTemplateWorkbenchHost,
@@ -210,7 +211,6 @@ import {
   templatePartialName,
   templateWorkbenchTitle,
 } from "#obsidian/view/document-kind.ts";
-import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
 import { fieldsActionHost } from "#obsidian/view/fields-popover.tsx";
 import { createMatchData } from "#obsidian/view/match-data.ts";
 import {

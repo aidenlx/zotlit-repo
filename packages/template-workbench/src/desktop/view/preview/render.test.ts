@@ -17,11 +17,11 @@ import {
   renderRegisteredPartial,
   SAVED_NOTE,
 } from "#__fixtures__/view/preview/render.ts";
+import { emptyRender, SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
 import {
   getSampleItem,
   SAMPLE_ITEM_CHOICES,
-} from "#core/editor/selection-data.ts";
-import { emptyRender, SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
+} from "#core/workbench-ui/selection-data.ts";
 import { annotationSamples } from "#obsidian/workbench-ui/index.tsx";
 
 const BODY_RENDERS = "__zotlitPreviewBodyRenders";

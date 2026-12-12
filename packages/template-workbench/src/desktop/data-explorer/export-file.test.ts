@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { exportTarget, exportTargetLabel } from "./export-file.ts";
 
-import { SAMPLE_ITEM_CHOICES } from "#core/editor/selection-data.ts";
+import { SAMPLE_ITEM_CHOICES } from "#core/workbench-ui/selection-data.ts";
 
 describe("Template Data export target", () => {
   it("exports the selected root of a real Item", () => {

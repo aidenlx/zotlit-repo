@@ -10,7 +10,7 @@ import {
 } from "./view.tsx";
 
 import { inLayoutTurn } from "#core/editor/layout-turn.ts";
-import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
+import { ObsidianViewFailed } from "#obsidian/editor/errors.ts";
 import { showPreview } from "#obsidian/workbench-ui/index.tsx";
 
 type ProfileSource = { file: string | null; defaultProfile: boolean };

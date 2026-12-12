@@ -1,6 +1,6 @@
 # Query Files are a ZotLit file type, embedded through Obsidian's private embed registry
 
-A Query File is a `.zotquery` vault file that keeps the shape of an Obsidian `.base` file, opens in a ZotLit tab, and embeds in a note with `![[file.zotquery]]`; ZotLit Query answers it. Obsidian's public API registers a file type, but only the private `app.embedRegistry` renders `![[x.ext]]` for that type, as it does for Bases, so ZotLit calls the registry from one guarded module and leaves Obsidian's own file card when the registry is missing. For the same reason a Query Block saves a toolbar change through the private `ctx.replaceCode`, so its Live Preview widget stays mounted, and falls back to public API when `replaceCode` is missing.
+A Query File is a `.zotquery` vault file that keeps the shape of an Obsidian `.base` file, opens in a ZotLit tab, and embeds in a note with `![[file.zotquery]]`; ZotLit Query answers it. Obsidian's public API registers a file type, but only the private `app.embedRegistry` renders `![[x.ext]]` for that type, as it does for Bases, so ZotLit calls the registry only from the guarded modules that the lint rule `zotlit-private/guarded-member` lists, and leaves Obsidian's own file card when the registry is missing. For the same reason a Query Block saves a toolbar change through the private `ctx.replaceCode`, so its Live Preview widget stays mounted, and falls back to public API when `replaceCode` is missing.
 
 ## Considered Options
 

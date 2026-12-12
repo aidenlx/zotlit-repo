@@ -136,6 +136,7 @@ const queryJob = (id: string, text: string) => {
     filter: `title.contains(${JSON.stringify(text)})`,
     fields: ["title"],
     limit: 20,
+    format: "json",
   };
   return {
     schema: false,

@@ -149,11 +149,19 @@ export const pluginServicesOwnFixturePaths = [
     "This fixture holds only the slices, view services and setting tab of @zotlit/plugin-services, so a test of another package that uses it runs without the slices of its own features. Build the fixture from the caller's definition: settingsOf (__fixtures__/settings.ts) with the caller's settings definition, settingTabHarness (__fixtures__/setting-tab-harness.ts) with the caller's tab services, and the caller's own view-service layer.",
 }));
 
+/** The Lezer tree of a Filter Expression serves only the expression editor (ADR 0062). */
+export const filterExpressionEditorPath = {
+  name: "@zotlit/filter-expression/editor",
+  message:
+    "Read a Filter Expression through its typed AST: parseExpressionAst or parsePartialExpressionAst of @zotlit/filter-expression. Only the expression editor in packages/template-workbench/src/core/language reads the Lezer tree, whose node names the grammar owns (ADR 0062).",
+};
+
 export const baseImports = restrictImports(
   { patterns: [], paths: [] },
   {
     add: [
       parentImportPattern,
+      filterExpressionEditorPath,
       datePattern,
       zustandPattern,
       ...itemQuerySchemaPaths,
@@ -432,6 +440,17 @@ const testSupportFiles = [
   "**/__fixtures__.ts",
   "**/__mocks__/**",
   "**/bench/**",
+];
+
+/** The modules that read Obsidian's private embedRegistry and replaceCode, each with a fallback for a missing member (ADR 0068). */
+const guardedPrivateMemberModules = [
+  "**/packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts",
+  "**/packages/query-views/src/obsidian/query-view/block-write.ts",
+  "**/packages/pdf-reader/src/obsidian/takeover.ts",
+  // They declare the members, name them for the rule, or stand in for them in a test.
+  "**/packages/obsidian-kit/src/typings/obsidian-ex.d.ts",
+  "**/packages/config/oxlint-plugin-private-api.ts",
+  "**/packages/pdf-reader/test/**",
 ];
 
 export function jsonWireText(files: string[]): OxlintOverride {
@@ -792,6 +811,18 @@ const baseConfig = defineConfig({
         "zotlit-owners/file-menu": "error",
         "zotlit-owners/library-log-sink": "error",
         "zotlit-owners/cloud-contract-client": "error",
+      },
+    },
+    {
+      // An Obsidian update can change or remove these private members, so the guarded modules alone read them and a fix knows where to look. A test or its host stands in for them.
+      files: ["**/*.{ts,tsx,mts}"],
+      excludeFiles: testSupportFiles,
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-private-api.ts")],
+      rules: {
+        "zotlit-private/guarded-member": [
+          "error",
+          { modules: guardedPrivateMemberModules },
+        ],
       },
     },
     ...testRules.base,
