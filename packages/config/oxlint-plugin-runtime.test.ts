@@ -6,6 +6,7 @@ import {
   noAppKindBranch,
   noDynamicModule,
   noFileUrlPathname,
+  noFreshRootUnmount,
   noNodeBuiltin,
   noObsidianGlobalAtLoad,
   noObsidianSleep,
@@ -244,4 +245,26 @@ tester.run("no-obsidian-sleep", noObsidianSleep, {
       errors: [sleep, sleep],
     },
   ],
+});
+
+const freshRoot = { messageId: "freshRoot" };
+const client = 'import { createRoot } from "react-dom/client";\n';
+
+tester.run("no-fresh-root-unmount", noFreshRootUnmount, {
+  valid: [
+    `${client}const root = createRoot(el); root.render(view); root.unmount();`,
+    `${client}roots.get(el)?.unmount();`,
+    `${client}function drop(root) { root.unmount(); }`,
+    'import { createRoot } from "./roots.ts";\ncreateRoot(el).unmount();',
+    `${client}const root = createRoot(el); export const close = () => root.unmount(); root.render(view);`,
+  ].map((code) => ({ code })),
+  invalid: [
+    `${client}createRoot(anchor).unmount();`,
+    'import { createRoot as rootOf } from "react-dom/client";\nrootOf(anchor).unmount();',
+    'import * as ReactDOM from "react-dom/client";\nReactDOM.createRoot(anchor).unmount();',
+    'import ReactDOM from "react-dom/client";\nReactDOM.createRoot(anchor).unmount();',
+    'import { createRoot } from "preact/compat/client";\ncreateRoot(anchor).unmount();',
+    `${client}const root = createRoot(anchor); root.unmount();`,
+    `${client}const make = createRoot;\nmake(anchor).unmount();`,
+  ].map((code) => ({ code, errors: [freshRoot] })),
 });

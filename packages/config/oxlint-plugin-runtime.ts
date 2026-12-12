@@ -4,7 +4,12 @@ import { dirname, join, relative, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 import type { AstNode } from "./oxlint-ast.ts";
-import { definitionOf, WINDOW_OBJECTS } from "./oxlint-ast.ts";
+import {
+  constOf,
+  definitionOf,
+  importOf,
+  WINDOW_OBJECTS,
+} from "./oxlint-ast.ts";
 import type { FileZone, PackageZones } from "./runtime-zones.ts";
 import { packageZones, ZONES, zoneOfPath } from "./runtime-zones.ts";
 
@@ -403,6 +408,109 @@ export const noObsidianSleep: Rule = {
   },
 };
 
+const ROOT_MODULES: ReadonlySet<string> = new Set([
+  "react-dom",
+  "react-dom/client",
+  "preact/compat",
+  "preact/compat/client",
+]);
+
+/** The import that `node` names, through any const aliases of it. */
+function importThrough(
+  context: Context,
+  node: AstNode,
+  seen = 0,
+): ReturnType<typeof importOf> {
+  const definition = definitionOf(context, node);
+  const alias = constOf(definition);
+  return alias?.init.type === "Identifier" && seen < 8
+    ? importThrough(context, alias.init, seen + 1)
+    : importOf(definition);
+}
+
+function makesRoot(context: Context, call: AstNode | null | undefined) {
+  if (call?.type !== "CallExpression") return false;
+  const { callee } = call;
+  if (callee?.type === "Identifier") {
+    const imported = importThrough(context, callee);
+    return (
+      imported !== undefined &&
+      ROOT_MODULES.has(imported.source) &&
+      imported.name === "createRoot"
+    );
+  }
+  if (
+    callee?.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.property?.type !== "Identifier" ||
+    callee.property.name !== "createRoot" ||
+    callee.object?.type !== "Identifier"
+  )
+    return false;
+  const imported = importThrough(context, callee.object);
+  return (
+    imported !== undefined &&
+    ROOT_MODULES.has(imported.source) &&
+    (imported.name === "*" || imported.name === "default")
+  );
+}
+
+/** Whether `root` names a const that holds a new root and that the code never renders into. */
+function idleRoot(context: Context, root: AstNode | undefined) {
+  if (root?.type !== "Identifier") return false;
+  const made = constOf(definitionOf(context, root));
+  if (!made || !makesRoot(context, made.init)) return false;
+  for (
+    let scope = context.sourceCode.getScope(root as never);
+    scope != null;
+    scope = scope.upper!
+  ) {
+    const variable = scope.set.get(root.name as string);
+    if (variable)
+      return !variable.references.some(({ identifier }) => {
+        const member = (identifier as AstNode).parent;
+        return (
+          member?.type === "MemberExpression" &&
+          member.object === identifier &&
+          member.property?.type === "Identifier" &&
+          member.property.name === "render"
+        );
+      });
+  }
+  return false;
+}
+
+export const noFreshRootUnmount: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report unmount() on a root that createRoot has just made and that rendered nothing.",
+    },
+    messages: {
+      freshRoot:
+        "A new root has rendered nothing, so its unmount() clears the container only under preact/compat. Keep the root that rendered the content and unmount that one, as renderInlineContent and unmountInlineContent do (packages/citations/src/obsidian/pandoc/inline-content.tsx).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const { callee } = node as AstNode;
+        if (
+          callee?.type === "MemberExpression" &&
+          !callee.computed &&
+          callee.property?.type === "Identifier" &&
+          callee.property.name === "unmount" &&
+          (makesRoot(context, callee.object) ||
+            idleRoot(context, callee.object))
+        )
+          context.report({ node, messageId: "freshRoot" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-runtime" },
   rules: {
@@ -412,5 +520,6 @@ export default {
     "no-dynamic-module": noDynamicModule,
     "no-app-kind-branch": noAppKindBranch,
     "no-file-url-pathname": noFileUrlPathname,
+    "no-fresh-root-unmount": noFreshRootUnmount,
   },
 };

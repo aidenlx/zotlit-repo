@@ -3,7 +3,12 @@ import { describe, it } from "vitest";
 
 import { assertRuleDescriptions } from "@zotlit/config/oxlint-rule-docs";
 
-import plugin, { noControllerSourceSlice, unitOrder } from "./oxlint-plugin.ts";
+import plugin, {
+  noControllerSourceSlice,
+  noCoreScope,
+  tooltipOwner,
+  unitOrder,
+} from "./oxlint-plugin.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -29,6 +34,45 @@ tester.run("no-controller-source-slice", noControllerSourceSlice, {
       errors: [{ messageId: "sourceSlice" }],
     },
   ],
+});
+
+const tooltips = [{ messageId: "tooltips" }];
+
+tester.run("tooltip-owner", tooltipOwner, {
+  valid: [
+    'import { EditorView, showTooltip } from "@codemirror/view";',
+    'import type { TooltipConfig } from "@codemirror/view";',
+    'import { tooltips } from "./tooltips.ts";\ntooltips();',
+    'import * as view from "@codemirror/view";\nview.showTooltip.of(null);',
+  ],
+  invalid: [
+    'import { tooltips } from "@codemirror/view";',
+    'import { tooltips as place } from "@codemirror/view";',
+    'import * as view from "@codemirror/view";\nview.tooltips({ parent });',
+    'import * as view from "@codemirror/view";\nview["tooltips"]({ parent });',
+    'export { tooltips } from "@codemirror/view";',
+  ].map((code) => ({ code, errors: tooltips })),
+});
+
+tester.run("no-core-scope", noCoreScope, {
+  valid: [
+    "fieldPopupKeyHost.of(host)",
+    "view.state.facet(fieldPopupKeyHost)",
+    "const scope = view.scope;",
+  ],
+  invalid: [
+    "app.keymap.pushScope(scope);",
+    "app.keymap.popScope(scope);",
+    'keymap["pushScope"](scope);',
+    "const { pushScope } = keymap; const push = keymap.pushScope;",
+    "const scope = new Scope(app.scope);",
+    "const scope = new obsidian.Scope();",
+  ].map((code) => ({
+    code,
+    errors: code.startsWith("const { pushScope }")
+      ? [{ messageId: "scope" }, { messageId: "scope" }]
+      : [{ messageId: "scope" }],
+  })),
 });
 
 const SRC = "/repo/packages/template-workbench/src";

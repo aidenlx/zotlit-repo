@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
-import { ITEM_TYPE_ICONS, itemTypeIcon } from "./item-type-icon.ts";
+import { ITEM_TYPE_ICONS, itemTypeIcon, PDF_ICON } from "./item-type-icon.ts";
 
 describe("itemTypeIcon", () => {
   it("draws each Zotero item type as the Lucide icon chosen for it", () => {
@@ -52,6 +52,15 @@ describe("itemTypeIcon", () => {
       (name) => !Object.hasOwn(ITEM_TYPE_ICONS, name),
     );
     expect(unnamed).toEqual([]);
+  });
+
+  it("leaves the PDF icon to the PDF attachment indicator", () => {
+    const types = [
+      ...ITEM_TYPES.map(({ name }) => name),
+      "someFutureType",
+      null,
+    ];
+    expect(types.filter((type) => itemTypeIcon(type) === PDF_ICON)).toEqual([]);
   });
 
   it("draws a document for a type the map does not name, or no type", () => {

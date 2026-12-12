@@ -2,6 +2,8 @@ import type { IconName } from "obsidian";
 
 const FALLBACK_ICON: IconName = "file";
 
+export const PDF_ICON: IconName = "file-text";
+
 export const ITEM_TYPE_ICONS: Readonly<Record<string, IconName>> = {
   artwork: "palette",
   audioRecording: "audio-lines",

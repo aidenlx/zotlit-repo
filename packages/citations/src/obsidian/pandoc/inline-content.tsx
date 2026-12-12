@@ -2,6 +2,7 @@ import type { Blocks, Inline, Inlines, QuoteType } from "#core/pandoc/ast.ts";
 import { Effect } from "effect";
 import type { ReactNode } from "react";
 import { createElement, isValidElement } from "react";
+import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
 import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -21,12 +22,19 @@ export function InlineContent(props: InlineContentProps) {
   return <>{renderFlow(props.nodes, contextOf(props))}</>;
 }
 
+const roots = new WeakMap<Element, Root>();
+
 export function renderInlineContent(
   container: Element,
   props: InlineContentProps,
 ): void {
   const flow = renderFlow(props.nodes, contextOf(props));
-  createRoot(container).render(<>{flow}</>);
+  let root = roots.get(container);
+  if (!root) {
+    root = createRoot(container);
+    roots.set(container, root);
+  }
+  root.render(<>{flow}</>);
   if (flow.length === 0 || container.hasChildNodes()) return;
   Effect.runSyncWith(logServices)(
     Effect.logError("Detached render left the container empty").pipe(
@@ -36,6 +44,11 @@ export function renderInlineContent(
       withLogCategory("pandoc", "renderer"),
     ),
   );
+}
+
+export function unmountInlineContent(container: Element): void {
+  roots.get(container)?.unmount();
+  roots.delete(container);
 }
 
 interface Context {
