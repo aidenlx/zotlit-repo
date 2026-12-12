@@ -43,6 +43,10 @@ declare module "obsidian" {
     /** Run it after Obsidian assigns the group and hands over the ephemeral state. */
     done?: () => void;
   }
+  interface ViewState {
+    /** Back sets it, so that the change records no history entry. Read in Obsidian 1.15.1. */
+    popstate?: boolean;
+  }
   interface WorkspaceLeaf {
     /** Refreshes the tab title and tooltip, apart from the content header. In a handoff, run it after `done`. */
     updateHeader(): void;

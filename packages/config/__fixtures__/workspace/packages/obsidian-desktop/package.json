@@ -1,0 +1,8 @@
+{
+  "name": "@zotlit/obsidian-desktop",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  }
+}

@@ -3,7 +3,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, join, matchesGlob, posix, sep } from "node:path";
 import { parse } from "yaml";
 
-import { readConfig } from "./plugin-package-lists.ts";
+import { readConfig } from "./read-config.ts";
 
 // The vendored pdf.js build ships its types beside its JavaScript.
 const CONDITIONS_ALLOWED = new Set(["@zotlit/pdfjs"]);

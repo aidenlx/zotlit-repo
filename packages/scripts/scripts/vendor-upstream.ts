@@ -29,12 +29,15 @@ const REFERENCE = `<source> [ref]  Copy the paths of <source> at ref (default HE
                 from a checkout differs from it at the HEAD of that checkout. With no checkout,
                 or a checkout that is behind the copy, print a notice and pass. With the
                 variable set to a folder that does not exist, fail.
+                A copy follows the next branch of its source. A stable line sets skipDrift on
+                the source, because its copies come from a promotion of next: the drift step
+                then prints the reason and passes, and the copy check still runs.
 
 Sources:
 ${Object.entries(SOURCES)
   .map(
     ([name, source]) =>
-      `  ${name}: ${source.repository} into ${source.dest}${source.checkout === undefined ? "" : `, checkout ${source.checkout}, variable ${checkoutVariable(source.checkout)}`}`,
+      `  ${name}: ${source.repository} into ${source.dest}${source.checkout === undefined ? "" : `, checkout ${source.checkout}, variable ${checkoutVariable(source.checkout)}`}${source.skipDrift === undefined ? "" : `, drift not checked (${source.skipDrift})`}`,
   )
   .join("\n")}`;
 
@@ -56,13 +59,12 @@ if (help) {
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 if (check && name === undefined && checkoutOption === undefined) {
   try {
-    await checkVendoredTrees(workspaceRoot);
+    await checkVendoredTrees(workspaceRoot, SOURCES);
     for (const notice of await checkVendoredDrift(workspaceRoot, SOURCES)) {
       console.log(notice);
     }
   } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
-    process.exit(1);
+    fail(error);
   }
   console.log("Each vendored copy agrees with its provenance.json.");
   process.exit(0);
@@ -90,7 +92,12 @@ if (checkout !== undefined && !existsSync(checkout)) {
 const commit =
   checkout === undefined
     ? await resolveCommit(source.repository, ref)
-    : await resolveCheckoutCommit({ checkout, ref, paths: sourcePaths, dest });
+    : await resolveCheckoutCommit({
+        checkout,
+        ref,
+        paths: sourcePaths,
+        dest,
+      }).catch(fail);
 const work = await mkdtemp(join(tmpdir(), "zotlit-vendor-"));
 
 try {
@@ -114,6 +121,11 @@ try {
 
 console.log(`${source.dest}: ${source.repository} at ${commit}.`);
 console.log(source.next);
+
+function fail(error: unknown): never {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
 
 async function resolveCommit(repository: string, ref: string): Promise<string> {
   const url = `https://api.github.com/repos/${repository}/commits/${encodeURIComponent(ref)}`;

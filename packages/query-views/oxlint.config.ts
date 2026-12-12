@@ -1,6 +1,7 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  fileSystemAdapterPath,
   jsonWireText,
   jsPlugin,
   promiseBridge,
@@ -17,8 +18,14 @@ import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const SERVICES = ["src/*/item-query/**"];
 
+const zoteroLocalApi = {
+  group: ["**/zotero-local-api/**", "**/annotation-repository/**"],
+  message:
+    "The Annotation Suggester searches the database only, so it works with Zotero closed (ADR 0069). Search through searchAnnotations in src/desktop/annotation-suggest/annotation-search.ts, which runs a Query View on the Item Index.",
+};
+
 const jobImports = restrictImports(runtimeImports, {
-  allow: [effectIndexPath],
+  allow: [effectIndexPath, zoteroLocalApi],
   add: [
     {
       ...effectIndexPath,
@@ -66,6 +73,32 @@ export default defineConfig({
       // A test names the dataset it runs.
       files: ["src/**/*.test.{ts,tsx}"],
       rules: { "zotlit-item-query/no-dataset-branch": "off" },
+    },
+    {
+      files: [
+        "src/core/annotation-suggest/**",
+        "src/obsidian/annotation-suggest/**",
+      ],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(runtimeImports, { add: [zoteroLocalApi] }),
+        ],
+      },
+    },
+    {
+      files: ["src/desktop/annotation-suggest/**"],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(runtimeImports, {
+            allow: [fileSystemAdapterPath],
+            add: [zoteroLocalApi],
+          }),
+        ],
+      },
     },
     {
       // The query job installs its own Scheduler.

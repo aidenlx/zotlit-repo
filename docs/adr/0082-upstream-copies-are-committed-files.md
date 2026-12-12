@@ -10,3 +10,4 @@ The repository vendored the Zotero schema and the type definitions of Zotero's p
 ## Consequences
 
 - `packages/pdfjs-dist/tsconfig.json` covers `types/`, because the scanner lints the whole repository with type information and reports an error for each declaration file outside a TypeScript project.
+- A copy from a ZotLit repository follows the `next` branch of its source, and a stable line skips the drift step of `vendor-upstream.ts --check` with the `skipDrift` field of the source.

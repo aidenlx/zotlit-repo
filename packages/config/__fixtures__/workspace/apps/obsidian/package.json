@@ -1,0 +1,8 @@
+{
+  "name": "@zotlit/obsidian",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#*": "./src/*"
+  }
+}

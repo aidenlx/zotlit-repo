@@ -1,0 +1,100 @@
+/**
+ * A device-slot run whose device is a stand-in for the emulator: a process
+ * that exits 500 ms after SIGTERM, as qemu does. Each step goes to the log.
+ * It is an admitted run of the Memory Gate in ZOTLIT_DESKTOP_DIR. With
+ * HELD_DEVICE_GATE=closed, the Memory Gate stays closed; with
+ * HELD_DEVICE_SLOT=read-only, the record of the slot cannot change.
+ * Usage: node held-device.ts <slot dir> <log> <boot ms> <cap ms> -- <command...>
+ */
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { appendFileSync, chmodSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { recordAdmittedRun } from "@zotlit/config/memory-gate";
+import { desktopStateDir } from "@zotlit/config/memory-host";
+
+import { acquireDesktopSlot, SLOT_HOST } from "#desktop-slot";
+import { runHeld } from "#slot-run";
+
+const [dir = "", log = "", bootMs = "0", capMs = "0", , ...command] =
+  process.argv.slice(2);
+const note = (line: string) => {
+  appendFileSync(log, `${line}\n`);
+};
+
+await runHeld({
+  command,
+  slotName: "Emulator Slot",
+  acquire: async (hold) => {
+    const slot = await acquireDesktopSlot({
+      ...hold,
+      dir,
+      admission: {
+        dir: () => dir,
+        tokenEnv: "ZOTLIT_DEVICE_SLOT",
+        memoryGate: true,
+        display: false,
+        slotName: "Emulator Slot",
+        queueName: "Device Queue",
+      },
+      worktree: "/held-device",
+      manual: true,
+      ...(capMs === "0" ? {} : { capMs: Number(capMs) }),
+      pollMs: 50,
+      host: {
+        ...SLOT_HOST,
+        env: { ZOTLIT_DEVICE_SLOT: process.env.ZOTLIT_DEVICE_SLOT },
+        memoryGate: () => {
+          if (process.env.HELD_DEVICE_GATE === "closed") {
+            note("gate");
+            return new Promise<boolean>(() => {
+              setInterval(() => undefined, 1000);
+            });
+          }
+          recordAdmittedRun(desktopStateDir());
+          return Promise.resolve(true);
+        },
+      },
+    });
+    note("acquired");
+    const record = join(dir, "slot-0");
+    if (process.env.HELD_DEVICE_SLOT === "read-only") chmodSync(record, 0o555);
+    return {
+      ...slot,
+      release: () => {
+        note("released");
+        if (process.env.HELD_DEVICE_SLOT === "read-only")
+          chmodSync(record, 0o755);
+        slot.release();
+      },
+    };
+  },
+  start: async (signal) => {
+    const device = spawn(
+      process.execPath,
+      [
+        "-e",
+        "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 500)); setInterval(() => {}, 1000);",
+      ],
+      { stdio: "ignore" },
+    );
+    note(`device ${device.pid}`);
+    const gone = once(device, "exit").then(() => {
+      note("device gone");
+    });
+    const stop = async () => {
+      device.kill("SIGTERM");
+      await gone;
+    };
+    try {
+      await delay(Number(bootMs), undefined, { signal });
+    } catch (error) {
+      await stop();
+      throw error;
+    }
+    note("booted");
+    return { [Symbol.asyncDispose]: stop };
+  },
+});
