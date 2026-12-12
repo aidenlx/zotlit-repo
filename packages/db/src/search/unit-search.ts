@@ -21,8 +21,7 @@ export const UNIT_PREFIX_TERMS = 16;
 export const UNIT_WINDOW = 2000;
 export const UNIT_RANKED_PER_HIT = 4;
 
-// The comment is the researcher's own words, the text the passage that the
-// researcher marked, the abstract the authors' words about the whole paper.
+// Closer to the researcher weighs more: own words, marked passage, abstract.
 export const UNIT_WEIGHTS: Readonly<Record<UnitColumn, number>> = {
   text: 2,
   comment: 3,

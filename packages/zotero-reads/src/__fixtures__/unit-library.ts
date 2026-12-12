@@ -6,7 +6,6 @@ import { parseSearch } from "@zotlit/shared/search-string";
 
 import { MATCH_RULE_PAPERS, matchRuleSeed } from "./match-rules.ts";
 
-// Papers 1 to 6 of the match rules, in library 1; paper 5 is in the trash.
 const PAPERS = MATCH_RULE_PAPERS.slice(0, 6);
 
 export const UNIT_PAPER_KEYS = PAPERS.map((paper) => paper.key);

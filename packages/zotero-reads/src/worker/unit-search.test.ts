@@ -352,8 +352,7 @@ for (const source of SOURCES)
 
 const FUZZ_SEARCHES = 20_000;
 
-// mulberry32: a fixed seed gives the same strings in each run.
-function random(seed: number): () => number {
+function mulberry32(seed: number): () => number {
   let state = seed;
   return () => {
     state = (state + 0x6d2b79f5) | 0;
@@ -542,7 +541,7 @@ describe.skipIf(LIBRARY === null)(
       () =>
         Effect.gen(function* () {
           using index = unitIndex();
-          const next = random(1244);
+          const next = mulberry32(1244);
           let found = 0;
           for (let search = 0; search < FUZZ_SEARCHES; search++) {
             const request = fuzzSearch(next);

@@ -13,9 +13,7 @@ import {
 
 const UTF8 = new TextEncoder();
 
-// A stand-in for zot_tokens: lower-case runs of letters, digits and CJK
-// characters, with the UTF-8 byte offsets of each run.
-function tokensOf(text: string): SearchToken[] {
+function fakeZotTokens(text: string): SearchToken[] {
   return Array.from(text.matchAll(/[\p{L}\p{N}]+/gu), (match) => {
     const start = UTF8.encode(text.slice(0, match.index)).length;
     return [
@@ -42,7 +40,7 @@ function matchOf(
 ) {
   const query = unitQuery(
     terms,
-    terms.map((one) => tokensOf(unitTermText(one))),
+    terms.map((one) => fakeZotTokens(unitTermText(one))),
     kinds,
   );
   return query === null
