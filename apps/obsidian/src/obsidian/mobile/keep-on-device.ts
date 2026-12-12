@@ -211,8 +211,15 @@ class KeepStopped extends Schema.TaggedError<
 const stopWith = (reason: KeepStop) =>
   Effect.fail(KeepStopped.make({ reason }));
 
-const storeStop = (failure: StoreFailed): KeepStop =>
-  isOutOfSpace(failure) ? "device-full" : "store-failed";
+const storeStop = (failure: StoreFailed) =>
+  Effect.logWarning(
+    "The attachment store failed, so Keep on this device stopped",
+  ).pipe(
+    Effect.annotateLogs({ error: failure }),
+    Effect.andThen(
+      stopWith(isOutOfSpace(failure) ? "device-full" : "store-failed"),
+    ),
+  );
 
 const NOT_IN_SOURCE_STOP: Record<FileSyncSourceId, KeepStop> = {
   "zotero-storage": "not-in-zotero-storage",
@@ -592,9 +599,7 @@ export const layerKeepOnDevice = (
                   return yield* stopWith("store-failed");
                 yield* report({ kind: "finish" });
               }).pipe(
-                Effect.catchTag("StoreFailed", (failure) =>
-                  stopWith(storeStop(failure)),
-                ),
+                Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
               );
               return { download };
             }
@@ -603,14 +608,10 @@ export const layerKeepOnDevice = (
               report,
               options,
             ).pipe(
-              Effect.mapError((error) =>
-                KeepStopped.make({
-                  reason:
-                    error._tag === "SourceReadFailed"
-                      ? READ_STOP[error.reason]
-                      : storeStop(error),
-                }),
-              ),
+              Effect.catchTags({
+                SourceReadFailed: (error) => stopWith(READ_STOP[error.reason]),
+                StoreFailed: (failure) => storeStop(failure),
+              }),
             );
             return { download };
           });
@@ -619,15 +620,11 @@ export const layerKeepOnDevice = (
             located,
             (next) => next.download,
           ).pipe(
-            Effect.catchTag("StoreFailed", (failure) =>
-              stopWith(storeStop(failure)),
-            ),
+            Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
           );
           return { download: unlessNotTheFile(attachment, download) };
         },
-        Effect.catchTag("StoreFailed", (failure) =>
-          stopWith(storeStop(failure)),
-        ),
+        Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
       );
 
       const fillItem = (itemKey: string, notice: Effect.Effect<void>) =>
