@@ -30,7 +30,6 @@ import {
   setFilter as filterTree,
   toggleNode as toggleTreeNode,
 } from "#core/data-tree/index.ts";
-import { getSampleItem } from "#core/editor/selection-data.ts";
 import {
   citationExampleData,
   DEFAULT_CITATION_EXAMPLE,
@@ -38,6 +37,7 @@ import {
   SAMPLE_ANNOTATIONS,
   sampleItemCitation,
 } from "#core/render/index.ts";
+import { getSampleItem } from "#core/workbench-ui/selection-data.ts";
 import {
   annotationSamples,
   explorerSectionIds,

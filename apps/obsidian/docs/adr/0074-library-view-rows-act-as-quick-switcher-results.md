@@ -15,7 +15,7 @@ A row of the Library View answers the same keys as a quick switcher result, so o
 - The quick switcher gains "Show in Library", which opens the Library View on the Item's first Collection.
 - The row menu is the one place that lists every action; the Reading Card ([#1552](https://github.com/aidenlx/zotlit/issues/1552)) reuses its operations.
 - One module opens notes and PDFs for both the quick switcher and the rows, so the two keep the same keys and Profile selection.
-- The row menu raises `zotlit:item-menu` (`{source: "library-view", indexedKey}`, sections `open`, `insert`, `clipboard`, `zotero`) after its own entries, so other plugins can add theirs.
+- The row menu raises `zotlit:item-menu` after its own entries, so other plugins can add theirs. Its name, payload and section ids are a public contract that `row-menu.test.ts` of `@zotlit/library-view` pins.
 - Insert citation goes to the note that was active last, because Obsidian names no active editor while the Library View tab is active.
 - The selection is session state, not part of the Library View Document. Arrow keys and the row keys do not act inside text fields, links, buttons, menus, list boxes or the tree.
 - "Show in Library" also turns the facets off, so a facet never hides the row it reveals.

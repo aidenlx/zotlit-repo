@@ -56,6 +56,7 @@ describe("decodeQuery without arguments", () => {
           from: "items",
           libraries: null,
           limit: 100,
+          format: "json",
         });
       }),
   );
@@ -70,24 +71,29 @@ describe("decodeQuery without arguments", () => {
       }),
   );
 
-  it.effect("crosses the worker seam unchanged with every argument", () =>
-    Effect.gen(function* () {
-      const query = yield* desktopDecodeQuery(
-        cliInput({
-          library: '["group:4815","personal"]',
-          filter: "true",
-          fields: '["title"]',
-          sort: '[{"field":"title","direction":"asc"}]',
-          limit: "3",
-          output: "/exports/items.json",
-          id: "export-a",
-          formulas: '{"__proto__":"date.year"}',
-        }),
-      );
+  it.effect(
+    "crosses the worker seam with every argument but the output path",
+    () =>
+      Effect.gen(function* () {
+        const decoded = yield* desktopDecodeQuery(
+          cliInput({
+            library: '["group:4815","personal"]',
+            filter: "true",
+            fields: '["title"]',
+            sort: '[{"field":"title","direction":"asc"}]',
+            limit: "3",
+            output: "/exports/items.json",
+            id: "export-a",
+            format: "csv",
+            formulas: '{"__proto__":"date.year"}',
+          }),
+        );
+        const { output, ...query } = decoded;
 
-      expect(acrossSeam(query)).toStrictEqual(query);
-      expect(Object.getPrototypeOf(acrossSeam(query).formulas)).toBeNull();
-    }),
+        expect(output).toBe("/exports/items.json");
+        expect(acrossSeam(decoded)).toStrictEqual(query);
+        expect(Object.getPrototypeOf(acrossSeam(decoded).formulas)).toBeNull();
+      }),
   );
 });
 
@@ -441,7 +447,8 @@ describe("decodeQuery output", () => {
     Effect.gen(function* () {
       const query = yield* decodeQuery({ output: "/exports/items.json" });
       expect(query).toMatchObject({
-        export: { path: "/exports/items.json", format: "json" },
+        output: "/exports/items.json",
+        format: "json",
       });
     }),
   );
@@ -828,6 +835,7 @@ it.effect(
         from: "items",
         libraries: null,
         limit: 100,
+        format: "json",
         group: 'custom["review,status"]',
       });
       const emptyGroup = yield* decodeQuery({ group: "" });

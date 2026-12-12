@@ -11,7 +11,7 @@ import {
   createRenderFixture,
   PROFILE_SOURCE,
 } from "#__fixtures__/view/preview/render.ts";
-import { getSampleItem } from "#core/editor/selection-data.ts";
+import { getSampleItem } from "#core/workbench-ui/selection-data.ts";
 
 describe("preview render commands", () => {
   it.effect("interrupts the render's reads when its view closes", () =>

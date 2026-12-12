@@ -15,7 +15,23 @@ const DISPLAY: Record<string, readonly string[]> = {
   RegExp: ["a regular expression"],
 };
 
-export function syntaxFault(input: string, tree: Tree): ExpressionSyntaxError {
+export function recover(input: string): {
+  tree: Tree;
+  error: ExpressionSyntaxError | null;
+} {
+  const tree = parser.parse(input);
+  return { tree, error: hasError(tree) ? syntaxFault(input, tree) : null };
+}
+
+function hasError(tree: Tree): boolean {
+  const cursor = tree.cursor();
+  do {
+    if (cursor.type.isError) return true;
+  } while (cursor.next());
+  return false;
+}
+
+function syntaxFault(input: string, tree: Tree): ExpressionSyntaxError {
   const parse = strict.startParse(input) as LiveParse;
   let stacks = parse.stacks;
   try {

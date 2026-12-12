@@ -1,7 +1,8 @@
 import type { SyntaxNode, Tree } from "@lezer/common";
 
+import { parser } from "./generated/parser.ts";
 import type { ExpressionSyntaxError } from "./index.ts";
-import { parseExpression, parser } from "./index.ts";
+import { recover } from "./syntax-fault.ts";
 
 interface Positioned {
   from: number;
@@ -69,9 +70,9 @@ export type ParseExpressionAstResult =
   | { ast: null; error: null; tooDeep: Positioned };
 
 export function parseExpressionAst(input: string): ParseExpressionAstResult {
-  let parsed: ReturnType<typeof parseExpression>;
+  let parsed: ReturnType<typeof recover>;
   try {
-    parsed = parseExpression(input);
+    parsed = recover(input);
   } catch (thrown) {
     if (thrown instanceof RangeError)
       return { ast: null, error: null, tooDeep: { from: 0, to: input.length } };

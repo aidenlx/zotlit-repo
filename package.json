@@ -29,7 +29,7 @@
     "test": "node packages/scripts/scripts/verify.ts --tests",
     "test:all": "node packages/scripts/scripts/memory-gate.ts -- turbo run test --concurrency=2",
     "test:linux": "node packages/e2e/src/linux-test.ts",
-    "test:eval-runtime": "node --test skills/zotlit-query/evals/*.test.mjs",
+    "test:eval-runtime": "node --test skills/zotlit-query/evals/*.test.mjs .agents/skills/agy/*.test.mjs",
     "lint": "turbo run //#lint:repo //#lint:messages //#lint:unused //#lint:test-gates //#lint:format-versions //#lint:plugin-packages //#lint:runtime-zones //#lint:nightly-e2e-notify //#lint:release-workflow //#lint:agent-guides //#lint:design //#lint:styles",
     "lint:files": "turbo run //#lint:repo --",
     "lint:fix": "turbo run //#lint:repo -- --fix",

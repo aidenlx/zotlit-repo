@@ -1,5 +1,4 @@
-import type { SyntaxNode } from "@lezer/common";
-
+import type { ExpressionSyntaxNode } from "@zotlit/filter-expression/editor";
 import { matchesSearchTerm, resultText } from "@zotlit/item-query";
 import type {
   ContextRecord,
@@ -63,7 +62,7 @@ export interface ExpressionOption {
 }
 
 export interface Caret {
-  readonly inner: SyntaxNode;
+  readonly inner: ExpressionSyntaxNode;
   readonly pos: number;
   readonly source: string;
 }

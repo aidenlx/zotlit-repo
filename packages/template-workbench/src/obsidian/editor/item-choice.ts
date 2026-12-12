@@ -23,11 +23,11 @@ import {
 } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 
+import { SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
 import {
   getSampleItemType,
   SAMPLE_ITEM_CHOICES,
-} from "#core/editor/selection-data.ts";
-import { SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
+} from "#core/workbench-ui/selection-data.ts";
 import { annotationOption } from "#obsidian/workbench-ui/index.tsx";
 import { chooseWorkbenchOption } from "#obsidian/workbench-ui/suggester.ts";
 
