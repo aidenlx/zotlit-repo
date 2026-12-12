@@ -124,7 +124,7 @@ describe("a stored file", () => {
     );
     const commit = (seed: number) =>
       chunks.commit("file", {
-        deletesSegments: false,
+        endsSegmentsOf: [],
         chunks: [{ index: 0, bytes: pattern(CHUNK, seed) }].values(),
         deleteFrom: undefined,
         size: CHUNK,
@@ -201,6 +201,31 @@ describe("a stored file", () => {
 
     expect(rows.stagedRows()).toBe(0);
     expect(contents(open(rows))).toEqual(pattern(CHUNK, 15));
+  });
+
+  it("reads each other staged page of a chunk after a write gives one of its pages back the bytes of the last commit", () => {
+    const rows = memoryRowStore();
+    const byPage = (from: number) =>
+      Uint8Array.from({ length: 4 * CHUNK }, (_, at) => from + at / 4096);
+    committed(rows, byPage(1));
+    const file = open(rows, 2 * CHUNK);
+    const changed = byPage(100);
+    for (let chunk = 0; chunk < 4; chunk++)
+      file.write(
+        changed.subarray(chunk * CHUNK, (chunk + 1) * CHUNK),
+        chunk * CHUNK,
+      );
+    expect(rows.stagedRows()).toBeGreaterThan(0);
+    const last = new Uint8Array(4096);
+    file.readCommitted(last, 4096);
+    file.write(last, 4096);
+
+    const expected = changed.slice();
+    expected.set(byPage(1).subarray(4096, 8192), 4096);
+    expect(contents(file)).toEqual(expected);
+    file.endTransaction();
+    expect(contents(open(rows))).toEqual(expected);
+    expect(rows.stagedRows()).toBe(0);
   });
 
   it("keeps the row store unchanged until the commit", () => {

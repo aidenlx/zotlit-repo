@@ -3,23 +3,17 @@ import type { StoredFile } from "./stored-file.ts";
 
 const RECORD_EDGE = 4;
 const MIN_PAGE = 512;
-const HEADER_MAGIC = 8;
 const ZERO_HEADER = 28;
 
 /**
  * SQLite writes each journal record as a 4-byte page number and the page
  * before the change. A record of the rollback journal also has a 4-byte
- * checksum at its end. SQLite ends the journal before it sends
- * SQLITE_FCNTL_COMMIT_PHASETWO, the commit point of the page store. Thus a
- * record can refer to the page of the last commit until the next commit.
+ * checksum at its end.
  *
- * SQLite ends a transaction of a rollback journal with a truncate to 0 bytes,
- * a write of 28 zero bytes at offset 0, or a delete (`pager_end_transaction`
- * and `zeroJournalHdr` in SQLite `src/pager.c`). Only a full rollback reads
- * the 8 bytes at offset 0, and it reads them when the transaction wrote a
- * page of the database: `syncJournal` moves `journalHdr` from 0 before each
- * write of the database, and `readJournalHdr` reads them when `journalHdr`
- * is not 0.
+ * SQLite ends the main journal at the end of each write transaction, a commit
+ * or a rollback: a truncate to 0 bytes, a write of 28 zero bytes at offset 0,
+ * or a delete (`pager_end_transaction` and `zeroJournalHdr` in SQLite
+ * `src/pager.c`). It does none of these in an open transaction.
  */
 export class JournalFile implements FileBody {
   readonly #db: StoredFile;
@@ -35,7 +29,6 @@ export class JournalFile implements FileBody {
   #size = 0;
   #endedTransactions: number;
   #stored = new Uint8Array(0);
-  #rollingBack = false;
 
   constructor(
     db: StoredFile,
@@ -53,8 +46,6 @@ export class JournalFile implements FileBody {
   }
 
   read(dest: Uint8Array, offset: number): number {
-    if (this.#main && offset === 0 && dest.length >= HEADER_MAGIC)
-      this.#rollingBack = true;
     this.#dropRecordsAfterTransaction();
     this.#bytes.read(dest, offset);
     const end = offset + dest.length;
@@ -80,12 +71,13 @@ export class JournalFile implements FileBody {
       src.length === ZERO_HEADER &&
       src.every((byte) => byte === 0)
     ) {
-      this.#endTransaction();
+      this.#db.endTransaction();
+      this.#dropRecordsAfterTransaction();
+      this.#trailingWord = undefined;
       return;
     }
-    this.#rollingBack = false;
     this.#dropRecordsAfterTransaction();
-    this.#db.truncateAtTransactionEnd(this.#bytes);
+    this.#db.holdJournal(this.#bytes);
     const end = offset + src.length;
     if (this.#isRecordPage(src, offset)) {
       this.#at.push(offset);
@@ -104,6 +96,7 @@ export class JournalFile implements FileBody {
   }
 
   truncate(size: number): void {
+    if (this.#main && size === 0) this.#db.endTransaction();
     this.#dropRecordsAfterTransaction();
     while (this.#at.length > 0 && this.#at.at(-1)! - RECORD_EDGE >= size)
       this.#pop();
@@ -117,7 +110,6 @@ export class JournalFile implements FileBody {
     this.#materialize(size, Infinity);
     this.#bytes.truncate(size);
     this.#size = size;
-    if (size === 0) this.#endTransaction();
   }
 
   commit(): void {}
@@ -213,15 +205,6 @@ export class JournalFile implements FileBody {
     this.#at.pop();
     this.#page.pop();
     this.#tail.pop();
-  }
-
-  #endTransaction(): void {
-    this.#at.length = this.#page.length = this.#tail.length = 0;
-    this.#trailingWord = undefined;
-    this.#bytes.truncate(0);
-    if (!this.#rollingBack) return;
-    this.#rollingBack = false;
-    this.#db.rollBack();
   }
 
   #dropRecordsAfterTransaction(): void {

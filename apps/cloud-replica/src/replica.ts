@@ -283,13 +283,17 @@ export class Replica
   }
 
   #rowStore(): RowStore {
-    return stopOnFailedWrite(
-      this.#hooks.rowStore(durableObjectRowStore(this.ctx.storage)),
-      () =>
-        this.ctx.abort(
-          "A write of the copy failed: the object starts again from its last write",
-        ),
-    );
+    const stop = () =>
+      this.ctx.abort(
+        "A write of the copy failed: the object starts again from its last write",
+      );
+    let rows: RowStore;
+    try {
+      rows = durableObjectRowStore(this.ctx.storage);
+    } catch {
+      return stop();
+    }
+    return stopOnFailedWrite(this.#hooks.rowStore(rows), stop);
   }
 
   async #perform(effect: LifecycleEffect<Waiter>): Promise<void> {

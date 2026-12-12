@@ -43,7 +43,7 @@ export interface PageStoreOptions {
   readonly spillBytes?: number;
   /**
    * Called when a commit fails, after the page store drops the bytes of that commit from its cache.
-   * SQLite keeps the pages of the commit and writes them with the next commit, so the caller ends the engine or the process.
+   * SQLite rolls back a commit that fails at the end of its journal, but keeps the pages of a commit that fails at `SQLITE_FCNTL_COMMIT_PHASETWO` (`journal_mode = memory` or `off`) and writes them with the next commit, so the caller ends the engine or the process.
    */
   readonly onFailedCommit?: (error: unknown) => void;
 }
@@ -108,9 +108,13 @@ export function openPageStore(
   )
     throw new PageStoreSettingsMismatch(stored, settings);
   rows.transaction(() => rows.deleteStaged());
-  const chunks = new ChunkStore(rows, settings, { cacheBytes, spillBytes });
+  const chunks = new ChunkStore(rows, settings, {
+    cacheBytes,
+    spillBytes,
+    onFailedCommit,
+  });
   return {
-    install: (sqlite3) => installVfs(sqlite3, rows, chunks, onFailedCommit),
+    install: (sqlite3) => installVfs(sqlite3, rows, chunks),
     takeCounters: () => chunks.takeCounters(),
     setCacheBytes: (bytes) => chunks.setCacheBytes(bytes),
   };
@@ -120,7 +124,6 @@ function installVfs(
   sqlite3: Sqlite3Static,
   rows: RowStore,
   chunks: ChunkStore,
-  onFailedCommit: (error: unknown) => void,
 ): string {
   const { capi, wasm } = sqlite3;
   const stored = new Map<string, StoredFile>();
@@ -169,9 +172,7 @@ function installVfs(
         ? stored.get(path.slice(0, -"-journal".length))
         : undefined;
     if ((flags & capi.SQLITE_OPEN_SUBJOURNAL) === 0) return undefined;
-    const writing = [...stored.values()].filter(
-      (file) => locks.get(file.name)?.writer !== undefined,
-    );
+    const writing = [...stored.values()].filter((file) => file.inTransaction);
     return writing.length === 1 ? writing[0] : undefined;
   };
   const dropMemory = (path: string) => {
@@ -292,7 +293,6 @@ function installVfs(
             handle(file).body.commit();
             return 0;
           } catch (error) {
-            onFailedCommit(error);
             return failed("the commit", error, capi.SQLITE_IOERR);
           }
         },

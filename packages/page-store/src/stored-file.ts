@@ -2,7 +2,8 @@ import type { ChunkStore, StagedAt } from "./chunk-store.ts";
 import { PAGE } from "./chunk-store.ts";
 
 interface StagedPages extends StagedAt {
-  readonly pageBits: number;
+  readonly slotPages: number;
+  readonly livePages: number;
 }
 
 const bit = (page: number, perChunk: number) => 1 << (page % perChunk);
@@ -17,7 +18,10 @@ export class StoredFile {
   #storedSize: number;
   #kept: number;
   #endedTransactions = 0;
-  readonly #truncatedAtEnd = new Set<StoredFile>();
+  readonly #journals = new Set<StoredFile>();
+  #lastCommitRead:
+    | { readonly offset: number; readonly bytes: Uint8Array }
+    | undefined;
 
   constructor(name: string, size: number, chunks: ChunkStore) {
     this.name = name;
@@ -33,8 +37,12 @@ export class StoredFile {
     return this.#endedTransactions;
   }
 
-  truncateAtTransactionEnd(bytes: StoredFile): void {
-    this.#truncatedAtEnd.add(bytes);
+  get inTransaction(): boolean {
+    return this.#journals.size > 0;
+  }
+
+  holdJournal(bytes: StoredFile): void {
+    this.#journals.add(bytes);
   }
 
   read(dest: Uint8Array, offset: number): number {
@@ -59,6 +67,7 @@ export class StoredFile {
   }
 
   readCommitted(dest: Uint8Array, offset: number): void {
+    this.#lastCommitRead = undefined;
     dest.fill(0);
     const end = Math.min(offset + dest.length, this.#storedSize);
     const { chunkSize } = this.#chunks;
@@ -67,10 +76,16 @@ export class StoredFile {
       this.#readStored(dest.subarray(at - offset), at, next);
       at = next;
     }
+    this.#lastCommitRead = { offset, bytes: dest.slice() };
   }
 
   write(src: Uint8Array, offset: number): void {
     const end = offset + src.length;
+    if (this.#writesLastCommit(src, offset)) {
+      for (let page = offset / PAGE; page * PAGE < end; page++)
+        this.#revert(page);
+      return;
+    }
     let added = 0;
     for (let page = Math.floor(offset / PAGE); page * PAGE < end; page++)
       if (!this.#dirty.has(page)) added += PAGE;
@@ -111,13 +126,13 @@ export class StoredFile {
       }
     }
     for (const [index, staged] of this.#staged) {
-      let { pageBits } = staged;
+      let { livePages } = staged;
       for (let page = index * perChunk; page < (index + 1) * perChunk; page++)
         if (page * PAGE >= size || page === edge)
-          pageBits &= ~bit(page, perChunk);
-      if (pageBits === 0) this.#staged.delete(index);
-      else if (pageBits !== staged.pageBits)
-        this.#staged.set(index, { ...staged, pageBits });
+          livePages &= ~bit(page, perChunk);
+      if (livePages === 0) this.#staged.delete(index);
+      else if (livePages !== staged.livePages)
+        this.#staged.set(index, { ...staged, livePages });
     }
     for (const page of this.#dirty.keys()) {
       if (page * PAGE < size) continue;
@@ -127,21 +142,82 @@ export class StoredFile {
     this.#dirty.get(edge)?.fill(0, size % PAGE);
     this.#size = size;
     this.#kept = Math.min(this.#kept, size);
-    if (this.#staged.size === 0) this.#dropSegments();
+  }
+
+  endTransaction(): void {
+    this.#commit([this, ...this.#journals]);
+    for (const bytes of this.#journals) bytes.#forget();
+    this.#journals.clear();
+    this.#endedTransactions++;
   }
 
   commit(): void {
+    const changesPages = this.#dirty.size > 0 || this.#staged.size > 0;
+    try {
+      this.#commit([this]);
+    } catch (error) {
+      if (changesPages) throw error;
+    }
+  }
+
+  rollBack(): void {
+    const files = [this, ...this.#journals];
+    for (const file of files) file.#forget();
+    this.#chunks.dropSegments(
+      files.filter((file) => file.#segments > 0).map((file) => file.name),
+    );
+    for (const file of files) file.#segments = 0;
+    this.#journals.clear();
+    this.#endedTransactions++;
+  }
+
+  spill(bytes: number): void {
+    const { chunksPerSegment } = this.#chunks;
+    const perChunk = this.#chunks.chunkSize / PAGE;
+    const group = new Map<number, { slotPages: number; bytes: Uint8Array }>();
+    let freed = 0;
+    for (const first of this.#dirty.keys()) {
+      if (freed >= bytes || group.size === chunksPerSegment) break;
+      const index = Math.floor(first / perChunk);
+      if (group.has(index)) continue;
+      const pages: Uint8Array[] = [];
+      let slotPages = 0;
+      for (let page = index * perChunk; page < (index + 1) * perChunk; page++) {
+        const dirty = this.#dirty.get(page);
+        if (dirty) freed += PAGE;
+        const bytes = dirty ?? this.#stagedPage(page)?.slice();
+        if (!bytes) continue;
+        pages.push(bytes);
+        slotPages |= bit(page, perChunk);
+      }
+      const joined = new Uint8Array(pages.length * PAGE);
+      for (const [at, bytes] of pages.entries()) joined.set(bytes, at * PAGE);
+      group.set(index, { slotPages, bytes: joined });
+    }
+    const places = this.#chunks.stage(
+      this.name,
+      Array.from(group.values(), ({ bytes }) => bytes),
+    );
+    this.#segments++;
+    for (const [slot, [index, { slotPages }]] of [...group].entries()) {
+      for (let page = index * perChunk; page < (index + 1) * perChunk; page++)
+        if (this.#dirty.delete(page)) this.#chunks.dirty(this, -PAGE);
+      const { segment, start, length } = places[slot]!;
+      this.#staged.delete(index);
+      this.#staged.set(index, {
+        segment,
+        start,
+        length,
+        slotPages,
+        livePages: slotPages,
+      });
+    }
+  }
+
+  #commit(files: readonly StoredFile[]): void {
     const { chunkSize } = this.#chunks;
     const shrunk = this.#kept < this.#storedSize;
-    if (
-      this.#dirty.size === 0 &&
-      this.#staged.size === 0 &&
-      !shrunk &&
-      this.#size === this.#storedSize
-    ) {
-      this.#dropSegments();
-      return;
-    }
+    const ending = files.filter((file) => file.#segments > 0);
     const changed = new Set(
       Array.from(this.#dirty.keys(), (page) =>
         Math.floor((page * PAGE) / chunkSize),
@@ -150,9 +226,17 @@ export class StoredFile {
     if (shrunk && this.#kept % chunkSize !== 0)
       changed.add(Math.floor(this.#kept / chunkSize));
     for (const index of this.#staged.keys()) changed.delete(index);
+    if (
+      changed.size === 0 &&
+      this.#staged.size === 0 &&
+      !shrunk &&
+      this.#size === this.#storedSize &&
+      ending.length === 0
+    )
+      return;
     try {
       this.#chunks.commit(this.name, {
-        deletesSegments: this.#segments > 0,
+        endsSegmentsOf: ending.map((file) => file.name),
         chunks: Iterator.from([this.#staged.keys(), changed.values()])
           .flatMap((indexes) => indexes)
           .map((index) => ({ index, bytes: this.#chunkBytes(index) })),
@@ -160,73 +244,46 @@ export class StoredFile {
         size: this.#size === this.#storedSize ? undefined : this.#size,
       });
     } catch (error) {
-      this.rollBack();
+      this.#forget();
       throw error;
     }
-    this.#chunks.dirty(this, -this.#dirty.size * PAGE);
-    this.#dirty.clear();
-    this.#staged.clear();
-    this.#segments = 0;
+    for (const file of ending) file.#segments = 0;
     this.#storedSize = this.#kept = this.#size;
-    this.#endTransaction();
+    this.#lastCommitRead = undefined;
+    this.#forget();
   }
 
-  rollBack(): void {
+  #writesLastCommit(src: Uint8Array, offset: number): boolean {
+    const read = this.#lastCommitRead;
+    if (
+      read?.offset !== offset ||
+      read.bytes.length !== src.length ||
+      offset % PAGE !== 0 ||
+      src.length % PAGE !== 0 ||
+      offset + src.length > this.#kept
+    )
+      return false;
+    for (let at = 0; at < src.length; at++)
+      if (src[at] !== read.bytes[at]) return false;
+    return true;
+  }
+
+  #revert(page: number): void {
+    if (this.#dirty.delete(page)) this.#chunks.dirty(this, -PAGE);
+    const perChunk = this.#chunks.chunkSize / PAGE;
+    const index = Math.floor(page / perChunk);
+    const staged = this.#staged.get(index);
+    if (!staged) return;
+    const livePages = staged.livePages & ~bit(page, perChunk);
+    if (livePages === 0) this.#staged.delete(index);
+    else this.#staged.set(index, { ...staged, livePages });
+  }
+
+  #forget(): void {
     this.#chunks.dirty(this, -this.#dirty.size * PAGE);
     this.#dirty.clear();
     this.#staged.clear();
     this.#size = this.#kept = this.#storedSize;
-    this.#dropSegments();
-    this.#endTransaction();
-  }
-
-  spill(bytes: number): void {
-    const { chunksPerSegment } = this.#chunks;
-    const perChunk = this.#chunks.chunkSize / PAGE;
-    const group = new Map<number, { pageBits: number; bytes: Uint8Array }>();
-    let freed = 0;
-    for (const first of this.#dirty.keys()) {
-      if (freed >= bytes || group.size === chunksPerSegment) break;
-      const index = Math.floor(first / perChunk);
-      if (group.has(index)) continue;
-      const pages: Uint8Array[] = [];
-      let pageBits = 0;
-      for (let page = index * perChunk; page < (index + 1) * perChunk; page++) {
-        const dirty = this.#dirty.get(page);
-        if (dirty) freed += PAGE;
-        const bytes = dirty ?? this.#stagedPage(page)?.slice();
-        if (!bytes) continue;
-        pages.push(bytes);
-        pageBits |= bit(page, perChunk);
-      }
-      const joined = new Uint8Array(pages.length * PAGE);
-      for (const [at, bytes] of pages.entries()) joined.set(bytes, at * PAGE);
-      group.set(index, { pageBits, bytes: joined });
-    }
-    const places = this.#chunks.stage(
-      this.name,
-      Array.from(group.values(), ({ bytes }) => bytes),
-    );
-    this.#segments++;
-    for (const [slot, [index, { pageBits }]] of [...group].entries()) {
-      for (let page = index * perChunk; page < (index + 1) * perChunk; page++)
-        if (this.#dirty.delete(page)) this.#chunks.dirty(this, -PAGE);
-      const { segment, start, length } = places[slot]!;
-      this.#staged.delete(index);
-      this.#staged.set(index, { segment, start, length, pageBits });
-    }
-  }
-
-  #endTransaction(): void {
-    for (const bytes of this.#truncatedAtEnd) bytes.truncate(0);
-    this.#truncatedAtEnd.clear();
-    this.#endedTransactions++;
-  }
-
-  #dropSegments(): void {
-    if (this.#segments === 0) return;
-    this.#chunks.dropSegments(this.name);
-    this.#segments = 0;
   }
 
   #chunkBytes(index: number): Uint8Array {
@@ -242,8 +299,8 @@ export class StoredFile {
     const perChunk = this.#chunks.chunkSize / PAGE;
     const staged = this.#staged.get(Math.floor(page / perChunk));
     const own = bit(page, perChunk);
-    if (!staged || (staged.pageBits & own) === 0) return undefined;
-    const before = staged.pageBits & (own - 1);
+    if (!staged || (staged.livePages & own) === 0) return undefined;
+    const before = staged.slotPages & (own - 1);
     let rank = 0;
     for (let rest = before; rest !== 0; rest &= rest - 1) rank++;
     return this.#chunks

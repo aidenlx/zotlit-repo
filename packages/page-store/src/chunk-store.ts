@@ -22,7 +22,7 @@ export interface StagedAt {
 }
 
 export interface ChunkCommit {
-  readonly deletesSegments: boolean;
+  readonly endsSegmentsOf: readonly string[];
   readonly chunks: IteratorObject<{ index: number; bytes: Uint8Array }>;
   readonly deleteFrom: number | undefined;
   readonly size: number | undefined;
@@ -52,6 +52,7 @@ export class ChunkStore {
     | undefined;
   #cacheLimit: number;
   #committing = false;
+  readonly #onFailedCommit: (error: unknown) => void;
   #cacheBytes = 0;
   #rowsRead: number;
   #rowsWritten: number;
@@ -65,7 +66,15 @@ export class ChunkStore {
   constructor(
     rows: RowStore,
     settings: ChunkSettings,
-    { cacheBytes, spillBytes }: { cacheBytes: number; spillBytes: number },
+    {
+      cacheBytes,
+      spillBytes,
+      onFailedCommit = () => undefined,
+    }: {
+      cacheBytes: number;
+      spillBytes: number;
+      onFailedCommit?: (error: unknown) => void;
+    },
   ) {
     this.chunkSize = settings.chunkSize;
     this.chunksPerSegment = Math.max(
@@ -77,6 +86,7 @@ export class ChunkStore {
     this.#cacheLimit = cacheBytes;
     this.#spillBytes = spillBytes;
     this.#spillTargetBytes = (spillBytes * 7) / 8;
+    this.#onFailedCommit = onFailedCommit;
     this.#rowsRead = rows.rows.read;
     this.#rowsWritten = rows.rows.written;
   }
@@ -120,7 +130,7 @@ export class ChunkStore {
 
   commit(
     file: string,
-    { deletesSegments, chunks, deleteFrom, size }: ChunkCommit,
+    { endsSegmentsOf, chunks, deleteFrom, size }: ChunkCommit,
   ): void {
     if (deleteFrom !== undefined) this.forget(file, deleteFrom);
     const written = new Set<number>();
@@ -134,20 +144,24 @@ export class ChunkStore {
           this.#remember(key(file, index), bytes);
         }
         if (size !== undefined) this.#rows.writeFile(file, { size });
-        if (deletesSegments) this.#rows.deleteStaged(file);
+        for (const ended of endsSegmentsOf) this.#rows.deleteStaged(ended);
       });
     } catch (error) {
       for (const index of written) this.#drop(key(file, index));
+      this.#onFailedCommit(error);
       throw error;
     } finally {
       this.#committing = false;
-      if (deletesSegments) this.#forgetSegments(file);
+      for (const ended of endsSegmentsOf) this.#forgetSegments(ended);
     }
   }
 
-  dropSegments(file: string): void {
-    this.#forgetSegments(file);
-    this.#rows.deleteStaged(file);
+  dropSegments(files: readonly string[]): void {
+    for (const file of files) this.#forgetSegments(file);
+    if (files.length > 0)
+      this.#rows.transaction(() => {
+        for (const file of files) this.#rows.deleteStaged(file);
+      });
   }
 
   forget(file: string, from: number): void {
