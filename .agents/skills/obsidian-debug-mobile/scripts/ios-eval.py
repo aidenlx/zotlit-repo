@@ -13,6 +13,8 @@ from pymobiledevice3.lockdown import create_using_usbmux
 
 BUNDLE = "md.obsidian"
 CALL_SECONDS = 15.0
+# The inspector of iOS 18.6 gives no reply to a message above 6 to 9 KB, the lower the more escapes its text has; each text that we tried passed at 5 KB.
+MESSAGE_BYTES = 3500
 EXIT_ERROR, EXIT_NO_ANSWER, EXIT_RELOADED, EXIT_BUSY, EXIT_NO_HOLD = 1, 2, 3, 4, 5
 
 
@@ -70,6 +72,46 @@ async def evaluate(session, expression: str):
     return await asyncio.wait_for(session.runtime_evaluate(expression, return_by_value=True), CALL_SECONDS)
 
 
+def message_bytes(expression: str) -> int:
+    # The message holds the expression in a Runtime.evaluate in a Target.sendMessageToTarget: escaped twice as JSON.
+    return len(json.dumps(json.dumps(expression)))
+
+
+def push(part: str) -> str:
+    return "globalThis.__probeSource.push(" + json.dumps(part) + "); 'ok'"
+
+
+def parts(source: str) -> list[str]:
+    found, start = [], 0
+    while start < len(source):
+        size = min(MESSAGE_BYTES, len(source) - start)
+        while (size_bytes := message_bytes(push(source[start : start + size]))) > MESSAGE_BYTES:
+            size = max(1, size * MESSAGE_BYTES // size_bytes - 1)
+        found.append(source[start : start + size])
+        start += size
+    return found
+
+
+def starter(source: str) -> str:
+    return (
+        "globalThis.__probe = {done:false};"
+        "(async () => { try { const v = await (" + source + ");"
+        " globalThis.__probe = {done:true, value: typeof v === 'string' ? v : JSON.stringify(v)}; }"
+        " catch (e) { globalThis.__probe = {done:true, error: String(e && e.stack || e)}; } })(); 'started'"
+    )
+
+
+async def start(session, source: str) -> None:
+    if message_bytes(starter(source)) <= MESSAGE_BYTES:
+        await evaluate(session, starter(source))
+        return
+    await evaluate(session, "globalThis.__probeSource = []; 'ok'")
+    for part in parts(source):
+        await evaluate(session, push(part))
+    joined = 'globalThis.__probeSource.join("")'
+    await evaluate(session, starter(f'(() => {{ const s = {joined}; delete globalThis.__probeSource; return (0, eval)("(async () => (" + s + "\\n))()"); }})()'))
+
+
 async def obsidian_page(inspector):
     pages = [entry for entry in await inspector.get_open_application_pages(timeout=1) if entry.application.bundle == BUNDLE]
     # Obsidian 1.16 on iOS 27 also lists its sidebars as about:blank pages; the app is the capacitor:// page.
@@ -91,13 +133,7 @@ async def run(udid: str, source: str, timeout: float) -> int:
         session = await inspector.inspector_session(page.application, page.page)
         await session.runtime_enable()
         origin = await evaluate(session, "performance.timeOrigin")
-        start = (
-            "globalThis.__probe = {done:false};"
-            "(async () => { try { const v = await (" + source + ");"
-            " globalThis.__probe = {done:true, value: typeof v === 'string' ? v : JSON.stringify(v)}; }"
-            " catch (e) { globalThis.__probe = {done:true, error: String(e && e.stack || e)}; } })(); 'started'"
-        )
-        await evaluate(session, start)
+        await start(session, source)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             await asyncio.sleep(0.5)
@@ -126,7 +162,7 @@ def main() -> None:
     timeout = float(sys.argv[2]) if len(sys.argv) > 2 else 120.0
     device = take_device(udid, wait=timeout)
     try:
-        code = asyncio.run(asyncio.wait_for(run(udid, source, timeout), timeout + 3 * CALL_SECONDS))
+        code = asyncio.run(asyncio.wait_for(run(udid, source, timeout), timeout + 3 * CALL_SECONDS + len(parts(source))))
     except (asyncio.TimeoutError, TimeoutError):
         print("NO ANSWER: the inspector did not reply; the page was replaced, the phone is locked, or Obsidian is in the background")
         code = EXIT_NO_ANSWER

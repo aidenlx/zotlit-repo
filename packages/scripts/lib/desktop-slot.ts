@@ -613,17 +613,27 @@ export async function evictDesktopSlot(options: {
   const holds = async () =>
     Boolean(await findHolder(dir, owner.token)) &&
     (await isHolderAlive(owner, host));
+  const currentHolder = async () =>
+    (await findHolder(dir, owner.token)) ?? owner;
   log(`${slotName}: evicting ${describeHolder(owner, host.now())}.`);
   for (const [signal, waitMs] of [
     ["SIGTERM", killAfterMs],
     ["SIGKILL", 5 * SECOND],
   ] as const) {
     if (!(await holds())) break;
-    await signalHolder(owner, signal, { host, ownPgid: self.pgid });
+    await signalHolder(await currentHolder(), signal, {
+      host,
+      ownPgid: self.pgid,
+    });
     const until = host.now() + waitMs;
     while (host.now() < until && (await holds())) await host.sleep(100);
   }
-  await endOrphanGroup(owner, { host, ownPgid: self.pgid, killAfterMs, log });
+  await endOrphanGroup(await currentHolder(), {
+    host,
+    ownPgid: self.pgid,
+    killAfterMs,
+    log,
+  });
   await options.beforeFree?.(owner);
   await takeOver(dir, host, owner);
   return owner;

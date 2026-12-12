@@ -4,6 +4,13 @@
   height: auto;
 }
 
+.pdf-embed.zpr-static .zpr-static-message {
+  padding: var(--size-4-4);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  text-align: center;
+}
+
 .pdf-embed.zpr-fit-height [data-zpr-part="content"] {
   flex: none;
   height: var(--zpr-embed-height);

@@ -1114,6 +1114,33 @@ esac
     expect(existsSync(join(dir, "emulator-5999/handover.json"))).toBe(false);
   });
 
+  it(
+    "connects the open Wi-Fi network of the start of a hold again when it does not come back after airplane mode",
+    { timeout: 90_000 },
+    async () => {
+      const flags = await tempDir();
+      await writeFile(join(flags, "wifi"), "");
+      const { env } = await macWithEmulator({
+        cases: [
+          `*airplane_mode_on*) if [ -e ${flags}/airplane ]; then echo 1; else echo 0; fi ;;`,
+          `*"airplane-mode disable"*) rm ${flags}/airplane ;;`,
+          `*"wifi status"*) if [ -e ${flags}/wifi ]; then echo 'Wifi is connected to "Lab Net"'; echo 'WifiInfo: SSID: "Lab Net", Security type: 0, Net ID: 0'; else echo 'Wifi is enabled'; fi ;;`,
+          `*"connect-network 'Lab Net' open"*) touch ${flags}/wifi ;;`,
+        ].join("\n"),
+      });
+      const held = await start(
+        run("--", "sh", "-c", `touch ${flags}/airplane; rm ${flags}/wifi`),
+        env,
+      );
+      expect(await held.code()).toBe(0);
+      expect(held.output()).toContain(
+        "Device Slot: the Wi-Fi did not come back in 20 s; connected its open network of the start of the hold again.",
+      );
+      expect(held.output()).not.toContain("NOT REPAIRED");
+      expect(existsSync(join(flags, "wifi"))).toBe(true);
+    },
+  );
+
   it("refuses a call from outside the command of a hold, also with the hold's token, and caps a hold without --measure", async () => {
     const { dir, env } = await macWithEmulator();
     const held = await start(run("--", "sleep", "30"), env);
@@ -1135,6 +1162,162 @@ esac
     const evicted = await start([SCRIPT, "evict", owner.token], env);
     expect(await evicted.code()).toBe(0);
     expect(await held.code()).toBe(143);
+  });
+
+  async function macWithHangingEnd() {
+    const flags = await tempDir();
+    const mac = await macWithEmulator({
+      cases: `*airplane_mode_on*) if [ -e ${flags}/hang ]; then echo $$ > ${flags}/end; sleep 600; fi; echo 0 ;;`,
+    });
+    const endPid = async () => {
+      await expect
+        .poll(() => existsSync(join(flags, "end")), { timeout: 20_000 })
+        .toBe(true);
+      return Number(await readFile(join(flags, "end"), "utf8"));
+    };
+    const owner = async () =>
+      JSON.parse(
+        await readFile(
+          join(mac.dir, "emulator-5999/slot-0/owner.json"),
+          "utf8",
+        ),
+      ) as SlotOwner;
+    return { ...mac, flags, endPid, owner };
+  }
+
+  it("ends the end step of a hold that evict ends before the phone is free", async () => {
+    const mac = await macWithHangingEnd();
+    const held = await start(
+      run("--", "touch", join(mac.flags, "hang")),
+      mac.env,
+    );
+    const end = await mac.endPid();
+    onTestFinished(() => {
+      if (alive(end)) process.kill(end, "SIGKILL");
+    });
+    const evicted = await start(
+      [SCRIPT, "evict", (await mac.owner()).token],
+      mac.env,
+    );
+    expect(await evicted.code()).toBe(0);
+    expect(alive(end)).toBe(false);
+    expect(existsSync(join(mac.dir, "emulator-5999/slot-0"))).toBe(false);
+    expect(await held.code()).toBe(0);
+  });
+
+  it("ends the end step of a killed holder before the next hold takes the phone", async () => {
+    const mac = await macWithHangingEnd();
+    await start(run("--", "touch", join(mac.flags, "hang")), mac.env);
+    const end = await mac.endPid();
+    onTestFinished(() => {
+      if (alive(end)) process.kill(end, "SIGKILL");
+    });
+    const { pid } = await mac.owner();
+    process.kill(pid, "SIGKILL");
+    await expect.poll(() => alive(pid), { timeout: 10_000 }).toBe(false);
+    await rm(join(mac.flags, "hang"));
+    const next = await start(
+      run(
+        "--",
+        "sh",
+        "-c",
+        `kill -0 ${end} && echo "old end runs" || echo "old end gone"`,
+      ),
+      mac.env,
+    );
+    expect(await next.code()).toBe(0);
+    expect(next.output()).toContain("old end gone");
+  });
+
+  async function fakeInspector(): Promise<string> {
+    const dir = await tempDir();
+    await mkdir(join(dir, "pymobiledevice3/cli"), { recursive: true });
+    await writeFile(join(dir, "pymobiledevice3/__init__.py"), "");
+    await writeFile(join(dir, "pymobiledevice3/cli/__init__.py"), "");
+    await writeFile(
+      join(dir, "pymobiledevice3/lockdown.py"),
+      "async def create_using_usbmux(serial=None):\n    return serial\n",
+    );
+    await writeFile(
+      join(dir, "page.mjs"),
+      `import { createInterface } from "node:readline";
+import { createContext, runInContext } from "node:vm";
+const page = createContext({ performance: { timeOrigin: 1 } });
+for await (const line of createInterface({ input: process.stdin })) {
+  const value = runInContext(JSON.parse(line), page);
+  process.stdout.write(JSON.stringify(value ?? null) + "\\n");
+}
+`,
+    );
+    await writeFile(
+      join(dir, "pymobiledevice3/cli/webinspector.py"),
+      `import asyncio
+import contextlib
+import json
+import subprocess
+from types import SimpleNamespace
+
+
+class Session:
+    def __init__(self):
+        self.page = subprocess.Popen([${JSON.stringify(process.execPath)}, ${JSON.stringify(join(dir, "page.mjs"))}], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    async def runtime_enable(self):
+        pass
+
+    async def runtime_evaluate(self, expression, return_by_value=False):
+        if len(json.dumps(json.dumps(expression))) > 6000:
+            await asyncio.sleep(3600)
+        self.page.stdin.write(json.dumps(expression) + "\\n")
+        self.page.stdin.flush()
+        return json.loads(self.page.stdout.readline())
+
+
+class Inspector:
+    async def get_open_application_pages(self, timeout=1):
+        return [SimpleNamespace(application=SimpleNamespace(bundle="md.obsidian"), page=SimpleNamespace(web_url="capacitor://localhost"))]
+
+    async def inspector_session(self, application, page):
+        return Session()
+
+
+@contextlib.asynccontextmanager
+async def webinspector_service(lockdown):
+    yield Inspector()
+`,
+    );
+    return dir;
+  }
+
+  it("gives the page of an iPhone an expression above the message limit of its inspector in parts", async () => {
+    const dir = await tempDir();
+    const inspector = await fakeInspector();
+    using held = await hold(dir, "00009999-0000FAKEIPHONE", "iPhone");
+    const text = `a"b\\c${String.fromCodePoint(0xe9, 0x1f600)} `.repeat(20_000);
+    const evaluation = spawn(
+      "python3",
+      [join(MOBILE, "ios-eval.py"), "-", "20"],
+      {
+        env: {
+          ...process.env,
+          PYTHONPATH: inspector,
+          TMPDIR: dir,
+          [DEVICE_DIR_ENV]: dir,
+          [DEVICE_SLOT_ENV]: held.owner.token,
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    onTestFinished(() => void evaluation.kill());
+    let output = "";
+    for (const stream of [evaluation.stdout, evaluation.stderr])
+      stream.on("data", (chunk: Buffer) => (output += String(chunk)));
+    const closed = once(evaluation, "close");
+    evaluation.stdin.end(
+      `await Promise.resolve(${JSON.stringify(text)}).then((s) => s === ${JSON.stringify(text)} && s.length)`,
+    );
+    expect((await closed)[0]).toBe(0);
+    expect(output.trim()).toBe(String(text.length));
   });
 
   it("refuses an evaluation whose hold is over", async () => {
@@ -1191,4 +1374,13 @@ function readFrame(
     text: payload.toString(),
     size: offset + length,
   };
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }

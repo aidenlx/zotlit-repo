@@ -60,20 +60,19 @@ import {
 const PASSWORD = "a long test password";
 const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };
 const PRO = {
-  planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-01-01T00:00:00Z")),
+  planUntil: DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
 } as const;
 const readOf = (
   account: StandInAccount,
-  planEndsAt: CloudAccount["plan_ends_at"],
+  planUntil: DateTime.Utc,
 ): CloudAccount => ({
   object: "account",
   ...account,
   id: AccountId.make(account.id),
-  plan_ends_at: planEndsAt,
-  storage:
-    planEndsAt === null ? null : { used_bytes: 0, quota_bytes: 25_000_000_000 },
+  plan_ends_at: DateTime.toDateUtc(planUntil),
+  storage: { used_bytes: 0, quota_bytes: 25_000_000_000 },
 });
-const LATER = DateTime.toDateUtc(DateTime.makeUnsafe("2099-02-01T00:00:00Z"));
+const LATER = DateTime.makeUnsafe("2099-02-01T00:00:00Z");
 const VAULT = "vault-a";
 const DISCOVERY = "/api/auth/.well-known/openid-configuration";
 

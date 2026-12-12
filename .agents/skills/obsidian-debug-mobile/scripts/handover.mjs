@@ -23,11 +23,13 @@ Each line that it prints says what the hold found or left, and what it repaired.
          tabs of the page and whether the Wi-Fi is connected, in handover.json
          in the state folder of the phone.
   end    On Android it turns airplane mode off, and waits for the Wi-Fi when
-         it was connected at begin. It puts back each build of a put that is
-         not kept, and opens the tabs of begin again, so a tab that the hold
-         opened does not come back at the next start of Obsidian. When the page
-         answered at begin and does not answer now, it starts Obsidian again,
-         as relaunch.mjs does, and then does that.`,
+         it was connected at begin. When the Wi-Fi does not come back and its
+         network of begin is open, it connects that network again. It puts
+         back each build of a put that is not kept, and opens the tabs of
+         begin again, so a tab that the hold opened does not come back at the
+         next start of Obsidian. When the page answered at begin and does not
+         answer now, it starts Obsidian again, as relaunch.mjs does, and then
+         does that.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
   },
@@ -77,25 +79,39 @@ function settlePage(tabs) {
 async function network() {
   if (device.platform !== "android") return undefined;
   const airplane = (await adb(device, ["shell", "settings get global airplane_mode_on"])) === "1";
-  const wifi = (await adb(device, ["shell", "cmd wifi status"]).catch(() => "")).includes("Wifi is connected");
-  return { airplane, wifi };
+  const status = await adb(device, ["shell", "cmd wifi status"]).catch(() => "");
+  const ssid = status.match(/Wifi is connected to "(.*)"/)?.[1];
+  return { airplane, wifi: ssid !== undefined, joined: ssid === undefined ? undefined : { ssid, open: /Security type: 0\b/.test(status) } };
+}
+
+async function waitForWifi() {
+  let now = await network();
+  for (let waited = 0; !now.wifi && waited < WIFI_SECONDS; waited += 2) {
+    await sleep(2000);
+    now = await network();
+  }
+  return now.wifi;
 }
 
 /** Airplane mode, and a Wi-Fi that does not come back after it, stay for the next holder, who does not see them: on 2026-12-12 the Wi-Fi of the Pixel came back 24 min after airplane mode, when the owner connected it by hand. */
-async function repairNetwork(wifiBefore) {
-  let now = await network();
+async function repairNetwork(wifiBefore, joinedBefore) {
+  const now = await network();
   if (!now) return undefined;
   if (now.airplane) {
     await adb(device, ["shell", "cmd connectivity airplane-mode disable"]);
     say("airplane mode was on; turned it off");
   }
   if (!wifiBefore) return now.airplane ? (await network()).wifi : now.wifi;
-  for (let waited = 0; !now.wifi && waited < WIFI_SECONDS; waited += 2) {
-    await sleep(2000);
-    now = await network();
+  if (await waitForWifi()) return true;
+  if (joinedBefore?.open) {
+    await adb(device, ["shell", `cmd wifi connect-network '${joinedBefore.ssid.replaceAll("'", "'\\''")}' open`]).catch(() => "");
+    if (await waitForWifi()) {
+      say(`the Wi-Fi did not come back in ${WIFI_SECONDS} s; connected its open network of the start of the hold again`);
+      return true;
+    }
   }
-  if (!now.wifi) say("NOT REPAIRED: the Wi-Fi was connected at the start of the hold and is not now. The owner connects it on the phone; until then the phone has no network");
-  return now.wifi;
+  say(`NOT REPAIRED: the Wi-Fi was connected at the start of the hold and is not now${joinedBefore && !joinedBefore.open ? ", and its network needs a password that the Device Slot does not have" : ""}. The owner connects it on the phone; until then the phone has no network`);
+  return false;
 }
 
 function report(answer) {
@@ -108,7 +124,7 @@ function report(answer) {
 
 /** The end of a hold: by this hold, or at begin for a hold that ended with no time for it. */
 async function end(start) {
-  const [, answer] = await Promise.all([repairNetwork(start?.wifi), settle(start)]);
+  const [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start)]);
   if (!answer.error) report(answer);
   return answer;
 }
@@ -156,9 +172,9 @@ if (phase === "end") {
     else report(answer);
   }
   for (const { id, record: put } of answer.stay ?? []) {
-    const why = put.kept ? `kept by ${put.kept.by} on ${put.kept.at}: ${put.kept.reason}` : `a put of ${put.at} from before puts named their hold; its owner is unknown`;
+    const why = put.kept ? `kept by ${put.kept.by} on ${put.kept.at}: ${put.kept.reason}` : `a put of ${put.at} from before puts named their hold. It can be a trial that the owner of the vault keeps: ask the owner of the vault before you change it`;
     say(`${answer.vault} holds a build of ${id} that stays after its hold, ${why}`);
   }
-  const wifi = (await network())?.wifi;
-  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, tabs: answer.error ? null : answer.tabs }));
+  const { wifi, joined } = (await network()) ?? {};
+  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, joined, tabs: answer.error ? null : answer.tabs }));
 }

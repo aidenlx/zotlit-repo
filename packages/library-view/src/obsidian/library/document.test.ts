@@ -641,10 +641,10 @@ describe("libraryViewQuery — the Reading State facets", () => {
     expect(query.vault).toEqual([]);
   });
 
-  it("reads PDF as an Item with a PDF file on this device", () => {
+  it("reads PDF as an Item with a PDF attachment", () => {
     const { query, file, filter } = derive({ facets: ["pdf"] });
     expect(file.filters).toBe(
-      'attachments.filter(value.fileType == "pdf" && value.exists).length > 0',
+      'attachments.filter(value.fileType == "pdf").length > 0',
     );
     expect(plans(filter)).toBe(true);
     expect(query.vault).toEqual([]);
@@ -676,7 +676,7 @@ describe("libraryViewQuery — the Reading State facets", () => {
       and: [
         'collections.within("Thesis")',
         "annotations.length > 0",
-        'attachments.filter(value.fileType == "pdf" && value.exists).length > 0',
+        'attachments.filter(value.fileType == "pdf").length > 0',
       ],
     });
     expect(plans(filter)).toBe(true);
