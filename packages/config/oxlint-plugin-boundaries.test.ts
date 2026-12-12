@@ -139,7 +139,7 @@ tester.run("secret-at-source", rule, {
     {
       filename: resolve(
         import.meta.dirname,
-        "../plugin-services/src/consumer.ts",
+        "__fixtures__/workspace/packages/plugin-kernel/src/consumer.ts",
       ),
       code: 'import { Redacted } from "@zotlit/plugin-kernel/effect.ts"; Redacted.value(key)',
       errors: error("unwrap"),

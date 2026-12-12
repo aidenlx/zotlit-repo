@@ -1,0 +1,8 @@
+{
+  "name": "@zotlit/scripts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./package-roots": "./lib/package-roots.ts"
+  }
+}
