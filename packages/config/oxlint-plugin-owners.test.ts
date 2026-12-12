@@ -1,0 +1,166 @@
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { RuleTester } from "oxlint/plugins-dev";
+
+import {
+  cloudContractClient,
+  fileMenu,
+  libraryLogSink,
+} from "./oxlint-plugin-owners.ts";
+
+RuleTester.describe = (name, fn) => {
+  void describe(name, fn);
+};
+RuleTester.it = (name, fn) => {
+  void it(name, fn);
+};
+const tester = new RuleTester({
+  languageOptions: { parserOptions: { lang: "ts" } },
+});
+const filename = join(import.meta.dirname, "../annotations/src/probe.ts");
+const repo = join(import.meta.dirname, "../..");
+const owned = [{ messageId: "owned" }];
+
+tester.run("file-menu", fileMenu, {
+  valid: [
+    {
+      code: 'import { registerFileMenu } from "@zotlit/plugin-services/obsidian/file-menu.ts";\nregisterFileMenu(plugin, [segment]);',
+      filename,
+    },
+    { code: 'app.workspace.on("editor-menu", handler);', filename },
+    { code: 'app.workspace.on("files-menu", handler);', filename },
+    {
+      code: 'plugin.registerEvent(app.workspace.on("file-menu", handler));',
+      filename: join(
+        repo,
+        "packages/plugin-services/src/obsidian/file-menu.ts",
+      ),
+    },
+  ],
+  invalid: [
+    {
+      code: 'plugin.registerEvent(app.workspace.on("file-menu", handler));',
+      filename,
+      errors: owned,
+    },
+    { code: "workspace.on(`file-menu`, handler);", filename, errors: owned },
+    {
+      code: 'const EVENT = "file-menu";\nworkspace.on(EVENT, handler);',
+      filename,
+      errors: owned,
+    },
+    {
+      code: 'obsidianEvents(workspace, ["file-menu"]);',
+      filename,
+      errors: owned,
+    },
+    {
+      code: "yield* workspace.onFileMenu(handler);",
+      filename,
+      errors: owned,
+    },
+    {
+      code: "const { onFileMenu } = workspace;",
+      filename,
+      errors: owned,
+    },
+    { code: 'workspace["onFileMenu"](handler);', filename, errors: owned },
+    {
+      code: 'plugin.registerEvent(app.workspace.on("file-menu", handler));',
+      filename: join(
+        repo,
+        "packages/plugin-services/src/obsidian/file-menu.tsx",
+      ),
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("library-log-sink", libraryLogSink, {
+  valid: [
+    {
+      code: 'import { logLibrary } from "@zotlit/shared/logging";\nlogLibrary(input);',
+      filename,
+    },
+    {
+      code: "export const setLibraryLogSink = (next) => {\n  sink = next;\n};",
+      filename,
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { setLibraryLogSink } from "@zotlit/shared/logging";\nsetLibraryLogSink(sink);',
+      filename,
+      errors: [...owned, ...owned],
+    },
+    {
+      code: 'import { setLibraryLogSink as install } from "@zotlit/shared/logging";',
+      filename,
+      errors: owned,
+    },
+    {
+      code: 'import * as logging from "@zotlit/shared/logging";\nlogging.setLibraryLogSink(sink);',
+      filename,
+      errors: owned,
+    },
+    {
+      code: 'export { setLibraryLogSink } from "@zotlit/shared/logging";',
+      filename,
+      errors: owned,
+    },
+    {
+      code: 'logging["setLibraryLogSink"](sink);',
+      filename,
+      errors: owned,
+    },
+  ],
+});
+
+tester.run("cloud-contract-client", cloudContractClient, {
+  valid: [
+    {
+      code: 'import { PRICING_URL } from "@zotlit/cloud-contract";',
+      filename,
+    },
+    {
+      code: "HttpApiClient.make(ZotlitApi);",
+      filename: join(repo, "packages/account/src/core/api.ts"),
+    },
+    {
+      code: "HttpApiClient.make(ZotlitApi);",
+      filename: join(repo, "packages/cloud-testing/src/api.ts"),
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { ZotlitApi } from "@zotlit/cloud-contract";\nHttpApiClient.makeWith(ZotlitApi, options);',
+      filename,
+      errors: [...owned, ...owned],
+    },
+    {
+      code: 'import { ZotlitApi as Api } from "@zotlit/cloud-contract";',
+      filename,
+      errors: owned,
+    },
+    {
+      code: 'import * as Contract from "@zotlit/cloud-contract";\nHttpApiClient.make(Contract.ZotlitApi);',
+      filename,
+      errors: owned,
+    },
+    {
+      code: "HttpApiClient.make(Contract[`ZotlitApi`]);",
+      filename,
+      errors: owned,
+    },
+    {
+      code: 'import { FilesGroup } from "@zotlit/cloud-contract";',
+      filename,
+      errors: owned,
+    },
+    {
+      code: "HttpApiClient.make(ZotlitApi);",
+      filename: join(repo, "packages/account/src/core/api.tsx"),
+      errors: owned,
+    },
+  ],
+});
