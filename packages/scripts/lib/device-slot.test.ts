@@ -39,7 +39,7 @@ import {
   DEVICE_HOST,
   deviceAdmission,
   DeviceUnreachableError,
-  HAND_HOLD_MS,
+  MANUAL_HOLD_CAP_MS,
   emulatorAdmission,
   emulatorState,
   endDeviceHold,
@@ -60,8 +60,7 @@ const SLOW_NOTICE = join(import.meta.dirname, "__fixtures__/slow-notice.ts");
 const PIXEL = "PIXEL0SERIAL00";
 const IPHONE = "00001111-0000AAAABBBBCCCC";
 const EMULATOR = "emulator-5554";
-/** A phone on the cable that its owner did not offer for tests, as the owner's own phone. */
-const OTHER = "OWNERS0PHONE00";
+const OWNERS_PHONE = "OWNERS0PHONE00";
 const OFFER: Offer = new Map([
   [PIXEL, "Pixel 7a"],
   [IPHONE, "iPhone"],
@@ -312,7 +311,10 @@ describe("the devices of the Mac", () => {
 
 describe("the phones that their owner offers for tests", () => {
   const offer: Offer = new Map([[PIXEL, "Pixel 7a (test)"]]);
-  const twoPixels = { adb: { [PIXEL]: "device", [OTHER]: "device" }, offer };
+  const twoPixels = {
+    adb: { [PIXEL]: "device", [OWNERS_PHONE]: "device" },
+    offer,
+  };
 
   it("finds the offered phone by a name that two phones on the cable have", async () => {
     const devices = await readDevices(fakeMac(twoPixels));
@@ -329,14 +331,14 @@ describe("the phones that their owner offers for tests", () => {
     const dir = await tempDir();
     await expect(
       acquireDeviceSlot(
-        OTHER,
+        OWNERS_PHONE,
         { manual: true, command: "by serial", signals: false },
         { host: fakeMac(twoPixels), dir },
       ),
     ).rejects.toThrow(
-      `Pixel 7a (${OTHER}): its owner did not offer it for tests. The Device Slot holds only a phone that ${testDevicesFile()} lists`,
+      `Pixel 7a (${OWNERS_PHONE}): its owner did not offer it for tests. The Device Slot holds only a phone that ${testDevicesFile()} lists`,
     );
-    expect(existsSync(join(dir, OTHER))).toBe(false);
+    expect(existsSync(join(dir, OWNERS_PHONE))).toBe(false);
     const devices = await readDevices(fakeMac(twoPixels));
     expect(
       refusal(() => offeredDevice(devices, "pixel", undefined)).message,
@@ -347,11 +349,11 @@ describe("the phones that their owner offers for tests", () => {
     const mac = fakeMac(twoPixels);
     const status = await readDeviceStatus({ dir: await tempDir(), host: mac });
     expect(describeDevices(status, SLOT_HOST.now())).toContain(
-      `Pixel 7a (${OTHER}): NOT OFFERED: its owner did not offer it for tests.`,
+      `Pixel 7a (${OWNERS_PHONE}): NOT OFFERED: its owner did not offer it for tests.`,
     );
-    expect(mac.calls.filter((call) => call.startsWith(`-s ${OTHER}`))).toEqual(
-      [],
-    );
+    expect(
+      mac.calls.filter((call) => call.startsWith(`-s ${OWNERS_PHONE}`)),
+    ).toEqual([]);
   });
 
   it("reads the list from the file that ZOTLIT_TEST_DEVICES names", async () => {
@@ -455,7 +457,7 @@ describe("the Emulator Slot", () => {
       const holding = acquireEmulatorSlot(
         {
           manual: true,
-          capMs: HAND_HOLD_MS,
+          capMs: MANUAL_HOLD_CAP_MS,
           signals: false,
           command: "hand",
           worktree: "/hand",
@@ -869,7 +871,6 @@ describe.skipIf(
     };
   }
 
-  /** A Mac with one phone, emulator-5999, offered for tests. Each line of cases is a case of its adb for a call that it answers itself. */
   async function macWithEmulator({ pagePort = 0, cases = "" } = {}) {
     const dir = await tempDir();
     const bin = await tempDir();
@@ -931,7 +932,6 @@ esac
     return (server.address() as AddressInfo).port;
   }
 
-  /** A page that answers each Runtime.evaluate with answer(expression), or with what it resolves to. */
   async function answeringPage(
     answer: (expression: string) => unknown,
     open = () => true,
@@ -1244,7 +1244,7 @@ esac
     expect(
       Temporal.Instant.from(owner.capEndsAt!).epochMilliseconds -
         Temporal.Instant.from(owner.admittedAt).epochMilliseconds,
-    ).toBe(HAND_HOLD_MS);
+    ).toBe(MANUAL_HOLD_CAP_MS);
     const outside = await start([CDP_EVAL, "-"], {
       ...env,
       [DEVICE_SLOT_ENV]: owner.token,

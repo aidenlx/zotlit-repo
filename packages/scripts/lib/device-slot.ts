@@ -45,8 +45,8 @@ export const TEST_DEVICES_ENV = "ZOTLIT_TEST_DEVICES";
 export const EXIT_DEVICE_UNREACHABLE = 69;
 export const MEASURE_SILENCE_MS = 15 * 60_000;
 export const EMULATOR_DEVICE = "emulator";
-/** The longest hold without --measure of a device, so a forgotten hold gives the device back, and the emulator about 3.4 GiB of RAM. */
-export const HAND_HOLD_MS = 30 * 60_000;
+/** A forgotten hold gives the device back, and the emulator about 3.4 GiB of RAM. */
+export const MANUAL_HOLD_CAP_MS = 30 * 60_000;
 const EMULATOR_NAME = "Android emulator";
 
 const APPLE = "1452";
@@ -70,10 +70,9 @@ export interface Device {
   usbmuxdDropMacLocalTime?: string;
 }
 
-/** begin runs right after the admission to a phone, end after the command of the hold has ended and before the phone is free. */
 export type HandoverPhase = "begin" | "end";
 
-/** Serial to name, for each phone that its owner offers for tests; undefined when the owner wrote no list. */
+/** Serial to name; undefined when the owner wrote no list. */
 export type Offer = ReadonlyMap<string, string> | undefined;
 
 export interface DeviceHost {
@@ -118,7 +117,15 @@ async function handOver(
   phase: HandoverPhase,
   { token, slotDir }: { token: string; slotDir: string },
 ): Promise<void> {
-  const limitMs = await handoverMs();
+  let limitMs: number;
+  try {
+    limitMs = await handoverMs();
+  } catch (error) {
+    console.error(
+      `Device Slot: the ${phase} of the hold did not run: ${(error as Error).message}.`,
+    );
+    return;
+  }
   await new Promise<void>((resolve) => {
     const child = spawn(process.execPath, [HANDOVER, phase], {
       stdio: ["ignore", "inherit", "inherit"],
@@ -173,7 +180,7 @@ async function handOver(
   });
 }
 
-/** The end of a hold of a phone, which run calls after the command. A holder that ends with no end leaves it to the begin of the next hold. */
+/** A holder that ends with no end leaves it to the begin of the next hold. */
 export async function endDeviceHold(
   slot: Pick<DesktopSlot, "owner" | "dir" | "reused">,
   host: DeviceHost = DEVICE_HOST,
@@ -222,7 +229,6 @@ function notOffered(offer: Offer): string {
   return `${why}. The Device Slot holds only a phone that ${testDevicesFile()} lists, as {"<serial>": "<name>"}. Only the owner of a phone adds it there; hold no other phone`;
 }
 
-/** The devices with the names of the list, and whether their owner offers them for tests. */
 function namedByOffer(
   devices: readonly Device[],
   offer: Offer,
@@ -421,7 +427,6 @@ function matching<T extends Device>(devices: readonly T[], query: string): T[] {
     : devices.filter(({ name }) => name.toLowerCase().includes(wanted));
 }
 
-/** The one offered phone that the query names; a phone that its owner did not offer is not found. */
 export function offeredDevice(
   devices: readonly Device[],
   query: string,
@@ -679,7 +684,6 @@ export interface DeviceStatus {
   screen?: string;
   /** Set for the emulator of the Emulator Slot only. */
   emulator?: EmulatorState;
-  /** Set for a phone that its owner did not offer for tests: the slot holds it for no one, and status reads nothing from it. */
   notOffered?: string;
   slot: DesktopSlotStatus;
 }

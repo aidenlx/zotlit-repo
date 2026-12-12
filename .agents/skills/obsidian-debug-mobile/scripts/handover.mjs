@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { holder, SWAP_SECONDS, withBuilds } from "./builds.mjs";
+import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
 import { PING_SECONDS, START_SECONDS, WIFI_SECONDS } from "./handover-time.mjs";
 import { adb, cli, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, waitForPage } from "./phone.mjs";
 
@@ -43,9 +43,8 @@ const device = await heldDevice();
 const record = join(device.dir, "handover.json");
 const say = (line) => console.error(`Device Slot: ${line}.`);
 
-/** Page code: put back each build that is not kept, and open the tabs of begin again when the hold changed them. */
 function settlePage(tabs) {
-  return `(async () => { ${withBuilds(RESOURCE_PACK)}
+  return `(async () => { ${defineBuilds(RESOURCE_PACK)}
     const restored = [];
     const stay = [];
     for (const { id, record } of await builds.puts()) {
@@ -91,7 +90,6 @@ async function waitForWifi() {
   return now.wifi;
 }
 
-/** Airplane mode, and a Wi-Fi that does not come back after it, stay for the next holder, who does not see them: on 2026-12-12 the Wi-Fi of the Pixel came back 24 min after airplane mode, when the owner connected it by hand. */
 async function repairNetwork(wifiBefore, joinedBefore) {
   const now = await network();
   if (!now) return undefined;
@@ -120,7 +118,6 @@ function report(answer) {
   if (answer.reopened) say(`opened the tabs of the start of the hold again${answer.opened.length > 0 ? `, and closed the tabs that it opened: ${answer.opened.join(", ")}` : ""}`);
 }
 
-/** The end of a hold: by this hold, or at begin for a hold that ended with no time for it. */
 async function end(start, tabs = start?.tabs) {
   const [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start, tabs)]);
   if (!answer.error) report(answer);

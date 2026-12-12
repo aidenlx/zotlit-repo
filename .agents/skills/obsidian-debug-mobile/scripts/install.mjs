@@ -2,7 +2,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { BACKUP, holder, PLUGIN_FILES, RECORD, SWAP_SECONDS, withBuilds } from "./builds.mjs";
+import { BACKUP, defineBuilds, holder, PLUGIN_FILES, RECORD, SWAP_SECONDS } from "./builds.mjs";
 import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, pageJson, putFiles, RESOURCE_PACK } from "./phone.mjs";
 
 const { values, positionals } = cli({
@@ -73,7 +73,7 @@ if (!["put", "keep", "restore"].includes(command)) fail("usage: give put <build 
 if (command === "keep" && !values.reason) fail("keep needs --reason <text>: whose trial the build is for, and why it stays", EXIT_USAGE);
 const device = await heldDevice();
 const { hold } = device;
-const BUILDS = withBuilds(RESOURCE_PACK);
+const BUILDS = defineBuilds(RESOURCE_PACK);
 const keptText = (kept) => "kept by " + kept.by + " on " + kept.at + ": " + kept.reason;
 
 const place = await folderOfOpenVault(device, { mustBe: values.vault });

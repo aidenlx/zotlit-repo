@@ -1,5 +1,3 @@
-/** The builds that install.mjs puts in a vault: their record, and the page code that puts the old files back. */
-
 export const PLUGIN_FILES = ["main.js", "manifest.json", "styles.css"];
 export const RECORD = "install-backup.json";
 export const BACKUP = ".before-install";
@@ -10,8 +8,10 @@ export const SWAP_SECONDS = 120;
  * Runs in the Obsidian page. Each put keeps the files that it replaced as
  * <file>.before-install and writes install-backup.json in the plugin folder:
  * { at, dir, enabled, files: { <name>: <it was there> }, hold, kept? }.
- * hold names the Device Slot hold that made the put; kept, when the owner
- * asked to leave the build after its hold, says who and why.
+ * dir and enabled tell whether the plugin folder was there and the plugin
+ * was enabled before the put. hold names the Device Slot hold that made the
+ * put; kept, when the owner asked to leave the build after its hold, says
+ * who and why.
  */
 function pageBuilds(RECORD, BACKUP, RESOURCE_PACK) {
   const a = app.vault.adapter;
@@ -34,7 +34,7 @@ function pageBuilds(RECORD, BACKUP, RESOURCE_PACK) {
       console.error = native;
     }
   };
-  /** Puts back the files and the enabled state of before the put. It touches only the files of the put, so the plugin's data and log stay. */
+  /** It touches only the files of the put, so the plugin's data and log stay. */
   const restore = async (id) => {
     const dir = folder(id);
     const record = await recordOf(id);
@@ -53,7 +53,6 @@ function pageBuilds(RECORD, BACKUP, RESOURCE_PACK) {
     if (app.plugins.enabledPlugins.has(id)) await app.plugins.disablePluginAndSave(id);
     return { version, enabled: false, errors: [] };
   };
-  /** Each plugin folder of the open vault that holds the record of a put. */
   const puts = async () => {
     const found = [];
     for (const path of (await a.exists(plugins)) ? (await a.list(plugins)).folders : []) {
@@ -66,12 +65,10 @@ function pageBuilds(RECORD, BACKUP, RESOURCE_PACK) {
   return { a, folder, recordOf, enable, restore, puts };
 }
 
-/** Page code that defines builds, the helpers of pageBuilds. */
-export function withBuilds(RESOURCE_PACK) {
+export function defineBuilds(RESOURCE_PACK) {
   return `const builds = (${pageBuilds})(${JSON.stringify(RECORD)}, ${JSON.stringify(BACKUP)}, ${JSON.stringify(RESOURCE_PACK)});`;
 }
 
-/** The text that names a hold in a message: pid, command and worktree (with the session). */
 export function holder(hold) {
   return hold ? "pid " + hold.pid + " (" + hold.command + ") in " + hold.worktree : "a put from before puts named their hold";
 }
