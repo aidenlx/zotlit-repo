@@ -264,6 +264,14 @@ function sha256(text: string): string {
 }
 
 describe("checkVendoredTrees", () => {
+  const sources = {
+    lib: {
+      repository: "owner/lib",
+      dest: "packages/x/vendor",
+      paths: ["lib", "LICENSE"],
+      next: "",
+    },
+  } satisfies Record<string, VendoredSource>;
   let repos: GitRepos | undefined;
 
   afterEach(async () => {
@@ -282,12 +290,7 @@ describe("checkVendoredTrees", () => {
     const dest = join(cwd, "packages/x/vendor");
     await mkdir(dest, { recursive: true });
     await installVendoredTree({
-      source: {
-        repository: "owner/lib",
-        dest: "unused",
-        paths: ["lib", "LICENSE"],
-        next: "",
-      },
+      source: sources.lib,
       tree,
       dest,
       commit: "c".repeat(40),
@@ -298,7 +301,7 @@ describe("checkVendoredTrees", () => {
 
   it("passes when each vendored file is as the provenance commit has it", async () => {
     const { cwd } = await workspace();
-    await expect(checkVendoredTrees(cwd)).resolves.toBeUndefined();
+    await expect(checkVendoredTrees(cwd, sources)).resolves.toBeUndefined();
   });
 
   it("names each changed, added and missing file of a vendored tree", async () => {
@@ -306,7 +309,7 @@ describe("checkVendoredTrees", () => {
     await writeFile(join(dest, "lib/a.js"), "patched\n");
     await writeFile(join(dest, "lib/deep/c.js"), "c\n");
     await rm(join(dest, "LICENSE"));
-    const failure = checkVendoredTrees(cwd);
+    const failure = checkVendoredTrees(cwd, sources);
     await expect(failure).rejects.toThrow(
       /packages\/x\/vendor differs from https:\/\/github.com\/owner\/lib at c{40}:\n {2}missing LICENSE\n {2}changed lib\/a.js\n {2}added {3}lib\/deep\/c.js/,
     );
@@ -321,7 +324,7 @@ describe("checkVendoredTrees", () => {
       join(dest, "provenance.json"),
       JSON.stringify({ commit: "c".repeat(40), paths: ["lib"] }),
     );
-    await expect(checkVendoredTrees(cwd)).rejects.toThrow(
+    await expect(checkVendoredTrees(cwd, sources)).rejects.toThrow(
       /packages\/x\/vendor\/provenance.json records no sha256/,
     );
   });
@@ -329,8 +332,19 @@ describe("checkVendoredTrees", () => {
   it("names the vendored tree whose provenance.json is deleted", async () => {
     const { cwd, dest } = await workspace();
     await rm(join(dest, "provenance.json"));
-    await expect(checkVendoredTrees(cwd)).rejects.toThrow(
+    await expect(checkVendoredTrees(cwd, sources)).rejects.toThrow(
       /packages\/x\/vendor\/provenance.json is missing, so the vendored tree packages\/x\/vendor has no check/,
+    );
+  });
+
+  it("fails on a provenance.json in the folder of a source that is not a copy record", async () => {
+    const { cwd, dest } = await workspace();
+    await writeFile(
+      join(dest, "provenance.json"),
+      JSON.stringify({ repository: "https://github.com/owner/lib" }),
+    );
+    await expect(checkVendoredTrees(cwd, sources)).rejects.toThrow(
+      "packages/x/vendor/provenance.json has no commit or no list of paths, so it is not a copy record of lib. Write it again with node packages/scripts/scripts/vendor-upstream.ts lib.",
     );
   });
 
@@ -345,7 +359,7 @@ describe("checkVendoredTrees", () => {
       }),
     );
     await git(cwd, "add", "-A");
-    await expect(checkVendoredTrees(cwd)).resolves.toBeUndefined();
+    await expect(checkVendoredTrees(cwd, sources)).resolves.toBeUndefined();
   });
 });
 
@@ -500,6 +514,26 @@ A change to a copied file of owner/cloud is a pair of pull requests: the change 
     expect(message).toContain("vendor-upstream.ts cloud\n");
     expect(message).not.toContain("packages/cloud/license");
     expect(message).not.toContain("vendor-upstream.ts license");
+  });
+
+  it("skips the drift step with the reason that the source gives", async () => {
+    const { repos, root, cloud } = await copied();
+    await repos.commit(cloud, "contract/src/a.ts", { text: "a2\n" });
+    const stable = {
+      ...source,
+      skipDrift: "stable: the copies come from the promotion of next",
+    };
+    expect(await checkVendoredDrift(root, { cloud: stable }, {})).toEqual([
+      "cloud: stable: the copies come from the promotion of next; drift not checked.",
+    ]);
+  });
+
+  it("fails on a provenance.json in the folder of the source that is not a copy record", async () => {
+    const { root } = await copied();
+    await writeFile(join(root, source.dest, "provenance.json"), "{}\n");
+    expect(await failure(checkVendoredDrift(root, { cloud: source }, {}))).toBe(
+      "packages/cloud/vendor/provenance.json has no commit or no list of paths, so it is not a copy record of cloud. Write it again with node packages/scripts/scripts/vendor-upstream.ts cloud.",
+    );
   });
 
   it("passes with a notice when no checkout is beside the repository", async () => {

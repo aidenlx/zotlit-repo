@@ -27,6 +27,7 @@ export interface VendoredFollow {
 export interface VendoredSource {
   readonly repository: string;
   readonly checkout?: string;
+  readonly skipDrift?: string;
   readonly dest: string;
   readonly paths: readonly string[];
   readonly follows?: Readonly<Record<string, VendoredFollow>>;
@@ -157,22 +158,29 @@ function isVendoredProvenance(value: unknown): value is VendoredProvenance {
   );
 }
 
-export async function checkVendoredTrees(root: string): Promise<void> {
+export async function checkVendoredTrees(
+  root: string,
+  sources: Readonly<Record<string, VendoredSource>>,
+): Promise<void> {
+  const named = new Map(
+    Object.entries(sources).map(([name, source]) => [source.dest, name]),
+  );
   const problems: string[] = [];
   const listed = await git(root, "ls-files", "--", "*provenance.json");
   for (const file of listed.split("\n").filter(Boolean)) {
     const dest = dirname(file);
-    const text = await readFile(join(root, file), "utf8").catch(
-      () => undefined,
-    );
-    if (text === undefined) {
+    const provenance = await readRecord(join(root, file));
+    if (provenance === undefined) {
       problems.push(
         `${file} is missing, so the vendored tree ${dest} has no check.`,
       );
       continue;
     }
-    const provenance: unknown = JSON.parse(text);
-    if (!isVendoredProvenance(provenance)) continue;
+    if (!isVendoredProvenance(provenance)) {
+      const name = named.get(dest);
+      if (name !== undefined) problems.push(notCopyRecord(file, name));
+      continue;
+    }
     const source = `${provenance.repository ?? "the upstream repository"} at ${provenance.commit}`;
     if (provenance.sha256 === undefined) {
       problems.push(`${file} records no sha256 of the vendored files.`);
@@ -308,6 +316,10 @@ export async function checkVendoredDrift(
   const problems: string[] = [];
   for (const [name, source] of Object.entries(sources)) {
     if (source.checkout === undefined) continue;
+    if (source.skipDrift !== undefined) {
+      notices.push(`${name}: ${source.skipDrift}; drift not checked.`);
+      continue;
+    }
     const variable = checkoutVariable(source.checkout);
     const checkout = await checkoutDir(root, source.checkout, env);
     if (!(await exists(checkout))) {
@@ -320,8 +332,17 @@ export async function checkVendoredDrift(
       }
       continue;
     }
-    const provenance = await readProvenance(join(root, source.dest));
-    if (provenance?.sha256 === undefined) continue;
+    const file = join(source.dest, "provenance.json");
+    const provenance = await readRecord(join(root, file));
+    if (provenance === undefined) continue;
+    if (!isVendoredProvenance(provenance)) {
+      problems.push(notCopyRecord(file, name));
+      continue;
+    }
+    if (provenance.sha256 === undefined) {
+      problems.push(`${file} records no sha256 of the vendored files.`);
+      continue;
+    }
     const head = await git(checkout, "rev-parse", "HEAD");
     if (await behindCopy(checkout, head, provenance.commit)) {
       notices.push(
@@ -332,7 +353,7 @@ export async function checkVendoredDrift(
     const drift = await driftLines(provenance, checkout);
     if (drift.length > 0) {
       problems.push(
-        `${join(source.dest, "provenance.json")} records ${source.repository} at ${provenance.commit.slice(0, 12)}. At ${head.slice(0, 12)}, ${checkout} differs:
+        `${file} records ${source.repository} at ${provenance.commit.slice(0, 12)}. At ${head.slice(0, 12)}, ${checkout} differs:
 ${drift.join("\n")}
 Copy the source again: node packages/scripts/scripts/vendor-upstream.ts ${name}
 A change to a copied file of ${source.repository} is a pair of pull requests: the change in ${source.repository}, and the new copy in this repository.`,
@@ -343,14 +364,13 @@ A change to a copied file of ${source.repository} is a pair of pull requests: th
   return notices;
 }
 
-async function readProvenance(
-  dest: string,
-): Promise<VendoredProvenance | undefined> {
-  const text = await readFile(join(dest, "provenance.json"), "utf8").catch(
-    () => undefined,
-  );
-  const provenance: unknown = text === undefined ? undefined : JSON.parse(text);
-  return isVendoredProvenance(provenance) ? provenance : undefined;
+async function readRecord(file: string): Promise<unknown> {
+  const text = await readFile(file, "utf8").catch(() => undefined);
+  return text === undefined ? undefined : JSON.parse(text);
+}
+
+function notCopyRecord(file: string, name: string): string {
+  return `${file} has no commit or no list of paths, so it is not a copy record of ${name}. Write it again with node packages/scripts/scripts/vendor-upstream.ts ${name}.`;
 }
 
 async function behindCopy(
@@ -413,7 +433,8 @@ export async function resolveCheckoutCommit({
     "--verify",
     `${ref}^{commit}`,
   );
-  const recorded = (await readProvenance(dest))?.commit;
+  const record = await readRecord(join(dest, "provenance.json"));
+  const recorded = isVendoredProvenance(record) ? record.commit : undefined;
   if (
     recorded !== undefined &&
     (await hasCommit(checkout, recorded)) &&
