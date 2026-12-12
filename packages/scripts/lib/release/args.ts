@@ -25,6 +25,11 @@ const OPTIONS = {
     default: "next",
     help: "the branch that the Release PR targets",
   },
+  "phone-report": {
+    type: "string",
+    value: "<dir>",
+    help: "the folder of the phone pass reports that a ZotLit release needs",
+  },
   "dry-run": {
     type: "boolean",
     default: false,

@@ -27,6 +27,7 @@ import {
   resolveVersionSpec,
 } from "#release/bump";
 import { PRODUCTS, releaseLine, releaseTag } from "#release/lines";
+import { PASS_WORKER, phonePass } from "#release/phone-pass";
 import {
   changeSubjects,
   isReleaseBase,
@@ -37,6 +38,7 @@ import {
   releasePrBody,
 } from "#release/prepare";
 import { siteChangelog } from "#release/site-changelog";
+import { moduleFiles } from "#runtime-check";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 import { siteCheckout } from "#site-checkout";
 
@@ -139,6 +141,7 @@ const conflict = lineConflict({
 });
 if (conflict !== null) fail(conflict);
 const changelog = await readChangelog();
+const phoneEvidence = await phonePassEvidence();
 
 await completeRelease();
 
@@ -275,8 +278,50 @@ async function releaseBody(): Promise<string> {
     bumps: planned,
     changelog,
     commits,
-    evidence: await nightlyEvidence(),
+    evidence: [...phoneEvidence, ...(await nightlyEvidence())],
   });
+}
+
+/** The phone pass reports that a ZotLit release needs (CONTRIBUTING.md, Releasing). */
+async function phonePassEvidence(): Promise<readonly string[]> {
+  const zotlit = bumps.find((b) => b.app.name === "obsidian");
+  if (zotlit === undefined) return [];
+  const worker = new Set(
+    await moduleFiles(workspaceRoot, "worker", [
+      join(workspaceRoot, PASS_WORKER),
+    ]),
+  );
+  const changedSince = async (commit: string): Promise<string[]> => {
+    const diff = await git({
+      nothrow: true,
+    })`git diff --no-renames --name-only ${commit} HEAD`;
+    if (diff.exitCode !== 0)
+      return [`all files: ${commit} is not in this clone`];
+    return diff.stdout.split("\n").filter((file) => file !== "");
+  };
+  const engineSince = (commit: string): string[] => {
+    try {
+      return sourceDigest(workspaceRoot, commit) === sourceDigest(workspaceRoot)
+        ? []
+        : ["the sources of the SQLite Engine (packages/search-tokenizer)"];
+    } catch {
+      return [`the SQLite Engine: ${commit} is not in this clone`];
+    }
+  };
+  const tag = releaseTag("obsidian", zotlit.current);
+  const verdict = await phonePass({
+    tag,
+    tagged: await hasTag(tag),
+    searchSince: async (commit) => [
+      ...(await changedSince(commit)).filter((file) => worker.has(file)),
+      ...engineSince(commit),
+    ],
+    changedSince,
+    folder: flags["phone-report"],
+    readReport: (path) => readFile(path, "utf-8").catch(() => undefined),
+  });
+  if (verdict.kind === "not-shown") fail(verdict.message);
+  return verdict.evidence;
 }
 
 async function readChangelog(): Promise<ChangelogEntry> {

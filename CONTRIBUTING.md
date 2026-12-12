@@ -81,13 +81,18 @@ binary with the same interface keeps it.
 
 1. Check out `next` at the tip of `origin/next` (`stable` for a stable
    hotfix), with a clean tree.
-   For a release that changes search, the SQLite Engine or the Worker, run
-   the phone search pass with an iPhone connected and Obsidian unlocked in
-   the foreground: `pnpm --filter @zotlit/obsidian measure:phone-search`.
+   A release of ZotLit needs the phone pass. `pnpm release` reads its
+   reports from the folder that `--phone-report <dir>` names and puts them
+   in the Release PR: `plugin-report.md` of `PHONE_MODE=plugin` for each
+   release, and `report.md` of the search pass when the release changes the
+   search Worker or the SQLite Engine since the last tag. It refuses a report
+   from WebKit on the Mac, a report with a problem, and a report older than a
+   change that it covers. Run the search pass with an iPhone connected and
+   Obsidian unlocked in the foreground:
+   `pnpm --filter @zotlit/obsidian measure:phone-search`.
    It relaunches Obsidian for each library size, compares the phone's
    answers with the Mac's, and fails on a difference or on a SQLite heap
-   above the search budget that the phone's Worker budget gives. Paste the `report.md` that it names into the
-   Release PR. `PHONE_MODE=webkit` runs the same pass in WebKit on
+   above the search budget that the phone's Worker budget gives. `PHONE_MODE=webkit` runs the same pass in WebKit on
    the Mac, with no phone; `PHONE_MODE=clean` removes the OPFS pools of
    earlier passes from the phone. Set `PHONE_VAULT` to the name of the test
    vault: a relaunch stops when the phone opens another vault.

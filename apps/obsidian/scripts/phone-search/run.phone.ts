@@ -16,6 +16,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { MAX_LEASE_MS } from "@zotlit/scripts/desktop-slot";
 import { acquireDeviceSlot } from "@zotlit/scripts/device-slot";
+import { passStamp } from "@zotlit/scripts/phone-pass";
 import { delay } from "@zotlit/shared/async";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 import {
@@ -130,6 +131,21 @@ const OUT = join(
   "apps/obsidian/.scratch/phone-search",
   Temporal.Now.instant().toString().replaceAll(":", "-"),
 );
+
+/** The stamp that pnpm release reads back from each report. */
+async function stamp(onPhone: boolean): Promise<string> {
+  return passStamp({
+    commit: execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: REPO,
+      encoding: "utf8",
+    }).trim(),
+    phone: onPhone
+      ? ANDROID
+        ? await androidModel(SERIAL)
+        : (process.env.PHONE_NAME ?? "iPhone")
+      : null,
+  });
+}
 
 async function phoneReady(): Promise<void> {
   if (!ANDROID) return;
@@ -481,7 +497,7 @@ describe.skipIf(["clean", "plugin", "restore", "query"].includes(MODE))(
       writeFileSync(join(OUT, "report.json"), JSON.stringify(reports, null, 1));
       writeFileSync(
         join(OUT, "report.md"),
-        `${markdownOf(reports, transport.memory)}\n`,
+        `${markdownOf(reports, transport.memory)}\n\n${await stamp(MODE === "phone")}\n`,
       );
       process.stdout.write(`The report is in ${OUT}/report.md\n`);
       expect(reports.flatMap((report) => report.problems)).toEqual([]);
@@ -801,7 +817,7 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
     );
     writeFileSync(
       join(OUT, "plugin-report.md"),
-      `${pluginMarkdown(report, problems)}\n`,
+      `${pluginMarkdown(report, problems)}\n\n${await stamp(true)}\n`,
     );
     process.stdout.write(`The report is in ${OUT}/plugin-report.md\n`);
     expect(problems).toEqual([]);

@@ -240,13 +240,24 @@ export function checkRoot(
   });
 }
 
-async function checkClosure(
+/** The workspace files, from the workspace root with "/" between the parts, that the program of `roots` in a zone loads. */
+export async function moduleFiles(
   workspaceRoot: string,
   zone: ZoneName,
-  { workspace, roots, followsTestSupport }: Closure,
-): Promise<ZoneReport> {
-  if (roots.length === 0) return { zone, files: 0, violations: [] };
+  roots: readonly string[],
+): Promise<string[]> {
+  const { importers } = await zoneProgram(workspaceRoot, zone, roots);
+  return [...importers.keys()]
+    .filter((file) => !file.includes(`${sep}node_modules${sep}`))
+    .map((file) => relative(workspaceRoot, file).split(sep).join("/"))
+    .toSorted();
+}
 
+async function zoneProgram(
+  workspaceRoot: string,
+  zone: ZoneName,
+  roots: readonly string[],
+): Promise<Program> {
   await using dir = await mkdtempDisposable(join(tmpdir(), "zt-runtime-zone-"));
   const project = join(dir.path, "tsconfig.json");
   await writeFile(
@@ -268,10 +279,20 @@ async function checkClosure(
       files: roots,
     }),
   );
-  const program = readProgram(
+  return readProgram(
     workspaceRoot,
     await explainProgram(workspaceRoot, project),
   );
+}
+
+async function checkClosure(
+  workspaceRoot: string,
+  zone: ZoneName,
+  { workspace, roots, followsTestSupport }: Closure,
+): Promise<ZoneReport> {
+  if (roots.length === 0) return { zone, files: 0, violations: [] };
+
+  const program = await zoneProgram(workspaceRoot, zone, roots);
 
   const imports = new Map<string, Set<string>>();
   for (const [file, from] of program.importers)
