@@ -85,9 +85,10 @@ export interface StoreUsage {
 /**
  * How far an eviction goes.
  *
- * - `fit`: after an open or a new limit. It removes the least recently opened
- *   files that are not kept until the files that are not kept use at most
- *   `limit` bytes. A file with no owner record, or a torn one, stays: the
+ * - `fit`: after an open or a new limit. It removes the files that are not
+ *   kept, an older version that the store holds beside a newer one first,
+ *   then the least recently opened, until the files that are not kept use at
+ *   most `limit` bytes. A file with no owner record, or a torn one, stays: the
  *   store cannot show that it is not kept.
  * - `clear`: the user's clear. It removes every file that is not kept and not
  *   in use, also one with no owner record and one that holds no counted byte.
@@ -142,12 +143,22 @@ export const isOutOfSpace = (error: unknown) =>
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
   {
+    /**
+     * The attachment's file: its whole file while a newer version is not
+     * whole yet.
+     */
     find(
       attachmentKey: string,
     ): Effect.Effect<Option.Option<StoredAttachment>, StoreFailed>;
     /**
      * Records the open of `file` by `owner` and answers what is present. The
      * file is in use from here until a `close` of it: no eviction removes it.
+     *
+     * A whole file of the attachment stays its file while `file`, a newer
+     * version, is not whole. The store makes `file` the attachment's file
+     * and removes the older one when `file` becomes whole: at its `commit`,
+     * at the `write` of its last range, or at an `open` or `find` after.
+     * An older version that is not whole goes at once.
      */
     open(
       file: FileIdentity,

@@ -327,6 +327,12 @@ export function refusalNotice(
   }
 }
 
+const olderCopyNotice = (notice: NoticeContent): NoticeContent => ({
+  ...notice,
+  title: m.notice_open_mobile_older_copy(),
+  lines: [notice.title, ...(notice.lines ?? [])],
+});
+
 const documentSource = (
   {
     key,
@@ -360,6 +366,11 @@ interface StoredFile extends StoredAttachment {
   readonly presence: PresenceMap;
 }
 
+interface StoredFallback {
+  readonly refusal: OpenRefusal | null;
+  readonly olderThanLibrary: boolean;
+}
+
 const holdsAll = ({ file, presence }: StoredFile) =>
   missingRanges(presence, { start: 0, end: file.size }).length === 0;
 
@@ -372,7 +383,7 @@ type Choice =
       readonly kind: "chosen";
       readonly name: string;
       readonly source: AttachmentSource;
-      readonly tellAfter: OpenRefusal | null;
+      readonly tellAfter: StoredFallback | null;
     };
 
 const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
@@ -380,7 +391,7 @@ const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
 const chosen = (
   name: string,
   source: AttachmentSource,
-  tellAfter: OpenRefusal | null = null,
+  tellAfter: StoredFallback | null = null,
 ): Choice => ({ kind: "chosen", name, source, tellAfter });
 
 const direct = (name: string, located: AttachmentSource): Choice =>
@@ -460,6 +471,11 @@ const subpathOf = (target: OpenTarget) =>
     : "";
 
 interface Track {
+  compared(
+    stored: string,
+    replica: string | null,
+    path: "stored" | "locate",
+  ): Effect.Effect<void>;
   chose(source: FileSyncSourceId, stored: boolean): Effect.Effect<void>;
   addressed(ms: number, answer: string): Effect.Effect<void>;
   bytes(
@@ -596,6 +612,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
       let loggedAt = 0;
       const { trace } = entry;
       return {
+        compared: (stored, replica, path) =>
+          stage(
+            entry,
+            "An open compared the stored file with the file that the online library names",
+            { storedMd5: stored, replicaMd5: replica, path },
+          ),
         chose: (source, stored) =>
           Effect.suspend(() => {
             trace.source = source;
@@ -667,6 +689,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const notify = Effect.fnUntraced(function* (
       refusal: OpenRefusal,
       attachment: AttachmentRef,
+      olderThanLibrary = false,
     ) {
       yield* Effect.logDebug("Open refused on Mobile").pipe(
         Effect.annotateLogs({ attachmentKey: attachment.key, ...refusal }),
@@ -676,25 +699,31 @@ export const layerMobileTargetOpener = Layer.effectContext(
         attachment.groupID,
         attachment.groupID === null ? yield* username : null,
       );
-      yield* notifier.show(
-        refusalNotice(refusal, {
-          web,
-          cloud,
-          signIn: () => {
-            if (Option.isSome(entry))
-              bridge.runAndForget(entry.value.activate(activeDocument.body));
-          },
-          open: (url) => {
-            window.open(url);
-          },
-        }),
-      );
+      const notice = refusalNotice(refusal, {
+        web,
+        cloud,
+        signIn: () => {
+          if (Option.isSome(entry))
+            bridge.runAndForget(entry.value.activate(activeDocument.body));
+        },
+        open: (url) => {
+          window.open(url);
+        },
+      });
+      yield* notifier.show(olderThanLibrary ? olderCopyNotice(notice) : notice);
     });
 
     const refused = (refusal: OpenRefusal, attachment: AttachmentRef) =>
       Effect.as(notify(refusal, attachment), {
         kind: "failed",
       } satisfies OpenOutcome);
+
+    const tell = (fallback: StoredFallback, attachment: AttachmentRef) =>
+      fallback.refusal === null
+        ? Effect.asVoid(
+            notifier.show({ title: m.notice_open_mobile_older_copy() }),
+          )
+        : notify(fallback.refusal, attachment, fallback.olderThanLibrary);
 
     const logStoreFailure = (failure: StoreFailed) =>
       Effect.logWarning(
@@ -832,10 +861,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
       status: readerStatus(state, readerInstalled(app)),
     });
 
-    const changedFile = Effect.as(
-      Effect.forkIn(Effect.ignore(library.syncNow), scope),
-      refuse({ kind: "file-changed" }),
-    );
+    const syncSoon = Effect.forkIn(Effect.ignore(library.syncNow), scope);
+
+    const changedFile = Effect.as(syncSoon, refuse({ kind: "file-changed" }));
 
     /**
      * Downloads a whole source once the Reader can show it, writes it into
@@ -947,8 +975,28 @@ export const layerMobileTargetOpener = Layer.effectContext(
           ? from.network(attachment.key)
           : Effect.fail(readsNoRange),
       );
-      const { usable, stored } = yield* storedOf(attachment.key, onStoreFailed);
-      if (Option.isSome(stored) && holdsAll(stored.value)) {
+      const [{ usable, stored }, named] = yield* Effect.all(
+        [
+          storedOf(attachment.key, onStoreFailed),
+          library.reads.AttachmentFile({ attachmentKey: indexedKey }).pipe(
+            Effect.map((file) => file?.md5 ?? null),
+            Effect.orElseSucceed(() => null),
+          ),
+        ],
+        { concurrency: 2 },
+      );
+      const replicaMd5 = Option.isSome(stored) ? named : null;
+      const older =
+        Option.isSome(stored) &&
+        replicaMd5 !== null &&
+        replicaMd5 !== stored.value.file.md5;
+      if (Option.isSome(stored))
+        yield* track.compared(
+          stored.value.file.md5,
+          replicaMd5,
+          holdsAll(stored.value) && !older ? "stored" : "locate",
+        );
+      if (Option.isSome(stored) && holdsAll(stored.value) && !older) {
         const { file, owner, presence } = stored.value;
         yield* track.chose(from.id, true);
         const source = yield* throughStore(file, presence, later);
@@ -966,13 +1014,23 @@ export const layerMobileTargetOpener = Layer.effectContext(
           (yield* Clock.currentTimeMillis) - asked,
           answer.kind === "file" ? "file" : answer.reason.kind,
         );
+      const storedCopy = (
+        { file, owner, presence }: StoredFile,
+        refusal: OpenRefusal | null,
+      ) =>
+        Effect.map(throughStore(file, presence, later), (source) =>
+          chosen(owner.name, source, { refusal, olderThanLibrary: older }),
+        );
+      const whole = Option.filter(stored, (file) => holdsAll(file));
       if (answer.kind === "unavailable") {
         const refusal = answered(from.id, answer.reason);
-        if (refusal.kind === "file-changed") return yield* changedFile;
+        if (refusal.kind === "file-changed") {
+          if (Option.isNone(whole)) return yield* changedFile;
+          yield* syncSoon;
+          return yield* storedCopy(whole.value, refusal);
+        }
         if (Option.isNone(stored)) return refuse(refusal);
-        const { file, owner, presence } = stored.value;
-        const source = yield* throughStore(file, presence, later);
-        return chosen(owner.name, source, refusal);
+        return yield* storedCopy(stored.value, refusal);
       }
       const located = answer.source;
       const same = Option.filter(stored, ({ file }) => sameFile(file, located));
@@ -986,12 +1044,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
         return chosen(owner.name, source);
       }
-      if (Option.isSome(stored) && Option.isNone(same))
-        yield* store
-          .drop(stored.value.file)
-          .pipe(
-            Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
-          );
       if (!usable) return direct(answer.name, unstored);
       const itemKey = yield* itemKeyOf(library.reads, attachment, indexedKey);
       if (Option.isNone(itemKey)) return direct(answer.name, unstored);
@@ -1017,11 +1069,23 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
         return chosen(answer.name, source);
       }
-      return yield* downloadWhole(
+      const download = downloadWhole(
         { from: from.id, owner, located: unstored },
         onStoreFailed,
         track,
       );
+      if (Option.isNone(whole)) return yield* download;
+      const downloaded = yield* Effect.result(download);
+      if (Result.isSuccess(downloaded)) {
+        const choice = downloaded.success;
+        if (choice.kind === "chosen" || choice.refusal.kind === "reader")
+          return choice;
+        return yield* storedCopy(whole.value, choice.refusal);
+      }
+      yield* Effect.logWarning(
+        "The download of the newer file failed, so Open shows the stored file",
+      ).pipe(Effect.annotateLogs({ error: downloaded.failure }));
+      return yield* storedCopy(whole.value, null);
     });
 
     const tabOpened = (entry: OpenEntry, key: string) =>
@@ -1095,8 +1159,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         return outcome;
       }
       yield* tabOpened(entry, target.attachmentKey);
-      if (choice.tellAfter !== null)
-        yield* notify(choice.tellAfter, attachment);
+      if (choice.tellAfter !== null) yield* tell(choice.tellAfter, attachment);
       yield* evictLater;
       return outcome;
     }, Effect.scoped);
@@ -1250,7 +1313,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             );
           }
           if (tapped && choice.tellAfter !== null)
-            yield* notify(choice.tellAfter, attachment);
+            yield* tell(choice.tellAfter, attachment);
           yield* evictLater;
           return documentSource(
             { key, name: choice.name, source: choice.source },
