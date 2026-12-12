@@ -1,6 +1,31 @@
-import type { WatchedSource } from "#/core/index.ts";
+import type {
+  RangedDocumentSource,
+  WatchedSource,
+  WholeDocumentSource,
+} from "#/core/index.ts";
 import type { NodeVaultAdapter } from "#/obsidian/private.ts";
+import { Cause, Effect, Exit, Semaphore } from "effect";
 import type { App, DataAdapter, TFile } from "obsidian";
+
+import { PdfLoadError } from "#/core/engine/error.ts";
+import { bodyBytes } from "#/obsidian/ranges.ts";
+
+/**
+ * On Obsidian Mobile, a PDF this large is read by range when the app's local
+ * server gives ranges, as on Android: the page then holds only the parts that
+ * pdf.js asks for.
+ */
+export const RANGE_READ_FROM = 200 * 1024 * 1024;
+
+/**
+ * On Obsidian Mobile with no ranges, as on iOS, a PDF this large opens only
+ * when the researcher chooses "Load anyway". A whole read holds about twice
+ * the file in the page, and iOS ends a page above its memory limit (1,536 MB
+ * on a 3 GB iPhone). On an iPhone SE, this reader and Obsidian's own PDF view
+ * both opened a 419 MB (399.8 MiB) book, and both lost the page on a 625 MB
+ * one.
+ */
+export const WHOLE_READ_LIMIT = 400 * 1024 * 1024;
 
 const hasNode = (adapter: DataAdapter): adapter is NodeVaultAdapter =>
   "fsPromises" in adapter &&
@@ -16,11 +41,101 @@ function changed(file: TFile): Error {
 }
 
 /**
- * On desktop, each read takes one range of the file through Obsidian's Node
- * `fs`, so the renderer holds only the ranges that pdf.js asks for. Obsidian
- * Mobile has no Node, so there the source reads the whole file.
+ * The range reads of one source that run at once. On Android each answer
+ * streams the rest of the file until its read cancels it, and pdf.js asks for
+ * the object of each page after the first page shows: hundreds of reads at
+ * once raised the memory of the page during that scan.
  */
-export function vaultSource(app: App, file: TFile): WatchedSource {
+const READS_AT_ONCE = 4;
+
+function limited(): <T>(task: () => Promise<T>) => Promise<T> {
+  const permits = Semaphore.makeUnsafe(READS_AT_ONCE);
+  return async (task) => {
+    const exit = await Effect.runPromiseExit(
+      permits.withPermits(1)(Effect.promise(task)),
+    );
+    if (Exit.isSuccess(exit)) return exit.value;
+    throw Cause.squash(exit.cause);
+  };
+}
+
+/** The size and modification time of the file on disk that a ranged source reads. */
+interface OnDisk {
+  readonly size: number;
+  readonly mtime: number;
+}
+
+/**
+ * Reads ranges of the file from its resource URL. A read that gets no range
+ * of the file looks at the file on disk: when it changed, the reader loads it
+ * again (`changedOnDisk`) and the read fails as `changed`; else the read
+ * fails, and the reader shows the error.
+ */
+function fetchedRanges(
+  app: App,
+  file: TFile,
+  {
+    opened,
+    changedOnDisk,
+  }: { readonly opened: OnDisk; readonly changedOnDisk: () => void },
+): RangedDocumentSource {
+  const { size } = opened;
+  const run = limited();
+  const refusal = async (status: number): Promise<Error> => {
+    const now = await app.vault.adapter.stat(file.path).catch(() => null);
+    if (now?.size !== size || now.mtime !== opened.mtime) {
+      changedOnDisk();
+      return changed(file);
+    }
+    return Object.assign(
+      new Error(
+        `The local server answered ${status} with no range of ${file.path}`,
+      ),
+      { reason: "failed" },
+    );
+  };
+  return {
+    kind: "ranged",
+    key: file.path,
+    name: file.name,
+    size,
+    read: (offset, length, signal) =>
+      run(async () => {
+        const response = await fetch(app.vault.getResourcePath(file), {
+          headers: { Range: `bytes=${offset}-${offset + length - 1}` },
+          cache: "no-store",
+          signal,
+        });
+        const range = response.headers.get("Content-Range");
+        const total = range === null ? size : Number(range.split("/").at(-1));
+        if (response.status !== 206 || total !== size) {
+          await response.body?.cancel();
+          throw await refusal(response.status);
+        }
+        const bytes = await bodyBytes(response, length);
+        if (!bytes) throw await refusal(response.status);
+        return bytes;
+      }),
+  };
+}
+
+/**
+ * On desktop, each read takes one range of the file through Obsidian's Node
+ * `fs`, so the renderer holds only the ranges that pdf.js asks for.
+ *
+ * Obsidian Mobile has no Node. There a PDF below `RANGE_READ_FROM` is read
+ * whole, as `readBinary` reads it. A larger one is read by range from the
+ * file's resource URL when `servesRanges` finds that the app's local server
+ * gives ranges. Otherwise it is read whole below `WHOLE_READ_LIMIT`, and
+ * above it the load fails as `too-large` until the reader asks for a whole
+ * read. A ranged source takes the size of the file on disk, which
+ * Obsidian may not have seen yet after a change.
+ */
+export function vaultSource(
+  app: App,
+  file: TFile,
+  servesRanges: () => Promise<boolean>,
+): WatchedSource {
   const watch = (onChange: () => void) => {
     const ref = app.vault.on("modify", (modified) => {
       if (modified === file) onChange();
@@ -28,8 +143,12 @@ export function vaultSource(app: App, file: TFile): WatchedSource {
     return () => app.vault.offref(ref);
   };
   const { adapter } = app.vault;
-  if (!hasNode(adapter))
-    return {
+  if (!hasNode(adapter)) {
+    const watchers = new Set<() => void>();
+    const changedOnDisk = () => {
+      for (const onChange of watchers) onChange();
+    };
+    const whole: WholeDocumentSource = {
       get key() {
         return file.path;
       },
@@ -37,8 +156,43 @@ export function vaultSource(app: App, file: TFile): WatchedSource {
         return file.name;
       },
       read: async () => new Uint8Array(await app.vault.readBinary(file)),
-      watch,
     };
+    return {
+      get key() {
+        return file.path;
+      },
+      get name() {
+        return file.name;
+      },
+      read: (signal) => whole.read(signal),
+      watch: (onChange) => {
+        watchers.add(onChange);
+        const stop = watch(onChange);
+        return () => {
+          watchers.delete(onChange);
+          stop();
+        };
+      },
+      pick: async (signal, { large }) => {
+        if (file.stat.size < RANGE_READ_FROM) return whole;
+        const ranged = await servesRanges();
+        signal.throwIfAborted();
+        if (ranged) {
+          const now = await adapter.stat(file.path);
+          signal.throwIfAborted();
+          return fetchedRanges(app, file, {
+            opened: {
+              size: now?.size ?? file.stat.size,
+              mtime: now?.mtime ?? file.stat.mtime,
+            },
+            changedOnDisk,
+          });
+        }
+        if (large || file.stat.size < WHOLE_READ_LIMIT) return whole;
+        throw PdfLoadError.make({ reason: "too-large" });
+      },
+    };
+  }
   return {
     kind: "ranged",
     get key() {

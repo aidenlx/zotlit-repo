@@ -328,6 +328,7 @@ class Reader<H> {
           this.#renderThumbnail(pageIndex, canvas, options),
         submitPassword: (password) => this.#lifetime.submitPassword(password),
         cancelPassword: () => this.#lifetime.cancelPassword(),
+        loadAnyway: () => this.#lifetime.loadAnyway(),
         showMenu: (target, at) => this.#showMenu([target], at, null),
       },
     };

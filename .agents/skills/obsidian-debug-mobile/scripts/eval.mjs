@@ -16,7 +16,9 @@ const { values, positionals } = cli({
   help: `
 Evaluates one JavaScript expression in the Obsidian page of the held phone and
 prints its settled value. Run it inside pnpm device-slot run --device pixel|iphone.
-<file> holds the expression; - reads it from stdin.
+<file> holds the expression; - reads it from stdin. It can be of any size: the
+inspector of the iPhone takes about 6 KB in one message, so a longer expression
+goes to the page in parts.
 
 --seconds <n>     how long to wait for the value (default 120).
 --env <NAME>      gives the page the value of the Mac's environment variable NAME

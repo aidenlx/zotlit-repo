@@ -46,7 +46,10 @@ that the owner left, and you run no restore.
   restore  puts back the files, and the enabled state, of before the put now,
            in the hold. It touches only the files of the put: the data and
            the log of the plugin stay. A kept build needs --end-keep: give it
-           only when the owner of the trial says that it is over.
+           only when the owner of the trial says that it is over. A build of
+           a put from before puts named their hold can be a trial too:
+           restore it only when the owner of the vault says that the trial
+           is over.
 
 --vault <name>     the vault you mean. The script refuses to work when Obsidian
                    has another vault open.
@@ -103,7 +106,7 @@ if (command === "put") {
     return JSON.stringify({ at: record.at, replaced }); })()`);
   if (before.pluginsOff) throw new Error("community plugins are off in " + values.vault + ": turn them on with eval.mjs and the expression app.plugins.setEnable(true), then run put again");
   if (before.kept) throw new Error(id + " in " + values.vault + " holds a build that its owner keeps for a trial (" + keptText(before.kept) + "). Ask that owner before you change it. When the trial is over, the owner, or you on the owner's word, runs install.mjs restore --vault " + values.vault + " --end-keep " + id);
-  if (before.unknown) throw new Error(id + " in " + values.vault + " holds a build of a put of " + before.unknown + ", from before puts named their hold, so its owner is unknown. When no session needs it, run install.mjs restore --vault " + values.vault + " " + id + " to put its old files back, then put again");
+  if (before.unknown) throw new Error(id + " in " + values.vault + " holds a build of a put of " + before.unknown + ", from before puts named their hold. It can be a trial that the owner of the vault keeps: then its backup holds the release of before the trial, and a restore removes the trial build. Stop, and ask the owner of the vault. Run install.mjs restore --vault " + values.vault + " " + id + " only when the owner says that the trial is over");
   if (before.replaced) console.log("Put back " + id + " " + (before.replaced.version ?? "(no plugin)") + " first: the build of " + before.replaced.at + " by " + holder(before.replaced.hold) + ", whose hold ended without putting it back.");
   const files = names.map((name) => ({ local: join(argument, name), pathInVault: place.config + "/plugins/" + id + "/" + name }));
   for (const { pathInVault, size } of await putFiles(device, place, files)) console.log(size + " B  " + pathInVault);

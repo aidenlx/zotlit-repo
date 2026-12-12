@@ -1,5 +1,8 @@
 import { openParityPair, PARITY_USER } from "@zotlit/db/replica/parity-pair";
-import type { ParityPair } from "@zotlit/db/replica/parity-pair";
+import type {
+  ParityPair,
+  ParityPairOptions,
+} from "@zotlit/db/replica/parity-pair";
 import type { KeyDescription as WebApiKey } from "@zotlit/zotero-api";
 
 import { FakeZoteroApi, READ_ALL_ACCESS } from "./fake-zotero-api.ts";
@@ -20,8 +23,9 @@ export function newApiKey(): string {
 
 export function openScenarioApi(
   access: WebApiKey["access"] = READ_ALL_ACCESS,
+  { seed }: Pick<ParityPairOptions, "seed"> = {},
 ): ScenarioApi {
-  const pair = openParityPair();
+  const pair = openParityPair({ ...(seed && { seed }) });
   const api = new FakeZoteroApi(PARITY_USER);
   api.loadLibraries(pair.records);
   const key = newApiKey();

@@ -61,6 +61,16 @@ export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 /** A source whose host reports each change of its bytes, so that the reader loads it again. A ranged source reads its `size` again on each load. */
 export type WatchedSource = DocumentSource & {
   watch?(onChange: () => void): () => void;
+  /**
+   * Gives the source that this load reads, when the host chooses how to read
+   * the file at each load. It rejects with `PdfLoadError` reason `too-large`
+   * when only a whole read of a large file is left and `large` is false: the
+   * reader passes `large: true` after the researcher chose "Load anyway".
+   */
+  pick?(
+    signal: AbortSignal,
+    options: { readonly large: boolean },
+  ): Promise<DocumentSource>;
 };
 
 export interface PdfEngine extends Disposable {
