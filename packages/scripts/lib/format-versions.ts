@@ -226,6 +226,10 @@ export const releasedEntries: readonly ReleasedEntries[] = [
     name: "Public URI Links",
     file: "apps/obsidian/src/released-links.json",
   },
+  {
+    name: "Citation scanner records",
+    file: "packages/citations/src/worker/citation-index/scanner-revisions.released.json",
+  },
 ];
 
 export function compareReleasedEntries(

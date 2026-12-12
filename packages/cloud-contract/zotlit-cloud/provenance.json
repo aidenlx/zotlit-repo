@@ -4,5 +4,25 @@
   "paths": [
     "packages/contract/LICENSE",
     "packages/contract/src"
-  ]
+  ],
+  "sha256": {
+    "packages/contract/LICENSE": "4397698394bb40f27326c8a6df1dce6ee06aa5d40d6db6c15ed4b315585adfb3",
+    "packages/contract/src/account.ts": "6b466fa3951e78a761acec4048beb2529a0af29d6199c5880e188eb482772971",
+    "packages/contract/src/api.ts": "26ee5426c4743b0e1db7768a0d3937cf7e35890f120581b17dc080433e9be8c8",
+    "packages/contract/src/conformance.ts": "5675c1237a9febd69715f3787833cd0640f88b581100e75f4a0278c378c3a517",
+    "packages/contract/src/conventions.ts": "6876c2f287879e8bad87ae0c3f445f1ff9c25d1764c6494497205d0a8f93dd85",
+    "packages/contract/src/errors.ts": "3350465c2af49e4b68835286cec2fadc81b4f83346528999e7fbaa2c9cc3e7a1",
+    "packages/contract/src/fake.ts": "b32034da9cad60b37a1bc63af0c5ef26be541c97dfe7bbd52767acca922a6e90",
+    "packages/contract/src/handlers.ts": "a71611789388276489446632ed8045ef8ffdcc621debfcd3175537fbc498684c",
+    "packages/contract/src/http-conventions.ts": "7b85ae8ec3aad988184ac546f62f26a38c8bd9521800439e59f409db8946a118",
+    "packages/contract/src/index.ts": "11cd2f7f223fc0c0872180d67b79c3e90b64eb779190a04131ca30d7b84bce3a",
+    "packages/contract/src/lines.ts": "9984822591803b7a1cef9f23dc40cff306c9de87d300f012b3277c1614f599a3",
+    "packages/contract/src/middleware.ts": "243869b14de287e446b04666cfc3e43b13e77776249ffc765fd22fffa6687a83",
+    "packages/contract/src/oauth.ts": "2fe3b43733255624672e9bd2d1cb017ce8ff6b40abec93991184008f887ed111",
+    "packages/contract/src/problems.ts": "ee37f206e43c87d470fc41f3a7eca92c5d9d51d93f4c1fd422a78604cc5c3534",
+    "packages/contract/src/server.ts": "99c71320893b07900909afe224c3829ab8d2a1c31decb89fd75f4309b8ae8140",
+    "packages/contract/src/tokens.ts": "7e55cde93bf96282256f5acda4ea768f9b6a1e79fd8f968f335de806fc862b0b",
+    "packages/contract/src/version.ts": "98770f84d4e9fa4c1929d0fd2d71781c5ce63caf71018ecf878afb9ee2a08c93",
+    "packages/contract/src/worker-log.ts": "9cedb83ae72ecfb364ecb3b641b1b4cfd8ade8773dc2c774b6d5ee8a6cd781ac"
+  }
 }

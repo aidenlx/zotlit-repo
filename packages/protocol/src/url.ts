@@ -51,14 +51,18 @@ const updateScopeValue = Schema.Literals([
   Schema.withDecodingDefault(Effect.succeed<UpdateScope>("full")),
 );
 
-const literatureNoteProfileValue = Schema.optional(
-  Schema.String.check(Schema.isPattern(/^[A-Za-z0-9]{12}$/u)),
+const literatureNoteProfileValue = Schema.optionalKey(
+  Schema.UndefinedOr(
+    Schema.String.check(Schema.isPattern(/^[A-Za-z0-9]{12}$/u)),
+  ),
 );
 
 export type PaneType = "tab" | "split" | "window";
 
-const paneTypeValue = Schema.optional(
-  Schema.Literals(["tab", "split", "window"] satisfies PaneType[]),
+const paneTypeValue = Schema.optionalKey(
+  Schema.UndefinedOr(
+    Schema.Literals(["tab", "split", "window"] satisfies PaneType[]),
+  ),
 );
 
 export const protocolQuerySchema = Schema.Struct({
@@ -250,8 +254,8 @@ export function buildBatchProtocolUrl(
   return `obsidian://${batchProtocolActionId}?${params}`;
 }
 
-const zoteroKeyValue = Schema.optional(
-  Schema.String.check(Schema.makeFilter(isItemKey)),
+const zoteroKeyValue = Schema.optionalKey(
+  Schema.UndefinedOr(Schema.String.check(Schema.makeFilter(isItemKey))),
 );
 
 export const exploreProtocolQuerySchema = Schema.Struct({
@@ -292,7 +296,9 @@ export function parseShowInLibraryProtocolQuery(
 
 const exactLibraryTargetQuerySchema = Schema.Struct({
   "source-id": sourceIdValue,
-  library: Schema.optional(Schema.String.check(Schema.isPattern(/^\d+$/u))),
+  library: Schema.optionalKey(
+    Schema.UndefinedOr(Schema.String.check(Schema.isPattern(/^\d+$/u))),
+  ),
   collection: zoteroKeyValue,
 }).pipe(
   Schema.decodeTo(

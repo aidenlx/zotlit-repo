@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
@@ -14,6 +15,7 @@ import type { GitRepos } from "./__fixtures__/git-repos.ts";
 import { git, makeGitRepos } from "./__fixtures__/git-repos.ts";
 import type { VendoredSource } from "./vendor-upstream.ts";
 import {
+  checkVendoredTrees,
   daySuffixes,
   extractCheckoutPaths,
   installVendoredTree,
@@ -226,6 +228,100 @@ describe("a source in a local checkout", () => {
       repository: "https://github.com/owner/cloud",
       commit,
       paths,
+      sha256: {
+        "contract/LICENSE": sha256("MIT\n"),
+        "contract/src/api.ts": sha256("committed\n"),
+      },
     });
+  });
+});
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+describe("checkVendoredTrees", () => {
+  let repos: GitRepos | undefined;
+
+  afterEach(async () => {
+    await repos?.dispose();
+    repos = undefined;
+  });
+
+  async function workspace(): Promise<{ cwd: string; dest: string }> {
+    repos = await makeGitRepos();
+    const cwd = await repos.clone("workspace");
+    const tree = await directory({
+      "lib/a.js": "a\n",
+      "lib/deep/b.js": "b\n",
+      LICENSE: "MIT\n",
+    });
+    const dest = join(cwd, "packages/x/vendor");
+    await mkdir(dest, { recursive: true });
+    await installVendoredTree({
+      source: {
+        repository: "owner/lib",
+        dest: "unused",
+        paths: ["lib", "LICENSE"],
+        next: "",
+      },
+      tree,
+      dest,
+      commit: "c".repeat(40),
+    });
+    await git(cwd, "add", "-A");
+    return { cwd, dest };
+  }
+
+  it("passes when each vendored file is as the provenance commit has it", async () => {
+    const { cwd } = await workspace();
+    await expect(checkVendoredTrees(cwd)).resolves.toBeUndefined();
+  });
+
+  it("names each changed, added and missing file of a vendored tree", async () => {
+    const { cwd, dest } = await workspace();
+    await writeFile(join(dest, "lib/a.js"), "patched\n");
+    await writeFile(join(dest, "lib/deep/c.js"), "c\n");
+    await rm(join(dest, "LICENSE"));
+    const failure = checkVendoredTrees(cwd);
+    await expect(failure).rejects.toThrow(
+      /packages\/x\/vendor differs from https:\/\/github.com\/owner\/lib at c{40}:\n {2}missing LICENSE\n {2}changed lib\/a.js\n {2}added {3}lib\/deep\/c.js/,
+    );
+    await expect(failure).rejects.toThrow(
+      /vendor-upstream.ts <source> <commit>/,
+    );
+  });
+
+  it("fails on a vendored tree whose provenance records no hashes", async () => {
+    const { cwd, dest } = await workspace();
+    await writeFile(
+      join(dest, "provenance.json"),
+      JSON.stringify({ commit: "c".repeat(40), paths: ["lib"] }),
+    );
+    await expect(checkVendoredTrees(cwd)).rejects.toThrow(
+      /packages\/x\/vendor\/provenance.json records no sha256/,
+    );
+  });
+
+  it("names the vendored tree whose provenance.json is deleted", async () => {
+    const { cwd, dest } = await workspace();
+    await rm(join(dest, "provenance.json"));
+    await expect(checkVendoredTrees(cwd)).rejects.toThrow(
+      /packages\/x\/vendor\/provenance.json is missing, so the vendored tree packages\/x\/vendor has no check/,
+    );
+  });
+
+  it("leaves out a provenance.json of a port, which lists no vendored paths", async () => {
+    const { cwd } = await workspace();
+    await mkdir(join(cwd, "packages/y"), { recursive: true });
+    await writeFile(
+      join(cwd, "packages/y/provenance.json"),
+      JSON.stringify({
+        repository: "https://example.com",
+        files: { "a.ts": "a.ts" },
+      }),
+    );
+    await git(cwd, "add", "-A");
+    await expect(checkVendoredTrees(cwd)).resolves.toBeUndefined();
   });
 });

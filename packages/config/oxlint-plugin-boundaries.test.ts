@@ -146,3 +146,42 @@ tester.run("secret-at-source", rule, {
     },
   ],
 });
+
+tester.run("schema-optional-key", boundaries.rules["schema-optional-key"], {
+  valid: [
+    'import { Schema } from "effect"; Schema.Struct({ page: Schema.optionalKey(Schema.String) })',
+    'import { Schema } from "effect"; Schema.Struct({ page: Schema.optionalKey(Schema.UndefinedOr(Schema.String)) })',
+    'import * as v from "valibot"; v.object({ page: v.optional(v.string()) })',
+    "const optional = (x: number) => x; optional(1)",
+  ],
+  invalid: [
+    {
+      code: 'import { Schema } from "effect"; Schema.Struct({ page: Schema.optional(Schema.String) })',
+      errors: [{ messageId: "optionalKey" }],
+    },
+    {
+      code: 'import { Schema as S } from "effect"; S.Struct({ page: S.optional(S.String) })',
+      errors: [{ messageId: "optionalKey" }],
+    },
+    {
+      code: 'import * as Schema from "effect/Schema"; Schema.Struct({ page: Schema.optional(Schema.String) })',
+      errors: [{ messageId: "optionalKey" }],
+    },
+    {
+      code: 'import { optional, String } from "effect/Schema"; ({ page: optional(String) })',
+      errors: [{ messageId: "optionalKey" }],
+    },
+    {
+      code: 'import { Schema } from "effect"; const maybe = Schema.optional; ({ page: maybe(Schema.String) })',
+      errors: [{ messageId: "optionalKey" }],
+    },
+    {
+      code: 'import { Schema } from "effect"; const { optional } = Schema; ({ page: optional(Schema.String) })',
+      errors: [{ messageId: "optionalKey" }],
+    },
+    {
+      code: 'import { Schema } from "effect"; Schema.Struct({ page: Schema.String.pipe(Schema.optional) })',
+      errors: [{ messageId: "optionalKey" }],
+    },
+  ],
+});

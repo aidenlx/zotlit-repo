@@ -14,7 +14,7 @@ export class WebWorkerCodeUnreadable extends Schema.TaggedError<
   WebWorkerCodeUnreadable,
   { readonly brand: unique symbol }
 >()("WebWorkerCodeUnreadable", {
-  cause: Schema.optional(Schema.Defect()),
+  cause: Schema.optionalKey(Schema.UndefinedOr(Schema.Defect())),
 }) {
   override get message(): string {
     return "The code of the online library Worker in main.js does not load";

@@ -32,6 +32,7 @@ import {
 import { checkGenerated } from "#generated-artifacts";
 import { getWorkspaceRoot } from "#package-roots";
 import { ELECTRON_MISSING, installedElectron } from "#test-electron";
+import { checkVendoredTrees } from "#vendor-upstream";
 
 const EXIT_USAGE = 2;
 const CI_CONTINUE = "--continue=dependencies-successful";
@@ -209,6 +210,8 @@ if (release) {
 
 async function localSteps(): Promise<void> {
   await gateStep("Generated artifacts", () => checkGenerated(generatedRun));
+
+  await gateStep("Vendored sources", () => checkVendoredTrees(root));
 
   await gateStep("Lint", () => sh`pnpm lint`);
 

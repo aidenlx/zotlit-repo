@@ -14,9 +14,14 @@ export const PluginManifestSchema = Schema.Struct({
   minAppVersion: semverSchema,
   description: Schema.String,
   author: Schema.String,
-  authorUrl: Schema.optional(Schema.String),
-  fundingUrl: Schema.optional(
-    Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.String)]),
+  authorUrl: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+  fundingUrl: Schema.optionalKey(
+    Schema.UndefinedOr(
+      Schema.Union([
+        Schema.String,
+        Schema.Record(Schema.String, Schema.String),
+      ]),
+    ),
   ),
   isDesktopOnly: Schema.Boolean,
 });

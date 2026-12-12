@@ -1,0 +1,50 @@
+[
+  {
+    "scannerRevision": 1,
+    "note": "annotation-links.md",
+    "input": "df8e2c57d2374bea62a3c99a564070ed1ede8a5d77a7fb462142347b99318bbb",
+    "record": "173b3d47733585e57f9fa3fd25309679183a6c56d4451c9e5cbef3a024dc0180"
+  },
+  {
+    "scannerRevision": 1,
+    "note": "containers.md",
+    "input": "a6b730b54286ae1e748769d11c176c8c2008691b125bb6a8000846dd8ad419c7",
+    "record": "63b06897402dd53b3a747a6faa3c6ee2f0d0258353a8cbc014db17b1e63797af"
+  },
+  {
+    "scannerRevision": 1,
+    "note": "hidden-regions.md",
+    "input": "df55d783bc05fe77ce7dc18450808e57134f9efcd0e414af62bcc82e9a1cd64c",
+    "record": "67d9a3dcea53fdc7502d35b057a9f97680ddfe40dd7965b579cb34197ab1eaa4"
+  },
+  {
+    "scannerRevision": 1,
+    "note": "links-and-escapes.md",
+    "input": "ae99608b402118b1d4d8eddf26c219bac5008e3a9037c7baac6e87ebbf38d2e6",
+    "record": "792b7834605d844e69155005db84038b0fd2090a7c2cb9be19b0568a3171b743"
+  },
+  {
+    "scannerRevision": 1,
+    "note": "pandoc-citations.md",
+    "input": "6aa73cec61eb4343807f906c079120a0b6888a3e5c9f88883b3959eb880d748e",
+    "record": "fd48985b5e9be712b97c7a3c5b7aede1cfd52a0e4442550c13ca24865765ae3f"
+  },
+  {
+    "scannerRevision": 1,
+    "note": "wikilinks.md",
+    "input": "c5a2277394b603276b8c3306f10252457bfa557a3fd35dea04ce5c52ef271732",
+    "record": "32cededde42bcadfd0c200716ece74ea6bd7279cb1b3d2edf71c938ff62d2f56"
+  },
+  {
+    "scannerRevision": 1,
+    "note": "scan-note-corpus.jsonl",
+    "input": "86c7e5f3cac03488896fa5da381c6e46ff8689f77b81c46dcd623059e8ed7162",
+    "record": "afaad16d2d0f77f7cdb30268cb80eb9d6e9dfa84d789e8d99129e9a955c45cd5"
+  },
+  {
+    "scannerRevision": 1,
+    "note": "citation-fragments.ts",
+    "input": "6c7069b035fa160244a1b1422b72f61840d6a597c7572cb4855c2bc08684be74",
+    "record": "5ed8733ec5d48c172d0a0e7d251ecc088d1a09ee4a5a07dd32bc47cc5e883a58"
+  }
+]

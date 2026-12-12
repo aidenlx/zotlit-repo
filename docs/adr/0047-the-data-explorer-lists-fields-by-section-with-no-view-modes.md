@@ -52,7 +52,7 @@ as stubs that are empty for every item.
 - `@zotlit/zotero-types` exports `field-labels`, generated from the schema for
   the bundled locales, so a Zotero field needs no ZotLit message.
 - The Obsidian view persists `collapsedSections` where it previously persisted
-  `variant`; a saved `variant` is ignored.
+  `variant`.
 
 ## Data tree, search, and snippets
 
@@ -95,10 +95,8 @@ JSON export so closing one leaf interrupts only its export.
 
 ### Standalone Explorer state
 
-Keep the standalone Explorer independent of any editor. Older leaves saved as
-an editor's Fields pane restore as standalone Explorers with their own Item.
-Ignore the old file and leaf group, and offer copy actions without an editor
-insertion target.
+Keep the standalone Explorer independent of any editor. Offer copy actions
+without an editor insertion target.
 
 Mount the Explorer model from leaf construction because Obsidian can restore
 layout state before opening the view.

@@ -281,7 +281,54 @@ const secretAtSource: Rule = {
   },
 };
 
+const schemaOptionalKey: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Reject Schema.optional, which lets an encoded record keep a key whose value is undefined.",
+    },
+    messages: {
+      optionalKey:
+        "Write Schema.optionalKey(X), so a persisted or sent record leaves the key out. Where undefined is a real value of the field, write Schema.optionalKey(Schema.UndefinedOr(X)).",
+    },
+  },
+  create(context) {
+    const check = (node: AstNode) => {
+      if (effectName(context, node) === "Schema.optional")
+        context.report({ node: node as never, messageId: "optionalKey" });
+    };
+    return {
+      MemberExpression(raw: unknown) {
+        check(raw as AstNode);
+      },
+      Identifier(raw: unknown) {
+        const node = raw as AstNode;
+        const parent = node.parent;
+        if (
+          parent?.type === "MemberExpression" ||
+          parent?.type === "ImportSpecifier" ||
+          !importOf(definitionOf(context, node))
+        )
+          return;
+        check(node);
+      },
+      Property(raw: unknown) {
+        const found = destructured(raw);
+        if (
+          found?.name === "optional" &&
+          effectName(context, found.object) === "Schema"
+        )
+          context.report({ node: raw as never, messageId: "optionalKey" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-boundaries" },
-  rules: { "secret-at-source": secretAtSource },
+  rules: {
+    "schema-optional-key": schemaOptionalKey,
+    "secret-at-source": secretAtSource,
+  },
 };

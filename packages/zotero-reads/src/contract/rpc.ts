@@ -504,8 +504,8 @@ export const ChangeEventSchema = Schema.Union([
     state: Schema.Literals(["loading", "ready", "degraded"]),
     error: Schema.NullOr(DbUnavailable),
     ...readMode,
-    moved: Schema.optional(Schema.Boolean),
-    served: Schema.optional(Schema.Boolean),
+    moved: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
+    served: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
   }),
   Schema.TaggedStruct("changed", {
     ...readMode,
@@ -513,7 +513,7 @@ export const ChangeEventSchema = Schema.Union([
   }),
   Schema.TaggedStruct("degraded", {
     error: DbUnavailable,
-    served: Schema.optional(Schema.Boolean),
+    served: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
   }),
   Schema.TaggedStruct("refresh-failed", {
     error: DbUnavailable,

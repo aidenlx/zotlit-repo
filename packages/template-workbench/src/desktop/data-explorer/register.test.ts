@@ -1,12 +1,17 @@
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber } from "effect";
-import type { WorkspaceLeaf } from "obsidian";
+import type { App, PluginManifest, View, WorkspaceLeaf } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { openTemplateDataExplorer } from "./register.ts";
+import {
+  openTemplateDataExplorer,
+  registerTemplateDataExplorer,
+} from "./register.ts";
+
+import { makeExplorerHost } from "#__fixtures__/data-explorer.ts";
 
 function workspace(members: {
   leaves?: (type: string) => WorkspaceLeaf[];
@@ -216,3 +221,75 @@ it.effect.each(["tab"] as const)(
       expect(revealLeaf).toHaveBeenCalledWith(created);
     }),
 );
+
+describe("a leaf that an older version saved", () => {
+  const target = {
+    itemIndexedKey: "PAPER234",
+    anchorAnnotationKey: "ANNT2345",
+    root: "annotation",
+  };
+  it.each([
+    {
+      shape: "an editor's Fields pane",
+      saved: {
+        ...target,
+        collapsedSections: ["record"],
+        sourceFile: "profiles/paper.md",
+      },
+      current: { ...target, collapsedSections: ["record"] },
+    },
+    {
+      shape: "the All fields view mode",
+      saved: { ...target, variant: "all", sourceFile: "profiles/paper.md" },
+      current: { ...target, collapsedSections: [] },
+    },
+    {
+      shape: "the Simple view mode",
+      saved: { ...target, variant: "simple" },
+      current: { ...target, collapsedSections: [] },
+    },
+  ])(
+    "restores $shape as a standalone Explorer on its own Item",
+    async ({ saved, current }) => {
+      const host = await makeExplorerHost({
+        read: async () => ({ kind: "data", data: { text: "Evidence" } }),
+      });
+      await using cleanup = new AsyncDisposableStack();
+      cleanup.defer(() => host.close());
+      const views = new Map<string, (leaf: WorkspaceLeaf) => View>();
+      registerTemplateDataExplorer(
+        stubService<Parameters<typeof registerTemplateDataExplorer>[0]>(
+          "Plugin",
+          {
+            registerView: (type, create) => void views.set(type, create),
+            addCommand: (command) => command,
+            manifest: stubService<PluginManifest>("PluginManifest", {
+              version: "0.0.0",
+            }),
+          },
+        ),
+        stubService<Parameters<typeof registerTemplateDataExplorer>[1]>(
+          "ExplorerDeps",
+          { registry: host.registry },
+        ),
+      );
+      const restore = async (state: object, group: string | null) => {
+        const view = views.get("zotlit-template-data-explorer")!(
+          stubService<WorkspaceLeaf & { app: App }>("WorkspaceLeaf", {
+            app: stubService<App>("App", {}),
+            group,
+            updateHeader: () => {},
+          }),
+        );
+        cleanup.defer(() => view.unload());
+        await view.setState(state, { history: false });
+        return view;
+      };
+      const old = await restore(saved, "editor-group");
+      const now = await restore(current, null);
+      expect(old.getState()).toEqual(current);
+      expect(old.getEphemeralState()).toEqual(now.getEphemeralState());
+      expect(old.getDisplayText()).toBe(now.getDisplayText());
+    },
+  );
+});
