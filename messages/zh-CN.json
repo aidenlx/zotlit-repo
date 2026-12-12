@@ -546,6 +546,8 @@
   "command_show_in_library_name": "在 Zotero 文库中显示条目",
   "library_view_help_action": "欢迎与帮助",
   "library_view_account_action": "账户",
+  "library_view_sync_action": "立即同步",
+  "library_view_sync_add_key": "添加 Zotero API 密钥",
   "library_view_account_sign_in": "登录",
   "library_view_account_signing_in": "正在登录…",
   "library_view_papers_view_name": "文献",

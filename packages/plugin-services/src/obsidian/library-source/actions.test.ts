@@ -10,12 +10,39 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
+import type { WebSyncProblem } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import { layerLibrarySourceActions } from "./actions.ts";
+import type { LibrarySourceView } from "./status.ts";
+import { formatSyncTime, statusText, viewOf } from "./status.ts";
 import { LibrarySource } from "./tag.ts";
+
+const idleAfter = (problem: WebSyncProblem | null = null): LibrarySourceView =>
+  viewOf({
+    selected: "web-api",
+    status: {
+      kind: "running",
+      sync: {
+        state: "ready",
+        syncing: false,
+        syncId: null,
+        waitingForReaders: false,
+        problem,
+        progress: null,
+        zoteroLocale: "en-US",
+        unconsentedUserID: null,
+        libraries: [],
+      },
+      account: null,
+      serverSchemaVersion: null,
+    },
+    replace: null,
+    removal: false,
+  });
 
 const setup = Effect.fn("setup")(function* (
   syncNow: LibrarySource["Service"]["syncNow"],
+  after: LibrarySourceView = idleAfter(),
 ) {
   const host = testPluginHost();
   const notifier = testNotifier();
@@ -29,6 +56,7 @@ const setup = Effect.fn("setup")(function* (
           reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
           kinds: ["file", "web-api"],
           syncNow,
+          view: Effect.succeed(after),
         }),
       ]),
     ),
@@ -67,5 +95,21 @@ describe("the command that syncs the online library", () => {
       yield* TestClock.adjust("5 seconds");
       expect(notices).toEqual([]);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "reports the words of the status for a sync that ends with a network problem",
+    () =>
+      Effect.gen(function* () {
+        const after = idleAfter({ _tag: "network", message: "" });
+        const { notices, run } = yield* setup(Effect.void, after);
+        const running = yield* run;
+        yield* Fiber.join(running);
+        expect(
+          notices.flatMap((notice) =>
+            notice.messages.map((message) => noticeText(message)),
+          ),
+        ).toEqual([statusText(after.status, formatSyncTime)]);
+      }).pipe(Effect.scoped),
   );
 });
