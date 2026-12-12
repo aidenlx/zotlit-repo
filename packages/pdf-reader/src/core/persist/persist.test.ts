@@ -7,20 +7,28 @@ import type { PersistReport } from "./persist.browser-test.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
+let persistRun: Promise<PersistReport> | null = null;
+
+const trial = async () => {
+  persistRun ??= runInElectron({
+    entry: resolve(import.meta.dirname, "persist.browser-test.ts"),
+    name: "pdfReaderPersistTrial",
+    marker: "PDF_READER_PERSIST_RESULT",
+    plugins: [binaryAssets],
+    alias: readerAlias,
+    timeoutMs: 90_000,
+  }) as Promise<PersistReport>;
+  const report = await persistRun;
+  onTestFailed(() => {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  });
+  return report;
+};
+
 it.skipIf(!testElectron)(
   "reopens a file at its page with its spread, keeps the sidebar and theme for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open",
   async () => {
-    const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "persist.browser-test.ts"),
-      name: "pdfReaderPersistTrial",
-      marker: "PDF_READER_PERSIST_RESULT",
-      plugins: [binaryAssets],
-      alias: readerAlias,
-      timeoutMs: 90_000,
-    })) as PersistReport;
-    onTestFailed(() => {
-      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    });
+    const report = await trial();
 
     const sidebar = { open: true, panel: "outline", width: 220 };
     expect(report.before).toMatchObject({
@@ -63,6 +71,29 @@ it.skipIf(!testElectron)(
     expect(Math.abs(report.scrolled.stored - report.scrolled.top)).toBeLessThan(
       2,
     );
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
+  "returns to a file from Back or Forward at the zoom and the place inside the page that the history entry holds, whatever position the reader kept for the file; a link to the page and a fresh open still show it at fit width",
+  async () => {
+    const { returns } = await trial();
+    const { left } = returns;
+    expect(left).toMatchObject({ pageIndex: 1, zoom: 1.6 });
+    expect(left.pageTop - left.top).toBeGreaterThan(20);
+    for (const back of [
+      returns.returned,
+      returns.keptElsewhere,
+      returns.unkept,
+    ]) {
+      expect(back).toMatchObject({ pageIndex: 1, zoom: 1.6 });
+      expect(Math.abs(back.top - left.top)).toBeLessThan(2);
+    }
+    expect(returns.opened).toMatchObject({ pageIndex: 1, zoom: "page-width" });
+    expect(Math.abs(returns.opened.top - left.top)).toBeLessThan(2);
+    expect(returns.aimed).toMatchObject({ pageIndex: 1, zoom: "page-width" });
+    expect(Math.abs(returns.aimed.top - returns.aimed.pageTop)).toBeLessThan(2);
   },
   120_000,
 );
