@@ -238,7 +238,8 @@ export const makeSession = Effect.fnUntraced(function* ({
     if (!isSecureIssuer(config.issuer))
       return yield* unsent("insecure", "issuer");
     if (!(yield* online)) return yield* unsent("transport", "online");
-    if (mark._tag === "Settled" && !(yield* clientFor(config).reachable))
+    const resend = mark._tag === "Unsettled";
+    if (!resend && !(yield* clientFor(config).reachable))
       return yield* unsent("transport", "answer");
   });
 

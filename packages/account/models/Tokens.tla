@@ -7,11 +7,7 @@
    A vault ends on the cloud by a password reset or change with "Sign out
    everywhere else", an account delete (cause "cred"), or "Sign out all
    vaults" on the account page (cause "list"; the site has no sign-out of
-   one vault). A refresh that the plugin knows it did not send sets no
-   unsettled mark (RefreshNotSent): navigator.onLine is false, or, while no
-   mark is set, the account host did not answer the request with no token
-   that the plugin sends just before a refresh. Every failure of a refresh
-   that was sent sets it.
+   one vault).
    The cloud, as @zotlit/cloud-contract and @zotlit/cloud-testing give it:
    - a refresh retires the refresh token that it used and issues a new one;
    - a resend of the retired token within REFRESH_REUSE_SECONDS (10 s) gets
@@ -48,13 +44,7 @@ CONSTANTS
   WithCred,       \* TRUE: a reset, change or delete can end the vaults (FALSE only for the chart)
   FaultSet,       \* "all" | "answers" (429, 426, 503 only) | "network" (loss, hang, lost answers, a stray 401)
   Faults,         \* network loss, lost answers, 503, 429, 426, transient 401
-  Unsent,         \* a refresh while the network is down (session.ts notSent):
-                  \* "known": design (2026-12-07): when navigator.onLine is false or, with no
-                  \*   mark, the account host does not answer the request with no token that goes first, the plugin
-                  \*   sends nothing and sets no unsettled mark; the row keeps Signed in with
-                  \*   "No connection." and the next request
-                  \*   refreshes normally
-                  \* "marks": control (the model before 2026-12-09): it sets the mark as a lost answer does
+  Unsent,         \* "marks": control (the model before 2026-12-09): it sets the mark as a lost answer does
                   \* "anyFailure": control: every failed refresh counts as not sent and sets no mark
   DropEndsRow     \* TRUE: design | FALSE: control, the 5 s drop clears the tokens and the row stays Signed in
 
@@ -152,14 +142,10 @@ NoAnswer ==
   /\ reached' = (reached \/ (pc = "refresh" /\ net # "offline"))
   /\ UNCHANGED <<env, famA, lag, accA, preA, notice, passed, fresh, vB>>
 
-\* the network is down at the send: navigator.onLine is false, or the account host
-\* does not answer the request with no token that goes first, so no refresh leaves
-\* the plugin and no mark is set (session.ts notSent, the log "An account refresh
-\* was not sent"). With the unsettled mark the plugin asks the host nothing: the
-\* token may have reached the cloud, so the resend goes out (NoAnswer).
+Resend == unsettled
 RefreshNotSent ==
   /\ pc = "refresh" /\ Unsent # "marks"
-  /\ (net = "offline" \/ (net = "down" /\ ~unsettled))
+  /\ (net = "offline" \/ (net = "down" /\ ~Resend))
   /\ Warn("connection", FALSE)
   /\ UNCHANGED <<env, srvA, notice, unsettled, passed, fresh, reached, vB>>
 
