@@ -17,13 +17,25 @@ declare const __ATTACHMENT_STORE_WORKER__: string;
 declare const __PROBE_MD5__: string;
 
 const MIB = 1024 * 1024;
+const SMALL = 1024;
+const KEY_LETTERS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
 const ROUND_TRIPS = 20;
 /** The probe's own store folder, apart from the store of any vault, so its evict(0) removes only what the probe wrote. */
 const FOLDER = ["zotlit-attachment-store-probe", "files"];
 
 interface ProbeScope {
   readonly zotlitAttachmentStoreProbe?: unknown;
+  readonly zotlitAttachmentStoreProbeFiles?: unknown;
 }
+
+const keyOf = (i: number) =>
+  Array.from(
+    { length: 8 },
+    (_, place) =>
+      KEY_LETTERS[
+        Math.floor(i / KEY_LETTERS.length ** place) % KEY_LETTERS.length
+      ],
+  ).join("");
 
 const hex = async (bytes: Uint8Array<ArrayBuffer>) =>
   Array.from(
@@ -73,12 +85,60 @@ const read = (store: Store, file: Identity) =>
     return { presence, whole, times, usage };
   });
 
+const smallFile = (i: number) =>
+  Effect.map(
+    Schema.decodeEffect(Md5)(`e${i.toString(16).padStart(31, "0")}`),
+    (md5) => ({
+      file: { md5, size: SMALL },
+      owner: {
+        attachmentKey: keyOf(i),
+        itemKey: keyOf(i + 1e6),
+        name: `${i}.pdf`,
+      },
+    }),
+  );
+
+const seed = (store: Store, count: number, bytes: Uint8Array) =>
+  Effect.forEach(
+    Array.from({ length: count }, (_, i) => i),
+    (i) =>
+      Effect.gen(function* () {
+        const { file, owner } = yield* smallFile(i);
+        yield* store.open(file, owner);
+        yield* store.write(file, 0, bytes.subarray(0, SMALL));
+        yield* store.close(file);
+      }),
+    { concurrency: 1, discard: true },
+  );
+
+const recount = (store: Store, count: number, bytes: Uint8Array) =>
+  Effect.gen(function* () {
+    const start = performance.now();
+    const usage = yield* store.usage([]);
+    const usageMs = performance.now() - start;
+    const eviction = yield* store.evict(
+      { kind: "fit", limit: 100 * SMALL },
+      { keptItems: [], open: [] },
+    );
+    const { file, owner } = yield* smallFile(count);
+    yield* store.open(file, owner);
+    yield* store.write(file, 0, bytes.subarray(0, SMALL));
+    const read = yield* store.read(file, 0, SMALL);
+    yield* store.close(file);
+    return {
+      usage,
+      usageMs,
+      eviction,
+      read: Option.isSome(read) ? "read" : "missing",
+    };
+  });
+
 export async function run(): Promise<unknown> {
   const scope = globalThis as ProbeScope;
   const phase = scope.zotlitAttachmentStoreProbe;
-  if (phase !== "write" && phase !== "read")
+  if (phase !== "write" && phase !== "read" && phase !== "many")
     throw new Error(
-      'Set globalThis.zotlitAttachmentStoreProbe to "write" or "read" first',
+      'Set globalThis.zotlitAttachmentStoreProbe to "write", "read" or "many" first',
     );
   const inStore = <A, E>(run: (store: Store) => Effect.Effect<A, E>) =>
     Effect.runPromise(
@@ -97,6 +157,21 @@ export async function run(): Promise<unknown> {
     size: PROBE_SIZE,
   };
   const bytes = probeBytes();
+  if (phase === "many") {
+    const count = Number(scope.zotlitAttachmentStoreProbeFiles);
+    const failed = (error: unknown) => ({ failed: String(error) });
+    const seeded = await inStore((store) => seed(store, count, bytes)).then(
+      () => count,
+      failed,
+    );
+    const counted = await inStore((store) =>
+      recount(store, count, bytes),
+    ).catch(failed);
+    const cleared = await inStore((store) =>
+      store.evict({ kind: "clear" }, { keptItems: [], open: [] }),
+    ).catch(failed);
+    return { phase, folder: FOLDER.join("/"), seeded, counted, cleared };
+  }
   const identity = { folder: FOLDER.join("/"), md5: file.md5, size: file.size };
   if (phase === "write") {
     const counts = await inStore((store) => write(store, file, bytes));
