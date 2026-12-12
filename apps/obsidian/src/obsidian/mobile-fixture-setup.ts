@@ -25,6 +25,7 @@ export function withMobileFixtureSetup(start: StartShell): StartShell {
     const { adapter, configDir } = app.vault;
     const dir = manifest.dir ?? `${configDir}/plugins/${manifest.id}`;
     const marker = `${dir}/mobile-fixture-setup.json`;
+    // oxlint-disable-next-line zotlit-errors/no-exists-check-before-file-op -- this setup runs on Obsidian Mobile, whose adapter fails with no errno
     if (await adapter.exists(marker)) {
       const { address, key, reset } = readMobileFixtureMarker(
         await adapter.read(marker),

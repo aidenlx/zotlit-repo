@@ -108,5 +108,32 @@ export default defineConfig({
         ],
       },
     },
+    {
+      // ZotLit Cloud keeps a copy of the machine module.
+      files: ["src/worker/machine/**"],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(kernelImports, {
+            add: [
+              {
+                group: ["*", "!effect", "!effect/**", "!./*.ts"],
+                message:
+                  "The machine module imports only effect and its own files: ZotLit Cloud keeps a copy of them, so a change here goes to both repositories.",
+              },
+            ],
+          }),
+        ],
+        // An import() type reaches a file that no import declaration names.
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            fixStyle: "separate-type-imports",
+            disallowTypeAnnotations: true,
+          },
+        ],
+      },
+    },
   ],
 });

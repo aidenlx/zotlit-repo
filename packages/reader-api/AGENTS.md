@@ -14,7 +14,7 @@ In the handshake of `src/connect.ts`, the Reader and the client listen to each o
 
 ## Structural types
 
-Each type declares the members that a client reads today, in the shape that `@zotlit/pdf-reader` and the pdf.js fork declare them, so the Reader's own objects conform with no cast. A pdf.js member keeps the fork's declared type (`render` takes `canvas`). `RenderTask.onContinue` is `unknown`: a client writes it, pdf.js reads it.
+Each type declares the members that a client reads today, in the shape that `@zotlit/pdf-reader` and the pdf.js fork declare them. A pdf.js member keeps the fork's declared type (`render` takes `canvas`). `RenderTask.onContinue` is `unknown`: a client writes it, pdf.js reads it.
 
 ## Versioning
 

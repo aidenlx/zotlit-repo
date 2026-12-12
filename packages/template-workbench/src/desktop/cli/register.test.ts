@@ -5,6 +5,7 @@ import { describe, expect, vi } from "vitest";
 
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
@@ -77,10 +78,12 @@ describe("Template Workbench CLI registration", () => {
       expect(
         Object.values(retired.flags ?? {}).every((flag) => !flag.required),
       ).toBe(true);
-      const output = yield* retired.handler({
-        field: "title",
-        expr: "zt.title",
-      });
+      const output = yield* retired.handler(
+        cliInput({
+          field: "title",
+          expr: "zt.title",
+        }),
+      );
       const result = parseJsonObject<{ diagnostic: { hint: string } }>(output);
       expect(result).toMatchObject({
         ok: false,

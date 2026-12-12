@@ -23,6 +23,7 @@ import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import { defaultProfileStyle } from "@zotlit/notes/obsidian/profile/profile-styles.ts";
 import type { ProfileReader } from "@zotlit/notes/obsidian/profile/service.ts";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -129,11 +130,11 @@ async function cslVault({
   const held = stack.move();
   return {
     csl: (params: Record<string, string>) =>
-      handlerOf(CSL_COMMAND)(params).pipe(
+      handlerOf(CSL_COMMAND)(cliInput(params)).pipe(
         Effect.map((output) => JSON.parse(output) as CslResponse),
       ),
     resolve: (params: Record<string, string>) =>
-      handlerOf(RESOLVE_COMMAND)(params).pipe(
+      handlerOf(RESOLVE_COMMAND)(cliInput(params)).pipe(
         Effect.map((output) => JSON.parse(output) as ResolveResponse),
       ),
     [Symbol.asyncDispose]: () => held[Symbol.asyncDispose](),

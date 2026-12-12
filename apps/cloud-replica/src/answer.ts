@@ -1,6 +1,7 @@
 import { Effect, FileSystem, Stream } from "effect";
 
 import { renderDiagnostic } from "@zotlit/item-query";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { DeliveryFailure } from "@zotlit/query-views/obsidian/item-query/delivery.ts";
 import { deliverAnswer } from "@zotlit/query-views/obsidian/item-query/delivery.ts";
 import {
@@ -166,33 +167,38 @@ function decoded<A>(
 
 export const answerCli = {
   query: (args: CliArguments, source: AnswerSource) =>
-    decoded(QUERY_COMMAND, decodeQuery(args), (query) =>
+    decoded(QUERY_COMMAND, decodeQuery(cliInput(args)), (query) =>
       answerJob(
         { schema: false, dataset: query.from, command: QUERY_COMMAND, query },
         source,
       ),
     ),
   values: (args: CliArguments, source: AnswerSource) =>
-    decoded(QUERY_VALUES_COMMAND, decodeValues(args), (values) =>
+    decoded(QUERY_VALUES_COMMAND, decodeValues(cliInput(args)), (values) =>
       answerJob(
         { schema: false, command: QUERY_VALUES_COMMAND, values },
         source,
       ),
     ),
   schema: (args: CliArguments, source: AnswerSource) =>
-    decoded(QUERY_SCHEMA_COMMAND, decodeSchemaArguments(args), ({ from }) =>
-      answerJob(
-        {
-          schema: true,
-          ...(from === undefined ? {} : { dataset: from }),
-          command: QUERY_SCHEMA_COMMAND,
-          pluginVersion: source.pluginVersion,
-        },
-        source,
-      ),
+    decoded(
+      QUERY_SCHEMA_COMMAND,
+      decodeSchemaArguments(cliInput(args)),
+      ({ from }) =>
+        answerJob(
+          {
+            schema: true,
+            ...(from === undefined ? {} : { dataset: from }),
+            command: QUERY_SCHEMA_COMMAND,
+            pluginVersion: source.pluginVersion,
+          },
+          source,
+        ),
     ),
   guide: (args: CliArguments) =>
-    decoded(QUERY_GUIDE_COMMAND, decodeGuideArguments(args), (topic) =>
-      Effect.succeed(renderGuide(topic)),
+    decoded(
+      QUERY_GUIDE_COMMAND,
+      decodeGuideArguments(cliInput(args)),
+      (topic) => Effect.succeed(renderGuide(topic)),
     ),
 };

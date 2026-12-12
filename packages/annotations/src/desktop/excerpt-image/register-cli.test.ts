@@ -10,6 +10,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { CliCommand } from "@zotlit/obsidian-kit/cli-command.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { PluginHostShape } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -97,7 +98,7 @@ describe("zotlit:annotation-image registration", () => {
           "/zotero",
         );
 
-        const handler = yield* command.handler({ key: "ANN2IMAG" });
+        const handler = yield* command.handler(cliInput({ key: "ANN2IMAG" }));
         const answer: unknown = JSON.parse(handler);
 
         expect(answer).toMatchObject({
@@ -120,7 +121,7 @@ describe("zotlit:annotation-image registration", () => {
         const command = yield* registered(scenarioReadsResult, dataDir);
         const answer = () =>
           command
-            .handler({ key: "ANN2IMAG" })
+            .handler(cliInput({ key: "ANN2IMAG" }))
             .pipe(Effect.map((text) => JSON.parse(text) as unknown));
 
         const answerResult = yield* answer();

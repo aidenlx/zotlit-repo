@@ -2528,6 +2528,37 @@ it.effect(
 );
 
 it.effect(
+  "shows the status that the Worker reports at the end of a Sync now as soon as the Sync now ends",
+  () =>
+    Effect.gen(function* () {
+      const built = yield* setup({ source: "web-api", key: KEY });
+      const source = yield* serviceOf(built);
+      built.behaviour.status = {
+        ...SYNCED,
+        problem: { _tag: "network", message: "offline" },
+      };
+      yield* Effect.exit(source.syncNow);
+      expect((yield* source.view).status).toMatchObject({
+        kind: "running",
+        sync: { problem: { _tag: "network" } },
+      });
+
+      built.behaviour.refresh = Effect.fail(
+        DbUnavailable.make({ message: "The key was refused" }),
+      );
+      built.behaviour.status = {
+        ...SYNCED,
+        problem: { _tag: "key-invalid", message: "refused" },
+      };
+      yield* Effect.exit(source.syncNow);
+      expect((yield* source.view).status).toMatchObject({
+        kind: "running",
+        sync: { problem: { _tag: "key-invalid" } },
+      });
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "ends a Sync now with UserCancelled when the user stops the download that follows the first consent",
   () =>
     Effect.gen(function* () {

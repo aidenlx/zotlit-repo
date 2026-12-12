@@ -3,11 +3,11 @@ import type { PartialContext } from "#core/render/index.ts";
 import type { WorkbenchIdentity } from "#worker/cli/workbench-identity.ts";
 import type { Effect } from "effect";
 import { Schema } from "effect";
-import type { CliData } from "obsidian";
 
 import { DEFAULT_CITATION_VARIANT } from "@zotlit/db";
 import type { CitationVariant, ContractRoot } from "@zotlit/db";
 import { isPartialNameShape } from "@zotlit/notes/core/template/defaults.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   cliDefault,
   cliLiterals,
@@ -122,14 +122,17 @@ function dataRequest<TSelected extends object>(
   reading: { root: ContractRoot } & Schema.Struct<typeof dataReading>["Type"],
 ) {
   const { root, format, query, path, full } = reading;
-  return {
-    ...selected,
-    root,
-    format,
-    ...(query === undefined ? {} : { query }),
-    ...(path === undefined ? {} : { path }),
-    ...(full === undefined ? {} : { full }),
-  };
+  return targeted(
+    {
+      ...selected,
+      root,
+      format,
+      ...(query === undefined ? {} : { query }),
+      ...(path === undefined ? {} : { path }),
+      ...(full === undefined ? {} : { full }),
+    },
+    reading["expect-source"],
+  );
 }
 
 const dataParams = cliVariants(
@@ -183,12 +186,12 @@ const dataParams = cliVariants(
   },
 );
 
-export type DataRequest = CliOutput<typeof dataParams>;
+export type DataRequest = CliOutput<typeof dataParams>["request"];
 export type DataParam = CliParamName<typeof dataParams>;
 
 export function parseDataRequest(
-  params: CliData,
-): Effect.Effect<DataRequest, CliRejection> {
+  params: CliInput,
+): Effect.Effect<Targeted<DataRequest>, CliRejection> {
   return decodeCliParams(params, dataParams, {
     command: "template-data",
     misplaced: { template: dataCommandTemplateHint() },
@@ -378,7 +381,11 @@ const documentRenderParams = cliVariants(
         key: INDEXED_KEY_MESSAGE,
         profile: "Provide exactly one of profile, document, or source.",
       },
-    ).pipe(cliMap(({ key, profile }) => ({ key, profile }))),
+    ).pipe(
+      cliMap(({ key, profile, "expect-source": expectSource }) =>
+        targeted({ key, profile }, expectSource),
+      ),
+    ),
     document: cliParams(
       {
         document: cliValue("document"),
@@ -387,7 +394,11 @@ const documentRenderParams = cliVariants(
         "expect-source": expectSourceParam,
       },
       { key: INDEXED_KEY_MESSAGE },
-    ).pipe(cliMap(({ key, document }) => ({ key, document }))),
+    ).pipe(
+      cliMap(({ key, document, "expect-source": expectSource }) =>
+        targeted({ key, document }, expectSource),
+      ),
+    ),
     source: cliParams(
       {
         source: cliValue("source"),
@@ -395,16 +406,22 @@ const documentRenderParams = cliVariants(
         "expect-source": expectSourceParam,
       },
       { key: INDEXED_KEY_MESSAGE },
-    ).pipe(cliMap(({ key, source }) => ({ key, source }))),
+    ).pipe(
+      cliMap(({ key, source, "expect-source": expectSource }) =>
+        targeted({ key, source }, expectSource),
+      ),
+    ),
   },
 );
 
-export type DocumentRenderRequest = CliOutput<typeof documentRenderParams>;
+export type DocumentRenderRequest = CliOutput<
+  typeof documentRenderParams
+>["request"];
 export type DocumentRenderParam = CliParamName<typeof documentRenderParams>;
 
 export function parseDocumentRenderRequest(
-  params: CliData,
-): Effect.Effect<DocumentRenderRequest, CliRejection> {
+  params: CliInput,
+): Effect.Effect<Targeted<DocumentRenderRequest>, CliRejection> {
   return decodeCliParams(params, documentRenderParams, {
     command: "template-document-render",
   });
@@ -433,13 +450,13 @@ const guideParams = cliParams({
 export type GuideParam = CliParamName<typeof guideParams>;
 
 export function parseGuideRequest(
-  params: CliData,
+  params: CliInput,
 ): Effect.Effect<GuideTopic | null, CliRejection> {
   return decodeCliParams(params, guideParams, { command: "template-guide" });
 }
 
 export function parseStatusRequest(
-  params: CliData,
+  params: CliInput,
 ): Effect.Effect<null, CliRejection> {
   return decodeCliParams(params, noParams, { command: "template-status" });
 }
@@ -533,11 +550,22 @@ export type FrontmatterReorderParam = CliParamName<
   typeof frontmatterReorderParams
 >;
 
+export interface Targeted<TRequest> {
+  readonly request: TRequest;
+  readonly expectSource: string | undefined;
+}
+
+function targeted<TRequest>(
+  request: TRequest,
+  expectSource: string | undefined,
+): Targeted<TRequest> {
+  return { request, expectSource };
+}
+
 export function targetMismatch(
-  params: CliData,
+  expectedSource: string | undefined,
   identity: WorkbenchIdentity,
 ): Diagnostic | null {
-  const expectedSource = params["expect-source"];
   const actual = identity.source?.id ?? null;
   if (expectedSource !== undefined && expectedSource !== actual) {
     return diagnostic(

@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   enableStartupLogging,
   logServices,
@@ -63,7 +64,7 @@ export function shellStart<
     const owned = stack.move();
     return {
       services,
-      runCli: services.runCli,
+      runCli: (handler, params) => services.runCli(handler(cliInput(params))),
       unload: () => {
         // Starts the last settings write now, so that a rapid re-enable reads it. A
         // write that a view makes during its later cleanup uses the same handoff.

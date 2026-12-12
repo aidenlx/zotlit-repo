@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 
 import { registerCitationsCli } from "./register.ts";
 
@@ -75,9 +76,11 @@ it.effect.each(["annotation-uses", "cited-by"])(
       );
       yield* Effect.promise(() => entered.promise);
       const fiber = yield* cli(`zotlit:${command}`)
-        .handler({
-          key: command === "annotation-uses" ? "ANN23456" : "ABCD2345",
-        })
+        .handler(
+          cliInput({
+            key: command === "annotation-uses" ? "ANN23456" : "ABCD2345",
+          }),
+        )
         .pipe(Effect.forkChild);
       yield* TestClock.adjust(100);
       release.resolve();
@@ -110,7 +113,7 @@ it.effect(
       const cli = commands(h);
       const held = h.db.holdLookup();
       const fiber = yield* cli("zotlit:cited-by")
-        .handler({ key: "ABCD2345" })
+        .handler(cliInput({ key: "ABCD2345" }))
         .pipe(Effect.forkChild);
       yield* Effect.promise(() => held.entered);
       h.metadataCache.change(
@@ -125,9 +128,11 @@ it.effect(
       const answer: unknown = JSON.parse(fiberResult);
       expect(jsonAt(answer, "ok")).toBe(true);
       expect(jsonAt(answer, "groups", 0, "occurrences")).toHaveLength(1);
-      const handler = yield* cli("zotlit:cited-by").handler({
-        key: "NCKEY234",
-      });
+      const handler = yield* cli("zotlit:cited-by").handler(
+        cliInput({
+          key: "NCKEY234",
+        }),
+      );
       const next: unknown = JSON.parse(handler);
       expect(jsonAt(next, "groups", 0, "occurrences", 0, "raw")).toBe(
         "ANNNCKEY",
@@ -157,7 +162,7 @@ it.effect(
       const cli = commands(h);
       const held = h.db.holdLookup();
       const fiber = yield* cli("zotlit:references")
-        .handler({ file: "draft.md" })
+        .handler(cliInput({ file: "draft.md" }))
         .pipe(Effect.forkChild);
       yield* Effect.promise(() => held.entered);
       h.settingsBridge.runSync(
@@ -171,9 +176,11 @@ it.effect(
       ]);
       expect(jsonAt(answer, "omittedSyntaxes")).toEqual([]);
       expect(jsonAt(answer, "syntaxes", "annotation")).toBe("included");
-      const handler = yield* cli("zotlit:references").handler({
-        file: "draft.md",
-      });
+      const handler = yield* cli("zotlit:references").handler(
+        cliInput({
+          file: "draft.md",
+        }),
+      );
       const next: unknown = JSON.parse(handler);
       expect(jsonAt(next, "entries")).toEqual([]);
       expect(jsonAt(next, "omittedSyntaxes")).toEqual(["annotation"]);
@@ -218,7 +225,7 @@ it.effect(
       h.metadataCache.change(h.draft, "@doe2024 @roe2025");
       yield* Effect.promise(() => entered.promise);
       const fiber = yield* commands(h)("zotlit:cited-by")
-        .handler({ key: "ABCD2345" })
+        .handler(cliInput({ key: "ABCD2345" }))
         .pipe(Effect.forkChild);
       yield* TestClock.adjust(5_001);
       const fiberResult = yield* Fiber.join(fiber);
@@ -253,9 +260,11 @@ it.effect.each(["references", "cited-by", "annotation-uses"])(
       );
       h.vault.write(h.draft, "[@roe2025]");
       const handler = yield* commands(h)(`zotlit:${command}`).handler(
-        command === "references"
-          ? { file: "draft.md" }
-          : { key: command === "cited-by" ? "ABCD2345" : "ANN23456" },
+        cliInput(
+          command === "references"
+            ? { file: "draft.md" }
+            : { key: command === "cited-by" ? "ABCD2345" : "ANN23456" },
+        ),
       );
       const answer: unknown = JSON.parse(handler);
       expect(jsonAt(answer, "ok")).toBe(true);
@@ -292,9 +301,11 @@ it.effect.each(["references", "cited-by", "annotation-uses"])(
       yield* Effect.addFinalizer(() => Effect.sync(release));
       const fiber = yield* commands(h)(`zotlit:${command}`)
         .handler(
-          command === "references"
-            ? { file: "draft.md" }
-            : { key: command === "cited-by" ? "ABCD2345" : "ANN23456" },
+          cliInput(
+            command === "references"
+              ? { file: "draft.md" }
+              : { key: command === "cited-by" ? "ABCD2345" : "ANN23456" },
+          ),
         )
         .pipe(Effect.forkChild);
       yield* TestClock.adjust(5_001);
