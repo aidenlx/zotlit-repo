@@ -163,7 +163,7 @@ jobs:
           id=$(displayplacer list | awk '/Persistent screen id:/ { print $4; exit }')
           displayplacer "id:$id res:1920x1080"
           defaults write com.apple.dock autohide -bool true
-          killall Dock
+          launchctl kickstart -k "gui/$(id -u)/com.apple.Dock.agent"
           bounds=$(osascript -e 'tell application "Finder" to get bounds of window of desktop')
           echo "Desktop bounds: $bounds"
           test "$bounds" = "0, 0, 1920, 1080"
