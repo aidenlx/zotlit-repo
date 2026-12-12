@@ -126,12 +126,10 @@ export class TestReplica extends Replica {
     this.#failChunkWrites = true;
   }
 
-  /** Writes each commit of the copy to storage at once, as a sync of a large library does when it passes the held-commit limit. Call it before the object opens its copy. */
   writeEachCommit(): void {
     this.#heldLimitBytes = 0;
   }
 
-  /** Makes the next read of a chunk inside a commit of the page store throw. */
   failCommitRead(): void {
     this.#failCommitRead = true;
   }

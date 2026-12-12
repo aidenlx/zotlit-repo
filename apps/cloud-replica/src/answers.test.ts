@@ -38,10 +38,8 @@ interface Envelope {
 const answer = async (method: string, input: unknown) =>
   JSON.parse(await worker.call<string>(OBJECT, method, input)) as Envelope;
 
-/** The guide answers its text when it has no error, as the guide command of the plugin does. */
 const GUIDE_TEXT = /^ZotLit Query/u;
 
-/** Formulas f1 to f`times`, each the one before it twice. */
 const doubling = (times: number) =>
   JSON.stringify(
     Object.fromEntries([
@@ -288,7 +286,6 @@ function value(random: Random, parameter: string): string {
   }
 }
 
-/** Half the calls are queries of a Formula, so that the evaluator runs on each Item; the others are any method with any argument. */
 function call(random: Random): { method: string; input: unknown } {
   if (random() < 0.5)
     return {

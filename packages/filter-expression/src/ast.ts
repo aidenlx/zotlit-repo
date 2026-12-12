@@ -59,10 +59,7 @@ export type ExpressionNode =
   | (Positioned & { type: "array"; elements: ExpressionNode[] })
   | (Positioned & { type: "group"; expression: ExpressionNode });
 
-/**
- * The deepest nesting of an expression: each operator, call, member access, list, pair of parentheses and token is one level of its syntax tree.
- * The recursive planner and evaluator of ZotLit Query overflow the stack of workerd at about 1,250 nested calls, and the parser builds the tree of a deeper expression by recursion too: an expression that overflows the parser is too deep as well.
- */
+/** The deepest nesting of an expression: each operator, call, member access, list, pair of parentheses and token is one level of its syntax tree. */
 export const MAX_EXPRESSION_DEPTH = 300;
 
 export type ParseExpressionAstResult =

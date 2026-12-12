@@ -104,8 +104,7 @@ const messageOf = (error: unknown) =>
 
 const otherUsers = new Set<number>();
 
-/** A key of another Zotero user, whose library the fake API refuses to download. */
-function otherUserRequest(): SyncRequest {
+function refusedUserRequest(): SyncRequest {
   const userID = 900_000 + otherUsers.size;
   otherUsers.add(userID);
   const apiKey = newApiKey();
@@ -176,7 +175,7 @@ const START_STATES: readonly StartState[] = [
     name: "a sync for another Zotero user that emptied the copy and failed",
     setUp: async (object, request) => {
       await syncReady(object, request);
-      const failed = await syncToEnd(worker, object, otherUserRequest());
+      const failed = await syncToEnd(worker, object, refusedUserRequest());
       if (failed.state !== "failed" || failed.copy !== null)
         throw new Error(JSON.stringify(failed));
       return NO_HOLD;

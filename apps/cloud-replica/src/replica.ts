@@ -151,9 +151,9 @@ function copyOf(status: WebSyncStatus, syncedAt: string): Copy {
   };
 }
 
-/**
- * The outcome of a sync, with the copy that the store holds at its end: a sync that ends with no copy that a reader can open (a rebuild emptied the store, then failed) saves no copy.
- */
+const readableCopy = (status: WebSyncStatus, before: Copy | null) =>
+  status.state === "ready" ? before : null;
+
 function outcomeOf(
   exit: Exit.Exit<void, unknown>,
   status: WebSyncStatus,
@@ -165,7 +165,7 @@ function outcomeOf(
       state: "ready",
       copy: copyOf(status, Temporal.Now.instant().toString()),
     };
-  const copy = status.state === "ready" ? before : null;
+  const copy = readableCopy(status, before);
   if (
     problem?._tag === "key-invalid" ||
     problem?._tag === "no-access" ||
@@ -198,7 +198,6 @@ function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
 
 export interface ReplicaHooks {
   readonly rowStore: (store: RowStore) => RowStore;
-  /** The held-commit limit of the copy, read when the object opens its copy. */
   readonly heldLimitBytes: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,

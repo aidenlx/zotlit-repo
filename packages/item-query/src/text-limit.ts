@@ -1,7 +1,6 @@
 import type { ErrorValue } from "./filter-error.ts";
 import { errorValue } from "./filter-error.ts";
 
-/** The longest text that an expression builds, in UTF-16 code units. */
 export const MAX_TEXT_LENGTH = 1_000_000;
 
 export function textTooLong(callee: string, index: number): ErrorValue {
@@ -13,7 +12,6 @@ export function textTooLong(callee: string, index: number): ErrorValue {
   });
 }
 
-/** The length of `text.replaceAll(pattern, replacement)`. */
 export function replacedTextLength(
   text: string,
   pattern: string,
@@ -76,12 +74,7 @@ function templateOf(replacement: string): Template {
   return { literal, match, before, after, captures };
 }
 
-/**
- * An upper bound of the length of `text.replace(regexp, replacement)`: each
- * `$` pattern of the replacement counts as the longest text that it can give
- * for a match, as GetSubstitution of ECMA-262 expands it.
- */
-export function replacedRegExpLength(
+export function replacedRegExpLengthBound(
   text: string,
   regexp: RegExp,
   replacement: string,

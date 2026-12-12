@@ -74,8 +74,7 @@ async function stopFirstSync(object: string) {
 
 let otherUsers = 0;
 
-/** Syncs the object, then gives a key of another Zotero user, whose library download fails after a sync empties the copy. */
-async function anotherUser(object: string): Promise<SyncRequest> {
+async function readyThenRefusedUser(object: string): Promise<SyncRequest> {
   expect((await syncToEnd(worker, object, served)).state).toBe("ready");
   const userID = served.userID + 10_000 + ++otherUsers;
   const apiKey = newApiKey();
@@ -97,7 +96,7 @@ async function anotherUser(object: string): Promise<SyncRequest> {
 }
 
 async function emptyThenFail(object: string) {
-  const request = await anotherUser(object);
+  const request = await readyThenRefusedUser(object);
   expect(await syncToEnd(worker, object, request)).toMatchObject({
     state: "failed",
     copy: null,
@@ -105,9 +104,8 @@ async function emptyThenFail(object: string) {
   await worker.restart();
 }
 
-/** The object writes each commit at once, and stops during the download, after the empty copy is in storage. */
 async function emptyThenStop(object: string) {
-  const request = await anotherUser(object);
+  const request = await readyThenRefusedUser(object);
   await worker.restart();
   await worker.call(object, "writeEachCommit");
   const reached = Promise.withResolvers<void>();

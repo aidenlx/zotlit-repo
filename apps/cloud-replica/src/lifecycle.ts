@@ -43,7 +43,6 @@ export type LifecycleEvent<Waiter> =
   | { readonly type: "alarm"; readonly waiter: Waiter }
   | { readonly type: "synced"; readonly outcome: Outcome }
   | { readonly type: "erased" }
-  /** The check of a start found no copy that a reader can open in the store. */
   | { readonly type: "copy-lost" };
 
 export type LifecycleEffect<Waiter> =
@@ -57,7 +56,6 @@ export type LifecycleEffect<Waiter> =
   | { readonly type: "close-source" }
   | { readonly type: "stop-sync" }
   | { readonly type: "delete-all" }
-  /** Open the store and give `copy-lost` when it holds no copy that a reader can open. */
   | { readonly type: "check-copy" }
   | { readonly type: "answer"; readonly waiters: readonly Waiter[] };
 
@@ -88,9 +86,6 @@ const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
 const CHECK_COPY = { type: "check-copy" } as const;
 
-/**
- * The object starts from what it saved. The end of a sync saves the copy that the store holds, so only a sync that stopped with the object leaves a copy to check: it can have emptied the store before it stopped.
- */
 export function start<Waiter>({ outcome, started }: Saved): Step<Waiter> {
   if (!started)
     return { life: { phase: "idle", lastOutcome: outcome }, effects: [] };

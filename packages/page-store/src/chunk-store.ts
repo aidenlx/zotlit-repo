@@ -58,10 +58,6 @@ export class ChunkStore {
     return bytes;
   }
 
-  /**
-   * Writes the chunks of one commit in one transaction of the row store. A
-   * commit that fails at any point leaves no byte of it in the cache.
-   */
   commit(file: string, { chunks, deleteFrom, size }: ChunkCommit): void {
     if (deleteFrom !== undefined) this.forget(file, deleteFrom);
     const encoded: { index: number; data: Uint8Array }[] = [];

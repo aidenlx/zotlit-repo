@@ -33,7 +33,7 @@ import {
 import type { QueryClock } from "./query-clock.ts";
 import {
   MAX_TEXT_LENGTH,
-  replacedRegExpLength,
+  replacedRegExpLengthBound,
   replacedTextLength,
   textTooLong,
 } from "./text-limit.ts";
@@ -472,7 +472,11 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, [pattern = null, replacement]) => {
           const text = subject as string;
           const length = isRegexp(pattern)
-            ? replacedRegExpLength(text, pattern.regexp, replacement as string)
+            ? replacedRegExpLengthBound(
+                text,
+                pattern.regexp,
+                replacement as string,
+              )
             : replacedTextLength(
                 text,
                 pattern as string,
