@@ -40,6 +40,7 @@ export const CODE_WARNINGS: Record<
   route_missing: other,
   file_not_readable: other,
   zotero_not_connected: other,
+  library_too_large: other,
   zotero_key_refused: other,
   client_update_required: () => Warning.UpdateRequired(),
   internal_error: serverFailed,

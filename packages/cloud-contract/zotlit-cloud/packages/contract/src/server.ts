@@ -10,6 +10,7 @@ import { ClientUpdateRequired, InsufficientScope } from "./errors.ts";
 import {
   accountHandlers,
   fileHandlers,
+  libraryHandlers,
   webdavCredentialHandlers,
   zoteroConnectionHandlers,
 } from "./handlers.ts";
@@ -27,12 +28,15 @@ import { logEvent, withStep } from "./worker-log.ts";
 export {
   AccountDirectory,
   AttachmentFiles,
+  CloudLibrary,
   WebdavCredentials,
   ZoteroConnections,
 } from "./handlers.ts";
 export type {
   ConnectedZotero,
   FileRefusal,
+  LibraryState,
+  LibrarySyncRefusal,
   LocatedFile,
   MintedWebdavCredential,
   WebdavMintRefusal,
@@ -166,6 +170,7 @@ export const layerZotlitApi = <E, R>({
           accountHandlers(pricingUrl),
           webdavCredentialHandlers(pricingUrl),
           fileHandlers(pricingUrl),
+          libraryHandlers(pricingUrl),
           zoteroConnectionHandlers,
         ),
       ),

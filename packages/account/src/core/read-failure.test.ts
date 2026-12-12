@@ -70,6 +70,7 @@ const EXPECTED_WARNINGS: Record<ErrorCode, Warning> = {
   route_missing: Warning.Other(),
   file_not_readable: Warning.Other(),
   zotero_not_connected: Warning.Other(),
+  library_too_large: Warning.Other(),
   zotero_key_refused: Warning.Other(),
   zotero_unavailable: Warning.Unavailable({
     retryAt: 60_000,
