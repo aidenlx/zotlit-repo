@@ -3093,7 +3093,6 @@
   "pdf_reader_source_gone": "This PDF is no longer available where it was opened from.",
   "pdf_reader_source_read_refused": "Access to this PDF was refused, so the remaining pages cannot be loaded.",
   "pdf_reader_source_changed": "This PDF was replaced where it was opened from. Open it again.",
-  "pdf_reader_source_silent": "Nothing arrived for this PDF in {seconds} seconds. Check your internet connection and try again.",
   "command_new_query_file_name": "Create new query file",
   "query_file_new": "New query file",
   "empty_state_new_query": "New Zotero query table",

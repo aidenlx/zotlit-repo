@@ -41,13 +41,7 @@ const SOURCE: DocumentSource = {
 const RESTORE = { restored: true, subpath: null };
 const HERE = { restored: true, subpath: "#page=3" };
 
-const STALLS: readonly ReadStall[] = [
-  "failed",
-  "gone",
-  "refused",
-  "changed",
-  "silent",
-];
+const STALLS: readonly ReadStall[] = ["failed", "gone", "refused", "changed"];
 
 const PHASES: {
   readonly [K in SourcePhase["kind"]]: readonly Extract<
@@ -153,24 +147,6 @@ describe("sourceStatus", () => {
           sourceStatus({ kind: "shown", source, stall: "changed" })?.retry,
       ),
     ).toEqual([true, false]);
-  });
-});
-
-describe("sourceStatus of a load that got no bytes", () => {
-  it("names the seconds it waited and offers Try again, also for a source with no owner", () => {
-    const { owner: _owner, ...unowned } = SOURCE;
-    expect(
-      [SOURCE, unowned].map((source) => {
-        const status = sourceStatus({ kind: "shown", source, stall: "silent" });
-        return status && [status.text, status.retry, status.stop];
-      }),
-    ).toEqual(
-      Array(2).fill([
-        { key: "pdf_reader_source_silent", vars: { seconds: "30" } },
-        true,
-        false,
-      ]),
-    );
   });
 });
 
@@ -571,38 +547,6 @@ describe("sourceStep", () => {
       undefined,
       undefined,
     ]);
-  });
-
-  it("ends a load that got no bytes before its first page, and on Try again asks the owner again or shows a source with no owner again", () => {
-    const loading: SourcePhase = {
-      kind: "shown",
-      source: SOURCE,
-      stall: null,
-      beforeFirstPage: { from: "Cloud", received: 0 },
-    };
-    const silent: SourceEvent = { kind: "silent" };
-    expect(sourceStep(loading, silent, withResolver)).toEqual({
-      kind: "end",
-      phase: { ...loading, stall: "silent" },
-    });
-    expect(
-      [shown(null), { ...loading, stall: "failed" } as const, waiting].map(
-        (phase) => sourceStep(phase, silent, withResolver),
-      ),
-    ).toEqual(Array(3).fill({ kind: "stay" }));
-    const quiet = { ...loading, stall: "silent" } as const;
-    expect(sourceStep(quiet, retry, withResolver)).toEqual({
-      kind: "ask",
-      phase: {
-        kind: "resolving",
-        saved: { owner: "cloud", key: "K1", name: "paper.pdf" },
-        mount: HERE,
-      },
-      resolver: RESOLVER,
-    });
-    expect(
-      sourceStep({ ...quiet, source: UNOWNED }, retry, withResolver),
-    ).toEqual({ kind: "show", source: UNOWNED, mount: HERE, from: "Cloud" });
   });
 
   it("ends every phase when the view closes", () => {

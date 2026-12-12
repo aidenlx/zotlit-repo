@@ -1,13 +1,12 @@
 import type { RangedDocumentSource } from "#/core/index.ts";
 import type { ReadStall, SourceLog } from "#/obsidian/source-state.ts";
 
-import { logSource, SILENCE_LIMIT_MS } from "#/obsidian/source-state.ts";
+import { logSource } from "#/obsidian/source-state.ts";
 
 export interface ReadEvents {
   stalled(stall: ReadStall | null): void;
   changed(): void;
   received(bytes: number): void;
-  silent(): void;
 }
 
 export interface WatchedReads {
@@ -49,27 +48,6 @@ export function watchReads(
 ): WatchedReads {
   const stalled = new Set<PendingRead>();
   let retrying = 0;
-  let waiting = 0;
-  let countdown: ReturnType<typeof setTimeout> | undefined;
-
-  const restartCountdownWhileWaiting = (): void => {
-    clearTimeout(countdown);
-    countdown =
-      waiting > 0
-        ? setTimeout(() => events.silent(), SILENCE_LIMIT_MS)
-        : undefined;
-  };
-
-  const asked = (count: number): void => {
-    waiting += count;
-    if (countdown === undefined) restartCountdownWhileWaiting();
-  };
-
-  const answered = (outcome: Outcome): void => {
-    waiting--;
-    const bytesArrived = outcome.ok;
-    if (bytesArrived || waiting === 0) restartCountdownWhileWaiting();
-  };
 
   const attempt = async ({
     offset,
@@ -134,7 +112,6 @@ export function watchReads(
       },
       { once: true },
     );
-    asked(1);
     void (async () => {
       let outcome = await attempt(pending);
       if (!outcome.ok && !signal.aborted && !NO_RETRY.has(outcome.reason)) {
@@ -145,7 +122,6 @@ export function watchReads(
         });
         outcome = await attempt(pending);
       }
-      answered(outcome);
       finish(pending, outcome);
     })();
     return promise;
@@ -165,11 +141,9 @@ export function watchReads(
       stalled.clear();
       logSource(host, "Retrying stalled reads", { reads: reads.length });
       retrying += reads.length;
-      asked(reads.length);
       for (const pending of reads) {
         void attempt(pending).then((outcome) => {
           retrying--;
-          answered(outcome);
           finish(pending, outcome);
           settle();
         });

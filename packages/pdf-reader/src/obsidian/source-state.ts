@@ -20,9 +20,7 @@ export interface SavedSource {
   readonly name: string;
 }
 
-export type ReadStall = "failed" | "gone" | "refused" | "changed" | "silent";
-
-export const SILENCE_LIMIT_MS = 30_000;
+export type ReadStall = "failed" | "gone" | "refused" | "changed";
 
 export type SourcePhase = Waiting | Resolving | Refused | Unreadable | Shown;
 
@@ -85,7 +83,6 @@ const STALLS: Readonly<Record<ReadStall, ReaderStringKey>> = {
   gone: "pdf_reader_source_gone",
   refused: "pdf_reader_source_read_refused",
   changed: "pdf_reader_source_changed",
-  silent: "pdf_reader_source_silent",
 };
 
 export const NAME_LIMIT = 255;
@@ -266,10 +263,6 @@ export function loadTrace(
         return line("A source view closed before its first page", {
           received,
         });
-      case "silent":
-        return line("A source view got no bytes before its first page", {
-          received,
-        });
       case "progress":
         received = event.progress.received;
         break;
@@ -354,7 +347,6 @@ export type SourceEvent =
   | { readonly kind: "resolver-added" }
   | { readonly kind: "answered"; readonly answer: ResolverAnswer }
   | { readonly kind: "stalled"; readonly stall: ReadStall | null }
-  | { readonly kind: "silent" }
   | { readonly kind: "changed"; readonly reopenAt: SourceMount }
   | { readonly kind: "retry"; readonly reopenAt: SourceMount }
   | { readonly kind: "aimed"; readonly subpath: string }
@@ -374,10 +366,7 @@ export type SourceStep =
       readonly phase: Resolving;
       readonly resolver: SourceResolver;
     }
-  | {
-      readonly kind: "end";
-      readonly phase: Refused | Unreadable | Shown | null;
-    }
+  | { readonly kind: "end"; readonly phase: Refused | Unreadable | null }
   | { readonly kind: "mark"; readonly phase: Waiting | Resolving | Shown }
   | { readonly kind: "reread"; readonly phase: Shown };
 
@@ -472,12 +461,6 @@ export function sourceStep(
       return phase?.kind === "shown"
         ? { kind: "mark", phase: { ...phase, stall: event.stall } }
         : STAY;
-    case "silent":
-      return phase?.kind === "shown" &&
-        phase.beforeFirstPage &&
-        phase.stall === null
-        ? { kind: "end", phase: { ...phase, stall: "silent" } }
-        : STAY;
     case "changed": {
       if (phase?.kind !== "shown") return STAY;
       const saved = savedOf(phase.source);
@@ -494,18 +477,10 @@ export function sourceStep(
       if (phase?.kind === "refused")
         return restore(phase.saved, RESTORE, resolverOf);
       if (phase?.kind !== "shown" || phase.stall === null) return STAY;
-      if (phase.stall !== "changed" && phase.stall !== "silent")
+      if (phase.stall !== "changed")
         return { kind: "reread", phase: { ...phase, stall: null } };
       const saved = savedOf(phase.source);
-      if (saved) return restore(saved, event.reopenAt, resolverOf);
-      return phase.stall === "silent"
-        ? {
-            kind: "show",
-            source: phase.source,
-            mount: event.reopenAt,
-            from: phase.beforeFirstPage?.from ?? null,
-          }
-        : STAY;
+      return saved ? restore(saved, event.reopenAt, resolverOf) : STAY;
     }
     case "aimed":
       return phase?.kind === "waiting" || phase?.kind === "resolving"
@@ -676,13 +651,7 @@ const STATUS: {
       return {
         phase: "shown",
         reason: stall,
-        text:
-          stall === "silent"
-            ? {
-                key: STALLS[stall],
-                vars: { seconds: String(SILENCE_LIMIT_MS / 1000) },
-              }
-            : { key: STALLS[stall] },
+        text: { key: STALLS[stall] },
         detail: null,
         retry: stall !== "changed" || source.owner !== undefined,
         stop: false,
