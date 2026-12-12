@@ -4,7 +4,7 @@ Package boundaries keep `@zotlit/db` driver-neutral (usable in a mobile SQLite-W
 
 ## Decision
 
-- **Zotero key grammar lives in `@zotlit/zotero-types`.** `./keys` holds `isItemKey`, `formatIndexedKey`, `parseIndexedKey`, `isIndexedKey`, and `ParsedIndexedKey`; `./uri` holds `zotero://` links needing only a key. `zotero-types` imports no workspace package. `itemUri` and `itemWebUrl` stay in `@zotlit/db` because they depend on account resolution.
+- **Zotero key grammar lives in `@zotlit/zotero-types`.** `./keys` holds `isItemKey`, `formatIndexedKey`, `parseIndexedKey`, `isIndexedKey`, and `ParsedIndexedKey`; `./uri` holds `zotero://` links needing only a key. `zotero-types` depends on no workspace package but `@zotlit/config`, whose `regex` builds the key patterns. `itemUri` and `itemWebUrl` stay in `@zotlit/db` because they depend on account resolution.
 - **`libraryViewUri` lives in `@zotlit/protocol`.** Sits beside `parseShowInLibraryProtocolQuery`; `@zotlit/db` reads it from `@zotlit/protocol` for `zt.librarylink`, so `@zotlit/protocol` never depends on `@zotlit/db`.
 - **Node-only database fixtures live in `@zotlit/db-testing`.** Depends on `@zotlit/zotero-types` only. Tests (including `@zotlit/db`'s own tests) dev-depend on it and pass their driver factory into `openScenarioDatabase(connect, options)` so the package graph stays acyclic. `makeItem` stays in `@zotlit/db/item-fixture` with no Node APIs.
 - **Root `package.json` holds no workspace dependencies.** Root config files and `zotlit-query` evals reach `@zotlit/config` and `@zotlit/scripts` by path, so editing one workspace package never marks every package affected.
