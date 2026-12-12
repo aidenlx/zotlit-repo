@@ -928,7 +928,7 @@ function PageBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
 }
 
 /**
- * The typed text of a field on a Chooser page and its save. `save` takes the text as typed, also before its render, and runs again as the page unmounts, which fires no blur; the field calls `commit` from its own blur and Enter handlers.
+ * The typed text of a field on a Chooser page and its save. `save` takes the text as typed, also before its render, and runs again as the page unmounts, which fires no blur; the field calls `commit` from its own blur and Enter handlers. The save uses the text that it receives, not the rendered `text`.
  */
 export function useChooserPageText(
   initial: string,

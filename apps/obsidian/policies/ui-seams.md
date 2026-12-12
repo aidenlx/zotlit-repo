@@ -38,4 +38,4 @@ A control that opens a popup — a `Select`, a Chooser, a popover of its own —
 
 ## Chooser page fields
 
-A field on a `Chooser.Page` keeps its typed text with `useChooserPageText` (`packages/obsidian-kit/src/components/chooser.tsx`), which takes the field's save, and its own blur and Enter handlers call the commit that the hook returns. A page unmounts with no blur event, and an input followed by a key in the same task reads stale state, so the hook saves again on unmount and gives the save the text as typed.
+A field on a `Chooser.Page` keeps its typed text with `useChooserPageText` (`packages/obsidian-kit/src/components/chooser.tsx`), which takes the field's save, and its own blur and Enter handlers call the commit that the hook returns. A page unmounts with no blur event, and an input followed by a key in the same task reads stale state, so the hook saves again on unmount and gives the save the text as typed. The save uses the text that it receives, not the rendered `text`.
