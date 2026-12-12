@@ -237,6 +237,7 @@ describe("the cloud stand-in", () => {
           ...account,
           id: AccountId.make(account.id),
           plan_ends_at: PRO.planUntil,
+          storage: { used_bytes: 0, quota_bytes: 25_000_000_000 },
         });
         assert.deepStrictEqual(plan, {
           object: "plan",
@@ -247,6 +248,7 @@ describe("the cloud stand-in", () => {
 
         const changed = yield* client.account.retrieve();
         assert.strictEqual(changed.plan_ends_at, null);
+        assert.strictEqual(changed.storage, null);
         const refused = yield* Effect.flip(client.account.plan());
         assert.deepInclude(refused, {
           _tag: "PlanRequired",
