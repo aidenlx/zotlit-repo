@@ -35,9 +35,12 @@ const tester = new RuleTester({
 
 const ztClass = [{ messageId: "ztClass" }];
 
-const citationsTest = join(
-  import.meta.dirname,
-  "../citations/src/obsidian/citekey-reading/render.test.ts",
+// The fixture workspace has no node_modules, so each of its packages resolves only its own name.
+const inWorkspace = (path: string) =>
+  join(import.meta.dirname, "__fixtures__/workspace", path);
+
+const kernelTest = inWorkspace(
+  "packages/plugin-kernel/src/citekey-reading/render.test.ts",
 );
 
 tester.run("no-class-assertion", noClassAssertion, {
@@ -172,7 +175,7 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
        expect(el.classList.contains(HOOK)).toBe(true);`,
     ].map((code) => ({
       code: `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";\n${code}`,
-      filename: citationsTest,
+      filename: kernelTest,
     })),
   ],
   invalid: [
@@ -194,7 +197,7 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
        expect(el.classList.contains(hook)).toBe(true);`,
     ].map((code) => ({
       code,
-      filename: citationsTest,
+      filename: kernelTest,
       errors: [{ messageId: "markup" }],
     })),
     ...[
@@ -244,12 +247,10 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
   ],
 });
 
-const scriptsTest = join(
-  import.meta.dirname,
-  "../scripts/lib/turbo-root-deps.test.ts",
+const scriptsTest = inWorkspace("packages/scripts/lib/probe.test.ts");
+const desktopTest = inWorkspace(
+  "packages/obsidian-desktop/src/read-source-fallback.test.ts",
 );
-
-const templates = join(import.meta.dirname, "../templates");
 
 tester.run("no-source-text", noSourceText, {
   valid: [
@@ -287,15 +288,15 @@ tester.run("no-source-text", noSourceText, {
     'import style from "./style.css?raw"',
     {
       code: 'import citation from "#defaults/citation.eta?raw"',
-      filename: join(templates, "src/citation.test.ts"),
+      filename: inWorkspace("packages/templates/src/citation.test.ts"),
     },
     {
       code: 'import citation from "@zotlit/templates/defaults/citation.liquid?raw"',
-      filename: join(templates, "../notes/src/note-parser.test.ts"),
+      filename: inWorkspace("packages/templates/src/note-parser.test.ts"),
     },
     {
       code: 'import mark from "@zotlit/brand/zotlit-mark-16.svg?raw"',
-      filename: join(templates, "../plugin-kernel/src/brand.test.ts"),
+      filename: inWorkspace("assets/logo/brand.test.ts"),
     },
   ],
   invalid: [
@@ -354,14 +355,11 @@ tester.run("no-internal-mock", noInternalMock, {
     'other.mock("./module")',
     {
       code: 'vi.mock("@zotlit/obsidian-desktop/reflink.ts", async (importOriginal) => ({ ...(await importOriginal()), reflink: vi.fn() }))',
-      filename: join(
-        templates,
-        "../zotero-reads/src/desktop/read-source-fallback.test.ts",
-      ),
+      filename: desktopTest,
     },
     {
       code: 'vi.mock(import("./reflink.ts"))',
-      filename: join(templates, "../obsidian-desktop/src/copy.test.ts"),
+      filename: inWorkspace("packages/obsidian-desktop/src/copy.test.ts"),
     },
   ],
   invalid: [
@@ -375,14 +373,11 @@ tester.run("no-internal-mock", noInternalMock, {
     'vi["doMock"](`#module`)',
     {
       code: 'vi.mock("@zotlit/obsidian-desktop/temp-sweep.ts")',
-      filename: join(
-        templates,
-        "../zotero-reads/src/desktop/read-source-fallback.test.ts",
-      ),
+      filename: desktopTest,
     },
     {
       code: 'vi.mock("./reflink.ts")',
-      filename: join(templates, "../zotero-reads/src/desktop/copy.test.ts"),
+      filename: inWorkspace("packages/zotero-reads/src/desktop/copy.test.ts"),
     },
   ].map((test) => ({
     ...(typeof test === "string" ? { code: test } : test),
