@@ -103,4 +103,41 @@ describe("the held row store", () => {
     ]);
     expect(below.rows.written).toBe(0);
   });
+
+  it("writes a commit above the limit to the store below in its own transaction, with the held commits before it", () => {
+    const below = memoryRowStore();
+    const held = heldRowStore(below, { limitBytes: 1024 });
+    held.writeChunk(FILE, { index: 0, data: new Uint8Array([1]) });
+    held.transaction(() => {
+      for (let index = 1; index <= 4; index++)
+        held.writeChunk(FILE, { index, data: new Uint8Array(512).fill(index) });
+      expect(held.readChunks(FILE, 0, 5).map(({ data }) => data[0])).toEqual([
+        1, 1, 2, 3, 4,
+      ]);
+    });
+
+    expect(held.heldBytes()).toBe(0);
+    expect(below.readChunks(FILE, 0, 5).map(({ data }) => data[0])).toEqual([
+      1, 1, 2, 3, 4,
+    ]);
+  });
+
+  it("keeps the held commits when a commit above the limit fails", () => {
+    const below = memoryRowStore();
+    const held = heldRowStore(below, { limitBytes: 1024 });
+    held.writeChunk(FILE, { index: 0, data: new Uint8Array([1]) });
+    expect(() =>
+      held.transaction(() => {
+        for (let index = 0; index < 4; index++)
+          held.writeChunk(FILE, { index, data: new Uint8Array(512) });
+        throw new Error("the commit fails");
+      }),
+    ).toThrow("the commit fails");
+
+    expect(below.readChunks(FILE, 0, 4)).toEqual([]);
+    expect(held.heldBytes()).toBe(1);
+    expect(held.readChunks(FILE, 0, 4)).toEqual([
+      { index: 0, data: new Uint8Array([1]) },
+    ]);
+  });
 });

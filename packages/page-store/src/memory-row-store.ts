@@ -10,11 +10,12 @@ export function memoryRowStore(): RowStore {
   let settings: ChunkSettings | undefined;
   const files = new Map<string, FileFacts>();
   const chunks = new Map<string, Map<number, Uint8Array>>();
+  const staged = new Map<string, Map<number, Uint8Array>>();
   let undo: (() => void)[] | undefined;
 
-  const chunksOf = (file: string) => {
-    let held = chunks.get(file);
-    if (!held) chunks.set(file, (held = new Map<number, Uint8Array>()));
+  const chunksOf = (file: string, of = chunks) => {
+    let held = of.get(file);
+    if (!held) of.set(file, (held = new Map<number, Uint8Array>()));
     return held;
   };
   const setFile = (file: string, facts: FileFacts | undefined) => {
@@ -24,18 +25,18 @@ export function memoryRowStore(): RowStore {
     else files.delete(file);
     rows.written++;
   };
-  const setChunk = (
-    file: string,
-    index: number,
-    data: Uint8Array | undefined,
-  ) => {
-    const held = chunksOf(file);
-    const before = held.get(index);
-    undo?.push(() => (before ? held.set(index, before) : held.delete(index)));
-    if (data) held.set(index, data);
-    else held.delete(index);
-    rows.written++;
-  };
+  const setIn =
+    (of: Map<string, Map<number, Uint8Array>>) =>
+    (file: string, index: number, data: Uint8Array | undefined) => {
+      const held = chunksOf(file, of);
+      const before = held.get(index);
+      undo?.push(() => (before ? held.set(index, before) : held.delete(index)));
+      if (data) held.set(index, data);
+      else held.delete(index);
+      rows.written++;
+    };
+  const setChunk = setIn(chunks);
+  const setStaged = setIn(staged);
 
   return {
     rows,
@@ -75,6 +76,23 @@ export function memoryRowStore(): RowStore {
     deleteChunks(file, from) {
       for (const index of chunksOf(file).keys())
         if (index >= from) setChunk(file, index, undefined);
+    },
+    readStaged(file, segment, range) {
+      const data = staged.get(file)?.get(segment);
+      if (!data) return undefined;
+      rows.read++;
+      return range
+        ? data.subarray(range.start, range.start + range.length)
+        : data;
+    },
+    writeStaged(file, { segment, data }) {
+      setStaged(file, segment, data);
+    },
+    deleteStaged(file) {
+      for (const [name, held] of staged)
+        if (file === undefined || name === file)
+          for (const segment of held.keys())
+            setStaged(name, segment, undefined);
     },
     transaction(body) {
       if (undo) return body();

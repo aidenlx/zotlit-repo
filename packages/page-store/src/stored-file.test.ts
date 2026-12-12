@@ -11,12 +11,12 @@ const SETTINGS = { chunkSize: CHUNK, codec: "zstd", level: 1 } as const;
 const pattern = (length: number, seed: number) =>
   Uint8Array.from({ length }, (_, at) => (at * 7 + seed) & 0xff);
 
-function open(rows: RowStore) {
+function open(rows: RowStore, spillBytes = CHUNK * 64) {
   const facts = rows.readFile("file") ?? { size: 0 };
   return new StoredFile(
     "file",
     facts.size,
-    new ChunkStore(rows, SETTINGS, CHUNK * 8),
+    new ChunkStore(rows, SETTINGS, { cacheBytes: CHUNK * 8, spillBytes }),
   );
 }
 
@@ -119,10 +119,11 @@ describe("a stored file", () => {
         },
       },
       SETTINGS,
-      CHUNK * 8,
+      { cacheBytes: CHUNK * 8, spillBytes: CHUNK * 64 },
     );
     const commit = (seed: number) =>
       chunks.commit("file", {
+        deletesSegments: false,
         chunks: [{ index: 0, bytes: pattern(CHUNK, seed) }].values(),
         deleteFrom: undefined,
         size: CHUNK,

@@ -135,6 +135,42 @@ describe("the engine on the page store in a Durable Object", () => {
     expect(after).toMatchObject({ notes: 3000, integrity: "ok" });
   });
 
+  it("keeps the last commit, an intact file and no staged row when the object stops at a staged write or a chunk write of a commit above the spill limit", async () => {
+    const probe = await call<CrashState>(
+      "/commit?object=spill-probe&spillBytes=65536",
+    );
+    const second = await call<CrashState>(
+      "/commit?object=spill-probe&spillBytes=65536",
+    );
+    expect(second).toMatchObject({ notes: 6000, integrity: "ok" });
+    const writes = second.writes ?? 0;
+    expect(writes).toBeGreaterThan(probe.writes ?? 0);
+
+    for (const abortAfter of [
+      1,
+      writes >> 2,
+      writes >> 1,
+      writes - 1,
+      writes,
+    ]) {
+      const object = `spill-${abortAfter}`;
+      const committed = await call<CrashState>(
+        `/commit?object=${object}&spillBytes=65536`,
+      );
+      const stopped = await miniflare.dispatchFetch(
+        `http://workerd/commit?object=${object}&spillBytes=65536&abortAfter=${abortAfter}`,
+      );
+      expect(stopped.ok).toBe(false);
+      const after = await call<CrashState>(`/state?object=${object}`);
+      expect(after.instance).not.toBe(committed.instance);
+      expect(after).toMatchObject({
+        notes: 3000,
+        integrity: "ok",
+        stagedRows: 0,
+      });
+    }
+  });
+
   it("keeps the last commit and an intact file when a chunk write of a commit fails", async () => {
     const committed = await call<CrashState>("/commit?object=failure");
     expect(committed).toMatchObject({ notes: 3000, integrity: "ok" });

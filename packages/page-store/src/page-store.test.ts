@@ -13,7 +13,7 @@ import {
   openPageStore,
   PageStoreSettingsMismatch,
 } from "#index.ts";
-import { MemoryFile } from "#page-store.ts";
+import { MemoryFile } from "#memory-file.ts";
 
 const require = createRequire(import.meta.url);
 const wasm = readFileSync(
@@ -356,4 +356,196 @@ describe("a memory file", () => {
     expected.set(pattern(1), 8000);
     expect(readAll(file, 8001)).toEqual({ read: 8001, bytes: expected });
   });
+});
+
+describe("a transaction above the spill limit", () => {
+  const SPILL = 256 * 1024;
+  const NOTES = 2000;
+  const CHANGE =
+    "update notes set body = 'changed ' || id || hex(zeroblob(150))";
+  const setup = async (rows: RowStore, notes = NOTES) => {
+    const loaded = await load(rows, { spillBytes: SPILL });
+    const database = loaded.engine.open({ file: "library.sqlite" });
+    database.exec(
+      `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${notes}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
+    );
+    loaded.pages.takeCounters();
+    return { ...loaded, database };
+  };
+  type Connection = ReturnType<SqliteWasm["open"]>;
+  const bodiesOf = (database: Connection) =>
+    database.db.all<{ id: number; body: string }>(
+      "select id, body from notes order by id",
+    );
+  const bodies = (engine: SqliteWasm) => {
+    using database = engine.open({ file: "library.sqlite", readOnly: true });
+    return bodiesOf(database);
+  };
+  const reopen = (rows: RowStore) =>
+    loadSqliteWasm({
+      wasm,
+      storage: "custom",
+      install: openPageStore(rows, { spillBytes: SPILL }).install,
+    });
+  const stagedSegments = (rows: RowStore) =>
+    Array.from({ length: 1000 }, (_, segment) =>
+      rows.readStaged("/library.sqlite", segment),
+    ).filter((data) => data !== undefined).length;
+
+  it.each([NOTES, 4 * NOTES])(
+    "holds at most the spill limit in memory for a commit that changes each page of %i notes",
+    async (notes) => {
+      const rows = memoryRowStore();
+      const { engine, pages, database } = await setup(rows, notes);
+      using _engine = engine;
+      using _database = database;
+      database.exec(`begin; ${CHANGE}; commit`);
+      const { heldPeakBytes, dirtyPeakBytes } = pages.takeCounters();
+      const changed = bodiesOf(database);
+
+      expect(dirtyPeakBytes).toBeLessThanOrEqual(SPILL + 16 * 1024);
+      expect(heldPeakBytes).toBeLessThanOrEqual(SPILL + 96 * 1024);
+      using second = await reopen(rows);
+      expect(bodies(second)).toEqual(changed);
+      expect(noteCount(second, "library.sqlite")).toEqual({
+        notes,
+        integrity: "ok",
+      });
+      expect(stagedSegments(rows)).toBe(0);
+    },
+  );
+
+  it("keeps the last commit when the engine stops before the commit, and deletes the staged chunks at the next start", async () => {
+    const rows = memoryRowStore();
+    const { engine, database } = await setup(rows);
+    using _engine = engine;
+    using _database = database;
+    const before = bodiesOf(database);
+    database.exec(`begin; ${CHANGE}`);
+    expect(stagedSegments(rows)).toBeGreaterThan(0);
+
+    using second = await reopen(rows);
+    expect(stagedSegments(rows)).toBe(0);
+    expect(bodies(second)).toEqual(before);
+    expect(noteCount(second, "library.sqlite")).toEqual({
+      notes: NOTES,
+      integrity: "ok",
+    });
+  });
+
+  it.each([
+    ["a rollback", `begin; ${CHANGE}; rollback`],
+    [
+      "a rollback to a savepoint",
+      `begin; savepoint a; ${CHANGE}; rollback to a; release a; commit`,
+    ],
+    [
+      "a rollback of a transaction that grows the file",
+      `begin; insert into notes (id, body) select id + ${NOTES}, body from notes; ${CHANGE}; rollback`,
+    ],
+    [
+      "a failed statement",
+      `begin; update notes set body = case when id = ${NOTES} then null else 'changed ' || id || hex(zeroblob(150)) end; commit`,
+    ],
+  ])(
+    "gives the pages of the last commit after %s",
+    async (_name, statements) => {
+      const rows = memoryRowStore();
+      const { engine, database } = await setup(rows);
+      using _engine = engine;
+      using _database = database;
+      const before = bodiesOf(database);
+      try {
+        database.exec(statements);
+      } catch {
+        database.exec("rollback");
+      }
+      expect(bodiesOf(database)).toEqual(before);
+      database.exec("update notes set body = 'changed' where id = 7");
+      const after = bodiesOf(database);
+
+      using second = await reopen(rows);
+      expect(bodies(second)).toEqual(after);
+      expect(noteCount(second, "library.sqlite")).toEqual({
+        notes: NOTES,
+        integrity: "ok",
+      });
+    },
+  );
+
+  it("writes a vacuum that shrinks the file above the spill limit", async () => {
+    const rows = memoryRowStore();
+    const { engine, database } = await setup(rows);
+    using _engine = engine;
+    using _database = database;
+    database.exec(`delete from notes where id % 3 <> 0; ${CHANGE}; vacuum`);
+    const after = bodiesOf(database);
+    expect(after).toHaveLength(Math.floor(NOTES / 3));
+
+    using second = await reopen(rows);
+    expect(bodies(second)).toEqual(after);
+    expect(noteCount(second, "library.sqlite")).toEqual({
+      notes: Math.floor(NOTES / 3),
+      integrity: "ok",
+    });
+    expect(stagedSegments(rows)).toBe(0);
+  });
+
+  it("keeps the last commit or the new one when the row store stops at any write of a spilled transaction", async () => {
+    const WRITES = [
+      "writeStaged",
+      "deleteStaged",
+      "writeChunk",
+      "deleteChunks",
+      "writeFile",
+    ] as const;
+    const stopping = (memory: RowStore) => {
+      const state = { writes: 0, stopAt: Infinity };
+      const rows: RowStore = { ...memory };
+      for (const method of WRITES)
+        Object.assign(rows, {
+          [method]: (...args: never[]) => {
+            if (++state.writes >= state.stopAt)
+              throw new Error("the test stops the row store");
+            return Reflect.apply(memory[method], memory, args) as unknown;
+          },
+        });
+      return { rows, state };
+    };
+    const run = async (stopAt: number) => {
+      const memory = memoryRowStore();
+      const { rows, state } = stopping(memory);
+      const { engine, database } = await setup(rows);
+      using _engine = engine;
+      using _database = database;
+      const before = bodiesOf(database);
+      state.writes = 0;
+      state.stopAt = stopAt;
+      let stopped = false;
+      try {
+        database.exec(`begin; ${CHANGE}; commit`);
+      } catch {
+        stopped = true;
+      }
+      return { memory, before, writes: state.writes, stopped };
+    };
+
+    const whole = await run(Infinity);
+    using done = await reopen(whole.memory);
+    const after = bodies(done);
+    expect(whole.writes).toBeGreaterThan(20);
+
+    const step = Math.ceil(whole.writes / 60);
+    for (let stopAt = 1; stopAt <= whole.writes; stopAt += step) {
+      const { memory, before, stopped } = await run(stopAt);
+      expect(stopped).toBe(true);
+      using second = await reopen(memory);
+      expect([before, after]).toContainEqual(bodies(second));
+      expect(noteCount(second, "library.sqlite")).toEqual({
+        notes: NOTES,
+        integrity: "ok",
+      });
+      expect(stagedSegments(memory)).toBe(0);
+    }
+  }, 120_000);
 });

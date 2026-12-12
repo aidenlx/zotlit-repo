@@ -12,5 +12,6 @@ export type {
   FileFacts,
   RowCounts,
   RowStore,
+  StagedSegment,
   StoredChunk,
 } from "./row-store.ts";

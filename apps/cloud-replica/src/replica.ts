@@ -63,6 +63,7 @@ import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  SPILL_BYTES,
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
 
@@ -361,7 +362,10 @@ export class Replica
     const held = heldRowStore(this.#rowStore(), {
       limitBytes: HELD_LIMIT_BYTES,
     });
-    const pages = openPageStore(held, { cacheBytes: CACHE_BYTES });
+    const pages = openPageStore(held, {
+      cacheBytes: CACHE_BYTES,
+      spillBytes: SPILL_BYTES,
+    });
     const engine = await loadSqliteWasm({
       wasm: engineModule,
       storage: "custom",
