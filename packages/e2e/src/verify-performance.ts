@@ -1,11 +1,17 @@
 import { readFile } from "node:fs/promises";
+import { loadavg } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { $ } from "zx";
 
+import { EXIT_ADMISSION_BLOCKED } from "@zotlit/config/memory-gate";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import { docker } from "./container-launch.ts";
+import { worktreeId } from "./disk-gc.ts";
 import { E2E_PERFORMANCE_ENV, performanceFiles } from "./performance-mode.ts";
 import { E2E_RESULTS_ENV, newE2eResultsDir } from "./results-dir.ts";
+import { WORKTREE_LABEL } from "./run-container-args.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const files = (await performanceFiles(import.meta.dirname)).map(
@@ -39,3 +45,28 @@ if (
     "The performance run requires all cases in its desktop files to execute and pass.",
   );
 }
+// ADR 0080 measures the backfill on an idle machine: wait until the Run Container is gone and the 1-minute load is under 6.
+const runs = [
+  "ps",
+  "--all",
+  "--quiet",
+  "--filter",
+  `label=${WORKTREE_LABEL}=${worktreeId(root)}`,
+];
+const settled = () => docker(runs) === "" && loadavg()[0]! < 6;
+for (let wait = 0; !settled(); wait++) {
+  if (wait === 60) {
+    console.error(
+      `No verdict on the benchmark limits: the machine did not settle in 5 min (load ${loadavg()[0]!.toFixed(2)}). Exit ${EXIT_ADMISSION_BLOCKED}.`,
+    );
+    process.exit(EXIT_ADMISSION_BLOCKED);
+  }
+  await sleep(5_000);
+}
+console.log(`Load average before the benchmarks: ${loadavg()[0]!.toFixed(2)}`);
+const bench = await $({
+  cwd: root,
+  nothrow: true,
+  stdio: "inherit",
+})`pnpm --filter @zotlit/obsidian bench`;
+if (bench.exitCode !== 0) process.exit(bench.exitCode ?? 1);
