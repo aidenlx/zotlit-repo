@@ -395,10 +395,18 @@ export class Navigation {
       } else if (mount) {
         yield* this.#run(held, this.#applySubpath(held, mount, "restore"));
       } else if (stored) {
+        // A file that changed under the tab can end before the kept page: show its last page.
+        const inside = lifetime.inRange(stored.pageIndex);
         this.#motion.run("restore", () =>
           viewer.scrollTo(
-            stored.pageIndex,
-            [null, { name: "XYZ" }, stored.left, stored.top, null],
+            inside ? stored.pageIndex : held.headless.proxy.numPages - 1,
+            [
+              null,
+              { name: "XYZ" },
+              inside ? stored.left : null,
+              inside ? stored.top : null,
+              null,
+            ],
             { allowNegativeOffset: true },
           ),
         );

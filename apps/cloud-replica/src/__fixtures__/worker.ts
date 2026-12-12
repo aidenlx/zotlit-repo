@@ -10,9 +10,11 @@ import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
 
 import { searchStatement } from "#__fixtures__/search.ts";
+import { BUILD } from "#build.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
+import { HELD_LIMIT_BYTES, REQUEST_LIMIT_MS } from "#limits.ts";
 import type { ReplicaEnv } from "#replica.ts";
 import { Replica } from "#replica.ts";
 
@@ -46,6 +48,9 @@ export interface TextHits {
 }
 
 let incarnations = 0;
+const tokenizerVersions = new Map<string, number>();
+const requestLimits = new Map<string, number>();
+const storeReadFailures = new Map<string, number>();
 
 const decoder = new TextDecoder("utf-8", { fatal: false });
 
@@ -70,16 +75,40 @@ const asText = (value: unknown): string =>
     ? decoder.decode(value)
     : String(value);
 
+/** Whether the caller runs in `ChunkStore.commit`, which reads the chunks deeper than the default stack limit of 10 frames. */
+function inCommit(): boolean {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = Infinity;
+  try {
+    return /\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "");
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
+}
+
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
   #failChunkWrites = false;
+  #commitReadsBeforeFailure: number | undefined;
+  #heldLimitBytes = HELD_LIMIT_BYTES;
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
   readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
   #stop: StopPoint | undefined;
+  #heldReads: PromiseWithResolvers<void> | undefined;
+  #readArrived = Promise.withResolvers<void>();
+  #storeReadFailures: number;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
+      tokenizerVersion:
+        tokenizerVersions.get(ctx.id.toString()) ?? BUILD.tokenizerVersion,
+      requestLimitMs: requestLimits.get(ctx.id.toString()) ?? REQUEST_LIMIT_MS,
+      beforeRead: () => {
+        if (this.#heldReads === undefined) return Promise.resolve();
+        this.#readArrived.resolve();
+        return this.#heldReads.promise;
+      },
       rowStore: (store) => {
         this.#stores.push(store);
         return {
@@ -89,8 +118,27 @@ export class TestReplica extends Replica {
               throw new Error("SQLITE_IOERR: the test refuses this chunk write");
             store.writeChunk(file, chunk);
           },
+          readChunks: (file, from, to) => {
+            if (
+              this.#storeReadFailures > 0 &&
+              !inCommit()
+            ) {
+              this.#storeReadFailures--;
+              throw new Error("SQLITE_IOERR: the test refuses a read of the store");
+            }
+            if (
+              this.#commitReadsBeforeFailure !== undefined &&
+              inCommit() &&
+              this.#commitReadsBeforeFailure-- === 0
+            ) {
+              this.#commitReadsBeforeFailure = undefined;
+              throw new Error("SQLITE_IOERR: the test refuses a read of a commit");
+            }
+            return store.readChunks(file, from, to);
+          },
         };
       },
+      heldLimitBytes: () => this.#heldLimitBytes,
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
@@ -102,6 +150,8 @@ export class TestReplica extends Replica {
           this.ctx.abort(`The test stops the object after ${effect.type}`);
       },
     });
+    this.#storeReadFailures = storeReadFailures.get(ctx.id.toString()) ?? 0;
+    storeReadFailures.delete(ctx.id.toString());
   }
 
   incarnation(): number {
@@ -110,6 +160,14 @@ export class TestReplica extends Replica {
 
   failChunkWrites(): void {
     this.#failChunkWrites = true;
+  }
+
+  writeEachCommit(): void {
+    this.#heldLimitBytes = 0;
+  }
+
+  failCommitRead(readsBefore = 0): void {
+    this.#commitReadsBeforeFailure = readsBefore;
   }
 
   override async alarm(): Promise<void> {
@@ -133,6 +191,45 @@ export class TestReplica extends Replica {
 
   restart(): never {
     return this.ctx.abort("The test starts the object again");
+  }
+
+  holdReadsAfterCheck(): void {
+    this.#heldReads = Promise.withResolvers();
+    this.#readArrived = Promise.withResolvers();
+  }
+
+  async readHeld(): Promise<void> {
+    await this.#readArrived.promise;
+  }
+
+  releaseReads(): void {
+    this.#heldReads?.resolve();
+    this.#heldReads = undefined;
+  }
+
+  restartWithRequestLimit(limitMs: number): never {
+    requestLimits.set(this.ctx.id.toString(), limitMs);
+    return this.ctx.abort("The test starts the object with another request limit");
+  }
+
+  restartWithStoreReadFailures(reads: number): never {
+    storeReadFailures.set(this.ctx.id.toString(), reads);
+    return this.ctx.abort("The test starts the object with failing reads of the store");
+  }
+
+  restartAsBuild(tokenizerVersion: number): never {
+    tokenizerVersions.set(this.ctx.id.toString(), tokenizerVersion);
+    return this.ctx.abort("The test starts the object as another build");
+  }
+
+  async loseCopy(): Promise<never> {
+    const sql = this.ctx.storage.sql;
+    for (const { name } of sql
+      .exec("select name from sqlite_master where type = 'table' and name not like '_cf_%' and name not like 'sqlite_%' and name != 'replica_state'")
+      .toArray())
+      sql.exec(`delete from "${String(name)}"`);
+    await this.ctx.storage.sync();
+    return this.ctx.abort("The test removed the store of the copy");
   }
 
   async lifecycleProbe(): Promise<LifecycleProbe> {

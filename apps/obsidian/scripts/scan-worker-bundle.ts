@@ -64,9 +64,9 @@ function isScanWorkerBundle<Reply>(
   );
 }
 
-export async function scanWorkerBundle<Reply>(): Promise<
-  ScanWorkerBundle<Reply>
-> {
+export async function scanWorkerBundle<Reply>(
+  root = "src/worker/citation-parse-root.ts",
+): Promise<ScanWorkerBundle<Reply>> {
   const packageRoot = resolve(import.meta.dirname, "..");
   const resolveConfig = { alias: { "@": resolve(packageRoot, "src") } };
   const define = { __PLUGIN_ID__: JSON.stringify(packageJson.obsidian.id) };
@@ -95,7 +95,7 @@ export async function scanWorkerBundle<Reply>(): Promise<
       effectEntryCheck("renderer"),
       embeddedWorker({
         id: "virtual:scan-worker",
-        entry: resolve(packageRoot, "src/worker/citation-parse-root.ts"),
+        entry: resolve(packageRoot, root),
         runtime: RUNTIMES.desktopWorker,
         config: {
           define,

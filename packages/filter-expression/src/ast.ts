@@ -60,14 +60,47 @@ export type ExpressionNode =
   | (Positioned & { type: "array"; elements: ExpressionNode[] })
   | (Positioned & { type: "group"; expression: ExpressionNode });
 
+export const MAX_SYNTAX_TREE_DEPTH = 300;
+
 export type ParseExpressionAstResult =
   | { ast: ExpressionNode; error: null }
-  | { ast: null; error: ExpressionSyntaxError };
+  | { ast: null; error: ExpressionSyntaxError }
+  /** The expression nests deeper than {@link MAX_SYNTAX_TREE_DEPTH}; `tooDeep` is the node at that depth, or the whole expression when the parser overflows. */
+  | { ast: null; error: null; tooDeep: Positioned };
 
 export function parseExpressionAst(input: string): ParseExpressionAstResult {
-  const { tree, error } = recover(input);
+  let parsed: ReturnType<typeof recover>;
+  try {
+    parsed = recover(input);
+  } catch (thrown) {
+    if (thrown instanceof RangeError)
+      return { ast: null, error: null, tooDeep: { from: 0, to: input.length } };
+    throw thrown;
+  }
+  const { tree, error } = parsed;
   if (error) return { ast: null, error };
+  const tooDeep = pastDepth(tree);
+  if (tooDeep) return { ast: null, error: null, tooDeep };
   return { ast: toAst(tree, input), error: null };
+}
+
+function pastDepth(tree: Tree): Positioned | null {
+  const cursor = tree.cursor();
+  let depth = 0;
+  for (;;) {
+    if (depth > MAX_SYNTAX_TREE_DEPTH) {
+      cursor.parent();
+      return { from: cursor.from, to: cursor.to };
+    }
+    if (cursor.firstChild()) {
+      depth++;
+      continue;
+    }
+    while (!cursor.nextSibling()) {
+      if (!cursor.parent()) return null;
+      depth--;
+    }
+  }
 }
 
 export function toAst(tree: Tree, input: string): ExpressionNode {

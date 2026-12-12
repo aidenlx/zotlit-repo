@@ -44,6 +44,43 @@ function noteCount(engine: SqliteWasm, file: string) {
   };
 }
 
+/**
+ * Fails `method` once after `armed`, at its `at`-th call: `transaction` at its call, another method in a transaction of the row store, which only a commit opens.
+ */
+function failingInCommit(
+  memory: RowStore,
+  method: "readChunks" | "readStaged" | "writeChunk" | "transaction",
+  at = 1,
+) {
+  const failing = { armed: false, inCommit: false };
+  let calls = 0;
+  const fail = () => {
+    if (++calls < at) return;
+    failing.armed = false;
+    throw new Error(`the test fails ${method}`);
+  };
+  const rows: RowStore = {
+    ...memory,
+    transaction: (body) => {
+      if (failing.armed && method === "transaction") fail();
+      failing.inCommit = true;
+      try {
+        return memory.transaction(body);
+      } finally {
+        failing.inCommit = false;
+      }
+    },
+  };
+  if (method !== "transaction")
+    Object.assign(rows, {
+      [method]: (...args: never[]) => {
+        if (failing.armed && failing.inCommit) fail();
+        return Reflect.apply(memory[method], memory, args) as unknown;
+      },
+    });
+  return { rows, failing };
+}
+
 const conformance = await load(memoryRowStore());
 let files = 0;
 describeDriverConformance(
@@ -262,6 +299,53 @@ describe("the page store", () => {
     expect(rowsWritten).toBeLessThanOrEqual(2);
   });
 
+  it.each([
+    ["a read of a chunk", "readChunks"],
+    ["the transaction", "transaction"],
+  ] as const)(
+    "keeps no byte of a commit that fails at %s, so a new engine on the same page store reads the last commit",
+    async (_point, method) => {
+      const memory = memoryRowStore();
+      const { rows, failing } = failingInCommit(
+        memory,
+        method,
+        method === "readChunks" ? 2 : 1,
+      );
+      const failures: unknown[] = [];
+      const { engine, pages } = await load(rows, {
+        onFailedCommit: (error) => failures.push(error),
+      });
+      using _engine = engine;
+      using database = engine.open({ file: "library.sqlite" });
+      database.exec(
+        `pragma locking_mode = exclusive; pragma journal_mode = truncate; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); ${fill(1, ROWS)}`,
+      );
+      database.db.all("select * from notes order by body");
+      database.exec(
+        `begin; update notes set body = 'changed' where id = 1; update notes set body = 'changed' where id = ${ROWS}`,
+      );
+      pages.setCacheBytes(0);
+      pages.setCacheBytes(32 * 1024 * 1024);
+      failing.armed = true;
+      expect(() => database.exec("commit")).toThrow();
+      expect(failures).toEqual([new Error(`the test fails ${method}`)]);
+
+      using second = await loadSqliteWasm({
+        wasm,
+        storage: "custom",
+        install: pages.install,
+      });
+      using reader = second.open({ file: "library.sqlite", readOnly: true });
+      expect(
+        reader.db.all("select id from notes where body = 'changed'"),
+      ).toEqual([]);
+      expect(noteCount(second, "library.sqlite")).toEqual({
+        notes: ROWS,
+        integrity: "ok",
+      });
+    },
+  );
+
   it("reads the chunks again from the row store after a lower cache limit drops them", async () => {
     const rows = memoryRowStore();
     const { engine, pages } = await load(rows);
@@ -467,6 +551,58 @@ describe("a transaction above the spill limit", () => {
       using second = await reopen(rows);
       expect(bodies(second)).toEqual(after);
       expect(noteCount(second, "library.sqlite")).toEqual({
+        notes: NOTES,
+        integrity: "ok",
+      });
+    },
+  );
+
+  it.each([
+    ["a read of a chunk", "readChunks"],
+    ["a read of a staged segment", "readStaged"],
+    ["a chunk write", "writeChunk"],
+    ["the transaction", "transaction"],
+  ] as const)(
+    "keeps no byte of a spilled commit that fails at %s: a new engine on the same page store reads the last commit and commits a spilled transaction, and the next open reads it with no staged row",
+    async (_point, method) => {
+      const memory = memoryRowStore();
+      const { rows, failing } = failingInCommit(memory, method);
+      const failures: unknown[] = [];
+      const first = await load(rows, {
+        spillBytes: SPILL,
+        onFailedCommit: (error) => failures.push(error),
+      });
+      using _first = first.engine;
+      using database = first.engine.open({ file: "library.sqlite" });
+      database.exec(
+        `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${NOTES}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
+      );
+      const before = bodiesOf(database);
+      database.exec(`begin; ${CHANGE} where id <= ${NOTES - 333}`);
+      expect(stagedSegments(memory)).toBeGreaterThan(0);
+      first.pages.setCacheBytes(0);
+      first.pages.setCacheBytes(32 * 1024 * 1024);
+      failing.armed = true;
+      expect(() => database.exec("commit")).toThrow();
+      expect(failures).toEqual([new Error(`the test fails ${method}`)]);
+
+      using second = await loadSqliteWasm({
+        wasm,
+        storage: "custom",
+        install: first.pages.install,
+      });
+      using writer = second.open({ file: "library.sqlite" });
+      expect(bodiesOf(writer)).toEqual(before);
+      writer.exec(
+        "pragma cache_size = -256; begin; update notes set body = 'again ' || id || hex(zeroblob(150)); commit",
+      );
+      const after = bodiesOf(writer);
+      expect(after[0]?.body.startsWith("again 1")).toBe(true);
+      expect(stagedSegments(memory)).toBe(0);
+
+      using third = await reopen(memory);
+      expect(bodies(third)).toEqual(after);
+      expect(noteCount(third, "library.sqlite")).toEqual({
         notes: NOTES,
         integrity: "ok",
       });

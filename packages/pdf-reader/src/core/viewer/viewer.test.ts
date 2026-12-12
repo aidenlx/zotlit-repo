@@ -94,6 +94,11 @@ it.skipIf(!testElectron)(
       migrated: ["document:null", "window-migrated", "document", "ready:false"],
       migratedPage: 2,
     });
+    expect(report.shorter).toEqual({
+      pageIndex: 2,
+      painted: true,
+      errors: [],
+    });
     expect(report.deferred).toEqual({
       readsHidden: 0,
       statusHidden: "loading",

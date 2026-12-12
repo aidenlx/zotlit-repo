@@ -260,3 +260,29 @@ it.skipIf(!testElectron)(
   },
   120_000,
 );
+
+it.skipIf(!testElectron)(
+  "is a view of a tab's history: names its page for Back and Forward, opens at the page they hand it while it waits for its owner, records the source it leaves for another, and hands its Stop to the owner, closing the tab only when the owner takes no Stop",
+  async () => {
+    const { navigation } = await trial();
+    expect(navigation).toEqual({
+      navigable: true,
+      shownPage: { subpath: "#page=3" },
+      aimedWhileResolving: ["mount:paper.pdf:restored=true:#page=2"],
+      switched: {
+        history: true,
+        asked: ["cloud/K2"],
+        after: {
+          title: "other.pdf",
+          shown: "other.pdf",
+          status: null,
+          log: ["release:paper.pdf", "mount:other.pdf:restored=true:null"],
+        },
+        state: { source: { ...SAVED, key: "cloud/K2", name: "other.pdf" } },
+      },
+      stopToOwner: { stopped: ["cloud/K1:this view"], log: [] },
+      stopWithNoOwnerStop: ["detach"],
+    });
+  },
+  120_000,
+);

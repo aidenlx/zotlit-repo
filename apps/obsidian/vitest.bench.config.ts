@@ -40,6 +40,7 @@ export default defineConfig({
   },
   define: {
     ...buildConstants,
+    __DEV__: JSON.stringify(false),
     __ACCEPTED_BINARIES__: JSON.stringify(acceptedBinaries()),
   },
   plugins: [
