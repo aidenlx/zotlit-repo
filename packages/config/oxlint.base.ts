@@ -517,6 +517,7 @@ const baseConfig = defineConfig({
     "zotlit-errors/no-throw-in-effect": "error",
     "zotlit-errors/no-exists-check-before-file-op": "error",
     "zotlit-keyboard/no-key-event-property": "error",
+    "zotlit-keyboard/ime-guard": "error",
     "zotlit-messages/no-computed-message": "error",
     "zotlit-messages/no-message-in-cli": "error",
     "zotlit-types/no-chained-type-assertions": "error",

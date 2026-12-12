@@ -1,7 +1,11 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noKeyEventProperty, noLayerCheck } from "./oxlint-plugin-keyboard.ts";
+import {
+  imeGuard,
+  noKeyEventProperty,
+  noLayerCheck,
+} from "./oxlint-plugin-keyboard.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -88,4 +92,30 @@ tester.run("no-key-event-property", noKeyEventProperty, {
     { code: "const key = event.which;", errors: keyEventProperty },
     { code: "const { isComposing } = event;", errors: keyEventProperty },
   ],
+});
+
+const unguarded = [{ messageId: "composing" }];
+
+tester.run("ime-guard", imeGuard, {
+  valid: [
+    '<input onKeyDown={(e) => { if (composing(e)) return; if (e.key === "Enter") save(); }} />',
+    '<input onKeyDown={unlessComposing((e) => { if (e.key === "Escape") close(); })} />',
+    '<input onKeyDown={(e) => { if (e.key === "ArrowDown") next(); }} />',
+    '<button onKeyDown={(e) => { if (e.key === "Enter") open(); }} />',
+    '<SearchInput onKeyDown={(e) => { if (e.key === "Escape") close(); }} />',
+    'const onKey = (e) => { if (composing(e) || e.key !== "Enter") return; save(); };\n<textarea onKeyDown={onKey} />;',
+    {
+      code: '<input onKeyDown={(e) => e.key === "Enter" && save()} />',
+      filename: "/repo/packages/ui/src/field.test.tsx",
+    },
+  ],
+  invalid: [
+    '<input onKeyDown={(e) => e.key === "Enter" && save()} />',
+    '<textarea onKeyDownCapture={(e) => { switch (e.key) { case "Escape": close(); } }} />',
+    '<div contentEditable onKeyDown={function (e) { if (e.key === "Enter") e.preventDefault(); }} />',
+    'const onKey = (e) => { if (e.key === "Escape") close(); };\n<input onKeyDown={onKey} />;',
+    'function onKey(e) { if (e.key === "Enter") save(); }\n<input onKeyDown={onKey} />;',
+  ].map((code) =>
+    typeof code === "string" ? { code, errors: unguarded } : code,
+  ),
 });

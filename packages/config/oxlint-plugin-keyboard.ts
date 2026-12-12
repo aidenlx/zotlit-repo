@@ -1,5 +1,7 @@
 import type { RuleTester } from "oxlint/plugins-dev";
 
+import { constOf, definitionOf } from "./oxlint-ast.ts";
+
 type Rule = Parameters<RuleTester["run"]>[1];
 
 interface AstNode {
@@ -200,10 +202,114 @@ export const noKeyEventProperty: Rule = {
   },
 };
 
+const COMMIT_KEYS: ReadonlySet<unknown> = new Set(["Enter", "Escape"]);
+
+const TEXT_TAGS: ReadonlySet<string> = new Set(["input", "textarea"]);
+
+const NOT_PLUGIN_CODE =
+  /\.(?:test|browser-test|bench)\.tsx?$|\/(?:__fixtures__|__mocks__)\//u;
+
+type JsxAttribute = AstNode & {
+  readonly value?: AstNode | null;
+  readonly parent?:
+    | (AstNode & { readonly attributes?: readonly AstNode[] })
+    | null;
+};
+
+/** Whether a JSX key attribute sits on an element that takes text: an input, a textarea or a contenteditable element. */
+function onTextElement(attr: JsxAttribute): boolean {
+  const opening = attr.parent;
+  if (opening?.type !== "JSXOpeningElement") return false;
+  const name = opening.name as AstNode | undefined;
+  if (name?.type === "JSXIdentifier" && TEXT_TAGS.has(String(name.name)))
+    return true;
+  return (opening.attributes ?? []).some(
+    (attribute) =>
+      attribute.type === "JSXAttribute" &&
+      (attribute.name as AstNode | undefined)?.name === "contentEditable",
+  );
+}
+
+function isFunction(node: AstNode | null | undefined): boolean {
+  return (
+    node?.type === "ArrowFunctionExpression" ||
+    node?.type === "FunctionExpression" ||
+    node?.type === "FunctionDeclaration"
+  );
+}
+
+function functionsAround(node: AstNode): AstNode[] {
+  const around: AstNode[] = [];
+  for (let at = node.parent; at != null; at = at.parent)
+    if (isFunction(at)) around.push(at);
+  return around;
+}
+
+export const imeGuard: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report a key handler of an input, a textarea or a contenteditable element that acts on Enter or Escape and never asks composing() whether an input method is composing.",
+    },
+    messages: {
+      composing:
+        "Return early while composing(event) holds, or wrap the handler in unlessComposing (@zotlit/ui, packages/ui/src/ime.ts), so Enter and Escape reach the input method that takes or drops a candidate (policies/ime-input.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    if (NOT_PLUGIN_CODE.test(context.filename.replaceAll("\\", "/"))) return {};
+    const handlers = new Set<AstNode>();
+    const acting = new Set<AstNode>();
+    const guarded = new Set<AstNode>();
+    const handlerOf = (expression: AstNode | undefined): AstNode | null => {
+      if (isFunction(expression)) return expression!;
+      if (expression?.type !== "Identifier") return null;
+      const definition = definitionOf(context, expression);
+      const declared = definition?.node;
+      if (isFunction(declared)) return declared!;
+      const init = constOf(definition)?.init;
+      return isFunction(init) ? init! : null;
+    };
+    return {
+      JSXAttribute(node) {
+        const attr = node as JsxAttribute;
+        const name = attr.name as AstNode | undefined;
+        if (
+          name?.type !== "JSXIdentifier" ||
+          !jsxKeyProps.has(String(name.name)) ||
+          attr.value?.type !== "JSXExpressionContainer" ||
+          !onTextElement(attr)
+        )
+          return;
+        const handler = handlerOf(attr.value.expression);
+        if (handler) handlers.add(handler);
+      },
+      Literal(node) {
+        const literal = node as AstNode;
+        if (COMMIT_KEYS.has(literal.value))
+          for (const around of functionsAround(literal)) acting.add(around);
+      },
+      CallExpression(node) {
+        const call = node as AstNode;
+        if (calleeName(call) === "composing")
+          for (const around of functionsAround(call)) guarded.add(around);
+      },
+      "Program:exit"() {
+        for (const handler of handlers)
+          if (acting.has(handler) && !guarded.has(handler))
+            context.report({ node: handler as never, messageId: "composing" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-keyboard" },
   rules: {
     "no-layer-check": noLayerCheck,
     "no-key-event-property": noKeyEventProperty,
+    "ime-guard": imeGuard,
   },
 };
