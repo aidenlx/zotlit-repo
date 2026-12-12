@@ -77,7 +77,9 @@ const tabLayer = Effect.gen(function* () {
       addSettingTab: (build) =>
         Effect.sync(() => {
           const tab = build(plugin);
-          tab.update = () => void rebuilds.count++;
+          tab.update = () => {
+            rebuilds.count++;
+          };
           return tab;
         }),
     }),

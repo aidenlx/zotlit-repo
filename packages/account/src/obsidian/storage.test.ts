@@ -18,8 +18,10 @@ function vaultStorage() {
   const items = new Map<string, unknown>();
   return {
     loadLocalStorage: (key: string) => items.get(key) ?? null,
-    saveLocalStorage: (key: string, value: unknown) =>
-      void (value === null ? items.delete(key) : items.set(key, value)),
+    saveLocalStorage: (key: string, value: unknown) => {
+      if (value === null) items.delete(key);
+      else items.set(key, value);
+    },
   };
 }
 

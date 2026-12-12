@@ -556,7 +556,9 @@ export function describeReplicaStore(
           const changed = yield* store.apply({
             steps: inserts(["new"]),
             visible: () => true,
-            onCommit: Effect.sync(() => void commits++),
+            onCommit: Effect.sync(() => {
+              commits++;
+            }),
           });
           faults.renewFails = false;
           expect(changed).toBe(true);
@@ -588,7 +590,9 @@ export function describeReplicaStore(
               store.apply({
                 steps: inserts(["new"]),
                 visible: () => true,
-                onCommit: Effect.sync(() => void commits++),
+                onCommit: Effect.sync(() => {
+                  commits++;
+                }),
               }),
             );
           expect(
@@ -954,7 +958,9 @@ export function describeReplicaStore(
           const quiet = yield* store.apply({
             steps: inserts(["unseen"]),
             visible: () => false,
-            onCommit: Effect.sync(() => void commits++),
+            onCommit: Effect.sync(() => {
+              commits++;
+            }),
           });
           expect(quiet).toBe(false);
           expect(commits).toBe(0);
@@ -963,7 +969,9 @@ export function describeReplicaStore(
           const seen = yield* store.apply({
             steps: inserts(["seen"]),
             visible: () => true,
-            onCommit: Effect.sync(() => void commits++),
+            onCommit: Effect.sync(() => {
+              commits++;
+            }),
           });
           expect(seen).toBe(true);
           expect(commits).toBe(1);
