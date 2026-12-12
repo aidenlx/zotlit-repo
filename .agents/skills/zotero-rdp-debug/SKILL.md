@@ -39,8 +39,6 @@ first: the guest runs the pinned Zotero, and API names follow that version.
 
 ## Gotchas
 
-- **A ZotLit pref read** passes `true` as the second argument of `Zotero.Prefs.get`
-  (`chrome/content/zotero/xpcom/prefs.js` in `refs/zotero-9.0.3` says why).
 - **An observer that never fires:** confirm in the Zotero source that `Zotero.Notifier.trigger`
   runs for that event and type.
 
