@@ -217,6 +217,8 @@ export interface MarkGestures {
 
 export interface MarkSelectionDeps {
   containerEl: HTMLElement;
+  /** The reader's scroller of pages, which the popup's anchor must lie in. */
+  pagesEl: () => HTMLElement | null;
   app: App;
   renderComment: CommentRenderer;
   libraryTagNames: (annotationKey: string) => Promise<readonly string[]>;
@@ -1361,7 +1363,8 @@ export class MarkSelection implements Disposable {
       if (!page) continue;
       const [target] = markTargets(page, drawn);
       const point = target && markAnchor(target.rects, pageBoxOf(page));
-      if (point && onScreen(this.#deps.containerEl, point)) return point;
+      const view = this.#deps.pagesEl() ?? this.#deps.containerEl;
+      if (point && onScreen(view, point)) return point;
     }
     return null;
   }

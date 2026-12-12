@@ -33,6 +33,7 @@ import { createRefused } from "@zotlit/plugin-services/obsidian/zotero-local-api
 import type { ZoteroRequest } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
+import { POPUP_ROOM } from "./creation.ts";
 import { current, update } from "./reader-surface-model.ts";
 import {
   arm,
@@ -40,6 +41,7 @@ import {
   selectTextDraft,
 } from "./reader-surface-state.ts";
 import type { OverlayPageView } from "./render.ts";
+import { SHOWN_TOLERANCE } from "./selection-capture.ts";
 import type { ToolColorStore } from "./tools.ts";
 
 import { useFakeTimers } from "#__fixtures__/annotation-repository.ts";
@@ -241,6 +243,7 @@ async function reader(
     unreadable?: boolean;
     noDocument?: boolean;
     currentPage?: () => number | null;
+    pagesEl?: () => HTMLElement | null;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -301,6 +304,7 @@ async function reader(
     capability: options.capability,
     structure: options.noDocument ? null : (structure as never),
     ...(options.currentPage && { currentPage: options.currentPage }),
+    ...(options.pagesEl && { pagesEl: options.pagesEl }),
   });
   useFakeTimers();
   const { app, creation, surface, revealed, zotero, notices } = reader;
@@ -489,35 +493,25 @@ it("places a press that never moved, as a long touch, by the ends of the selecti
   expect(pointer?.head).toMatchObject({ pageIndex: 0, glyph: "end" });
 });
 
-it("takes the click count of a triple click from its mousedown", async () => {
-  await using open = await reader();
-  open.holdSelection();
-  const at = { bubbles: true, clientX: 100, clientY: 100 };
-
-  open.textLayer.dispatchEvent(
-    new PointerEvent("pointerdown", { ...at, detail: 0 }),
-  );
-  open.textLayer.dispatchEvent(
-    new MouseEvent("mousedown", { ...at, detail: 3 }),
-  );
-  document.dispatchEvent(new PointerEvent("pointerup", at));
-  await open.creation.settled;
-
-  expect(open.selections[0]?.pointer?.mode).toBe("lines");
-});
-
 it.each([
-  { detail: 2, mode: "words" },
-  { detail: 3, mode: "lines" },
+  { clicks: 2, mode: "words" },
+  { clicks: 3, mode: "lines" },
 ])(
-  "hands the placement a press of detail $detail as $mode",
-  async ({ detail, mode }) => {
+  "takes the click count $clicks of a press from its mousedown, and places it by $mode",
+  async ({ clicks, mode }) => {
     await using open = await reader();
+    open.holdSelection();
+    const at = { bubbles: true, clientX: 100, clientY: 100 };
 
-    await open.selectText(boxes(), {
-      clicks: detail,
-      release: { clientX: 100, clientY: 100 },
-    });
+    // Chromium's pointerdown says 0; only the mousedown after it counts.
+    open.textLayer.dispatchEvent(
+      new PointerEvent("pointerdown", { ...at, detail: 0 }),
+    );
+    open.textLayer.dispatchEvent(
+      new MouseEvent("mousedown", { ...at, detail: clicks }),
+    );
+    document.dispatchEvent(new PointerEvent("pointerup", at));
+    await open.creation.settled;
 
     expect(open.selections[0]?.pointer?.mode).toBe(mode);
   },
@@ -581,7 +575,7 @@ it("says so on Ctrl+A over a page with no text", async () => {
   expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_no_text()]);
 });
 
-it("selects nothing on Ctrl+A while the page in view has no text layer yet", async () => {
+it("says the page is still loading on Ctrl+A while the page in view has no view yet", async () => {
   await using open = await reader({ currentPage: () => 4 });
   open.containerEl.getBoundingClientRect = () =>
     DOMRect.fromRect({
@@ -596,7 +590,20 @@ it("selects nothing on Ctrl+A while the page in view has no text layer yet", asy
   await open.creation.settled;
 
   expect(selection.toString()).toBe("");
-  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_no_text()]);
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_page_loading()]);
+});
+
+it("says the page is still loading on Ctrl+A before its text layer is drawn", async () => {
+  await using open = await reader();
+  open.textLayer.remove();
+  const selection = open.liveSelection(null);
+
+  open.key({ key: "a", ctrlKey: true });
+  await open.creation.settled;
+
+  expect(selection.toString()).toBe("");
+  expect(open.popup()).toBeNull();
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_page_loading()]);
 });
 
 it("anchors the popup under the lowest line in view of a selection taller than the view", async () => {
@@ -621,15 +628,80 @@ it("anchors the popup under the lowest line in view of a selection taller than t
   expect(open.notices).toEqual([]);
 });
 
+it("anchors the popup inside the scroller of pages, not in the strip of the view below it", async () => {
+  const lines = Array.from(
+    { length: 20 },
+    (_, index) => [60, 740 - index * 30, 300, 750 - index * 30] as const,
+  );
+  const half = PAGE_BOX.height / 2;
+  const scroller = document.body.createDiv();
+  scroller.getBoundingClientRect = () =>
+    DOMRect.fromRect({ x: 0, y: 0, width: PAGE_BOX.width, height: half });
+  await using open = await reader({
+    selected: {
+      pageIndex: 0,
+      rects: lines.map((rect) => [...rect] as const),
+      text: "Scientific visualization",
+    },
+    pagesEl: () => scroller,
+  });
+
+  await open.selectText(boxes(lines));
+
+  expect(open.popup()).not.toBeNull();
+  expect(open.creation.anchor()?.y).toBeLessThanOrEqual(half);
+});
+
+it("anchors the popup of a selection taller than the view where it has room below, so it does not turn up over the text", async () => {
+  const lines = Array.from(
+    { length: 20 },
+    (_, index) => [60, 740 - index * 30, 300, 750 - index * 30] as const,
+  );
+  const half = PAGE_BOX.height / 2;
+  vi.spyOn(window, "innerHeight", "get").mockReturnValue(half + 10);
+  await using open = await reader({
+    selected: {
+      pageIndex: 0,
+      rects: lines.map((rect) => [...rect] as const),
+      text: "Scientific visualization",
+    },
+  });
+  open.containerEl.getBoundingClientRect = () =>
+    DOMRect.fromRect({ x: 0, y: 0, width: PAGE_BOX.width, height: half });
+
+  await open.selectText(boxes(lines));
+
+  expect(open.popup()).not.toBeNull();
+  expect(open.creation.anchor()!.y + POPUP_ROOM).toBeLessThanOrEqual(half + 10);
+});
+
+it("says so when the selection has left the view by the time it is placed", async () => {
+  await using open = await reader();
+
+  open.startSelecting();
+  // The drag scrolled the view on past the page before the placement landed.
+  open.containerEl.getBoundingClientRect = () =>
+    DOMRect.fromRect({
+      x: 0,
+      y: PAGE_BOX.bottom + 10,
+      width: PAGE_BOX.width,
+      height: 600,
+    });
+  await open.creation.settled;
+
+  expect(open.popup()).toBeNull();
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_out_of_view()]);
+});
+
 it("leaves a selection of white space alone, as a double click on a space makes", async () => {
   await using open = await reader();
   const space = open.textLayer.createSpan({ text: " " });
   open.holdSelection(boxes(), space);
-  const at = { clientX: 100, clientY: 100 };
+  const at = { bubbles: true, clientX: 100, clientY: 100 };
 
-  open.creation.press(new PointerEvent("pointerdown", at));
-  open.creation.clicked(new MouseEvent("mousedown", { ...at, detail: 2 }));
-  open.creation.settle(new PointerEvent("pointerup", at));
+  space.dispatchEvent(new PointerEvent("pointerdown", { ...at, detail: 0 }));
+  space.dispatchEvent(new MouseEvent("mousedown", { ...at, detail: 2 }));
+  document.dispatchEvent(new PointerEvent("pointerup", at));
   await open.creation.settled;
 
   expect(open.selections).toEqual([]);
@@ -696,6 +768,56 @@ it("keeps the native selection where moving it would leave what the placement sa
 
   expect(window.getSelection()?.toString()).toBe("Scientific visualization");
   expect(open.popup()).not.toBeNull();
+});
+
+it("says a pointer placement cannot be placed when what it saves lies away from what the page shows", async () => {
+  await using open = await reader({
+    selected: { pageIndex: 0, rects: [WORD], text: "visualization" },
+    placement: { via: "pointer" },
+  });
+
+  await open.selectText();
+
+  expect(open.popup()).toBeNull();
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_unplaced()]);
+  expect(window.getSelection()?.toString()).toBe("Scientific visualization");
+});
+
+it.each([
+  { off: SHOWN_TOLERANCE - 1, opens: true },
+  { off: SHOWN_TOLERANCE + 1, opens: false },
+])(
+  "opens the popup for a pointer placement $off PDF units from what the page shows: $opens",
+  async ({ off, opens }) => {
+    await using open = await reader({
+      selected: {
+        pageIndex: 0,
+        rects: QUOTE.map(
+          ([x1, y1, x2, y2]) => [x1 + off, y1, x2 + off, y2] as const,
+        ),
+        text: "Scientific visualization",
+      },
+      placement: { via: "pointer" },
+    });
+
+    await open.selectText();
+
+    expect(open.popup() !== null).toBe(opens);
+    expect(noticeTexts(open.notices)).toEqual(
+      opens ? [] : [m.pdf_selection_unplaced()],
+    );
+  },
+);
+
+it("holds a placement by text to no distance, as it saves what the page shows", async () => {
+  await using open = await reader({
+    selected: { pageIndex: 0, rects: [WORD], text: "Scientific visualization" },
+  });
+
+  await open.selectText();
+
+  expect(open.popup()).not.toBeNull();
+  expect(open.notices).toEqual([]);
 });
 
 it("keeps the first two pages of a longer selection, and says so", async () => {
