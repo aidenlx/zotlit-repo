@@ -1,5 +1,7 @@
 export type WorkerLine = "production" | "beta" | "development";
 
+export const ZOTLIT_DAV_NAMESPACE = "https://zotlit.com/ns/webdav";
+
 export const storageOrigins: Record<WorkerLine, string> = {
   production: "https://storage.zotlit.com",
   beta: "https://storage-beta.zotlit.com",
@@ -19,6 +21,7 @@ export function lineOrigins(line: WorkerLine) {
     accountOrigin,
     apiOrigin,
     pricingUrl: `${accountOrigin}/billing`,
+    filesUrl: `${accountOrigin}/files`,
     apiAudience: `${apiOrigin}/`,
     issuer: `${accountOrigin}/api/auth`,
   };

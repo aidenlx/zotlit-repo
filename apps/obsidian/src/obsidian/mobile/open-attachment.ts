@@ -408,6 +408,11 @@ const readsNoRange = SourceReadFailed.make({
   message: "A whole source reads no range.",
 });
 
+const replacedInStore = SourceReadFailed.make({
+  reason: "changed",
+  message: "The store holds a newer file of this attachment now.",
+});
+
 const sourceRefusal = (reason: string, message: string) =>
   Object.assign(new Error(message), { reason });
 
@@ -777,6 +782,18 @@ export const layerMobileTargetOpener = Layer.effectContext(
         ),
       );
 
+    const wholeNetwork = (attachmentKey: string, shown: FileIdentity) =>
+      store.find(attachmentKey).pipe(
+        Effect.orElseSucceed(() => Option.none()),
+        Effect.flatMap((found) =>
+          Effect.fail(
+            Option.exists(found, ({ file }) => !sameFile(file, shown))
+              ? replacedInStore
+              : readsNoRange,
+          ),
+        ),
+      );
+
     const throughStore = (
       file: FileIdentity,
       presence: PresenceMap,
@@ -950,7 +967,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const source = yield* throughStore(
         located,
         written.success,
-        Effect.fail(readsNoRange),
+        wholeNetwork(owner.attachmentKey, located),
       );
       return chosen(owner.name, source);
     });
@@ -968,13 +985,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
           resolution,
         );
       const { source: from } = resolution;
-      const later = counted(
-        track,
-        from.id,
-        from.shape === "ranged"
-          ? from.network(attachment.key)
-          : Effect.fail(readsNoRange),
-      );
+      const later = (file: FileIdentity) =>
+        counted(
+          track,
+          from.id,
+          from.shape === "ranged"
+            ? from.network(attachment.key)
+            : wholeNetwork(attachment.key, file),
+        );
       const [{ usable, stored }, named] = yield* Effect.all(
         [
           storedOf(attachment.key, onStoreFailed),
@@ -999,7 +1017,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       if (Option.isSome(stored) && holdsAll(stored.value) && !older) {
         const { file, owner, presence } = stored.value;
         yield* track.chose(from.id, true);
-        const source = yield* throughStore(file, presence, later);
+        const source = yield* throughStore(file, presence, later(file));
         return chosen(owner.name, source);
       }
       yield* track.chose(from.id, false);
@@ -1018,7 +1036,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         { file, owner, presence }: StoredFile,
         refusal: OpenRefusal | null,
       ) =>
-        Effect.map(throughStore(file, presence, later), (source) =>
+        Effect.map(throughStore(file, presence, later(file)), (source) =>
           chosen(owner.name, source, { refusal, olderThanLibrary: older }),
         );
       const whole = Option.filter(stored, (file) => holdsAll(file));
