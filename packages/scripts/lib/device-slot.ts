@@ -1,3 +1,4 @@
+import type { Emulator } from "#android-emulator";
 import type {
   Admission,
   DesktopSlot,
@@ -7,15 +8,22 @@ import type {
 } from "#desktop-slot";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import { desktopStateDir } from "@zotlit/config/memory-gate";
 import { regex } from "@zotlit/config/regex";
 
+import {
+  obsidianApk,
+  pinnedObsidianApk,
+  SERIAL,
+  startEmulator,
+} from "#android-emulator";
 import {
   acquireDesktopSlot,
   describeHolder,
@@ -23,6 +31,7 @@ import {
   DesktopSlotBlockedError,
   evictDesktopSlot,
   readDesktopSlotStatus,
+  reportDesktopProgress,
   SLOT_HOST,
 } from "#desktop-slot";
 
@@ -30,6 +39,11 @@ export const DEVICE_SLOT_ENV = "ZOTLIT_DEVICE_SLOT";
 export const DEVICE_DIR_ENV = "ZOTLIT_DEVICE_DIR";
 export const EXIT_DEVICE_UNREACHABLE = 69;
 export const MEASURE_SILENCE_MS = 15 * 60_000;
+/** The device name of the Emulator Slot: the slot of the one emulator of the Mobile journeys. */
+export const EMULATOR_DEVICE = "emulator";
+/** The longest hand hold of the Emulator Slot, so a forgotten hold gives back about 3.4 GiB of RAM. */
+export const EMULATOR_HOLD_MS = 30 * 60_000;
+const EMULATOR_NAME = "Android emulator";
 
 const APPLE = "1452";
 const GOOGLE = "6353";
@@ -90,6 +104,31 @@ export function deviceAdmission(
     slotName: `Device Slot of ${name}`,
     queueName: "Device Queue",
   };
+}
+
+/** The admission of the Emulator Slot. It passes the Memory Gate of the machine, so the gate and the Memory Guard count the emulator. */
+export function emulatorAdmission(dir = deviceStateDir()): Admission {
+  return {
+    ...deviceAdmission({ serial: SERIAL, name: EMULATOR_NAME }, dir),
+    memoryGate: true,
+    gateDir: desktopStateDir,
+    slotName: "Emulator Slot",
+  };
+}
+
+export function isEmulatorQuery(query: string): boolean {
+  return query === EMULATOR_DEVICE || query === SERIAL;
+}
+
+export type EmulatorState = "idle" | "booting" | "running" | "unheld";
+
+/** The state of the reserved emulator from its adb link and whether a live holder has its slot. */
+export function emulatorState(
+  link: string | undefined,
+  held: boolean,
+): EmulatorState {
+  if (held) return link === "device" ? "running" : "booting";
+  return link === undefined ? "idle" : "unheld";
 }
 
 const USB_NAME = regex('"USB Product Name" = "(?<name>[^"]*)"');
@@ -350,6 +389,46 @@ async function holderPlace(): Promise<string> {
   return session ? `${worktree} (session ${session.slice(0, 8)})` : worktree;
 }
 
+/** Takes the Emulator Slot. The emulator is not in adb before its boot, so this reads no device list. */
+export async function acquireEmulatorSlot(
+  options: DesktopSlotOptions,
+  { dir = deviceStateDir() }: { dir?: string } = {},
+): Promise<DesktopSlot> {
+  return await acquireDesktopSlot({
+    worktree: await holderPlace(),
+    ...options,
+    admission: emulatorAdmission(dir),
+  });
+}
+
+/** Starts the emulator of the Mobile journeys with the pinned Obsidian, for a holder of the Emulator Slot. */
+export async function startHeldEmulator(
+  signal: AbortSignal,
+  dir = deviceStateDir(),
+): Promise<Emulator> {
+  const logFile = join(emulatorAdmission(dir).dir(), "emulator.log");
+  rmSync(logFile, { force: true });
+  console.error(
+    `Emulator Slot: starting ${EMULATOR_NAME} ${SERIAL}; its log is ${logFile}.`,
+  );
+  return await startEmulator({
+    apk: await obsidianApk(await pinnedObsidianApk()),
+    logFile,
+    signal,
+  });
+}
+
+/** Renews the Lease of the Emulator Slot that this process holds, as reportDesktopProgress does for the Desktop Slot. */
+export function reportEmulatorProgress(
+  what: string,
+  dir = deviceStateDir(),
+): void {
+  reportDesktopProgress(what, {
+    dir: emulatorAdmission(dir).dir(),
+    tokenEnv: DEVICE_SLOT_ENV,
+  });
+}
+
 export async function acquireDeviceSlot(
   query: string,
   options: DesktopSlotOptions,
@@ -358,6 +437,14 @@ export async function acquireDeviceSlot(
     dir = deviceStateDir(),
   }: { host?: DeviceHost; dir?: string } = {},
 ): Promise<DesktopSlot> {
+  if (isEmulatorQuery(query)) {
+    const slot = await acquireEmulatorSlot(options, { dir });
+    process.env.ANDROID_SERIAL = SERIAL;
+    console.error(
+      `Emulator Slot: ${label({ name: EMULATOR_NAME, serial: SERIAL })} is yours. A call outside this command needs the prefix ${DEVICE_SLOT_ENV}=${slot.owner.token}.`,
+    );
+    return slot;
+  }
   const device = pickDevice(await readDevices(host), query);
   if (!canReattach(device))
     findDevice(await readDropTimes([device], host), query);
@@ -390,6 +477,8 @@ export interface DeviceStatus {
   device?: Device;
   problem?: string;
   screen?: string;
+  /** Set for the emulator of the Emulator Slot only. */
+  emulator?: EmulatorState;
   slot: DesktopSlotStatus;
 }
 
@@ -401,8 +490,27 @@ export async function readDeviceStatus({
   host = DEVICE_HOST,
   dir = deviceStateDir(),
 }: { host?: DeviceHost; dir?: string } = {}): Promise<DeviceStatus[]> {
-  const devices = await readDropTimes(await readDevices(host), host);
-  const known = new Set(devices.map(({ serial }) => serial));
+  const listed = await readDropTimes(await readDevices(host), host);
+  const devices = listed.filter(({ serial }) => serial !== SERIAL);
+  const known = new Set([SERIAL, ...devices.map(({ serial }) => serial)]);
+  const emulator = (async (): Promise<DeviceStatus> => {
+    const slot = await readDesktopSlotStatus({
+      admission: emulatorAdmission(dir),
+    });
+    const state = emulatorState(
+      listed.find(({ serial }) => serial === SERIAL)?.link,
+      slot.holders.some(({ alive }) => alive),
+    );
+    return {
+      serial: SERIAL,
+      name: EMULATOR_NAME,
+      emulator: state,
+      ...(state === "running"
+        ? { screen: await androidScreen(SERIAL, host) }
+        : {}),
+      slot,
+    };
+  })();
   const connected = devices.map(async (device) => {
     const problem = linkProblem(device);
     return {
@@ -431,6 +539,7 @@ export async function readDeviceStatus({
     }));
   return [
     ...(await Promise.all(connected)),
+    await emulator,
     ...(await Promise.all(gone)).filter(
       ({ slot }) => slot.holders.length > 0 || slot.waiters.length > 0,
     ),
@@ -453,7 +562,17 @@ async function androidScreen(
     : "Obsidian is not in front";
 }
 
-function describeLink({ problem, screen }: DeviceStatus): string {
+const EMULATOR_STATES: Record<EmulatorState, string> = {
+  idle: `idle: it runs only while a holder has the Emulator Slot; pnpm device-slot run --device ${EMULATOR_DEVICE} -- <command> starts it`,
+  booting: "booting for the holder of the Emulator Slot",
+  running: "running for the holder of the Emulator Slot",
+  unheld:
+    "running, but no holder of the Emulator Slot started it; the next holder waits until it stops",
+};
+
+function describeLink({ problem, screen, emulator }: DeviceStatus): string {
+  if (emulator)
+    return `${EMULATOR_STATES[emulator]}${screen ? `; ${screen}` : ""}`;
   if (problem) return `NOT REACHABLE: ${problem}`;
   return screen ? `reachable; ${screen}` : "reachable";
 }

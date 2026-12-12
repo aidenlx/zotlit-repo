@@ -1,9 +1,9 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync, rmSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { constants, homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -12,6 +12,7 @@ import {
   recordEmulator,
   removeEmulator,
 } from "@zotlit/config/memory-host";
+import { regex } from "@zotlit/config/regex";
 
 const execFileAsync = promisify(execFile);
 
@@ -60,6 +61,53 @@ const avdDir = join(
   `${AVD}.avd`,
 );
 const snapshotsDir = join(avdDir, "snapshots");
+const root = resolve(import.meta.dirname, "../../..");
+const apkCache = join(root, ".scratch/android-e2e");
+/** The Obsidian version of the journeys. The Mobile journey imports it; the device slot reads it as text, as packages/scripts cannot import @zotlit/e2e. */
+const OBSIDIAN_PIN = join(root, "packages/e2e/src/obsidian-version.ts");
+
+export interface ObsidianApk {
+  version: string;
+  sha256: string;
+}
+
+const PIN_VERSION = regex('OBSIDIAN_VERSION = "(?<version>[^"]+)"');
+const PIN_SHA256 = regex('OBSIDIAN_APK_SHA256 =\\s*"(?<sha256>[0-9a-f]{64})"');
+
+/** The pinned APK in the text of packages/e2e/src/obsidian-version.ts. */
+function parseObsidianPin(text: string): ObsidianApk {
+  const version = PIN_VERSION.exec(text)?.groups.version;
+  const sha256 = PIN_SHA256.exec(text)?.groups.sha256;
+  if (!version || !sha256)
+    throw new Error(
+      `${OBSIDIAN_PIN} has no OBSIDIAN_VERSION or OBSIDIAN_APK_SHA256`,
+    );
+  return { version, sha256 };
+}
+
+export async function pinnedObsidianApk(): Promise<ObsidianApk> {
+  return parseObsidianPin(await readFile(OBSIDIAN_PIN, "utf8"));
+}
+
+/** The path of the official APK of `pin`, downloaded once to .scratch and checked against its sha256. */
+export async function obsidianApk({ version, sha256 }: ObsidianApk) {
+  const path = join(apkCache, `Obsidian-${version}.apk`);
+  if (!existsSync(path)) {
+    const answer = await fetch(
+      `https://github.com/obsidianmd/obsidian-releases/releases/download/v${version}/Obsidian-${version}.apk`,
+    );
+    if (!answer.ok)
+      throw new Error(`The APK download failed: ${answer.status}`);
+    await mkdir(apkCache, { recursive: true });
+    await writeFile(path, new Uint8Array(await answer.arrayBuffer()));
+  }
+  const digest = createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
+  if (digest !== sha256)
+    throw new Error(`${path} has sha256 ${digest}, not ${sha256}`);
+  return { path, sha256 };
+}
 
 export async function adb(
   args: readonly string[],
@@ -145,8 +193,9 @@ export function avdProcesses(ps: string): number[] {
 }
 
 /** An emulator of an earlier run can still be stopping. It is not the process of this run, so this run waits and does not end it. */
-async function waitUntilNoEmulator() {
+async function waitUntilNoEmulator(signal: AbortSignal | undefined) {
   for (let second = 0; ; second++) {
+    signal?.throwIfAborted();
     const held = (await adb(["devices"]).catch(() => "")).includes(SERIAL);
     const { stdout } = await execFileAsync("ps", ["-axo", "pid,command"], {
       maxBuffer: 1 << 24,
@@ -229,12 +278,14 @@ interface Run {
   logFile: string;
   /** The process that spawns the emulator. The Memory Guard spares an emulator whose holder is alive. */
   holder: number;
+  /** Ends the emulator, also during its boot. Without it, a SIGTERM, SIGINT or SIGHUP to this process does. */
+  signal?: AbortSignal;
 }
 
 /** The emulator is a child of this process, not detached, so that it stays a descendant of the admitted run. */
 async function boot(flags: readonly string[], run: Run): Promise<Booted> {
-  const { logFile } = run;
-  await waitUntilNoEmulator();
+  const { logFile, signal } = run;
+  await waitUntilNoEmulator(signal);
   await using stack = new AsyncDisposableStack();
   const log = stack.adopt(
     createWriteStream(logFile, { flags: "a" }),
@@ -270,17 +321,24 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
   );
   const within = (ms: number) =>
     Promise.race([exited.then(() => true), delay(ms, false, { ref: false })]);
-  const onSignal = (signal: NodeJS.Signals) => {
+  const onSignal = (received: NodeJS.Signals) => {
     child.kill("SIGTERM");
     removeEmulator(desktopStateDir(), pid);
     release();
-    process.kill(process.pid, signal);
-    setTimeout(() => process.exit(128 + constants.signals[signal]), 2000);
+    process.kill(process.pid, received);
+    setTimeout(() => process.exit(128 + constants.signals[received]), 2000);
+  };
+  const onAbort = () => {
+    child.kill("SIGTERM");
   };
   const release = () => {
-    for (const signal of SIGNALS) process.off(signal, onSignal);
+    for (const each of SIGNALS) process.off(each, onSignal);
+    signal?.removeEventListener("abort", onAbort);
   };
-  for (const signal of SIGNALS) process.on(signal, onSignal);
+  if (signal) {
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  } else for (const each of SIGNALS) process.on(each, onSignal);
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) {
       // A SIGKILL makes the emulator delete the loaded snapshot at its next boot.
@@ -298,6 +356,7 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
   stack.defer(stop);
   const until = performance.now() + 240_000;
   for (;;) {
+    signal?.throwIfAborted();
     if (child.exitCode !== null || child.signalCode !== null)
       throw output.includes("Running multiple emulators with the same AVD")
         ? new Error(HELD)
@@ -332,9 +391,11 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
 async function untilDevice(
   args: readonly string[],
   ready: (output: string) => boolean,
+  signal: AbortSignal | undefined,
 ) {
   const until = performance.now() + 120_000;
   for (;;) {
+    signal?.throwIfAborted();
     const output = await adb(args).catch((error: unknown) => String(error));
     if (ready(output)) return;
     if (performance.now() > until)
@@ -350,8 +411,10 @@ async function makeReadySnapshot(name: string, apk: string, run: Run) {
   const emulator = stack.use(
     await boot(["-no-snapshot-load", "-no-snapshot-save", "-wipe-data"], run),
   );
-  await untilDevice(["shell", "am", "get-started-user-state", "0"], (state) =>
-    state.includes("RUNNING_UNLOCKED"),
+  await untilDevice(
+    ["shell", "am", "get-started-user-state", "0"],
+    (state) => state.includes("RUNNING_UNLOCKED"),
+    run.signal,
   );
   await adb(["install", "-r", apk], 120_000);
   await adb([
@@ -369,8 +432,10 @@ async function makeReadySnapshot(name: string, apk: string, run: Run) {
     ["shell", "am", "start", "-W", "-n", `${OBSIDIAN_PACKAGE}/.MainActivity`],
     120_000,
   );
-  await untilDevice(["shell", "cat", "/proc/net/unix"], (sockets) =>
-    sockets.includes("webview_devtools_remote_"),
+  await untilDevice(
+    ["shell", "cat", "/proc/net/unix"],
+    (sockets) => sockets.includes("webview_devtools_remote_"),
+    run.signal,
   );
   await adb(["shell", "am", "force-stop", OBSIDIAN_PACKAGE]);
   await adb(["shell", "am", "wait-for-broadcast-idle"], 120_000);
@@ -388,11 +453,13 @@ async function makeReadySnapshot(name: string, apk: string, run: Run) {
 export async function startEmulator({
   apk,
   logFile,
+  signal,
 }: {
   apk: { path: string; sha256: string };
   logFile: string;
+  signal?: AbortSignal;
 }): Promise<Emulator> {
-  const run = { logFile, holder: process.pid };
+  const run = { logFile, holder: process.pid, signal };
   await ensureAvd();
   const name = await currentReadyName(apk.sha256);
   const started = performance.now();
@@ -402,7 +469,8 @@ export async function startEmulator({
   if (existsSync(join(snapshotsDir, name))) {
     loaded = await boot(["-snapshot", name, "-no-snapshot-save"], run).catch(
       (error: unknown) => {
-        if (!(error instanceof EmulatorExitError)) throw error;
+        if (!(error instanceof EmulatorExitError) || signal?.aborted)
+          throw error;
         rmSync(join(snapshotsDir, name), { recursive: true, force: true });
         reason = `the emulator stopped while it loaded the snapshot (${error.exit})`;
         return undefined;
@@ -425,6 +493,7 @@ export async function startEmulator({
     reason = problems.join(", ");
     await loaded.stop();
   }
+  signal?.throwIfAborted();
   const made = await makeReadySnapshot(name, apk.path, run);
   console.log(
     `Android emulator: made ${name} in ${seconds()} s, because ${reason}`,

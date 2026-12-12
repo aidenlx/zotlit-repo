@@ -103,6 +103,12 @@ const ON_NOTICE: SlotOwner = {
   },
 };
 
+const CAPPED: SlotOwner = {
+  ...MANUAL,
+  capEndsAt: at(30 * MINUTE),
+  leaseEndsAt: at(30 * MINUTE),
+};
+
 const WAITER: QueueTicket = {
   seq: 1,
   token: "waiter",
@@ -203,6 +209,12 @@ describe("the Lease of an automated holder", () => {
       now: 5 * MINUTE,
       reason: `the notice for pid 13 (pnpm measure:startup) in /b ended at ${at(5 * MINUTE)}`,
     },
+    {
+      name: "the cap of a manual hold",
+      owner: CAPPED,
+      now: 30 * MINUTE,
+      reason: `the manual hold reached its cap of 30 min at ${at(30 * MINUTE)}, counted from admission at ${at(0)}`,
+    },
   ])("says why it ended: $name", ({ owner, now, reason }) => {
     expect(describeLeaseEnd(owner, epoch(now))).toBe(reason);
   });
@@ -234,6 +246,18 @@ describe("the Lease of a manual hold", () => {
       owner: ON_NOTICE,
       now: 5 * MINUTE,
       verdict: "yields",
+    },
+    {
+      name: "ends at its cap while no run waits",
+      owner: CAPPED,
+      now: 30 * MINUTE,
+      verdict: "ends",
+    },
+    {
+      name: "ends at its cap during a notice",
+      owner: { ...ON_NOTICE, capEndsAt: at(4 * MINUTE) },
+      now: 4 * MINUTE,
+      verdict: "ends",
     },
   ])("$name", ({ owner, now, verdict }) => {
     expect(leaseVerdict(owner, epoch(now))).toBe(verdict);
@@ -1068,6 +1092,56 @@ describe("a manual hold", () => {
     });
     using slot = await inside.acquire(options);
     expect(slot.reused).toBe(true);
+  });
+
+  it("ends at its cap with exit 76 while no run waits", async () => {
+    await using machine = await slotMachine();
+    const manual = machine.process();
+    await manual.acquire({ manual: true, capMs: 30 * MINUTE });
+    const [holder] = await holders(machine);
+    expect(holder).toMatchObject({
+      capEndsAt: at(30 * MINUTE),
+      leaseEndsAt: at(30 * MINUTE),
+    });
+
+    await machine.advance(30 * MINUTE - 1);
+    expect(machine.exits.size).toBe(0);
+    await machine.advance(2 * SECOND);
+    expect(machine.exits.get(manual.pid)).toBe(EXIT_LEASE_ENDED);
+  });
+
+  it("gets a notice that ends no later than its cap", async () => {
+    await using machine = await slotMachine();
+    const manual = machine.process();
+    await manual.acquire({ manual: true, capMs: 30 * MINUTE });
+    await machine.advance(28 * MINUTE);
+    const turn = machine.process().acquire({ silenceMs: MINUTE });
+    await machine.settled();
+    expect((await holders(machine))[0]?.leaseEndsAt).toBe(at(30 * MINUTE));
+
+    await machine.advance(2 * MINUTE + 2 * SECOND);
+    expect(machine.exits.get(manual.pid)).toBe(EXIT_LEASE_ENDED);
+    using _slot = await turn;
+  });
+
+  it("passes the Memory Gate in the gate dir of its admission", async () => {
+    await using machine = await slotMachine();
+    const dirs: string[] = [];
+    const holder = machine.process({
+      memoryGate: ({ dir }) => {
+        dirs.push(dir);
+        return Promise.resolve(true);
+      },
+    });
+    using _slot = await holder.acquire({
+      manual: true,
+      admission: {
+        ...DESKTOP_ADMISSION,
+        display: false,
+        gateDir: () => "/the/machine/gate",
+      },
+    });
+    expect(dirs).toEqual(["/the/machine/gate"]);
   });
 
   it("goes on when no run waits at the end of its notice", async () => {

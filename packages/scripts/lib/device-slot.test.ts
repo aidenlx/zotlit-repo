@@ -6,7 +6,9 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { DESKTOP_DIR_ENV } from "@zotlit/config/memory-gate";
 
 import {
   acquireDesktopSlot,
@@ -22,6 +24,8 @@ import {
   DEVICE_SLOT_ENV,
   deviceAdmission,
   DeviceUnreachableError,
+  emulatorAdmission,
+  emulatorState,
   findDevice,
   readDevices,
   readDeviceStatus,
@@ -315,6 +319,84 @@ describe("the status", () => {
     expect(describeDevices(status, SLOT_HOST.now())).toContain(
       "(UNPLUGGED): NOT REACHABLE: it is not connected to this Mac.\n  In use: ",
     );
+  });
+});
+
+describe("the Emulator Slot", () => {
+  const SLOT_EMULATOR = "emulator-5570";
+
+  it("is the reserved serial, with no adb list, and passes the Memory Gate of the machine", async () => {
+    const serial = process.env.ANDROID_SERIAL;
+    onTestFinished(() => {
+      if (serial === undefined) delete process.env.ANDROID_SERIAL;
+      else process.env.ANDROID_SERIAL = serial;
+    });
+    const machine = await tempDir();
+    vi.stubEnv(DESKTOP_DIR_ENV, machine);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const dirs: string[] = [];
+    const mac = fakeMac({ adb: { "emulator-5580": "device" } });
+    const dir = await tempDir();
+    using slot = await acquireDeviceSlot(
+      "emulator",
+      {
+        manual: true,
+        command: "the emulator check",
+        signals: false,
+        host: {
+          ...SLOT_HOST,
+          env: {},
+          memoryGate: ({ dir: gate }) => {
+            dirs.push(gate);
+            return Promise.resolve(true);
+          },
+        },
+      },
+      { host: mac, dir },
+    );
+    expect(mac.calls).toEqual([]);
+    expect(slot.dir).toBe(join(dir, SLOT_EMULATOR));
+    expect(process.env.ANDROID_SERIAL).toBe(SLOT_EMULATOR);
+    expect(dirs).toEqual([machine]);
+  });
+
+  it.each([
+    { link: undefined, held: false, state: "idle" },
+    { link: undefined, held: true, state: "booting" },
+    { link: "offline", held: true, state: "booting" },
+    { link: "device", held: true, state: "running" },
+    { link: "device", held: false, state: "unheld" },
+  ] as const)(
+    "is $state with adb link $link and held $held",
+    ({ link, held, state }) => {
+      expect(emulatorState(link, held)).toBe(state);
+    },
+  );
+
+  it("shows a held emulator before its boot as booting, not as out of reach", async () => {
+    const dir = await tempDir();
+    const idle = await readDeviceStatus({ dir, host: fakeMac() });
+    expect(describeDevices(idle, SLOT_HOST.now())).toContain(
+      `Android emulator (${SLOT_EMULATOR}): idle: it runs only while a holder has the Emulator Slot`,
+    );
+    using _hold = await acquireDesktopSlot({
+      admission: { ...emulatorAdmission(dir), memoryGate: false },
+      command: "pnpm e2e:mobile",
+      worktree: "/mobile",
+      silenceMs: 60_000,
+      signals: false,
+      host: { ...SLOT_HOST, env: {} },
+    });
+    const booting = describeDevices(
+      await readDeviceStatus({ dir, host: fakeMac() }),
+      SLOT_HOST.now(),
+    );
+    expect(booting).toContain(
+      `Android emulator (${SLOT_EMULATOR}): booting for the holder of the Emulator Slot.\n  In use: pid ${process.pid} (pnpm e2e:mobile)`,
+    );
+    expect(booting).not.toContain(`(${SLOT_EMULATOR}): NOT REACHABLE`);
   });
 });
 

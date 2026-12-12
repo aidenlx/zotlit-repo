@@ -1,16 +1,27 @@
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { constants } from "node:os";
 import { join, resolve } from "node:path";
 
 import { regex } from "@zotlit/config/regex";
 import {
+  obsidianApk,
   OBSIDIAN_PACKAGE,
   SERIAL,
   startEmulator,
 } from "@zotlit/scripts/android-emulator";
+import {
+  EXIT_LEASE_ENDED,
+  describeLeaseEnd,
+  SILENCE_LIMIT_MS,
+} from "@zotlit/scripts/desktop-slot";
+import {
+  acquireEmulatorSlot,
+  DEVICE_SLOT_ENV,
+  reportEmulatorProgress,
+} from "@zotlit/scripts/device-slot";
+import { holdInSlot } from "@zotlit/scripts/slot-run";
 
 import {
   adb,
@@ -33,26 +44,7 @@ const servedDirs: Record<string, string> = {
   ...pluginDirs,
   [PACK_ID]: join(root, "apps/resources/dist-dev"),
 };
-const apkCache = join(root, ".scratch/android-e2e");
-
-async function obsidianApk(): Promise<string> {
-  const path = join(apkCache, `Obsidian-${OBSIDIAN_VERSION}.apk`);
-  if (!existsSync(path)) {
-    const answer = await fetch(
-      `https://github.com/obsidianmd/obsidian-releases/releases/download/v${OBSIDIAN_VERSION}/Obsidian-${OBSIDIAN_VERSION}.apk`,
-    );
-    if (!answer.ok)
-      throw new Error(`The APK download failed: ${answer.status}`);
-    await mkdir(apkCache, { recursive: true });
-    await writeFile(path, new Uint8Array(await answer.arrayBuffer()));
-  }
-  const digest = createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex");
-  if (digest !== OBSIDIAN_APK_SHA256)
-    throw new Error(`${path} has sha256 ${digest}, not ${OBSIDIAN_APK_SHA256}`);
-  return path;
-}
+const SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
 
 async function recordVersions(evidence: string) {
   const floor = (
@@ -139,21 +131,72 @@ export async function afterFailedSetup(
   }
 }
 
+/**
+ * Takes the Emulator Slot, so this run and a hand hold of the emulator wait
+ * in one queue. The slot is released only after the emulator has stopped: at
+ * the end, at the end of the Lease, and on SIGTERM, SIGINT and SIGHUP.
+ */
+export async function holdEmulator(evidence: string) {
+  let end = (code: number): void => {
+    process.exit(code);
+  };
+  const slot = await acquireEmulatorSlot({
+    command: "pnpm e2e:mobile",
+    silenceMs: SILENCE_LIMIT_MS.e2e,
+    signals: false,
+    onLeaseEnd: (owner) => {
+      console.error(
+        `Emulator Slot: ${describeLeaseEnd(owner, Temporal.Now.instant().epochMilliseconds)}. Ending this run with exit ${EXIT_LEASE_ENDED}.`,
+      );
+      end(EXIT_LEASE_ENDED);
+    },
+  });
+  if (slot.reused) {
+    slot.release();
+    throw new Error(
+      `This run inherited ${DEVICE_SLOT_ENV}=${slot.owner.token}, a hold of the Emulator Slot by pid ${slot.owner.pid} (${slot.owner.command}), and its emulator is that holder's. Run pnpm e2e:mobile outside that hold: it waits in the queue of the slot and starts its own emulator.`,
+    );
+  }
+  const hold = holdInSlot(slot, async (signal) =>
+    startEmulator({
+      apk: await obsidianApk({
+        version: OBSIDIAN_VERSION,
+        sha256: OBSIDIAN_APK_SHA256,
+      }),
+      logFile: join(evidence, "emulator.log"),
+      signal,
+    }),
+  );
+  end = (code) => {
+    void hold.end().finally(() => process.exit(code));
+  };
+  const onSignal = (signal: NodeJS.Signals) => {
+    end(128 + constants.signals[signal]);
+  };
+  for (const signal of SIGNALS) process.on(signal, onSignal);
+  return {
+    started: hold.started,
+    end: async () => {
+      await hold.end();
+      for (const signal of SIGNALS) process.off(signal, onSignal);
+    },
+  };
+}
+
 export default async function setup() {
   const evidence = e2eResultsDir();
   await mkdir(evidence, { recursive: true });
   const server = await servePlugin();
-  const emulator = await obsidianApk()
-    .then((path) =>
-      startEmulator({
-        apk: { path, sha256: OBSIDIAN_APK_SHA256 },
-        logFile: join(evidence, "emulator.log"),
-      }),
-    )
-    .catch((error: unknown) => {
-      server.close();
-      throw error;
-    });
+  const hold = await holdEmulator(evidence).catch((error: unknown) => {
+    server.close();
+    throw error;
+  });
+  await hold.started.catch(async (error: unknown) => {
+    server.close();
+    await hold.end();
+    throw error;
+  });
+  reportEmulatorProgress("the emulator booted");
   const teardown = async () => {
     const forwards = await adb(["forward", "--list"]).catch(() => "");
     for (const line of forwards.split("\n")) {
@@ -163,7 +206,7 @@ export default async function setup() {
     }
     await adb(["reverse", "--remove-all"]).catch(() => undefined);
     server.close();
-    await emulator.stop();
+    await hold.end();
   };
   try {
     await recordVersions(evidence);
