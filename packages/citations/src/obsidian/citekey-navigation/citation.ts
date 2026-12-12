@@ -8,6 +8,7 @@ import {
   menuSections,
   raiseMenu,
 } from "@zotlit/obsidian-kit/menu-events.ts";
+import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
@@ -105,10 +106,10 @@ export function attachCitationNavigation(
 ): void {
   attachCitationHover(element, navigation);
   element.addEventListener("click", (event) => {
-    if (event.button === 0) navigate(event, navigation);
+    if (event.button === 0) navigate(event, element, navigation);
   });
   element.addEventListener("mousedown", (event) => {
-    if (event.button === 1) navigate(event, navigation);
+    if (event.button === 1) navigate(event, element, navigation);
   });
 }
 
@@ -119,7 +120,7 @@ export function attachClosedCitationGestures(
   attachCitationHover(element, navigation);
   element.addEventListener("click", (event) => {
     if (clickIntentOf(event, navigation.where) === "navigate") {
-      navigate(event, navigation);
+      navigate(event, element, navigation);
     }
   });
 }
@@ -157,7 +158,11 @@ function clickIntentOf(
   return citationClickIntent(mouseGesture(event, "click", where));
 }
 
-function navigate(event: MouseEvent, navigation: CitationNavigation): void {
+function navigate(
+  event: MouseEvent,
+  element: HTMLElement,
+  navigation: CitationNavigation,
+): void {
   const { works, where } = navigation;
   const surface = where.surface;
   const intent = navigationIntent(
@@ -223,7 +228,7 @@ function navigate(event: MouseEvent, navigation: CitationNavigation): void {
     event: citedWorksMenu,
     info: { works },
   });
-  menu.showAtMouseEvent(event);
+  showMenuAtButton(menu, element);
 }
 
 export function hoverWikilinkCitation(

@@ -38,6 +38,22 @@ export function showMenuAtButton(
   );
 }
 
+/** Shows a menu from the gesture that opened it: at the pointer for a right-click, and under the trigger for a click or a key, whose clientX and clientY are 0. */
+export function showMenuFromGesture(
+  menu: Menu,
+  trigger: HTMLElement,
+  event: MouseEvent | null,
+): void {
+  if (
+    event?.type === "contextmenu" &&
+    (event.clientX !== 0 || event.clientY !== 0)
+  ) {
+    menu.setParentElement(trigger).showAtMouseEvent(event);
+    return;
+  }
+  showMenuAtButton(menu, trigger);
+}
+
 function placeMenu(menu: Menu, anchor: MenuAnchor, align: MenuAlign): void {
   const { rect } = anchor;
   menu.showAtPosition(
