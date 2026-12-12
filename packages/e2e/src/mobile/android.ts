@@ -5,41 +5,20 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { regex } from "@zotlit/config/regex";
+import {
+  adb,
+  androidEnv,
+  androidHome,
+  OBSIDIAN_PACKAGE,
+  SERIAL,
+} from "@zotlit/scripts/android-emulator";
+
+export { adb } from "@zotlit/scripts/android-emulator";
 
 const execFileAsync = promisify(execFile);
 
-export const EMULATOR_PORT = 5570;
-export const SERIAL = `emulator-${EMULATOR_PORT}`;
-export const OBSIDIAN_PACKAGE = "md.obsidian";
 export const ACCOUNT_ORIGIN = "http://localhost:8898";
 export const API_ORIGIN = "http://127.0.0.1:8897";
-
-export const androidHome =
-  process.env.ANDROID_HOME ?? "/opt/homebrew/share/android-commandlinetools";
-
-export const androidEnv = {
-  ...Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => name !== "ZOTLIT_E2E_CLOUD_PASSWORD",
-    ),
-  ),
-  ANDROID_HOME: androidHome,
-  JAVA_HOME:
-    process.env.JAVA_HOME ??
-    "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
-};
-
-export async function adb(
-  args: readonly string[],
-  timeoutMs = 20_000,
-): Promise<string> {
-  const { stdout } = await execFileAsync(
-    `${androidHome}/platform-tools/adb`,
-    ["-s", SERIAL, ...args],
-    { timeout: timeoutMs, env: androidEnv, maxBuffer: 1 << 24 },
-  );
-  return stdout;
-}
 
 export async function savedLogcat(): Promise<string> {
   return (await adb(["logcat", "-d", "-v", "time"])).replaceAll(

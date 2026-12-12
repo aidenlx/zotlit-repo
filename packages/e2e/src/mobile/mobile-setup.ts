@@ -1,31 +1,22 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { regex } from "@zotlit/config/regex";
-
 import {
-  adb,
-  androidEnv,
-  androidHome,
-  EMULATOR_PORT,
-  inObsidian,
   OBSIDIAN_PACKAGE,
-  savedLogcat,
   SERIAL,
-  waitForDevice,
-} from "./android.ts";
+  startEmulator,
+} from "@zotlit/scripts/android-emulator";
+
+import { adb, inObsidian, savedLogcat, waitForDevice } from "./android.ts";
 
 import { OBSIDIAN_APK_SHA256, OBSIDIAN_VERSION } from "#obsidian-version.ts";
 import { e2eResultsDir } from "#results-dir.ts";
 
-const AVD = "ZotLitE2E36";
-const IMAGE = `system-images;android-36;google_apis;${process.arch === "arm64" ? "arm64-v8a" : "x86_64"}`;
 const root = resolve(import.meta.dirname, "../../../..");
 const pluginDirs: Record<string, string> = {
   zotlit: join(root, "apps/obsidian/dist-dev"),
@@ -37,7 +28,6 @@ const servedDirs: Record<string, string> = {
   [PACK_ID]: join(root, "apps/resources/dist-dev"),
 };
 const apkCache = join(root, ".scratch/android-e2e");
-const LOCK_MESSAGE = "another Mobile run holds the emulator";
 
 async function obsidianApk(): Promise<string> {
   const path = join(apkCache, `Obsidian-${OBSIDIAN_VERSION}.apk`);
@@ -56,93 +46,6 @@ async function obsidianApk(): Promise<string> {
   if (digest !== OBSIDIAN_APK_SHA256)
     throw new Error(`${path} has sha256 ${digest}, not ${OBSIDIAN_APK_SHA256}`);
   return path;
-}
-
-async function bootEmulator(evidence: string) {
-  const devices = await adb(["devices"]).catch(() => "");
-  if (devices.includes(SERIAL)) throw new Error(LOCK_MESSAGE);
-  const avds = await new Promise<string>((done, failed) => {
-    const list = spawn(`${androidHome}/emulator/emulator`, ["-list-avds"], {
-      env: androidEnv,
-    });
-    let out = "";
-    list.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
-    list.on("error", failed);
-    list.on("close", () => {
-      done(out);
-    });
-  });
-  if (!avds.split("\n").includes(AVD)) {
-    const create = spawn(
-      `${androidHome}/cmdline-tools/latest/bin/avdmanager`,
-      ["create", "avd", "-n", AVD, "-k", IMAGE],
-      { env: androidEnv, stdio: ["pipe", "ignore", "inherit"] },
-    );
-    create.stdin.end("no\n");
-    const code = await new Promise((done) => create.on("close", done));
-    if (code !== 0)
-      throw new Error(
-        `avdmanager could not create ${AVD}. Install the image first: sdkmanager '${IMAGE}'`,
-      );
-  }
-  const log = createWriteStream(join(evidence, "emulator.log"));
-  const emulator = spawn(
-    `${androidHome}/emulator/emulator`,
-    [
-      "-avd",
-      AVD,
-      "-no-window",
-      "-no-audio",
-      "-no-snapshot",
-      "-wipe-data",
-      "-memory",
-      "2560",
-      "-gpu",
-      "swiftshader_indirect",
-      "-no-metrics",
-      "-port",
-      String(EMULATOR_PORT),
-    ],
-    { env: androidEnv, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  let output = "";
-  for (const stream of [emulator.stdout, emulator.stderr])
-    stream.on("data", (chunk: Buffer) => {
-      output += chunk.toString();
-      log.write(chunk);
-    });
-  const exited = new Promise<number | null>((done) =>
-    emulator.on("close", done),
-  );
-  const stop = async () => {
-    await adb(["emu", "kill"]).catch(() => undefined);
-    await Promise.race([exited, delay(30_000, undefined, { ref: false })]);
-    emulator.kill();
-    log.end();
-  };
-  try {
-    const first = await Promise.race([
-      waitForDevice(
-        () => adb(["shell", "getprop", "sys.boot_completed"], 5_000),
-        {
-          ready: (value) => value.trim() === "1",
-          what: "the emulator to finish its boot",
-          timeoutMs: 240_000,
-        },
-      ).then(() => "booted" as const),
-      exited,
-    ]);
-    if (first !== "booted")
-      throw new Error(
-        output.includes("Running multiple emulators with the same AVD")
-          ? LOCK_MESSAGE
-          : `The emulator stopped with code ${first}; see emulator.log`,
-      );
-  } catch (error) {
-    await stop();
-    throw error;
-  }
-  return stop;
 }
 
 async function recordVersions(evidence: string) {
@@ -215,14 +118,37 @@ async function installPack(origin: string) {
   );
 }
 
+/** Saves the evidence of a failed set-up when it can, and always stops the server and the emulator. */
+export async function afterFailedSetup(
+  saveEvidence: () => Promise<void>,
+  teardown: () => Promise<void>,
+): Promise<void> {
+  try {
+    await saveEvidence();
+  } catch (error) {
+    console.error(
+      `The evidence of the failed set-up was not saved: ${String(error)}`,
+    );
+  } finally {
+    await teardown();
+  }
+}
+
 export default async function setup() {
   const evidence = e2eResultsDir();
   await mkdir(evidence, { recursive: true });
   const server = await servePlugin();
-  const stopEmulator = await bootEmulator(evidence).catch((error: unknown) => {
-    server.close();
-    throw error;
-  });
+  const emulator = await obsidianApk()
+    .then((path) =>
+      startEmulator({
+        apk: { path, sha256: OBSIDIAN_APK_SHA256 },
+        logFile: join(evidence, "emulator.log"),
+      }),
+    )
+    .catch((error: unknown) => {
+      server.close();
+      throw error;
+    });
   const teardown = async () => {
     const forwards = await adb(["forward", "--list"]).catch(() => "");
     for (const line of forwards.split("\n")) {
@@ -232,21 +158,9 @@ export default async function setup() {
     }
     await adb(["reverse", "--remove-all"]).catch(() => undefined);
     server.close();
-    await stopEmulator();
+    await emulator.stop();
   };
   try {
-    await adb(["install", "-r", await obsidianApk()], 120_000);
-    await adb([
-      "shell",
-      "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line",
-    ]);
-    await adb([
-      "shell",
-      "am",
-      "set-debug-app",
-      "--persistent",
-      "com.android.chrome",
-    ]);
     await recordVersions(evidence);
     await adb([
       "shell",
@@ -264,7 +178,11 @@ export default async function setup() {
             ),
           undefined,
         ),
-      { ready: (shown) => shown, what: "Obsidian to show its onboarding" },
+      {
+        ready: (shown) => shown,
+        what: "Obsidian to show its onboarding",
+        timeoutMs: 60_000,
+      },
     );
     await inObsidian(
       async (_context, { vaultName }) => {
@@ -361,11 +279,14 @@ export default async function setup() {
       },
     );
   } catch (error) {
-    await writeFile(
-      join(evidence, "logcat.txt"),
-      await savedLogcat().catch(() => ""),
+    await afterFailedSetup(
+      async () =>
+        writeFile(
+          join(evidence, "logcat.txt"),
+          await savedLogcat().catch(() => ""),
+        ),
+      teardown,
     );
-    await teardown();
     throw error;
   }
   return teardown;
