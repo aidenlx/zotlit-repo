@@ -5,6 +5,7 @@ import type {
 } from "#contract/rpc.ts";
 import type { ReadCopy } from "#worker/connection.ts";
 import type { ItemSearchRequest } from "#worker/item-search.ts";
+import type { UnitSearchRequest } from "#worker/unit-search.ts";
 import { Effect, Fiber, Layer, PubSub, Scope, Stream } from "effect";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -34,14 +35,17 @@ import {
   SearchIndexBuilding,
   SearchIndexIncomplete,
 } from "#contract/rpc.ts";
+import { unitSearchUnavailable } from "#contract/unit-search.ts";
 import { Connection, toDbUnavailable } from "#worker/connection.ts";
 import { fullTextSearch } from "#worker/full-text.ts";
+import { withItemQueryScheduler } from "#worker/item-scan.ts";
 import {
   hitsWithItems,
   ItemSearch,
   searchIndexEvent,
 } from "#worker/item-search.ts";
 import { SEARCH_BUDGET_MIB } from "#worker/replica-driver.ts";
+import { searchUnits } from "#worker/unit-search.ts";
 
 type SearchIndexConfig = NonNullable<FileReadsConfig["searchIndex"]>;
 
@@ -131,6 +135,7 @@ const MISSING: SearchIndexState = {
 
 export const layerLocalItemSearch = (
   initial: FileReadsConfig | null,
+  { unitWindow }: { readonly unitWindow?: number } = {},
 ): Layer.Layer<ItemSearch, never, Connection> =>
   Layer.effect(ItemSearch)(
     Effect.gen(function* () {
@@ -379,6 +384,26 @@ export const layerLocalItemSearch = (
         return SearchIndexBuilding.make({ done: follow.done, total });
       });
 
+      const onIndex = (search: SearchIndexConfig, databasePath: string) =>
+        Effect.gen(function* () {
+          const client = yield* connection.borrow;
+          const copy = connection.readCopy?.(client) ?? null;
+          if (copy === null)
+            return yield* DbUnavailable.make({
+              message: "The Zotero database has no read copy",
+            });
+          const open = opened(search, copy);
+          yield* announce;
+          if (open === null) return FAILED;
+          yield* detachAtEnd(open);
+          const building = yield* prepare(open, copy, {
+            directory: dirname(databasePath),
+            layout: readDatabaseLayout(client),
+          });
+          if (building === STALE || building === FAILED) return building;
+          return { client, copy, open, building };
+        });
+
       const fullText = (
         request: ItemSearchRequest,
         search: SearchIndexConfig,
@@ -386,22 +411,10 @@ export const layerLocalItemSearch = (
       ) =>
         Effect.scoped(
           Effect.gen(function* () {
-            const client = yield* connection.borrow;
-            const copy = connection.readCopy?.(client) ?? null;
-            if (copy === null)
-              return yield* DbUnavailable.make({
-                message: "The Zotero database has no read copy",
-              });
-            const open = opened(search, copy);
-            yield* announce;
-            if (open === null) return yield* incomplete();
-            yield* detachAtEnd(open);
-            const building = yield* prepare(open, copy, {
-              directory: dirname(databasePath),
-              layout: readDatabaseLayout(client),
-            });
-            if (building === STALE) return STALE;
-            if (building === FAILED) return yield* incomplete();
+            const ready = yield* onIndex(search, databasePath);
+            if (ready === STALE) return STALE;
+            if (ready === FAILED) return yield* incomplete();
+            const { client, copy, open, building } = ready;
             if (building !== null) return yield* building;
             const index = yield* Effect.try({
               try: () => attach(open, copy),
@@ -418,6 +431,37 @@ export const layerLocalItemSearch = (
             });
           }),
         );
+
+      const units = (
+        request: UnitSearchRequest,
+        search: SearchIndexConfig,
+        databasePath: string,
+      ) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const ready = yield* onIndex(search, databasePath);
+            if (ready === STALE) return STALE;
+            if (ready === FAILED) return unitSearchUnavailable("index");
+            const { copy, open } = ready;
+            return yield* searchUnits(
+              (f) =>
+                Effect.try({
+                  try: () => f(attach(open, copy)),
+                  catch: toDbUnavailable,
+                }),
+              request,
+              { window: unitWindow },
+            );
+          }),
+        ).pipe(withItemQueryScheduler);
+
+      const current = <A, E>(attempt: Effect.Effect<A | typeof STALE, E>) =>
+        Effect.gen(function* () {
+          for (;;) {
+            const answer = yield* attempt;
+            if (answer !== STALE) return answer;
+          }
+        });
 
       const followChange = Effect.scoped(
         Effect.gen(function* () {
@@ -454,10 +498,17 @@ export const layerLocalItemSearch = (
             return yield* SearchComponentMissing.make({
               component: "search-tokenizer",
             });
-          for (;;) {
-            const hits = yield* fullText(request, search, config.databasePath);
-            if (hits !== STALE) return hits;
-          }
+          return yield* current(fullText(request, search, config.databasePath));
+        }),
+        searchUnits: Effect.fn("ItemSearch.local.searchUnits")(function* (
+          request: UnitSearchRequest,
+        ) {
+          const search = config?.searchIndex ?? null;
+          if (search === null || config === null)
+            return yield* Effect.succeed(
+              unitSearchUnavailable("search-tokenizer"),
+            );
+          return yield* current(units(request, search, config.databasePath));
         }),
         configure: Effect.fn("ItemSearch.local.configure")(function* (
           next: ReadsConfig,

@@ -1,0 +1,90 @@
+import { MATCH_RULE_PAPERS, matchRuleSeed } from "./match-rules.ts";
+
+// Papers 1 to 6 of the match rules, in library 1; paper 5 is in the trash.
+const PAPERS = MATCH_RULE_PAPERS.slice(0, 6);
+
+export const UNIT_PAPER_KEYS = PAPERS.map((paper) => paper.key);
+
+const ABSTRACT_FIELD = 20;
+const ATTACHMENT = 3;
+const ANNOTATION = 4;
+const HIGHLIGHT = 1;
+
+interface UnitAnnotation {
+  readonly key: string;
+  readonly pdf: number;
+  readonly text: string;
+  readonly comment: string;
+}
+
+const PDFS: readonly (readonly [itemID: number, key: string, parent: number | null, library: number])[] = [
+  [101, "PDFPAPRA", 1, 1],
+  [102, "PDFTRASH", 1, 1],
+  [103, "PDFTPAPR", 5, 1],
+  [104, "PDFSTAND", null, 1],
+  [105, "PDFGRP22", 7, 2],
+];
+
+export const UNIT_ANNOTATIONS: readonly UnitAnnotation[] = [
+  { key: "QCMNT222", pdf: 101, text: "", comment: "quillon notes kept" },
+  { key: "QTEXT222", pdf: 101, text: "quillon notes kept", comment: "" },
+  { key: "MEXACT22", pdf: 101, text: "", comment: "monri tavi sel" },
+  { key: "MLNGER22", pdf: 101, text: "", comment: "monrival tavi sel" },
+  { key: "RIVER222", pdf: 101, text: "towns of the river", comment: "" },
+  { key: "CPPANN22", pdf: 101, text: "", comment: "C++ templates" },
+  { key: "ZEPKEPT2", pdf: 101, text: "", comment: "zephyr kept" },
+  { key: "ZEPTPDF2", pdf: 102, text: "", comment: "zephyr gone" },
+  { key: "ZEPTPPR2", pdf: 103, text: "", comment: "zephyr gone" },
+  { key: "ZEPSTAN2", pdf: 104, text: "zephyr gone", comment: "" },
+  { key: "ZEPGRP22", pdf: 105, text: "", comment: "zephyr of the lab" },
+  ...["KELA2222", "KELB2222", "KELC2222", "KELD2222", "KELE2222"].map((key) => ({
+    key,
+    pdf: 101,
+    text: "",
+    comment: "kel",
+  })),
+];
+
+const ABSTRACTS: readonly (readonly [itemID: number, text: string])[] = [
+  [2, "quillon notes kept"],
+  [3, "研究方法の歴史について"],
+  [4, "Harbour ledgers of river towns"],
+  [5, "zephyr of a trashed paper"],
+  [7, "zephyr abstract of the lab"],
+];
+
+const quote = (value: string): string => `'${value.replaceAll("'", "''")}'`;
+
+const ADDED = "'2001-01-01 00:00:00'";
+
+export function unitLibrarySeed(): string {
+  const annotations = UNIT_ANNOTATIONS.map((annotation, index) => ({
+    ...annotation,
+    itemID: 201 + index,
+  }));
+  const libraryOf = new Map(PDFS.map(([itemID, , , library]) => [itemID, library]));
+  return `${matchRuleSeed(PAPERS)}
+    insert into libraries (libraryID, type, version, clientVersion) values (2, 'group', 1, 1);
+    insert into groups (groupID, libraryID, name, description, version)
+      values (7001, 2, 'Harbour lab', '', 1);
+    insert into itemTypes (itemTypeID, typeName)
+      values (${ATTACHMENT}, 'attachment'), (${ANNOTATION}, 'annotation');
+    insert into fieldsCombined (fieldID, fieldName, custom)
+      values (${ABSTRACT_FIELD}, 'abstractNote', 0);
+    insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+      (7, 1, ${ADDED}, ${ADDED}, 2, 'GRPPAPR2'),
+      ${PDFS.map(([itemID, key, , library]) => `(${itemID}, ${ATTACHMENT}, ${ADDED}, ${ADDED}, ${library}, ${quote(key)})`).join(",\n      ")},
+      ${annotations.map(({ itemID, key, pdf }) => `(${itemID}, ${ANNOTATION}, ${ADDED}, ${ADDED}, ${libraryOf.get(pdf)!}, ${quote(key)})`).join(",\n      ")};
+    insert into itemDataValues (valueID, value) values
+      (9000, 'Harbour lab paper'),
+      ${ABSTRACTS.map(([itemID, text]) => `(${9000 + itemID}, ${quote(text)})`).join(",\n      ")};
+    insert into itemData (itemID, fieldID, valueID) values
+      (7, 10, 9000),
+      ${ABSTRACTS.map(([itemID]) => `(${itemID}, ${ABSTRACT_FIELD}, ${9000 + itemID})`).join(",\n      ")};
+    insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path) values
+      ${PDFS.map(([itemID, key, parent]) => `(${itemID}, ${parent ?? "null"}, 0, 'application/pdf', 'storage:${key}.pdf')`).join(",\n      ")};
+    insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
+      ${annotations.map(({ itemID, pdf, text, comment }) => `(${itemID}, ${pdf}, ${HIGHLIGHT}, ${quote(text)}, ${quote(comment)}, '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}')`).join(",\n      ")};
+    insert into deletedItems (itemID) values (5), (102);
+  `;
+}
