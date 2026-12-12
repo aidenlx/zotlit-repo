@@ -33,8 +33,9 @@ const REFERENCE = `<source> [ref]  Copy the paths of <source> at ref (default HE
                 ${DRIFT_GRACE_HOURS} hours, print a notice and pass; past it, fail.
                 With too little history for the age, print a notice and pass, but fail in CI
                 (CI=true or WORKERS_CI=1). In CI, clone the source with the grace time and a
-                day of history (--shallow-since=${DRIFT_GRACE_HOURS + 24}.hours.ago), or with --depth 1 when git
-                finds no commit in that time.
+                day of history (--shallow-since=${DRIFT_GRACE_HOURS + 24}.hours.ago), then run git fetch --deepen=1
+                in the clone: the step reads each file at the parent of the oldest commit that
+                changed it. Clone with --depth 1 when git finds no commit in that time.
                 With a checkout that is behind the copy, print a notice and pass. A clone in CI
                 is new, so there a recorded commit that it does not hold comes from a squashed
                 branch, and the step finds the age from the content.

@@ -374,7 +374,7 @@ function ageLines(
     return age.history.shallow
       ? [
           `The age of the oldest change that the copy lacks is not known: ${checkout} holds the history back to ${Temporal.Instant.fromEpochMilliseconds(age.history.time).toString()} only.`,
-          `In CI the step fails without the age. Clone ${repository} with more history, for example git clone --shallow-since=${DRIFT_GRACE_HOURS + 24}.hours.ago --single-branch --branch next https://github.com/${repository}.git`,
+          `In CI the step fails without the age. Clone ${repository} with more history, for example git clone --shallow-since=${DRIFT_GRACE_HOURS + 24}.hours.ago --single-branch --branch next https://github.com/${repository}.git <folder>, then git -C <folder> fetch --deepen=1`,
         ]
       : [
           `The age of the oldest change that the copy lacks is not known: no commit on the first-parent history of HEAD in ${checkout} has the recorded content, so the copy comes from a commit that is not on this branch.`,

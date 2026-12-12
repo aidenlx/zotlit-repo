@@ -487,6 +487,9 @@ describe("drift of a copy from a checkout", () => {
       (error: Error) => error.message,
     );
 
+  const moreHistory =
+    "In CI the step fails without the age. Clone owner/cloud with more history, for example git clone --shallow-since=96.hours.ago --single-branch --branch next https://github.com/owner/cloud.git <folder>, then git -C <folder> fetch --deepen=1";
+
   const report = (
     {
       checkout,
@@ -624,12 +627,46 @@ describe("drift of a copy from a checkout", () => {
     const text = report({ checkout: shallow, head, recorded: commit }, [
       "  new     contract/src/c.ts",
       `The age of the oldest change that the copy lacks is not known: ${shallow} holds the history back to 2026-12-01T01:00:00Z only.`,
-      "In CI the step fails without the age. Clone owner/cloud with more history, for example git clone --shallow-since=96.hours.ago --single-branch --branch next https://github.com/owner/cloud.git",
+      moreHistory,
     ]);
     expect(await check(root, { cloud: source }, run)).toEqual([text]);
     expect(
       await failure(check(root, { cloud: source }, { ...run, ci: true })),
     ).toBe(text);
+  });
+
+  it("finds the age after git fetch --deepen=1 when the change is the oldest commit of a --shallow-since clone", async () => {
+    const { repos, root, cloud, commit } = await copied();
+    await commitAt(cloud, "contract/src/a.ts", { hours: 30, text: "a2\n" });
+    const head = await commitAt(cloud, "contract/package.json", {
+      hours: 60,
+      text: "{}\n",
+    });
+    const since = Temporal.Instant.fromEpochMilliseconds(hour(29)).toString();
+    const clone = await cloneOf(
+      repos,
+      cloud,
+      `--shallow-since=${since}`,
+      "--single-branch",
+    );
+    const run = { env: { ZOTLIT_CLOUD_DIR: clone }, nowMs: hour(80), ci: true };
+    const expected = (...age: string[]) =>
+      report({ checkout: clone, head, recorded: commit }, [
+        "  changed contract/src/a.ts",
+        ...age,
+      ]);
+    expect(await failure(check(root, { cloud: source }, run))).toBe(
+      expected(
+        `The age of the oldest change that the copy lacks is not known: ${clone} holds the history back to 2026-12-02T06:00:00Z only.`,
+        moreHistory,
+      ),
+    );
+    await git(clone, "fetch", "-q", "--deepen=1");
+    expect(await check(root, { cloud: source }, run)).toEqual([
+      expected(
+        "The oldest change that the copy lacks is 50 hours old. The step fails when it is more than 72 hours old.",
+      ),
+    ]);
   });
 
   it("fails in CI when no commit of the branch has the recorded content", async () => {
