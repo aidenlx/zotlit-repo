@@ -16,7 +16,7 @@ import {
 } from "@zotlit/pdfjs/lib";
 
 import { manageDocument } from "#/core/document/document.ts";
-import { PdfLoadError } from "#/core/engine/error.ts";
+import { changedRead, PdfLoadError } from "#/core/engine/error.ts";
 import { logNow, logTo } from "#/core/internal/log.ts";
 import { readerServices } from "#/core/internal/scheduler.ts";
 import { jbig2, openjpeg } from "#/generated/wasm.ts";
@@ -389,9 +389,10 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         logNow(
           options,
           "engine",
-          Effect.logWarning("A read failed after the PDF opened").pipe(
-            Effect.annotateLogs({ source: source.key, error }),
-          ),
+          (changedRead(error)
+            ? Effect.logDebug("A read found the PDF changed after it opened")
+            : Effect.logWarning("A read failed after the PDF opened")
+          ).pipe(Effect.annotateLogs({ source: source.key, error })),
         );
         access.onReadFailure?.(error);
       });

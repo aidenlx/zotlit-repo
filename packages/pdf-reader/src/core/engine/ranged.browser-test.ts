@@ -1,6 +1,8 @@
 import type {
   HeadlessDocument,
+  PdfEngine,
   RangedDocumentSource,
+  ReaderState,
   WatchedSource,
 } from "#/core/index.ts";
 import { Schema } from "effect";
@@ -38,10 +40,17 @@ export interface RangedReport {
   readonly wholeBytes: boolean;
   readonly lateFailure: LateRead;
   readonly lateChange: LateRead;
+  readonly earlyFailure: EarlyRead;
+}
+
+export interface EarlyRead {
+  readonly outcome: string;
+  readonly overlay: string | null;
 }
 
 export interface LateRead {
   readonly outcome: string;
+  readonly warnings: number;
   readonly failedReads: number;
   readonly painted: boolean | null;
   readonly overlay: string | null;
@@ -185,14 +194,23 @@ async function watched() {
 async function lateRead(
   bytes: Uint8Array,
   failure: Error,
-  wait: number,
+  shows: "error" | "document",
 ): Promise<LateRead> {
-  using engine = createPdfEngine({ idPrefix: "l", fetchData: testFetchData });
+  let warnings = 0;
+  using engine = createPdfEngine({
+    idPrefix: "l",
+    fetchData: testFetchData,
+    log: ({ level }) => {
+      if (level === "warn") warnings++;
+    },
+  });
   let failing = false;
   let failed = 0;
+  const failedRead = Promise.withResolvers<void>();
   const stub = rangedStub(bytes, async (offset, length) => {
     if (failing) {
       failed++;
+      failedRead.resolve();
       throw failure;
     }
     return bytes.slice(offset, offset + length);
@@ -204,18 +222,71 @@ async function lateRead(
   failing = true;
   void reader.navigate({ pageIndex: PAGES - 1 });
   void reader.document.get()?.textContent(PAGES - 1);
-  const outcome = await within(
-    "the reader after a failed read",
-    stateWhere(reader, ({ status }) => status === "failed"),
-    wait,
-  ).then(
-    (state) => state.failure?.reason ?? "failed",
-    () => `still ${reader.state.get().status}`,
-  );
+  await within("the failed read", failedRead.promise);
+  if (shows === "error")
+    await within(
+      "the error after the failed read",
+      stateWhere(reader, ({ status }) => status === "failed"),
+      5000,
+    ).catch(() => undefined);
+  else
+    await observeFor(
+      300,
+      "the reader keeps the document after a read that found the file changed",
+    );
   return {
-    outcome,
+    outcome: outcomeOf(reader.state.get()),
+    warnings,
     failedReads: failed,
     painted: reader.pageAt(PAGES - 1)?.rendered ?? null,
+    overlay:
+      reader.root
+        .querySelector("[data-zpr-part='error']")
+        ?.getAttribute("data-reason") ?? null,
+  };
+}
+
+function outcomeOf(state: ReaderState): string {
+  return state.status === "failed"
+    ? (state.failure?.reason ?? "failed")
+    : `still ${state.status}`;
+}
+
+/** A read fails after the engine loaded the document and before the reader shows it: the page labels that the reader waits for need a range that fails. */
+async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
+  using engine = createPdfEngine({ idPrefix: "e", fetchData: testFetchData });
+  let failing = false;
+  const failedRead = Promise.withResolvers<void>();
+  const stub = rangedStub(bytes, async (offset, length) => {
+    if (failing) {
+      failedRead.resolve();
+      throw new Error("EIO: i/o error");
+    }
+    return bytes.slice(offset, offset + length);
+  });
+  const shown: PdfEngine = {
+    load: async (source, options) => {
+      const document = await engine.load(source, options);
+      failing = true;
+      Object.assign(document.proxy, {
+        getPageLabels: () => document.textContent(PAGES - 1).then(() => null),
+      });
+      return document;
+    },
+    [Symbol.dispose]: () => {},
+  };
+  using mounted = mountFixture(shown, {
+    source: { ...stub, watch: () => () => {} },
+  });
+  const { reader } = mounted;
+  await within("the failed read", failedRead.promise);
+  await within(
+    "the error after the failed read",
+    stateWhere(reader, ({ status }) => status === "failed"),
+    5000,
+  ).catch(() => undefined);
+  return {
+    outcome: outcomeOf(reader.state.get()),
     overlay:
       reader.root
         .querySelector("[data-zpr-part='error']")
@@ -267,14 +338,15 @@ export async function run(): Promise<RangedReport> {
       Object.assign(new Error("EACCES: permission denied"), {
         code: "EACCES",
       }),
-      5000,
+      "error",
     ),
     lateChange: await lateRead(
       bytes,
       Object.assign(new Error("book.pdf changed on disk"), {
         reason: "changed",
       }),
-      1000,
+      "document",
     ),
+    earlyFailure: await earlyRead(bytes),
   };
 }
