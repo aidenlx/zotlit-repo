@@ -142,12 +142,67 @@ export function syntheticLibrary(count: number): SyntheticPaper[] {
   });
 }
 
+const ANNOTATIONS_PER_PAPER = 5;
+
+function annotatedItems(papers: readonly SyntheticPaper[]) {
+  const next = random(907);
+  const words = (low: number, high: number) =>
+    Array.from({ length: low + Math.floor(next() * (high - low + 1)) }, () =>
+      spelled(Math.floor(next() * next() * 20_000)),
+    ).join(" ");
+  const taken = new Set(papers.map((paper) => paper.key));
+  let serial = 0;
+  const freeKey = () => {
+    for (;;) {
+      const key = syntheticKey(serial++);
+      if (!taken.has(key)) return key;
+    }
+  };
+  return papers.map((paper) => {
+    const dates = { dateAdded: paper.modified, dateModified: paper.modified };
+    const attachment = freeKey();
+    return {
+      abstractNote: capitalized(words(80, 250)),
+      children: [
+        {
+          key: attachment,
+          itemType: "attachment",
+          parentItem: paper.key,
+          linkMode: "imported_file",
+          contentType: "application/pdf",
+          filename: `${attachment}.pdf`,
+          ...dates,
+        },
+        ...Array.from({ length: ANNOTATIONS_PER_PAPER }, (_, page) => ({
+          key: freeKey(),
+          itemType: "annotation",
+          parentItem: attachment,
+          annotationType: "highlight",
+          annotationText: words(8, 40),
+          annotationComment: page % 2 === 0 ? words(3, 20) : "",
+          annotationColor: "#ffd400",
+          annotationPageLabel: String(page + 1),
+          annotationSortIndex: `${String(page).padStart(5, "0")}|000000|00000`,
+          annotationPosition: JSON.stringify({
+            pageIndex: page,
+            rects: [[72, 600, 520, 640]],
+          }),
+          ...dates,
+        })),
+      ],
+    };
+  });
+}
+
 export function syntheticApi(
   papers: readonly SyntheticPaper[],
   account: { readonly userID: number; readonly username: string },
+  { annotated = false }: { readonly annotated?: boolean } = {},
 ): SeededApi {
   const api = new FakeZoteroApi({ ...account, baseUrl: FAKE_API_URL });
-  for (const paper of papers)
+  const extras = annotated ? annotatedItems(papers) : [];
+  for (const [index, paper] of papers.entries()) {
+    const extra = extras[index];
     api.user.putItem({
       key: paper.key,
       itemType: paper.itemType,
@@ -163,7 +218,10 @@ export function syntheticApi(
         firstName,
         lastName,
       })),
+      ...(extra && { abstractNote: extra.abstractNote }),
     });
+    for (const child of extra?.children ?? []) api.user.putItem(child);
+  }
   const key = newApiKey();
   api.addKey(key, READ_ALL_ACCESS);
   return { api, key, fetch: fakeApiFetch(api) };
