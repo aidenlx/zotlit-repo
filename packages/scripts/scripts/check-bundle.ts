@@ -19,6 +19,7 @@ import {
   checkSelectors,
   checkStyleSources,
   publishedBundleReports,
+  selectorNotes,
   STYLESHEET_ENTRIES,
 } from "#bundle-gate";
 import {
@@ -162,7 +163,10 @@ async function cloudLineReports(
     )),
     ...(await rootSheets()).map(({ title, name, css }) => ({
       name: `${title} stylesheet, ${configuration}`,
-      lines: [`${name} ${Buffer.byteLength(css).toLocaleString("en-US")} B`],
+      lines: [
+        `${name} ${Buffer.byteLength(css).toLocaleString("en-US")} B`,
+        ...selectorNotes(name, css),
+      ],
       failures: [...checkSelectors(name, css), ...checkResetLayer(name, css)],
     })),
   ];

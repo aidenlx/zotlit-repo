@@ -12,3 +12,7 @@
 .a canvas[data-canvas-name=checked]:not(:has(~:checked)){display:none}
 .a{&:has(.b) .c{opacity:1}}
 :where(html) .a:has(.b){opacity:1}
+div:has(.x) .y{opacity:1}
+.a:is(.b, :has(.x)) .y{opacity:1}
+@scope (.card){.y:has(.z){opacity:1}}
+@scope (.card:has(.x)){.y{opacity:1}}

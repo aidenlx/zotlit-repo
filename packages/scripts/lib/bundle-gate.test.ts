@@ -15,6 +15,7 @@ import {
   checkBundleRuntime,
   checkResetLayer,
   checkSelectors,
+  selectorNotes,
   checkStyleSources,
   bundleFile,
   STYLESHEET_ENTRIES,
@@ -144,7 +145,7 @@ describe("checkSelectors", () => {
   const rules = async (name: string) =>
     (await fixture(name)).trim().split("\n");
   const ROOT_ANCHOR =
-    'styles.css holds ":has()" on html, :root or body before a combinator';
+    'styles.css holds ":has()" before a combinator on an element that can be html or body';
   const OPEN_SUBJECT =
     'styles.css holds ":has()" before a combinator and ends with no class, id or attribute on its right';
   const NESTED_ANCHOR =
@@ -152,7 +153,7 @@ describe("checkSelectors", () => {
   const OPEN_ARGUMENT =
     'styles.css holds an attribute, ":not()", "*" or an element name inside ":has()"';
   const UNREADABLE =
-    "styles.css holds a rule that lightningcss reads with a warning";
+    'styles.css holds a rule with ":has()" that lightningcss reads with a warning';
 
   it("fails the selector that Tailwind compiled the group-has variant of the Annotation View card to", async () => {
     expect(
@@ -183,9 +184,21 @@ describe("checkSelectors", () => {
     expect(
       checkSelectors("styles.css", ".ok{color:red}\nhtml:has(.x .y{opacity:1}"),
     ).toEqual([
-      'styles.css holds a rule that lightningcss reads with a warning, at line 2, column 26: "Unexpected end of input". The ":has()" check cannot see such a rule whole, and Chromium may still apply it. Write the rule so that lightningcss reads it with no warning (policies/has-selectors.md).',
+      'styles.css holds a rule with ":has()" that lightningcss reads with a warning, at line 2, column 26 (lightningcss: Unexpected end of input). The ":has()" check cannot see such a rule whole, and Chromium may still apply it. Write the rule so that lightningcss reads it with no warning (policies/has-selectors.md).',
     ]);
   });
+
+  it.each([[".a::scroll-marker{color:red}"], ["@position-try --x{top:0}"]])(
+    "passes %s, which lightningcss does not know and which holds no :has(), and notes its warning",
+    (css) => {
+      expect(checkSelectors("styles.css", css)).toEqual([]);
+      expect(selectorNotes("styles.css", css)).toEqual([
+        expect.stringMatching(
+          /^styles\.css: lightningcss gives a warning at line 1, column \d+ \(lightningcss: .+\), on a rule with no ":has\(\)"$/,
+        ),
+      ]);
+    },
+  );
 
   it("passes a named target after a top-level anchor, a subject :has(), and an argument of classes, ids and state pseudo-classes", async () => {
     for (const rule of await rules("scoped-has.css"))
