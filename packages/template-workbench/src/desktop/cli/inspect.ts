@@ -2,7 +2,6 @@ import type { Scope } from "effect";
 import { Clock, Deferred, Duration, Effect, Schema, Stream } from "effect";
 import { createHash } from "node:crypto";
 import { basename, join } from "node:path/posix";
-import type { CliData } from "obsidian";
 
 import { renderDiagnostic } from "@zotlit/item-query";
 import { CITATION_TEMPLATE_SOURCE } from "@zotlit/notes/core/template/defaults.ts";
@@ -30,6 +29,7 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   CliRejection,
   cliLiterals,
@@ -458,13 +458,15 @@ export function createInspectHandler(
   draft?: { source: string; path: string },
   replacedDependency?: string,
 ): (
-  params: CliData,
+  params: CliInput,
 ) => Effect.Effect<
   string,
   ProfileOperationError | TemplateFailure,
   InspectServices
 > {
-  return Effect.fn("TemplateWorkbenchCli.inspect")(function* (params: CliData) {
+  return Effect.fn("TemplateWorkbenchCli.inspect")(function* (
+    params: CliInput,
+  ) {
     const identity = yield* readWorkbenchIdentity;
     const profileStore = yield* Profile;
     const template = yield* Template;

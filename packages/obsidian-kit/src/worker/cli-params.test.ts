@@ -21,6 +21,8 @@ import {
   decodeCliParams,
 } from "./cli-params.ts";
 
+import { cliInput } from "#worker/cli-input.ts";
+
 const pick = cliParams({
   key: Schema.optionalKey(
     Schema.String.check(
@@ -46,7 +48,7 @@ const pick = cliParams({
 );
 
 const decode = (params: Record<string, string>) =>
-  decodeCliParams(params, pick, { command: "pick" });
+  decodeCliParams(cliInput(params), pick, { command: "pick" });
 const reject = (params: Record<string, string>) => Effect.flip(decode(params));
 
 describe("decodeCliParams", () => {
@@ -106,9 +108,13 @@ describe("decodeCliParams", () => {
         });
 
         const error = yield* Effect.flip(
-          decodeCliParams({ options: '{"direction":"ascending"}' }, nested, {
-            command: "nested",
-          }),
+          decodeCliParams(
+            cliInput({ options: '{"direction":"ascending"}' }),
+            nested,
+            {
+              command: "nested",
+            },
+          ),
         );
         expect(error).toMatchObject({
           parameter: "options",
@@ -121,7 +127,9 @@ describe("decodeCliParams", () => {
           },
         });
         const jsonError = yield* Effect.flip(
-          decodeCliParams({ options: "{" }, nested, { command: "nested" }),
+          decodeCliParams(cliInput({ options: "{" }), nested, {
+            command: "nested",
+          }),
         );
         expect(jsonError).toMatchObject({
           parameter: "options",
@@ -195,7 +203,7 @@ describe("decodeCliParams", () => {
     () =>
       Effect.gen(function* () {
         const error = yield* Effect.flip(
-          decodeCliParams({ root: "item" }, pick, {
+          decodeCliParams(cliInput({ root: "item" }), pick, {
             command: "pick",
             misplaced: { root: "root belongs to pick-root." },
           }),
@@ -241,7 +249,7 @@ describe("decodeCliParams", () => {
     Effect.gen(function* () {
       const none = cliParams({});
       const decodeNone = (params: Record<string, string>) =>
-        decodeCliParams(params, none, { command: "none" });
+        decodeCliParams(cliInput(params), none, { command: "none" });
       const error = yield* Effect.flip(decodeNone({ a: "1" }));
       expect(error).toMatchObject({
         parameter: "a",
@@ -262,7 +270,7 @@ describe("decodeCliParams", () => {
         a: Schema.optionalKey(Schema.String),
       }).check(Schema.makeFilter(() => "never"));
       const exit = yield* Effect.exit(
-        decodeCliParams({ a: "1" }, unnamed, { command: "bad" }),
+        decodeCliParams(cliInput({ a: "1" }), unnamed, { command: "bad" }),
       );
       const failure = Exit.isFailure(exit)
         ? Cause.squash(exit.cause)
@@ -293,7 +301,9 @@ describe("cliParams", () => {
     { id: "id names the query to cancel." },
   );
   const decodeRequired = (params: Record<string, string>) =>
-    Effect.flip(decodeCliParams(params, required, { command: "cancel" }));
+    Effect.flip(
+      decodeCliParams(cliInput(params), required, { command: "cancel" }),
+    );
 
   it.effect(
     "answers the message of a required parameter the caller omits",
@@ -319,15 +329,19 @@ describe("cliValue", () => {
   it.effect("answers a bare parameter as one that needs a value", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
-        decodeCliParams({ key: "true" }, keyed, { command: "keyed" }),
+        decodeCliParams(cliInput({ key: "true" }), keyed, { command: "keyed" }),
       );
       expect(error).toMatchObject({
         parameter: "key",
         message: "key requires a value.",
       });
-      const cliParams = yield* decodeCliParams({ key: "ABCD2345" }, keyed, {
-        command: "keyed",
-      });
+      const cliParams = yield* decodeCliParams(
+        cliInput({ key: "ABCD2345" }),
+        keyed,
+        {
+          command: "keyed",
+        },
+      );
       expect(cliParams).toStrictEqual({ key: "ABCD2345" });
     }),
   );
@@ -339,7 +353,7 @@ describe("cliMaybeEmpty and cliText", () => {
     note: Schema.optionalKey(cliText("note must contain text.")),
   });
   const decodeTexts = (params: Record<string, string>) =>
-    decodeCliParams(params, texts, { command: "texts" });
+    decodeCliParams(cliInput(params), texts, { command: "texts" });
 
   it.effect("decodes an empty value where the parameter takes one", () =>
     Effect.gen(function* () {
@@ -377,7 +391,7 @@ describe("cliVariants", () => {
     },
   );
   const decodeRender = (params: Record<string, string>) =>
-    decodeCliParams(params, render, { command: "render" });
+    decodeCliParams(cliInput(params), render, { command: "render" });
 
   it.effect("accepts the parameters of every variant", () =>
     Effect.gen(function* () {
@@ -438,7 +452,7 @@ describe("cliVariants", () => {
         },
       );
       const error = yield* Effect.flip(
-        decodeCliParams({ key: "A", full: "true" }, pickOne, {
+        decodeCliParams(cliInput({ key: "A", full: "true" }), pickOne, {
           command: "pick",
         }),
       );
@@ -475,7 +489,7 @@ describe("cliOneOf", () => {
     }),
   );
   const decodeSelect = (params: Record<string, string>) =>
-    decodeCliParams(params, select, { command: "inspect" });
+    decodeCliParams(cliInput(params), select, { command: "inspect" });
 
   it.effect("names the second selector given", () =>
     Effect.gen(function* () {
@@ -535,7 +549,7 @@ describe("cliNotApplicable", () => {
           },
         );
         const decodeCheck = (params: Record<string, string>) =>
-          decodeCliParams(params, check, { command: "check" });
+          decodeCliParams(cliInput(params), check, { command: "check" });
 
         const checkResult = yield* decodeCheck({ existing: "" });
         expect(checkResult).toStrictEqual({
@@ -554,7 +568,7 @@ describe("cliNotApplicable", () => {
     key: Schema.String,
   });
   const decodeRender = (params: Record<string, string>) =>
-    decodeCliParams(params, render, { command: "render" });
+    decodeCliParams(cliInput(params), render, { command: "render" });
 
   it.effect("answers in the order of the fields", () =>
     Effect.gen(function* () {
@@ -588,7 +602,7 @@ describe("cliNotApplicable", () => {
         ),
       });
       const decode = (key: string) =>
-        decodeCliParams({ key }, keyed, { command: "keyed" });
+        decodeCliParams(cliInput({ key }), keyed, { command: "keyed" });
 
       const decodeResult = yield* decode("ABCD2345g4815");
       expect(decodeResult).toEqual({ key: "ABCD2345g4815" });

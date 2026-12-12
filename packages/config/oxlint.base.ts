@@ -149,6 +149,13 @@ export const pluginServicesOwnFixturePaths = [
     "This fixture holds only the slices, view services and setting tab of @zotlit/plugin-services, so a test of another package that uses it runs without the slices of its own features. Build the fixture from the caller's definition: settingsOf (__fixtures__/settings.ts) with the caller's settings definition, settingTabHarness (__fixtures__/setting-tab-harness.ts) with the caller's tab services, and the caller's own view-service layer.",
 }));
 
+export const cliInputReaderPath = {
+  name: "@zotlit/obsidian-kit/worker/cli-input.ts",
+  importNames: ["readCliInput"],
+  message:
+    "Decode the parameters of a zotlit:* command with decodeCliParams (@zotlit/obsidian-kit/worker/cli-params.ts) through a cliParams or cliVariants schema, so the command acts only on parameters that the schema accepts.",
+};
+
 export const baseImports = restrictImports(
   { patterns: [], paths: [] },
   {
@@ -160,6 +167,7 @@ export const baseImports = restrictImports(
       ...uniqueIdPaths,
       fileSystemAdapterPath,
       ...pluginServicesOwnFixturePaths,
+      cliInputReaderPath,
     ],
   },
 );

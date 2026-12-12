@@ -13,6 +13,7 @@ import type {
   SettleOutcome,
   TemplateFileStatus,
 } from "@zotlit/notes/obsidian/template/service.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 
 import {
   createTemplateWorkbenchHandlers as createHandlers,
@@ -155,7 +156,7 @@ describe("Template Workbench CLI", () => {
         },
       });
 
-      const output = yield* handlers["zotlit:template-status"]({});
+      const output = yield* handlers["zotlit:template-status"](cliInput({}));
 
       expect(callOrder).toEqual(["settled", "identity", "status"]);
       expect(JSON.parse(output)).toEqual({
@@ -189,7 +190,7 @@ describe("Template Workbench CLI", () => {
         },
       });
 
-      const output = yield* handlers["zotlit:template-status"]({});
+      const output = yield* handlers["zotlit:template-status"](cliInput({}));
 
       expect(JSON.parse(output)).toEqual({
         contractVersion: 9,
@@ -231,11 +232,13 @@ describe("Template Workbench CLI", () => {
         },
       });
 
-      const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-        key: "ITEM2345",
-        root: "annotation",
-        format: "json",
-      });
+      const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+        cliInput({
+          key: "ITEM2345",
+          root: "annotation",
+          format: "json",
+        }),
+      );
 
       expect(JSON.parse(output)).toEqual({
         contractVersion: 9,
@@ -297,13 +300,15 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-          key: "ITEM2345",
-          root: "note",
-          format: "json",
-          "expect-source": "a1b2c3d4",
-          full: "true",
-        });
+        const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+          cliInput({
+            key: "ITEM2345",
+            root: "note",
+            format: "json",
+            "expect-source": "a1b2c3d4",
+            full: "true",
+          }),
+        );
 
         expect(JSON.parse(output)).toEqual({
           contractVersion: 9,
@@ -361,12 +366,14 @@ describe("Template Workbench CLI", () => {
         },
       });
 
-      const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-        key: "ITEM2345",
-        root: "note",
-        format: "json",
-        full: "true",
-      });
+      const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+        cliInput({
+          key: "ITEM2345",
+          root: "note",
+          format: "json",
+          full: "true",
+        }),
+      );
 
       expect(JSON.parse(output)).toMatchObject({
         ok: true,
@@ -405,12 +412,14 @@ describe("Template Workbench CLI", () => {
         },
       });
 
-      const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-        key: "ITEM2345",
-        root: "note",
-        format: "json",
-        full: "true",
-      });
+      const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+        cliInput({
+          key: "ITEM2345",
+          root: "note",
+          format: "json",
+          full: "true",
+        }),
+      );
 
       expect(JSON.parse(output)).toMatchObject({
         ok: false,
@@ -449,12 +458,14 @@ describe("Template Workbench CLI", () => {
         });
 
         const exit = yield* Effect.exit(
-          handlers[TEMPLATE_DATA_COMMAND]({
-            key: "ITEM2345",
-            root: "note",
-            format: "json",
-            full: "true",
-          }),
+          handlers[TEMPLATE_DATA_COMMAND](
+            cliInput({
+              key: "ITEM2345",
+              root: "note",
+              format: "json",
+              full: "true",
+            }),
+          ),
         );
         expect(
           Exit.isFailure(exit) && (Cause.squash(exit.cause) as Error).cause,
@@ -480,7 +491,7 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_STATUS_COMMAND]({});
+        const output = yield* handlers[TEMPLATE_STATUS_COMMAND](cliInput({}));
 
         expect(JSON.parse(output)).toEqual({
           contractVersion: 9,
@@ -515,9 +526,11 @@ describe("Template Workbench CLI", () => {
         },
       });
 
-      const output = yield* handlers[TEMPLATE_GUIDE_COMMAND]({
-        topic: "bogus",
-      });
+      const output = yield* handlers[TEMPLATE_GUIDE_COMMAND](
+        cliInput({
+          topic: "bogus",
+        }),
+      );
 
       expect(JSON.parse(output)).toMatchObject({
         contractVersion: 9,
@@ -585,7 +598,7 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_DATA_COMMAND](params);
+        const output = yield* handlers[TEMPLATE_DATA_COMMAND](cliInput(params));
 
         expect(JSON.parse(output)).toMatchObject({
           contractVersion: 9,
@@ -620,10 +633,12 @@ describe("Template Workbench CLI", () => {
         },
       });
 
-      const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-        key: "ITEM2345",
-        root: "note",
-      });
+      const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+        cliInput({
+          key: "ITEM2345",
+          root: "note",
+        }),
+      );
 
       expect(JSON.parse(output)).toMatchObject({
         ok: true,
@@ -653,11 +668,13 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-          key: "ITEM2345",
-          root: "note",
-          "--path": "zt.title",
-        });
+        const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+          cliInput({
+            key: "ITEM2345",
+            root: "note",
+            "--path": "zt.title",
+          }),
+        );
 
         expect(JSON.parse(output)).toMatchObject({
           ok: false,
@@ -692,12 +709,14 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-          key: "ITEM2345",
-          root: "note",
-          format: "json",
-          vault: "Other Vault",
-        });
+        const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+          cliInput({
+            key: "ITEM2345",
+            root: "note",
+            format: "json",
+            vault: "Other Vault",
+          }),
+        );
 
         expect(JSON.parse(output)).toMatchObject({
           ok: false,
@@ -736,12 +755,14 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-          key: "ITEM2345",
-          root: "note",
-          format: "json",
-          "expect-vault": "some-vault",
-        });
+        const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+          cliInput({
+            key: "ITEM2345",
+            root: "note",
+            format: "json",
+            "expect-vault": "some-vault",
+          }),
+        );
 
         expect(JSON.parse(output)).toMatchObject({
           ok: false,
@@ -774,12 +795,14 @@ describe("Template Workbench CLI", () => {
         },
       });
 
-      const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-        key: "ITEM2345",
-        root: "note",
-        format: "json",
-        template: "note",
-      });
+      const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+        cliInput({
+          key: "ITEM2345",
+          root: "note",
+          format: "json",
+          template: "note",
+        }),
+      );
 
       const message = parseJsonObject<Refusal>(output).diagnostic.message;
       expect(message).toContain("root=");
@@ -809,11 +832,13 @@ describe("Template Workbench CLI", () => {
         },
       });
 
-      const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-        key: "ITEM2345",
-        root: "note",
-        format: "json",
-      });
+      const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+        cliInput({
+          key: "ITEM2345",
+          root: "note",
+          format: "json",
+        }),
+      );
 
       expect(JSON.parse(output)).toMatchObject({
         contractVersion: 9,
@@ -858,12 +883,14 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_DATA_COMMAND]({
-          key: "ITEM2345",
-          root: "note",
-          format: "json",
-          [argument]: expected,
-        });
+        const output = yield* handlers[TEMPLATE_DATA_COMMAND](
+          cliInput({
+            key: "ITEM2345",
+            root: "note",
+            format: "json",
+            [argument]: expected,
+          }),
+        );
 
         expect(JSON.parse(output)).toMatchObject({
           contractVersion: 9,
@@ -897,9 +924,11 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_STATUS_COMMAND]({
-          root: "note",
-        });
+        const output = yield* handlers[TEMPLATE_STATUS_COMMAND](
+          cliInput({
+            root: "note",
+          }),
+        );
 
         expect(JSON.parse(output)).toMatchObject({
           contractVersion: 9,
@@ -930,9 +959,11 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_STATUS_COMMAND]({
-          "--help": "true",
-        });
+        const output = yield* handlers[TEMPLATE_STATUS_COMMAND](
+          cliInput({
+            "--help": "true",
+          }),
+        );
 
         expect(JSON.parse(output)).toMatchObject({
           ok: false,
@@ -960,9 +991,11 @@ describe("Template Workbench CLI", () => {
           },
         });
 
-        const output = yield* handlers[TEMPLATE_GUIDE_COMMAND]({
-          root: "note",
-        });
+        const output = yield* handlers[TEMPLATE_GUIDE_COMMAND](
+          cliInput({
+            root: "note",
+          }),
+        );
 
         expect(JSON.parse(output)).toMatchObject({
           contractVersion: 9,

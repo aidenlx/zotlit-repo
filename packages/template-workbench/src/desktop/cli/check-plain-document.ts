@@ -17,6 +17,7 @@ import {
 import type { TemplateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { decodeJson } from "@zotlit/shared/json";
 import { parsePlainTemplateDocument } from "@zotlit/templates/facade";
 
@@ -147,10 +148,9 @@ export const checkPlainDocument = Effect.fn(
       undefined,
       draft ? document.id : undefined,
     );
-    const inspectBindingsResult = yield* inspectBindings({
-      profile: params.profile ?? "default",
-      source: "full",
-    });
+    const inspectBindingsResult = yield* inspectBindings(
+      cliInput({ profile: params.profile ?? "default", source: "full" }),
+    );
     const profileInspection = yield* parseInspected(inspectBindingsResult);
     if (!profileInspection.ok)
       return {
@@ -272,10 +272,9 @@ export const checkPlainDocument = Effect.fn(
     );
     const inspectResult = yield* inspect(inspectRequest);
     const after = yield* parseInspected(inspectResult);
-    const rawProfileAfter = yield* inspectBindings({
-      profile: params.profile ?? "default",
-      source: "full",
-    });
+    const rawProfileAfter = yield* inspectBindings(
+      cliInput({ profile: params.profile ?? "default", source: "full" }),
+    );
     const profileAfter = yield* parseInspected(rawProfileAfter);
     if (
       !after.ok ||

@@ -1,11 +1,12 @@
+import type { CliInput } from "#worker/cli-input.ts";
 import type { Effect } from "effect";
-import type { CliData, CliFlags, PluginManifest } from "obsidian";
+import type { CliFlags, PluginManifest } from "obsidian";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { settleAtEdge } from "@zotlit/plugin-kernel/signal-edge.ts";
 
 export type CliCommandHandler = (
-  params: CliData,
+  params: CliInput,
 ) => Effect.Effect<string, Error>;
 
 export interface CliCommand {

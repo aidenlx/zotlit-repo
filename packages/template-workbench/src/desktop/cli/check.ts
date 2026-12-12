@@ -4,11 +4,13 @@ import type { PlatformError } from "effect";
 import { Clock, Effect, FileSystem, Result, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
-import type { CliData, CliFlag } from "obsidian";
+import type { CliFlag } from "obsidian";
 
 import { renderDiagnostic } from "@zotlit/item-query";
 import type { TemplateDataServices } from "@zotlit/notes/desktop/template/data.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   catchRejection,
   cliDefault,
@@ -27,6 +29,7 @@ import {
   amendRejection,
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
+  CliData,
   CliOutput,
   CliParamName,
   CliRejection,
@@ -261,7 +264,7 @@ export interface CheckBranch {
   mode: "create" | "update";
   draft: { source: string; path: string } | undefined;
   inspect: ReturnType<typeof createInspectHandler>;
-  inspectRequest: CliData;
+  inspectRequest: CliInput;
   inspected: InspectedSource;
   source: string;
   context: CheckContext;
@@ -310,12 +313,14 @@ const notInLookup = cliNotApplicable(ATTEMPT_LOOKUP_MESSAGE);
 
 const LOOKUP_PARAMETERS = new Set(["attempt", ...Object.keys(disclosure)]);
 
-function isNotInLookup(cliData: CliData, rejection: CliRejection): boolean {
-  return (
-    cliData.attempt !== undefined &&
+function lookupHint(rejection: CliRejection, cliData: CliData): CliRejection {
+  return cliData.attempt !== undefined &&
     rejection.issue !== undefined &&
     !LOOKUP_PARAMETERS.has(rejection.parameter)
-  );
+    ? amendRejection(rejection, {
+        hint: rejection.hint ?? ATTEMPT_LOOKUP_HELP,
+      })
+    : rejection;
 }
 
 const renderSelection = {
@@ -436,18 +441,11 @@ export function createCheckHandler(deps: CheckDeps) {
   const attempts = new Map<string, object>();
   let sequence = 0;
   return Effect.fn("TemplateWorkbenchCli.check")(
-    function* (cliData: CliData) {
+    function* (cliData: CliInput) {
       const params = yield* decodeCliParams(cliData, checkParams, {
         command: "template-check",
-      }).pipe(
-        Effect.mapError((rejection) =>
-          isNotInLookup(cliData, rejection)
-            ? amendRejection(rejection, {
-                hint: rejection.hint ?? ATTEMPT_LOOKUP_HELP,
-              })
-            : rejection,
-        ),
-      );
+        recover: lookupHint,
+      });
       const output = params.output ?? [];
       const answer = (result: object) => {
         const copy = JSON.parse(JSON.stringify(result)) as {
@@ -761,7 +759,7 @@ export function createCheckHandler(deps: CheckDeps) {
         if (refused !== undefined) return refused;
       }
       const inspect = createInspectHandler(draft);
-      const inspectRequest = {
+      const inspectRequest = cliInput({
         ...(params.document !== undefined
           ? { document: params.document }
           : {
@@ -775,7 +773,7 @@ export function createCheckHandler(deps: CheckDeps) {
           ? { "expect-source": params["expect-source"] }
           : {}),
         source: "full",
-      };
+      });
       const inspectResult = yield* inspect(inspectRequest);
       const inspected = yield* parseInspected(inspectResult);
       const { source, ...inspectedAnswer } = inspected;

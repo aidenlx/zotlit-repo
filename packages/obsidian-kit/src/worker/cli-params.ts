@@ -1,7 +1,10 @@
+import type { CliInput } from "#worker/cli-input.ts";
 import { Effect, Schema, SchemaAST, SchemaGetter, SchemaIssue } from "effect";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+
+import { cliInput, readCliInput } from "#worker/cli-input.ts";
 
 declare module "effect/Schema" {
   namespace Annotations {
@@ -300,9 +303,36 @@ export const expectSourceParam = Schema.optionalKey(cliValue("expect-source"));
 export interface CliCommand {
   command: string;
   misplaced?: Readonly<Record<string, string>>;
+  recover?: (rejection: CliRejection, params: CliData) => CliRejection;
 }
 
 export function decodeCliParams<TSchema extends CliSchema>(
+  input: CliInput,
+  schema: TSchema,
+  options: CliCommand,
+): Effect.Effect<CliOutput<TSchema>, CliRejection> {
+  const params = readCliInput(input);
+  const decoded = decodeOpen(params, schema, options);
+  const { recover } = options;
+  return recover === undefined
+    ? decoded
+    : decoded.pipe(Effect.mapError((rejection) => recover(rejection, params)));
+}
+
+export function splitCliInput(
+  input: CliInput,
+  schema: CliSchema,
+): readonly [own: CliInput, rest: CliInput] {
+  const accepted = Object.keys(fieldsOf(schema));
+  const own: Record<string, string> = {};
+  const rest: Record<string, string> = {};
+  for (const [key, value] of Object.entries(readCliInput(input))) {
+    (accepted.includes(key.replace(/^--/, "")) ? own : rest)[key] = value;
+  }
+  return [cliInput(own), cliInput(rest)];
+}
+
+function decodeOpen<TSchema extends CliSchema>(
   params: CliData,
   schema: TSchema,
   options: CliCommand,

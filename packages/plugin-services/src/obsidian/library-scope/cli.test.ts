@@ -5,6 +5,7 @@ import { describe, expect } from "vitest";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { PluginHostShape } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ResolvedLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
@@ -54,7 +55,7 @@ describe("Library Scope CLI registration", () => {
         unavailable: [],
       });
 
-      const handlerResult = yield* handler({});
+      const handlerResult = yield* handler(cliInput({}));
       expect(JSON.parse(handlerResult)).toEqual({
         contractVersion: 1,
         command: LIBRARY_SCOPE_COMMAND,
@@ -87,7 +88,7 @@ describe("Library Scope CLI registration", () => {
           unavailable: [{ type: "group", groupID: 9 }],
         });
 
-        const handlerResult = yield* handler({});
+        const handlerResult = yield* handler(cliInput({}));
         expect(JSON.parse(handlerResult)).toEqual({
           contractVersion: 1,
           command: LIBRARY_SCOPE_COMMAND,
@@ -120,7 +121,7 @@ describe("Library Scope CLI registration", () => {
           unavailable: [],
         });
 
-        const handlerResult = yield* handler({});
+        const handlerResult = yield* handler(cliInput({}));
         const output: unknown = JSON.parse(handlerResult);
         expect(output).toMatchObject({ ok: true, invalid: true });
       }),
@@ -130,7 +131,7 @@ describe("Library Scope CLI registration", () => {
     Effect.gen(function* () {
       const { handler } = setup(null);
 
-      const handlerResult = yield* handler({});
+      const handlerResult = yield* handler(cliInput({}));
       expect(JSON.parse(handlerResult)).toEqual({
         contractVersion: 1,
         command: LIBRARY_SCOPE_COMMAND,
@@ -153,7 +154,7 @@ describe("Library Scope CLI registration", () => {
         unavailable: [],
       });
 
-      const handlerResult = yield* handler({ bogus: "1" });
+      const handlerResult = yield* handler(cliInput({ bogus: "1" }));
       const output: unknown = JSON.parse(handlerResult);
       expect(output).toMatchObject({
         contractVersion: 1,
@@ -173,11 +174,13 @@ describe("Library Scope CLI registration", () => {
       Effect.gen(function* () {
         const { guideHandler } = setup(null);
 
-        const guide = yield* guideHandler({});
+        const guide = yield* guideHandler(cliInput({}));
         expect(guide).toContain("zotlit:library-scope");
         expect(guide).toContain("zotlit:library-scope-guide");
 
-        const guideHandlerResult = yield* guideHandler({ bogus: "1" });
+        const guideHandlerResult = yield* guideHandler(
+          cliInput({ bogus: "1" }),
+        );
         const rejected: unknown = JSON.parse(guideHandlerResult);
         expect(rejected).toMatchObject({
           contractVersion: 1,

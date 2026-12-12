@@ -18,6 +18,7 @@ import { getProfileBinding } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -173,7 +174,7 @@ async function fixture(
       }),
     check: (params: CliData = {}) =>
       command(TEMPLATE_CHECK_COMMAND)
-        .handler({ ...params })
+        .handler(cliInput({ ...params }))
         .pipe(
           cannotFail("The check command answers each refusal as output text"),
           Effect.map((output) => assertRefusalsHint(output)),

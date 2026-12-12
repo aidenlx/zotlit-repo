@@ -1,5 +1,7 @@
 import { Cause, Effect, Schema } from "effect";
 
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+
 import type { AnnotationImagePorts } from "./cli-image.ts";
 import { answerAnnotationImage } from "./cli-image.ts";
 import type { ExcerptRequest } from "./contract.ts";
@@ -95,24 +97,21 @@ export async function run(): Promise<string[]> {
   for (const provenance of ["rendered", "cache", "zotero"] as const) {
     const answer = parseAnswer(
       await Effect.runPromise(
-        answerAnnotationImage(
-          { key: "ABCDEFGH" },
-          {
-            ...ports,
-            resolve: () =>
-              Effect.succeed({
-                kind: "available",
-                provenance,
-                freshness: "checked",
-                ...image,
-                identity: {
-                  key: "a".repeat(64),
-                  fingerprint: "image",
-                  pdf: null,
-                },
-              }),
-          },
-        ),
+        answerAnnotationImage(cliInput({ key: "ABCDEFGH" }), {
+          ...ports,
+          resolve: () =>
+            Effect.succeed({
+              kind: "available",
+              provenance,
+              freshness: "checked",
+              ...image,
+              identity: {
+                key: "a".repeat(64),
+                fingerprint: "image",
+                pdf: null,
+              },
+            }),
+        }),
       ),
     );
     check(
@@ -139,31 +138,28 @@ export async function run(): Promise<string[]> {
   ]) {
     const answer = parseAnswer(
       await Effect.runPromise(
-        answerAnnotationImage(
-          { key: "ABCDEFGH" },
-          {
-            ...ports,
-            read: () =>
-              Effect.succeed(
-                code === "annotation-not-found"
-                  ? null
-                  : code === "not-an-image-annotation"
-                    ? {
-                        ...request,
-                        annotation: {
-                          ...request.annotation,
-                          type: "highlight" as const,
-                        },
-                      }
-                    : request,
-              ),
-            resolve: () =>
-              code === "render-timeout"
-                ? Effect.fail(new Cause.TimeoutError("Deadline"))
-                : Effect.succeed({ kind: "unavailable" }),
-            exists: () => Effect.succeed(code !== "file-unavailable"),
-          },
-        ),
+        answerAnnotationImage(cliInput({ key: "ABCDEFGH" }), {
+          ...ports,
+          read: () =>
+            Effect.succeed(
+              code === "annotation-not-found"
+                ? null
+                : code === "not-an-image-annotation"
+                  ? {
+                      ...request,
+                      annotation: {
+                        ...request.annotation,
+                        type: "highlight" as const,
+                      },
+                    }
+                  : request,
+            ),
+          resolve: () =>
+            code === "render-timeout"
+              ? Effect.fail(new Cause.TimeoutError("Deadline"))
+              : Effect.succeed({ kind: "unavailable" }),
+          exists: () => Effect.succeed(code !== "file-unavailable"),
+        }),
       ),
     );
     check(

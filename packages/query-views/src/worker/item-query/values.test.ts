@@ -7,6 +7,7 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliData } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -28,18 +29,20 @@ const identity = {
 
 it.effect("decodes the required kind and query defaults as plain JSON", () =>
   Effect.gen(function* () {
-    const values = yield* decodeValues({ kind: "collections" });
+    const values = yield* decodeValues(cliInput({ kind: "collections" }));
     expect(values).toEqual({
       kind: "collections",
       libraries: null,
       limit: 100,
     });
-    const tagValues = yield* decodeValues({
-      kind: "tags",
-      library: "group:4815",
-      match: "READ",
-      limit: "all",
-    });
+    const tagValues = yield* decodeValues(
+      cliInput({
+        kind: "tags",
+        library: "group:4815",
+        match: "READ",
+        limit: "all",
+      }),
+    );
     expect(tagValues).toEqual({
       kind: "tags",
       libraries: {
@@ -66,7 +69,7 @@ it.effect.each<CliData>([
   { kind: "tags", fields: "title" },
 ])("rejects invalid listing arguments: %j", (params) =>
   Effect.gen(function* () {
-    const error = yield* Effect.flip(decodeValues(params));
+    const error = yield* Effect.flip(decodeValues(cliInput(params)));
     expect(error).toBeInstanceOf(CliRejection);
   }),
 );
@@ -85,7 +88,7 @@ const listingOf = (
   params: CliData,
   scope: LibraryScope = MY_LIBRARY_SCOPE,
 ) =>
-  decodeValues(params).pipe(
+  decodeValues(cliInput(params)).pipe(
     Effect.flatMap((values) =>
       answerText(
         { schema: false, command: "zotlit:query-values", values, scope },
@@ -297,10 +300,12 @@ it.effect(
           `Collection ${String(index).padStart(5, "0")} ${"x".repeat(40)}`,
           `K${String(index).padStart(7, "0")}`,
         );
-      const values = yield* decodeValues({
-        kind: "collections",
-        limit: "all",
-      });
+      const values = yield* decodeValues(
+        cliInput({
+          kind: "collections",
+          limit: "all",
+        }),
+      );
       const job = {
         schema: false as const,
         command: "zotlit:query-values" as const,
@@ -342,7 +347,7 @@ it.effect.each<CliData>([
 ])("encodes a listing as the pretty JSON of its envelope: %j", (params) =>
   Effect.gen(function* () {
     const scenario = yield* scenarioOf;
-    const text = yield* decodeValues(params).pipe(
+    const text = yield* decodeValues(cliInput(params)).pipe(
       Effect.flatMap((values) =>
         answerText(
           {

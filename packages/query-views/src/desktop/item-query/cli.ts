@@ -4,13 +4,13 @@ import type {
 } from "#obsidian/item-query/service.ts";
 import type { QueryCliCommand } from "#worker/item-query/contract.ts";
 import { Effect, Layer } from "effect";
-import type { CliData } from "obsidian";
 
 import type {
   CliCommandHandler,
   CliHost,
 } from "@zotlit/obsidian-kit/cli-command.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { catchRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
 import { QueryService } from "#obsidian/item-query/service.ts";
@@ -94,10 +94,10 @@ export function registerQueryCli(host: CliHost, runs: QueryRuns): void {
 function runHandler(
   name: string,
   run: (
-    params: CliData,
+    params: CliInput,
   ) => Effect.Effect<string, QueryCancelled | ItemQueryError>,
 ): CliCommandHandler {
-  return Effect.fn(name)((params: CliData) => run(params));
+  return Effect.fn(name)((params: CliInput) => run(params));
 }
 
 const answerRejection = (command: QueryCliCommand) =>
@@ -112,7 +112,7 @@ export const guideHandler: CliCommandHandler = (params) =>
 export function createQueryCancelHandler(
   cancel: (id: string) => Effect.Effect<boolean>,
 ): CliCommandHandler {
-  return Effect.fn("QueryCli.cancel")(function* (params: CliData) {
+  return Effect.fn("QueryCli.cancel")(function* (params: CliInput) {
     const id = yield* decodeCancelArguments(params);
     return envelope(QUERY_CANCEL_COMMAND, {
       ok: true,
