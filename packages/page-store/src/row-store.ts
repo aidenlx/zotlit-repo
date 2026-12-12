@@ -59,3 +59,38 @@ export interface RowStore {
   /** Runs `body` so that all of its writes happen, or none of them. */
   transaction<T>(body: () => T): T;
 }
+
+/**
+ * The row store `rows`, with each write that fails calling `stop`. The page
+ * store keeps changed pages in memory that no row holds yet, so after a failed
+ * write the host ends the engine or the process: `stop` does not return.
+ */
+export function stopOnFailedWrite(
+  rows: RowStore,
+  stop: (error: unknown) => never,
+): RowStore {
+  const guard =
+    <A extends unknown[], R>(write: (...args: A) => R) =>
+    (...args: A): R => {
+      try {
+        return write(...args);
+      } catch (error) {
+        return stop(error);
+      }
+    };
+  return {
+    rows: rows.rows,
+    readSettings: () => rows.readSettings(),
+    writeSettings: guard((settings) => rows.writeSettings(settings)),
+    readFile: (file) => rows.readFile(file),
+    writeFile: guard((file, facts) => rows.writeFile(file, facts)),
+    deleteFile: guard((file) => rows.deleteFile(file)),
+    readChunks: (file, from, to) => rows.readChunks(file, from, to),
+    writeChunk: guard((file, chunk) => rows.writeChunk(file, chunk)),
+    deleteChunks: guard((file, from) => rows.deleteChunks(file, from)),
+    readStaged: (file, segment, range) => rows.readStaged(file, segment, range),
+    writeStaged: guard((file, staged) => rows.writeStaged(file, staged)),
+    deleteStaged: guard((file) => rows.deleteStaged(file)),
+    transaction: (body) => guard(() => rows.transaction(body))(),
+  };
+}

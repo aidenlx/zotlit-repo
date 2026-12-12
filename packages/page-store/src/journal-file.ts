@@ -1,10 +1,10 @@
-import { PAGE } from "./chunk-store.ts";
 import type { FileBody } from "./memory-file.ts";
-import { MemoryFile } from "./memory-file.ts";
 import type { StoredFile } from "./stored-file.ts";
 
 const RECORD_EDGE = 4;
-const LITERAL_BLOCK = 512;
+const MIN_PAGE = 512;
+const HEADER_MAGIC = 8;
+const ZERO_HEADER = 28;
 
 /**
  * SQLite writes each journal record as a 4-byte page number and the page
@@ -12,10 +12,21 @@ const LITERAL_BLOCK = 512;
  * checksum at its end. SQLite ends the journal before it sends
  * SQLITE_FCNTL_COMMIT_PHASETWO, the commit point of the page store. Thus a
  * record can refer to the page of the last commit until the next commit.
+ * Each other byte is in `bytes`, a stored file that SQLite does not see and
+ * that never commits: its changed pages count in the spill limit and spill to
+ * staged segments as the pages of the database do.
+ *
+ * SQLite ends a transaction with a truncate of the rollback journal to 0
+ * bytes, or with 28 zero bytes at its start, or with a delete; the journal
+ * then drops its records and bytes. Only a full rollback reads the 8 bytes at
+ * the start of the rollback journal: when a rollback ends, the database file
+ * drops the changes of the transaction. A statement journal drops its bytes
+ * when the transaction of its database ends.
  */
 export class JournalFile implements FileBody {
   readonly #db: StoredFile;
-  readonly #bytes: MemoryFile;
+  readonly #bytes: StoredFile;
+  readonly #main: boolean;
   readonly #at: number[] = [];
   readonly #page: number[] = [];
   readonly #tail: (number | undefined)[] = [];
@@ -24,13 +35,19 @@ export class JournalFile implements FileBody {
     | { readonly offset: number; readonly bytes: Uint8Array }
     | undefined;
   #size = 0;
-  #commits: number;
+  #transactions: number;
   #stored = new Uint8Array(0);
+  #rollingBack = false;
 
-  constructor(db: StoredFile, hold: (bytes: number) => void) {
+  constructor(
+    db: StoredFile,
+    bytes: StoredFile,
+    { main }: { readonly main: boolean },
+  ) {
     this.#db = db;
-    this.#bytes = new MemoryFile({ hold, blockSize: LITERAL_BLOCK });
-    this.#commits = db.commits;
+    this.#bytes = bytes;
+    this.#main = main;
+    this.#transactions = db.transactions;
   }
 
   get size(): number {
@@ -38,7 +55,9 @@ export class JournalFile implements FileBody {
   }
 
   read(dest: Uint8Array, offset: number): number {
-    this.#dropRecordsAfterCommit();
+    if (this.#main && offset === 0 && dest.length >= HEADER_MAGIC)
+      this.#rollingBack = true;
+    this.#dropRecordsAfterTransaction();
     this.#bytes.read(dest, offset);
     const end = offset + dest.length;
     const target = { dest, offset };
@@ -57,7 +76,18 @@ export class JournalFile implements FileBody {
   }
 
   write(src: Uint8Array, offset: number): void {
-    this.#dropRecordsAfterCommit();
+    if (
+      this.#main &&
+      offset === 0 &&
+      src.length === ZERO_HEADER &&
+      src.every((byte) => byte === 0)
+    ) {
+      this.#endTransaction();
+      return;
+    }
+    this.#rollingBack = false;
+    this.#dropRecordsAfterTransaction();
+    this.#db.journal(this.#bytes);
     const end = offset + src.length;
     if (this.#isRecordPage(src, offset)) {
       this.#at.push(offset);
@@ -76,7 +106,7 @@ export class JournalFile implements FileBody {
   }
 
   truncate(size: number): void {
-    this.#dropRecordsAfterCommit();
+    this.#dropRecordsAfterTransaction();
     while (this.#at.length > 0 && this.#at.at(-1)! - RECORD_EDGE >= size)
       this.#pop();
     if (this.#trailingWord && this.#trailingWord.offset >= size)
@@ -89,6 +119,7 @@ export class JournalFile implements FileBody {
     this.#materialize(size, Infinity);
     this.#bytes.truncate(size);
     this.#size = size;
+    if (size === 0) this.#endTransaction();
   }
 
   commit(): void {}
@@ -98,8 +129,8 @@ export class JournalFile implements FileBody {
     if (
       !pending ||
       pending.offset !== offset - RECORD_EDGE ||
-      src.length < PAGE ||
-      src.length % PAGE !== 0 ||
+      src.length < MIN_PAGE ||
+      (src.length & (src.length - 1)) !== 0 ||
       (this.#pageSize !== 0 && src.length !== this.#pageSize) ||
       offset - RECORD_EDGE < this.#recordsEnd()
     )
@@ -186,9 +217,18 @@ export class JournalFile implements FileBody {
     this.#tail.pop();
   }
 
-  #dropRecordsAfterCommit(): void {
-    if (this.#commits === this.#db.commits) return;
-    this.#commits = this.#db.commits;
+  #endTransaction(): void {
+    this.#at.length = this.#page.length = this.#tail.length = 0;
+    this.#trailingWord = undefined;
+    this.#bytes.truncate(0);
+    if (!this.#rollingBack) return;
+    this.#rollingBack = false;
+    this.#db.rollBack();
+  }
+
+  #dropRecordsAfterTransaction(): void {
+    if (this.#transactions === this.#db.transactions) return;
+    this.#transactions = this.#db.transactions;
     this.#at.length = this.#page.length = this.#tail.length = 0;
   }
 }

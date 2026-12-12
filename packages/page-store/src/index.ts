@@ -7,11 +7,12 @@ export {
   type PageStore,
   type PageStoreOptions,
 } from "./page-store.ts";
-export type {
-  ChunkSettings,
-  FileFacts,
-  RowCounts,
-  RowStore,
-  StagedSegment,
-  StoredChunk,
+export {
+  stopOnFailedWrite,
+  type ChunkSettings,
+  type FileFacts,
+  type RowCounts,
+  type RowStore,
+  type StagedSegment,
+  type StoredChunk,
 } from "./row-store.ts";

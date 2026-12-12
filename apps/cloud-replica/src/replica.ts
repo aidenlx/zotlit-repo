@@ -18,7 +18,11 @@ import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
 import { renderDiagnostic } from "@zotlit/item-query";
-import { heldRowStore, openPageStore } from "@zotlit/page-store";
+import {
+  heldRowStore,
+  openPageStore,
+  stopOnFailedWrite,
+} from "@zotlit/page-store";
 import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
 import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
 import {
@@ -218,19 +222,6 @@ const stopRunningSync = ({ sync }: Source) =>
 const sourceState = ({ sync }: Source) =>
   Effect.runPromise(Effect.map(sync.status, ({ state }) => state));
 
-function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
-  return {
-    ...rows,
-    transaction: (body) => {
-      try {
-        return rows.transaction(body);
-      } catch {
-        return abort();
-      }
-    },
-  };
-}
-
 export interface ReplicaHooks {
   readonly tokenizerVersion: number;
   readonly requestLimitMs: number;
@@ -292,12 +283,12 @@ export class Replica
   }
 
   #rowStore(): RowStore {
-    return this.#hooks.rowStore(
-      abortOnFailedWrite(durableObjectRowStore(this.ctx.storage), () =>
+    return stopOnFailedWrite(
+      this.#hooks.rowStore(durableObjectRowStore(this.ctx.storage)),
+      () =>
         this.ctx.abort(
           "A write of the copy failed: the object starts again from its last write",
         ),
-      ),
     );
   }
 

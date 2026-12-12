@@ -1,7 +1,7 @@
 import type { FileFacts, RowStore, StoredChunk } from "./row-store.ts";
 
 interface HeldFile {
-  deleted: boolean;
+  readonly deleted: boolean;
   deletedFrom?: number;
   facts?: FileFacts;
   readonly chunks: Map<number, Uint8Array>;
@@ -9,11 +9,55 @@ interface HeldFile {
 
 type Layer = Map<string, HeldFile>;
 
+/** The held commits and the bytes of their chunks. A transaction replaces it as one value when it ends, so a failed transaction keeps it. */
+interface Held {
+  readonly files: Layer;
+  readonly bytes: number;
+}
+
+const NOTHING_HELD: Held = { files: new Map(), bytes: 0 };
+
 export interface HeldRowStore extends RowStore {
   /** Writes each held commit to the store below in one transaction of it. */
   flush(): void;
   readonly heldBytes: () => number;
 }
+
+const bytesOf = (file: HeldFile | undefined) => {
+  let bytes = 0;
+  for (const data of file?.chunks.values() ?? []) bytes += data.byteLength;
+  return bytes;
+};
+
+const merged = (kept: HeldFile | undefined, next: HeldFile): HeldFile => {
+  if (!kept || next.deleted) return next;
+  const chunks = new Map(kept.chunks);
+  if (next.deletedFrom !== undefined)
+    for (const index of chunks.keys())
+      if (index >= next.deletedFrom) chunks.delete(index);
+  for (const [index, data] of next.chunks) chunks.set(index, data);
+  return {
+    deleted: kept.deleted,
+    deletedFrom:
+      next.deletedFrom === undefined
+        ? kept.deletedFrom
+        : Math.min(kept.deletedFrom ?? next.deletedFrom, next.deletedFrom),
+    facts: next.facts ?? kept.facts,
+    chunks,
+  };
+};
+
+const withCommit = ({ files, bytes }: Held, writes: Layer): Held => {
+  const next = new Map(files);
+  let total = bytes;
+  for (const [file, write] of writes) {
+    const kept = files.get(file);
+    const after = merged(kept, write);
+    total += bytesOf(after) - bytesOf(kept);
+    next.set(file, after);
+  }
+  return { files: next, bytes: total };
+};
 
 /**
  * A row store that holds the transactions of the page store in memory. Each
@@ -23,7 +67,7 @@ export interface HeldRowStore extends RowStore {
  * transaction pass the limit, the store writes them and the held commits to
  * `below` in that transaction. Then the remaining writes of the transaction go
  * directly to `below`. Thus the store holds a maximum of two times the limit
- * and one chunk. A failed transaction keeps the held commits.
+ * and one chunk. A failed transaction keeps the held commits as they were.
  * Each write to `below` holds the files as they were at a SQLite commit. Thus
  * a stop loses only the held commits.
  * A chunk that several held commits change is one row.
@@ -33,52 +77,20 @@ export function heldRowStore(
   below: RowStore,
   { limitBytes }: { readonly limitBytes: number },
 ): HeldRowStore {
-  let held: Layer = new Map();
+  let held = NOTHING_HELD;
   let open: Layer | undefined;
   let openBytes = 0;
   let writingThrough = false;
-  let parked:
-    | {
-        readonly held: Layer;
-        readonly fileBytes: Map<string, number>;
-        readonly heldBytes: number;
-      }
-    | undefined;
-  const fileBytes = new Map<string, number>();
-  let heldBytes = 0;
 
   const layers = (file: string) =>
-    [held.get(file), open?.get(file)].filter((layer) => layer !== undefined);
+    [held.files.get(file), open?.get(file)].filter(
+      (layer) => layer !== undefined,
+    );
   const top = (file: string) => {
     let found = open?.get(file);
     if (!found)
       open?.set(file, (found = { deleted: false, chunks: new Map() }));
     return found!;
-  };
-  const count = (file: string) => {
-    const before = fileBytes.get(file) ?? 0;
-    let bytes = 0;
-    for (const data of held.get(file)?.chunks.values() ?? [])
-      bytes += data.byteLength;
-    fileBytes.set(file, bytes);
-    heldBytes += bytes - before;
-  };
-  const merge = (file: string, next: HeldFile) => {
-    const kept = held.get(file);
-    if (!kept || next.deleted) {
-      held.set(file, next);
-      return;
-    }
-    if (next.deletedFrom !== undefined) {
-      kept.deletedFrom = Math.min(
-        kept.deletedFrom ?? next.deletedFrom,
-        next.deletedFrom,
-      );
-      for (const index of kept.chunks.keys())
-        if (index >= next.deletedFrom) kept.chunks.delete(index);
-    }
-    for (const [index, data] of next.chunks) kept.chunks.set(index, data);
-    if (next.facts) kept.facts = next.facts;
   };
 
   const writeBelow = (layer: Layer) => {
@@ -90,21 +102,15 @@ export function heldRowStore(
       if (facts) below.writeFile(file, facts);
     }
   };
-  const forgetHeld = () => {
-    held = new Map();
-    fileBytes.clear();
-    heldBytes = 0;
-  };
   const flush = () => {
-    if (held.size === 0) return;
-    below.transaction(() => writeBelow(held));
-    forgetHeld();
+    if (held.files.size === 0) return;
+    below.transaction(() => writeBelow(held.files));
+    held = NOTHING_HELD;
   };
   const startWriteThrough = () => {
-    writeBelow(held);
+    writeBelow(held.files);
     writeBelow(open!);
-    parked = { held, fileBytes: new Map(fileBytes), heldBytes };
-    forgetHeld();
+    held = NOTHING_HELD;
     open!.clear();
     writingThrough = true;
   };
@@ -118,7 +124,7 @@ export function heldRowStore(
   const store: HeldRowStore = {
     rows: below.rows,
     flush,
-    heldBytes: () => heldBytes,
+    heldBytes: () => held.bytes,
     readSettings: () => below.readSettings(),
     writeSettings: (settings) => below.writeSettings(settings),
     readFile(file) {
@@ -194,7 +200,8 @@ export function heldRowStore(
     deleteStaged: (file) => below.deleteStaged(file),
     transaction(body) {
       if (open) return body();
-      let sent = false;
+      const before = held;
+      let after = NOTHING_HELD;
       try {
         const result = below.transaction(() => {
           const writes: Layer = new Map();
@@ -203,34 +210,22 @@ export function heldRowStore(
           try {
             const value = body();
             if (!writingThrough) {
-              for (const [file, next] of writes) {
-                merge(file, next);
-                count(file);
-              }
-              if (heldBytes > limitBytes) {
-                writeBelow(held);
-                sent = true;
-              }
+              const next = withCommit(held, writes);
+              if (next.bytes > limitBytes) writeBelow(next.files);
+              else after = next;
             }
             return value;
           } finally {
             open = undefined;
-            writingThrough = false;
           }
         });
-        if (sent) forgetHeld();
+        held = after;
         return result;
       } catch (error) {
-        if (parked) {
-          ({ held } = parked);
-          fileBytes.clear();
-          for (const [file, bytes] of parked.fileBytes)
-            fileBytes.set(file, bytes);
-          ({ heldBytes } = parked);
-        }
+        held = before;
         throw error;
       } finally {
-        parked = undefined;
+        writingThrough = false;
       }
     },
   };

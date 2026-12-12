@@ -1,6 +1,7 @@
 import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 
 import type { ChunkSettings, RowStore } from "./row-store.ts";
+import type { StoredFile } from "./stored-file.ts";
 
 export const PAGE = 4096;
 
@@ -40,6 +41,8 @@ export class ChunkStore {
   readonly #cache = new Map<string, Uint8Array>();
   readonly #spillBytes: number;
   readonly #spillTargetBytes: number;
+  readonly #dirtyFiles = new Map<StoredFile, number>();
+  #nextSegment = 0;
   #lastSegment:
     | {
         readonly file: string;
@@ -98,11 +101,9 @@ export class ChunkStore {
     return bytes;
   }
 
-  stage(
-    file: string,
-    segment: number,
-    slots: readonly Uint8Array[],
-  ): StagedAt[] {
+  /** Writes the slots as one new staged segment of `file`. Each segment number is new in this store, so no cached slot of a dropped segment is read again. */
+  stage(file: string, slots: readonly Uint8Array[]): StagedAt[] {
+    const segment = this.#nextSegment++;
     const encoded = slots.map((bytes) => this.#encode(bytes));
     const data = new Uint8Array(
       encoded.reduce((sum, slot) => sum + slot.length, 0),
@@ -145,6 +146,12 @@ export class ChunkStore {
     }
   }
 
+  /** Deletes each staged segment of `file` and forgets its cached slots. */
+  dropSegments(file: string): void {
+    this.#forgetSegments(file);
+    this.#rows.deleteStaged(file);
+  }
+
   forget(file: string, from: number): void {
     for (const at of this.#cache.keys()) {
       const split = at.indexOf(":");
@@ -158,7 +165,10 @@ export class ChunkStore {
     this.#evict();
   }
 
-  dirty(bytes: number): void {
+  dirty(file: StoredFile, bytes: number): void {
+    const left = (this.#dirtyFiles.get(file) ?? 0) + bytes;
+    if (left === 0) this.#dirtyFiles.delete(file);
+    else this.#dirtyFiles.set(file, left);
     this.#dirtyBytes += bytes;
     this.#dirtyPeakBytes = Math.max(this.#dirtyPeakBytes, this.#dirtyBytes);
     this.hold(bytes);
@@ -169,12 +179,25 @@ export class ChunkStore {
     this.#heldPeakBytes = Math.max(this.#heldPeakBytes, this.#heldBytes);
   }
 
-  mustSpill(): boolean {
-    return this.#dirtyBytes > this.#spillBytes;
-  }
-
-  aboveSpillTarget(): boolean {
-    return this.#dirtyBytes > this.#spillTargetBytes;
+  /**
+   * Makes room for `bytes` of new changed pages: when they would pass the
+   * spill limit, the files with the most changed pages write them to staged
+   * segments until the changed pages are below the spill target.
+   */
+  makeRoom(bytes: number): void {
+    if (this.#dirtyBytes + bytes <= this.#spillBytes) return;
+    for (
+      let excess = this.#dirtyBytes + bytes - this.#spillTargetBytes;
+      excess > 0;
+      excess = this.#dirtyBytes + bytes - this.#spillTargetBytes
+    ) {
+      let largest: StoredFile | undefined;
+      let most = 0;
+      for (const [file, dirty] of this.#dirtyFiles)
+        if (dirty > most) [largest, most] = [file, dirty];
+      if (!largest) return;
+      largest.spill(excess);
+    }
   }
 
   takeCounters(): PageStoreCounters {

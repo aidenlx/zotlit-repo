@@ -13,9 +13,10 @@ const MAX_CHUNK = 32 * PAGE;
 const WAL_REFUSAL =
   "the page store does not hold a WAL file: set journal_mode to truncate, delete, persist or memory";
 const WAL_FORMAT = 2;
-const DERIVED_SUFFIXES = ["-journal", "-wal", "-shm"] as const;
+const SPILLED_JOURNAL = "-spill";
+const DERIVED_SUFFIXES = ["-journal", "-wal", "-shm", SPILLED_JOURNAL] as const;
 const derivedNameRefusal = (name: string) =>
-  `the page store does not open ${name}: SQLite gives the names that end in -journal, -wal or -shm to the files of another database; choose another name for the database`;
+  `the page store does not open ${name}: SQLite gives the names that end in -journal, -wal or -shm to the files of another database, and the page store gives the names that end in -spill to the bytes of a journal; choose another name for the database`;
 
 const FALLBACK_METHODS = [
   "$xRandomness",
@@ -209,8 +210,12 @@ function installVfs(
           const open = handle(file);
           unlock(open, 0);
           handles.delete(file);
-          if (open.deleteOnClose) dropMemory(open.name);
-          return 0;
+          try {
+            if (open.deleteOnClose) dropMemory(open.name);
+            return 0;
+          } catch (error) {
+            return failed("xClose", error, capi.SQLITE_IOERR_CLOSE);
+          }
         },
         xRead(file, buffer, amount, offset) {
           try {
@@ -236,8 +241,12 @@ function installVfs(
           }
         },
         xTruncate(file, size) {
-          handle(file).body.truncate(Number(size));
-          return 0;
+          try {
+            handle(file).body.truncate(Number(size));
+            return 0;
+          } catch (error) {
+            return failed("xTruncate", error, capi.SQLITE_IOERR_TRUNCATE);
+          }
         },
         xSync: () => 0,
         xFileSize(file, out) {
@@ -314,7 +323,11 @@ function installVfs(
               if (!body && create) {
                 const db = journalOf(path, flags);
                 body = db
-                  ? new JournalFile(db, (bytes) => chunks.hold(bytes))
+                  ? new JournalFile(
+                      db,
+                      new StoredFile(`${path}${SPILLED_JOURNAL}`, 0, chunks),
+                      { main: (flags & capi.SQLITE_OPEN_MAIN_JOURNAL) !== 0 },
+                    )
                   : new MemoryFile({ hold: (bytes) => chunks.hold(bytes) });
                 memory.set(path, body);
               }
@@ -342,8 +355,8 @@ function installVfs(
             if (dropMemory(path)) return 0;
             const file = storedFile(path, false);
             if (!file) return 0;
+            file.rollBack();
             rows.transaction(() => rows.deleteFile(path));
-            file.truncate(0);
             chunks.forget(path, 0);
             stored.delete(path);
             return 0;
