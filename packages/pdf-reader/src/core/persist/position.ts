@@ -1,5 +1,5 @@
 import type { ReaderHost } from "#/core/host.ts";
-import type { ReaderState } from "#/core/types.ts";
+import type { ReaderState, ReaderZoom } from "#/core/types.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -9,12 +9,17 @@ export interface StoredPosition {
   readonly left: number;
   readonly top: number;
   readonly spread?: ReaderState["spread"];
+  readonly zoom?: ReaderZoom;
 }
 
 const POSITIONS_KEY = "positions";
 const KEPT = 20;
 
 const Spread = Schema.Literals(["none", "odd", "even"]);
+const Zoom = Schema.Union([
+  Schema.Finite,
+  Schema.Literals(["page-width", "page-height", "page-fit", "auto"]),
+]);
 
 const Positions = Schema.Array(
   Schema.Struct({
@@ -23,6 +28,7 @@ const Positions = Schema.Array(
     left: Schema.Finite,
     top: Schema.Finite,
     spread: Schema.optionalKey(Spread),
+    zoom: Schema.optionalKey(Zoom),
   }),
 );
 

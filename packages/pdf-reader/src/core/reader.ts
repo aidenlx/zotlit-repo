@@ -199,6 +199,7 @@ class Reader<H> {
       pages: this.#pages,
       scroller: this.#chrome.scroller,
       mount: this.#mountSubpath,
+      resume: options.resume === true,
       lifetime: this.#lifetime,
       cancelSearch: () => this.#find.cancel(),
     });
@@ -678,12 +679,14 @@ class Reader<H> {
     const held = this.#lifetime.current;
     if (!held || !this.#navigation.shown || this.#options.kind !== "view")
       return;
+    const { spread, zoom } = this.#atoms.state.get();
     writePosition(this.#host, {
       fingerprint: held.lease.document.fingerprint,
       pageIndex: location.pageNumber - 1,
       left: location.left,
       top: location.top,
-      spread: this.#atoms.state.get().spread,
+      spread,
+      zoom,
     });
   }
 

@@ -25,7 +25,12 @@ import {
   sourceTitle,
   switchesSource,
 } from "#/obsidian/source-state.ts";
-import { addDisplayItems, ephemeral, focusWhenReady } from "#/obsidian/view.ts";
+import {
+  addDisplayItems,
+  ephemeral,
+  focusWhenReady,
+  returnState,
+} from "#/obsidian/view.ts";
 
 const STATUS =
   "zpr-root zpr:pointer-events-none zpr:absolute zpr:inset-0 zpr:z-20 zpr:flex zpr:items-center zpr:justify-center zpr:p-4";
@@ -106,17 +111,15 @@ export abstract class PdfSourceView extends ItemView {
   }
 
   override getEphemeralState(): Record<string, unknown> {
-    const state = super.getEphemeralState();
-    const position = this.reader?.position();
-    return position ? { ...state, subpath: position.subpath } : state;
+    return returnState(super.getEphemeralState(), this.reader);
   }
 
   override setEphemeralState(state: unknown): void {
     super.setEphemeralState(state);
-    const { subpath, focus } = ephemeral(state);
+    const { subpath, resume, focus } = ephemeral(state);
     const reader = this.reader;
     if (!reader) {
-      if (subpath !== null) this.#dispatch({ kind: "aimed", subpath });
+      if (subpath !== null) this.#dispatch({ kind: "aimed", subpath, resume });
       return;
     }
     if (subpath !== null) void reader.navigate(subpath);
@@ -290,6 +293,7 @@ export abstract class PdfSourceView extends ItemView {
     return {
       restored: true,
       subpath: this.reader?.position()?.subpath ?? null,
+      resume: true,
     };
   }
 

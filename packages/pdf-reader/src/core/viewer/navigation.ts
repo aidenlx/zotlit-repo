@@ -82,6 +82,7 @@ interface NavigationOptions {
   readonly pages: PageRegistry;
   readonly scroller: HTMLElement;
   readonly mount: Subpath | null;
+  readonly resume: boolean;
   readonly lifetime: DocumentLifetime<Kept>;
   readonly cancelSearch: () => void;
 }
@@ -138,16 +139,20 @@ export class Navigation {
   }
 
   begin(held: Held, kept: Kept | null): Promise<void> {
-    const { kind, host, atoms, viewer, mount, lifetime } = this.#options;
+    const { kind, host, atoms, viewer, mount, resume, lifetime } =
+      this.#options;
     const queued = lifetime.takeQueued();
     const saved =
       kept === null && kind === "view"
         ? readPosition(host, held.lease.document.fingerprint)
         : null;
     const stored: Spot | null = kept ?? saved;
-    const first = lifetime.hadReady ? null : mount;
+    const returned = resume && saved !== null;
+    const first = lifetime.hadReady || returned ? null : mount;
     const spread = saved?.spread;
-    if (spread) atoms.update((state) => intended(state, { spread }));
+    const zoom = returned ? saved.zoom : undefined;
+    if (spread || zoom !== undefined)
+      atoms.update((state) => intended(state, { spread, zoom }));
     this.#held = held;
     this.#motion.run("restore", () => {
       viewer.pdfViewer.spreadMode = SPREADS[atoms.state.get().spread];

@@ -51,6 +51,7 @@ export interface MountRequest {
   readonly restored: boolean;
   readonly kept: KeptValues;
   readonly subpath: string | null;
+  readonly resume?: boolean;
 }
 
 export type SourceOffer =
@@ -206,6 +207,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         hostContext,
         kind: request.kind,
         subpath: request.subpath,
+        resume: request.resume,
         extensions: [...extensions],
         deferUntilVisible: true,
       });
@@ -219,7 +221,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         },
       };
     },
-    mountSource: ({ element, source, view, restored, subpath }) => {
+    mountSource: ({ element, source, view, restored, subpath, resume }) => {
       if (unloading) return null;
       const hostContext: ReaderSourceContext = {
         kind: "view",
@@ -239,6 +241,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         hostContext,
         kind: "view",
         subpath,
+        resume,
         extensions: [...sourceSides.values()],
         deferUntilVisible: true,
       });

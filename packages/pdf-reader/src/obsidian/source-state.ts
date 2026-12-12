@@ -33,6 +33,7 @@ export interface SourceProgress {
 export interface SourceMount {
   readonly restored: boolean;
   readonly subpath: string | null;
+  readonly resume?: boolean;
 }
 
 interface Waiting {
@@ -349,7 +350,11 @@ export type SourceEvent =
   | { readonly kind: "stalled"; readonly stall: ReadStall | null }
   | { readonly kind: "changed"; readonly reopenAt: SourceMount }
   | { readonly kind: "retry"; readonly reopenAt: SourceMount }
-  | { readonly kind: "aimed"; readonly subpath: string }
+  | {
+      readonly kind: "aimed";
+      readonly subpath: string;
+      readonly resume: boolean;
+    }
   | { readonly kind: "closed" };
 
 export type SourceStep =
@@ -488,7 +493,11 @@ export function sourceStep(
             kind: "mark",
             phase: {
               ...phase,
-              mount: { ...phase.mount, subpath: event.subpath },
+              mount: {
+                ...phase.mount,
+                subpath: event.subpath,
+                resume: event.resume,
+              },
             },
           }
         : STAY;
