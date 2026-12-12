@@ -103,8 +103,7 @@ async function inflate(packed: string): Promise<Uint8Array<ArrayBuffer>> {
 const RANGE_CHUNK = 128 * 1024;
 // A pdf.js worker frees the memory of a closed document only at its next garbage collection, which an idle worker may not run for minutes.
 const WORKER_IDLE_MS = 1000;
-// pdf.js reads the cross-reference table at the end, then objects of page 1 near either end: a first read of 256 KiB at each end saves those round trips.
-const FIRST_READ = 256 * 1024;
+const READ_AT_EACH_END = 256 * 1024;
 
 class SourceTransport extends PDFDataRangeTransport {
   readonly failed: Promise<never>;
@@ -130,8 +129,8 @@ class SourceTransport extends PDFDataRangeTransport {
     failure.promise.catch(() => undefined);
     this.failed = failure.promise;
     this.#fail = failure.reject;
-    this.#fetch(0, FIRST_READ);
-    this.#fetch(Math.max(0, source.size - FIRST_READ), source.size);
+    this.#fetch(0, READ_AT_EACH_END);
+    this.#fetch(Math.max(0, source.size - READ_AT_EACH_END), source.size);
   }
 
   #fetch(begin: number, end: number): void {

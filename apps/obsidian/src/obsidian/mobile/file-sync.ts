@@ -30,15 +30,8 @@ import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/t
 import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-/**
- * The host of ZotLit Cloud's file addresses. An open sends it a HEAD as it asks
- * for an address, so that the first handshake with the host, which a VPN on a
- * phone can make take seconds, runs during that request. The host refuses the
- * HEAD, which is not signed. The Mobile host names it from the line of the
- * build.
- */
-export class CloudFileHost extends Context.Reference<string | null>(
-  "zotlit/attachment-file/CloudFileHost",
+export class PreconnectHost extends Context.Reference<string | null>(
+  "zotlit/attachment-file/PreconnectHost",
   { defaultValue: () => null },
 ) {}
 
@@ -47,7 +40,7 @@ const LINE_FILE_HOST =
     ? "https://59e07522f32f1f75ab9c2b26c3fbcb57.r2.cloudflarestorage.com"
     : null;
 
-const warm = (http: HttpClient.HttpClient, host: string | null) =>
+const preconnect = (http: HttpClient.HttpClient, host: string | null) =>
   host === null
     ? Effect.void
     : Effect.asVoid(
@@ -74,11 +67,11 @@ export const zotlitCloudSource = (
       ),
   }),
   locate: ({ key }) =>
-    Effect.andThen(warm(http, host), openCloudFile(files, key)).pipe(
+    Effect.andThen(preconnect(http, host), openCloudFile(files, key)).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     ),
   network: (key) =>
-    Effect.andThen(warm(http, host), cloudSource(files, key)).pipe(
+    Effect.andThen(preconnect(http, host), cloudSource(files, key)).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     ),
 });
@@ -200,7 +193,7 @@ export const mobileFileSources = Effect.gen(function* () {
   const zotero = zoteroStorageSource(library, storage);
   const account = yield* WebDavAccount;
   const davNetwork = yield* WebDavNetwork;
-  const host = yield* CloudFileHost;
+  const host = yield* PreconnectHost;
   const webdav = webDavSource(library, account, makeWebDav(davNetwork));
   return Option.match(cloud, {
     onNone: (): FileSyncSource[] => [zotero, webdav],
@@ -214,5 +207,5 @@ export const mobileFileSources = Effect.gen(function* () {
 
 export const layerMobileFileSync = layerFileSync(mobileFileSources).pipe(
   Layer.provide(layerFileHttpClient),
-  Layer.provide(Layer.succeed(CloudFileHost, LINE_FILE_HOST)),
+  Layer.provide(Layer.succeed(PreconnectHost, LINE_FILE_HOST)),
 );

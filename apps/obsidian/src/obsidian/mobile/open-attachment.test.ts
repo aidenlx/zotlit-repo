@@ -113,7 +113,7 @@ import {
   storageSource,
 } from "./__fixtures__/file-sources.ts";
 import {
-  CloudFileHost,
+  PreconnectHost,
   mobileFileSources,
   ZoteroStorageNetwork,
   WebDavNetwork,
@@ -762,7 +762,7 @@ function standOf(stand: Stand) {
     ]),
   ).pipe(
     Layer.provide(layerFileHttpClient),
-    Layer.provide(Layer.succeed(CloudFileHost, stand.fileHost ?? null)),
+    Layer.provide(Layer.succeed(PreconnectHost, stand.fileHost ?? null)),
     Layer.provide(webDavAccountOf(stand.secrets)),
     Layer.provide(
       Layer.succeed(

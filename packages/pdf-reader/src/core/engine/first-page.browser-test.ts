@@ -13,7 +13,7 @@ export interface FirstPage {
   readonly roundTrips: number;
   readonly reads: number;
   readonly bytes: number;
-  readonly waves: readonly (readonly string[])[];
+  readonly readsOfRoundTrips: readonly (readonly string[])[];
 }
 
 const papers = import.meta.glob<string>(
@@ -26,8 +26,7 @@ const FIXTURES: readonly FixturePdf[] = [
   "sakimas-song/sakimas-song.pdf",
 ];
 
-/** A hidden Electron window throttles its timers, so the wait for quiet keeps time in a worker. */
-const after = (() => {
+const workerTimeout = (() => {
   const worker = new Worker(
     URL.createObjectURL(
       new Blob(
@@ -56,25 +55,20 @@ const after = (() => {
 const QUIET_MS = 150;
 const kib = (bytes: number) => `${Math.round(bytes / 1024)}K`;
 
-/**
- * Opens a ranged PDF up to page 1 drawn, as the source view does, and answers
- * the reads in waves: each wave answers every read asked while pdf.js waits,
- * as one round trip of a link with a long delay does.
- */
 async function firstPage(name: string, bytes: Uint8Array): Promise<FirstPage> {
-  const waves: string[][] = [];
+  const readsOfRoundTrips: string[][] = [];
   let waiting: { offset: number; length: number; answer: () => void }[] = [];
   let cancel = () => {};
   let reads = 0;
   let total = 0;
-  const answerWave = () => {
-    const wave = waiting;
+  const answerRoundTrip = () => {
+    const asked = waiting;
     waiting = [];
-    if (wave.length === 0) return;
-    waves.push(
-      wave.map(({ offset, length }) => `${kib(offset)}+${kib(length)}`),
+    if (asked.length === 0) return;
+    readsOfRoundTrips.push(
+      asked.map(({ offset, length }) => `${kib(offset)}+${kib(length)}`),
     );
-    for (const read of wave) read.answer();
+    for (const read of asked) read.answer();
   };
   using engine = createPdfEngine({ idPrefix: "f", fetchData: testFetchData });
   await using document = await engine.load({
@@ -88,7 +82,7 @@ async function firstPage(name: string, bytes: Uint8Array): Promise<FirstPage> {
       const { promise, resolve } = Promise.withResolvers<void>();
       waiting.push({ offset, length, answer: resolve });
       cancel();
-      cancel = after(QUIET_MS, answerWave);
+      cancel = workerTimeout(QUIET_MS, answerRoundTrip);
       return promise.then(() => bytes.slice(offset, offset + length));
     },
   });
@@ -101,9 +95,15 @@ async function firstPage(name: string, bytes: Uint8Array): Promise<FirstPage> {
   canvas.width = Math.round(viewport.width);
   canvas.height = Math.round(viewport.height);
   await page.render({ canvas, viewport }).promise;
-  const drawn = { name, roundTrips: waves.length, reads, bytes: total, waves };
+  const drawn = {
+    name,
+    roundTrips: readsOfRoundTrips.length,
+    reads,
+    bytes: total,
+    readsOfRoundTrips,
+  };
   cancel();
-  answerWave();
+  answerRoundTrip();
   return drawn;
 }
 
