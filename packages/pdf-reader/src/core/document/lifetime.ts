@@ -24,7 +24,7 @@ import * as Scope from "effect/Scope";
 
 import { holdDocument } from "#/core/document/document.ts";
 import { acquireDocument } from "#/core/engine/acquire.ts";
-import { PdfLoadError } from "#/core/engine/error.ts";
+import { changedRead, PdfLoadError } from "#/core/engine/error.ts";
 import { logNow, logTo } from "#/core/internal/log.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
 import { askPassword, fail, loading, ready } from "#/core/state/transitions.ts";
@@ -78,17 +78,6 @@ function failureOf(error: PdfLoadError): Failure {
     default:
       return { reason: "invalid", message: error.message };
   }
-}
-
-/** A read that failed because the file changed: the source's watcher loads the file again. */
-function changedRead(error: PdfLoadError): boolean {
-  const { cause } = error;
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    "reason" in cause &&
-    cause.reason === "changed"
-  );
 }
 
 function promiseOf<A, E>(deferred: Deferred.Deferred<A, E>): Promise<A> {
@@ -337,6 +326,15 @@ export class DocumentLifetime<K> {
         const held: Held = { headless, lease, links, scope, labels: null };
         this.#current = held;
         this.#answerOutOfRange();
+        // From here a failed read can leave the reader waiting on pdf.js: for the page labels, the first page, or any later page.
+        yield* Effect.forkIn(
+          Deferred.await(readFailure).pipe(
+            Effect.flatMap((error) =>
+              Effect.sync(() => this.#readFailed(error)),
+            ),
+          ),
+          scope,
+        );
         return held;
       }).pipe(
         Scope.provide(scope),
@@ -404,12 +402,6 @@ export class DocumentLifetime<K> {
       );
       if (!viewShown) return;
       this.#ready(held);
-      yield* Effect.forkIn(
-        Deferred.await(readFailure).pipe(
-          Effect.flatMap((error) => Effect.sync(() => this.#readFailed(error))),
-        ),
-        held.scope,
-      );
       yield* Effect.logDebug("Opened a PDF").pipe(
         Effect.annotateLogs({ pages: held.headless.proxy.numPages }),
       );
@@ -438,6 +430,9 @@ export class DocumentLifetime<K> {
 
   #readFailed(error: PdfLoadError): void {
     if (changedRead(error) && this.#options.source.watch) return;
+    // Before ready, the open still waits on pdf.js for the range that failed.
+    this.#session?.interruptUnsafe();
+    this.#session = null;
     this.#end(failureOf(error));
   }
 

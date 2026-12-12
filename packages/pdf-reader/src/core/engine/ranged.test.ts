@@ -8,7 +8,7 @@ import type { RangedReport } from "./ranged.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "opens a ranged source and shows its first and last pages from a few reads, with no read while idle; a failed read fails the load as unreadable, a disposal during a read delivers nothing, a watched source loads again at its new size, the document gives the whole file from its ranges, and a read that fails after the load shows the error, except a change that the watcher reloads",
+  "opens a ranged source and shows its first and last pages from a few reads, with no read while idle; a failed read fails the load as unreadable, a disposal during a read delivers nothing, a watched source loads again at its new size, the document gives the whole file from its ranges, and a read that fails after the load shows the error, also before the reader shows the document, except a change that the watcher reloads",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "ranged.browser-test.ts"),
@@ -39,12 +39,18 @@ it.skipIf(!testElectron)(
     expect(report.wholeBytes).toBe(true);
     expect(report.lateFailure).toEqual({
       outcome: "unreadable",
+      warnings: 1,
       failedReads: 1,
       painted: null,
       overlay: "unreadable",
     });
+    expect(report.earlyFailure).toEqual({
+      outcome: "unreadable",
+      overlay: "unreadable",
+    });
     expect(report.lateChange).toEqual({
       outcome: "still ready",
+      warnings: 0,
       failedReads: 1,
       painted: false,
       overlay: null,

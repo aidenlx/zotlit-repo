@@ -23,6 +23,17 @@ export class PdfLoadError extends Schema.TaggedError<
   }
 }
 
+/** Whether a read failed with the source's `changed` refusal, after which a watched source loads the file again. */
+export function changedRead(error: PdfLoadError): boolean {
+  const { cause } = error;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "reason" in cause &&
+    cause.reason === "changed"
+  );
+}
+
 export class PdfRenderError extends Schema.TaggedError<
   PdfRenderError,
   { readonly brand: unique symbol }
