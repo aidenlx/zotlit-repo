@@ -19,6 +19,7 @@ export const UNIT_TERMS = 16;
 export const UNIT_PHRASE_TOKENS = 16;
 export const UNIT_PREFIX_TERMS = 16;
 export const UNIT_WINDOW = 2000;
+export const UNIT_RANKED_PER_HIT = 4;
 
 // The comment is the researcher's own words, the text the passage that the
 // researcher marked, the abstract the authors' words about the whole paper.
@@ -190,6 +191,7 @@ export interface UnitRow {
 
 export interface UnitWindow {
   readonly seen: number;
+  readonly ranked: number;
   readonly rows: UnitRow[];
 }
 
@@ -198,6 +200,7 @@ export interface UnitWindowRequest {
   readonly libraryIDs: readonly number[];
   readonly limit: number;
   readonly window: number;
+  readonly take: number;
 }
 
 const BM25 = sql.raw(
@@ -205,29 +208,33 @@ const BM25 = sql.raw(
 );
 
 type WindowRow =
-  | UnitRow
-  | (Record<Exclude<keyof UnitRow, "score">, null> & {
-      readonly score: number;
+  | (UnitRow & { readonly seen: null; readonly ranked: null })
+  | (Record<keyof UnitRow, null> & {
+      readonly seen: number;
+      readonly ranked: number;
     });
 
 export function unitWindow(
   db: ZoteroDatabase,
-  { match, libraryIDs, limit, window }: UnitWindowRequest,
+  { match, libraryIDs, limit, window, take }: UnitWindowRequest,
 ): UnitWindow {
   const rows = db.all<WindowRow>(
     sql`with w as materialized (
         select rowid as unitID, ${BM25} as rank from unitIndex
         where unitIndex match ${match} order by rowid desc limit ${window}
+      ), r as materialized (
+        select unitID, rank from w
+        where rank <= ifnull((select rank from w order by rank limit 1 offset ${take - 1}), rank)
       ), s as materialized (
-        select u.kind, u.key, u.itemID, u.libraryID, w.rank
-        from w cross join unitIndexUnits as u on u.unitID = w.unitID
+        select u.kind, u.key, u.itemID, u.libraryID, r.rank
+        from r cross join unitIndexUnits as u on u.unitID = r.unitID
         cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
-        order by w.rank, u.key, l.key limit ${window}
+        order by r.rank, u.key, l.key limit ${window}
       )
       select null as kind, null as key, null as itemID, null as parentItemID, null as libraryID,
-        (select count(*) from w) as score
+        null as score, (select count(*) from w) as seen, (select count(*) from r) as ranked
       union all
-      select * from (
+      select *, null, null from (
         select s.kind, s.key, s.itemID, p.itemID, s.libraryID, -s.rank
         from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
         left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
@@ -241,8 +248,10 @@ export function unitWindow(
             and a.itemID not in (select itemID from deletedItems)))
         limit ${limit})`,
   );
+  const counts = rows.find((row) => row.kind === null);
   return {
-    seen: Number(rows.find((row) => row.kind === null)?.score ?? 0),
+    seen: Number(counts?.seen ?? 0),
+    ranked: Number(counts?.ranked ?? 0),
     rows: rows.flatMap((row): UnitRow[] =>
       row.kind === null
         ? []

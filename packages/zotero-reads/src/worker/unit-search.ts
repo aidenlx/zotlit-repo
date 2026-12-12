@@ -10,6 +10,7 @@ import type { Rpc, RpcGroup } from "effect/rpc";
 import {
   readUnitIndexMeta,
   UNIT_PREFIX_TERMS,
+  UNIT_RANKED_PER_HIT,
   UNIT_WINDOW,
   unitBuildProgress,
   unitMatch,
@@ -76,9 +77,17 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
           unitPrefixTerms(db, prefix.token, UNIT_PREFIX_TERMS + 1),
         );
   const { match, cut } = unitMatch(query, prefixTerms);
-  const found = yield* turn((db) =>
-    unitWindow(db, { match, libraryIDs, limit: request.limit, window }),
+  const read = (take: number) =>
+    turn((db) =>
+      unitWindow(db, { match, libraryIDs, limit: request.limit, window, take }),
+    );
+  const first = yield* read(
+    Math.min(window, request.limit * UNIT_RANKED_PER_HIT),
   );
+  const found =
+    first.rows.length < request.limit && first.ranked < first.seen
+      ? yield* read(window)
+      : first;
   const words = unitWords(query);
   const hits: UnitHit[] = [];
   for (const rows of Arr.chunksOf(found.rows, RANGE_HITS)) {

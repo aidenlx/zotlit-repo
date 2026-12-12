@@ -259,6 +259,15 @@ for (const source of SOURCES)
         );
 
         it.effect(
+          "reads further down the window when the best units are in the trash or in a library that the request does not name",
+          () =>
+            Effect.map(
+              keyed("zephyr", { libraryIDs: [2], limit: 1 }),
+              (found) => expect(found).toEqual(["ZEPGRP22"]),
+            ),
+        );
+
+        it.effect(
           "limits the search to the columns of the kinds it names",
           () =>
             Effect.gen(function* () {
