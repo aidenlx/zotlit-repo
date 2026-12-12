@@ -71,6 +71,12 @@ export interface PdfEngine extends Disposable {
       readonly password?: string;
       readonly signal?: AbortSignal;
       readonly ownerDocument?: Document;
+      /**
+       * Called once when a read of a ranged source fails after the load:
+       * pdf.js has no way to hear of it, and waits for that range for as
+       * long as the document is open.
+       */
+      readonly onReadFailure?: (error: PdfLoadError) => void;
     },
   ): Promise<HeadlessDocument>;
 }
@@ -313,6 +319,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- load() hands the reader-api value to pdf.js here
       readonly password?: string;
       readonly ownerDocument?: Document;
+      readonly onReadFailure?: (error: PdfLoadError) => void;
     },
   ): Effect.Effect<HeadlessDocument, PdfLoadError> => {
     const lifetime = new AbortController();
@@ -377,6 +384,17 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       };
       retirements.add(retire);
       holdWorker();
+      transport?.failed.catch((error: unknown) => {
+        if (!retirements.has(retire) || !isPdfLoadError(error)) return;
+        logNow(
+          options,
+          "engine",
+          Effect.logWarning("A read failed after the PDF opened").pipe(
+            Effect.annotateLogs({ source: source.key, error }),
+          ),
+        );
+        access.onReadFailure?.(error);
+      });
       return {
         ...managed.document,
         [Symbol.asyncDispose]: async () => {

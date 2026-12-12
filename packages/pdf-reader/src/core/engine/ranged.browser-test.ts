@@ -10,7 +10,7 @@ import { PDFDataRangeTransport } from "@zotlit/pdfjs/lib";
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { testFetchData } from "#test/data.ts";
 import { bookPdf } from "#test/pdf.ts";
-import { mountFixture, observeFor, within } from "#test/reader.ts";
+import { mountFixture, observeFor, stateWhere, within } from "#test/reader.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
 
@@ -36,6 +36,15 @@ export interface RangedReport {
   };
   readonly watched: { readonly before: number; readonly after: number };
   readonly wholeBytes: boolean;
+  readonly lateFailure: LateRead;
+  readonly lateChange: LateRead;
+}
+
+export interface LateRead {
+  readonly outcome: string;
+  readonly failedReads: number;
+  readonly painted: boolean | null;
+  readonly overlay: string | null;
 }
 
 interface Stub extends RangedDocumentSource {
@@ -172,6 +181,48 @@ async function watched() {
   return { before, after: await pages() };
 }
 
+/** A read fails after the document is open, as when the file loses its read permission or its disk goes away; the reader then goes to a page that it has not read. */
+async function lateRead(
+  bytes: Uint8Array,
+  failure: Error,
+  wait: number,
+): Promise<LateRead> {
+  using engine = createPdfEngine({ idPrefix: "l", fetchData: testFetchData });
+  let failing = false;
+  let failed = 0;
+  const stub = rangedStub(bytes, async (offset, length) => {
+    if (failing) {
+      failed++;
+      throw failure;
+    }
+    return bytes.slice(offset, offset + length);
+  });
+  const source: WatchedSource = { ...stub, watch: () => () => {} };
+  using mounted = mountFixture(engine, { source });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  failing = true;
+  void reader.navigate({ pageIndex: PAGES - 1 });
+  void reader.document.get()?.textContent(PAGES - 1);
+  const outcome = await within(
+    "the reader after a failed read",
+    stateWhere(reader, ({ status }) => status === "failed"),
+    wait,
+  ).then(
+    (state) => state.failure?.reason ?? "failed",
+    () => `still ${reader.state.get().status}`,
+  );
+  return {
+    outcome,
+    failedReads: failed,
+    painted: reader.pageAt(PAGES - 1)?.rendered ?? null,
+    overlay:
+      reader.root
+        .querySelector("[data-zpr-part='error']")
+        ?.getAttribute("data-reason") ?? null,
+  };
+}
+
 async function wholeBytes() {
   using engine = createPdfEngine({ idPrefix: "b", fetchData: testFetchData });
   const bytes = bookPdf(3, 2 * 1024 * 1024);
@@ -211,5 +262,19 @@ export async function run(): Promise<RangedReport> {
     disposedDuringRead: await disposedDuringRead(bytes),
     watched: await watched(),
     wholeBytes: await wholeBytes(),
+    lateFailure: await lateRead(
+      bytes,
+      Object.assign(new Error("EACCES: permission denied"), {
+        code: "EACCES",
+      }),
+      5000,
+    ),
+    lateChange: await lateRead(
+      bytes,
+      Object.assign(new Error("book.pdf changed on disk"), {
+        reason: "changed",
+      }),
+      1000,
+    ),
   };
 }
