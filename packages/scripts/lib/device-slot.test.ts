@@ -1114,6 +1114,33 @@ esac
     expect(existsSync(join(dir, "emulator-5999/handover.json"))).toBe(false);
   });
 
+  it(
+    "connects the open Wi-Fi network of the start of a hold again when it does not come back after airplane mode",
+    { timeout: 90_000 },
+    async () => {
+      const flags = await tempDir();
+      await writeFile(join(flags, "wifi"), "");
+      const { env } = await macWithEmulator({
+        cases: [
+          `*airplane_mode_on*) if [ -e ${flags}/airplane ]; then echo 1; else echo 0; fi ;;`,
+          `*"airplane-mode disable"*) rm ${flags}/airplane ;;`,
+          `*"wifi status"*) if [ -e ${flags}/wifi ]; then echo 'Wifi is connected to "Lab Net"'; echo 'WifiInfo: SSID: "Lab Net", Security type: 0, Net ID: 0'; else echo 'Wifi is enabled'; fi ;;`,
+          `*"connect-network 'Lab Net' open"*) touch ${flags}/wifi ;;`,
+        ].join("\n"),
+      });
+      const held = await start(
+        run("--", "sh", "-c", `touch ${flags}/airplane; rm ${flags}/wifi`),
+        env,
+      );
+      expect(await held.code()).toBe(0);
+      expect(held.output()).toContain(
+        "Device Slot: the Wi-Fi did not come back in 20 s; connected its open network of the start of the hold again.",
+      );
+      expect(held.output()).not.toContain("NOT REPAIRED");
+      expect(existsSync(join(flags, "wifi"))).toBe(true);
+    },
+  );
+
   it("refuses a call from outside the command of a hold, also with the hold's token, and caps a hold without --measure", async () => {
     const { dir, env } = await macWithEmulator();
     const held = await start(run("--", "sleep", "30"), env);
