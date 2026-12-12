@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import {
   lstatSync,
   mkdirSync,
-  mkdtempSync,
+  mkdtempDisposableSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -19,7 +19,65 @@ export const RELEASE = "cloud-replica-builds";
 export const SIGNER_WORKFLOW = `${REPOSITORY}/.github/workflows/cloud-replica-build.yml`;
 export const SOURCE_REF = "refs/heads/next";
 
+export const PLACEHOLDER_COMMIT = "0".repeat(40);
+
 const DIGEST = /^[0-9a-f]{64}$/u;
+
+const encoder = new TextEncoder();
+
+export const sha256 = (bytes: Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
+export function tar(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
+  const blocks: Uint8Array[] = [];
+  for (const [name, data] of files) {
+    const header = new Uint8Array(512);
+    const put = (offset: number, value: string) =>
+      header.set(encoder.encode(value), offset);
+    const octal = (offset: number, length: number, value: number) =>
+      put(offset, `${value.toString(8).padStart(length - 1, "0")}\0`);
+    put(0, name);
+    octal(100, 8, 0o644);
+    octal(108, 8, 0);
+    octal(116, 8, 0);
+    octal(124, 12, data.length);
+    octal(136, 12, 0);
+    put(148, " ".repeat(8));
+    put(156, "0");
+    put(257, "ustar\x0000");
+    put(
+      148,
+      `${header
+        .reduce((sum, byte) => sum + byte, 0)
+        .toString(8)
+        .padStart(6, "0")}\0 `,
+    );
+    blocks.push(
+      header,
+      data,
+      new Uint8Array((512 - (data.length % 512)) % 512),
+    );
+  }
+  blocks.push(new Uint8Array(1024));
+  return Buffer.concat(blocks);
+}
+
+export function withSums(
+  files: ReadonlyMap<string, Uint8Array>,
+): ReadonlyMap<string, Uint8Array> {
+  const sums = [...files]
+    .toSorted(([a], [b]) => (a < b ? -1 : 1))
+    .map(([name, bytes]) => `${sha256(bytes)}  ${name}\n`)
+    .join("");
+  return new Map(
+    [...files, ["SHA256SUMS", encoder.encode(sums)] as const].toSorted(
+      ([a], [b]) => (a < b ? -1 : 1),
+    ),
+  );
+}
+
+export const buildDigest = (files: ReadonlyMap<string, Uint8Array>): string =>
+  sha256(tar(withSums(files)));
 
 export const assetName = (digest: string): string =>
   `cloud-replica-${digest}.tar.gz`;
@@ -109,7 +167,7 @@ export function checkBuild(folder: string, digest: string): CheckedBuild {
       `The build holds ${linked.join(", ")}, which is not a plain file: a link or a folder. Do not deploy it.`,
     );
   for (const [name, sum] of sums)
-    if (createHash("sha256").update(read(name)).digest("hex") !== sum)
+    if (sha256(read(name)) !== sum)
       throw new Error(
         `The SHA-256 of ${name} differs from its line in SHA256SUMS. Do not deploy the build.`,
       );
@@ -126,12 +184,36 @@ export function checkBuild(folder: string, digest: string): CheckedBuild {
     throw new Error(
       `The manifest names modules that the build does not hold: ${[manifest.mainModule, ...missing.map(({ name }) => name)].join(", ")}. Do not deploy it.`,
     );
-  return {
-    folder,
-    digest,
-    revision: read("REVISION").toString("utf8").trim(),
-    manifest,
-  };
+  const revision = read("REVISION").toString("utf8").trim();
+  const script = read(manifest.mainModule);
+  const at = script.indexOf(revision);
+  if (at < 0 || script.lastIndexOf(revision) !== at)
+    throw new Error(
+      `${manifest.mainModule} must hold the commit ${revision} of REVISION in one place. Do not deploy the build.`,
+    );
+  const computed = buildDigest(
+    new Map(
+      [...sums.keys()]
+        .filter((name) => name !== "BUILD_DIGEST")
+        .map((name) => [
+          name,
+          name === "REVISION"
+            ? encoder.encode(`${PLACEHOLDER_COMMIT}\n`)
+            : name === manifest.mainModule
+              ? Buffer.concat([
+                  script.subarray(0, at),
+                  encoder.encode(PLACEHOLDER_COMMIT),
+                  script.subarray(at + revision.length),
+                ])
+              : read(name),
+        ]),
+    ),
+  );
+  if (computed !== digest)
+    throw new Error(
+      `The content of the build gives the build digest ${computed}, and ${digest} was asked for. Do not deploy it.`,
+    );
+  return { folder, digest, revision, manifest };
 }
 
 export async function fetchBuild(
@@ -147,39 +229,34 @@ export async function fetchBuild(
         : `The store answered HTTP ${response.status} for ${url}. Run the command again.`,
     );
   mkdirSync(dirname(resolve(out)), { recursive: true });
-  const work = mkdtempSync(join(dirname(resolve(out)), ".cloud-replica-"));
-  try {
-    const archive = join(work, assetName(digest));
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    writeFileSync(archive, bytes);
-    execFileSync(
-      "gh",
-      [
-        "attestation",
-        "verify",
-        archive,
-        "--repo",
-        REPOSITORY,
-        "--signer-workflow",
-        SIGNER_WORKFLOW,
-        "--source-ref",
-        SOURCE_REF,
-      ],
-      { stdio: ["ignore", "ignore", "inherit"] },
-    );
-    const folder = join(work, "build");
-    mkdirSync(folder);
-    execFileSync("tar", ["-xzf", archive, "-C", folder]);
-    checkBuild(folder, digest);
-    rmSync(out, { recursive: true, force: true });
-    renameSync(folder, out);
-    return {
-      ...checkBuild(out, digest),
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-    };
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
+  using work = mkdtempDisposableSync(
+    join(dirname(resolve(out)), ".cloud-replica-"),
+  );
+  const archive = join(work.path, assetName(digest));
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  writeFileSync(archive, bytes);
+  execFileSync(
+    "gh",
+    [
+      "attestation",
+      "verify",
+      archive,
+      "--repo",
+      REPOSITORY,
+      "--signer-workflow",
+      SIGNER_WORKFLOW,
+      "--source-ref",
+      SOURCE_REF,
+    ],
+    { stdio: ["ignore", "ignore", "inherit"] },
+  );
+  const folder = join(work.path, "build");
+  mkdirSync(folder);
+  execFileSync("tar", ["-xzf", archive, "-C", folder]);
+  checkBuild(folder, digest);
+  rmSync(out, { recursive: true, force: true });
+  renameSync(folder, out);
+  return { ...checkBuild(out, digest), sha256: sha256(bytes) };
 }
 
 if (import.meta.main) {

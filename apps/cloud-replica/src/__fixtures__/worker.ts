@@ -1,3 +1,5 @@
+import type { DurableObjectState } from "cloudflare:workers";
+
 import type { ZoteroDatabase } from "@zotlit/db";
 import { openWasmClient } from "@zotlit/db/client/wasm";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
@@ -11,6 +13,7 @@ import { searchStatement } from "#__fixtures__/search.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
+import type { ReplicaEnv } from "#replica.ts";
 import { Replica } from "#replica.ts";
 
 export type Call = "query" | "sync" | "erase";
@@ -75,21 +78,34 @@ export class TestReplica extends Replica {
   readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
   #stop: StopPoint | undefined;
 
-  incarnation(): number {
-    return this.#incarnation;
+  constructor(ctx: DurableObjectState, env: ReplicaEnv) {
+    super(ctx, env, {
+      rowStore: (store) => {
+        this.#stores.push(store);
+        return {
+          ...store,
+          writeChunk: (file, chunk) => {
+            if (this.#failChunkWrites)
+              throw new Error("SQLITE_IOERR: the test refuses this chunk write");
+            store.writeChunk(file, chunk);
+          },
+        };
+      },
+      perform: async (effect, perform) => {
+        const stop =
+          this.#stop?.effect === effect.type ? this.#stop : undefined;
+        if (stop !== undefined) this.#stop = undefined;
+        if (stop?.when === "before")
+          this.ctx.abort(`The test stops the object before ${effect.type}`);
+        await perform();
+        if (stop?.when === "after")
+          this.ctx.abort(`The test stops the object after ${effect.type}`);
+      },
+    });
   }
 
-  protected override rowStore(): RowStore {
-    const store = super.rowStore();
-    this.#stores.push(store);
-    return {
-      ...store,
-      writeChunk: (file, chunk) => {
-        if (this.#failChunkWrites)
-          throw new Error("SQLITE_IOERR: the test refuses this chunk write");
-        store.writeChunk(file, chunk);
-      },
-    };
+  incarnation(): number {
+    return this.#incarnation;
   }
 
   failChunkWrites(): void {
@@ -103,28 +119,16 @@ export class TestReplica extends Replica {
     } finally {
       this.#alarmRuns--;
     }
-    if (this.sourceOpen()) this.#answersWithSourceOpen.push("alarm");
+    if (Replica.sourceOpen(this)) this.#answersWithSourceOpen.push("alarm");
   }
 
   override async erase(): Promise<void> {
     await super.erase();
-    if (this.sourceOpen()) this.#answersWithSourceOpen.push("erase");
+    if (Replica.sourceOpen(this)) this.#answersWithSourceOpen.push("erase");
   }
 
   stopAt(stop: StopPoint): void {
     this.#stop = stop;
-  }
-
-  protected override async perform(
-    effect: LifecycleEffect<() => void>,
-  ): Promise<void> {
-    const stop = this.#stop?.effect === effect.type ? this.#stop : undefined;
-    if (stop !== undefined) this.#stop = undefined;
-    if (stop?.when === "before")
-      this.ctx.abort(`The test stops the object before ${effect.type}`);
-    await super.perform(effect);
-    if (stop?.when === "after")
-      this.ctx.abort(`The test stops the object after ${effect.type}`);
   }
 
   restart(): never {

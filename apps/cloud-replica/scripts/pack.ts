@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -22,9 +21,16 @@ import {
   REPOSITORY,
 } from "./bundle.ts";
 import type { Manifest } from "./store.ts";
-import { assetName } from "./store.ts";
+import {
+  assetName,
+  buildDigest,
+  PLACEHOLDER_COMMIT,
+  sha256,
+  tar,
+  withSums,
+} from "./store.ts";
 
-export const PLACEHOLDER_COMMIT = "0".repeat(40);
+const COMMIT_KEY = '"commit": "';
 const DURABLE_OBJECT_CLASS = "Replica";
 const SCRIPT_LIMIT_BYTES = 5_000_000;
 const CLOUDFLARE_GZIP_LIMIT_BYTES = 10 * 1024 * 1024;
@@ -42,67 +48,21 @@ export interface Packed {
 
 const encoder = new TextEncoder();
 
-const sha256 = (bytes: Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex");
-
-function tar(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
-  const blocks: Uint8Array[] = [];
-  for (const [name, data] of files) {
-    const header = new Uint8Array(512);
-    const put = (offset: number, value: string) =>
-      header.set(encoder.encode(value), offset);
-    const octal = (offset: number, length: number, value: number) =>
-      put(offset, `${value.toString(8).padStart(length - 1, "0")}\0`);
-    put(0, name);
-    octal(100, 8, 0o644);
-    octal(108, 8, 0);
-    octal(116, 8, 0);
-    octal(124, 12, data.length);
-    octal(136, 12, 0);
-    put(148, " ".repeat(8));
-    put(156, "0");
-    put(257, "ustar\x0000");
-    put(
-      148,
-      `${header
-        .reduce((sum, byte) => sum + byte, 0)
-        .toString(8)
-        .padStart(6, "0")}\0 `,
-    );
-    blocks.push(
-      header,
-      data,
-      new Uint8Array((512 - (data.length % 512)) % 512),
-    );
-  }
-  blocks.push(new Uint8Array(1024));
-  return Buffer.concat(blocks);
-}
-
-function withSums(
-  files: ReadonlyMap<string, Uint8Array>,
-): ReadonlyMap<string, Uint8Array> {
-  const sums = [...files]
-    .toSorted(([a], [b]) => (a < b ? -1 : 1))
-    .map(([name, bytes]) => `${sha256(bytes)}  ${name}\n`)
-    .join("");
-  return new Map(
-    [...files, ["SHA256SUMS", encoder.encode(sums)] as const].toSorted(
-      ([a], [b]) => (a < b ? -1 : 1),
-    ),
-  );
-}
-
-function withCommit(
+export function withCommit(
   files: ReadonlyMap<string, Uint8Array>,
   mainModule: string,
   commit: string,
 ): Map<string, Uint8Array> {
   const script = Buffer.from(files.get(mainModule)!);
-  const at = script.indexOf(PLACEHOLDER_COMMIT);
-  if (at < 0 || script.lastIndexOf(PLACEHOLDER_COMMIT) !== at)
+  const at =
+    script.indexOf(`${COMMIT_KEY}${PLACEHOLDER_COMMIT}"`) + COMMIT_KEY.length;
+  if (
+    at < COMMIT_KEY.length ||
+    script.indexOf(PLACEHOLDER_COMMIT) !== at ||
+    script.lastIndexOf(PLACEHOLDER_COMMIT) !== at
+  )
     throw new Error(
-      `${mainModule} must hold the placeholder commit ${PLACEHOLDER_COMMIT} in one place, BUILD.commit of src/build.ts, so that the build digest leaves out only the commit.`,
+      `${mainModule} must hold the placeholder commit ${PLACEHOLDER_COMMIT} in one place, as BUILD.commit of src/build.ts, so that the build digest leaves out only the commit.`,
     );
   return new Map([
     ...files,
@@ -194,7 +154,7 @@ export async function pack(
     ],
     ["REVISION", encoder.encode(`${PLACEHOLDER_COMMIT}\n`)],
   ]);
-  const digest = sha256(tar(withSums(files)));
+  const digest = buildDigest(files);
   const archive = gzipSync(
     tar(
       withSums(

@@ -159,6 +159,19 @@ function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
   };
 }
 
+export interface ReplicaHooks {
+  readonly rowStore: (store: RowStore) => RowStore;
+  readonly perform: (
+    effect: LifecycleEffect<Waiter>,
+    perform: () => Promise<void>,
+  ) => Promise<void>;
+}
+
+const NO_HOOKS: ReplicaHooks = {
+  rowStore: (store) => store,
+  perform: (_effect, perform) => perform(),
+};
+
 export interface ReplicaEnv {
   /** The address of the Zotero Web API. Without it, `https://api.zotero.org`. */
   readonly ZOTERO_API_BASE_URL?: string;
@@ -172,28 +185,36 @@ export class Replica
   #effects: Promise<unknown> = Promise.resolve();
   #copier: Copier | undefined;
   #source: Source | undefined;
+  readonly #hooks: ReplicaHooks;
 
-  constructor(ctx: DurableObjectState, env: ReplicaEnv) {
+  constructor(
+    ctx: DurableObjectState,
+    env: ReplicaEnv,
+    hooks: ReplicaHooks = NO_HOOKS,
+  ) {
     super(ctx, env);
+    this.#hooks = hooks;
     this.#makeStateTable();
     const { life, effects } = start<Waiter>(this.#saved());
     this.#life = life;
     this.#run(effects);
   }
 
-  protected rowStore(): RowStore {
-    return abortOnFailedWrite(durableObjectRowStore(this.ctx.storage), () =>
-      this.ctx.abort(
-        "A write of the copy failed: the object starts again from its last write",
+  static sourceOpen(replica: Replica): boolean {
+    return replica.#source !== undefined;
+  }
+
+  #rowStore(): RowStore {
+    return this.#hooks.rowStore(
+      abortOnFailedWrite(durableObjectRowStore(this.ctx.storage), () =>
+        this.ctx.abort(
+          "A write of the copy failed: the object starts again from its last write",
+        ),
       ),
     );
   }
 
-  protected sourceOpen(): boolean {
-    return this.#source !== undefined;
-  }
-
-  protected async perform(effect: LifecycleEffect<Waiter>): Promise<void> {
+  async #perform(effect: LifecycleEffect<Waiter>): Promise<void> {
     switch (effect.type) {
       case "save":
         return this.#save(effect.saved);
@@ -279,9 +300,9 @@ export class Replica
 
   #run(effects: readonly LifecycleEffect<Waiter>[]): void {
     for (const effect of effects)
-      this.#inOrder(() => this.perform(effect)).catch((error: unknown) =>
-        this.#fail(error),
-      );
+      this.#inOrder(() =>
+        this.#hooks.perform(effect, () => this.#perform(effect)),
+      ).catch((error: unknown) => this.#fail(error));
   }
 
   #inOrder<T>(task: () => Promise<T>): Promise<T> {
@@ -337,7 +358,7 @@ export class Replica
   }
 
   async #openCopier(): Promise<Copier> {
-    const held = heldRowStore(this.rowStore(), {
+    const held = heldRowStore(this.#rowStore(), {
       limitBytes: HELD_LIMIT_BYTES,
     });
     const pages = openPageStore(held, { cacheBytes: CACHE_BYTES });

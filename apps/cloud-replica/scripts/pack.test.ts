@@ -1,4 +1,4 @@
-import type { SourceOffer } from "#interface.ts";
+import type { ReplicaMethods, SourceOffer } from "#interface.ts";
 import type { Request } from "miniflare";
 import { fetch, Miniflare, Response } from "miniflare";
 import { execFileSync } from "node:child_process";
@@ -21,9 +21,9 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import type { Packed } from "./pack.ts";
-import { pack, PLACEHOLDER_COMMIT } from "./pack.ts";
+import { pack, withCommit } from "./pack.ts";
 import type { CheckedBuild } from "./store.ts";
-import { checkBuild } from "./store.ts";
+import { checkBuild, PLACEHOLDER_COMMIT, sha256 } from "./store.ts";
 
 import { serveCase, syncToEnd } from "#__fixtures__/library.ts";
 
@@ -36,6 +36,36 @@ const CALLER = `export default {
     } catch (error) {
       return Response.json({ error: String(error) });
     }
+  },
+};`;
+
+const METHODS = Object.keys({
+  sync: true,
+  status: true,
+  query: true,
+  values: true,
+  schema: true,
+  guide: true,
+  erase: true,
+  source: true,
+} satisfies Record<keyof ReplicaMethods, true>);
+
+const MEMBERS = `import { Replica } from "./worker.mjs";
+const methods = new Set(${JSON.stringify(METHODS)});
+export default {
+  async fetch(request, env) {
+    const stub = env.REPLICA.get(env.REPLICA.idFromName("members"));
+    const names = new Set(["ctx", "env"]);
+    for (let proto = Replica.prototype; proto !== Object.prototype; proto = Object.getPrototypeOf(proto))
+      for (const name of Object.getOwnPropertyNames(proto))
+        if (name !== "constructor") names.add(name);
+    const answers = {};
+    for (const name of [...names].filter((name) => !methods.has(name)).toSorted())
+      answers[name] = await (async () => stub[name]({ type: "answer", waiters: [] }))().then(
+        (value) => ({ value: value ?? null }),
+        (error) => ({ error: String(error) }),
+      );
+    return Response.json(answers);
   },
 };`;
 
@@ -137,88 +167,80 @@ describe("the packed Cloud Replica Worker", () => {
     );
   });
 
+  test.each([
+    [
+      "another worker.mjs",
+      "worker.mjs",
+      (bytes: Buffer) =>
+        Buffer.from(
+          bytes
+            .toString("utf8")
+            .replace("export {", "globalThis.other = 1;\nexport {"),
+        ),
+    ],
+    [
+      "one changed byte",
+      "sqlite-engine.wasm",
+      (bytes: Buffer) =>
+        Buffer.from(bytes.map((byte, at) => (at === 0 ? byte ^ 1 : byte))),
+    ],
+  ])(
+    "the check of the consumer refuses %s with rewritten sums and the asked digest",
+    (_, name, change) => {
+      const folder = mkdtempSync(join(work, "resummed-"));
+      cpSync(build.folder, folder, { recursive: true });
+      const changed = change(readFileSync(join(folder, name)));
+      expect(changed).not.toEqual(readFileSync(join(folder, name)));
+      writeFileSync(join(folder, name), changed);
+      writeFileSync(
+        join(folder, "SHA256SUMS"),
+        readdirSync(folder)
+          .filter((file) => file !== "SHA256SUMS")
+          .toSorted()
+          .map(
+            (file) => `${sha256(readFileSync(join(folder, file)))}  ${file}\n`,
+          )
+          .join(""),
+      );
+      expect(() => checkBuild(folder, packed.digest)).toThrow(
+        /content of the build gives the build digest/,
+      );
+    },
+  );
+
+  test("puts the commit only in the place of BUILD.commit", () => {
+    const script = (text: string) =>
+      new Map([["worker.mjs", new TextEncoder().encode(text)]]);
+    const field = `var BUILD = {\n\t"commit": "${PLACEHOLDER_COMMIT}"\n};\n`;
+    expect(
+      String(withCommit(script(field), "worker.mjs", HEAD).get("worker.mjs")),
+    ).toBe(field.replace(PLACEHOLDER_COMMIT, HEAD));
+    expect(() =>
+      withCommit(
+        script(`var other = "${PLACEHOLDER_COMMIT}";\n`),
+        "worker.mjs",
+        HEAD,
+      ),
+    ).toThrow(/BUILD\.commit/);
+  });
+
   test("runs in workerd from the tarball: source, status, a sync and a query", async () => {
     await using server = await startWorkloadServer();
     const served = await serveCase(server, "small@2#1/scattered-edits");
-    const { manifest, folder } = build;
-    const miniflare = new Miniflare({
-      workers: [
-        {
-          config: {
-            name: "caller",
-            manifest: {
-              mainModule: "caller.mjs",
-              modules: { "caller.mjs": { type: "esm", contents: CALLER } },
-            },
-            compatibilityDate: manifest.compatibilityDate,
-            env: {
-              REPLICA: {
-                type: "durable-object",
-                worker: "replica",
-                exportName: manifest.durableObject.exportName,
-              },
-            },
-          },
-        },
-        {
-          config: {
-            name: "replica",
-            manifest: {
-              mainModule: manifest.mainModule,
-              modules: Object.fromEntries(
-                manifest.modules.map(({ name, type }) => [
-                  name,
-                  {
-                    type,
-                    contents: new Uint8Array(readFileSync(join(folder, name))),
-                  },
-                ]),
-              ),
-            },
-            compatibilityDate: manifest.compatibilityDate,
-            compatibilityFlags: [...manifest.compatibilityFlags],
-            env: {
-              ZOTERO_API_BASE_URL: { type: "text", value: served.baseUrl },
-            },
-            exports: {
-              [manifest.durableObject.exportName]: {
-                type: "durable-object",
-                storage: manifest.durableObject.storage,
-              },
-            },
-          },
-          dev: {
-            outboundService: {
-              type: "fetcher",
-              handler: (request: Request) =>
-                new URL(request.url).origin === new URL(served.baseUrl).origin
-                  ? fetch(request.url, {
-                      method: request.method,
-                      headers: request.headers,
-                    })
-                  : new Response(`The test may not fetch ${request.url}`, {
-                      status: 599,
-                    }),
-            },
-          },
-        },
-      ],
-      resourcePersistencePath: join(work, "persist"),
-    });
-    await using _miniflare = {
-      [Symbol.asyncDispose]: () => miniflare.dispose(),
-    };
-    await miniflare.ready;
+    await using workers = await startPacked(CALLER, served.baseUrl);
     const worker = {
       async call<T = unknown>(
         object: string,
         method: string,
         ...args: unknown[]
       ) {
-        const response = await miniflare.dispatchFetch("http://caller/", {
-          method: "POST",
-          body: JSON.stringify({ object, method, args }),
-        });
+        const response = await workers.miniflare.dispatchFetch(
+          "http://caller/",
+          {
+            method: "POST",
+            body: JSON.stringify({ object, method, args }),
+          },
+        );
         const answer = (await response.json()) as { value?: T; error?: string };
         if (answer.error !== undefined) throw new Error(answer.error);
         return answer.value as T;
@@ -242,4 +264,100 @@ describe("the packed Cloud Replica Worker", () => {
     ) as { rows: unknown[] };
     expect(answer.rows.length).toBeGreaterThan(0);
   });
+
+  test("answers over RPC only the eight methods of its interface", async () => {
+    await using workers = await startPacked(MEMBERS);
+    const response = await workers.miniflare.dispatchFetch("http://caller/");
+    const answers = (await response.json()) as Record<
+      string,
+      { readonly error?: string; readonly value?: unknown }
+    >;
+    expect(
+      Object.fromEntries(
+        Object.entries(answers).map(([name, answer]) => [
+          name,
+          /is a reserved method|does not implement the method/u.exec(
+            answer.error ?? "",
+          )?.[0] ?? answer,
+        ]),
+      ),
+    ).toStrictEqual({
+      alarm: "is a reserved method",
+      ctx: "does not implement the method",
+      env: "does not implement the method",
+    });
+  });
 });
+
+async function startPacked(caller: string, api?: string) {
+  const { manifest, folder } = build;
+  const modules = Object.fromEntries(
+    manifest.modules.map(({ name, type }) => [
+      name,
+      { type, contents: new Uint8Array(readFileSync(join(folder, name))) },
+    ]),
+  );
+  const compatibility = {
+    compatibilityDate: manifest.compatibilityDate,
+    compatibilityFlags: [...manifest.compatibilityFlags],
+  };
+  const miniflare = new Miniflare({
+    workers: [
+      {
+        config: {
+          name: "caller",
+          manifest: {
+            mainModule: "caller.mjs",
+            modules: {
+              "caller.mjs": { type: "esm", contents: caller },
+              ...modules,
+            },
+          },
+          ...compatibility,
+          env: {
+            REPLICA: {
+              type: "durable-object",
+              worker: "replica",
+              exportName: manifest.durableObject.exportName,
+            },
+          },
+        },
+      },
+      {
+        config: {
+          name: "replica",
+          manifest: { mainModule: manifest.mainModule, modules },
+          ...compatibility,
+          env:
+            api === undefined
+              ? {}
+              : { ZOTERO_API_BASE_URL: { type: "text", value: api } },
+          exports: {
+            [manifest.durableObject.exportName]: {
+              type: "durable-object",
+              storage: manifest.durableObject.storage,
+            },
+          },
+        },
+        dev: {
+          outboundService: {
+            type: "fetcher",
+            handler: (request: Request) =>
+              api !== undefined &&
+              new URL(request.url).origin === new URL(api).origin
+                ? fetch(request.url, {
+                    method: request.method,
+                    headers: request.headers,
+                  })
+                : new Response(`The test may not fetch ${request.url}`, {
+                    status: 599,
+                  }),
+          },
+        },
+      },
+    ],
+    resourcePersistencePath: mkdtempSync(join(work, "persist-")),
+  });
+  await miniflare.ready;
+  return { miniflare, [Symbol.asyncDispose]: () => miniflare.dispose() };
+}

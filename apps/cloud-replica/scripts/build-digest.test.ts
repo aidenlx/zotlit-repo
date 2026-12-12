@@ -3,7 +3,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
+  mkdtempDisposableSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -11,26 +11,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 
 import { REPOSITORY } from "./bundle.ts";
 
-const work = mkdtempSync(join(tmpdir(), "cloud-replica-digest-"));
-const tree = join(work, "tree");
-let base: string;
-
-const run = (command: string, args: readonly string[], cwd = tree) =>
+const run = (command: string, args: readonly string[], cwd: string) =>
   execFileSync(command, args, { cwd, encoding: "utf8" });
 
-function packTree(from = tree) {
+function packTree(tree: string, out: string) {
   const printed = run(
     process.execPath,
-    [
-      join(from, "apps/cloud-replica/scripts/pack.ts"),
-      "--out",
-      mkdtempSync(join(work, "out-")),
-    ],
-    from,
+    [join(tree, "apps/cloud-replica/scripts/pack.ts"), "--out", out],
+    tree,
   );
   const [file] = /\S*cloud-replica-[0-9a-f]{64}\.tar\.gz/u.exec(printed) ?? [];
   if (file === undefined)
@@ -41,21 +33,9 @@ function packTree(from = tree) {
   };
 }
 
-function digestWith(path: string, change: (text: string) => string) {
-  const before = readFileSync(join(tree, path), "utf8");
-  const after = change(before);
-  expect(after).not.toBe(before);
-  writeFileSync(join(tree, path), after);
-  try {
-    return packTree().digest;
-  } finally {
-    writeFileSync(join(tree, path), before);
-  }
-}
-
-const appended = (text: string) => `${text}\nAn edit.\n`;
-
-beforeAll(() => {
+function copyTree() {
+  const work = mkdtempDisposableSync(join(tmpdir(), "cloud-replica-digest-"));
+  const tree = join(work.path, "tree");
   const files = run(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -70,37 +50,61 @@ beforeAll(() => {
       verbatimSymlinks: true,
     });
   }
-  run("git", ["init", "--quiet"]);
-  run("git", ["add", "--all"]);
-  run("git", [
-    "-c",
-    "user.name=test",
-    "-c",
-    "user.email=test@example.invalid",
-    "-c",
-    "commit.gpgsign=false",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "commit",
-    "--quiet",
-    "--no-verify",
-    "--message",
-    "another commit",
-  ]);
-  run("pnpm", [
-    "install",
-    "--offline",
-    "--frozen-lockfile",
-    "--ignore-scripts",
-  ]);
-  base = packTree().digest;
-});
+  run("git", ["init", "--quiet"], tree);
+  run("git", ["add", "--all"], tree);
+  run(
+    "git",
+    [
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "commit",
+      "--quiet",
+      "--no-verify",
+      "--message",
+      "another commit",
+    ],
+    tree,
+  );
+  run(
+    "pnpm",
+    ["install", "--offline", "--frozen-lockfile", "--ignore-scripts"],
+    tree,
+  );
+  return {
+    tree,
+    pack: () => packTree(tree, join(work.path, "out")),
+    [Symbol.dispose]: () => work.remove(),
+  };
+}
 
-afterAll(() => rmSync(work, { recursive: true, force: true }));
+function digestWith(path: string, change: (text: string) => string) {
+  using copy = copyTree();
+  const before = readFileSync(join(copy.tree, path), "utf8");
+  const after = change(before);
+  expect(after).not.toBe(before);
+  writeFileSync(join(copy.tree, path), after);
+  return copy.pack().digest;
+}
+
+const appended = (text: string) => `${text}\nAn edit.\n`;
+
+let base: string;
+
+beforeAll(() => {
+  using out = mkdtempDisposableSync(join(tmpdir(), "cloud-replica-digest-"));
+  base = packTree(REPOSITORY, out.path).digest;
+});
 
 describe("the build digest of the Cloud Replica Worker", () => {
   test("is the same for a copy of the tree at another path and another commit", () => {
-    expect(packTree(REPOSITORY).digest).toBe(base);
+    using copy = copyTree();
+    expect(copy.pack().digest).toBe(base);
   });
 
   test.each([
@@ -130,60 +134,30 @@ describe("the build digest of the Cloud Replica Worker", () => {
     expect(digestWith(path, change)).toBe(base);
   });
 
-  test("changes with a pnpm patch of a bundled package under a key with no version", () => {
-    const file = "out/regex.js";
+  test("changes with an installed file of a bundled package", () => {
+    using copy = copyTree();
     const installed = (root: string) =>
       join(
         realpathSync(join(root, "packages/config/node_modules/arkregex")),
-        file,
+        "out/regex.js",
       );
-    const original = readFileSync(installed(tree), "utf8");
-    const patched = original.replace(
+    const original = readFileSync(installed(copy.tree), "utf8");
+    const changed = original.replace(
       "{ as: regex }",
-      '{ as: regex, patched: "by pnpm" }',
+      '{ as: regex, changed: "in node_modules" }',
     );
-    expect(patched).not.toBe(original);
-    const lines = (text: string) => text.replace(/\n$/u, "").split("\n");
-    writeFileSync(
-      join(tree, "patches/arkregex.patch"),
-      [
-        `diff --git a/${file} b/${file}`,
-        `--- a/${file}`,
-        `+++ b/${file}`,
-        `@@ -1,${lines(original).length} +1,${lines(patched).length} @@`,
-        ...lines(original).map((line) => `-${line}`),
-        ...lines(patched).map((line) => `+${line}`),
-        "",
-      ].join("\n"),
-    );
-    const workspace = join(tree, "pnpm-workspace.yaml");
-    writeFileSync(
-      workspace,
-      readFileSync(workspace, "utf8").replace(
-        "patchedDependencies:\n",
-        "patchedDependencies:\n  arkregex: patches/arkregex.patch\n",
-      ),
-    );
-    run("pnpm", [
-      "install",
-      "--prefer-offline",
-      "--no-frozen-lockfile",
-      "--ignore-scripts",
-      "--package-import-method",
-      "copy",
-    ]);
-    expect(readFileSync(join(tree, "pnpm-lock.yaml"), "utf8")).toMatch(
-      /patchedDependencies:\n(?: {2}\S.*\n)*? {2}arkregex:/u,
-    );
+    expect(changed).not.toBe(original);
+    rmSync(installed(copy.tree));
+    writeFileSync(installed(copy.tree), changed);
     expect(readFileSync(installed(REPOSITORY), "utf8")).toBe(original);
 
-    const { file: tarball, digest } = packTree();
+    const { file: tarball, digest } = copy.pack();
     expect(digest).not.toBe(base);
-    const unpacked = join(work, "patched");
+    const unpacked = join(dirname(tarball), "build");
     mkdirSync(unpacked);
     execFileSync("tar", ["-xzf", tarball, "-C", unpacked]);
     expect(readFileSync(join(unpacked, "worker.mjs"), "utf8")).toContain(
-      'patched: "by pnpm"',
+      'changed: "in node_modules"',
     );
   });
 });
