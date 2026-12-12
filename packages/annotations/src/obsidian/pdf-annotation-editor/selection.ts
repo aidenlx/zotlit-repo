@@ -85,6 +85,7 @@ import type {
 import {
   distance,
   markAnchor,
+  markTop,
   marksAtPoint,
   pagePointOf,
   resolveMarkClick,
@@ -151,7 +152,7 @@ import {
 import {
   colorMenu,
   drawnBoxOf,
-  onScreen,
+  anchorInView,
   pageBoxOf,
   pdfPointAt,
   pdfPointOf,
@@ -217,6 +218,8 @@ export interface MarkGestures {
 
 export interface MarkSelectionDeps {
   containerEl: HTMLElement;
+  /** The reader's scroller of pages, which the popup's anchor must lie in. */
+  pagesEl: () => HTMLElement | null;
   app: App;
   renderComment: CommentRenderer;
   libraryTagNames: (annotationKey: string) => Promise<readonly string[]>;
@@ -1360,8 +1363,13 @@ export class MarkSelection implements Disposable {
       const page = drawn.length === 0 ? null : this.#deps.pageAt(index);
       if (!page) continue;
       const [target] = markTargets(page, drawn);
-      const point = target && markAnchor(target.rects, pageBoxOf(page));
-      if (point && onScreen(this.#deps.containerEl, point)) return point;
+      if (!target) continue;
+      const box = pageBoxOf(page);
+      const point = markAnchor(target.rects, box);
+      const view = this.#deps.pagesEl() ?? this.#deps.containerEl;
+      const shown =
+        point && anchorInView(view, point, markTop(target.rects, box));
+      if (shown) return shown;
     }
     return null;
   }

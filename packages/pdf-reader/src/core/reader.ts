@@ -216,7 +216,17 @@ class Reader<H> {
       subpath: this.#mountSubpath,
     });
     const { source } = options;
-    this.#stopWatch = source.watch?.(() => this.#reload()) ?? (() => {});
+    this.#stopWatch =
+      source.watch?.(() => {
+        logNow(
+          this.#host,
+          "document",
+          Effect.logDebug(
+            "The source changed, so the reader loads it again",
+          ).pipe(Effect.annotateLogs({ source: source.key })),
+        );
+        this.#reload();
+      }) ?? (() => {});
     this.#stopTheme =
       this.#host.watchTheme?.(() => this.#themeChanged()) ?? (() => {});
     this.#observeResize();

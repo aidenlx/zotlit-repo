@@ -377,9 +377,11 @@ export class DocumentLifetime<K> {
         ),
       );
       if (!held) return;
+      yield* Effect.logDebug("Reading the page labels");
       held.labels = yield* Effect.promise(() =>
         held.headless.proxy.getPageLabels().catch(() => null),
       );
+      yield* Effect.logDebug("Laying out the pages");
       const viewShown = yield* Effect.callback<boolean, PdfLoadError>(
         (resume) => {
           const shown = new AbortController();
@@ -431,12 +433,16 @@ export class DocumentLifetime<K> {
       yield* Effect.logDebug("Opened a PDF").pipe(
         Effect.annotateLogs({ pages: held.headless.proxy.numPages }),
       );
-    }).pipe(
+    });
+    const visible = Effect.logDebug("Waiting until the reader is visible").pipe(
+      Effect.andThen(untilVisible(root)),
+      Effect.andThen(Effect.logDebug("The reader is visible")),
+    );
+    return (options.deferred ? Effect.andThen(visible, show) : show).pipe(
       Effect.withLogSpan("open"),
       Effect.annotateLogs({ source: source.key }),
       logTo(host, "document"),
     );
-    return options.deferred ? Effect.andThen(untilVisible(root), show) : show;
   }
 
   #failed(error: PdfLoadError): void {
@@ -455,7 +461,17 @@ export class DocumentLifetime<K> {
   }
 
   #readFailed(error: PdfLoadError): void {
-    if (changedRead(error) && this.#options.source.watch) return;
+    const { host, source } = this.#options;
+    if (changedRead(error) && source.watch) {
+      logNow(
+        host,
+        "document",
+        Effect.logDebug(
+          "A read found the PDF changed, so the reader waits for the source to reload it",
+        ).pipe(Effect.annotateLogs({ source: source.key })),
+      );
+      return;
+    }
     // Before ready, the open still waits on pdf.js for the range that failed.
     this.#session?.interruptUnsafe();
     this.#session = null;

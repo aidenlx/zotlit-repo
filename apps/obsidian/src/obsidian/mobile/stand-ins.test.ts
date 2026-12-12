@@ -6,6 +6,7 @@ import type { TFile } from "obsidian";
 
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 import type { Item } from "@zotlit/db";
+import { emptyStates } from "@zotlit/library-view/obsidian/library/empty-state.ts";
 import { LibraryViewHost } from "@zotlit/library-view/obsidian/library/host-port.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -17,6 +18,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { OnlineLibraryStatus } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import {
   formatSyncTime,
   viewOf,
@@ -106,54 +108,107 @@ it.effect("reports the local server as unavailable", () =>
   ),
 );
 
-it.effect(
-  "gives the Library View no Welcome, no files on the device where Keep on this device is absent, and the status of the online library as its recovery",
-  () => {
-    const source = stubService<LibrarySource["Service"]>("LibrarySource", {
-      active: "web-api",
-      viewChanges: Stream.concat(
-        Stream.succeed(
-          viewOf({
-            selected: "web-api",
-            status: { kind: "no-key" },
-            replace: null,
-            removal: false,
-          }),
-        ),
-        Stream.never,
+const phoneHost = (status: OnlineLibraryStatus) =>
+  Effect.service(LibraryViewHost).pipe(
+    Effect.provide(
+      layerOf<
+        LibraryViewHost,
+        LibrarySource | KeepOnDevice | MobileOpens | Notifier
+      >(LibraryViewHost).pipe(
+        Layer.provide([
+          Layer.succeed(
+            LibrarySource,
+            stubService<LibrarySource["Service"]>("LibrarySource", {
+              active: "web-api",
+              viewChanges: Stream.concat(
+                Stream.succeed(
+                  viewOf({
+                    selected: "web-api",
+                    status,
+                    replace: null,
+                    removal: false,
+                  }),
+                ),
+                Stream.never,
+              ),
+            }),
+          ),
+          Layer.succeed(KeepOnDevice, KeepOnDevice.of(Option.none())),
+          Layer.succeed(
+            MobileOpens,
+            MobileOpens.of({
+              opens: makeOpens(() => 0),
+              openItem: () => {},
+              stop: () => {},
+            }),
+          ),
+          testNotifier().layer,
+        ]),
       ),
-    });
-    return Effect.gen(function* () {
-      const { welcome, recovery, onDevice } = yield* LibraryViewHost;
+    ),
+  );
+
+const shownOn = (status: OnlineLibraryStatus) =>
+  Effect.flatMap(phoneHost(status), ({ recovery }) =>
+    Effect.map(Stream.runHead(emptyStates(recovery)), (shown) =>
+      Option.getOrThrow(shown),
+    ),
+  );
+
+it.effect(
+  "gives the Library View no Welcome, no files on the device where Keep on this device is absent, and the online library as its recovery",
+  () =>
+    Effect.gen(function* () {
+      const { welcome, recovery, onDevice } = yield* phoneHost({
+        kind: "no-key",
+      });
       expect(Option.isNone(welcome)).toBe(true);
       expect(Option.isNone(onDevice)).toBe(true);
-      const status =
-        recovery.kind === "online-library" ? recovery.status : Stream.empty;
-      const [sentence] = yield* Stream.runCollect(Stream.take(status, 1));
-      expect(sentence).toBe(m.settings_online_status_no_key());
-    }).pipe(
-      Effect.provide(
-        layerOf<
-          LibraryViewHost,
-          LibrarySource | KeepOnDevice | MobileOpens | Notifier
-        >(LibraryViewHost).pipe(
-          Layer.provide([
-            Layer.succeed(LibrarySource, source),
-            Layer.succeed(KeepOnDevice, KeepOnDevice.of(Option.none())),
-            Layer.succeed(
-              MobileOpens,
-              MobileOpens.of({
-                opens: makeOpens(() => 0),
-                openItem: () => {},
-                stop: () => {},
-              }),
-            ),
-            testNotifier().layer,
-          ]),
-        ),
-      ),
-    );
-  },
+      expect(recovery.kind).toBe("online-library");
+    }),
+);
+
+it.effect(
+  "asks for the Zotero API key where none is set, with the action that opens the key",
+  () =>
+    Effect.gen(function* () {
+      const shown = yield* shownOn({ kind: "no-key" });
+      expect(shown).toEqual({
+        title: m.library_view_online_no_key(),
+        body: m.library_view_online_no_key_body(),
+        action: { kind: "open-key", label: m.library_view_sync_add_key() },
+        more: [],
+      });
+    }),
+);
+
+it.effect(
+  "shows a key that Zotero refuses before the first sync, with the action that opens the key",
+  () =>
+    Effect.gen(function* () {
+      const shown = yield* shownOn({
+        kind: "running",
+        sync: {
+          state: "ready",
+          syncing: false,
+          syncId: null,
+          waitingForReaders: false,
+          problem: { _tag: "key-invalid", message: "Forbidden" },
+          progress: null,
+          zoteroLocale: "en-US",
+          unconsentedUserID: null,
+          libraries: [],
+        },
+        account: null,
+        serverSchemaVersion: null,
+      });
+      expect(shown).toEqual({
+        title: m.library_view_online_unavailable(),
+        body: m.settings_online_problem_key_invalid(),
+        action: { kind: "open-key", label: m.library_view_sync_check_key() },
+        more: [],
+      });
+    }),
 );
 
 it.effect(

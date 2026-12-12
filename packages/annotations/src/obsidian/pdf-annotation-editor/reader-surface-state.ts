@@ -61,6 +61,8 @@ export interface AnchorAt {
   pageIndex: number;
   fx: number;
   fy: number;
+  /** The top of the line the anchor sits under, as a page fraction. */
+  top?: number;
 }
 
 export interface Adjustment {

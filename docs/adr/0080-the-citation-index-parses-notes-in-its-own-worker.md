@@ -80,7 +80,7 @@ Use one IndexedDB database per Obsidian app ID and update one path record at a t
 - **Performance gate.** A committed benchmark (10k, 100k and 1M characters; dense and sparse; with and without links) must show:
   - linear parse time
   - under about 100 ms in the worker for a 1M-character note
-  - fixture backfill worker/legacy ≤ 1.0, evaluated as the median of three in-process comparisons; each comparison uses the worker median divided by the legacy median, with three warm-ups and 15 measured samples per path
+  - fixture backfill main-thread CPU time worker/legacy ≤ 1.0, and wall time worker/legacy ≤ 1.6. A researcher feels work on the main thread; the backfill runs once in the background, so its wall time only guards against a regression. On unchanged code, a whole run reaches a wall ratio of 1.40 to 1.45 when the worker thread is slow; an edit that parses on the main thread gives 1.79 to 1.95, so 1.6 lies between them. Each ratio is the median of five in-process comparisons; each comparison divides the worker median by the legacy median, with three warm-ups and 15 measured samples per path. On the reference machine of [ADR 0116](0116-e2e-timing-limits-use-a-reference-machine.md), ten runs at a load from 2.0 to 2.5 gave a CPU ratio of 0.932 (0.900 to 0.948) and a wall ratio of 1.199 (1.155 to 1.224) on 96 notes. Twenty later runs at a load from 2.4 to 3.7 gave a CPU ratio from 0.877 to 0.963; 17 gave a wall ratio from 1.120 to 1.234, and 3, with a slow worker thread, gave 1.399 to 1.446.
   - under 2 ms of renderer work (post plus apply) per `changed` at 100k characters
 
 ## Considered Options
@@ -111,4 +111,6 @@ Each connection owns one worker and one RPC client. RPC owns request IDs, replie
 
 Each connection carries the availability wait of its replacement, so a request that fails on a dead connection retries on the replacement. The attempt and its deadline run in the client lifetime Scope, so a caller that abandons a note cannot prevent recovery from a stalled worker. Instrument codec encoding in the send fiber for benchmarks. Leave the unobserved codec on the production path.
 
-Run the host benchmark on an idle machine with `mise exec -- pnpm --filter @zotlit/obsidian bench src/services/citation-parse/scan-pipeline.bench.ts`. A 10x increase in note size permits a 15x increase in median parse time.
+Run the host benchmark on an idle machine with `mise exec -- pnpm --filter @zotlit/obsidian bench src/services/citation-parse/scan-pipeline.bench.ts`. `pnpm e2e:performance` runs it after the desktop journeys, when their Run Container is gone and the 1-minute load is under 6. It gives no verdict (exit 75) when the machine does not settle in 5 minutes. A 10x increase in note size permits a 15x increase in median parse time.
+
+The backfill comparison runs the production path. The renderer's parse client sends `Index` to the parse worker, and the worker scans, compares and writes. Node has no IndexedDB, so the benchmark worker keeps the store in memory behind the same `CitekeyStore` port. The benchmark builds with `__DEV__` off, as a release does. The main-thread CPU time is the CPU time of the benchmark thread (`process.threadCpuUsage`). It does not count the time that the OS gives to other threads, so it varies less with load than the event-loop active time, which the benchmark also reports.

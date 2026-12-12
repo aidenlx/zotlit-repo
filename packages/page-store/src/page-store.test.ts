@@ -262,6 +262,60 @@ describe("the page store", () => {
     expect(rowsWritten).toBeLessThanOrEqual(2);
   });
 
+  it.each([
+    ["a read of a chunk", "readChunks"],
+    ["the transaction", "transaction"],
+  ] as const)(
+    "keeps no byte of a commit that fails at %s, so a new engine on the same page store reads the last commit",
+    async (_point, method) => {
+      const memory = memoryRowStore();
+      let failAt: number | undefined;
+      const rows: RowStore = {
+        ...memory,
+        [method]: (...args: never[]) => {
+          if (failAt !== undefined && --failAt === 0) {
+            failAt = undefined;
+            throw new Error(`the test fails ${method}`);
+          }
+          return (memory[method] as (...args: never[]) => unknown)(...args);
+        },
+      };
+      const failures: unknown[] = [];
+      const { engine, pages } = await load(rows, {
+        onFailedCommit: (error) => failures.push(error),
+      });
+      using _engine = engine;
+      using database = engine.open({ file: "library.sqlite" });
+      database.exec(
+        `pragma locking_mode = exclusive; pragma journal_mode = truncate; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); ${fill(1, ROWS)}`,
+      );
+      database.db.all("select * from notes order by body");
+      pages.setCacheBytes(0);
+      pages.setCacheBytes(32 * 1024 * 1024);
+      failAt = method === "readChunks" ? 2 : 1;
+      expect(() =>
+        database.exec(
+          `begin; update notes set body = 'changed' where id = 1; update notes set body = 'changed' where id = ${ROWS}; commit`,
+        ),
+      ).toThrow();
+      expect(failures).toEqual([new Error(`the test fails ${method}`)]);
+
+      using second = await loadSqliteWasm({
+        wasm,
+        storage: "custom",
+        install: pages.install,
+      });
+      using reader = second.open({ file: "library.sqlite", readOnly: true });
+      expect(
+        reader.db.all("select id from notes where body = 'changed'"),
+      ).toEqual([]);
+      expect(noteCount(second, "library.sqlite")).toEqual({
+        notes: ROWS,
+        integrity: "ok",
+      });
+    },
+  );
+
   it("reads the chunks again from the row store after a lower cache limit drops them", async () => {
     const rows = memoryRowStore();
     const { engine, pages } = await load(rows);

@@ -4,3 +4,20 @@ body:has(.x) .y{opacity:1}
 :root:has(.x)>.y{opacity:1}
 .u:is(:root:has(.x) .y){opacity:1}
 :is(:root:has(.x)) .y{opacity:1}
+:is(html):has(.x) .y{opacity:1}
+:where(html):has(.x) .y{opacity:1}
+HTML:has(.x) .y{opacity:1}
+:where(body):has(.x)>.y{opacity:1}
+html:has(.x){& .y{opacity:1}}
+html:where(:has(.x)) .y{opacity:1}
+:root:where(:has(.x)) .y{opacity:1}
+body:is(.a, :has(.x)) .y{opacity:1}
+html:is(:has(.x), .z) .y{opacity:1}
+body:not(:not(:has(.x))) .y{opacity:1}
+:not(html):has(.x) .y{opacity:1}
+:has(.x) .y{opacity:1}
+*:has(.x) .y{opacity:1}
+@scope (html:has(.x)){.y{opacity:1}}
+@scope (:root:has(.x)) to (.z){.y{opacity:1}}
+div:has(.x) .y{opacity:1}
+svg:has(.x) .y{opacity:1}

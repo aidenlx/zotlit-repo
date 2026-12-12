@@ -404,7 +404,10 @@ it("writes the start of the pdf.js worker and the size, page count and load time
   await using started = await startReader({ registries: true });
   const document = await started.plugin.api!.loadDocument(goodPdf);
   await document[Symbol.asyncDispose]();
-  const lines = logged(started.logs, "pdf-reader.engine");
+  const lines = logged(started.logs, "pdf-reader.engine").filter(
+    ({ message }) =>
+      message === "Started the pdf.js worker" || message === "Loaded a PDF",
+  );
   expect(lines).toMatchObject([
     {
       level: "DEBUG",

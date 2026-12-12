@@ -33,7 +33,7 @@ Example, with an invented value:
     1: "ERROR …: the expression threw, or Obsidian does not run (the message says what to do)",
     2: "no answer in time (TIMEOUT, NO ANSWER, NO PAGE)",
     3: "the page reloaded under the expression (iPhone)",
-    4: "another evaluation holds the inspector of the iPhone (DEVICE BUSY)",
+    4: "another evaluation holds the inspector of this iPhone (DEVICE BUSY)",
   },
 });
 

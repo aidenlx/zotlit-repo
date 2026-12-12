@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import type {
   PagePoint,
   Rect,
+  SelectedText,
   TextLayerSelection,
 } from "@zotlit/pdf-structure";
 import {
@@ -161,6 +162,41 @@ export function distanceFrom(
   const saved = boundsOf(rects);
   if (!drawn || !saved) return Number.POSITIVE_INFINITY;
   return Math.max(...drawn.map((edge, at) => Math.abs(edge - saved[at]!)));
+}
+
+/**
+ * How far, in PDF units, the selection the reader shows may lie from the
+ * rectangles a pointer placement saves. The text layer's boxes stand taller
+ * than the glyphs, so even a selection saved exactly as shown measures up to
+ * 12.7 units away (99.9th percentile of the probe's text placements); one line
+ * of body text is about 12 units.
+ */
+export const SHOWN_TOLERANCE = 12;
+
+/**
+ * How far a range's highlight lies from a selection's saved rectangles: the
+ * larger of its distances on the first page and on the next.
+ */
+export function selectionDistance(
+  range: Range,
+  pages: readonly { pageIndex: number; view: OverlayPageView }[],
+  {
+    pageIndex,
+    rects,
+    nextPageRects,
+  }: Pick<SelectedText, "pageIndex" | "rects" | "nextPageRects">,
+): number {
+  const pageOf = (index: number) =>
+    pages.find((one) => one.pageIndex === index);
+  const first = pageOf(pageIndex);
+  if (!first) return Number.POSITIVE_INFINITY;
+  const near = distanceFrom(range, first, rects);
+  if (nextPageRects === undefined || nextPageRects.length === 0) return near;
+  const next = pageOf(pageIndex + 1);
+  return Math.max(
+    near,
+    next ? distanceFrom(range, next, nextPageRects) : Number.POSITIVE_INFINITY,
+  );
 }
 
 function boundsOf(rects: readonly Rect[]): Rect | null {
