@@ -201,7 +201,7 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "asks the resolver again when a read fails with changed and mounts the new source at the current page; with no resolver, and after a read that keeps failing, shows a stall with Try again; Try again on changed asks the resolver and reads no more of the old file",
+  "asks the resolver again when a read fails with changed and mounts the new source as a return to the current place; with no resolver, and after a read that keeps failing, shows a stall with Try again; Try again on changed asks the resolver and reads no more of the old file",
   async () => {
     const { reads } = await trial();
     expect(reads.changed).toEqual({
@@ -210,7 +210,10 @@ it.skipIf(!testElectron)(
         title: "paper-v2.pdf",
         shown: "paper-v2.pdf",
         status: null,
-        log: ["release:paper.pdf", "mount:paper-v2.pdf:restored=true:#page=3"],
+        log: [
+          "release:paper.pdf",
+          "mount:paper-v2.pdf:restored=true:#page=3:place=2,-20,500,1.6",
+        ],
       },
     });
     const stall = {
@@ -235,7 +238,10 @@ it.skipIf(!testElectron)(
         title: "paper-v2.pdf",
         shown: "paper-v2.pdf",
         status: null,
-        log: ["release:paper.pdf", "mount:paper-v2.pdf:restored=true:#page=3"],
+        log: [
+          "release:paper.pdf",
+          "mount:paper-v2.pdf:restored=true:#page=3:place=2,-20,500,1.6",
+        ],
       },
     });
     expect(reads.failed).toEqual({
@@ -262,13 +268,20 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "is a view of a tab's history: names its page for Back and Forward, opens at the page they hand it while it waits for its owner, records the source it leaves for another, and hands its Stop to the owner, closing the tab only when the owner takes no Stop",
+  "is a view of a tab's history: names its page for Back and Forward as a return, hands a return or a link's page to the reader it mounts after it waited for its owner, moves a shown reader to the page of a return, records the source it leaves for another, and hands its Stop to the owner, closing the tab only when the owner takes no Stop",
   async () => {
     const { navigation } = await trial();
     expect(navigation).toEqual({
       navigable: true,
-      shownPage: { subpath: "#page=3" },
+      shownPage: {
+        subpath: "#page=3",
+        place: { pageIndex: 2, left: -20, top: 500, zoom: 1.6 },
+      },
+      returnedWhileShown: ['navigate:"#page=2"'],
       aimedWhileResolving: ["mount:paper.pdf:restored=true:#page=2"],
+      returnedWhileResolving: [
+        "mount:paper.pdf:restored=true:#page=2:place=1,-20,500,1.6",
+      ],
       switched: {
         history: true,
         asked: ["cloud/K2"],

@@ -19,13 +19,13 @@ import {
 import { FILE_ADDRESS_SECONDS } from "./tokens.ts";
 
 export interface FakeAccount {
-  readonly token: string;
+  readonly token: Redacted.Redacted<string>;
   readonly account: {
     readonly id: string;
     readonly email: string;
     readonly name: string;
   };
-  readonly planUntil?: Date | null;
+  readonly planUntil?: DateTime.Utc | null;
   readonly scopes?: readonly string[];
   readonly clientId?: string;
   readonly files?: readonly FakeFile[];
@@ -61,12 +61,12 @@ export interface FakeOptions {
   readonly quotaBytes?: number;
 }
 
-const keepsFiles = (planUntil: Date | null | undefined, now: DateTime.Utc) =>
+const keepsFiles = (
+  planUntil: DateTime.Utc | null | undefined,
+  now: DateTime.Utc,
+) =>
   planUntil != null &&
-  DateTime.isLessThan(
-    now,
-    DateTime.add(DateTime.fromDateUnsafe(planUntil), { months: 1 }),
-  );
+  DateTime.isLessThan(now, DateTime.add(planUntil, { months: 1 }));
 
 const LOWER_BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 const randomText = (length: number) =>
@@ -81,21 +81,16 @@ export const layerFake = (options: FakeOptions) => {
       ? options.accounts
       : Effect.succeed(options.accounts),
     (entries) =>
-      entries.map(
-        ({ account, token, scopes, clientId, planUntil, files, zotero }) => ({
-          account: {
-            id: account.id,
-            email: Redacted.make(account.email),
-            name: Redacted.make(account.name),
-          },
-          token: Redacted.make(token),
-          scopes,
-          clientId: clientId ?? OAUTH_CLIENT_ID,
-          planUntil,
-          files: files ?? [],
-          zotero,
-        }),
-      ),
+      entries.map(({ account, clientId, files, ...entry }) => ({
+        ...entry,
+        account: {
+          id: account.id,
+          email: Redacted.make(account.email),
+          name: Redacted.make(account.name),
+        },
+        clientId: clientId ?? OAUTH_CLIENT_ID,
+        files: files ?? [],
+      })),
   );
   const auth = Layer.succeed(TokenVerifier)({
     verify: Effect.fnUntraced(function* (credential) {
@@ -123,7 +118,7 @@ export const layerFake = (options: FakeOptions) => {
       return {
         account,
         planUntil:
-          planUntil && planUntil.getTime() > DateTime.toEpochMillis(now)
+          planUntil && DateTime.isGreaterThan(planUntil, now)
             ? planUntil
             : null,
         storage: keepsFiles(planUntil, now)
@@ -147,7 +142,7 @@ export const layerFake = (options: FakeOptions) => {
       return {
         userName: randomText(12),
         secret: Redacted.make(randomText(26)),
-        created: DateTime.toDateUtc(now),
+        created: now,
       };
     }),
   });
@@ -157,7 +152,7 @@ export const layerFake = (options: FakeOptions) => {
         (entry) => entry.account.id === accountId,
       );
       const now = yield* Clock.currentTimeMillis;
-      if (!entry?.planUntil || entry.planUntil.getTime() <= now)
+      if (!entry?.planUntil || DateTime.toEpochMillis(entry.planUntil) <= now)
         return "PlanRequired" as const;
       const file = entry.files.find((file) => file.key === key);
       if (!file) return "NotStored" as const;
@@ -170,7 +165,7 @@ export const layerFake = (options: FakeOptions) => {
       url.searchParams.set("expires", String(expires));
       return {
         url: url.href,
-        expiresAt: DateTime.toDateUtc(DateTime.makeUnsafe(expires * 1000)),
+        expiresAt: DateTime.makeUnsafe(expires * 1000),
         size: file.size,
         md5: file.md5,
         name: storedBaseName(file.name, key),

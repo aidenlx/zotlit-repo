@@ -1,6 +1,6 @@
 import { isAPIError } from "better-auth/api";
 import { verifyAccessTokenRequest } from "better-auth/oauth2";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApi } from "effect/http-api";
 
@@ -106,7 +106,7 @@ export function startApi(settings: ApiSettings) {
     if (!entry) return [];
     return [
       {
-        token: authorizationHeader.slice(BEARER.length),
+        token: Redacted.make(authorizationHeader.slice(BEARER.length)),
         account: entry.account,
         files: entry.files,
         scopes:

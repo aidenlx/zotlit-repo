@@ -1,15 +1,24 @@
-import type { PdfEngine, PdfReader, ReaderState } from "#/core/index.ts";
+import type {
+  MountOptions,
+  PdfEngine,
+  PdfReader,
+  ReaderPosition,
+  ReaderState,
+} from "#/core/index.ts";
 import type { StoredPosition } from "#/core/persist/position.ts";
 import type { TestHost } from "#test/host.ts";
+import type { ShownPlace } from "#test/reader.ts";
 
 import { testHost } from "#test/host.ts";
 import {
   fixtureSource,
   installStyles,
   mountFixture,
+  placeOf,
   scrollHandled,
   stateWhere,
   testEngine,
+  topEdge,
   within,
 } from "#test/reader.ts";
 
@@ -32,6 +41,14 @@ export interface PersistReport {
   readonly stored: unknown;
   readonly twoViews: { readonly pageIndex: number };
   readonly scrolled: { readonly top: number; readonly stored: number };
+  readonly returns: {
+    readonly left: ShownPlace;
+    readonly returned: ShownPlace;
+    readonly aimed: ShownPlace;
+    readonly opened: ShownPlace;
+    readonly keptElsewhere: ShownPlace;
+    readonly unkept: ShownPlace;
+  };
 }
 
 function kept(state: ReaderState): Kept {
@@ -42,17 +59,6 @@ function kept(state: ReaderState): Kept {
     zoom: state.zoom,
     themed: state.themed,
   };
-}
-
-function topEdge(reader: PdfReader, pageIndex: number): number {
-  const page = reader.pageAt(pageIndex)!;
-  const box = page.div.getBoundingClientRect();
-  const edge = reader.container.getBoundingClientRect().top;
-  const [, y = 0] = page.viewport.convertToPdfPoint(
-    0,
-    edge - box.top - page.div.clientTop,
-  ) as number[];
-  return y;
 }
 
 async function firstVisit(
@@ -157,6 +163,65 @@ async function scrolled(engine: PdfEngine): Promise<PersistReport["scrolled"]> {
   };
 }
 
+type Visit = Pick<MountOptions<null>, "subpath" | "place"> & {
+  readonly act?: (reader: PdfReader) => Promise<void>;
+};
+
+async function visit(
+  engine: PdfEngine,
+  host: TestHost,
+  { act, ...options }: Visit = {},
+): Promise<ShownPlace> {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+    host,
+    ...options,
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  await act?.(reader);
+  return placeOf(reader);
+}
+
+async function returns(engine: PdfEngine): Promise<PersistReport["returns"]> {
+  const host = testHost("navigation.pdf");
+  let place: ReaderPosition["place"] = null;
+  const left = await visit(engine, host, {
+    act: async (reader) => {
+      reader.set({ zoom: 1.6 });
+      await within(
+        "zoom",
+        stateWhere(reader, ({ scale }) => scale === 1.6),
+      );
+      await reader.navigate({ pageIndex: 1 });
+      await within("settled", reader.settled());
+      const handled = scrollHandled(reader.container);
+      reader.container.scrollTop += 120;
+      await within("the scroll", handled);
+      place = reader.position()?.place ?? null;
+    },
+  });
+  const kept = positions(host);
+  const again = (options: Visit, stored = kept) => {
+    host.storage.set("positions", stored);
+    return visit(engine, host, options);
+  };
+  return {
+    left,
+    returned: await again({ subpath: "#page=2", place }),
+    aimed: await again({ subpath: "#page=2" }),
+    opened: await again({}),
+    keptElsewhere: await again({ subpath: "#page=2", place }, [
+      { ...kept[0]!, pageIndex: 4 },
+    ]),
+    unkept: await visit(engine, testHost("navigation.pdf"), {
+      subpath: "#page=2",
+      place,
+    }),
+  };
+}
+
 export async function run(): Promise<PersistReport> {
   installStyles();
   using engine = testEngine();
@@ -218,5 +283,6 @@ export async function run(): Promise<PersistReport> {
     stored,
     twoViews: await twoViews(engine),
     scrolled: await scrolled(engine),
+    returns: await returns(engine),
   };
 }
