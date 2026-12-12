@@ -490,6 +490,7 @@ const baseConfig = defineConfig({
     "zotlit-errors/no-effect-die": "error",
     "zotlit-errors/no-effect-or-die": "error",
     "zotlit-errors/no-throw-in-effect": "error",
+    "zotlit-errors/no-exists-check-before-file-op": "error",
     "zotlit-keyboard/no-key-event-property": "error",
     "zotlit-messages/no-computed-message": "error",
     "zotlit-messages/no-message-in-cli": "error",
@@ -659,6 +660,16 @@ const baseConfig = defineConfig({
         "zotlit-errors/no-effect-or-die": "off",
         "zotlit-errors/no-throw-in-effect": "off",
       },
+    },
+    {
+      // The file-ops policy covers the plugin's files; tests, tools and the End-to-end Run own their temporary files.
+      files: [
+        ...testSupportFiles,
+        "scripts/**",
+        "{apps,packages}/*/scripts/**",
+        "**/packages/{e2e,scripts,config}/**",
+      ],
+      rules: { "zotlit-errors/no-exists-check-before-file-op": "off" },
     },
     {
       // Tests build deferred Promises, decode fixtures with decodeSync and read or write fixture JSON, where a throw fails the test.

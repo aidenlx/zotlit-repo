@@ -4,6 +4,7 @@ import { RuleTester } from "oxlint/plugins-dev";
 import {
   noEffectDie,
   noEffectOrDie,
+  noExistsCheckBeforeFileOp,
   noThrowInEffect,
 } from "./oxlint-plugin-errors.ts";
 
@@ -114,6 +115,64 @@ tester.run("no-throw-in-effect", noThrowInEffect, {
     {
       code: `${effect} Effect.promise(async () => { throw new Error("x"); });`,
       errors: thrown,
+    },
+  ],
+});
+
+const checked = [{ messageId: "checkBeforeOperation" }];
+
+tester.run("no-exists-check-before-file-op", noExistsCheckBeforeFileOp, {
+  valid: [
+    "const info = await stat(path); await readFile(path);",
+    "if (existsSync(a)) await writeFile(b, text);",
+    "return adapter.exists(path);",
+    "const found = yield* fs.exists(path); return found;",
+    "async function f() { try { await access(p); } catch { log(); } await rm(q); }",
+    "if (Option.exists(next, isNone)) remove(next);",
+    'try { await adapter.read(path); } catch (error) { if (!isErrno(error, "ENOENT")) throw error; }',
+  ],
+  invalid: [
+    { code: "if (existsSync(path)) await readFile(path);", errors: checked },
+    {
+      code: "if (!(await adapter.exists(dir))) await adapter.mkdir(dir);",
+      errors: checked,
+    },
+    {
+      code: "function* f() { if (yield* fs.exists(file.path)) return; yield* fs.writeFileString(file.path, text); }",
+      errors: checked,
+    },
+    {
+      code: "const there = await vault.adapter.exists(note); if (there) { await vault.adapter.remove(note); }",
+      errors: checked,
+    },
+    { code: "existsSync(dest) || mkdirSync(dest);", errors: checked },
+    {
+      code: "const content = statSync(p, { throwIfNoEntry: false }) ? readFileSync(p, 'utf8') : '';",
+      errors: checked,
+    },
+    {
+      code: "fs.exists(path).pipe(Effect.flatMap((there) => there ? Effect.void : fs.makeDirectory(path)));",
+      errors: checked,
+    },
+    {
+      code: "Effect.if(fs.exists(path), { onTrue: () => fs.remove(path), onFalse: () => Effect.void });",
+      errors: checked,
+    },
+    {
+      code: "if (fs.existsSync(join(root, name))) fs.renameSync(join(root, name), next);",
+      errors: checked,
+    },
+    {
+      code: "const ok = existsSync(p); return ok ? readFileSync(p, 'utf8') : null;",
+      errors: checked,
+    },
+    {
+      code: "async function f() { try { await access(p); } catch { return; } await rm(p); }",
+      errors: checked,
+    },
+    {
+      code: "access(p).then(() => readFile(p));",
+      errors: checked,
     },
   ],
 });

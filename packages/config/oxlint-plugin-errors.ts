@@ -365,9 +365,290 @@ export const noThrowInEffect: Rule = {
   },
 };
 
+const EXISTENCE_CHECKS = new Set([
+  "exists",
+  "existsSync",
+  "access",
+  "accessSync",
+  "stat",
+  "statSync",
+  "lstat",
+  "lstatSync",
+]);
+const FILE_OPERATIONS = new Set([
+  "readFile",
+  "readFileSync",
+  "readFileString",
+  "read",
+  "readBinary",
+  "cachedRead",
+  "readdir",
+  "readdirSync",
+  "readDirectory",
+  "writeFile",
+  "writeFileSync",
+  "writeFileString",
+  "write",
+  "writeBinary",
+  "append",
+  "appendFile",
+  "appendFileSync",
+  "appendBinary",
+  "create",
+  "createBinary",
+  "createFolder",
+  "modify",
+  "modifyBinary",
+  "process",
+  "mkdir",
+  "mkdirSync",
+  "makeDirectory",
+  "rename",
+  "renameSync",
+  "copy",
+  "copyFile",
+  "copyFileSync",
+  "cp",
+  "cpSync",
+  "open",
+  "openSync",
+  "rm",
+  "rmSync",
+  "rmdir",
+  "rmdirSync",
+  "remove",
+  "unlink",
+  "unlinkSync",
+  "trash",
+  "trashLocal",
+  "trashSystem",
+  "delete",
+  "symlink",
+  "symlinkSync",
+  "truncate",
+  "createReadStream",
+  "createWriteStream",
+]);
+const PASS_THROUGH = new Set([
+  "AwaitExpression",
+  "YieldExpression",
+  "UnaryExpression",
+  "ParenthesizedExpression",
+  "TSNonNullExpression",
+  "TSAsExpression",
+  "ChainExpression",
+  "BinaryExpression",
+  "LogicalExpression",
+]);
+const EFFECT_BRANCHERS = new Set([
+  "flatMap",
+  "if",
+  "andThen",
+  "filterOrFail",
+  "filterOrElse",
+]);
+
+interface FlowNode extends AstNode {
+  readonly test?: FlowNode;
+  readonly consequent?: FlowNode;
+  readonly alternate?: FlowNode | null;
+  readonly left?: FlowNode;
+  readonly right?: FlowNode;
+  readonly body?: FlowNode | readonly FlowNode[];
+  readonly init?: FlowNode | null;
+  readonly id?: FlowNode;
+  readonly argument?: FlowNode | null;
+  readonly parent?: FlowNode | null;
+  readonly arguments?: readonly FlowNode[];
+  readonly callee?: FlowNode;
+  readonly object?: FlowNode;
+}
+
+function flowChildren(node: FlowNode): FlowNode[] {
+  const found: FlowNode[] = [];
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue;
+    if (Array.isArray(value)) {
+      for (const item of value) if (isAstNode(item)) found.push(item);
+    } else if (isAstNode(value)) found.push(value);
+  }
+  return found;
+}
+
+function someDescendant(
+  node: FlowNode | null | undefined,
+  test: (node: FlowNode) => boolean,
+): boolean {
+  if (!node) return false;
+  return (
+    test(node) ||
+    flowChildren(node).some((child) => someDescendant(child, test))
+  );
+}
+
+function calledName(call: FlowNode): string | undefined {
+  const callee = call.callee;
+  if (callee?.type === "Identifier") return callee.name as string;
+  if (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property?.type === "Identifier"
+  )
+    return callee.property.name as string;
+  return undefined;
+}
+
+function exits(statement: FlowNode | null | undefined): boolean {
+  if (!statement) return false;
+  if (
+    [
+      "ReturnStatement",
+      "ThrowStatement",
+      "ContinueStatement",
+      "BreakStatement",
+    ].includes(statement.type)
+  )
+    return true;
+  const body = statement.body;
+  return (
+    statement.type === "BlockStatement" &&
+    Array.isArray(body) &&
+    exits(body.at(-1) as FlowNode | undefined)
+  );
+}
+
+/** The statements after `statement` in its block. */
+function following(statement: FlowNode): FlowNode[] {
+  const block = statement.parent;
+  const body = block?.body;
+  if (!Array.isArray(body)) return [];
+  const statements = body as readonly FlowNode[];
+  return statements.slice(statements.indexOf(statement) + 1);
+}
+
+/** The code whose run depends on the result of `check`. */
+function guarded(check: FlowNode): FlowNode[] {
+  const right: FlowNode[] = [];
+  let node = check;
+  while (node.parent && PASS_THROUGH.has(node.parent.type)) {
+    if (node.parent.type === "LogicalExpression" && node.parent.left === node)
+      right.push(node.parent.right!);
+    node = node.parent;
+  }
+  return [...right, ...decided(node)];
+}
+
+function decided(node: FlowNode): FlowNode[] {
+  const parent = node.parent;
+  if (!parent) return [];
+  if (parent.type === "IfStatement" && parent.test === node)
+    return [
+      parent.consequent!,
+      ...(parent.alternate ? [parent.alternate] : []),
+      ...(exits(parent.consequent) ? following(parent) : []),
+    ];
+  if (parent.type === "ConditionalExpression" && parent.test === node)
+    return [parent.consequent!, parent.alternate!];
+  if (
+    parent.type === "MemberExpression" &&
+    parent.object === node &&
+    parent.parent?.type === "CallExpression" &&
+    parent.parent.callee === parent
+  )
+    return [...(parent.parent.arguments ?? [])];
+  if (
+    parent.type === "CallExpression" &&
+    parent.arguments?.[0] === node &&
+    EFFECT_BRANCHERS.has(calledName(parent) ?? "")
+  )
+    return parent.arguments.slice(1);
+  if (
+    parent.type === "VariableDeclarator" &&
+    parent.init === node &&
+    parent.id?.type === "Identifier"
+  ) {
+    const name = parent.id.name;
+    const declaration = parent.parent;
+    if (!declaration) return [];
+    const uses: FlowNode[] = [];
+    for (const statement of following(declaration))
+      someDescendant(statement, (n) => {
+        if (n.type === "Identifier" && n.name === name) uses.push(n);
+        return false;
+      });
+    return uses.flatMap((use) => guarded(use));
+  }
+  if (parent.type === "ExpressionStatement") {
+    const block = parent.parent;
+    const attempt = block?.parent as
+      | (FlowNode & { block?: FlowNode; handler?: FlowNode | null })
+      | undefined;
+    if (
+      attempt?.type === "TryStatement" &&
+      attempt.block === block &&
+      exits(attempt.handler?.body as FlowNode | undefined)
+    )
+      return following(attempt);
+  }
+  return [];
+}
+
+export const noExistsCheckBeforeFileOp: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow an exists or stat check whose result decides a file operation on the same path.",
+    },
+    messages: {
+      checkBeforeOperation:
+        'Attempt the file operation and branch on its failure: catch it and test isErrno(error, "ENOENT") from @zotlit/plugin-kernel/errno.ts, or in Effect code catch the typed failure (Effect.catchReason("PlatformError", "NotFound", …), or FileNotFound). The file can change between the check and the operation (apps/obsidian/policies/file-ops.md).',
+    },
+    schema: [],
+  },
+  create(context) {
+    const text = (node: FlowNode) =>
+      context.sourceCode.getText(node as never).replaceAll(/\s+/gu, "");
+    return {
+      CallExpression(node) {
+        const check = node as FlowNode;
+        const name = calledName(check);
+        const [subject] = check.arguments ?? [];
+        if (!name || !EXISTENCE_CHECKS.has(name) || !subject) return;
+        const owner = check.callee?.object;
+        if (
+          owner?.type === "Identifier" &&
+          /^[A-Z]/u.test(owner.name as string)
+        )
+          return;
+        if (
+          subject.type === "Literal" ||
+          subject.type === "ArrowFunctionExpression"
+        )
+          return;
+        const path = text(subject);
+        const operated = guarded(check).some((branch) =>
+          someDescendant(
+            branch,
+            (call) =>
+              call.type === "CallExpression" &&
+              FILE_OPERATIONS.has(calledName(call) ?? "") &&
+              (call.arguments ?? []).some(
+                (argument) => text(argument) === path,
+              ),
+          ),
+        );
+        if (operated)
+          context.report({ node: node, messageId: "checkBeforeOperation" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-errors" },
   rules: {
+    "no-exists-check-before-file-op": noExistsCheckBeforeFileOp,
     "no-message-match": noMessageMatch,
     "no-effect-die": noEffectDie,
     "no-effect-or-die": noEffectOrDie,
