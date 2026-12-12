@@ -1001,6 +1001,12 @@ function standOf(stand: Stand) {
     inLibraryView: () => {
       if (place !== null) activate(place.library.leaf);
     },
+    tryAgainIn: (
+      key: string,
+      tab: { readonly view: View; readonly signal: AbortSignal },
+    ) => {
+      void ask(key, tab);
+    },
     hideActiveBehindLibraryView: (hidden: "start" | "blank") => {
       if (place === null) return null;
       const tab = place[hidden];
@@ -4026,6 +4032,61 @@ it.effect.each([
               : "changed",
         });
         const expected = { tabs: 0, screen: "the Library View", hidden: end };
+        for (
+          let turn = 0;
+          turn < 5_000 && !isDeepStrictEqual(observed(), expected);
+          turn++
+        )
+          yield* Effect.yieldNow;
+        expect(observed()).toEqual(expected);
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "tells the Reader that the open was stopped, and keeps the tab, after Try again in a refused tab and a Stop in the Library View",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const answer = yield* Deferred.make<void>();
+      const tabShown = Promise.withResolvers<void>();
+      let locates = 0;
+      const t = standOf({
+        ...openStand(answer, tabShown),
+        origin: "library-view",
+        locate: () =>
+          locates++ === 0
+            ? answering("not-in-source")()
+            : Deferred.await(answer).pipe(Effect.as(located)),
+      });
+      return yield* Effect.gen(function* () {
+        const mobile = yield* MobileOpens;
+        const scene = { mobile, t, tabShown };
+        const refused = t.addTab(ATTACHMENT_KEY, false);
+        tabShown.resolve();
+        yield* tap()(scene);
+        while (
+          mobile.opens.itemState(ITEM_KEY) !== null ||
+          t.tabs.answered < t.pendings.length
+        )
+          yield* Effect.yieldNow;
+        t.tryAgainIn(ATTACHMENT_KEY, refused);
+        while (mobile.opens.itemState(ITEM_KEY) === null)
+          yield* Effect.yieldNow;
+        stopInLibraryView(scene);
+        yield* Deferred.succeed(answer, undefined);
+        const observed = () => ({
+          answer: t.answers.at(-1) ?? null,
+          tabs: pdfTabsOf(t).length,
+          notices: titlesOf(t.notifier),
+          screen: screenOf(t),
+        });
+        const expected = {
+          answer: "stopped",
+          tabs: 1,
+          notices: [m.notice_open_mobile_not_in_cloud()],
+          screen: "the Library View",
+        };
         for (
           let turn = 0;
           turn < 5_000 && !isDeepStrictEqual(observed(), expected);
