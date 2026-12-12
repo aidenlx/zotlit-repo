@@ -11,6 +11,8 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
+import { observeResize } from "#observe-resize.ts";
+
 /** Page ids, outermost first, so that a translated or renamed title leaves a link valid. A group adds no segment. */
 export type SettingPagePath = readonly SettingDefinitionPage["id"][];
 
@@ -52,6 +54,37 @@ export function revealSetting(
   // Open the page before the scroll, so that the row is rendered.
   app.setting.navigateToSearchResult({ tab, pagePath: hit.pagePath });
   app.setting.scrollToDefinition(tab, hit.definition);
+  const row = tab.getElementForDefinition(hit.definition);
+  const page = app.setting.getCurrentPageEl();
+  if (row && page) holdInView(page, row);
+}
+
+const PERSON_INPUT = ["wheel", "pointerdown", "keydown"] as const;
+
+let releaseHeldRow = (): void => {};
+
+/**
+ * A settings page slides in at the size it had when it opened, and settings in a
+ * window of their own open before that window has a size, so the page grows after
+ * the scroll that centred the row. The row is centred again each time the page
+ * changes size, until the person acts in that window or the page no longer shows
+ * the row.
+ */
+function holdInView(page: HTMLElement, row: HTMLElement): void {
+  releaseHeldRow();
+  const { win } = page;
+  const resize = observeResize(page, [page], () => {
+    if (row.isConnected) row.scrollIntoView({ block: "center" });
+    else release();
+  });
+  function release(): void {
+    resize[Symbol.dispose]();
+    for (const type of PERSON_INPUT)
+      win.removeEventListener(type, release, { capture: true });
+  }
+  for (const type of PERSON_INPUT)
+    win.addEventListener(type, release, { capture: true, passive: true });
+  releaseHeldRow = release;
 }
 
 /**
