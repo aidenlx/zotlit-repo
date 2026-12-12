@@ -91,13 +91,14 @@ it: the pencil button shows only on the selected card.
 ## Invalid Match expressions
 
 Open `templates/zotlit-profile.books.md` and run **Open template workbench**.
-Select **Choose item** and choose an item, such as *Ten Simple Rules for Better
-Figures*: the Workbench checks the Match rules only against a chosen item, so
-it shows no error before. In the **Match** rules, select **Add condition**,
+The Workbench opens in a window of its own. Select **Choose item** and choose
+an item, such as *Ten Simple Rules for Better Figures*: the Workbench checks
+the Match rules only against a chosen item, so it shows no error before. In the **Match** rules, select **Add condition**,
 then the code button **Edit as expression** on the new row, and type `(`. The
 editor closes the bracket, so the box shows `()`. Then open
-`query-files/Filter case.zotquery`, select **Filter**, and type `(` at the
-end of the expression of a row.
+`query-files/Filter case.zotquery` and select **Filter**. Its rows are typed
+conditions with a text box, so first select the code button **Edit as
+expression** on a row, then type `(` at the end of its expression.
 
 | Action | Expected result |
 | --- | --- |
