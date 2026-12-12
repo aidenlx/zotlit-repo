@@ -1,4 +1,12 @@
-import { mkdtemp, open, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  open,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -111,6 +119,26 @@ describe("vaultSource on desktop", () => {
       source.read(BYTES.length - 50, 150, signal),
     ).rejects.toMatchObject({ reason: "changed" });
   });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "fails a read with the file system's error, not as changed, when the file can no longer be opened",
+    async () => {
+      const { app, file } = vault(await vaultFile(), desktop([]));
+      const source = vaultSource(app, file);
+      if (source.kind !== "ranged") throw new Error("expected a ranged source");
+      await chmod(join(folder, "book.pdf"), 0o000);
+      try {
+        const failure: unknown = await source.read(0, 1024, signal).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(failure).toMatchObject({ code: "EACCES" });
+        expect(failure).not.toHaveProperty("reason");
+      } finally {
+        await chmod(join(folder, "book.pdf"), 0o644);
+      }
+    },
+  );
 
   it("reads nothing for an aborted read", async () => {
     const { app, file } = vault(await vaultFile(), desktop([]));
