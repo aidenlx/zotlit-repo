@@ -296,6 +296,14 @@ const sizeCases = (count: number) => {
         heapPeak(engine);
         yield* built;
         yield* connection.refresh;
+        const kept = yield* Effect.scoped(
+          Effect.map(connection.borrow, (db) =>
+            db.all(
+              "select sql from sqlite_stmt where sql like '%unitIndex%' and sql not like '%sqlite_stmt%' and sql not like '%''main''.''unitIndex_%'",
+            ),
+          ),
+        );
+        expect(kept).toEqual([]);
         const units = yield* Effect.scoped(
           Effect.map(connection.borrow, (db) =>
             db.get<{ n: number }>("select count(*) as n from unitIndexUnits"),

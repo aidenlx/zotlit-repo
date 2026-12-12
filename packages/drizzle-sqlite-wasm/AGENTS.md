@@ -10,5 +10,5 @@
 ## Rules
 
 - The SQLite Engine of the Resource Pack (`packages/search-tokenizer/libraries/sqlite-engine.wasm`) runs under this glue. A version change of `@sqlite.org/sqlite-wasm` needs an engine built from the same SQLite version (`packages/search-tokenizer/sqlite/provenance.json`); `src/worker/replica-driver-wasm.test.ts` of `@zotlit/zotero-reads` fails when they differ.
-- A caller keeps each SQL text constant, because the connection holds one compiled statement for each text for its life.
+- A caller keeps each SQL text constant, because the connection holds one compiled statement for each text until it closes or `releaseStatements` finalizes them.
 - When this package joins the sources that the release ESLint reviews, that config needs the `no-implied-eval` exception of `src/sqlite-wasm.ts` too.

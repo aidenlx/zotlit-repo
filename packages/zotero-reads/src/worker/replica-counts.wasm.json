@@ -16,7 +16,7 @@
     "deferred": 400
   },
   "seed 1000 / later sync": {
-    "compiled": 36,
+    "compiled": 84,
     "statements": 152,
     "misses": 0,
     "writes": 46,
@@ -424,7 +424,7 @@
     "deferred": 400
   },
   "long notes and CJK 1000 / later sync": {
-    "compiled": 36,
+    "compiled": 84,
     "statements": 152,
     "misses": 26,
     "writes": 46,

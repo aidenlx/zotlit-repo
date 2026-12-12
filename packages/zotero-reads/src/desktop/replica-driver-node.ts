@@ -108,6 +108,7 @@ export function nodeReplicaDriver(
           database = connection.client();
           return database;
         },
+        releaseStatements: () => undefined,
         close: () => sqlite.close(),
       };
     },

@@ -810,7 +810,9 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       yield* betweenSlices;
     }
     unitsComplete = handle;
-    if (ranges > 0) yield* checkpointOf(handle, "a unit build");
+    if (ranges === 0) return;
+    handle.releaseStatements();
+    yield* checkpointOf(handle, "a unit build");
   });
 
   const checkpointOf = (writer: ReplicaHandle, after: string) =>
