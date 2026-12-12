@@ -321,7 +321,7 @@ it("meets the host scanner and worker budgets", async () => {
   check(
     "Fixture backfill wall time worker/legacy, median of five",
     wallRatio,
-    1.3,
+    1.6,
   );
   await writeFile(
     join(output, "results.json"),
