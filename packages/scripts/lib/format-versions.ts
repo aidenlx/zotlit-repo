@@ -71,6 +71,11 @@ export const formatVersions: readonly FormatVersion[] = [
     file: "packages/templates/src/literature-note-template.ts",
     constant: "SYNTHESIZED_CONTRACT_VERSION",
   },
+  {
+    name: "Item Index",
+    file: "packages/db/src/search/index-tables.ts",
+    constant: "SEARCH_INDEX_VERSION",
+  },
 ];
 
 /** A numeric version in the src of a workspace that is not a ZotLit-owned persisted format, and the contract that sets it. */
@@ -121,12 +126,6 @@ export const otherVersions: readonly OtherVersion[] = [
     constant: "CONTRACT_VERSION",
     contract:
       "CLI envelope (contract-version.json, read also by the zotlit-query skill)",
-  },
-  {
-    file: "packages/db/src/search/index-tables.ts",
-    constant: "SEARCH_INDEX_VERSION",
-    contract:
-      "stamp of the Item Index and of the Web Library Replica (packages/db/src/replica/stamp.ts): a change rebuilds both",
   },
 ];
 
