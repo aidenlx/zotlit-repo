@@ -13,6 +13,7 @@ import {
 } from "./conventions.ts";
 import {
   FileNotReadable,
+  LibraryTooLarge,
   PlanRequired,
   RateLimited,
   ResourceMissing,
@@ -102,6 +103,40 @@ export const storedBaseName = (stored: string, attachmentKey: string) => {
   const last = stored.split(/[/\\]/u).at(-1) ?? "";
   return last === "" || last === "." || last === ".." ? attachmentKey : last;
 };
+
+export const LibraryStatus = openEnum(
+  "not_connected",
+  "refused",
+  "none",
+  "reset",
+  "syncing",
+  "ready",
+  "failed",
+);
+export type LibraryStatus = typeof LibraryStatus.Type;
+
+/**
+ * The copy of the Zotero libraries of the account in ZotLit Cloud.
+ * `synced_at` and `libraries` describe the last copy that finished; a copy
+ * that syncs again keeps them. `reason` says why the last copy failed, or
+ * why the copy must be made again (`reset`).
+ */
+export const Library = singleton("library", {
+  status: LibraryStatus,
+  synced_at: Schema.NullOr(Timestamp),
+  libraries: Schema.Array(
+    Schema.Struct({
+      type: openEnum("user", "group"),
+      id: Schema.Int,
+      version: Schema.Int,
+    }),
+  ),
+  reason: Schema.NullOr(Schema.String),
+});
+export type Library = typeof Library.Type;
+
+export const LibrarySync = Schema.Struct({});
+export type LibrarySync = typeof LibrarySync.Type;
 
 const granted = Schema.optionalKey(Schema.Boolean);
 
@@ -193,6 +228,29 @@ export class FilesGroup extends HttpApiGroup.make("files")
   .middleware(BearerAuth) {}
 
 /**
+ * The cloud copy needs an active plan and a Zotero connection. A sync starts
+ * in ZotLit Cloud and the answer is the state at once; a second start while a
+ * sync runs joins it, so a repeat is safe.
+ */
+export class LibraryGroup extends HttpApiGroup.make("library")
+  .add(
+    HttpApiEndpoint.get("retrieve", "/library", {
+      success: Library,
+      error: PlanRequired,
+    }).annotate(RequiredScopes, ["profile"]),
+  )
+  .add(
+    HttpApiEndpoint.post("sync", "/library_syncs", {
+      payload: LibrarySync,
+      success: Library,
+      error: [PlanRequired, ZoteroNotConnected, LibraryTooLarge, RateLimited],
+    })
+      .annotate(RequiredScopes, ["profile"])
+      .annotate(RetryClass, "natural"),
+  )
+  .middleware(BearerAuth) {}
+
+/**
  * Only the token of the plugin reads the key: the token of another client of
  * the same account must not get a credential of Zotero. A device that got 403
  * from Zotero asks for a key check: ZotLit Cloud asks Zotero itself and marks
@@ -224,5 +282,6 @@ export class ZotlitApi extends withConventions(
     .add(AccountGroup)
     .add(WebdavCredentialsGroup)
     .add(FilesGroup)
+    .add(LibraryGroup)
     .add(ZoteroConnectionGroup),
 ) {}

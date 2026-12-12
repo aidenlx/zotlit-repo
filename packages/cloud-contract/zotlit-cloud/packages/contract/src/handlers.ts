@@ -2,10 +2,11 @@ import { Redacted, Context, DateTime, Effect } from "effect";
 import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import type { ZoteroAccess } from "./api.ts";
+import type { LibraryStatus, ZoteroAccess } from "./api.ts";
 import {
   Account,
   AttachmentFile,
+  Library,
   Plan,
   WebdavCredential,
   WebdavUserName,
@@ -17,6 +18,7 @@ import { AccountId } from "./conventions.ts";
 import type { ServiceUnavailable } from "./errors.ts";
 import {
   FileNotReadable,
+  LibraryTooLarge,
   PlanRequired,
   RateLimited,
   ResourceMissing,
@@ -129,6 +131,43 @@ export class ZoteroConnections extends Context.Service<
     ) => Effect.Effect<ZoteroKeyCheckOutcome, ServiceUnavailable>;
   }
 >()("zotlit/contract/ZoteroConnections") {}
+
+export interface LibraryState {
+  readonly status: Exclude<LibraryStatus, "unknown">;
+  readonly syncedAt: DateTime.Utc | null;
+  readonly libraries: ReadonlyArray<{
+    readonly type: "user" | "group";
+    readonly id: number;
+    readonly version: number;
+  }>;
+  readonly reason: string | null;
+}
+
+export type LibrarySyncRefusal =
+  | "PlanRequired"
+  | "NotConnected"
+  | { readonly retryAfterSeconds: number | undefined }
+  | { readonly items: number; readonly limit: number };
+
+export class CloudLibrary extends Context.Service<
+  CloudLibrary,
+  {
+    readonly read: (
+      accountId: string,
+    ) => Effect.Effect<LibraryState | "PlanRequired", ServiceUnavailable>;
+    readonly startSync: (
+      accountId: string,
+    ) => Effect.Effect<LibraryState | LibrarySyncRefusal, ServiceUnavailable>;
+  }
+>()("zotlit/contract/CloudLibrary") {}
+
+const libraryOf = (state: LibraryState) =>
+  Library.make({
+    status: state.status,
+    synced_at: state.syncedAt && DateTime.toDateUtc(state.syncedAt),
+    libraries: state.libraries,
+    reason: state.reason,
+  });
 
 const fileRefusals = (pricingUrl: string) =>
   ({
@@ -274,3 +313,45 @@ export const zoteroConnectionHandlers = HttpApiBuilder.group(
         }),
       ),
 );
+const syncRefusal = (refusal: Exclude<LibrarySyncRefusal, "PlanRequired">) => {
+  if (refusal === "NotConnected")
+    return Effect.fail(ZoteroNotConnected.make({}));
+  if ("retryAfterSeconds" in refusal)
+    return Effect.andThen(
+      refusal.retryAfterSeconds === undefined
+        ? Effect.void
+        : retryAfter(refusal.retryAfterSeconds),
+      Effect.fail(RateLimited.make({})),
+    );
+  return Effect.fail(
+    LibraryTooLarge.make({
+      item_count: refusal.items,
+      item_limit: refusal.limit,
+    }),
+  );
+};
+
+export const libraryHandlers = (pricingUrl: string) =>
+  HttpApiBuilder.group(ZotlitApi, "library", (handlers) =>
+    handlers
+      .handle("retrieve", () =>
+        Effect.gen(function* () {
+          const { accountId } = yield* CurrentAccount;
+          const state = yield* (yield* CloudLibrary).read(accountId);
+          if (state === "PlanRequired")
+            return yield* PlanRequired.make({ pricing_url: pricingUrl });
+          return libraryOf(state);
+        }),
+      )
+      .handle("sync", () =>
+        Effect.gen(function* () {
+          const { accountId } = yield* CurrentAccount;
+          const state = yield* (yield* CloudLibrary).startSync(accountId);
+          if (state === "PlanRequired")
+            return yield* PlanRequired.make({ pricing_url: pricingUrl });
+          if (typeof state === "string" || !("status" in state))
+            return yield* syncRefusal(state);
+          return libraryOf(state);
+        }),
+      ),
+  );

@@ -61,6 +61,15 @@ export class ZoteroNotConnected extends problem<ZoteroNotConnected>()(
   },
 ) {}
 
+export class LibraryTooLarge extends problem<LibraryTooLarge>()(
+  "LibraryTooLarge",
+  {
+    code: "library_too_large",
+    title: "Your Zotero library has more items than ZotLit Cloud can copy.",
+  },
+  { item_count: Schema.Int, item_limit: Schema.Int },
+) {}
+
 export class ZoteroKeyRefused extends problem<ZoteroKeyRefused>()(
   "ZoteroKeyRefused",
   {

@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/aidenlx/zotlit-cloud",
-  "commit": "d5f6afe961df74885edbbc670ef5e8f06387dc4b",
+  "commit": "f22714a4d9c3cc930c695cd590b3eab3217948ea",
   "paths": [
     "packages/contract/LICENSE",
     "packages/contract/src"
@@ -8,19 +8,19 @@
   "sha256": {
     "packages/contract/LICENSE": "4397698394bb40f27326c8a6df1dce6ee06aa5d40d6db6c15ed4b315585adfb3",
     "packages/contract/src/account.ts": "6b466fa3951e78a761acec4048beb2529a0af29d6199c5880e188eb482772971",
-    "packages/contract/src/api.ts": "fe869a74cc58721e7bc1cc525026c345abea8e169bfd287096d46ee32106f395",
-    "packages/contract/src/conformance.ts": "e3530ff964f5ec58526e6f0ba0217a263215ef0642480806b9e660ace258e0c6",
+    "packages/contract/src/api.ts": "e43e5b13115fa29f10ca6829fc7ff5bfdc3204ea9d3a8e93274631b8666eab93",
+    "packages/contract/src/conformance.ts": "5b5551da2d565b58e723869412791ceb0407cb6134b54e60a31bcd91f4d7ffdb",
     "packages/contract/src/conventions.ts": "6876c2f287879e8bad87ae0c3f445f1ff9c25d1764c6494497205d0a8f93dd85",
-    "packages/contract/src/errors.ts": "850e752e7f2918cdc3fcaaca77d9b95377135e22ac3139987ffe202ad227eb63",
-    "packages/contract/src/fake.ts": "28359072f7c67d14c823efb70cd4c6ef72aff51baf53b527cee68431ede394d9",
-    "packages/contract/src/handlers.ts": "a55261a822f224e648df8e18f197cb228e6c2a5e4d14eb7d55f077de8632efad",
+    "packages/contract/src/errors.ts": "edf01192f67ad7b516a7b74afcc675d62b0a9bc7edac46375e014cc058b23202",
+    "packages/contract/src/fake.ts": "d634be74d2b0c7db6efddcb9002d360646ebf7f30beb7277976b5459307d8418",
+    "packages/contract/src/handlers.ts": "3a3f628c0bf5b3a113de38769d726fc3ac7656c3f3d229475c11a78e3119242e",
     "packages/contract/src/http-conventions.ts": "7b85ae8ec3aad988184ac546f62f26a38c8bd9521800439e59f409db8946a118",
     "packages/contract/src/index.ts": "11cd2f7f223fc0c0872180d67b79c3e90b64eb779190a04131ca30d7b84bce3a",
     "packages/contract/src/lines.ts": "0ab1e53c26405145a460e8f1757066ca8a20da1a6e3cff5015b4bb17c6f32f14",
     "packages/contract/src/middleware.ts": "78bf079177f84ae0e120ef5ccf27ef558e6c858f3496ce207ee502407e594bcf",
     "packages/contract/src/oauth.ts": "3011e479d45f804d3d18ecde2f842e77ab2e0ed7e3247f6dffe463e5a36a99cf",
-    "packages/contract/src/problems.ts": "3fa04ea8588130cf90e8e922ac4114faf5a79eed5a732734410d61b53c6618f5",
-    "packages/contract/src/server.ts": "3ddae0f973b47c77616541a3a0537d9432f243d2131ef268ff27df5044af119e",
+    "packages/contract/src/problems.ts": "fc1baf255a5387f731ddeaf73546513e1ecf58ad335e74d0089f307390f0da51",
+    "packages/contract/src/server.ts": "47ac158218dfb05328abccf25745b3e26a5363454e9474de32774bb74082f0e7",
     "packages/contract/src/tokens.ts": "7e55cde93bf96282256f5acda4ea768f9b6a1e79fd8f968f335de806fc862b0b",
     "packages/contract/src/version.ts": "98770f84d4e9fa4c1929d0fd2d71781c5ce63caf71018ecf878afb9ee2a08c93",
     "packages/contract/src/worker-log.ts": "9cedb83ae72ecfb364ecb3b641b1b4cfd8ade8773dc2c774b6d5ee8a6cd781ac"

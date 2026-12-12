@@ -22,6 +22,7 @@ export const ERROR_CODES = {
   route_missing: 404,
   file_not_readable: 409,
   zotero_not_connected: 409,
+  library_too_large: 409,
   zotero_key_refused: 409,
   client_update_required: 426,
   rate_limited: 429,
