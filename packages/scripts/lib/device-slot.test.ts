@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { DESKTOP_DIR_ENV } from "@zotlit/config/memory-gate";
@@ -911,7 +912,7 @@ esac
     return (server.address() as AddressInfo).port;
   }
 
-  /** A page that answers each Runtime.evaluate with answer(expression). */
+  /** A page that answers each Runtime.evaluate with answer(expression), or with what it resolves to. */
   async function answeringPage(
     answer: (expression: string) => unknown,
     open = () => true,
@@ -951,17 +952,16 @@ esac
             id: number;
             params: { expression: string };
           };
-          const text = Buffer.from(
-            JSON.stringify({
-              id,
-              result: { result: { value: answer(params.expression) } },
-            }),
-          );
-          const head =
-            text.length < 126
-              ? [0x81, text.length]
-              : [0x81, 126, text.length >> 8, text.length & 255];
-          socket.write(Buffer.concat([Buffer.from(head), text]));
+          void Promise.resolve(answer(params.expression)).then((value) => {
+            const text = Buffer.from(
+              JSON.stringify({ id, result: { result: { value } } }),
+            );
+            const head =
+              text.length < 126
+                ? [0x81, text.length]
+                : [0x81, 126, text.length >> 8, text.length & 255];
+            socket.write(Buffer.concat([Buffer.from(head), text]));
+          });
         }
       });
     });
@@ -1109,7 +1109,7 @@ esac
     const held = await start(run("--", "touch", join(flags, "airplane")), env);
     expect(await held.code()).toBe(0);
     expect(held.output()).toContain(
-      "Device Slot: the hold that started at 2026-12-12T13:31:00.000Z (pid 1 (an eval) in /w) ended with no time for its end; doing it now.",
+      "Device Slot: the hold that started at 2026-12-12T13:31:00.000Z (pid 1 (an eval) in /w) ended with no time for its end; doing it now, but not for its tabs.",
     );
     expect(held.output()).toContain(
       "Device Slot: airplane mode was on; turned it off.",
@@ -1117,6 +1117,77 @@ esac
     expect(existsSync(join(flags, "airplane"))).toBe(false);
     expect(existsSync(join(dir, "emulator-5999/handover.json"))).toBe(false);
   });
+
+  it("leaves the tabs as they are at the begin after a hold that ended with no time for its end", async () => {
+    const tabsOfPutBacks: string[] = [];
+    const { dir, env } = await macWithEmulator({
+      pagePort: await answeringPage((expression) => {
+        if (!expression.includes("builds.puts()"))
+          return JSON.stringify({
+            vault: "ReaderFloor",
+            visibility: "visible",
+          });
+        tabsOfPutBacks.push(
+          expression.split("const tabs = ")[1]?.split(";")[0] ?? "",
+        );
+        return JSON.stringify({
+          vault: "ReaderFloor",
+          restored: [],
+          stay: [],
+          opened: [],
+          reopened: false,
+          tabs: { main: "of this hold" },
+        });
+      }),
+    });
+    await mkdir(join(dir, "emulator-5999"), { recursive: true });
+    await writeFile(
+      join(dir, "emulator-5999/handover.json"),
+      JSON.stringify({
+        token: "gone",
+        hold: { token: "gone", pid: 1, command: "an eval", worktree: "/w" },
+        at: "2026-12-12T13:31:00.000Z",
+        wifi: false,
+        tabs: { main: "of the hold that ended" },
+      }),
+    );
+    const held = await start(run("--", "true"), env);
+    expect(await held.code()).toBe(0);
+    expect(tabsOfPutBacks).toEqual([
+      "null",
+      JSON.stringify({ main: "of this hold" }),
+    ]);
+  });
+
+  it(
+    "gives the put-back at the end of a hold the time of a plugin enable",
+    { timeout: 60_000 },
+    async () => {
+      let putBacks = 0;
+      const { env } = await macWithEmulator({
+        pagePort: await answeringPage(async (expression) => {
+          if (!expression.includes("builds.puts()"))
+            return JSON.stringify({
+              vault: "ReaderFloor",
+              visibility: "visible",
+            });
+          putBacks += 1;
+          if (putBacks === 2) await delay(16_000);
+          return JSON.stringify({
+            vault: "ReaderFloor",
+            restored: [],
+            stay: [],
+            opened: [],
+            tabs: {},
+          });
+        }),
+      });
+      const held = await start(run("--", "true"), env);
+      expect(await held.code()).toBe(0);
+      expect(putBacks).toBe(2);
+      expect(held.output()).not.toContain("put-back failed");
+    },
+  );
 
   it(
     "connects the open Wi-Fi network of the start of a hold again when it does not come back after airplane mode",

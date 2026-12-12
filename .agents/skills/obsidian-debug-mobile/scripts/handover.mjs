@@ -3,7 +3,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { holder, withBuilds } from "./builds.mjs";
+import { holder, SWAP_SECONDS, withBuilds } from "./builds.mjs";
+import { PING_SECONDS, START_SECONDS, WIFI_SECONDS } from "./handover-time.mjs";
 import { adb, cli, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, waitForPage } from "./phone.mjs";
 
 const { positionals } = cli({
@@ -17,11 +18,12 @@ free. Do not run it by hand.
 Each line that it prints says what the hold found or left, and what it repaired.
 
   begin  When the hold before it ended with no time for its end, it does that
-         end first. It puts back each build that a put left in the open vault,
-         unless its owner keeps it (install.mjs keep), and names each kept
-         build. On Android it turns airplane mode off. Then it records the
-         tabs of the page and whether the Wi-Fi is connected, in handover.json
-         in the state folder of the phone.
+         end first, but leaves the tabs as they are: the owner can have
+         changed them after that hold. It puts back each build that a put left
+         in the open vault, unless its owner keeps it (install.mjs keep), and
+         names each kept build. On Android it turns airplane mode off. Then it
+         records the tabs of the page and whether the Wi-Fi is connected, in
+         handover.json in the state folder of the phone.
   end    On Android it turns airplane mode off, and waits for the Wi-Fi when
          it was connected at begin. When the Wi-Fi does not come back and its
          network of begin is open, it connects that network again. It puts
@@ -34,10 +36,6 @@ Each line that it prints says what the hold found or left, and what it repaired.
     0: "done; each line says what it found, what it did, and what it could not repair",
   },
 });
-
-const PAGE_SECONDS = 15;
-const WIFI_SECONDS = 20;
-const START_SECONDS = 50;
 
 const [phase] = positionals;
 if (phase !== "begin" && phase !== "end") throw new Error("give begin or end");
@@ -123,17 +121,22 @@ function report(answer) {
 }
 
 /** The end of a hold: by this hold, or at begin for a hold that ended with no time for it. */
-async function end(start) {
-  const [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start)]);
+async function end(start, tabs = start?.tabs) {
+  const [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start, tabs)]);
   if (!answer.error) report(answer);
   return answer;
 }
 
-async function settle(start) {
-  const answer = await pageJson(device, settlePage(start?.tabs), PAGE_SECONDS).catch((error) => ({ error }));
+async function putBack(tabs) {
+  const silent = await ping(device, PING_SECONDS).then(() => undefined, (error) => error);
+  if (silent) return { error: silent, silent: true };
+  return pageJson(device, settlePage(tabs), SWAP_SECONDS).catch((error) => ({ error }));
+}
+
+async function settle(start, tabs) {
+  const answer = await putBack(tabs);
   if (!answer.error) return answer;
-  const answers = await ping(device, 10).then(() => true, () => false);
-  if (answers) {
+  if (!answer.silent) {
     say(`at the end of the hold, the page answers but the put-back failed: ${answer.error.message}`);
     return answer;
   }
@@ -144,9 +147,9 @@ async function settle(start) {
   say(`the page answered at the start of the hold and does not answer now (${answer.error.message.split(". Unlock")[0]}); starting Obsidian again`);
   const again = await startObsidianAgain(device)
     .then(() => waitForPage(device, (state) => state.visibility === "visible", START_SECONDS))
-    .then(() => pageJson(device, settlePage(start.tabs), PAGE_SECONDS))
+    .then(() => pageJson(device, settlePage(tabs), SWAP_SECONDS))
     .catch((error) => ({ error }));
-  if (again.error) say(`NOT REPAIRED: Obsidian gave no page after a new start (${again.error.message}). The builds and the tabs stay as the hold left them, and the next hold tries again. Unlock the phone and bring Obsidian to the front, or run relaunch.mjs in a hold`);
+  if (again.error) say(`NOT REPAIRED: Obsidian gave no page after a new start (${again.error.message}). The builds and the tabs stay as the hold left them, and the next hold tries again to put back the builds. Unlock the phone and bring Obsidian to the front, or run relaunch.mjs in a hold`);
   else say("Obsidian answers again after a new start");
   return again;
 }
@@ -162,12 +165,12 @@ if (phase === "end") {
   let answer;
   if (earlier && earlier.token !== device.hold.token) {
     const who = `the hold that started at ${earlier.at} (${holder(earlier.hold)})`;
-    say(earlier.unfinished ? `${who} could not finish its end (${earlier.unfinished}); trying again` : `${who} ended with no time for its end; doing it now`);
-    answer = await end(earlier);
+    say(`${earlier.unfinished ? `${who} could not finish its end (${earlier.unfinished}); trying again` : `${who} ended with no time for its end; doing it now`}, but not for its tabs`);
+    answer = await end(earlier, null);
   } else {
     const wifi = await repairNetwork(false);
     if (wifi === false) say("the Wi-Fi is not connected, so the phone may have no network");
-    answer = await pageJson(device, settlePage(null), PAGE_SECONDS).catch((error) => ({ error }));
+    answer = await putBack(null);
     if (answer.error) say(`the page does not answer (${answer.error.message.split(". Unlock")[0]}): Obsidian is not running, the phone is locked, or the page hangs. relaunch.mjs starts Obsidian again`);
     else report(answer);
   }

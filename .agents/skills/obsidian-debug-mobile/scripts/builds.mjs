@@ -3,6 +3,8 @@
 export const PLUGIN_FILES = ["main.js", "manifest.json", "styles.css"];
 export const RECORD = "install-backup.json";
 export const BACKUP = ".before-install";
+/** The page time of a put, a restore or a put-back of a build: each disables the plugin, writes its files and enables it again. */
+export const SWAP_SECONDS = 120;
 
 /**
  * Runs in the Obsidian page. Each put keeps the files that it replaced as
