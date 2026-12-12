@@ -908,6 +908,69 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ),
       ).toEqual(file);
       expect(await fileOf(DATED_ITEM.key)).toBeNull();
+
+      const listed = (pdf: boolean) =>
+        obRunUntil(
+          vaultId,
+          async ({ app, page }, { pdf }) => {
+            app.setting.close();
+            if (app.workspace.getLeavesOfType("zotlit-library").length === 0)
+              app.commands.executeCommandById("zotlit:open-library-view");
+            const leaf = (
+              app.workspace.getLeavesOfType(
+                "zotlit-library",
+              ) as (WorkspaceLeaf & {
+                view: LibraryView;
+              })[]
+            )[0];
+            if (!leaf) return null;
+            const el = leaf.view.contentEl;
+            const pane = el.querySelector<HTMLElement>("[data-library-tree]");
+            if (!pane) return null;
+            if (getComputedStyle(pane).display === "none") {
+              page.press(
+                el.querySelector<HTMLElement>("[data-library-tree-toggle]"),
+                "the Library Tree button",
+              );
+              return null;
+            }
+            const facet = pane.querySelector<HTMLElement>(
+              '[data-library-facet="pdf"]',
+            );
+            if (!facet) return null;
+            if ((facet.getAttribute("aria-pressed") === "true") !== pdf) {
+              page.press(facet, "the PDF filter");
+              return null;
+            }
+            await leaf.view.query.settled;
+            const rows = [
+              ...el.querySelectorAll<HTMLElement>("[data-query-papers-row]"),
+            ];
+            return {
+              rows: rows.map((row) => row.dataset.queryPapersRow!).toSorted(),
+              marked: rows
+                .filter((row) =>
+                  row.querySelector('[data-query-papers-attachment="pdf"]'),
+                )
+                .map((row) => row.dataset.queryPapersRow!)
+                .toSorted(),
+            };
+          },
+          { pdf },
+          {
+            ready: (shown) =>
+              shown !== null &&
+              shown.rows.length > 0 &&
+              (!pdf || shown.rows.length === shown.marked.length),
+            what: `the Library View with the PDF filter ${pdf ? "on" : "off"}`,
+            tries: 120,
+          },
+        );
+      const all = await listed(false);
+      expect(all!.marked).toContain(DATED_ITEM.key);
+      expect(all!.marked.length).toBeLessThan(all!.rows.length);
+      expect((await listed(true))!.rows).toEqual(all!.marked);
+      await listed(false);
     }, 240_000);
 
     it.runIf(!onWasm)(
