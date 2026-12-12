@@ -34,7 +34,7 @@ The next step adds two more hosts, ZotLit Reader and ZotLit Mobile. What stays i
 
 ## Consequences
 
-- The app holds only host composition. The folder-level value graph of the app and its packages has no cycle.
+- The app holds only host composition.
 - ZotLit Reader composes `platformBase`, a vault `FileSystem` group and `@zotlit/reader-feature`, and none of the annotations, citations, notes, Template Workbench, Query Views or Library View packages; ZotLit reaches it through `@zotlit/reader-api` ([ADR 0094](0094-a-host-composes-features-on-the-plugin-shell.md), [ADR 0098](0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md)).
 - Most of the Query View and the Library View is in `desktop/`: they import the attachment opens and the Annotations Layout of `@zotlit/annotations/desktop`, and the note creation of `@zotlit/notes/desktop`. A Mobile host needs those to move to `obsidian/` first.
 
