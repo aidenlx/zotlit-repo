@@ -439,24 +439,13 @@ const effectRules = Object.fromEntries(
   ]),
 );
 
-const testSupportFiles = [
+export const testSupportFiles = [
   "**/*.{test,spec,bench,browser-test}.{ts,tsx,js,mjs}",
   "**/*.e2e.ts",
   "**/__fixtures__/**",
   "**/__fixtures__.ts",
   "**/__mocks__/**",
   "**/bench/**",
-];
-
-/** The modules that read Obsidian's private embedRegistry and replaceCode, each with a fallback for a missing member (ADR 0068). */
-const guardedPrivateMemberModules = [
-  "**/packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts",
-  "**/packages/query-views/src/obsidian/query-view/block-write.ts",
-  "**/packages/pdf-reader/src/obsidian/takeover.ts",
-  // They declare the members, name them for the rule, or stand in for them in a test.
-  "**/packages/obsidian-kit/src/typings/obsidian-ex.d.ts",
-  "**/packages/config/oxlint-plugin-private-api.ts",
-  "**/packages/pdf-reader/test/**",
 ];
 
 export function jsonWireText(files: string[]): OxlintOverride {
@@ -494,10 +483,8 @@ const baseConfig = defineConfig({
     "vitest",
   ],
   jsPlugins: [
-    join(import.meta.dirname, "oxlint-plugin-build.ts"),
     join(import.meta.dirname, "oxlint-plugin-classes.ts"),
     join(import.meta.dirname, "oxlint-plugin-comments.ts"),
-    join(import.meta.dirname, "oxlint-plugin-db.ts"),
     join(import.meta.dirname, "oxlint-plugin-errors.ts"),
     join(import.meta.dirname, "oxlint-plugin-keyboard.ts"),
     join(import.meta.dirname, "oxlint-plugin-messages.ts"),
@@ -506,12 +493,9 @@ const baseConfig = defineConfig({
     join(import.meta.dirname, "oxlint-plugin-types.ts"),
   ],
   rules: {
-    "zotlit-build/no-undeclared-env": "error",
-    "zotlit-build/no-app-path": "error",
     "zotlit-classes/no-ts-private": "error",
     "zotlit-comments/no-tracker-reference": "error",
     "zotlit-comments/require-description": "error",
-    "zotlit-db/account-user-id": "error",
     "zotlit-errors/no-effect-die": "error",
     "zotlit-errors/no-effect-or-die": "error",
     "zotlit-errors/no-throw-in-effect": "error",
@@ -553,8 +537,6 @@ const baseConfig = defineConfig({
     "zotlit-runtime/no-app-kind-branch": "error",
     "zotlit-runtime/no-file-url-pathname": "error",
     "zotlit-runtime/no-fresh-root-unmount": "error",
-    "zotlit-runtime/no-obsidian-global-at-load": "error",
-    "zotlit-runtime/no-obsidian-sleep": "error",
     "zotlit-runtime/no-dynamic-module": [
       "error",
       { modules: ["eta", "eta/core"], message: etaEngineFix },
@@ -727,13 +709,6 @@ const baseConfig = defineConfig({
       rules: { "zotlit-regex/capture-group": "off" },
     },
     {
-      files: [
-        "**/shell/templates/scripts/build.mjs",
-        "**/scripts/lib/shell/embedded-worker.ts",
-      ],
-      rules: { "zotlit-build/strict-execution-order": "error" },
-    },
-    {
       // vendored and generated sources stay byte-identical to their upstream or generator output
       files: ["packages/pdf-structure/src/vendor/**", "**/src/generated/**"],
       rules: {
@@ -810,29 +785,6 @@ const baseConfig = defineConfig({
         "zotlit-services/effect-native-resources": "error",
         "zotlit-services/no-legacy-service": "error",
         "zotlit-services/sync-async-dispose": "error",
-      },
-    },
-    {
-      // Each API that one module owns: the rule names its owners.
-      files: ["**/*.{ts,tsx,mts}"],
-      excludeFiles: testSupportFiles,
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-owners.ts")],
-      rules: {
-        "zotlit-owners/file-menu": "error",
-        "zotlit-owners/library-log-sink": "error",
-        "zotlit-owners/cloud-contract-client": "error",
-      },
-    },
-    {
-      // An Obsidian update can change or remove these private members, so the guarded modules alone read them and a fix knows where to look. A test or its host stands in for them.
-      files: ["**/*.{ts,tsx,mts}"],
-      excludeFiles: testSupportFiles,
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-private-api.ts")],
-      rules: {
-        "zotlit-private/guarded-member": [
-          "error",
-          { modules: guardedPrivateMemberModules },
-        ],
       },
     },
     ...testRules.base,

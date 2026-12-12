@@ -57,6 +57,7 @@
     "#snapshot-size": "./lib/snapshot-size.ts",
     "#stylesheet-importers": "./lib/stylesheet-importers.ts",
     "#zotero-rdp": "./lib/zotero-rdp.ts",
+    "#zotero-pref-flag": "./lib/zotero-pref-flag.ts",
     "#dev-vault": "./lib/dev-vault.ts",
     "#dev-vault-session": "./lib/dev-vault-session.ts",
     "#vault-plugins": "./lib/vault-plugins.ts",
@@ -75,6 +76,7 @@
     "#pack-gate": "./lib/pack-gate.ts",
     "#prepare": "./lib/prepare.ts",
     "#try-build": "./lib/try-build.ts",
+    "#vendor-sources": "./vendor-sources.ts",
     "#vendor-upstream": "./lib/vendor-upstream.ts"
   },
   "exports": {
@@ -151,6 +153,7 @@
     "hono": "catalog:",
     "jsonc-parser": "catalog:",
     "lightningcss": "catalog:",
+    "oxc-parser": "catalog:",
     "semver": "^7.8.0",
     "typescript": "catalog:",
     "vite": "catalog:",
