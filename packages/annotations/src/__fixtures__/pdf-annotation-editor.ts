@@ -728,6 +728,9 @@ export function readerSurfaces({
     },
     reportBlockedGesture: gestures.reportBlockedGesture,
     reportCreateFailure,
+    notifier: notifier.service,
+    pagesEl: () => containerEl,
+    currentPage: () => 0,
     renderCapability: vi.fn(),
     focusReader,
     colors,
@@ -778,6 +781,7 @@ export function readerSurfaces({
       undo: () => stepped.push("undo"),
       redo: () => stepped.push("redo"),
       copy: () => selection.copy(),
+      selectAll: () => creation.selectPage(),
     },
     { isMacOS },
   );

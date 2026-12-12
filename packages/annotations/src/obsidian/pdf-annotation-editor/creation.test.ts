@@ -14,9 +14,13 @@ import {
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
+import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { PdfTextStructure } from "@zotlit/pdf-structure";
 import type {
   PdfPageSource,
+  Placement,
+  SelectionEnd,
   SelectedText,
   TextSelection,
 } from "@zotlit/pdf-structure";
@@ -89,6 +93,75 @@ function selectionOf(members: Partial<Selection>): Selection {
   return stubService<Selection>("Selection", members);
 }
 
+function liveSelection(initial: Range | null): Selection {
+  let range = initial;
+  let backward = false;
+  const ends = () =>
+    range &&
+    (backward
+      ? ([
+          range.endContainer,
+          range.endOffset,
+          range.startContainer,
+          range.startOffset,
+        ] as const)
+      : ([
+          range.startContainer,
+          range.startOffset,
+          range.endContainer,
+          range.endOffset,
+        ] as const));
+  const selection = selectionOf({
+    get rangeCount() {
+      return range ? 1 : 0;
+    },
+    get isCollapsed() {
+      return !range || range.collapsed;
+    },
+    get anchorNode() {
+      return ends()?.[0] ?? null;
+    },
+    get anchorOffset() {
+      return ends()?.[1] ?? 0;
+    },
+    get focusNode() {
+      return ends()?.[2] ?? null;
+    },
+    get focusOffset() {
+      return ends()?.[3] ?? 0;
+    },
+    getRangeAt: () => range!,
+    removeAllRanges: () => {
+      range = null;
+    },
+    addRange: (next: Range) => {
+      range = next;
+      backward = false;
+    },
+    setBaseAndExtent: (
+      ...[anchorNode, anchorOffset, focusNode, focusOffset]: [
+        Node,
+        number,
+        Node,
+        number,
+      ]
+    ) => {
+      const next = document.createRange();
+      next.setStart(anchorNode, anchorOffset);
+      backward = next.comparePoint(focusNode, focusOffset) < 0;
+      if (backward) next.setStart(focusNode, focusOffset);
+      next.setEnd(
+        backward ? anchorNode : focusNode,
+        backward ? anchorOffset : focusOffset,
+      );
+      range = next;
+    },
+    toString: () => range?.toString() ?? "",
+  });
+  vi.spyOn(window, "getSelection").mockReturnValue(selection);
+  return selection;
+}
+
 function clientBox([x1, y1, x2, y2]: readonly number[]) {
   return {
     left: x1! * SCALE,
@@ -101,6 +174,18 @@ function clientBox([x1, y1, x2, y2]: readonly number[]) {
 function boxes(rects: readonly (readonly number[])[] = QUOTE) {
   return rects.map((rect) => clientBox(rect));
 }
+
+interface Gesture {
+  press?: PointerEventInit;
+  release?: PointerEventInit;
+  /** The client rectangles of each range, where they differ by its text. */
+  rectsOf?: (text: string) => readonly (readonly number[])[] | null;
+}
+
+/** Where the word "visualization" sits, apart from the quote's rectangles. */
+const WORD = [150, 700, 200, 710] as const;
+
+const wordRects = (text: string) => (text === "visualization" ? [WORD] : null);
 
 function commentView(popup: HTMLElement): EditorView | null {
   const dom = popup.querySelector<HTMLElement>(".cm-editor");
@@ -136,10 +221,23 @@ function createsIn(requests: readonly ZoteroRequest[]) {
     });
 }
 
+const noticeTexts = (notices: readonly { messages: NoticeMessage[] }[]) =>
+  notices.map(({ messages }) => noticeText(messages[0]!));
+
+/** A selection end as a point rounded to a thousandth of a PDF unit. */
+function pointOf(end: SelectionEnd | undefined) {
+  if (!end || !("x" in end)) return end;
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  return { pageIndex: end.pageIndex, x: round(end.x), y: round(end.y) };
+}
+
 async function reader(
   options: {
     capability?: EditingCapability;
     selected?: SelectedText | null;
+    placement?: Partial<Omit<Placement, "selected">>;
+    unreadable?: boolean;
+    noDocument?: boolean;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -156,15 +254,26 @@ async function reader(
   const sorted: unknown[] = [];
   const selections: TextSelection[] = [];
   const structure = {
-    selectText: vi.fn(async (selection: TextSelection) => {
+    placeText: vi.fn(async (selection: TextSelection) => {
       selections.push(selection);
-      return options.selected === undefined
-        ? {
-            pageIndex: 0,
-            rects: QUOTE.map((rect) => [...rect] as const),
-            text: "Scientific visualization",
-          }
-        : options.selected;
+      if (options.unreadable) throw new Error("The PDF worker stopped");
+      const selected =
+        options.selected === undefined
+          ? {
+              pageIndex: 0,
+              rects: QUOTE.map((rect) => [...rect] as const),
+              text: "Scientific visualization",
+            }
+          : options.selected;
+      return (
+        selected && {
+          selected,
+          via: "text",
+          trimmed: false,
+          visible: null,
+          ...options.placement,
+        }
+      );
     }),
     sortIndex: vi.fn(async (position: unknown) => {
       sorted.push(position);
@@ -187,10 +296,10 @@ async function reader(
       }),
     ],
     capability: options.capability,
-    structure: structure as never,
+    structure: options.noDocument ? null : (structure as never),
   });
   useFakeTimers();
-  const { app, creation, surface, revealed, zotero } = reader;
+  const { app, creation, surface, revealed, zotero, notices } = reader;
 
   return {
     app,
@@ -199,7 +308,9 @@ async function reader(
     focusReader: reader.focusReader,
     containerEl,
     pageEl,
+    textLayer,
     zotero,
+    notices,
     get drafts() {
       return createsIn(reader.requests);
     },
@@ -208,31 +319,37 @@ async function reader(
     revealed,
     structure,
     slot: document.body.createDiv(),
-    async selectText(rects = boxes()) {
-      this.startSelecting(rects);
+    async selectText(rects = boxes(), gesture: Gesture = {}) {
+      this.startSelecting(rects, gesture);
       await creation.settled;
     },
-    startSelecting(rects = boxes()) {
+    startSelecting(rects = boxes(), { press, release, rectsOf }: Gesture = {}) {
+      this.holdSelection(rects);
+      if (rectsOf)
+        vi.spyOn(Range.prototype, "getClientRects").mockImplementation(
+          function (this: Range) {
+            const own = rectsOf(this.toString());
+            return (own ? boxes(own) : rects) as never;
+          },
+        );
+      creation.press(
+        new PointerEvent("pointerdown", {
+          clientX: 100,
+          clientY: 100,
+          ...press,
+        }),
+      );
+      creation.settle(release && new PointerEvent("pointerup", release));
+    },
+    holdSelection(rects = boxes(), node: Node = textLayer) {
       const range = document.createRange();
-      range.selectNodeContents(textLayer);
+      range.selectNodeContents(node);
       vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
         rects as never,
       );
-      vi.spyOn(window, "getSelection").mockReturnValue(
-        selectionOf({
-          rangeCount: 1,
-          isCollapsed: false,
-          anchorNode: textLayer,
-          getRangeAt: () => range,
-          removeAllRanges: () => undefined,
-          toString: () => range.toString(),
-        }),
-      );
-      creation.press(
-        new PointerEvent("pointerdown", { clientX: 100, clientY: 100 }),
-      );
-      creation.settle();
+      return liveSelection(range);
     },
+    liveSelection,
     pressEmpty() {
       vi.spyOn(window, "getSelection").mockReturnValue(
         selectionOf({
@@ -248,6 +365,9 @@ async function reader(
     },
     press(key: string, target: EventTarget = containerEl) {
       return reader.key({ key }, target);
+    },
+    key(init: KeyboardEventInit) {
+      return reader.key(init);
     },
     popup() {
       return document.querySelector<HTMLElement>(".zt-pdf-mark-popup");
@@ -303,14 +423,215 @@ it("offers the colour used last first, whichever tool used it", async () => {
   expect(swatches).toEqual(["color-6", "color-1", "color-2", "color-3"]);
 });
 
-it("opens nothing for a drag that did not start on the page", async () => {
+it("places a drag that started beside the page, from the selection's own anchor", async () => {
   await using open = await reader();
   open.pageEl.getBoundingClientRect = () =>
-    domRect({ ...PAGE_BOX, left: 5000, right: 6000 });
+    domRect({ ...PAGE_BOX, left: 200, right: 200 + PAGE_BOX.width });
+
+  await open.selectText();
+
+  expect(open.popup()).not.toBeNull();
+  expect(open.selections[0]?.pointer?.anchor).toMatchObject({
+    pageIndex: 0,
+    glyph: "start",
+  });
+});
+
+it("leaves a selection off the pages to the rest of the view", async () => {
+  await using open = await reader();
+  const chrome = open.containerEl.createDiv({ text: "(5 of 31)" });
+  open.holdSelection(boxes(), chrome);
+
+  open.creation.press(
+    new PointerEvent("pointerdown", { clientX: 100, clientY: 100 }),
+  );
+  open.creation.settle();
+  await open.creation.settled;
+
+  expect(open.selections).toEqual([]);
+  expect(open.notices).toEqual([]);
+});
+
+it("hands the placement the drag's ends as points on the page", async () => {
+  await using open = await reader();
+
+  await open.selectText(boxes(), {
+    release: { clientX: 300, clientY: 150 },
+  });
+
+  const pointer = open.selections[0]?.pointer;
+  expect(pointer?.mode).toBe("chars");
+  expect(pointOf(pointer?.anchor)).toEqual(
+    pointOf({ pageIndex: 0, x: 100 / SCALE, y: PAGE_HEIGHT - 100 / SCALE }),
+  );
+  expect(pointOf(pointer?.head)).toEqual(
+    pointOf({ pageIndex: 0, x: 300 / SCALE, y: PAGE_HEIGHT - 150 / SCALE }),
+  );
+});
+
+it("places a press that never moved, as a long touch, by the ends of the selection it left", async () => {
+  await using open = await reader();
+
+  await open.selectText(boxes(), {
+    release: { clientX: 100, clientY: 100 },
+  });
+
+  const pointer = open.selections[0]?.pointer;
+  expect(pointer?.mode).toBe("chars");
+  expect(pointer?.anchor).toMatchObject({ pageIndex: 0, glyph: "start" });
+  expect(pointer?.head).toMatchObject({ pageIndex: 0, glyph: "end" });
+});
+
+it.each([
+  { detail: 2, mode: "words" },
+  { detail: 3, mode: "lines" },
+])(
+  "hands the placement a press of detail $detail as $mode",
+  async ({ detail, mode }) => {
+    await using open = await reader();
+
+    await open.selectText(boxes(), {
+      press: { detail },
+      release: { clientX: 100, clientY: 100 },
+    });
+
+    expect(open.selections[0]?.pointer?.mode).toBe(mode);
+  },
+);
+
+it("extends a Shift click from the anchor the selection keeps", async () => {
+  await using open = await reader();
+
+  await open.selectText(boxes(), {
+    press: { shiftKey: true },
+    release: { clientX: 300, clientY: 150 },
+  });
+
+  const pointer = open.selections[0]?.pointer;
+  expect(pointer?.mode).toBe("chars");
+  expect(pointer?.anchor).toMatchObject({ pageIndex: 0, glyph: "start" });
+  expect(pointOf(pointer?.head)).toEqual(
+    pointOf({ pageIndex: 0, x: 300 / SCALE, y: PAGE_HEIGHT - 150 / SCALE }),
+  );
+});
+
+it("places a selection made from the keyboard once it rests", async () => {
+  await using open = await reader();
+  open.holdSelection();
+
+  open.creation.changed();
+  expect(open.selections).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1000);
+  await open.creation.settled;
+
+  expect(open.popup()).not.toBeNull();
+  const pointer = open.selections[0]?.pointer;
+  expect(pointer?.mode).toBe("chars");
+  expect(pointer?.anchor).toMatchObject({ pageIndex: 0, glyph: "start" });
+  expect(pointer?.head).toMatchObject({ pageIndex: 0, glyph: "end" });
+});
+
+it("selects the text of the page in view on Ctrl+A, and nothing of the reader around it", async () => {
+  await using open = await reader();
+  open.containerEl.createDiv({ text: "(5 of 31)" });
+  const selection = open.liveSelection(null);
+  vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(boxes() as never);
+
+  const event = open.key({ key: "a", ctrlKey: true });
+  await open.creation.settled;
+
+  expect(event.defaultPrevented).toBe(true);
+  expect(selection.toString()).toBe("Scientific visualization");
+  expect(open.popup()).not.toBeNull();
+});
+
+it("says so on Ctrl+A over a page with no text", async () => {
+  await using open = await reader();
+  open.textLayer.empty();
+  open.liveSelection(null);
+
+  open.key({ key: "a", ctrlKey: true });
+  await open.creation.settled;
+
+  expect(open.popup()).toBeNull();
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_no_text()]);
+});
+
+it("moves the native selection onto what the placement saves", async () => {
+  await using open = await reader({
+    selected: { pageIndex: 0, rects: [WORD], text: "visualization" },
+    placement: {
+      via: "pointer",
+      visible: {
+        start: { pageIndex: 0, offset: 11 },
+        end: { pageIndex: 0, offset: 24 },
+      },
+    },
+  });
+
+  await open.selectText(boxes(), { rectsOf: wordRects });
+
+  expect(window.getSelection()?.toString()).toBe("visualization");
+  expect(open.popup()).not.toBeNull();
+});
+
+it("keeps the native selection where moving it would leave what the placement saves", async () => {
+  await using open = await reader({
+    placement: {
+      via: "pointer",
+      visible: {
+        start: { pageIndex: 0, offset: 11 },
+        end: { pageIndex: 0, offset: 24 },
+      },
+    },
+  });
+
+  await open.selectText(boxes(), { rectsOf: wordRects });
+
+  expect(window.getSelection()?.toString()).toBe("Scientific visualization");
+  expect(open.popup()).not.toBeNull();
+});
+
+it("keeps the first two pages of a longer selection, and says so", async () => {
+  await using open = await reader({ placement: { trimmed: true } });
+
+  await open.selectText();
+
+  expect(open.popup()).not.toBeNull();
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_two_pages()]);
+});
+
+it("says why when the page's text cannot be read", async () => {
+  await using open = await reader({ unreadable: true });
 
   await open.selectText();
 
   expect(open.popup()).toBeNull();
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_unreadable()]);
+});
+
+it("says why when no document stands to read a selection from", async () => {
+  await using open = await reader({ noDocument: true });
+
+  await open.selectText();
+
+  expect(open.popup()).toBeNull();
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_no_document()]);
+});
+
+it("places a selection made while a create saves, once the create ends", async () => {
+  await using open = await reader();
+  await open.selectText();
+  const answer = open.zotero.holdWrites();
+  open.press("h");
+
+  open.startSelecting();
+  answer();
+  await open.creation.created;
+  await open.creation.settled;
+
+  expect(open.drafts).toHaveLength(1);
+  expect(open.popup()).not.toBeNull();
 });
 
 it("commits a swatch click and reopens on the new mark", async () => {
@@ -338,7 +659,7 @@ it("reads the selection off the page's text layer", async () => {
 
   await open.selectText();
 
-  expect(open.selections).toEqual([
+  expect(open.selections).toMatchObject([
     {
       text: "Scientific visualization",
       pages: [
@@ -377,12 +698,13 @@ it("writes the rectangles and the text the page's characters give", async () => 
   ]);
 });
 
-it("opens nothing for a selection the page's characters cannot place", async () => {
+it("says why when the page's characters cannot place a selection", async () => {
   await using open = await reader({ selected: null });
 
   await open.selectText();
 
   expect(open.popup()).toBeNull();
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_unplaced()]);
 });
 
 it("opens nothing for a selection that collapsed before it was placed", async () => {
@@ -761,7 +1083,7 @@ it("keeps the comment sheet and its text through capability announcements", asyn
   expect(editor.state.readOnly).toBe(true);
 });
 
-it("ignores a drag released while an armed create is still in flight", async () => {
+it("creates a drag released while an armed create is still in flight, once that create ends", async () => {
   await using open = await reader();
   const answer = open.zotero.holdWrites();
   open.press("u");
@@ -769,11 +1091,15 @@ it("ignores a drag released while an armed create is still in flight", async () 
   await open.creation.settled;
 
   open.startSelecting();
-  await open.creation.settled;
-
   answer();
   await open.creation.created;
-  expect(open.drafts).toHaveLength(1);
+  await open.creation.settled;
+  await open.creation.created;
+
+  expect(open.drafts.map(({ type }) => type)).toEqual([
+    "underline",
+    "underline",
+  ]);
 });
 
 it("drops the waiting selection once its page leaves the screen", async () => {

@@ -27,12 +27,15 @@ import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type {
   PdfPosition,
   PdfTextStructure,
-  SelectedText,
+  Placement,
   TextSelection,
 } from "@zotlit/pdf-structure";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import {
+  logLevelEnabled,
+  withLogCategory,
+} from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { EditablePosition } from "./geometry-edit.ts";
 import type { ReaderSurfaceRegistry } from "./reader-surface-model.ts";
@@ -228,40 +231,64 @@ export const queued = <A>(
 ): Effect.Effect<A | void> =>
   queue.withPermits(1)(Effect.suspend(() => make() ?? Effect.void));
 
+export type PlaceOutcome =
+  | { readonly kind: "placed"; readonly placement: Placement }
+  | { readonly kind: "unplaced" }
+  | { readonly kind: "unreadable" };
+
 export const placeSelection = Effect.fn("PdfAnnotationEditor.placeSelection")(
   function* (
     structure: PdfTextStructure,
     selection: TextSelection,
-    place: (captured: SelectedText) => void,
+    land: (outcome: PlaceOutcome) => void,
   ) {
-    const captured = yield* captureText(structure, selection).pipe(
+    const pageIndexes = selection.pages.map(({ pageIndex }) => pageIndex);
+    const outcome = yield* captureText(structure, selection).pipe(
+      Effect.map((placement): PlaceOutcome =>
+        placement ? { kind: "placed", placement } : { kind: "unplaced" },
+      ),
       Effect.catchTag("PdfStructureReadError", (error) =>
         Effect.logWarning(
-          "Could not place the text selection on the page",
+          "Could not read the characters under a text selection",
         ).pipe(
-          Effect.annotateLogs({ error }),
+          Effect.annotateLogs({ error, pageIndexes }),
           withLogCategory("pdf-annotation-editor"),
-          Effect.as(null),
+          Effect.as<PlaceOutcome>({ kind: "unreadable" }),
         ),
       ),
     );
-    if (captured) place(captured);
-    else
-      yield* Effect.logDebug(
+    if (outcome.kind === "unplaced")
+      yield* Effect.logWarning(
         "Text selection maps onto no character of its pages",
       ).pipe(
+        Effect.annotateLogs({ pageIndexes, pointer: selection.pointer }),
+        withLogCategory("pdf-annotation-editor"),
+      );
+    else if (outcome.kind === "placed" && logLevelEnabled("debug"))
+      yield* Effect.logDebug("Text selection placed").pipe(
         Effect.annotateLogs({
-          pageIndexes: selection.pages.map(({ pageIndex }) => pageIndex),
+          pageIndexes,
+          via: outcome.placement.via,
+          trimmed: outcome.placement.trimmed,
+          moved: outcome.placement.visible !== null,
         }),
         withLogCategory("pdf-annotation-editor"),
       );
+    land(outcome);
   },
 );
+
+/** Runs `next` once `run`, a write still in flight, has ended. */
+export const afterRun = <A, E, R>(
+  run: WriteRun | null,
+  next: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  run ? Effect.andThen(Fiber.await(run), next) : next;
 
 export const captureText = Effect.fn("PdfAnnotationEditor.captureText")(
   (structure: PdfTextStructure, selection: TextSelection) =>
     Effect.tryPromise({
-      try: () => structure.selectText(selection),
+      try: () => structure.placeText(selection),
       catch: (cause) => PdfStructureReadError.make({ cause }),
     }),
 );

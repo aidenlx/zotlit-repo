@@ -352,9 +352,9 @@ export class MarkSelection implements Disposable {
       registerDomEvent(containerEl, "click", (event) => this.#click(event)),
     );
     this.#surfaces.use(
-      registerDomEvent(containerEl.doc, "pointerup", () => {
+      registerDomEvent(containerEl.doc, "pointerup", (event) => {
         this.#disarmDragOut();
-        this.#deps.creation?.settle();
+        this.#deps.creation?.settle(event);
       }),
     );
     this.#surfaces.use(

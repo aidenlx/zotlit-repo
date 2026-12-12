@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   adjustRange,
   offsetsByRects,
+  placeText,
   rectRotation,
-  selectText,
   textRange,
 } from "#text-selection.ts";
 
@@ -18,7 +18,7 @@ function line(
   let at = x;
   for (const c of text) {
     if (c === " ") {
-      chars.at(-1)!.spaceAfter = true;
+      Object.assign(chars.at(-1)!, { spaceAfter: true, wordBreakAfter: true });
       at += 5;
       continue;
     }
@@ -30,7 +30,11 @@ function line(
     });
     at += 5;
   }
-  Object.assign(chars.at(-1)!, { lineBreakAfter: true }, last);
+  Object.assign(
+    chars.at(-1)!,
+    { lineBreakAfter: true, wordBreakAfter: true },
+    last,
+  );
   return chars;
 }
 
@@ -72,6 +76,12 @@ function layer(
 
 const pagesOf = (...pages: StructuredPage[]) =>
   new Map(pages.map((one) => [one.pageIndex, one]));
+
+const selectedText = (...args: Parameters<typeof placeText>) =>
+  placeText(...args)?.selected ?? null;
+
+const whole = (pageIndex: number, layerText: string) =>
+  layer(pageIndex, layerText, null);
 
 describe("a range of Structured Characters", () => {
   const { chars } = page(0, line("the quick"), line("brown fox", { y: 690 }));
@@ -143,7 +153,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
     const pages = pagesOf(page(0, line("the quick brown fox")));
 
     expect(
-      selectText(
+      selectedText(
         {
           text: "quick brown",
           pages: [layer(0, "the quick brown fox", "quick brown")],
@@ -162,7 +172,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
       page(0, line("do this"), line("process", { y: 690 })),
     );
 
-    const selected = selectText(
+    const selected = selectedText(
       {
         text: "this\nprocess",
         pages: [layer(0, "do thisprocess", "thisprocess")],
@@ -179,7 +189,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
       page(0, hyphenated("impor-", 700), line("tant role", { y: 690 })),
     );
 
-    const selected = selectText(
+    const selected = selectedText(
       {
         text: "impor-\ntant",
         pages: [layer(0, "impor-tant role", "impor-tant")],
@@ -196,7 +206,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
       page(1, line("start of two")),
     );
 
-    const selected = selectText(
+    const selected = selectedText(
       {
         text: "of one\nstart",
         pages: [
@@ -222,7 +232,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
       page(2, line("three")),
     );
 
-    const selected = selectText(
+    const selected = selectedText(
       {
         text: "one two three",
         pages: [0, 1, 2].map((pageIndex) =>
@@ -239,7 +249,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
   it("leaves out a page the selection only touches past its last character", () => {
     const pages = pagesOf(page(0, line("one")), page(1, line("two")));
 
-    const selected = selectText(
+    const selected = selectedText(
       {
         text: "two",
         pages: [
@@ -260,7 +270,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
   it("falls back to the selection's boxes when the text layer disagrees", () => {
     const pages = pagesOf(page(0, line("the quick brown fox")));
 
-    const selected = selectText(
+    const selected = selectedText(
       {
         text: "quick",
         pages: [
@@ -284,7 +294,7 @@ describe("a DOM text selection mapped onto the page's characters", () => {
     const pages = pagesOf(page(0, line("the quick brown fox")));
 
     expect(
-      selectText(
+      selectedText(
         {
           text: "lorem",
           pages: [
@@ -298,9 +308,332 @@ describe("a DOM text selection mapped onto the page's characters", () => {
 
   it("places nothing on a page it has no characters for", () => {
     expect(
-      selectText(
+      selectedText(
         { text: "quick", pages: [layer(3, "the quick", "quick")] },
         pagesOf(page(0, line("the quick"))),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("a selection placed where the text layer and the characters disagree", () => {
+  const point = (pageIndex: number, x: number, y = 704) => ({
+    pageIndex,
+    x,
+    y,
+  });
+  // A Cyrillic letter in the text layer (с, о) stands for a glyph the text
+  // layer reads differently from the page's characters, so the text cannot
+  // place the selection and the pointer has to.
+
+  it("leaves the visible selection alone when the text maps onto two pages or fewer", () => {
+    const pages = pagesOf(page(0, line("the quick brown fox")));
+
+    expect(
+      placeText(
+        { text: "quick", pages: [layer(0, "the quick brown fox", "quick")] },
+        pages,
+      ),
+    ).toMatchObject({ via: "text", trimmed: false, visible: null });
+  });
+
+  it("keeps the first two pages of a longer selection and moves the visible selection onto them", () => {
+    const pages = pagesOf(
+      page(0, line("PageOne")),
+      page(1, line("PageTwo")),
+      page(2, line("PageThree")),
+    );
+
+    const placed = placeText(
+      {
+        text: "PageOne\nPageTwo\nPageThree",
+        pages: [
+          whole(0, "PageOne"),
+          whole(1, "PageTwo"),
+          whole(2, "PageThree"),
+        ],
+      },
+      pages,
+    );
+
+    expect(placed?.selected.text).toBe("PageOne PageTwo");
+    expect(placed).toMatchObject({
+      via: "text",
+      trimmed: true,
+      visible: {
+        start: { pageIndex: 0, offset: 0 },
+        end: { pageIndex: 1, offset: 7 },
+      },
+    });
+  });
+
+  it("keeps a line-final dash other than a hyphen in the quote", () => {
+    const pages = pagesOf(page(0, line("—1—", { last: { ignorable: true } })));
+
+    const placed = placeText({ text: "—1—", pages: [whole(0, "—1—")] }, pages);
+
+    expect(placed).toMatchObject({
+      via: "text",
+      selected: { text: "—1—" },
+    });
+  });
+
+  it("keeps a doubled letter whose boxes overlap in a tightly set word", () => {
+    const glyph = (c: string, x: number): Partial<StructuredChar> => ({
+      c,
+      rect: [x, 700, x + 5, 708],
+      inlineRect: [x, 699, x + 5, 709],
+      rotation: 0,
+    });
+    // "off": the two f boxes overlap by three fifths of their width.
+    const word = [
+      glyph("o", 100),
+      glyph("f", 104),
+      { ...glyph("f", 106), lineBreakAfter: true, wordBreakAfter: true },
+    ];
+
+    expect(
+      placeText(
+        { text: "off", pages: [whole(0, "off")] },
+        pagesOf(page(0, word)),
+      ),
+    ).toMatchObject({ via: "text", selected: { text: "off" } });
+  });
+
+  it("keeps a doubled digit drawn with boxes far wider than its advance", () => {
+    const digit = (x: number): Partial<StructuredChar> => ({
+      c: "1",
+      rect: [x, 700, x + 15, 714],
+      inlineRect: [x, 699, x + 15, 715],
+      rotation: 0,
+    });
+    const number = [
+      digit(100),
+      { ...digit(102.2), lineBreakAfter: true, wordBreakAfter: true },
+    ];
+
+    expect(
+      placeText(
+        { text: "11", pages: [whole(0, "11")] },
+        pagesOf(page(0, number)),
+      ),
+    ).toMatchObject({ via: "text", selected: { text: "11" } });
+  });
+
+  it("quotes an overprinted heading once", () => {
+    const bold = (c: string, x: number): Partial<StructuredChar> => ({
+      c,
+      rect: [x, 700, x + 5, 708],
+      inlineRect: [x, 699, x + 5, 709],
+      rotation: 0,
+    });
+    const heading = [
+      bold("A", 100),
+      bold("A", 100.4),
+      bold("B", 105),
+      { ...bold("B", 105.4), lineBreakAfter: true, wordBreakAfter: true },
+    ];
+    const pages = pagesOf(page(0, heading));
+    const selection = { text: "ABAB", pages: [whole(0, "ABAB")] };
+
+    expect(placeText(selection, pages)).toBeNull();
+    expect(
+      placeText(
+        {
+          ...selection,
+          pointer: { anchor: point(0, 99), head: point(0, 111), mode: "chars" },
+        },
+        pages,
+      ),
+    ).toMatchObject({
+      via: "pointer",
+      selected: { text: "AB", rects: [[100, 699, 110.4, 709]] },
+      visible: {
+        start: { pageIndex: 0, offset: 0 },
+        end: { pageIndex: 0, offset: 4 },
+      },
+    });
+  });
+
+  it("recovers a selection whose accent the text layer orders before its letter, by the pointer", () => {
+    const pages = pagesOf(page(0, line("x Uˆy and more words after it")));
+    const layerText = "x ˆUy and more words after it";
+
+    const placed = placeText(
+      {
+        text: "ˆUy",
+        pages: [{ ...layer(0, layerText, "ˆUy"), rects: [] }],
+        pointer: { anchor: point(0, 104), head: point(0, 124), mode: "chars" },
+      },
+      pages,
+    );
+
+    expect(placed).toMatchObject({
+      via: "pointer",
+      selected: { text: "Uˆy" },
+      visible: {
+        start: { pageIndex: 0, offset: 2 },
+        end: { pageIndex: 0, offset: 5 },
+      },
+    });
+  });
+
+  it("places a line whose text layer puts a glyph last that the page draws first, by its rectangles", () => {
+    // A code listing's continuation arrow: drawn left of the line, last in the text layer.
+    const pages = pagesOf(page(0, line("↪→answer questions.")));
+    const layerText = "answer questions.↪→";
+
+    const placed = placeText(
+      {
+        text: layerText,
+        pages: [
+          {
+            ...layer(0, layerText, layerText),
+            rects: [[98, 699, 200, 709]],
+          },
+        ],
+      },
+      pages,
+    );
+
+    expect(placed).toMatchObject({
+      via: "text",
+      selected: { text: "↪→answer questions." },
+    });
+  });
+
+  it("takes the mapped text over the pointer when the text maps", () => {
+    const pages = pagesOf(page(0, line("the quick brown fox")));
+
+    const placed = placeText(
+      {
+        text: "quick",
+        pages: [layer(0, "the quick brown fox", "quick")],
+        pointer: { anchor: point(0, 99), head: point(0, 200), mode: "chars" },
+      },
+      pages,
+    );
+
+    expect(placed).toMatchObject({ via: "text", selected: { text: "quick" } });
+  });
+
+  it("selects the word under a double click", () => {
+    const pages = pagesOf(page(0, line("the quick brown fox")));
+
+    const placed = placeText(
+      {
+        text: "quiсk",
+        pages: [layer(0, "the quiсk brown fox", "quiсk")],
+        pointer: { anchor: point(0, 127), head: point(0, 127), mode: "words" },
+      },
+      pages,
+    );
+
+    expect(placed).toMatchObject({
+      via: "pointer",
+      selected: { text: "quick" },
+    });
+  });
+
+  it("selects the line under a triple click", () => {
+    const pages = pagesOf(
+      page(0, line("the quick"), line("brown fox", { y: 690 })),
+    );
+
+    const placed = placeText(
+      {
+        text: "brоwn fox",
+        pages: [layer(0, "the quickbrоwn fox", "brоwn fox")],
+        pointer: {
+          anchor: point(0, 112, 694),
+          head: point(0, 112, 694),
+          mode: "lines",
+        },
+      },
+      pages,
+    );
+
+    expect(placed).toMatchObject({
+      via: "pointer",
+      selected: { text: "brown fox" },
+    });
+  });
+
+  it("extends a Shift click from the anchor the selection kept", () => {
+    const pages = pagesOf(page(0, line("the quick brown fox")));
+
+    const placed = placeText(
+      {
+        text: "quiсk brown",
+        pages: [layer(0, "the quiсk brown fox", "quiсk brown")],
+        pointer: {
+          anchor: { pageIndex: 0, offset: 3 },
+          head: point(0, 174),
+          mode: "chars",
+        },
+      },
+      pages,
+    );
+
+    expect(placed?.selected.text).toBe("quick brown");
+  });
+
+  it("maps the glyphs at a keyboard selection's ends onto whole characters", () => {
+    const pages = pagesOf(page(0, line("the quick brown fox")));
+
+    const placed = placeText(
+      {
+        text: "quiсk",
+        pages: [layer(0, "the quiсk brown fox", "quiсk")],
+        pointer: {
+          anchor: { ...point(0, 122.5), glyph: "start" },
+          head: { ...point(0, 142.5), glyph: "end" },
+          mode: "chars",
+        },
+      },
+      pages,
+    );
+
+    expect(placed?.selected.text).toBe("quick");
+  });
+
+  it("runs a pointer drag across a page break onto the next page", () => {
+    const pages = pagesOf(
+      page(0, line("end of one")),
+      page(1, line("start of two")),
+    );
+
+    const placed = placeText(
+      {
+        text: "оne\nstart",
+        pages: [
+          { ...layer(0, "end of оne", "оne"), end: null },
+          { ...layer(1, "start of two", "start"), start: null },
+        ],
+        pointer: { anchor: point(0, 134), head: point(1, 124), mode: "chars" },
+      },
+      pages,
+    );
+
+    expect(placed?.selected).toEqual({
+      pageIndex: 0,
+      rects: [[135, 699, 150, 709]],
+      nextPageRects: [[100, 699, 125, 709]],
+      text: "one start",
+    });
+  });
+
+  it("places nothing for a pointer over a page without characters", () => {
+    const pages = pagesOf(page(0));
+
+    expect(
+      placeText(
+        {
+          text: "ghost",
+          pages: [whole(0, "ghost")],
+          pointer: { anchor: point(0, 99), head: point(0, 200), mode: "chars" },
+        },
+        pages,
       ),
     ).toBeNull();
   });
