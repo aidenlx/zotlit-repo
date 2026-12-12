@@ -33,6 +33,7 @@
     "./scripts/attachment-store-opfs.test.ts",
     "./scripts/attachment-store-phone/probe.ts",
     "./scripts/__fixtures__/floor-worker.ts",
+    "./scripts/__fixtures__/scan-benchmark-root.ts",
     "./scripts/__fixtures__/search-pass/**",
     "./scripts/phone-search/**",
     "./scripts/search-parity.test.ts"
