@@ -10,7 +10,7 @@
     "./tsconfig.node26": "./tsconfig.node26.json",
     "./tsconfig.obsidian": "./tsconfig.obsidian.json",
     "./tsconfig.zotero": "./tsconfig.zotero.json",
-    "./oxlint": "./oxlint.base.ts",
+    "./oxlint": "./oxlint.repo.ts",
     "./oxfmt": "./oxfmt.base.ts",
     "./vitest": "./vitest.base.ts",
     "./memory-gate": "./memory-gate.ts",
