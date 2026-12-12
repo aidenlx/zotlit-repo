@@ -206,6 +206,24 @@ const openPdfFromCard = (item: string) =>
     { item },
   );
 
+const openPdfFromMark = async (item: string) => {
+  const { x, y } = await inObsidian(
+    (_context, { item }) => {
+      const mark = document.querySelector<HTMLElement>(
+        `[data-query-papers-row="${item}"] [data-query-papers-open-pdf]`,
+      );
+      if (!mark) throw new Error(`The row ${item} has no PDF mark to tap`);
+      const box = mark.getBoundingClientRect();
+      return {
+        x: Math.round((box.left + box.width / 2) * devicePixelRatio),
+        y: Math.round((box.top + box.height / 2) * devicePixelRatio),
+      };
+    },
+    { item },
+  );
+  await adb(["shell", "input", "tap", String(x), String(y)]);
+};
+
 const sourceTabs = () =>
   inObsidian(
     ({ app }, { type }) =>
@@ -579,7 +597,7 @@ describe("Open an attachment on Android", () => {
     await cloud?.stop();
   });
 
-  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader with page 1 shown, and tells the researcher that ZotLit Cloud does not hold the PDF of another item", async ({
+  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, and tells the researcher that ZotLit Cloud does not hold the PDF of another item", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -676,7 +694,7 @@ describe("Open an attachment on Android", () => {
 
     await showLibraryRow(HELD.item);
     await traceOpens();
-    await openPdfFromCard(HELD.item);
+    await openPdfFromMark(HELD.item);
     const shown = await waitForDevice(() => tabsOf(HELD.name), {
       ready: (tabs) =>
         tabs.some(

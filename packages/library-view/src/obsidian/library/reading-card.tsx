@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { IconName } from "obsidian";
-import { Component, Scope } from "obsidian";
+import { Component, Platform, Scope } from "obsidian";
 import type {
   CSSProperties,
   MouseEvent as ReactMouseEvent,
@@ -466,6 +466,64 @@ function OnDeviceLine({
   );
 }
 
+function CardTitle({
+  id,
+  title,
+  clamp,
+}: {
+  id: string;
+  title: string;
+  clamp: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !clamp) return;
+    const measure = () => {
+      setLong(el.scrollHeight > el.clientHeight + 1);
+    };
+    measure();
+    const observing = observeResize(el, [el], measure);
+    return () => observing[Symbol.dispose]();
+  }, [clamp]);
+  const toggle = () => setOpen(!open);
+  return (
+    <div
+      ref={ref}
+      role="heading"
+      aria-level={2}
+      id={id}
+      className={cn(
+        "zt:m-0 zt:mt-(--size-2-3) zt:font-(family-name:--zt-font-display) zt:text-base zt:leading-title zt:font-(--font-semibold) zt:text-balance zt:break-words zt:text-(--text-normal) zt:select-text",
+        clamp && !open && "zt:line-clamp-3",
+      )}
+      data-library-card-title=""
+    >
+      {long || open ? (
+        <span
+          role="button"
+          tabIndex={0}
+          aria-expanded={open}
+          className={FOCUS_RING}
+          data-library-card-title-toggle=""
+          onClick={toggle}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            toggle();
+          }}
+        >
+          {title}
+        </span>
+      ) : (
+        title
+      )}
+    </div>
+  );
+}
+
 function CardBody({ card }: { card: ReadingCard }) {
   const key = useCardState((s) => s.key);
   const notes = card.literatureNotes;
@@ -511,6 +569,56 @@ function CardBody({ card }: { card: ReadingCard }) {
     );
   const { items, host, readers } = card;
   const { openInSidebar } = host;
+  const pinned = Platform.isMobile;
+  const actions = (
+    <>
+      <div
+        className={cn(
+          "zt:flex zt:flex-wrap zt:items-center zt:gap-(--size-2-2)",
+          !pinned && "zt:mt-(--size-4-4)",
+        )}
+      >
+        {item?.pdf && (
+          <OpenPdfButton files={card.onDevice} itemKey={key} items={items} />
+        )}
+        {note !== "no-note" && (
+          <Button
+            {...(!item?.pdf && { variant: "cta" as const })}
+            icon={note === "note" ? "notebook-pen" : "file-plus"}
+            data-library-card-action="note"
+            onClick={() => items.openNote(key, false)}
+          >
+            {note === "note"
+              ? m.library_view_menu_open_note()
+              : m.library_view_menu_write_note()}
+          </Button>
+        )}
+        <IconButton
+          icon="more-horizontal"
+          className={TOUCH_TARGET_CLASS}
+          {...tooltipAttrs(m.library_view_card_more())}
+          data-library-card-action="more"
+          onClick={(event: ReactMouseEvent<HTMLElement>) =>
+            host.menu(
+              { indexedKey: key, pdf: item?.pdf ?? false },
+              event.currentTarget,
+            )
+          }
+        />
+        {Option.isSome(openInSidebar) && (
+          <IconButton
+            icon="highlighter"
+            className={TOUCH_TARGET_CLASS}
+            data-library-card-action="sidebar"
+            {...tooltipAttrs(m.library_view_card_open_in_annot_view())}
+            onClick={() => openInSidebar.value(key)}
+          />
+        )}
+      </div>
+      <OnDeviceLine files={card.onDevice} itemKey={key} />
+    </>
+  );
+
   const hasInfo =
     !!item &&
     (item.where.length > 0 ||
@@ -528,7 +636,7 @@ function CardBody({ card }: { card: ReadingCard }) {
         data-library-card-columns=""
       >
         <div className="zt:flex zt:min-w-0 zt:flex-col">
-          <div className="zt:flex zt:min-h-(--icon-size) zt:items-center zt:gap-(--size-2-2) zt:pe-(--size-4-8)">
+          <div className="zt:flex zt:min-h-(--icon-size) zt:items-center zt:gap-(--size-2-2) zt:pe-(--size-4-8) zt:group-data-mobile/root:min-h-(--touch-size-m) zt:group-data-mobile/root:pe-(--touch-size-m)">
             {item?.type && (
               <div
                 className="zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-1.5 zt:text-xs zt:font-(--font-medium) zt:tracking-label zt:text-muted-foreground zt:uppercase"
@@ -544,15 +652,12 @@ function CardBody({ card }: { card: ReadingCard }) {
               </div>
             )}
           </div>
-          <div
-            role="heading"
-            aria-level={2}
+          <CardTitle
+            key={item?.title}
             id={titleId}
-            className="zt:m-0 zt:mt-(--size-2-3) zt:font-(family-name:--zt-font-display) zt:text-base zt:leading-title zt:font-(--font-semibold) zt:text-balance zt:break-words zt:text-(--text-normal) zt:select-text"
-            data-library-card-title=""
-          >
-            {item?.title}
-          </div>
+            title={item?.title ?? ""}
+            clamp={pinned}
+          />
           {item?.creators && (
             <div
               className="zt:mt-(--size-2-3) zt:text-(length:--font-ui-small) zt:break-words zt:text-(--text-normal) zt:select-text"
@@ -612,48 +717,7 @@ function CardBody({ card }: { card: ReadingCard }) {
               )}
             </div>
           )}
-          <div className="zt:mt-(--size-4-4) zt:flex zt:flex-wrap zt:items-center zt:gap-(--size-2-2)">
-            {item?.pdf && (
-              <OpenPdfButton
-                files={card.onDevice}
-                itemKey={key}
-                items={items}
-              />
-            )}
-            {note !== "no-note" && (
-              <Button
-                {...(!item?.pdf && { variant: "cta" as const })}
-                icon={note === "note" ? "notebook-pen" : "file-plus"}
-                data-library-card-action="note"
-                onClick={() => items.openNote(key, false)}
-              >
-                {note === "note"
-                  ? m.library_view_menu_open_note()
-                  : m.library_view_menu_write_note()}
-              </Button>
-            )}
-            <IconButton
-              icon="more-horizontal"
-              className={TOUCH_TARGET_CLASS}
-              {...tooltipAttrs(m.library_view_card_more())}
-              data-library-card-action="more"
-              onClick={(event: ReactMouseEvent<HTMLElement>) =>
-                host.menu(
-                  { indexedKey: key, pdf: item?.pdf ?? false },
-                  event.currentTarget,
-                )
-              }
-            />
-            {Option.isSome(openInSidebar) && (
-              <IconButton
-                icon="highlighter"
-                data-library-card-action="sidebar"
-                {...tooltipAttrs(m.library_view_card_open_in_annot_view())}
-                onClick={() => openInSidebar.value(key)}
-              />
-            )}
-          </div>
-          <OnDeviceLine files={card.onDevice} itemKey={key} />
+          {!pinned && actions}
           {!loading && item?.abstract && (
             <div
               ref={abstractRef}
@@ -838,6 +902,14 @@ function CardBody({ card }: { card: ReadingCard }) {
           </div>
         )}
       </section>
+      {pinned && (
+        <div
+          className="zt:shrink-0 zt:border-t-(length:--border-width) zt:border-(--background-modifier-border) zt:bg-(--background-primary) zt:px-(--size-4-4) zt:py-(--size-4-2)"
+          data-library-card-footer=""
+        >
+          {actions}
+        </div>
+      )}
     </>
   );
 }

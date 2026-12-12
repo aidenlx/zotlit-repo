@@ -31,6 +31,7 @@ export interface ItemRowGestures {
   click(key: string, event: globalThis.MouseEvent): void;
   select(key: string): void;
   open(key: string, event: globalThis.MouseEvent): void;
+  readonly pdfMark?: (key: string, event: globalThis.MouseEvent) => void;
   menu(key: string, event: globalThis.MouseEvent): void;
   drag(key: string, event: DragEvent<HTMLElement>): void;
   shown(rows: ShownRows): void;
@@ -47,10 +48,16 @@ export const ITEM_ROW_ATTRIBUTE = "data-query-item-row";
 
 export const ITEM_ROW_REVEALED_ATTRIBUTE = "data-revealed";
 
-function onControl(event: { target: EventTarget; currentTarget: Element }) {
+const OWNS_ITS_TAP = 'a, button, [role="button"]';
+const OWNS_ITS_MENU = "a, button";
+
+function onControl(
+  event: { target: EventTarget; currentTarget: Element },
+  controls = OWNS_ITS_TAP,
+) {
   const target = event.target as Node;
   if (!target.instanceOf(Element)) return false;
-  const control = target.closest("a, button");
+  const control = target.closest(controls);
   return control !== null && event.currentTarget.contains(control);
 }
 
@@ -88,7 +95,7 @@ export function useItemRow(
       gestures.open(key, event.nativeEvent);
     },
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
-      if (onControl(event)) return;
+      if (onControl(event, OWNS_ITS_MENU)) return;
       event.preventDefault();
       gestures.menu(key, event.nativeEvent);
     },

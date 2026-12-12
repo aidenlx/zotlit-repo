@@ -57,15 +57,21 @@ async function openView(
     withWelcome = true,
     sync = Option.none(),
     openKeySetting = () => {},
+    items = stubService<ItemActions>("ItemActions", {}),
     ...options
   }: WelcomeHostOptions & {
     withWelcome?: boolean;
     sync?: Option.Option<LibrarySync>;
     openKeySetting?: () => void;
+    items?: ItemActions;
   } = {},
 ) {
   const app = stubService<App>("App", {
     scope: new Scope(),
+    workspace: stubService<App["workspace"]>("Workspace", {
+      activeEditor: null,
+      getMostRecentLeaf: () => null,
+    }),
     keymap: stubService<App["keymap"]>("Keymap", {
       pushScope: () => {},
       popScope: () => {},
@@ -111,12 +117,17 @@ async function openView(
         openKeySetting,
       },
       annotationView: { showItem: Option.none() },
-      items: stubService<ItemActions>("ItemActions", {}),
+      items,
       cardFocus: new QueryCardFocus(app),
       opener: stubService<LibraryViewDeps["opener"]>("Opener", {}),
       literatureNotes: stubService<LibraryViewDeps["literatureNotes"]>(
         "LiteratureNotes",
-        { on: () => () => {}, propertyNames: () => [], find: () => null },
+        {
+          on: () => () => {},
+          propertyNames: () => [],
+          find: () => null,
+          canCreate: false,
+        },
       ),
     }),
   );
@@ -364,6 +375,325 @@ it("reads the tree once a list read has failed because the database worker is go
   await treeRead();
   expect(view.query.state.getState().phase).toBe("failed");
 });
+
+const PAPERS = {
+  kind: "result",
+  result: stubService<QueryViewResult>("QueryViewResult", {
+    rows: [
+      {
+        indexedKey: "1:ABCD2345",
+        values: { title: "Attention", "attachments[].fileType": ["pdf"] },
+      },
+      {
+        indexedKey: "1:BCDE3456",
+        values: { title: "Transformers", "attachments[].fileType": ["pdf"] },
+      },
+    ],
+    groups: undefined,
+    formulaDiagnostics: undefined,
+    truncated: false,
+    matchedCount: 2,
+    returnedCount: 2,
+    warnings: [],
+    libraries: [],
+  }),
+} as const;
+
+type Layout = "phone" | "tablet" | "desktop";
+
+async function openWithCardClosed(layout: Layout, items?: ItemActions) {
+  const isMobile = layout !== "desktop";
+  setMockPlatform({ isMobile, isMacOS: !isMobile });
+  cleanup.defer(resetMockPlatform);
+  if (layout === "phone") {
+    const below = document.head.createEl("style", {
+      text: "[data-library-card-resizer] { display: none; }",
+    });
+    cleanup.defer(() => below.remove());
+  }
+  const openPdf = vi.fn();
+  const opened = await openView(
+    Layer.merge(
+      libraryScopeLayer(),
+      Layer.mock(QueryService, { run: () => Effect.succeed(PAPERS) }),
+    ),
+    {
+      withWelcome: false,
+      items: items ?? stubService<ItemActions>("ItemActions", { openPdf }),
+    },
+  );
+  cleanup.defer(() => opened.view.close());
+  document.body.append(opened.view.contentEl);
+  cleanup.defer(() => opened.view.contentEl.remove());
+  await opened.view.onOpen();
+  opened.view.card.host.close();
+  const card = opened.view.contentEl.querySelector<HTMLElement>(
+    "[data-library-card]",
+  );
+  if (!card) throw new Error("The Library View has no Reading Card");
+  const stored = () =>
+    (opened.plugin.data as { "library.document"?: object })["library.document"];
+  return { ...opened, card, rows: opened.view.query.rows!, openPdf, stored };
+}
+
+const TAP = () => new MouseEvent("click");
+
+it("on a phone, where the Reading Card lies under the list, shows the card of a paper tapped while the card is closed, and keeps the card open", async () => {
+  const { view, card, rows, stored } = await openWithCardClosed("phone");
+  expect(card.hidden).toBe(true);
+  rows.click("1:ABCD2345", TAP());
+  expect({ selected: view.selected.key, hidden: card.hidden }).toEqual({
+    selected: "1:ABCD2345",
+    hidden: false,
+  });
+  await vi.waitFor(() => {
+    expect(stored()).toBeDefined();
+    expect(stored()).not.toHaveProperty("cardClosed");
+  });
+});
+
+it("on a tablet, where the Reading Card lies beside the list, only selects a paper tapped while the card is closed, and the card stays closed", async () => {
+  const { view, card, rows, stored } = await openWithCardClosed("tablet");
+  await vi.waitFor(() => expect(stored()).toHaveProperty("cardClosed", true));
+  rows.click("1:ABCD2345", TAP());
+  expect({ selected: view.selected.key, hidden: card.hidden }).toEqual({
+    selected: "1:ABCD2345",
+    hidden: true,
+  });
+  expect(stored()).toHaveProperty("cardClosed", true);
+});
+
+it("on desktop, selects a paper clicked while the Reading Card is closed and keeps the card closed, and the PDF mark takes no tap of its own", async () => {
+  const { view, card, rows } = await openWithCardClosed("desktop");
+  rows.click("1:ABCD2345", TAP());
+  expect({
+    selected: view.selected.key,
+    hidden: card.hidden,
+    pdfMark: rows.pdfMark,
+  }).toEqual({ selected: "1:ABCD2345", hidden: true, pdfMark: undefined });
+});
+
+async function pdfMarkOf(view: LibraryView, key: string) {
+  const mark = await vi.waitFor(() => {
+    const found = view.contentEl.querySelector<HTMLElement>(
+      `[data-query-item-row="${key}"] [data-query-papers-open-pdf]`,
+    );
+    if (!found) throw new Error(`The row ${key} shows no PDF mark`);
+    return found;
+  });
+  vi.spyOn(mark, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(241, 244, 44, 44),
+  );
+  return mark;
+}
+
+function tapAt(target: HTMLElement, pressed: number, clicked: number) {
+  target.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      clientX: pressed,
+      clientY: 266,
+    }),
+  );
+  target.dispatchEvent(
+    new MouseEvent("click", {
+      bubbles: true,
+      detail: 1,
+      clientX: clicked,
+      clientY: 266,
+    }),
+  );
+}
+
+it.each(["phone", "tablet"] as const)(
+  "on a %s, a tap inside a paper's PDF mark opens its PDF once, and the Reading Card and the selection stay as they were",
+  async (layout) => {
+    const { view, card, rows, openPdf } = await openWithCardClosed(layout);
+    rows.select("1:BCDE3456");
+    const mark = await pdfMarkOf(view, "1:ABCD2345");
+    tapAt(mark, 243, 243);
+    expect({
+      opened: openPdf.mock.calls,
+      selected: view.selected.key,
+      hidden: card.hidden,
+    }).toEqual({
+      opened: [["1:ABCD2345", false]],
+      selected: "1:BCDE3456",
+      hidden: true,
+    });
+  },
+);
+
+it("on a phone, Enter on a focused PDF mark opens the PDF of its paper", async () => {
+  const { view, openPdf } = await openWithCardClosed("phone");
+  const mark = await pdfMarkOf(view, "1:ABCD2345");
+  mark.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+  );
+  expect(openPdf.mock.calls).toEqual([["1:ABCD2345", false]]);
+});
+
+it("on a phone, a tap 6 px beside the PDF mark that the WebView moved onto the mark is a tap on the row: it shows the card and opens no PDF", async () => {
+  const { view, card, openPdf } = await openWithCardClosed("phone");
+  const mark = await pdfMarkOf(view, "1:ABCD2345");
+  tapAt(mark, 235, 243);
+  expect({
+    opened: openPdf.mock.calls,
+    selected: view.selected.key,
+    hidden: card.hidden,
+  }).toEqual({ opened: [], selected: "1:ABCD2345", hidden: false });
+});
+
+type Gesture =
+  | "tap"
+  | "long press"
+  | "long press that scrolls"
+  | "tap that ends outside the row"
+  | "right click"
+  | "context-menu key";
+
+type Place = "title" | "PDF mark" | "6 px beside the PDF mark";
+
+type Shown = "nothing" | "card" | "PDF" | "row menu";
+
+const INSIDE = 263;
+const BESIDE = 235;
+const MOVED_ONTO_MARK = 243;
+
+function perform(
+  gesture: Gesture,
+  place: Place,
+  { title, mark }: { title: HTMLElement; mark: HTMLElement },
+) {
+  const pressed = place === "6 px beside the PDF mark" ? BESIDE : INSIDE;
+  const moved = place === "6 px beside the PDF mark" ? MOVED_ONTO_MARK : INSIDE;
+  const touched = place === "title" ? title : mark;
+  const at = (x: number) => ({
+    bubbles: true,
+    cancelable: true,
+    clientX: x,
+    clientY: 266,
+  });
+  const press = (target: HTMLElement, init: PointerEventInit = {}) =>
+    target.dispatchEvent(
+      new PointerEvent("pointerdown", { ...at(pressed), ...init }),
+    );
+  switch (gesture) {
+    case "tap":
+      press(touched);
+      touched.dispatchEvent(
+        new MouseEvent("click", { ...at(moved), detail: 1 }),
+      );
+      return;
+    case "long press":
+      press(touched);
+      touched.dispatchEvent(new MouseEvent("contextmenu", at(moved)));
+      return;
+    case "long press that scrolls":
+      press(touched);
+      touched.dispatchEvent(new PointerEvent("pointercancel", at(pressed)));
+      return;
+    case "tap that ends outside the row":
+      press(touched);
+      touched.dispatchEvent(new PointerEvent("pointerup", at(pressed)));
+      return;
+    case "right click": {
+      const clicked =
+        place === "6 px beside the PDF mark" ? mark.parentElement! : touched;
+      press(clicked, { button: 2, pointerType: "mouse" });
+      clicked.dispatchEvent(
+        new MouseEvent("contextmenu", { ...at(pressed), button: 2 }),
+      );
+      return;
+    }
+    case "context-menu key": {
+      const focused =
+        place === "title"
+          ? title.closest<HTMLElement>("[data-query-item-row]")!
+          : mark;
+      focused.dispatchEvent(new MouseEvent("contextmenu", at(0)));
+    }
+  }
+}
+
+const ROW_MENU = ["row menu", "1:ABCD2345"] as const;
+const NOTHING = ["nothing", "1:BCDE3456"] as const;
+const PLACES = ["title", "PDF mark", "6 px beside the PDF mark"] as const;
+const everywhere = (answer: readonly [Shown, string]) =>
+  Object.fromEntries(PLACES.map((place) => [place, answer]));
+
+const GESTURE_TABLE: Record<
+  "phone" | "tablet",
+  Partial<Record<Gesture, Partial<Record<Place, readonly [Shown, string]>>>>
+> = {
+  phone: {
+    tap: {
+      title: ["card", "1:ABCD2345"],
+      "PDF mark": ["PDF", "1:BCDE3456"],
+      "6 px beside the PDF mark": ["card", "1:ABCD2345"],
+    },
+    "long press": everywhere(ROW_MENU),
+    "long press that scrolls": everywhere(NOTHING),
+    "tap that ends outside the row": everywhere(NOTHING),
+  },
+  tablet: {
+    tap: {
+      title: ["nothing", "1:ABCD2345"],
+      "PDF mark": ["PDF", "1:BCDE3456"],
+      "6 px beside the PDF mark": ["nothing", "1:ABCD2345"],
+    },
+    "long press": everywhere(ROW_MENU),
+    "long press that scrolls": everywhere(NOTHING),
+    "tap that ends outside the row": everywhere(NOTHING),
+    "right click": everywhere(ROW_MENU),
+    "context-menu key": { title: ROW_MENU, "PDF mark": ROW_MENU },
+  },
+};
+
+it.each(
+  Object.entries(GESTURE_TABLE).flatMap(([layout, gestures]) =>
+    Object.entries(gestures).flatMap(([gesture, places]) =>
+      Object.entries(places).map(([place, [shows, selected]]) => ({
+        layout: layout as "phone" | "tablet",
+        gesture: gesture as Gesture,
+        place: place as Place,
+        shows,
+        selected,
+      })),
+    ),
+  ),
+)(
+  "on a $layout with the card closed and another paper selected, a $gesture on the $place shows $shows and leaves $selected selected",
+  async ({ layout, gesture, place, shows, selected }) => {
+    const { view, card, rows, openPdf } = await openWithCardClosed(layout);
+    rows.select("1:BCDE3456");
+    const mark = await pdfMarkOf(view, "1:ABCD2345");
+    const title = view.contentEl.querySelector<HTMLElement>(
+      '[data-query-item-row="1:ABCD2345"] [data-query-papers-title]',
+    )!;
+    Menu.instances.length = 0;
+    perform(gesture, place, { title, mark });
+    const menus = Menu.instances.filter((menu) => menu.mouseEvent !== null);
+    const seen: Shown[] = [
+      ...(menus.length > 0 ? (["row menu"] as const) : []),
+      ...(openPdf.mock.calls.length > 0 ? (["PDF"] as const) : []),
+      ...(card.hidden === false ? (["card"] as const) : []),
+    ];
+    expect({
+      shows: seen.length === 0 ? ["nothing"] : seen,
+      selected: view.selected.key,
+      opened: openPdf.mock.calls,
+    }).toEqual({
+      shows: [shows],
+      selected,
+      opened: shows === "PDF" ? [["1:ABCD2345", false]] : [],
+    });
+    menus[0]?.items.find((item) => item.title === "Open PDF")?.click();
+    expect(openPdf.mock.calls, "Open PDF of the menu shown").toEqual(
+      shows === "PDF" || shows === "row menu" ? [["1:ABCD2345", false]] : [],
+    );
+  },
+);
 
 const NO_ROWS_READ = Effect.succeed({
   kind: "result",

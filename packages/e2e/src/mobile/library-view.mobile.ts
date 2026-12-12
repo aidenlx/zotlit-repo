@@ -24,6 +24,12 @@ const ZOTERO = { userID: 7_700_102, username: "e2e-browser" } as const;
 const ZOTERO_KEY = "e2e0000000000000000000l5";
 const NOTED = { item: "LVNTED22", title: "Coastal erosion survey" };
 const BARE = { item: "LVBARE22", title: "Glacier retreat survey" };
+const LONG = {
+  item: "LVLONG22",
+  pdf: "LVLPDF22",
+  title:
+    "Long-term monitoring of sediment transport, shoreline retreat and dune recovery along the eastern barrier islands after three successive storm seasons: a multi-method field survey",
+};
 const COLLECTION = { key: "LVCOLL22", name: "Field surveys" };
 const NOTE_PATH = `${NOTED.title}.md`;
 const LIBRARY_VIEW = "zotlit-library";
@@ -39,7 +45,7 @@ function libraryOf(api: FakeZoteroApi) {
     parentCollection: false,
     relations: {},
   });
-  for (const { item, title } of [NOTED, BARE])
+  for (const { item, title } of [NOTED, BARE, LONG])
     api.user.putItem({
       key: item,
       itemType: "journalArticle",
@@ -54,6 +60,22 @@ function libraryOf(api: FakeZoteroApi) {
       dateAdded: added,
       dateModified: added,
     });
+  api.user.putItem({
+    key: LONG.pdf,
+    itemType: "attachment",
+    parentItem: LONG.item,
+    linkMode: "imported_file",
+    title: "Full Text PDF",
+    contentType: "application/pdf",
+    charset: "",
+    filename: "Long 2021.pdf",
+    md5: null,
+    mtime: null,
+    tags: [],
+    relations: {},
+    dateAdded: added,
+    dateModified: added,
+  });
 }
 
 const runCommand = (id: string) =>
@@ -123,6 +145,252 @@ const shown = (item: string, title: string) =>
       card === title && rows.some((row) => row.item === item && row.selected),
     what: `the Library View to select ${title} and show it in the Reading Card`,
   });
+
+const cardActions = () =>
+  inObsidian(() => {
+    const card = document.querySelector<HTMLElement>("[data-library-card]");
+    const navbar = document.querySelector<HTMLElement>(".mobile-navbar");
+    const floor = Math.min(
+      innerHeight,
+      navbar && navbar.offsetParent !== null
+        ? navbar.getBoundingClientRect().top
+        : Infinity,
+    );
+    const look = (selector: string) => {
+      const target = card?.querySelector<HTMLElement>(selector);
+      if (!target || target.offsetParent === null) return null;
+      const box = target.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2,
+      );
+      return {
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+        inView: box.bottom <= floor && hit !== null && target.contains(hit),
+      };
+    };
+    return {
+      pdf: look('[data-library-card-action="pdf"]'),
+      more: look('[data-library-card-action="more"]'),
+      close: look("[data-library-card-close]"),
+    };
+  }, undefined);
+
+const pdfMark = (item: string) =>
+  inObsidian(
+    (_context, { item }) => {
+      const box = document
+        .querySelector<HTMLElement>(
+          `[data-query-papers-row="${item}"] [data-query-papers-open-pdf]`,
+        )
+        ?.getBoundingClientRect();
+      return box
+        ? { width: Math.round(box.width), height: Math.round(box.height) }
+        : null;
+    },
+    { item },
+  );
+
+const markBox = (item: string) =>
+  inObsidian(
+    (_context, { item }) => {
+      const mark = document.querySelector<HTMLElement>(
+        `[data-query-papers-row="${item}"] [data-query-papers-open-pdf]`,
+      );
+      if (!mark) throw new Error(`The row ${item} has no PDF mark`);
+      mark.scrollIntoView({ block: "center" });
+      const { left, right, top, bottom } = mark.getBoundingClientRect();
+      return { left, right, top, bottom };
+    },
+    { item },
+  );
+
+const rowAt = (x: number, y: number) =>
+  inObsidian(
+    (_context, { x, y }) =>
+      document
+        .elementFromPoint(x, y)
+        ?.closest("[data-query-papers-row]")
+        ?.getAttribute("data-query-papers-row") ?? null,
+    { x, y },
+  );
+
+const devicePoint = async (x: number, y: number) => {
+  const ratio = await inObsidian(() => devicePixelRatio, undefined);
+  return [
+    String(Math.round(x * ratio)),
+    String(Math.round(y * ratio)),
+  ] as const;
+};
+
+const tapAt = async (x: number, y: number) => {
+  await adb(["shell", "input", "tap", ...(await devicePoint(x, y))]);
+};
+
+const longPressAt = async (x: number, y: number) => {
+  const [deviceX, deviceY] = await devicePoint(x, y);
+  await adb([
+    "shell",
+    "input",
+    "swipe",
+    deviceX,
+    deviceY,
+    deviceX,
+    deviceY,
+    "800",
+  ]);
+};
+
+const menuItems = () =>
+  inObsidian(
+    () =>
+      (document.querySelector<HTMLElement>(".menu")?.innerText ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== ""),
+    undefined,
+  );
+
+const closeMenu = async () => {
+  await adb(["shell", "input", "keyevent", "KEYCODE_ESCAPE"]);
+  await waitForDevice(menuItems, {
+    ready: (items) => items.length === 0,
+    what: "the row menu to close",
+  });
+};
+
+const titleMiddle = (item: string) =>
+  inObsidian(
+    (_context, { item }) => {
+      const title = document.querySelector<HTMLElement>(
+        `[data-query-papers-row="${item}"] [data-query-papers-title]`,
+      );
+      if (!title) throw new Error(`The row ${item} shows no title`);
+      title.scrollIntoView({ block: "center" });
+      const box = title.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    },
+    { item },
+  );
+
+const ROW_MENU_OF_A_PDF = [
+  "Open PDF",
+  "Open PDF to the right",
+  "Insert citation",
+  "Copy citation key",
+  "Show in Zotero",
+];
+
+const traceOpens = () =>
+  inObsidian(() => {
+    const lines: string[] = [];
+    const info = console.info.bind(console);
+    console.info = (...args: unknown[]) => {
+      const format = String(args[0]);
+      if (format.includes("attachment-open")) lines.push(format);
+      info(...args);
+    };
+    Object.assign(window, { zotlitOpenTrace: lines });
+  }, undefined);
+
+const opens = () =>
+  inObsidian(
+    () =>
+      ("zotlitOpenTrace" in window && Array.isArray(window.zotlitOpenTrace)
+        ? (window.zotlitOpenTrace as string[])
+        : []
+      ).length,
+    undefined,
+  );
+
+const listWidth = () =>
+  inObsidian(() => {
+    const row = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-query-papers-row]"),
+    ).find((candidate) => candidate.offsetParent !== null);
+    return row ? Math.round(row.getBoundingClientRect().width) : null;
+  }, undefined);
+
+const tapLandsWhereAimed = async () => {
+  const [x, y] = await inObsidian(() => {
+    const pressed: (readonly [number, number])[] = [];
+    const swallow = (event: Event) => {
+      if (event instanceof PointerEvent && event.type === "pointerdown")
+        pressed.push([event.clientX, event.clientY]);
+      event.stopImmediatePropagation();
+      if (event.cancelable) event.preventDefault();
+    };
+    for (const type of [
+      "pointerdown",
+      "pointerup",
+      "touchstart",
+      "touchend",
+      "mousedown",
+      "mouseup",
+      "click",
+    ])
+      addEventListener(type, swallow, { capture: true, passive: false });
+    Object.assign(window, { zotlitTapProbe: { pressed, swallow } });
+    return [Math.round(innerWidth / 2), Math.round(innerHeight / 2)] as const;
+  }, undefined);
+  try {
+    await tapAt(x, y);
+    const [pressedX, pressedY] = await waitForDevice(
+      () =>
+        inObsidian(
+          () =>
+            (
+              Reflect.get(window, "zotlitTapProbe") as {
+                pressed: (readonly [number, number])[];
+              }
+            ).pressed[0] ?? null,
+          undefined,
+        ),
+      {
+        ready: (pressed) => pressed !== null,
+        what: "the probe tap to reach the page",
+        timeoutMs: 2000,
+      },
+    ).then((pressed) => pressed ?? [Number.NaN, Number.NaN]);
+    return Math.abs(pressedX - x) <= 2 && Math.abs(pressedY - y) <= 2;
+  } finally {
+    await inObsidian(() => {
+      const { swallow } = Reflect.get(window, "zotlitTapProbe") as {
+        swallow: (event: Event) => void;
+      };
+      for (const type of [
+        "pointerdown",
+        "pointerup",
+        "touchstart",
+        "touchend",
+        "mousedown",
+        "mouseup",
+        "click",
+      ])
+        removeEventListener(type, swallow, { capture: true });
+      Reflect.deleteProperty(window, "zotlitTapProbe");
+    }, undefined);
+  }
+};
+
+const tapsLand = () =>
+  waitForDevice(tapLandsWhereAimed, {
+    ready: (landed) => landed,
+    what: "a tap to land where it is aimed after the screen size changed",
+  });
+
+const closeCard = async () => {
+  await waitForDevice(cardActions, {
+    ready: ({ close }) => close?.inView === true,
+    what: "the close button of the Reading Card to be in view",
+  });
+  await tap("[data-library-card-close]", "");
+  await waitForDevice(libraryView, {
+    ready: ({ card }) => card === null,
+    what: "the Reading Card to close",
+  });
+};
 
 const treeToggle = () =>
   inObsidian(
@@ -200,7 +468,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
+  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -264,6 +532,256 @@ describe("The Library View and the quick switcher on Android", () => {
     await tap("[data-query-papers-row]", NOTED.title);
     await shown(NOTED.item, NOTED.title);
     await capture("tapped-row");
+
+    await closeCard();
+    await tap("[data-query-papers-row]", LONG.title.slice(0, 30));
+    await shown(LONG.item, LONG.title);
+    const actions = await cardActions();
+    await capture("long-title");
+    for (const action of [actions.pdf, actions.more, actions.close])
+      expect(action).toMatchObject({ inView: true });
+    for (const box of [
+      actions.pdf,
+      actions.more,
+      actions.close,
+      await pdfMark(LONG.item),
+    ]) {
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+    }
+
+    const theme = await inObsidian(
+      ({ app }) => app.vault.getConfig("theme"),
+      undefined,
+    );
+    const native = await inObsidian(() => [innerWidth, innerHeight], undefined);
+    const density =
+      Math.max(
+        ...(await adb(["shell", "wm", "density"]))
+          .split("\n")
+          .map((line) => Number(line.split(":")[1]))
+          .filter((dpi) => Number.isFinite(dpi)),
+      ) / 160;
+    try {
+      for (const [width, height] of [
+        [360, 800],
+        [320, 568],
+      ] as const) {
+        await adb([
+          "shell",
+          "wm",
+          "size",
+          `${Math.round(width * density)}x${Math.round(height * density)}`,
+        ]);
+        await waitForDevice(() => inObsidian(() => innerWidth, undefined), {
+          ready: (shown) => Math.abs(shown - width) <= 1,
+          what: `the WebView to be ${width} CSS px wide`,
+        });
+        const small = await waitForDevice(cardActions, {
+          ready: ({ pdf }) => pdf !== null,
+          what: `the Reading Card to show Open PDF at ${width} CSS px`,
+        });
+        for (const look of ["moonstone", "obsidian"] as const) {
+          await inObsidian(({ app }, { look }) => app.changeTheme(look), {
+            look,
+          });
+          await waitForDevice(
+            () =>
+              inObsidian(
+                () => document.body.classList.contains("theme-dark"),
+                undefined,
+              ),
+            {
+              ready: (dark) => dark === (look === "obsidian"),
+              what: `the ${look} theme to show`,
+            },
+          );
+          await capture(`long-title-${width}-${look}`);
+        }
+        for (const action of [small.pdf, small.more, small.close])
+          expect(action, `at ${width}x${height}`).toMatchObject({
+            inView: true,
+          });
+      }
+    } finally {
+      await adb(["shell", "wm", "size", "reset"]);
+      await waitForDevice(
+        () => inObsidian(() => [innerWidth, innerHeight], undefined),
+        {
+          ready: ([width, height]) =>
+            width === native[0] && height === native[1],
+          what: "the WebView to come back to its own size",
+        },
+      );
+      await tapsLand();
+      await inObsidian(({ app }, { theme }) => app.changeTheme(theme), {
+        theme,
+      });
+    }
+
+    await traceOpens();
+    await closeCard();
+    for (const side of ["left", "right", "above", "below"] as const) {
+      const box = await markBox(LONG.item);
+      const middle = {
+        x: (box.left + box.right) / 2,
+        y: (box.top + box.bottom) / 2,
+      };
+      const [x, y] = {
+        left: [box.left - 6, middle.y] as const,
+        right: [box.right + 6, middle.y] as const,
+        above: [middle.x, box.top - 6],
+        below: [middle.x, box.bottom + 6],
+      }[side];
+      const row = await rowAt(x, y);
+      const before = await opens();
+      await tapAt(x, y);
+      await waitForDevice(libraryView, {
+        ready: ({ card, rows }) =>
+          card !== null &&
+          rows.some((shown) => shown.item === row && shown.selected),
+        what: `a tap 6 px ${side} the PDF mark to show the card of the row under it`,
+      });
+      expect(await opens(), `a tap 6 px ${side} the PDF mark`).toBe(before);
+      await closeCard();
+    }
+    for (const side of ["left", "right", "top", "bottom"] as const) {
+      const box = await markBox(LONG.item);
+      const middle = {
+        x: (box.left + box.right) / 2,
+        y: (box.top + box.bottom) / 2,
+      };
+      const [x, y] = {
+        left: [box.left + 2, middle.y] as const,
+        right: [box.right - 2, middle.y] as const,
+        top: [middle.x, box.top + 2],
+        bottom: [middle.x, box.bottom - 2],
+      }[side];
+      const before = await libraryView();
+      const count = await opens();
+      await tapAt(x, y);
+      await waitForDevice(opens, {
+        ready: (now) => now > count,
+        what: `a tap 2 px inside the ${side} edge of the PDF mark to open the PDF`,
+      });
+      const after = await libraryView();
+      expect(
+        { card: after.card, rows: after.rows },
+        `a tap 2 px inside the ${side} edge of the PDF mark`,
+      ).toEqual({ card: null, rows: before.rows });
+    }
+    await capture("pdf-mark-taps");
+
+    await waitForDevice(
+      () =>
+        inObsidian(() => {
+          const shown = document.querySelectorAll<HTMLElement>(".notice");
+          for (const notice of shown) notice.click();
+          return shown.length;
+        }, undefined),
+      {
+        ready: (shown) => shown === 0,
+        what: "the notices of the PDF mark taps to close",
+      },
+    );
+    for (const place of [
+      "PDF mark",
+      "6 px beside the PDF mark",
+      "title",
+    ] as const) {
+      const other = await titleMiddle(NOTED.item);
+      await longPressAt(other.x, other.y);
+      await waitForDevice(menuItems, {
+        ready: (items) => items.length > 0,
+        what: `a long press on ${NOTED.title} to show its row menu`,
+      });
+      await closeMenu();
+      const box = await markBox(LONG.item);
+      const middle = {
+        x: (box.left + box.right) / 2,
+        y: (box.top + box.bottom) / 2,
+      };
+      const { x, y } = {
+        "PDF mark": middle,
+        "6 px beside the PDF mark": { x: box.left - 6, y: middle.y },
+        title: await titleMiddle(LONG.item),
+      }[place];
+      const count = await opens();
+      await longPressAt(x, y);
+      const items = await waitForDevice(menuItems, {
+        ready: (shown) => shown.length > 0,
+        what: `a long press on the ${place} to show the row menu`,
+      });
+      await capture(`long-press-${place.replaceAll(" ", "-")}`);
+      const after = await libraryView();
+      expect(
+        {
+          items,
+          card: after.card,
+          selected: after.rows
+            .filter((row) => row.selected)
+            .map((row) => row.item),
+          opens: await opens(),
+        },
+        `a long press on the ${place} of ${LONG.title.slice(0, 30)}`,
+      ).toEqual({
+        items: ROW_MENU_OF_A_PDF,
+        card: null,
+        selected: [LONG.item],
+        opens: count,
+      });
+      await closeMenu();
+    }
+
+    try {
+      await adb([
+        "shell",
+        "wm",
+        "size",
+        `${Math.round(1280 * density)}x${Math.round(800 * density)}`,
+      ]);
+      await waitForDevice(() => inObsidian(() => innerWidth, undefined), {
+        ready: (width) => Math.abs(width - 1280) <= 2,
+        what: "the WebView to be 1280 CSS px wide, as a tablet",
+      });
+      const wide = await waitForDevice(listWidth, {
+        ready: (width) => width !== null && width > 900,
+        what: "the list to take the width of the closed card",
+      });
+      await tap("[data-query-papers-row]", BARE.title);
+      await waitForDevice(libraryView, {
+        ready: ({ rows }) =>
+          rows.some((row) => row.item === BARE.item && row.selected),
+        what: "a row tap on a tablet to select the paper",
+      });
+      await capture("tablet-row-tap");
+      expect({
+        card: (await libraryView()).card,
+        width: await listWidth(),
+      }).toEqual({ card: null, width: wide });
+      const box = await markBox(LONG.item);
+      const count = await opens();
+      await tapAt((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+      await waitForDevice(opens, {
+        ready: (now) => now > count,
+        what: "a tap on the PDF mark on a tablet to open the PDF",
+      });
+      expect((await libraryView()).card).toBeNull();
+    } finally {
+      await adb(["shell", "wm", "size", "reset"]);
+      await waitForDevice(
+        () => inObsidian(() => [innerWidth, innerHeight], undefined),
+        {
+          ready: ([width, height]) =>
+            width === native[0] && height === native[1],
+          what: "the WebView to come back to its own size",
+        },
+      );
+      await tapsLand();
+    }
+
+    await tap("[data-query-papers-row]", NOTED.title);
+    await shown(NOTED.item, NOTED.title);
 
     await chooseInSwitcher("glacier", BARE.title);
     await shown(BARE.item, BARE.title);

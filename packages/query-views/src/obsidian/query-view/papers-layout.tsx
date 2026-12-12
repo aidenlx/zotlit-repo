@@ -2,12 +2,13 @@ import type { ItemRowGestures } from "#core/query-view/item-rows.ts";
 import type { OnDeviceFiles } from "#core/query-view/on-device.ts";
 import type { QueryViewValue } from "#worker/item-query/query-view.ts";
 import type { CSSProperties, ReactNode } from "react";
-import { Fragment, useMemo, useSyncExternalStore } from "react";
+import { Fragment, useMemo, useRef, useSyncExternalStore } from "react";
 
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { resolveVenue } from "@zotlit/db";
 import { creatorLineOf } from "@zotlit/item-query";
+import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import {
   FirstLine,
   Icon,
@@ -278,6 +279,42 @@ export function DeviceSlot({
   );
 }
 
+function PdfMark({
+  onTap,
+}: {
+  onTap: (inside: boolean, event: globalThis.MouseEvent) => void;
+}) {
+  const pressedOutside = useRef(false);
+  return (
+    <IconButton
+      icon={PDF_ICON}
+      size="xs"
+      className="zt:min-h-(--touch-size-m) zt:min-w-(--touch-size-m)"
+      aria-label={m.library_view_menu_open_pdf()}
+      data-query-papers-attachment="pdf"
+      data-query-papers-open-pdf=""
+      onPointerDown={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        pressedOutside.current =
+          event.clientX < box.left ||
+          event.clientX > box.right ||
+          event.clientY < box.top ||
+          event.clientY > box.bottom;
+      }}
+      onPointerCancel={() => {
+        pressedOutside.current = false;
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        const byPointer = event.detail > 0;
+        const outside = byPointer && pressedOutside.current;
+        pressedOutside.current = false;
+        onTap(!outside, event.nativeEvent);
+      }}
+    />
+  );
+}
+
 function PaperRow({
   item,
   notes,
@@ -303,6 +340,7 @@ function PaperRow({
     .filter((part) => part !== "")
     .join(" · ");
   const kind = mainAttachmentKind(values);
+  const pdfMark = kind?.type === "pdf" ? gestures?.pdfMark : undefined;
   const typeIcon = itemTypeIcon(text(values.itemType) || null);
   return (
     <>
@@ -344,7 +382,12 @@ function PaperRow({
             </div>
           )}
         </div>
-        <FirstLine className="zt:ms-(--size-2-1) zt:gap-1 zt:text-sm zt:text-(--icon-color)">
+        <FirstLine
+          className={cn(
+            "zt:ms-(--size-2-1) zt:gap-1 zt:text-sm zt:text-(--icon-color)",
+            pdfMark && "zt:-my-1.5 zt:h-auto zt:self-stretch",
+          )}
+        >
           <span className={MARK_SLOT} data-query-papers-slot="note">
             {note !== null && (
               <span className="zt:flex" data-query-papers-note="">
@@ -355,15 +398,28 @@ function PaperRow({
               </span>
             )}
           </span>
-          <span className={MARK_SLOT} data-query-papers-slot="attachment">
-            {kind && (
-              <span
-                className="zt:flex"
-                data-query-papers-attachment={kind.type}
-              >
-                <span className="zt:sr-only">{kind.label()}</span>
-                <Icon name={kind.icon} size="xs" />
-              </span>
+          <span
+            className={cn(MARK_SLOT, pdfMark && "zt:w-auto")}
+            data-query-papers-slot="attachment"
+          >
+            {pdfMark ? (
+              <PdfMark
+                onTap={(inside, event) =>
+                  inside
+                    ? pdfMark(item.key, event)
+                    : gestures?.click(item.key, event)
+                }
+              />
+            ) : (
+              kind && (
+                <span
+                  className="zt:flex"
+                  data-query-papers-attachment={kind.type}
+                >
+                  <span className="zt:sr-only">{kind.label()}</span>
+                  <Icon name={kind.icon} size="xs" />
+                </span>
+              )
             )}
           </span>
           <DeviceSlot files={onDevice} itemKey={item.key} />
