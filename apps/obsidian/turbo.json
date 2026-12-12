@@ -37,7 +37,11 @@
         "@zotlit/plugin-messages#generate:language-packs",
         "@zotlit/search-tokenizer#libraries"
       ],
-      "env": ["ANNOTATION_SUGGESTER_ENABLED", "DOCS_SITE_URL"],
+      "env": [
+        "ANNOTATION_SUGGESTER_ENABLED",
+        "DOCS_SITE_URL",
+        "ZOTLIT_CLOUD_LINE"
+      ],
       "outputs": ["dist-mobile/**"],
       "outputLogs": "errors-only",
       "inputs": [

@@ -64,9 +64,20 @@ export const ZOTLIT_PRE_FILL_APIS = {
 
 export const ZOTLIT_WORKER_FLOOR_APIS = { missing, allow: EFFECT_ALLOW };
 
-export const ZOTLIT_FLOOR_APIS = {
+const CLOUD_LINE_ALLOW: readonly AllowedUse[] = [
+  {
+    api: "Uint8Array.prototype.toBase64",
+    module: "effect/dist/encoding/Base64Url.js",
+    reason:
+      "Effect calls toBase64 only when it is a function; the account code that encodes with Base64Url ships only in a build with a cloud line",
+    uses: 1,
+  },
+];
+
+export const zotlitFloorApis = (cloudLine: string | null) => ({
   missing,
   allow: [
+    ...(cloudLine === null ? [] : CLOUD_LINE_ALLOW),
     ...EFFECT_ALLOW,
     {
       api: "Element.prototype.moveBefore",
@@ -82,4 +93,4 @@ export const ZOTLIT_FLOOR_APIS = {
       uses: 2,
     },
   ],
-};
+});
