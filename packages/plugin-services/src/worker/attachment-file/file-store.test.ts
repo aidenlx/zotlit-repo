@@ -833,6 +833,128 @@ describe("the file store", () => {
       }),
   );
 
+  it.effect.each([
+    ["the write of its record", "create", `${ownerA.attachmentKey}.owner`],
+    ["the removal of its older file", "remove", fileA.md5],
+  ] as const)(
+    "finishes at the next find a swap that a Worker ended at %s: the newer file is the attachment's file and the older one counts no more",
+    ([, op, name]) =>
+      Effect.gen(function* () {
+        const base = memoryStoreFolder();
+        let ends = false;
+        const endAt = (call: string, entry: string) =>
+          Effect.suspend(() => {
+            if (!ends || call !== op || entry !== name) return Effect.void;
+            ends = false;
+            return Effect.fail(
+              storeFailed(new Error(`The Worker ended at ${call} ${entry}`)),
+            );
+          });
+        const folder: StoreFolder = {
+          names: base.names,
+          open: (entry, mode) =>
+            Effect.andThen(endAt(mode, entry), base.open(entry, mode)),
+          remove: (entry) =>
+            Effect.andThen(endAt("remove", entry), base.remove(entry)),
+          move: (from, to) => base.move(from, to),
+        };
+        const ended = yield* Effect.exit(
+          inStore(folder, (store) =>
+            Effect.gen(function* () {
+              yield* store.open(fileA, ownerA);
+              yield* writeWhole(store, fileA);
+              yield* store.open(fileB, ownerA);
+              for (const start of [0, 16, 32])
+                yield* writeRange(store, fileB, start);
+              ends = true;
+              yield* writeRange(store, fileB, 48);
+            }),
+          ),
+        );
+        const seen = yield* inStore(base, (store) =>
+          Effect.gen(function* () {
+            const found = yield* store.find(ownerA.attachmentKey);
+            return {
+              found: Option.map(found, ({ file }) => file.md5),
+              old: yield* store.read(fileA, 0, SIZE),
+              current: yield* store.read(fileB, 0, SIZE),
+              usage: yield* store.usage([]),
+            };
+          }),
+        );
+        expect(Exit.isFailure(ended)).toBe(true);
+        expect(seen).toEqual({
+          found: Option.some(fileB.md5),
+          old: Option.none(),
+          current: Option.some(bytesOf(fileB)),
+          usage: { kept: 0, notKept: SIZE },
+        });
+      }),
+  );
+
+  it.effect(
+    "keeps the older file while another attachment's record names it, when the newer version of one attachment becomes whole",
+    () =>
+      Effect.gen(function* () {
+        const seen = yield* inStore(memoryStoreFolder(), (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileA, ownerB);
+            yield* store.close(fileA);
+            yield* store.close(fileA);
+            yield* store.open(fileB, ownerA);
+            yield* writeWhole(store, fileB);
+            yield* store.close(fileB);
+            const [a, b] = yield* Effect.forEach(
+              [ownerA, ownerB],
+              ({ attachmentKey }) =>
+                Effect.map(store.find(attachmentKey), (found) =>
+                  Option.map(found, ({ file }) => file.md5),
+                ),
+              { concurrency: 1 },
+            );
+            return {
+              a,
+              b,
+              shared: yield* store.read(fileA, 0, SIZE),
+              usage: yield* store.usage([]),
+            };
+          }),
+        );
+        expect(seen).toEqual({
+          a: Option.some(fileB.md5),
+          b: Option.some(fileA.md5),
+          shared: Option.some(bytesOf(fileA)),
+          usage: { kept: 0, notKept: 2 * SIZE },
+        });
+      }),
+  );
+
+  it.effect(
+    "makes a newer version that the store holds whole already the attachment's file at its open, and counts the older one no more",
+    () =>
+      Effect.gen(function* () {
+        const seen = yield* inStore(memoryStoreFolder(), (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerB);
+            yield* writeWhole(store, fileB);
+            yield* store.open(fileB, ownerA);
+            return {
+              usage: yield* store.usage([]),
+              old: yield* store.read(fileA, 0, SIZE),
+            };
+          }),
+        );
+        expect(seen).toEqual({
+          usage: { kept: 0, notKept: SIZE },
+          old: Option.none(),
+        });
+      }),
+  );
+
   it.effect("refuses a key that is not a Zotero key", () =>
     Effect.gen(function* () {
       const failures = yield* inStore(memoryStoreFolder(), (store) =>
