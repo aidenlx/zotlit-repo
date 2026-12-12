@@ -10,7 +10,7 @@
 
 ## Settings
 
-The settings are one flat key→value map, built from slices. A slice (`settingsSlice` in `core/settings/slice.ts`) holds the keys one owner keeps, their schemas and their defaults, and lives beside its owner. A key exists only in a program that holds its slice, so a module that reads a key and imports nothing from its slice imports it as a type: `import type {} from "#core/attachment-import/settings.ts";`. A feature adds a key to its own slice; it never adds one here. A default that depends on the host, such as a folder path, is null in the slice and the consumer resolves it, so synced settings hold no machine-specific value. Obsidian unload is synchronous, so the store leaves the Promise of its last write on the shared host object, and the next load awaits it.
+The settings are one flat key→value map, built from slices. A slice (`settingsSlice` in `core/settings/slice.ts`) holds the keys one owner keeps, their schemas and their defaults, and lives beside its owner. A key exists only in a program that holds its slice, so a module that reads a key and imports nothing from its slice imports it as a type: `import type {} from "#core/attachment-import/settings.ts";`. A default that depends on the host, such as a folder path, is null in the slice and the consumer resolves it, so synced settings hold no machine-specific value. Obsidian unload is synchronous, so the store leaves the Promise of its last write on the shared host object, and the next load awaits it.
 
 ## File menu
 
