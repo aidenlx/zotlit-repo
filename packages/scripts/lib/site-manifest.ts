@@ -161,7 +161,7 @@ export interface SourceRequest {
 }
 
 export interface SourceChoice {
-  readonly source: ManifestSource | undefined;
+  readonly source: ManifestSource;
   readonly pairBranch: string | undefined;
   readonly notes: readonly string[];
 }
@@ -172,21 +172,17 @@ export async function chooseManifestSource(
 ): Promise<SourceChoice> {
   if (base === "stable") {
     const line = await read(PRODUCTION_MANIFEST_URL);
-    return line === undefined
-      ? {
-          source: undefined,
-          pairBranch: undefined,
-          notes: [
-            `${PRODUCTION_MANIFEST_URL} answered 404: zotlit.com serves no site manifest until it moves to zotlit-site (step C6), so the site check passes a pull request into stable.`,
-          ],
-        }
-      : {
-          source: { kind: "line", ...line },
-          pairBranch: undefined,
-          notes: [
-            "A pull request into stable has no pair: the check reads zotlit.com.",
-          ],
-        };
+    if (line === undefined)
+      throw new Error(
+        `${PRODUCTION_MANIFEST_URL} answered 404. zotlit.com must serve the site manifest of zotlit-site stable.`,
+      );
+    return {
+      source: { kind: "line", ...line },
+      pairBranch: undefined,
+      notes: [
+        "A pull request into stable has no pair: the check reads zotlit.com.",
+      ],
+    };
   }
   const line = await read(BETA_MANIFEST_URL);
   if (line === undefined)

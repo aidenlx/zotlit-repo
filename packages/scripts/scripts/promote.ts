@@ -13,11 +13,6 @@ import {
 
 import { getWorkspaceRoot } from "#package-roots";
 import {
-  cutoverRefusal,
-  DOCS_DEPLOY_WORKFLOW,
-  PRODUCTION_MANIFEST,
-} from "#release/cutover-gate";
-import {
   forwardPortCheck,
   forwardPortReport,
   PROMOTES_NEXT,
@@ -66,17 +61,12 @@ const argv = await yargs(hideBin(process.argv))
     describe:
       "check only the commits of the site's stable after this commit, for a stable that has no promotion yet",
   })
-  .option("production-manifest", {
-    type: "string",
-    default: PRODUCTION_MANIFEST,
-    hidden: true,
-  })
   .option("next", { type: "string", default: "next" })
   .option("stable", { type: "string", default: "stable" })
   .epilogue(
     `Opens a promotion pull request from next to stable in zotlit-repo and in zotlit-site (ZotLit Home ADR 0011). It checks both repositories before it pushes to either. Each promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next.
 
-Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version and minAppVersion of the generated manifest.json. An entry of a versions.json file is a change like any other. A released version entry of a versions.json file that only stable has, or whose value differs from next, also stops it: bring it to next in a pull request, or, when next removed or changed it on purpose, make stable match in a pull request to stable. A missing commit stops the promotion: forward-port it first, or start the check after it with --since (--site-since for zotlit-site) when next replaces it on purpose. A promotion that removes ${DOCS_DEPLOY_WORKFLOW} from stable waits for the production cutover C6: it is refused until ${PRODUCTION_MANIFEST} answers 200 with site.branch "stable".`,
+Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version and minAppVersion of the generated manifest.json. An entry of a versions.json file is a change like any other. A released version entry of a versions.json file that only stable has, or whose value differs from next, also stops it: bring it to next in a pull request, or, when next removed or changed it on purpose, make stable match in a pull request to stable. A missing commit stops the promotion: forward-port it first, or start the check after it with --since (--site-since for zotlit-site) when next replaces it on purpose.`,
   )
   .strict()
   .wrap(null)
@@ -84,10 +74,6 @@ Before it builds the commit, it checks that each commit on stable since the last
 
 const STAT_LIMIT = 200;
 const { remote } = argv;
-if (argv.productionManifest !== PRODUCTION_MANIFEST && !process.env.VITEST) {
-  console.error("promote: --production-manifest is for the tests only.");
-  process.exit(1);
-}
 const productCwd = argv.cwd ?? (await getWorkspaceRoot(import.meta.dirname));
 const nextRef = `refs/remotes/${remote}/${argv.next}`;
 const stableRef = `refs/remotes/${remote}/${argv.stable}`;
@@ -151,22 +137,7 @@ async function prepare(
     console.error(
       `\npromote: ${gaps.length} released version entr${gaps.length === 1 ? "y" : "ies"} of ${argv.stable} ${gaps.length === 1 ? "differs" : "differ"} from ${argv.next}:\n${gaps.map((gap) => `  ${gap}`).join("\n")}\nThe promotion takes the versions files of ${argv.next}. For each entry, bring it to ${argv.next} in a pull request (the forward port of the release commit brings it). When ${argv.next} removed or changed the entry on purpose, keep that: change the entry on ${argv.stable} to match in a pull request to ${argv.stable}.`,
     );
-  const holdsDocsDeploy = async (rev: string) =>
-    (
-      await git({
-        nothrow: true,
-      })`git cat-file -e ${`${rev}:${DOCS_DEPLOY_WORKFLOW}`}`
-    ).exitCode === 0;
-  const refusal = await cutoverRefusal(
-    {
-      onStable: await holdsDocsDeploy(stable),
-      onNext: await holdsDocsDeploy(next),
-    },
-    { url: argv.productionManifest },
-  );
-  if (refusal !== undefined) console.error(`\n${refusal}`);
-  if (missing.length > 0 || gaps.length > 0 || refusal !== undefined)
-    return "blocked";
+  if (missing.length > 0 || gaps.length > 0) return "blocked";
 
   if (
     (

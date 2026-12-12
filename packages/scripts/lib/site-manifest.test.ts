@@ -192,18 +192,14 @@ describe("chooseManifestSource", () => {
     },
   );
 
-  it("passes a pull request into stable while zotlit.com answers 404", async () => {
+  it("fails a pull request into stable when zotlit.com answers 404", async () => {
     const { read } = reader({ [PRODUCTION_MANIFEST_URL]: undefined });
-    expect(
-      await chooseManifestSource(
+    await expect(
+      chooseManifestSource(
         { base: "stable", branch: "fix/x", fork: false },
         read,
       ),
-    ).toEqual({
-      source: undefined,
-      pairBranch: undefined,
-      notes: [expect.stringContaining("step C6")],
-    });
+    ).rejects.toThrow("zotlit.com must serve the site manifest");
   });
 
   it("fails a pull request into stable when zotlit.com fails", async () => {
