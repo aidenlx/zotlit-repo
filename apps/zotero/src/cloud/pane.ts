@@ -24,7 +24,7 @@ import {
   useCloudFileSync,
 } from "./file-sync.ts";
 import { copyPassword, fillPasswordField } from "./password-field.ts";
-import type { StorageAnswer, StorageUsage } from "./storage-usage.ts";
+import type { StorageUsage } from "./storage-usage.ts";
 import { readStorageUsage, usageView } from "./storage-usage.ts";
 import {
   zoteroFileSyncPort as port,
@@ -87,6 +87,7 @@ function paneElements(doc: Document) {
     usageRoom: get("zotlit-cloud-usage-room"),
     makeSpace: get("zotlit-cloud-make-space"),
     files: get("zotlit-cloud-files"),
+    plans: get("zotlit-cloud-usage-plans"),
     username: input("zotlit-cloud-username"),
     password: input("zotlit-cloud-password"),
     showPassword: get("zotlit-cloud-show-password"),
@@ -150,8 +151,10 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   }
 
   function renderUsage(): void {
-    const { line, note } = usageView(usage);
+    const { line, action, note } = usageView(usage);
     setMessage(ui.usage, line);
+    ui.files.hidden = action !== "files";
+    ui.plans.hidden = action !== "plans";
     ui.usageNote.hidden = note === undefined;
     if (!note) return;
     setMessage(ui.usageRoom, note.text);
@@ -166,14 +169,9 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     reading = aborter;
     const answer = await readStorageUsage(port, {
       fetch: (url, init) => window.fetch(url, init),
-      signal: aborter.signal,
-    }).catch((error: unknown): StorageAnswer => {
-      if (!aborter.signal.aborted) {
-        logger.warning("could not read the storage use", { error });
-      }
-      return { _tag: "Failed" };
+      aborter,
     });
-    if (aborter.signal.aborted) return;
+    if (reading !== aborter) return;
     reading = undefined;
     usage = answer;
     renderUsage();
@@ -194,6 +192,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
 
   function clearInUse(): void {
     reading?.abort();
+    reading = undefined;
     usage = { _tag: "Reading" };
     ui.url.value = "";
     ui.username.value = "";
@@ -349,6 +348,12 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       act("files", () => launchExternalUrl(lineOrigins(options.line).filesUrl)),
     ],
     [
+      ui.plans,
+      act("plans", () =>
+        launchExternalUrl(lineOrigins(options.line).pricingUrl),
+      ),
+    ],
+    [
       ui.showPassword,
       act("show-password", async () => showPassword(await passwordNow())),
     ],
@@ -384,6 +389,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   stack.defer(() => {
     running?.abort();
     reading?.abort();
+    reading = undefined;
     made = undefined;
   });
 

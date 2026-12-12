@@ -1,0 +1,1 @@
+export const CLOUD_REQUEST_DEADLINE_MS = 15_000;

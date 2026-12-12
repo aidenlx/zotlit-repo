@@ -1226,6 +1226,11 @@ describe.skipIf(!reachable)("Account", () => {
           note,
           `the storage row to mark the storage ${room} the quota as the account site does`,
         );
+        await rowShows(
+          storageRowName,
+          m.settings_account_storage_make_space(),
+          `the storage row to say how to make space ${room} the quota`,
+        );
         await storageShots(room);
       }
 

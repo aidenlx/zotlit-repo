@@ -583,11 +583,15 @@ describe("the storage row of the Account group", () => {
       warning: m.settings_account_storage_full(),
     },
   ])(
-    "marks an account $room as the account site does",
+    "marks an account $room as the account site does, and says how to make space",
     ({ bytes, status, warning }) => {
       const row = storageRowOf(read(withStorage(used(bytes))));
 
-      expect([row?.status, row?.warning]).toEqual([status, warning]);
+      expect([row?.status, row?.warning, row?.nextStep]).toEqual([
+        status,
+        warning,
+        m.settings_account_storage_make_space(),
+      ]);
     },
   );
 

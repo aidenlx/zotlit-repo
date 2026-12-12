@@ -33,6 +33,7 @@ export interface AccountRow {
   readonly plan?: string;
   readonly status?: string;
   readonly warning?: string;
+  readonly nextStep?: string;
   readonly actions?: readonly AccountRowAction[];
 }
 
@@ -202,14 +203,20 @@ const openFiles = (): AccountRowAction => ({
 const roomNote = ({
   room,
   left,
-}: StorageUsageWords): Pick<AccountRow, "status" | "warning"> => {
+}: StorageUsageWords): Pick<AccountRow, "status" | "warning" | "nextStep"> => {
   switch (room) {
     case "space":
       return {};
     case "near":
-      return { status: m.settings_account_storage_near({ left }) };
+      return {
+        status: m.settings_account_storage_near({ left }),
+        nextStep: m.settings_account_storage_make_space(),
+      };
     case "full":
-      return { warning: m.settings_account_storage_full() };
+      return {
+        warning: m.settings_account_storage_full(),
+        nextStep: m.settings_account_storage_make_space(),
+      };
   }
 };
 

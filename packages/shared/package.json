@@ -8,6 +8,7 @@
     "./__fixtures__/matchers": "./src/__fixtures__/matchers.ts",
     "./async": "./src/async.ts",
     "./cannot-fail": "./src/cannot-fail.ts",
+    "./cloud-request": "./src/cloud-request.ts",
     "./delimited": "./src/delimited.ts",
     "./ini": "./src/ini.ts",
     "./json": "./src/json.ts",

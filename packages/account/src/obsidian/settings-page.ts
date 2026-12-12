@@ -52,7 +52,7 @@ export const readAccountAtShow = Effect.flatMap(
 
 function rowItem(
   ctx: SettingTabContext,
-  { id, name, desc, plan, status, warning, actions }: AccountRow,
+  { id, name, desc, plan, status, warning, nextStep, actions }: AccountRow,
 ): SettingGroupItem<SettingsKey> {
   return {
     id,
@@ -64,6 +64,7 @@ function rowItem(
       if (status !== undefined) setting.descEl.createDiv({ text: status });
       if (warning !== undefined)
         setting.descEl.createDiv({ cls: "mod-warning", text: warning });
+      if (nextStep !== undefined) setting.descEl.createDiv({ text: nextStep });
       const press = (el: HTMLElement, kind: AccountAction) => {
         el.blur();
         void ctx.tab.run(run(kind, el.win), m.settings_failed_account());

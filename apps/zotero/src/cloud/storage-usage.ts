@@ -1,5 +1,7 @@
 import type { FluentMessage } from "#lib/l10n.ts";
+import { getLogger } from "@logtape/logtape";
 
+import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 import type { StorageUsageWords } from "@zotlit/shared/storage-usage";
 import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
@@ -7,6 +9,8 @@ import type { StorageHttp } from "./cloud-api.ts";
 import { requestStorageUsage } from "./cloud-api.ts";
 import type { ZoteroFileSyncPort } from "./file-sync.ts";
 import { decodeRecord } from "./file-sync.ts";
+
+const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
 export type StorageUsage =
   | { readonly _tag: "Reading" }
@@ -20,21 +24,42 @@ export type StorageUsage =
 
 export type StorageAnswer = Exclude<StorageUsage, { readonly _tag: "Reading" }>;
 
+export interface StorageRead {
+  readonly fetch: StorageHttp["fetch"];
+  readonly aborter: AbortController;
+}
+
 export async function readStorageUsage(
   port: Pick<ZoteroFileSyncPort, "readRecord" | "readPassword">,
-  http: StorageHttp,
+  { fetch, aborter }: StorageRead,
 ): Promise<StorageAnswer> {
   const record = decodeRecord(port.readRecord());
   const password = record && (await port.readPassword(record.username));
   if (!record || !password) return { _tag: "Failed" };
-  return requestStorageUsage(http, record.line, {
-    username: record.username,
-    password,
-  });
+  let late = false;
+  const deadline = setTimeout(() => {
+    late = true;
+    aborter.abort();
+  }, CLOUD_REQUEST_DEADLINE_MS);
+  try {
+    return await requestStorageUsage(
+      { fetch, signal: aborter.signal },
+      record.line,
+      { username: record.username, password },
+    );
+  } catch (error) {
+    if (late || !aborter.signal.aborted) {
+      logger.warning("could not read the storage use", { error, late });
+    }
+    return { _tag: "Failed" };
+  } finally {
+    clearTimeout(deadline);
+  }
 }
 
 export interface UsageView {
   readonly line: FluentMessage;
+  readonly action: "files" | "plans";
   readonly note:
     | {
         readonly text: FluentMessage;
@@ -71,7 +96,11 @@ function roomNote({ room, left }: StorageUsageWords): UsageView["note"] {
 
 export function usageView(usage: StorageUsage): UsageView {
   if (!("usedBytes" in usage)) {
-    return { line: { id: ONLY_LINE[usage._tag] }, note: undefined };
+    return {
+      line: { id: ONLY_LINE[usage._tag] },
+      action: usage._tag === "NoPlan" ? "plans" : "files",
+      note: undefined,
+    };
   }
   const words = storageUsageWords(usage.usedBytes, usage.quotaBytes);
   return {
@@ -79,6 +108,7 @@ export function usageView(usage: StorageUsage): UsageView {
       id: "zotlit-prefs-cloud-usage",
       args: { used: words.used, limit: words.limit },
     },
+    action: "files",
     note:
       usage._tag === "Locked"
         ? {

@@ -1,7 +1,8 @@
 import { Redacted } from "effect";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ZOTLIT_DAV_NAMESPACE } from "@zotlit/cloud-contract/lines";
+import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
 import type { StorageHttp } from "./cloud-api.ts";
 import { decodeStorageUsage } from "./cloud-api.ts";
@@ -81,6 +82,7 @@ describe("the storage use line", () => {
       status: 403,
       body: "",
       line: { id: "zotlit-prefs-cloud-failed-plan" },
+      action: "plans",
       note: undefined,
     },
     {
@@ -97,9 +99,10 @@ describe("the storage use line", () => {
       line: { id: "zotlit-prefs-cloud-usage-failed" },
       note: undefined,
     },
-  ] as const)("shows the $answer", ({ status, body, line, note }) => {
+  ] as const)("shows the $answer", ({ status, body, line, note, ...rest }) => {
     expect(usageView(decodeStorageUsage(status, body))).toEqual({
       line,
+      action: "action" in rest ? rest.action : "files",
       note,
     });
   });
@@ -107,6 +110,7 @@ describe("the storage use line", () => {
   it("shows a placeholder line until the answer comes", () => {
     expect(usageView({ _tag: "Reading" })).toEqual({
       line: { id: "zotlit-prefs-cloud-usage-reading" },
+      action: "files",
       note: undefined,
     });
   });
@@ -153,7 +157,7 @@ describe("readStorageUsage", () => {
 
     const answer = await readStorageUsage(port("pw-5e21"), {
       fetch,
-      signal: new AbortController().signal,
+      aborter: new AbortController(),
     });
 
     expect(answer).toEqual({
@@ -187,12 +191,63 @@ describe("readStorageUsage", () => {
         asked = true;
         return new Response(null, { status: 500 });
       },
-      signal: new AbortController().signal,
+      aborter: new AbortController(),
     });
 
     expect({ answer, asked }).toEqual({
       answer: { _tag: "Failed" },
       asked: false,
+    });
+  });
+
+  describe("with a storage Worker that never answers", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const silent: StorageHttp["fetch"] = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => {
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      });
+
+    it("gives up at the deadline of the plugin's reads, ends the request and fails, and a later read asks again", async () => {
+      vi.useFakeTimers();
+      const aborter = new AbortController();
+      let settled = false;
+      const pending = readStorageUsage(port("pw-5e21"), {
+        fetch: silent,
+        aborter,
+      }).finally(() => {
+        settled = true;
+      });
+
+      await vi.advanceTimersByTimeAsync(CLOUD_REQUEST_DEADLINE_MS - 1);
+      expect({ settled, aborted: aborter.signal.aborted }).toEqual({
+        settled: false,
+        aborted: false,
+      });
+      await vi.advanceTimersByTimeAsync(1);
+      expect({
+        answer: await pending,
+        aborted: aborter.signal.aborted,
+        line: usageView(await pending).line,
+      }).toEqual({
+        answer: { _tag: "Failed" },
+        aborted: true,
+        line: { id: "zotlit-prefs-cloud-usage-failed" },
+      });
+
+      const later = await readStorageUsage(port("pw-5e21"), {
+        fetch: async () => new Response(quotaAnswer(2400), { status: 207 }),
+        aborter: new AbortController(),
+      });
+      expect(later).toEqual({
+        _tag: "Open",
+        usedBytes: 2400,
+        quotaBytes: QUOTA,
+      });
     });
   });
 });
