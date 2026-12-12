@@ -609,7 +609,8 @@ describe("Open an attachment on Android", () => {
         !tab.gone &&
         tab.type === SOURCE_VIEW &&
         tab.status === "ready" &&
-        tab.pageIndex === 1,
+        tab.pageIndex === 1 &&
+        tab.rendered.includes(1),
       what: "Forward to show the PDF at page 2",
       timeoutMs: 60_000,
     });

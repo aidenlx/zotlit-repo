@@ -522,10 +522,6 @@ function sourceShownBy(
   return { owner: phase.source.owner ?? null, key: phase.source.key };
 }
 
-/**
- * Whether a state that Obsidian hands a view names another source than the
- * one it shows: an open in its tab, Back or Forward.
- */
 export function switchesSource(
   phase: SourcePhase | null,
   event: SourceEvent,

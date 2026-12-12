@@ -522,8 +522,7 @@ const OTHER_NOTE: Shown = {
   eState: {},
 };
 
-/** The views that Obsidian keeps in a tab's history: a note, and a source view of the ZotLit Reader since 1.9. */
-const NAVIGABLE = new Set([NOTE.state.type, SOURCE_VIEW]);
+const VIEWS_IN_TAB_HISTORY = new Set([NOTE.state.type, SOURCE_VIEW]);
 
 type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
 
@@ -637,7 +636,7 @@ function standOf(stand: Stand) {
       return { view: now.view, signal: now.asking.signal };
     };
     const navigate = (next: Shown) => {
-      if (NAVIGABLE.has(next.state.type)) {
+      if (VIEWS_IN_TAB_HISTORY.has(next.state.type)) {
         history.backHistory.push({ state: now.state, eState: now.eState });
         history.forwardHistory = [];
       }
@@ -710,7 +709,7 @@ function standOf(stand: Stand) {
         (options?.pane ?? false) === false &&
         note !== null &&
         tabs.leaves.includes(note.leaf) &&
-        NAVIGABLE.has(note.shown().state.type);
+        VIEWS_IN_TAB_HISTORY.has(note.shown().state.type);
       const tab = lent
         ? note.navigate(sourceShown(source.key))
         : addTab(source.key, false);
@@ -3532,7 +3531,6 @@ interface TabEnd {
   readonly stand?: (answer: Deferred.Deferred<void>) => Stand;
   readonly act?: (scene: OpenScene) => Effect.Effect<void>;
   readonly tabs: number;
-  /** The tabs of a PDF when the open came from a note, where they differ. */
   readonly tabsFromNote?: number;
   readonly asked: number;
   readonly notices: readonly string[];
