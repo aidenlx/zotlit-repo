@@ -288,11 +288,16 @@ export const ENDS_RUN_ON_GUARD_NOTE = Symbol.for(
   "zotlit.ends-run-on-guard-note",
 );
 
-export function recordAdmittedRun(dir: string, pid: number = process.pid) {
+/** Records an admitted run in memory-running/<pid>, with the CPU slots that it takes. */
+export function recordAdmittedRun(
+  dir: string,
+  pid: number = process.pid,
+  width = 1,
+) {
   const running = join(dir, MEMORY_RUNNING);
   mkdirSync(running, { recursive: true });
   const marker = join(running, String(pid));
-  writeFileSync(marker, "");
+  writeFileSync(marker, String(width));
   if (pid !== process.pid) return;
   process.once("exit", () => rmSync(marker, { force: true }));
   if (endsOnGuardNote) return;
@@ -314,16 +319,28 @@ export function recordAdmittedRun(dir: string, pid: number = process.pid) {
   });
 }
 
-function otherAdmittedRuns(dir: string): number {
+/** The CPU slots in a marker. An empty or unreadable marker, as a run before CPU slots wrote, counts as 1. */
+function markerWidth(path: string): number {
+  try {
+    const width = Number(readFileSync(path, "utf8"));
+    return Number.isInteger(width) && width >= 1 ? width : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function otherAdmittedWidths(dir: string): number[] {
   const running = join(dir, MEMORY_RUNNING);
-  let count = 0;
+  mkdirSync(running, { recursive: true });
+  const widths: number[] = [];
   for (const name of readdirSync(running, { encoding: "utf8" })) {
     const pid = Number(name);
     if (pid === process.pid) continue;
-    if (isAlive(pid)) count++;
-    else rmSync(join(running, name), { force: true });
+    const path = join(running, name);
+    if (isAlive(pid)) widths.push(markerWidth(path));
+    else rmSync(path, { force: true });
   }
-  return count;
+  return widths;
 }
 
 function queueVerdict(dir: string, waiter: MemoryWaiter, now: number) {
@@ -367,10 +384,20 @@ function queueVerdict(dir: string, waiter: MemoryWaiter, now: number) {
 }
 
 function runningVerdict(dir: string): string | undefined {
-  mkdirSync(join(dir, MEMORY_RUNNING), { recursive: true });
-  const running = otherAdmittedRuns(dir);
+  const running = otherAdmittedWidths(dir).length;
   if (running === 0) return undefined;
   return `${running === 1 ? "1 admitted run is" : `${running} admitted runs are`} still running`;
+}
+
+function slotsVerdict(
+  dir: string,
+  width: number,
+  cpuSlots: number,
+): string | undefined {
+  const inUse = otherAdmittedWidths(dir).reduce((sum, each) => sum + each, 0);
+  return inUse > 0 && inUse + width > cpuSlots
+    ? `${inUse} of ${cpuSlots} CPU slots in use, and this run needs ${width}`
+    : undefined;
 }
 
 interface StartVerdict {
@@ -380,13 +407,14 @@ interface StartVerdict {
 
 interface StartRule {
   readonly alone: boolean;
+  readonly width: number;
   readonly config: MemoryConfig;
 }
 
 const tryStart = Effect.fnUntraced(function* (
   dir: string,
   waiter: MemoryWaiter,
-  { alone, config }: StartRule,
+  { alone, width, config }: StartRule,
 ) {
   const lock = join(dir, `${LAST_START}.lock`);
   const now = yield* Clock.currentTimeMillis;
@@ -423,6 +451,13 @@ const tryStart = Effect.fnUntraced(function* (
         queueVerdict(dir, waiter, now),
       );
       if (queued) return { wait: queued };
+      const { cpuSlots } = config;
+      if (cpuSlots !== null) {
+        const slots = yield* io("read CPU slots", () =>
+          slotsVerdict(dir, width, cpuSlots),
+        );
+        if (slots) return { wait: slots };
+      }
       const pressure = yield* memoryVerdict(config);
       if (pressure) {
         const running = yield* io("read admitted runs", () =>
@@ -438,7 +473,7 @@ const tryStart = Effect.fnUntraced(function* (
           join(dir, LAST_START),
           Temporal.Instant.fromEpochMilliseconds(started).toString(),
         );
-        recordAdmittedRun(dir);
+        recordAdmittedRun(dir, process.pid, width);
         rmSync(waiter.path!, { force: true });
       });
       return pressure
@@ -466,6 +501,8 @@ export class MemoryGateClosedError extends Error {
 export interface MemoryGateOptions {
   /** Start only while no other admitted run is running. Later runs still start beside this one. */
   alone?: boolean;
+  /** The CPU slots that the run takes, such as its Vitest workers. The gate checks them only when the config sets cpuSlots. Default 1. */
+  width?: number;
   dir?: string;
   deadline?: number;
   pollMs?: number;
@@ -541,6 +578,7 @@ export const passMemoryGate = Effect.fnUntraced(function* (
           );
         const verdict = yield* tryStart(dir, waiter, {
           alone: options.alone ?? false,
+          width: options.width ?? 1,
           config: reading.config,
         });
         wait = verdict.wait;

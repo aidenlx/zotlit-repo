@@ -1,8 +1,14 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Queue } from "effect";
+import { ConfigProvider, Effect, Exit, Fiber, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
@@ -271,4 +277,112 @@ it.effect(
       });
       expect(passMemoryGateResult).toBe(true);
     }),
+);
+
+const slots = (cpuSlots: number) =>
+  writeFileSync(join(dir, "memory.json"), JSON.stringify({ cpuSlots }));
+const marker = (pid: number) =>
+  readFileSync(join(dir, "memory-running", String(pid)), "utf8");
+
+it.effect(
+  "admits a run while the CPU slots of the admitted runs and its own width fit in cpuSlots",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      slots(10);
+      recordAdmittedRun(dir, process.ppid, 8);
+      const logs = yield* Queue.unbounded<string>();
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({
+            dir,
+            width: 4,
+            deadline: 1000,
+            log: (message) => {
+              Queue.offerUnsafe(logs, message);
+            },
+          }),
+        ),
+      );
+      const waiting = yield* Queue.take(logs);
+      expect(waiting).toBe(
+        "Memory Gate: waiting: 8 of 10 CPU slots in use, and this run needs 4. The Admission Deadline is in 1 min.",
+      );
+      yield* TestClock.adjust(1000);
+      const wide = yield* Fiber.join(fiber);
+      expect(Exit.isFailure(wide)).toBe(true);
+      const narrow = yield* passMemoryGate({ dir, width: 2, deadline: 2000 });
+      expect(narrow).toBe(true);
+      expect(marker(process.pid)).toBe("2");
+    }),
+);
+
+it.effect(
+  "starts a run wider than cpuSlots only when no other admitted run is running",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      slots(10);
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({ dir, width: 12, deadline: 1000, log: () => {} }),
+        ),
+      );
+      yield* TestClock.adjust(1000);
+      const beside = yield* Fiber.join(fiber);
+      expect(beside).toEqual(
+        Exit.fail(
+          new MemoryGateClosedError(
+            "1 of 10 CPU slots in use, and this run needs 12",
+          ),
+        ),
+      );
+      rmSync(join(dir, "memory-running"), { recursive: true });
+      const lone = yield* passMemoryGate({ dir, width: 12, deadline: 2000 });
+      expect(lone).toBe(true);
+    }),
+);
+
+it.effect("counts an empty marker of an older run as 1 CPU slot", () =>
+  Effect.gen(function* () {
+    pressure(1);
+    slots(4);
+    writeFileSync(join(dir, "memory-running", String(process.ppid)), "");
+    const fiber = yield* Effect.forkChild(
+      Effect.exit(
+        passMemoryGate({ dir, width: 4, deadline: 1000, log: () => {} }),
+      ),
+    );
+    yield* TestClock.adjust(1000);
+    const full = yield* Fiber.join(fiber);
+    expect(full).toEqual(
+      Exit.fail(
+        new MemoryGateClosedError(
+          "1 of 4 CPU slots in use, and this run needs 4",
+        ),
+      ),
+    );
+    const fits = yield* passMemoryGate({ dir, width: 3, deadline: 2000 });
+    expect(fits).toBe(true);
+  }),
+);
+
+it.effect("records a run with the gate off as 1 CPU slot, with no wait", () =>
+  Effect.gen(function* () {
+    slots(1);
+    const admitted = yield* passMemoryGate({
+      dir,
+      width: 8,
+      deadline: 0,
+      log: () => {},
+    });
+    expect(admitted).toBe(false);
+    expect(marker(process.pid)).toBe("1");
+  }).pipe(
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnvRecord({ [MEMORY_GATE_ENV]: "off" }),
+      ),
+    ),
+  ),
 );

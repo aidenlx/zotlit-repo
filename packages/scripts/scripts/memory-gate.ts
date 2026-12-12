@@ -39,7 +39,7 @@ const EXIT_USAGE = 2;
 const columns = (rows: readonly (readonly [string, string])[]) =>
   rows.map(([name, meaning]) => `  ${name.padEnd(30)}${meaning}`).join("\n");
 
-const epilogue = `The Memory Gate admits a heavy run in arrival order while the OS reports memory to spare. By default, on macOS a run waits while the kernel memory pressure level is warning or critical and another admitted run is still running; with none running it starts with a warning. On Linux and Windows the same holds for committed memory above ${MEMORY_CONFIG_DEFAULTS.maxCommitRatio}x physical memory. The Memory Guard (node packages/config/memory-guard.ts) logs each reading under pressure, ends stray ZotLit emulators, and ends admitted runs only when guardEndsRuns is on; a run that it ends prints why and exits ${EXIT_ADMISSION_BLOCKED}.
+const epilogue = `The Memory Gate admits a heavy run in arrival order while the OS reports memory to spare. By default, on macOS a run waits while the kernel memory pressure level is warning or critical and another admitted run is still running; with none running it starts with a warning. On Linux and Windows the same holds for committed memory above ${MEMORY_CONFIG_DEFAULTS.maxCommitRatio}x physical memory. With cpuSlots set, a run also waits while the CPU slots of the admitted runs and its own --width would be more than cpuSlots; a run wider than cpuSlots waits until no other admitted run runs. The Memory Guard (node packages/config/memory-guard.ts) logs each reading under pressure, ends stray ZotLit emulators, and ends admitted runs only when guardEndsRuns is on; a run that it ends prints why and exits ${EXIT_ADMISSION_BLOCKED}.
 
 Exit codes:
   ${EXIT_ADMISSION_BLOCKED}   the Admission Deadline passed with the gate still closed; blocked, not a failure.
@@ -79,6 +79,12 @@ const argv = await yargs(hideBin(process.argv))
   .usage(
     "node packages/scripts/scripts/memory-gate.ts -- <command> [args...]\nnode packages/scripts/scripts/memory-gate.ts --probe",
   )
+  .option("width", {
+    type: "number",
+    default: 4,
+    describe:
+      "the CPU slots that the command takes, such as its Vitest workers; the gate checks them only when the config sets cpuSlots",
+  })
   .option("probe", {
     type: "boolean",
     describe: `print whether the gate admits a run now, with the memory numbers, the largest holders, the config, the admitted runs and the last ends of the Memory Guard; exit 0 when open, ${EXIT_ADMISSION_BLOCKED} when closed`,
@@ -146,7 +152,9 @@ const [command, ...args] = ((argv["--"] as unknown[] | undefined) ?? []).map(
 if (!command)
   usage("name the command after: -- <command> [args...], or give --probe");
 
-const admitted = await admitMemoryRun();
+if (!Number.isInteger(argv.width) || argv.width < 1)
+  usage(`--width takes a whole number of 1 or more; it got ${argv.width}.`);
+const admitted = await admitMemoryRun({ width: argv.width });
 const options = {
   stdio: "inherit",
   env: admitted

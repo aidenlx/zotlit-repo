@@ -248,6 +248,7 @@ it("probes with the verdict, the numbers, the config, the admitted runs and the 
     '  gatePressureLevel: "warning" (default)',
     "  gateCompressorPercent: null (default)",
     "  loneRunWaits: false (default)",
+    "  cpuSlots: null (default)",
     "  maxCommitRatio: 1.25 (default)",
     "  maxCgroupUsagePercent: 90 (default)",
     '  guardLogPressureLevel: "warning" (default)',
