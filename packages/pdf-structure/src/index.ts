@@ -16,11 +16,17 @@ export type {
 } from "#sort-index.ts";
 export { computeSortIndex } from "#sort-index.ts";
 export type {
+  LayerPoint,
   PagePoint,
+  Placement,
+  PointerMode,
+  PointerSelection,
   RangeAdjustment,
   RangeEnd,
   RangeStep,
   SelectedText,
+  SelectionEnd,
   TextLayerSelection,
   TextSelection,
+  VisibleRange,
 } from "#text-selection.ts";

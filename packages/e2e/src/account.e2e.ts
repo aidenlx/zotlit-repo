@@ -46,7 +46,7 @@ const LATER_PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row and when the settings open again, shows the account again after a plugin reload, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
+  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row and when the settings open again, shows in the storage row how much of the plan's storage is used, at once with a loading line of the same height before the first read ends, near and over the quota, after a failed read, in the month after the plan and with no plan, with Manage files opening the files page, shows the account again after a plugin reload, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     const researcher = await cloud.createAccount({
@@ -1111,6 +1111,170 @@ describe.skipIf(!reachable)("Account", () => {
         heading: false,
       });
       await screenshot("settings-signed-in");
+
+      const storageRowName = m.settings_account_storage_name();
+      const usageOf = (used: string) =>
+        m.settings_account_storage_usage({ used, limit: "25 GB" });
+      const reopenSettings = async () => {
+        await obRun(run.vaultId, ({ app }) => app.setting.close(), undefined);
+        await openSettingsHome();
+      };
+      const storageRowBox = () =>
+        obRun(
+          run.vaultId,
+          ({ page }, { rowName }) => {
+            const box = page.settingRow(rowName)?.getBoundingClientRect();
+            return box === undefined ? null : Math.round(box.height);
+          },
+          { rowName: storageRowName },
+        );
+      const storageShots = async (name: string) => {
+        const theme = await obRun(
+          run.vaultId,
+          ({ app }) => app.vault.getConfig("theme"),
+          undefined,
+        );
+        for (const [look, shown] of [
+          ["light", "moonstone"],
+          ["dark", "obsidian"],
+        ] as const) {
+          await obRun(
+            run.vaultId,
+            ({ app }, { shown }) => app.changeTheme(shown),
+            { shown },
+          );
+          await screenshot(`storage-${name}-${look}`);
+        }
+        await obRun(
+          run.vaultId,
+          ({ app }, { theme }) => app.changeTheme(theme),
+          {
+            theme,
+          },
+        );
+      };
+      await rowShows(
+        storageRowName,
+        usageOf("0 kB"),
+        "the storage row to say how much of the plan's storage is used",
+      );
+      cloud.putFile(researcher.id, {
+        key: "STOR2345",
+        name: "Paper.pdf",
+        bytes: new Uint8Array(2_400),
+      });
+      await reopenSettings();
+      await rowShows(
+        storageRowName,
+        usageOf("2.4 kB"),
+        "the storage row to show a stored file when the settings open again",
+      );
+      await storageShots("space");
+      expect(
+        await pressAt(
+          {
+            row: storageRowName,
+            label: m.settings_account_storage_files_action(),
+          },
+          "Manage files",
+          true,
+        ),
+      ).toBe(`${cloud.accountOrigin}/files`);
+
+      const shownBox = await storageRowBox();
+      const reads = cloud.holdAccountReads();
+      await reloadPlugin();
+      await openSettingsHome();
+      await rowShows(
+        storageRowName,
+        m.settings_account_storage_loading(),
+        "the storage row to show at once, with its loading line, while the first read of the account waits",
+      );
+      const loadingBox = await storageRowBox();
+      await storageShots("loading");
+      reads.release();
+      await rowShows(
+        storageRowName,
+        usageOf("2.4 kB"),
+        "the storage row to show the number when the first read of the account ends",
+      );
+      expect([loadingBox, await storageRowBox()]).toEqual([shownBox, shownBox]);
+
+      for (const [room, size, used, note] of [
+        [
+          "near",
+          24_800_000_000,
+          "24.8 GB",
+          m.settings_account_storage_near({ left: "200 MB" }),
+        ],
+        ["full", 25_400_000_000, "25.4 GB", m.settings_account_storage_full()],
+      ] as const) {
+        cloud.putFile(researcher.id, {
+          key: "STOR2345",
+          name: "Paper.pdf",
+          bytes: new Uint8Array(2_400),
+          reportedSize: size,
+        });
+        await reopenSettings();
+        await rowShows(
+          storageRowName,
+          usageOf(used),
+          `the storage row to show the storage ${room} the quota`,
+        );
+        await rowShows(
+          storageRowName,
+          note,
+          `the storage row to mark the storage ${room} the quota as the account site does`,
+        );
+        await rowShows(
+          storageRowName,
+          m.settings_account_storage_make_space(),
+          `the storage row to say how to make space ${room} the quota`,
+        );
+        await storageShots(room);
+      }
+
+      cloud.refuseNext("account", { status: 503 });
+      await pressAt(
+        {
+          row: m.settings_account_name(),
+          selector: ".clickable-icon",
+          label: m.settings_account_refresh_action(),
+        },
+        "Check again",
+      );
+      await obRunUntil(
+        run.vaultId,
+        ({ page }, { rowName }) =>
+          page.settingRow(rowName)?.querySelector(".mod-warning")
+            ?.textContent ?? "",
+        { rowName: m.settings_account_name() },
+        {
+          ready: (warning) => warning !== "",
+          what: "the account row to show in its warning style that the read failed",
+        },
+      );
+      await rowShows(
+        storageRowName,
+        usageOf("25.4 GB"),
+        "the storage row to keep the last number after a read failed",
+      );
+      await storageShots("read-failed");
+      await reloadPlugin();
+
+      cloud.setPlan(researcher.id, {
+        planUntil: DateTime.toDateUtc(
+          DateTime.subtract(DateTime.nowUnsafe(), { days: 1 }),
+        ),
+      });
+      await reopenSettings();
+      await rowShows(
+        storageRowName,
+        m.settings_account_storage_ended(),
+        "the storage row to say that the plan ended and Zotero can only download, in the month after the plan",
+      );
+      await storageShots("export-month");
+
       await obRun(run.vaultId, ({ app }) => app.setting.close(), undefined);
       cloud.setPlan(researcher.id, {});
       await openSettingsHome();
@@ -1119,6 +1283,12 @@ describe.skipIf(!reachable)("Account", () => {
         m.settings_account_plan_none(),
         "the Account group to show the plan that changed on the website when the settings open again, with no Check again",
       );
+      await rowShows(
+        storageRowName,
+        m.settings_account_storage_no_plan(),
+        "the storage row to say that Zotero file sync comes with a plan",
+      );
+      await storageShots("no-plan");
       expect(await signInKeys()).toEqual([]);
       expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
       sessionId = await obRun(
@@ -1413,5 +1583,5 @@ describe.skipIf(!reachable)("Account", () => {
         { secrets: [sessionId, codeSessionId] },
       ),
     ).toBe(false);
-  });
+  }, 180_000);
 });

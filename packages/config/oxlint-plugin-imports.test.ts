@@ -14,7 +14,9 @@ const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
 });
 
-const repo = join(import.meta.dirname, "../..");
+// The fixture workspace has no node_modules, so each of its packages resolves only its own name.
+const inWorkspace = (path: string) =>
+  join(import.meta.dirname, "__fixtures__/workspace", path);
 const message = "Use the contract.";
 const worker = [
   {
@@ -46,10 +48,10 @@ const wrappers = [
   },
 ];
 const kernelFile = (name: string) =>
-  join(repo, "packages/plugin-kernel/src", name);
+  inWorkspace(`packages/plugin-kernel/src/${name}`);
 const kernel = kernelFile("probe.ts");
-const contract = join(repo, "packages/zotero-reads/src/contract/probe.ts");
-const script = join(repo, "apps/obsidian/scripts/replica-benchmark/probe.ts");
+const contract = inWorkspace("packages/zotero-reads/src/contract/probe.ts");
+const script = inWorkspace("apps/obsidian/scripts/replica-benchmark/probe.ts");
 const restricted = (source: string) => ({
   messageId: "restricted",
   data: { source, message },
@@ -89,7 +91,7 @@ tester.run("no-restricted-module", noRestrictedModule, {
     },
     {
       code: 'import { serve } from "./serve.ts";',
-      filename: join(repo, "packages/zotero-reads/src/worker/launch.ts"),
+      filename: inWorkspace("packages/zotero-reads/src/worker/launch.ts"),
       options: worker,
     },
     {
@@ -152,7 +154,7 @@ tester.run("no-restricted-module", noRestrictedModule, {
     },
     {
       code: 'import type { Effect } from "@zotlit/plugin-kernel/effect.ts";',
-      filename: join(repo, "packages/obsidian-kit/src/probe.ts"),
+      filename: kernel,
       options: effect,
       errors: [restricted("@zotlit/plugin-kernel/effect.ts")],
     },
@@ -164,7 +166,7 @@ tester.run("no-restricted-module", noRestrictedModule, {
     },
     {
       code: 'export { x } from "#zt-body.ts";',
-      filename: join(repo, "apps/obsidian/scripts/probe.ts"),
+      filename: inWorkspace("apps/obsidian/scripts/probe.ts"),
       options: pluginSource,
       errors: [restricted("#zt-body.ts")],
     },

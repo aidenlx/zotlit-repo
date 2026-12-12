@@ -1,1 +1,12 @@
-@layer utilities{:where(.zt-annot-card):has(:focus-visible:not(.cm-content)) .zt\:\[\:where\(\.zt-annot-card\)\:has\(\:focus-visible\:not\(\.cm-content\)\)_\&\]\:opacity-100{opacity:1}}.cm-embed-block:has(>.zt-query-note){margin:0}.a:is(.b:has(.c)){margin:0}.a:is(:where(.zt\:peer):has(.c)~*){margin:0}
+:where(.zt-annot-card):where(:has(:focus-visible)):not(:has(.cm-content:focus-visible)) .zt\:\[\:where\(\.zt-annot-card\)\:where\(\:has\(\:focus-visible\)\)\:not\(\:has\(\.cm-content\:focus-visible\)\)_\&\]\:opacity-100{opacity:1}
+.cm-embed-block:has(>.zt-query-note){margin:0}
+:where(.zt-citation-popover-content):has(>.zt-citation-popover-status:only-child){width:fit-content}
+.a:is(.b:has(.c)){margin:0}
+:where(.a:has(.b)) .c{margin:0}
+.a:has(.b) [data-part]{margin:0}
+.a:has(.b) #c{margin:0}
+.a:has(.b) :is(.c,.d){margin:0}
+.zt\:has-checked\:bg-muted:has(:checked){margin:0}
+:root:has(.x){--y:1}
+.a canvas[data-canvas-name=checked]:has(~:checked){display:block}
+.a canvas[data-canvas-name=checked]:not(:has(~:checked)){display:none}

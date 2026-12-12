@@ -59,6 +59,7 @@ export interface ReaderKeymapVerbs {
   undo: () => void;
   redo: () => void;
   copy: () => boolean;
+  selectAll: () => boolean;
 }
 
 export function mountReaderKeymap(
@@ -86,6 +87,10 @@ export function mountReaderKeymap(
   scope.register([platform.isMacOS ? "Meta" : "Ctrl"], "C", (event) => {
     if (inTextEntry(event.target)) return;
     if (verbs.copy()) return false;
+  });
+  scope.register([platform.isMacOS ? "Meta" : "Ctrl"], "A", (event) => {
+    if (inTextEntry(event.target)) return;
+    if (verbs.selectAll()) return false;
   });
   view.scope = scope;
   return () => {

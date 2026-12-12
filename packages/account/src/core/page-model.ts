@@ -2,11 +2,18 @@ import { Option } from "effect";
 
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { StorageUsageWords } from "@zotlit/shared/storage-usage";
+import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
 import { shownRetryTime } from "./refusal.ts";
 import { codeRefusedText } from "./sign-in-model.ts";
-import type { AccountState, SignedOutNotice, Warning } from "./state.ts";
-import { checksAgain } from "./state.ts";
+import type {
+  AccountRead,
+  AccountState,
+  SignedOutNotice,
+  Warning,
+} from "./state.ts";
+import { checksAgain, lastReadOf } from "./state.ts";
 
 export type AccountAction =
   | "sign-in"
@@ -15,6 +22,8 @@ export type AccountAction =
   | "cancel"
   | "refresh"
   | "manage-account"
+  | "open-files"
+  | "see-plans"
   | "sign-out";
 
 export interface AccountRow {
@@ -24,6 +33,7 @@ export interface AccountRow {
   readonly plan?: string;
   readonly status?: string;
   readonly warning?: string;
+  readonly nextStep?: string;
   readonly actions?: readonly AccountRowAction[];
 }
 
@@ -43,6 +53,7 @@ export type AccountRowAction =
 
 export const ACCOUNT_GROUP_ID = "settings_account";
 export const ACCOUNT_ROW_ID = "settings_account_user";
+export const STORAGE_ROW_ID = "settings_account_storage";
 
 const refresh = (warning: Warning): AccountRowAction => ({
   kind: "refresh",
@@ -140,6 +151,122 @@ export function planText({ plan_ends_at }: CloudAccount): string {
     : m.settings_account_plan_until({ date: plan_ends_at.getTime() });
 }
 
+function signedInRow(read: AccountRead): AccountRow {
+  switch (read._tag) {
+    case "Loading":
+      return accountRow(
+        Option.match(read.last, {
+          onNone: () => ({
+            desc: m.settings_account_loading_desc(),
+            actions: [signOut()],
+          }),
+          onSome: (me) => ({
+            desc: identityText(me),
+            plan: planText(me),
+            status: m.settings_account_loading_desc(),
+            actions: [signOut()],
+          }),
+        }),
+      );
+    case "Unread": {
+      const text = warningText(read.warning);
+      return accountRow({
+        desc: m.settings_account_session_desc(),
+        ...(text === undefined ? {} : { warning: text }),
+        actions: [refresh(read.warning), manageAccount(), signOut()],
+      });
+    }
+    case "Read": {
+      const text = warningText(read.warning);
+      return accountRow({
+        desc: identityText(read.me),
+        plan: planText(read.me),
+        ...(text === undefined ? {} : { warning: text }),
+        actions: [refresh(read.warning), manageAccount(), signOut()],
+      });
+    }
+  }
+}
+
+const storageRow = (row: Omit<AccountRow, "id" | "name">): AccountRow => ({
+  id: STORAGE_ROW_ID,
+  name: m.settings_account_storage_name(),
+  ...row,
+});
+
+const openFiles = (): AccountRowAction => ({
+  kind: "open-files",
+  label: m.settings_account_storage_files_action(),
+  look: "plain",
+});
+
+const roomNote = ({
+  room,
+  left,
+}: StorageUsageWords): Pick<AccountRow, "status" | "warning" | "nextStep"> => {
+  switch (room) {
+    case "space":
+      return {};
+    case "near":
+      return {
+        status: m.settings_account_storage_near({ left }),
+        nextStep: m.settings_account_storage_make_space(),
+      };
+    case "full":
+      return {
+        warning: m.settings_account_storage_full(),
+        nextStep: m.settings_account_storage_make_space(),
+      };
+  }
+};
+
+function storageRows(read: AccountRead): readonly AccountRow[] {
+  const last = lastReadOf(read);
+  if (Option.isNone(last))
+    return [
+      storageRow(
+        read._tag === "Loading"
+          ? {
+              desc: m.settings_account_storage_loading(),
+              actions: [openFiles()],
+            }
+          : {
+              desc: "",
+              warning: m.settings_account_storage_unread(),
+              actions: [openFiles()],
+            },
+      ),
+    ];
+  const { storage, plan_ends_at } = last.value;
+  if (storage === undefined) return [];
+  if (storage === null)
+    return [
+      storageRow({
+        desc: m.settings_account_storage_no_plan(),
+        actions: [
+          {
+            kind: "see-plans",
+            label: m.settings_account_storage_plans_action(),
+            look: "plain",
+          },
+        ],
+      }),
+    ];
+  const words = storageUsageWords(storage.used_bytes, storage.quota_bytes);
+  return [
+    storageRow({
+      desc: m.settings_account_storage_usage({
+        used: words.used,
+        limit: words.limit,
+      }),
+      ...(plan_ends_at === null
+        ? { status: m.settings_account_storage_ended() }
+        : roomNote(words)),
+      actions: [openFiles()],
+    }),
+  ];
+}
+
 export function accountRows(state: AccountState): readonly AccountRow[] {
   switch (state._tag) {
     case "SignedOut": {
@@ -188,49 +315,7 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
         }),
       ];
     }
-    case "SignedIn": {
-      switch (state.account._tag) {
-        case "Loading":
-          return [
-            accountRow(
-              Option.match(state.account.last, {
-                onNone: () => ({
-                  desc: m.settings_account_loading_desc(),
-                  actions: [signOut()],
-                }),
-                onSome: (me) => ({
-                  desc: identityText(me),
-                  plan: planText(me),
-                  status: m.settings_account_loading_desc(),
-                  actions: [signOut()],
-                }),
-              }),
-            ),
-          ];
-        case "Unread": {
-          const { warning } = state.account;
-          const text = warningText(warning);
-          return [
-            accountRow({
-              desc: m.settings_account_session_desc(),
-              ...(text === undefined ? {} : { warning: text }),
-              actions: [refresh(warning), manageAccount(), signOut()],
-            }),
-          ];
-        }
-        case "Read": {
-          const { me, warning } = state.account;
-          const text = warningText(warning);
-          return [
-            accountRow({
-              desc: identityText(me),
-              plan: planText(me),
-              ...(text === undefined ? {} : { warning: text }),
-              actions: [refresh(warning), manageAccount(), signOut()],
-            }),
-          ];
-        }
-      }
-    }
+    case "SignedIn":
+      return [signedInRow(state.account), ...storageRows(state.account)];
   }
 }

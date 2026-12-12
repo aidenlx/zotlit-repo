@@ -6,6 +6,7 @@ import {
   nativeControlLayout,
   noAncestorHasVariant,
   noObsidianClass,
+  noOpenHasArgument,
   noSettingInReact,
   styleProperty,
   uiRoot,
@@ -169,15 +170,22 @@ tester.run("no-setting-in-react", noSettingInReact, {
   ],
 });
 
+// The class of the Annotation View card that 2.2.4 shipped, which made each
+// insert restyle the whole page.
 const annotationCardClass =
   "zt:group-has-[:focus-visible:not(.cm-content)]:opacity-100";
 
+// The arbitrary variant that replaced it: its argument holds :not(), so each
+// insert still walks up to the card.
+const annotationCardVariant =
+  "zt:[:where(.zt-annot-card):has(:focus-visible:not(.cm-content))_&]:opacity-100";
+
 tester.run("no-ancestor-has-variant", noAncestorHasVariant, {
   valid: [
-    'cn("zt:[:where(.zt-annot-card):has(:focus-visible:not(.cm-content))_&]:opacity-100")',
+    'cn("zt:[:where(.zt-annot-card):where(:has(:focus-visible)):not(:has(.cm-content:focus-visible))_&]:opacity-100")',
     'cn("zt:group zt:group-focus-visible:opacity-100 zt:group-hover/quote:opacity-100")',
-    'cn("zt:in-[.mod-sidedock]:flex")',
-    'cn("zt:peer-has-checked:opacity-100")',
+    'cn("zt:in-[.mod-sidedock]:flex zt:not-in-[.is-mobile]:flex")',
+    'cn("zt:has-checked:bg-muted zt:*:has-checked:flex")',
     'const text = "a group-has-been-made"',
   ],
   invalid: [
@@ -187,14 +195,45 @@ tester.run("no-ancestor-has-variant", noAncestorHasVariant, {
         { messageId: "ancestorHas", data: { name: annotationCardClass } },
       ],
     },
+    ...[
+      '<div className="zpr:group-has-checked/row:flex" />',
+      'cva("zt:in-[.zt-card:has(:focus-visible)]:opacity-100")',
+      'cn("zt:peer-has-checked:opacity-100")',
+      'cn("zt:group-not-has-checked:opacity-100")',
+      'cn("zt:not-group-has-checked:opacity-100")',
+      'cn("zt:not-in-[.zt-card:has(.zt-open)]:hidden")',
+      'cn("zt:has-checked:*:opacity-100")',
+      'cn("zt:has-[.zt-open]:**:opacity-100")',
+    ].map((code) => ({ code, errors: [{ messageId: "ancestorHas" }] })),
+  ],
+});
+
+tester.run("no-open-has-argument", noOpenHasArgument, {
+  valid: [
+    'cn("zt:[:where(.zt-annot-card):where(:has(:focus-visible)):not(:has(.cm-content:focus-visible))_&]:opacity-100")',
+    'cn("zt:has-checked:bg-muted zt:has-[.zt-open]:flex zt:has-[>.zt-query-note]:m-0")',
+    'cn("zt:data-invalid:ring-(--background-modifier-error)")',
+    'cn("zt:has-[:nth-child(odd)]:flex")',
+  ],
+  invalid: [
     {
-      code: '<div className="zpr:group-has-checked/row:flex" />',
-      errors: [{ messageId: "ancestorHas" }],
+      code: `cn("${annotationCardVariant}")`,
+      errors: [
+        { messageId: "openArgument", data: { name: annotationCardVariant } },
+      ],
     },
-    {
-      code: 'cva("zt:in-[.zt-card:has(:focus-visible)]:opacity-100")',
-      errors: [{ messageId: "ancestorHas" }],
-    },
+    ...[
+      'cn("zt:[&:has([aria-invalid=true])]:ring-(--background-modifier-error)")',
+      'cn("zt:not-has-[[aria-invalid=true]]:hover:border-border-hover")',
+      'cn("zt:has-[[data-library-card]:not([hidden])]:min-h-[min(36rem,100%)]")',
+      'cn("zt:has-aria-invalid:border-(--text-error)")',
+      'cn("zt:has-data-open:flex")',
+      'cn("zt:has-[input]:flex")',
+      'cn("zt:has-[>label]:flex")',
+      'cn("zt:has-[.zt-row_span]:flex")',
+      'cn("zt:has-[:is(.zt-a,li)]:flex")',
+      'cn("zt:has-[*]:flex")',
+    ].map((code) => ({ code, errors: [{ messageId: "openArgument" }] })),
   ],
 });
 

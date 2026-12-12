@@ -1,6 +1,15 @@
 import type { DesktopSlot, DesktopSlotOptions } from "#desktop-slot";
+import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
+import { constants } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
+
+import { ENDS_RUN_ON_GUARD_NOTE } from "@zotlit/config/memory-gate";
+import { guardMessage } from "@zotlit/config/memory-guard";
+import {
+  desktopStateDir,
+  EXIT_ADMISSION_BLOCKED,
+} from "@zotlit/config/memory-host";
 
 import {
   describeLeaseEnd,
@@ -12,11 +21,92 @@ import {
 } from "#desktop-slot";
 import { isErrnoException } from "#errno";
 
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+export interface SlotHold<T extends AsyncDisposable> {
+  /** The started device, or undefined with no start. It rejects when the start fails or end() comes first. */
+  readonly started: Promise<T | undefined>;
+  /** Ends the start or stops the device, waits until it is gone and `until` has settled, and then releases the slot. Each call gets the same promise. */
+  end(until?: Promise<unknown>): Promise<void>;
+}
+
+/** Starts a device in a held slot, so that the slot is free only after the device has stopped. */
+export function holdInSlot<T extends AsyncDisposable>(
+  slot: Pick<DesktopSlot, "release">,
+  start?: (signal: AbortSignal) => Promise<T>,
+): SlotHold<T> {
+  const abort = new AbortController();
+  const started = start ? start(abort.signal) : Promise.resolve(undefined);
+  let ended: Promise<void> | undefined;
+  return {
+    started,
+    end: (until) =>
+      (ended ??= (async () => {
+        abort.abort();
+        try {
+          await Promise.all([
+            started.then(
+              (device) => device?.[Symbol.asyncDispose](),
+              () => undefined,
+            ),
+            until,
+          ]);
+        } finally {
+          slot.release();
+        }
+      })()),
+  };
+}
+
+/**
+ * On SIGTERM, SIGINT and SIGHUP, `end` stops the device and releases the
+ * slot before the listeners that were there before (Vitest's, the Memory
+ * Gate's) get the signal. With no such listener, the process exits with 128
+ * plus the signal number; after an end by the Memory Guard, with 75.
+ */
+export function endOnSignals(
+  end: (signal: NodeJS.Signals) => Promise<void>,
+): () => void {
+  const before = SIGNALS.map((signal) => ({
+    signal,
+    listeners: process.rawListeners(signal),
+  }));
+  for (const signal of SIGNALS) process.removeAllListeners(signal);
+  const listener = Object.assign(
+    (signal: NodeJS.Signals) => {
+      void end(signal).finally(() => {
+        const next =
+          before.find((each) => each.signal === signal)?.listeners ?? [];
+        if (next.length === 0 || guardMessage(desktopStateDir(), process.pid))
+          exitHold(128 + constants.signals[signal]);
+        for (const each of next)
+          Reflect.apply(each, process, [signal, constants.signals[signal]]);
+      });
+    },
+    { [ENDS_RUN_ON_GUARD_NOTE]: true },
+  );
+  for (const signal of SIGNALS) process.on(signal, listener);
+  return () => {
+    for (const { signal, listeners } of before) {
+      process.off(signal, listener);
+      for (const each of listeners) process.on(signal, each);
+    }
+  };
+}
+
+/** Exits with the code, or with 75 and the reason when the Memory Guard ended this run. */
+export function exitHold(code: number): never {
+  const ended = guardMessage(desktopStateDir(), process.pid);
+  if (ended) console.error(ended);
+  return process.exit(ended ? EXIT_ADMISSION_BLOCKED : code);
+}
+
 export async function runHeld({
   command,
   slotName,
   outputRenews = false,
   acquire,
+  start,
 }: {
   command: readonly string[];
   slotName: string;
@@ -26,68 +116,84 @@ export async function runHeld({
       Pick<DesktopSlotOptions, "command" | "signals" | "onLeaseEnd">
     >,
   ) => Promise<DesktopSlot>;
+  /** Starts a device after the slot is held; the hold stops it before the slot is released. A command inside the hold of another run uses that run's device. */
+  start?: (signal: AbortSignal) => Promise<AsyncDisposable>;
 }): Promise<void> {
-  let leaseOver = false;
-  const slot = await acquire({
-    command: command.join(" "),
-    signals: false,
-    onLeaseEnd: (owner) => {
-      leaseOver = true;
-      console.error(
-        `${slotName}: ${describeLeaseEnd(owner, Temporal.Now.instant().epochMilliseconds)}; ending the command's process group (exit ${EXIT_LEASE_ENDED}).`,
-      );
-      signalGroup("SIGTERM");
-      setTimeout(() => signalGroup("SIGKILL"), KILL_AFTER_MS).unref();
-    },
-  });
-
   const posix = process.platform !== "win32";
-  const child = spawn(command[0]!, command.slice(1), {
-    stdio: outputRenews ? ["inherit", "pipe", "pipe"] : "inherit",
-    detached: posix,
-  });
-  const renew = throttledProgress((what) => slot.progress(what));
-  child.stdout?.on("data", () => renew("output")).pipe(process.stdout);
-  child.stderr?.on("data", () => renew("output")).pipe(process.stderr);
+  let child: ChildProcess | undefined;
+  let hold: SlotHold<AsyncDisposable> | undefined;
+  let ending: Promise<void> | undefined;
   function signalGroup(signal: NodeJS.Signals) {
     try {
-      if (posix && child.pid !== undefined) process.kill(-child.pid, signal);
-      else child.kill(signal);
+      if (posix && child?.pid !== undefined) process.kill(-child.pid, signal);
+      else child?.kill(signal);
     } catch {
       // The group is gone.
     }
   }
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.on(signal, () => signalGroup(signal));
+  async function groupGone() {
+    const pgid = child?.pid;
+    if (pgid === undefined) return;
+    const until = performance.now() + KILL_AFTER_MS;
+    while (posix && groupAlive(pgid) && performance.now() < until)
+      await delay(100);
+    signalGroup("SIGKILL");
   }
-  child.on("error", (error) => {
-    console.error(error.message);
-    slot.release();
-    process.exit(127);
+  function end(signal?: NodeJS.Signals): Promise<void> {
+    return (ending ??= (async () => {
+      if (signal) signalGroup(signal);
+      const group = signal ? groupGone() : undefined;
+      await (hold ? hold.end(group) : group);
+    })());
+  }
+  function endWith(code: number, signal?: NodeJS.Signals) {
+    void end(signal).finally(() => exitHold(code));
+  }
+  endOnSignals(end);
+  const slot = await acquire({
+    command: command.join(" "),
+    signals: false,
+    onLeaseEnd: (owner) => {
+      console.error(
+        `${slotName}: ${describeLeaseEnd(owner, Temporal.Now.instant().epochMilliseconds)}; ending the command's process group (exit ${EXIT_LEASE_ENDED}).`,
+      );
+      endWith(EXIT_LEASE_ENDED, "SIGTERM");
+    },
   });
-  child.on("exit", (code, signal) => {
-    void (async () => {
-      if (leaseOver) {
-        const until = Temporal.Now.instant().add({
-          milliseconds: KILL_AFTER_MS,
-        });
-        while (
-          posix &&
-          groupAlive(child.pid!) &&
-          Temporal.Instant.compare(Temporal.Now.instant(), until) < 0
-        ) {
-          await delay(100);
-        }
-        signalGroup("SIGKILL");
-      }
-      slot.release();
-      process.exit(runExitCode({ code, signal, leaseOver }));
-    })();
-  });
-  if (posix && child.pid !== undefined) {
-    await recordDesktopSlotGroup(slot.owner.token, child.pid, {
-      dir: slot.dir,
+  if (ending !== undefined) return;
+  hold = holdInSlot(slot, slot.reused ? undefined : start);
+  try {
+    await hold.started;
+  } catch (error) {
+    if (ending !== undefined) return;
+    console.error(`${slotName}: ${(error as Error).message}`);
+    return endWith(1);
+  }
+  if (ending !== undefined) return;
+
+  try {
+    child = spawn(command[0]!, command.slice(1), {
+      stdio: outputRenews ? ["inherit", "pipe", "pipe"] : "inherit",
+      detached: posix,
     });
+    const renew = throttledProgress((what) => slot.progress(what));
+    child.stdout?.on("data", () => renew("output")).pipe(process.stdout);
+    child.stderr?.on("data", () => renew("output")).pipe(process.stderr);
+    child.on("error", (error) => {
+      console.error(error.message);
+      endWith(127);
+    });
+    child.on("exit", (code, signal) => {
+      endWith(runExitCode({ code, signal }));
+    });
+    if (posix && child.pid !== undefined) {
+      await recordDesktopSlotGroup(slot.owner.token, child.pid, {
+        dir: slot.dir,
+      });
+    }
+  } catch (error) {
+    console.error(`${slotName}: ${(error as Error).message}`);
+    endWith(1, "SIGTERM");
   }
 }
 

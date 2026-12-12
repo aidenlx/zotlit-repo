@@ -87,7 +87,7 @@ Expected: the printed address uses the LAN address or `10.0.2.2`, according to t
 
 ### The Library View and the quick switcher on a phone
 
-Use a phone vault after its first build, with **Online library** "Up to date" and no ZotLit account signed in. After the build step of `pnpm e2e:mobile`, `pnpm --filter @zotlit/e2e mobile src/mobile/library-view.mobile.ts` runs steps 1, 2, 4 and 5 on the Android emulator with a library of its own. To add a paper in steps 3 and 6, select the personal library and run the command from the repository root as in **Change the served library while it runs**, then select **Sync now** on the phone.
+Use a phone vault after its first build, with **Online library** "Up to date" and no ZotLit account signed in. `pnpm --filter @zotlit/e2e mobile src/mobile/library-view.mobile.ts` builds the plugins, then runs steps 1, 2, 4 and 5 on the Android emulator with a library of its own. To add a paper in steps 3 and 6, select the personal library and run the command from the repository root as in **Change the served library while it runs**, then select **Sync now** on the phone.
 
 1. Run **ZotLit: Open Zotero library**.
 

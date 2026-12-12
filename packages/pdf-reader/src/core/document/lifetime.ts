@@ -3,7 +3,7 @@ import type {
   ManagedDocument,
   ReaderDocument,
 } from "#/core/document/document.ts";
-import type { DocumentSource, PdfEngine } from "#/core/engine/engine.ts";
+import type { PdfEngine, WatchedSource } from "#/core/engine/engine.ts";
 import type { Emitter } from "#/core/extensions/events.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
@@ -24,7 +24,7 @@ import * as Scope from "effect/Scope";
 
 import { holdDocument } from "#/core/document/document.ts";
 import { acquireDocument } from "#/core/engine/acquire.ts";
-import { PdfLoadError } from "#/core/engine/error.ts";
+import { changedRead, PdfLoadError } from "#/core/engine/error.ts";
 import { logNow, logTo } from "#/core/internal/log.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
 import { askPassword, fail, loading, ready } from "#/core/state/transitions.ts";
@@ -58,7 +58,7 @@ interface LifetimeView<K> {
 
 interface LifetimeOptions<K> {
   readonly engine: PdfEngine;
-  readonly source: DocumentSource;
+  readonly source: WatchedSource;
   readonly host: ReaderHost;
   readonly root: HTMLElement;
   readonly deferUntilVisible: boolean;
@@ -290,6 +290,7 @@ export class DocumentLifetime<K> {
   ): Effect.Effect<void> {
     const { engine, source, host, root, viewer, view } = this.#options;
     const password = this.#password;
+    const readFailure = Deferred.makeUnsafe<PdfLoadError>();
     const adopt = Effect.suspend(() => {
       const scope = Scope.forkUnsafe(this.#scope);
       return Effect.gen({ self: this }, function* () {
@@ -298,6 +299,9 @@ export class DocumentLifetime<K> {
             engine.load(source, {
               signal,
               ownerDocument: root.ownerDocument,
+              onReadFailure: (error) =>
+                Deferred.doneUnsafe(readFailure, Exit.succeed(error)),
+              reloadsOnChange: source.watch !== undefined,
               ...(password === undefined
                 ? {}
                 : { password: Redacted.value(password) }),
@@ -323,6 +327,15 @@ export class DocumentLifetime<K> {
         const held: Held = { headless, lease, links, scope, labels: null };
         this.#current = held;
         this.#answerOutOfRange();
+        // From here a failed read can leave the reader waiting on pdf.js: for the page labels, the first page, or any later page.
+        yield* Effect.forkIn(
+          Deferred.await(readFailure).pipe(
+            Effect.flatMap((error) =>
+              Effect.sync(() => this.#readFailed(error)),
+            ),
+          ),
+          scope,
+        );
         return held;
       }).pipe(
         Scope.provide(scope),
@@ -413,6 +426,14 @@ export class DocumentLifetime<K> {
       this.check();
       return;
     }
+    this.#end(failureOf(error));
+  }
+
+  #readFailed(error: PdfLoadError): void {
+    if (changedRead(error) && this.#options.source.watch) return;
+    // Before ready, the open still waits on pdf.js for the range that failed.
+    this.#session?.interruptUnsafe();
+    this.#session = null;
     this.#end(failureOf(error));
   }
 

@@ -1,0 +1,11 @@
+{
+  "name": "@zotlit/zotero-reads",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#*": "./src/*"
+  },
+  "exports": {
+    "./*": "./src/*"
+  }
+}

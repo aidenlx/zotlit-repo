@@ -69,6 +69,11 @@ export interface ViewerReport {
     readonly migrated: readonly string[];
     readonly migratedPage: number;
   };
+  readonly shorter: {
+    readonly pageIndex: number;
+    readonly painted: boolean | null;
+    readonly errors: readonly string[];
+  };
   readonly deferred: {
     readonly readsHidden: number;
     readonly statusHidden: string;
@@ -410,6 +415,50 @@ async function reload(engine: PdfEngine): Promise<ViewerReport["reload"]> {
   };
 }
 
+/** The file changes under the tab to a version that ends before the page the reader shows. */
+async function shorter(engine: PdfEngine): Promise<ViewerReport["shorter"]> {
+  let bytes = pagesPdf(12);
+  const listeners = new Set<() => void>();
+  using mounted = mountFixture(engine, {
+    source: {
+      key: "shorter.pdf",
+      name: "shorter.pdf",
+      read: async () => bytes.slice(),
+      watch: (onChange) => {
+        listeners.add(onChange);
+        return () => {
+          listeners.delete(onChange);
+        };
+      },
+    },
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  await reader.navigate({ pageIndex: 11 });
+  await within("settled at page 12", reader.settled());
+  const errors: string[] = [];
+  const { error } = console;
+  console.error = (...args: unknown[]) => {
+    const line = args.map(String).join(" ");
+    if (line.includes("pageNumber")) errors.push(line);
+  };
+  try {
+    bytes = pagesPdf(3);
+    const ready = nextEvent(reader, "ready");
+    for (const listener of listeners) listener();
+    await within("reloaded", ready);
+    await within("settled after the reload", reader.settled());
+  } finally {
+    console.error = error;
+  }
+  return {
+    pageIndex: reader.state.get().pageIndex,
+    painted: reader.pageAt(2)?.rendered ?? null,
+    errors,
+  };
+}
+
 async function deferred(engine: PdfEngine): Promise<ViewerReport["deferred"]> {
   const source = fixtureSource("pdf-reader/navigation.pdf");
   using mounted = mountFixture(engine, { source, deferUntilVisible: true });
@@ -541,6 +590,7 @@ export async function run(): Promise<ViewerReport> {
     rendered: await rendered(engine),
     causes: await causes(engine),
     reload: await reload(engine),
+    shorter: await shorter(engine),
     deferred: await deferred(engine),
     redraw: await redraw(engine),
     popout: await popout(engine),

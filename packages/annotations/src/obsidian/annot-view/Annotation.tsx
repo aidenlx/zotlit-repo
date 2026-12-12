@@ -743,7 +743,7 @@ function EditTextButton({
   press: () => void;
 }) {
   return (
-    <span className="zt:float-end zt:ms-1 zt:-me-1 zt:-mt-1 zt:-mb-2 zt:opacity-0 zt:group-hover/quote:opacity-100 zt:group-focus-visible:opacity-100 zt:[:where(.zt-annot-card):has(:focus-visible:not(.cm-content))_&]:opacity-100 zt:motion-safe:transition-opacity zt:pointer-coarse:opacity-100">
+    <span className="zt:float-end zt:ms-1 zt:-me-1 zt:-mt-1 zt:-mb-2 zt:opacity-0 zt:group-hover/quote:opacity-100 zt:group-focus-visible:opacity-100 zt:[:where(.zt-annot-card):where(:has(:focus-visible)):not(:has(.cm-content:focus-visible))_&]:opacity-100 zt:motion-safe:transition-opacity zt:pointer-coarse:opacity-100">
       <IconButton
         icon="pencil"
         className={BLOCKED_VERB_DIM}

@@ -33,6 +33,7 @@ export interface NewFile {
   readonly name: string;
   readonly bytes: Uint8Array;
   readonly kind?: FakeFile["kind"];
+  readonly reportedSize?: number;
 }
 
 interface StoredFile extends FakeFile {
@@ -76,6 +77,7 @@ export interface Cloud extends AsyncDisposable {
     route: Route,
     refusal: Refusals[Route],
   ) => void;
+  readonly holdAccountReads: () => { readonly release: () => void };
   readonly stop: () => Promise<void>;
 }
 
@@ -101,6 +103,7 @@ export async function startCloud({
     token: [],
     file: [],
   };
+  let accountReads: Promise<void> | undefined;
   const entryOf = (accountId: string) => {
     const entry = accounts.get(accountId);
     if (!entry) throw new Error(`The stand-in has no account ${accountId}.`);
@@ -115,6 +118,7 @@ export async function startCloud({
     find: (accountId) => accounts.get(accountId),
     endedAt: auth.endedAt,
     takeRefusal: () => refusals.account.shift(),
+    accountReadGate: () => accountReads ?? Promise.resolve(),
   });
   const refusingTokens = (request: Request): Promise<Response> => {
     const refusal = isTokenRequest(request)
@@ -172,14 +176,14 @@ export async function startCloud({
     setPlan: (accountId, plan) => {
       entryOf(accountId).plan = plan;
     },
-    putFile: (accountId, { key, name, bytes, kind = "raw" }) => {
+    putFile: (accountId, { key, name, bytes, kind = "raw", reportedSize }) => {
       const entry = entryOf(accountId);
       const file = {
         key,
         name,
         kind,
         md5: createHash("md5").update(bytes).digest("hex"),
-        size: bytes.byteLength,
+        size: reportedSize ?? bytes.byteLength,
       };
       entry.files = [
         ...entry.files.filter((stored) => stored.key !== key),
@@ -196,6 +200,16 @@ export async function startCloud({
     endSignIns: auth.endSignIns,
     refuseNext: (route, refusal) => {
       refusals[route].push(refusal);
+    },
+    holdAccountReads: () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      accountReads = promise;
+      return {
+        release: () => {
+          accountReads = undefined;
+          resolve();
+        },
+      };
     },
     stop,
     [Symbol.asyncDispose]: stop,

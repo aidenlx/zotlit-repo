@@ -1,0 +1,6 @@
+:root:has(.x) .y{opacity:1}
+html:has(.x) .y{opacity:1}
+body:has(.x) .y{opacity:1}
+:root:has(.x)>.y{opacity:1}
+.u:is(:root:has(.x) .y){opacity:1}
+:is(:root:has(.x)) .y{opacity:1}

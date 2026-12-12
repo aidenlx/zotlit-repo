@@ -1279,7 +1279,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         );
       });
 
-      it("selects a line of a PDF whose text sits inside a Form XObject, and the highlight it creates takes Zotero's Page Label and Sort Index (E-1, I-8)", async () => {
+      it("selects a word of a PDF whose text sits inside a Form XObject with a double click and extends it from the keyboard, and the highlight it creates holds the text the selection shows and takes Zotero's Page Label and Sort Index (E-1, I-8)", async () => {
         const form = ATTACHMENTS.find(({ key }) => key === "FRMXPDF2")!;
         const formPath = form.path!;
         const formKey = form.key;
@@ -1364,8 +1364,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
         const selected = await obRun(
           vaultId!,
-          async ({ page: pageHelpers }, { formPath }: { formPath: string }) => {
-            const { fire, trusted, until } = pageHelpers;
+          async (
+            { zotlit, page: pageHelpers },
+            { formPath }: { formPath: string },
+          ) => {
+            const { observeFor, trusted, until } = pageHelpers;
+            const s = zotlit.services;
             const walker = document.createTreeWalker(
               pageHelpers
                 .pdfView(formPath)!
@@ -1383,15 +1387,26 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 seen++ === 4
               )
                 break;
-            const range = document.createRange();
-            range.selectNodeContents(node!);
-            const box = range.getBoundingClientRect();
-            const x = box.left + 2,
-              y = box.top + box.height / 2;
-            const pressed = fire("pointerdown", x, y);
             getSelection()!.removeAllRanges();
-            getSelection()!.addRange(range);
-            fire("pointerup", x, y, pressed);
+            const input = trusted(window);
+            await input.clicks(node!.parentElement!, 2);
+            await until(
+              "the create popup of the word",
+              () =>
+                document.querySelector(
+                  '.zt-pdf-mark-popup [data-zt-verb="highlight"]',
+                ),
+              5000,
+            );
+            const word = getSelection()!.toString();
+            for (let i = 0; i < 6; i++) await input.key("Right", ["shift"]);
+            await observeFor(
+              500,
+              "a selection made from the keyboard rests before it is placed",
+            );
+            await s.bridge.runSync(
+              s.pdfAnnotationEditor.bindingFor(pageHelpers.pdfView(formPath)),
+            )?.settled;
             const highlight = await until(
               "the create popup's Highlight",
               () =>
@@ -1400,8 +1415,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 ),
               5000,
             );
-            await trusted(window).click(highlight);
-            return (node as Text).data;
+            // The placement has set the selection to what it saves.
+            const shown = getSelection()!.toString();
+            await input.click(highlight);
+            return { word, shown };
           },
           { formPath },
         );
@@ -1453,8 +1470,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         })()`);
         expect(more).toEqual([]);
         expect(created!.type).toBe("highlight");
+        expect(selected.shown.length).toBeGreaterThan(selected.word.length);
         expect(created!.text.replaceAll(/\s/g, "")).toBe(
-          selected.replaceAll(/\s/g, ""),
+          selected.shown.replaceAll(/\s/g, ""),
         );
         expect(zotero.chars).toBeGreaterThan(0);
         expect(Number(created!.sortIndex.split("|")[1])).toBeGreaterThan(0);

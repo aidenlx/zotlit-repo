@@ -24,7 +24,7 @@
     "e2e:gc": "node packages/e2e/src/e2e-gc.ts",
     "e2e:query": "pnpm e2e --project=desktop src/query-cli.e2e.ts src/query-cli-attachments.e2e.ts src/query-cli-scope.e2e.ts src/query-cancel.e2e.ts -t \"zotlit:query|ZotLit Query\"",
     "e2e:performance": "node packages/e2e/src/verify-performance.ts",
-    "e2e:mobile": "turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/reader --filter=@zotlit/resources --output-logs=errors-only && pnpm --filter @zotlit/e2e mobile",
+    "e2e:mobile": "pnpm --filter @zotlit/e2e mobile",
     "ui-diff": "node packages/e2e/src/ui-diff/ui-diff.ts",
     "test": "node packages/scripts/scripts/verify.ts --tests",
     "test:all": "node packages/scripts/scripts/memory-gate.ts -- turbo run test --concurrency=2",

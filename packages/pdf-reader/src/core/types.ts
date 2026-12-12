@@ -1,5 +1,5 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
-import type { DocumentSource, PdfEngine } from "#/core/engine/engine.ts";
+import type { PdfEngine, WatchedSource } from "#/core/engine/engine.ts";
 import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { Subpath } from "#/core/subpath/parse.ts";
 import type { PageViewport } from "#/pdfjs.ts";
@@ -35,7 +35,7 @@ export interface ReaderPage {
 
 export interface MountOptions<H = unknown> {
   readonly engine: PdfEngine;
-  readonly source: DocumentSource;
+  readonly source: WatchedSource;
   readonly host: ReaderHost;
   readonly hostContext: H;
   readonly kind: SurfaceKind;

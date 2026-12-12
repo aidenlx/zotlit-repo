@@ -426,10 +426,17 @@ export const makeFileStore = Effect.fnUntraced(function* (
     upgrades.delete(md5);
   });
 
-  const retire = Effect.fnUntraced(function* (md5: Md5) {
+  const retire = Effect.fnUntraced(function* (
+    md5: Md5,
+    leaving: ZoteroKeyType | null = null,
+  ) {
     const current = yield* loadedIndex;
-    for (const record of current.owners.values())
-      if (record.md5 === md5 || record.newerInPart === md5) return;
+    for (const [attachmentKey, record] of current.owners)
+      if (
+        attachmentKey !== leaving &&
+        (record.md5 === md5 || record.newerInPart === md5)
+      )
+        return;
     yield* removeEntries(md5);
   });
 
@@ -438,12 +445,12 @@ export const makeFileStore = Effect.fnUntraced(function* (
     record: OwnerRecord,
     newer: Md5,
   ) {
+    yield* retire(record.md5, attachmentKey);
     yield* writeOwner(attachmentKey, {
       ...record,
       md5: newer,
       newerInPart: null,
     });
-    yield* retire(record.md5);
     return newer;
   });
 

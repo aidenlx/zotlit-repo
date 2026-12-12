@@ -123,18 +123,19 @@ export const classInCn: Rule = {
   },
 };
 
-const ancestorHasVariant = /(?:^|:)(?:group-has-\S*:\S|in-\[[^\]]*:has\()/;
+const ancestorHasVariant =
+  /(?:^|:)(?:(?:not-)?(?:group|peer)-(?:not-)?has-\S*:\S|(?:not-)?in-\[[^\]]*:has\(|(?:not-)?has-\S*:\*{1,2}:)/;
 
 export const noAncestorHasVariant: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow a group-has-* variant and an in-[…:has()] variant, which compile to :has() inside :is() before a descendant.",
+        "Disallow the group-has-*, peer-has-*, group-not-has-*, not-group-has-* and in-[…:has()] variants and has-* with *:, which compile to :has() before a combinator with no class on its right.",
     },
     messages: {
       ancestorHas:
-        '"{{name}}" compiles to ":has()" inside ":is()", and Chromium then recalculates the whole document after each insert. Name the ancestor in an arbitrary variant, zt:[:where(.zt-owner):has(…)_&]:…, or read a state the owner sets, such as group-data-*: (apps/obsidian/policies/tailwind-first.md).',
+        '"{{name}}" compiles to ":has()" before a combinator with no class on its right, and Chromium then restyles the whole page after each insert. Name the ancestor in an arbitrary variant, zt:[:where(.zt-owner):has(…)_&]:…, or read a state the owner sets, such as group-data-*: (policies/has-selectors.md).',
     },
     schema: [],
   },
@@ -143,6 +144,61 @@ export const noAncestorHasVariant: Rule = {
       for (const name of text.split(/\s+/))
         if (ancestorHasVariant.test(name))
           context.report({ node, messageId: "ancestorHas", data: { name } });
+    };
+    return {
+      Literal(node) {
+        if (typeof node.value === "string") check(node, node.value);
+      },
+      TemplateElement(node) {
+        check(node, node.value.cooked ?? "");
+      },
+    };
+  },
+};
+
+function hasArguments(name: string): string[] {
+  const found: string[] = [];
+  for (const [open, close, opener] of [
+    ["has-[", "]", "["],
+    [":has(", ")", "("],
+  ] as const) {
+    let from = name.indexOf(open);
+    while (from !== -1) {
+      let depth = 1;
+      let at = from + open.length;
+      for (; at < name.length && depth > 0; at++)
+        if (name[at] === opener) depth++;
+        else if (name[at] === close) depth--;
+      found.push(name.slice(from + open.length, at - 1));
+      from = name.indexOf(open, at);
+    }
+  }
+  return found;
+}
+
+const openArgument = /\[|:not\(|\*|(?:^|[_>~+,]|:(?:is|where)\()[a-z]/;
+
+export const noOpenHasArgument: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow an attribute, :not(), * or an element name inside a :has() of a class name.",
+    },
+    messages: {
+      openArgument:
+        '"{{name}}" puts an attribute, ":not()", "*" or an element name inside ":has()", so each insert of a matching element, any element for the first three, makes Chromium walk its ancestors and scan the subtree of each ":has()" anchor. Use classes, ids and state pseudo-classes such as :checked inside ":has()", or set a data attribute from the code that owns the state and read it with zt:data-*: (policies/has-selectors.md).',
+    },
+    schema: [],
+  },
+  create(context) {
+    const check = (node: Node, text: string) => {
+      for (const name of text.split(/\s+/))
+        if (
+          /(?:^|:)(?:not-)?has-(?:aria|data)-/.test(name) ||
+          hasArguments(name).some((argument) => openArgument.test(argument))
+        )
+          context.report({ node, messageId: "openArgument", data: { name } });
     };
     return {
       Literal(node) {
@@ -563,6 +619,7 @@ export default {
     "native-control-layout": nativeControlLayout,
     "no-ancestor-has-variant": noAncestorHasVariant,
     "no-obsidian-class": noObsidianClass,
+    "no-open-has-argument": noOpenHasArgument,
     "no-setting-in-react": noSettingInReact,
     "style-property": styleProperty,
     "ui-root": uiRoot,

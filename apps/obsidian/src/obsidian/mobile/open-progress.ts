@@ -99,7 +99,8 @@ export interface OpenEntry {
   itemKey: string | null;
   attachmentKey: string | null;
   state: OpenState;
-  leaf: WorkspaceLeaf | null;
+  tab: WorkspaceLeaf | null;
+  staleTabs: readonly WorkspaceLeaf[];
   stop: (() => void) | null;
   readonly trace: OpenTrace;
 }
@@ -149,7 +150,8 @@ export function makeOpens(now: () => number) {
         startedAt: now(),
         ...keys,
         state: { kind: "asked" },
-        leaf: null,
+        tab: null,
+        staleTabs: [],
         stop: null,
         trace: {
           openId: ++opens,
