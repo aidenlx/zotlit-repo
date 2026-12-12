@@ -1,5 +1,4 @@
 import type { PresentedCitation } from "#obsidian/citation-text/present.ts";
-import { createRoot } from "react-dom/client";
 
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { citationRuns } from "@zotlit/plugin-kernel/wikilink-citation.ts";
@@ -9,6 +8,7 @@ import type {
 } from "@zotlit/plugin-kernel/wikilink-citation.ts";
 
 import { showCitation } from "#obsidian/citation-text/present.ts";
+import { unmountInlineContent } from "#obsidian/pandoc/inline-content.tsx";
 
 const INTERNAL_LINK = "a.internal-link";
 
@@ -76,7 +76,7 @@ export function renderCitationRuns(
     if (original) {
       first.replaceChildren();
       renderedRuns?.set(run, () => {
-        createRoot(first).unmount();
+        unmountInlineContent(first);
         first.replaceChildren(...original.children);
         first.after(...original.siblings);
         first.classList.remove(
