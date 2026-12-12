@@ -1256,7 +1256,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     120000,
   );
 
-  it("offers the members of a typed receiver, the names a list method binds and the vault keys in a filter condition", async () => {
+  it("offers the members of a typed receiver, the names a list method binds, the vault keys and a relation field by a Chinese word in a filter condition", async () => {
     const path = "query-files/Member completion.zotquery";
     const source = `formulas:\n  short: title.slice(0, 10)\nviews:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - title.length > 0\n`;
     const texts = [
@@ -1269,6 +1269,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "(title +.",
       "firstAuthor.",
       "vault[",
+      "附件",
     ];
     const offered = await obRun(
       run.vaultId,
@@ -1350,6 +1351,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     has("attachments[0].", ["title", "fileType"]);
     has("(title +.", ["lower", "year", "filter"]);
     has("firstAuthor.", ["fullName", "family", "given"]);
+    has("附件", ["attachments"]);
     expect(offered["tags.filter("]!.slice(0, 2)).toEqual(["value", "index"]);
     expect(offered["tags.reduce("]!.slice(0, 3)).toEqual([
       "value",
