@@ -59,6 +59,8 @@ const ABSTRACTS: readonly (readonly [itemID: number, text: string])[] = [
   [7, "zephyr abstract of the lab"],
 ];
 
+export const UNIT_ABSTRACTS = ABSTRACTS.map(([, text]) => text);
+
 const quote = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 
 const ADDED = "'2001-01-01 00:00:00'";
@@ -103,10 +105,12 @@ export interface UnitQuery {
   readonly kinds?: readonly UnitKind[];
 }
 
+export type UnitRequest = Parameters<ZoteroReadsClient["SearchUnits"]>[0];
+
 export const unitRequest = (
   query: string,
   { libraryIDs = [1], limit = 50, kinds }: UnitQuery = {},
-) => ({
+): UnitRequest => ({
   terms: parseSearch(query, []).terms,
   libraryIDs,
   limit,

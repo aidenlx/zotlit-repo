@@ -1,5 +1,6 @@
 import type { UnitQuery } from "#__fixtures__/unit-library.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
+import type { UnitKind } from "#contract/unit-search.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it, layer } from "@effect/vitest";
 import type { FileSystem } from "effect";
@@ -20,6 +21,7 @@ import {
   writeLocalUnitStep,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
+import { parseSearch } from "@zotlit/shared/search-string";
 
 import type { Connection } from "./connection.ts";
 import { makeInProcessClient } from "./in-process.ts";
@@ -245,9 +247,13 @@ for (const source of SOURCES)
             Effect.gen(function* () {
               const named = yield* keyed("zephyr");
               const none = yield* keyed("zephyr", { libraryIDs: [] });
-              expect({ named, none }).toEqual({
+              const group = yield* keyed("zephyr", { libraryIDs: [2] });
+              const both = yield* keyed("zephyr", { libraryIDs: [2, 1] });
+              expect({ named, none, group, both }).toEqual({
                 named: ["ZEPKEPT2"],
                 none: [],
+                group: ["ZEPGRP22", "GRPPAPR2"],
+                both: ["ZEPKEPT2", "ZEPGRP22", "GRPPAPR2"],
               });
             }),
         );
@@ -334,6 +340,92 @@ for (const source of SOURCES)
       });
     },
   );
+
+const FUZZ_SEARCHES = 20_000;
+
+// mulberry32: a fixed seed gives the same strings in each run.
+function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+const choose = <A>(next: () => number, list: readonly A[]): A =>
+  list[Math.floor(next() * list.length)]!;
+
+const char = String.fromCodePoint;
+
+const FUZZ_PIECES: readonly ((next: () => number) => string)[] = [
+  (next) =>
+    choose(next, [
+      "quillon",
+      "notes",
+      "kel",
+      "zephyr",
+      "monri",
+      "river",
+      "towns",
+      "ledgers",
+    ]),
+  (next) =>
+    Array.from({ length: 1 + Math.floor(next() * 12) }, () =>
+      choose(next, "abcdefghijklmnopqrstuvwxyz".split("")),
+    ).join(""),
+  (next) => choose(next, ['"', char(0x201c), char(0x201d), char(0xff02)]),
+  () => "-",
+  (next) => choose(next, "+*^():{}.,;!?/\\[]<>|&%$#@~=`'".split("")),
+  () => "\0",
+  (next) => choose(next, "研究方法の歴史東京大学".split("")),
+  (next) =>
+    choose(next, [
+      char(0x1f600),
+      char(0x1f9ea),
+      char(0x1f469, 0x200d, 0x1f52c),
+    ]),
+  (next) => "kel ".repeat(1 + Math.floor(next() * 40)),
+  (next) => "x".repeat(Math.floor(next() * 2000)),
+  (next) =>
+    choose(next, [" ", "\t", "\n", "\x85", "\xa0", char(0x3000), "\x1f"]),
+  () => String.fromCharCode(0xd800),
+  (next) =>
+    choose(next, [
+      "NEAR(",
+      "OR",
+      "AND",
+      "NOT",
+      "*",
+      "^",
+      "{text}:",
+      "abstract :",
+    ]),
+];
+
+const FUZZ_KINDS: readonly (readonly UnitKind[] | undefined)[] = [
+  undefined,
+  [],
+  ["annotation"],
+  ["abstract"],
+  ["abstract", "annotation"],
+];
+
+const FUZZ_LIBRARIES: readonly (readonly number[])[] = [[1], [1, 2], [2], []];
+
+function fuzzSearch(next: () => number) {
+  const pieces = Array.from({ length: Math.floor(next() * 12) }, () =>
+    choose(next, FUZZ_PIECES)(next),
+  );
+  const kinds = choose(next, FUZZ_KINDS);
+  return {
+    terms: parseSearch(pieces.join(next() < 0.5 ? " " : ""), []).terms,
+    libraryIDs: choose(next, FUZZ_LIBRARIES),
+    limit: Math.floor(next() * 60),
+    ...(kinds && { kinds }),
+  };
+}
 
 function unitIndex() {
   const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
@@ -435,5 +527,26 @@ describe.skipIf(LIBRARY === null)(
         terms.filter((term, place) => tokens[place]?.join(" ") !== term),
       ).toEqual([]);
     });
+
+    it.effect(
+      `answers ${FUZZ_SEARCHES} random search strings with no error`,
+      () =>
+        Effect.gen(function* () {
+          using index = unitIndex();
+          const next = random(1244);
+          let found = 0;
+          for (let search = 0; search < FUZZ_SEARCHES; search++) {
+            const request = fuzzSearch(next);
+            const answer = yield* searchUnits(
+              (f) => Effect.sync(() => f(index.db)),
+              request,
+            );
+            expect(answer.hits.length).toBeLessThanOrEqual(request.limit);
+            found += answer.hits.length;
+          }
+          expect(found).toBeGreaterThan(0);
+        }),
+      120_000,
+    );
   },
 );
