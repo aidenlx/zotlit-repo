@@ -88,6 +88,7 @@ export interface OpenTrace {
   tabMs: number | null;
   networkReads: number;
   networkBytes: number;
+  readerReads: number;
   networkMs: number;
   slowestReadMs: number;
   drawnMs: number | null;
@@ -165,6 +166,7 @@ export function makeOpens(now: () => number) {
           tabMs: null,
           networkReads: 0,
           networkBytes: 0,
+          readerReads: 0,
           networkMs: 0,
           slowestReadMs: 0,
           drawnMs: null,

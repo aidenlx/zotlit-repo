@@ -43,7 +43,7 @@ Use the [page helpers](src/page-helpers.ts) for gestures. `page.activateLeafWind
 
 - **Image changes.** Refresh the Node base digest and Debian snapshot together in [the Dockerfile](container/Dockerfile). When changing an app version, update its archive checksums for both architectures. Verify the full desktop and paired projects.
 - **Permissions.** Reset a worktree's volume with `docker volume rm`. On a Linux engine with user namespace remapping, apply bind-mount permissions to the mapped identity.
-- **Parallel runs.** Use one full suite at a time on the reference Mac’s 8 GiB Docker VM. For the measured 10 GiB overlap and the single-container cap comparison, see the [sizing trials](https://github.com/aidenlx/zotlit-repo/issues/197#issuecomment-7081075509). The cgroup peak in `memory-peak.bytes` includes filesystem cache.
+- **Parallel runs.** Use one full suite at a time on the reference Mac’s 8 GiB Docker VM. Each Run Container uses at most 4 CPUs (`RUN_CONTAINER_CPUS`), or fewer when the Docker VM has fewer; a performance run has no CPU limit. For the measured 10 GiB overlap and the single-container cap comparison, see the [sizing trials](https://github.com/aidenlx/zotlit-repo/issues/197#issuecomment-7081075509). The cgroup peak in `memory-peak.bytes` includes filesystem cache.
 - **Fixture plugins.** The suite uses development builds for commands such as `zotlit:library-scope`. Install the Resource Pack with `installWithoutEnabling` so ZotLit can read its entries while the Pack stays disabled.
 
 ## Docs walks

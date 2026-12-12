@@ -1,3 +1,4 @@
+import type { ShownPlace } from "#test/reader.ts";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
@@ -169,6 +170,48 @@ it.skipIf(!testElectron)(
       resolved: ["cloud/navigation.pdf"],
       restored: [false, true],
     });
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
+  "brings each of two tabs of one PDF back from Back and Forward at the zoom and the place inside the page where that tab was left, with a history entry that holds its page and its place; an entry with a page and no place opens its page over the position the reader kept",
+  async () => {
+    const { history } = await restoreTrial();
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(history, null, 2)}\n`);
+    });
+    const near = (place: ShownPlace, to: ShownPlace) =>
+      expect(Math.abs(place.top - to.top)).toBeLessThan(2);
+    const { left, returned, other } = history;
+    expect(left).toMatchObject({ pageIndex: 2, zoom: 1.6 });
+    expect(left.pageTop - left.top).toBeGreaterThan(20);
+    expect(other.left).toMatchObject({ pageIndex: 14, zoom: "page-width" });
+    expect(returned).toMatchObject({ pageIndex: 2, zoom: 1.6 });
+    near(returned, left);
+    expect(other.returned).toMatchObject({
+      pageIndex: 14,
+      zoom: "page-width",
+    });
+    near(other.returned, other.left);
+    expect(history.entry).toMatchObject({
+      subpath: "#page=3",
+      place: { pageIndex: 2, zoom: 1.6 },
+    });
+    expect(Object.keys(history.entry)).toEqual(["subpath", "place"]);
+    expect(Object.keys(history.entry.place as object)).toEqual([
+      "pageIndex",
+      "left",
+      "top",
+      "zoom",
+    ]);
+    expect(history.pageEntry).toMatchObject({
+      pageIndex: 11,
+      zoom: "page-width",
+    });
+    expect(
+      Math.abs(history.pageEntry.top - history.pageEntry.pageTop),
+    ).toBeLessThan(2);
   },
   120_000,
 );

@@ -3,6 +3,8 @@ import { E2E_PERFORMANCE_ENV } from "./performance-mode.ts";
 import { SECRET_PREFIX, WALK_ENV } from "./walk/walk-mode.ts";
 
 export const VNC_ENV = "ZOTLIT_E2E_VNC";
+/** The cores that one Run Container may use, so that parallel runs share the cores of the machine. */
+export const RUN_CONTAINER_CPUS = 4;
 export const OWNER_LABEL = "org.zotlit.e2e.owner";
 export const WORKTREE_LABEL = "org.zotlit.e2e.worktree";
 
@@ -21,6 +23,8 @@ export interface RunContainerInput {
   hostEnv: Readonly<Record<string, string | undefined>>;
   /** The host port of the opt-in VNC view. */
   vnc: string | undefined;
+  /** The CPU limit of the container, or undefined for a performance run, which measures with no limit. */
+  cpus: number | undefined;
   imageTag: string;
   vitestArgs: readonly string[];
 }
@@ -38,6 +42,7 @@ export function runContainerArgs(input: RunContainerInput): string[] {
     "1000",
     "--interactive",
     "--memory=4g",
+    ...(input.cpus === undefined ? [] : [`--cpus=${input.cpus}`]),
     "--shm-size=1g",
     "--name",
     `zotlit-e2e-${worktree.slice(0, 12)}-${input.ownerPid}`,
