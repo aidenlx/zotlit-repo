@@ -101,6 +101,38 @@ describe("the held row store", () => {
     expect(below.readFile("file")).toEqual({ size: 1 });
   });
 
+  it("keeps the held commits that reads see when the flush fails, and writes them at the next flush", () => {
+    const below = memoryRowStore();
+    let refuse = false;
+    const held = heldRowStore(
+      {
+        ...below,
+        transaction: (body) => {
+          if (refuse) throw new Error("the flush fails");
+          return below.transaction(body);
+        },
+      },
+      { limitBytes: 1024 },
+    );
+    held.transaction(() => {
+      held.writeChunk(FILE, { index: 0, data: Uint8Array.of(7) });
+      held.writeFile(FILE, { size: 4096 });
+    });
+    refuse = true;
+    expect(() => held.flush()).toThrow("the flush fails");
+    refuse = false;
+
+    expect(held.readFile(FILE)).toEqual({ size: 4096 });
+    expect(held.readChunks(FILE, 0, 1)).toEqual([
+      { index: 0, data: Uint8Array.of(7) },
+    ]);
+    held.flush();
+    expect(below.readFile(FILE)).toEqual({ size: 4096 });
+    expect(below.readChunks(FILE, 0, 1)).toEqual([
+      { index: 0, data: Uint8Array.of(7) },
+    ]);
+  });
+
   it("writes the files of the last commit, in fewer rows than a write for each commit", async () => {
     const each = await written(0);
     const held = await written(64 * 1024 * 1024);

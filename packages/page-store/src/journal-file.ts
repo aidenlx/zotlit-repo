@@ -169,7 +169,6 @@ export class JournalFile implements FileBody {
   #settleTrailingWord(): void {
     const pending = this.#trailingWord;
     if (!pending) return;
-    this.#trailingWord = undefined;
     const last = this.#at.length - 1;
     if (
       last >= 0 &&
@@ -178,6 +177,7 @@ export class JournalFile implements FileBody {
     )
       this.#tail[last] = readBigEndian(pending.bytes);
     else this.#bytes.write(pending.bytes, pending.offset);
+    this.#trailingWord = undefined;
   }
 
   #materialize(from: number, to: number): void {
