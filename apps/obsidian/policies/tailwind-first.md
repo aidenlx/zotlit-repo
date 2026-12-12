@@ -10,9 +10,12 @@ tokens, the native wrappers, and the `.zt-root` preflight.
 - For a judgement the lint cannot make (spacing rhythm, emphasis, motion), review with
   `/interfaces:interface-review` and take the reference values from `packages/obsidian-kit/DESIGN.md`.
 
-- `style` carries data; the class list carries declarations. A finite state is a `data-*`
-  attribute a `zt:data-*:` variant reads, and a state a descendant reads travels by
-  `group` / `peer`.
+- `style` carries data; the class list carries declarations. A runtime value is a `--zt-*`
+  custom property a utility reads back (`zt:border-s-(--zt-annot-color)`). The lint checks a
+  JSX `style` object, `style.setProperty` and `setCssProps`; it does not check an
+  `attr: { style }` string, `setAttribute("style")`, `style.cssText`, or a name from another
+  module. A finite state is a `data-*` attribute a `zt:data-*:` variant reads, and a state a
+  descendant reads travels by `group` / `peer`.
 - A selector's cost stays inside ZotLit's DOM. Its right-most compound is a `zt` class,
   and an ancestor condition is a class, an attribute or `:focus-within` on a ZotLit
   element: a `group-*` or `group-data-*` variant.
