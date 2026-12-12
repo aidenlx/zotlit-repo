@@ -16,6 +16,7 @@
     "./platform": "./src/platform.ts",
     "./worker-memory": "./src/worker-memory.ts",
     "./sorted-runs": "./src/sorted-runs.ts",
+    "./storage-usage": "./src/storage-usage.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
