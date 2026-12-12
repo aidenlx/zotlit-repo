@@ -207,7 +207,7 @@ function navigate(event: MouseEvent, navigation: CitationNavigation): void {
         withLogCategory("citekey-navigation"),
       ),
     );
-  const menu = new Menu();
+  const menu = new Menu().setNoIcon();
   for (const work of works) {
     menu.addItem((item) =>
       item

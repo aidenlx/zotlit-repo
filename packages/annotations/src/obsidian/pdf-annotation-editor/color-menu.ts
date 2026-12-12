@@ -41,6 +41,7 @@ export function buildColorMenu(
   menu: Menu,
   { colors, onSelect }: ColorMenuInput,
 ): void {
+  menu.setNoIcon();
   for (const hex of ANNOTATION_COLORS) {
     menu.addItem((item) =>
       item
