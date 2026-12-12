@@ -494,8 +494,7 @@ interface Stand {
   readonly whilePending?: () => Promise<void>;
   readonly readerResolvesPendingTabs?: boolean;
   readonly readerFails?: boolean;
-  /** An open note in the active tab, which Obsidian lends to a plain Open. */
-  readonly note?: boolean;
+  readonly activeNote?: boolean;
 }
 
 interface Shown {
@@ -653,7 +652,7 @@ function standOf(stand: Stand) {
     if (shows) readers.set(tab.view, shownReader());
     return tab;
   };
-  const note = stand.note ? tabShowing(NOTE) : null;
+  const note = stand.activeNote ? tabShowing(NOTE) : null;
   const ask = (
     key: string,
     { view, signal }: { readonly view: View; readonly signal: AbortSignal },
@@ -3473,19 +3472,22 @@ const withTab =
       return tap(pane)(scene);
     });
 
-/**
- * What the tab of an open note shows at the end: the note as it was, with its
- * scroll, cursor and history, the PDF, or nothing, as the person closed it.
- */
-type NoteEnd = "shown" | "changed" | "replaced" | "closed";
+type NoteTab =
+  | "the note as it was"
+  | "the note, moved or with history added"
+  | "the PDF"
+  | "closed by the person";
 
-const noteOf = ({ tabs, note }: ReturnType<typeof standOf>): NoteEnd | null => {
+const noteTabOf = ({
+  tabs,
+  note,
+}: ReturnType<typeof standOf>): NoteTab | null => {
   if (note === null) return null;
-  if (!tabs.leaves.includes(note.leaf)) return "closed";
-  if (note.shown().state.type !== NOTE.state.type) return "replaced";
+  if (!tabs.leaves.includes(note.leaf)) return "closed by the person";
+  if (note.shown().state.type !== NOTE.state.type) return "the PDF";
   return isDeepStrictEqual(note.shown(), NOTE) && note.back.length === 0
-    ? "shown"
-    : "changed";
+    ? "the note as it was"
+    : "the note, moved or with history added";
 };
 
 interface TabEnd {
@@ -3494,13 +3496,13 @@ interface TabEnd {
   readonly tabs: number;
   readonly asked: number;
   readonly notices: readonly string[];
-  readonly note: NoteEnd;
+  readonly noteTab: NoteTab;
 }
 
 const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
   [
     "the first page drawn",
-    { tabs: 1, asked: 1, notices: [], note: "replaced" },
+    { tabs: 1, asked: 1, notices: [], noteTab: "the PDF" },
   ],
   [
     "a sign-in that ZotLit Cloud needs",
@@ -3509,7 +3511,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 0,
       notices: [m.notice_open_mobile_signed_out()],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3523,7 +3525,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 0,
       notices: [m.notice_open_mobile_no_api_key()],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3533,7 +3535,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 0,
       notices: [m.notice_open_mobile_webdav_setup()],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3543,7 +3545,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [m.notice_open_mobile_not_in_cloud()],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3553,7 +3555,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [m.notice_open_mobile_plan_required()],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3563,7 +3565,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [m.notice_open_mobile_offline()],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3581,7 +3583,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [m.notice_attachment_open_failed()],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3591,7 +3593,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 1,
       asked: 1,
       notices: [],
-      note: "replaced",
+      noteTab: "the PDF",
     },
   ],
   [
@@ -3606,7 +3608,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3616,7 +3618,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3626,7 +3628,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 0,
       asked: 1,
       notices: [],
-      note: "closed",
+      noteTab: "closed by the person",
     },
   ],
   [
@@ -3636,7 +3638,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 1,
       asked: 1,
       notices: [],
-      note: "replaced",
+      noteTab: "the PDF",
     },
   ],
   [
@@ -3650,16 +3652,22 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 2,
       asked: 2,
       notices: [],
-      note: "replaced",
+      noteTab: "the PDF",
     },
   ],
   [
     "a tap on a paper whose PDF a tab shows",
-    { act: withTab(true), tabs: 1, asked: 0, notices: [], note: "shown" },
+    {
+      act: withTab(true),
+      tabs: 1,
+      asked: 0,
+      notices: [],
+      noteTab: "the note as it was",
+    },
   ],
   [
     "a tap on a paper whose tab shows no PDF, as a refused restored tab",
-    { act: withTab(false), tabs: 1, asked: 1, notices: [], note: "replaced" },
+    { act: withTab(false), tabs: 1, asked: 1, notices: [], noteTab: "the PDF" },
   ],
   [
     "a refusal of a tap on a paper whose tab shows no PDF",
@@ -3669,7 +3677,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 1,
       asked: 1,
       notices: [m.notice_open_mobile_not_in_cloud()],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3679,7 +3687,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 2,
       asked: 1,
       notices: [],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
   [
@@ -3690,7 +3698,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       tabs: 1,
       asked: 1,
       notices: [m.notice_open_mobile_not_in_cloud()],
-      note: "shown",
+      noteTab: "the note as it was",
     },
   ],
 ];
@@ -3702,11 +3710,13 @@ const OPEN_PLACES = [
 
 it.effect.each(
   TAB_ENDS.flatMap(([name, end]) =>
-    OPEN_PLACES.map(([place, note]) => [name, place, end, note] as const),
+    OPEN_PLACES.map(
+      ([place, activeNote]) => [name, place, end, activeNote] as const,
+    ),
   ),
 )(
   "leaves no tab without a Reader, no second tab of a PDF and every other tab as it was at the end of an open by %s, from %s",
-  ([, , end, note]) =>
+  ([, , end, activeNote]) =>
     Effect.gen(function* () {
       servePdf();
       const answer = yield* Deferred.make<void>();
@@ -3718,7 +3728,7 @@ it.effect.each(
         readerResolvesPendingTabs: true,
         locate: () => Deferred.await(answer).pipe(Effect.as(located)),
         whilePending: () => tabShown.promise,
-        note,
+        activeNote,
         ...end.stand?.(answer),
       });
       return yield* Effect.gen(function* () {
@@ -3737,14 +3747,14 @@ it.effect.each(
           tabs: pdfTabsOf(t).length,
           asked: t.pendings.length,
           notices: titlesOf(t.notifier),
-          note: noteOf(t),
+          noteTab: noteTabOf(t),
         });
         const expected = {
           running: false,
           tabs: end.tabs,
           asked: end.asked,
           notices: end.notices,
-          note: note ? end.note : null,
+          noteTab: activeNote ? end.noteTab : null,
         };
         for (
           let turn = 0;

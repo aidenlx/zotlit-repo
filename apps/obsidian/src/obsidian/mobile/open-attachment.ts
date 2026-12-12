@@ -624,12 +624,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
           );
       });
 
-    const replaceStale = (entry: OpenEntry) =>
+    const closeStaleTabs = (entry: OpenEntry) =>
       Effect.gen(function* () {
-        const { replaces, attachmentKey } = entry;
-        entry.replaces = [];
+        const { staleTabs, attachmentKey } = entry;
+        entry.staleTabs = [];
         if (attachmentKey === null) return;
-        for (const leaf of replaces)
+        for (const leaf of staleTabs)
           if (
             showsSourceOf(attachmentKey, leaf.getViewState()) &&
             !(yield* showsPdf(leaf))
@@ -661,7 +661,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         entry.trace.bytesBeforeDrawn = entry.trace.networkBytes;
         return Effect.andThen(
           end(entry, { kind: "drawn" }),
-          replaceStale(entry),
+          closeStaleTabs(entry),
         );
       });
 
@@ -1318,8 +1318,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
           const open = { entry, target, attachment, pane };
           const state = yield* connection.current;
           if (pane === false && state.status === "connected") {
-            entry.replaces = yield* leavesOf(target.attachmentKey);
-            for (const tab of entry.replaces) {
+            const tabs = yield* leavesOf(target.attachmentKey);
+            entry.staleTabs = tabs.filter(
+              (tab) => state.api.readerOf(tab.view) === null,
+            );
+            for (const tab of tabs) {
               const reader = state.api.readerOf(tab.view);
               if (reader !== null)
                 return yield* showTab(entry, target, { tab, reader });

@@ -94,17 +94,11 @@ export interface OpenTrace {
   bytesBeforeDrawn: number | null;
 }
 
-/** What a tab showed: its view, and the scroll and cursor that Back restores. */
 export interface ShownBefore {
   readonly state: ViewState;
   readonly eState: unknown;
 }
 
-/**
- * The tab in which an open shows its PDF. A tab of its own closes when the
- * open lets it go; a tab that Obsidian lent it from what the person had open
- * shows again what it showed before.
- */
 export type OpenTab =
   | { readonly kind: "own"; readonly leaf: WorkspaceLeaf }
   | {
@@ -119,8 +113,7 @@ export interface OpenEntry {
   attachmentKey: string | null;
   state: OpenState;
   tab: OpenTab | null;
-  /** The tabs of the PDF at the start; those with no PDF close once it shows. */
-  replaces: readonly WorkspaceLeaf[];
+  staleTabs: readonly WorkspaceLeaf[];
   stop: (() => void) | null;
   readonly trace: OpenTrace;
 }
@@ -171,7 +164,7 @@ export function makeOpens(now: () => number) {
         ...keys,
         state: { kind: "asked" },
         tab: null,
-        replaces: [],
+        staleTabs: [],
         stop: null,
         trace: {
           openId: ++opens,
