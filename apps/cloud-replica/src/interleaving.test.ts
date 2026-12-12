@@ -25,6 +25,7 @@ import {
   waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+import { buildFacts } from "#scripts/bundle.ts";
 
 const SHORT_SYNC_CASE = "small@0.02#1/scattered-edits";
 const QUERY: CliArguments = { fields: '["key"]', limit: "1" };
@@ -34,7 +35,7 @@ const CONCURRENCY = 6;
 
 const INVARIANT = {
   answers:
-    "each call answers within a bound; a read answers rows, or source-unavailable with the status",
+    "each call answers within a bound; a read answers rows, or source-unavailable with a status that names no copy",
   eraseAnswers:
     "erase() is idempotent: each call answers with no error, on a new object, twice, and two at one time",
   syncingHasWork: "the state syncing means that an alarm is set or a sync runs",
@@ -182,6 +183,24 @@ const START_STATES: readonly StartState[] = [
     },
   },
   {
+    name: "ready, then a build with another replica stamp",
+    setUp: async (object, request) => {
+      await syncReady(object, request);
+      await worker
+        .call(object, "restartAsBuild", buildFacts().tokenizerVersion + 1)
+        .catch(() => undefined);
+      return NO_HOLD;
+    },
+  },
+  {
+    name: "ready, then the store lost the copy behind the saved state",
+    setUp: async (object, request) => {
+      await syncReady(object, request);
+      await worker.call(object, "loseCopy").catch(() => undefined);
+      return NO_HOLD;
+    },
+  },
+  {
     name: "a first sync refused",
     setUp: async (object, request) => {
       const refused = await syncToEnd(worker, object, {
@@ -251,13 +270,18 @@ function inOneTurn(
 
 interface ReadAnswer {
   readonly ok: boolean;
-  readonly diagnostic?: { readonly code: string; readonly replica?: unknown };
+  readonly diagnostic?: {
+    readonly code: string;
+    readonly replica?: ReplicaStatus;
+  };
 }
 
-const isReadAnswer = (answer: ReadAnswer) =>
-  answer.ok ||
-  (answer.diagnostic?.code === "source-unavailable" &&
-    answer.diagnostic.replica !== undefined);
+const isReadAnswer = ({ ok, diagnostic }: ReadAnswer) =>
+  ok ||
+  (diagnostic?.code === "source-unavailable" &&
+    diagnostic.replica !== undefined &&
+    (diagnostic.replica.state === "never-synced" ||
+      diagnostic.replica.copy === null));
 
 const erasedBefore = (before: readonly Call[]) => {
   const erase = before.lastIndexOf("erase");

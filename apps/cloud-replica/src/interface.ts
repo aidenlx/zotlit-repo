@@ -72,10 +72,14 @@ export interface LibraryCopy {
   readonly version: number;
 }
 
-/** The copy that queries read: the library versions of the last sync that committed, and its end time (ISO 8601). */
+/**
+ * The copy that queries read: the library versions of the last sync that committed, and its end time (ISO 8601).
+ * `stamp` names the format of the store that holds the copy.
+ */
 export interface Copy {
   readonly libraries: readonly LibraryCopy[];
   readonly syncedAt: string;
+  readonly stamp: number;
 }
 
 export type ReplicaStatus =
@@ -96,6 +100,12 @@ export type ReplicaStatus =
       readonly state: "failed";
       readonly reason: string;
       readonly copy: Copy | null;
+    }
+  /** An update of ZotLit changed the format of the copy: the object holds no copy until a sync makes it again, from the first request of a sync. */
+  | {
+      readonly state: "outdated";
+      readonly reason: string;
+      readonly copy: null;
     };
 
 type WithoutCopy<S> = S extends { readonly copy: Copy }
@@ -104,7 +114,7 @@ type WithoutCopy<S> = S extends { readonly copy: Copy }
     ? S & { readonly copy: null }
     : S;
 
-/** The status of an object that holds no copy: no sync ran, the first sync runs, the last sync was refused or failed and left no copy that a reader can open, or an erase runs. */
+/** The status of an object that holds no copy: no sync ran, the first sync runs, the last sync was refused or failed and left no copy that a reader can open, the store lost the copy, an update of ZotLit changed the format of the copy, or an erase runs. */
 export type NoCopyStatus = WithoutCopy<ReplicaStatus>;
 
 /** The diagnostic of a read on an object with no copy. `replica` is the answer of `status()` that says why. */

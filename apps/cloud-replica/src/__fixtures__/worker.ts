@@ -10,6 +10,7 @@ import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
 
 import { searchStatement } from "#__fixtures__/search.ts";
+import { BUILD } from "#build.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
@@ -47,6 +48,7 @@ export interface TextHits {
 }
 
 let incarnations = 0;
+const tokenizerVersions = new Map<string, number>();
 
 const decoder = new TextDecoder("utf-8", { fatal: false });
 
@@ -83,6 +85,8 @@ export class TestReplica extends Replica {
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
+      tokenizerVersion:
+        tokenizerVersions.get(ctx.id.toString()) ?? BUILD.tokenizerVersion,
       rowStore: (store) => {
         this.#stores.push(store);
         return {
@@ -156,6 +160,21 @@ export class TestReplica extends Replica {
 
   restart(): never {
     return this.ctx.abort("The test starts the object again");
+  }
+
+  restartAsBuild(tokenizerVersion: number): never {
+    tokenizerVersions.set(this.ctx.id.toString(), tokenizerVersion);
+    return this.ctx.abort("The test starts the object as another build");
+  }
+
+  async loseCopy(): Promise<never> {
+    const sql = this.ctx.storage.sql;
+    for (const { name } of sql
+      .exec("select name from sqlite_master where type = 'table' and name not like '_cf_%' and name not like 'sqlite_%' and name != 'replica_state'")
+      .toArray())
+      sql.exec(`delete from "${String(name)}"`);
+    await this.ctx.storage.sync();
+    return this.ctx.abort("The test removed the store of the copy");
   }
 
   async lifecycleProbe(): Promise<LifecycleProbe> {

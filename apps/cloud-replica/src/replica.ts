@@ -36,7 +36,11 @@ import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 import { wasmReplicaDriver } from "@zotlit/zotero-reads/worker/replica-driver-wasm.ts";
-import type { ReplicaDriver } from "@zotlit/zotero-reads/worker/replica-driver.ts";
+import type {
+  FullTextIndex,
+  ReplicaDriver,
+} from "@zotlit/zotero-reads/worker/replica-driver.ts";
+import { replicaStoreStamp } from "@zotlit/zotero-reads/worker/replica-store.ts";
 import {
   layerWebApiSource,
   WebLibrarySync,
@@ -135,9 +139,10 @@ interface Source {
 const STATE_TABLE =
   "create table if not exists replica_state (id integer primary key check (id = 1), outcome text, started integer not null)";
 
-function copyOf(status: WebSyncStatus, syncedAt: string): Copy {
+function copyOf(status: WebSyncStatus, syncedAt: string, stamp: number): Copy {
   return {
     syncedAt,
+    stamp,
     libraries: status.libraries.flatMap(({ library, committedVersion }) =>
       committedVersion === null
         ? []
@@ -157,13 +162,13 @@ const readableCopy = (status: WebSyncStatus, before: Copy | null) =>
 function outcomeOf(
   exit: Exit.Exit<void, unknown>,
   status: WebSyncStatus,
-  before: Copy | null,
+  { before, stamp }: { readonly before: Copy | null; readonly stamp: number },
 ): Outcome {
   const { problem } = status;
   if (Exit.isSuccess(exit) && problem === null)
     return {
       state: "ready",
-      copy: copyOf(status, Temporal.Now.instant().toString()),
+      copy: copyOf(status, Temporal.Now.instant().toString(), stamp),
     };
   const copy = readableCopy(status, before);
   if (
@@ -197,6 +202,7 @@ function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
 }
 
 export interface ReplicaHooks {
+  readonly tokenizerVersion: number;
   readonly rowStore: (store: RowStore) => RowStore;
   readonly heldLimitBytes: () => number;
   readonly perform: (
@@ -206,6 +212,7 @@ export interface ReplicaHooks {
 }
 
 const NO_HOOKS: ReplicaHooks = {
+  tokenizerVersion: BUILD.tokenizerVersion,
   rowStore: (store) => store,
   heldLimitBytes: () => HELD_LIMIT_BYTES,
   perform: (_effect, perform) => perform(),
@@ -225,6 +232,8 @@ export class Replica
   #copier: Copier | undefined;
   #source: Source | undefined;
   readonly #hooks: ReplicaHooks;
+  readonly #fullText: FullTextIndex;
+  readonly #stamp: number;
 
   constructor(
     ctx: DurableObjectState,
@@ -233,8 +242,10 @@ export class Replica
   ) {
     super(ctx, env);
     this.#hooks = hooks;
+    this.#fullText = { tokenizerVersion: hooks.tokenizerVersion };
+    this.#stamp = replicaStoreStamp(this.#fullText);
     this.#makeStateTable();
-    const { life, effects } = start<Waiter>(this.#saved());
+    const { life, effects } = start<Waiter>(this.#saved(), this.#stamp);
     this.#life = life;
     this.#run(effects);
     void this.ctx.blockConcurrencyWhile(() => this.#effects);
@@ -414,9 +425,7 @@ export class Replica
       install: pages.install,
       trampolines: sqliteWasmTrampolines,
     });
-    const driver = wasmReplicaDriver(engine, {
-      tokenizerVersion: BUILD.tokenizerVersion,
-    });
+    const driver = wasmReplicaDriver(engine, this.#fullText);
     return {
       held,
       pages,
@@ -468,19 +477,32 @@ export class Replica
   }
 
   async #checkCopy(): Promise<void> {
-    const { scope, sync } = await this.#openSource(undefined);
+    const source = await this.#openSource(undefined);
     try {
-      const { state } = await Effect.runPromise(sync.status);
-      if (state !== "ready") this.#dispatch({ type: "copy-lost" });
+      await this.#holdsCopy(source);
     } finally {
-      await Effect.runPromise(Scope.close(scope, Exit.void));
+      await Effect.runPromise(Scope.close(source.scope, Exit.void));
     }
   }
 
-  async #borrowSource(): Promise<Source> {
+  async #holdsCopy({ sync }: Source): Promise<boolean> {
+    const { state } = await Effect.runPromise(sync.status);
+    if (state !== "loading") return true;
+    this.#dispatch({ type: "copy-lost" });
+    return false;
+  }
+
+  async #borrowSource(): Promise<Source | NoCopyStatus> {
     this.#source ??= await this.#openSource(undefined);
-    this.#source.readers++;
-    return this.#source;
+    const source = this.#source;
+    if (await this.#holdsCopy(source)) {
+      source.readers++;
+      return source;
+    }
+    const status = statusOf(this.#life);
+    if (!holdsNoCopy(status))
+      throw new Error("The store holds no copy, and the status names one");
+    return status;
   }
 
   async #answer(
@@ -551,7 +573,7 @@ export class Replica
       const exit = await Effect.runPromiseExit(connection.refresh);
       const status = await Effect.runPromise(sync.status);
       copier.held.flush();
-      return outcomeOf(exit, status, before);
+      return outcomeOf(exit, status, { before, stamp: this.#stamp });
     } finally {
       copier.pages.setCacheBytes(CACHE_BYTES);
     }

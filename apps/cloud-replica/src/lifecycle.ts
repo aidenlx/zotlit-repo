@@ -2,7 +2,7 @@ import type { Copy, ReplicaStatus, SyncRequest } from "./interface.ts";
 
 export type Outcome = Extract<
   ReplicaStatus,
-  { readonly state: "ready" | "refused" | "failed" }
+  { readonly state: "ready" | "refused" | "failed" | "outdated" }
 >;
 
 export interface Saved {
@@ -67,6 +67,16 @@ export interface Step<Waiter> {
 export const STOPPED =
   "The sync stopped before it finished. Call sync again: it continues from the last write.";
 
+export const OUTDATED = {
+  state: "outdated",
+  reason:
+    "An update of ZotLit changed the format of the copy of the library. Call sync: it downloads the library again.",
+  copy: null,
+} as const satisfies Outcome;
+
+export const COPY_LOST =
+  "The store of the object holds no copy of the library. Call sync: it downloads the library again.";
+
 const save = <Waiter>(
   outcome: Outcome | null,
   started: boolean,
@@ -86,14 +96,19 @@ const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
 const CHECK_COPY = { type: "check-copy" } as const;
 
-export function start<Waiter>({ outcome, started }: Saved): Step<Waiter> {
+export function start<Waiter>(
+  { outcome, started }: Saved,
+  stamp: number,
+): Step<Waiter> {
+  const outdated = outcome?.copy != null && outcome.copy.stamp !== stamp;
   if (!started)
-    return { life: { phase: "idle", lastOutcome: outcome }, effects: [] };
-  const lastOutcome: Outcome = {
-    state: "failed",
-    reason: STOPPED,
-    copy: outcome?.copy ?? null,
-  };
+    return {
+      life: { phase: "idle", lastOutcome: outdated ? OUTDATED : outcome },
+      effects: [],
+    };
+  const lastOutcome: Outcome = outdated
+    ? OUTDATED
+    : { state: "failed", reason: STOPPED, copy: outcome?.copy ?? null };
   return {
     life: { phase: "idle", lastOutcome },
     effects: [
@@ -238,11 +253,13 @@ function onCopyLost<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
   if (
     life.phase === "stopping" ||
     life.phase === "erasing" ||
-    life.lastOutcome === null ||
-    life.lastOutcome.state === "ready"
+    life.lastOutcome?.copy == null
   )
     return { life, effects: [] };
-  const lastOutcome: Outcome = { ...life.lastOutcome, copy: null };
+  const lastOutcome: Outcome =
+    life.lastOutcome.state === "ready"
+      ? { state: "failed", reason: COPY_LOST, copy: null }
+      : { ...life.lastOutcome, copy: null };
   return {
     life: { ...life, lastOutcome },
     effects: [save(lastOutcome, life.phase !== "idle")],
