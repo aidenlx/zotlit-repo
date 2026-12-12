@@ -1,0 +1,9 @@
+:where(.zt-annot-card):has(:focus-visible:not(.cm-content)) .zt\:\[\:where\(\.zt-annot-card\)\:has\(\:focus-visible\:not\(\.cm-content\)\)_\&\]\:opacity-100{opacity:1}
+.zt\:not-focus-within\:not-has-\[\[aria-invalid\=true\]\]\:hover\:border-border-hover:not(:focus-within):not(:has([aria-invalid=true])):hover{border-color:var(--background-modifier-border-hover)}
+.zt\:has-\[\[aria-invalid\=true\]\]\:border-\(--text-error\):has([aria-invalid=true]){border-color:var(--text-error)}
+@container column not (width>=56rem){.zt\:\@max-4xl\/column\:not-data-zotero-missing\:has-\[\[data-library-card\]\:not\(\[hidden\]\)\]\:min-h-\[min\(36rem\,100\%\)\]:not([data-zotero-missing]):has([data-library-card]:not([hidden])){min-height:min(36rem,100%)}}
+:where(.zt-citation-popover-content):has(>[role=status]:only-child){width:fit-content}
+.zpr-root .annotationLayer section:has(div.annotationContent) canvas.annotationContent{display:none}
+.zpr-root .annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) [data-canvas-name=checked]:has(~input:checked){display:block}
+.zpr-root #viewsManager #viewsManagerContent #thumbnailsView>.thumbnail:has([aria-current=page]):not(.isDragging)>.thumbnailImageContainer:after{background-color:var(--image-current-page-number-bg);color:var(--image-current-page-number-fg);outline:1px solid var(--image-current-border-color)}
+.zpr-root .pdfViewer .page:has(>.canvasWrapper>canvas[role=presentation]){background-color:#0000}

@@ -7,12 +7,37 @@ import { promisify } from "node:util";
 
 export const RECALC_RATIO_LIMIT = 2;
 
-const CONTROL = {
-  name: "control rule",
-  css: ".zt-control:is(:where(.zt-control-group):has(:focus-visible) *){opacity:1}",
-};
-
 const HOST_ANCHOR_RULE = "body:has(.zt-probe-flag) .view-header-title{order:0}";
+
+/**
+ * Chromium restyles the whole page after an insert when three rules meet: a
+ * ":has()" argument that the inserted element can match, a ":has()" anchor
+ * above it, and a ":has()" before a combinator with no class on its right
+ * (policies/has-selectors.md). Each case lets the host supply two of them and
+ * measures whether a shipped sheet supplies the third.
+ */
+export const RECALC_CASES = [
+  {
+    insert: "callout",
+    what: "one .callout insert",
+    hostRule: HOST_ANCHOR_RULE,
+    control: {
+      name: "control rule",
+      css: ".zt-control:is(:where(.zt-control-group):has(:focus-visible) *){opacity:1}",
+    },
+  },
+  {
+    insert: "span",
+    what: "one insert of a plain element",
+    hostRule: `${HOST_ANCHOR_RULE}.zt-probe-group:has(.zt-probe-flag) *{order:0}`,
+    control: {
+      name: "control rule of a plain insert",
+      css: ".zt-control:has([data-zt-control]){opacity:1}",
+    },
+  },
+] as const;
+
+export type RecalcCase = (typeof RECALC_CASES)[number];
 
 export interface RecalcMeasure {
   readonly name: string;
@@ -25,16 +50,17 @@ const ratio = ({ onMs, offMs }: RecalcMeasure) => onMs / offMs;
 export function recalcFailures(
   sheets: readonly RecalcMeasure[],
   control: RecalcMeasure,
+  what: string = RECALC_CASES[0].what,
 ): string[] {
   if (ratio(control) <= RECALC_RATIO_LIMIT)
     return [
-      `the control rule, a known costly selector, measures ${ratio(control).toFixed(2)} times the time with no sheet (limit ${RECALC_RATIO_LIMIT}), so this measure cannot see a costly selector and proves nothing about the shipped sheets.`,
+      `${control.name}, a known costly selector, measures ${ratio(control).toFixed(2)} times the time with no sheet after ${what} (limit ${RECALC_RATIO_LIMIT}), so this measure cannot see a costly selector and proves nothing about the shipped sheets.`,
     ];
   return sheets
     .filter((sheet) => ratio(sheet) > RECALC_RATIO_LIMIT)
     .map(
       (sheet) =>
-        `${sheet.name} makes the style recalculation after one insert ${ratio(sheet).toFixed(1)} times as slow as with the sheet off (${sheet.onMs.toFixed(2)} ms against ${sheet.offMs.toFixed(2)} ms, limit ${RECALC_RATIO_LIMIT}): one of its selectors makes Chromium recalculate elements outside ZotLit's DOM (apps/obsidian/policies/tailwind-first.md).`,
+        `${sheet.name} makes the style recalculation after ${what} ${ratio(sheet).toFixed(1)} times as slow as with the sheet off (${sheet.onMs.toFixed(2)} ms against ${sheet.offMs.toFixed(2)} ms, limit ${RECALC_RATIO_LIMIT}): one of its ":has()" selectors makes Chromium recalculate elements outside ZotLit's DOM (policies/has-selectors.md).`,
     );
 }
 
@@ -67,16 +93,27 @@ async (cfg) => {
   }
   html += '<div class="callout"><div class="callout-title"><div class="callout-icon"></div><div class="callout-title-inner">t</div></div><div class="callout-content"><p>x</p></div></div>'.repeat(300);
   document.querySelector(".view-content").innerHTML = html;
-  const host = document.querySelector(".view-header");
+  const host =
+    cfg.insert === "callout"
+      ? document.querySelector(".view-header")
+      : document.querySelectorAll("td")[3600];
   const insert = () => {
     const start = performance.now();
     for (let turn = 0; turn < cfg.batch; turn++) {
-      const el = document.createElement("div");
-      el.className = "callout";
-      host.appendChild(el);
-      getComputedStyle(el).getPropertyValue("--callout-icon");
-      el.remove();
-      getComputedStyle(document.body).opacity;
+      if (cfg.insert === "callout") {
+        const el = document.createElement("div");
+        el.className = "callout";
+        host.appendChild(el);
+        getComputedStyle(el).getPropertyValue("--callout-icon");
+        el.remove();
+        getComputedStyle(document.body).opacity;
+      } else {
+        const el = document.createElement("span");
+        host.append(el);
+        document.body.offsetHeight;
+        el.remove();
+        document.body.offsetHeight;
+      }
     }
     return (performance.now() - start) / cfg.batch;
   };
@@ -102,19 +139,22 @@ export async function measureStyleRecalc(options: {
   readonly electron: string;
   readonly obsidianCss: string;
   readonly sheets: readonly { readonly name: string; readonly css: string }[];
-}): Promise<{ sheets: RecalcMeasure[]; control: RecalcMeasure }> {
+}): Promise<
+  { case: RecalcCase; sheets: RecalcMeasure[]; control: RecalcMeasure }[]
+> {
   await using resources = new AsyncDisposableStack();
   const folder = resources.adopt(
     await mkdtemp(join(tmpdir(), "zt-style-recalc-")),
     (path) => rm(path, { recursive: true, force: true }),
   );
-  const config = {
+  const configs = RECALC_CASES.map(({ insert, hostRule, control }) => ({
     obsidianCss: pathToFileURL(options.obsidianCss).href,
-    hostRule: HOST_ANCHOR_RULE,
-    sheets: [...options.sheets, CONTROL],
+    hostRule,
+    insert,
+    sheets: [...options.sheets, control],
     iterations: 15,
     batch: 5,
-  };
+  }));
   const script = join(folder, "main.cjs");
   await writeFile(
     join(folder, "index.html"),
@@ -129,8 +169,11 @@ app.setPath("userData", ${JSON.stringify(join(folder, "profile"))});
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false });
   try {
-    await window.loadFile(${JSON.stringify(join(folder, "index.html"))});
-    const result = await window.webContents.executeJavaScript(${JSON.stringify(`(${PAGE})(${JSON.stringify(config)})`)});
+    const result = [];
+    for (const script of ${JSON.stringify(configs.map((config) => `(${PAGE})(${JSON.stringify(config)})`))}) {
+      await window.loadFile(${JSON.stringify(join(folder, "index.html"))});
+      result.push(await window.webContents.executeJavaScript(script));
+    }
     process.stdout.write("STYLE_RECALC=" + JSON.stringify(result) + "\\n");
     app.exit(0);
   } catch (error) { console.error(error); app.exit(1); }
@@ -154,11 +197,15 @@ app.whenReady().then(async () => {
   if (!line) throw new Error("Missing STYLE_RECALC in the Electron output");
   const measures = JSON.parse(
     line.slice("STYLE_RECALC=".length),
-  ) as RecalcMeasure[];
-  const flat = measures.find(({ offMs }) => !(offMs > 0));
+  ) as RecalcMeasure[][];
+  const flat = measures.flat().find(({ offMs }) => !(offMs > 0));
   if (flat)
     throw new Error(
       `The style recalculation measure read ${flat.offMs} ms with ${flat.name} off, so it has no base time to compare with`,
     );
-  return { sheets: measures.slice(0, -1), control: measures.at(-1)! };
+  return RECALC_CASES.map((each, index) => ({
+    case: each,
+    sheets: measures[index]!.slice(0, -1),
+    control: measures[index]!.at(-1)!,
+  }));
 }

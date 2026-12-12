@@ -14,6 +14,7 @@ Read [the Obsidian kit guide](../../../packages/obsidian-kit/AGENTS.md) → Styl
 - **Obsidian's stylesheet is unlayered**, so its rule beats a `zt:` utility on the same element and property. Override it from a feature stylesheet, as the policy says.
 - **Read Obsidian's semantic variables** (`--background-*`, `--text-*`, `--interactive-*`) and not the `--color-base-*` scale that a theme recolours. Take a z-index from `--layer-*`.
 - **A length variable needs its type hint**: `zt:border-(length:--tag-border-width)`, `zt:text-(length:--font-ui-small)`. Without the hint Tailwind reads `border-(…)` and `text-(…)` as a colour.
+- **Each `:has()` takes a form from [`:has()` selectors](../../../policies/has-selectors.md)**, which also lists the judgment calls its checks leave to review.
 - **A data variant matches presence.** `zt:data-selected:` matches `data-selected="false"` too, so pass `undefined` for an off state.
 
 ## Choose the element
