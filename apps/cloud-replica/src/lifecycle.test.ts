@@ -8,17 +8,27 @@ import type {
 } from "#lifecycle.ts";
 import { describe, expect, test } from "vitest";
 
-import { STOPPED, start, statusOf, step } from "#lifecycle.ts";
+import {
+  COPY_LOST,
+  OUTDATED,
+  STOPPED,
+  start,
+  statusOf,
+  step,
+} from "#lifecycle.ts";
 
 type Life = Lifecycle<string>;
 type Effects = readonly LifecycleEffect<string>[];
 
 const FIRST: SyncRequest = { userID: 7, apiKey: "first key" };
 const SECOND: SyncRequest = { userID: 7, apiKey: "second key" };
+const STAMP = 1234;
 const COPY: Copy = {
   libraries: [{ library: { type: "user", id: 7 }, version: 12 }],
   syncedAt: "2026-12-01T00:00:00Z",
+  stamp: STAMP,
 };
+const EARLIER_FORMAT: Copy = { ...COPY, stamp: STAMP + 1 };
 const READY: Outcome = { state: "ready", copy: COPY };
 const REFUSED: Outcome = { state: "refused", reason: "Forbidden", copy: COPY };
 
@@ -47,6 +57,18 @@ const SET_ALARM = { type: "set-alarm" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
+const CHECK_COPY = { type: "check-copy" } as const;
+const STOPPED_WITH_COPY: Outcome = {
+  state: "failed",
+  reason: STOPPED,
+  copy: COPY,
+};
+const STOPPED_NO_COPY: Outcome = {
+  state: "failed",
+  reason: STOPPED,
+  copy: null,
+};
+const copyLost: LifecycleEvent<string> = { type: "copy-lost" };
 
 const sync: LifecycleEvent<string> = {
   type: "sync",
@@ -232,6 +254,79 @@ describe("the lifecycle of a Replica", () => {
     expect(step(life, event)).toEqual({ life: next, effects });
   });
 
+  test.each<Row>(
+    rows([
+      [
+        "idle after a stop, copy-lost: save no copy",
+        { phase: "idle", lastOutcome: STOPPED_WITH_COPY },
+        copyLost,
+        { phase: "idle", lastOutcome: STOPPED_NO_COPY },
+        [save(STOPPED_NO_COPY, false)],
+      ],
+      [
+        "waiting after a stop, copy-lost: save no copy, keep the request",
+        { phase: "waiting", lastOutcome: STOPPED_WITH_COPY, request: FIRST },
+        copyLost,
+        { phase: "waiting", lastOutcome: STOPPED_NO_COPY, request: FIRST },
+        [save(STOPPED_NO_COPY, true)],
+      ],
+      [
+        "syncing after a stop, copy-lost: save no copy",
+        {
+          phase: "syncing",
+          lastOutcome: STOPPED_WITH_COPY,
+          alarmWaiter: "alarm",
+        },
+        copyLost,
+        {
+          phase: "syncing",
+          lastOutcome: STOPPED_NO_COPY,
+          alarmWaiter: "alarm",
+        },
+        [save(STOPPED_NO_COPY, true)],
+      ],
+      [
+        "idle after a sync that ended ready, copy-lost: save a failure with no copy",
+        idle,
+        copyLost,
+        {
+          phase: "idle",
+          lastOutcome: { state: "failed", reason: COPY_LOST, copy: null },
+        },
+        [save({ state: "failed", reason: COPY_LOST, copy: null }, false)],
+      ],
+      [
+        "syncing after a sync that ended ready, copy-lost: save a failure with no copy, keep the sync",
+        syncing,
+        copyLost,
+        {
+          phase: "syncing",
+          lastOutcome: { state: "failed", reason: COPY_LOST, copy: null },
+          alarmWaiter: "alarm",
+        },
+        [save({ state: "failed", reason: COPY_LOST, copy: null }, true)],
+      ],
+      [
+        "idle with no copy, copy-lost: nothing",
+        { phase: "idle", lastOutcome: STOPPED_NO_COPY },
+        copyLost,
+        { phase: "idle", lastOutcome: STOPPED_NO_COPY },
+        [],
+      ],
+      [
+        "idle and outdated, copy-lost: nothing",
+        { phase: "idle", lastOutcome: OUTDATED },
+        copyLost,
+        { phase: "idle", lastOutcome: OUTDATED },
+        [],
+      ],
+      ["stopping, copy-lost: nothing", stopping, copyLost, stopping, []],
+      ["erasing, copy-lost: nothing", erasing, copyLost, erasing, []],
+    ]),
+  )("$name", ({ life, event, next, effects }) => {
+    expect(step(life, event)).toEqual({ life: next, effects });
+  });
+
   test.each<StartRow>(
     startRows([
       [
@@ -253,7 +348,10 @@ describe("the lifecycle of a Replica", () => {
           phase: "idle",
           lastOutcome: { state: "failed", reason: STOPPED, copy: COPY },
         },
-        [save({ state: "failed", reason: STOPPED, copy: COPY }, false)],
+        [
+          save({ state: "failed", reason: STOPPED, copy: COPY }, false),
+          CHECK_COPY,
+        ],
       ],
       [
         "a first sync stopped with the object",
@@ -264,14 +362,57 @@ describe("the lifecycle of a Replica", () => {
         },
         [save({ state: "failed", reason: STOPPED, copy: null }, false)],
       ],
+      [
+        "the copy has the format of another build",
+        { outcome: { state: "ready", copy: EARLIER_FORMAT }, started: false },
+        { phase: "idle", lastOutcome: OUTDATED },
+        [],
+      ],
+      [
+        "the last sync failed and kept a copy of the format of another build",
+        {
+          outcome: {
+            state: "failed",
+            reason: "Bad Request",
+            copy: EARLIER_FORMAT,
+          },
+          started: false,
+        },
+        { phase: "idle", lastOutcome: OUTDATED },
+        [],
+      ],
+      [
+        "a later sync of another build stopped with the object",
+        { outcome: { state: "ready", copy: EARLIER_FORMAT }, started: true },
+        { phase: "idle", lastOutcome: OUTDATED },
+        [save(OUTDATED, false)],
+      ],
     ]),
   )("start when $name", ({ saved, life, effects }) => {
-    expect(start<string>(saved)).toEqual({ life, effects });
+    expect(start<string>(saved, STAMP)).toEqual({ life, effects });
+  });
+
+  test("an outdated object syncs with no copy", () => {
+    expect(
+      step({ phase: "waiting", lastOutcome: OUTDATED, request: FIRST }, alarm),
+    ).toEqual({
+      life: {
+        phase: "syncing",
+        lastOutcome: OUTDATED,
+        alarmWaiter: "later alarm",
+      },
+      effects: [{ type: "start-sync", request: FIRST, before: null }],
+    });
   });
 
   test.each<[Life, ReplicaStatus]>([
     [{ phase: "idle", lastOutcome: null }, { state: "never-synced" }],
     [idle, READY],
+    [{ phase: "idle", lastOutcome: OUTDATED }, OUTDATED],
+    [
+      { phase: "waiting", lastOutcome: OUTDATED, request: FIRST },
+      { state: "syncing", progress: null, copy: null },
+    ],
     [waiting, { state: "syncing", progress: null, copy: COPY }],
     [
       { phase: "syncing", lastOutcome: null, alarmWaiter: "alarm" },

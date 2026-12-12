@@ -17,13 +17,18 @@ import { FetchHttpClient } from "effect/http";
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
+import { renderDiagnostic } from "@zotlit/item-query";
 import { heldRowStore, openPageStore } from "@zotlit/page-store";
 import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
 import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
 import {
+  CONTRACT_VERSION,
   QUERY_COMMAND,
+  QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
+  diagnostic,
+  failure,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
@@ -31,7 +36,11 @@ import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 import { wasmReplicaDriver } from "@zotlit/zotero-reads/worker/replica-driver-wasm.ts";
-import type { ReplicaDriver } from "@zotlit/zotero-reads/worker/replica-driver.ts";
+import type {
+  FullTextIndex,
+  ReplicaDriver,
+} from "@zotlit/zotero-reads/worker/replica-driver.ts";
+import { replicaStoreStamp } from "@zotlit/zotero-reads/worker/replica-store.ts";
 import {
   layerWebApiSource,
   WebLibrarySync,
@@ -42,15 +51,15 @@ import { answerCli, noCopyAnswer } from "./answer.ts";
 import { BUILD } from "./build.ts";
 import type {
   CliAnswer,
-  CliArguments,
   Copy,
+  InternalErrorDiagnostic,
   InvalidSyncRequest,
   NoCopyStatus,
   ReplicaMethods,
   ReplicaStatus,
   SourceOffer,
 } from "./interface.ts";
-import { SyncRequest } from "./interface.ts";
+import { CLI_ARGUMENTS_SHAPE, CliArguments, SyncRequest } from "./interface.ts";
 import type {
   Lifecycle,
   LifecycleEffect,
@@ -63,6 +72,7 @@ import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  REQUEST_LIMIT_MS,
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
 
@@ -73,6 +83,38 @@ const invalidSyncRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
   state: "invalid-request",
   reason: syncRequestIssues(issue).issues[0]!.message,
 });
+
+const decodeCliArguments = Schema.decodeUnknownResult(CliArguments);
+
+const invalidArguments = (command: QueryCliCommand): CliAnswer =>
+  failure(command, {
+    ...diagnostic("invalid-argument", CLI_ARGUMENTS_SHAPE),
+    hint: 'Send the arguments as one JSON object of text values, such as {"filter": "tags.contains(\\"to-read\\")", "limit": "20"}.',
+  });
+
+const INTERNAL_ERROR: InternalErrorDiagnostic = renderDiagnostic({
+  code: "internal-error",
+  message: "ZotLit Query failed with an internal error of the replica.",
+  hint: "Run the command again. If it fails again, report the command and the time of the call to the maintainers of ZotLit.",
+});
+
+const internalError = (command: QueryCliCommand, error: unknown) =>
+  Effect.logError("ZotLit Query failed with an internal error").pipe(
+    Effect.annotateLogs({ command, cause: Cause.pretty(Cause.die(error)) }),
+    Effect.as(
+      JSON.stringify(
+        {
+          contractVersion: CONTRACT_VERSION,
+          command,
+          ok: false,
+          diagnostic: INTERNAL_ERROR,
+        },
+        null,
+        2,
+      ),
+    ),
+    Effect.runPromise,
+  );
 
 const holdsNoCopy = (status: ReplicaStatus): status is NoCopyStatus =>
   status.state === "never-synced" || status.copy === null;
@@ -98,9 +140,10 @@ interface Source {
 const STATE_TABLE =
   "create table if not exists replica_state (id integer primary key check (id = 1), outcome text, started integer not null)";
 
-function copyOf(status: WebSyncStatus, syncedAt: string): Copy {
+function copyOf(status: WebSyncStatus, syncedAt: string, stamp: number): Copy {
   return {
     syncedAt,
+    stamp,
     libraries: status.libraries.flatMap(({ library, committedVersion }) =>
       committedVersion === null
         ? []
@@ -114,28 +157,28 @@ function copyOf(status: WebSyncStatus, syncedAt: string): Copy {
   };
 }
 
+const readableCopy = (status: WebSyncStatus, before: Copy | null) =>
+  status.state === "ready" ? before : null;
+
 function outcomeOf(
   exit: Exit.Exit<void, unknown>,
   status: WebSyncStatus,
-  before: Copy | null,
+  { before, stamp }: { readonly before: Copy | null; readonly stamp: number },
 ): Outcome {
   const { problem } = status;
   if (Exit.isSuccess(exit) && problem === null)
     return {
       state: "ready",
-      copy: copyOf(status, Temporal.Now.instant().toString()),
+      copy: copyOf(status, Temporal.Now.instant().toString(), stamp),
     };
+  const copy = readableCopy(status, before);
   if (
     problem?._tag === "key-invalid" ||
     problem?._tag === "no-access" ||
     problem?._tag === "account-changed"
   )
-    return { state: "refused", reason: problem.message, copy: before };
-  return {
-    state: "failed",
-    reason: problem?.message ?? reasonOf(exit),
-    copy: before,
-  };
+    return { state: "refused", reason: problem.message, copy };
+  return { state: "failed", reason: problem?.message ?? reasonOf(exit), copy };
 }
 
 function reasonOf(exit: Exit.Exit<void, unknown>): string {
@@ -145,6 +188,34 @@ function reasonOf(exit: Exit.Exit<void, unknown>): string {
 function messageOf(error: unknown): string {
   return Error.isError(error) ? error.message : String(error);
 }
+
+const limitedFetch =
+  (limitMs: number): typeof fetch =>
+  (input, init) => {
+    const limit = new AbortController();
+    setTimeout(() => {
+      limit.abort(
+        Object.assign(new Error(`Zotero gave no answer in ${limitMs} ms`), {
+          name: "TimeoutError",
+        }),
+      );
+    }, limitMs);
+    return fetch(input, {
+      ...init,
+      signal: AbortSignal.any([
+        limit.signal,
+        ...(init?.signal ? [init.signal] : []),
+      ]),
+    });
+  };
+
+const stopRunningSync = ({ sync }: Source) =>
+  Effect.flatMap(sync.status, ({ syncId }) =>
+    syncId === null ? Effect.void : Effect.asVoid(sync.stopSync(syncId)),
+  );
+
+const sourceState = ({ sync }: Source) =>
+  Effect.runPromise(Effect.map(sync.status, ({ state }) => state));
 
 function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
   return {
@@ -160,7 +231,11 @@ function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
 }
 
 export interface ReplicaHooks {
+  readonly tokenizerVersion: number;
+  readonly requestLimitMs: number;
+  readonly beforeRead: () => Promise<void>;
   readonly rowStore: (store: RowStore) => RowStore;
+  readonly heldLimitBytes: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -168,7 +243,11 @@ export interface ReplicaHooks {
 }
 
 const NO_HOOKS: ReplicaHooks = {
+  tokenizerVersion: BUILD.tokenizerVersion,
+  requestLimitMs: REQUEST_LIMIT_MS,
+  beforeRead: () => Promise.resolve(),
   rowStore: (store) => store,
+  heldLimitBytes: () => HELD_LIMIT_BYTES,
   perform: (_effect, perform) => perform(),
 };
 
@@ -186,6 +265,8 @@ export class Replica
   #copier: Copier | undefined;
   #source: Source | undefined;
   readonly #hooks: ReplicaHooks;
+  readonly #fullText: FullTextIndex;
+  readonly #stamp: number;
 
   constructor(
     ctx: DurableObjectState,
@@ -194,10 +275,13 @@ export class Replica
   ) {
     super(ctx, env);
     this.#hooks = hooks;
+    this.#fullText = { tokenizerVersion: hooks.tokenizerVersion };
+    this.#stamp = replicaStoreStamp(this.#fullText);
     this.#makeStateTable();
-    const { life, effects } = start<Waiter>(this.#saved());
+    const { life, effects } = start<Waiter>(this.#saved(), this.#stamp);
     this.#life = life;
     this.#run(effects);
+    void this.ctx.blockConcurrencyWhile(() => this.#effects);
   }
 
   static sourceOpen(replica: Replica): boolean {
@@ -230,6 +314,8 @@ export class Replica
       case "delete-all":
         await this.#deleteAll();
         return this.#dispatch({ type: "erased" });
+      case "check-copy":
+        return this.#checkCopy();
       case "answer":
         for (const waiter of effect.waiters) waiter();
     }
@@ -255,24 +341,22 @@ export class Replica
     return this.#withProgress(statusOf(this.#life));
   }
 
-  query(args: CliArguments): Promise<CliAnswer> {
-    return this.#read(QUERY_COMMAND, (source) => answerCli.query(args, source));
+  query(input: unknown): Promise<CliAnswer> {
+    return this.#read(QUERY_COMMAND, input, answerCli.query);
   }
 
-  values(args: CliArguments): Promise<CliAnswer> {
-    return this.#read(QUERY_VALUES_COMMAND, (source) =>
-      answerCli.values(args, source),
+  values(input: unknown): Promise<CliAnswer> {
+    return this.#read(QUERY_VALUES_COMMAND, input, answerCli.values);
+  }
+
+  schema(input: unknown): Promise<CliAnswer> {
+    return this.#read(QUERY_SCHEMA_COMMAND, input, answerCli.schema);
+  }
+
+  guide(input: unknown): Promise<CliAnswer> {
+    return this.#answer(QUERY_GUIDE_COMMAND, input, (args) =>
+      Effect.runPromise(answerCli.guide(args)),
     );
-  }
-
-  schema(args: CliArguments): Promise<CliAnswer> {
-    return this.#read(QUERY_SCHEMA_COMMAND, (source) =>
-      answerCli.schema(args, source),
-    );
-  }
-
-  guide(args: CliArguments): Promise<CliAnswer> {
-    return Effect.runPromise(answerCli.guide(args));
   }
 
   erase(): Promise<void> {
@@ -359,18 +443,22 @@ export class Replica
 
   async #openCopier(): Promise<Copier> {
     const held = heldRowStore(this.#rowStore(), {
-      limitBytes: HELD_LIMIT_BYTES,
+      limitBytes: this.#hooks.heldLimitBytes(),
     });
-    const pages = openPageStore(held, { cacheBytes: CACHE_BYTES });
+    const pages = openPageStore(held, {
+      cacheBytes: CACHE_BYTES,
+      onFailedCommit: () =>
+        this.ctx.abort(
+          "A commit of the copy failed: the object starts again from its last write",
+        ),
+    });
     const engine = await loadSqliteWasm({
       wasm: engineModule,
       storage: "custom",
       install: pages.install,
       trampolines: sqliteWasmTrampolines,
     });
-    const driver = wasmReplicaDriver(engine, {
-      tokenizerVersion: BUILD.tokenizerVersion,
-    });
+    const driver = wasmReplicaDriver(engine, this.#fullText);
     return {
       held,
       pages,
@@ -398,7 +486,18 @@ export class Replica
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
-    }).pipe(Layer.provide(FetchHttpClient.layer));
+    }).pipe(
+      Layer.provide(
+        FetchHttpClient.layer.pipe(
+          Layer.provide(
+            Layer.succeed(
+              FetchHttpClient.Fetch,
+              limitedFetch(this.#hooks.requestLimitMs),
+            ),
+          ),
+        ),
+      ),
+    );
     const built = await Effect.runPromise(Layer.buildWithScope(layer, scope));
     return {
       copier,
@@ -414,6 +513,7 @@ export class Replica
     const source = this.#source;
     if (source === undefined) return;
     this.#source = undefined;
+    await Effect.runPromise(stopRunningSync(source));
     while (source.readers > 0) {
       source.idle = Promise.withResolvers();
       await source.idle.promise;
@@ -421,32 +521,88 @@ export class Replica
     await Effect.runPromise(Scope.close(source.scope, Exit.void));
   }
 
-  async #borrowSource(): Promise<Source> {
-    this.#source ??= await this.#openSource(undefined);
-    this.#source.readers++;
-    return this.#source;
+  async #checkCopy(): Promise<void> {
+    const source = await this.#openSource(undefined);
+    try {
+      await this.#holdsCopy(source);
+    } finally {
+      await Effect.runPromise(Scope.close(source.scope, Exit.void));
+    }
   }
 
-  async #read(
-    command: QueryCliCommand,
-    answer: (source: AnswerSource) => Effect.Effect<CliAnswer>,
-  ): Promise<CliAnswer> {
-    const status = statusOf(this.#life);
-    if (holdsNoCopy(status))
-      return noCopyAnswer(command, await this.#withProgress(status));
-    const source = await this.#inOrder(() => this.#borrowSource());
-    try {
-      return await Effect.runPromise(
-        answer({
-          connection: source.connection,
-          budgetBytes: BUDGET_BYTES,
-          pluginVersion: BUILD.pluginVersion,
-        }),
-      );
-    } finally {
-      source.readers--;
-      if (source.readers === 0) source.idle?.resolve();
+  async #holdsCopy(source: Source): Promise<boolean> {
+    if ((await sourceState(source)) !== "loading") return true;
+    this.#dispatch({ type: "copy-lost" });
+    return false;
+  }
+
+  async #borrowSource(): Promise<Source | NoCopyStatus> {
+    if (
+      this.#source !== undefined &&
+      this.#life.phase === "idle" &&
+      (await sourceState(this.#source)) === "degraded"
+    )
+      await this.#closeSource();
+    this.#source ??= await this.#openSource(undefined);
+    const source = this.#source;
+    if (await this.#holdsCopy(source)) {
+      source.readers++;
+      return source;
     }
+    const status = statusOf(this.#life);
+    if (!holdsNoCopy(status))
+      throw new Error("The store holds no copy, and the status names one");
+    return status;
+  }
+
+  async #answer(
+    command: QueryCliCommand,
+    input: unknown,
+    answer: (args: CliArguments) => Promise<CliAnswer>,
+  ): Promise<CliAnswer> {
+    const args = decodeCliArguments(input);
+    if (Result.isFailure(args)) return invalidArguments(command);
+    try {
+      return await answer(args.success);
+    } catch (error) {
+      return internalError(command, error);
+    }
+  }
+
+  #read(
+    command: QueryCliCommand,
+    input: unknown,
+    answer: (
+      args: CliArguments,
+      source: AnswerSource,
+    ) => Effect.Effect<CliAnswer>,
+  ): Promise<CliAnswer> {
+    return this.#answer(command, input, async (args) => {
+      const status = statusOf(this.#life);
+      if (holdsNoCopy(status))
+        return noCopyAnswer(command, await this.#withProgress(status));
+      const source = await this.#inOrder(async () => {
+        const now = statusOf(this.#life);
+        return now.state !== "never-synced" && holdsNoCopy(now)
+          ? now
+          : this.#borrowSource();
+      });
+      if ("state" in source)
+        return noCopyAnswer(command, await this.#withProgress(source));
+      try {
+        await this.#hooks.beforeRead();
+        return await Effect.runPromise(
+          answer(args, {
+            connection: source.connection,
+            budgetBytes: BUDGET_BYTES,
+            pluginVersion: BUILD.pluginVersion,
+          }),
+        );
+      } finally {
+        source.readers--;
+        if (source.readers === 0) source.idle?.resolve();
+      }
+    });
   }
 
   async #startSync(request: SyncRequest, before: Copy | null): Promise<void> {
@@ -468,7 +624,7 @@ export class Replica
       const exit = await Effect.runPromiseExit(connection.refresh);
       const status = await Effect.runPromise(sync.status);
       copier.held.flush();
-      return outcomeOf(exit, status, before);
+      return outcomeOf(exit, status, { before, stamp: this.#stamp });
     } finally {
       copier.pages.setCacheBytes(CACHE_BYTES);
     }

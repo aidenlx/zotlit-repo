@@ -26,6 +26,13 @@ export interface ReplicaWorker extends AsyncDisposable {
     readonly held: Promise<void>;
     readonly release: () => void;
   };
+  stallBody(
+    apiKey: string,
+    match: (url: URL) => boolean,
+  ): {
+    readonly held: Promise<void>;
+    readonly release: () => void;
+  };
 }
 
 export async function startReplicaWorker({
@@ -54,6 +61,31 @@ export async function startReplicaWorker({
       readonly gate: PromiseWithResolvers<void>;
     }
   >();
+  const stalls = new Map<
+    string,
+    {
+      readonly match: (url: URL) => boolean;
+      readonly reached: PromiseWithResolvers<void>;
+      readonly gate: PromiseWithResolvers<void>;
+    }
+  >();
+  const stalled = async (response: Response, gate: Promise<void>) => {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const half = Math.floor(bytes.length / 2);
+    const headers = [...response.headers].filter(
+      ([name]) => name !== "content-length" && name !== "content-encoding",
+    );
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(bytes.slice(0, half));
+          await gate;
+          controller.error(new Error("The test stopped this body"));
+        },
+      }),
+      { status: response.status, headers },
+    );
+  };
   const start = async () => {
     const miniflare = new Miniflare({
       workers: [
@@ -85,15 +117,22 @@ export async function startReplicaWorker({
                   hold.reached.resolve();
                   await hold.gate.promise;
                 }
-                return new URL(request.url).origin === allowed
-                  ? fetch(request.url, {
-                      method: request.method,
-                      headers: request.headers,
-                    })
-                  : new Response(
-                      `The test Worker may not fetch ${request.url}`,
-                      { status: 599 },
-                    );
+                const url = new URL(request.url);
+                if (url.origin !== allowed)
+                  return new Response(
+                    `The test Worker may not fetch ${request.url}`,
+                    { status: 599 },
+                  );
+                const response = await fetch(request.url, {
+                  method: request.method,
+                  headers: request.headers,
+                });
+                const stall = stalls.get(
+                  request.headers.get("zotero-api-key") ?? "",
+                );
+                if (stall === undefined || !stall.match(url)) return response;
+                stall.reached.resolve();
+                return stalled(response, stall.gate.promise);
               },
             },
           },
@@ -143,6 +182,21 @@ export async function startReplicaWorker({
         release: () => {
           holds.delete(apiKey);
           hold.gate.resolve();
+        },
+      };
+    },
+    stallBody(apiKey, match) {
+      const stall = {
+        match,
+        reached: Promise.withResolvers<void>(),
+        gate: Promise.withResolvers<void>(),
+      };
+      stalls.set(apiKey, stall);
+      return {
+        held: stall.reached.promise,
+        release: () => {
+          stalls.delete(apiKey);
+          stall.gate.resolve();
         },
       };
     },
