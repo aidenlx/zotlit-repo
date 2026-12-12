@@ -345,6 +345,93 @@ const forwardBytes = (id: string) =>
     { id },
   );
 
+const watchNotices = () =>
+  inObsidian(() => {
+    const shown: HTMLElement[] = [];
+    new MutationObserver((records) => {
+      for (const { addedNodes } of records)
+        for (const node of addedNodes) {
+          if (!(node instanceof HTMLElement)) continue;
+          for (const notice of [node, ...node.querySelectorAll(".notice")])
+            if (
+              notice instanceof HTMLElement &&
+              notice.matches(".notice") &&
+              !shown.includes(notice)
+            )
+              shown.push(notice);
+        }
+    }).observe(document.body, { childList: true, subtree: true });
+    Object.assign(window, { zotlitNotices: shown });
+  }, undefined);
+
+const shownNotices = () =>
+  inObsidian(
+    () =>
+      "zotlitNotices" in window && Array.isArray(window.zotlitNotices)
+        ? window.zotlitNotices.map((notice: HTMLElement) =>
+            notice.textContent.trim(),
+          )
+        : [],
+    undefined,
+  );
+
+type PlacedReader = {
+  container: HTMLElement;
+  settled(): Promise<void>;
+  set(intent: { zoom: number }): void;
+  navigate(target: { pageIndex: number }): Promise<string>;
+  state: { get(): { zoom: unknown; scale: number; pageIndex: number } };
+  pageAt(pageIndex: number): {
+    div: HTMLElement;
+    viewport: { convertToPdfPoint(x: number, y: number): number[] };
+  } | null;
+};
+
+const placeInTab = (id: string) =>
+  inObsidian(
+    async ({ app }, { id }) => {
+      const view = app.workspace.getLeafById(id)?.view as
+        | { reader?: PlacedReader | null }
+        | undefined;
+      const reader = view?.reader;
+      if (!reader) throw new Error("The tab shows no PDF");
+      await reader.settled();
+      const { zoom, pageIndex } = reader.state.get();
+      const page = reader.pageAt(pageIndex);
+      if (!page) throw new Error(`The PDF has no page ${pageIndex}`);
+      const box = page.div.getBoundingClientRect();
+      const edge = reader.container.getBoundingClientRect();
+      const [left = 0, top = 0] = page.viewport.convertToPdfPoint(
+        edge.left - box.left - page.div.clientLeft,
+        edge.top - box.top - page.div.clientTop,
+      );
+      return { zoom, pageIndex, left, top };
+    },
+    { id },
+  );
+
+const zoomInsidePage2 = (id: string) =>
+  inObsidian(
+    async ({ app }, { id }) => {
+      const view = app.workspace.getLeafById(id)?.view as
+        | { reader?: PlacedReader | null }
+        | undefined;
+      const reader = view?.reader;
+      if (!reader) throw new Error("The tab shows no PDF");
+      const settle = () => new Promise((wait) => setTimeout(wait, 250));
+      reader.set({ zoom: 1.6 });
+      for (let attempt = 0; reader.state.get().scale !== 1.6; attempt++) {
+        if (attempt > 40) throw new Error("The PDF did not zoom to 1.6");
+        await settle();
+      }
+      await reader.navigate({ pageIndex: 1 });
+      await reader.settled();
+      reader.container.scrollTop += 120;
+      reader.container.scrollLeft += 60;
+    },
+    { id },
+  );
+
 const command = (id: string) =>
   inObsidian(({ app }, { id }) => app.commands.executeCommandById(id), { id });
 
@@ -582,6 +669,7 @@ describe("Open an attachment on Android", () => {
     );
     const note = await openNote();
     const before = await noteTab(note);
+    await watchNotices();
     await holdRequests(cloud.apiOrigin, true);
     await tapPdfInNote(note, ABSENT);
     await waitForDevice(() => noteTab(note), {
@@ -614,10 +702,23 @@ describe("Open an attachment on Android", () => {
       what: "page 1 of the PDF in the tab of the note",
       timeoutMs: 60_000,
     });
+    const notices = await shownNotices();
+    expect
+      .soft(
+        notices.filter((notice) => notice.includes("File name cannot contain")),
+        "no notice that takes a PDF link of the Query Block for a note name",
+      )
+      .toEqual([]);
     await inTab(note, "page-2");
     await waitForDevice(() => noteTab(note), {
       ready: (tab) => !tab.gone && tab.pageIndex === 1,
       what: "page 2 of the PDF",
+    });
+    await zoomInsidePage2(note);
+    const left = await placeInTab(note);
+    expect(left, "page 2 at zoom 1.6").toMatchObject({
+      pageIndex: 1,
+      zoom: 1.6,
     });
     await capture("note-page-2");
     await command("app:go-back");
@@ -641,14 +742,35 @@ describe("Open an attachment on Android", () => {
       timeoutMs: 60_000,
     });
     await capture("note-forward");
+    const returned = await placeInTab(note);
     await writeFile(
       join(e2eResultsDir(), "open-attachment-history.json"),
       JSON.stringify(
-        { before, stopped, back, forwardBytes: historyBytes },
+        {
+          before,
+          stopped,
+          back,
+          forwardBytes: historyBytes,
+          notices,
+          left,
+          returned,
+        },
         null,
         2,
       ),
     );
+    expect(returned, "Forward to show page 2 at zoom 1.6").toMatchObject({
+      pageIndex: 1,
+      zoom: 1.6,
+    });
+    expect(
+      Math.abs(returned.top - left.top),
+      "Forward to show the place inside page 2 where the PDF was left: the top edge, in PDF units",
+    ).toBeLessThan(2);
+    expect(
+      Math.abs(returned.left - left.left),
+      "Forward to show the place inside page 2 where the PDF was left: the left edge, in PDF units",
+    ).toBeLessThan(2);
     await savedTrace();
   });
 });

@@ -14,9 +14,9 @@ import type {
   ReaderExtension,
   ReaderIntent,
   ReaderPage,
+  ReaderPlace,
   ReaderState,
 } from "#/core/types.ts";
-import type { Kept } from "#/core/viewer/navigation.ts";
 import type {
   PageEvent,
   PageView,
@@ -131,7 +131,7 @@ class Reader<H> {
   readonly #viewer: ReaderViewer;
   readonly #pages: PageRegistry;
   readonly #find: FindSession;
-  readonly #lifetime: DocumentLifetime<Kept>;
+  readonly #lifetime: DocumentLifetime<ReaderPlace>;
   readonly #navigation: Navigation;
   readonly #annotations = new PageAnnotations();
   #popup: { readonly id: string; readonly view: Disposable } | null = null;
@@ -169,7 +169,7 @@ class Reader<H> {
         this.#navigation.clearHighlight();
       },
     });
-    this.#lifetime = new DocumentLifetime<Kept>({
+    this.#lifetime = new DocumentLifetime<ReaderPlace>({
       engine: options.engine,
       source: options.source,
       host: this.#host,
@@ -199,6 +199,7 @@ class Reader<H> {
       pages: this.#pages,
       scroller: this.#chrome.scroller,
       mount: this.#mountSubpath,
+      place: options.place ?? null,
       lifetime: this.#lifetime,
       cancelSearch: () => this.#find.cancel(),
     });
@@ -636,7 +637,7 @@ class Reader<H> {
     this.#resize.observe(this.#chrome.scroller);
   }
 
-  #show(held: Held, kept: Kept | null): Promise<void> {
+  #show(held: Held, kept: ReaderPlace | null): Promise<void> {
     const { document } = held.lease;
     const { pdfViewer } = this.#viewer;
     pdfViewer.setPageLabels(held.labels ? [...held.labels] : null);
@@ -880,7 +881,11 @@ class Reader<H> {
       position: () => {
         if (this.#disposed || !this.#lifetime.hadReady) return null;
         const { pageIndex } = this.#atoms.state.get();
-        return { pageIndex, subpath: `#page=${pageIndex + 1}` };
+        return {
+          pageIndex,
+          subpath: `#page=${pageIndex + 1}`,
+          place: this.#navigation.kept(),
+        };
       },
       focus: () => {
         if (!this.#disposed) this.#chrome.scroller.focus();

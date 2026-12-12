@@ -494,6 +494,32 @@ describe("sourceStep", () => {
     });
   });
 
+  it("takes the page of a link, or the page and the mark of a return from Back or Forward, into the mount of a source it waits for or asks for", () => {
+    const place = { pageIndex: 1, left: 0, top: 500, zoom: 1.6 } as const;
+    const link = { kind: "aimed", subpath: "#page=2", place: null } as const;
+    const back = { kind: "aimed", subpath: "#page=2", place } as const;
+    expect(
+      [waiting, resolving].flatMap((phase) =>
+        [link, back].map((aimed) => sourceStep(phase, aimed, noResolver)),
+      ),
+    ).toEqual(
+      [waiting, resolving].flatMap((phase) =>
+        [null, place].map((at) => ({
+          kind: "mark",
+          phase: {
+            ...phase,
+            mount: { restored: true, subpath: "#page=2", place: at },
+          },
+        })),
+      ),
+    );
+    expect(
+      [shown(null), refused].map((phase) =>
+        sourceStep(phase, back, noResolver),
+      ),
+    ).toEqual(Array(2).fill({ kind: "stay" }));
+  });
+
   it("shows how far the owner has come while it is asked, and carries the place the bytes come from into the load of its answer", () => {
     const progress = { from: "Cloud", received: 2_500_000, total: 13_000_000 };
     const step = sourceStep(
