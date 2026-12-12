@@ -98,17 +98,19 @@ export class JournalFile implements FileBody {
   truncate(size: number): void {
     if (this.#main && size === 0) this.#db.endTransaction();
     this.#dropRecordsAfterTransaction();
-    while (this.#at.length > 0 && this.#at.at(-1)! - RECORD_EDGE >= size)
-      this.#pop();
-    if (this.#trailingWord && this.#trailingWord.offset >= size)
-      this.#trailingWord = undefined;
-    else if (
+    if (
       this.#trailingWord &&
+      this.#trailingWord.offset < size &&
       this.#trailingWord.offset + RECORD_EDGE > size
     )
       this.#settleTrailingWord();
-    this.#materialize(size, Infinity);
+    this.#materialize(size, size);
     this.#bytes.truncate(size);
+    let kept = this.#at.length;
+    while (kept > 0 && this.#at[kept - 1]! - RECORD_EDGE >= size) kept--;
+    this.#at.length = this.#page.length = this.#tail.length = kept;
+    if (this.#trailingWord && this.#trailingWord.offset >= size)
+      this.#trailingWord = undefined;
     this.#size = size;
   }
 
@@ -199,12 +201,6 @@ export class JournalFile implements FileBody {
     this.#at.splice(first, count);
     this.#page.splice(first, count);
     this.#tail.splice(first, count);
-  }
-
-  #pop(): void {
-    this.#at.pop();
-    this.#page.pop();
-    this.#tail.pop();
   }
 
   #dropRecordsAfterTransaction(): void {
