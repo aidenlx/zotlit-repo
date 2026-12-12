@@ -14,7 +14,9 @@ Open this note beside `attachments/pdf-reader/chrome.pdf` in the reader, click
 into this note, then open the developer console (**View → Toggle Developer
 Tools**) and run this snippet. It times 40 inserts of an element into the
 active note, each followed by a layout, with ZotLit's stylesheets off and on,
-first as they are and then with a rule like those that some themes add.
+first as they are and then with a rule like those that some themes add. After
+each switch it first makes 5 inserts that it does not time, because the first
+layout after a switch restyles the whole page.
 
 ```js
 (() => {
@@ -22,15 +24,17 @@ first as they are and then with a rule like those that some themes add.
     /\.zt\\:|\.zpr-root/.test(el.textContent ?? ""),
   );
   const target = document.querySelector(".workspace-leaf.mod-active .view-content");
+  const insert = () => {
+    const el = document.createElement("span");
+    target.append(el);
+    document.body.offsetHeight;
+    el.remove();
+    document.body.offsetHeight;
+  };
   const time = () => {
+    for (let i = 0; i < 5; i++) insert();
     const start = performance.now();
-    for (let i = 0; i < 40; i++) {
-      const el = document.createElement("span");
-      target.append(el);
-      document.body.offsetHeight;
-      el.remove();
-      document.body.offsetHeight;
-    }
+    for (let i = 0; i < 40; i++) insert();
     return +((performance.now() - start) / 40).toFixed(3);
   };
   const run = () => {
@@ -72,29 +76,36 @@ open `attachments/pdf-reader/checkboxes.pdf`.
 
 ## Edit button of an Annotation card
 
+Run these checks in the Paired Run of `pnpm fixture open`, where Zotero runs.
+Without Zotero the Annotation View is read only, and a comment does not open.
 Open the **Zotero library** view. On the card of *Ten Simple Rules for Better
-Figures*, select **Open in the annotation view**.
+Figures*, select **Open in the annotation view**. Then click a card to select
+it: the pencil button shows only on the selected card.
 
 | Action | Expected result |
 | --- | --- |
-| Point at the quote of a card. | A pencil button shows at the end of the quote. |
+| Point at the quote of the selected card. | A pencil button shows at the end of the quote. |
 | Move the pointer away. Press Tab until a control of a card, not its comment, has the focus ring. | The pencil button of that card shows. |
 | Click into the comment of the card and type. | The pencil button stays hidden. |
 
 ## Invalid Match expressions
 
 Open `templates/zotlit-profile.books.md` and run **Open template workbench**.
-In the **Match** rules, select **Add condition**, then the code button **Edit as
-expression** on the new row, and type `(`. Then open
-`query-files/Filter case.zotquery`, select **Filter**, and do the same on a
-row there.
+The Workbench opens in a window of its own. Select **Choose item** and choose
+an item, such as *Ten Simple Rules for Better Figures*: the Workbench checks
+the Match rules only against a chosen item, so it shows no error before. In the **Match** rules, select **Add condition**,
+then the code button **Edit as expression** on the new row, and type `(`. The
+editor closes the bracket, so the box shows `()`. Then open
+`query-files/Filter case.zotquery` and select **Filter**. Its rows are typed
+conditions with a text box, so first select the code button **Edit as
+expression** on a row, then type `(` at the end of its expression.
 
 | Action | Expected result |
 | --- | --- |
 | Look at the row in the Template Workbench. | The row has a red ring, and the expression box has a red border. |
 | Point at the expression box while it does not have the focus. | The border stays red. |
-| Replace `(` with `title.icontains("ten")`. | The ring and the red border go. Pointing at the box shows the hover border. |
-| Look at the row in the query filter. | The row has a red outline. Deleting `(` removes it. |
+| Replace `()` with `title.icontains("ten")`. | The ring and the red border go. Pointing at the box shows the hover border. |
+| Look at the row in the query filter. Then press Backspace. | The row has a red outline. Backspace deletes `()`, and the outline goes. |
 
 ## Library View card
 
