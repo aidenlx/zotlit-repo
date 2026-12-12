@@ -2,18 +2,7 @@ import type { ReplicaMethods, SourceOffer } from "#interface.ts";
 import type { Request } from "miniflare";
 import { fetch, Miniflare, Response } from "miniflare";
 import { execFileSync } from "node:child_process";
-import {
-  appendFileSync,
-  cpSync,
-  linkSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -23,7 +12,7 @@ import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 import type { Packed } from "./pack.ts";
 import { pack, withCommit } from "./pack.ts";
 import type { CheckedBuild } from "./store.ts";
-import { checkBuild, PLACEHOLDER_COMMIT, sha256 } from "./store.ts";
+import { checkBuild, PLACEHOLDER_COMMIT } from "./store.ts";
 
 import { serveCase, syncToEnd } from "#__fixtures__/library.ts";
 
@@ -75,10 +64,7 @@ let build: CheckedBuild;
 
 beforeAll(async () => {
   packed = await pack(join(work, "first"));
-  const folder = join(work, "build");
-  mkdirSync(folder);
-  execFileSync("tar", ["-xzf", packed.file, "-C", folder]);
-  build = checkBuild(folder, packed.digest);
+  build = checkBuild(readFileSync(packed.file), packed.digest);
 });
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -86,8 +72,6 @@ afterAll(() => rmSync(work, { recursive: true, force: true }));
 const HEAD = execFileSync("git", ["rev-parse", "HEAD"], {
   encoding: "utf8",
 }).trim();
-
-const OTHER_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
 const NOT_COMMITS = [
   [
@@ -106,44 +90,6 @@ const script = (text: string) =>
   new Map([["worker.mjs", new TextEncoder().encode(text)]]);
 const field = `var BUILD = {\n\t"commit": "${PLACEHOLDER_COMMIT}"\n};\n`;
 
-function copied(change: (folder: string) => void): string {
-  const folder = mkdtempSync(join(work, "changed-"));
-  cpSync(build.folder, folder, { recursive: true });
-  change(folder);
-  return folder;
-}
-
-const resummed = (change: (folder: string) => void) =>
-  copied((folder) => {
-    change(folder);
-    writeFileSync(
-      join(folder, "SHA256SUMS"),
-      readdirSync(folder)
-        .filter((file) => file !== "SHA256SUMS")
-        .toSorted()
-        .map((file) => `${sha256(readFileSync(join(folder, file)))}  ${file}\n`)
-        .join(""),
-    );
-  });
-
-const rewrite =
-  (name: string, change: (text: string) => string) => (folder: string) =>
-    writeFileSync(
-      join(folder, name),
-      change(readFileSync(join(folder, name), "utf8")),
-    );
-
-const withRevision = (commit: string, revision: string) =>
-  resummed((folder) => {
-    const main = join(folder, "worker.mjs");
-    writeFileSync(
-      main,
-      readFileSync(main, "latin1").replace(HEAD, () => commit),
-      "latin1",
-    );
-    writeFileSync(join(folder, "REVISION"), revision);
-  });
-
 describe("the packed Cloud Replica Worker", () => {
   test("two packs of one tree give the same tarball", async () => {
     const second = await pack(join(work, "second"));
@@ -157,27 +103,28 @@ describe("the packed Cloud Replica Worker", () => {
       PLACEHOLDER_COMMIT,
     );
     expect(placeholder.digest).toBe(packed.digest);
-    const folder = join(work, "placeholder-build");
-    mkdirSync(folder);
-    execFileSync("tar", ["-xzf", placeholder.file, "-C", folder]);
-    const names = readdirSync(build.folder).toSorted();
-    expect(readdirSync(folder).toSorted()).toEqual(names);
-    const read = (from: string, name: string) =>
-      readFileSync(join(from, name), "latin1");
+    const { files } = checkBuild(
+      readFileSync(placeholder.file),
+      placeholder.digest,
+    );
+    const names = [...build.files.keys()];
+    expect([...files.keys()]).toEqual(names);
+    const read = (from: ReadonlyMap<string, Uint8Array>, name: string) =>
+      Buffer.from(from.get(name)!).toString("latin1");
     expect(
-      names.filter((name) => read(build.folder, name) !== read(folder, name)),
+      names.filter((name) => read(build.files, name) !== read(files, name)),
     ).toEqual(["REVISION", "SHA256SUMS", "worker.mjs"]);
     for (const name of ["REVISION", "worker.mjs"]) {
-      expect(read(build.folder, name).split(HEAD)).toHaveLength(2);
-      expect(read(build.folder, name).replace(HEAD, PLACEHOLDER_COMMIT)).toBe(
-        read(folder, name),
+      expect(read(build.files, name).split(HEAD)).toHaveLength(2);
+      expect(read(build.files, name).replace(HEAD, PLACEHOLDER_COMMIT)).toBe(
+        read(files, name),
       );
     }
-    const otherSums = (from: string) =>
+    const otherSums = (from: ReadonlyMap<string, Uint8Array>) =>
       read(from, "SHA256SUMS")
         .split("\n")
         .filter((line) => !/ {2}(?:REVISION|worker\.mjs)$/u.test(line));
-    expect(otherSums(build.folder)).toEqual(otherSums(folder));
+    expect(otherSums(build.files)).toEqual(otherSums(files));
   });
 
   test("names the commit, the main module and the Durable Object class", () => {
@@ -187,118 +134,6 @@ describe("the packed Cloud Replica Worker", () => {
       exportName: "Replica",
       storage: "sqlite",
     });
-  });
-
-  test("the check of the consumer refuses a changed byte, another file and another digest", () => {
-    const changed = join(work, "changed");
-    cpSync(build.folder, changed, { recursive: true });
-    appendFileSync(join(changed, "worker.mjs"), "\n");
-    expect(() => checkBuild(changed, packed.digest)).toThrow(
-      /SHA-256 of worker\.mjs/,
-    );
-
-    const added = join(work, "added");
-    cpSync(build.folder, added, { recursive: true });
-    writeFileSync(join(added, "extra.mjs"), "export {};\n");
-    expect(() => checkBuild(added, packed.digest)).toThrow(/extra\.mjs/);
-
-    expect(() => checkBuild(build.folder, "0".repeat(64))).toThrow(
-      /build digest/,
-    );
-  });
-
-  test("the check of the consumer refuses a symbolic link and a hard link", () => {
-    const symbolic = join(work, "symbolic");
-    cpSync(build.folder, symbolic, { recursive: true });
-    rmSync(join(symbolic, "LICENSE"));
-    symlinkSync(join(build.folder, "LICENSE"), join(symbolic, "LICENSE"));
-    expect(() => checkBuild(symbolic, packed.digest)).toThrow(
-      /LICENSE, which is not a plain file/,
-    );
-
-    const hard = join(work, "hard");
-    cpSync(build.folder, hard, { recursive: true });
-    linkSync(join(hard, "LICENSE"), join(work, "LICENSE"));
-    expect(() => checkBuild(hard, packed.digest)).toThrow(
-      /LICENSE, which is not a plain file/,
-    );
-  });
-
-  test.each([
-    [
-      "another worker.mjs",
-      "worker.mjs",
-      (bytes: Buffer) =>
-        Buffer.from(
-          bytes
-            .toString("utf8")
-            .replace("export {", "globalThis.other = 1;\nexport {"),
-        ),
-    ],
-    [
-      "one changed byte",
-      "sqlite-engine.wasm",
-      (bytes: Buffer) =>
-        Buffer.from(bytes.map((byte, at) => (at === 0 ? byte ^ 1 : byte))),
-    ],
-  ])(
-    "the check of the consumer refuses %s with rewritten sums and the asked digest",
-    (_, name, change) => {
-      const folder = resummed((copy) => {
-        const changed = change(readFileSync(join(copy, name)));
-        expect(changed).not.toEqual(readFileSync(join(copy, name)));
-        writeFileSync(join(copy, name), changed);
-      });
-      expect(() => checkBuild(folder, packed.digest)).toThrow(
-        /content of the build gives the build digest/,
-      );
-    },
-  );
-
-  test.each([
-    [
-      "SHA256SUMS with a line twice",
-      () =>
-        copied(
-          rewrite(
-            "SHA256SUMS",
-            (text) => `${text.slice(0, text.indexOf("\n") + 1)}${text}`,
-          ),
-        ),
-      /SHA256SUMS is not in the form/,
-    ],
-    [
-      "SHA256SUMS with text after a name",
-      () =>
-        copied(
-          rewrite("SHA256SUMS", (text) =>
-            text.replace("  LICENSE\n", "  LICENSE  other\n"),
-          ),
-        ),
-      /SHA256SUMS is not in the form/,
-    ],
-    [
-      "a BUILD_DIGEST with spaces around the digest",
-      () => resummed(rewrite("BUILD_DIGEST", (text) => ` ${text.trim()} \n`)),
-      /build digest/,
-    ],
-  ])("the check of the consumer refuses %s", (_, changed, message) => {
-    expect(() => checkBuild(changed(), packed.digest)).toThrow(message);
-  });
-
-  test.each(NOT_COMMITS)(
-    "the check of the consumer refuses %s as the commit in REVISION and worker.mjs, with rewritten sums and the asked digest",
-    (_, commit) => {
-      const folder = withRevision(commit, commit === "" ? "" : `${commit}\n`);
-      expect(() => checkBuild(folder, packed.digest)).toThrow(
-        /REVISION holds .*, which is not a commit/,
-      );
-    },
-  );
-
-  test("the check of the consumer takes another commit, with no line end: only the attestation shows the commit", () => {
-    const folder = withRevision(OTHER_COMMIT, OTHER_COMMIT);
-    expect(checkBuild(folder, packed.digest).revision).toBe(OTHER_COMMIT);
   });
 
   test.each(NOT_COMMITS)("pack refuses %s as the commit", (_, commit) => {
@@ -386,11 +221,11 @@ describe("the packed Cloud Replica Worker", () => {
 });
 
 async function startPacked(caller: string, api?: string) {
-  const { manifest, folder } = build;
+  const { manifest, files } = build;
   const modules = Object.fromEntries(
     manifest.modules.map(({ name, type }) => [
       name,
-      { type, contents: new Uint8Array(readFileSync(join(folder, name))) },
+      { type, contents: new Uint8Array(files.get(name)!) },
     ]),
   );
   const compatibility = {

@@ -2,17 +2,15 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  lstatSync,
   mkdirSync,
   mkdtempDisposableSync,
-  readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { gunzipSync } from "node:zlib";
 
 export const REPOSITORY = "aidenlx/zotlit-repo";
 export const RELEASE = "cloud-replica-builds";
@@ -23,6 +21,10 @@ export const PLACEHOLDER_COMMIT = "0".repeat(40);
 
 const DIGEST = /^[0-9a-f]{64}$/u;
 const COMMIT = /^[0-9a-f]{40}$/u;
+const NAME = /^\w[\w.-]*$/u;
+const OCTAL_SIZE = /^[0-7]{11}\0$/u;
+const BLOCK = 512;
+const SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
 
 export const isCommit = (text: string): boolean => COMMIT.test(text);
 
@@ -137,80 +139,94 @@ export interface Manifest {
 }
 
 export interface CheckedBuild {
-  readonly folder: string;
   readonly digest: string;
   readonly revision: string;
   readonly manifest: Manifest;
+  readonly files: ReadonlyMap<string, Uint8Array>;
 }
 
-export function checkBuild(folder: string, digest: string): CheckedBuild {
-  const read = (name: string) => readFileSync(join(folder, name));
-  const sums = new Map(
-    read("SHA256SUMS")
-      .toString("utf8")
-      .trim()
-      .split("\n")
-      .map((line) => {
-        const [sum = "", name = ""] = line.split("  ");
-        return [name, sum] as const;
-      }),
-  );
-  const listed = [...sums.keys(), "SHA256SUMS"].toSorted().join(" ");
-  const held = readdirSync(folder).toSorted().join(" ");
-  if (held !== listed)
-    throw new Error(
-      `The build holds ${held}, and its SHA256SUMS lists ${listed}. Do not deploy it.`,
-    );
-  const linked = readdirSync(folder).filter((name) => {
-    const stat = lstatSync(join(folder, name));
-    return !stat.isFile() || stat.nlink !== 1;
-  });
-  if (linked.length > 0)
-    throw new Error(
-      `The build holds ${linked.join(", ")}, which is not a plain file: a link or a folder. Do not deploy it.`,
-    );
-  for (const [name, sum] of sums)
-    if (sha256(read(name)) !== sum)
+function untar(archive: Buffer): Map<string, Buffer> {
+  const files = new Map<string, Buffer>();
+  let at = 0;
+  for (;;) {
+    const header = archive.subarray(at, at + BLOCK);
+    if (header.length < BLOCK)
       throw new Error(
-        `The SHA-256 of ${name} differs from its line in SHA256SUMS. Do not deploy the build.`,
+        `The archive ends at byte ${archive.length} with no end-of-archive blocks. Do not deploy the build.`,
       );
-  const written = withSums(
-    new Map([...sums.keys()].map((name) => [name, read(name)])),
-  ).get("SHA256SUMS")!;
-  if (!read("SHA256SUMS").equals(written))
+    if (header.every((byte) => byte === 0)) break;
+    const field = (offset: number, length: number) =>
+      header.toString("latin1", offset, offset + length);
+    const name = field(0, 100).replace(/\0+$/u, "");
+    if (field(257, 8) !== "ustar\x0000" || field(156, 1) !== "0")
+      throw new Error(
+        `The archive holds ${JSON.stringify(name)} with the magic ${JSON.stringify(field(257, 8))} and the type ${JSON.stringify(field(156, 1))}, which is not a regular file in a plain ustar header: pack.ts writes no link, folder, device, FIFO, PAX header or GNU header. Do not deploy the build.`,
+      );
+    if (!NAME.test(name))
+      throw new Error(
+        `The archive holds the name ${JSON.stringify(name)}: pack.ts writes only names of letters, digits, "_", "." and "-" that start with a letter, a digit or "_", with no "/", no ".." and no NUL. Do not deploy the build.`,
+      );
+    if (files.has(name))
+      throw new Error(
+        `The archive holds ${name} two times. Do not deploy the build.`,
+      );
+    const size = field(124, 12);
+    const length = Number.parseInt(size, 8);
+    if (!OCTAL_SIZE.test(size) || length > archive.length - at - BLOCK)
+      throw new Error(
+        `The entry ${name} has the size ${JSON.stringify(size)}, and ${archive.length - at - BLOCK} B of the archive follow its header. Do not deploy the build.`,
+      );
+    files.set(name, archive.subarray(at + BLOCK, at + BLOCK + length));
+    at += BLOCK + Math.ceil(length / BLOCK) * BLOCK;
+  }
+  if (
+    archive.length !== at + 2 * BLOCK ||
+    archive.subarray(at).some((byte) => byte !== 0)
+  )
     throw new Error(
-      `SHA256SUMS is not in the form that pack.ts writes: one line "<SHA-256>  <name>" for each other file, in the order of the names. Do not deploy the build.`,
+      `The archive does not end with the two zero blocks after its last entry that pack.ts writes: it holds ${archive.length - at} B from there. Do not deploy the build.`,
     );
-  const stored = read("BUILD_DIGEST").toString("utf8");
-  if (stored !== `${digest}\n`)
+  return files;
+}
+
+export function checkBuild(asset: Uint8Array, digest: string): CheckedBuild {
+  let archive: Buffer;
+  try {
+    archive = gunzipSync(asset, { maxOutputLength: SIZE_LIMIT_BYTES });
+  } catch (error) {
     throw new Error(
-      `The build has the build digest ${JSON.stringify(stored)}, and ${digest} was asked for. Do not deploy it.`,
+      `The asset is not a gzip file of a tar of at most ${SIZE_LIMIT_BYTES} B (${String(error)}). Do not deploy it.`,
+      { cause: error },
     );
-  const manifest = JSON.parse(
-    read("manifest.json").toString("utf8"),
-  ) as Manifest;
-  const missing = manifest.modules.filter(({ name }) => !sums.has(name));
-  if (missing.length > 0 || !sums.has(manifest.mainModule))
+  }
+  const files = untar(archive);
+  const listed = new Map([...files].filter(([name]) => name !== "SHA256SUMS"));
+  if (!archive.equals(tar(withSums(listed))))
     throw new Error(
-      `The manifest names modules that the build does not hold: ${[manifest.mainModule, ...missing.map(({ name }) => name)].join(", ")}. Do not deploy it.`,
+      `The archive is not the tar that pack.ts writes for its files: the order of the names, a field of a header, the padding or a line of SHA256SUMS differs. Do not deploy the build.`,
     );
-  const text = read("REVISION").toString("utf8");
-  const revision = text.endsWith("\n") ? text.slice(0, -1) : text;
-  if (!isCommit(revision))
+  const text = (name: string) => files.get(name)?.toString("utf8") ?? "";
+  if (text("BUILD_DIGEST") !== `${digest}\n`)
     throw new Error(
-      `REVISION holds ${JSON.stringify(text)}, which is not a commit of 40 lower-case hex characters. Do not deploy the build.`,
+      `The build has the build digest ${JSON.stringify(text("BUILD_DIGEST"))}, and ${digest} was asked for. Do not deploy it.`,
     );
-  const script = read(manifest.mainModule);
-  const at = script.indexOf(revision);
-  if (at < 0 || script.lastIndexOf(revision) !== at)
+  const manifest = JSON.parse(text("manifest.json")) as Manifest;
+  const revision = text("REVISION").slice(0, -1);
+  if (!isCommit(revision) || text("REVISION") !== `${revision}\n`)
+    throw new Error(
+      `REVISION holds ${JSON.stringify(text("REVISION"))}, which is not a commit of 40 lower-case hex characters and one line end. Do not deploy the build.`,
+    );
+  const script = files.get(manifest.mainModule);
+  const at = script?.indexOf(revision) ?? -1;
+  if (script === undefined || at < 0 || script.lastIndexOf(revision) !== at)
     throw new Error(
       `${manifest.mainModule} must hold the commit ${revision} of REVISION in one place. Do not deploy the build.`,
     );
   const computed = buildDigest(
     new Map(
-      [...sums.keys()]
-        .filter((name) => name !== "BUILD_DIGEST")
-        .map((name) => [
+      [...listed]
+        .filter(([name]) => name !== "BUILD_DIGEST")
+        .map(([name, bytes]) => [
           name,
           name === "REVISION"
             ? encoder.encode(`${PLACEHOLDER_COMMIT}\n`)
@@ -220,7 +236,7 @@ export function checkBuild(folder: string, digest: string): CheckedBuild {
                   encoder.encode(PLACEHOLDER_COMMIT),
                   script.subarray(at + revision.length),
                 ])
-              : read(name),
+              : bytes,
         ]),
     ),
   );
@@ -228,13 +244,15 @@ export function checkBuild(folder: string, digest: string): CheckedBuild {
     throw new Error(
       `The content of the build gives the build digest ${computed}, and ${digest} was asked for. Do not deploy it.`,
     );
-  return { folder, digest, revision, manifest };
+  return { digest, revision, manifest, files };
 }
 
 export async function fetchBuild(
   digest: string,
   out: string,
-): Promise<CheckedBuild & { readonly sha256: string }> {
+): Promise<
+  CheckedBuild & { readonly folder: string; readonly sha256: string }
+> {
   const url = assetUrl(parseDigest(digest));
   const response = await fetch(url);
   if (!response.ok)
@@ -243,12 +261,22 @@ export async function fetchBuild(
         ? `The store has no build of the build digest ${digest} (${url}). The workflow Cloud Replica Build writes it on a push to next.`
         : `The store answered HTTP ${response.status} for ${url}. Run the command again.`,
     );
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for await (const chunk of response.body ?? []) {
+    received += chunk.length;
+    if (received > SIZE_LIMIT_BYTES)
+      throw new Error(
+        `${url} has more than ${SIZE_LIMIT_BYTES} B, and a Cloud Replica Build has about 1.2 MB. Do not deploy it.`,
+      );
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks);
   mkdirSync(dirname(resolve(out)), { recursive: true });
   using work = mkdtempDisposableSync(
     join(dirname(resolve(out)), ".cloud-replica-"),
   );
   const archive = join(work.path, assetName(digest));
-  const bytes = new Uint8Array(await response.arrayBuffer());
   writeFileSync(archive, bytes);
   execFileSync(
     "gh",
@@ -265,13 +293,14 @@ export async function fetchBuild(
     ],
     { stdio: ["ignore", "ignore", "inherit"] },
   );
+  const build = checkBuild(bytes, digest);
   const folder = join(work.path, "build");
   mkdirSync(folder);
-  execFileSync("tar", ["-xzf", archive, "-C", folder]);
-  checkBuild(folder, digest);
+  for (const [name, data] of build.files)
+    writeFileSync(join(folder, name), data, { flag: "wx" });
   rmSync(out, { recursive: true, force: true });
   renameSync(folder, out);
-  return { ...checkBuild(out, digest), sha256: sha256(bytes) };
+  return { ...build, folder: out, sha256: sha256(bytes) };
 }
 
 if (import.meta.main) {
@@ -298,7 +327,7 @@ if (import.meta.main) {
       [
         "Usage:",
         "  node store.ts look-up <digest>             print found or absent, and the address of the asset",
-        "  node store.ts fetch <digest> --out <dir>   download, verify the attestation, unpack and check the build",
+        "  node store.ts fetch <digest> --out <dir>   download, verify the attestation, check the build and write its files",
       ].join("\n"),
     );
 }
