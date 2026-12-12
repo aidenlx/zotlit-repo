@@ -19,3 +19,5 @@ body:not(:not(:has(.x))) .y{opacity:1}
 *:has(.x) .y{opacity:1}
 @scope (html:has(.x)){.y{opacity:1}}
 @scope (:root:has(.x)) to (.z){.y{opacity:1}}
+div:has(.x) .y{opacity:1}
+svg:has(.x) .y{opacity:1}

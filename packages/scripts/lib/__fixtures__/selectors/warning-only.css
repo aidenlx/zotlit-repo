@@ -1,0 +1,5 @@
+.a::scroll-marker{color:red}
+@position-try --x{top:0}
+/* :has( */.a::scroll-marker{color:red}
+.a[data-x=":has("]::scroll-marker{color:red}
+.z{content:":has("}.a::scroll-marker{color:red}

@@ -1,3 +1,5 @@
 html:has(.x) .y:nth-child(foo){opacity:1}
 html:has(.x .y{opacity:1}
 .a:has(.b) .c:unknown-state{opacity:1}
+.a:has(.b){/* } */&::scroll-marker{color:red}}
+.a:has(.b){--s:"}";&::scroll-marker{color:red}}

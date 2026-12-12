@@ -15,9 +15,9 @@ import {
   checkBundleRuntime,
   checkResetLayer,
   checkSelectors,
-  selectorNotes,
   checkStyleSources,
   bundleFile,
+  readSelectors,
   STYLESHEET_ENTRIES,
 } from "./bundle-gate.ts";
 import { RUNTIMES } from "./runtime-table.ts";
@@ -188,17 +188,17 @@ describe("checkSelectors", () => {
     ]);
   });
 
-  it.each([[".a::scroll-marker{color:red}"], ["@position-try --x{top:0}"]])(
-    "passes %s, which lightningcss does not know and which holds no :has(), and notes its warning",
-    (css) => {
-      expect(checkSelectors("styles.css", css)).toEqual([]);
-      expect(selectorNotes("styles.css", css)).toEqual([
-        expect.stringMatching(
-          /^styles\.css: lightningcss gives a warning at line 1, column \d+ \(lightningcss: .+\), on a rule with no ":has\(\)"$/,
-        ),
-      ]);
-    },
-  );
+  it("passes each rule of warning-only.css, which lightningcss warns on and which holds no :has(), and notes its warning", async () => {
+    for (const rule of await rules("warning-only.css"))
+      expect(readSelectors("styles.css", rule), rule).toEqual({
+        failures: [],
+        notes: [
+          expect.stringMatching(
+            /^styles\.css: lightningcss gives a warning at line 1, column \d+ \(lightningcss: .+\), on a rule with no ":has\(\)"$/,
+          ),
+        ],
+      });
+  });
 
   it("passes a named target after a top-level anchor, a subject :has(), and an argument of classes, ids and state pseudo-classes", async () => {
     for (const rule of await rules("scoped-has.css"))
