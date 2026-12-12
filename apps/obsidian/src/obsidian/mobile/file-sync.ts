@@ -31,10 +31,11 @@ import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 /**
- * The host of ZotLit Cloud's file addresses, warmed before an open asks for
- * an address: the handshake runs while the address is asked. The host refuses
- * the request, which signs nothing, and the reads find the connection that it
- * left. The Mobile host names it from the line of the build.
+ * The host of ZotLit Cloud's file addresses. An open sends it a HEAD as it asks
+ * for an address, so that the first handshake with the host, which a VPN on a
+ * phone can make take seconds, runs during that request. The host refuses the
+ * HEAD, which is not signed. The Mobile host names it from the line of the
+ * build.
  */
 export class CloudFileHost extends Context.Reference<string | null>(
   "zotlit/attachment-file/CloudFileHost",
