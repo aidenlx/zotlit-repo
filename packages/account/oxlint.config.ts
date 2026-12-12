@@ -18,5 +18,22 @@ export default defineConfig({
     ...pluginCodeOverrides({
       services: ["src/core/**", "src/obsidian/**"],
     }),
+    {
+      files: ["src/core/callback-action.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                group: ["*", "**"],
+                message:
+                  "This file imports nothing: the host's list of early link actions (apps/obsidian/src/obsidian/link-actions.ts) reads it at start-up, before the account module graph loads. Write the value here, or read it in a file that the early list does not load.",
+              },
+            ],
+          },
+        ],
+      },
+    },
   ],
 });
