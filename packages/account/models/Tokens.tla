@@ -49,10 +49,10 @@ CONSTANTS
   FaultSet,       \* "all" | "answers" (429, 426, 503 only) | "network" (loss, hang, lost answers, a stray 401)
   Faults,         \* network loss, lost answers, 503, 429, 426, transient 401
   Unsent,         \* a refresh while the network is down (session.ts notSent):
-                  \* "known": design (2026-12-07; the check of the host 2026-12-12): when
-                  \*   navigator.onLine is false or the account host does not answer the request
-                  \*   with no token that goes first, the plugin sends nothing and sets no unsettled
-                  \*   mark; the row keeps Signed in with "No connection." and the next request
+                  \* "known": design (2026-12-07): when navigator.onLine is false or the account
+                  \*   host does not answer the request with no token that goes first, the plugin
+                  \*   sends nothing and sets no unsettled mark; the row keeps Signed in with
+                  \*   "No connection." and the next request
                   \*   refreshes normally
                   \* "marks": control (the model before 2026-12-09): it sets the mark as a lost answer does
                   \* "anyFailure": control: every failed refresh counts as not sent and sets no mark
@@ -155,8 +155,7 @@ NoAnswer ==
 \* the network is down at the send: navigator.onLine is false, or the account host
 \* does not answer the request with no token that goes first, so no refresh leaves
 \* the plugin and no mark is set (session.ts notSent, the log "An account refresh
-\* was not sent"). With net "down" NoAnswer can happen instead: the host answered,
-\* then the network failed before the answer of the refresh.
+\* was not sent").
 RefreshNotSent ==
   /\ pc = "refresh" /\ net # "up" /\ Unsent # "marks"
   /\ Warn("connection", FALSE)
