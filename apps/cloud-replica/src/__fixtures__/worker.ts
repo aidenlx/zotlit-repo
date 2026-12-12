@@ -74,7 +74,7 @@ const asText = (value: unknown): string =>
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
   #failChunkWrites = false;
-  #failCommitRead = false;
+  #commitReadsBeforeFailure: number | undefined;
   #heldLimitBytes = HELD_LIMIT_BYTES;
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
@@ -94,10 +94,11 @@ export class TestReplica extends Replica {
           },
           readChunks: (file, from, to) => {
             if (
-              this.#failCommitRead &&
-              /\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "")
+              this.#commitReadsBeforeFailure !== undefined &&
+              /\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "") &&
+              this.#commitReadsBeforeFailure-- === 0
             ) {
-              this.#failCommitRead = false;
+              this.#commitReadsBeforeFailure = undefined;
               throw new Error("SQLITE_IOERR: the test refuses a read of a commit");
             }
             return store.readChunks(file, from, to);
@@ -130,8 +131,8 @@ export class TestReplica extends Replica {
     this.#heldLimitBytes = 0;
   }
 
-  failCommitRead(): void {
-    this.#failCommitRead = true;
+  failCommitRead(readsBefore = 0): void {
+    this.#commitReadsBeforeFailure = readsBefore;
   }
 
   override async alarm(): Promise<void> {
