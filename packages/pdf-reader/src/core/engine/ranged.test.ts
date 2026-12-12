@@ -25,7 +25,7 @@ it.skipIf(!testElectron)(
     expect(report.size).toBeGreaterThan(20_000_000);
     expect(report.pages).toBe(1000);
     expect(report.firstPage.reads).toBeLessThanOrEqual(9);
-    expect(report.firstPage.bytes).toBeLessThan(report.size * 0.02);
+    expect(report.firstPage.bytes).toBeLessThan(report.size * 0.03);
     expect(report.idle).toEqual({ reads: 0, bytes: 0 });
     expect(report.lastPage.reads).toBeGreaterThan(report.firstPage.reads);
     expect(report.lastPage.bytes).toBeLessThan(report.size * 0.05);
@@ -63,8 +63,8 @@ it.skipIf(!testElectron)(
         "debug document Waiting until the reader is visible",
         "debug document The reader is visible",
         "debug engine Started to load a PDF",
-        "debug engine Asked the source for its first range [0, 131072)",
-        "debug engine The source gave its first range [0, 131072)",
+        "debug engine Asked the source for its first range [0, 262144)",
+        "debug engine The source gave its first range [0, 262144)",
         "debug engine Started the pdf.js worker",
         "debug engine Asked pdf.js to load a PDF",
         "debug engine pdf.js asked for its first range [0, 131072)",
@@ -80,13 +80,13 @@ it.skipIf(!testElectron)(
       ],
       hung: [
         "debug engine Started to load a PDF",
-        "debug engine Asked the source for its first range [0, 131072)",
+        "debug engine Asked the source for its first range [0, 262144)",
         "debug engine Started the pdf.js worker",
         "debug engine Asked pdf.js to load a PDF",
         "debug engine pdf.js asked for its first range [0, 131072)",
       ],
       failedRanges: [
-        "debug engine A read of a range failed [0, 131072)",
+        "debug engine A read of a range failed [0, 262144)",
         expect.stringMatching(
           /^debug engine A read of a range failed \[\d+, \d+\)$/,
         ),
