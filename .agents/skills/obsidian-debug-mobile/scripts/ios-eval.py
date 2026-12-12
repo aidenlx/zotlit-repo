@@ -19,7 +19,6 @@ EXIT_ERROR, EXIT_NO_ANSWER, EXIT_RELOADED, EXIT_BUSY, EXIT_NO_HOLD = 1, 2, 3, 4,
 
 
 def runs_inside(holder: int) -> bool:
-    # A call outside the command of the hold would outlive its end.
     table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, check=True).stdout
     parents = dict(tuple(map(int, line.split())) for line in table.splitlines() if line.strip())
     pid = os.getpid()

@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { DESKTOP_DIR_ENV } from "@zotlit/config/memory-gate";
@@ -38,10 +39,11 @@ import {
   DEVICE_HOST,
   deviceAdmission,
   DeviceUnreachableError,
-  HAND_HOLD_MS,
+  MANUAL_HOLD_CAP_MS,
   emulatorAdmission,
   emulatorState,
   endDeviceHold,
+  holdDevice,
   evictDeviceSlot,
   findDevice,
   offeredDevice,
@@ -58,8 +60,7 @@ const SLOW_NOTICE = join(import.meta.dirname, "__fixtures__/slow-notice.ts");
 const PIXEL = "PIXEL0SERIAL00";
 const IPHONE = "00001111-0000AAAABBBBCCCC";
 const EMULATOR = "emulator-5554";
-/** A phone on the cable that its owner did not offer for tests, as the owner's own phone. */
-const OTHER = "OWNERS0PHONE00";
+const OWNERS_PHONE = "OWNERS0PHONE00";
 const OFFER: Offer = new Map([
   [PIXEL, "Pixel 7a"],
   [IPHONE, "iPhone"],
@@ -310,7 +311,10 @@ describe("the devices of the Mac", () => {
 
 describe("the phones that their owner offers for tests", () => {
   const offer: Offer = new Map([[PIXEL, "Pixel 7a (test)"]]);
-  const twoPixels = { adb: { [PIXEL]: "device", [OTHER]: "device" }, offer };
+  const twoPixels = {
+    adb: { [PIXEL]: "device", [OWNERS_PHONE]: "device" },
+    offer,
+  };
 
   it("finds the offered phone by a name that two phones on the cable have", async () => {
     const devices = await readDevices(fakeMac(twoPixels));
@@ -327,14 +331,14 @@ describe("the phones that their owner offers for tests", () => {
     const dir = await tempDir();
     await expect(
       acquireDeviceSlot(
-        OTHER,
+        OWNERS_PHONE,
         { manual: true, command: "by serial", signals: false },
         { host: fakeMac(twoPixels), dir },
       ),
     ).rejects.toThrow(
-      `Pixel 7a (${OTHER}): its owner did not offer it for tests. The Device Slot holds only a phone that ${testDevicesFile()} lists`,
+      `Pixel 7a (${OWNERS_PHONE}): its owner did not offer it for tests. The Device Slot holds only a phone that ${testDevicesFile()} lists`,
     );
-    expect(existsSync(join(dir, OTHER))).toBe(false);
+    expect(existsSync(join(dir, OWNERS_PHONE))).toBe(false);
     const devices = await readDevices(fakeMac(twoPixels));
     expect(
       refusal(() => offeredDevice(devices, "pixel", undefined)).message,
@@ -345,11 +349,11 @@ describe("the phones that their owner offers for tests", () => {
     const mac = fakeMac(twoPixels);
     const status = await readDeviceStatus({ dir: await tempDir(), host: mac });
     expect(describeDevices(status, SLOT_HOST.now())).toContain(
-      `Pixel 7a (${OTHER}): NOT OFFERED: its owner did not offer it for tests.`,
+      `Pixel 7a (${OWNERS_PHONE}): NOT OFFERED: its owner did not offer it for tests.`,
     );
-    expect(mac.calls.filter((call) => call.startsWith(`-s ${OTHER}`))).toEqual(
-      [],
-    );
+    expect(
+      mac.calls.filter((call) => call.startsWith(`-s ${OWNERS_PHONE}`)),
+    ).toEqual([]);
   });
 
   it("reads the list from the file that ZOTLIT_TEST_DEVICES names", async () => {
@@ -364,6 +368,10 @@ describe("the phones that their owner offers for tests", () => {
     await writeFile(path, JSON.stringify([PIXEL]));
     await expect(DEVICE_HOST.offered()).rejects.toThrow(
       `${path} must be a JSON object of serial to name`,
+    );
+    await writeFile(path, `{ "${PIXEL}": "Pixel 7a", }`);
+    await expect(DEVICE_HOST.offered()).rejects.toThrow(
+      `${path} must be a JSON object of serial to name, such as {"<serial>": "Pixel 7a"}; it is not JSON: `,
     );
   });
 });
@@ -449,7 +457,7 @@ describe("the Emulator Slot", () => {
       const holding = acquireEmulatorSlot(
         {
           manual: true,
-          capMs: HAND_HOLD_MS,
+          capMs: MANUAL_HOLD_CAP_MS,
           signals: false,
           command: "hand",
           worktree: "/hand",
@@ -801,6 +809,24 @@ describe("the handover of a hold of a phone", () => {
     ]);
   });
 
+  it("ends a hold that code in this process takes before it frees the phone", async () => {
+    const mac = fakeMac({ adb: { [PIXEL]: "device" } });
+    const dir = await tempDir();
+    {
+      await using _held = await holdDevice("pixel", options(), {
+        host: mac,
+        dir,
+      });
+      expect(existsSync(join(dir, PIXEL, "slot-0"))).toBe(true);
+    }
+    const handovers = mac.calls.filter((call) => call.startsWith("handover"));
+    expect(
+      handovers.map((call) => call.split(" ").slice(0, 2).join(" ")),
+    ).toEqual(["handover begin", "handover end"]);
+    expect(new Set(handovers.map((call) => call.split(" ")[2])).size).toBe(1);
+    expect(existsSync(join(dir, PIXEL, "slot-0"))).toBe(false);
+  });
+
   it("leaves the begin and the end to the outer hold when a run is inside it", async () => {
     const dir = await tempDir();
     using held = await hold(dir, PIXEL, "Pixel 7a");
@@ -845,7 +871,6 @@ describe.skipIf(
     };
   }
 
-  /** A Mac with one phone, emulator-5999, offered for tests. Each line of cases is a case of its adb for a call that it answers itself. */
   async function macWithEmulator({ pagePort = 0, cases = "" } = {}) {
     const dir = await tempDir();
     const bin = await tempDir();
@@ -907,7 +932,6 @@ esac
     return (server.address() as AddressInfo).port;
   }
 
-  /** A page that answers each Runtime.evaluate with answer(expression). */
   async function answeringPage(
     answer: (expression: string) => unknown,
     open = () => true,
@@ -947,17 +971,16 @@ esac
             id: number;
             params: { expression: string };
           };
-          const text = Buffer.from(
-            JSON.stringify({
-              id,
-              result: { result: { value: answer(params.expression) } },
-            }),
-          );
-          const head =
-            text.length < 126
-              ? [0x81, text.length]
-              : [0x81, 126, text.length >> 8, text.length & 255];
-          socket.write(Buffer.concat([Buffer.from(head), text]));
+          void Promise.resolve(answer(params.expression)).then((value) => {
+            const text = Buffer.from(
+              JSON.stringify({ id, result: { result: { value } } }),
+            );
+            const head =
+              text.length < 126
+                ? [0x81, text.length]
+                : [0x81, 126, text.length >> 8, text.length & 255];
+            socket.write(Buffer.concat([Buffer.from(head), text]));
+          });
         }
       });
     });
@@ -1105,7 +1128,7 @@ esac
     const held = await start(run("--", "touch", join(flags, "airplane")), env);
     expect(await held.code()).toBe(0);
     expect(held.output()).toContain(
-      "Device Slot: the hold that started at 2026-12-12T13:31:00.000Z (pid 1 (an eval) in /w) ended with no time for its end; doing it now.",
+      "Device Slot: the hold that started at 2026-12-12T13:31:00.000Z (pid 1 (an eval) in /w) ended with no time for its end; doing it now, but not for its tabs.",
     );
     expect(held.output()).toContain(
       "Device Slot: airplane mode was on; turned it off.",
@@ -1113,6 +1136,77 @@ esac
     expect(existsSync(join(flags, "airplane"))).toBe(false);
     expect(existsSync(join(dir, "emulator-5999/handover.json"))).toBe(false);
   });
+
+  it("leaves the tabs as they are at the begin after a hold that ended with no time for its end", async () => {
+    const tabsOfPutBacks: string[] = [];
+    const { dir, env } = await macWithEmulator({
+      pagePort: await answeringPage((expression) => {
+        if (!expression.includes("builds.puts()"))
+          return JSON.stringify({
+            vault: "ReaderFloor",
+            visibility: "visible",
+          });
+        tabsOfPutBacks.push(
+          expression.split("const tabs = ")[1]?.split(";")[0] ?? "",
+        );
+        return JSON.stringify({
+          vault: "ReaderFloor",
+          restored: [],
+          stay: [],
+          opened: [],
+          reopened: false,
+          tabs: { main: "of this hold" },
+        });
+      }),
+    });
+    await mkdir(join(dir, "emulator-5999"), { recursive: true });
+    await writeFile(
+      join(dir, "emulator-5999/handover.json"),
+      JSON.stringify({
+        token: "gone",
+        hold: { token: "gone", pid: 1, command: "an eval", worktree: "/w" },
+        at: "2026-12-12T13:31:00.000Z",
+        wifi: false,
+        tabs: { main: "of the hold that ended" },
+      }),
+    );
+    const held = await start(run("--", "true"), env);
+    expect(await held.code()).toBe(0);
+    expect(tabsOfPutBacks).toEqual([
+      "null",
+      JSON.stringify({ main: "of this hold" }),
+    ]);
+  });
+
+  it(
+    "gives the put-back at the end of a hold the time of a plugin enable",
+    { timeout: 60_000 },
+    async () => {
+      let putBacks = 0;
+      const { env } = await macWithEmulator({
+        pagePort: await answeringPage(async (expression) => {
+          if (!expression.includes("builds.puts()"))
+            return JSON.stringify({
+              vault: "ReaderFloor",
+              visibility: "visible",
+            });
+          putBacks += 1;
+          if (putBacks === 2) await delay(16_000);
+          return JSON.stringify({
+            vault: "ReaderFloor",
+            restored: [],
+            stay: [],
+            opened: [],
+            tabs: {},
+          });
+        }),
+      });
+      const held = await start(run("--", "true"), env);
+      expect(await held.code()).toBe(0);
+      expect(putBacks).toBe(2);
+      expect(held.output()).not.toContain("put-back failed");
+    },
+  );
 
   it(
     "connects the open Wi-Fi network of the start of a hold again when it does not come back after airplane mode",
@@ -1150,7 +1244,7 @@ esac
     expect(
       Temporal.Instant.from(owner.capEndsAt!).epochMilliseconds -
         Temporal.Instant.from(owner.admittedAt).epochMilliseconds,
-    ).toBe(HAND_HOLD_MS);
+    ).toBe(MANUAL_HOLD_CAP_MS);
     const outside = await start([CDP_EVAL, "-"], {
       ...env,
       [DEVICE_SLOT_ENV]: owner.token,

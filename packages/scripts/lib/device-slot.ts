@@ -45,8 +45,8 @@ export const TEST_DEVICES_ENV = "ZOTLIT_TEST_DEVICES";
 export const EXIT_DEVICE_UNREACHABLE = 69;
 export const MEASURE_SILENCE_MS = 15 * 60_000;
 export const EMULATOR_DEVICE = "emulator";
-/** The longest hold without --measure of a device, so a forgotten hold gives the device back, and the emulator about 3.4 GiB of RAM. */
-export const HAND_HOLD_MS = 30 * 60_000;
+/** A forgotten hold gives the device back, and the emulator about 3.4 GiB of RAM. */
+export const MANUAL_HOLD_CAP_MS = 30 * 60_000;
 const EMULATOR_NAME = "Android emulator";
 
 const APPLE = "1452";
@@ -58,8 +58,8 @@ const HANDOVER = join(
   import.meta.dirname,
   "../../../.agents/skills/obsidian-debug-mobile/scripts/handover.mjs",
 );
-/** An end that starts Obsidian again takes about 85 s; the waiter that gave notice evicts a holder 2 min after its Lease, and the next begin does an end that did not finish. */
-const HANDOVER_MS = 100_000;
+/** handover.mjs ends itself after the longest path of its steps, 240 s; this ends one that a blocking call holds. A waiter that gave notice evicts a holder 2 min after its Lease, also in its end, and the next begin does an end that did not finish. */
+const HANDOVER_WATCHDOG_MS = 300_000;
 const USBMUX_LIST = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>MessageType</key><string>ListDevices</string><key>ClientVersionString</key><string>device-slot</string><key>ProgName</key><string>device-slot</string></dict></plist>`;
 
 export interface Device {
@@ -71,10 +71,9 @@ export interface Device {
   usbmuxdDropMacLocalTime?: string;
 }
 
-/** begin runs right after the admission to a phone, end after the command of the hold has ended and before the phone is free. */
 export type HandoverPhase = "begin" | "end";
 
-/** Serial to name, for each phone that its owner offers for tests; undefined when the owner wrote no list. */
+/** Serial to name; undefined when the owner wrote no list. */
 export type Offer = ReadonlyMap<string, string> | undefined;
 
 export interface DeviceHost {
@@ -131,7 +130,7 @@ async function handOver(
     const timer = setTimeout(() => {
       timedOut = true;
       endGroup();
-    }, HANDOVER_MS);
+    }, HANDOVER_WATCHDOG_MS);
     process.on("exit", endGroup);
     const done = () => {
       clearTimeout(timer);
@@ -154,16 +153,17 @@ async function handOver(
       done();
     });
     child.on("close", (_code, signal) => {
+      endGroup();
       if (signal)
         console.error(
-          `Device Slot: the ${phase} of the hold ended with ${signal}${timedOut ? ` after ${HANDOVER_MS / 1000} s` : ""}; the next hold of this phone does its work at its begin.`,
+          `Device Slot: the ${phase} of the hold ended with ${signal}${timedOut ? ` after ${HANDOVER_WATCHDOG_MS / 1000} s` : ""}; the next hold of this phone does its work at its begin.`,
         );
       done();
     });
   });
 }
 
-/** The end of a hold of a phone, which run calls after the command. A holder that ends with no end leaves it to the begin of the next hold. */
+/** A holder that ends with no end leaves it to the begin of the next hold. */
 export async function endDeviceHold(
   slot: Pick<DesktopSlot, "owner" | "dir" | "reused">,
   host: DeviceHost = DEVICE_HOST,
@@ -187,16 +187,20 @@ async function readOffer(): Promise<Offer> {
     throw error;
   });
   if (text === undefined) return undefined;
-  const list = JSON.parse(text) as unknown;
+  const shape = `${path} must be a JSON object of serial to name, such as {"<serial>": "Pixel 7a"}`;
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${shape}; it is not JSON: ${(error as Error).message}.`);
+  }
   if (
     typeof list !== "object" ||
     list === null ||
     Array.isArray(list) ||
     Object.values(list).some((name) => typeof name !== "string")
   ) {
-    throw new Error(
-      `${path} must be a JSON object of serial to name, such as {"<serial>": "Pixel 7a"}.`,
-    );
+    throw new Error(`${shape}.`);
   }
   return new Map(Object.entries(list as Record<string, string>));
 }
@@ -208,7 +212,6 @@ function notOffered(offer: Offer): string {
   return `${why}. The Device Slot holds only a phone that ${testDevicesFile()} lists, as {"<serial>": "<name>"}. Only the owner of a phone adds it there; hold no other phone`;
 }
 
-/** The devices with the names of the list, and whether their owner offers them for tests. */
 function namedByOffer(
   devices: readonly Device[],
   offer: Offer,
@@ -407,7 +410,6 @@ function matching<T extends Device>(devices: readonly T[], query: string): T[] {
     : devices.filter(({ name }) => name.toLowerCase().includes(wanted));
 }
 
-/** The one offered phone that the query names; a phone that its owner did not offer is not found. */
 export function offeredDevice(
   devices: readonly Device[],
   query: string,
@@ -588,6 +590,7 @@ export function reportEmulatorProgress(
   });
 }
 
+/** Takes the slot of a device and runs the begin of the hold. Run endDeviceHold before the release, as run and holdDevice do. */
 export async function acquireDeviceSlot(
   query: string,
   options: DesktopSlotOptions,
@@ -638,6 +641,23 @@ export async function acquireDeviceSlot(
   return slot;
 }
 
+export async function holdDevice(
+  query: string,
+  options: DesktopSlotOptions,
+  context: { host?: DeviceHost; dir?: string } = {},
+): Promise<AsyncDisposable> {
+  const slot = await acquireDeviceSlot(query, options, context);
+  return {
+    [Symbol.asyncDispose]: async () => {
+      try {
+        await endDeviceHold(slot, context.host);
+      } finally {
+        slot.release();
+      }
+    },
+  };
+}
+
 export interface DeviceStatus {
   serial: string;
   name: string;
@@ -646,7 +666,6 @@ export interface DeviceStatus {
   screen?: string;
   /** Set for the emulator of the Emulator Slot only. */
   emulator?: EmulatorState;
-  /** Set for a phone that its owner did not offer for tests: the slot holds it for no one, and status reads nothing from it. */
   notOffered?: string;
   slot: DesktopSlotStatus;
 }
