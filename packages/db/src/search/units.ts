@@ -137,11 +137,10 @@ export function isUnitIndexCurrent(
   );
 }
 
-/** The writes of a change path run once the unit build passed its first range; `unitIndexMeta` must exist. */
 export function changesWriteUnits(db: ZoteroDatabase): boolean {
   const row = db.get<{ writes: number }>(
     sql`select (select value from unitIndexMeta where key = 'version') = ${UNIT_INDEX_VERSION}
-      and coalesce((select value from unitIndexMeta where key = 'cursor'), -1) <> 0 as writes`,
+      and not exists (select 1 from unitIndexMeta where key = 'cursor' and value = 0) as writes`,
   );
   return Number(row?.writes) === 1;
 }
@@ -158,7 +157,6 @@ export function restartUnitBuild(db: ZoteroDatabase): void {
   );
 }
 
-/** `sourceIDs` selects each item ID once. */
 export function writeUnits(db: ZoteroDatabase, sourceIDs: SQL): void {
   rewriteUnits(db, sourceIDs, owned);
   db.run(sql`${sources(sourceIDs)} update unitIndexUnits
