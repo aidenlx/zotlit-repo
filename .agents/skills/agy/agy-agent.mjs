@@ -197,6 +197,7 @@ async function run() {
     say(`attempt ${attempts}: ${outcome} (agy exit ${attempt.code})`);
     if (attempt.spawnError) cause = `agy did not start: ${attempt.spawnError.message}`;
     else if (stopped) cause = `stopped by ${stopped}`;
+    else if (outcome === 'error' && !attempt.result) cause = `agy ended with no result (exit ${attempt.code})`;
     if (stopped && outcome !== 'report') outcome = 'error';
     if (outcome !== 'denied' || stopped) break;
     const step = deniedStep(attempt.steps);

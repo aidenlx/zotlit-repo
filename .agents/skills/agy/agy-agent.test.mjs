@@ -125,6 +125,14 @@ test('a PATH with no agy ends the run with its own outcome and the system messag
   assert.equal(summary.attempts, 1);
 });
 
+test('an agy that exits 0 with no result ends the run with an error that says so', () => {
+  const { status, summary, calls } = run([{ events: 'no-result.jsonl' }]);
+  assert.equal(summary.outcome, 'error');
+  assert.equal(status, 1);
+  assert.equal(summary.cause, 'agy ended with no result (exit 0)');
+  assert.equal(calls.length, 1);
+});
+
 test('an unreadable brief ends the run with an error that names it, and agy does not start', () => {
   const { status, summary, calls } = run([{ events: 'report.jsonl' }], { brief: 'missing-brief.md' });
   assert.equal(summary.outcome, 'error');
