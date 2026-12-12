@@ -6,6 +6,7 @@ import type {
   PdfReader,
   ReaderExtension,
   ReaderHost,
+  ReaderPlace,
   SurfaceKind,
   WatchedSource,
 } from "#/core/index.ts";
@@ -53,6 +54,7 @@ export interface MountRequest {
   readonly restored: boolean;
   readonly kept: KeptValues;
   readonly subpath: string | null;
+  readonly place?: ReaderPlace | null;
 }
 
 export type SourceOffer =
@@ -93,6 +95,7 @@ export interface SourceMountRequest {
   readonly view: PdfSourceView;
   readonly restored: boolean;
   readonly subpath: string | null;
+  readonly place?: ReaderPlace | null;
 }
 
 export interface LayerOptions {
@@ -244,6 +247,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         hostContext,
         kind: request.kind,
         subpath: request.subpath,
+        place: request.place,
         extensions: [...extensions],
         deferUntilVisible: true,
       });
@@ -258,7 +262,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       };
     },
     vaultSource: sourceOf,
-    mountSource: ({ element, source, view, restored, subpath }) => {
+    mountSource: ({ element, source, view, restored, subpath, place }) => {
       if (unloading) return null;
       const hostContext: ReaderSourceContext = {
         kind: "view",
@@ -278,6 +282,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         hostContext,
         kind: "view",
         subpath,
+        place,
         extensions: [...sourceSides.values()],
         deferUntilVisible: true,
       });

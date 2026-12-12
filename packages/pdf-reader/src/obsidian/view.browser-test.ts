@@ -209,6 +209,8 @@ function rejection(fields: object): Promise<never> {
   return Promise.reject(Object.assign(new Error("trial"), fields));
 }
 
+const PLACE = { pageIndex: 2, left: -20, top: 500, zoom: 1.6 } as const;
+
 function restoreHarness() {
   const { log: record, logged, step } = recordWaiter();
   const offers = new Map<WorkspaceLeaf, DocumentSource>();
@@ -236,11 +238,17 @@ function restoreHarness() {
         return () => listeners.delete(listener);
       },
       mountSource: (request: SourceMountRequest) => {
-        const { source, restored, subpath } = request;
+        const { source, restored, subpath, place } = request;
         mounts.push(request);
-        log.push(`mount:${source.name}:restored=${restored}:${subpath}`);
+        log.push(
+          `mount:${source.name}:restored=${restored}:${subpath}${place ? `:place=${Object.values(place).join(",")}` : ""}`,
+        );
         const reader = drawingReader({
-          position: () => ({ pageIndex: 2, subpath: "#page=3" }),
+          position: () => ({ pageIndex: 2, subpath: "#page=3", place: PLACE }),
+          navigate: (target) => {
+            log.push(`navigate:${JSON.stringify(target)}`);
+            return Promise.resolve("shown");
+          },
         });
         names.set(reader, source.name);
         return {
@@ -504,7 +512,9 @@ async function reads(): Promise<ReadsReport> {
 export interface NavigationReport {
   readonly navigable: boolean;
   readonly shownPage: Record<string, unknown>;
+  readonly returnedWhileShown: readonly string[];
   readonly aimedWhileResolving: readonly string[];
+  readonly returnedWhileResolving: readonly string[];
   readonly switched: {
     readonly history: boolean;
     readonly asked: readonly string[];
@@ -519,6 +529,18 @@ export interface NavigationReport {
 }
 
 const OTHER = { ...SAVED, key: "cloud/K2", name: "other.pdf" };
+
+async function whileResolving(eState: unknown): Promise<readonly string[]> {
+  const aiming = restoreHarness();
+  const answer = Promise.withResolvers<DocumentSource>();
+  aiming.addResolver({ owner: "cloud", resolve: () => answer.promise });
+  const aimed = (await aiming.open({ source: SAVED })).view;
+  aimed.setEphemeralState(eState);
+  const answered = aiming.step("answered");
+  answer.resolve(ownedSource("paper.pdf"));
+  await answered;
+  return aiming.shot(aimed).log;
+}
 
 async function navigation(): Promise<NavigationReport> {
   const shown = restoreHarness();
@@ -537,6 +559,8 @@ async function navigation(): Promise<NavigationReport> {
   await answered;
   const shownPage = view.getEphemeralState();
   shown.shot(view);
+  view.setEphemeralState({ subpath: "#page=2", place: PLACE });
+  const returnedWhileShown = shown.shot(view).log;
   asked.splice(0);
   const result: ClosingViewStateResult = { history: false };
   const switchedAnswer = shown.step("answered");
@@ -549,15 +573,11 @@ async function navigation(): Promise<NavigationReport> {
     state: view.getState(),
   };
 
-  const aiming = restoreHarness();
-  const answer = Promise.withResolvers<DocumentSource>();
-  aiming.addResolver({ owner: "cloud", resolve: () => answer.promise });
-  const aimed = (await aiming.open({ source: SAVED })).view;
-  aimed.setEphemeralState({ subpath: "#page=2" });
-  const aimedAnswer = aiming.step("answered");
-  answer.resolve(ownedSource("paper.pdf"));
-  await aimedAnswer;
-  const aimedWhileResolving = aiming.shot(aimed).log;
+  const aimedWhileResolving = await whileResolving({ subpath: "#page=2" });
+  const returnedWhileResolving = await whileResolving({
+    subpath: "#page=2",
+    place: { ...PLACE, pageIndex: 1 },
+  });
 
   const stopping = restoreHarness();
   const stopped: string[] = [];
@@ -588,7 +608,9 @@ async function navigation(): Promise<NavigationReport> {
   return {
     navigable: view.navigation,
     shownPage,
+    returnedWhileShown,
     aimedWhileResolving,
+    returnedWhileResolving,
     switched,
     stopToOwner: { stopped, log: detached },
     stopWithNoOwnerStop: plainDetached,

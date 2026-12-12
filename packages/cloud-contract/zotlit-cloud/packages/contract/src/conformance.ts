@@ -1,3 +1,4 @@
+import { regex } from "@zotlit/config/regex";
 import type { Schema } from "effect";
 import { Context, SchemaAST } from "effect";
 import type { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
@@ -28,8 +29,8 @@ export interface Violation {
 }
 
 const NOUN = "[a-z]+(?:_[a-z]+)*s";
-const COLLECTION = new RegExp(`^${API_PREFIX}/${NOUN}$`);
-const ITEM = new RegExp(`^${API_PREFIX}/${NOUN}/:id$`);
+const COLLECTION = regex(`^${API_PREFIX}/${NOUN}$`);
+const ITEM = regex(`^${API_PREFIX}/${NOUN}/:id$`);
 const SNAKE_CASE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 const TIME_KEY = /^(?:created|[a-z0-9_]+_at)$/;
 

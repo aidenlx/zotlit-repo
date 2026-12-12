@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/aidenlx/zotlit-cloud",
-  "commit": "7cb4c811bf5f72b9889d2517dabb72f2e242a3dd",
+  "commit": "d5f6afe961df74885edbbc670ef5e8f06387dc4b",
   "paths": [
     "packages/contract/LICENSE",
     "packages/contract/src"
@@ -9,11 +9,11 @@
     "packages/contract/LICENSE": "4397698394bb40f27326c8a6df1dce6ee06aa5d40d6db6c15ed4b315585adfb3",
     "packages/contract/src/account.ts": "6b466fa3951e78a761acec4048beb2529a0af29d6199c5880e188eb482772971",
     "packages/contract/src/api.ts": "fe869a74cc58721e7bc1cc525026c345abea8e169bfd287096d46ee32106f395",
-    "packages/contract/src/conformance.ts": "aadffba9ea952948311711c1392ad54e851841344f12629eed1bff33e726eb08",
+    "packages/contract/src/conformance.ts": "e3530ff964f5ec58526e6f0ba0217a263215ef0642480806b9e660ace258e0c6",
     "packages/contract/src/conventions.ts": "6876c2f287879e8bad87ae0c3f445f1ff9c25d1764c6494497205d0a8f93dd85",
     "packages/contract/src/errors.ts": "850e752e7f2918cdc3fcaaca77d9b95377135e22ac3139987ffe202ad227eb63",
-    "packages/contract/src/fake.ts": "b48018a8215f50c21922b224ded192206f48eb47f0e8ff9c5e5cb0cf5a912be2",
-    "packages/contract/src/handlers.ts": "5ab979cd40bd989c6614458e4f6f287a873356f30037ac9f2494a4648cd6ea6a",
+    "packages/contract/src/fake.ts": "28359072f7c67d14c823efb70cd4c6ef72aff51baf53b527cee68431ede394d9",
+    "packages/contract/src/handlers.ts": "a55261a822f224e648df8e18f197cb228e6c2a5e4d14eb7d55f077de8632efad",
     "packages/contract/src/http-conventions.ts": "7b85ae8ec3aad988184ac546f62f26a38c8bd9521800439e59f409db8946a118",
     "packages/contract/src/index.ts": "11cd2f7f223fc0c0872180d67b79c3e90b64eb779190a04131ca30d7b84bce3a",
     "packages/contract/src/lines.ts": "0ab1e53c26405145a460e8f1757066ca8a20da1a6e3cff5015b4bb17c6f32f14",

@@ -379,6 +379,7 @@ function NoteCell({
         data-query-note={note.path}
         onClick={(event) => {
           event.preventDefault();
+          event.stopPropagation();
           run(notes.open(note, event.nativeEvent));
         }}
       >
@@ -430,6 +431,7 @@ export function ZoteroNoteLink({
       data-query-open="note"
       onClick={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         event.currentTarget.win.open(uri);
       }}
     >
@@ -453,7 +455,7 @@ export function ReaderLink({
   };
   return (
     <a
-      className="internal-link zt:flex zt:min-w-0 zt:items-center zt:gap-1.5"
+      className="zt:flex zt:min-w-0 zt:items-center zt:gap-1.5"
       href={zoteroUri(target) ?? undefined}
       data-query-open={target.kind}
       onClick={(event) => open(event.nativeEvent)}

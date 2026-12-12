@@ -26,7 +26,7 @@ import { answerCode, completeSignIn, startApi, startCloud } from "./index.ts";
 const PASSWORD = "a long test password";
 const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };
 const PRO = {
-  planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-01-01T00:00:00Z")),
+  planUntil: DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
 } as const;
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -142,6 +142,17 @@ const signIn = Effect.fnUntraced(function* (cloud: Cloud) {
   };
 });
 
+async function discoveryAnswer(cloud: Cloud) {
+  try {
+    const response = await fetch(
+      `${cloud.accountOrigin}/api/auth/.well-known/openid-configuration`,
+    );
+    return response.status;
+  } catch {
+    return "no answer";
+  }
+}
+
 async function keySetOf(cloud: Cloud) {
   const response = await fetch(`${cloud.accountOrigin}/api/auth/jwks`);
   return (await response.json()) as Awaited<ReturnType<KeySetFetch>>;
@@ -166,6 +177,30 @@ const apiClient = (cloud: Cloud, token: string, version = "1.0.0") =>
   );
 
 describe("the cloud stand-in", () => {
+  it.effect(
+    "answers no request while the account host is closed, then answers on the same origin and still refreshes the sign-in from before",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount({ ...ADA, ...PRO }));
+        const { refreshToken } = yield* signIn(cloud);
+
+        yield* Effect.promise(() => cloud.closeAccountHost());
+        const closed = yield* Effect.promise(() => discoveryAnswer(cloud));
+        yield* Effect.promise(() => cloud.openAccountHost());
+        const answered = yield* Effect.promise(() => discoveryAnswer(cloud));
+        const { status } = yield* tokenRequest(cloud, {
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          resource: audienceOf(cloud),
+        });
+
+        assert.strictEqual(closed, "no answer");
+        assert.strictEqual(answered, 200);
+        assert.strictEqual(status, 200);
+      }),
+  );
+
   it.effect(
     "returns api tokens from the authorization-code flow with PKCE",
     () =>
@@ -236,12 +271,12 @@ describe("the cloud stand-in", () => {
           object: "account",
           ...account,
           id: AccountId.make(account.id),
-          plan_ends_at: PRO.planUntil,
+          plan_ends_at: DateTime.toDateUtc(PRO.planUntil),
           storage: { used_bytes: 0, quota_bytes: 25_000_000_000 },
         });
         assert.deepStrictEqual(plan, {
           object: "plan",
-          ends_at: PRO.planUntil,
+          ends_at: DateTime.toDateUtc(PRO.planUntil),
         });
 
         cloud.setPlan(account.id, {});

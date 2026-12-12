@@ -7,6 +7,7 @@ export interface LoopbackServer {
   readonly origin: string;
   readonly handle: (handler: (request: Request) => Promise<Response>) => void;
   readonly close: () => Promise<void>;
+  readonly reopen: () => Promise<void>;
 }
 
 export async function listen(): Promise<LoopbackServer> {
@@ -23,18 +24,32 @@ export async function listen(): Promise<LoopbackServer> {
   );
   server.once("error", reject);
   const address = await listening;
+  let open = true;
   return {
     origin: `http://${LOOPBACK}:${address.port}`,
     handle: (next) => {
       handler = next;
     },
     close: () => {
+      if (!open) return Promise.resolve();
+      open = false;
       const closed = Promise.withResolvers<void>();
       server.close((error) =>
         error ? closed.reject(error) : closed.resolve(),
       );
       if ("closeAllConnections" in server) server.closeAllConnections();
       return closed.promise;
+    },
+    reopen: () => {
+      if (open) return Promise.resolve();
+      const reopened = Promise.withResolvers<void>();
+      server.once("error", reopened.reject);
+      server.listen(address.port, LOOPBACK, () => {
+        server.off("error", reopened.reject);
+        open = true;
+        reopened.resolve();
+      });
+      return reopened.promise;
     },
   };
 }
