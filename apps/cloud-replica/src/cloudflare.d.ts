@@ -9,6 +9,7 @@ declare module "cloudflare:workers" {
       };
     };
     abort(reason?: string): never;
+    blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
   }
 
   export abstract class DurableObject<Env = unknown> {

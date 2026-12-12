@@ -58,26 +58,30 @@ export class ChunkStore {
     return bytes;
   }
 
+  /**
+   * Writes the chunks of one commit in one transaction of the row store. A
+   * commit that fails at any point leaves no byte of it in the cache.
+   */
   commit(file: string, { chunks, deleteFrom, size }: ChunkCommit): void {
     if (deleteFrom !== undefined) this.forget(file, deleteFrom);
     const encoded: { index: number; data: Uint8Array }[] = [];
     let rawBytes = 0;
-    for (const { index, bytes } of chunks) {
-      encoded.push({
-        index,
-        data: zstdCompressSync(bytes, { params: this.#params }),
-      });
-      rawBytes += bytes.length;
-      this.#remember(key(file, index), bytes);
-    }
     try {
+      for (const { index, bytes } of chunks) {
+        encoded.push({
+          index,
+          data: zstdCompressSync(bytes, { params: this.#params }),
+        });
+        rawBytes += bytes.length;
+        this.#remember(key(file, index), bytes);
+      }
       this.#rows.transaction(() => {
         if (deleteFrom !== undefined) this.#rows.deleteChunks(file, deleteFrom);
         for (const chunk of encoded) this.#rows.writeChunk(file, chunk);
         if (size !== undefined) this.#rows.writeFile(file, { size });
       });
     } catch (error) {
-      this.forget(file, 0);
+      for (const { index } of encoded) this.#drop(key(file, index));
       throw error;
     }
     this.#rawBytesPut += rawBytes;
@@ -85,12 +89,10 @@ export class ChunkStore {
   }
 
   forget(file: string, from: number): void {
-    for (const [at, bytes] of this.#cache) {
+    for (const at of this.#cache.keys()) {
       const split = at.indexOf(":");
-      if (at.slice(split + 1) === file && Number(at.slice(0, split)) >= from) {
-        this.#cache.delete(at);
-        this.#cacheBytes -= bytes.length;
-      }
+      if (at.slice(split + 1) === file && Number(at.slice(0, split)) >= from)
+        this.#drop(at);
     }
   }
 
@@ -121,12 +123,15 @@ export class ChunkStore {
     return counters;
   }
 
+  #drop(at: string): void {
+    const held = this.#cache.get(at);
+    if (!held) return;
+    this.#cache.delete(at);
+    this.#cacheBytes -= held.length;
+  }
+
   #remember(at: string, bytes: Uint8Array): void {
-    const before = this.#cache.get(at);
-    if (before) {
-      this.#cache.delete(at);
-      this.#cacheBytes -= before.length;
-    }
+    this.#drop(at);
     this.#cache.set(at, bytes);
     this.#cacheBytes += bytes.length;
     this.#evict();

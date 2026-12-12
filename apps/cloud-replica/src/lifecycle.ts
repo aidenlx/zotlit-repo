@@ -42,7 +42,9 @@ export type LifecycleEvent<Waiter> =
   | { readonly type: "erase"; readonly waiter: Waiter }
   | { readonly type: "alarm"; readonly waiter: Waiter }
   | { readonly type: "synced"; readonly outcome: Outcome }
-  | { readonly type: "erased" };
+  | { readonly type: "erased" }
+  /** The check of a start found no copy that a reader can open in the store. */
+  | { readonly type: "copy-lost" };
 
 export type LifecycleEffect<Waiter> =
   | { readonly type: "save"; readonly saved: Saved }
@@ -55,6 +57,8 @@ export type LifecycleEffect<Waiter> =
   | { readonly type: "close-source" }
   | { readonly type: "stop-sync" }
   | { readonly type: "delete-all" }
+  /** Open the store and give `copy-lost` when it holds no copy that a reader can open. */
+  | { readonly type: "check-copy" }
   | { readonly type: "answer"; readonly waiters: readonly Waiter[] };
 
 export interface Step<Waiter> {
@@ -82,7 +86,11 @@ const SET_ALARM = { type: "set-alarm" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
+const CHECK_COPY = { type: "check-copy" } as const;
 
+/**
+ * The object starts from what it saved. The end of a sync saves the copy that the store holds, so only a sync that stopped with the object leaves a copy to check: it can have emptied the store before it stopped.
+ */
 export function start<Waiter>({ outcome, started }: Saved): Step<Waiter> {
   if (!started)
     return { life: { phase: "idle", lastOutcome: outcome }, effects: [] };
@@ -93,7 +101,10 @@ export function start<Waiter>({ outcome, started }: Saved): Step<Waiter> {
   };
   return {
     life: { phase: "idle", lastOutcome },
-    effects: [save(lastOutcome, false)],
+    effects: [
+      save(lastOutcome, false),
+      ...(lastOutcome.copy === null ? [] : [CHECK_COPY]),
+    ],
   };
 }
 
@@ -112,6 +123,8 @@ export function step<Waiter>(
       return onSynced(life, event.outcome);
     case "erased":
       return onErased(life);
+    case "copy-lost":
+      return onCopyLost(life);
   }
 }
 
@@ -223,6 +236,21 @@ function onErased<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
   return {
     life: { phase: "waiting", lastOutcome: null, request: life.syncAfterErase },
     effects: [save(null, true), SET_ALARM, answer(...life.waiters)],
+  };
+}
+
+function onCopyLost<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
+  if (
+    life.phase === "stopping" ||
+    life.phase === "erasing" ||
+    life.lastOutcome === null ||
+    life.lastOutcome.state === "ready"
+  )
+    return { life, effects: [] };
+  const lastOutcome: Outcome = { ...life.lastOutcome, copy: null };
+  return {
+    life: { ...life, lastOutcome },
+    effects: [save(lastOutcome, life.phase !== "idle")],
   };
 }
 

@@ -17,13 +17,18 @@ import { FetchHttpClient } from "effect/http";
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
+import { renderDiagnostic } from "@zotlit/item-query";
 import { heldRowStore, openPageStore } from "@zotlit/page-store";
 import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
 import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
 import {
+  CONTRACT_VERSION,
   QUERY_COMMAND,
+  QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
+  diagnostic,
+  failure,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
@@ -42,15 +47,15 @@ import { answerCli, noCopyAnswer } from "./answer.ts";
 import { BUILD } from "./build.ts";
 import type {
   CliAnswer,
-  CliArguments,
   Copy,
+  InternalErrorDiagnostic,
   InvalidSyncRequest,
   NoCopyStatus,
   ReplicaMethods,
   ReplicaStatus,
   SourceOffer,
 } from "./interface.ts";
-import { SyncRequest } from "./interface.ts";
+import { CLI_ARGUMENTS_SHAPE, CliArguments, SyncRequest } from "./interface.ts";
 import type {
   Lifecycle,
   LifecycleEffect,
@@ -73,6 +78,38 @@ const invalidSyncRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
   state: "invalid-request",
   reason: syncRequestIssues(issue).issues[0]!.message,
 });
+
+const decodeCliArguments = Schema.decodeUnknownResult(CliArguments);
+
+const invalidArguments = (command: QueryCliCommand): CliAnswer =>
+  failure(command, {
+    ...diagnostic("invalid-argument", CLI_ARGUMENTS_SHAPE),
+    hint: 'Send the arguments as one JSON object of text values, such as {"filter": "tags.contains(\\"to-read\\")", "limit": "20"}.',
+  });
+
+const INTERNAL_ERROR: InternalErrorDiagnostic = renderDiagnostic({
+  code: "internal-error",
+  message: "ZotLit Query failed with an internal error of the replica.",
+  hint: "Run the command again. If it fails again, report the command and the time of the call to the maintainers of ZotLit.",
+});
+
+const internalError = (command: QueryCliCommand, error: unknown) =>
+  Effect.logError("ZotLit Query failed with an internal error").pipe(
+    Effect.annotateLogs({ command, cause: Cause.pretty(Cause.die(error)) }),
+    Effect.as(
+      JSON.stringify(
+        {
+          contractVersion: CONTRACT_VERSION,
+          command,
+          ok: false,
+          diagnostic: INTERNAL_ERROR,
+        },
+        null,
+        2,
+      ),
+    ),
+    Effect.runPromise,
+  );
 
 const holdsNoCopy = (status: ReplicaStatus): status is NoCopyStatus =>
   status.state === "never-synced" || status.copy === null;
@@ -114,6 +151,9 @@ function copyOf(status: WebSyncStatus, syncedAt: string): Copy {
   };
 }
 
+/**
+ * The outcome of a sync, with the copy that the store holds at its end: a sync that ends with no copy that a reader can open (a rebuild emptied the store, then failed) saves no copy.
+ */
 function outcomeOf(
   exit: Exit.Exit<void, unknown>,
   status: WebSyncStatus,
@@ -125,17 +165,14 @@ function outcomeOf(
       state: "ready",
       copy: copyOf(status, Temporal.Now.instant().toString()),
     };
+  const copy = status.state === "ready" ? before : null;
   if (
     problem?._tag === "key-invalid" ||
     problem?._tag === "no-access" ||
     problem?._tag === "account-changed"
   )
-    return { state: "refused", reason: problem.message, copy: before };
-  return {
-    state: "failed",
-    reason: problem?.message ?? reasonOf(exit),
-    copy: before,
-  };
+    return { state: "refused", reason: problem.message, copy };
+  return { state: "failed", reason: problem?.message ?? reasonOf(exit), copy };
 }
 
 function reasonOf(exit: Exit.Exit<void, unknown>): string {
@@ -161,6 +198,8 @@ function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
 
 export interface ReplicaHooks {
   readonly rowStore: (store: RowStore) => RowStore;
+  /** The held-commit limit of the copy, read when the object opens its copy. */
+  readonly heldLimitBytes: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -169,6 +208,7 @@ export interface ReplicaHooks {
 
 const NO_HOOKS: ReplicaHooks = {
   rowStore: (store) => store,
+  heldLimitBytes: () => HELD_LIMIT_BYTES,
   perform: (_effect, perform) => perform(),
 };
 
@@ -198,6 +238,7 @@ export class Replica
     const { life, effects } = start<Waiter>(this.#saved());
     this.#life = life;
     this.#run(effects);
+    void this.ctx.blockConcurrencyWhile(() => this.#effects);
   }
 
   static sourceOpen(replica: Replica): boolean {
@@ -230,6 +271,8 @@ export class Replica
       case "delete-all":
         await this.#deleteAll();
         return this.#dispatch({ type: "erased" });
+      case "check-copy":
+        return this.#checkCopy();
       case "answer":
         for (const waiter of effect.waiters) waiter();
     }
@@ -255,24 +298,22 @@ export class Replica
     return this.#withProgress(statusOf(this.#life));
   }
 
-  query(args: CliArguments): Promise<CliAnswer> {
-    return this.#read(QUERY_COMMAND, (source) => answerCli.query(args, source));
+  query(input: unknown): Promise<CliAnswer> {
+    return this.#read(QUERY_COMMAND, input, answerCli.query);
   }
 
-  values(args: CliArguments): Promise<CliAnswer> {
-    return this.#read(QUERY_VALUES_COMMAND, (source) =>
-      answerCli.values(args, source),
+  values(input: unknown): Promise<CliAnswer> {
+    return this.#read(QUERY_VALUES_COMMAND, input, answerCli.values);
+  }
+
+  schema(input: unknown): Promise<CliAnswer> {
+    return this.#read(QUERY_SCHEMA_COMMAND, input, answerCli.schema);
+  }
+
+  guide(input: unknown): Promise<CliAnswer> {
+    return this.#answer(QUERY_GUIDE_COMMAND, input, (args) =>
+      Effect.runPromise(answerCli.guide(args)),
     );
-  }
-
-  schema(args: CliArguments): Promise<CliAnswer> {
-    return this.#read(QUERY_SCHEMA_COMMAND, (source) =>
-      answerCli.schema(args, source),
-    );
-  }
-
-  guide(args: CliArguments): Promise<CliAnswer> {
-    return Effect.runPromise(answerCli.guide(args));
   }
 
   erase(): Promise<void> {
@@ -359,9 +400,15 @@ export class Replica
 
   async #openCopier(): Promise<Copier> {
     const held = heldRowStore(this.#rowStore(), {
-      limitBytes: HELD_LIMIT_BYTES,
+      limitBytes: this.#hooks.heldLimitBytes(),
     });
-    const pages = openPageStore(held, { cacheBytes: CACHE_BYTES });
+    const pages = openPageStore(held, {
+      cacheBytes: CACHE_BYTES,
+      onFailedCommit: () =>
+        this.ctx.abort(
+          "A commit of the copy failed: the object starts again from its last write",
+        ),
+    });
     const engine = await loadSqliteWasm({
       wasm: engineModule,
       storage: "custom",
@@ -421,32 +468,69 @@ export class Replica
     await Effect.runPromise(Scope.close(source.scope, Exit.void));
   }
 
+  async #checkCopy(): Promise<void> {
+    const { scope, sync } = await this.#openSource(undefined);
+    try {
+      const { state } = await Effect.runPromise(sync.status);
+      if (state !== "ready") this.#dispatch({ type: "copy-lost" });
+    } finally {
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+    }
+  }
+
   async #borrowSource(): Promise<Source> {
     this.#source ??= await this.#openSource(undefined);
     this.#source.readers++;
     return this.#source;
   }
 
-  async #read(
+  async #answer(
     command: QueryCliCommand,
-    answer: (source: AnswerSource) => Effect.Effect<CliAnswer>,
+    input: unknown,
+    answer: (args: CliArguments) => Promise<CliAnswer>,
   ): Promise<CliAnswer> {
-    const status = statusOf(this.#life);
-    if (holdsNoCopy(status))
-      return noCopyAnswer(command, await this.#withProgress(status));
-    const source = await this.#inOrder(() => this.#borrowSource());
+    const args = decodeCliArguments(input);
+    if (Result.isFailure(args)) return invalidArguments(command);
     try {
-      return await Effect.runPromise(
-        answer({
-          connection: source.connection,
-          budgetBytes: BUDGET_BYTES,
-          pluginVersion: BUILD.pluginVersion,
-        }),
-      );
-    } finally {
-      source.readers--;
-      if (source.readers === 0) source.idle?.resolve();
+      return await answer(args.success);
+    } catch (error) {
+      return internalError(command, error);
     }
+  }
+
+  #read(
+    command: QueryCliCommand,
+    input: unknown,
+    answer: (
+      args: CliArguments,
+      source: AnswerSource,
+    ) => Effect.Effect<CliAnswer>,
+  ): Promise<CliAnswer> {
+    return this.#answer(command, input, async (args) => {
+      const status = statusOf(this.#life);
+      if (holdsNoCopy(status))
+        return noCopyAnswer(command, await this.#withProgress(status));
+      const source = await this.#inOrder(async () => {
+        const now = statusOf(this.#life);
+        return now.state !== "never-synced" && holdsNoCopy(now)
+          ? now
+          : this.#borrowSource();
+      });
+      if ("state" in source)
+        return noCopyAnswer(command, await this.#withProgress(source));
+      try {
+        return await Effect.runPromise(
+          answer(args, {
+            connection: source.connection,
+            budgetBytes: BUDGET_BYTES,
+            pluginVersion: BUILD.pluginVersion,
+          }),
+        );
+      } finally {
+        source.readers--;
+        if (source.readers === 0) source.idle?.resolve();
+      }
+    });
   }
 
   async #startSync(request: SyncRequest, before: Copy | null): Promise<void> {

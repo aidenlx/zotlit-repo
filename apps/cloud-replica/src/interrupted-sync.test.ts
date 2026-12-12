@@ -88,5 +88,27 @@ test("a failed chunk write ends the object, and the next sync continues from the
   await expectEqualCopies("failing");
 });
 
+test("a read that fails inside a commit of a sync ends the object, and after the restart the copy is whole", async () => {
+  const fresh = await serveCase(server, CASE);
+  await syncToEnd(worker, "commit-read", fresh);
+  await advanceCase(server, CASE);
+  await worker.restart();
+  const incarnation = await worker.call("commit-read", "incarnation");
+  await worker.call("commit-read", "failCommitRead");
+  await worker.call("commit-read", "sync", fresh);
+  const failed = await waitForEnd(worker, "commit-read");
+  expect(failed).toMatchObject({ state: "failed", reason: STOPPED });
+  expect(failed.state === "failed" && failed.copy).not.toBeNull();
+  expect(await worker.call("commit-read", "incarnation")).not.toBe(incarnation);
+
+  const again = await syncToEnd(worker, "commit-read", fresh);
+  const clean = await syncToEnd(worker, "commit-clean", fresh);
+  expect(again.state).toBe("ready");
+  expect(copyVersions(again)).toEqual(copyVersions(clean));
+  const digest = await copyDigest(worker, "commit-clean");
+  expect(digest.rows).toBeGreaterThan(0);
+  expect(await copyDigest(worker, "commit-read")).toEqual(digest);
+});
+
 const copyVersions = (status: ReplicaStatus) =>
   status.state === "ready" ? status.copy.libraries : null;

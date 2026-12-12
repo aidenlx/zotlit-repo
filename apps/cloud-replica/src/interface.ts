@@ -2,12 +2,23 @@ import { Schema } from "effect";
 
 import type { Diagnostic } from "@zotlit/query-views/worker/item-query/contract.ts";
 
-/** The arguments of a ZotLit Query CLI command, flag name to value, as `obsidian zotlit:query` takes them (ADR 0071). */
-export type CliArguments = Readonly<Record<string, string>>;
+export const CLI_ARGUMENTS_SHAPE =
+  "The arguments must be an object that maps each parameter name to a text value.";
+
+/**
+ * The arguments of a ZotLit Query CLI command, flag name to value, as `obsidian zotlit:query` takes them (ADR 0071).
+ * `query`, `values`, `schema` and `guide` decode their argument with this schema and answer `invalid-argument` for another shape. The message holds no value of the arguments.
+ */
+export const CliArguments = Schema.Record(
+  Schema.String,
+  Schema.String.annotate({ message: CLI_ARGUMENTS_SHAPE }),
+).annotate({ message: CLI_ARGUMENTS_SHAPE });
+export type CliArguments = typeof CliArguments.Type;
 
 /**
  * One ZotLit Query CLI answer: the JSON envelope text, byte-equal to the text that the CLI prints.
  * On an object with no copy, `query`, `values` and `schema` answer `ok: false` with a {@link NoCopyDiagnostic} at once.
+ * A defect of the query code answers `ok: false` with an {@link InternalErrorDiagnostic}: no read rejects.
  */
 export type CliAnswer = string;
 
@@ -93,13 +104,18 @@ type WithoutCopy<S> = S extends { readonly copy: Copy }
     ? S & { readonly copy: null }
     : S;
 
-/** The status of an object that holds no copy: no sync ran, the first sync runs, the first sync was refused or failed, or an erase runs. */
+/** The status of an object that holds no copy: no sync ran, the first sync runs, the last sync was refused or failed and left no copy that a reader can open, or an erase runs. */
 export type NoCopyStatus = WithoutCopy<ReplicaStatus>;
 
 /** The diagnostic of a read on an object with no copy. `replica` is the answer of `status()` that says why. */
 export interface NoCopyDiagnostic extends Diagnostic {
   readonly code: "source-unavailable";
   readonly replica: NoCopyStatus;
+}
+
+/** The diagnostic of a read that a defect of the replica ended. The message holds no part of the arguments; the log of the object holds the detail. */
+export interface InternalErrorDiagnostic extends Omit<Diagnostic, "code"> {
+  readonly code: "internal-error";
 }
 
 export interface SourceOffer {

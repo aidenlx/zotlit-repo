@@ -35,6 +35,7 @@ function hasError(tree: Tree): boolean {
 export {
   isIdentifierName,
   isMemberName,
+  MAX_EXPRESSION_DEPTH,
   parseExpressionAst,
   parsePartialExpressionAst,
   toAst,

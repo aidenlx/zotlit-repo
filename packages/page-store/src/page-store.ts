@@ -30,6 +30,11 @@ export interface PageStoreOptions {
   readonly chunkSize?: number;
   readonly level?: number;
   readonly cacheBytes?: number;
+  /**
+   * Called when a commit fails, after the page store drops the bytes of that commit from its cache.
+   * SQLite keeps the pages of the commit and writes them with the next commit, so the caller ends the engine or the process.
+   */
+  readonly onFailedCommit?: (error: unknown) => void;
 }
 
 export interface PageStore {
@@ -123,6 +128,7 @@ export function openPageStore(
     chunkSize = 16 * 1024,
     level = 1,
     cacheBytes = 32 * 1024 * 1024,
+    onFailedCommit = () => undefined,
   }: PageStoreOptions = {},
 ): PageStore {
   if (chunkSize <= 0 || chunkSize % PAGE !== 0)
@@ -140,7 +146,7 @@ export function openPageStore(
     throw new PageStoreSettingsMismatch(stored, settings);
   const chunks = new ChunkStore(rows, settings, cacheBytes);
   return {
-    install: (sqlite3) => installVfs(sqlite3, rows, chunks),
+    install: (sqlite3) => installVfs(sqlite3, rows, chunks, onFailedCommit),
     takeCounters: () => chunks.takeCounters(),
     setCacheBytes: (bytes) => chunks.setCacheBytes(bytes),
   };
@@ -150,6 +156,7 @@ function installVfs(
   sqlite3: Sqlite3Static,
   rows: RowStore,
   chunks: ChunkStore,
+  onFailedCommit: (error: unknown) => void,
 ): string {
   const { capi, wasm } = sqlite3;
   const stored = new Map<string, StoredFile>();
@@ -296,6 +303,7 @@ function installVfs(
             handle(file).body.commit();
             return 0;
           } catch (error) {
+            onFailedCommit(error);
             return failed("the commit", error, capi.SQLITE_IOERR);
           }
         },

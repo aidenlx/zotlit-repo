@@ -4,6 +4,7 @@ import type { ExpressionNode } from "./index.ts";
 import {
   isIdentifierName,
   isMemberName,
+  MAX_EXPRESSION_DEPTH,
   parseExpressionAst,
   parsePartialExpressionAst,
 } from "./index.ts";
@@ -24,11 +25,23 @@ function strip(node: ExpressionNode): unknown {
 
 function ast(input: string): unknown {
   const result = parseExpressionAst(input);
-  if (result.error) throw new Error(`syntax error in ${input}`);
+  if (result.ast === null) throw new Error(`no tree for ${input}`);
   return strip(result.ast);
 }
 
 describe("parseExpressionAst", () => {
+  it("gives no tree for an expression deeper than MAX_EXPRESSION_DEPTH, and names the node at that depth", () => {
+    const nested = (n: number) => `${"!".repeat(n)}true`;
+    expect(
+      parseExpressionAst(nested(MAX_EXPRESSION_DEPTH - 1)).ast,
+    ).not.toBeNull();
+    expect(parseExpressionAst(nested(MAX_EXPRESSION_DEPTH + 1))).toEqual({
+      ast: null,
+      error: null,
+      tooDeep: { from: MAX_EXPRESSION_DEPTH - 1, to: MAX_EXPRESSION_DEPTH + 5 },
+    });
+  });
+
   it("reads literals", () => {
     expect(ast("null")).toEqual({ type: "null" });
     expect(ast("true")).toEqual({ type: "boolean", value: true });

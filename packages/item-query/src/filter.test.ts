@@ -569,6 +569,35 @@ describe("text helpers", () => {
     ['"a".repeat(10000).repeat(100).length', 1_000_000],
     ['"a".repeat(10000).repeat(101)', error("argument-out-of-range")],
     ['"ab".repeat(null)', null],
+    ['("a".repeat(10000).repeat(100) + "").length', 1_000_000],
+    ['"a".repeat(10000).repeat(100) + "b"', error("argument-out-of-range")],
+    ['"b" + "a".repeat(10000).repeat(100)', error("argument-out-of-range")],
+    ['"a".repeat(10000).repeat(50).replace("a", "aa").length', 1_000_000],
+    [
+      '"a".repeat(10000).repeat(50).replace("a", "aaa")',
+      error("argument-out-of-range"),
+    ],
+    [
+      '"a".repeat(1000).replace("", "a".repeat(1000))',
+      error("argument-out-of-range"),
+    ],
+    ['"a".repeat(10000).repeat(50).replace(/a/g, "aa").length', 1_000_000],
+    [
+      '"a".repeat(10000).repeat(50).replace(/a/g, "aaa")',
+      error("argument-out-of-range"),
+    ],
+    [
+      '"a".repeat(10000).repeat(100).replace(/a/g, "$&".repeat(10000))',
+      error("argument-out-of-range"),
+    ],
+    [
+      '["a".repeat(10000).repeat(50), "a".repeat(10000).repeat(50)].join("").length',
+      1_000_000,
+    ],
+    [
+      '["a".repeat(10000).repeat(50), "a".repeat(10000).repeat(50)].join("b")',
+      error("argument-out-of-range"),
+    ],
     ['"ab".repeat(tags[0])', error("wrong-argument-type")],
     ["publisher.repeat(2)", null],
     ['"abc".reverse()', "cba"],
@@ -1645,6 +1674,11 @@ describe("validation", () => {
   it.each([
     ["", "invalid-filter", [0, 0]],
     ["   ", "invalid-filter", [3, 3]],
+    [
+      `${"(".repeat(299)}key == "A"${")".repeat(299)}`,
+      "invalid-filter",
+      [299, 309],
+    ],
     ['title == "a', "invalid-filter", [11, 11]],
     ["title ==", "invalid-filter", [8, 8]],
     ["title.contains(/ab/)", "wrong-argument-type", [15, 19]],
@@ -1795,6 +1829,29 @@ describe("validation", () => {
       to,
     });
   });
+
+  it.each([
+    [
+      "nested parentheses",
+      (n: number) => `${"(".repeat(n)}key == "A"${")".repeat(n)}`,
+    ],
+    [
+      "nested calls",
+      (n: number) => `${"if(".repeat(n)}true${", true, false)".repeat(n)}`,
+    ],
+    [
+      "nested lists",
+      (n: number) => `tags.contains(${"[".repeat(n)}1${"]".repeat(n)})`,
+    ],
+    ["a chain of not", (n: number) => `${"!".repeat(n)}true`],
+  ])(
+    "plans %s up to the depth limit and refuses deeper ones, also past the stack of the parser",
+    (_shape, nest) => {
+      expect(planFilter(nest(150))).toHaveProperty("root");
+      for (const depth of [400, 2_000, 5_000])
+        expect(codeOfFault(problem(nest(depth)), ITEMS)).toBe("invalid-filter");
+    },
+  );
 
   it.each([
     ["false && noSuchFunction()", "unknown-function"],

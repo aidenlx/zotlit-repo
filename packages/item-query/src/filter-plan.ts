@@ -1,6 +1,7 @@
 import { dynamicRegExp } from "@zotlit/config/regex";
 import {
   isIdentifierName,
+  MAX_EXPRESSION_DEPTH,
   parseExpressionAst,
   parsePartialExpressionAst,
 } from "@zotlit/filter-expression";
@@ -185,6 +186,8 @@ const quote = (text: string): string => JSON.stringify(text);
 const HINTS = {
   regexp:
     "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, v, and y at most once each.",
+  depth:
+    'Remove parentheses around one value, and test many values with one list, such as ["ABCD2345", "EFGH6789"].contains(key).',
 } as const;
 
 export interface FilterRegistry<Item, Needs = FieldNeeds> {
@@ -221,10 +224,18 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
     formula,
   }: PlanFilterOptions<Item, Needs> = {},
 ): FilterPlan<Item, Needs> | FilterProblem | FaultedFormulaRead {
-  const { ast, error } = parseExpressionAst(text);
-  if (!ast) {
-    return { kind: "syntax", fault: error };
-  }
+  const parsed = parseExpressionAst(text);
+  if (parsed.ast === null)
+    return parsed.error === null
+      ? {
+          kind: "plain",
+          code: "invalid-filter",
+          at: parsed.tooDeep,
+          message: `The expression nests deeper than ${MAX_EXPRESSION_DEPTH} levels.`,
+          action: HINTS.depth,
+        }
+      : { kind: "syntax", fault: parsed.error };
+  const { ast } = parsed;
   const needs: Needs[] = [];
   const customFields: FilterCustomFieldUse[] = [];
   try {

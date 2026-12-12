@@ -80,6 +80,16 @@ beforeAll(async () => {
   const before = server.requests();
   expect((await syncToEnd(worker, "clean", served)).state).toBe("ready");
   firstSyncRequests = server.requests() - before;
+  server.api.inject({
+    match: ({ path }) =>
+      path.startsWith("/users/") && otherUsers.has(Number(path.split("/")[2])),
+    times: Number.MAX_SAFE_INTEGER,
+    answer: {
+      status: 400,
+      headers: { "Zotero-API-Version": "3" },
+      body: "Bad Request",
+    },
+  });
   clean = await digest("clean");
   expect(clean.rows).toBeGreaterThan(0);
 });
@@ -91,6 +101,21 @@ afterAll(async () => {
 
 const messageOf = (error: unknown) =>
   Error.isError(error) ? error.message : String(error);
+
+const otherUsers = new Set<number>();
+
+/** A key of another Zotero user, whose library the fake API refuses to download. */
+function otherUserRequest(): SyncRequest {
+  const userID = 900_000 + otherUsers.size;
+  otherUsers.add(userID);
+  const apiKey = newApiKey();
+  server.api.addKey(
+    apiKey,
+    { user: READ_ALL_ACCESS.user },
+    { userID, username: `user ${userID}` },
+  );
+  return { userID, apiKey };
+}
 
 function requestWithOwnKey(): SyncRequest {
   const apiKey = newApiKey();
@@ -145,6 +170,16 @@ const START_STATES: readonly StartState[] = [
     setUp: async (object, request) => {
       await syncReady(object, request);
       return holdSync(object, request);
+    },
+  },
+  {
+    name: "a sync for another Zotero user that emptied the copy and failed",
+    setUp: async (object, request) => {
+      await syncReady(object, request);
+      const failed = await syncToEnd(worker, object, otherUserRequest());
+      if (failed.state !== "failed" || failed.copy !== null)
+        throw new Error(JSON.stringify(failed));
+      return NO_HOLD;
     },
   },
   {

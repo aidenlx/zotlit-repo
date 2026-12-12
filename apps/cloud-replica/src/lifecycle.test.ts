@@ -47,6 +47,18 @@ const SET_ALARM = { type: "set-alarm" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
+const CHECK_COPY = { type: "check-copy" } as const;
+const STOPPED_WITH_COPY: Outcome = {
+  state: "failed",
+  reason: STOPPED,
+  copy: COPY,
+};
+const STOPPED_NO_COPY: Outcome = {
+  state: "failed",
+  reason: STOPPED,
+  copy: null,
+};
+const copyLost: LifecycleEvent<string> = { type: "copy-lost" };
 
 const sync: LifecycleEvent<string> = {
   type: "sync",
@@ -232,6 +244,51 @@ describe("the lifecycle of a Replica", () => {
     expect(step(life, event)).toEqual({ life: next, effects });
   });
 
+  test.each<Row>(
+    rows([
+      [
+        "idle after a stop, copy-lost: save no copy",
+        { phase: "idle", lastOutcome: STOPPED_WITH_COPY },
+        copyLost,
+        { phase: "idle", lastOutcome: STOPPED_NO_COPY },
+        [save(STOPPED_NO_COPY, false)],
+      ],
+      [
+        "waiting after a stop, copy-lost: save no copy, keep the request",
+        { phase: "waiting", lastOutcome: STOPPED_WITH_COPY, request: FIRST },
+        copyLost,
+        { phase: "waiting", lastOutcome: STOPPED_NO_COPY, request: FIRST },
+        [save(STOPPED_NO_COPY, true)],
+      ],
+      [
+        "syncing after a stop, copy-lost: save no copy",
+        {
+          phase: "syncing",
+          lastOutcome: STOPPED_WITH_COPY,
+          alarmWaiter: "alarm",
+        },
+        copyLost,
+        {
+          phase: "syncing",
+          lastOutcome: STOPPED_NO_COPY,
+          alarmWaiter: "alarm",
+        },
+        [save(STOPPED_NO_COPY, true)],
+      ],
+      [
+        "idle after a sync that ended ready, copy-lost: nothing",
+        idle,
+        copyLost,
+        idle,
+        [],
+      ],
+      ["stopping, copy-lost: nothing", stopping, copyLost, stopping, []],
+      ["erasing, copy-lost: nothing", erasing, copyLost, erasing, []],
+    ]),
+  )("$name", ({ life, event, next, effects }) => {
+    expect(step(life, event)).toEqual({ life: next, effects });
+  });
+
   test.each<StartRow>(
     startRows([
       [
@@ -253,7 +310,10 @@ describe("the lifecycle of a Replica", () => {
           phase: "idle",
           lastOutcome: { state: "failed", reason: STOPPED, copy: COPY },
         },
-        [save({ state: "failed", reason: STOPPED, copy: COPY }, false)],
+        [
+          save({ state: "failed", reason: STOPPED, copy: COPY }, false),
+          CHECK_COPY,
+        ],
       ],
       [
         "a first sync stopped with the object",

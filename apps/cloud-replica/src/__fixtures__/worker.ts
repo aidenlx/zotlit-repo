@@ -13,6 +13,7 @@ import { searchStatement } from "#__fixtures__/search.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
+import { HELD_LIMIT_BYTES } from "#limits.ts";
 import type { ReplicaEnv } from "#replica.ts";
 import { Replica } from "#replica.ts";
 
@@ -73,6 +74,8 @@ const asText = (value: unknown): string =>
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
   #failChunkWrites = false;
+  #failCommitRead = false;
+  #heldLimitBytes = HELD_LIMIT_BYTES;
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
   readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
@@ -89,8 +92,19 @@ export class TestReplica extends Replica {
               throw new Error("SQLITE_IOERR: the test refuses this chunk write");
             store.writeChunk(file, chunk);
           },
+          readChunks: (file, from, to) => {
+            if (
+              this.#failCommitRead &&
+              /\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "")
+            ) {
+              this.#failCommitRead = false;
+              throw new Error("SQLITE_IOERR: the test refuses a read of a commit");
+            }
+            return store.readChunks(file, from, to);
+          },
         };
       },
+      heldLimitBytes: () => this.#heldLimitBytes,
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
@@ -110,6 +124,16 @@ export class TestReplica extends Replica {
 
   failChunkWrites(): void {
     this.#failChunkWrites = true;
+  }
+
+  /** Writes each commit of the copy to storage at once, as a sync of a large library does when it passes the held-commit limit. Call it before the object opens its copy. */
+  writeEachCommit(): void {
+    this.#heldLimitBytes = 0;
+  }
+
+  /** Makes the next read of a chunk inside a commit of the page store throw. */
+  failCommitRead(): void {
+    this.#failCommitRead = true;
   }
 
   override async alarm(): Promise<void> {

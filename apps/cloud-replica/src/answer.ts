@@ -126,9 +126,9 @@ function noCopyMessage(replica: NoCopyStatus): string {
     case "syncing":
       return "The replica holds no copy of the library yet: the first sync runs.";
     case "refused":
-      return `The replica holds no copy of the library: Zotero refused the key of the first sync. ${replica.reason}`;
+      return `The replica holds no copy of the library: Zotero refused the key of the last sync. ${replica.reason}`;
     case "failed":
-      return `The replica holds no copy of the library: the first sync did not finish. ${replica.reason}`;
+      return `The replica holds no copy of the library: the last sync did not finish. ${replica.reason}`;
   }
 }
 
