@@ -34,6 +34,10 @@ interface DirectoryEntry {
     readonly email: Redacted.Redacted<string>;
   };
   readonly planUntil: Date | null;
+  readonly storage: {
+    readonly usedBytes: number;
+    readonly quotaBytes: number;
+  } | null;
 }
 
 export class AccountDirectory extends Context.Service<
@@ -144,12 +148,16 @@ export const accountHandlers = (pricingUrl: string) =>
     });
     return handlers
       .handle("retrieve", () =>
-        Effect.map(currentAccount, ({ account, planUntil }) =>
+        Effect.map(currentAccount, ({ account, planUntil, storage }) =>
           Account.make({
             id: AccountId.make(account.id),
             email: Redacted.value(account.email),
             name: Redacted.value(account.name),
             plan_ends_at: planUntil,
+            storage: storage && {
+              used_bytes: storage.usedBytes,
+              quota_bytes: storage.quotaBytes,
+            },
           }),
         ),
       )

@@ -8,7 +8,7 @@ import type { RangedReport } from "./ranged.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "opens a ranged source and shows its first and last pages from a few reads, with no read while idle; a failed read fails the load as unreadable, and a disposal during a read delivers nothing",
+  "opens a ranged source and shows its first and last pages from a few reads, with no read while idle; a failed read fails the load as unreadable, a disposal during a read delivers nothing, a watched source loads again at its new size, and the document gives the whole file from its ranges",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "ranged.browser-test.ts"),
@@ -35,6 +35,8 @@ it.skipIf(!testElectron)(
       delivered: 0,
       errors: [],
     });
+    expect(report.watched).toEqual({ before: 3, after: 5 });
+    expect(report.wholeBytes).toBe(true);
   },
   90_000,
 );

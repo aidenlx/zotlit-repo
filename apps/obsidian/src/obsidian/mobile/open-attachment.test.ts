@@ -2497,6 +2497,35 @@ it.effect.each(SOURCE_KINDS)(
     }),
 );
 
+it.effect.each(SOURCE_KINDS)(
+  "says the PDF was replaced when a tab shows the whole stored file of %s and Keep on this device completes the newer one",
+  (kind) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+        const store = yield* makeFileStore(folder);
+        const context = yield* Effect.context<never>();
+        const run = Effect.runPromiseWith(context);
+        const { reads } = yield* openWith(ANNOTATION, {
+          ...sourceStand(kind, true).stand,
+          store,
+          replicaFile: { md5: OLD_MD5, size: OLD_PDF.byteLength },
+          whileShowing: () =>
+            run(
+              Effect.gen(function* () {
+                yield* store.open(FILE, STORED_OWNER);
+                const part = yield* store.begin(FILE, STORED_OWNER);
+                yield* store.stage(part, 0, PDF);
+                yield* store.commit(part);
+              }),
+            ),
+          reads: [[0, OLD_PDF.byteLength]],
+        });
+        expect(reads).toEqual(["changed"]);
+      }),
+    ),
+);
+
 const OFFLINE_NOTICE: Record<SourceKind, () => string> = {
   "zotlit-cloud": () => m.notice_open_mobile_offline(),
   "zotero-storage": () => m.notice_open_mobile_zotero_storage_offline(),

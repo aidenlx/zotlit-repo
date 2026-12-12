@@ -37,7 +37,7 @@ const fakeApi = Effect.acquireRelease(
 
 describe("the api client over the fetch HttpClient", () => {
   it.effect(
-    "decodes the account and its plan from /v1/account of the fake",
+    "decodes the account, its plan and its storage from /v1/account of the fake",
     () =>
       Effect.gen(function* () {
         const { handler } = yield* fakeApi;
@@ -67,6 +67,7 @@ describe("the api client over the fetch HttpClient", () => {
           ...ada.account,
           id: AccountId.make(ada.account.id),
           plan_ends_at: PLAN_ENDS_AT,
+          storage: { used_bytes: 0, quota_bytes: 25_000_000_000 },
         });
       }),
   );
