@@ -86,6 +86,11 @@ export interface RangedFileSyncSource extends SourceOf {
    * a stored file, asked for only when a read needs a part the store lacks.
    */
   network(attachmentKey: string): Effect.Effect<RangedSource, SourceReadFailed>;
+  /**
+   * A request that opens a connection to the host of the files before an
+   * address is asked, so that its handshake runs during that request.
+   */
+  readonly preconnect?: Effect.Effect<void>;
 }
 
 /**

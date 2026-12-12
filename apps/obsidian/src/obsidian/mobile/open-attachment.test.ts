@@ -1709,6 +1709,65 @@ it.effect(
 );
 
 it.effect(
+  "ends the warm-up of the file host when the open stops before the address answers",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(pdfAs("Lovelace 2020.pdf"));
+      r2.holdFrom = 0;
+      const gate = yield* Deferred.make<void>();
+      const t = standOf({ ...slowCloud(gate), fileHost: "https://r2.test" });
+      return yield* Effect.gen(function* () {
+        const { openItem, stop } = yield* MobileOpens;
+        openItem(ITEM_KEY, false);
+        yield* r2.requested(1);
+        stop(ITEM_KEY);
+        while (r2.aborted === 0) yield* Effect.yieldNow;
+        expect({ asked: r2.asked, aborted: r2.aborted }).toEqual({
+          asked: [" "],
+          aborted: 1,
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "asks ZotLit Cloud no address for a missing range of a partly stored file once its open was stopped",
+  () =>
+    Effect.gen(function* () {
+      const ranges = servePdf();
+      const t = standOf({
+        device: cloudChosen(),
+        readerMinor: OPEN_PENDING_SINCE_MINOR,
+        changes: Stream.make("connected"),
+        folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+      });
+      return yield* Effect.gen(function* () {
+        const { openItem, stop } = yield* MobileOpens;
+        openItem(ITEM_KEY, false);
+        while (t.pendings.length === 0) yield* Effect.yieldNow;
+        const answer = yield* resolveOnce(t);
+        stop(ITEM_KEY);
+        const read =
+          answer.kind === "source" && answer.source.kind === "ranged"
+            ? yield* Effect.promise(() =>
+                answer.source.kind === "ranged"
+                  ? answer.source.read(8, 8, new AbortController().signal).then(
+                      () => "read",
+                      () => "refused",
+                    )
+                  : Promise.resolve("whole"),
+              )
+            : answer.kind;
+        expect({ read, locates: t.locates.length, ranges }).toEqual({
+          read: "refused",
+          locates: 0,
+          ranges: [],
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
   "reads from ZotLit Cloud with no cache when the store fails, and asks once in a load to update Android System WebView when OPFS refuses with SecurityError, on Android only",
   () =>
     Effect.gen(function* () {

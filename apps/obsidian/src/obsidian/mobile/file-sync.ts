@@ -40,15 +40,6 @@ const LINE_FILE_HOST =
     ? "https://59e07522f32f1f75ab9c2b26c3fbcb57.r2.cloudflarestorage.com"
     : null;
 
-const preconnect = (http: HttpClient.HttpClient, host: string | null) =>
-  host === null
-    ? Effect.void
-    : Effect.asVoid(
-        Effect.forkDetach(
-          Effect.ignore(http.execute(HttpClientRequest.head(host))),
-        ),
-      );
-
 export const zotlitCloudSource = (
   files: AccountFiles,
   plan: AccountPlan["Service"],
@@ -67,13 +58,16 @@ export const zotlitCloudSource = (
       ),
   }),
   locate: ({ key }) =>
-    Effect.andThen(preconnect(http, host), openCloudFile(files, key)).pipe(
+    openCloudFile(files, key).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     ),
   network: (key) =>
-    Effect.andThen(preconnect(http, host), cloudSource(files, key)).pipe(
+    cloudSource(files, key).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     ),
+  ...(host !== null && {
+    preconnect: Effect.ignore(http.execute(HttpClientRequest.head(host))),
+  }),
 });
 
 /**
