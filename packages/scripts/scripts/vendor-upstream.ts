@@ -37,7 +37,7 @@ const SOURCES: Readonly<Record<string, VendoredSource>> = {
         build: daySuffixes,
       },
     },
-    next: "Regenerate the client data: pnpm --filter @zotlit/zotero-compat generate:client-data.",
+    next: "Finish the update with pnpm --filter @zotlit/zotero-compat update-client <commit>: it regenerates the client data, lists the ports to compare and runs the tests.",
   },
   "pdfjs-dist": {
     repository: "zotero-plugin-dev/zotero-pdfjs-types",
