@@ -43,6 +43,7 @@ import {
   emulatorAdmission,
   emulatorState,
   endDeviceHold,
+  holdDevice,
   evictDeviceSlot,
   findDevice,
   offeredDevice,
@@ -804,6 +805,24 @@ describe("the handover of a hold of a phone", () => {
       `handover begin ${slot.owner.token}`,
       `handover end ${slot.owner.token}`,
     ]);
+  });
+
+  it("ends a hold that code in this process takes before it frees the phone", async () => {
+    const mac = fakeMac({ adb: { [PIXEL]: "device" } });
+    const dir = await tempDir();
+    {
+      await using _held = await holdDevice("pixel", options(), {
+        host: mac,
+        dir,
+      });
+      expect(existsSync(join(dir, PIXEL, "slot-0"))).toBe(true);
+    }
+    const handovers = mac.calls.filter((call) => call.startsWith("handover"));
+    expect(
+      handovers.map((call) => call.split(" ").slice(0, 2).join(" ")),
+    ).toEqual(["handover begin", "handover end"]);
+    expect(new Set(handovers.map((call) => call.split(" ")[2])).size).toBe(1);
+    expect(existsSync(join(dir, PIXEL, "slot-0"))).toBe(false);
   });
 
   it("leaves the begin and the end to the outer hold when a run is inside it", async () => {

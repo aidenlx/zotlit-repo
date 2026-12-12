@@ -602,6 +602,7 @@ export function reportEmulatorProgress(
   });
 }
 
+/** Takes the slot of a device and runs the begin of the hold. Run endDeviceHold before the release, as run and holdDevice do. */
 export async function acquireDeviceSlot(
   query: string,
   options: DesktopSlotOptions,
@@ -650,6 +651,24 @@ export async function acquireDeviceSlot(
       slotDir: slot.dir,
     });
   return slot;
+}
+
+/** A hold of a device for code in this process: the slot and the begin of the hold, and at its disposal the end of the hold before the release, as run gives a command. */
+export async function holdDevice(
+  query: string,
+  options: DesktopSlotOptions,
+  context: { host?: DeviceHost; dir?: string } = {},
+): Promise<AsyncDisposable> {
+  const slot = await acquireDeviceSlot(query, options, context);
+  return {
+    [Symbol.asyncDispose]: async () => {
+      try {
+        await endDeviceHold(slot, context.host);
+      } finally {
+        slot.release();
+      }
+    },
+  };
 }
 
 export interface DeviceStatus {
