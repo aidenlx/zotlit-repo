@@ -23,6 +23,7 @@ import {
   sourceStatus,
   sourceStep,
   sourceTitle,
+  switchesSource,
 } from "#/obsidian/source-state.ts";
 import { addDisplayItems, ephemeral, focusWhenReady } from "#/obsidian/view.ts";
 
@@ -52,6 +53,7 @@ export abstract class PdfSourceView extends ItemView {
 
   constructor(leaf: WorkspaceLeaf) {
     super(leaf);
+    this.navigation = true;
     this.scope = new Scope(this.app.scope);
     bindReaderKeys(this.scope, () => this.reader);
   }
@@ -89,21 +91,34 @@ export abstract class PdfSourceView extends ItemView {
   ): Promise<void> {
     await super.setState(state, result);
     const offer = this.readerLayer().claimSource(this.leaf);
-    this.#dispatch(
+    const event: SourceEvent =
       offer === null
         ? { kind: "opened", state }
         : offer.kind === "source"
           ? { kind: "offered", value: offer.value }
-          : { kind: "pending", saved: offer.saved, subpath: offer.subpath },
-    );
+          : { kind: "pending", saved: offer.saved, subpath: offer.subpath };
+    if (switchesSource(this.#phase, event)) {
+      result.history = true;
+      this.#dispatch({ kind: "closed" });
+    }
+    this.#dispatch(event);
     if (!this.#phase) result.close = true;
+  }
+
+  override getEphemeralState(): Record<string, unknown> {
+    const state = super.getEphemeralState();
+    const position = this.reader?.position();
+    return position ? { ...state, subpath: position.subpath } : state;
   }
 
   override setEphemeralState(state: unknown): void {
     super.setEphemeralState(state);
-    const reader = this.reader;
-    if (!reader) return;
     const { subpath, focus } = ephemeral(state);
+    const reader = this.reader;
+    if (!reader) {
+      if (subpath !== null) this.#dispatch({ kind: "aimed", subpath });
+      return;
+    }
     if (subpath !== null) void reader.navigate(subpath);
     if (focus)
       focusWhenReady(reader, { from: this.containerEl.doc.activeElement });
@@ -256,6 +271,21 @@ export abstract class PdfSourceView extends ItemView {
     });
   }
 
+  #stop(): void {
+    const saved = savedOfPhase(this.#phase);
+    const resolver = saved && this.readerLayer().resolverOf(saved.owner);
+    if (!saved || !resolver?.stop) {
+      this.leaf.detach();
+      return;
+    }
+    try {
+      resolver.stop(saved.key, this);
+    } catch (error) {
+      this.readerLayer().report(error, { phase: "stop" });
+      this.leaf.detach();
+    }
+  }
+
   #reopenAt(): SourceMount {
     return {
       restored: true,
@@ -306,7 +336,7 @@ export abstract class PdfSourceView extends ItemView {
     if (status.stop) {
       card
         .createEl("button", { text: t("pdf_reader_source_stop") })
-        .addEventListener("click", () => this.leaf.detach());
+        .addEventListener("click", () => this.#stop());
       element.hidden = true;
       this.#revealing = setTimeout(() => {
         element.hidden = false;
