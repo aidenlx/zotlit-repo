@@ -455,7 +455,7 @@ export class LibraryView extends ItemView {
 
   #tapSync(sync: LibrarySync): void {
     const tap = this.#syncTap();
-    if (tap === "open-settings") this.#deps.setupActions.openSettings();
+    if (tap === "open-settings") this.#deps.setupActions.openKeySetting();
     if (tap !== "sync") return;
     this.#syncPressed = true;
     this.#paintSync();

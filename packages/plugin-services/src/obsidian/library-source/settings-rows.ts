@@ -94,6 +94,7 @@ function sourceItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
 }
 
 export const WEB_API_KEY_CONTROL = "zotlit.online-library-key";
+export const ONLINE_KEY_ROW_ID = "settings_online_key";
 
 export const keySecretControl = {
   claims: (key: string) => key === WEB_API_KEY_CONTROL,
@@ -117,7 +118,7 @@ function keyItem(): SettingGroupItem<SettingsKey> {
     }),
   );
   return {
-    id: "settings_online_key",
+    id: ONLINE_KEY_ROW_ID,
     name: m.settings_online_key_name(),
     desc,
     control: {

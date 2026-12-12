@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { adb, APP, appPid, cli, heldDevice, ping, pymobiledevice3, waitForPage } from "./phone.mjs";
+import { appPid, cli, heldDevice, ping, startObsidianAgain, waitForPage } from "./phone.mjs";
 
 cli({
   usage: "relaunch.mjs",
@@ -20,15 +20,6 @@ The phone must be unlocked. It waits up to 90 s for the new page.`,
     1: "a step failed (the message says what to do)",
   },
 });
-
-async function startObsidianAgain(device) {
-  if (device.platform === "android") {
-    await adb(device, ["shell", "am force-stop " + APP]);
-    await adb(device, ["shell", "am start -W -n " + APP + "/.MainActivity"]);
-  } else {
-    await pymobiledevice3(device, ["developer", "dvt", "launch", "--userspace", "--kill-existing", APP]);
-  }
-}
 
 const device = await heldDevice();
 const before = await ping(device, 20).catch(() => null);

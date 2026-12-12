@@ -1489,6 +1489,7 @@ it.effect(
     Effect.gen(function* () {
       const ranges = servePdf();
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
+      using logs = captureLogRecords("debug");
 
       const { outcome, titles, locates, reads } = yield* openWith(ANNOTATION, {
         folder,
@@ -1513,6 +1514,33 @@ it.effect(
         reads: [PDF.slice(0, 8), "offline"],
         ranges: [],
       });
+      expect(
+        logs.records
+          .filter(({ rawMessage }) => /range|fromStore/i.test(rawMessage))
+          .map(({ level, rawMessage, properties }) => [
+            level,
+            rawMessage,
+            properties["offset"] ?? properties["begin"],
+            properties["length"] ?? properties["end"],
+          ]),
+      ).toEqual([
+        ["info", "The Reader asked for its first range", 0, 8],
+        [
+          "debug",
+          "readRange of a store-backed source started its first read",
+          0,
+          8,
+        ],
+        ["debug", "fromStore gave its first range from the store", 0, 8],
+        [
+          "debug",
+          "readRange of a store-backed source ended its first read",
+          0,
+          8,
+        ],
+        ["info", "The Reader got its first range", 0, 8],
+        ["warning", "A range that the Reader asked for failed", 8, 8],
+      ]);
     }),
 );
 
@@ -3146,6 +3174,7 @@ it.effect(
               "tabMs",
               "networkReads",
               "networkBytes",
+              "readerReads",
               "drawnMs",
               "bytesBeforeDrawn",
             ].map((name) => [name, lines.at(-1)?.properties[name]]),
@@ -3173,8 +3202,10 @@ it.effect(
             ["A tap joined the open that runs", "info", 0],
             ["An open chose its source", "info", 0],
             ["The source answered where the file is", "info", 300],
+            ["The Reader asked for its first range", "info", 300],
             ["A range came from the network", "info", 300],
             ["The first bytes of an open arrived", "info", 300],
+            ["The Reader got its first range", "info", 300],
             ["An open of an attachment ended", "info", 300],
           ],
           end: {
@@ -3187,6 +3218,7 @@ it.effect(
             tabMs: 0,
             networkReads: 1,
             networkBytes: 8,
+            readerReads: 1,
             drawnMs: 300,
             bytesBeforeDrawn: 8,
           },

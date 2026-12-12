@@ -206,12 +206,14 @@ it.each(DEEP_LINKED_ROWS)(
     const tab = stubService<SettingTab>("SettingTab", {
       id: TAB_ID,
       settingItems: realTree(ctx()),
+      getElementForDefinition: () => undefined,
     });
     const setting = {
       open: vi.fn(),
       openTabById: vi.fn(() => tab),
       navigateToSearchResult: vi.fn(),
       scrollToDefinition: vi.fn(),
+      getCurrentPageEl: () => undefined,
     };
 
     const app = stubService<App>("App", {

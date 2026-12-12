@@ -84,6 +84,8 @@ it.skipIf(!testElectron)(
     });
     expect(report.renderWait).toEqual({ answer: "null" });
     expect(report.records).toEqual([
+      "debug Reading the page labels",
+      "debug Laying out the pages",
       "debug Opened a PDF",
       "debug Closed a PDF",
     ]);

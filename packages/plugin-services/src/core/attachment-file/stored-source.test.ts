@@ -7,6 +7,8 @@ import type { AttachmentStore } from "#worker/attachment-file/store.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Option, Schema } from "effect";
 
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+
 import { storeBackedSource } from "./stored-source.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
@@ -285,6 +287,126 @@ describe("a source that reads through the attachment store", () => {
             [64, 128],
           ],
         });
+      }),
+  );
+
+  it.effect(
+    "logs its first read from start to end, its first range from the store, and each range that the store fails to read or lost",
+    () =>
+      Effect.gen(function* () {
+        using logs = captureLogRecords();
+        const store = yield* storeIn(memoryStoreFolder());
+        yield* write(store, 0, 64);
+        const source = yield* sourceOver(store, network());
+        yield* source.read(0, 128);
+        yield* source.read(0, 64);
+        const failingRead: Store = {
+          ...store,
+          read: () => Effect.fail(StoreFailed.make({ message: "dead" })),
+        };
+        const failing = yield* sourceOver(failingRead, network());
+        yield* failing.read(0, 64);
+        const cleared = yield* storeBackedSource({
+          store: yield* storeIn(memoryStoreFolder()),
+          file,
+          presence: presenceOf([{ start: 0, end: SIZE }]),
+          network: network().source,
+        });
+        yield* cleared.read(64, 64);
+
+        expect(
+          logs.records.map(({ rawMessage, level, properties }) => [
+            level,
+            rawMessage,
+            properties["begin"],
+            properties["end"],
+            properties["store"] ?? null,
+            properties["network"] ?? null,
+            typeof properties["ms"],
+          ]),
+        ).toEqual([
+          [
+            "debug",
+            "readRange of a store-backed source started its first read",
+            0,
+            128,
+            1,
+            1,
+            "number",
+          ],
+          [
+            "debug",
+            "fromStore gave its first range from the store",
+            0,
+            64,
+            null,
+            null,
+            "number",
+          ],
+          [
+            "debug",
+            "readRange of a store-backed source ended its first read",
+            0,
+            128,
+            null,
+            null,
+            "number",
+          ],
+          [
+            "debug",
+            "readRange of a store-backed source started its first read",
+            0,
+            64,
+            1,
+            0,
+            "number",
+          ],
+          [
+            "warning",
+            "fromStore could not read a range, so the network reads it",
+            0,
+            64,
+            null,
+            null,
+            "number",
+          ],
+          [
+            "debug",
+            "readRange of a store-backed source ended its first read",
+            0,
+            64,
+            null,
+            null,
+            "number",
+          ],
+          [
+            "debug",
+            "readRange of a store-backed source started its first read",
+            64,
+            128,
+            1,
+            0,
+            "number",
+          ],
+          [
+            "debug",
+            "fromStore found no range where the presence map had one, so readRange plans it again",
+            64,
+            128,
+            null,
+            null,
+            "number",
+          ],
+          [
+            "debug",
+            "readRange of a store-backed source ended its first read",
+            64,
+            128,
+            null,
+            null,
+            "number",
+          ],
+        ]);
       }),
   );
 
