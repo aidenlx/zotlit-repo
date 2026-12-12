@@ -64,7 +64,6 @@ async function run(): Promise<boolean> {
     (url) => fetchManifest(url, LIVE_FETCH),
   );
   for (const note of choice.notes) console.log(note);
-  if (choice.source === undefined) return true;
   for (const line of sourceLines(choice.source)) console.log(line);
   const version = async (dir: string, missing: string) =>
     (

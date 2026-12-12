@@ -75,17 +75,17 @@ starts nothing.
 
 ## Cloudflare configuration
 
-`next` has no docs workflow: Workers Builds of `aidenlx/zotlit-site` builds the
-site (ZotLit Home ADR 0011). Until the production cutover, the docs workflows of
-`stable` deploy zotlit.com and need these values in `aidenlx/zotlit-repo`:
+No workflow of this repository deploys the site. Workers Builds of
+`aidenlx/zotlit-site` deploys beta.zotlit.com from its `next` and zotlit.com
+from its `stable` (ZotLit Home ADR 0011). A push to `stable` of this
+repository starts no site build: zotlit.com reads it at the next push to
+`stable` of zotlit-site.
 
-- Secret `CLOUDFLARE_API_TOKEN` — `cf deploy` and the Previews of
-  `docs-preview.yml`
-- Secret `CLOUDFLARE_ACCOUNT_ID` — `cf deploy` and the Previews
-- Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the media upload of
-  the workflows on `stable`. Delete both, and their R2 token, after the first
-  promotion of `next` that holds the docs media in Git
-- Variable `CF_BEACON_TOKEN` — the production line's Web Analytics site token
+No workflow of either line reads these values of `aidenlx/zotlit-repo` since
+the production cutover, so the maintainer deletes them: the secrets
+`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and
+`R2_SECRET_ACCESS_KEY` (and the R2 token of the last two), and the variable
+`CF_BEACON_TOKEN`.
 
 The `GITHUB_TOKEN` Worker secret is configured separately for each Worker with
 `cf workers secrets update GITHUB_TOKEN --worker <name>`.
