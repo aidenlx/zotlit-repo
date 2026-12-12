@@ -106,9 +106,7 @@ function detach(index: LocalIndex): void {
 function attach(index: LocalIndex, copy: ReadCopy): ZoteroWriteDatabase {
   if (index.attached === copy.sequence) return index.db;
   detach(index);
-  const attaching = index.sqlite.prepare("attach database ? as zotero");
-  attaching.setReadBigInts(true);
-  attaching.run(copy.uri);
+  index.sqlite.prepare("attach database ? as zotero").run(copy.uri);
   index.attached = copy.sequence;
   index.sqlite.exec(PRAGMAS.clone("zotero"));
   return index.db;

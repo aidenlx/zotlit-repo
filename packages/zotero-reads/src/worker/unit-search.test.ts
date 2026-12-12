@@ -1,9 +1,9 @@
+import type { UnitQuery } from "#__fixtures__/unit-library.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
-import type { UnitKind, UnitSearchAnswer } from "#contract/unit-search.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it, layer } from "@effect/vitest";
 import type { FileSystem } from "effect";
-import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +20,6 @@ import {
   writeLocalUnitStep,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
-import { parseSearch } from "@zotlit/shared/search-string";
 
 import type { Connection } from "./connection.ts";
 import { makeInProcessClient } from "./in-process.ts";
@@ -31,7 +30,13 @@ import { searchUnits } from "./unit-search.ts";
 
 import { searchSource } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
-import { unitLibrarySeed } from "#__fixtures__/unit-library.ts";
+import {
+  UNIT_LIBRARY_ITEMS,
+  unitKeys,
+  unitLibrarySeed,
+  unitRequest,
+  unitsBuilt,
+} from "#__fixtures__/unit-library.ts";
 import {
   mobileWebApiSource,
   nodeWebApiSource,
@@ -52,24 +57,6 @@ const skip =
   LIBRARY === null
     ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})`
     : "";
-
-interface UnitQuery {
-  readonly libraryIDs?: readonly number[];
-  readonly limit?: number;
-  readonly kinds?: readonly UnitKind[];
-}
-
-const request = (
-  query: string,
-  { libraryIDs = [1], limit = 50, kinds }: UnitQuery = {},
-) => ({
-  terms: parseSearch(query, []).terms,
-  libraryIDs,
-  limit,
-  ...(kinds && { kinds }),
-});
-
-const keys = (answer: UnitSearchAnswer) => answer.hits.map((hit) => hit.key);
 
 function localFile() {
   const databasePath = join(
@@ -139,24 +126,6 @@ class UnitReads extends Context.Service<UnitReads, ZoteroReadsClient>()(
   "zotlit/zotero-reads/UnitReads",
 ) {}
 
-export const unitsBuilt = (reads: ZoteroReadsClient) =>
-  Effect.gen(function* () {
-    for (;;) {
-      const subscribed = yield* Deferred.make<void>();
-      const changed = yield* reads.Changes().pipe(
-        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
-        Stream.drop(1),
-        Stream.runHead,
-        Effect.forkChild({ startImmediately: true }),
-      );
-      yield* Deferred.await(subscribed);
-      const answer = yield* Effect.result(reads.SearchUnits(request("")));
-      if (answer._tag === "Success" && answer.success.state._tag === "Ready")
-        return yield* Fiber.interrupt(changed);
-      yield* Fiber.join(changed);
-    }
-  });
-
 const unitReads = (source: UnitSource, unitWindow?: number) => {
   const { itemSearch, connection } = source.layers(unitWindow);
   return Layer.effect(UnitReads)(
@@ -169,11 +138,11 @@ const unitReads = (source: UnitSource, unitWindow?: number) => {
 
 const units = (query: string, options?: UnitQuery) =>
   Effect.flatMap(Effect.service(UnitReads), (reads) =>
-    reads.SearchUnits(request(query, options)),
+    reads.SearchUnits(unitRequest(query, options)),
   );
 
 const keyed = (query: string, options?: UnitQuery) =>
-  Effect.map(units(query, options), (answer) => keys(answer));
+  Effect.map(units(query, options), (answer) => unitKeys(answer));
 
 for (const source of SOURCES)
   describe.skipIf(LIBRARY === null)(
@@ -356,7 +325,7 @@ for (const source of SOURCES)
           "ranks only the newest units of the window, and says that it cut the answer",
           () =>
             Effect.map(units("kel"), (answer) =>
-              expect({ keys: keys(answer), cut: answer.cut }).toEqual({
+              expect({ keys: unitKeys(answer), cut: answer.cut }).toEqual({
                 keys: ["KELC2222", "KELD2222", "KELE2222"],
                 cut: true,
               }),
@@ -379,9 +348,7 @@ function unitIndex() {
 }
 
 const unitsIn = (db: ZoteroDatabase, query: string, options?: UnitQuery) =>
-  searchUnits((f) => Effect.sync(() => f(db)), request(query, options));
-
-const ITEMS = 28;
+  searchUnits((f) => Effect.sync(() => f(db)), unitRequest(query, options));
 
 describe.skipIf(LIBRARY === null)(
   `the unit search of one index file${skip}`,
@@ -407,11 +374,11 @@ describe.skipIf(LIBRARY === null)(
         insert into unitIndexMeta (key, value) values ('cursor', 202)`);
           const building = yield* unitsIn(index.db, "quillon");
           const unbuilt = yield* unitsIn(index.db, "kel");
-          expect({ keys: keys(building), state: building.state }).toEqual({
+          expect({ keys: unitKeys(building), state: building.state }).toEqual({
             keys: ["QCMNT222", "QTEXT222", "GAZZZZZ2"],
-            state: { _tag: "Building", done: 14, total: ITEMS },
+            state: { _tag: "Building", done: 14, total: UNIT_LIBRARY_ITEMS },
           });
-          expect(keys(unbuilt)).toEqual([]);
+          expect(unitKeys(unbuilt)).toEqual([]);
         }),
     );
 
@@ -434,7 +401,7 @@ describe.skipIf(LIBRARY === null)(
           const answer = yield* unitsIn(index.db, "quillon");
           expect(answer).toEqual({
             hits: [],
-            state: { _tag: "Building", done: 0, total: ITEMS },
+            state: { _tag: "Building", done: 0, total: UNIT_LIBRARY_ITEMS },
             cut: false,
           });
         }),
@@ -451,7 +418,7 @@ describe.skipIf(LIBRARY === null)(
         using index = unitIndex();
         index.sqlite.exec(change);
         const answer = yield* unitsIn(index.db, "zephyr");
-        expect(keys(answer)).toEqual([]);
+        expect(unitKeys(answer)).toEqual([]);
       }),
     );
 

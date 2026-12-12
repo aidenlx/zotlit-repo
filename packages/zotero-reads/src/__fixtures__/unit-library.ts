@@ -1,3 +1,9 @@
+import type { ZoteroReadsClient } from "#contract/rpc.ts";
+import type { UnitKind, UnitSearchAnswer } from "#contract/unit-search.ts";
+import { Deferred, Effect, Fiber, Stream } from "effect";
+
+import { parseSearch } from "@zotlit/shared/search-string";
+
 import { MATCH_RULE_PAPERS, matchRuleSeed } from "./match-rules.ts";
 
 // Papers 1 to 6 of the match rules, in library 1; paper 5 is in the trash.
@@ -88,3 +94,42 @@ export function unitLibrarySeed(): string {
     insert into deletedItems (itemID) values (5), (102);
   `;
 }
+
+export const UNIT_LIBRARY_ITEMS = 28;
+
+export interface UnitQuery {
+  readonly libraryIDs?: readonly number[];
+  readonly limit?: number;
+  readonly kinds?: readonly UnitKind[];
+}
+
+export const unitRequest = (
+  query: string,
+  { libraryIDs = [1], limit = 50, kinds }: UnitQuery = {},
+) => ({
+  terms: parseSearch(query, []).terms,
+  libraryIDs,
+  limit,
+  ...(kinds && { kinds }),
+});
+
+export const unitKeys = (answer: UnitSearchAnswer) =>
+  answer.hits.map((hit) => hit.key);
+
+export const unitsBuilt = (reads: ZoteroReadsClient) =>
+  Effect.gen(function* () {
+    for (;;) {
+      const subscribed = yield* Deferred.make<void>();
+      const changed = yield* reads.Changes().pipe(
+        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+        Stream.drop(1),
+        Stream.runHead,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.await(subscribed);
+      const answer = yield* Effect.result(reads.SearchUnits(unitRequest("")));
+      if (answer._tag === "Success" && answer.success.state._tag === "Ready")
+        return yield* Fiber.interrupt(changed);
+      yield* Fiber.join(changed);
+    }
+  });
