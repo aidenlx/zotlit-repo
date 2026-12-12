@@ -15,11 +15,14 @@ import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 // @vitest-environment happy-dom
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type {
   App,
+  PaneType,
   PluginManifest,
   RequestUrlParam,
   RequestUrlResponse,
+  View,
   WorkspaceLeaf,
 } from "obsidian";
 import { afterEach, vi } from "vitest";
@@ -113,7 +116,7 @@ import {
   ZoteroStorageNetwork,
   WebDavNetwork,
 } from "./file-sync.ts";
-import type { OpenRefusal } from "./open-attachment.ts";
+import type { MobileOpensShape, OpenRefusal } from "./open-attachment.ts";
 import {
   EVICT_AFTER_OPEN,
   MobileOpens,
@@ -125,6 +128,7 @@ import {
 } from "./open-attachment.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
+type PdfReader = NonNullable<ReturnType<ReaderApi["readerOf"]>>;
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
 type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 
@@ -487,6 +491,7 @@ interface Stand {
   readonly readerMinor?: number;
   readonly handshake?: boolean;
   readonly whilePending?: () => Promise<void>;
+  readonly readerResolvesPendingTabs?: boolean;
 }
 
 type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
@@ -546,7 +551,46 @@ function standOf(stand: Stand) {
   const resolvers: SourceResolver[] = [];
   const extensions: ReaderExtension[] = [];
   const pendings: { source: unknown; options: unknown }[] = [];
-  const tabs = { leaves: [] as WorkspaceLeaf[], revealed: 0, detached: 0 };
+  const tabs = {
+    leaves: [] as WorkspaceLeaf[],
+    revealed: 0,
+    detached: 0,
+    answered: 0,
+  };
+  const readers = new Map<View, PdfReader>();
+  const shownReader = () =>
+    stubService<PdfReader>("PdfReader", { navigate: async () => "shown" });
+  const addTab = (key: string, shows: boolean) => {
+    const view = stubService<View>("View", {});
+    const asking = new AbortController();
+    const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+      view,
+      getViewState: () => ({
+        type: "zotlit-pdf-source",
+        state: { source: { owner: SOURCE_OWNER, key } },
+      }),
+      detach: () => {
+        asking.abort();
+        tabs.detached++;
+        tabs.leaves.splice(tabs.leaves.indexOf(leaf), 1);
+      },
+    });
+    if (shows) readers.set(view, shownReader());
+    tabs.leaves.push(leaf);
+    return { view, signal: asking.signal };
+  };
+  const ask = (key: string, { view, signal }: ReturnType<typeof addTab>) =>
+    resolvers
+      .at(-1)
+      ?.resolve(key, signal)
+      .then(
+        () => {
+          if (signal.aborted) return;
+          readers.set(view, shownReader());
+          drawAtOnce(extensions, key);
+        },
+        () => {},
+      );
   const api = stubService<ReaderApi>("ReaderApi", {
     api: { major: 1, minor: stand.readerMinor ?? OPEN_PENDING_SINCE_MINOR - 1 },
     readerVersion: "1.0.0",
@@ -557,21 +601,14 @@ function standOf(stand: Stand) {
         extensions.splice(extensions.indexOf(extension), 1);
       };
     },
+    readerOf: (view) => (view ? (readers.get(view) ?? null) : null),
     openPending: async (source, options) => {
       pendings.push({ source, options });
       if (stand.shows === false) return false;
-      const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
-        getViewState: () => ({
-          type: "zotlit-pdf-source",
-          state: { source: { owner: source.owner, key: source.key } },
-        }),
-        detach: () => {
-          tabs.detached++;
-          tabs.leaves.splice(tabs.leaves.indexOf(leaf), 1);
-        },
-      });
-      tabs.leaves.push(leaf);
+      const tab = addTab(source.key, false);
+      if (stand.readerResolvesPendingTabs) void ask(source.key, tab);
       await stand.whilePending?.();
+      tabs.answered++;
       return true;
     },
     addSourceResolver: (resolver) => {
@@ -776,6 +813,7 @@ function standOf(stand: Stand) {
     extensions,
     pendings,
     tabs,
+    addTab,
     evictions,
     syncs,
     zotero: zotero.api,
@@ -931,7 +969,7 @@ const storageChosen = () =>
   deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]);
 
 const answering =
-  (kind: "plan-required" | "not-in-source") =>
+  (kind: "plan-required" | "not-in-source" | "offline") =>
   (): Effect.Effect<FileLocation> =>
     Effect.succeed({ kind: "unavailable", reason: { kind } });
 
@@ -3173,7 +3211,7 @@ it.effect(
 );
 
 it.effect(
-  "shows Try again in the tab as an open of the paper, and tells a second refusal again",
+  "closes the tab of a refused open, and runs a later ask for the PDF, as Try again in a restored tab, as an open of the paper that tells its refusal again",
   () =>
     Effect.gen(function* () {
       servePdf();
@@ -3206,18 +3244,20 @@ it.effect(
           during,
           second: second.kind,
           notices: titlesOf(t.notifier).length,
+          tabs: t.tabs.leaves.length,
         }).toEqual({
           first: "refused",
           during: { paper: { kind: "asked" }, via: "retry" },
           second: "refused",
           notices: 2,
+          tabs: 0,
         });
       }).pipe(Effect.provide(t.layer));
     }),
 );
 
 it.effect(
-  "starts a new open for a tap after a refusal, with its own tab and request",
+  "starts a new open for a tap after a refusal, with its own tab and request, and closes each refused tab",
   () =>
     Effect.gen(function* () {
       servePdf();
@@ -3241,12 +3281,14 @@ it.effect(
           afterRefusal,
           again,
           tabs: t.pendings.length,
+          open: t.tabs.leaves.length,
           locates: t.locates.length,
           notices: titlesOf(t.notifier).length,
         }).toEqual({
           afterRefusal: null,
           again: { kind: "asked" },
           tabs: 2,
+          open: 0,
           locates: 2,
           notices: 2,
         });
@@ -3279,6 +3321,264 @@ it.effect(
         });
         yield* Deferred.succeed(gate, undefined);
       }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+interface OpenScene {
+  readonly mobile: MobileOpensShape;
+  readonly t: ReturnType<typeof standOf>;
+  readonly tabShown: PromiseWithResolvers<void>;
+}
+
+const tap =
+  (pane: PaneType | boolean = false) =>
+  ({ mobile }: OpenScene) =>
+    Effect.sync(() => mobile.openItem(ITEM_KEY, pane));
+
+const tapWhenTabShown =
+  (then: (scene: OpenScene) => void) => (scene: OpenScene) =>
+    Effect.gen(function* () {
+      scene.mobile.openItem(ITEM_KEY, false);
+      scene.tabShown.resolve();
+      while (!scene.mobile.opens.ofItem(ITEM_KEY)?.leaf) yield* Effect.yieldNow;
+      then(scene);
+    });
+
+const withTab =
+  (shows: boolean, pane: PaneType | boolean = false) =>
+  (scene: OpenScene) =>
+    Effect.suspend(() => {
+      scene.t.addTab(ATTACHMENT_KEY, shows);
+      return tap(pane)(scene);
+    });
+
+interface TabEnd {
+  readonly stand?: (answer: Deferred.Deferred<void>) => Stand;
+  readonly act?: (scene: OpenScene) => Effect.Effect<void>;
+  readonly tabs: number;
+  readonly asked: number;
+  readonly notices: readonly string[];
+}
+
+const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
+  ["the first page drawn", { tabs: 1, asked: 1, notices: [] }],
+  [
+    "a sign-in that ZotLit Cloud needs",
+    {
+      stand: () => ({ plan: "signed-out" }),
+      tabs: 0,
+      asked: 0,
+      notices: [m.notice_open_mobile_signed_out()],
+    },
+  ],
+  [
+    "a key that Zotero storage needs",
+    {
+      stand: () => ({
+        cloud: false,
+        apiKey: false,
+        device: new MemoryDeviceStorage(),
+      }),
+      tabs: 0,
+      asked: 0,
+      notices: [m.notice_open_mobile_no_api_key()],
+    },
+  ],
+  [
+    "a WebDAV server to set up",
+    {
+      stand: () => ({ device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]) }),
+      tabs: 0,
+      asked: 0,
+      notices: [m.notice_open_mobile_webdav_setup()],
+    },
+  ],
+  [
+    "a file that ZotLit Cloud does not hold",
+    {
+      stand: () => ({ locate: answering("not-in-source") }),
+      tabs: 0,
+      asked: 1,
+      notices: [m.notice_open_mobile_not_in_cloud()],
+    },
+  ],
+  [
+    "a plan that ZotLit Cloud asks for",
+    {
+      stand: () => ({ locate: answering("plan-required") }),
+      tabs: 0,
+      asked: 1,
+      notices: [m.notice_open_mobile_plan_required()],
+    },
+  ],
+  [
+    "ZotLit Cloud offline",
+    {
+      stand: () => ({ locate: answering("offline") }),
+      tabs: 0,
+      asked: 1,
+      notices: [m.notice_open_mobile_offline()],
+    },
+  ],
+  [
+    "a failure of ZotLit Cloud after the tab shows",
+    {
+      stand: (answer) => ({
+        locate: () =>
+          Deferred.await(answer).pipe(
+            Effect.andThen(
+              Effect.fail(AccountApiFailed.make({ category: "malformed" })),
+            ),
+          ),
+      }),
+      act: tapWhenTabShown(() => {}),
+      tabs: 0,
+      asked: 1,
+      notices: [m.notice_attachment_open_failed()],
+    },
+  ],
+  [
+    "a Stop before the tab shows",
+    {
+      act: (scene) =>
+        Effect.gen(function* () {
+          scene.mobile.openItem(ITEM_KEY, false);
+          while (scene.t.pendings.length === 0) yield* Effect.yieldNow;
+          scene.mobile.stop(ITEM_KEY);
+        }),
+      tabs: 0,
+      asked: 1,
+      notices: [],
+    },
+  ],
+  [
+    "a Stop after the tab shows",
+    {
+      act: tapWhenTabShown(({ mobile }) => mobile.stop(ITEM_KEY)),
+      tabs: 0,
+      asked: 1,
+      notices: [],
+    },
+  ],
+  [
+    "the person closing the tab while it loads",
+    {
+      act: tapWhenTabShown(({ t }) => t.tabs.leaves[0]?.detach()),
+      tabs: 0,
+      asked: 1,
+      notices: [],
+    },
+  ],
+  [
+    "a second tap on the paper that joins the open",
+    {
+      act: tapWhenTabShown(({ mobile }) => mobile.openItem(ITEM_KEY, false)),
+      tabs: 1,
+      asked: 1,
+      notices: [],
+    },
+  ],
+  [
+    "a tap on another paper during the open",
+    {
+      act: (scene) =>
+        Effect.sync(() => {
+          scene.mobile.openItem(ITEM_KEY, false);
+          scene.mobile.openItem(OTHER_ITEM_KEY, false);
+        }),
+      tabs: 2,
+      asked: 2,
+      notices: [],
+    },
+  ],
+  [
+    "a tap on a paper whose PDF a tab shows",
+    { act: withTab(true), tabs: 1, asked: 0, notices: [] },
+  ],
+  [
+    "a tap on a paper whose tab shows no PDF, as a refused restored tab",
+    { act: withTab(false), tabs: 1, asked: 1, notices: [] },
+  ],
+  [
+    "Open in split of a paper whose PDF a tab shows",
+    { act: withTab(true, "split"), tabs: 2, asked: 1, notices: [] },
+  ],
+];
+
+it.effect.each(TAB_ENDS)(
+  "leaves no tab without a Reader and no second tab of a PDF at the end of an open by %s",
+  ([, end]) =>
+    Effect.gen(function* () {
+      servePdf();
+      const answer = yield* Deferred.make<void>();
+      const tabShown = Promise.withResolvers<void>();
+      const t = standOf({
+        device: cloudChosen(),
+        readerMinor: OPEN_PENDING_SINCE_MINOR,
+        changes: Stream.make("connected"),
+        readerResolvesPendingTabs: true,
+        locate: () => Deferred.await(answer).pipe(Effect.as(located)),
+        whilePending: () => tabShown.promise,
+        ...end.stand?.(answer),
+      });
+      return yield* Effect.gen(function* () {
+        const mobile = yield* MobileOpens;
+        yield* (end.act ?? tap())({ mobile, t, tabShown });
+        tabShown.resolve();
+        yield* Deferred.succeed(answer, undefined);
+        const ended = () =>
+          mobile.opens.itemState(ITEM_KEY) === null &&
+          mobile.opens.itemState(OTHER_ITEM_KEY) === null &&
+          t.tabs.answered === t.pendings.length;
+        for (let turn = 0; turn < 5_000 && !ended(); turn++)
+          yield* Effect.yieldNow;
+        const observed = () => ({
+          running: !ended(),
+          tabs: t.tabs.leaves.length,
+          asked: t.pendings.length,
+          notices: titlesOf(t.notifier),
+        });
+        const expected = {
+          running: false,
+          tabs: end.tabs,
+          asked: end.asked,
+          notices: end.notices,
+        };
+        for (
+          let turn = 0;
+          turn < 100 && !isDeepStrictEqual(observed(), expected);
+          turn++
+        )
+          yield* Effect.yieldNow;
+        expect(observed()).toEqual(expected);
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "leaves a tab that shows after ZotLit unloaded during its open to the Reader, so that the tab asks for its PDF again when ZotLit loads",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const gate = yield* Deferred.make<void>();
+      const tabShown = Promise.withResolvers<void>();
+      const t = standOf({
+        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        readerResolvesPendingTabs: true,
+        whilePending: () => tabShown.promise,
+      });
+      yield* Effect.gen(function* () {
+        const { openItem } = yield* MobileOpens;
+        openItem(ITEM_KEY, false);
+        while (t.pendings.length === 0) yield* Effect.yieldNow;
+      }).pipe(Effect.provide(t.layer));
+      tabShown.resolve();
+      while (t.tabs.answered === 0) yield* Effect.yieldNow;
+      for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+      expect({
+        tabs: t.tabs.leaves.length,
+        detached: t.tabs.detached,
+      }).toEqual({ tabs: 1, detached: 0 });
     }),
 );
 
