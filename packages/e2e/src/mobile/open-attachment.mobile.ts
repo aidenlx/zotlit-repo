@@ -640,6 +640,8 @@ describe("Open an attachment on Android", () => {
       what: "the tab of the PDF to close after Stop inside it",
     });
     await capture("library-stopped");
+    await holdRequests(cloud.apiOrigin, false);
+    await closeTab(blank);
     expect(
       await lastOpenEnd(),
       "the open from the Library View that Stop inside the tab ended",
@@ -648,8 +650,6 @@ describe("Open an attachment on Android", () => {
       stoppedInTab,
       "Stop inside the tab from the Library View shows the Library View",
     ).toEqual(fromLibrary);
-    await holdRequests(cloud.apiOrigin, false);
-    await closeTab(blank);
 
     const note = await openNote();
     const before = await noteTab(note);
