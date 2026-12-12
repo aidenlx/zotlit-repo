@@ -383,7 +383,12 @@ describe("a read that the cloud refuses", () => {
         );
         assert.deepStrictEqual(
           cloud.requests.slice(sent).map(({ url }) => new URL(url).pathname),
-          ["/v1/account", "/api/auth/oauth2/token", "/v1/account"],
+          [
+            "/v1/account",
+            "/api/auth/.well-known/openid-configuration",
+            "/api/auth/oauth2/token",
+            "/v1/account",
+          ],
         );
         assert.deepStrictEqual(
           store.held.record,
@@ -436,11 +441,17 @@ describe("a read that the cloud refuses", () => {
         assert.deepStrictEqual(store.held.record, Option.none());
         assert.deepStrictEqual(
           cloud.requests.slice(sent).map(({ url }) => new URL(url).pathname),
-          ["/v1/account", "/api/auth/oauth2/token", "/v1/account"],
+          [
+            "/v1/account",
+            "/api/auth/.well-known/openid-configuration",
+            "/api/auth/oauth2/token",
+            "/v1/account",
+            "/api/auth/.well-known/openid-configuration",
+          ],
         );
         const error = yield* Effect.flip(service.api.me);
         assert.strictEqual(error._tag, "AccountSignedOut");
-        assert.lengthOf(cloud.requests, sent + 3);
+        assert.lengthOf(cloud.requests, sent + 5);
       }),
   );
 
@@ -1621,8 +1632,10 @@ describe("the state of the account", () => {
           cloud.requests.slice(sent).map(({ url }) => url),
           [
             `${SCRIPTED_CLOUD.apiOrigin}/v1/account`,
+            `${SCRIPTED_CLOUD.issuer}/.well-known/openid-configuration`,
             `${SCRIPTED_CLOUD.issuer}/oauth2/token`,
             `${SCRIPTED_CLOUD.apiOrigin}/v1/account`,
+            `${SCRIPTED_CLOUD.issuer}/.well-known/openid-configuration`,
             `${SCRIPTED_CLOUD.issuer}/oauth2/token`,
           ],
         );
@@ -1718,6 +1731,7 @@ describe("a vault that starts with a stored session", () => {
         assert.deepStrictEqual(
           cloud.requests.map(({ url }) => url),
           [
+            `${SCRIPTED_CLOUD.issuer}/.well-known/openid-configuration`,
             `${SCRIPTED_CLOUD.issuer}/oauth2/token`,
             `${SCRIPTED_CLOUD.apiOrigin}/v1/account`,
           ],
@@ -1778,7 +1792,7 @@ describe("a vault that starts with a stored session", () => {
           }),
         );
         assert.deepStrictEqual(store.held.record, Option.none());
-        assert.lengthOf(cloud.requests, 1);
+        assert.lengthOf(cloud.tokenRequests(), 1);
       }),
   );
 
@@ -1848,7 +1862,7 @@ describe("a vault that starts with a stored session", () => {
         yield* signedIn;
         store.held.record = Option.none();
         yield* accessExpires;
-        const sent = cloud.requests.length;
+        const sent = cloud.tokenRequests().length;
 
         const error = yield* Effect.flip(service.api.me);
 
@@ -1861,7 +1875,7 @@ describe("a vault that starts with a stored session", () => {
             revocationPending: false,
           }),
         );
-        assert.lengthOf(cloud.requests, sent);
+        assert.lengthOf(cloud.tokenRequests(), sent);
       }),
   );
 });

@@ -75,6 +75,7 @@ const readOf = (
 });
 const LATER = DateTime.toDateUtc(DateTime.makeUnsafe("2099-02-01T00:00:00Z"));
 const VAULT = "vault-a";
+const DISCOVERY = "/api/auth/.well-known/openid-configuration";
 
 const refreshTokenOf = (record: string) =>
   (JSON.parse(record) as { readonly refreshToken: string }).refreshToken;
@@ -406,8 +407,8 @@ describe("the account core against the cloud stand-in", () => {
           );
           assert.deepStrictEqual(vault.store.held.record, Option.none());
           assert.deepStrictEqual(
-            vault.requests.slice(-2).map(({ path }) => path),
-            ["/v1/account", "/api/auth/oauth2/token"],
+            vault.requests.slice(-3).map(({ path }) => path),
+            ["/v1/account", DISCOVERY, "/api/auth/oauth2/token"],
           );
         }
       }),
@@ -776,6 +777,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.isTrue(Option.isSome(first) && Option.isSome(second));
         assert.notDeepEqual(second, first);
         assert.deepStrictEqual(restarted.requests, [
+          { path: DISCOVERY, record: first },
           { path: "/api/auth/oauth2/token", record: first },
           { path: "/v1/account", record: second },
         ]);
@@ -810,7 +812,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(stale.held.record, Option.none());
         assert.deepStrictEqual(
           restarted.requests.map(({ path }) => path),
-          ["/api/auth/oauth2/token"],
+          [DISCOVERY, "/api/auth/oauth2/token"],
         );
       }),
   );
@@ -1003,7 +1005,9 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.isTrue(Option.isSome(second));
         assert.notDeepEqual(second, first);
         assert.deepStrictEqual(restarted.requests, [
+          { path: DISCOVERY, record: first },
           { path: "/api/auth/oauth2/token", record: first },
+          { path: DISCOVERY, record: marked },
           { path: "/api/auth/oauth2/token", record: marked },
           { path: "/v1/account", record: second },
         ]);
@@ -1046,7 +1050,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(here.store.held.record, Option.none());
         assert.deepStrictEqual(
           lossy.requests.map(({ path }) => path),
-          ["/api/auth/oauth2/token"],
+          [DISCOVERY, "/api/auth/oauth2/token"],
         );
         const other = yield* vaultOver(here.cloud, there.store);
         const state = yield* other.settled;
@@ -1124,7 +1128,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         );
         assert.deepStrictEqual(
           lossy.requests.map(({ path }) => path),
-          ["/api/auth/oauth2/token"],
+          [DISCOVERY, "/api/auth/oauth2/token"],
         );
         assert.deepStrictEqual(here.store.held.record, Option.none());
         const restarted = yield* vaultOver(here.cloud, there.store);

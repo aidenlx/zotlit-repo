@@ -9,10 +9,11 @@ The checks are exhaustive only inside these bounds:
 
 ## What the models leave out
 
-The model resends a refresh only when a read or Check again asks for it, as the code does: the code reads `navigator.onLine` only at a send (`core/ports.ts`) and has no step for the return of the network. Only the control policy `"auto"` resends by itself. An earlier version of the model also resent under the design policy when the network returned; that was a model error, and its fix changed no verdict.
+The model resends a refresh only when a read or Check again asks for it, as the code does: the code reads `navigator.onLine` (`core/ports.ts`) and asks the account host for its discovery document (`reachable` in `core/oauth.ts`) only before a send, and has no step for the return of the network. Only the control policy `"auto"` resends by itself. An earlier version of the model also resent under the design policy when the network returned; that was a model error, and its fix changed no verdict.
 
 - **The 5 s drop with a refresh in flight.** When 5 s pass while a refresh waits for its answer, the code marks the window as passed and drops the tokens as soon as that refresh fails. The model drops at the 10 s step (`WindowEnds`).
-- A refresh that is not sent because the issuer is not `https` (`notSent`). The model has only the offline case (`RefreshNotSent`).
+- A refresh that is not sent because the issuer is not `https` (`notSent`). The model has only the down network (`RefreshNotSent`): `navigator.onLine` is false, or the account host does not answer the request with no token that goes first.
+- **The time between the check of the host and the refresh.** The model does not order a network failure against that check. With `net = "down"` at a refresh it lets both `RefreshNotSent` (the check got no answer) and `NoAnswer` (the check got an answer, then the network failed before the answer of the refresh) happen; the code takes one of them.
 - A refusal of the token endpoint (`RefreshRefused`, a 429 or 503 at the refresh).
 - After a reuse, the api also refuses the access tokens issued before it. In the model, vault B keeps its access token until it expires. `OtherVaultKept` is checked when the sign-ins end, so this changes no verdict.
 - **A restart.** Tokens has no restart. `session.restore` reads a stored unsettled mark again and can drop the tokens at the start (`holdMark`).

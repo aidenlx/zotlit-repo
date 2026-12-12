@@ -138,6 +138,7 @@ export interface OAuthClient {
     refreshToken: Redacted.Redacted,
   ): Effect.Effect<Tokens, TokenRequestFailed>;
   readonly requestDeviceCode: Effect.Effect<DeviceCode, TokenRequestFailed>;
+  readonly reachable: Effect.Effect<boolean>;
   deviceToken(
     deviceCode: Redacted.Redacted,
   ): Effect.Effect<Tokens, TokenRequestFailed>;
@@ -496,6 +497,9 @@ export const oauthClient = Effect.gen(function* () {
           intervalSeconds: answer.interval ?? DEFAULT_POLL_SECONDS,
         } satisfies DeviceCode;
       }),
+      reachable: Effect.isSuccess(
+        http.get(`${config.issuer}/.well-known/openid-configuration`),
+      ),
       deviceToken: (deviceCode) =>
         tokenRequest({
           grant_type: DEVICE_CODE_GRANT_TYPE,

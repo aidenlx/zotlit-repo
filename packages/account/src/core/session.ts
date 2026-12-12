@@ -222,16 +222,26 @@ export const makeSession = Effect.fnUntraced(function* ({
     return yield* refresh(config, record.value);
   });
 
-  const unsent = (reason: TokenFailure) =>
+  const unsent = (
+    reason: TokenFailure,
+    check: "issuer" | "online" | "answer",
+  ) =>
     Effect.logWarning("An account refresh was not sent").pipe(
-      Effect.annotateLogs({ operation: "refresh", category: reason }),
+      Effect.annotateLogs({ operation: "refresh", category: reason, check }),
       Effect.andThen(AccountRefreshUnsettled.make({ reason })),
     );
 
   const notSent = Effect.fnUntraced(function* (config: CloudConfig) {
-    if (!isSecureIssuer(config.issuer)) return yield* unsent("insecure");
-    if (!(yield* online)) return yield* unsent("transport");
+    if (!isSecureIssuer(config.issuer))
+      return yield* unsent("insecure", "issuer");
+    if (!(yield* online)) return yield* unsent("transport", "online");
+    if (!(yield* clientFor(config).reachable))
+      return yield* unsent("transport", "answer");
   });
+
+  const resendable = Effect.flatMap(session.state, (state) =>
+    windowOpen(markOf(state)),
+  );
 
   const forcedRefresh = lock(
     Effect.gen(function* () {
@@ -262,10 +272,9 @@ export const makeSession = Effect.fnUntraced(function* ({
           };
         yield* Effect.option(session.send(TokensEvent.AccessTokenAExpires()));
       }
+      if (!(yield* resendable)) return yield* AccountSignedOut.make({});
       yield* notSent(config);
-      const before = yield* session.state;
-      if (!(yield* windowOpen(markOf(before))))
-        return yield* AccountSignedOut.make({});
+      if (!(yield* resendable)) return yield* AccountSignedOut.make({});
       const sent = yield* Effect.option(
         session.send(TokensEvent.RefreshSent()),
       );
