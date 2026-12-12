@@ -99,6 +99,7 @@ export const PROVENANCE = {
     client: [
       "chrome/content/zotero/xpcom/utilities_internal.js:1635",
       "chrome/content/zotero/xpcom/intl.js:66",
+      "app/assets/multilocale.txt",
     ],
     cases: ["test/tests/utilities_internalTest.js (`#resolveLocale()`)"],
     test: "multipart-date.test.ts",

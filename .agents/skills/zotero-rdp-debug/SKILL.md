@@ -41,6 +41,7 @@ first: the guest runs the pinned Zotero, and API names follow that version.
 
 - **An observer that never fires:** confirm in the Zotero source that `Zotero.Notifier.trigger`
   runs for that event and type.
+- `zotero-rdp.ts` refuses a literal `extensions.*` key without the global flag. A key in a variable or a joined string passes that check, so give `true` there too.
 
 ## Outbound HTTP
 

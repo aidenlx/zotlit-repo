@@ -114,11 +114,13 @@ afterEach(() => {
 
 it("reports the reader of a main window that the researcher returns to without a tab change", () => {
   using _notify = registerActiveReaderNotify(send);
-  openReaderWindow(22);
+  const window = openReaderWindow(22);
 
   main.dispatchEvent(new Event("activate"));
+  window.dispatchEvent(new Event("activate"));
+  main.dispatchEvent(new Event("activate"));
 
-  expect(activeAttachments()).toEqual([11, 22, 11]);
+  expect(activeAttachments()).toEqual([11, 22, 11, 22, 11]);
 });
 
 it("follows a reader window that opens after registration", () => {
