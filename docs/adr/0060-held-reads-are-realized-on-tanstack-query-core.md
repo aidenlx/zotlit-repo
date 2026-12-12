@@ -18,7 +18,7 @@ Held Reads ([ADR 0054](0054-held-reads-serve-the-old-answer-until-a-fresh-read-r
 - The `changed`, `settled`, and `invalidated` contract from [ADR 0054](0054-held-reads-serve-the-old-answer-until-a-fresh-read-replaces-it.md) stays, and all owners emit `settled` with the resulting Held Read or `null`. An owner emits `changed` and `invalidated` at its own invalidation sites and derives `changed` and `settled` from the query cache's success and error events filtered by its prefix.
 - A Held Read is an immutable snapshot. A consumer that awaits `settled` asks again for the next snapshot instead of watching a status flip in place.
 - Semantic equality is expressed as structural sharing. Render results use the default deep comparison, so an equal re-render keeps its identity and emits only `settled`.
-- Surfaces do not hold query observers. An owner pins a query by observing it for as long as what the query serves is open: Citation Text pins each open document, and the Citation Lookup observes each view's request.
+- `zotlit-services/query-observer-owner` keeps query observers in the module of the owner service. An owner pins a query by observing it for as long as what the query serves is open: Citation Text pins each open document, and the Citation Lookup observes each view's request.
 
 Start a bibliography refresh on the render layer's Scope before peeking at the held value. Return the held answer immediately when it exists. The layer keeps the shared refresh alive when a caller stops waiting.
 

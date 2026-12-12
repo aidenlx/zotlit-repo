@@ -135,12 +135,14 @@ export function useReorder({
               event.clientX - rect.left,
               event.clientY - rect.top,
             );
+            // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- the browser copies the drag image after dragstart returns; one deferral, not a loop.
             row.win.setTimeout(() => {
               row.removeClass(DRAG_IMAGE_LAYER);
             });
           }
         }
         draggingRef.current = path;
+        // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- marks the row as dragged after the browser has copied the drag image; one deferral, not a loop.
         event.currentTarget.win.setTimeout(() => {
           if (draggingRef.current === path) setDraggingState(path);
         });

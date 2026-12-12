@@ -222,6 +222,7 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "zotlit-services/service-tag-id": "error",
     "zotlit-services/no-plain-service-adapters": "error",
     "zotlit-services/no-hand-subscribe": "error",
+    "zotlit-services/query-observer-owner": "error",
     "zotlit-services/family-key": "error",
     "zotlit-services/cli-command-registration": "error",
     "zotlit-effect-style/no-tacit": "error",
@@ -461,7 +462,10 @@ export function pluginCodeOverrides({
         "**/__fixtures__.{ts,tsx}",
         "**/__mocks__/**",
       ],
-      rules: { "zotlit-obsidian/no-global-timer": "error" },
+      rules: {
+        "zotlit-obsidian/no-global-timer": "error",
+        "zotlit-obsidian/no-timer-yield": "error",
+      },
     },
     {
       files: ["src/**/*.tsx"],

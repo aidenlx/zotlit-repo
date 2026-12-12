@@ -12,6 +12,11 @@ import {
 } from "@zotlit/plugin-messages/language-pack-options";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
+import {
+  effectPackage,
+  entryGraph,
+  featurePackage,
+} from "@zotlit/scripts/shell/entry-graph";
 import { floorApis } from "@zotlit/scripts/shell/floor-apis";
 import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 import { obsidianBuildPlugin } from "@zotlit/scripts/shell/host-build";
@@ -52,6 +57,7 @@ const queryMeasureModule = normalizePath(
   ),
 );
 const publishedPlugin = PUBLISHED_PLUGINS.desktop;
+const isFeature = featurePackage(workspaceRoot);
 
 export default defineConfig(({ mode }) => {
   const isProd = mode === "production";
@@ -137,6 +143,13 @@ export default defineConfig(({ mode }) => {
         }),
       ),
       embeddedWorker(attachmentStoreRoot(mode)),
+      entryGraph(import.meta.dirname, {
+        entry: "src/zt-main.ts",
+        follow: "static",
+        refuse: (id, imports) =>
+          effectPackage(id) ?? (imports.length > 0 ? isFeature(id) : undefined),
+        fix: "Start-up evaluates every static import of the entry, and every import() outside a function, before the layout is ready: import the module with import() inside load of shellEntry. A name that the entry needs from a feature, such as a link action, lives in a feature module that imports nothing.",
+      }),
       obsidianBuildPlugin({
         packageRoot: import.meta.dirname,
         workspaceRoot,
