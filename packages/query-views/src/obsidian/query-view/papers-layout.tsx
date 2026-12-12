@@ -251,7 +251,7 @@ function DeviceMark({
       {look.progress !== null && (
         <span
           aria-hidden="true"
-          className="zt:text-xs zt:text-muted-foreground zt:tabular-nums"
+          className="zt:text-xs zt:whitespace-nowrap zt:text-muted-foreground zt:tabular-nums"
         >
           {look.progress}
         </span>
@@ -269,7 +269,10 @@ export function DeviceSlot({
 }) {
   if (files === undefined) return null;
   return (
-    <span className={MARK_SLOT} data-query-papers-slot="device">
+    <span
+      className={cn(MARK_SLOT, "zt:w-auto zt:min-w-(--icon-xs)")}
+      data-query-papers-slot="device"
+    >
       <DeviceMark files={files} itemKey={itemKey} />
     </span>
   );

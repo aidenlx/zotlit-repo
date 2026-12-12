@@ -414,8 +414,8 @@ function OpenPdfButton({
     <>
       <Button
         variant="cta"
-        icon={opening ? undefined : "file-text"}
-        loading={opening !== null}
+        icon={opening ? "arrow-down-to-line" : "file-text"}
+        aria-busy={opening !== null || undefined}
         data-library-card-action="pdf"
         data-library-card-opening={opening ? "" : undefined}
         onClick={() => items.openPdf(itemKey, false)}
