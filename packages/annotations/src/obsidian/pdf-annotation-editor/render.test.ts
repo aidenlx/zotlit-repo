@@ -3,7 +3,7 @@
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { parseAnnotationPosition } from "@zotlit/db";
 import { getDocument } from "@zotlit/pdfjs/lib";
@@ -16,7 +16,9 @@ import type { PageBox } from "./hit-test.ts";
 import { markAnchor, marksAtPoint, pagePointOf } from "./hit-test.ts";
 import type { MeasuredFont, OverlayPageView } from "./render.ts";
 import {
+  forgetInterfaceFonts,
   groupAnnotationsByPage,
+  interfaceFont,
   markTargets,
   patchSelectedMark,
   renderAnnotationOverlay,
@@ -767,3 +769,23 @@ function attributesOf(
     [...markIn(page, key).attributes].map(({ name, value }) => [name, value]),
   );
 }
+
+it("reads the interface font once per document, until the theme changes", () => {
+  forgetInterfaceFonts();
+  const read = vi.spyOn(window, "getComputedStyle");
+  document.body.style.fontFamily = "Inter";
+
+  const first = interfaceFont(window);
+  interfaceFont(window);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  document.body.style.fontFamily = "Lora";
+  forgetInterfaceFonts();
+  expect(interfaceFont(window).family).toBe("Lora");
+  expect(first.family).toBe("Inter");
+  expect(read).toHaveBeenCalledTimes(2);
+
+  read.mockRestore();
+  document.body.style.fontFamily = "";
+  forgetInterfaceFonts();
+});

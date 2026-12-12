@@ -2,6 +2,7 @@ import type { Rect, StructuredPage, ZoteroChar } from "#chars.ts";
 import type { PageLabelSource, PreviousAnnotation } from "#page-label.ts";
 import type { PdfPosition } from "#sort-index.ts";
 import type {
+  Placement,
   RangeAdjustment,
   SelectedText,
   TextSelection,
@@ -12,7 +13,7 @@ import { logLibrary } from "@zotlit/shared/logging";
 import { structureChars } from "#chars.ts";
 import { alignPageLabel, extractPageLabels } from "#page-label.ts";
 import { computeSortIndex } from "#sort-index.ts";
-import { adjustRange, rectRotation, selectText } from "#text-selection.ts";
+import { adjustRange, placeText, rectRotation } from "#text-selection.ts";
 
 const CLOSED = Symbol("closed");
 
@@ -92,11 +93,25 @@ export class PdfTextStructure {
     return computeSortIndex(page, position);
   }
 
-  async selectText(selection: TextSelection): Promise<SelectedText | null> {
+  async placeText(selection: TextSelection): Promise<Placement | null> {
+    const indexes = new Set(selection.pages.map(({ pageIndex }) => pageIndex));
+    if (selection.pointer) {
+      const { anchor, head } = selection.pointer;
+      const last = Math.min(
+        Math.max(anchor.pageIndex, head.pageIndex),
+        this.#source.numPages - 1,
+      );
+      for (
+        let pageIndex = Math.max(Math.min(anchor.pageIndex, head.pageIndex), 0);
+        pageIndex <= last;
+        pageIndex++
+      )
+        indexes.add(pageIndex);
+    }
     const pages = await Promise.all(
-      selection.pages.map(({ pageIndex }) => this.page(pageIndex)),
+      [...indexes].map((pageIndex) => this.page(pageIndex)),
     );
-    return selectText(
+    return placeText(
       selection,
       new Map(pages.map((page) => [page.pageIndex, page])),
     );

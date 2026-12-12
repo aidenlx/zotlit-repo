@@ -66,14 +66,6 @@ export class MarkPopupHost implements Disposable {
   }
 
   #place(options: { refresh: boolean }): void {
-    const covered = !this.#deps.shown();
-    this.#popup?.hoverEl.toggleAttribute("data-zt-covered", covered);
-    if (covered) {
-      this.#changedWhileCovered ||= options.refresh;
-      return;
-    }
-    const refresh = options.refresh || this.#changedWhileCovered;
-    this.#changedWhileCovered = false;
     const state = current(this.#deps.surface);
     const { floating } = state;
     const variant =
@@ -84,6 +76,17 @@ export class MarkPopupHost implements Disposable {
             floating.adjust.phase !== "saving")))
         ? null
         : this.#deps.variants[floating.kind];
+    // A scroll syncs once a frame: with no popup open and none wanted, skip
+    // the layout read of shown().
+    if (!variant && !this.#popup) return;
+    const covered = !this.#deps.shown();
+    this.#popup?.hoverEl.toggleAttribute("data-zt-covered", covered);
+    if (covered) {
+      this.#changedWhileCovered ||= options.refresh;
+      return;
+    }
+    const refresh = options.refresh || this.#changedWhileCovered;
+    this.#changedWhileCovered = false;
     const anchor = variant?.anchor() ?? null;
     const head = selectFloatingHead(state);
     const action = !anchor
