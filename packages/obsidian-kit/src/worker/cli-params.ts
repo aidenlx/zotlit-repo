@@ -1,10 +1,7 @@
-import type { CliInput } from "#worker/cli-input.ts";
 import { Effect, Schema, SchemaAST, SchemaGetter, SchemaIssue } from "effect";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
-
-import { cliInput, readCliInput } from "#worker/cli-input.ts";
 
 declare module "effect/Schema" {
   namespace Annotations {
@@ -18,6 +15,31 @@ declare module "effect/Schema" {
 }
 
 export type CliData = Readonly<Record<string, string>>;
+
+const cliInputBrand: unique symbol = Symbol("CliInput");
+
+/**
+ * The parameters of one zotlit:* call. They sit in a module-private map, not
+ * on the object, so only `decodeCliParams` and `splitCliInput` read them.
+ */
+export interface CliInput {
+  readonly [cliInputBrand]: true;
+}
+
+const cliInputs = new WeakMap<CliInput, CliData>();
+
+export function cliInput(data: CliData): CliInput {
+  const input: CliInput = Object.freeze({ [cliInputBrand]: true as const });
+  cliInputs.set(input, data);
+  return input;
+}
+
+function readCliInput(input: CliInput): CliData {
+  const data = cliInputs.get(input);
+  if (data === undefined)
+    throw new Error("A CliInput holds parameters only when cliInput made it");
+  return data;
+}
 
 export interface CliFlag {
   value?: string;

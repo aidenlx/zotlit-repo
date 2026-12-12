@@ -1,16 +1,3 @@
-const parameters: unique symbol = Symbol("CliInput");
-
-/** The parameters of one zotlit:* call; `decodeCliParams` alone reads them. */
-export interface CliInput {
-  readonly [parameters]: Readonly<Record<string, string>>;
-}
-
-export function cliInput(data: Readonly<Record<string, string>>): CliInput {
-  return { [parameters]: data };
-}
-
-export function readCliInput(
-  input: CliInput,
-): Readonly<Record<string, string>> {
-  return input[parameters];
-}
+// The type and constructor of the parameters that a zotlit:* handler receives. cli-params.ts alone reads them.
+export type { CliInput } from "#worker/cli-params.ts";
+export { cliInput } from "#worker/cli-params.ts";

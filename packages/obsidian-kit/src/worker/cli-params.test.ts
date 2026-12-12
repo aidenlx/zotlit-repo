@@ -51,6 +51,17 @@ const decode = (params: Record<string, string>) =>
   decodeCliParams(cliInput(params), pick, { command: "pick" });
 const reject = (params: Record<string, string>) => Effect.flip(decode(params));
 
+describe("cliInput", () => {
+  it("keeps the parameters off the object, so only cli-params.ts reads them", () => {
+    const input = cliInput({ key: "AB" });
+    expect(
+      Reflect.ownKeys(input).map((key): unknown => Reflect.get(input, key)),
+    ).toStrictEqual([true]);
+    expect(JSON.stringify(input)).toBe("{}");
+    expect(Object.isFrozen(input)).toBe(true);
+  });
+});
+
 describe("decodeCliParams", () => {
   it.effect("decodes the declared parameters through the schema", () =>
     Effect.gen(function* () {
