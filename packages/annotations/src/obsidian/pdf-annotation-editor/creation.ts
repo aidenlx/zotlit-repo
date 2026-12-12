@@ -162,6 +162,7 @@ const NOTE_SIZE = 22;
 const REST_DELAY = 250;
 
 interface Press {
+  readonly pointerId: number;
   readonly at: SelectionEnd | null;
   readonly client: Point;
   readonly mode: PointerMode;
@@ -219,6 +220,7 @@ export type AnnotationCreates = Pick<
 
 export interface CreationGestures {
   press: (event: PointerEvent) => void;
+  clicked: (event: MouseEvent) => void;
   settle: (event?: PointerEvent) => void;
   changed: () => void;
   key: (event: KeyboardEvent) => void;
@@ -387,11 +389,22 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     const page = this.#readerPageUnder(client);
     this.#press = {
+      pointerId: event.pointerId,
       at: page && pagePointOf(page, client),
       client,
-      mode: event.shiftKey ? "chars" : modeOf(event.detail),
+      mode: "chars",
       extend: event.shiftKey,
     };
+  }
+
+  /**
+   * Takes the click count of the press: Chromium gives it to `mousedown`
+   * only, and `pointerdown` always says 0.
+   */
+  clicked(event: MouseEvent): void {
+    const press = this.#press;
+    if (!press || press.extend) return;
+    this.#press = { ...press, mode: modeOf(event.detail) };
   }
 
   settle(event?: PointerEvent): void {
@@ -418,8 +431,18 @@ export class MarkCreation implements CreationGestures, Disposable {
   selectPage(): boolean {
     const pages = this.#deps.pages();
     const pageIndex = this.#deps.currentPage();
-    const page = pages.find((one) => one.pageIndex === pageIndex) ?? pages[0];
-    if (!page) return false;
+    const pagesEl = this.#deps.pagesEl()?.getBoundingClientRect();
+    const page =
+      pages.find((one) => one.pageIndex === pageIndex) ??
+      (pagesEl &&
+        this.#readerPageUnder({
+          x: (pagesEl.left + pagesEl.right) / 2,
+          y: (pagesEl.top + pagesEl.bottom) / 2,
+        }));
+    if (!page) {
+      this.#notify(m.pdf_selection_no_text());
+      return true;
+    }
     const layer = textLayerOf(page.view);
     const selection = this.#deps.containerEl.win.getSelection();
     if (!layer?.textContent?.trim() || !selection) {
@@ -562,6 +585,15 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   cancel(event: PointerEvent): void {
+    // A long touch that selects text can end in `pointercancel`: the
+    // selection it left is placed once it rests.
+    if (
+      event.type === "pointercancel" &&
+      event.pointerId === this.#press?.pointerId
+    ) {
+      this.#press = null;
+      this.#restLater();
+    }
     if (event.pointerId === this.#clickPress?.pointerId) this.#dropClickPress();
     if (event.pointerId === this.#capturing?.pointerId) this.#cancelCapture();
     if (event.pointerId === this.#stroke?.pointerId) this.#discardStroke();
@@ -1119,6 +1151,9 @@ export class MarkCreation implements CreationGestures, Disposable {
     if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) {
       return null;
     }
+    const text = selection.toString();
+    // A double click on a space selects it: nothing to annotate, nothing to say.
+    if (!/\S/u.test(text)) return null;
     const range = selection.getRangeAt(0);
     const pages = selectionPagesOf(range, this.#deps.pages());
     if (pages.length === 0) {
@@ -1129,7 +1164,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     const backward =
       selection.anchorNode !== range.startContainer ||
       selection.anchorOffset !== range.startOffset;
-    return { selection, range, pages, text: selection.toString(), backward };
+    return { selection, range, pages, text, backward };
   }
 
   #place(pointerOf: (read: ReadSelection) => PointerSelection | undefined) {
@@ -1293,21 +1328,72 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 
-  #anchorOf({ pageIndex, rects }: SelectedText): AnchorAt | null {
+  #anchorOf({
+    pageIndex,
+    rects,
+    nextPageRects,
+  }: SelectedText): AnchorAt | null {
+    const spans = [
+      this.#linesOf(pageIndex, rects),
+      this.#linesOf(pageIndex + 1, nextPageRects ?? []),
+    ].filter((span) => span !== null);
+    const first = spans[0];
+    if (!first) return null;
+    const below: AnchorAt = {
+      pageIndex: first.pageIndex,
+      fx: first.fx,
+      fy: Math.max(...first.lines.map(({ fy }) => fy)),
+    };
+    if (this.#pointOf(below, { inView: true })) return below;
+    // A selection taller than the view, such as a whole page, has its bottom
+    // out of view: the popup goes under its lowest line in view.
+    const lines = spans.flatMap(({ pageIndex: index, fx, lines }) =>
+      lines.flatMap((line) => [
+        { pageIndex: index, fx, fy: line.fy },
+        { pageIndex: index, fx: line.fx, fy: line.fy },
+      ]),
+    );
+    return (
+      lines
+        .filter((at) => this.#pointOf(at, { inView: true }))
+        .toSorted((a, b) =>
+          a.pageIndex === b.pageIndex ? b.fy - a.fy : b.pageIndex - a.pageIndex,
+        )[0] ?? below
+    );
+  }
+
+  /** Each rectangle's bottom middle, and the middle of them all, as page fractions. */
+  #linesOf(
+    pageIndex: number,
+    rects: SelectedText["rects"],
+  ): {
+    pageIndex: number;
+    fx: number;
+    lines: { fx: number; fy: number }[];
+  } | null {
     const page = this.#deps.pages().find((one) => one.pageIndex === pageIndex);
     if (!page || rects.length === 0) return null;
     const box = pageContentBox(page.view.div);
     if (box.width <= 0 || box.height <= 0) return null;
-    const corners = rects.flatMap(([x1, y1, x2, y2]) => [
-      applyTransform(page.view.viewport.transform, x1, y1),
-      applyTransform(page.view.viewport.transform, x2, y2),
-    ]);
-    const xs = corners.map(([x]) => x);
-    const ys = corners.map(([, y]) => y);
+    const { transform } = page.view.viewport;
+    const boxes = rects.map(([x1, y1, x2, y2]) => {
+      const [ax, ay] = applyTransform(transform, x1, y1);
+      const [bx, by] = applyTransform(transform, x2, y2);
+      return {
+        left: Math.min(ax, bx),
+        right: Math.max(ax, bx),
+        bottom: Math.max(ay, by),
+      };
+    });
+    const left = Math.min(...boxes.map((one) => one.left));
+    const right = Math.max(...boxes.map((one) => one.right));
     return {
       pageIndex,
-      fx: (Math.min(...xs) + Math.max(...xs)) / 2 / box.width,
-      fy: Math.max(...ys) / box.height,
+      fx: (left + right) / 2 / box.width,
+      lines: boxes.map((one) => ({
+        fx: (one.left + one.right) / 2 / box.width,
+        fy: one.bottom / box.height,
+      })),
     };
   }
 
@@ -1372,7 +1458,11 @@ export class MarkCreation implements CreationGestures, Disposable {
   anchor(): Point | null {
     const floating = this.#floating();
     if (floating.kind !== "create") return null;
-    const at = floating.anchorAt;
+    return this.#pointOf(floating.anchorAt, { inView: true });
+  }
+
+  /** Where an anchor lies in the window, or null off its page or out of view. */
+  #pointOf(at: AnchorAt, { inView }: { inView: boolean }): Point | null {
     const page = this.#deps
       .pages()
       .find(({ pageIndex }) => pageIndex === at.pageIndex);
@@ -1383,7 +1473,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       x: rect.left + at.fx * rect.width,
       y: rect.top + at.fy * rect.height,
     };
-    return onScreen(this.#deps.containerEl, point) ? point : null;
+    return !inView || onScreen(this.#deps.containerEl, point) ? point : null;
   }
 
   #pressedPage(event: PointerEvent): ReaderPage | null {

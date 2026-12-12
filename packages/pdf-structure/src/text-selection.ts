@@ -479,12 +479,6 @@ function placementOf(
   };
 }
 
-/**
- * Places a native text selection on the page's characters. The text layer's
- * text, aligned with the characters, places it first; when the two texts
- * differ, the gesture's ends place it, as Zotero's reader does, and the
- * placement says where the native selection must move to show it.
- */
 const glyphsOf = (text: string) =>
   getNormalizedUnits(text.replaceAll("-", "")).toSorted().join("");
 
@@ -493,6 +487,12 @@ function sameGlyphs(selected: string, text: string): boolean {
   return glyphsOf(selected) === glyphsOf(text);
 }
 
+/**
+ * Places a native text selection on the page's characters. The text layer's
+ * text, aligned with the characters, places it first; when the two texts
+ * differ, the gesture's ends place it, as Zotero's reader does, and the
+ * placement says where the native selection must move to show it.
+ */
 export function placeText(
   selection: TextSelection,
   pages: ReadonlyMap<number, StructuredPage>,

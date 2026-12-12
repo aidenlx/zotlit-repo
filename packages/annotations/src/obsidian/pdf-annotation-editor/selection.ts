@@ -386,6 +386,14 @@ export class MarkSelection implements Disposable {
       ),
     );
     this.#surfaces.use(
+      registerDomEvent(
+        containerEl.doc,
+        "mousedown",
+        (event) => this.#deps.creation?.clicked(event),
+        { capture: true },
+      ),
+    );
+    this.#surfaces.use(
       registerDomEvent(containerEl.doc, "selectionchange", () => {
         if (
           this.#selectedKeys().length > 0 &&

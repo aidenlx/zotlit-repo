@@ -177,6 +177,8 @@ function boxes(rects: readonly (readonly number[])[] = QUOTE) {
 
 interface Gesture {
   press?: PointerEventInit;
+  /** The click count of the press, which only its `mousedown` carries. */
+  clicks?: number;
   release?: PointerEventInit;
   /** The client rectangles of each range, where they differ by its text. */
   rectsOf?: (text: string) => readonly (readonly number[])[] | null;
@@ -238,6 +240,7 @@ async function reader(
     placement?: Partial<Omit<Placement, "selected">>;
     unreadable?: boolean;
     noDocument?: boolean;
+    currentPage?: () => number | null;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -297,6 +300,7 @@ async function reader(
     ],
     capability: options.capability,
     structure: options.noDocument ? null : (structure as never),
+    ...(options.currentPage && { currentPage: options.currentPage }),
   });
   useFakeTimers();
   const { app, creation, surface, revealed, zotero, notices } = reader;
@@ -323,7 +327,10 @@ async function reader(
       this.startSelecting(rects, gesture);
       await creation.settled;
     },
-    startSelecting(rects = boxes(), { press, release, rectsOf }: Gesture = {}) {
+    startSelecting(
+      rects = boxes(),
+      { press, clicks = 1, release, rectsOf }: Gesture = {},
+    ) {
       this.holdSelection(rects);
       if (rectsOf)
         vi.spyOn(Range.prototype, "getClientRects").mockImplementation(
@@ -332,12 +339,12 @@ async function reader(
             return (own ? boxes(own) : rects) as never;
           },
         );
-      creation.press(
-        new PointerEvent("pointerdown", {
-          clientX: 100,
-          clientY: 100,
-          ...press,
-        }),
+      // Chromium sends a press as `pointerdown` with no click count, then
+      // `mousedown` with it.
+      const down = { clientX: 100, clientY: 100, ...press };
+      creation.press(new PointerEvent("pointerdown", { ...down, detail: 0 }));
+      creation.clicked(
+        new MouseEvent("mousedown", { ...down, detail: clicks }),
       );
       creation.settle(release && new PointerEvent("pointerup", release));
     },
@@ -482,6 +489,23 @@ it("places a press that never moved, as a long touch, by the ends of the selecti
   expect(pointer?.head).toMatchObject({ pageIndex: 0, glyph: "end" });
 });
 
+it("takes the click count of a triple click from its mousedown", async () => {
+  await using open = await reader();
+  open.holdSelection();
+  const at = { bubbles: true, clientX: 100, clientY: 100 };
+
+  open.textLayer.dispatchEvent(
+    new PointerEvent("pointerdown", { ...at, detail: 0 }),
+  );
+  open.textLayer.dispatchEvent(
+    new MouseEvent("mousedown", { ...at, detail: 3 }),
+  );
+  document.dispatchEvent(new PointerEvent("pointerup", at));
+  await open.creation.settled;
+
+  expect(open.selections[0]?.pointer?.mode).toBe("lines");
+});
+
 it.each([
   { detail: 2, mode: "words" },
   { detail: 3, mode: "lines" },
@@ -491,7 +515,7 @@ it.each([
     await using open = await reader();
 
     await open.selectText(boxes(), {
-      press: { detail },
+      clicks: detail,
       release: { clientX: 100, clientY: 100 },
     });
 
@@ -555,6 +579,88 @@ it("says so on Ctrl+A over a page with no text", async () => {
 
   expect(open.popup()).toBeNull();
   expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_no_text()]);
+});
+
+it("selects nothing on Ctrl+A while the page in view has no text layer yet", async () => {
+  await using open = await reader({ currentPage: () => 4 });
+  open.containerEl.getBoundingClientRect = () =>
+    DOMRect.fromRect({
+      x: 0,
+      y: PAGE_BOX.bottom + 10,
+      width: PAGE_BOX.width,
+      height: 600,
+    });
+  const selection = open.liveSelection(null);
+
+  open.key({ key: "a", ctrlKey: true });
+  await open.creation.settled;
+
+  expect(selection.toString()).toBe("");
+  expect(noticeTexts(open.notices)).toEqual([m.pdf_selection_no_text()]);
+});
+
+it("anchors the popup under the lowest line in view of a selection taller than the view", async () => {
+  const lines = Array.from(
+    { length: 20 },
+    (_, index) => [60, 740 - index * 30, 300, 750 - index * 30] as const,
+  );
+  await using open = await reader({
+    selected: {
+      pageIndex: 0,
+      rects: lines.map((rect) => [...rect] as const),
+      text: "Scientific visualization",
+    },
+  });
+  const half = PAGE_BOX.height / 2;
+  open.containerEl.getBoundingClientRect = () =>
+    DOMRect.fromRect({ x: 0, y: 0, width: PAGE_BOX.width, height: half });
+
+  await open.selectText(boxes(lines));
+
+  expect(open.popup()).not.toBeNull();
+  expect(open.notices).toEqual([]);
+});
+
+it("leaves a selection of white space alone, as a double click on a space makes", async () => {
+  await using open = await reader();
+  const space = open.textLayer.createSpan({ text: " " });
+  open.holdSelection(boxes(), space);
+  const at = { clientX: 100, clientY: 100 };
+
+  open.creation.press(new PointerEvent("pointerdown", at));
+  open.creation.clicked(new MouseEvent("mousedown", { ...at, detail: 2 }));
+  open.creation.settle(new PointerEvent("pointerup", at));
+  await open.creation.settled;
+
+  expect(open.selections).toEqual([]);
+  expect(open.notices).toEqual([]);
+  expect(open.popup()).toBeNull();
+});
+
+it("places a long touch that the browser cancels, once the selection rests", async () => {
+  await using open = await reader();
+  open.holdSelection();
+  const touch = { pointerId: 7, pointerType: "touch" };
+
+  open.creation.press(
+    new PointerEvent("pointerdown", { ...touch, clientX: 100, clientY: 100 }),
+  );
+  open.creation.cancel(new PointerEvent("pointercancel", touch));
+  await vi.advanceTimersByTimeAsync(1000);
+  await open.creation.settled;
+
+  expect(open.popup()).not.toBeNull();
+});
+
+it("drops a keyboard selection still resting when the reader closes", async () => {
+  await using open = await reader();
+  open.holdSelection();
+  open.creation.changed();
+
+  open.creation[Symbol.dispose]();
+  await vi.advanceTimersByTimeAsync(1000);
+
+  expect(open.selections).toEqual([]);
 });
 
 it("moves the native selection onto what the placement saves", async () => {
