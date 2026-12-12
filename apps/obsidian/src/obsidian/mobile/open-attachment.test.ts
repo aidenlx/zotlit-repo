@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import type { Scope } from "effect";
 import {
+  Clock,
   Deferred,
   Effect,
   Fiber,
@@ -1579,7 +1580,7 @@ it.effect(
 );
 
 it.effect(
-  "opens a file that is partly in the store when ZotLit Cloud cannot be reached, shows what it holds, and fails a read of a missing range as offline",
+  "opens a file that is partly in the store with no request, shows what it holds, and fails a read of a missing range as offline when ZotLit Cloud cannot be reached",
   () =>
     Effect.gen(function* () {
       const ranges = servePdf();
@@ -1604,8 +1605,8 @@ it.effect(
         ranges,
       }).toEqual({
         outcome: { kind: "reader" },
-        titles: [m.notice_open_mobile_offline()],
-        locates: 2,
+        titles: [],
+        locates: 1,
         reads: [PDF.slice(0, 8), "offline"],
         ranges: [],
       });
@@ -1640,10 +1641,19 @@ it.effect(
 );
 
 it.effect(
-  "reads a partly stored file through the store, asking R2 for the missing range only",
+  "reads a partly stored file through the store, asking ZotLit Cloud and R2 nothing for the stored ranges and R2 for the missing range only",
   () =>
     Effect.gen(function* () {
       const ranges = servePdf();
+      const stored = yield* openWith(ANNOTATION, {
+        folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+        reads: [[0, 8]],
+      });
+      expect({
+        locates: stored.locates.length,
+        reads: stored.reads,
+        ranges: [...ranges],
+      }).toEqual({ locates: 0, reads: [PDF.slice(0, 8)], ranges: [] });
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
 
       const { outcome, locates, reads } = yield* openWith(ANNOTATION, {
@@ -1668,6 +1678,227 @@ it.effect(
           old: false,
           current: true,
         },
+      });
+    }),
+);
+
+it.effect(
+  "asks ZotLit Cloud no address for a missing range of a partly stored file once its open was stopped",
+  () =>
+    Effect.gen(function* () {
+      const ranges = servePdf();
+      const t = standOf({
+        device: cloudChosen(),
+        readerMinor: OPEN_PENDING_SINCE_MINOR,
+        changes: Stream.make("connected"),
+        folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+      });
+      return yield* Effect.gen(function* () {
+        const { openItem, stop } = yield* MobileOpens;
+        openItem(ITEM_KEY, false);
+        while (t.pendings.length === 0) yield* Effect.yieldNow;
+        const answer = yield* resolveOnce(t);
+        stop(ITEM_KEY);
+        const read =
+          answer.kind === "source" && answer.source.kind === "ranged"
+            ? yield* Effect.promise(() =>
+                answer.source.kind === "ranged"
+                  ? answer.source.read(8, 8, new AbortController().signal).then(
+                      () => "read",
+                      () => "refused",
+                    )
+                  : Promise.resolve("whole"),
+              )
+            : answer.kind;
+        expect({ read, locates: t.locates.length, ranges }).toEqual({
+          read: "refused",
+          locates: 0,
+          ranges: [],
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+const expiresIn = (ms: number) => () =>
+  Effect.map(Clock.currentTimeMillis, (now): FileLocation => ({
+    kind: "located",
+    file: {
+      url: "https://r2.test/raw/ABCD2345",
+      expiresAt: now + ms,
+      size: PDF.byteLength,
+      md5: MD5,
+      name: "Lovelace 2020.pdf",
+    },
+  }));
+
+const partlyStored = (locate?: Stand["locate"]) =>
+  Effect.map(filled(memoryStoreFolder(), FILE, [[0, 8]]), (folder) =>
+    standOf({
+      device: cloudChosen(),
+      readerMinor: OPEN_PENDING_SINCE_MINOR,
+      changes: Stream.make("connected"),
+      folder,
+      ...(locate && { locate }),
+    }),
+  );
+
+const rangedOf = (t: ReturnType<typeof standOf>) =>
+  Effect.gen(function* () {
+    const { openItem } = yield* MobileOpens;
+    openItem(ITEM_KEY, false);
+    while (t.pendings.length === 0) yield* Effect.yieldNow;
+    const answer = yield* resolveOnce(t);
+    if (answer.kind !== "source" || answer.source.kind !== "ranged")
+      return expect.fail("The open gave no ranged source");
+    const { source } = answer;
+    return (offset: number, length: number) =>
+      Effect.promise(() =>
+        source.read(offset, length, new AbortController().signal).then(
+          (bytes): Uint8Array | string => bytes,
+          (error: unknown) => String(error),
+        ),
+      );
+  });
+
+it.effect(
+  "reads a missing page of a partly stored file minutes after page 1 was drawn, as the tab of an open that ended at page 1 stays live",
+  () =>
+    Effect.gen(function* () {
+      const ranges = servePdf();
+      const t = yield* partlyStored();
+      return yield* Effect.gen(function* () {
+        const { opens } = yield* MobileOpens;
+        const read = yield* rangedOf(t);
+        const first = yield* read(0, 8);
+        drawAtOnce(t.extensions, ATTACHMENT_KEY);
+        yield* Effect.promise(() => Promise.resolve());
+        const afterDrawn = opens.itemState(ITEM_KEY);
+        yield* TestClock.adjust("5 minutes");
+        const later = yield* read(8, 8);
+        expect({
+          first,
+          afterDrawn,
+          later,
+          locates: t.locates.length,
+          ranges,
+        }).toEqual({
+          first: PDF.slice(0, 8),
+          afterDrawn: null,
+          later: PDF.slice(8, 16),
+          locates: 1,
+          ranges: ["bytes=8-15"],
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "asks ZotLit Cloud one address for the missing ranges of an open, and a new one once when that address has expired",
+  () =>
+    Effect.gen(function* () {
+      const ranges = servePdf();
+      const t = yield* partlyStored(expiresIn(10 * 60_000));
+      return yield* Effect.gen(function* () {
+        const read = yield* rangedOf(t);
+        const steps: [string, number, Uint8Array | string][] = [];
+        const step = (name: string, offset: number, length: number) =>
+          Effect.map(read(offset, length), (bytes) => {
+            steps.push([name, t.locates.length, bytes]);
+          });
+        yield* step("stored", 0, 8);
+        yield* step("first gap", 8, 4);
+        yield* TestClock.adjust("9 minutes");
+        yield* step("second gap", 12, 4);
+        yield* TestClock.adjust("1 minute");
+        yield* step("gap after expiry", 16, 4);
+        yield* step("gap after renewal", 20, 1);
+        expect({ steps, ranges }).toEqual({
+          steps: [
+            ["stored", 0, PDF.slice(0, 8)],
+            ["first gap", 1, PDF.slice(8, 12)],
+            ["second gap", 1, PDF.slice(12, 16)],
+            ["gap after expiry", 2, PDF.slice(16, 20)],
+            ["gap after renewal", 2, PDF.slice(20, 21)],
+          ],
+          ranges: ["bytes=8-11", "bytes=12-15", "bytes=16-19", "bytes=20-20"],
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "asks ZotLit Cloud one new address for two missing ranges that start at the same instant after the address expired",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const renewed = yield* Deferred.make<void>();
+      let asked = 0;
+      const t = yield* partlyStored(() =>
+        asked++ === 0
+          ? expiresIn(10 * 60_000)()
+          : Deferred.await(renewed).pipe(
+              Effect.andThen(expiresIn(10 * 60_000)()),
+            ),
+      );
+      return yield* Effect.gen(function* () {
+        const read = yield* rangedOf(t);
+        const first = yield* read(8, 4);
+        yield* TestClock.adjust("11 minutes");
+        const both = yield* Effect.forkChild(
+          Effect.all([read(12, 4), read(16, 4)], { concurrency: 2 }),
+        );
+        while (t.locates.length < 2) yield* Effect.yieldNow;
+        yield* Deferred.succeed(renewed, undefined);
+        const reads = yield* Fiber.join(both);
+        expect({ first, reads, locates: t.locates.length }).toEqual({
+          first: PDF.slice(8, 12),
+          reads: [PDF.slice(12, 16), PDF.slice(16, 20)],
+          locates: 2,
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "opens a partly stored file with no address while no account read has told the plan yet, online and offline",
+  () =>
+    Effect.gen(function* () {
+      const ranges = servePdf();
+      const cases = [];
+      for (const network of ["online", "offline"] as const) {
+        const { outcome, titles, locates, reads } = yield* openWith(
+          ANNOTATION,
+          {
+            folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+            plan: "unknown",
+            ...(network === "offline" && {
+              locate: () =>
+                Effect.succeed({
+                  kind: "unavailable",
+                  reason: { kind: "offline" },
+                }),
+            }),
+            reads: [[0, 8]],
+          },
+        );
+        cases.push({
+          network,
+          outcome,
+          titles,
+          locates: locates.length,
+          reads,
+        });
+      }
+
+      expect({ cases, ranges }).toEqual({
+        cases: ["online", "offline"].map((network) => ({
+          network,
+          outcome: { kind: "reader" },
+          titles: [],
+          locates: 0,
+          reads: [PDF.slice(0, 8)],
+        })),
+        ranges: [],
       });
     }),
 );
@@ -1748,45 +1979,65 @@ it.effect(
 );
 
 it.effect(
-  "keeps what is stored when ZotLit Cloud no longer holds the file or the plan ended, and says why the rest does not load",
+  "keeps what is stored when ZotLit Cloud no longer holds the file or the plan ended: a plan that the last account read shows ended asks first and says so at the open, and else a read of the rest fails with the reason",
   () =>
     Effect.gen(function* () {
       servePdf();
       const cases = [];
-      for (const reason of ["not-in-source", "plan-required"] as const) {
+      for (const [reason, plan] of [
+        ["not-in-source", "active"],
+        ["plan-required", "active"],
+        ["plan-required", "none"],
+      ] as const) {
         const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
-        const { outcome, titles, reads } = yield* openWith(ANNOTATION, {
-          folder,
-          locate: () =>
-            Effect.succeed({ kind: "unavailable", reason: { kind: reason } }),
-          reads: [
-            [0, 8],
-            [8, 8],
-          ],
+        const { outcome, titles, reads, locates } = yield* openWith(
+          ANNOTATION,
+          {
+            folder,
+            plan,
+            locate: () =>
+              Effect.succeed({ kind: "unavailable", reason: { kind: reason } }),
+            reads: [
+              [0, 8],
+              [8, 8],
+            ],
+          },
+        );
+        cases.push({
+          outcome,
+          titles,
+          reads,
+          locates: locates.length,
+          after: yield* storedIn(folder),
         });
-        cases.push({ outcome, titles, reads, after: yield* storedIn(folder) });
       }
 
+      const kept = {
+        found: Option.some({ file: FILE, owner: STORED_OWNER }),
+        old: false,
+        current: true,
+      };
       expect(cases).toEqual([
         {
           outcome: { kind: "reader" },
-          titles: [m.notice_open_mobile_not_in_cloud()],
+          titles: [],
           reads: [PDF.slice(0, 8), "gone"],
-          after: {
-            found: Option.some({ file: FILE, owner: STORED_OWNER }),
-            old: false,
-            current: true,
-          },
+          locates: 1,
+          after: kept,
+        },
+        {
+          outcome: { kind: "reader" },
+          titles: [],
+          reads: [PDF.slice(0, 8), "refused"],
+          locates: 1,
+          after: kept,
         },
         {
           outcome: { kind: "reader" },
           titles: [m.notice_open_mobile_plan_required()],
           reads: [PDF.slice(0, 8), "refused"],
-          after: {
-            found: Option.some({ file: FILE, owner: STORED_OWNER }),
-            old: false,
-            current: true,
-          },
+          locates: 2,
+          after: kept,
         },
       ]);
     }),
@@ -4309,6 +4560,57 @@ it.effect(
         tabs: t.tabs.leaves.length,
         detached: t.tabs.detached,
       }).toEqual({ tabs: 1, detached: 0 });
+    }),
+);
+
+it.effect(
+  "counts the time of a whole download in the trace of its open: the time from the address to its last byte, and its slowest read",
+  () =>
+    Effect.gen(function* () {
+      const counts = { locates: 0, downloads: 0 };
+      const gate = yield* Deferred.make<void>();
+      const file = pdfAs("Storage 2020.pdf");
+      const t = standOf({
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+        folder: memoryStoreFolder(),
+        sources: [
+          storageSource(file, {
+            ...counted(counts),
+            download: () => Deferred.await(gate).pipe(Effect.as(file().bytes)),
+          }),
+        ],
+        readerMinor: OPEN_PENDING_SINCE_MINOR,
+        changes: Stream.make("connected"),
+      });
+      using logs = captureLogRecords("info");
+      return yield* Effect.gen(function* () {
+        const { openItem } = yield* MobileOpens;
+        openItem(ITEM_KEY, false);
+        while (t.pendings.length === 0) yield* Effect.yieldNow;
+        yield* TestClock.adjust("500 millis");
+        const resolving = yield* Effect.forkChild(resolveOnce(t));
+        while (counts.downloads === 0) yield* Effect.yieldNow;
+        yield* TestClock.adjust("1200 millis");
+        yield* Deferred.succeed(gate, undefined);
+        yield* Fiber.join(resolving);
+        drawAtOnce(t.extensions, ATTACHMENT_KEY);
+        yield* Effect.promise(() => Promise.resolve());
+        const end = logs.records
+          .filter(({ properties }) => properties["openId"] === 1)
+          .at(-1)?.properties;
+        expect(
+          Object.fromEntries(
+            ["outcome", "networkReads", "networkMs", "slowestReadMs"].map(
+              (name) => [name, end?.[name]],
+            ),
+          ),
+        ).toEqual({
+          outcome: "opened",
+          networkReads: 1,
+          networkMs: 1200,
+          slowestReadMs: 1200,
+        });
+      }).pipe(Effect.provide(t.layer));
     }),
 );
 

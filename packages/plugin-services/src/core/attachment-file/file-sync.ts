@@ -86,6 +86,7 @@ export interface RangedFileSyncSource extends SourceOf {
    * a stored file, asked for only when a read needs a part the store lacks.
    */
   network(attachmentKey: string): Effect.Effect<RangedSource, SourceReadFailed>;
+  readonly planEnded: Effect.Effect<boolean>;
 }
 
 /**
