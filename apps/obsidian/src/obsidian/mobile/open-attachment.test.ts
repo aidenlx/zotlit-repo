@@ -113,6 +113,7 @@ import {
   storageSource,
 } from "./__fixtures__/file-sources.ts";
 import {
+  CloudFileHost,
   mobileFileSources,
   ZoteroStorageNetwork,
   WebDavNetwork,
@@ -495,6 +496,7 @@ interface Stand {
   readonly readerResolvesPendingTabs?: boolean;
   readonly readerFails?: boolean;
   readonly activeNote?: boolean;
+  readonly fileHost?: string;
 }
 
 interface Shown {
@@ -760,6 +762,7 @@ function standOf(stand: Stand) {
     ]),
   ).pipe(
     Layer.provide(layerFileHttpClient),
+    Layer.provide(Layer.succeed(CloudFileHost, stand.fileHost ?? null)),
     Layer.provide(webDavAccountOf(stand.secrets)),
     Layer.provide(
       Layer.succeed(
@@ -1484,7 +1487,7 @@ it.effect(
 );
 
 it.effect(
-  "opens a file that is partly in the store when ZotLit Cloud cannot be reached, shows what it holds, and fails a read of a missing range as offline",
+  "opens a file that is partly in the store with no request, shows what it holds, and fails a read of a missing range as offline when ZotLit Cloud cannot be reached",
   () =>
     Effect.gen(function* () {
       const ranges = servePdf();
@@ -1508,8 +1511,8 @@ it.effect(
         ranges,
       }).toEqual({
         outcome: { kind: "reader" },
-        titles: [m.notice_open_mobile_offline()],
-        locates: 2,
+        titles: [],
+        locates: 1,
         reads: [PDF.slice(0, 8), "offline"],
         ranges: [],
       });
@@ -1517,10 +1520,19 @@ it.effect(
 );
 
 it.effect(
-  "reads a partly stored file through the store, asking R2 for the missing range only",
+  "reads a partly stored file through the store, asking ZotLit Cloud and R2 nothing for the stored ranges and R2 for the missing range only",
   () =>
     Effect.gen(function* () {
       const ranges = servePdf();
+      const stored = yield* openWith(ANNOTATION, {
+        folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+        reads: [[0, 8]],
+      });
+      expect({
+        locates: stored.locates.length,
+        reads: stored.reads,
+        ranges: [...ranges],
+      }).toEqual({ locates: 0, reads: [PDF.slice(0, 8)], ranges: [] });
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
 
       const { outcome, locates, reads } = yield* openWith(ANNOTATION, {
@@ -1545,6 +1557,30 @@ it.effect(
           old: false,
           current: true,
         },
+      });
+    }),
+);
+
+it.effect(
+  "warms the host of ZotLit Cloud's file addresses before the address comes, and not for a read that the store answers",
+  () =>
+    Effect.gen(function* () {
+      const asked = servePdf();
+      yield* openWith(ANNOTATION, {
+        fileHost: "https://r2.test",
+        reads: [[0, 4]],
+      });
+      const afterAddress = [...asked];
+      const stored = servePdf();
+      yield* openWith(ANNOTATION, {
+        fileHost: "https://r2.test",
+        folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+        reads: [[0, 4]],
+      });
+
+      expect({ afterAddress, stored }).toEqual({
+        afterAddress: ["", "bytes=0-3"],
+        stored: [],
       });
     }),
 );
@@ -1625,7 +1661,7 @@ it.effect(
 );
 
 it.effect(
-  "keeps what is stored when ZotLit Cloud no longer holds the file or the plan ended, and says why the rest does not load",
+  "keeps what is stored when ZotLit Cloud no longer holds the file or the plan ended, and fails a read of the rest with the reason",
   () =>
     Effect.gen(function* () {
       servePdf();
@@ -1647,7 +1683,7 @@ it.effect(
       expect(cases).toEqual([
         {
           outcome: { kind: "reader" },
-          titles: [m.notice_open_mobile_not_in_cloud()],
+          titles: [],
           reads: [PDF.slice(0, 8), "gone"],
           after: {
             found: Option.some({ file: FILE, owner: STORED_OWNER }),
@@ -1657,7 +1693,7 @@ it.effect(
         },
         {
           outcome: { kind: "reader" },
-          titles: [m.notice_open_mobile_plan_required()],
+          titles: [],
           reads: [PDF.slice(0, 8), "refused"],
           after: {
             found: Option.some({ file: FILE, owner: STORED_OWNER }),

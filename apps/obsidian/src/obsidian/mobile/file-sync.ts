@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option } from "effect";
-import { HttpClient } from "effect/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
 
 import {
   cloudSource,
@@ -30,10 +30,38 @@ import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/t
 import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
+/**
+ * The host of ZotLit Cloud's file addresses, warmed before an open asks for
+ * an address: the handshake runs while the address is asked. The host refuses
+ * the request, which signs nothing, and the reads find the connection that it
+ * left. The Mobile host names it from the line of the build.
+ */
+export class CloudFileHost extends Context.Reference<string | null>(
+  "zotlit/attachment-file/CloudFileHost",
+  { defaultValue: () => null },
+) {}
+
+const LINE_FILE_HOST =
+  __CLOUD_LINE__ === "production" || __CLOUD_LINE__ === "beta"
+    ? "https://59e07522f32f1f75ab9c2b26c3fbcb57.r2.cloudflarestorage.com"
+    : null;
+
+const warm = (http: HttpClient.HttpClient, host: string | null) =>
+  host === null
+    ? Effect.void
+    : Effect.asVoid(
+        Effect.forkDetach(
+          Effect.ignore(http.execute(HttpClientRequest.head(host))),
+        ),
+      );
+
 export const zotlitCloudSource = (
   files: AccountFiles,
   plan: AccountPlan["Service"],
-  http: HttpClient.HttpClient,
+  {
+    http,
+    host,
+  }: { readonly http: HttpClient.HttpClient; readonly host: string | null },
 ): RangedFileSyncSource => ({
   id: "zotlit-cloud",
   shape: "ranged",
@@ -45,11 +73,11 @@ export const zotlitCloudSource = (
       ),
   }),
   locate: ({ key }) =>
-    openCloudFile(files, key).pipe(
+    Effect.andThen(warm(http, host), openCloudFile(files, key)).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     ),
   network: (key) =>
-    cloudSource(files, key).pipe(
+    Effect.andThen(warm(http, host), cloudSource(files, key)).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     ),
 });
@@ -171,13 +199,19 @@ export const mobileFileSources = Effect.gen(function* () {
   const zotero = zoteroStorageSource(library, storage);
   const account = yield* WebDavAccount;
   const davNetwork = yield* WebDavNetwork;
+  const host = yield* CloudFileHost;
   const webdav = webDavSource(library, account, makeWebDav(davNetwork));
   return Option.match(cloud, {
     onNone: (): FileSyncSource[] => [zotero, webdav],
-    onSome: (files) => [zotero, webdav, zotlitCloudSource(files, plan, http)],
+    onSome: (files) => [
+      zotero,
+      webdav,
+      zotlitCloudSource(files, plan, { http, host }),
+    ],
   });
 });
 
 export const layerMobileFileSync = layerFileSync(mobileFileSources).pipe(
   Layer.provide(layerFileHttpClient),
+  Layer.provide(Layer.succeed(CloudFileHost, LINE_FILE_HOST)),
 );
