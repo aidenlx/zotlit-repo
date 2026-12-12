@@ -65,7 +65,7 @@ const argv = await yargs(hideBin(process.argv))
   .option("next", { type: "string", default: "next" })
   .option("stable", { type: "string", default: "stable" })
   .epilogue(
-    `Opens a promotion pull request from next to stable in zotlit-repo and in zotlit-site (ZotLit Home ADR 0011). It checks both repositories before it pushes to either. Each promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next. When the promotion of zotlit-site changes no file in content/, the description of the zotlit-repo promotion gets a section "## ${SITE_HEADING}" that tells it, so that the site check of the promotion passes.
+    `Opens a promotion pull request from next to stable in zotlit-repo and in zotlit-site (ZotLit Home ADR 0011). It checks both repositories before it pushes to either. Each promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next. When zotlit-site has no promotion, or its promotion changes no file in content/, the description of the zotlit-repo promotion gets a section "## ${SITE_HEADING}" that tells why the site needs no change, so that the site check of the promotion passes.
 
 Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version and minAppVersion of the generated manifest.json. An entry of a versions.json file is a change like any other. A released version entry of a versions.json file that only stable has, or whose value differs from next, also stops it: bring it to next in a pull request, or, when next removed or changed it on purpose, make stable match in a pull request to stable. A missing commit stops the promotion: forward-port it first, or start the check after it with --since (--site-since for zotlit-site) when next replaces it on purpose.`,
   )
@@ -224,19 +224,29 @@ async function contentBlobs(cwd: string, rev: string): Promise<string> {
     .join("\n");
 }
 
-async function siteSection(site: Promotion): Promise<string | undefined> {
+async function siteSection(
+  site: Promotion | "promoted",
+): Promise<string | undefined> {
+  const section = (reason: string) =>
+    [
+      `## ${SITE_HEADING}`,
+      "",
+      `${reason} The site check of each pull request into \`${argv.next}\` compared its change with the site of \`${argv.next}\`, so this promotion needs no change of the site content.`,
+      "",
+    ].join("\n");
+  if (site === "promoted")
+    return section(
+      `${argv.siteRepo} has no promotion: site \`${argv.stable}\` already holds site \`${argv.next}\`, so site \`${argv.next}\` has nothing that site \`${argv.stable}\` lacks.`,
+    );
   const { cwd } = site.target;
   if (
     (await contentBlobs(cwd, site.stable)) !==
     (await contentBlobs(cwd, site.commit))
   )
     return undefined;
-  return [
-    `## ${SITE_HEADING}`,
-    "",
-    `The site promotion \`${site.branch}\` of ${site.target.repo} changes no file in \`content/\`: site \`${argv.next}\` at ${site.short} and site \`${argv.stable}\` at ${site.stable.slice(0, 12)} have the same content. The site check of each pull request into \`${argv.next}\` compared its change with the site of \`${argv.next}\`, so this promotion needs no change of the site content.`,
-    "",
-  ].join("\n");
+  return section(
+    `The site promotion \`${site.branch}\` of ${site.target.repo} changes no file in \`content/\`: site \`${argv.next}\` at ${site.short} and site \`${argv.stable}\` at ${site.stable.slice(0, 12)} have the same content.`,
+  );
 }
 
 async function open({
@@ -319,7 +329,8 @@ if (prepared.includes("blocked")) {
 }
 const [product, site] = prepared;
 const section =
-  typeof product === "object" && typeof site === "object"
+  typeof product === "object" &&
+  (site === "promoted" || typeof site === "object")
     ? await siteSection(site)
     : undefined;
 const promotions = [

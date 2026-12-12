@@ -115,6 +115,16 @@ describe("pnpm promote", () => {
     await siteRepos.dispose();
   });
 
+  // Site next and site stable at one commit, with the page content/page.mdx.
+  async function sitePage() {
+    await mkdir(join(site, "content"));
+    await siteRepos.commit(site, "content/page.mdx", {
+      text: "page\n",
+      message: "docs: a page",
+    });
+    await git(site, "push", "-q", "origin", "next", "next:stable");
+  }
+
   it("stops with exit 1, names --since, and pushes nothing when a stable commit is missing", async () => {
     await git(work, "switch", "-q", "stable");
     await repos.commit(work, "s.txt", {
@@ -249,12 +259,7 @@ describe("pnpm promote", () => {
   });
 
   it(`writes a section ${SITE_HEADING} that the site check accepts when the site promotion changes no file in content/`, async () => {
-    await mkdir(join(site, "content"));
-    await siteRepos.commit(site, "content/page.mdx", {
-      text: "page\n",
-      message: "docs: a page",
-    });
-    await git(site, "push", "-q", "origin", "next", "next:stable");
+    await sitePage();
     await siteRepos.commit(site, "app.ts", {
       text: "code\n",
       message: "fix: change only code",
@@ -275,30 +280,37 @@ describe("pnpm promote", () => {
     ).toEqual([expect.stringContaining("no paired site branch")]);
   });
 
-  it(`writes no section ${SITE_HEADING} when the site has no promotion, or when its promotion changes a file in content/`, async () => {
-    await mkdir(join(site, "content"));
-    await siteRepos.commit(site, "content/page.mdx", {
-      text: "page\n",
-      message: "docs: a page",
-    });
-    await git(site, "push", "-q", "origin", "next", "next:stable");
+  it(`writes a section ${SITE_HEADING} that the site check accepts when the site has no promotion`, async () => {
+    await sitePage();
 
-    const none = await promote(work, site, "--dry-run");
+    const { code, out } = await promote(work, site, "--dry-run");
 
+    const body = productBody(out);
+    expect(code).toBe(0);
+    expect(out).not.toContain("to stable in example/site");
+    expect(bodySection(body, SITE_HEADING)).toContain(
+      "has nothing that site `stable` lacks",
+    );
+    expect(await checkPromotion(body)).toEqual([]);
+    expect(
+      await checkPromotion(body.replace(`## ${SITE_HEADING}`, "")),
+    ).toEqual([expect.stringContaining("no paired site branch")]);
+  });
+
+  it(`writes no section ${SITE_HEADING} when the site promotion changes a file in content/`, async () => {
+    await sitePage();
     await siteRepos.commit(site, "content/page.mdx", {
       text: "page, changed\n",
       message: "docs: change the page",
     });
     await git(site, "push", "-q", "origin", "next");
 
-    const changed = await promote(work, site, "--dry-run");
+    const { code, out } = await promote(work, site, "--dry-run");
 
-    expect(none.code).toBe(0);
-    expect(none.out).not.toContain("to stable in example/site");
-    expect(productBody(none.out)).not.toContain(`## ${SITE_HEADING}`);
-    expect(changed.code).toBe(0);
-    expect(changed.out).toContain("to stable in example/site");
-    expect(productBody(changed.out)).not.toContain(`## ${SITE_HEADING}`);
+    expect(code).toBe(0);
+    expect(out).toContain("to stable in example/site");
+    expect(productBody(out)).toContain("Changes against stable");
+    expect(productBody(out)).not.toContain(`## ${SITE_HEADING}`);
   });
 
   it("pushes to neither repository when the site stable has a commit that next lacks", async () => {
