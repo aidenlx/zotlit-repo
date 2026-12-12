@@ -26,7 +26,10 @@ import {
 import { copyPassword, fillPasswordField } from "./password-field.ts";
 import type { StorageAnswer, StorageUsage } from "./storage-usage.ts";
 import { readStorageUsage, usageView } from "./storage-usage.ts";
-import { zoteroFileSyncPort as port } from "./zotero-port.ts";
+import {
+  zoteroFileSyncPort as port,
+  redrawZoteroFileSync,
+} from "./zotero-port.ts";
 
 import { l10nArgs, requireMessage } from "#lib/l10n.ts";
 import { launchExternalUrl } from "#lib/launch-url.ts";
@@ -280,6 +283,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       dispatch({ _tag: "Failed", reason: "not-saved" });
       return;
     }
+    await redrawZoteroFileSync(window);
     made = login.password;
     dispatch({ _tag: "Written" });
     await port.verify(window);
@@ -289,6 +293,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
 
   async function stop(): Promise<void> {
     await stopCloudFileSync(port);
+    await redrawZoteroFileSync(window);
     made = undefined;
     dispatch({ _tag: "Stopped" });
   }
