@@ -24,9 +24,6 @@ import {
 } from "./scan-page.ts";
 
 import {
-  itemData,
-  itemDataValues,
-  fieldsCombined,
   itemAnnotations,
   itemAttachments,
   items,
@@ -305,29 +302,6 @@ const annotationTags = defineStatement<Record<IdSlot, number | null>>(
       ),
     ),
 );
-const attachmentTitles = defineStatement<Record<IdSlot, number | null>>(
-  "annotation-attachment-titles",
-)((db, { placeholder }) =>
-  db
-    .select({
-      itemID: itemData.itemID,
-      title: itemDataValues.value,
-    })
-    .from(itemData)
-    .innerJoin(itemDataValues, eq(itemDataValues.valueID, itemData.valueID))
-    .innerJoin(fieldsCombined, eq(fieldsCombined.fieldID, itemData.fieldID))
-    .where(
-      and(
-        inArray(
-          itemData.itemID,
-          slots.names.map((name) => placeholder(name)),
-        ),
-        eq(fieldsCombined.fieldName, "title"),
-        eq(fieldsCombined.custom, 0),
-      ),
-    ),
-);
-
 export type AnnotationDetails = Effect.Success<
   ReturnType<typeof details.all>
 >[number] & {
@@ -337,14 +311,12 @@ export type AnnotationDetails = Effect.Success<
 export interface HydratedAnnotation {
   readonly details?: AnnotationDetails;
   readonly tags?: readonly string[];
-  readonly attachmentTitle?: string | null;
 }
 
 export function readAnnotationHydrateChunk(chunk: {
   rows: readonly AnnotationScanRow[];
   details?: boolean;
   tags?: boolean;
-  attachmentTitle?: boolean;
 }): Effect.Effect<
   ReadonlyMap<number, HydratedAnnotation>,
   ItemQueryReaderError,
@@ -364,14 +336,10 @@ export function readAnnotationHydrateChunk(chunk: {
       {
         details?: AnnotationDetails;
         tags?: string[];
-        attachmentTitle?: string | null;
       }
     >();
     for (const row of rows) {
-      result.set(row.itemID, {
-        ...(chunk.tags ? { tags: [] } : {}),
-        ...(chunk.attachmentTitle ? { attachmentTitle: null } : {}),
-      });
+      result.set(row.itemID, chunk.tags ? { tags: [] } : {});
     }
     if (rows.length === 0) return result;
     const bound = slots.bind(rows.map((row) => row.itemID));
@@ -391,17 +359,6 @@ export function readAnnotationHydrateChunk(chunk: {
     if (chunk.tags) {
       for (const row of yield* annotationTags.all(bound)) {
         result.get(row.itemID)!.tags!.push(row.name);
-      }
-    }
-    if (chunk.attachmentTitle) {
-      const titles = new Map(
-        (yield* attachmentTitles.all(
-          slots.bind([...new Set(rows.map((row) => row.attachmentID))]),
-        )).map((row) => [row.itemID, row.title]),
-      );
-      for (const row of rows) {
-        result.get(row.itemID)!.attachmentTitle =
-          titles.get(row.attachmentID) ?? null;
       }
     }
     return result;

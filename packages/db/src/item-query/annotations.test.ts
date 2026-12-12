@@ -78,7 +78,6 @@ it.effect(
           rows,
           details: true,
           tags: true,
-          attachmentTitle: true,
         }),
       );
       expect(
@@ -89,7 +88,6 @@ it.effect(
           comment: "<b>Comment</b>",
         },
         tags: ["method"],
-        attachmentTitle: "Full Text PDF",
       });
       expect(
         hydrated.get(rows.find((row) => row.key === "ANN2BAD2")!.itemID)
@@ -126,15 +124,6 @@ it.effect(
       expect(readers).toEqual(["annotation-tags"]);
       const tagless = rows.find((row) => row.key === "ANL2IMAG")!.itemID;
       expect(tagged.get(tagless)).toEqual({ tags: [] });
-
-      readers.length = 0;
-      const titled = yield* run(
-        readAnnotationHydrateChunk({ rows, attachmentTitle: true }),
-      );
-      expect(readers).toEqual(["annotation-attachment-titles"]);
-      expect(
-        titled.get(rows.find((row) => row.key === "ANN2UNDR")!.itemID),
-      ).toEqual({ attachmentTitle: "Full Text PDF" });
 
       readers.length = 0;
       yield* run(readAnnotationHydrateChunk({ rows, details: true }));
