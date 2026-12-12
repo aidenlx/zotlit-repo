@@ -149,11 +149,19 @@ export const pluginServicesOwnFixturePaths = [
     "This fixture holds only the slices, view services and setting tab of @zotlit/plugin-services, so a test of another package that uses it runs without the slices of its own features. Build the fixture from the caller's definition: settingsOf (__fixtures__/settings.ts) with the caller's settings definition, settingTabHarness (__fixtures__/setting-tab-harness.ts) with the caller's tab services, and the caller's own view-service layer.",
 }));
 
+/** The Lezer tree of a Filter Expression serves only the expression editor (ADR 0062). */
+export const filterExpressionEditorPath = {
+  name: "@zotlit/filter-expression/editor",
+  message:
+    "Read a Filter Expression through its typed AST: parseExpressionAst or parsePartialExpressionAst of @zotlit/filter-expression. Only the expression editor in packages/template-workbench/src/core/language reads the Lezer tree, whose node names the grammar owns (ADR 0062).",
+};
+
 export const baseImports = restrictImports(
   { patterns: [], paths: [] },
   {
     add: [
       parentImportPattern,
+      filterExpressionEditorPath,
       datePattern,
       zustandPattern,
       ...itemQuerySchemaPaths,

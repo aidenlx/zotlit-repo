@@ -1,13 +1,13 @@
 import type { Completion, CompletionContext } from "@codemirror/autocomplete";
 import { startCompletion } from "@codemirror/autocomplete";
 import type { Extension } from "@codemirror/state";
-import type { SyntaxNode } from "@lezer/common";
 
-import {
-  isIdentifierName,
-  isMemberName,
-  parser,
-} from "@zotlit/filter-expression";
+import { isIdentifierName, isMemberName } from "@zotlit/filter-expression";
+import type {
+  ExpressionNodeName,
+  ExpressionSyntaxNode,
+} from "@zotlit/filter-expression/editor";
+import { parseExpressionTree } from "@zotlit/filter-expression/editor";
 import {
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,
@@ -43,7 +43,12 @@ export type {
   ExpressionVocabulary,
 } from "./expression-options.ts";
 
-const LITERALS = new Set(["String", "RegExp", "RealNumber", "Escape"]);
+const LITERALS = new Set<ExpressionNodeName>([
+  "String",
+  "RegExp",
+  "RealNumber",
+  "Escape",
+]);
 
 const FUNCTIONS: readonly ExpressionOption[] = [
   ["if", IF_FUNCTION] as const,
@@ -88,11 +93,11 @@ export function expressionCompletions(
     explicit = false,
   }: { vocabulary: ExpressionVocabulary; explicit?: boolean },
 ): ExpressionCompletionResult | null {
-  const inner = parser.parse(source).resolveInner(pos, -1);
+  const inner = parseExpressionTree(source).resolveInner(pos, -1);
   const caret = { inner, pos, source };
   const keys = keyCompletions(caret, vocabulary);
   if (keys !== undefined) return keys;
-  for (let node: SyntaxNode | null = inner; node; node = node.parent)
+  for (let node: ExpressionSyntaxNode | null = inner; node; node = node.parent)
     if (LITERALS.has(node.name)) return null;
   const members = memberCompletions(caret, vocabulary);
   if (members !== undefined) return members;

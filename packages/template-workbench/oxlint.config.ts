@@ -1,6 +1,9 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { jsonWireText } from "@zotlit/config/oxlint";
+import baseConfig, {
+  filterExpressionEditorPath,
+  jsonWireText,
+} from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -8,6 +11,7 @@ import {
   pluginCodeSettings,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const SERVICES = ["src/*/cli/**", "src/desktop/view/customize.ts"];
 
@@ -47,6 +51,18 @@ export default defineConfig({
       "src/desktop/cli/check-plain-document.ts",
       "src/desktop/cli/check-profile-document.ts",
     ]),
+    {
+      // The expression editor reads the Lezer tree of a Filter Expression (ADR 0062).
+      files: ["src/core/language/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(runtimeImports, {
+            allow: [filterExpressionEditorPath],
+          }),
+        ],
+      },
+    },
     ...pluginCodeOverrides({
       services: SERVICES,
     }),
