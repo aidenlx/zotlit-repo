@@ -1,8 +1,8 @@
 import { Clock, Effect, Option, Redacted, Result, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
-import type { HttpClientError, HttpClientResponse } from "effect/http";
-import { HttpClient } from "effect/http";
+import type { HttpClientError } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
 import type {
@@ -99,6 +99,10 @@ export const Transaction = Schema.Struct({
 export type Transaction = typeof Transaction.Type;
 
 const DEFAULT_POLL_SECONDS = 5;
+
+const decodeDiscovery = HttpClientResponse.schemaBodyJson(
+  Schema.Struct({ issuer: Schema.String }),
+);
 
 export interface DeviceCode {
   readonly deviceCode: Redacted.Redacted;
@@ -497,9 +501,16 @@ export const oauthClient = Effect.gen(function* () {
           intervalSeconds: answer.interval ?? DEFAULT_POLL_SECONDS,
         } satisfies DeviceCode;
       }),
-      reachable: Effect.isSuccess(
-        http.get(`${config.issuer}/.well-known/openid-configuration`),
-      ),
+      reachable: http
+        .get(`${config.issuer}/.well-known/openid-configuration`)
+        .pipe(
+          Effect.flatMap(
+            HttpClientResponse.filterStatus((status) => status === 200),
+          ),
+          Effect.flatMap((response) => decodeDiscovery(response)),
+          Effect.map(({ issuer }) => issuer === config.issuer),
+          Effect.orElseSucceed(() => false),
+        ),
       deviceToken: (deviceCode) =>
         tokenRequest({
           grant_type: DEVICE_CODE_GRANT_TYPE,

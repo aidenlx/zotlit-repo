@@ -22,7 +22,7 @@ Sync commit: `2f22a7480` on `next`. At this commit the models describe the code 
 | Tokens | `core/page-model.ts` | the row text and its buttons |
 | Tokens | `core/read-failure.ts` | `failedRead`: the warning of each refused read |
 | Tokens | `core/transport.ts` | `REQUEST_DEADLINE` (the 15 s time-out) |
-| Tokens | `core/oauth.ts` | the token request: `invalidGrant`, `refusal` and the transport failure that choose the branch of a refresh; `reachable`, the request with no token that `notSent` sends first |
+| Tokens | `core/oauth.ts` | the token request: `invalidGrant`, `refusal` and the transport failure that choose the branch of a refresh; `reachable`, the request with no token that `notSent` sends first while no mark is set |
 | Tokens, PluginAttempt | `core/account.ts` | `reload`, `readFor` and `load` with the retry wait, the `ended` hook of `makeSession`, `signOut`, the shared token lock |
 | PluginAttempt | `core/sign-in-attempt.ts` | `signIn`, `startCode`, `signInWithCode`, `cancel`, `finishSignIn`, `pollCode`, `receiveCallback` (`callbackDecision`, `arrivalDecision`, the consume), `restore` |
 | PluginAttempt | `core/ended.ts` | machine `Authorize.endedKnown`: the ended and withdrawn attempts |

@@ -1001,7 +1001,6 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(restarted.requests, [
           { path: DISCOVERY, record: first },
           { path: "/api/auth/oauth2/token", record: first },
-          { path: DISCOVERY, record: marked },
           { path: "/api/auth/oauth2/token", record: marked },
           { path: "/v1/account", record: second },
         ]);
