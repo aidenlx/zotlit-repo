@@ -58,14 +58,18 @@ export class ItemQueryError extends Schema.TaggedError<
   location: Schema.declare((input: unknown): input is ItemQueryErrorLocation =>
     Predicate.isObject(input),
   ),
-  context: Schema.optional(
-    Schema.declare((input: unknown): input is QueryContext =>
-      Predicate.isObject(input),
+  context: Schema.optionalKey(
+    Schema.UndefinedOr(
+      Schema.declare((input: unknown): input is QueryContext =>
+        Predicate.isObject(input),
+      ),
     ),
   ),
-  formulaDiagnostics: Schema.optional(
-    Schema.declare((input: unknown): input is FormulaDiagnostics =>
-      Predicate.isObject(input),
+  formulaDiagnostics: Schema.optionalKey(
+    Schema.UndefinedOr(
+      Schema.declare((input: unknown): input is FormulaDiagnostics =>
+        Predicate.isObject(input),
+      ),
     ),
   ),
 }) {

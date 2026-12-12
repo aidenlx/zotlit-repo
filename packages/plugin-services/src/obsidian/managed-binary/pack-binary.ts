@@ -19,7 +19,7 @@ export class ManagedBinaryError extends Schema.TaggedError<
 >()("ManagedBinaryError", {
   message: Schema.String,
   status: PackBinaryRefusalSchema,
-  cause: Schema.optional(Schema.Defect()),
+  cause: Schema.optionalKey(Schema.UndefinedOr(Schema.Defect())),
 }) {}
 
 class EngineReleaseError extends Schema.TaggedError<

@@ -191,8 +191,8 @@ export class ProfileAnnotationError extends Schema.TaggedError<
       hint: Schema.String,
       recovery: Schema.Struct({ action: Schema.Literal("switch-profile") }),
       stamp: Schema.String,
-      path: Schema.optional(Schema.String),
-      indexedKey: Schema.optional(Schema.String),
+      path: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+      indexedKey: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
     }),
     Schema.Struct({
       code: Schema.Literal("missing-literature-note-template"),

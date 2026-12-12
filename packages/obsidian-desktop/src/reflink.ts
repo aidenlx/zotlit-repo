@@ -9,7 +9,7 @@ export class ReflinkUnsupportedError extends Schema.TaggedError<
   ReflinkUnsupportedError,
   { readonly brand: unique symbol }
 >()("ReflinkUnsupportedError", {
-  cause: Schema.optional(Schema.Defect()),
+  cause: Schema.optionalKey(Schema.UndefinedOr(Schema.Defect())),
 }) {
   override get message(): string {
     return "Native reflink is unsupported";

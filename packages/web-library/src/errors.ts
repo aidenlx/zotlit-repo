@@ -37,7 +37,7 @@ export class WebApiProtocolError extends Schema.TaggedError<
     "libraryChanging",
     "deleteLogExpired",
   ]),
-  status: Schema.optional(Schema.Int),
+  status: Schema.optionalKey(Schema.UndefinedOr(Schema.Int)),
 }) {}
 
 export class ReplicaStorageError extends Schema.TaggedError<

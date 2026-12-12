@@ -14,7 +14,7 @@ Selecting a node in the Library Tree changes the query of the Library View; the 
 - "Show all libraries" widens the tree past the Library Scope for the session, except Recent (ADR 0076); it is not part of the Library View Document. A selected Library outside the Library Scope stays in the tree. The toggle shows only when the database holds Libraries outside the Library Scope.
 - The Query View gains a host hook for the Target Libraries, part of its run key ([#1545](https://github.com/aidenlx/zotlit/issues/1545)).
 - A Collection name that holds `/` cannot be told from a deeper path in `collections.within`, as everywhere in ZotLit Query.
-- A renamed or deleted Collection no longer matches the saved path. When the Collections of its Library were read without error and the path is not among them, the tree selects that Library in its place and saves it; a failed read changes nothing ([#1546](https://github.com/aidenlx/zotlit/issues/1546)).
+- A renamed or deleted Collection no longer matches the saved path. When the Collections of its Library were read without error and the path is not among them, the tree selects that Library in its place and saves it ([#1546](https://github.com/aidenlx/zotlit/issues/1546)).
 - The paper count of a node is the number of Items its selection lists with no facet and no search: a Collection counts the distinct Items of its subtree, as `collections.within` selects them, so the count in the tree and in the list header agree ([#1546](https://github.com/aidenlx/zotlit/issues/1546)). The counts come from one grouped Items query per Library the tree shows, grouped by `collections[]`: a group value names a Collection by its path only, and the same path can exist in two Libraries. On a 50,000-Item Stress Build the first count after a database change took about 1.7 s in the worker, with no frame gap over 9 ms in the window, and a repeated count 0.15–0.2 s.
 - "Save as query file" ([#1553](https://github.com/aidenlx/zotlit/issues/1553)) writes the Library as `library == "<selector>"`, first in the filters for all views, since a Query File tab reads the whole Library Scope and has no host to put the Library on its request. A file saved from a Library outside the Library Scope therefore lists nothing until that Library joins the scope.
 - The vault conditions run before the row limit (ADR 0071), so Has note and Unread never hide a match that a smaller page would have shown.
@@ -23,7 +23,7 @@ Selecting a node in the Library Tree changes the query of the Library View; the 
 
 Use an element with `role="button"` for the filter chip because Obsidian's unlayered button rules override the chip utilities.
 
-Store a Collection node's identity as a Library and an array of path names, so persisted node keys can distinguish names containing a slash. Prune an unknown node only after reading its Library in full. Sibling Collections with the same path share one tree node.
+Store a Collection node's identity as a Library and an array of path names, so persisted node keys can distinguish names containing a slash. Sibling Collections with the same path share one tree node.
 
 ## Tree and heading controls
 

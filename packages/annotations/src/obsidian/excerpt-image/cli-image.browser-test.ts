@@ -11,11 +11,13 @@ const parseAnswer = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       ok: Schema.Boolean,
-      format: Schema.optional(Schema.String),
-      provenance: Schema.optional(Schema.String),
-      path: Schema.optional(Schema.String),
-      diagnostic: Schema.optional(
-        Schema.Struct({ code: Schema.String, hint: Schema.String }),
+      format: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+      provenance: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+      path: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+      diagnostic: Schema.optionalKey(
+        Schema.UndefinedOr(
+          Schema.Struct({ code: Schema.String, hint: Schema.String }),
+        ),
       ),
     }),
   ),

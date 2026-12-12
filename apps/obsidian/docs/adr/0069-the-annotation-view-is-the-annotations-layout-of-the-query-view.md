@@ -38,7 +38,7 @@ Cancel the previous search on a new keystroke. A superseded request returns null
 
 ## Staging the next Item
 
-Dispose the old Item's save subscriptions before updating state for a different Item. Store subscriptions fire synchronously, so the old listener could otherwise save the new state under the old Item's key. A reload of the same Item keeps the subscriptions so a choice made while loading is retained.
+The [Annotation View tests](../../../../packages/query-views/src/desktop/annot-view/view.test.ts) fail when the old Item's save subscriptions outlive a switch to a different pinned Item. In the follow modes, which no test drives, dispose the old Item's save subscriptions before updating state for a different Item. Store subscriptions fire synchronously, so the old listener could otherwise save the new state under the old Item's key. A reload of the same Item keeps the subscriptions so a choice made while loading is retained.
 
 Closing the view saves an open card editor and unmounts its cards.
 

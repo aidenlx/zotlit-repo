@@ -90,12 +90,12 @@ export const WebSyncStatusSchema = Schema.Struct({
   syncId: Schema.NullOr(Schema.Int),
   waitingForReaders: Schema.Boolean,
   problem: Schema.NullOr(WebSyncProblemSchema),
-  fileProblem: Schema.optional(WebSyncProblemSchema),
+  fileProblem: Schema.optionalKey(Schema.UndefinedOr(WebSyncProblemSchema)),
   progress: Schema.NullOr(WebSyncProgressSchema),
   zoteroLocale: Schema.NullOr(Schema.String),
   unconsentedUserID: Schema.NullOr(Schema.Int),
-  rateWaitUntil: Schema.optional(Instant),
-  lastApply: Schema.optional(ReplicaApplyTimesSchema),
+  rateWaitUntil: Schema.optionalKey(Schema.UndefinedOr(Instant)),
+  lastApply: Schema.optionalKey(Schema.UndefinedOr(ReplicaApplyTimesSchema)),
   libraries: Schema.Array(
     Schema.Struct({
       library: RemoteLibrarySchema,

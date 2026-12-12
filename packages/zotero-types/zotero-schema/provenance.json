@@ -3,5 +3,8 @@
   "commit": "70c3aa98627413d6a30dca955886eafbde085ce9",
   "paths": [
     "schema.json"
-  ]
+  ],
+  "sha256": {
+    "schema.json": "22710775c552f02bc669e3ad133927f266f5a452ecbf2f4691f52709356146dd"
+  }
 }
