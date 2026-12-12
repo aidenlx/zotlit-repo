@@ -26,16 +26,23 @@ export function syncActionOf(
   formatTime: Parameters<typeof statusText>[1],
 ): SyncActionView {
   const { status } = view;
-  const tap = view.actions.syncNow
-    ? "sync"
-    : status.kind === "no-key"
+  const keyRefused =
+    status.kind === "running" &&
+    !status.sync.syncing &&
+    status.sync.problem?._tag === "key-invalid";
+  const tap =
+    status.kind === "no-key" || keyRefused
       ? "open-settings"
-      : null;
+      : view.actions.syncNow
+        ? "sync"
+        : null;
   return {
     title:
-      tap === "open-settings"
+      status.kind === "no-key"
         ? m.library_view_sync_add_key()
-        : m.library_view_sync_action(),
+        : keyRefused
+          ? m.library_view_sync_check_key()
+          : m.library_view_sync_action(),
     status: statusText(status, formatTime),
     tap,
     running: status.kind === "starting" || runningSyncOf(status) !== null,

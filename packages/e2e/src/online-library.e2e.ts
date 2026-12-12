@@ -1573,16 +1573,47 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         );
       await clearNotices(vaultId);
       expect(
-        await obRun(vaultId, ({ app }) => {
+        await obRun(vaultId, async ({ app }) => {
           const action = app.workspace
             .getLeavesOfType("zotlit-library")[0]
             ?.view.containerEl.querySelector<HTMLElement>(
               "[data-library-sync]",
             );
-          action?.click();
-          return action?.hasAttribute("data-running") ?? null;
+          const cdp = (
+            activeWindow as Window & {
+              electronWindow: { webContents: import("electron").WebContents };
+            }
+          ).electronWindow.webContents.debugger;
+          if (!cdp.isAttached()) cdp.attach("1.3");
+          const media = (value: string) =>
+            cdp.sendCommand("Emulation.setEmulatedMedia", {
+              features: [{ name: "prefers-reduced-motion", value }],
+            });
+          await media("reduce");
+          try {
+            action?.click();
+            const icon = action?.querySelector("svg");
+            if (!action || !icon) return null;
+            void getComputedStyle(action).opacity;
+            for (const animation of action.getAnimations()) animation.finish();
+            return {
+              reducedMotion: matchMedia("(prefers-reduced-motion: reduce)")
+                .matches,
+              running: action.hasAttribute("data-running"),
+              opacity: getComputedStyle(action).opacity,
+              spin: getComputedStyle(icon).animationName,
+            };
+          } finally {
+            await media("");
+            cdp.detach();
+          }
         }),
-      ).toBe(true);
+      ).toEqual({
+        reducedMotion: true,
+        running: true,
+        opacity: "0.4",
+        spin: "none",
+      });
       expect(
         await tree(
           (text) => text.includes(renamed),

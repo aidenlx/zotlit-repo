@@ -471,6 +471,7 @@
   "library_view_account_action": "Account",
   "library_view_sync_action": "Sync now",
   "library_view_sync_add_key": "Add Zotero API key",
+  "library_view_sync_check_key": "Check Zotero API key",
   "library_view_account_sign_in": "Sign in",
   "library_view_account_signing_in": "Signing in…",
   "library_view_papers_view_name": "Papers",

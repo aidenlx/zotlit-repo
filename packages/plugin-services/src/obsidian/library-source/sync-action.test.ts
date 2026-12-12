@@ -9,7 +9,10 @@ import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
-import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
+import type {
+  WebSyncProblem,
+  WebSyncStatus,
+} from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { LibrarySourceView, OnlineLibraryStatus } from "./status.ts";
 import { formatSyncTime, statusText, viewOf } from "./status.ts";
@@ -148,9 +151,14 @@ describe("the sync action of the Library View", () => {
       { tap: "sync", running: false, problem: true },
     ],
     [
-      "idle after Zotero refused the key",
+      "idle after Zotero refused the key: the action opens the settings to check it",
       running({ problem: { _tag: "key-invalid", message: "" } }),
-      { tap: "sync", running: false, problem: true },
+      {
+        title: m.library_view_sync_check_key(),
+        tap: "open-settings",
+        running: false,
+        problem: true,
+      },
     ],
   ])("%s", (_name, status, view) => {
     expect(action(status)).toEqual(expected(status, view));
@@ -170,12 +178,16 @@ const idle = viewOf({
   removal: false,
 });
 
-const afterNetworkProblem = viewOf({
-  selected: "web-api",
-  status: running({ ...synced, problem: { _tag: "network", message: "" } }),
-  replace: null,
-  removal: false,
-});
+const idleAfter = (problem: WebSyncProblem): LibrarySourceView =>
+  viewOf({
+    selected: "web-api",
+    status: running({ ...synced, problem }),
+    replace: null,
+    removal: false,
+  });
+
+const afterNetworkProblem = idleAfter({ _tag: "network", message: "" });
+const afterKeyRefused = idleAfter({ _tag: "key-invalid", message: "" });
 
 const syncWith = Effect.fn("syncWith")(function* (
   syncNow: LibrarySource["Service"]["syncNow"],
@@ -210,14 +222,21 @@ describe("Sync now of the online library", () => {
     }),
   );
 
-  it.effect(
-    "reports the words of the status for a sync that ends with a network problem",
-    () =>
+  const failed = Effect.fail(DbUnavailable.make({ message: "Refused" }));
+
+  it.effect.each<
+    [string, LibrarySource["Service"]["syncNow"], LibrarySourceView]
+  >([
+    ["a network problem", Effect.void, afterNetworkProblem],
+    ["a network problem after a failed sync", failed, afterNetworkProblem],
+    ["a refused key", Effect.void, afterKeyRefused],
+    ["a refused key after a failed sync", failed, afterKeyRefused],
+  ])(
+    "reports the words of the status for a sync that ends with %s",
+    ([, syncNow, after]) =>
       Effect.gen(function* () {
-        const notices = yield* syncWith(Effect.void, afterNetworkProblem);
-        expect(notices).toEqual([
-          statusText(afterNetworkProblem.status, formatSyncTime),
-        ]);
+        const notices = yield* syncWith(syncNow, after);
+        expect(notices).toEqual([statusText(after.status, formatSyncTime)]);
       }),
   );
 
