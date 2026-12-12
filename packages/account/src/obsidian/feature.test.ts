@@ -64,7 +64,7 @@ describe("the account feature of a build with no cloud line", () => {
 });
 
 describe("the account feature of a build with a cloud line", () => {
-  const feature = accountOn("beta");
+  const feature = accountOn("beta", { cloudFiles: true });
 
   it("registers the account action of the cloud pages, the callback action of the sign-in and the return action of the sign-out", () => {
     expect(feature.protocol.map(({ action }) => action)).toEqual([

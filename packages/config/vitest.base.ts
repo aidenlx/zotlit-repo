@@ -5,6 +5,7 @@ export const buildConstants = {
   __DEV__: JSON.stringify(true),
   __WEB_API_URL_OVERRIDE__: JSON.stringify(true),
   __CLOUD_LINE__: JSON.stringify("beta"),
+  __CLOUD_FILES__: JSON.stringify(true),
   __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
   __DOCS_SITE_URL__: JSON.stringify("https://zotlit.com"),
   __ACCEPTED_BINARIES__: JSON.stringify({}),

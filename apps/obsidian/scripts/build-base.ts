@@ -51,6 +51,7 @@ export function pluginBuildBase(
         mode === "development" || webApiUrlOverride,
       ),
       __CLOUD_LINE__: JSON.stringify(parseCloudLine(mode, cloudLine)),
+      __CLOUD_FILES__: JSON.stringify(mode === "development"),
       __PLUGIN_ID__: JSON.stringify(packageJson.obsidian.id),
       __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(
         process.env.ANNOTATION_SUGGESTER_ENABLED === "true",

@@ -59,7 +59,13 @@ export const accountOff = defineFeature({
 
 export function accountOn(
   line: WorkerLine,
-  originsOverride?: (app: App) => unknown,
+  {
+    cloudFiles,
+    originsOverride,
+  }: {
+    readonly cloudFiles: boolean;
+    readonly originsOverride?: ((app: App) => unknown) | undefined;
+  },
 ) {
   return defineFeature({
     name: "account",
@@ -111,7 +117,7 @@ export function accountOn(
             return Layer.mergeAll(
               layerAccountEntry,
               layerAccountPlan,
-              layerCloudFiles,
+              cloudFiles ? layerCloudFiles : layerNoCloudFiles,
             ).pipe(
               Layer.provideMerge(layerSignInSurface),
               Layer.provideMerge(layer),
@@ -134,9 +140,9 @@ export function accountOn(
 export const account =
   __CLOUD_LINE__ === null
     ? accountOff
-    : accountOn(
-        __CLOUD_LINE__,
-        __CLOUD_LINE__ === "production"
-          ? undefined
-          : (app): unknown => app.loadLocalStorage(CLOUD_ORIGINS_KEY),
-      );
+    : accountOn(__CLOUD_LINE__, {
+        cloudFiles: __CLOUD_FILES__,
+        originsOverride: __DEV__
+          ? (app): unknown => app.loadLocalStorage(CLOUD_ORIGINS_KEY)
+          : undefined,
+      });

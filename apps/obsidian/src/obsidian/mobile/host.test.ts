@@ -5,6 +5,7 @@ import type { App, PluginManifest, WorkspaceLeaf } from "obsidian";
 import { Events } from "obsidian";
 import { vi } from "vitest";
 
+import { accountOn } from "@zotlit/account/obsidian/feature.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
@@ -23,12 +24,14 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import {
   featureServices,
   pluginRegistrations,
   serviceOrder,
 } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import type {
+  Feature,
   FeatureContext,
   ServiceGroup,
   ShellPluginInstance,
@@ -79,6 +82,31 @@ it.effect(
       expect(context.mapUnsafe.has(Template.key)).toBe(true);
       expect(context.mapUnsafe.has(TargetOpener.key)).toBe(true);
       expect(context.mapUnsafe.has(QueryService.key)).toBe(true);
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  [false, ["zotero-storage", "webdav"], "zotero-storage"],
+  [true, ["zotero-storage", "zotlit-cloud", "webdav"], "zotlit-cloud"],
+] as const)(
+  "with the account on and ZotLit Cloud files %s, offers the file sources %j and reads My Library from %s",
+  ([cloudFiles, offered, myLibrary]) =>
+    Effect.gen(function* () {
+      const replaced: readonly Feature[] = mobileFeatures.map((feature) =>
+        feature.name === "account"
+          ? accountOn("beta", { cloudFiles })
+          : feature,
+      );
+      const features = replaced as typeof mobileFeatures;
+      const context = yield* Layer.build(
+        featureServices(features, mobileHostBase(features)),
+      );
+      const fileSync = Context.get(context, FileSync);
+      const resolution = yield* fileSync.resolve("my-library");
+      expect({
+        offered: fileSync.offered.map(({ id }) => id),
+        myLibrary: resolution.kind === "source" ? resolution.source.id : null,
+      }).toEqual({ offered, myLibrary });
     }).pipe(Effect.scoped),
 );
 

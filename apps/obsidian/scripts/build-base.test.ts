@@ -59,6 +59,16 @@ describe("pluginBuildBase", () => {
     expect(() => lineOf("production", "staging")).toThrow(/ZOTLIT_CLOUD_LINE/);
   });
 
+  it("offers ZotLit Cloud files in a development build only, whatever its cloud line", () => {
+    const filesOf = (mode: string, cloudLine?: string) =>
+      pluginBuildBase(mode, RUNTIMES.desktopRenderer, { cloudLine }).define
+        .__CLOUD_FILES__;
+
+    expect(filesOf("development")).toBe("true");
+    expect(filesOf("production", "beta")).toBe("false");
+    expect(filesOf("production")).toBe("false");
+  });
+
   it("gives the Resource Pack platform the hash and version of each pin of the pack as the binary ZotLit accepts", async () => {
     const result = await build({
       configFile: false,
