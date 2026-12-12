@@ -18,4 +18,4 @@ A CodeMirror 6 editor's keys are its own: bind them in its `keymap`, with `preve
 - A surface Scope that claims a chord the editor binds as well (Mod+Z, Mod+A, Escape) yields it when focus is in a text field, as the Template Workbench view's undo does. A command hotkey under `app.scope` takes its chord even inside the editor, so pick editor chords that no hotkey holds.
 - An element handler around the editor runs after CodeMirror, and leaves a key the editor took: it returns on `event.defaultPrevented`, as Obsidian's `Modal` does for Escape. When two histories step on one key, they undo each other.
 
-Reviewer check: Workbench UI code uses Obsidian's own primitives ([ADR 0044](../docs/adr/0044-menus-and-popovers-are-obsidians-own-primitives.md)): it exposes open/close and the commands; the Obsidian host pushes the Scope.
+Reviewer check: Workbench UI code uses Obsidian's own primitives ([ADR 0044](../docs/adr/0044-menus-and-popovers-are-obsidians-own-primitives.md)).

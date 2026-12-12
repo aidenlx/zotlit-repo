@@ -95,6 +95,10 @@ export default defineConfig({
       rules: { "zotlit-workbench/tooltip-owner": "error" },
     },
     {
+      files: ["src/core/**"],
+      rules: { "zotlit-workbench/no-core-scope": "error" },
+    },
+    {
       // Tests read their own LF fixtures and set up state that they then check.
       files: ["**/*.test.{ts,tsx}"],
       rules: { "zotlit-workbench/no-controller-source-slice": "off" },

@@ -5,6 +5,7 @@ import { assertRuleDescriptions } from "@zotlit/config/oxlint-rule-docs";
 
 import plugin, {
   noControllerSourceSlice,
+  noCoreScope,
   tooltipOwner,
   unitOrder,
 } from "./oxlint-plugin.ts";
@@ -51,6 +52,27 @@ tester.run("tooltip-owner", tooltipOwner, {
     'import * as view from "@codemirror/view";\nview["tooltips"]({ parent });',
     'export { tooltips } from "@codemirror/view";',
   ].map((code) => ({ code, errors: tooltips })),
+});
+
+tester.run("no-core-scope", noCoreScope, {
+  valid: [
+    "fieldPopupKeyHost.of(host)",
+    "view.state.facet(fieldPopupKeyHost)",
+    "const scope = view.scope;",
+  ],
+  invalid: [
+    "app.keymap.pushScope(scope);",
+    "app.keymap.popScope(scope);",
+    'keymap["pushScope"](scope);',
+    "const { pushScope } = keymap; const push = keymap.pushScope;",
+    "const scope = new Scope(app.scope);",
+    "const scope = new obsidian.Scope();",
+  ].map((code) => ({
+    code,
+    errors: code.startsWith("const { pushScope }")
+      ? [{ messageId: "scope" }, { messageId: "scope" }]
+      : [{ messageId: "scope" }],
+  })),
 });
 
 const SRC = "/repo/packages/template-workbench/src";

@@ -236,10 +236,59 @@ export const tooltipOwner: Rule = {
   },
 };
 
+const SCOPE_MEMBERS: ReadonlySet<string> = new Set(["pushScope", "popScope"]);
+
+export const noCoreScope: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report a pushScope, a popScope or a new Scope in the host-free code of the Template Workbench.",
+    },
+    messages: {
+      scope:
+        "Host-free code exposes the commands of its popup through a port, as fieldPopupKeyHost (src/core/language/field-popup.ts) does, and the Obsidian layer pushes the Scope, as popupScope (src/obsidian/workbench-ui/field-popup.ts) does.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      MemberExpression(node) {
+        const member = node as AstNode;
+        const name = member.computed
+          ? typeof member.property?.value === "string"
+            ? member.property.value
+            : null
+          : memberName(member);
+        if (name !== null && SCOPE_MEMBERS.has(name))
+          context.report({ node, messageId: "scope" });
+      },
+      Property(node) {
+        const { key, parent } = node;
+        if (
+          parent.type === "ObjectPattern" &&
+          key.type === "Identifier" &&
+          SCOPE_MEMBERS.has(key.name)
+        )
+          context.report({ node, messageId: "scope" });
+      },
+      NewExpression(node) {
+        const { callee } = node as AstNode;
+        if (
+          (callee?.type === "Identifier" && callee.name === "Scope") ||
+          memberName(callee) === "Scope"
+        )
+          context.report({ node, messageId: "scope" });
+      },
+    };
+  },
+};
+
 const plugin: { meta: { name: string }; rules: Record<string, Rule> } = {
   meta: { name: "zotlit-workbench" },
   rules: {
     "no-controller-source-slice": noControllerSourceSlice,
+    "no-core-scope": noCoreScope,
     "tooltip-owner": tooltipOwner,
     "unit-order": unitOrder,
   },
