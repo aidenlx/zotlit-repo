@@ -18,7 +18,7 @@ import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
-import { PASS_WORKER, phonePass } from "#phone-pass";
+import { phonePass, repositoryInputs } from "#phone-pass";
 import { parseReleaseArgs, RELEASE_USAGE } from "#release/args";
 import {
   bumpOptions,
@@ -38,7 +38,6 @@ import {
   releasePrBody,
 } from "#release/prepare";
 import { siteChangelog } from "#release/site-changelog";
-import { moduleFiles } from "#runtime-check";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 import { siteCheckout } from "#site-checkout";
 
@@ -282,45 +281,22 @@ async function releaseBody(): Promise<string> {
   });
 }
 
-/** The phone pass reports that a ZotLit release needs (CONTRIBUTING.md, Releasing). */
+/** The phone pass reports that a ZotLit release needs when it changes search or mobile code (CONTRIBUTING.md, Releasing). */
 async function phonePassEvidence(): Promise<readonly string[]> {
   const zotlit = bumps.find((b) => b.app.name === "obsidian");
   if (zotlit === undefined) return [];
-  const worker = new Set(
-    await moduleFiles(workspaceRoot, "worker", [
-      join(workspaceRoot, PASS_WORKER),
-    ]),
-  );
-  const changedSince = async (commit: string): Promise<string[]> => {
-    const diff = await git({
-      nothrow: true,
-    })`git diff --no-renames --name-only ${commit} HEAD`;
-    if (diff.exitCode !== 0)
-      return [`all files: ${commit} is not in this clone`];
-    return diff.stdout.split("\n").filter((file) => file !== "");
-  };
-  const engineSince = (commit: string): string[] => {
-    try {
-      return sourceDigest(workspaceRoot, commit) === sourceDigest(workspaceRoot)
-        ? []
-        : ["the sources of the SQLite Engine (packages/search-tokenizer)"];
-    } catch {
-      return [`the SQLite Engine: ${commit} is not in this clone`];
-    }
-  };
   const tag = releaseTag("obsidian", zotlit.current);
-  const verdict = await phonePass({
-    tag,
-    tagged: await hasTag(tag),
-    searchSince: async (commit) => [
-      ...(await changedSince(commit)).filter((file) => worker.has(file)),
-      ...engineSince(commit),
-    ],
-    changedSince,
-    folder: flags["phone-report"],
-    readReport: (path) => readFile(path, "utf-8").catch(() => undefined),
-  });
-  if (verdict.kind === "not-shown") fail(verdict.message);
+  const verdict = await phonePass(
+    await repositoryInputs(
+      workspaceRoot,
+      (await hasTag(tag)) ? tag : undefined,
+    ),
+  );
+  if (verdict.reminder !== undefined) p.log.info(verdict.reminder);
+  if (verdict.refusal !== undefined) {
+    if (!dryRun) fail(verdict.refusal);
+    p.log.warn(`Dry run: a release stops here.\n${verdict.refusal}`);
+  }
   return verdict.evidence;
 }
 

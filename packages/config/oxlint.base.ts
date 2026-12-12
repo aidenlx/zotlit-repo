@@ -84,20 +84,8 @@ export const nodeGlobals = {
   checkGlobalObject: true,
 };
 
-/** Obsidian declares a global sleep that Node and a Web Worker lack, so no file reads it. */
-export const sleepGlobal = {
-  name: "sleep",
-  message:
-    "Obsidian's global sleep is absent in Node and in a Web Worker. Use delay from @zotlit/shared/async for a timed wait, or yieldToMain from @zotlit/plugin-kernel/yield-to-main.ts for a macrotask yield without timer clamping.",
-};
-
-const nodeFileGlobals = {
-  globals: [...dateGlobals.globals, sleepGlobal],
-  checkGlobalObject: true,
-};
-
 export const nodeFreeGlobals = {
-  globals: [...nodeFileGlobals.globals, ...nodeGlobals.globals],
+  globals: [...dateGlobals.globals, ...nodeGlobals.globals],
   checkGlobalObject: true,
 };
 
@@ -129,7 +117,7 @@ export function nodeAllowed(files: string[]): OxlintOverride {
   return {
     files,
     rules: {
-      "no-restricted-globals": ["error", nodeFileGlobals],
+      "no-restricted-globals": ["error", dateGlobals],
       // These files run only where Node exists, so never on Obsidian Mobile.
       "zotlit-runtime/no-node-builtin": "off",
       "zotlit-runtime/no-app-kind-branch": "off",
@@ -558,6 +546,7 @@ const baseConfig = defineConfig({
     "zotlit-runtime/no-app-kind-branch": "error",
     "zotlit-runtime/no-file-url-pathname": "error",
     "zotlit-runtime/no-obsidian-global-at-load": "error",
+    "zotlit-runtime/no-obsidian-sleep": "error",
     "zotlit-runtime/no-dynamic-module": [
       "error",
       { modules: ["eta", "eta/core"], message: etaEngineFix },

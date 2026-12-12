@@ -8,6 +8,7 @@ import {
   noFileUrlPathname,
   noNodeBuiltin,
   noObsidianGlobalAtLoad,
+  noObsidianSleep,
 } from "./oxlint-plugin-runtime.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -205,5 +206,28 @@ tester.run("no-obsidian-global-at-load", noObsidianGlobalAtLoad, {
       filename: worker,
       errors: [atLoad("nextFrame", "Worker")],
     },
+  ],
+});
+
+const sleep = { messageId: "sleep" };
+
+tester.run("no-obsidian-sleep", noObsidianSleep, {
+  valid: [
+    { code: 'import { delay } from "@zotlit/shared/async"; await delay(10);' },
+    { code: "const sleep = (ms) => delay(ms); await sleep(10);" },
+    { code: "function wait(window) { return window.sleep(10); }" },
+    { code: "await clock.sleep(10); const { sleep } = clock;" },
+    { code: "activeWindow.setTimeout(done, 10);" },
+  ],
+  invalid: [
+    { code: "await sleep(10);", errors: [sleep] },
+    { code: "await activeWindow.sleep(10);", errors: [sleep] },
+    { code: 'await window["sleep"](10);', errors: [sleep] },
+    {
+      code: "await self.sleep(10); await globalThis.sleep(10);",
+      errors: [sleep, sleep],
+    },
+    { code: "const wait = sleep;", errors: [sleep] },
+    { code: "const { sleep } = globalThis;", errors: [sleep] },
   ],
 });

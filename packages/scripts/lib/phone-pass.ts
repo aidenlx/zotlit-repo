@@ -1,29 +1,75 @@
 /**
  * The phone pass (apps/obsidian/scripts/phone-search/run.phone.ts) ends each
- * report with a stamp, and pnpm release reads it back before it opens a
- * Release PR of ZotLit.
+ * report with a stamp, and pnpm release reads the reports back before it opens
+ * a Release PR of ZotLit that changes search or mobile code.
  */
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  globSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
+import { join } from "node:path";
+
+import type { ZoneName } from "@zotlit/config/runtime-zones";
+import { TEST_SUPPORT } from "@zotlit/config/runtime-zones";
+import { SOURCE_FILES } from "@zotlit/search-tokenizer/source-digest.ts";
+
+import { moduleFiles } from "#runtime-check";
+import { BUILT_ROOTS } from "#shell/plugins";
+
+/** The folder in which each run of the phone pass writes its reports, in a folder of its own. */
+export const PASS_FOLDER = "apps/obsidian/.scratch/phone-search";
 
 /** The entry of the Worker that answers search on Obsidian Mobile. */
 export const PASS_WORKER = "apps/obsidian/src/worker/zotero-reads-web-root.ts";
 
-/** The report of the steps that need ZotLit itself: sync, remove, sync again. */
-export const PLUGIN_REPORT = "plugin-report.md";
+/** The Worker roots that the Mobile build embeds, beside the renderer roots of BUILT_ROOTS. */
+export const MOBILE_WORKER_ROOTS = [
+  "apps/obsidian/src/worker/*.ts",
+  "packages/plugin-kernel/src/worker/zotlit-floor.ts",
+];
 
-/** The report of the search pass across the library sizes. */
-export const SEARCH_REPORT = "report.md";
+export type PassKind = "plugin" | "search";
+
+/** Each report of the phone pass, the PHONE_MODE that writes it, and the code that it shows on a phone. */
+export const PASSES = {
+  plugin: {
+    file: "plugin-report.md",
+    mode: "plugin",
+    title: "Phone pass, ZotLit steps",
+    code: "the Mobile build",
+  },
+  search: {
+    file: "report.md",
+    mode: "phone",
+    title: "Phone search pass",
+    code: "the search Worker or the SQLite Engine",
+  },
+} as const satisfies Record<
+  PassKind,
+  { file: string; mode: string; title: string; code: string }
+>;
 
 export interface PassStamp {
   /** The full commit that the pass built. */
   readonly commit: string;
   /** The phone, or null for a pass in WebKit on the Mac. */
   readonly phone: string | null;
+  /** The files that differed from the commit when the pass started: changed, staged or untracked. */
+  readonly uncommitted: readonly string[];
 }
 
 const NO_PHONE = "none (WebKit on the Mac)";
 
-export function passStamp({ commit, phone }: PassStamp): string {
-  return `Commit: ${commit}\nPhone: ${phone ?? NO_PHONE}`;
+export function passStamp({ commit, phone, uncommitted }: PassStamp): string {
+  return [
+    `Commit: ${commit}`,
+    `Phone: ${phone ?? NO_PHONE}`,
+    `Uncommitted: ${uncommitted.length === 0 ? "none" : uncommitted.join(", ")}`,
+  ].join("\n");
 }
 
 export function readStamp(report: string): PassStamp | undefined {
@@ -35,16 +81,45 @@ export function readStamp(report: string): PassStamp | undefined {
       .trim();
   const commit = value("Commit");
   const phone = value("Phone");
+  const uncommitted = value("Uncommitted");
   if (commit === undefined || !/^[0-9a-f]{40}$/u.test(commit)) return undefined;
-  if (phone === undefined) return undefined;
-  return { commit, phone: phone === NO_PHONE ? null : phone };
+  if (phone === undefined || uncommitted === undefined) return undefined;
+  return {
+    commit,
+    phone: phone === NO_PHONE ? null : phone,
+    uncommitted: uncommitted === "none" ? [] : uncommitted.split(", "),
+  };
 }
 
-/** A file whose change can change what the phone runs: not Markdown, and not under docs/, .github/ or .agents/. */
-export function isBuildInput(file: string): boolean {
+const lines = (text: string) => text.split("\n").filter((line) => line !== "");
+
+/** The commit of the checkout at `root`, and the files that differ from it. */
+export function checkoutState(
+  root: string,
+): Pick<PassStamp, "commit" | "uncommitted"> {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  return {
+    commit: git("rev-parse", "HEAD").trim(),
+    uncommitted: [
+      ...new Set([
+        ...lines(git("diff", "--name-only", "HEAD")),
+        ...lines(git("ls-files", "--others", "--exclude-standard")),
+      ]),
+    ].toSorted(),
+  };
+}
+
+const VERSION_FILE =
+  /(?:^|\/)(?:package|manifest|versions)\.json$|^pnpm-lock\.yaml$/u;
+const NOT_ON_THE_PHONE = ["packages/e2e/", "apps/zotero/", "packages/scripts/"];
+
+/** Whether a change of the file counts for the phone pass: not a test, not a version file that pnpm release writes, and not in packages/e2e, apps/zotero or packages/scripts. */
+export function isPassInput(file: string): boolean {
   return (
-    !file.endsWith(".md") &&
-    !["docs/", ".github/", ".agents/"].some((folder) => file.startsWith(folder))
+    !TEST_SUPPORT.test(file) &&
+    !VERSION_FILE.test(file) &&
+    !NOT_ON_THE_PHONE.some((folder) => file.startsWith(folder))
   );
 }
 
@@ -61,27 +136,45 @@ function searchRowProblems(report: string): string[] {
     .map(([items, same]) => `${items?.slice(2)} items: ${same}`);
 }
 
-/**
- * Why a report does not show the code of this release on a phone. `changed`
- * lists the files that the release changed since the commit of the report and
- * that the report must cover.
- */
+const listed = (files: readonly string[]) =>
+  `${files.slice(0, 5).join(", ")}${files.length > 5 ? `, and ${files.length - 5} more` : ""}`;
+
+export interface ReportCheck {
+  /** The files that changed from the commit of the report to HEAD, or undefined when that commit is not in this clone. */
+  readonly changedAfter: readonly string[] | undefined;
+  /** Whether the pass runs the file. */
+  readonly runs: (file: string) => boolean;
+}
+
+/** Why a report does not show the code of this release on a phone. */
 export function reportProblems(
-  kind: "plugin" | "search",
+  kind: PassKind,
   report: string,
-  changed: readonly string[],
+  { changedAfter, runs }: ReportCheck,
 ): string[] {
   const stamp = readStamp(report);
   if (stamp === undefined)
     return [
-      "it ends with no Commit and Phone lines; run the pass again with this version of run.phone.ts",
+      "it ends with no Commit, Phone and Uncommitted lines; run the pass again with this version of run.phone.ts",
     ];
+  const { code } = PASSES[kind];
+  const counts = (files: readonly string[]) =>
+    files.filter((file) => isPassInput(file) && runs(file));
+  const at = stamp.commit.slice(0, 9);
   const problems: string[] = [];
   if (stamp.phone === null)
     problems.push("it ran in WebKit on the Mac, not on a phone");
-  if (changed.length > 0)
+  const changed = changedAfter && counts(changedAfter);
+  if (changed === undefined)
+    problems.push(`${at}, the commit of the pass, is not in this clone`);
+  else if (changed.length > 0)
     problems.push(
-      `the release changed ${changed.length} file(s) after ${stamp.commit.slice(0, 9)}, the commit of the pass: ${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}`,
+      `${code} changed after ${at}, the commit of the pass: ${listed(changed)}`,
+    );
+  const dirty = counts(stamp.uncommitted);
+  if (dirty.length > 0)
+    problems.push(
+      `it ran with uncommitted changes in ${code}: ${listed(dirty)}`,
     );
   if (kind === "plugin" && !report.includes("\nNo problem.\n"))
     problems.push("it lists problems");
@@ -108,79 +201,141 @@ export function reportEvidence(title: string, report: string): string[] {
   ];
 }
 
-interface NeededReport {
-  readonly kind: "plugin" | "search";
-  readonly file: string;
-  readonly title: string;
+export interface PassReport {
+  readonly path: string;
+  readonly text: string;
 }
 
 export interface PassInputs {
-  /** The tag of the ZotLit version that this release follows. */
-  readonly tag: string;
-  readonly tagged: boolean;
-  /** The files of the search Worker, and the SQLite Engine, that changed since a commit. */
-  readonly searchSince: (commit: string) => Promise<readonly string[]>;
-  /** Every file that changed since a commit. */
-  readonly changedSince: (commit: string) => Promise<readonly string[]>;
-  /** The folder that --phone-report names. */
-  readonly folder: string | undefined;
-  readonly readReport: (path: string) => Promise<string | undefined>;
+  /** The tag of the ZotLit version that this release follows, or undefined when this clone has no such tag. */
+  readonly tag: string | undefined;
+  /** Whether a pass runs the file: the Mobile build for the plugin pass, the search Worker for the search pass, and the SQLite Engine for both. */
+  readonly runs: (kind: PassKind, file: string) => boolean;
+  /** The files that changed from a commit to HEAD, or undefined when the commit is not in this clone. */
+  readonly changedSince: (
+    commit: string,
+  ) => Promise<readonly string[] | undefined>;
+  /** The reports of a pass, the newest first. */
+  readonly reports: (kind: PassKind) => Promise<readonly PassReport[]>;
 }
 
-export type PassVerdict =
-  | { readonly kind: "shown"; readonly evidence: readonly string[] }
-  | { readonly kind: "not-shown"; readonly message: string };
+export interface PassVerdict {
+  /** The lines of the Release PR for each report that the release needs. */
+  readonly evidence: readonly string[];
+  /** Why the release cannot go on, or undefined when it can. */
+  readonly refusal: string | undefined;
+  /** The reminder for a release that changes no search or mobile code. */
+  readonly reminder: string | undefined;
+}
 
 /**
- * Whether the phone pass shows a ZotLit release on a phone: the plugin report
- * at its code for each release, and the search report as well when the release
- * changes the search Worker or the SQLite Engine since the last release.
+ * Whether the phone pass shows a ZotLit release on a phone. A pass is needed
+ * when the release changes code that it runs since the last release, and its
+ * newest report from a phone must be from a clean tree, with no change to that
+ * code after its commit.
  */
 export async function phonePass(inputs: PassInputs): Promise<PassVerdict> {
-  const searchChanged = inputs.tagged
-    ? await inputs.searchSince(inputs.tag)
-    : [];
-  const needed: readonly NeededReport[] = [
-    { kind: "plugin", file: PLUGIN_REPORT, title: "Phone pass, ZotLit steps" },
-    ...(searchChanged.length > 0 || !inputs.tagged
-      ? [
-          {
-            kind: "search",
-            file: SEARCH_REPORT,
-            title: "Phone search pass",
-          } as const,
-        ]
-      : []),
-  ];
-  if (inputs.folder === undefined)
-    return {
-      kind: "not-shown",
-      message: `A ZotLit release needs ${needed.map(({ file }) => file).join(" and ")} of the phone pass at this code${searchChanged.length > 0 ? `, because it changes the search Worker or the SQLite Engine since ${inputs.tag} (${searchChanged.slice(0, 3).join(", ")})` : ""}. Run \`pnpm --filter @zotlit/obsidian measure:phone-search\` with PHONE_MODE=plugin${needed.length > 1 ? " and with PHONE_MODE=phone" : ""} on an iPhone or an Android phone (CONTRIBUTING.md, Releasing), and give the folder of the reports with --phone-report <dir>.`,
-    };
+  const sinceTag =
+    inputs.tag === undefined
+      ? undefined
+      : await inputs.changedSince(inputs.tag);
   const evidence: string[] = [];
-  const problems: string[] = [];
-  for (const { kind, file, title } of needed) {
-    const path = `${inputs.folder.replace(/\/$/u, "")}/${file}`;
-    const report = await inputs.readReport(path);
+  const refusals: string[] = [];
+  let needed = 0;
+  for (const kind of ["plugin", "search"] as const) {
+    const pass = PASSES[kind];
+    const runs = (file: string) => inputs.runs(kind, file);
+    const changed = sinceTag?.filter((file) => isPassInput(file) && runs(file));
+    if (changed?.length === 0) continue;
+    needed += 1;
+    const reports = await inputs.reports(kind);
+    const report =
+      reports.find(({ text }) => readStamp(text)?.phone != null) ?? reports[0];
     if (report === undefined) {
-      problems.push(`${path}: there is no such file`);
+      refusals.push(
+        `${PASS_FOLDER} has no ${pass.file}, and the release changes ${pass.code} ${changed === undefined ? "with no tag of the last ZotLit release in this clone" : `since ${inputs.tag}: ${listed(changed)}`}. Run \`PHONE_MODE=${pass.mode} pnpm --filter @zotlit/obsidian measure:phone-search\` on an iPhone or an Android phone.`,
+      );
       continue;
     }
-    const stamp = readStamp(report);
-    const changed =
-      stamp === undefined
-        ? []
-        : kind === "plugin"
-          ? (await inputs.changedSince(stamp.commit)).filter(isBuildInput)
-          : await inputs.searchSince(stamp.commit);
-    const found = reportProblems(kind, report, changed);
-    problems.push(...found.map((problem) => `${path}: ${problem}`));
-    if (found.length === 0) evidence.push(...reportEvidence(title, report));
+    const stamp = readStamp(report.text);
+    const problems = reportProblems(kind, report.text, {
+      changedAfter:
+        stamp === undefined ? [] : await inputs.changedSince(stamp.commit),
+      runs,
+    });
+    refusals.push(...problems.map((problem) => `${report.path}: ${problem}`));
+    if (problems.length === 0)
+      evidence.push(...reportEvidence(pass.title, report.text));
   }
-  return problems.length > 0
-    ? {
-        kind: "not-shown",
-        message: `The phone pass does not show this release on a phone:\n${problems.map((problem) => `- ${problem}`).join("\n")}`,
+  return {
+    evidence,
+    refusal:
+      refusals.length === 0
+        ? undefined
+        : `The phone pass does not show this release on a phone (CONTRIBUTING.md, Releasing):\n${refusals.map((refusal) => `- ${refusal}`).join("\n")}`,
+    reminder:
+      needed === 0
+        ? `Reminder: this release changes no search or mobile code since ${inputs.tag}, so it needs no phone pass. Run one when a change can act on a phone in a way that this check does not see (CONTRIBUTING.md, Releasing).`
+        : undefined,
+  };
+}
+
+/** The inputs of phonePass for the checkout at `root`. tsc reads the module graphs, which takes some seconds. */
+export async function repositoryInputs(
+  root: string,
+  tag: string | undefined,
+): Promise<PassInputs> {
+  const graph = async (zone: ZoneName, files: readonly string[]) =>
+    moduleFiles(
+      root,
+      zone,
+      files.map((file) => join(root, file)),
+    );
+  const search = new Set(await graph("worker", [PASS_WORKER]));
+  const mobile = new Set([
+    ...(await graph(
+      "obsidian",
+      Object.values(BUILT_ROOTS).map(({ app, entry }) => `${app}/${entry}`),
+    )),
+    ...(await graph("worker", globSync(MOBILE_WORKER_ROOTS, { cwd: root }))),
+  ]);
+  const engine = (file: string) =>
+    SOURCE_FILES.some(
+      (source) => file === source || file.startsWith(`${source}/`),
+    );
+  const runs = { plugin: mobile, search } as const;
+  return {
+    tag,
+    runs: (kind, file) => runs[kind].has(file) || engine(file),
+    changedSince: async (commit) => {
+      try {
+        return lines(
+          execFileSync(
+            "git",
+            ["diff", "--no-renames", "--name-only", commit, "HEAD"],
+            {
+              cwd: root,
+              encoding: "utf8",
+              stdio: ["ignore", "pipe", "ignore"],
+            },
+          ),
+        );
+      } catch {
+        return undefined;
       }
-    : { kind: "shown", evidence };
+    },
+    reports: async (kind) => {
+      const folder = join(root, PASS_FOLDER);
+      if (!existsSync(folder)) return [];
+      return readdirSync(folder)
+        .map((run) => `${PASS_FOLDER}/${run}/${PASSES[kind].file}`)
+        .filter((path) => existsSync(join(root, path)))
+        .map((path) => ({ path, time: statSync(join(root, path)).mtimeMs }))
+        .toSorted((a, b) => b.time - a.time)
+        .map(({ path }) => ({
+          path,
+          text: readFileSync(join(root, path), "utf8"),
+        }));
+    },
+  };
 }

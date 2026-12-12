@@ -16,7 +16,11 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { MAX_LEASE_MS } from "@zotlit/scripts/desktop-slot";
 import { acquireDeviceSlot } from "@zotlit/scripts/device-slot";
-import { passStamp } from "@zotlit/scripts/phone-pass";
+import {
+  checkoutState,
+  PASS_FOLDER,
+  passStamp,
+} from "@zotlit/scripts/phone-pass";
 import { delay } from "@zotlit/shared/async";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 import {
@@ -128,17 +132,16 @@ afterAll(() => transport.close());
 const ACCOUNT = { userID: 42, username: "reader" } as const;
 const OUT = join(
   REPO,
-  "apps/obsidian/.scratch/phone-search",
+  PASS_FOLDER,
   Temporal.Now.instant().toString().replaceAll(":", "-"),
 );
+/** The tree that the pass builds, read before the build. */
+const CHECKOUT = checkoutState(REPO);
 
 /** The stamp that pnpm release reads back from each report. */
 async function stamp(onPhone: boolean): Promise<string> {
   return passStamp({
-    commit: execFileSync("git", ["rev-parse", "HEAD"], {
-      cwd: REPO,
-      encoding: "utf8",
-    }).trim(),
+    ...CHECKOUT,
     phone: onPhone
       ? ANDROID
         ? await androidModel(SERIAL)

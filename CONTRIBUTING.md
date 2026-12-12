@@ -81,16 +81,29 @@ binary with the same interface keeps it.
 
 1. Check out `next` at the tip of `origin/next` (`stable` for a stable
    hotfix), with a clean tree.
-   A release of ZotLit needs the phone pass. `pnpm release` reads its
-   reports from the folder that `--phone-report <dir>` names and puts them
-   in the Release PR: `plugin-report.md` of `PHONE_MODE=plugin` for each
-   release, and `report.md` of the search pass when the release changes the
-   search Worker or the SQLite Engine since the last tag. It refuses a report
-   from WebKit on the Mac, a report with a problem, and a report older than a
-   change that it covers. Run the search pass with an iPhone connected and
-   Obsidian unlocked in the foreground:
-   `pnpm --filter @zotlit/obsidian measure:phone-search`.
-   It relaunches Obsidian for each library size, compares the phone's
+   `pnpm release` asks for the phone pass only when the release of ZotLit
+   changes search or mobile code since the last ZotLit tag: a file of the
+   Mobile build, of the search Worker or of the SQLite Engine. Version files,
+   tests, `packages/e2e`, `apps/zotero` and `packages/scripts` do not
+   count. For another release it prints a reminder and goes on.
+   `pnpm release --dry-run` names each report that a release needs and
+   does not stop. For a release that changes search or mobile code:
+   1. Connect an iPhone or an Android phone, with Obsidian unlocked in the
+      foreground, and set `PHONE_VAULT` to the name of the test vault.
+   2. In the checkout of the release, with no uncommitted change, run
+      `PHONE_MODE=plugin pnpm --filter @zotlit/obsidian measure:phone-search`.
+      When the release changes the search Worker or the SQLite Engine, also
+      run `PHONE_MODE=phone pnpm --filter @zotlit/obsidian measure:phone-search`.
+   3. Go on with step 2. `pnpm release` reads the newest report from a
+      phone of each pass in `apps/obsidian/.scratch/phone-search` and puts it in the
+      Release PR. A report stays valid until the code that the pass runs
+      changes after its commit, so a merge of other code or the release
+      commit keeps it. It refuses a report from WebKit on the Mac, a report
+      with a problem, a report from a tree with uncommitted changes in that
+      code, and a report older than a change to that code. Run that pass
+      again.
+
+   The search pass (`PHONE_MODE=phone`, the default) relaunches Obsidian for each library size, compares the phone's
    answers with the Mac's, and fails on a difference or on a SQLite heap
    above the search budget that the phone's Worker budget gives. `PHONE_MODE=webkit` runs the same pass in WebKit on
    the Mac, with no phone; `PHONE_MODE=clean` removes the OPFS pools of
@@ -112,6 +125,7 @@ binary with the same interface keeps it.
    `adb reverse` on `PHONE_PORT` (8766), and starts Obsidian again with `am`.
    Its memory column is the PSS plus swap PSS of the WebView renderer, from
    `dumpsys meminfo`.
+
 2. Run `pnpm release` (`mise run release`). The script bumps the versions,
    syncs the root `manifest.json` and `versions.json` for a stable plugin
    release, refreshes the lockfile, commits on a local release branch, pushes

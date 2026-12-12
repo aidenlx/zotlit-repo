@@ -3,6 +3,7 @@ import { createRequire, isBuiltin } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
+import { isWindowMember, WINDOW_OBJECTS } from "./oxlint-ast.ts";
 import type { FileZone, PackageZones } from "./runtime-zones.ts";
 import { packageZones, ZONES, zoneOfPath } from "./runtime-zones.ts";
 
@@ -326,9 +327,58 @@ export const noObsidianGlobalAtLoad: Rule = {
   },
 };
 
+export const noObsidianSleep: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report a read of Obsidian's global sleep: sleep with no binding, sleep on window, activeWindow, globalThis or self, or sleep taken from one of them.",
+    },
+    messages: {
+      sleep:
+        "Obsidian's global sleep is absent in Node and in a Web Worker. Use delay from @zotlit/shared/async for a timed wait, or yieldToMain from @zotlit/plugin-kernel/yield-to-main.ts for a macrotask yield without timer clamping.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      "Program:exit"() {
+        for (const { identifier } of context.sourceCode.scopeManager.globalScope
+          ?.through ?? []) {
+          const node = identifier as ScopeNode;
+          const { parent } = node;
+          if (identifier.name === "sleep")
+            context.report({ node, messageId: "sleep" });
+          else if (
+            parent?.type === "MemberExpression" &&
+            parent.object === node &&
+            isWindowMember(parent, "sleep")
+          )
+            context.report({ node: parent, messageId: "sleep" });
+          else if (
+            WINDOW_OBJECTS.has(identifier.name) &&
+            parent?.type === "VariableDeclarator" &&
+            parent.init === node &&
+            parent.id.type === "ObjectPattern" &&
+            parent.id.properties.some(
+              (property) =>
+                property.type === "Property" &&
+                !property.computed &&
+                property.key.type === "Identifier" &&
+                property.key.name === "sleep",
+            )
+          )
+            context.report({ node: parent.id, messageId: "sleep" });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-runtime" },
   rules: {
+    "no-obsidian-sleep": noObsidianSleep,
     "no-obsidian-global-at-load": noObsidianGlobalAtLoad,
     "no-node-builtin": noNodeBuiltin,
     "no-dynamic-module": noDynamicModule,
