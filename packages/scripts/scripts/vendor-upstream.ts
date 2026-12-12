@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import type { VendoredSource } from "#vendor-upstream";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -8,73 +7,80 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { getWorkspaceRoot } from "#package-roots";
+import { SOURCES } from "#vendor-sources";
 import {
-  daySuffixes,
+  checkoutDir,
+  checkoutVariable,
+  checkVendoredDrift,
+  checkVendoredTrees,
   extractCheckoutPaths,
   installVendoredTree,
   resolveCheckoutCommit,
 } from "#vendor-upstream";
 
-const SOURCES: Readonly<Record<string, VendoredSource>> = {
-  "zotero-schema": {
-    repository: "zotero/zotero-schema",
-    dest: "packages/zotero-types/zotero-schema",
-    paths: ["schema.json"],
-    next: "Regenerate the item shapes: pnpm --filter @zotlit/zotero-types generate:fields (and the other generate:* scripts of that package).",
-  },
-  "zotero-client": {
-    repository: "zotero/zotero",
-    dest: "packages/zotero-compat/zotero-client",
-    paths: [
-      "app/assets/multilocale.txt",
-      "chrome/content/zotero/xpcom/isbn.js",
-      "resource/schema/dateFormats.json",
-    ],
-    extracts: {
-      "day-suffixes.json": {
-        source:
-          "the date.daySuffixes entry of chrome/locale/*/zotero/zotero.properties",
-        build: daySuffixes,
-      },
-    },
-    next: "Regenerate the client data: pnpm --filter @zotlit/zotero-compat generate:client-data.",
-  },
-  "pdfjs-dist": {
-    repository: "zotero-plugin-dev/zotero-pdfjs-types",
-    dest: "packages/pdfjs-dist",
-    paths: ["types"],
-    next: "Check the Companion types: pnpm lint:files apps/zotero.",
-  },
-  "cloud-contract": {
-    repository: "aidenlx/zotlit-cloud",
-    checkout: "zotlit-cloud",
-    dest: "packages/cloud-contract/zotlit-cloud",
-    paths: ["packages/contract/LICENSE", "packages/contract/src"],
-    next: "Check the contract: turbo run test --filter=@zotlit/cloud-contract, then pnpm lint.",
-  },
-};
+const COMMAND = "node packages/scripts/scripts/vendor-upstream.ts";
+const USAGE = `Usage: ${COMMAND} <${Object.keys(SOURCES).join("|")}> [ref] [--checkout <path>]
+       ${COMMAND} --check`;
+const REFERENCE = `<source> [ref]  Copy the paths of <source> at ref (default HEAD) and write its provenance.json.
+                A source with a checkout is read from --checkout, else from the folder in its
+                variable, else from ../<checkout>.<branch with / as ->, else from ../<checkout>.
+                It refuses a commit of the checkout that is older than the copy.
+--check         Fail when a copy differs from its provenance.json, or when the source of a copy
+                from a checkout differs from it at the HEAD of that checkout. With no checkout,
+                or a checkout that is behind the copy, print a notice and pass. With the
+                variable set to a folder that does not exist, fail.
+
+Sources:
+${Object.entries(SOURCES)
+  .map(
+    ([name, source]) =>
+      `  ${name}: ${source.repository} into ${source.dest}${source.checkout === undefined ? "" : `, checkout ${source.checkout}, variable ${checkoutVariable(source.checkout)}`}`,
+  )
+  .join("\n")}`;
 
 const {
-  values: { checkout: checkoutOption },
+  values: { check, checkout: checkoutOption, help },
   positionals: [name, ref = "HEAD"],
 } = parseArgs({
   allowPositionals: true,
-  options: { checkout: { type: "string" } },
+  options: {
+    check: { type: "boolean" },
+    checkout: { type: "string" },
+    help: { type: "boolean" },
+  },
 });
-const source = name === undefined ? undefined : SOURCES[name];
+if (help) {
+  console.log(`${USAGE}\n\n${REFERENCE}`);
+  process.exit(0);
+}
+const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
+if (check && name === undefined && checkoutOption === undefined) {
+  try {
+    await checkVendoredTrees(workspaceRoot);
+    for (const notice of await checkVendoredDrift(workspaceRoot, SOURCES)) {
+      console.log(notice);
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+  console.log("Each vendored copy agrees with its provenance.json.");
+  process.exit(0);
+}
+const source = check || name === undefined ? undefined : SOURCES[name];
 if (source === undefined) {
-  console.error(
-    `Usage: node packages/scripts/scripts/vendor-upstream.ts <${Object.keys(SOURCES).join("|")}> [ref] [--checkout <path>]`,
-  );
+  console.error(USAGE);
   process.exit(2);
 }
 
-const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const dest = join(workspaceRoot, source.dest);
+const sourcePaths = [...source.paths, ...Object.keys(source.follows ?? {})];
 const checkout =
   source.checkout === undefined
     ? undefined
-    : resolve(checkoutOption ?? join(workspaceRoot, "..", source.checkout));
+    : resolve(
+        checkoutOption ?? (await checkoutDir(workspaceRoot, source.checkout)),
+      );
 if (checkout !== undefined && !existsSync(checkout)) {
   console.error(
     `${source.repository} is read from a local checkout, and ${checkout} does not exist. Pass --checkout <path>.`,
@@ -84,7 +90,7 @@ if (checkout !== undefined && !existsSync(checkout)) {
 const commit =
   checkout === undefined
     ? await resolveCommit(source.repository, ref)
-    : await resolveCheckoutCommit({ checkout, ref, paths: source.paths });
+    : await resolveCheckoutCommit({ checkout, ref, paths: sourcePaths, dest });
 const work = await mkdtemp(join(tmpdir(), "zotlit-vendor-"));
 
 try {
@@ -98,7 +104,7 @@ try {
     );
     execFileSync("tar", ["-xzf", archive, "-C", tree, "--strip-components=1"]);
   } else {
-    await extractCheckoutPaths({ checkout, commit, paths: source.paths, tree });
+    await extractCheckoutPaths({ checkout, commit, paths: sourcePaths, tree });
   }
 
   await installVendoredTree({ source, tree, dest, commit });
