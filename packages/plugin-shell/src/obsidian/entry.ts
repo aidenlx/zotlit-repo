@@ -1,4 +1,5 @@
 import type {
+  CliData,
   ObsidianProtocolData,
   ObsidianProtocolHandler,
   Plugin,
@@ -6,8 +7,8 @@ import type {
 
 import type {
   CliCommand,
+  CliCommandHandler,
   CliHost,
-  CliRunner,
 } from "@zotlit/obsidian-kit/cli-command.ts";
 import {
   handlerCheckedFlags,
@@ -22,7 +23,11 @@ export type ShellEntryPlugin = UnloadAwarePlugin & CliHost;
 
 export interface StartedShell {
   readonly services: unknown;
-  readonly runCli: CliRunner;
+  /** The started body wraps the raw parameters in a `CliInput`, so the entry stays free of Effect. */
+  readonly runCli: (
+    handler: CliCommandHandler,
+    params: CliData,
+  ) => Promise<string>;
   readonly unload: () => void;
 }
 
@@ -80,7 +85,7 @@ export function shellEntry(
     ): void {
       this.registerCliHandler(name, description, flags, (params) => {
         if (!this.#started) throw new Error("Plugin not loaded");
-        return this.#started.runCli(handler(params));
+        return this.#started.runCli(handler, params);
       });
     }
 

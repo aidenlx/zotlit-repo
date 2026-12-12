@@ -2,6 +2,7 @@ import { it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Fiber, PlatformError, Schema } from "effect";
 import { expect } from "vitest";
 
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { anyOf, stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
@@ -45,7 +46,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const answerAnnotationImageResult = yield* answerAnnotationImage(
-        { key: "ABCDEFGH" },
+        cliInput({ key: "ABCDEFGH" }),
         {
           read: () => Effect.succeed(request),
           resolve: () =>
@@ -87,7 +88,7 @@ it.effect.each(["rendered", "cache"] as const)(
   (provenance) =>
     Effect.gen(function* () {
       const answerAnnotationImageResult = yield* answerAnnotationImage(
-        { key: "ABCDEFGH" },
+        cliInput({ key: "ABCDEFGH" }),
         {
           read: () => Effect.succeed(request),
           resolve: () =>
@@ -143,7 +144,7 @@ it.effect.each(
 )("gives a recovery hint for $code", ({ code, found, exists, timeout }) =>
   Effect.gen(function* () {
     const answerAnnotationImageResult = yield* answerAnnotationImage(
-      { key: "ABCDEFGH" },
+      cliInput({ key: "ABCDEFGH" }),
       {
         read: () => Effect.succeed(found),
         resolve: () =>
@@ -170,7 +171,7 @@ it.effect.each(
 it.effect("reports a failed read with the reader's own message", () =>
   Effect.gen(function* () {
     const answerAnnotationImageResult = yield* answerAnnotationImage(
-      { key: "ABCDEFGH" },
+      cliInput({ key: "ABCDEFGH" }),
       {
         read: () =>
           Effect.fail(
@@ -199,20 +200,17 @@ it.effect("aborts the render when the answer is interrupted", () =>
   Effect.gen(function* () {
     const rendering = yield* Deferred.make<AbortSignal | undefined>();
     const answering = yield* Effect.forkChild(
-      answerAnnotationImage(
-        { key: "ABCDEFGH" },
-        {
-          read: () => Effect.succeed(request),
-          resolve: () =>
-            Effect.promise((signal) => {
-              Deferred.doneUnsafe(rendering, Effect.succeed(signal));
-              return new Promise<never>(() => {});
-            }),
-          publish: () =>
-            cannotFail("This answer publishes no bytes", new Error("No bytes")),
-          exists: () => Effect.succeed(false),
-        },
-      ),
+      answerAnnotationImage(cliInput({ key: "ABCDEFGH" }), {
+        read: () => Effect.succeed(request),
+        resolve: () =>
+          Effect.promise((signal) => {
+            Deferred.doneUnsafe(rendering, Effect.succeed(signal));
+            return new Promise<never>(() => {});
+          }),
+        publish: () =>
+          cannotFail("This answer publishes no bytes", new Error("No bytes")),
+        exists: () => Effect.succeed(false),
+      }),
     );
     const signal = yield* Deferred.await(rendering);
     expect(signal?.aborted).toBe(false);
@@ -226,7 +224,7 @@ it.effect("aborts the render when the answer is interrupted", () =>
 it.effect("reports a PNG the store cannot publish as a failed render", () =>
   Effect.gen(function* () {
     const answerAnnotationImageResult = yield* answerAnnotationImage(
-      { key: "ABCDEFGH" },
+      cliInput({ key: "ABCDEFGH" }),
       {
         read: () => Effect.succeed(request),
         resolve: () =>

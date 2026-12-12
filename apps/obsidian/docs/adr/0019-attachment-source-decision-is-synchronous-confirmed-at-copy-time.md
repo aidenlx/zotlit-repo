@@ -12,7 +12,7 @@ That split is what lets the render path keep its shape. The attacker in this adv
 
 ## Consequences
 
-- Rendering performs no filesystem access.
+- Rendering performs no filesystem access ([render test](../../../../packages/plugin-services/src/desktop/attachment-import/render-touches-no-disk.test.ts)).
 - No caller can construct an approved source; the import service is the single enforcement point for Note Import, annotation rendering, Literature Note templates, and the template path helpers.
 - A blocked source renders a `file://` link and queues no copy — the same behavior the user already gets with Attachment Import switched off, so no new rendering path is introduced.
 - The snapshot keeps each root in two forms. The decision compares against the root as declared, so a Zotero data directory that is itself a symbolic link keeps importing exactly as before; the confirmation compares against the canonical form, so a link planted inside a trusted root cannot carry a file out of it.

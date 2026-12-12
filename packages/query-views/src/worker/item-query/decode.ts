@@ -2,6 +2,7 @@ import type { QueryOutputFormat } from "#worker/item-query/contract.ts";
 import { Effect, Schema, SchemaIssue } from "effect";
 
 import { nameDictionary, UNLIMITED_LIMIT } from "@zotlit/item-query";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   cliDefault,
   cliIndexedKey,
@@ -375,7 +376,7 @@ const queryVariants = (isExportPath: ExportPathCheck) => ({
 const queryVariant = (params: CliData) =>
   params.library !== undefined ? "library" : "scope";
 
-export function decodeSchemaArguments(params: CliData) {
+export function decodeSchemaArguments(params: CliInput) {
   return decodeCliParams(
     params,
     cliParams({ from: Schema.optionalKey(from) }),
@@ -391,7 +392,7 @@ const cancelParams = cliParams(
 ).pipe(cliMap(({ id }) => id));
 
 export function decodeCancelArguments(
-  params: CliData,
+  params: CliInput,
 ): Effect.Effect<string, CliRejection> {
   return decodeCliParams(params, cancelParams, {
     command: QUERY_CANCEL_COMMAND,
@@ -405,15 +406,16 @@ export type QueryParam = CliParamName<ReturnType<typeof queryParams>>;
 
 export function queryDecoder(
   isExportPath: ExportPathCheck,
-): (params: CliData) => Effect.Effect<DecodedQuery, CliRejection> {
+): (params: CliInput) => Effect.Effect<DecodedQuery, CliRejection> {
   const decoded = queryParams(isExportPath);
   return (params) =>
     decodeCliParams(params, decoded, {
       command: QUERY_COMMAND,
-    }).pipe(Effect.mapError((rejection) => recovery(params, rejection)));
+      recover: recovery,
+    });
 }
 
-function recovery(params: CliData, rejection: CliRejection): CliRejection {
+function recovery(rejection: CliRejection, params: CliData): CliRejection {
   const { parameter, issue } = rejection;
   if (parameter === "item" || parameter === "attachment") {
     const from = QUERY_DATASETS.find((id) => id === params.from) ?? "items";
@@ -481,7 +483,7 @@ const valuesParams = cliParams(
 export type QueryValuesParam = CliParamName<typeof valuesParams>;
 
 export function decodeValues(
-  params: CliData,
+  params: CliInput,
 ): Effect.Effect<DecodedValues, CliRejection> {
   return decodeCliParams(params, valuesParams, {
     command: QUERY_VALUES_COMMAND,

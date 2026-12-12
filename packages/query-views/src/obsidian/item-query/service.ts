@@ -33,10 +33,10 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import type { RpcClientError } from "effect/rpc";
-import type { CliData } from "obsidian";
 
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { awaitOwned } from "@zotlit/plugin-kernel/effect-fiber.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -114,17 +114,17 @@ export class QueryService extends Context.Service<
   QueryService,
   {
     query(
-      params: CliData,
+      params: CliInput,
     ): Effect.Effect<string, QueryCancelled | ItemQueryError>;
     measure(
-      params: CliData,
+      params: CliInput,
       measure: QueryMeasure,
     ): Effect.Effect<string, QueryCancelled | ItemQueryError>;
     values(
-      params: CliData,
+      params: CliInput,
     ): Effect.Effect<string, QueryCancelled | ItemQueryError>;
     schema(
-      params: CliData,
+      params: CliInput,
     ): Effect.Effect<string, QueryCancelled | ItemQueryError>;
     run(
       request: QueryViewRequest,
@@ -325,7 +325,7 @@ export function layerQueryService({
         });
       });
 
-      const query = (params: CliData, measure?: QueryMeasure) =>
+      const query = (params: CliInput, measure?: QueryMeasure) =>
         Effect.gen(function* () {
           const command = QUERY_COMMAND;
           const request = yield* decodeOrAnswer(command, decodeQuery(params));
@@ -342,13 +342,13 @@ export function layerQueryService({
         });
 
       return QueryService.of({
-        query: Effect.fn("QueryService.query")((params: CliData) =>
+        query: Effect.fn("QueryService.query")((params: CliInput) =>
           query(params),
         ),
         measure: Effect.fn("QueryService.measure")(
-          (params: CliData, measure: QueryMeasure) => query(params, measure),
+          (params: CliInput, measure: QueryMeasure) => query(params, measure),
         ),
-        values: Effect.fn("QueryService.values")(function* (params: CliData) {
+        values: Effect.fn("QueryService.values")(function* (params: CliInput) {
           const command = QUERY_VALUES_COMMAND;
           const request = yield* decodeOrAnswer(command, decodeValues(params));
           if (Result.isFailure(request)) return request.failure;
@@ -357,7 +357,7 @@ export function layerQueryService({
             job({ schema: false, command, values: request.success }),
           );
         }),
-        schema: Effect.fn("QueryService.schema")(function* (params: CliData) {
+        schema: Effect.fn("QueryService.schema")(function* (params: CliInput) {
           const command = QUERY_SCHEMA_COMMAND;
           const request = yield* decodeOrAnswer(
             command,

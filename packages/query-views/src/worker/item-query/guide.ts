@@ -2,16 +2,14 @@ import type { Effect } from "effect";
 import { Schema } from "effect";
 
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   cliLiterals,
   cliMap,
   cliParams,
   decodeCliParams,
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
-import type {
-  CliData,
-  CliRejection,
-} from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
 import {
   ANNOTATION_GUIDE_SECTIONS,
@@ -738,7 +736,7 @@ const guideParams = cliParams({
 }).pipe(cliMap(({ topic }): GuideTopic | null => topic ?? null));
 
 export function decodeGuideArguments(
-  params: CliData,
+  params: CliInput,
 ): Effect.Effect<GuideTopic | null, CliRejection> {
   return decodeCliParams(params, guideParams, {
     command: QUERY_GUIDE_COMMAND,
