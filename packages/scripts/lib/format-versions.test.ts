@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 
-import type { HttpSurface } from "./format-versions.ts";
+import type { HttpSurface, ModuleBinding } from "./format-versions.ts";
 import {
   compareFormatVersion,
   compareHttpSurface,
@@ -20,8 +20,9 @@ const root = join(import.meta.dirname, "../../..");
 
 function numericVersions(): string[] {
   const versionName = regex("(?:^|_)(?:VERSION|REVISION)$");
+  const tsFile = regex("\\.[cm]?tsx?$");
   const support = regex(
-    "(?:^|/)(?:__fixtures__|__mocks__)(?:/|\\.tsx?$)|\\.(?:test|bench|browser-test)\\.tsx?$",
+    "(?:^|/)(?:__fixtures__|__mocks__)(?:/|\\.[cm]?tsx?$)|\\.(?:test|bench|browser-test)\\.[cm]?tsx?$|\\.d\\.[cm]?ts$",
   );
   return ["apps", "packages"].flatMap((group) =>
     readdirSync(join(root, group)).flatMap((name) => {
@@ -33,22 +34,58 @@ function numericVersions(): string[] {
         return [];
       }
       return files
-        .filter((file) => regex("\\.tsx?$").test(file) && !support.test(file))
+        .filter((file) => tsFile.test(file) && !support.test(file))
         .flatMap((file) => {
           const path = `${group}/${name}/src/${file}`;
           const source = readFileSync(join(root, path), "utf8");
           if (!regex("VERSION|REVISION").test(source)) return [];
-          return moduleBindings(source, path)
+          const bindings = moduleBindings(source, path);
+          return bindings
             .filter(
               ({ name: constant, init }) =>
                 versionName.test(constant) &&
-                init?.type === "Literal" &&
-                typeof init.value === "number",
+                isVersionValue(valueOf(init, bindings)),
             )
             .map(({ name: constant }) => `${path} ${constant}`);
         });
     }),
   );
+}
+
+/** The initializer without `as`, `satisfies`, `!` and parentheses, and through a local alias. */
+function valueOf(
+  init: ModuleBinding["init"],
+  bindings: readonly ModuleBinding[],
+  seen = new Set<string>(),
+): ModuleBinding["init"] {
+  let value = init;
+  while (
+    value?.type === "TSAsExpression" ||
+    value?.type === "TSSatisfiesExpression" ||
+    value?.type === "TSNonNullExpression" ||
+    value?.type === "TSTypeAssertion" ||
+    value?.type === "ParenthesizedExpression"
+  )
+    value = value.expression;
+  if (value?.type !== "Identifier" || seen.has(value.name)) return value;
+  const local = bindings.find(({ name }) => name === value.name);
+  if (!local) return value;
+  seen.add(value.name);
+  return valueOf(local.init, bindings, seen);
+}
+
+/** A number, or a value that comes from another module or file; not a string, a pattern, a table or a function. */
+function isVersionValue(value: ModuleBinding["init"]): boolean {
+  if (value === null) return false;
+  if (value.type === "Literal") return typeof value.value === "number";
+  return ![
+    "TemplateLiteral",
+    "ObjectExpression",
+    "ArrayExpression",
+    "ArrowFunctionExpression",
+    "FunctionExpression",
+    "ClassExpression",
+  ].includes(value.type);
 }
 
 it("lists each numeric version constant of a src folder as a persisted format or as another contract", () => {

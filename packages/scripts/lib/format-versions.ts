@@ -117,6 +117,12 @@ export const otherVersions: readonly OtherVersion[] = [
     contract: "CLI envelope",
   },
   {
+    file: "packages/query-views/src/worker/item-query/contract.ts",
+    constant: "CONTRACT_VERSION",
+    contract:
+      "CLI envelope (contract-version.json, read also by the zotlit-query skill)",
+  },
+  {
     file: "packages/db/src/search/index-tables.ts",
     constant: "SEARCH_INDEX_VERSION",
     contract:
