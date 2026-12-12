@@ -26,7 +26,7 @@ import { answerCode, completeSignIn, startApi, startCloud } from "./index.ts";
 const PASSWORD = "a long test password";
 const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };
 const PRO = {
-  planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-01-01T00:00:00Z")),
+  planUntil: DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
 } as const;
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -236,12 +236,12 @@ describe("the cloud stand-in", () => {
           object: "account",
           ...account,
           id: AccountId.make(account.id),
-          plan_ends_at: PRO.planUntil,
+          plan_ends_at: DateTime.toDateUtc(PRO.planUntil),
           storage: { used_bytes: 0, quota_bytes: 25_000_000_000 },
         });
         assert.deepStrictEqual(plan, {
           object: "plan",
-          ends_at: PRO.planUntil,
+          ends_at: DateTime.toDateUtc(PRO.planUntil),
         });
 
         cloud.setPlan(account.id, {});
