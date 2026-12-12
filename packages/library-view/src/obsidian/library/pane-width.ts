@@ -92,11 +92,11 @@ export class PaneWidth {
   }
 
   apply(): void {
-    if (this.#drag || !this.#beside()) return;
+    if (this.#drag || !this.beside()) return;
     this.#show(this.#host.stored() ?? this.#options.fallback);
   }
 
-  #beside(): boolean {
+  beside(): boolean {
     const handle = this.#handle;
     return handle.win.getComputedStyle(handle).display !== "none";
   }

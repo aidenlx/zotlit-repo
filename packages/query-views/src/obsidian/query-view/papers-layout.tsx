@@ -2,7 +2,7 @@ import type { ItemRowGestures } from "#core/query-view/item-rows.ts";
 import type { OnDeviceFiles } from "#core/query-view/on-device.ts";
 import type { QueryViewValue } from "#worker/item-query/query-view.ts";
 import type { CSSProperties, ReactNode } from "react";
-import { Fragment, useMemo, useSyncExternalStore } from "react";
+import { Fragment, useMemo, useRef, useSyncExternalStore } from "react";
 
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
@@ -279,6 +279,38 @@ export function DeviceSlot({
   );
 }
 
+function PdfMark({
+  onTap,
+}: {
+  onTap: (inside: boolean, event: globalThis.MouseEvent) => void;
+}) {
+  const pressedOutside = useRef(false);
+  return (
+    <IconButton
+      icon={PDF_ICON}
+      size="xs"
+      className="zt:min-h-(--touch-size-m) zt:min-w-(--touch-size-m)"
+      aria-label={m.library_view_menu_open_pdf()}
+      data-query-papers-attachment="pdf"
+      data-query-papers-open-pdf=""
+      onPointerDown={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        pressedOutside.current =
+          event.clientX < box.left ||
+          event.clientX > box.right ||
+          event.clientY < box.top ||
+          event.clientY > box.bottom;
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        const outside = event.detail > 0 && pressedOutside.current;
+        pressedOutside.current = false;
+        onTap(!outside, event.nativeEvent);
+      }}
+    />
+  );
+}
+
 function PaperRow({
   item,
   notes,
@@ -367,14 +399,12 @@ function PaperRow({
             data-query-papers-slot="attachment"
           >
             {pdfMark ? (
-              <IconButton
-                icon={PDF_ICON}
-                size="xs"
-                className="zt:min-h-(--touch-size-m) zt:min-w-(--touch-size-m)"
-                aria-label={m.library_view_menu_open_pdf()}
-                data-query-papers-attachment="pdf"
-                data-query-papers-open-pdf=""
-                onClick={(event) => pdfMark(item.key, event.nativeEvent)}
+              <PdfMark
+                onTap={(inside, event) =>
+                  inside
+                    ? pdfMark(item.key, event)
+                    : gestures?.click(item.key, event)
+                }
               />
             ) : (
               kind && (

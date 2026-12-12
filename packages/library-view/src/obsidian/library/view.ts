@@ -860,6 +860,7 @@ export class LibraryView extends ItemView {
   #tapRow(tap: RowTap, key: string, event: MouseEvent): void {
     const answer = answerRowTap(tap, {
       touch: Platform.isMobile,
+      card: this.#cardWidth?.beside() ? "beside" : "sheet",
       cardClosed: this.#storage.document().cardClosed === true,
     });
     if (answer === "open-pdf") {
