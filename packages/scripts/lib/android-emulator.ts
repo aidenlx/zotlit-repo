@@ -1,20 +1,17 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { createWriteStream, existsSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { constants, homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
-import { desktopStateDir } from "@zotlit/config/memory-gate";
+import {
+  desktopStateDir,
+  recordEmulator,
+  removeEmulator,
+} from "@zotlit/config/memory-host";
 
 const execFileAsync = promisify(execFile);
 
@@ -41,7 +38,8 @@ const USED_MARKER = "/data/local/tmp/zotlit-used";
 const READY_PREFIX = "zotlit-ready-";
 const HELD = "another Mobile run holds the emulator";
 const SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
-const EMULATOR_RECORDS = "memory-emulators";
+/** Part of the snapshot name. Increase it when makeReadySnapshot changes, so that each run makes the snapshot again. */
+export const READY_RECIPE = 1;
 
 export const androidHome =
   process.env.ANDROID_HOME ?? "/opt/homebrew/share/android-commandlinetools";
@@ -86,21 +84,31 @@ export function sdkProperty(text: string, key: string): string {
 }
 
 export interface ReadyInputs {
+  recipe: number;
   apkSha256: string;
   emulatorRevision: string;
   imageRevision: string;
   flags: readonly string[];
 }
 
-/** The name of the Ready Snapshot. A new APK, emulator, system image or flag set gives a new name, so a run makes the snapshot again. */
+/** The name of the Ready Snapshot. A new recipe, APK, emulator, system image or flag set gives a new name, so a run makes the snapshot again. */
 export function readySnapshotName({
+  recipe,
   apkSha256,
   emulatorRevision,
   imageRevision,
   flags,
 }: ReadyInputs): string {
   const key = createHash("sha256")
-    .update(JSON.stringify([apkSha256, emulatorRevision, imageRevision, flags]))
+    .update(
+      JSON.stringify([
+        recipe,
+        apkSha256,
+        emulatorRevision,
+        imageRevision,
+        flags,
+      ]),
+    )
     .digest("hex");
   return `${READY_PREFIX}${key.slice(0, 12)}`;
 }
@@ -162,32 +170,6 @@ async function waitUntilNoEmulator() {
   }
 }
 
-/** Tells the Memory Guard that the live process `holder` owns a qemu process of a ZotLit AVD, so the guard does not end it as a stray emulator. */
-export interface EmulatorRecord {
-  holder: number;
-  avd: string;
-  startedMs: number;
-}
-
-export function recordEmulator(
-  pid: number,
-  record: EmulatorRecord,
-  dir: string = desktopStateDir(),
-): void {
-  const folder = join(dir, EMULATOR_RECORDS);
-  mkdirSync(folder, { recursive: true });
-  const path = join(folder, `${pid}.json`);
-  writeFileSync(`${path}.tmp`, JSON.stringify(record));
-  renameSync(`${path}.tmp`, path);
-}
-
-export function removeEmulator(
-  pid: number,
-  dir: string = desktopStateDir(),
-): void {
-  rmSync(join(dir, EMULATOR_RECORDS, `${pid}.json`), { force: true });
-}
-
 export interface Emulator extends AsyncDisposable {
   readonly pid: number;
   /** Stops the emulator so that its snapshots stay valid: a SIGKILL makes the emulator delete the snapshot at the next boot. */
@@ -242,6 +224,7 @@ async function currentReadyName(apkSha256: string) {
     "image.sysdir.1",
   );
   return readySnapshotName({
+    recipe: READY_RECIPE,
     apkSha256,
     emulatorRevision: await revision(join(androidHome, "emulator")),
     imageRevision: await revision(join(androidHome, sysdir)),
@@ -278,7 +261,8 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
   const { pid } = child;
   if (pid === undefined)
     throw new Error(`The emulator did not start; see ${logFile}`);
-  recordEmulator(pid, {
+  recordEmulator(desktopStateDir(), {
+    pid,
     holder: run.holder,
     avd: AVD,
     startedMs: Temporal.Now.instant().epochMilliseconds,
@@ -291,7 +275,7 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
     });
   const exited = new Promise<void>((done) =>
     child.once("exit", () => {
-      removeEmulator(pid);
+      removeEmulator(desktopStateDir(), pid);
       done();
     }),
   );
@@ -299,7 +283,7 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
     Promise.race([exited.then(() => true), delay(ms, false, { ref: false })]);
   const onSignal = (signal: NodeJS.Signals) => {
     child.kill("SIGTERM");
-    removeEmulator(pid);
+    removeEmulator(desktopStateDir(), pid);
     release();
     process.kill(process.pid, signal);
     setTimeout(() => process.exit(128 + constants.signals[signal]), 2000);

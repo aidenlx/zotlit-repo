@@ -1,20 +1,29 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { DESKTOP_DIR_ENV, emulatorRecords } from "@zotlit/config/memory-host";
 
 import type { ReadyInputs } from "./android-emulator.ts";
 import {
+  AVD,
   avdProcesses,
   EMULATOR_FLAGS,
+  READY_RECIPE,
   readyProblems,
   readySnapshotName,
-  recordEmulator,
-  removeEmulator,
   sdkProperty,
 } from "./android-emulator.ts";
 
 const INPUTS: ReadyInputs = {
+  recipe: READY_RECIPE,
   apkSha256: "a".repeat(64),
   emulatorRevision: "37.3.10",
   imageRevision: "7",
@@ -28,6 +37,7 @@ describe("readySnapshotName", () => {
   });
 
   it.each([
+    { recipe: READY_RECIPE + 1 },
     { apkSha256: "b".repeat(64) },
     { emulatorRevision: "37.3.11" },
     { imageRevision: "8" },
@@ -101,23 +111,81 @@ describe("avdProcesses", () => {
   });
 });
 
-describe("recordEmulator", () => {
-  it("writes the record of a qemu pid for the Memory Guard, and removes it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "emulator-record-"));
+/** An Android SDK whose emulator prints a snapshot load and waits for SIGTERM, and whose adb answers the boot and state checks. Its ps lists no emulator of the Mac. */
+function fakeSdk(root: string, snapshot: string) {
+  const sdk = join(root, "sdk");
+  const files: Record<string, string> = {
+    "emulator/source.properties": "Pkg.Revision=1\n",
+    "system-images/test/source.properties": "Pkg.Revision=1\n",
+    "emulator/emulator": `#!/bin/sh
+[ "$1" = -list-avds ] && { echo ${AVD}; exit 0; }
+echo $$ > "${root}/emulator.pid"
+echo "INFO | Successfully loaded snapshot '${snapshot}' using 1 ms"
+trap 'exit 0' TERM
+while :; do sleep 0.1; done
+`,
+    "bin/ps": "#!/bin/sh\necho '  PID COMMAND'\n",
+    "platform-tools/adb": `#!/bin/sh
+shift 2
+case "$1 $2" in
+  "shell getprop") echo 1 ;;
+  "shell pm"*) printf 'package:/data/app/md.obsidian/base.apk\\n/data/local/tmp/chrome-command-line\\n' ;;
+  "emu kill") kill "$(cat "${root}/emulator.pid")" ;;
+esac
+exit 0
+`,
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(sdk, path, ".."), { recursive: true });
+    writeFileSync(join(sdk, path), text);
+    chmodSync(join(sdk, path), 0o755);
+  }
+  const avd = join(root, "avd", `${AVD}.avd`);
+  mkdirSync(join(avd, "snapshots", snapshot), { recursive: true });
+  writeFileSync(
+    join(avd, "config.ini"),
+    "image.sysdir.1=system-images/test/\n",
+  );
+  return { sdk, avdHome: join(root, "avd") };
+}
+
+describe("startEmulator", () => {
+  it("records the emulator for the Memory Guard at the start and removes the record at the stop", async () => {
+    const root = mkdtempSync(join(tmpdir(), "android-emulator-"));
     onTestFinished(() => {
-      rmSync(dir, { recursive: true, force: true });
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+      rmSync(root, { recursive: true, force: true });
     });
-    const record = {
-      holder: 1234,
-      avd: "ZotLitE2E36",
-      startedMs: 1_765_000_000_000,
-    };
-    recordEmulator(4321, record, dir);
-    expect(readdirSync(join(dir, "memory-emulators"))).toEqual(["4321.json"]);
-    expect(
-      JSON.parse(readFileSync(join(dir, "memory-emulators/4321.json"), "utf8")),
-    ).toEqual(record);
-    removeEmulator(4321, dir);
-    expect(readdirSync(join(dir, "memory-emulators"))).toEqual([]);
+    const apkSha256 = "c".repeat(64);
+    const { sdk, avdHome } = fakeSdk(
+      root,
+      readySnapshotName({
+        recipe: READY_RECIPE,
+        apkSha256,
+        emulatorRevision: "1",
+        imageRevision: "1",
+        flags: EMULATOR_FLAGS,
+      }),
+    );
+    const state = join(root, "state");
+    vi.stubEnv("ANDROID_HOME", sdk);
+    vi.stubEnv("PATH", `${join(sdk, "bin")}:${process.env.PATH}`);
+    vi.stubEnv("ANDROID_AVD_HOME", avdHome);
+    vi.stubEnv(DESKTOP_DIR_ENV, state);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.resetModules();
+    const { startEmulator } = await import("./android-emulator.ts");
+
+    const emulator = await startEmulator({
+      apk: { path: join(root, "obsidian.apk"), sha256: apkSha256 },
+      logFile: join(root, "emulator.log"),
+    });
+    expect(emulatorRecords(state).get(emulator.pid)).toMatchObject({
+      holder: process.pid,
+      avd: AVD,
+    });
+    await emulator.stop();
+    expect(emulatorRecords(state).size).toBe(0);
   });
 });
