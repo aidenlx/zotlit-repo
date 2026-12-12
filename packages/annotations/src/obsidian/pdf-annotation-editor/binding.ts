@@ -687,6 +687,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       }),
       libraryTagNames: this.#libraryTagNames,
       containerEl: this.#view.containerEl,
+      pagesEl: () => (this.#attached ? this.#reader.container : null),
       popup,
       selectionSurfaces: this.#session,
       marks: () => this.#visibleMarks(),

@@ -89,9 +89,11 @@ async function setup(
   {
     external,
     notifier,
+    pagesEl,
   }: {
     external?: readonly string[];
     notifier?: ReturnType<typeof testNotifier>;
+    pagesEl?: () => HTMLElement | null;
   } = {},
 ) {
   useFakeTimers();
@@ -126,6 +128,7 @@ async function setup(
     adjustRange,
     external,
     notifier,
+    ...(pagesEl && { pagesEl }),
   });
 
   return {
@@ -444,6 +447,41 @@ it("hides the popup when the mark scrolls out, and keeps the selection", async (
   h.containerEl.dispatchEvent(new Event("scroll"));
 
   expect(h.popup()?.staticPos).toEqual({ x: 220, y: 182 });
+});
+
+it("opens no popup for a mark in the strip of the view below the scroller of pages", async () => {
+  const scroller = document.body.appendChild(document.createElement("div"));
+  scroller.getBoundingClientRect = rect({
+    left: 0,
+    top: 0,
+    width: 612,
+    height: 150,
+  });
+  await using h = await setup(undefined, undefined, {
+    pagesEl: () => scroller,
+  });
+
+  click(h.page.div, ON_WORD);
+
+  expect([...h.selection.selected]).toEqual(["WRDS2222"]);
+  expect(h.popup()).toBeNull();
+});
+
+it("opens the popup of a mark whose bottom the scroller's edge cuts by a few pixels, at that edge", async () => {
+  const scroller = document.body.appendChild(document.createElement("div"));
+  scroller.getBoundingClientRect = rect({
+    left: 0,
+    top: 0,
+    width: 612,
+    height: 180,
+  });
+  await using h = await setup(undefined, undefined, {
+    pagesEl: () => scroller,
+  });
+
+  click(h.page.div, ON_WORD);
+
+  expect(h.popup()?.staticPos?.y).toBe(180);
 });
 
 it("drops a selection whose Annotation the last read retired", async () => {

@@ -2941,6 +2941,8 @@
   "pdf_selection_no_document": "此 PDF 的文字尚未加载，因此无法为所选内容添加标注。",
   "pdf_selection_two_pages": "一条标注最多跨两页，因此选区已截至第二页。",
   "pdf_selection_no_text": "本页没有可选择的文字，扫描页常常如此。",
+  "pdf_selection_page_loading": "本页仍在加载，暂时无法选择其中的文字。",
+  "pdf_selection_out_of_view": "选区已滚出视图，请重新选择文字以添加标注。",
   "pdf_adjust_failed": "标注未调整。{reason}",
   "pdf_reader_toggle_sidebar": "切换侧边栏",
   "pdf_reader_sidebar_options": "侧边栏选项",

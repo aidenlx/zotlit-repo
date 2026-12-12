@@ -654,6 +654,8 @@ export interface ReaderSurfacesOptions {
   isMacOS?: boolean;
   notifier?: ReturnType<typeof testNotifier>;
   currentPage?: () => number | null;
+  /** The reader's scroller of pages; the view's container by default. */
+  pagesEl?: () => HTMLElement | null;
 }
 
 export function readerSurfaces({
@@ -671,6 +673,7 @@ export function readerSurfaces({
   isMacOS = false,
   notifier = testNotifier(),
   currentPage = () => 0,
+  pagesEl = () => containerEl,
 }: ReaderSurfacesOptions) {
   const parent: HoverParent = { hoverPopover: null };
   const draggedOut = vi.fn<MarkSelectionDeps["dragOut"]>();
@@ -731,7 +734,7 @@ export function readerSurfaces({
     reportBlockedGesture: gestures.reportBlockedGesture,
     reportCreateFailure,
     notifier: notifier.service,
-    pagesEl: () => containerEl,
+    pagesEl,
     currentPage,
     renderCapability: vi.fn(),
     focusReader,
@@ -750,6 +753,7 @@ export function readerSurfaces({
     },
     libraryTagNames: async () => [],
     containerEl,
+    pagesEl,
     popup,
     selectionSurfaces: session,
     marks: () =>
