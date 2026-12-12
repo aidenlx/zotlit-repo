@@ -74,6 +74,14 @@ describe("schema/defaults invariants", () => {
     ).not.toHaveProperty("document");
   });
 
+  it("keeps the Zotero profile and data folders out of the synced settings", () => {
+    const zoteroLocation =
+      /zotero.*(?:dir|directory|folder|path|profile|location|home)|(?:profile|data)-?(?:dir|directory|folder|path)|sqlite/i;
+    expect(
+      Object.keys(schema.fields).filter((key) => zoteroLocation.test(key)),
+    ).toEqual([]);
+  });
+
   it("keeps every built-in default Profile binding total", () => {
     const entry = schema.fields["note.default-profile"];
 
