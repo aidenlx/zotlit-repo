@@ -11,6 +11,7 @@ import {
   accountRows,
   identityText,
   planText,
+  STORAGE_ROW_ID,
 } from "./page-model.ts";
 import { AccountRead, AccountState, Via, Warning } from "./state.ts";
 
@@ -238,7 +239,7 @@ describe("the rows of the Account group", () => {
     expect(actions(null)).toEqual(actions(PLAN_UNTIL));
   });
 
-  it("says that the account loads, with the sign-out as its one action, until the first read ends", () => {
+  it("says that the account and its storage load, with the sign-out and Manage files as the actions, until the first read ends", () => {
     const state = signedIn(AccountRead.Loading({ last: Option.none() }));
 
     expect(accountRows(state)).toEqual([
@@ -246,8 +247,12 @@ describe("the rows of the Account group", () => {
         id: ACCOUNT_ROW_ID,
         desc: m.settings_account_loading_desc(),
       }),
+      expect.objectContaining({
+        id: STORAGE_ROW_ID,
+        desc: m.settings_account_storage_loading(),
+      }),
     ]);
-    expect(actionsOf(state)).toEqual(["sign-out"]);
+    expect(actionsOf(state)).toEqual(["sign-out", "open-files"]);
   });
 
   it("keeps who is signed in and the plan beside the loading line, with the sign-out as its one action, while Check again reads the account", () => {
@@ -286,8 +291,18 @@ describe("the rows of the Account group", () => {
         plan: undefined,
         warning: m.settings_account_load_failed(),
       },
+      {
+        desc: "",
+        plan: undefined,
+        warning: m.settings_account_storage_unread(),
+      },
     ]);
-    expect(actionsOf(state)).toEqual(["refresh", "manage-account", "sign-out"]);
+    expect(actionsOf(state)).toEqual([
+      "refresh",
+      "manage-account",
+      "sign-out",
+      "open-files",
+    ]);
   });
 
   it("keeps the last account beside the failure line when a read failed", () => {
@@ -491,5 +506,129 @@ describe("the plan line", () => {
 
   it("writes the last day of the plan in English", () => {
     expect(planText(ADA)).toMatch(/^Plan active until .*2099\.$/);
+  });
+});
+
+describe("the storage row of the Account group", () => {
+  const QUOTA = 25_000_000_000;
+  const withStorage = (
+    storage: CloudAccount["storage"],
+    planEndsAt: CloudAccount["plan_ends_at"] = PLAN_UNTIL,
+  ): CloudAccount => ({ ...ADA, plan_ends_at: planEndsAt, storage });
+  const storageRowOf = (state: AccountState) =>
+    accountRows(state).find(({ id }) => id === STORAGE_ROW_ID);
+  const read = (me: CloudAccount) =>
+    signedIn(AccountRead.Read({ me, warning: Warning.None() }));
+  const used = (bytes: number) => ({ used_bytes: bytes, quota_bytes: QUOTA });
+
+  it("shows no storage row for an api that gives no storage, and does not say no plan", () => {
+    const rows = accountRows(read(ADA));
+
+    expect(rows.map(({ id }) => id)).toEqual([ACCOUNT_ROW_ID]);
+    expect(JSON.stringify(rows)).not.toContain(
+      m.settings_account_storage_no_plan(),
+    );
+  });
+
+  it("says that file sync comes with a plan, with See plans, for an account with no plan", () => {
+    expect(storageRowOf(read(withStorage(null, null)))).toEqual({
+      id: STORAGE_ROW_ID,
+      name: m.settings_account_storage_name(),
+      desc: m.settings_account_storage_no_plan(),
+      actions: [
+        {
+          kind: "see-plans",
+          label: m.settings_account_storage_plans_action(),
+          look: "plain",
+        },
+      ],
+    });
+  });
+
+  it("says how much of the quota is used, in the words and decimal units of the account site, with Manage files", () => {
+    expect(storageRowOf(read(withStorage(used(2_400))))).toEqual({
+      id: STORAGE_ROW_ID,
+      name: m.settings_account_storage_name(),
+      desc: m.settings_account_storage_usage({
+        used: "2.4 kB",
+        limit: "25 GB",
+      }),
+      actions: [
+        {
+          kind: "open-files",
+          label: m.settings_account_storage_files_action(),
+          look: "plain",
+        },
+      ],
+    });
+  });
+
+  it.each([
+    {
+      room: "near the quota",
+      bytes: 24_800_000_000,
+      status: m.settings_account_storage_near({ left: "200 MB" }),
+      warning: undefined,
+    },
+    {
+      room: "at the quota",
+      bytes: QUOTA,
+      status: undefined,
+      warning: m.settings_account_storage_full(),
+    },
+    {
+      room: "over the quota",
+      bytes: 25_400_000_000,
+      status: undefined,
+      warning: m.settings_account_storage_full(),
+    },
+  ])(
+    "marks an account $room as the account site does, and says how to make space",
+    ({ bytes, status, warning }) => {
+      const row = storageRowOf(read(withStorage(used(bytes))));
+
+      expect([row?.status, row?.warning, row?.nextStep]).toEqual([
+        status,
+        warning,
+        m.settings_account_storage_make_space(),
+      ]);
+    },
+  );
+
+  it("says that the plan ended and Zotero can only download in the month after the plan, and no room note", () => {
+    const row = storageRowOf(read(withStorage(used(24_800_000_000), null)));
+
+    expect(row).toEqual(
+      expect.objectContaining({
+        desc: m.settings_account_storage_usage({
+          used: "24.8 GB",
+          limit: "25 GB",
+        }),
+        status: m.settings_account_storage_ended(),
+      }),
+    );
+    expect(row?.warning).toBeUndefined();
+  });
+
+  it("keeps the last number while the settings page reads the account again, and after that read failed", () => {
+    const me = withStorage(used(2_400));
+    const shown = storageRowOf(read(me));
+
+    expect(
+      storageRowOf(signedIn(AccountRead.Loading({ last: Option.some(me) }))),
+    ).toEqual(shown);
+    expect(
+      storageRowOf(
+        signedIn(AccountRead.Read({ me, warning: Warning.Connection() })),
+      ),
+    ).toEqual(shown);
+  });
+
+  it("shows no storage row while signed out", () => {
+    expect(
+      storageRowOf(
+        AccountState.SignedOut({ notice: "none", revocationPending: false }),
+      ),
+    ).toBeUndefined();
   });
 });
