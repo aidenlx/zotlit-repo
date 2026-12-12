@@ -223,7 +223,9 @@ describe.skipIf(process.platform === "win32")(
         dir,
         command: ["sh", "-c", `trap "" TERM; touch ${trapped}; sleep 60`],
       });
-      await expect.poll(() => existsSync(trapped)).toBe(true);
+      await expect
+        .poll(() => existsSync(trapped), { timeout: 10_000 })
+        .toBe(true);
       held.child.kill("SIGTERM");
       await held.until("device gone");
       expect(await held.events()).not.toContain("released");
@@ -256,6 +258,37 @@ describe.skipIf(process.platform === "win32")(
         env: PHONE,
       });
       expect((await held.end()).events).toEqual(SETTLED);
+    });
+
+    it("ends the processes that its command left running before it settles a hold of a phone", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "slot-run-"));
+      const left = join(dir, "left");
+      const held = await run({
+        dir,
+        command: [
+          "sh",
+          "-c",
+          `sleep 60 >/dev/null 2>&1 & echo $! > ${left}; sleep 1`,
+        ],
+        env: PHONE,
+      });
+      expect((await held.end()).events).toEqual(SETTLED);
+      expect(alive(Number(await readFile(left, "utf8")))).toBe(false);
+    });
+
+    it("ends the processes that its command left running when it stops the device", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "slot-run-"));
+      const left = join(dir, "left");
+      const held = await run({
+        dir,
+        command: [
+          "sh",
+          "-c",
+          `sleep 60 >/dev/null 2>&1 & echo $! > ${left}; exit 3`,
+        ],
+      });
+      expect(await held.end()).toMatchObject({ code: 3, deviceAlive: false });
+      expect(alive(Number(await readFile(left, "utf8")))).toBe(false);
     });
 
     it("settles a hold of a phone after SIGTERM has ended its command", async () => {

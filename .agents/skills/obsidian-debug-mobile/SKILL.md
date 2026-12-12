@@ -36,7 +36,7 @@ To set up a phone or an emulator, and for Workers, memory and start-up time, rea
 
 | Rule | Enforced by |
 | --- | --- |
-| Hold the phone for the whole job, and reach it only from the command of the hold | `device-slot`; each script exits 5 (`NO HOLD`) with no hold, and in a process outside the command of the hold also with its token (`held-device.mjs`, `ios-eval.py`), so no call outlives the end of its hold; `device-slot.test.ts`. A raw `pymobiledevice3` or `adb` call: prose only, as nothing stops it |
+| Hold the phone for the whole job, and reach it only from the command of the hold | `device-slot`; each script exits 5 (`NO HOLD`) with no hold, and in a process outside the command of the hold also with its token (`held-device.mjs`, `ios-eval.py`); when the command ends, `device-slot run` ends each process that it left running before the end of the hold, so no call outlives the hold; `device-slot.test.ts`, `slot-run.test.ts`. A raw `pymobiledevice3` or `adb` call outside the command: prose only, as nothing stops it |
 | Give the phone back when the job is done | `device-slot run`: a hold without `--measure` ends at its cap after its admission; `device-slot.test.ts` |
 | Put files in the folder of the open vault | `vault.mjs`: it reads the folder from the page, refuses another vault, and checks each size that the page reads |
 | Keep the old build; install the Resource Pack, not enabled | `install.mjs` |

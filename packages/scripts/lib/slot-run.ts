@@ -143,10 +143,11 @@ export async function runHeld({
       await delay(100);
     signalGroup("SIGKILL");
   }
-  function end(signal?: NodeJS.Signals): Promise<void> {
+  /** Ends the processes of the command's group, also the ones that the command left running when it exited, and then the hold. */
+  function end(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
     return (ending ??= (async () => {
-      if (signal) signalGroup(signal);
-      const group = signal ? groupGone() : undefined;
+      signalGroup(signal);
+      const group = groupGone();
       await (hold ? hold.end(group) : group);
     })());
   }
