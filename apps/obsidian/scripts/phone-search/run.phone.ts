@@ -15,7 +15,7 @@ import { parseItemDate } from "@zotlit/db";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { MAX_LEASE_MS } from "@zotlit/scripts/desktop-slot";
-import { acquireDeviceSlot } from "@zotlit/scripts/device-slot";
+import { holdDevice } from "@zotlit/scripts/device-slot";
 import {
   checkoutState,
   PASS_FOLDER,
@@ -161,8 +161,8 @@ async function phoneReady(): Promise<void> {
   );
 }
 
-const heldPhone = (): Promise<Disposable> =>
-  acquireDeviceSlot(ANDROID ? SERIAL : "iphone", {
+const heldPhone = (): Promise<AsyncDisposable> =>
+  holdDevice(ANDROID ? SERIAL : "iphone", {
     command: `phone search pass (${MODE})`,
     silenceMs: MAX_LEASE_MS,
     waitMs: 30 * 60_000,
@@ -352,7 +352,7 @@ describe.runIf(MODE === "clean")(
     it("are removed from the phone's OPFS", async () => {
       mkdirSync(OUT, { recursive: true });
       await phoneReady();
-      using _lock = await heldPhone();
+      await using _lock = await heldPhone();
       await freshProcess();
       const expression = join(OUT, "clean.js");
       writeFileSync(expression, CLEAN_EXPRESSION);
@@ -371,10 +371,7 @@ describe.skipIf(["clean", "plugin", "restore", "query"].includes(MODE))(
       const files = await passFiles();
       const reports: PhoneReport[] = [];
       if (MODE === "phone") await phoneReady();
-      using _lock =
-        MODE === "phone"
-          ? await heldPhone()
-          : { [Symbol.dispose]: () => undefined };
+      await using _lock = MODE === "phone" ? await heldPhone() : undefined;
       for (const size of SIZES) {
         const state = library(size);
         const server = await servePass({
@@ -691,7 +688,7 @@ describe.runIf(MODE === "restore")("the restore of the test vault", () => {
       throw new Error("Set PHONE_VAULT to the name of the test vault");
     mkdirSync(OUT, { recursive: true });
     await phoneReady();
-    using _lock = await heldPhone();
+    await using _lock = await heldPhone();
     const restored = await restoreVault(VAULT, "http://unused/");
     process.stdout.write(`Restore: ${JSON.stringify(restored)}\n`);
     await freshProcess();
@@ -706,7 +703,7 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
     mkdirSync(OUT, { recursive: true });
     const plugins = pluginFiles();
     await phoneReady();
-    using _lock = await heldPhone();
+    await using _lock = await heldPhone();
     const size = SIZES[0]!;
     const state = library(size);
     const files = await passFiles();
@@ -1034,7 +1031,7 @@ describe.runIf(MODE === "query")(
       mkdirSync(OUT, { recursive: true });
       const plugins = pluginFiles();
       await phoneReady();
-      using _lock = await heldPhone();
+      await using _lock = await heldPhone();
       const files = await passFiles();
       const log = join(OUT, "sysmon-query.log");
       const monitor = transport.monitor(log, PLUGIN_SYNC_SECONDS * 20);

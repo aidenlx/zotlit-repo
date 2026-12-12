@@ -2,7 +2,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { BACKUP, holder, PLUGIN_FILES, RECORD, withBuilds } from "./builds.mjs";
+import { BACKUP, defineBuilds, holder, PLUGIN_FILES, RECORD, SWAP_SECONDS } from "./builds.mjs";
 import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, pageJson, putFiles, RESOURCE_PACK } from "./phone.mjs";
 
 const { values, positionals } = cli({
@@ -73,7 +73,7 @@ if (!["put", "keep", "restore"].includes(command)) fail("usage: give put <build 
 if (command === "keep" && !values.reason) fail("keep needs --reason <text>: whose trial the build is for, and why it stays", EXIT_USAGE);
 const device = await heldDevice();
 const { hold } = device;
-const BUILDS = withBuilds(RESOURCE_PACK);
+const BUILDS = defineBuilds(RESOURCE_PACK);
 const keptText = (kept) => "kept by " + kept.by + " on " + kept.at + ": " + kept.reason;
 
 const place = await folderOfOpenVault(device, { mustBe: values.vault });
@@ -114,7 +114,7 @@ if (command === "put") {
     await app.plugins.loadManifests();
     const version = app.plugins.manifests[id]?.version ?? null;
     if (id === "${RESOURCE_PACK}") return JSON.stringify({ version, enabled: false, errors: [] });
-    return JSON.stringify({ version, ...(await builds.enable(id)) }); })()`, 120);
+    return JSON.stringify({ version, ...(await builds.enable(id)) }); })()`, SWAP_SECONDS);
   if (after.version !== manifest.version) throw new Error("Obsidian reads version " + after.version + " for " + id + ", the build has " + manifest.version);
   if (id !== RESOURCE_PACK && !after.enabled) throw new Error("Obsidian did not enable " + id + ": " + (after.errors.join("; ") || "it logged nothing to console.error"));
   console.log("Installed " + id + " " + after.version + " in " + values.vault + (id === RESOURCE_PACK ? ", not enabled." : ", enabled.") + " The Device Slot puts the files of " + before.at + " back when this hold ends.");
@@ -136,7 +136,7 @@ if (command === "put") {
     const record = await builds.recordOf(id);
     if (!record) return JSON.stringify({ missing: true });
     if (record.kept && !${Boolean(values["end-keep"])}) return JSON.stringify({ refused: record.kept });
-    return JSON.stringify({ kept: record.kept ?? null, ...(await builds.restore(id)) }); })()`, 120);
+    return JSON.stringify({ kept: record.kept ?? null, ...(await builds.restore(id)) }); })()`, SWAP_SECONDS);
   if (result.missing) throw new Error("the plugin folder of " + id + " holds no " + RECORD + ": no put left a build there");
   if (result.refused) throw new Error(id + " in " + values.vault + " is a kept build (" + keptText(result.refused) + "). Give --end-keep only when the owner of that trial says that it is over");
   console.log("Put back " + id + " " + (result.version ?? "(no plugin)") + " in " + values.vault + (result.enabled ? ", enabled." : ", not enabled.") + (result.kept ? " This ended the trial " + keptText(result.kept) + "." : "") + (result.errors.length ? " Errors: " + result.errors.join("; ") : ""));

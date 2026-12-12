@@ -24,7 +24,7 @@ import {
   endDeviceHold,
   DeviceUnreachableError,
   EMULATOR_DEVICE,
-  HAND_HOLD_MS,
+  MANUAL_HOLD_CAP_MS,
   evictDeviceSlot,
   EXIT_DEVICE_UNREACHABLE,
   isEmulatorQuery,
@@ -56,11 +56,11 @@ Exit codes of run:
   1    the emulator did not start; the message names the cause.
   ${EXIT_DEVICE_UNREACHABLE}   the Mac cannot reach the device; the message names the cause and who repairs it.
   ${EXIT_ADMISSION_BLOCKED}   another session has the device, the Memory Gate stayed closed, or the Memory Guard ended the run; the message names it. Run again later, or give a longer --wait.
-  ${EXIT_LEASE_ENDED}   the hold ended before the command did: a waiter's notice ran out, a hold without --measure reached its cap of ${formatDuration(HAND_HOLD_MS)}, or a --measure command was silent or too long.
+  ${EXIT_LEASE_ENDED}   the hold ended before the command did: a waiter's notice ran out, a hold without --measure reached its cap of ${formatDuration(MANUAL_HOLD_CAP_MS)}, or a --measure command was silent or too long.
   ${EXIT_USAGE}    usage error.
   otherwise the command's code, or 128 plus the signal number.
 
-A hold ends when its command ends or its process is gone. When the command ends, each process that it left running in its process group gets SIGTERM, and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, before the end of the hold. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends; a hold without --measure ends ${formatDuration(HAND_HOLD_MS)} after its admission at the latest. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
+A hold ends when its command ends or its process is gone. When the command ends, each process that it left running in its process group gets SIGTERM, and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, before the end of the hold. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends; a hold without --measure ends ${formatDuration(MANUAL_HOLD_CAP_MS)} after its admission at the latest. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
 
 At the end of a hold of a phone, the Device Slot leaves the phone as the hold found it: airplane mode off, the Wi-Fi connected when it was, Obsidian answering, and the tabs of the start open. It prints each state that it repaired, and NOT REPAIRED for one that it could not repair.
 
@@ -156,7 +156,7 @@ await yargs(hideBin(process.argv))
             waitMs,
             ...(argv.measure
               ? { silenceMs: MEASURE_SILENCE_MS }
-              : { manual: true, capMs: HAND_HOLD_MS }),
+              : { manual: true, capMs: MANUAL_HOLD_CAP_MS }),
           }),
         ...(emulator
           ? { start: (signal) => startHeldEmulator(signal) }
