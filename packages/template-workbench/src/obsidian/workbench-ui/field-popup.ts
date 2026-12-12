@@ -5,8 +5,8 @@ import { Scope } from "obsidian";
 
 import { composing } from "@zotlit/ui";
 
-import { onEditorWindowMigrated } from "#core/editor/editor-migration.ts";
 import { fieldPopupKeyHost } from "#core/language/index.ts";
+import { onEditorWindowMigrated } from "#core/workbench-ui/editor-migration.ts";
 
 export function popupScope(
   app: Pick<App, "scope" | "keymap">,

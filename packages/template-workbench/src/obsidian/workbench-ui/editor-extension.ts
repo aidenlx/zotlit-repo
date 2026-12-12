@@ -5,7 +5,7 @@ import { EditorView, ViewPlugin, tooltips } from "@codemirror/view";
 
 import { PINNED_POPOVER_BODY } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 
-import { onEditorWindowMigrated } from "#core/editor/editor-migration.ts";
+import { onEditorWindowMigrated } from "#core/workbench-ui/editor-migration.ts";
 
 export const CODE_PANE_CLASS = "zt-template-workbench-code";
 

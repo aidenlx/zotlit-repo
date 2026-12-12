@@ -11,6 +11,23 @@ import {
 
 const SERVICES = ["src/*/cli/**", "src/desktop/view/customize.ts"];
 
+/** The units of src/<layer>/<unit>/, each after the units that it imports, so the units form no cycle. */
+const UNITS = [
+  "language",
+  "data-tree",
+  "filter-fields",
+  "document",
+  "render",
+  "lint",
+  "workbench-ui",
+  "editor",
+  "data-explorer",
+  "cli",
+  "view",
+  "profile-settings",
+  "protocol",
+];
+
 export default defineConfig({
   extends: [baseConfig],
   settings: pluginCodeSettings,
@@ -18,6 +35,11 @@ export default defineConfig({
   rules: {
     ...pluginCodeRules(runtimeImports),
     "zotlit-workbench/no-controller-source-slice": "error",
+    "zotlit-workbench/unit-order": [
+      "error",
+      // A test may also read the Workbench UI's test host.
+      { units: UNITS, testUnits: ["workbench-ui"] },
+    ],
   },
   overrides: [
     // the checks compare two freshness version maps as JSON text

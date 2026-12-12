@@ -1,6 +1,6 @@
 import { Effect, Semaphore } from "effect";
 
-import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
+import { ObsidianViewFailed } from "#obsidian/editor/errors.ts";
 
 export class WorkbenchLifecycle {
   readonly #closing = Promise.withResolvers<void>();

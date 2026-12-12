@@ -53,10 +53,131 @@ export const noControllerSourceSlice: Rule = {
   },
 };
 
+interface UnitOrder {
+  /** The units, each after the units that it imports. */
+  readonly units: readonly string[];
+  /** The units that a test may also import. */
+  readonly testUnits: readonly string[];
+}
+
+const TEST_SUPPORT =
+  /\.(?:test|bench|browser-test)\.tsx?$|\/__fixtures__(?:\/|\.tsx?$)|\/__mocks__\//;
+
+/** The unit of a file below src/ (src/<layer>/<unit>/…), "" for a file of the composition (src/<layer>/<file>), or null outside the layers. */
+function unitOf(root: string, path: string): string | null {
+  if (!path.startsWith(`${root}/src/`)) return null;
+  const [layer, folder, ...rest] = path.slice(root.length + 5).split("/");
+  if (!folder || layer!.startsWith("__") || folder.startsWith("__"))
+    return null;
+  return rest.length > 0 ? folder : "";
+}
+
+function targetOf(root: string, importer: string, specifier: string) {
+  if (specifier.startsWith("#")) return `${root}/src/${specifier.slice(1)}`;
+  if (specifier.startsWith("@zotlit/template-workbench/"))
+    return `${root}/src/${specifier.slice("@zotlit/template-workbench/".length)}`;
+  if (specifier.startsWith("."))
+    return decodeURIComponent(
+      new URL(specifier, `file://${importer}`).pathname,
+    );
+  return null;
+}
+
+export const unitOrder: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report an import of a Template Workbench unit that comes after the importer's unit in the unit order, and a unit that the order does not name.",
+    },
+    messages: {
+      later:
+        "The {{unit}} unit imports the {{target}} unit, which comes after it in the unit order ({{order}}). Move the shared code into {{unit}} or a unit before it, so the units form no cycle.",
+      unknown:
+        "The unit {{unit}} is not in the unit order ({{order}}). Add it to UNITS in packages/template-workbench/oxlint.config.ts, after each unit that it imports.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          units: { type: "array", items: { type: "string" } },
+          testUnits: { type: "array", items: { type: "string" } },
+        },
+        required: ["units", "testUnits"],
+        additionalProperties: false,
+      },
+    ],
+  },
+  create(context) {
+    const option: unknown = context.options[0];
+    const options = option as UnitOrder;
+    const importer = context.filename.replaceAll("\\", "/");
+    // The package folder: its src/ holds the layer folders, and each layer folder the unit folders.
+    const root = importer.slice(0, importer.lastIndexOf("/src/"));
+    const test = TEST_SUPPORT.test(importer);
+    const unit = unitOf(root, importer);
+    if (!unit) return {};
+    const order = options.units.join(", ");
+    const rank = (name: string) =>
+      name === "" ? options.units.length : options.units.indexOf(name);
+    const own = rank(unit);
+    const check = (node: unknown, source: unknown) => {
+      if (typeof source !== "string") return;
+      const path = targetOf(root, importer, source);
+      // The runtime zones keep test support out of plugin code.
+      if (path === null || TEST_SUPPORT.test(path)) return;
+      const target = unitOf(root, path);
+      if (target === null || target === unit) return;
+      if (rank(target) < 0)
+        context.report({
+          node: node as never,
+          messageId: "unknown",
+          data: { unit: target, order },
+        });
+      else if (
+        own >= 0 &&
+        rank(target) > own &&
+        !(test && options.testUnits.includes(target))
+      )
+        context.report({
+          node: node as never,
+          messageId: "later",
+          data: { unit, target: target || "composition", order },
+        });
+    };
+    const fromSource = (node: unknown) =>
+      check(
+        node,
+        (node as { source?: { value?: unknown } | null }).source?.value,
+      );
+    return {
+      Program(node) {
+        if (own < 0 && !test)
+          context.report({ node, messageId: "unknown", data: { unit, order } });
+      },
+      ImportDeclaration: fromSource,
+      ExportNamedDeclaration: fromSource,
+      ExportAllDeclaration: fromSource,
+      ImportExpression: fromSource,
+      TSImportType(node) {
+        const argument = (
+          node as { argument?: { literal?: { value?: unknown } } }
+        ).argument;
+        check(
+          node,
+          argument?.literal?.value ??
+            (node as { source?: { value?: unknown } }).source?.value,
+        );
+      },
+    };
+  },
+};
+
 const plugin: { meta: { name: string }; rules: Record<string, Rule> } = {
   meta: { name: "zotlit-workbench" },
   rules: {
     "no-controller-source-slice": noControllerSourceSlice,
+    "unit-order": unitOrder,
   },
 };
 

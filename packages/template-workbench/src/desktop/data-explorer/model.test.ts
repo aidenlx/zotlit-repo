@@ -18,11 +18,11 @@ import {
 } from "./model.ts";
 
 import { makeExplorerHost } from "#__fixtures__/data-explorer.ts";
+import { SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
 import {
   getSampleItem,
   SAMPLE_ITEM_CHOICES,
-} from "#core/editor/selection-data.ts";
-import { SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
+} from "#core/workbench-ui/selection-data.ts";
 import { annotationSamples } from "#obsidian/workbench-ui/index.tsx";
 
 const read = vi.fn<NonNullable<ExplorerReads["read"]>>();

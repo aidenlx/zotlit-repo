@@ -17,7 +17,7 @@ import { EXPLORER_VIEW_TYPE, TemplateDataExplorerView } from "./view.tsx";
 
 import { inLayoutTurn } from "#core/editor/layout-turn.ts";
 import { startTemplateWorkbenchAction } from "#desktop/editor/actions.ts";
-import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
+import { ObsidianViewFailed } from "#obsidian/editor/errors.ts";
 
 type ExplorerPlugin = Pick<Plugin, "registerView" | "addCommand" | "manifest">;
 

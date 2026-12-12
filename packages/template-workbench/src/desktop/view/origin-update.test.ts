@@ -13,7 +13,7 @@ import type { OriginatingNoteHost } from "./origin-update.ts";
 import { updateOriginatingNote } from "./origin-update.ts";
 
 import { matching } from "#__fixtures__/matching.ts";
-import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
+import { ObsidianViewFailed } from "#obsidian/editor/errors.ts";
 
 function entered<A>(promise: Promise<A>) {
   const start = Deferred.makeUnsafe<void>();

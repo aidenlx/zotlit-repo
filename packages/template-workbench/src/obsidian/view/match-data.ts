@@ -18,7 +18,7 @@ import {
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { getSampleItem } from "#core/editor/selection-data.ts";
+import { getSampleItem } from "#core/workbench-ui/selection-data.ts";
 import { hostEffect } from "#obsidian/editor/host.tsx";
 
 export function createMatchData(
