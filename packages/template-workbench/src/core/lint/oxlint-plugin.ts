@@ -5,6 +5,7 @@ type Rule = Parameters<RuleTester["run"]>[1];
 interface AstNode {
   readonly type: string;
   readonly name?: unknown;
+  readonly value?: unknown;
   readonly computed?: boolean;
   readonly object?: AstNode;
   readonly property?: AstNode;
@@ -173,10 +174,73 @@ export const unitOrder: Rule = {
   },
 };
 
+const CODEMIRROR_VIEW = "@codemirror/view";
+
+function importedName(node: AstNode | undefined): string | null {
+  return node?.type === "Identifier"
+    ? String(node.name)
+    : node?.type === "Literal"
+      ? String(node.value)
+      : null;
+}
+
+export const tooltipOwner: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report a use of CodeMirror's tooltips() outside the module that places the tooltips of an editor.",
+    },
+    messages: {
+      tooltips:
+        "Add popoverTooltips (src/obsidian/workbench-ui/editor-extension.ts) to the editor: it places the tooltips in the containing popover surface or the window body, after attachment and after a window move, from a microtask, because a CodeMirror plugin cannot dispatch while it is built or updated.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const namespaces = new Set<string>();
+    const fromView = (node: { source?: { value?: unknown } | null }) =>
+      node.source?.value === CODEMIRROR_VIEW;
+    return {
+      ImportDeclaration(node) {
+        if (!fromView(node) || node.importKind === "type") return;
+        for (const specifier of node.specifiers) {
+          if (specifier.type === "ImportNamespaceSpecifier")
+            namespaces.add(specifier.local.name);
+          else if (
+            specifier.type === "ImportSpecifier" &&
+            specifier.importKind !== "type" &&
+            importedName(specifier.imported) === "tooltips"
+          )
+            context.report({ node: specifier, messageId: "tooltips" });
+        }
+      },
+      ExportNamedDeclaration(node) {
+        if (!fromView(node)) return;
+        for (const specifier of node.specifiers)
+          if (importedName(specifier.local) === "tooltips")
+            context.report({ node: specifier, messageId: "tooltips" });
+      },
+      MemberExpression(node) {
+        const member = node as AstNode;
+        if (
+          member.object?.type === "Identifier" &&
+          namespaces.has(String(member.object.name)) &&
+          (member.computed
+            ? importedName(member.property) === "tooltips"
+            : memberName(member) === "tooltips")
+        )
+          context.report({ node, messageId: "tooltips" });
+      },
+    };
+  },
+};
+
 const plugin: { meta: { name: string }; rules: Record<string, Rule> } = {
   meta: { name: "zotlit-workbench" },
   rules: {
     "no-controller-source-slice": noControllerSourceSlice,
+    "tooltip-owner": tooltipOwner,
     "unit-order": unitOrder,
   },
 };

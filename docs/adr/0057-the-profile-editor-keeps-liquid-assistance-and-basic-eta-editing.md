@@ -60,10 +60,8 @@ class stays in place. A closed popover can delay the signal until the editor
 is visible. On focus, update the editor root before CodeMirror measures
 the caret in the new window.
 
-Place expression tooltips in the containing popover surface or the current
-window's document body. The popover surface keeps clicks inside the popover
-and lets tooltips extend past its scrolling content. Place after attachment
-and after a window move. Defer the configuration to a microtask because
+`popoverTooltips` places expression tooltips. The popover surface keeps
+clicks inside the popover and lets tooltips extend past its scrolling content.
 CodeMirror plugins cannot dispatch during construction or updates. Placing
 the tooltip during the focus event can interrupt CodeMirror's caret handling.
 

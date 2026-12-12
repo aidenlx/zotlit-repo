@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 import { forceParsing } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorState, StateField } from "@codemirror/state";
+import type { Tooltip } from "@codemirror/view";
+import { EditorView, showTooltip } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { windowMigration } from "@zotlit/obsidian-kit/__fixtures__/window-migration.ts";
+import { PINNED_POPOVER_BODY } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
-import { codePane } from "./editor-extension.ts";
+import { codePane, popoverTooltips } from "./editor-extension.ts";
 
 import {
   eta,
@@ -193,5 +195,48 @@ describe("code panes", () => {
     expect(frame.contentDocument!.activeElement).toBe(view.contentDOM);
     expect(frame.contentDocument!.querySelector("textarea")).toBeNull();
     frame.remove();
+  });
+});
+
+describe("expression tooltips", () => {
+  const hint = document.createElement("div");
+  const hinted = StateField.define<Tooltip>({
+    create: () => ({ pos: 0, create: () => ({ dom: hint }) }),
+    update: (tooltip) => tooltip,
+    provide: (field) => showTooltip.from(field),
+  });
+
+  function expressionEditor(parent: HTMLElement) {
+    view = new EditorView({
+      state: EditorState.create({
+        doc: "zt.title",
+        extensions: [popoverTooltips, hinted],
+      }),
+      parent,
+    });
+    return view;
+  }
+
+  it("draws a tooltip in the popover that holds the editor, past the editor's own box", async () => {
+    const popover = document.createElement("div");
+    popover.className = PINNED_POPOVER_BODY;
+    document.body.append(popover);
+    const editor = expressionEditor(popover);
+    await Promise.resolve();
+    expect(editor.dom.contains(hint)).toBe(false);
+    expect(popover.contains(hint)).toBe(true);
+    popover.remove();
+  });
+
+  it("draws a tooltip in the body of the window the editor moved to", async () => {
+    using host = windowMigration();
+    const editor = expressionEditor(document.body);
+    await Promise.resolve();
+    const destination = document.implementation.createHTMLDocument();
+    destination.body.append(editor.dom);
+    host.move({ document: destination } as Window);
+    await Promise.resolve();
+    expect(destination.body.contains(hint)).toBe(true);
+    expect(editor.dom.contains(hint)).toBe(false);
   });
 });

@@ -86,6 +86,15 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/**"],
+      excludeFiles: [
+        "src/obsidian/workbench-ui/editor-extension.ts",
+        // The code pane is no popover: its tooltips go to the body of its window, and the host moves them with the pane.
+        "src/obsidian/editor/host.tsx",
+      ],
+      rules: { "zotlit-workbench/tooltip-owner": "error" },
+    },
+    {
       // Tests read their own LF fixtures and set up state that they then check.
       files: ["**/*.test.{ts,tsx}"],
       rules: { "zotlit-workbench/no-controller-source-slice": "off" },
