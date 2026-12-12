@@ -636,7 +636,11 @@ function showFailure(visit: PopoverVisit): void {
   paint(
     visit,
     <>
-      <div role="status" data-citation-lookup-status="failed">
+      <div
+        className="zt-citation-popover-status"
+        role="status"
+        data-citation-lookup-status="failed"
+      >
         {m.citation_popover_database_unavailable()}
       </div>
       {visit.state.content}

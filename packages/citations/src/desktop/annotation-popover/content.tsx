@@ -27,7 +27,13 @@ const blockClass = cn("zt:flex zt:flex-col zt:gap-2 zt:px-3 zt:py-2");
 export function AnnotationPopoverContent(props: AnnotationPopoverContentProps) {
   if (props.kind === "unavailable") {
     return (
-      <div className={cn(blockClass, "zt:text-muted-foreground")} role="status">
+      <div
+        className={cn(
+          blockClass,
+          "zt-citation-popover-status zt:text-muted-foreground",
+        )}
+        role="status"
+      >
         {m.annotation_popover_unavailable()}
       </div>
     );

@@ -39,7 +39,13 @@ export function CitationPopoverContent({
 }: CitationPopoverContentProps) {
   if (unavailable) {
     return (
-      <div className={cn(blockClass, "zt:text-destructive")} role="status">
+      <div
+        className={cn(
+          blockClass,
+          "zt-citation-popover-status zt:text-destructive",
+        )}
+        role="status"
+      >
         {unavailable === "database"
           ? m.citation_popover_database_unavailable()
           : m.citation_popover_item_unavailable()}

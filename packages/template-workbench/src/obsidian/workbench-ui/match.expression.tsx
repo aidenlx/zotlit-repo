@@ -40,7 +40,7 @@ const matchExpression = cn(
   themeHook.templateEditor,
   editorBox,
   "zt:min-h-(--input-height) zt:w-full zt:min-w-0 zt:cursor-text zt:font-mono zt:text-sm zt:leading-normal zt-workbench-match-expression zt:flex zt:flex-col zt:justify-center",
-  "zt:hover:bg-(--background-modifier-form-field-hover) zt:not-focus-within:not-has-[[aria-invalid=true]]:hover:border-border-hover zt:has-[[aria-invalid=true]]:border-(--text-error)",
+  "zt:hover:bg-(--background-modifier-form-field-hover) zt:not-focus-within:not-data-invalid:hover:border-border-hover zt:data-invalid:border-(--text-error)",
   "zt:[&_.cm-placeholder]:text-(--text-faint)",
 );
 
@@ -251,6 +251,7 @@ export function MatchExpressionInput({
         data-part="expression"
         className={matchExpression}
         {...data}
+        data-invalid={invalid ? "" : undefined}
       />
       {label !== undefined && <HiddenName id={labelId}>{label}</HiddenName>}
     </>
