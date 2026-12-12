@@ -7,8 +7,18 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { parse } from "yaml";
 
 import { regex } from "@zotlit/config/regex";
-import type { Capability, ZoneName } from "@zotlit/config/runtime-zones";
-import { FOLDER_ZONES, ZONES } from "@zotlit/config/runtime-zones";
+import type {
+  Capability,
+  FileZone,
+  PackageZones,
+  ZoneName,
+} from "@zotlit/config/runtime-zones";
+import {
+  packageZones,
+  TEST_SUPPORT,
+  ZONES,
+  zoneOfPath,
+} from "@zotlit/config/runtime-zones";
 
 import { PLATFORM_MODULES } from "./runtime-table.ts";
 
@@ -20,8 +30,6 @@ const CAPABILITY_NAMES: Record<Capability, string> = {
 };
 
 export type { ZoneName };
-
-type FileZone = ZoneName | "test-support";
 
 export interface Violation {
   readonly file: string;
@@ -35,8 +43,6 @@ export interface ZoneReport {
   readonly violations: readonly Violation[];
 }
 
-const TEST_SUPPORT =
-  /\.(?:test|browser-test|bench)\.tsx?$|(?:^|\/)(?:__fixtures__(?:\/|\.tsx?$)|__mocks__\/)/;
 const DIAGNOSTIC = regex(
   "^(?<file>.+)\\((?<line>\\d+),(?<column>\\d+)\\): error (?<code>TS\\d+): (?<message>.*)$",
 );
@@ -69,11 +75,7 @@ function followable(name: string): boolean {
 }
 
 interface Workspace {
-  readonly packages: readonly {
-    dir: string;
-    zone: FileZone | undefined;
-    layers: Readonly<Record<string, FileZone>>;
-  }[];
+  readonly packages: readonly (PackageZones & { readonly dir: string })[];
 }
 
 function readWorkspace(workspaceRoot: string): Workspace {
@@ -92,8 +94,7 @@ function readWorkspace(workspaceRoot: string): Workspace {
       };
       return {
         dir: dirname(resolve(workspaceRoot, file)),
-        zone: pkg.zotlit?.layer,
-        layers: { ...FOLDER_ZONES, ...pkg.zotlit?.layers },
+        ...packageZones(pkg),
       };
     })
     .toSorted((a, b) => b.dir.length - a.dir.length);
@@ -108,12 +109,7 @@ function zoneOf(
   if (file.endsWith(".json")) return undefined;
   const pkg = workspace.packages.find(({ dir }) => file.startsWith(dir + sep));
   if (!pkg) return undefined;
-  const path = relative(pkg.dir, file).split(sep);
-  if (TEST_SUPPORT.test(path.join("/"))) return "test-support";
-  const [top, folder, ...rest] = path;
-  if (top === "src" && folder && rest.length > 0 && pkg.layers[folder])
-    return pkg.layers[folder];
-  return pkg.zone ?? "none";
+  return zoneOfPath(pkg, relative(pkg.dir, file).split(sep).join("/"));
 }
 
 function platformModule(file: string): string | undefined {

@@ -1,5 +1,10 @@
-import { isBuiltin } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire, isBuiltin } from "node:module";
+import { dirname, join, relative, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
+
+import type { FileZone, PackageZones } from "./runtime-zones.ts";
+import { packageZones, ZONES, zoneOfPath } from "./runtime-zones.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
@@ -190,9 +195,141 @@ export const noFileUrlPathname: Rule = {
   },
 };
 
+/** The globals that Obsidian declares in obsidian.d.ts, such as activeWindow and createEl. */
+function obsidianGlobalNames(): ReadonlySet<string> {
+  const types = join(
+    dirname(createRequire(import.meta.url).resolve("obsidian/package.json")),
+    "obsidian.d.ts",
+  );
+  const text = readFileSync(types, "utf8");
+  const start = text.indexOf("declare global {");
+  const block = text.slice(start, text.indexOf("\n}", start));
+  return new Set(
+    [...block.matchAll(/(?<=^ {4}(?:function|let|var|const) )[\w$]+/gmu)].map(
+      ([name]) => name,
+    ),
+  );
+}
+
+let obsidianGlobals: ReadonlySet<string> | undefined;
+const packages = new Map<string, (PackageZones & { dir: string }) | null>();
+
+function packageOf(dir: string): (PackageZones & { dir: string }) | null {
+  const known = packages.get(dir);
+  if (known !== undefined) return known;
+  const manifest = join(dir, "package.json");
+  const up = dirname(dir);
+  const found = existsSync(manifest)
+    ? {
+        dir,
+        ...packageZones(
+          JSON.parse(readFileSync(manifest, "utf8")) as Parameters<
+            typeof packageZones
+          >[0],
+        ),
+      }
+    : up === dir
+      ? null
+      : packageOf(up);
+  packages.set(dir, found);
+  return found;
+}
+
+function zoneOfFile(file: string): FileZone | "none" | undefined {
+  if (file.includes(`${sep}node_modules${sep}`)) return undefined;
+  const pkg = packageOf(dirname(file));
+  return pkg
+    ? zoneOfPath(pkg, relative(pkg.dir, file).split(sep).join("/"))
+    : undefined;
+}
+
+type ScopeNode = Parameters<Context["sourceCode"]["getScope"]>[0];
+type Context = Parameters<NonNullable<Rule["create"]>>[0];
+
+const GLOBAL_OBJECTS = new Set(["window", "globalThis", "self"]);
+
+/** Whether the code at `node` runs while its module loads: no function holds it, unless the function is called where it is written. */
+function runsAtLoad(node: ScopeNode): boolean {
+  for (let at = node; at.parent; at = at.parent) {
+    const { parent } = at;
+    if (
+      (at.type === "ArrowFunctionExpression" ||
+        at.type === "FunctionExpression" ||
+        at.type === "FunctionDeclaration") &&
+      !(parent.type === "CallExpression" && parent.callee === at)
+    )
+      return false;
+    if (
+      parent.type === "PropertyDefinition" &&
+      parent.value === at &&
+      !parent.static
+    )
+      return false;
+  }
+  return true;
+}
+
+export const noObsidianGlobalAtLoad: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report a read of an Obsidian global while a Worker or host-free file loads.",
+    },
+    messages: {
+      atLoad:
+        "`{{name}}` is an Obsidian global, and this {{zone}} file also loads in {{runsIn}} without Obsidian, such as a Node test or a Web Worker, so the read throws while the module loads. Read it inside the function that needs it, or move the file to an Obsidian zone, such as @zotlit/obsidian-kit or a src/obsidian folder (docs/adr/0087-the-plugin-base-is-three-layered-packages.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    const zone = zoneOfFile(context.filename);
+    if (
+      zone === undefined ||
+      zone === "none" ||
+      zone === "test-support" ||
+      (ZONES[zone].capabilities as readonly string[]).includes("obsidian")
+    )
+      return {};
+    obsidianGlobals ??= obsidianGlobalNames();
+    const names = obsidianGlobals;
+    const { title, runsIn } = ZONES[zone];
+    const report = (node: ScopeNode, name: string) =>
+      context.report({
+        node,
+        messageId: "atLoad",
+        data: { name, zone: title, runsIn },
+      });
+    return {
+      "Program:exit"() {
+        for (const { identifier } of context.sourceCode.scopeManager.globalScope
+          ?.through ?? []) {
+          const node = identifier as ScopeNode;
+          if (!runsAtLoad(node)) continue;
+          if (names.has(identifier.name)) {
+            report(node, identifier.name);
+            continue;
+          }
+          const member = node.parent;
+          if (
+            GLOBAL_OBJECTS.has(identifier.name) &&
+            member?.type === "MemberExpression" &&
+            member.object === node &&
+            !member.computed &&
+            member.property.type === "Identifier" &&
+            names.has(member.property.name)
+          )
+            report(member, member.property.name);
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-runtime" },
   rules: {
+    "no-obsidian-global-at-load": noObsidianGlobalAtLoad,
     "no-node-builtin": noNodeBuiltin,
     "no-dynamic-module": noDynamicModule,
     "no-app-kind-branch": noAppKindBranch,

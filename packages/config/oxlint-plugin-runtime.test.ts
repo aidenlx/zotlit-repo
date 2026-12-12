@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
@@ -6,6 +7,7 @@ import {
   noDynamicModule,
   noFileUrlPathname,
   noNodeBuiltin,
+  noObsidianGlobalAtLoad,
 } from "./oxlint-plugin-runtime.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -129,6 +131,79 @@ tester.run("no-dynamic-module", noDynamicModule, {
       code: 'await import(`eta/core`); require("eta");',
       options: [only],
       errors: [loaded("eta/core"), loaded("eta")],
+    },
+  ],
+});
+
+const inPackage = (path: string) => join(import.meta.dirname, "..", path);
+const kernel = inPackage("plugin-kernel/src/probe.ts");
+const core = inPackage("annotations/src/core/probe.ts");
+const worker = inPackage("shared/src/probe.ts");
+const atLoad = (name: string, zone: "host-free" | "Worker") => ({
+  messageId: "atLoad",
+  data: {
+    name,
+    zone,
+    runsIn:
+      zone === "Worker"
+        ? "a Web Worker on each host"
+        : "a renderer on each host",
+  },
+});
+
+tester.run("no-obsidian-global-at-load", noObsidianGlobalAtLoad, {
+  valid: [
+    {
+      code: "export function panel() { return createDiv(); }",
+      filename: kernel,
+    },
+    {
+      code: "export const later = () => activeDocument.body;",
+      filename: core,
+    },
+    {
+      code: "export class Box { el = createEl('div'); }",
+      filename: core,
+    },
+    { code: "const activeWindow = self; activeWindow.x;", filename: kernel },
+    {
+      code: "export const el = createDiv();",
+      filename: inPackage("obsidian-kit/src/probe.ts"),
+    },
+    {
+      code: "export const el = createDiv();",
+      filename: inPackage("annotations/src/obsidian/probe.ts"),
+    },
+    {
+      code: "export const el = createDiv();",
+      filename: inPackage("annotations/src/core/probe.test.ts"),
+    },
+  ],
+  invalid: [
+    {
+      code: "export const doc = activeDocument;",
+      filename: kernel,
+      errors: [atLoad("activeDocument", "host-free")],
+    },
+    {
+      code: "const panel = createDiv({ cls: 'zt-panel' });\nexport { panel };",
+      filename: core,
+      errors: [atLoad("createDiv", "host-free")],
+    },
+    {
+      code: "export const win = window.activeWindow;",
+      filename: core,
+      errors: [atLoad("activeWindow", "host-free")],
+    },
+    {
+      code: "export class Box { static el = createEl('div'); }",
+      filename: kernel,
+      errors: [atLoad("createEl", "host-free")],
+    },
+    {
+      code: "export const frame = (() => nextFrame())();",
+      filename: worker,
+      errors: [atLoad("nextFrame", "Worker")],
     },
   ],
 });
