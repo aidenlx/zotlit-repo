@@ -208,7 +208,7 @@ it("meets the host scanner and worker budgets", async () => {
       0,
     );
     expect(backfill.files).toBeGreaterThan(0);
-    for (let comparison = 0; comparison < 3; comparison++) {
+    for (let comparison = 0; comparison < 5; comparison++) {
       const trial = { legacy: [] as Sample[], worker: [] as Sample[] };
       for (let run = -3; run < RUNS; run++) {
         const modes =
@@ -314,12 +314,12 @@ it("meets the host scanner and worker budgets", async () => {
   );
   const wallRatio = median(backfill.trials.map((trial) => trial.wallRatio));
   check(
-    "Fixture backfill main-thread CPU worker/legacy, median of three",
+    "Fixture backfill main-thread CPU worker/legacy, median of five",
     mainCpuRatio,
     1,
   );
   check(
-    "Fixture backfill wall time worker/legacy, median of three",
+    "Fixture backfill wall time worker/legacy, median of five",
     wallRatio,
     1.3,
   );
