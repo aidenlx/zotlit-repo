@@ -2,7 +2,7 @@ import { existsSync, globSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import type { PassInputs, PassKind } from "./phone-pass.ts";
+import type { PassInputs, PassKind, PassVerdict } from "./phone-pass.ts";
 import {
   isPassInput,
   MOBILE_WORKER_ROOTS,
@@ -122,7 +122,7 @@ describe("reportProblems", () => {
     ).toEqual([]);
   });
 
-  it("refuses a pass in WebKit, a row that differs from the Mac, and a report older than a change that it covers", () => {
+  it("finds a pass in WebKit, a row that differs from the Mac, and a report older than a change that it covers", () => {
     expect(
       reportProblems(
         "search",
@@ -136,7 +136,7 @@ describe("reportProblems", () => {
     ]);
   });
 
-  it("refuses a pass on a tree with uncommitted changes in the code that it covers, and only those", () => {
+  it("finds a pass on a tree with uncommitted changes in the code that it covers, and only those", () => {
     expect(
       reportProblems(
         "search",
@@ -155,7 +155,7 @@ describe("reportProblems", () => {
     ).toEqual([]);
   });
 
-  it("refuses a report whose commit is not in this clone, and a report without a stamp", () => {
+  it("finds a report whose commit is not in this clone, and a report without a stamp", () => {
     expect(
       reportProblems("search", searchReport(["yes"], "iPhone"), {
         changedAfter: undefined,
@@ -167,7 +167,7 @@ describe("reportProblems", () => {
     ]);
   });
 
-  it("accepts a plugin report with no problem, and refuses one with problems", () => {
+  it("accepts a plugin report with no problem, and finds one with problems", () => {
     expect(
       reportProblems("plugin", pluginReport("No problem."), check()),
     ).toEqual([]);
@@ -205,66 +205,150 @@ describe("phonePass", () => {
   });
   const plugin = [pluginReport("No problem.")];
   const search = [searchReport(["yes"], "iPhone")];
+  const PLUGIN_RUN =
+    "- `PHONE_MODE=plugin pnpm --filter @zotlit/obsidian measure:phone-search`";
+  const SEARCH_RUN =
+    "- `PHONE_MODE=phone pnpm --filter @zotlit/obsidian measure:phone-search`";
+  const PLUGIN_EVIDENCE =
+    "- Phone pass, ZotLit steps, at 012345678 on Pixel 7a:";
+  const SEARCH_EVIDENCE = "- Phone search pass, at 012345678 on iPhone:";
+
+  /** The release goes on: the verdict holds the evidence of each valid report and a reminder with each part, and nothing that stops the release. */
+  const expectGoesOn = (
+    verdict: PassVerdict,
+    evidence: readonly string[],
+    ...reminder: readonly string[]
+  ) => {
+    expect(Object.keys(verdict).toSorted()).toEqual(["evidence", "reminder"]);
+    expect(verdict.evidence.filter((line) => line.startsWith("- "))).toEqual(
+      evidence,
+    );
+    for (const part of reminder) expect(verdict.reminder).toContain(part);
+  };
 
   it("lets a release with no search or mobile change go on with no report, and reminds the maintainer", async () => {
-    const verdict = await phonePass(
-      inputs(
-        {},
-        {
-          sinceTag: [
-            ...RELEASE_COMMIT,
-            "apps/zotero/src/index.ts",
-            "docs/adr/0120.md",
-          ],
-        },
+    expectGoesOn(
+      await phonePass(
+        inputs(
+          {},
+          {
+            sinceTag: [
+              ...RELEASE_COMMIT,
+              "apps/zotero/src/index.ts",
+              "docs/adr/0120.md",
+            ],
+          },
+        ),
       ),
-    );
-    expect(verdict.refusal).toBeUndefined();
-    expect(verdict.evidence).toEqual([]);
-    expect(verdict.reminder).toContain(
+      [],
       "this release changes no search or mobile code since 2.4.0-beta.3",
     );
   });
 
-  it("asks for the plugin report only when the release changes the Mobile build but not search, and says what to run", async () => {
+  it("reminds of the plugin pass with no plugin report when the release changes the Mobile build but not search, and goes on", async () => {
     const verdict = await phonePass(inputs({}, { sinceTag: [MOBILE] }));
-    expect(verdict.reminder).toBeUndefined();
-    expect(verdict.refusal).toContain(
-      "has no plugin-report.md, and the release changes the Mobile build since 2.4.0-beta.3: packages/web-library/src/sync.ts. Run `PHONE_MODE=plugin",
+    expectGoesOn(
+      verdict,
+      [],
+      "The release goes on",
+      `${PLUGIN_RUN}: the release changes the Mobile build since 2.4.0-beta.3: ${MOBILE}.`,
+      "  - apps/obsidian/.scratch/phone-search has no plugin-report.md",
     );
-    expect(verdict.refusal).not.toContain("has no report.md");
+    expect(verdict.reminder).not.toContain("PHONE_MODE=phone");
     expect(
-      await phonePass(inputs({ plugin }, { sinceTag: [MOBILE] })),
-    ).toMatchObject({
-      refusal: undefined,
-    });
+      (await phonePass(inputs({ plugin }, { sinceTag: [MOBILE] }))).reminder,
+    ).toBeUndefined();
   });
 
-  it("asks for both reports when the release changes the search Worker, and puts each in the evidence", async () => {
+  it("reminds of the search pass with no search report when the release changes the search Worker, and puts each valid report in the evidence", async () => {
     const without = await phonePass(inputs({ plugin }, { sinceTag: [SEARCH] }));
-    expect(without.refusal).toContain("has no report.md");
+    expectGoesOn(
+      without,
+      [PLUGIN_EVIDENCE],
+      `${SEARCH_RUN}: the release changes the search Worker or the SQLite Engine since 2.4.0-beta.3: ${SEARCH}.`,
+      "has no report.md",
+    );
+    expect(without.reminder).not.toContain("PHONE_MODE=plugin");
     const both = await phonePass(
       inputs({ plugin, search }, { sinceTag: [SEARCH] }),
     );
-    expect(both.refusal).toBeUndefined();
+    expect(both.reminder).toBeUndefined();
     expect(both.evidence.filter((line) => line.startsWith("- "))).toEqual([
-      "- Phone pass, ZotLit steps, at 012345678 on Pixel 7a:",
-      "- Phone search pass, at 012345678 on iPhone:",
+      PLUGIN_EVIDENCE,
+      SEARCH_EVIDENCE,
     ]);
   });
 
-  it("asks for both reports when this clone has no tag of the last release", async () => {
-    const verdict = await phonePass({ ...inputs({}), tag: undefined });
-    expect(verdict.refusal).toContain("has no plugin-report.md");
-    expect(verdict.refusal).toContain("has no report.md");
+  it("reminds of both passes when this clone has no tag of the last release, and goes on", async () => {
+    expectGoesOn(
+      await phonePass({ ...inputs({}), tag: undefined }),
+      [],
+      `${PLUGIN_RUN}: the release changes the Mobile build with no tag of the last ZotLit release in this clone.`,
+      "has no plugin-report.md",
+      `${SEARCH_RUN}: the release changes the search Worker or the SQLite Engine with no tag`,
+      "has no report.md",
+    );
   });
 
-  it("refuses a stale report: the code that it covers changed after its commit", async () => {
-    const verdict = await phonePass(
-      inputs({ plugin }, { sinceTag: [MOBILE], sinceReport: [MOBILE] }),
+  it("reminds of the pass of a stale report, whose code changed after its commit, and leaves the report out of the evidence", async () => {
+    expectGoesOn(
+      await phonePass(
+        inputs({ plugin }, { sinceTag: [MOBILE], sinceReport: [MOBILE] }),
+      ),
+      [],
+      PLUGIN_RUN,
+      `  - run-0/plugin.md: the Mobile build changed after 012345678, the commit of the pass: ${MOBILE}`,
     );
-    expect(verdict.refusal).toContain(
-      "run-0/plugin.md: the Mobile build changed after 012345678, the commit of the pass: packages/web-library/src/sync.ts",
+  });
+
+  it.each([
+    [
+      "from WebKit on the Mac",
+      searchReport(["yes"], null),
+      "it ran in WebKit on the Mac",
+    ],
+    [
+      "that differs from the Mac",
+      searchReport(["no phone run"], "iPhone"),
+      "not the Mac's answers",
+    ],
+    [
+      "from a tree with an uncommitted Worker file",
+      searchReport(["yes"], "iPhone", { uncommitted: [SEARCH] }),
+      "it ran with uncommitted changes",
+    ],
+    [
+      "whose commit is not in this clone",
+      searchReport(["yes"], "iPhone", { commit: OLDER }),
+      "the commit of the pass, is not in this clone",
+    ],
+  ])(
+    "reminds of the search pass for a report %s, and goes on",
+    async (_, report, problem) => {
+      const verdict = await phonePass(
+        inputs({ plugin, search: [report] }, { sinceTag: [SEARCH] }),
+      );
+      expectGoesOn(
+        verdict,
+        [PLUGIN_EVIDENCE],
+        SEARCH_RUN,
+        "  - run-0/search.md: ",
+      );
+      expect(verdict.reminder).toContain(problem);
+    },
+  );
+
+  it("reminds of the plugin pass for a plugin report that lists problems, and goes on", async () => {
+    expectGoesOn(
+      await phonePass(
+        inputs(
+          { plugin: [pluginReport("- the new sync did not end")] },
+          { sinceTag: [MOBILE] },
+        ),
+      ),
+      [],
+      PLUGIN_RUN,
+      "  - run-0/plugin.md: it lists problems",
     );
   });
 
@@ -276,10 +360,8 @@ describe("phonePass", () => {
       ),
       runs: () => true,
     });
-    expect(verdict.refusal).toBeUndefined();
-    expect(verdict.evidence[0]).toBe(
-      "- Phone pass, ZotLit steps, at 012345678 on Pixel 7a:",
-    );
+    expect(verdict.reminder).toBeUndefined();
+    expect(verdict.evidence[0]).toBe(PLUGIN_EVIDENCE);
   });
 
   it("reads the newest report from a phone, past a newer one from WebKit on the Mac", async () => {
@@ -287,6 +369,6 @@ describe("phonePass", () => {
     const verdict = await phonePass(
       inputs({ plugin, search: [webkit, ...search] }, { sinceTag: [SEARCH] }),
     );
-    expect(verdict.refusal).toBeUndefined();
+    expect(verdict.reminder).toBeUndefined();
   });
 });

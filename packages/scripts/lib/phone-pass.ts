@@ -1,7 +1,8 @@
 /**
  * The phone pass (apps/obsidian/scripts/phone-search/run.phone.ts) ends each
- * report with a stamp, and pnpm release reads the reports back before it opens
- * a Release PR of ZotLit that changes search or mobile code.
+ * report with a stamp, and pnpm release reads the reports back when it opens
+ * a Release PR of ZotLit that changes search or mobile code: it puts a valid
+ * report in the Release PR, and reminds the maintainer of a pass to run.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -220,27 +221,31 @@ export interface PassInputs {
 }
 
 export interface PassVerdict {
-  /** The lines of the Release PR for each report that the release needs. */
+  /** The lines of the Release PR for each report that shows this release on a phone. */
   readonly evidence: readonly string[];
-  /** Why the release cannot go on, or undefined when it can. */
-  readonly refusal: string | undefined;
-  /** The reminder for a release that changes no search or mobile code. */
+  /** The reminder of the passes to run, or that the release needs none; undefined when each needed report is valid. The release goes on in each case. */
   readonly reminder: string | undefined;
 }
 
 /**
- * Whether the phone pass shows a ZotLit release on a phone. A pass is needed
- * when the release changes code that it runs since the last release, and its
- * newest report from a phone must be from a clean tree, with no change to that
- * code after its commit.
+ * Which phone passes a ZotLit release needs, and the reports that show it on
+ * a phone. A pass is needed when the release changes code that it runs since
+ * the last release, and its newest report from a phone is valid when it is
+ * from a clean tree, with no change to that code after its commit. The
+ * release never stops here: a needed pass with no valid report gives a
+ * reminder that names the command of the pass.
  */
 export async function phonePass(inputs: PassInputs): Promise<PassVerdict> {
   const sinceTag =
     inputs.tag === undefined
       ? undefined
       : await inputs.changedSince(inputs.tag);
+  const changedAfter = async (report: string) => {
+    const stamp = readStamp(report);
+    return stamp === undefined ? [] : inputs.changedSince(stamp.commit);
+  };
   const evidence: string[] = [];
-  const refusals: string[] = [];
+  const toRun: string[] = [];
   let needed = 0;
   for (const kind of ["plugin", "search"] as const) {
     const pass = PASSES[kind];
@@ -251,28 +256,32 @@ export async function phonePass(inputs: PassInputs): Promise<PassVerdict> {
     const reports = await inputs.reports(kind);
     const report =
       reports.find(({ text }) => readStamp(text)?.phone != null) ?? reports[0];
-    if (report === undefined) {
-      refusals.push(
-        `${PASS_FOLDER} has no ${pass.file}, and the release changes ${pass.code} ${changed === undefined ? "with no tag of the last ZotLit release in this clone" : `since ${inputs.tag}: ${listed(changed)}`}. Run \`PHONE_MODE=${pass.mode} pnpm --filter @zotlit/obsidian measure:phone-search\` on an iPhone or an Android phone.`,
-      );
+    const problems =
+      report === undefined
+        ? [`${PASS_FOLDER} has no ${pass.file}`]
+        : reportProblems(kind, report.text, {
+            changedAfter: await changedAfter(report.text),
+            runs,
+          }).map((problem) => `${report.path}: ${problem}`);
+    if (report !== undefined && problems.length === 0) {
+      evidence.push(...reportEvidence(pass.title, report.text));
       continue;
     }
-    const stamp = readStamp(report.text);
-    const problems = reportProblems(kind, report.text, {
-      changedAfter:
-        stamp === undefined ? [] : await inputs.changedSince(stamp.commit),
-      runs,
-    });
-    refusals.push(...problems.map((problem) => `${report.path}: ${problem}`));
-    if (problems.length === 0)
-      evidence.push(...reportEvidence(pass.title, report.text));
+    toRun.push(
+      `- \`PHONE_MODE=${pass.mode} pnpm --filter @zotlit/obsidian measure:phone-search\`: the release changes ${pass.code} ${changed === undefined ? "with no tag of the last ZotLit release in this clone" : `since ${inputs.tag}: ${listed(changed)}`}.`,
+      ...problems.map((problem) => `  - ${problem}`),
+    );
   }
+  if (toRun.length > 0)
+    return {
+      evidence,
+      reminder: [
+        "Reminder: run the phone pass before you merge the Release PR. The release goes on. Run each pass below on an iPhone or an Android phone, in a checkout of the release with no uncommitted change (CONTRIBUTING.md, Releasing):",
+        ...toRun,
+      ].join("\n"),
+    };
   return {
     evidence,
-    refusal:
-      refusals.length === 0
-        ? undefined
-        : `The phone pass does not show this release on a phone (CONTRIBUTING.md, Releasing):\n${refusals.map((refusal) => `- ${refusal}`).join("\n")}`,
     reminder:
       needed === 0
         ? `Reminder: this release changes no search or mobile code since ${inputs.tag}, so it needs no phone pass. Run one when a change can act on a phone in a way that this check does not see (CONTRIBUTING.md, Releasing).`

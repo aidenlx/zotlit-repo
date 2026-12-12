@@ -3,7 +3,8 @@ import { createRequire, isBuiltin } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
-import { isWindowMember, WINDOW_OBJECTS } from "./oxlint-ast.ts";
+import type { AstNode } from "./oxlint-ast.ts";
+import { definitionOf, WINDOW_OBJECTS } from "./oxlint-ast.ts";
 import type { FileZone, PackageZones } from "./runtime-zones.ts";
 import { packageZones, ZONES, zoneOfPath } from "./runtime-zones.ts";
 
@@ -327,12 +328,37 @@ export const noObsidianGlobalAtLoad: Rule = {
   },
 };
 
+/** The names of a Window object: the globals of the page, and the `win` or `defaultView` of a node or a document, as `el.win`. */
+const SLEEP_HOSTS: ReadonlySet<string> = new Set([
+  ...WINDOW_OBJECTS,
+  "win",
+  "defaultView",
+]);
+
+/** The name of the Window object that `node` reads, or undefined for a local binding such as a parameter named window. */
+function hostName(context: Context, node: AstNode | undefined) {
+  if (node?.type === "Identifier")
+    return definitionOf(context, node) === undefined
+      ? (node.name as string)
+      : undefined;
+  return node?.type === "MemberExpression" &&
+    !node.computed &&
+    node.property?.type === "Identifier"
+    ? (node.property.name as string)
+    : undefined;
+}
+
+const isSleepKey = (node: AstNode | undefined, computed: boolean) =>
+  computed
+    ? node?.type === "Literal" && node.value === "sleep"
+    : node?.type === "Identifier" && node.name === "sleep";
+
 export const noObsidianSleep: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Report a read of Obsidian's global sleep: sleep with no binding, sleep on window, activeWindow, globalThis or self, or sleep taken from one of them.",
+        "Report a read of Obsidian's global sleep: sleep with no binding, sleep on window, activeWindow, globalThis, self or the win or defaultView of a node, or sleep taken from one of them.",
     },
     messages: {
       sleep:
@@ -341,35 +367,37 @@ export const noObsidianSleep: Rule = {
     schema: [],
   },
   create(context) {
+    const onHost = (node: AstNode | undefined) =>
+      SLEEP_HOSTS.has(hostName(context, node) ?? "");
     return {
+      MemberExpression(node) {
+        const member = node as AstNode;
+        if (
+          isSleepKey(member.property, member.computed === true) &&
+          onHost(member.object)
+        )
+          context.report({ node, messageId: "sleep" });
+      },
+      VariableDeclarator(node) {
+        if (
+          node.id.type === "ObjectPattern" &&
+          node.id.properties.some(
+            (property) =>
+              property.type === "Property" &&
+              isSleepKey(property.key, property.computed),
+          ) &&
+          onHost(node.init ?? undefined)
+        )
+          context.report({ node: node.id, messageId: "sleep" });
+      },
       "Program:exit"() {
         for (const { identifier } of context.sourceCode.scopeManager.globalScope
-          ?.through ?? []) {
-          const node = identifier as ScopeNode;
-          const { parent } = node;
+          ?.through ?? [])
           if (identifier.name === "sleep")
-            context.report({ node, messageId: "sleep" });
-          else if (
-            parent?.type === "MemberExpression" &&
-            parent.object === node &&
-            isWindowMember(parent, "sleep")
-          )
-            context.report({ node: parent, messageId: "sleep" });
-          else if (
-            WINDOW_OBJECTS.has(identifier.name) &&
-            parent?.type === "VariableDeclarator" &&
-            parent.init === node &&
-            parent.id.type === "ObjectPattern" &&
-            parent.id.properties.some(
-              (property) =>
-                property.type === "Property" &&
-                !property.computed &&
-                property.key.type === "Identifier" &&
-                property.key.name === "sleep",
-            )
-          )
-            context.report({ node: parent.id, messageId: "sleep" });
-        }
+            context.report({
+              node: identifier,
+              messageId: "sleep",
+            });
       },
     };
   },

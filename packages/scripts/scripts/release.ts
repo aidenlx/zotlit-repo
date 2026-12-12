@@ -281,7 +281,7 @@ async function releaseBody(): Promise<string> {
   });
 }
 
-/** The phone pass reports that a ZotLit release needs when it changes search or mobile code (CONTRIBUTING.md, Releasing). */
+/** The phone pass reports of a ZotLit release that changes search or mobile code, after a reminder of each pass to run (CONTRIBUTING.md, Releasing). The release never stops here. */
 async function phonePassEvidence(): Promise<readonly string[]> {
   const zotlit = bumps.find((b) => b.app.name === "obsidian");
   if (zotlit === undefined) return [];
@@ -292,11 +292,7 @@ async function phonePassEvidence(): Promise<readonly string[]> {
       (await hasTag(tag)) ? tag : undefined,
     ),
   );
-  if (verdict.reminder !== undefined) p.log.info(verdict.reminder);
-  if (verdict.refusal !== undefined) {
-    if (!dryRun) fail(verdict.refusal);
-    p.log.warn(`Dry run: a release stops here.\n${verdict.refusal}`);
-  }
+  if (verdict.reminder !== undefined) p.log.warn(verdict.reminder);
   return verdict.evidence;
 }
 

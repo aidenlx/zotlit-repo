@@ -218,6 +218,7 @@ tester.run("no-obsidian-sleep", noObsidianSleep, {
     { code: "function wait(window) { return window.sleep(10); }" },
     { code: "await clock.sleep(10); const { sleep } = clock;" },
     { code: "activeWindow.setTimeout(done, 10);" },
+    { code: "const win = makeClock(); await win.sleep(10);" },
   ],
   invalid: [
     { code: "await sleep(10);", errors: [sleep] },
@@ -229,5 +230,18 @@ tester.run("no-obsidian-sleep", noObsidianSleep, {
     },
     { code: "const wait = sleep;", errors: [sleep] },
     { code: "const { sleep } = globalThis;", errors: [sleep] },
+    {
+      code: "await globalThis.sleep(10); const { sleep } = globalThis;",
+      languageOptions: { globals: { globalThis: "readonly" } },
+      errors: [sleep, sleep],
+    },
+    {
+      code: "await el.win.sleep(10); await activeDocument.win.sleep(10);",
+      errors: [sleep, sleep],
+    },
+    {
+      code: "await window.activeWindow.sleep(10); await activeDocument.defaultView?.sleep(10);",
+      errors: [sleep, sleep],
+    },
   ],
 });

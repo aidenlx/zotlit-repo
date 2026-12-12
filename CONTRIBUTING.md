@@ -81,13 +81,14 @@ binary with the same interface keeps it.
 
 1. Check out `next` at the tip of `origin/next` (`stable` for a stable
    hotfix), with a clean tree.
-   `pnpm release` asks for the phone pass only when the release of ZotLit
-   changes search or mobile code since the last ZotLit tag: a file of the
-   Mobile build, of the search Worker or of the SQLite Engine. Version files,
-   tests, `packages/e2e`, `apps/zotero` and `packages/scripts` do not
-   count. For another release it prints a reminder and goes on.
-   `pnpm release --dry-run` names each report that a release needs and
-   does not stop. For a release that changes search or mobile code:
+   Run the phone pass before a release of ZotLit that changes search or
+   mobile code since the last ZotLit tag: a file of the Mobile build, of the
+   search Worker or of the SQLite Engine. Version files, tests,
+   `packages/e2e`, `apps/zotero` and `packages/scripts` do not count.
+   `pnpm release` reminds you and never stops: for such a release with no
+   valid report, it names each pass to run and its command, and goes on;
+   for another release, it says that no pass is needed. For a release that
+   changes search or mobile code:
    1. Connect an iPhone or an Android phone, with Obsidian unlocked in the
       foreground, and set `PHONE_VAULT` to the name of the test vault.
    2. In the checkout of the release, with no uncommitted change, run
@@ -98,10 +99,11 @@ binary with the same interface keeps it.
       phone of each pass in `apps/obsidian/.scratch/phone-search` and puts it in the
       Release PR. A report stays valid until the code that the pass runs
       changes after its commit, so a merge of other code or the release
-      commit keeps it. It refuses a report from WebKit on the Mac, a report
-      with a problem, a report from a tree with uncommitted changes in that
-      code, and a report older than a change to that code. Run that pass
-      again.
+      commit keeps it. A report from WebKit on the Mac, a report with a
+      problem, a report from a tree with uncommitted changes in that code, or
+      a report older than a change to that code does not go in the Release
+      PR, and `pnpm release` reminds you to run that pass again. When you
+      run a pass after the Release PR opens, paste its report into the PR.
 
    The search pass (`PHONE_MODE=phone`, the default) relaunches Obsidian for each library size, compares the phone's
    answers with the Mac's, and fails on a difference or on a SQLite heap
