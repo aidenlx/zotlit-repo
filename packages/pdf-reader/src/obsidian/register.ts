@@ -7,7 +7,13 @@ import type {
 } from "#/core/index.ts";
 import type { ObsidianExtension } from "#/obsidian/layer.ts";
 import type { EmbedRoute, TakeoverState } from "#/obsidian/takeover.ts";
-import type { PaneType, Plugin, TFile, WorkspaceLeaf } from "obsidian";
+import type {
+  PaneType,
+  Plugin,
+  TFile,
+  ViewState,
+  WorkspaceLeaf,
+} from "obsidian";
 import { View } from "obsidian";
 
 import type {
@@ -129,6 +135,21 @@ export function registerPdfReader(
     view instanceof PdfSourceView && view.getViewType() === sourceViewType;
   const isActive = (leaf: WorkspaceLeaf) =>
     leaf === app.workspace.getActiveViewOfType(View)?.leaf;
+  const openIn = async (
+    leaf: WorkspaceLeaf,
+    state: ViewState,
+    {
+      active = isActive(leaf),
+      subpath,
+    }: Pick<OpenOptions, "active" | "subpath">,
+  ) => {
+    await leaf.setViewState(
+      { ...state, active },
+      subpath ? { subpath } : undefined,
+    );
+    // Obsidian activates a leaf that is active already without selecting its tab, so the tab that revealLeaf showed last stays in front.
+    if (active) await app.workspace.revealLeaf(leaf);
+  };
 
   plugin.registerView(viewType, viewCreator(layer));
   plugin.registerView(sourceViewType, sourceViewCreator(layer, sourceViewType));
@@ -141,14 +162,7 @@ export function registerPdfReader(
     setTakeover: (on) => takeover.set(on),
     open: async (file, open = {}) => {
       const leaf = app.workspace.getLeaf(open.pane ?? false);
-      await leaf.setViewState(
-        {
-          type: viewType,
-          state: { file: file.path },
-          active: open.active ?? isActive(leaf),
-        },
-        open.subpath ? { subpath: open.subpath } : undefined,
-      );
+      await openIn(leaf, { type: viewType, state: { file: file.path } }, open);
       return ours(leaf.view) ? leaf.view : null;
     },
     openSource: async (source, open = {}) => {
@@ -158,10 +172,7 @@ export function registerPdfReader(
         value: source,
       });
       try {
-        await leaf.setViewState(
-          { type: sourceViewType, active: open.active ?? isActive(leaf) },
-          open.subpath ? { subpath: open.subpath } : undefined,
-        );
+        await openIn(leaf, { type: sourceViewType }, open);
       } finally {
         withdraw();
       }
@@ -177,10 +188,7 @@ export function registerPdfReader(
         subpath: open.subpath ?? null,
       });
       try {
-        await leaf.setViewState({
-          type: sourceViewType,
-          active: open.active ?? isActive(leaf),
-        });
+        await openIn(leaf, { type: sourceViewType }, { active: open.active });
       } finally {
         withdraw();
       }
