@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import {
+  lstatSync,
   mkdirSync,
   mkdtempDisposableSync,
   renameSync,
-  rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
 
@@ -18,6 +20,8 @@ export const SIGNER_WORKFLOW = `${REPOSITORY}/.github/workflows/cloud-replica-bu
 export const SOURCE_REF = "refs/heads/next";
 
 export const PLACEHOLDER_COMMIT = "0".repeat(40);
+export const MAIN_MODULE = "worker.mjs";
+export const DOWNLOAD_TIME_LIMIT_MS = 120_000;
 
 const DIGEST = /^[0-9a-f]{64}$/u;
 const COMMIT = /^[0-9a-f]{40}$/u;
@@ -205,22 +209,23 @@ export function checkBuild(asset: Uint8Array, digest: string): CheckedBuild {
     throw new Error(
       `The archive is not the tar that pack.ts writes for its files: the order of the names, a field of a header, the padding or a line of SHA256SUMS differs. Do not deploy the build.`,
     );
-  const text = (name: string) => files.get(name)?.toString("utf8") ?? "";
-  if (text("BUILD_DIGEST") !== `${digest}\n`)
+  const start = (name: string) =>
+    JSON.stringify(files.get(name)?.toString("utf8", 0, 100) ?? "");
+  if (!files.get("BUILD_DIGEST")?.equals(encoder.encode(`${digest}\n`)))
     throw new Error(
-      `The build has the build digest ${JSON.stringify(text("BUILD_DIGEST"))}, and ${digest} was asked for. Do not deploy it.`,
+      `The build has the build digest ${start("BUILD_DIGEST")}, and ${digest} was asked for. Do not deploy it.`,
     );
-  const manifest = JSON.parse(text("manifest.json")) as Manifest;
-  const revision = text("REVISION").slice(0, -1);
-  if (!isCommit(revision) || text("REVISION") !== `${revision}\n`)
+  const line = files.get("REVISION");
+  const revision = line?.toString("latin1", 0, 40) ?? "";
+  if (!isCommit(revision) || line?.length !== 41 || line[40] !== 0x0a)
     throw new Error(
-      `REVISION holds ${JSON.stringify(text("REVISION"))}, which is not a commit of 40 lower-case hex characters and one line end. Do not deploy the build.`,
+      `REVISION holds ${start("REVISION")}, which is not a commit of 40 lower-case hex characters and one line end. Do not deploy the build.`,
     );
-  const script = files.get(manifest.mainModule);
+  const script = files.get(MAIN_MODULE);
   const at = script?.indexOf(revision) ?? -1;
   if (script === undefined || at < 0 || script.lastIndexOf(revision) !== at)
     throw new Error(
-      `${manifest.mainModule} must hold the commit ${revision} of REVISION in one place. Do not deploy the build.`,
+      `${MAIN_MODULE} must hold the commit ${revision} of REVISION in one place. Do not deploy the build.`,
     );
   const computed = buildDigest(
     new Map(
@@ -230,7 +235,7 @@ export function checkBuild(asset: Uint8Array, digest: string): CheckedBuild {
           name,
           name === "REVISION"
             ? encoder.encode(`${PLACEHOLDER_COMMIT}\n`)
-            : name === manifest.mainModule
+            : name === MAIN_MODULE
               ? Buffer.concat([
                   script.subarray(0, at),
                   encoder.encode(PLACEHOLDER_COMMIT),
@@ -244,41 +249,92 @@ export function checkBuild(asset: Uint8Array, digest: string): CheckedBuild {
     throw new Error(
       `The content of the build gives the build digest ${computed}, and ${digest} was asked for. Do not deploy it.`,
     );
+  const manifest = JSON.parse(
+    files.get("manifest.json")!.toString("utf8"),
+  ) as Manifest;
+  if (manifest.mainModule !== MAIN_MODULE)
+    throw new Error(
+      `manifest.json names the main module ${JSON.stringify(manifest.mainModule)}, and this store.ts puts the placeholder commit back in ${MAIN_MODULE}. Take the store.ts of the commit in REVISION, and run it again.`,
+    );
   return { digest, revision, manifest, files };
 }
 
-export async function fetchBuild(
-  digest: string,
-  out: string,
-): Promise<
-  CheckedBuild & { readonly folder: string; readonly sha256: string }
-> {
-  const url = assetUrl(parseDigest(digest));
-  const response = await fetch(url);
+function replaceableOut(out: string): string {
+  const folder = resolve(out);
+  const cwd = relative(folder, process.cwd());
+  if (
+    cwd === "" ||
+    (cwd !== ".." && !cwd.startsWith(`..${sep}`) && !isAbsolute(cwd))
+  )
+    throw new Error(
+      `--out ${out} is ${folder}, which holds the folder that the command runs in. Give a new folder or the folder of an old build, such as --out cloud-replica-build.`,
+    );
+  const found = lstatSync(folder, { throwIfNoEntry: false });
+  if (found === undefined) return folder;
+  if (!found.isDirectory())
+    throw new Error(
+      `--out ${folder} is not a folder. Give a new folder or the folder of an old build.`,
+    );
+  if (found.dev !== statSync(dirname(folder)).dev)
+    throw new Error(
+      `--out ${folder} is a mount point, which the command cannot move aside to replace. Give a folder in it, such as --out ${join(folder, "cloud-replica-build")}.`,
+    );
+  return folder;
+}
+
+async function download(
+  url: string,
+  timeoutMs: number,
+  stop: AbortSignal | undefined,
+): Promise<Buffer> {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal =
+    stop === undefined ? timeout : AbortSignal.any([timeout, stop]);
+  const failed = (error: unknown): unknown =>
+    stop?.aborted
+      ? stop.reason
+      : new Error(
+          timeout.aborted
+            ? `The download of ${url} did not end within ${timeoutMs / 1000} s, and a Cloud Replica Build has about 1.2 MB. Run the command again on a faster link.`
+            : `The download of ${url} stopped (${String(error)}). Run the command again.`,
+          { cause: error },
+        );
+  let response: Response;
+  try {
+    response = await fetch(url, { signal });
+  } catch (error) {
+    throw failed(error);
+  }
   if (!response.ok)
     throw new Error(
       response.status === 404
-        ? `The store has no build of the build digest ${digest} (${url}). The workflow Cloud Replica Build writes it on a push to next.`
+        ? `The store has no build of this build digest (${url}). The workflow Cloud Replica Build writes it on a push to next.`
         : `The store answered HTTP ${response.status} for ${url}. Run the command again.`,
     );
   const chunks: Uint8Array[] = [];
   let received = 0;
-  for await (const chunk of response.body ?? []) {
-    received += chunk.length;
-    if (received > SIZE_LIMIT_BYTES)
-      throw new Error(
-        `${url} has more than ${SIZE_LIMIT_BYTES} B, and a Cloud Replica Build has about 1.2 MB. Do not deploy it.`,
-      );
-    chunks.push(chunk);
+  try {
+    for await (const chunk of response.body ?? []) {
+      received += chunk.length;
+      if (received > SIZE_LIMIT_BYTES) break;
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    throw failed(error);
   }
-  const bytes = Buffer.concat(chunks);
-  mkdirSync(dirname(resolve(out)), { recursive: true });
-  using work = mkdtempDisposableSync(
-    join(dirname(resolve(out)), ".cloud-replica-"),
-  );
-  const archive = join(work.path, assetName(digest));
-  writeFileSync(archive, bytes);
-  execFileSync(
+  if (received > SIZE_LIMIT_BYTES)
+    throw new Error(
+      `${url} has more than ${SIZE_LIMIT_BYTES} B, and a Cloud Replica Build has about 1.2 MB. Do not deploy it.`,
+    );
+  return Buffer.concat(chunks);
+}
+
+async function verifyAttestation(
+  archive: string,
+  url: string,
+  stop: AbortSignal | undefined,
+): Promise<void> {
+  const gh = spawn(
     "gh",
     [
       "attestation",
@@ -291,16 +347,73 @@ export async function fetchBuild(
       "--source-ref",
       SOURCE_REF,
     ],
-    { stdio: ["ignore", "ignore", "inherit"] },
+    { stdio: ["ignore", "ignore", "inherit"], signal: stop },
   );
+  let code: number | null;
+  try {
+    [code] = (await once(gh, "close")) as [number | null];
+  } catch (error) {
+    if (stop?.aborted) throw stop.reason;
+    throw (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? new Error(
+          `The command verifies the attestation of the asset with gh, the GitHub CLI, and finds no gh on PATH. Install it (https://cli.github.com), sign in with gh auth login, and run the command again.`,
+          { cause: error },
+        )
+      : error;
+  }
+  if (code !== 0)
+    throw new Error(
+      `gh attestation verify refused ${url} (exit ${code}): it found no attestation of ${SIGNER_WORKFLOW} on ${SOURCE_REF} for the asset, or could not ask GitHub. Read its message above. Do not deploy the asset.`,
+    );
+}
+
+export async function fetchBuild(
+  digest: string,
+  out: string,
+  {
+    timeoutMs = DOWNLOAD_TIME_LIMIT_MS,
+    signal,
+  }: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
+): Promise<
+  CheckedBuild & { readonly folder: string; readonly sha256: string }
+> {
+  const url = assetUrl(parseDigest(digest));
+  const target = replaceableOut(out);
+  const bytes = await download(url, timeoutMs, signal);
+  mkdirSync(dirname(target), { recursive: true });
+  using work = mkdtempDisposableSync(join(dirname(target), ".cloud-replica-"));
+  const archive = join(work.path, assetName(digest));
+  writeFileSync(archive, bytes);
+  await verifyAttestation(archive, url, signal);
   const build = checkBuild(bytes, digest);
   const folder = join(work.path, "build");
   mkdirSync(folder);
   for (const [name, data] of build.files)
-    writeFileSync(join(folder, name), data, { flag: "wx" });
-  rmSync(out, { recursive: true, force: true });
-  renameSync(folder, out);
-  return { ...build, folder: out, sha256: sha256(bytes) };
+    try {
+      writeFileSync(join(folder, name), data, { flag: "wx" });
+    } catch (error) {
+      throw (error as NodeJS.ErrnoException).code === "EEXIST"
+        ? new Error(
+            `The file system of --out ${target} takes ${name} and another file of the build as one name. Give an --out on a file system that tells upper case from lower case.`,
+            { cause: error },
+          )
+        : error;
+    }
+  const old = join(work.path, "old");
+  let movedAside = true;
+  try {
+    renameSync(target, old);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    movedAside = false;
+  }
+  try {
+    renameSync(folder, target);
+  } catch (error) {
+    if (movedAside) renameSync(old, target);
+    throw error;
+  }
+  return { ...build, folder: target, sha256: sha256(bytes) };
 }
 
 if (import.meta.main) {
@@ -318,7 +431,18 @@ if (import.meta.main) {
       );
     console.log(`${answer.kind} ${answer.url}`);
   } else if (command === "fetch" && values.out !== undefined) {
-    const { folder, revision, sha256 } = await fetchBuild(digest, values.out);
+    const stop = new AbortController();
+    for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+      process.once(name, () =>
+        stop.abort(
+          new Error(
+            `The command stopped on ${name}. It removed its temp folder and left --out as it was.`,
+          ),
+        ),
+      );
+    const { folder, revision, sha256 } = await fetchBuild(digest, values.out, {
+      signal: stop.signal,
+    });
     console.log(
       `${folder}: the build of ${digest} from ${REPOSITORY} at ${revision}; SHA-256 of the asset ${sha256}`,
     );

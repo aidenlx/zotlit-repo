@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempDisposableSync,
@@ -6,8 +8,11 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -17,6 +22,9 @@ import {
   checkBuild,
   fetchBuild,
   PLACEHOLDER_COMMIT,
+  REPOSITORY,
+  SIGNER_WORKFLOW,
+  SOURCE_REF,
   tar,
   withSums,
 } from "./store.ts";
@@ -27,6 +35,7 @@ const SEED = 20_261_212;
 const SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
 
 const encoder = new TextEncoder();
+const realFetch = globalThis.fetch;
 const MANIFEST: Manifest = {
   mainModule: "worker.mjs",
   modules: [
@@ -226,6 +235,38 @@ describe("the check of the consumer", () => {
     );
   });
 
+  test("refuses an archive whose second end block holds a byte that is not zero", () => {
+    const archive = Buffer.from(GOOD);
+    archive[archive.length - 1] = 1;
+    expect(() => check(archive)).toThrow(/two zero blocks/);
+  });
+
+  test("refuses a manifest.json of 60 MiB before it parses it, in less than 1 GiB of memory", () => {
+    using work = mkdtempDisposableSync(join(tmpdir(), "cloud-replica-store-"));
+    const asset = join(work.path, "asset.tar.gz");
+    writeFileSync(
+      asset,
+      gzipSync(
+        resummed([["manifest.json", Buffer.alloc(60 * 1024 * 1024, "[")]]),
+      ),
+    );
+    const child = `
+      import { readFileSync } from "node:fs";
+      const { checkBuild } = await import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, "store.ts")).href)});
+      let message = "accepted";
+      try { checkBuild(readFileSync(${JSON.stringify(asset)}), ${JSON.stringify(DIGEST)}); } catch (error) { message = error.message; }
+      console.log(JSON.stringify({ message, maxRssBytes: process.resourceUsage().maxRSS * 1024 }));
+    `;
+    const { message, maxRssBytes } = JSON.parse(
+      execFileSync(process.execPath, ["--input-type=module", "-e", child], {
+        encoding: "utf8",
+        timeout: 60_000,
+      }),
+    ) as { message: string; maxRssBytes: number };
+    expect(maxRssBytes).toBeLessThan(1024 ** 3);
+    expect(message).toMatch(/content of the build gives the build digest/);
+  });
+
   test("refuses a gzip file that unpacks to more than 64 MiB", () => {
     expect(() =>
       checkBuild(
@@ -292,6 +333,7 @@ describe("the check of the consumer", () => {
     ["two line ends", `${COMMIT}\n\n`],
     ["a byte order mark", `\u{feff}${COMMIT}\n`],
     ["a NUL after the line end", `${COMMIT}\n\0`],
+    ["a space in the place of the line end", `${COMMIT} `],
   ])("refuses REVISION with %s, with rewritten sums", (_, revision) => {
     expect(() => check(packed(filesAt(COMMIT, revision)))).toThrow(
       /REVISION holds .*, which is not a commit/,
@@ -412,17 +454,41 @@ describe("fetchBuild", () => {
     vi.unstubAllEnvs();
   });
 
-  function withStore(body: BodyInit) {
+  const GH_ACCEPTS = "#!/bin/sh\nexit 0\n";
+
+  function withStore(
+    body: BodyInit | null,
+    { gh = GH_ACCEPTS, status = 200 }: { gh?: string; status?: number } = {},
+  ) {
     const work = mkdtempDisposableSync(join(tmpdir(), "cloud-replica-store-"));
     const bin = join(work.path, "bin");
     mkdirSync(bin);
-    writeFileSync(join(bin, "gh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    if (gh !== "") writeFileSync(join(bin, "gh"), gh, { mode: 0o755 });
     vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
-    vi.stubGlobal("fetch", async () => new Response(body));
+    vi.stubGlobal("fetch", async () => new Response(body, { status }));
     mkdirSync(join(work.path, "out"));
     return {
+      path: work.path,
       out: join(work.path, "out"),
       [Symbol.dispose]: () => work.remove(),
+    };
+  }
+
+  async function withServer(
+    answer: (response: import("node:http").ServerResponse) => void,
+  ) {
+    const server = createServer((_, response) => answer(response));
+    server.listen(0, "127.0.0.1");
+    await new Promise((done) => server.once("listening", done));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    vi.stubGlobal("fetch", (_: string, init: RequestInit) =>
+      realFetch(url, init),
+    );
+    return {
+      [Symbol.asyncDispose]: async () => {
+        server.closeAllConnections();
+        await new Promise((done) => server.close(done));
+      },
     };
   }
 
@@ -440,14 +506,154 @@ describe("fetchBuild", () => {
     expect(contents(written)).toEqual(contents(withSums(filesAt(COMMIT))));
   });
 
-  test("writes nothing when a check refuses the build", async () => {
+  test("replaces the files of an old --out", async () => {
+    using store = withStore(gzipSync(GOOD));
+    const out = join(store.out, "build");
+    mkdirSync(out);
+    writeFileSync(join(out, "old.mjs"), "old");
+    await fetchBuild(DIGEST, out);
+    expect(readdirSync(store.out)).toEqual(["build"]);
+    expect(readdirSync(out).toSorted()).toEqual(
+      [...withSums(filesAt(COMMIT)).keys()].toSorted(),
+    );
+  });
+
+  test("writes nothing and keeps an old --out when a check refuses the build", async () => {
     using store = withStore(
       gzipSync(withLicense(entry("LICENSE", new Uint8Array(), { 156: "6" }))),
     );
+    const out = join(store.out, "build");
+    mkdirSync(out);
+    writeFileSync(join(out, "old.mjs"), "old");
+    await expect(fetchBuild(DIGEST, out)).rejects.toThrow(/not a regular file/);
+    expect(readdirSync(store.out)).toEqual(["build"]);
+    expect(readdirSync(out)).toEqual(["old.mjs"]);
+  });
+
+  test.each([
+    ["a mount point", "/dev", /is a mount point/],
+    [
+      "the folder that the command runs in",
+      ".",
+      /holds the folder that the command runs in/,
+    ],
+    [
+      "a folder that holds the folder that the command runs in",
+      "..",
+      /holds the folder that the command runs in/,
+    ],
+  ])("refuses %s as --out before the download", async (_, out, message) => {
+    using _store = withStore(null, { status: 404 });
+    await expect(fetchBuild(DIGEST, out)).rejects.toThrow(message);
+  });
+
+  test("gives gh attestation verify the downloaded asset, the repository, the workflow and the ref", async () => {
+    const asset = gzipSync(GOOD);
+    using store = withStore(asset, {
+      gh: `#!/bin/sh\nprintf '%s\\n' "$@" > "$(dirname "$0")/args"\ncp "$3" "$(dirname "$0")/asset"\n`,
+    });
+    await fetchBuild(DIGEST, join(store.out, "build"));
+    const args = readFileSync(join(store.path, "bin/args"), "utf8").split("\n");
+    expect(args.slice(0, 2)).toEqual(["attestation", "verify"]);
+    expect(args.slice(3)).toEqual([
+      "--repo",
+      REPOSITORY,
+      "--signer-workflow",
+      SIGNER_WORKFLOW,
+      "--source-ref",
+      SOURCE_REF,
+      "",
+    ]);
+    expect(readFileSync(join(store.path, "bin/asset"))).toEqual(asset);
+  });
+
+  test.each([
+    [
+      "gh exits with an error",
+      "#!/bin/sh\nexit 1\n",
+      /gh attestation verify refused/,
+    ],
+    ["no gh is on PATH", "", /finds no gh on PATH\. Install it/],
+  ])("writes nothing when %s", async (_, gh, message) => {
+    using store = withStore(gzipSync(GOOD), { gh });
+    if (gh === "") vi.stubEnv("PATH", join(store.path, "bin"));
     await expect(fetchBuild(DIGEST, join(store.out, "build"))).rejects.toThrow(
-      /not a regular file/,
+      message,
     );
     expect(readdirSync(store.out)).toEqual([]);
+  });
+
+  test("stops gh and removes its temp folder when the caller stops it", async () => {
+    using store = withStore(gzipSync(GOOD), {
+      gh: '#!/bin/sh\ntouch "$(dirname "$0")/started"\nexec sleep 30\n',
+    });
+    const stop = new AbortController();
+    const fetched = fetchBuild(DIGEST, join(store.out, "build"), {
+      signal: stop.signal,
+    });
+    await vi.waitFor(
+      () => {
+        if (!existsSync(join(store.path, "bin/started")))
+          throw new Error("gh has not started");
+      },
+      { timeout: 10_000, interval: 50 },
+    );
+    stop.abort(new Error("stopped on SIGTERM"));
+    await expect(fetched).rejects.toThrow("stopped on SIGTERM");
+    expect(readdirSync(store.out)).toEqual([]);
+  }, 20_000);
+
+  test.skipIf(existsSync(tmpdir().toUpperCase()) === false)(
+    "refuses a build with two names that a case-insensitive file system takes as one",
+    async () => {
+      const build = new Map([
+        ...placeholderBuild,
+        ["WORKER.MJS", encoder.encode("globalThis.other = 1;\n")],
+      ]);
+      const digest = buildDigest(build);
+      using store = withStore(
+        gzipSync(
+          packed(
+            new Map([
+              ...build,
+              ["worker.mjs", script(COMMIT)],
+              ["REVISION", encoder.encode(`${COMMIT}\n`)],
+              ["BUILD_DIGEST", encoder.encode(`${digest}\n`)],
+            ]),
+          ),
+        ),
+      );
+      await expect(
+        fetchBuild(digest, join(store.out, "build")),
+      ).rejects.toThrow(
+        /takes worker\.mjs and another file of the build as one name/,
+      );
+      expect(readdirSync(store.out)).toEqual([]);
+    },
+  );
+
+  test("stops a download that does not end within the time limit", async () => {
+    using store = withStore(null);
+    await using _server = await withServer((response) => {
+      response.writeHead(200);
+      const timer = setInterval(() => response.write("x"), 20);
+      response.once("close", () => clearInterval(timer));
+    });
+    await expect(
+      fetchBuild(DIGEST, join(store.out, "build"), { timeoutMs: 500 }),
+    ).rejects.toThrow(/did not end within 0\.5 s.*Run the command again/);
+    expect(readdirSync(store.out)).toEqual([]);
+  }, 20_000);
+
+  test("tells the caller to run the command again when the connection ends in the download", async () => {
+    using store = withStore(null);
+    await using _server = await withServer((response) => {
+      response.writeHead(200, { "content-length": "1000" });
+      response.write("x", () => response.destroy());
+    });
+    await expect(fetchBuild(DIGEST, join(store.out, "build"))).rejects.toThrow(
+      /download of .* stopped \(TypeError: terminated\)\. Run the command again/,
+    );
   });
 
   test("stops reading a download of 80 MiB after 64 MiB", async () => {
