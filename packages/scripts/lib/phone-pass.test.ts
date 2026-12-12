@@ -12,7 +12,7 @@ import {
 } from "./phone-pass.ts";
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-const ROOT = join(import.meta.dirname, "../../../..");
+const ROOT = join(import.meta.dirname, "../../..");
 
 const searchReport = (same: readonly string[], phone: string | null) =>
   [

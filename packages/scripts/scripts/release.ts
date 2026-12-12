@@ -18,6 +18,7 @@ import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
+import { PASS_WORKER, phonePass } from "#phone-pass";
 import { parseReleaseArgs, RELEASE_USAGE } from "#release/args";
 import {
   bumpOptions,
@@ -27,7 +28,6 @@ import {
   resolveVersionSpec,
 } from "#release/bump";
 import { PRODUCTS, releaseLine, releaseTag } from "#release/lines";
-import { PASS_WORKER, phonePass } from "#release/phone-pass";
 import {
   changeSubjects,
   isReleaseBase,
