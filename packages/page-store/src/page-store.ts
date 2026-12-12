@@ -2,16 +2,21 @@ import type { Sqlite3Result, Sqlite3Static } from "@sqlite.org/sqlite-wasm";
 
 import type { PageStoreCounters } from "./chunk-store.ts";
 import { ChunkStore, PAGE } from "./chunk-store.ts";
+import { JournalFile } from "./journal-file.ts";
+import type { FileBody } from "./memory-file.ts";
+import { MemoryFile } from "./memory-file.ts";
 import type { ChunkSettings, RowStore } from "./row-store.ts";
 import { StoredFile } from "./stored-file.ts";
 
 const PAGE_STORE_VFS = "page-store";
+const MAX_CHUNK = 32 * PAGE;
 const WAL_REFUSAL =
   "the page store does not hold a WAL file: set journal_mode to truncate, delete, persist or memory";
 const WAL_FORMAT = 2;
-const DERIVED_SUFFIXES = ["-journal", "-wal", "-shm"] as const;
+const SPILLED_JOURNAL = "-spill";
+const DERIVED_SUFFIXES = ["-journal", "-wal", "-shm", SPILLED_JOURNAL] as const;
 const derivedNameRefusal = (name: string) =>
-  `the page store does not open ${name}: SQLite gives the names that end in -journal, -wal or -shm to the files of another database; choose another name for the database`;
+  `the page store does not open ${name}: SQLite gives the names that end in -journal, -wal or -shm to the files of another database, and the page store gives the names that end in -spill to the bytes of a journal; choose another name for the database`;
 
 const FALLBACK_METHODS = [
   "$xRandomness",
@@ -31,8 +36,14 @@ export interface PageStoreOptions {
   readonly level?: number;
   readonly cacheBytes?: number;
   /**
+   * The bytes of changed pages that an open transaction keeps in memory. Above
+   * it, the oldest changed pages go to the row store in staged segments, and
+   * the commit writes them as chunks.
+   */
+  readonly spillBytes?: number;
+  /**
    * Called when a commit fails, after the page store drops the bytes of that commit from its cache.
-   * SQLite keeps the pages of the commit and writes them with the next commit, so the caller ends the engine or the process.
+   * SQLite rolls back a commit that fails at the end of its journal, but keeps the pages of a commit that fails at `SQLITE_FCNTL_COMMIT_PHASETWO` (`journal_mode = memory` or `off`) and writes them with the next commit, so the caller ends the engine or the process.
    */
   readonly onFailedCommit?: (error: unknown) => void;
 }
@@ -65,14 +76,6 @@ interface Lock {
   writer: Handle | undefined;
 }
 
-interface FileBody {
-  readonly size: number;
-  read(dest: Uint8Array, offset: number): number;
-  write(src: Uint8Array, offset: number): void;
-  truncate(size: number): void;
-  commit(): void;
-}
-
 interface Handle {
   readonly name: string;
   readonly body: FileBody;
@@ -81,59 +84,19 @@ interface Handle {
   level: number;
 }
 
-export class MemoryFile implements FileBody {
-  readonly #blocks = new Map<number, Uint8Array>();
-  size = 0;
-
-  read(dest: Uint8Array, offset: number): number {
-    const read = Math.max(0, Math.min(dest.length, this.size - offset));
-    dest.fill(0);
-    for (let at = 0; at < read;) {
-      const block = Math.floor((offset + at) / PAGE);
-      const start = (offset + at) % PAGE;
-      const length = Math.min(PAGE - start, read - at);
-      const bytes = this.#blocks.get(block);
-      if (bytes) dest.set(bytes.subarray(start, start + length), at);
-      at += length;
-    }
-    return read;
-  }
-
-  write(src: Uint8Array, offset: number): void {
-    for (let at = 0; at < src.length;) {
-      const block = Math.floor((offset + at) / PAGE);
-      const start = (offset + at) % PAGE;
-      const length = Math.min(PAGE - start, src.length - at);
-      let bytes = this.#blocks.get(block);
-      if (!bytes) this.#blocks.set(block, (bytes = new Uint8Array(PAGE)));
-      bytes.set(src.subarray(at, at + length), start);
-      at += length;
-    }
-    this.size = Math.max(this.size, offset + src.length);
-  }
-
-  truncate(size: number): void {
-    for (const block of this.#blocks.keys())
-      if (block * PAGE >= size) this.#blocks.delete(block);
-    this.#blocks.get(Math.floor(size / PAGE))?.fill(0, size % PAGE);
-    this.size = size;
-  }
-
-  commit(): void {}
-}
-
 export function openPageStore(
   rows: RowStore,
   {
     chunkSize = 16 * 1024,
     level = 1,
     cacheBytes = 32 * 1024 * 1024,
+    spillBytes = 8 * 1024 * 1024,
     onFailedCommit = () => undefined,
   }: PageStoreOptions = {},
 ): PageStore {
-  if (chunkSize <= 0 || chunkSize % PAGE !== 0)
+  if (chunkSize <= 0 || chunkSize % PAGE !== 0 || chunkSize > MAX_CHUNK)
     throw new RangeError(
-      `the chunk size ${chunkSize} is not a multiple of ${PAGE}`,
+      `the chunk size ${chunkSize} is not a multiple of ${PAGE} from ${PAGE} to ${MAX_CHUNK}`,
     );
   const settings: ChunkSettings = { chunkSize, codec: "zstd", level };
   const stored = rows.readSettings();
@@ -144,9 +107,14 @@ export function openPageStore(
     stored.level !== settings.level
   )
     throw new PageStoreSettingsMismatch(stored, settings);
-  const chunks = new ChunkStore(rows, settings, cacheBytes);
+  rows.transaction(() => rows.deleteStaged());
+  const chunks = new ChunkStore(rows, settings, {
+    cacheBytes,
+    spillBytes,
+    onFailedCommit,
+  });
   return {
-    install: (sqlite3) => installVfs(sqlite3, rows, chunks, onFailedCommit),
+    install: (sqlite3) => installVfs(sqlite3, rows, chunks),
     takeCounters: () => chunks.takeCounters(),
     setCacheBytes: (bytes) => chunks.setCacheBytes(bytes),
   };
@@ -156,11 +124,10 @@ function installVfs(
   sqlite3: Sqlite3Static,
   rows: RowStore,
   chunks: ChunkStore,
-  onFailedCommit: (error: unknown) => void,
 ): string {
   const { capi, wasm } = sqlite3;
   const stored = new Map<string, StoredFile>();
-  const memory = new Map<string, MemoryFile>();
+  const memory = new Map<string, FileBody>();
   const handles = new Map<number, Handle>();
   const locks = new Map<string, Lock>();
   let temporary = 0;
@@ -199,6 +166,21 @@ function installVfs(
     stored.set(name, file);
     return file;
   };
+  const journalOf = (path: string, flags: number) => {
+    if ((flags & capi.SQLITE_OPEN_MAIN_JOURNAL) !== 0)
+      return path.endsWith("-journal")
+        ? stored.get(path.slice(0, -"-journal".length))
+        : undefined;
+    if ((flags & capi.SQLITE_OPEN_SUBJOURNAL) === 0) return undefined;
+    const writing = [...stored.values()].filter((file) => file.inTransaction);
+    return writing.length === 1 ? writing[0] : undefined;
+  };
+  const dropMemory = (path: string) => {
+    const body = memory.get(path);
+    if (!body) return false;
+    body.truncate(0);
+    return memory.delete(path);
+  };
   const lockOf = (name: string) => {
     let lock = locks.get(name);
     if (!lock) locks.set(name, (lock = { readers: 0, writer: undefined }));
@@ -229,8 +211,12 @@ function installVfs(
           const open = handle(file);
           unlock(open, 0);
           handles.delete(file);
-          if (open.deleteOnClose) memory.delete(open.name);
-          return 0;
+          try {
+            if (open.deleteOnClose) dropMemory(open.name);
+            return 0;
+          } catch (error) {
+            return failed("xClose", error, capi.SQLITE_IOERR_CLOSE);
+          }
         },
         xRead(file, buffer, amount, offset) {
           try {
@@ -256,8 +242,12 @@ function installVfs(
           }
         },
         xTruncate(file, size) {
-          handle(file).body.truncate(Number(size));
-          return 0;
+          try {
+            handle(file).body.truncate(Number(size));
+            return 0;
+          } catch (error) {
+            return failed("xTruncate", error, capi.SQLITE_IOERR_TRUNCATE);
+          }
         },
         xSync: () => 0,
         xFileSize(file, out) {
@@ -303,7 +293,6 @@ function installVfs(
             handle(file).body.commit();
             return 0;
           } catch (error) {
-            onFailedCommit(error);
             return failed("the commit", error, capi.SQLITE_IOERR);
           }
         },
@@ -331,7 +320,17 @@ function installVfs(
               body = storedFile(path, create);
             } else {
               body = memory.get(path);
-              if (!body && create) memory.set(path, (body = new MemoryFile()));
+              if (!body && create) {
+                const db = journalOf(path, flags);
+                body = db
+                  ? new JournalFile(
+                      db,
+                      new StoredFile(`${path}${SPILLED_JOURNAL}`, 0, chunks),
+                      { main: (flags & capi.SQLITE_OPEN_MAIN_JOURNAL) !== 0 },
+                    )
+                  : new MemoryFile({ hold: (bytes) => chunks.hold(bytes) });
+                memory.set(path, body);
+              }
             }
             if (!body) return capi.SQLITE_CANTOPEN;
             handles.set(file, {
@@ -353,11 +352,11 @@ function installVfs(
         xDelete(_vfs, name) {
           try {
             const path = nameAt(name);
-            if (memory.delete(path)) return 0;
+            if (dropMemory(path)) return 0;
             const file = storedFile(path, false);
             if (!file) return 0;
+            file.rollBack();
             rows.transaction(() => rows.deleteFile(path));
-            file.truncate(0);
             chunks.forget(path, 0);
             stored.delete(path);
             return 0;

@@ -84,6 +84,20 @@ test("after a store read that fails one time at the first read, the next read op
   expect(await copyDigest(worker, object, ALL_ROWS)).toEqual(before);
 });
 
+test("a failed write of the tables of the store, when a read opens it, ends the object, and a read after it answers from the same copy", async () => {
+  const object = "tables";
+  expect((await syncToEnd(worker, object, served)).state).toBe("ready");
+  const before = await copyDigest(worker, object, ALL_ROWS);
+  await worker.call(object, "restart").catch(() => undefined);
+  await worker.call(object, "refuseStoreTables");
+  const incarnation = await worker.call(object, "incarnation");
+  await worker.call(object, "query", QUERY).catch(() => undefined);
+  expect(await worker.call(object, "incarnation")).not.toBe(incarnation);
+  await worker.call(object, "allowStoreTables");
+  expect(await queryAnswer(object)).toMatchObject({ ok: true });
+  expect(await copyDigest(worker, object, ALL_ROWS)).toEqual(before);
+});
+
 test("when the store fails its first read as a sync opens it, a read during the sync does not stop the sync, and the sync ends ready", async () => {
   const object = "read during a sync";
   const larger = await serveCase(server, LARGER_CASE);

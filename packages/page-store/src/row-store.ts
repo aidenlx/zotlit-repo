@@ -13,6 +13,11 @@ export interface StoredChunk {
   readonly data: Uint8Array;
 }
 
+export interface StagedSegment {
+  readonly segment: number;
+  readonly data: Uint8Array;
+}
+
 export interface RowCounts {
   read: number;
   written: number;
@@ -36,6 +41,56 @@ export interface RowStore {
   writeChunk(file: string, chunk: StoredChunk): void;
   /** Deletes each chunk with an index of `from` or more. */
   deleteChunks(file: string, from: number): void;
+  /**
+   * A staged segment holds changed pages of an open transaction of the page
+   * store. No read of a chunk sees it: the commit writes each changed chunk and
+   * deletes the segments of its file in one transaction, so a stop before it
+   * keeps the chunks of the last commit. `readStaged` gives a segment, or
+   * `length` bytes of it from `start`.
+   */
+  readStaged(
+    file: string,
+    segment: number,
+    range?: { readonly start: number; readonly length: number },
+  ): Uint8Array | undefined;
+  writeStaged(file: string, staged: StagedSegment): void;
+  /** Deletes each staged segment of `file`, or of each file. */
+  deleteStaged(file?: string): void;
   /** Runs `body` so that all of its writes happen, or none of them. */
   transaction<T>(body: () => T): T;
+}
+
+/**
+ * Gives `rows` with a guard on each write and on `transaction`: when one of
+ * them throws, the guard calls `stop` with the error. A read that throws does
+ * not call `stop`.
+ */
+export function stopOnFailedWrite(
+  rows: RowStore,
+  stop: (error: unknown) => never,
+): RowStore {
+  const guard =
+    <A extends unknown[], R>(write: (...args: A) => R) =>
+    (...args: A): R => {
+      try {
+        return write(...args);
+      } catch (error) {
+        return stop(error);
+      }
+    };
+  return {
+    rows: rows.rows,
+    readSettings: () => rows.readSettings(),
+    writeSettings: guard((settings) => rows.writeSettings(settings)),
+    readFile: (file) => rows.readFile(file),
+    writeFile: guard((file, facts) => rows.writeFile(file, facts)),
+    deleteFile: guard((file) => rows.deleteFile(file)),
+    readChunks: (file, from, to) => rows.readChunks(file, from, to),
+    writeChunk: guard((file, chunk) => rows.writeChunk(file, chunk)),
+    deleteChunks: guard((file, from) => rows.deleteChunks(file, from)),
+    readStaged: (file, segment, range) => rows.readStaged(file, segment, range),
+    writeStaged: guard((file, staged) => rows.writeStaged(file, staged)),
+    deleteStaged: guard((file) => rows.deleteStaged(file)),
+    transaction: (body) => guard(() => rows.transaction(body))(),
+  };
 }

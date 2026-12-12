@@ -112,5 +112,25 @@ test("a read that fails inside a commit of a sync ends the object, and after the
   expect(await copyDigest(worker, "commit-read")).toEqual(digest);
 });
 
+test("a failed staged write ends the object, and after the restart the copy is the last write", async () => {
+  const fresh = await serveCase(server, CASE);
+  await worker.call("staged", "spillAbove", 16 * 1024);
+  await syncToEnd(worker, "staged", fresh);
+  const last = await copyDigest(worker, "staged");
+  await advanceCase(server, CASE);
+  const incarnation = await worker.call("staged", "incarnation");
+  await worker.call("staged", "failStagedWrites");
+  await worker.call("staged", "sync", fresh);
+  const failed = await waitForEnd(worker, "staged");
+  expect(failed).toMatchObject({ state: "failed", reason: STOPPED });
+  expect(await worker.call("staged", "incarnation")).not.toBe(incarnation);
+  expect(await copyDigest(worker, "staged")).toEqual(last);
+
+  const again = await syncToEnd(worker, "staged", fresh);
+  const clean = await syncToEnd(worker, "staged-clean", fresh);
+  expect(again.state).toBe("ready");
+  expect(copyVersions(again)).toEqual(copyVersions(clean));
+});
+
 const copyVersions = (status: ReplicaStatus) =>
   status.state === "ready" ? status.copy.libraries : null;

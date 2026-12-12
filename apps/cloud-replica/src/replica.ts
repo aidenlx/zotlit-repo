@@ -18,7 +18,11 @@ import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
 import { renderDiagnostic } from "@zotlit/item-query";
-import { heldRowStore, openPageStore } from "@zotlit/page-store";
+import {
+  heldRowStore,
+  openPageStore,
+  stopOnFailedWrite,
+} from "@zotlit/page-store";
 import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
 import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
 import {
@@ -73,6 +77,7 @@ import {
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
   REQUEST_LIMIT_MS,
+  SPILL_BYTES,
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
 
@@ -217,25 +222,13 @@ const stopRunningSync = ({ sync }: Source) =>
 const sourceState = ({ sync }: Source) =>
   Effect.runPromise(Effect.map(sync.status, ({ state }) => state));
 
-function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
-  return {
-    ...rows,
-    transaction: (body) => {
-      try {
-        return rows.transaction(body);
-      } catch {
-        return abort();
-      }
-    },
-  };
-}
-
 export interface ReplicaHooks {
   readonly tokenizerVersion: number;
   readonly requestLimitMs: number;
   readonly beforeRead: () => Promise<void>;
   readonly rowStore: (store: RowStore) => RowStore;
   readonly heldLimitBytes: () => number;
+  readonly spillBytes: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -248,6 +241,7 @@ const NO_HOOKS: ReplicaHooks = {
   beforeRead: () => Promise.resolve(),
   rowStore: (store) => store,
   heldLimitBytes: () => HELD_LIMIT_BYTES,
+  spillBytes: () => SPILL_BYTES,
   perform: (_effect, perform) => perform(),
 };
 
@@ -289,13 +283,17 @@ export class Replica
   }
 
   #rowStore(): RowStore {
-    return this.#hooks.rowStore(
-      abortOnFailedWrite(durableObjectRowStore(this.ctx.storage), () =>
-        this.ctx.abort(
-          "A write of the copy failed: the object starts again from its last write",
-        ),
-      ),
-    );
+    const stop = () =>
+      this.ctx.abort(
+        "A write of the copy failed: the object starts again from its last write",
+      );
+    let rows: RowStore;
+    try {
+      rows = durableObjectRowStore(this.ctx.storage);
+    } catch {
+      return stop();
+    }
+    return stopOnFailedWrite(this.#hooks.rowStore(rows), stop);
   }
 
   async #perform(effect: LifecycleEffect<Waiter>): Promise<void> {
@@ -447,6 +445,7 @@ export class Replica
     });
     const pages = openPageStore(held, {
       cacheBytes: CACHE_BYTES,
+      spillBytes: this.#hooks.spillBytes(),
       onFailedCommit: () =>
         this.ctx.abort(
           "A commit of the copy failed: the object starts again from its last write",
