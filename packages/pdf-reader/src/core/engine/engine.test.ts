@@ -8,7 +8,7 @@ import type { EngineReport } from "./engine.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "keeps each engine's fonts apart, decodes JBIG2 and JPX through the embedded wasm, inflates the embedded assets once at the first load, settles every load as a PdfLoadError, and records a password prompt at debug",
+  "keeps each engine's fonts apart, decodes JBIG2 and JPX through the embedded wasm, inflates the embedded assets once at the first load, settles every load as a PdfLoadError, records a password prompt at debug, and stops its worker a second after its last document closes",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "engine.browser-test.ts"),
@@ -60,6 +60,13 @@ it.skipIf(!testElectron)(
     expect(report.assets.concurrentFirstLoads).toEqual({
       workers: 1,
       inflates: 1,
+    });
+    expect(report.idleWorker).toEqual({
+      workersForQuickLoads: 1,
+      stoppedWhileOpen: 0,
+      stoppedWhenIdle: 1,
+      workersAfterIdle: 2,
+      loadAfterIdle: "loaded",
     });
   },
   90_000,

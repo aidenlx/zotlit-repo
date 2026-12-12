@@ -40,6 +40,7 @@ function staticEmbed(
   });
   const app = Object.assign({} satisfies Partial<App> as App, {
     vault: {
+      adapter: {},
       readBinary: async () => pagesPdf(2).slice().buffer,
       on: () => ({}),
       offref: () => {},
