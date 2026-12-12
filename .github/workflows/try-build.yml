@@ -61,3 +61,6 @@ jobs:
           name: zotlit-try
           path: ${{ runner.temp }}/try
           if-no-files-found: error
+
+      - name: Bundle gate of the production builds
+        run: pnpm check:bundle --no-style-recalc
