@@ -87,6 +87,35 @@ tester.run("no-restricted-globals", rule("no-restricted-globals"), {
   ],
 });
 
+tester.run("no-save-data", rule("no-save-data"), {
+  valid: [
+    "const plugin = { saveData: async () => {} };",
+    "settings.update({ key: value });",
+    {
+      code: "plugin.saveData(data);",
+      filename: join(
+        import.meta.dirname,
+        "../plugin-services/src/obsidian/settings/plugin-data.ts",
+      ),
+    },
+  ],
+  invalid: [
+    "this.saveData(data);",
+    "plugin.saveData({ ...data, key: value });",
+    "void ctx.plugin['saveData'](data);",
+    "const save = plugin.saveData.bind(plugin);",
+    "const { saveData } = plugin;",
+    "function f({ saveData: save }: Plugin) { return save(data); }",
+  ].map((code) => ({
+    code,
+    filename: join(
+      import.meta.dirname,
+      "../notes/src/obsidian/settings-page.ts",
+    ),
+    errors: [{ messageId: "saveData" }],
+  })),
+});
+
 describe("oxlint-plugin-obsidian", () => {
   it("leaves the type-aware rules to ESLint", () => {
     assert.equal(plugin.rules["prefer-create-el"], undefined);

@@ -63,6 +63,7 @@ export interface LifetimeReport {
 
 interface ThumbnailReport {
   readonly tasks: readonly string[];
+  readonly scales: readonly number[];
   readonly painted: number;
 }
 
@@ -396,8 +397,10 @@ async function thumbnailStopped(
   const page = (await reader.document.get()!.page(0))!;
   const proto = Object.getPrototypeOf(page) as PDFPageProxy;
   const tasks: Promise<string>[] = [];
+  const scales: number[] = [];
   let canvases: HTMLCanvasElement[] = [];
-  using _rendering = onRender(proto, (task) => {
+  using _rendering = onRender(proto, (task, parameters) => {
+    scales.push(parameters.viewport.scale);
     tasks.push(
       Promise.race([
         task.promise.then(
@@ -421,6 +424,7 @@ async function thumbnailStopped(
   const outcomes = await within("the thumbnail tasks", Promise.all(tasks));
   return {
     tasks: outcomes,
+    scales,
     painted: canvases.filter((canvas) => canvas.hasAttribute("data-painted"))
       .length,
   };

@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Queue } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
@@ -1670,6 +1671,42 @@ describe("PluginSettings persistence", () => {
   );
 
   it.effect(
+    "hands the last write to the next plugin instance of the same app when no handoff is given",
+    () =>
+      Effect.gen(function* () {
+        const app = {};
+        const unloading = Object.assign(new PluginStub(), { app });
+        const { service: before } = yield* makeService({ plugin: unloading });
+        yield* Effect.promise(() => before.loaded);
+        let finishWrite!: () => void;
+        vi.spyOn(unloading, "saveData").mockImplementationOnce(
+          (data) =>
+            new Promise<void>((resolve) => {
+              finishWrite = () => {
+                unloading.__data = data;
+                resolve();
+              };
+            }),
+        );
+        before.update({ "citation.at-trigger": true });
+        before.release();
+        const loading = Object.assign(new PluginStub(), { app });
+        vi.spyOn(loading, "loadData").mockImplementation(() =>
+          Promise.resolve(unloading.__data),
+        );
+        const reopening = yield* Effect.forkChild(
+          makeService({ plugin: loading }),
+          { startImmediately: true },
+        );
+        finishWrite();
+        const { service: after } = yield* Fiber.join(reopening);
+        expect(after.current?.["citation.at-trigger"]).toBe(true);
+        // A reload loads a new bundle, which finds the write only under a registered symbol.
+        expect(Symbol.for("zotlit.settings.last-write") in app).toBe(true);
+      }),
+  );
+
+  it.effect(
     "finishes the unload save when the runtime closes during it, and hands it over",
     () =>
       Effect.gen(function* () {
@@ -1735,6 +1772,39 @@ describe("PluginSettings persistence", () => {
         (yield* Queue.take(writes))();
         const { service: after } = yield* Fiber.join(reopening);
         expect(after.current?.["citation.at-trigger"]).toBe(true);
+        expect(after.current?.["server.enabled"]).toBe(true);
+      }),
+  );
+
+  it.effect(
+    "hands the next instance a change saved after the unload save finished",
+    () =>
+      Effect.gen(function* () {
+        const plugin = new PluginStub();
+        const handoff = {};
+        const { service: before } = yield* makeService({ plugin, handoff });
+        yield* Effect.promise(() => before.loaded);
+        before.update({ "citation.at-trigger": true });
+        before.release();
+        yield* Effect.promise(() => before.flush());
+        let finishWrite!: () => void;
+        vi.spyOn(plugin, "saveData").mockImplementationOnce(
+          (data) =>
+            new Promise<void>((resolve) => {
+              finishWrite = () => {
+                plugin.__data = data;
+                resolve();
+              };
+            }),
+        );
+        before.update({ "server.enabled": true });
+        const reopening = yield* Effect.forkChild(
+          makeService({ plugin, handoff }),
+          { startImmediately: true },
+        );
+        yield* TestClock.withLive(Effect.sleep("1 millis"));
+        finishWrite();
+        const { service: after } = yield* Fiber.join(reopening);
         expect(after.current?.["server.enabled"]).toBe(true);
       }),
   );

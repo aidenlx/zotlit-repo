@@ -39,14 +39,16 @@ Every commit that reaches `next` has a
 
 ### The site check
 
-The site is in the private repo `zotlit-site`. beta.zotlit.com builds from
-it now. Until the production cutover C6, zotlit.com still deploys from
-`stable` of this repo (`docs-deploy.yml`). The site reads
+The site is in the private repo `zotlit-site`. Workers Builds deploys
+beta.zotlit.com from its `next` and zotlit.com from its `stable`. The site reads
 the Messages, the template contract, the query schema and the skills of this
 repo. A branch of `zotlit-site` with the same name as the pull request
 branch is the pair of the pull request. The `site` check reads the site
 manifest of the Preview of the pair. When there is no pair, the check reads
-the site manifest of beta.zotlit.com. The check uses the merge result of the
+the site manifest of beta.zotlit.com. A pull request into `stable` has no
+pair: the check reads the site manifest of zotlit.com. A promotion (a branch
+`promote/…`) is the exception: its pair is the promotion of `zotlit-site`, so
+the check reads the site manifest of beta.zotlit.com. The check uses the merge result of the
 pull request, and it fails in three cases:
 
 - The merge result does not have a name that the manifest lists. Keep the
@@ -136,11 +138,7 @@ binary with the same interface keeps it.
 `zotlit-site` checkout as `pnpm release` does, or takes `--site-cwd`. When a
 check fails in one repo, it pushes to neither. To start the check of a repo
 after a commit, give `--since <commit>` for this repo and
-`--site-since <commit>` for `zotlit-site`. A promotion that removes
-`.github/workflows/docs-deploy.yml` from `stable` waits for the production
-cutover C6: the command refuses it until
-`https://zotlit.com/site-manifest.json` answers 200 with `site.branch`
-"stable".
+`--site-since <commit>` for `zotlit-site`.
 
 ### Forward-port stable to next
 
@@ -222,10 +220,10 @@ them.
    lists it, and merge it after its CI passes. Then remove the hotfix
    worktree with `wt remove hotfix/2.3.1`.
 6. Open the changelog entry of the hotfix as a pull request to `stable` of
-   `zotlit-site`, and bring the same entry to `next` of `zotlit-site`. Until
-   the production cutover C6, zotlit.com still deploys from `stable` of this
-   repo: open the entry in the docs app of `stable` here too, so that its
-   merge deploys zotlit.com. The site never builds from the hotfix tag.
+   `zotlit-site`, and bring the same entry to `next` of `zotlit-site`. The
+   merge into `stable` of `zotlit-site` deploys zotlit.com, and its build
+   reads `stable` of this repo, so merge it after the hotfix is on `stable`.
+   The site never builds from the hotfix tag.
 
 ### ZotLit and ZotLit Reader
 

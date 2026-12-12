@@ -6,7 +6,12 @@ import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
-import { DOCS_SITE_URL, NPM_DIST_TAG, releaseLine } from "./lines.ts";
+import {
+  CLOUD_LINE,
+  DOCS_SITE_URL,
+  NPM_DIST_TAG,
+  releaseLine,
+} from "./lines.ts";
 import type { PublishRepoOptions, ShellCommit } from "./publish-repo.ts";
 import { prepareShellCommit } from "./publish-repo.ts";
 import type { Registry } from "./registry.ts";
@@ -33,7 +38,10 @@ export interface ObsidianPublish {
   sourceCommit: string;
   sourceTag: string;
   workDir: string;
-  build: (env: { DOCS_SITE_URL: string }) => Promise<void>;
+  build: (env: {
+    DOCS_SITE_URL: string;
+    ZOTLIT_CLOUD_LINE: string;
+  }) => Promise<void>;
   registry: Registry;
   publishPackage: (tarball: string, distTag: string) => Promise<void>;
   publishRepo: PublishRepoOptions;
@@ -64,8 +72,14 @@ export async function publishObsidian(
   await rm(workDir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
 
-  step(`build: ${plugin.app}, docs site ${DOCS_SITE_URL[line]}`);
-  await options.build({ DOCS_SITE_URL: DOCS_SITE_URL[line] });
+  const cloudLine = options.plugin === "desktop" ? CLOUD_LINE[line] : null;
+  step(
+    `build: ${plugin.app}, docs site ${DOCS_SITE_URL[line]}, cloud line ${cloudLine ?? "none"}`,
+  );
+  await options.build({
+    DOCS_SITE_URL: DOCS_SITE_URL[line],
+    ZOTLIT_CLOUD_LINE: cloudLine ?? "",
+  });
   const built = JSON.parse(
     await readFile(join(bundleDir, "package.json"), "utf8"),
   ) as { name: string; version: string };

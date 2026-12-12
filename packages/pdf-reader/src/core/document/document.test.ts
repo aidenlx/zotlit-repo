@@ -37,7 +37,7 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, records its open and close at debug, disposes a document that loads just before a reload, stops the load, a render wait, the annotation popup, the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides",
+  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, records its open and close at debug, disposes a document that loads just before a reload, stops the load, a render wait, the annotation popup, the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides and starts no render for the thumbnails that hide with it",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "lifetime.browser-test.ts"),
@@ -102,6 +102,7 @@ it.skipIf(!testElectron)(
       );
       expect(thumbnail.painted).toBe(0);
     }
+    expect(report.thumbnail.hidden.scales.map(Number.isFinite)).toEqual([true]);
   },
   120_000,
 );

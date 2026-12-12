@@ -21,6 +21,11 @@ export const DOCS_SITE_URL = {
   stable: "https://zotlit.com",
 } as const satisfies Record<ReleaseLine, string>;
 
+export const CLOUD_LINE = {
+  beta: "beta",
+  stable: null,
+} as const satisfies Record<ReleaseLine, string | null>;
+
 export const PRODUCTS = {
   obsidian: {
     app: "apps/obsidian",

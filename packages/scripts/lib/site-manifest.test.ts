@@ -192,18 +192,79 @@ describe("chooseManifestSource", () => {
     },
   );
 
-  it("passes a pull request into stable while zotlit.com answers 404", async () => {
+  const production: ManifestRead = {
+    url: PRODUCTION_MANIFEST_URL,
+    manifest: {
+      ...manifest,
+      site: { branch: "stable", commit: "s" },
+      contentDigest: "stable",
+    },
+  };
+
+  it("takes beta as the pair of a promotion into stable and zotlit.com as its line", async () => {
+    const { read } = reader({
+      [PRODUCTION_MANIFEST_URL]: production,
+      [BETA_MANIFEST_URL]: line,
+    });
+    const choice = await chooseManifestSource(
+      { base: "stable", branch: "promote/15604a70ee6b", fork: false },
+      read,
+    );
+    expect(choice).toEqual({
+      source: { kind: "pair", ...line, line: production },
+      pairBranch: undefined,
+      notes: [expect.stringMatching(/promotion/)],
+    });
+  });
+
+  it.each([
+    { kind: "of another branch", branch: "fix/x", fork: false },
+    {
+      kind: "of a promote/ branch from a fork",
+      branch: "promote/x",
+      fork: true,
+    },
+  ])(
+    "reads only zotlit.com for a pull request into stable $kind",
+    async ({ branch, fork }) => {
+      const { read, asked } = reader({
+        [PRODUCTION_MANIFEST_URL]: production,
+        [BETA_MANIFEST_URL]: line,
+      });
+      expect(
+        await chooseManifestSource({ base: "stable", branch, fork }, read),
+      ).toEqual({
+        source: { kind: "line", ...production },
+        pairBranch: undefined,
+        notes: [
+          "A pull request into stable has no pair: the check reads zotlit.com.",
+        ],
+      });
+      expect(asked).toEqual([PRODUCTION_MANIFEST_URL]);
+    },
+  );
+
+  it("fails a promotion into stable when beta answers 404", async () => {
+    const { read } = reader({
+      [PRODUCTION_MANIFEST_URL]: production,
+      [BETA_MANIFEST_URL]: undefined,
+    });
+    await expect(
+      chooseManifestSource(
+        { base: "stable", branch: "promote/x", fork: false },
+        read,
+      ),
+    ).rejects.toThrow("beta.zotlit.com must serve the site manifest");
+  });
+
+  it("fails a pull request into stable when zotlit.com answers 404", async () => {
     const { read } = reader({ [PRODUCTION_MANIFEST_URL]: undefined });
-    expect(
-      await chooseManifestSource(
+    await expect(
+      chooseManifestSource(
         { base: "stable", branch: "fix/x", fork: false },
         read,
       ),
-    ).toEqual({
-      source: undefined,
-      pairBranch: undefined,
-      notes: [expect.stringContaining("step C6")],
-    });
+    ).rejects.toThrow("zotlit.com must serve the site manifest");
   });
 
   it("fails a pull request into stable when zotlit.com fails", async () => {

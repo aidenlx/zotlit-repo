@@ -52,7 +52,7 @@ export type SourceCommand =
   | { readonly _tag: "publish"; readonly event: ChangeEvent }
   | { readonly _tag: "warn-sync-failed"; readonly problem: WebSyncProblem };
 
-export const INITIAL: SourceState = {
+const INITIAL: SourceState = {
   availability: { kind: "building", outcome: { kind: "ok" } },
   activity: { kind: "idle" },
 };
@@ -122,6 +122,30 @@ export function describe(state: SourceState): string {
   const outcome =
     availability.kind === "unavailable" ? "problem" : availability.outcome.kind;
   return `${availability.kind}/${outcome}/${activity.kind}`;
+}
+
+/** The one holder of the availability: `step` changes it through `transition`, and `state` only reads it. */
+export interface SourceMachine {
+  readonly state: SourceState;
+  step(event: SourceEvent): {
+    readonly before: SourceState;
+    readonly commands: SourceCommand[];
+  };
+}
+
+export function makeSourceMachine(): SourceMachine {
+  let state = INITIAL;
+  return {
+    get state() {
+      return state;
+    },
+    step(event) {
+      const before = state;
+      const next = transition(before, event);
+      state = next.state;
+      return { before, commands: next.commands };
+    },
+  };
 }
 
 export function transition(

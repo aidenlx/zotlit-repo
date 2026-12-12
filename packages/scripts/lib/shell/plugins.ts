@@ -67,6 +67,7 @@ export const PUBLISHED_PLUGINS = {
       "zotlit-zotero-web-api-url",
       "zotlit-online-library-root",
       "zotlit-cloud-origins",
+      "CloudFiles.offered",
       "A development build sends the online library requests",
     ],
   },

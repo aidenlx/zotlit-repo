@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 
-import type { Item, ZoteroDatabase } from "@zotlit/db";
+import type { Item, ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import {
   getIndexedItemsByID,
   getItemsByID,
@@ -148,8 +148,8 @@ function readerDifferences(
   };
 }
 
-function build(db: ZoteroDatabase): KindRecord[] {
-  while (writePendingSearchRecords(db, BATCH_ROWS) > 0);
+function build(db: ZoteroWriteDatabase): KindRecord[] {
+  while (db.transaction((tx) => writePendingSearchRecords(tx, BATCH_ROWS)) > 0);
   return storedKindRecords(db);
 }
 
@@ -313,7 +313,7 @@ describe.skipIf(LIBRARY === null)(
       const { itemID } = sqlite
         .prepare("select itemID from items where key = ?")
         .get(first!.key) as { itemID: number };
-      writeSearchRecords(db, [Number(itemID)]);
+      db.transaction((tx) => writeSearchRecords(tx, [Number(itemID)]));
       expect(
         storedKindRecords(db).find((record) => record.key === first!.key)
           ?.title,

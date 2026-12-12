@@ -50,6 +50,11 @@ const storageOwner = resolve(
   import.meta.dirname,
   "../obsidian-kit/src/obsidian-device-storage.ts",
 );
+const pluginDataOwner = resolve(
+  import.meta.dirname,
+  "../plugin-services/src/obsidian/settings/plugin-data.ts",
+);
+
 const storageWindows = new Set([
   "window",
   "activeWindow",
@@ -170,9 +175,42 @@ const noRestrictedGlobals: AstRule = {
   },
 };
 
+const noSaveData: AstRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Write the plugin data only through the settings service, which saves every change it takes.",
+    },
+    schema: [],
+    messages: {
+      saveData:
+        "Change a setting with PluginSettings.update (packages/plugin-services/src/obsidian/settings/service.ts), which saves it. The settings service writes the whole data.json, so its next save replaces what saveData wrote here.",
+    },
+  },
+  create: (context) => {
+    if (resolve(context.filename) === pluginDataOwner) return {};
+    return {
+      MemberExpression(node) {
+        if (isNamed(node.property, node.computed, "saveData"))
+          context.report({ node: node.property, messageId: "saveData" });
+      },
+      ObjectPattern(node) {
+        for (const property of node.properties)
+          if (
+            property.type === "Property" &&
+            isNamed(property.key, property.computed, "saveData")
+          )
+            context.report({ node: property.key, messageId: "saveData" });
+      },
+    };
+  },
+};
+
 const pluginRules: Record<string, Rule | AstRule> = {
   ...rules,
   "no-restricted-globals": noRestrictedGlobals,
+  "no-save-data": noSaveData,
 };
 
 export default { meta: { name: "obsidianmd" }, rules: pluginRules };
