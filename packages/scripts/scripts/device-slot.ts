@@ -60,6 +60,8 @@ Exit codes of run:
 
 A hold ends when its command ends or its process is gone. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends; a hold without --measure ends ${formatDuration(HAND_HOLD_MS)} after its admission at the latest. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
 
+At the end of a hold of a phone, the Device Slot leaves the phone as the hold found it: airplane mode off, the Wi-Fi connected when it was, Obsidian answering, and the tabs of the start open. It prints each state that it repaired, and NOT REPAIRED for one that it could not repair.
+
 A put of a plugin build (install.mjs put) lasts for its hold: after the command, by each end, and before the phone is free, the Device Slot puts back the old files of each put that its owner does not keep (install.mjs keep). The next hold of the phone does it at its start for a hold that ended with no time for it.
 
 Inside run, ANDROID_SERIAL names the held device, so plain adb calls reach it.

@@ -261,10 +261,15 @@ describe.skipIf(process.platform === "win32")(
     it("settles a hold of a phone after SIGTERM has ended its command", async () => {
       const held = await run({ command: ["sleep", "60"], env: PHONE });
       await expect
-        .poll(async () =>
-          (
-            await readFile(join(held.slot, "slot-0/owner.json"), "utf8")
-          ).includes('"pgid"'),
+        .poll(
+          async () =>
+            (
+              await readFile(
+                join(held.slot, "slot-0/owner.json"),
+                "utf8",
+              ).catch(() => "")
+            ).includes('"pgid"'),
+          { timeout: 10_000 },
         )
         .toBe(true);
       held.child.kill("SIGTERM");

@@ -1,6 +1,10 @@
 #!/usr/bin/env node
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { holder, withBuilds } from "./builds.mjs";
-import { cli, heldDevice, pageJson, RESOURCE_PACK } from "./phone.mjs";
+import { adb, cli, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, waitForPage } from "./phone.mjs";
 
 const { positionals } = cli({
   usage: "handover.mjs begin|end",
@@ -10,37 +14,151 @@ The Device Slot runs it in each hold of a phone: begin right after the
 admission, end after the command of the hold has ended and before the phone is
 free. Do not run it by hand.
 
-Both put back each build that a put left in the open vault, unless its owner
-keeps it (install.mjs keep): at begin the builds of a hold that ended with no
-time for its end, at end the builds of this hold. begin also names each kept
-build, so the holder knows what is in the vault.`,
+Each line that it prints says what the hold found or left, and what it repaired.
+
+  begin  When the hold before it ended with no time for its end, it does that
+         end first. It puts back each build that a put left in the open vault,
+         unless its owner keeps it (install.mjs keep), and names each kept
+         build. On Android it turns airplane mode off. Then it records the
+         tabs of the page and whether the Wi-Fi is connected, in handover.json
+         in the state folder of the phone.
+  end    On Android it turns airplane mode off, and waits for the Wi-Fi when
+         it was connected at begin. It puts back each build of a put that is
+         not kept, and opens the tabs of begin again, so a tab that the hold
+         opened does not come back at the next start of Obsidian. When the page
+         answered at begin and does not answer now, it starts Obsidian again,
+         as relaunch.mjs does, and then does that.`,
   exits: {
-    0: "done; each line says what it found and what it did",
-    1: "the page did not answer, so the builds stay (the message says what to do)",
+    0: "done; each line says what it found, what it did, and what it could not repair",
   },
 });
+
+const PAGE_SECONDS = 15;
+const WIFI_SECONDS = 20;
+const START_SECONDS = 50;
 
 const [phase] = positionals;
 if (phase !== "begin" && phase !== "end") throw new Error("give begin or end");
 const device = await heldDevice();
-const answer = await pageJson(device, `(async () => { ${withBuilds(RESOURCE_PACK)}
-  const restored = [];
-  const stay = [];
-  for (const { id, record } of await builds.puts()) {
-    if (record.kept || !record.hold) stay.push({ id, record });
-    else restored.push({ id, at: record.at, hold: record.hold, ...(await builds.restore(id)) });
-  }
-  return JSON.stringify({ vault: app.vault.getName(), restored, stay }); })()`, 45).catch((error) => {
-  console.error(`Device Slot: at the ${phase} of the hold, the builds in the open vault stay as they are: ${error.message}.`);
-  process.exit(1);
-});
-for (const { id, at, hold, version, errors } of answer.restored) {
-  const whose = hold.token === device.hold.token ? "this hold" : `${holder(hold)}, whose hold ended before it put them back`;
-  console.error(`Device Slot: put back the files of ${id} of before the put of ${at} by ${whose}; ${answer.vault} has ${id} ${version ?? "no more"} again.${errors.length > 0 ? ` Errors: ${errors.join("; ")}` : ""}`);
+const record = join(device.dir, "handover.json");
+const say = (line) => console.error(`Device Slot: ${line}.`);
+
+/** Page code: put back each build that is not kept, and open the tabs of begin again when the hold changed them. */
+function settlePage(tabs) {
+  return `(async () => { ${withBuilds(RESOURCE_PACK)}
+    const restored = [];
+    const stay = [];
+    for (const { id, record } of await builds.puts()) {
+      if (record.kept || !record.hold) stay.push({ id, record });
+      else restored.push({ id, at: record.at, hold: record.hold, ...(await builds.restore(id)) });
+    }
+    const leaves = (layout) => {
+      const found = [];
+      const walk = (node) => {
+        if (!node || typeof node !== "object") return;
+        if (node.type === "leaf") found.push((node.state?.state?.file ?? "") + " (" + node.state?.type + ")");
+        for (const value of Object.values(node)) walk(value);
+      };
+      walk(layout);
+      return found.sort();
+    };
+    const tabs = ${JSON.stringify(tabs ?? null)};
+    let reopened = false;
+    const opened = tabs ? leaves(app.workspace.getLayout()).filter((leaf) => !leaves(tabs).includes(leaf)) : [];
+    if (tabs && JSON.stringify(leaves(app.workspace.getLayout())) !== JSON.stringify(leaves(tabs))) {
+      await app.workspace.changeLayout(tabs);
+      app.workspace.requestSaveLayout();
+      await app.workspace.requestSaveLayout.run();
+      reopened = true;
+    }
+    return JSON.stringify({ vault: app.vault.getName(), restored, stay, opened, reopened, tabs: app.workspace.getLayout() }); })()`;
 }
-if (phase === "begin") {
-  for (const { id, record } of answer.stay) {
-    const why = record.kept ? `kept by ${record.kept.by} on ${record.kept.at}: ${record.kept.reason}` : `a put of ${record.at} from before puts named their hold; its owner is unknown`;
-    console.error(`Device Slot: ${answer.vault} holds a build of ${id} that stays after its hold, ${why}.`);
+
+async function network() {
+  if (device.platform !== "android") return undefined;
+  const airplane = (await adb(device, ["shell", "settings get global airplane_mode_on"])) === "1";
+  const wifi = (await adb(device, ["shell", "cmd wifi status"]).catch(() => "")).includes("Wifi is connected");
+  return { airplane, wifi };
+}
+
+/** Airplane mode, and a Wi-Fi that does not come back after it, stay for the next holder, who does not see them: on 2026-12-12 the Wi-Fi of the Pixel came back 24 min after airplane mode, when the owner connected it by hand. */
+async function repairNetwork(wifiBefore) {
+  let now = await network();
+  if (!now) return undefined;
+  if (now.airplane) {
+    await adb(device, ["shell", "cmd connectivity airplane-mode disable"]);
+    say("airplane mode was on; turned it off");
   }
+  if (!wifiBefore) return now.airplane ? (await network()).wifi : now.wifi;
+  for (let waited = 0; !now.wifi && waited < WIFI_SECONDS; waited += 2) {
+    await sleep(2000);
+    now = await network();
+  }
+  if (!now.wifi) say("NOT REPAIRED: the Wi-Fi was connected at the start of the hold and is not now. The owner connects it on the phone; until then the phone has no network");
+  return now.wifi;
+}
+
+function report(answer) {
+  for (const { id, at, hold, version, errors } of answer.restored) {
+    const whose = hold.token === device.hold.token ? "this hold" : `${holder(hold)}, whose hold ended before it put them back`;
+    say(`put back the files of ${id} of before the put of ${at} by ${whose}; ${answer.vault} has ${id} ${version ?? "no more"} again${errors.length > 0 ? `. Errors: ${errors.join("; ")}` : ""}`);
+  }
+  if (answer.reopened) say(`opened the tabs of the start of the hold again${answer.opened.length > 0 ? `, and closed the tabs that it opened: ${answer.opened.join(", ")}` : ""}`);
+}
+
+/** The end of a hold: by this hold, or at begin for a hold that ended with no time for it. */
+async function end(start) {
+  const [, answer] = await Promise.all([repairNetwork(start?.wifi), settle(start)]);
+  if (!answer.error) report(answer);
+  return answer;
+}
+
+async function settle(start) {
+  const answer = await pageJson(device, settlePage(start?.tabs), PAGE_SECONDS).catch((error) => ({ error }));
+  if (!answer.error) return answer;
+  const answers = await ping(device, 10).then(() => true, () => false);
+  if (answers) {
+    say(`at the end of the hold, the page answers but the put-back failed: ${answer.error.message}`);
+    return answer;
+  }
+  if (!start?.tabs) {
+    say("the page does not answer, and it did not answer at the start of the hold either; the builds and the tabs stay as they are");
+    return answer;
+  }
+  say(`the page answered at the start of the hold and does not answer now (${answer.error.message.split(". Unlock")[0]}); starting Obsidian again`);
+  const again = await startObsidianAgain(device)
+    .then(() => waitForPage(device, (state) => state.visibility === "visible", START_SECONDS))
+    .then(() => pageJson(device, settlePage(start.tabs), PAGE_SECONDS))
+    .catch((error) => ({ error }));
+  if (again.error) say(`NOT REPAIRED: Obsidian gave no page after a new start (${again.error.message}). The builds and the tabs stay as the hold left them, and the next hold tries again. Unlock the phone and bring Obsidian to the front, or run relaunch.mjs in a hold`);
+  else say("Obsidian answers again after a new start");
+  return again;
+}
+
+const earlier = existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : undefined;
+if (phase === "end") {
+  const start = earlier?.token === device.hold.token ? earlier : undefined;
+  if (!start) say("this hold has no record of its start, so the tabs stay as they are");
+  const answer = await end(start);
+  if (answer.error && start?.tabs) writeFileSync(record, JSON.stringify({ ...start, unfinished: answer.error.message }));
+  else if (start) rmSync(record, { force: true });
+} else {
+  let answer;
+  if (earlier && earlier.token !== device.hold.token) {
+    const who = `the hold that started at ${earlier.at} (${holder(earlier.hold)})`;
+    say(earlier.unfinished ? `${who} could not finish its end (${earlier.unfinished}); trying again` : `${who} ended with no time for its end; doing it now`);
+    answer = await end(earlier);
+  } else {
+    const wifi = await repairNetwork(false);
+    if (wifi === false) say("the Wi-Fi is not connected, so the phone may have no network");
+    answer = await pageJson(device, settlePage(null), PAGE_SECONDS).catch((error) => ({ error }));
+    if (answer.error) say(`the page does not answer (${answer.error.message.split(". Unlock")[0]}): Obsidian is not running, the phone is locked, or the page hangs. relaunch.mjs starts Obsidian again`);
+    else report(answer);
+  }
+  for (const { id, record: put } of answer.stay ?? []) {
+    const why = put.kept ? `kept by ${put.kept.by} on ${put.kept.at}: ${put.kept.reason}` : `a put of ${put.at} from before puts named their hold; its owner is unknown`;
+    say(`${answer.vault} holds a build of ${id} that stays after its hold, ${why}`);
+  }
+  const wifi = (await network())?.wifi;
+  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, tabs: answer.error ? null : answer.tabs }));
 }

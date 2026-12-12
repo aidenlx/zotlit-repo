@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import {
   chmod,
+  mkdir,
   mkdtemp,
   readFile,
   rm,
@@ -764,13 +765,15 @@ describe.skipIf(
     };
   }
 
-  async function macWithEmulator({ pagePort = 0 } = {}) {
+  /** A Mac with one phone, emulator-5999. Each line of cases is a case of its adb for a call that it answers itself. */
+  async function macWithEmulator({ pagePort = 0, cases = "" } = {}) {
     const dir = await tempDir();
     const bin = await tempDir();
     await writeFile(
       join(bin, "adb"),
       `#!/bin/sh
 case "$*" in
+${cases}
 *pidof*) echo 7 ;;
 *"forward tcp:0"*) echo ${pagePort} ;;
 *) echo 'List of devices attached'; echo 'emulator-5999 device model:fake' ;;
@@ -820,16 +823,23 @@ esac
   }
 
   /** A page that answers each Runtime.evaluate with answer(expression). */
-  async function answeringPage(answer: (expression: string) => unknown) {
+  async function answeringPage(
+    answer: (expression: string) => unknown,
+    open = () => true,
+  ) {
     const server = createServer((request, response) => {
       response.end(
-        JSON.stringify([
-          {
-            type: "page",
-            url: "http://localhost/",
-            webSocketDebuggerUrl: `ws://${request.headers.host}/`,
-          },
-        ]),
+        JSON.stringify(
+          open()
+            ? [
+                {
+                  type: "page",
+                  url: "http://localhost/",
+                  webSocketDebuggerUrl: `ws://${request.headers.host}/`,
+                },
+              ]
+            : [],
+        ),
       );
     });
     server.on("upgrade", (request, socket) => {
@@ -927,6 +937,8 @@ esac
         });
         return JSON.stringify({
           vault: "ReaderFloor",
+          opened: [],
+          tabs: {},
           restored:
             handovers.length === 2
               ? [
@@ -953,6 +965,68 @@ esac
     expect(held.output()).toContain(
       "Device Slot: put back the files of zotlit of before the put of 2026-12-12T13:05:00.000Z",
     );
+  });
+
+  it("starts Obsidian again when its page answered at the start of the hold and is gone at its end", async () => {
+    const flags = await tempDir();
+    const settled = JSON.stringify({
+      vault: "ReaderFloor",
+      restored: [],
+      stay: [],
+      opened: [],
+      tabs: { main: {} },
+    });
+    const { env } = await macWithEmulator({
+      cases: `*"am start"*) touch ${flags}/started ;;`,
+      pagePort: await answeringPage(
+        (expression) =>
+          expression.includes("builds.puts()")
+            ? settled
+            : JSON.stringify({ vault: "ReaderFloor", visibility: "visible" }),
+        () =>
+          !existsSync(join(flags, "gone")) ||
+          existsSync(join(flags, "started")),
+      ),
+    });
+    const held = await start(run("--", "touch", join(flags, "gone")), env);
+    expect(await held.code()).toBe(0);
+    expect(held.output()).toContain(
+      "Device Slot: the page answered at the start of the hold and does not answer now",
+    );
+    expect(held.output()).toContain(
+      "Device Slot: Obsidian answers again after a new start.",
+    );
+  });
+
+  it("turns airplane mode off at the end of a hold, and does the end of a hold that ended with no time for it", async () => {
+    const flags = await tempDir();
+    const { dir, env } = await macWithEmulator({
+      cases: [
+        `*airplane_mode_on*) if [ -e ${flags}/airplane ]; then echo 1; else echo 0; fi ;;`,
+        `*"airplane-mode disable"*) rm ${flags}/airplane ;;`,
+      ].join("\n"),
+    });
+    await mkdir(join(dir, "emulator-5999"), { recursive: true });
+    await writeFile(
+      join(dir, "emulator-5999/handover.json"),
+      JSON.stringify({
+        token: "gone",
+        hold: { token: "gone", pid: 1, command: "an eval", worktree: "/w" },
+        at: "2026-12-12T13:31:00.000Z",
+        wifi: false,
+        tabs: null,
+      }),
+    );
+    const held = await start(run("--", "touch", join(flags, "airplane")), env);
+    expect(await held.code()).toBe(0);
+    expect(held.output()).toContain(
+      "Device Slot: the hold that started at 2026-12-12T13:31:00.000Z (pid 1 (an eval) in /w) ended with no time for its end; doing it now.",
+    );
+    expect(held.output()).toContain(
+      "Device Slot: airplane mode was on; turned it off.",
+    );
+    expect(existsSync(join(flags, "airplane"))).toBe(false);
+    expect(existsSync(join(dir, "emulator-5999/handover.json"))).toBe(false);
   });
 
   it("refuses a call from outside the command of a hold, also with the hold's token, and caps a hold without --measure", async () => {

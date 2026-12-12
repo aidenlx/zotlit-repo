@@ -19,7 +19,7 @@ function heldSlot() {
     const path = join(root, serial, "slot-0", "owner.json");
     const owner = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
     if (owner?.token !== token) continue;
-    if (runsInside(owner.pid)) return { serial, owner };
+    if (runsInside(owner.pid)) return { serial, owner, dir: join(root, serial) };
     console.log(`NO HOLD: this call runs outside the command of the hold of pid ${owner.pid} (${owner.command}). A hold covers only its command and the processes that it starts: put the call in that command, or run it in a hold of its own with pnpm device-slot run`);
     process.exit(EXIT_NO_HOLD);
   }
@@ -39,7 +39,7 @@ function runsInside(holder) {
 }
 
 export async function heldDevice() {
-  const { serial, owner } = heldSlot();
+  const { serial, owner, dir } = heldSlot();
   const device = (await readDevices()).find((each) => each.serial === serial);
   const problem = device ? linkProblem(device) : "it is not connected to this Mac. The owner connects the cable; when the cable is in, run pnpm device-slot repair";
   if (problem) {
@@ -47,7 +47,7 @@ export async function heldDevice() {
     process.exit(EXIT_UNREACHABLE);
   }
   const { token, pid, command, worktree } = owner;
-  return { serial, platform: device.platform, hold: { token, pid, command, worktree } };
+  return { serial, platform: device.platform, dir, hold: { token, pid, command, worktree } };
 }
 
 export async function obsidianPage() {

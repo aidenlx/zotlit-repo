@@ -54,7 +54,7 @@ const HANDOVER = join(
   import.meta.dirname,
   "../../../.agents/skills/obsidian-debug-mobile/scripts/handover.mjs",
 );
-/** An end on the iPhone with a relaunch takes about 60 s; the waiter that gave notice evicts a holder 2 min after its Lease. */
+/** An end that starts Obsidian again takes about 85 s; the waiter that gave notice evicts a holder 2 min after its Lease, and the next begin does an end that did not finish. */
 const HANDOVER_MS = 100_000;
 const USBMUX_LIST = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>MessageType</key><string>ListDevices</string><key>ClientVersionString</key><string>device-slot</string><key>ProgName</key><string>device-slot</string></dict></plist>`;
 
@@ -96,7 +96,7 @@ async function run(command: string, args: readonly string[]): Promise<string> {
     .stdout;
 }
 
-/** Runs handover.mjs in the hold: it puts back the builds that puts left in the open vault. It reports a failure and never throws, so the hold still ends. */
+/** Runs handover.mjs in the hold: it puts back the builds of the puts and leaves the phone as the hold found it. It reports a failure and never throws, so the hold still ends. */
 async function handOver(
   phase: HandoverPhase,
   { token, dir }: { token: string; dir: string },
@@ -127,7 +127,7 @@ async function handOver(
   });
 }
 
-/** The end of a hold of a phone: run by run, and by each holder that ends its hold itself. */
+/** The end of a hold of a phone, which run calls after the command. A holder that ends with no end leaves it to the begin of the next hold. */
 export async function endDeviceHold(
   slot: Pick<DesktopSlot, "owner" | "dir" | "reused">,
   host: DeviceHost = DEVICE_HOST,
