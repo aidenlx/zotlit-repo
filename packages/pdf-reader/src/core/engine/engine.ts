@@ -61,6 +61,16 @@ export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 /** A source whose host reports each change of its bytes, so that the reader loads it again. A ranged source reads its `size` again on each load. */
 export type WatchedSource = DocumentSource & {
   watch?(onChange: () => void): () => void;
+  /**
+   * Gives the source that this load reads, when the host chooses how to read
+   * the file at each load. It rejects with `PdfLoadError` reason `too-large`
+   * when only a whole read of a large file is left and `large` is false: the
+   * reader passes `large: true` after the researcher chose "Load anyway".
+   */
+  pick?(
+    signal: AbortSignal,
+    options: { readonly large: boolean },
+  ): Promise<DocumentSource>;
 };
 
 export interface PdfEngine extends Disposable {
@@ -103,7 +113,7 @@ async function inflate(packed: string): Promise<Uint8Array<ArrayBuffer>> {
 const RANGE_CHUNK = 128 * 1024;
 // A pdf.js worker frees the memory of a closed document only at its next garbage collection, which an idle worker may not run for minutes.
 const WORKER_IDLE_MS = 1000;
-const READ_AT_EACH_END = 256 * 1024;
+const STARTXREF_WINDOW = 1024;
 
 class SourceTransport extends PDFDataRangeTransport {
   readonly failed: Promise<never>;
@@ -129,8 +139,8 @@ class SourceTransport extends PDFDataRangeTransport {
     failure.promise.catch(() => undefined);
     this.failed = failure.promise;
     this.#fail = failure.reject;
-    this.#fetch(0, READ_AT_EACH_END);
-    this.#fetch(Math.max(0, source.size - READ_AT_EACH_END), source.size);
+    this.#fetch(0, RANGE_CHUNK);
+    this.#fetch(Math.max(0, source.size - STARTXREF_WINDOW), source.size);
   }
 
   #fetch(begin: number, end: number): void {

@@ -39,7 +39,7 @@ const firstPages = async () =>
   })) as FirstPage[];
 
 it.skipIf(!testElectron || bench !== undefined)(
-  "draws page 1 of each fixture paper in one round trip of reads, and of the 3.8 MB Rougier 2014 in two",
+  "draws page 1 of each fixture paper in one round trip of reads, and of the 3.8 MB Rougier 2014 in three",
   async () => {
     const report = await firstPages();
     expect(
@@ -49,7 +49,7 @@ it.skipIf(!testElectron || bench !== undefined)(
     ).toEqual({
       "sandve-2013/sandve-2013.pdf": 1,
       "sakimas-song/sakimas-song.pdf": 1,
-      "rougier-2014.pdf": 2,
+      "rougier-2014.pdf": 3,
     });
   },
   120_000,
