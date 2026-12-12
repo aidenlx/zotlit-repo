@@ -8,6 +8,7 @@ import {
   checkSite,
   readJsonFile,
   readProductNames,
+  siteInterfaceFiles,
   sourceLines,
 } from "#site-check";
 import {
@@ -17,7 +18,7 @@ import {
   chooseManifestSource,
   fetchManifest,
 } from "#site-manifest";
-import { interactionFiles, readChangedFiles } from "#try-section";
+import { readChangedFiles } from "#try-section";
 
 const PLUGIN_PACKAGE = "apps/obsidian/package.json";
 
@@ -76,7 +77,7 @@ async function run(): Promise<boolean> {
     pairBranch: choice.pairBranch,
     source: choice.source,
     head: await readProductNames("."),
-    interfaceFiles: interactionFiles(
+    interfaceFiles: siteInterfaceFiles(
       await readChangedFiles(argv.files, argv["base-dir"]),
     ),
     body: process.env.PR_BODY ?? "",

@@ -1,11 +1,24 @@
 import type { ManifestRead, ManifestSource } from "#site-manifest";
+import type { ChangedFile } from "#try-section";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { gt } from "semver";
 
-import { bodySection } from "#try-section";
+import { bodySection, interactionFiles } from "#try-section";
 
 export const SITE_HEADING = "网站";
+
+/** The theme-hooks reference of the site lists each name of this registry. */
+export const THEME_REGISTRY = "packages/plugin-kernel/src/theme-hooks.ts";
+
+export function siteInterfaceFiles(files: readonly ChangedFile[]): string[] {
+  return [
+    ...interactionFiles(files),
+    ...files
+      .map(({ filename }) => filename)
+      .filter((filename) => filename === THEME_REGISTRY),
+  ];
+}
 
 interface ContractNames {
   readonly types: Readonly<
