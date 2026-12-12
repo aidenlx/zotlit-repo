@@ -57,6 +57,8 @@ export interface Admission {
   dir: () => string;
   tokenEnv: string;
   memoryGate: boolean;
+  /** The CPU slots that a holder takes at the Memory Gate. Default 1. */
+  gateWidth?: number;
   /** The state dir of the Memory Gate, when it is not the dir of the slot. The machine gate and the Memory Guard read only desktopStateDir(). */
   gateDir?: () => string;
   display: boolean;
@@ -79,6 +81,8 @@ export const DESKTOP_ADMISSION: Admission = {
   dir: desktopStateDir,
   tokenEnv: DESKTOP_SLOT_ENV,
   memoryGate: true,
+  // One Vitest worker (the e2e and docs-walk configs set fileParallelism: false) and the one desktop app that it drives.
+  gateWidth: 2,
   display: true,
   slotName: "Desktop Slot",
   queueName: "Desktop Queue",
@@ -142,6 +146,7 @@ export interface SlotHost {
   worktree: (cwd?: string) => Promise<string>;
   memoryGate: (options: {
     dir: string;
+    width: number;
     waitMs: number;
     pollMs: number;
     log: (message: string) => void;
@@ -461,6 +466,7 @@ export async function acquireDesktopSlot(
     if (admission.memoryGate) {
       gateAdmitted = await host.memoryGate({
         dir: gateDir,
+        width: admission.gateWidth ?? 1,
         waitMs: deadline - now(),
         pollMs: Math.max(pollMs, 100),
         log,
@@ -1226,9 +1232,15 @@ export const SLOT_HOST: SlotHost = {
     process.kill(target, signal);
   },
   worktree: (cwd = process.cwd()) => gitToplevel(cwd),
-  memoryGate: ({ dir, waitMs, pollMs, log }) =>
+  memoryGate: ({ dir, width, waitMs, pollMs, log }) =>
     Effect.runPromise(
-      passMemoryGate({ dir, deadline: epochMs() + waitMs, pollMs, log }),
+      passMemoryGate({
+        dir,
+        width,
+        deadline: epochMs() + waitMs,
+        pollMs,
+        log,
+      }),
     ),
   onExit: (release) => {
     process.on("exit", release);

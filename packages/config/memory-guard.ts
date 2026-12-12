@@ -31,7 +31,7 @@ import {
   readMemoryConfig,
   readProcessTableTimed,
   removeEmulator,
-  RERUN_ADVICE,
+  rerunAdvice,
 } from "./memory-host.ts";
 
 const MEMORY_ENDED = "memory-ended";
@@ -185,7 +185,7 @@ export function guardMessage(dir: string, pid: number): string | undefined {
     .toZonedDateTimeISO(Temporal.Now.timeZoneId())
     .toPlainTime()
     .toString({ smallestUnit: "second" });
-  return `Memory Guard: ended this run at ${at}: ${note.reason}. ${RERUN_ADVICE} Report this as ended by the Memory Guard, not as a test failure. Exit ${EXIT_ADMISSION_BLOCKED}.`;
+  return `Memory Guard: ended this run at ${at}: ${note.reason}. ${rerunAdvice("<the CPU slots of the run>")} Report this as ended by the Memory Guard, not as a test failure. Exit ${EXIT_ADMISSION_BLOCKED}.`;
 }
 
 export interface StrayEmulator {

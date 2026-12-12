@@ -16,7 +16,9 @@ export const MEMORY_CONFIG_ENV = "ZOTLIT_MEMORY_CONFIG";
 export const EXIT_ADMISSION_BLOCKED = 75;
 export const MEMORY_RUNNING = "memory-running";
 export const MEMORY_EMULATORS = "memory-emulators";
-export const RERUN_ADVICE = `Do not start the run again at once: do other work, and start it again when "node packages/scripts/scripts/memory-gate.ts --probe" in ZotLit Repo prints open.`;
+/** The advice after a run is blocked or ended. The probe checks the CPU slots for the width of the run. */
+export const rerunAdvice = (width: number | string) =>
+  `Do not start the run again at once: do other work, and start it again when "node packages/scripts/scripts/memory-gate.ts --probe --width ${width}" in ZotLit Repo prints open.`;
 
 export function desktopStateDir(): string {
   return process.env[DESKTOP_DIR_ENV] || defaultDesktopStateDir();
@@ -60,6 +62,7 @@ export interface MemoryConfig {
   readonly gatePressureLevel: RaisedPressure;
   readonly gateCompressorPercent: number | null;
   readonly loneRunWaits: boolean;
+  readonly cpuSlots: number | null;
   readonly maxCommitRatio: number;
   readonly maxCgroupUsagePercent: number;
   readonly guardLogPressureLevel: RaisedPressure;
@@ -78,6 +81,7 @@ export const MEMORY_CONFIG_DEFAULTS: MemoryConfig = {
   gatePressureLevel: "warning",
   gateCompressorPercent: null,
   loneRunWaits: false,
+  cpuSlots: null,
   maxCommitRatio: 1.25,
   maxCgroupUsagePercent: 90,
   guardLogPressureLevel: "warning",
@@ -135,6 +139,13 @@ export const MEMORY_SETTINGS: { readonly [K in MemoryConfigKey]: Setting } = {
     ...flag,
     meaning:
       "true: on macOS, a run waits under pressure also when no other admitted run runs",
+  },
+  cpuSlots: {
+    expected: "null or a whole number of 1 or more",
+    accepts: (value) =>
+      value === null || (Number.isInteger(value) && (value as number) >= 1),
+    meaning:
+      "a number: a new run waits while the CPU slots of the admitted runs and its own would be more than this; a wider run waits until no other admitted run runs",
   },
   maxCommitRatio: {
     ...positive,

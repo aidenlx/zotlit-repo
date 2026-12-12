@@ -13,6 +13,7 @@ import {
   MEMORY_GATE_ADMITTED_ENV,
   passMemoryGateOrExit,
 } from "@zotlit/config/memory-gate";
+import { testDefaults } from "@zotlit/config/vitest";
 
 import { affectedBase, DEFAULT_AFFECTED_REF } from "#affected-base";
 import { isAgentDocsOnly } from "#agent-docs";
@@ -131,6 +132,7 @@ const halves: readonly GateHalf[] = local
     ? ["pr"]
     : ["local", "pr"];
 const ci = process.env.GITHUB_ACTIONS === "true";
+const testConcurrency = ci ? 1 : 2;
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const output = teeGateOutput(join(root, VERIFY_LOG));
@@ -143,7 +145,6 @@ if (baseRef && !base) {
   process.exit(EXIT_USAGE);
 }
 const scope = base ? ["--affected"] : [];
-const env = base ? { ...process.env, TURBO_SCM_BASE: base } : process.env;
 const forward = (entry: LogEntry) => {
   if (entry.kind === "stdout") process.stdout.write(entry.data);
   else if (entry.kind === "stderr") process.stderr.write(entry.data);
@@ -186,6 +187,21 @@ const planned = new Set<GateStep>(
     : halves.flatMap((half) => gateSteps(half, { agentDocsOnly })),
 );
 
+// One admission holds every step, so the Vitest runs of the Test step do not ask the gate again.
+const admitted =
+  agentDocsOnly && !tests
+    ? false
+    : await Effect.runPromise(
+        passMemoryGateOrExit({
+          width: testConcurrency * testDefaults.maxWorkers,
+        }),
+      );
+const env = {
+  ...process.env,
+  ...(base ? { TURBO_SCM_BASE: base } : {}),
+  ...(admitted ? { [MEMORY_GATE_ADMITTED_ENV]: "1" } : {}),
+};
+
 await gateStep("Format", () => sh`pnpm exec oxfmt --check`);
 
 if (agentDocsOnly && !tests) {
@@ -226,21 +242,14 @@ async function localSteps(): Promise<void> {
 async function ciSteps(): Promise<void> {
   const last = !shard || isLastShard(shard);
   await gateStep("Test", async () => {
-    const admitted = await Effect.runPromise(passMemoryGateOrExit());
     const electron = electronEnv();
-    const gated = sh({
-      env: {
-        ...env,
-        ...electron,
-        ...(admitted ? { [MEMORY_GATE_ADMITTED_ENV]: "1" } : {}),
-      },
-    });
+    const gated = sh({ env: { ...env, ...electron } });
     const run = [
       ...(electron.ZOTLIT_TEST_ELECTRON_PATH ? xvfbRun() : []),
       "pnpm",
     ];
     const excluded = shipped ? await linuxOnlyWorkspaces(root) : [];
-    await gated`${run} exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 }, { excluded })} ${scope} ${pr || (ci && tests) ? [CI_CONTINUE] : []} --concurrency=${ci ? 1 : 2}`;
+    await gated`${run} exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 }, { excluded })} ${scope} ${pr || (ci && tests) ? [CI_CONTINUE] : []} --concurrency=${testConcurrency}`;
   });
 
   if (last && !shipped) {
