@@ -218,6 +218,71 @@ export function logSource(
   );
 }
 
+export function loadTrace(
+  host: SourceLog,
+  now: () => number = () => performance.now(),
+): (event: SourceEvent, phase: SourcePhase | null) => void {
+  let openedAt: number | null = null;
+  let loggedAt = 0;
+  let received = 0;
+  return (event, phase) => {
+    if (
+      event.kind === "pending" ||
+      (event.kind === "retry" && phase?.kind === "refused")
+    ) {
+      openedAt = now();
+      loggedAt = 0;
+      received = 0;
+    }
+    if (openedAt === null) return;
+    const ms = now() - openedAt;
+    const line = (
+      message: string,
+      fields: Readonly<Record<string, unknown>> = {},
+    ) =>
+      logNow(
+        host,
+        "source",
+        Effect.logInfo(message).pipe(Effect.annotateLogs({ ms, ...fields })),
+      );
+    switch (event.kind) {
+      case "pending":
+        return line("A source view opened before its file");
+      case "retry":
+        return line("A source view asked for its file again");
+      case "answered":
+        received = 0;
+        return line("The owner answered a source view", {
+          answer: event.answer.kind,
+        });
+      case "drawn":
+        openedAt = null;
+        return line("A source view drew its first page", { received });
+      case "closed":
+        openedAt = null;
+        return line("A source view closed before its first page", {
+          received,
+        });
+      case "progress":
+        received = event.progress.received;
+        break;
+      case "received":
+        received += event.bytes;
+        break;
+      default:
+        return;
+    }
+    if (ms - loggedAt < 1000) return;
+    loggedAt = ms;
+    line("A source view is loading its file", {
+      received,
+      ...(event.kind === "progress"
+        ? { total: event.progress.total, from: event.progress.from }
+        : {}),
+    });
+  };
+}
+
 function refusalOf(error: unknown): {
   readonly reason: string | null;
   readonly message: string | null;

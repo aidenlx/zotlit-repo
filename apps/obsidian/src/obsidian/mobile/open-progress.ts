@@ -4,6 +4,7 @@ import type { FileSyncSourceId } from "@zotlit/plugin-services/core/attachment-f
 
 export type OpenState =
   | { readonly kind: "asked" }
+  | { readonly kind: "on-device" }
   | {
       readonly kind: "fetching";
       readonly from: FileSyncSourceId | null;
@@ -16,11 +17,12 @@ export type OpenState =
 
 export type RunningOpen = Extract<
   OpenState,
-  { readonly kind: "asked" | "fetching" }
+  { readonly kind: "asked" | "on-device" | "fetching" }
 >;
 
 export type OpenEvent =
   | { readonly kind: "tap" }
+  | { readonly kind: "on-device" }
   | {
       readonly kind: "bytes";
       readonly from: FileSyncSourceId | null;
@@ -39,7 +41,9 @@ export interface OpenStep {
 }
 
 export const isRunning = (state: OpenState | null): state is RunningOpen =>
-  state?.kind === "asked" || state?.kind === "fetching";
+  state?.kind === "asked" ||
+  state?.kind === "on-device" ||
+  state?.kind === "fetching";
 
 const ASKED: OpenState = { kind: "asked" };
 
@@ -51,6 +55,8 @@ export function openStep(state: OpenState | null, event: OpenEvent): OpenStep {
   switch (event.kind) {
     case "tap":
       return { state, act: "join" };
+    case "on-device":
+      return { state: { kind: "on-device" }, act: "none" };
     case "bytes": {
       const before = state.kind === "fetching" ? state.received : 0;
       return {
@@ -75,7 +81,7 @@ export function openStep(state: OpenState | null, event: OpenEvent): OpenStep {
 
 export interface OpenTrace {
   readonly openId: number;
-  readonly via: "item" | "target" | "restore";
+  readonly via: "item" | "target" | "retry" | "restore";
   source: FileSyncSourceId | null;
   stored: boolean | null;
   addressMs: number | null;
@@ -119,6 +125,7 @@ export function makeOpens(now: () => number) {
   const entries = new Set<OpenEntry>();
   const items: Listeners = new Map();
   const attachments: Listeners = new Map();
+  const lastItems = new Map<string, string | null>();
   let opens = 0;
   const find = (match: (entry: OpenEntry) => boolean) => {
     for (const entry of entries) if (match(entry)) return entry;
@@ -164,6 +171,7 @@ export function makeOpens(now: () => number) {
       return entry;
     },
     since: (entry: OpenEntry) => now() - entry.startedAt,
+    lastItemOf: (attachmentKey: string) => lastItems.get(attachmentKey),
     link(entry: OpenEntry, attachmentKey: string) {
       entry.attachmentKey = attachmentKey;
       wake(attachments, attachmentKey);
@@ -172,7 +180,11 @@ export function makeOpens(now: () => number) {
       const step = openStep(entry.state, event);
       if (step.state === entry.state) return step;
       entry.state = step.state;
-      if (!isRunning(step.state)) entries.delete(entry);
+      if (!isRunning(step.state)) {
+        entries.delete(entry);
+        if (entry.attachmentKey !== null)
+          lastItems.set(entry.attachmentKey, entry.itemKey);
+      }
       changed(entry);
       return step;
     },

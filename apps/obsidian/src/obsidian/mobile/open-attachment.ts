@@ -555,7 +555,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       message: string,
       fields: Readonly<Record<string, unknown>> = {},
     ) =>
-      Effect.logDebug(message).pipe(
+      Effect.logInfo(message).pipe(
         Effect.annotateLogs({
           openId: entry.trace.openId,
           ms: opens.since(entry),
@@ -593,12 +593,15 @@ export const layerMobileTargetOpener = Layer.effectContext(
       report: ReaderProgress | null,
     ): Track => {
       let received = 0;
+      let loggedAt = 0;
       const { trace } = entry;
       return {
         chose: (source, stored) =>
           Effect.suspend(() => {
             trace.source = source;
             trace.stored = stored;
+            if (stored && isRunning(entry.state))
+              opens.step(entry, { kind: "on-device" });
             if (!stored) report?.({ from: SOURCE_NAMES[source](), received });
             return stage(entry, "An open chose its source", {
               source,
@@ -614,8 +617,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
             });
           }),
         bytes: (from, added, total) =>
-          Effect.sync(() => {
+          Effect.suspend(() => {
+            const first = received === 0;
             received += added;
+            trace.networkBytes += added;
             if (isRunning(entry.state))
               opens.step(entry, { kind: "bytes", from, added, total });
             report?.({
@@ -623,22 +628,38 @@ export const layerMobileTargetOpener = Layer.effectContext(
               received,
               ...(total === null ? {} : { total }),
             });
+            const ms = opens.since(entry);
+            const lines: Effect.Effect<void>[] = [];
+            if (first)
+              lines.push(stage(entry, "The first bytes of an open arrived"));
+            if (total !== null && received >= total) {
+              trace.networkReads++;
+              lines.push(
+                stage(entry, "The download of an open ended", {
+                  bytes: received,
+                }),
+              );
+            } else if (total !== null && ms - loggedAt >= 1000) {
+              loggedAt = ms;
+              lines.push(
+                stage(entry, "The download of an open runs", {
+                  received,
+                  total,
+                }),
+              );
+            }
+            return Effect.all(lines, { concurrency: 1, discard: true });
           }),
         range: ({ offset, bytes, ms, size }) =>
           Effect.suspend(() => {
             trace.networkReads++;
-            trace.networkBytes += bytes;
             trace.networkMs += ms;
             trace.slowestReadMs = Math.max(trace.slowestReadMs, ms);
-            return Effect.logTrace("A range came from the network").pipe(
-              Effect.annotateLogs({
-                openId: entry.trace.openId,
-                place: placeOf(offset, bytes, size),
-                bytes,
-                readMs: ms,
-              }),
-              withLogCategory("attachment-open"),
-            );
+            return stage(entry, "A range came from the network", {
+              place: placeOf(offset, bytes, size),
+              bytes,
+              readMs: ms,
+            });
           }),
       };
     };
@@ -736,8 +757,52 @@ export const layerMobileTargetOpener = Layer.effectContext(
         Effect.provideService(Scope.Scope, scope),
       );
 
+    const leafOf = (key: string) =>
+      Effect.map(
+        workspace.leaves,
+        (leaves) =>
+          leaves.find((leaf) =>
+            Option.exists(
+              decodeSourceViewState(leaf.getViewState().state),
+              ({ source }) => source.key === key,
+            ),
+          ) ?? null,
+      );
+
+    const tabsOpening = new Map<string, OpenEntry>();
+
+    const closeTab = (key: string) =>
+      Effect.gen(function* () {
+        if (isRunning(opens.ofAttachment(key)?.state ?? null)) return;
+        (yield* leafOf(key))?.detach();
+      });
+
+    const tabOf = <A>(
+      entry: OpenEntry,
+      key: string,
+      opening: () => Promise<A>,
+    ) =>
+      Effect.callback<A, ReaderOpenFailed>((resume) => {
+        tabsOpening.set(key, entry);
+        const opened = () => {
+          if (tabsOpening.get(key) === entry) tabsOpening.delete(key);
+          if (entry.state.kind !== "stopped") return true;
+          bridge.runAndForget(closeTab(key));
+          resume(Effect.interrupt);
+          return false;
+        };
+        opening().then(
+          (value) => {
+            if (opened()) resume(Effect.succeed(value));
+          },
+          (cause: unknown) => {
+            if (opened()) resume(Effect.fail(ReaderOpenFailed.make({ cause })));
+          },
+        );
+      });
+
     const show = Effect.fnUntraced(function* (
-      { target, attachment, pane }: OpenRequest,
+      { entry, target, attachment, pane }: TrackedOpen,
       name: string,
       source: AttachmentSource,
     ) {
@@ -745,14 +810,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
       if (state.status !== "connected")
         return yield* refused(readerRefusal(state), attachment);
       const subpath = subpathOf(target);
-      const reader = yield* Effect.tryPromise({
-        try: () =>
-          state.api.openSource(
-            documentSource({ key: target.attachmentKey, name, source }, run),
-            { pane, ...(subpath ? { subpath } : {}) },
-          ),
-        catch: (cause) => ReaderOpenFailed.make({ cause }),
-      });
+      const reader = yield* tabOf(entry, target.attachmentKey, () =>
+        state.api.openSource(
+          documentSource({ key: target.attachmentKey, name, source }, run),
+          { pane, ...(subpath ? { subpath } : {}) },
+        ),
+      );
       if (reader === null) {
         yield* Effect.logDebug(
           "The Reader showed no view, as when its tab closes while it loads",
@@ -961,18 +1024,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
       );
     });
 
-    const leafOf = (key: string) =>
-      Effect.map(
-        workspace.leaves,
-        (leaves) =>
-          leaves.find((leaf) =>
-            Option.exists(
-              decodeSourceViewState(leaf.getViewState().state),
-              ({ source }) => source.key === key,
-            ),
-          ) ?? null,
-      );
-
     const tabOpened = (entry: OpenEntry, key: string) =>
       Effect.gen(function* () {
         entry.leaf = yield* leafOf(key);
@@ -1035,7 +1086,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         return yield* refused(choice.refusal, attachment);
       }
       const outcome = yield* show(
-        { target, attachment, pane },
+        { entry, target, attachment, pane },
         choice.name,
         choice.source,
       );
@@ -1056,19 +1107,17 @@ export const layerMobileTargetOpener = Layer.effectContext(
       api: ReaderApi,
     ) {
       const subpath = subpathOf(target);
-      const shown = yield* Effect.tryPromise({
-        try: () =>
-          api.openPending(
-            {
-              key: target.attachmentKey,
-              name,
-              owner: SOURCE_OWNER,
-              ownerName: SOURCE_OWNER_NAME,
-            },
-            { pane, ...(subpath ? { subpath } : {}) },
-          ),
-        catch: (cause) => ReaderOpenFailed.make({ cause }),
-      });
+      const shown = yield* tabOf(entry, target.attachmentKey, () =>
+        api.openPending(
+          {
+            key: target.attachmentKey,
+            name,
+            owner: SOURCE_OWNER,
+            ownerName: SOURCE_OWNER_NAME,
+          },
+          { pane, ...(subpath ? { subpath } : {}) },
+        ),
+      );
       if (!shown) {
         yield* end(entry, { kind: "failed", reason: "no-view" });
         return { kind: "failed" } satisfies OpenOutcome;
@@ -1155,12 +1204,22 @@ export const layerMobileTargetOpener = Layer.effectContext(
           return Promise.reject(
             sourceRefusal("unknown", m.notice_attachment_open_failed()),
           );
+        if (tabsOpening.get(key)?.state.kind === "stopped")
+          return Promise.reject(
+            sourceRefusal("stopped", m.notice_open_mobile_stopped()),
+          );
         const running = opens.ofAttachment(key);
+        const last = opens.lastItemOf(key);
         const entry =
           running !== undefined && isRunning(running.state)
             ? running
-            : opens.begin({ itemKey: null, attachmentKey: key }, "restore");
+            : opens.begin(
+                { itemKey: last ?? null, attachmentKey: key },
+                last === undefined ? "restore" : "retry",
+              );
         const tapped = entry.trace.via !== "restore";
+        const stopping = new AbortController();
+        entry.stop = () => stopping.abort();
         const answer = Effect.gen(function* () {
           const choice = yield* choose(attachment, key, {
             onStoreFailed: tapped ? withoutStore : logStoreFailure,
@@ -1199,11 +1258,24 @@ export const layerMobileTargetOpener = Layer.effectContext(
           );
         });
         return run(
-          answer.pipe(
-            Effect.onInterrupt(() => end(entry, { kind: "stop" })),
+          (entry.trace.via === "retry"
+            ? stage(entry, "A tab asked for its PDF again")
+            : Effect.void
+          ).pipe(
+            Effect.andThen(answer),
+            Effect.onInterrupt(() =>
+              Effect.suspend(() =>
+                isRunning(entry.state)
+                  ? Effect.andThen(
+                      stage(entry, "An open was stopped", { by: "tab" }),
+                      end(entry, { kind: "stop" }),
+                    )
+                  : Effect.void,
+              ),
+            ),
             withLogCategory("attachment-open"),
           ),
-          signal,
+          AbortSignal.any([signal, stopping.signal]),
         );
       },
     };
@@ -1271,13 +1343,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
       stop: (itemKey) => {
         const entry = opens.ofItem(itemKey);
         if (entry === undefined || !isRunning(entry.state)) return;
-        entry.leaf?.detach();
-        bridge.runAndForget(
-          stage(entry, "An open was stopped").pipe(
-            Effect.andThen(FiberMap.remove(fibers, entry.trace.openId)),
+        bridge.runSync(
+          stage(entry, "An open was stopped", { by: "library-view" }).pipe(
             Effect.andThen(end(entry, { kind: "stop" })),
           ),
         );
+        entry.leaf?.detach();
+        entry.stop?.();
+        bridge.runAndForget(FiberMap.remove(fibers, entry.trace.openId));
       },
     };
 
@@ -1297,6 +1370,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             { itemKey: null, attachmentKey: target.attachmentKey },
             "target",
           );
+          yield* stage(entry, "An open of an attachment was asked");
           return yield* openAttachment({ entry, target, pane }, null);
         }),
         follow: Effect.fn("TargetOpener.follow")(() => Effect.succeed(null)),

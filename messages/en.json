@@ -1732,6 +1732,7 @@
   "keep_mark_stopped": "Download to this device stopped",
   "open_mark_opening": "Opening the PDF…",
   "open_mark_opening_progress": "Opening the PDF ({progress})…",
+  "notice_open_mobile_stopped": "Opening this PDF was stopped.",
   "settings_attachment_space_heading": "Attachment files on this device",
   "settings_attachment_space_usage_name": "Space in use",
   "settings_attachment_space_usage": "Kept: {kept}. Not kept: {notKept} of {limit}.",

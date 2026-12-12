@@ -17,6 +17,7 @@ import { bindReaderKeys } from "#/obsidian/keys.ts";
 import { watchReads } from "#/obsidian/source-reads.ts";
 import {
   askResolver,
+  loadTrace,
   logSource,
   savedOfPhase,
   sourceStatus,
@@ -47,6 +48,7 @@ export abstract class PdfSourceView extends ItemView {
   } | null = null;
   #revealing: ReturnType<typeof setTimeout> | null = null;
   #drawn: (() => void) | null = null;
+  #trace: ReturnType<typeof loadTrace> | null = null;
 
   constructor(leaf: WorkspaceLeaf) {
     super(leaf);
@@ -132,6 +134,7 @@ export abstract class PdfSourceView extends ItemView {
       from: this.#phase?.kind ?? null,
       step: step.kind,
     });
+    (this.#trace ??= loadTrace(layer))(event, this.#phase);
     switch (step.kind) {
       case "stay":
         return;

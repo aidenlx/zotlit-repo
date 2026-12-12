@@ -23,7 +23,9 @@ function onDeviceOf(status: KeepStatus): OnDevice | null {
   return KEPT;
 }
 
-const openingOf = (open: RunningOpen): OnDevice =>
+const openingOf = (
+  open: Exclude<RunningOpen, { readonly kind: "on-device" }>,
+): OnDevice =>
   open.kind === "asked"
     ? { kind: "opening", received: 0, total: null }
     : { kind: "opening", received: open.received, total: open.total };
@@ -63,7 +65,13 @@ export const onDeviceFiles = Effect.fnUntraced(function* (
   const read = (key: string) => onDeviceOf(bridge.runSync(keep.status(key)));
   const merged = (key: string, kept: OnDevice | null) => {
     const open = opens.itemState(key);
-    return open === null ? kept : openingOf(open);
+    if (
+      open === null ||
+      open.kind === "on-device" ||
+      (open.kind === "asked" && kept?.kind === "kept")
+    )
+      return kept;
+    return openingOf(open);
   };
   const settle = (entry: Entry, key: string) => {
     const state = merged(key, entry.kept);

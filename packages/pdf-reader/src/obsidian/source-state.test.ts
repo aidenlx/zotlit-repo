@@ -12,6 +12,7 @@ import type { SourceResolver } from "@zotlit/reader-api";
 import {
   NAME_LIMIT,
   askResolver,
+  loadTrace,
   parseSavedSource,
   parseSource,
   savedOfPhase,
@@ -582,6 +583,53 @@ describe("sourceTitle and savedOfPhase", () => {
       SAVED,
       { owner: "cloud", key: "K1", name: "paper.pdf" },
       null,
+    ]);
+  });
+});
+
+describe("loadTrace", () => {
+  it("logs at info a pending tab, its loading at most once a second, the owner's answer and the first page, each with the time since the tab opened", () => {
+    const records: ReaderLogRecord[] = [];
+    let now = 1000;
+    const trace = loadTrace(
+      { log: (record) => records.push(record) },
+      () => now,
+    );
+    const step = (ms: number, event: SourceEvent) => {
+      now = 1000 + ms;
+      trace(event, null);
+    };
+    step(0, { kind: "pending", saved: SAVED, subpath: null });
+    step(200, {
+      kind: "progress",
+      progress: { from: "Cloud", received: 100, total: 400 },
+    });
+    step(1200, {
+      kind: "progress",
+      progress: { from: "Cloud", received: 300, total: 400 },
+    });
+    step(1300, {
+      kind: "answered",
+      answer: { kind: "source", source: SOURCE },
+    });
+    step(1400, { kind: "received", bytes: 8 });
+    step(1500, { kind: "drawn" });
+    step(1600, { kind: "closed" });
+    expect(
+      records.map(({ level, message, fields }) => [level, message, fields]),
+    ).toEqual([
+      ["info", "A source view opened before its file", { ms: 0 }],
+      [
+        "info",
+        "A source view is loading its file",
+        { ms: 1200, received: 300, total: 400, from: "Cloud" },
+      ],
+      [
+        "info",
+        "The owner answered a source view",
+        { ms: 1300, answer: "source" },
+      ],
+      ["info", "A source view drew its first page", { ms: 1500, received: 8 }],
     ]);
   });
 });

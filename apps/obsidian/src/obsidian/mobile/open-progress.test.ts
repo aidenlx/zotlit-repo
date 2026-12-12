@@ -41,6 +41,20 @@ describe("openStep", () => {
       act: "join",
     },
     {
+      name: "a file that the device holds reads from it, and a tap joins that read",
+      state: ASKED,
+      event: { kind: "on-device" },
+      next: { kind: "on-device" },
+      act: "none",
+    },
+    {
+      name: "a tap while the device reads joins",
+      state: { kind: "on-device" },
+      event: TAP,
+      next: { kind: "on-device" },
+      act: "join",
+    },
+    {
       name: "a tap while bytes arrive joins",
       state: FETCHING,
       event: TAP,

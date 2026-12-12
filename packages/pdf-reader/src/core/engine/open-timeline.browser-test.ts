@@ -14,6 +14,7 @@ const LEAVES = 10;
 const NODES = PAGES / LEAVES;
 const SIDE = 256;
 const IMAGE = SIDE * SIDE;
+const LATER_PAGES = 10;
 
 export type Layout = "front" | "spread";
 
@@ -44,12 +45,14 @@ export interface Run {
   readonly firstTailRead: number;
   readonly readsAfterDrawn: number;
   readonly largestRead: number;
+  readonly requestsBeforeDrawn: number;
+  readonly laterMs: number;
+  readonly laterRequests: number;
 }
 
 export const LINKS: readonly LinkSpec[] = [
   { name: "1Mbit+300ms", bitsPerSecond: 1e6, latencyMs: 300 },
-  { name: "10Mbit+150ms", bitsPerSecond: 10e6, latencyMs: 150 },
-  { name: "local", bitsPerSecond: Infinity, latencyMs: 0 },
+  { name: "10Mbit+500ms", bitsPerSecond: 10e6, latencyMs: 500 },
 ];
 
 export function layoutPdf(layout: Layout): Uint8Array {
@@ -158,8 +161,12 @@ function throttled(
   bytes: Uint8Array,
   link: LinkSpec,
   t0: number,
-): RangedDocumentSource & { readonly reads: Read[] } {
+): RangedDocumentSource & {
+  readonly reads: Read[];
+  readonly issued: () => number;
+} {
   const reads: Read[] = [];
+  let issued = 0;
   const active = new Set<{ remaining: number; done: () => void }>();
   let open = 0;
   let last = performance.now();
@@ -192,7 +199,9 @@ function throttled(
     name: "bench.pdf",
     size: bytes.length,
     reads,
+    issued: () => issued,
     read: (offset, length) => {
+      issued++;
       const start = performance.now() - t0;
       const inFlight = open++;
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -238,6 +247,18 @@ async function once(
   canvas.height = Math.round(viewport.height);
   await page.render({ canvas, viewport }).promise;
   const drawnMs = performance.now() - t0;
+  const requestsBeforeDrawn = source.issued();
+  for (let index = 1; index <= LATER_PAGES; index++) {
+    const later = await document.page(index);
+    if (!later) throw new Error(`page ${index + 1} is missing`);
+    const shown = later.getViewport({ scale: 1 });
+    const surface = window.document.createElement("canvas");
+    surface.width = Math.round(shown.width);
+    surface.height = Math.round(shown.height);
+    await later.render({ canvas: surface, viewport: shown }).promise;
+  }
+  const laterMs = performance.now() - t0 - drawnMs;
+  const laterRequests = source.issued() - requestsBeforeDrawn;
   const before = source.reads.filter((read) => read.end <= drawnMs);
   const { data } = canvas
     .getContext("2d")!
@@ -262,6 +283,9 @@ async function once(
     ),
     readsAfterDrawn: source.reads.length - before.length,
     largestRead: Math.max(...source.reads.map((read) => read.length)),
+    requestsBeforeDrawn,
+    laterMs,
+    laterRequests,
   };
 }
 

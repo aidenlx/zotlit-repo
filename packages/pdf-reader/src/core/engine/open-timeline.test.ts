@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { Run } from "./open-timeline.browser-test.ts";
+import type { RoundTrips } from "./round-trips.browser-test.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -19,39 +20,41 @@ const median = (values: readonly number[]) => {
 const kib = (bytes: number) => `${Math.round(bytes / 1024)}K`;
 
 function table(report: readonly Run[]): string {
-  const lines: string[] = [];
-  const groups = Map.groupBy(report, (run) => `${run.layout} ${run.link}`);
-  lines.push(
-    "layout link | ready ms med [min-max] | drawn ms med [min-max] | reads before drawn | bytes before drawn | first tail read | reads after drawn | largest read",
-  );
-  for (const [name, group] of groups) {
-    const ready = group.map((run) => run.readyMs);
-    const drawn = group.map((run) => run.drawnMs);
-    const first = group[0]!;
+  const lines = [
+    "layout link | page 1 ms med [min-max] | requests before page 1 | pages 2-11 ms med [min-max] | requests for pages 2-11 | bytes before page 1",
+  ];
+  const spread = (values: readonly number[]) =>
+    `${Math.round(median(values))} [${Math.round(Math.min(...values))}-${Math.round(Math.max(...values))}]`;
+  for (const [name, group] of Map.groupBy(
+    report,
+    (run) => `${run.layout} ${run.link}`,
+  )) {
     lines.push(
-      `${name} | ${Math.round(median(ready))} [${Math.round(Math.min(...ready))}-${Math.round(Math.max(...ready))}] | ${Math.round(median(drawn))} [${Math.round(Math.min(...drawn))}-${Math.round(Math.max(...drawn))}] | ${median(group.map((run) => run.readsBeforeDrawn))} | ${kib(median(group.map((run) => run.bytesBeforeDrawn)))} | #${first.firstTailRead} | ${Math.max(...group.map((run) => run.readsAfterDrawn))} | ${kib(Math.max(...group.map((run) => run.largestRead)))}`,
+      `${name} | ${spread(group.map((run) => run.drawnMs))} | ${median(group.map((run) => run.requestsBeforeDrawn))} | ${spread(group.map((run) => run.laterMs))} | ${median(group.map((run) => run.laterRequests))} | ${kib(median(group.map((run) => run.bytesBeforeDrawn)))}`,
     );
-  }
-  for (const layout of ["front", "spread"]) {
-    const sample = report.find(
-      (run) => run.layout === layout && run.link.startsWith("1Mbit"),
-    );
-    if (!sample) continue;
-    lines.push(
-      `\n${layout} 1Mbit+300ms, first run (size ${sample.size}): ready ${Math.round(sample.readyMs)} ms, drawn ${Math.round(sample.drawnMs)} ms`,
-    );
-    lines.push("# | offset | length | start ms | end ms | in flight at start");
-    sample.reads.forEach((read, index) => {
-      lines.push(
-        `${index} | ${read.offset} | ${read.length} | ${Math.round(read.start)} | ${Math.round(read.end)} | ${read.inFlight}`,
-      );
-    });
   }
   return lines.join("\n");
 }
 
+it.skipIf(!testElectron)(
+  "reads the first and the last chunk of a ranged source together, and each of pages 2 to 11 in one request at most",
+  async () => {
+    const report = (await runInElectron({
+      entry: resolve(import.meta.dirname, "round-trips.browser-test.ts"),
+      name: "pdfReaderRoundTrips",
+      marker: "PDF_READER_ROUND_TRIPS",
+      plugins: [binaryAssets],
+      alias: readerAlias,
+      timeoutMs: 60_000,
+    })) as RoundTrips;
+    expect(report.headAndTailTogether).toBe(true);
+    expect(report.laterPages).toBeLessThanOrEqual(10);
+  },
+  90_000,
+);
+
 it.skipIf(!testElectron || !bench)(
-  "times a ranged open over a throttled link from load to page 1 drawn (bench: ZPR_OPEN_BENCH=<label> writes packages/pdf-reader/.scratch/open-timeline-<label>.txt)",
+  "times a ranged open over a throttled link to page 1 and pages 2 to 11 drawn (bench: ZPR_OPEN_BENCH=<label> writes packages/pdf-reader/.scratch/open-timeline-<label>.txt)",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "open-timeline.browser-test.ts"),

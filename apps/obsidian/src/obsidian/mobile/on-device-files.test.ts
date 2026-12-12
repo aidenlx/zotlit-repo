@@ -144,3 +144,39 @@ it.effect(
       }).toEqual({ wakes: 0, state: { kind: "kept" } });
     }),
 );
+
+it.effect(
+  "shows no open on a paper whose file the device holds: a kept paper keeps its mark from the tap on, and an open read from the device shows none",
+  () =>
+    Effect.gen(function* () {
+      const { keep, set } = yield* keepOf();
+      const opens = makeOpens(() => 0);
+      const files = yield* onDeviceFiles(keep, opens);
+      yield* set("PRNT2345", { kept: true, download: null });
+      yield* wakes(files, "PRNT2345");
+      yield* wakes(files, "SCND2345");
+      const kept = opens.begin(
+        { itemKey: "PRNT2345", attachmentKey: null },
+        "item",
+      );
+      const atTap = files.get("PRNT2345");
+      opens.step(kept, { kind: "on-device" });
+      const cached = opens.begin(
+        { itemKey: "SCND2345", attachmentKey: null },
+        "item",
+      );
+      const asked = files.get("SCND2345");
+      opens.step(cached, { kind: "on-device" });
+      expect({
+        atTap,
+        reading: files.get("PRNT2345"),
+        asked,
+        fromDevice: files.get("SCND2345"),
+      }).toEqual({
+        atTap: { kind: "kept" },
+        reading: { kind: "kept" },
+        asked: { kind: "opening", received: 0, total: null },
+        fromDevice: null,
+      });
+    }),
+);

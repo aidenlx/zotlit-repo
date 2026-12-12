@@ -21,5 +21,6 @@ Each type declares the members that a client reads today, in the shape that `@zo
 ## Versioning
 
 - Major: a member goes or changes meaning, or a name in `READER_CSS_PARTS` is renamed or goes. Minor: a member is added.
+- A client asks for the lowest minor it works with, not `READER_API.minor`, and checks `api.minor` before it calls a member added later, so that a Reader one minor behind still connects: the plugin and the Reader are released apart.
 - `apiByMajor` maps each supported major to an adapter of the current implementation. It holds N and N-1 for one release after a major change.
 - `onRefuse` names the plugin to update: when `supported` holds the client's major, or only majors below it, update ZotLit Reader; when it holds only majors above it, update the client.

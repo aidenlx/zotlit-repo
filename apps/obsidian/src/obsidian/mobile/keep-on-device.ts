@@ -728,17 +728,31 @@ export const layerKeepOnDevice = (
           });
           const started = yield* summary(itemKey);
           const startedAt = yield* Clock.currentTimeMillis;
-          yield* Effect.logDebug("A keep of a paper started").pipe(
-            Effect.annotateLogs({ itemKey }),
+          let loggedAt = startedAt;
+          yield* Effect.logInfo("A keep of a paper started").pipe(
+            Effect.annotateLogs({ itemKey, ms: 0 }),
           );
           const notice = yield* notifier.show(progress(started), {
             duration: 0,
           });
           yield* fillItem(
             itemKey,
-            Effect.flatMap(summary(itemKey), (download) =>
-              notice.setMessage(progress(download)),
-            ),
+            Effect.gen(function* () {
+              const download = yield* summary(itemKey);
+              yield* notice.setMessage(progress(download));
+              const now = yield* Clock.currentTimeMillis;
+              if (download?.state !== "running" || now - loggedAt < 1000)
+                return;
+              loggedAt = now;
+              yield* Effect.logInfo("A keep of a paper runs").pipe(
+                Effect.annotateLogs({
+                  itemKey,
+                  done: download.done,
+                  total: download.total,
+                  ms: now - startedAt,
+                }),
+              );
+            }),
           ).pipe(
             Effect.ensuring(notice.hide),
             Effect.onExit((exit) =>

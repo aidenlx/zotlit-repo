@@ -1288,6 +1288,7 @@
   "keep_mark_stopped": "下载到此设备已停止",
   "open_mark_opening": "正在打开 PDF…",
   "open_mark_opening_progress": "正在打开 PDF（{progress}）…",
+  "notice_open_mobile_stopped": "已停止打开此 PDF。",
   "settings_attachment_space_heading": "此设备上的附件文件",
   "settings_attachment_space_usage_name": "已用空间",
   "settings_attachment_space_usage": "保留的文件：{kept}。未保留的文件：{notKept}，上限 {limit}。",
