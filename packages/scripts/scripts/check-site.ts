@@ -37,7 +37,7 @@ const argv = await yargs(hideBin(process.argv))
   })
   .option("branch", {
     describe:
-      "head branch of the pull request; a zotlit-site branch with this name is its pair",
+      "head branch of the pull request. With --base next, a zotlit-site branch with this name is its pair. With --base stable, the pull request has no pair, except a promote/ branch: its pair is the promotion of zotlit-site",
     type: "string",
     demandOption: true,
   })

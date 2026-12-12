@@ -772,6 +772,17 @@ const baseConfig = defineConfig({
         "zotlit-services/sync-async-dispose": "error",
       },
     },
+    {
+      // Each API that one module owns: the rule names its owners.
+      files: ["**/*.{ts,tsx,mts}"],
+      excludeFiles: testSupportFiles,
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-owners.ts")],
+      rules: {
+        "zotlit-owners/file-menu": "error",
+        "zotlit-owners/library-log-sink": "error",
+        "zotlit-owners/cloud-contract-client": "error",
+      },
+    },
     ...testRules.base,
     {
       // Tests, configs and scripts can import the build-only schema.
