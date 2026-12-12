@@ -476,9 +476,7 @@ interface Stand {
   /** The md5 and size that the replica names for the attachment; those of PDF by default. */
   readonly replicaFile?: { readonly md5: Md5; readonly size: number | null };
   readonly readerMinor?: number;
-  /** Connects the Reader through the handshake of ZotLit, as on a phone. */
   readonly handshake?: boolean;
-  /** Holds the Reader's `openPending` after its tab exists. */
   readonly whilePending?: () => Promise<void>;
 }
 
