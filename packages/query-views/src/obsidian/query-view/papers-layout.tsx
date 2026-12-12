@@ -556,6 +556,7 @@ function LiteratureNoteRow({
         data-query-note={note.path}
         onClick={(event) => {
           event.preventDefault();
+          event.stopPropagation();
           run(notes.open(note, event.nativeEvent));
         }}
       >

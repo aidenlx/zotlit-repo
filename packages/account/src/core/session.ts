@@ -222,21 +222,32 @@ export const makeSession = Effect.fnUntraced(function* ({
     return yield* refresh(config, record.value);
   });
 
-  const unsent = (reason: TokenFailure) =>
+  const unsent = (
+    reason: TokenFailure,
+    check: "issuer" | "online" | "answer",
+  ) =>
     Effect.logWarning("An account refresh was not sent").pipe(
-      Effect.annotateLogs({ operation: "refresh", category: reason }),
+      Effect.annotateLogs({ operation: "refresh", category: reason, check }),
       Effect.andThen(AccountRefreshUnsettled.make({ reason })),
     );
 
-  const notSent = Effect.fnUntraced(function* (config: CloudConfig) {
-    if (!isSecureIssuer(config.issuer)) return yield* unsent("insecure");
-    if (!(yield* online)) return yield* unsent("transport");
+  const notSent = Effect.fnUntraced(function* (
+    config: CloudConfig,
+    mark: Mark,
+  ) {
+    if (!isSecureIssuer(config.issuer))
+      return yield* unsent("insecure", "issuer");
+    if (!(yield* online)) return yield* unsent("transport", "online");
+    const resend = mark._tag === "Unsettled";
+    if (!resend && !(yield* clientFor(config).reachable))
+      return yield* unsent("transport", "answer");
   });
 
   const forcedRefresh = lock(
     Effect.gen(function* () {
       const current = yield* session.state;
-      if (current._tag === "Valid") yield* notSent(current.config);
+      if (current._tag === "Valid")
+        yield* notSent(current.config, markOf(current));
       const next = yield* Effect.option(
         session.send(TokensEvent.MeUnauthorized()),
       );
@@ -262,10 +273,10 @@ export const makeSession = Effect.fnUntraced(function* ({
           };
         yield* Effect.option(session.send(TokensEvent.AccessTokenAExpires()));
       }
-      yield* notSent(config);
       const before = yield* session.state;
-      if (!(yield* windowOpen(markOf(before))))
-        return yield* AccountSignedOut.make({});
+      const mark = markOf(before);
+      if (!(yield* windowOpen(mark))) return yield* AccountSignedOut.make({});
+      yield* notSent(config, mark);
       const sent = yield* Effect.option(
         session.send(TokensEvent.RefreshSent()),
       );

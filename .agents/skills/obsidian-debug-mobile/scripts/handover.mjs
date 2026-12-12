@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { holder, withBuilds } from "./builds.mjs";
+import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
 import { adb, cli, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, waitForPage } from "./phone.mjs";
 
 const { positionals } = cli({
@@ -17,35 +17,47 @@ free. Do not run it by hand.
 Each line that it prints says what the hold found or left, and what it repaired.
 
   begin  When the hold before it ended with no time for its end, it does that
-         end first. It puts back each build that a put left in the open vault,
-         unless its owner keeps it (install.mjs keep), and names each kept
-         build. On Android it turns airplane mode off. Then it records the
-         tabs of the page and whether the Wi-Fi is connected, in handover.json
-         in the state folder of the phone.
+         end first, but leaves the tabs as they are: the owner can have
+         changed them after that hold. It puts back each build that a put left
+         in the open vault, unless its owner keeps it (install.mjs keep), and
+         names each kept build. On Android it turns airplane mode off. Then it
+         records the tabs of the page and whether the Wi-Fi is connected, in
+         handover.json in the state folder of the phone.
   end    On Android it turns airplane mode off, and waits for the Wi-Fi when
-         it was connected at begin. It puts back each build of a put that is
-         not kept, and opens the tabs of begin again, so a tab that the hold
-         opened does not come back at the next start of Obsidian. When the page
-         answered at begin and does not answer now, it starts Obsidian again,
-         as relaunch.mjs does, and then does that.`,
+         it was connected at begin. When the Wi-Fi does not come back and its
+         network of begin is open, it connects that network again. It puts
+         back each build of a put that is not kept, and opens the tabs of
+         begin again, so a tab that the hold opened does not come back at the
+         next start of Obsidian. When the page answered at begin and does not
+         answer now, it starts Obsidian again, as relaunch.mjs does, and then
+         does that.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
+    1: "it failed or ran past its time limit; the next hold of the phone does its work at its begin",
   },
 });
 
-const PAGE_SECONDS = 15;
+/** A ping before the put-back, so that a page that does not answer costs this and not the time of a put-back. */
+const PING_SECONDS = 10;
 const WIFI_SECONDS = 20;
 const START_SECONDS = 50;
+/** The start command of Obsidian, the last ping of the wait for its page, and the adb calls, which have no limit of their own. */
+const SLACK_SECONDS = 60;
+/** The longest begin or end: a ping that the page does not answer, a new start of Obsidian, the wait for its page, and the put-back. The repair of the network runs beside them. The Device Slot ends a handover that a blocking call holds 60 s after it. */
+const LIMIT_SECONDS = PING_SECONDS + START_SECONDS + SWAP_SECONDS + SLACK_SECONDS;
 
+const say = (line) => console.error(`Device Slot: ${line}.`);
 const [phase] = positionals;
 if (phase !== "begin" && phase !== "end") throw new Error("give begin or end");
+setTimeout(() => {
+  say(`the ${phase} of the hold ran past ${LIMIT_SECONDS} s and stops; the next hold of this phone does its work at its begin`);
+  process.exit(1);
+}, LIMIT_SECONDS * 1000).unref();
 const device = await heldDevice();
 const record = join(device.dir, "handover.json");
-const say = (line) => console.error(`Device Slot: ${line}.`);
 
-/** Page code: put back each build that is not kept, and open the tabs of begin again when the hold changed them. */
 function settlePage(tabs) {
-  return `(async () => { ${withBuilds(RESOURCE_PACK)}
+  return `(async () => { ${defineBuilds(RESOURCE_PACK)}
     const restored = [];
     const stay = [];
     for (const { id, record } of await builds.puts()) {
@@ -77,25 +89,39 @@ function settlePage(tabs) {
 async function network() {
   if (device.platform !== "android") return undefined;
   const airplane = (await adb(device, ["shell", "settings get global airplane_mode_on"])) === "1";
-  const wifi = (await adb(device, ["shell", "cmd wifi status"]).catch(() => "")).includes("Wifi is connected");
-  return { airplane, wifi };
+  const status = await adb(device, ["shell", "cmd wifi status"]).catch(() => "");
+  const ssid = status.match(/Wifi is connected to "(.*)"/)?.[1];
+  return { airplane, wifi: ssid !== undefined, joined: ssid === undefined ? undefined : { ssid, open: /Security type: 0\b/.test(status) } };
+}
+
+async function waitForWifi() {
+  let now = await network();
+  for (let waited = 0; !now.wifi && waited < WIFI_SECONDS; waited += 2) {
+    await sleep(2000);
+    now = await network();
+  }
+  return now.wifi;
 }
 
 /** Airplane mode, and a Wi-Fi that does not come back after it, stay for the next holder, who does not see them: on 2026-12-12 the Wi-Fi of the Pixel came back 24 min after airplane mode, when the owner connected it by hand. */
-async function repairNetwork(wifiBefore) {
-  let now = await network();
+async function repairNetwork(wifiBefore, joinedBefore) {
+  const now = await network();
   if (!now) return undefined;
   if (now.airplane) {
     await adb(device, ["shell", "cmd connectivity airplane-mode disable"]);
     say("airplane mode was on; turned it off");
   }
   if (!wifiBefore) return now.airplane ? (await network()).wifi : now.wifi;
-  for (let waited = 0; !now.wifi && waited < WIFI_SECONDS; waited += 2) {
-    await sleep(2000);
-    now = await network();
+  if (await waitForWifi()) return true;
+  if (joinedBefore?.open) {
+    await adb(device, ["shell", `cmd wifi connect-network '${joinedBefore.ssid.replaceAll("'", "'\\''")}' open`]).catch(() => "");
+    if (await waitForWifi()) {
+      say(`the Wi-Fi did not come back in ${WIFI_SECONDS} s; connected its open network of the start of the hold again`);
+      return true;
+    }
   }
-  if (!now.wifi) say("NOT REPAIRED: the Wi-Fi was connected at the start of the hold and is not now. The owner connects it on the phone; until then the phone has no network");
-  return now.wifi;
+  say(`NOT REPAIRED: the Wi-Fi was connected at the start of the hold and is not now${joinedBefore && !joinedBefore.open ? ", and its network needs a password that the Device Slot does not have" : ""}. The owner connects it on the phone; until then the phone has no network`);
+  return false;
 }
 
 function report(answer) {
@@ -106,18 +132,22 @@ function report(answer) {
   if (answer.reopened) say(`opened the tabs of the start of the hold again${answer.opened.length > 0 ? `, and closed the tabs that it opened: ${answer.opened.join(", ")}` : ""}`);
 }
 
-/** The end of a hold: by this hold, or at begin for a hold that ended with no time for it. */
-async function end(start) {
-  const [, answer] = await Promise.all([repairNetwork(start?.wifi), settle(start)]);
+async function end(start, tabs = start?.tabs) {
+  const [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start, tabs)]);
   if (!answer.error) report(answer);
   return answer;
 }
 
-async function settle(start) {
-  const answer = await pageJson(device, settlePage(start?.tabs), PAGE_SECONDS).catch((error) => ({ error }));
+async function putBack(tabs) {
+  const silent = await ping(device, PING_SECONDS).then(() => undefined, (error) => error);
+  if (silent) return { error: silent, silent: true };
+  return pageJson(device, settlePage(tabs), SWAP_SECONDS).catch((error) => ({ error }));
+}
+
+async function settle(start, tabs) {
+  const answer = await putBack(tabs);
   if (!answer.error) return answer;
-  const answers = await ping(device, 10).then(() => true, () => false);
-  if (answers) {
+  if (!answer.silent) {
     say(`at the end of the hold, the page answers but the put-back failed: ${answer.error.message}`);
     return answer;
   }
@@ -128,9 +158,9 @@ async function settle(start) {
   say(`the page answered at the start of the hold and does not answer now (${answer.error.message.split(". Unlock")[0]}); starting Obsidian again`);
   const again = await startObsidianAgain(device)
     .then(() => waitForPage(device, (state) => state.visibility === "visible", START_SECONDS))
-    .then(() => pageJson(device, settlePage(start.tabs), PAGE_SECONDS))
+    .then(() => pageJson(device, settlePage(tabs), SWAP_SECONDS))
     .catch((error) => ({ error }));
-  if (again.error) say(`NOT REPAIRED: Obsidian gave no page after a new start (${again.error.message}). The builds and the tabs stay as the hold left them, and the next hold tries again. Unlock the phone and bring Obsidian to the front, or run relaunch.mjs in a hold`);
+  if (again.error) say(`NOT REPAIRED: Obsidian gave no page after a new start (${again.error.message}). The builds and the tabs stay as the hold left them, and the next hold tries again to put back the builds. Unlock the phone and bring Obsidian to the front, or run relaunch.mjs in a hold`);
   else say("Obsidian answers again after a new start");
   return again;
 }
@@ -146,19 +176,19 @@ if (phase === "end") {
   let answer;
   if (earlier && earlier.token !== device.hold.token) {
     const who = `the hold that started at ${earlier.at} (${holder(earlier.hold)})`;
-    say(earlier.unfinished ? `${who} could not finish its end (${earlier.unfinished}); trying again` : `${who} ended with no time for its end; doing it now`);
-    answer = await end(earlier);
+    say(`${earlier.unfinished ? `${who} could not finish its end (${earlier.unfinished}); trying again` : `${who} ended with no time for its end; doing it now`}, but not for its tabs`);
+    answer = await end(earlier, null);
   } else {
     const wifi = await repairNetwork(false);
     if (wifi === false) say("the Wi-Fi is not connected, so the phone may have no network");
-    answer = await pageJson(device, settlePage(null), PAGE_SECONDS).catch((error) => ({ error }));
+    answer = await putBack(null);
     if (answer.error) say(`the page does not answer (${answer.error.message.split(". Unlock")[0]}): Obsidian is not running, the phone is locked, or the page hangs. relaunch.mjs starts Obsidian again`);
     else report(answer);
   }
   for (const { id, record: put } of answer.stay ?? []) {
-    const why = put.kept ? `kept by ${put.kept.by} on ${put.kept.at}: ${put.kept.reason}` : `a put of ${put.at} from before puts named their hold; its owner is unknown`;
+    const why = put.kept ? `kept by ${put.kept.by} on ${put.kept.at}: ${put.kept.reason}` : `a put of ${put.at} from before puts named their hold. It can be a trial that the owner of the vault keeps: ask the owner of the vault before you change it`;
     say(`${answer.vault} holds a build of ${id} that stays after its hold, ${why}`);
   }
-  const wifi = (await network())?.wifi;
-  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, tabs: answer.error ? null : answer.tabs }));
+  const { wifi, joined } = (await network()) ?? {};
+  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, joined, tabs: answer.error ? null : answer.tabs }));
 }

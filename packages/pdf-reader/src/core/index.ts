@@ -43,6 +43,7 @@ export type {
   ReaderExtension,
   ReaderIntent,
   ReaderPage,
+  ReaderPlace,
   ReaderPosition,
   ReaderSlot,
   ReaderState,

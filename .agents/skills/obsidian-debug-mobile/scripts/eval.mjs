@@ -16,7 +16,15 @@ const { values, positionals } = cli({
   help: `
 Evaluates one JavaScript expression in the Obsidian page of the held phone and
 prints its settled value. Run it inside pnpm device-slot run --device pixel|iphone.
-<file> holds the expression; - reads it from stdin.
+<file> holds the expression; - reads it from stdin. It can be of any size: the
+inspector of the iPhone takes about 6 KB in one message, so a longer expression
+goes to the page in parts.
+
+The expression can call tap(<element or CSS selector>): it sends pointerdown,
+pointerup and click at the centre of the element, as a finger does, and returns
+the element. Use it for each action that opens, focuses or moves a leaf:
+Obsidian makes a leaf active on pointerdown, and element.click() sends no
+pointerdown, so the file opens in the leaf that was active before.
 
 --seconds <n>     how long to wait for the value (default 120).
 --env <NAME>      gives the page the value of the Mac's environment variable NAME
@@ -51,7 +59,18 @@ const secrets = values.secret.map((name) => [name, env[name]]);
 for (const [name, value] of secrets)
   if (expression.includes(value)) fail("the expression holds the value of " + name + ": write env." + name + " in its place, and delete each file that holds the value", EXIT_USAGE);
 
-const code = Object.keys(env).length === 0 ? expression : "((env) => (" + expression.trim().replace(/;$/, "") + "))(" + JSON.stringify(env) + ")";
+const TAP = `(target) => {
+  const element = typeof target === "string" ? document.querySelector(target) : target;
+  if (!element) throw new Error("tap: no element for " + target);
+  const box = element.getBoundingClientRect();
+  const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+  const pointer = { ...at, pointerId: 1, pointerType: "touch", isPrimary: true };
+  element.dispatchEvent(new PointerEvent("pointerdown", pointer));
+  element.dispatchEvent(new PointerEvent("pointerup", pointer));
+  element.dispatchEvent(new MouseEvent("click", at));
+  return element;
+}`;
+const code = "(async (env, tap) => (" + expression.trim().replace(/;$/, "") + "\n))(" + JSON.stringify(env) + ", " + TAP + ")";
 const result = await evaluate(await heldDevice(), code, seconds);
 const hide = (text) => secrets.reduce((out, [name, value]) => out.replaceAll(value, "[" + name + "]").replaceAll(JSON.stringify(value).slice(1, -1), "[" + name + "]"), text);
 process.stdout.write(hide(result.stdout));

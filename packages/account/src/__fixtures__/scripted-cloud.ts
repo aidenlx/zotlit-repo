@@ -58,6 +58,7 @@ function bodyText(request: HttpClientRequest.HttpClientRequest): string {
 export function scriptedCloud() {
   const requests: ScriptedRequest[] = [];
   const script = {
+    discovery: answers.json(200, { issuer: SCRIPTED_CLOUD.issuer }),
     token: answers.transport as Scripted,
     me: answers.transport as Scripted,
     revoke: answers.transport as Scripted,
@@ -70,7 +71,9 @@ export function scriptedCloud() {
       headers: { ...request.headers },
       body: bodyText(request),
     });
-    const answer = url.pathname.endsWith("/oauth2/token")
+    const answer = url.pathname.endsWith("/.well-known/openid-configuration")
+      ? script.discovery
+      : url.pathname.endsWith("/oauth2/token")
       ? script.token
       : url.pathname.endsWith("/oauth2/revoke")
         ? script.revoke

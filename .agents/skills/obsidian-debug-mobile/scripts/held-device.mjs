@@ -7,11 +7,6 @@ import { EXIT_DEVICE_UNREACHABLE, linkProblem, readDevices } from "../../../../p
 export const EXIT_NO_HOLD = 5;
 export const EXIT_UNREACHABLE = EXIT_DEVICE_UNREACHABLE;
 
-/**
- * The record of the hold that this call runs in: the slot-0/owner.json whose
- * token is ZOTLIT_DEVICE_SLOT, when the holder's process is an ancestor of this
- * one. A call outside the command of the hold would outlive its end.
- */
 function heldSlot() {
   const token = process.env.ZOTLIT_DEVICE_SLOT;
   const root = process.env.ZOTLIT_DEVICE_DIR || `/tmp/zotlit-device-${process.getuid()}`;

@@ -143,17 +143,17 @@ export async function runHeld({
       await delay(100);
     signalGroup("SIGKILL");
   }
-  function end(signal?: NodeJS.Signals): Promise<void> {
+  function endGroupThenHold(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
     return (ending ??= (async () => {
-      if (signal) signalGroup(signal);
-      const group = signal ? groupGone() : undefined;
+      signalGroup(signal);
+      const group = groupGone();
       await (hold ? hold.end(group) : group);
     })());
   }
   function endWith(code: number, signal?: NodeJS.Signals) {
-    void end(signal).finally(() => exitHold(code));
+    void endGroupThenHold(signal).finally(() => exitHold(code));
   }
-  endOnSignals(end);
+  endOnSignals(endGroupThenHold);
   const slot = await acquire({
     command: command.join(" "),
     signals: false,

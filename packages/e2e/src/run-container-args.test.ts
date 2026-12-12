@@ -19,6 +19,7 @@ const base: RunContainerInput = {
   repeat: 3,
   hostEnv: { WALK_SECRET_TOKEN: "x", HOME: "/home/me", DISPLAY: ":0" },
   vnc: undefined,
+  cpus: 4,
   imageTag,
   vitestArgs: ["--project=desktop", "-v", "/tmp/.X11-unix:/x", "-p", "1:1"],
 };
@@ -93,6 +94,7 @@ const CONTAINED_OPTIONS = [
   "--group-add",
   "--interactive",
   "--memory",
+  "--cpus",
   "--shm-size",
   "--name",
   "--label",
@@ -164,6 +166,15 @@ describe("runContainerArgs", () => {
       ).toEqual([]);
     },
   );
+
+  it("limits the CPUs of the container, except in a performance run", () => {
+    expect(runContainerArgs(base)).toContain("--cpus=4");
+    expect(
+      runContainerArgs({ ...base, cpus: undefined }).filter((arg) =>
+        arg.startsWith("--cpus"),
+      ),
+    ).toEqual([]);
+  });
 
   it.each(cases)(
     "publishes only the opt-in VNC port, on 127.0.0.1 (vnc $vnc, volume $worktreeVolume)",

@@ -5,6 +5,7 @@ const PdfLoadFailure = Schema.Literals([
   "invalid",
   "password-required",
   "password-incorrect",
+  "too-large",
   "aborted",
   "engine-disposed",
 ]);
