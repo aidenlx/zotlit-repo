@@ -37,12 +37,12 @@ function serve(answer: (range: readonly [number, number]) => Response): Served {
   return served;
 }
 
-/** A body that gives `bytes` in chunks of 1 KiB as the reader pulls them, and counts what it gave. */
+/** A body that gives `bytes` in chunks of 1 KiB as the reader pulls them, and counts what it gave and each cancel of the rest. */
 function pulled(bytes: Uint8Array): {
   readonly body: ReadableStream<Uint8Array>;
-  readonly counted: { given: number };
+  readonly counted: { given: number; cancelled: number };
 } {
-  const counted = { given: 0 };
+  const counted = { given: 0, cancelled: 0 };
   const body = new ReadableStream<Uint8Array>(
     {
       pull: (controller) => {
@@ -53,6 +53,9 @@ function pulled(bytes: Uint8Array): {
         }
         counted.given += chunk.length;
         controller.enqueue(chunk.slice());
+      },
+      cancel: () => {
+        counted.cancelled++;
       },
     },
     { highWaterMark: 0 },
@@ -79,8 +82,8 @@ describe("servesRanges", () => {
     expect(served.asked).toEqual(["bytes=0-2047", "bytes=1024-2047"]);
   });
 
-  it("finds ranges when the server sends the rest of the file after the range, as on Android, and reads only the bytes it asks for", async () => {
-    const bodies: { given: number }[] = [];
+  it("finds ranges when the server sends the rest of the file after the range, as on Android, reads only the bytes it asks for, and cancels the rest", async () => {
+    const bodies: { given: number; cancelled: number }[] = [];
     serve(([start, end]) => {
       const { body, counted } = pulled(FILE.slice(start));
       bodies.push(counted);
@@ -93,7 +96,10 @@ describe("servesRanges", () => {
     });
 
     expect(await servesRanges(URL_OF_FILE)).toBe(true);
-    expect(bodies.map(({ given }) => given)).toEqual([2048, 1024]);
+    expect(bodies).toEqual([
+      { given: 2048, cancelled: 1 },
+      { given: 1024, cancelled: 1 },
+    ]);
   });
 
   it("finds none when the server answers with the whole file, and reads no more of it", async () => {

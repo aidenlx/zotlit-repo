@@ -170,8 +170,14 @@ export class PdfEmbed extends Component {
         });
       });
     const failed = (error: unknown) => {
-      // A static embed has no "Load anyway": it draws nothing for a large PDF that Obsidian Mobile can read only whole.
-      if (isPdfLoadError(error) && error.reason === "too-large") return;
+      // A static embed has no "Load anyway": for a large PDF that Obsidian Mobile can read only whole, it says why it shows no page.
+      if (isPdfLoadError(error) && error.reason === "too-large") {
+        containerEl.createDiv({
+          cls: "zpr-static-message",
+          text: this.#layer.t("pdf_reader_error_too_large"),
+        });
+        return;
+      }
       report(error, { phase: "static" });
     };
     const paint = acquireDocument(

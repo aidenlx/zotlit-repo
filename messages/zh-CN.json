@@ -2997,7 +2997,7 @@
   "pdf_reader_password_cancel": "取消",
   "pdf_reader_error_unreadable": "无法读取此文件。",
   "pdf_reader_error_invalid": "此文件不是有效的 PDF。",
-  "pdf_reader_error_too_large": "此 PDF 过大，无法在此设备上安全打开。仍要加载可能会使 Obsidian 关闭。",
+  "pdf_reader_error_too_large": "此 PDF 过大，无法在此设备上安全打开。仍要加载可能导致 Obsidian 关闭。",
   "pdf_reader_load_anyway": "仍要加载",
   "pdf_reader_error_password_cancelled": "此 PDF 需要密码，因此未打开。",
   "pdf_reader_error_engine_disposed": "PDF 阅读器已停止。请重新打开此文件。",

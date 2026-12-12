@@ -5,7 +5,7 @@ import type { App } from "obsidian";
 import { TFile } from "obsidian";
 
 import { PdfEmbed } from "#/obsidian/embed.ts";
-import { vaultSource } from "#/obsidian/source.ts";
+import { vaultSource, WHOLE_READ_LIMIT } from "#/obsidian/source.ts";
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import { onRender, testEngine, within } from "#test/reader.ts";
 
@@ -21,6 +21,11 @@ export interface EmbedReport {
     readonly images: number;
     readonly reports: number;
   };
+  readonly tooLarge: {
+    readonly images: number;
+    readonly reports: number;
+    readonly text: string;
+  };
 }
 
 function staticEmbed(
@@ -29,9 +34,10 @@ function staticEmbed(
     readonly reports: string[];
     readonly steps: string[];
     readonly loaded?: () => void;
+    readonly size?: number;
   },
 ) {
-  const { reports, steps, loaded = () => {} } = record;
+  const { reports, steps, loaded = () => {}, size } = record;
   const containerEl = document.createElement("div");
   document.body.append(containerEl);
   const file = Object.assign(new TFile(), {
@@ -39,6 +45,7 @@ function staticEmbed(
     name: "paper.pdf",
     basename: "paper",
   });
+  if (size !== undefined) file.stat = { size, mtime: 0, ctime: 0 };
   const app = Object.assign({} satisfies Partial<App> as App, {
     vault: {
       adapter: {},
@@ -67,6 +74,7 @@ function staticEmbed(
     report: (_error: unknown, where: { readonly phase: string }) => {
       reports.push(where.phase);
     },
+    t: (key: string) => key,
   } satisfies Partial<ReaderLayer> as ReaderLayer;
   const embed = new PdfEmbed({
     layer,
@@ -132,7 +140,19 @@ export async function run(): Promise<EmbedReport> {
     await unloaded.embed.loadFile();
     await within("the render task", rendered);
   }
+  const tooLargeReports: string[] = [];
+  const tooLarge = staticEmbed(engine, {
+    reports: tooLargeReports,
+    steps: [],
+    size: WHOLE_READ_LIMIT,
+  });
+  await tooLarge.embed.loadFile();
   return {
+    tooLarge: {
+      images: tooLarge.containerEl.querySelectorAll("img").length,
+      reports: tooLargeReports.length,
+      text: tooLarge.containerEl.textContent ?? "",
+    },
     painted: {
       images: painted.containerEl.querySelectorAll("img").length,
       reports: paintedReports.length,
