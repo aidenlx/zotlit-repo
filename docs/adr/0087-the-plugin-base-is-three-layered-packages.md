@@ -12,5 +12,5 @@ ZotLit on desktop, ZotLit on mobile and ZotLit Reader are thin hosts over one co
 
 - A file that one unit uses lives in that unit.
 - A file that reads a service moves to the unit that owns the concept, or is split so that only the shared part moves down.
-- A file whose top level reads an Obsidian global belongs in the kit, not in the kernel or another host-free layer, even when it imports no `obsidian` module. Lint (`zotlit-runtime/no-obsidian-global-at-load`) reports such a read.
+- A file whose top level reads an Obsidian global belongs in the kit, not in the kernel or another host-free layer, even when it imports no `obsidian` module. Lint (`zotlit-obsidian/no-obsidian-global-at-load`) reports such a read.
 - The rules of one helper, and the Obsidian and Zotero behavior behind them, are comments at that helper. The private Obsidian interfaces are in [`obsidian-ex.d.ts`](../../packages/obsidian-kit/src/typings/obsidian-ex.d.ts).

@@ -3,6 +3,7 @@ import type { ReaderLogRecord } from "#/core/host.ts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import type * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -57,6 +58,11 @@ export interface RangedDocumentSource {
 
 export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 
+/** A source whose host reports each change of its bytes, so that the reader loads it again. A ranged source reads its `size` again on each load. */
+export type WatchedSource = DocumentSource & {
+  watch?(onChange: () => void): () => void;
+};
+
 export interface PdfEngine extends Disposable {
   load(
     source: DocumentSource,
@@ -87,6 +93,8 @@ async function inflate(packed: string): Promise<Uint8Array<ArrayBuffer>> {
 }
 
 const RANGE_CHUNK = 128 * 1024;
+// A pdf.js worker frees the memory of a closed document only at its next garbage collection, which an idle worker may not run for minutes.
+const WORKER_IDLE_MS = 1000;
 const STARTXREF_WINDOW = 1024;
 
 class SourceTransport extends PDFDataRangeTransport {
@@ -207,6 +215,40 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     readonly worker: Worker;
     readonly port: PDFWorker;
   } | null = null;
+  let users = 0;
+  let idle: Fiber.Fiber<void> | null = null;
+
+  const stopWorker = () => {
+    if (!spawned) return;
+    spawned.port.destroy();
+    spawned.worker.terminate();
+    URL.revokeObjectURL(spawned.url);
+    spawned = null;
+  };
+  const cancelIdle = () => {
+    idle?.interruptUnsafe();
+    idle = null;
+  };
+  const holdWorker = () => {
+    users++;
+    cancelIdle();
+  };
+  const releaseWorker = () => {
+    users--;
+    if (users > 0 || disposal.signal.aborted || !spawned) return;
+    idle = Effect.runForkWith(readerServices)(
+      Effect.sleep(WORKER_IDLE_MS).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            idle = null;
+            stopWorker();
+          }),
+        ),
+        Effect.andThen(Effect.logDebug("Stopped the idle pdf.js worker")),
+        logTo(options, "engine"),
+      ),
+    );
+  };
 
   const pdfWorker = (script: Uint8Array<ArrayBuffer>): PDFWorker => {
     if (!spawned) {
@@ -334,12 +376,14 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         lifetime.abort();
       };
       retirements.add(retire);
+      holdWorker();
       return {
         ...managed.document,
         [Symbol.asyncDispose]: async () => {
           if (!retirements.delete(retire)) return;
           retire();
           await destroy(task);
+          releaseWorker();
         },
       };
     }).pipe(
@@ -359,6 +403,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     async load(source, loadOptions = {}) {
       if (disposal.signal.aborted)
         throw PdfLoadError.make({ reason: "engine-disposed" });
+      holdWorker();
       const exit = await Effect.runPromiseExitWith(readerServices)(
         open(source, loadOptions),
         {
@@ -366,7 +411,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
             ? AbortSignal.any([loadOptions.signal, disposal.signal])
             : disposal.signal,
         },
-      );
+      ).finally(releaseWorker);
       if (Exit.isSuccess(exit)) return exit.value;
       const failure = Cause.findErrorOption(exit.cause);
       if (Option.isSome(failure)) throw failure.value;
@@ -385,12 +430,8 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       disposal.abort();
       for (const retire of retirements) retire();
       retirements.clear();
-      if (spawned) {
-        spawned.port.destroy();
-        spawned.worker.terminate();
-        URL.revokeObjectURL(spawned.url);
-        spawned = null;
-      }
+      cancelIdle();
+      stopWorker();
     },
   };
 }
