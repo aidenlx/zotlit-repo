@@ -88,11 +88,14 @@ describe("the desktop host of the Library View", () => {
   );
 });
 
-const beforeFirstSync = (problem: WebSyncProblem): OnlineLibraryStatus => ({
+const beforeFirstSync = (
+  problem: WebSyncProblem,
+  syncing = false,
+): OnlineLibraryStatus => ({
   kind: "running",
   sync: {
     state: "ready",
-    syncing: false,
+    syncing,
     syncId: null,
     waitingForReaders: false,
     problem,
@@ -155,6 +158,12 @@ describe("the empty state of the Library View on desktop, where the library sour
       "web-api",
       beforeFirstSync({ _tag: "no-access", message: "Forbidden" }),
       online(m.settings_online_problem_no_access(), checkKey),
+    ],
+    [
+      "the online library syncing with a new key after a key that could not read the library",
+      "web-api",
+      beforeFirstSync({ _tag: "no-access", message: "Forbidden" }, true),
+      online(m.settings_online_status_syncing(), openSettings),
     ],
     [
       "the online library offline, before the first sync",
