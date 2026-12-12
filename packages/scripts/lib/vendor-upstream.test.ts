@@ -15,12 +15,15 @@ import type { GitRepos } from "./__fixtures__/git-repos.ts";
 import { git, makeGitRepos } from "./__fixtures__/git-repos.ts";
 import type { VendoredSource } from "./vendor-upstream.ts";
 import {
+  checkoutDir,
+  checkVendoredDrift,
   checkVendoredTrees,
   daySuffixes,
   extractCheckoutPaths,
   installVendoredTree,
   readPropertiesValue,
   resolveCheckoutCommit,
+  vendoredDrift,
 } from "./vendor-upstream.ts";
 
 const KEY = "date.daySuffixes";
@@ -323,5 +326,139 @@ describe("checkVendoredTrees", () => {
     );
     await git(cwd, "add", "-A");
     await expect(checkVendoredTrees(cwd)).resolves.toBeUndefined();
+  });
+});
+
+describe("drift of a copy from a checkout", () => {
+  const source: VendoredSource = {
+    repository: "owner/cloud",
+    checkout: "zotlit-cloud",
+    dest: "packages/cloud/vendor",
+    paths: ["contract/LICENSE", "contract/src"],
+    follows: {
+      "contract/ir.ts": { file: "src/ir.ts", change: "Local types." },
+    },
+    next: "",
+  };
+  let repos: GitRepos | undefined;
+
+  afterEach(async () => {
+    await repos?.dispose();
+    repos = undefined;
+  });
+
+  async function copied(): Promise<{
+    repos: GitRepos;
+    root: string;
+    cloud: string;
+    commit: string;
+  }> {
+    repos = await makeGitRepos();
+    const cloud = await repos.clone("zotlit-cloud");
+    await mkdir(join(cloud, "contract/src"), { recursive: true });
+    await repos.commit(cloud, "contract/LICENSE", { text: "MIT\n" });
+    await repos.commit(cloud, "contract/ir.ts", { text: "ir\n" });
+    await repos.commit(cloud, "contract/src/a.ts", { text: "a\n" });
+    const commit = await repos.commit(cloud, "contract/src/b.ts", {
+      text: "b\n",
+    });
+    const root = await repos.clone("workspace");
+    const tree = join(await directory({}), "tree");
+    await mkdir(tree);
+    await extractCheckoutPaths({
+      checkout: cloud,
+      commit,
+      paths: [...source.paths, "contract/ir.ts"],
+      tree,
+    });
+    const dest = join(root, source.dest);
+    await mkdir(dest, { recursive: true });
+    await installVendoredTree({ source, tree, dest, commit });
+    await git(root, "add", "-A");
+    return { repos, root, cloud, commit };
+  }
+
+  it("finds no drift in a shallow clone whose later commits change no copied file", async () => {
+    const { repos, root, cloud } = await copied();
+    await repos.commit(cloud, "contract/package.json", { text: "{}\n" });
+    await git(cloud, "push", "-q", "origin", "HEAD:main");
+    const shallow = join(repos.root, "shallow");
+    await git(
+      repos.root,
+      "clone",
+      "-q",
+      "--depth",
+      "1",
+      `file://${repos.remote}`,
+      shallow,
+    );
+    expect(await vendoredDrift(root, source.repository, shallow)).toEqual([]);
+  });
+
+  it("names each changed, new and gone file, and each port whose source changed", async () => {
+    const { repos, root, cloud, commit } = await copied();
+    await repos.commit(cloud, "contract/src/a.ts", { text: "a2\n" });
+    await repos.commit(cloud, "contract/src/c.ts", { text: "c\n" });
+    await repos.commit(cloud, "contract/ir.ts", { text: "ir2\n" });
+    await git(cloud, "rm", "-q", "contract/src/b.ts");
+    await git(cloud, "commit", "-q", "-m", "remove b");
+    const head = await git(cloud, "rev-parse", "HEAD");
+    expect(await vendoredDrift(root, source.repository, cloud)).toEqual([
+      `packages/cloud/vendor/provenance.json records owner/cloud at ${commit.slice(0, 12)}. At ${head.slice(0, 12)}, ${cloud} differs:
+  changed contract/src/a.ts
+  gone    contract/src/b.ts
+  new     contract/src/c.ts
+  port    contract/ir.ts into src/ir.ts (Local types.)
+Change the file of each port line by hand first.`,
+    ]);
+  });
+
+  it("leaves out the copies of another repository", async () => {
+    const { repos, root, cloud } = await copied();
+    await repos.commit(cloud, "contract/src/a.ts", { text: "a2\n" });
+    expect(await vendoredDrift(root, "owner/other", cloud)).toEqual([]);
+  });
+
+  it("fails with the command that copies the source again", async () => {
+    const { repos, root, cloud } = await copied();
+    await repos.commit(cloud, "contract/src/a.ts", { text: "a2\n" });
+    const failure = checkVendoredDrift(root, { cloud: source }, {});
+    await expect(failure).rejects.toThrow(
+      /changed contract\/src\/a\.ts\n.*node packages\/scripts\/scripts\/vendor-upstream\.ts cloud\n/,
+    );
+    await expect(failure).rejects.toThrow(
+      /a pair of pull requests: the change in owner\/cloud, and the new copy in this repository/,
+    );
+  });
+
+  it("passes with a notice when no checkout is beside the repository", async () => {
+    const { root, cloud } = await copied();
+    await rm(cloud, { recursive: true, force: true });
+    expect(await checkVendoredDrift(root, { cloud: source }, {})).toEqual([
+      `cloud: no checkout at ${cloud}; drift not checked.`,
+    ]);
+  });
+
+  it("fails when the checkout variable names a folder that does not exist", async () => {
+    const { repos, root } = await copied();
+    const missing = join(repos.root, "missing");
+    await expect(
+      checkVendoredDrift(
+        root,
+        { cloud: source },
+        { ZOTLIT_CLOUD_DIR: missing },
+      ),
+    ).rejects.toThrow(
+      `cloud: ZOTLIT_CLOUD_DIR names ${missing}, which does not exist.`,
+    );
+  });
+
+  it("reads the checkout of the same branch first, with / as -", async () => {
+    repos = await makeGitRepos();
+    const root = await repos.clone("workspace");
+    await git(root, "switch", "-q", "-c", "feat/x");
+    const pair = join(repos.root, "zotlit-cloud.feat-x");
+    await mkdir(pair);
+    expect(await checkoutDir(root, "zotlit-cloud", {})).toBe(pair);
   });
 });
