@@ -82,6 +82,7 @@ export default defineConfig({
       ],
       rules: {
         "zotlit-css/no-ancestor-has-variant": "error",
+        "zotlit-css/no-open-has-argument": "error",
         "zotlit-obsidian/no-html-popover": "error",
         "zotlit-design/tooltip-attrs": "error",
         "zotlit-design/container-name": "error",
