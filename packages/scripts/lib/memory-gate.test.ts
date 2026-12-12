@@ -179,7 +179,7 @@ it("admits a run on the memory of the 12:31 jetsam report, at level 1 as on next
     "still closed at the Admission Deadline: the memory compressor holds 32% of memory, at or above 25%.",
   );
   expect(stderr).toContain(
-    'Do not start the run again at once: do other work, and start it again when "node packages/scripts/scripts/memory-gate.ts --probe" in ZotLit Repo prints open.',
+    'Do not start the run again at once: do other work, and start it again when "node packages/scripts/scripts/memory-gate.ts --probe --width 4" in ZotLit Repo prints open.',
   );
   expect(await refused.exit).toBe(EXIT_ADMISSION_BLOCKED);
   expect(await ran()).toBe("ran\n");
@@ -193,6 +193,53 @@ it("warns once about a bad config value and uses its default", async () => {
     `Memory Gate: warning: ${config}: "loneRunWaits" must be true or false, not "yes"; the default false is used; ${config}: unknown key "extra"; it is ignored.`,
   );
   expect(await run.exit).toBe(0);
+});
+
+it("probes the CPU slots for the --width of a run when cpuSlots is set", async () => {
+  const probe = async (...args: string[]) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", PRESSURE_FIXTURE, SCRIPT, "--probe", ...args],
+      {
+        env: {
+          ...process.env,
+          [DESKTOP_DIR_ENV]: dir,
+          [MEMORY_CONFIG_ENV]: config,
+          ZOTLIT_TEST_PRESSURE: pressure,
+          ZOTLIT_TEST_NO_TOP: "1",
+        },
+        stdio: ["ignore", "pipe", "inherit"],
+      },
+    );
+    let output = "";
+    child.stdout.on("data", (chunk: Buffer) => (output += String(chunk)));
+    const [code] = (await once(child, "exit")) as [number | null];
+    return { code, lines: output.split("\n") };
+  };
+  recordAdmittedRun(dir, process.pid, 5);
+  const plain = await probe();
+  expect(plain.code).toBe(0);
+  expect(plain.lines[0]).toBe("Memory Gate: open.");
+  expect(plain.lines.filter((line) => line.startsWith("CPU slots"))).toEqual(
+    [],
+  );
+  await writeFile(config, JSON.stringify({ cpuSlots: 5 }));
+  const full = await probe();
+  expect(full.code).toBe(EXIT_ADMISSION_BLOCKED);
+  expect(full.lines[0]).toBe(
+    "Memory Gate: closed: 5 of 5 CPU slots in use, and this run needs 4.",
+  );
+  expect(full.lines).toContain("CPU slots in use: 5 of 5.");
+  await writeFile(config, JSON.stringify({ cpuSlots: 9 }));
+  const free = await probe("--width", "4");
+  expect(free.code).toBe(0);
+  expect(free.lines[0]).toBe("Memory Gate: open.");
+  expect(free.lines).toContain("CPU slots in use: 5 of 9.");
+  const wide = await probe("--width", "5");
+  expect(wide.code).toBe(EXIT_ADMISSION_BLOCKED);
+  expect(wide.lines[0]).toBe(
+    "Memory Gate: closed: 5 of 9 CPU slots in use, and this run needs 5.",
+  );
 });
 
 it("probes with the verdict, the numbers, the config, the admitted runs and the last ends of the Memory Guard", async () => {

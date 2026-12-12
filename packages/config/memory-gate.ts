@@ -30,7 +30,7 @@ import {
   PRESSURE_LEVELS,
   pressureName,
   readMemoryConfig,
-  RERUN_ADVICE,
+  rerunAdvice,
 } from "./memory-host.ts";
 
 export {
@@ -389,12 +389,16 @@ function runningVerdict(dir: string): string | undefined {
   return `${running === 1 ? "1 admitted run is" : `${running} admitted runs are`} still running`;
 }
 
-function slotsVerdict(
-  dir: string,
+/** The CPU slots of the live admitted runs other than this process. */
+export function cpuSlotsInUse(dir: string): number {
+  return otherAdmittedWidths(dir).reduce((sum, each) => sum + each, 0);
+}
+
+export function slotsVerdict(
+  inUse: number,
   width: number,
   cpuSlots: number,
 ): string | undefined {
-  const inUse = otherAdmittedWidths(dir).reduce((sum, each) => sum + each, 0);
   return inUse > 0 && inUse + width > cpuSlots
     ? `${inUse} of ${cpuSlots} CPU slots in use, and this run needs ${width}`
     : undefined;
@@ -454,7 +458,7 @@ const tryStart = Effect.fnUntraced(function* (
       const { cpuSlots } = config;
       if (cpuSlots !== null) {
         const slots = yield* io("read CPU slots", () =>
-          slotsVerdict(dir, width, cpuSlots),
+          slotsVerdict(cpuSlotsInUse(dir), width, cpuSlots),
         );
         if (slots) return { wait: slots };
       }
@@ -610,7 +614,7 @@ export const passMemoryGateOrExit = (options: MemoryGateOptions = {}) =>
     Effect.catchTag("MemoryGateClosedError", (error) =>
       Effect.sync(() => {
         console.error(
-          `${error.message}\nReport this as blocked by the Memory Gate, not as a test failure. ${RERUN_ADVICE} Exit ${EXIT_ADMISSION_BLOCKED}.`,
+          `${error.message}\nReport this as blocked by the Memory Gate, not as a test failure. ${rerunAdvice(options.width ?? 1)} Exit ${EXIT_ADMISSION_BLOCKED}.`,
         );
         process.exit(EXIT_ADMISSION_BLOCKED);
       }),

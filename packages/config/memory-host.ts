@@ -16,7 +16,9 @@ export const MEMORY_CONFIG_ENV = "ZOTLIT_MEMORY_CONFIG";
 export const EXIT_ADMISSION_BLOCKED = 75;
 export const MEMORY_RUNNING = "memory-running";
 export const MEMORY_EMULATORS = "memory-emulators";
-export const RERUN_ADVICE = `Do not start the run again at once: do other work, and start it again when "node packages/scripts/scripts/memory-gate.ts --probe" in ZotLit Repo prints open.`;
+/** The advice after a run is blocked or ended. The probe checks the CPU slots for the width of the run. */
+export const rerunAdvice = (width: number | string) =>
+  `Do not start the run again at once: do other work, and start it again when "node packages/scripts/scripts/memory-gate.ts --probe --width ${width}" in ZotLit Repo prints open.`;
 
 export function desktopStateDir(): string {
   return process.env[DESKTOP_DIR_ENV] || defaultDesktopStateDir();

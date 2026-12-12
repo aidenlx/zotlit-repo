@@ -13,11 +13,13 @@ import {
   desktopStateDir,
   EXIT_ADMISSION_BLOCKED,
   largestHolders,
+  cpuSlotsInUse,
   macosVerdict,
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
   memoryVerdict,
   readMacosMemory,
+  slotsVerdict,
 } from "@zotlit/config/memory-gate";
 import { formatGuardEnd, guardEnds } from "@zotlit/config/memory-guard";
 import {
@@ -83,11 +85,11 @@ const argv = await yargs(hideBin(process.argv))
     type: "number",
     default: 4,
     describe:
-      "the CPU slots that the command takes, such as its Vitest workers; the gate checks them only when the config sets cpuSlots",
+      "the CPU slots that the command takes, such as its Vitest workers, or with --probe, that the run to start takes; the gate checks them only when the config sets cpuSlots",
   })
   .option("probe", {
     type: "boolean",
-    describe: `print whether the gate admits a run now, with the memory numbers, the largest holders, the config, the admitted runs and the last ends of the Memory Guard; exit 0 when open, ${EXIT_ADMISSION_BLOCKED} when closed`,
+    describe: `print whether the gate admits a run of --width CPU slots now, with the memory numbers, the CPU slots in use, the largest holders, the config, the admitted runs and the last ends of the Memory Guard; exit 0 when open, ${EXIT_ADMISSION_BLOCKED} when closed`,
   })
   .parserConfiguration({ "populate--": true })
   .epilogue(epilogue)
@@ -114,6 +116,9 @@ function largest(): string | undefined {
   }
 }
 
+if (!Number.isInteger(argv.width) || argv.width < 1)
+  usage(`--width takes a whole number of 1 or more; it got ${argv.width}.`);
+
 if (argv.probe) {
   const reading = readMemoryConfig();
   const dir = desktopStateDir();
@@ -121,9 +126,14 @@ if (argv.probe) {
     process.platform === "darwin"
       ? await Effect.runPromise(readMacosMemory())
       : undefined;
-  const verdict = memory
+  const pressure = memory
     ? macosVerdict(memory, reading.config)
     : await Effect.runPromise(memoryVerdict(reading.config));
+  const { cpuSlots } = reading.config;
+  const inUse = cpuSlots === null ? 0 : cpuSlotsInUse(dir);
+  const slots =
+    cpuSlots === null ? undefined : slotsVerdict(inUse, argv.width, cpuSlots);
+  const verdict = [pressure, slots].filter(Boolean).join("; ");
   const holders = memory ? largest() : undefined;
   const table =
     process.platform === "win32"
@@ -136,6 +146,9 @@ if (argv.probe) {
       ...(memory ? [`${describeMacosMemory(memory)}.`] : []),
       ...(holders ? [`Largest: ${holders}.`] : []),
       `Admitted runs running: ${admittedRuns(dir, table).length}.`,
+      ...(cpuSlots === null
+        ? []
+        : [`CPU slots in use: ${inUse} of ${cpuSlots}.`]),
       ...formatMemoryConfig(reading),
       ends.length > 0
         ? "Memory Guard ends, newest last:"
@@ -152,8 +165,6 @@ const [command, ...args] = ((argv["--"] as unknown[] | undefined) ?? []).map(
 if (!command)
   usage("name the command after: -- <command> [args...], or give --probe");
 
-if (!Number.isInteger(argv.width) || argv.width < 1)
-  usage(`--width takes a whole number of 1 or more; it got ${argv.width}.`);
 const admitted = await admitMemoryRun({ width: argv.width });
 const options = {
   stdio: "inherit",

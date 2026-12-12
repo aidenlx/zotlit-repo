@@ -35,6 +35,7 @@ Added on 2026-12-13. On the shared 12-CPU Mac, the gate admitted 5 runs at the m
 - With `cpuSlots` set, the run at the head of the queue starts when the widths of the live admitted runs plus its own width are at most `cpuSlots`. A run wider than `cpuSlots` starts when no other admitted run is live. The memory rule and the FIFO queue do not change. The wait text names the slots, such as "8 of 10 CPU slots in use, and this run needs 4".
 - `null` (the default) keeps the rule before this change. The operator sets 10 on the development Mac.
 - A run with `ZOTLIT_MEMORY_GATE=off` does not wait and counts as 1 slot.
+- `memory-gate.ts --probe --width <n>` (default 4) also checks the slots: it prints "CPU slots in use: N of M" and reports closed, with exit 75, when a run of that width would wait. The advice of exit 75 names `--probe --width` with the width of the run.
 
 | Admission                               | Width                                                                                         |
 | --------------------------------------- | --------------------------------------------------------------------------------------------- |
