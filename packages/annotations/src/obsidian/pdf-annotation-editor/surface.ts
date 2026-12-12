@@ -15,10 +15,21 @@ import { INK_WIDTHS, TEXT_FONT_SIZES } from "./tools.ts";
 
 const SECTION = menuSections(annotationColorMenu);
 
-export function onScreen(containerEl: HTMLElement, { x, y }: Point): boolean {
-  const rect = containerEl.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return false;
-  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+/**
+ * Where a popup can anchor under a box that shows in a view: the point under
+ * the box, held at the view's bottom edge when that edge cuts the box, or null
+ * when no part of the box between `top` and the point lies in the view.
+ */
+export function anchorInView(
+  viewEl: HTMLElement,
+  { x, y }: Point,
+  top: number,
+): Point | null {
+  const rect = viewEl.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  if (x < rect.left || x > rect.right) return null;
+  if (y < rect.top || top >= rect.bottom) return null;
+  return { x, y: Math.min(y, rect.bottom) };
 }
 
 export function pageContentBox(div: HTMLElement): {

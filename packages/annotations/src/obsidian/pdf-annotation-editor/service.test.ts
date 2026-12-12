@@ -329,6 +329,7 @@ function paintedPage() {
   reader.paintBeforeReady();
   const view = pdfView("attachments/rougier-2014.pdf", reader);
   view.containerEl.getBoundingClientRect = () => box as never;
+  reader.container.getBoundingClientRect = () => box as never;
   view.containerEl.append(reader.container);
   reader.container.append(page.div);
   document.body.append(view.containerEl);
