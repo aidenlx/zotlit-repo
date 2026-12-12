@@ -27,7 +27,6 @@ declare global {
     clearCachedCredentials(): void;
   }
 
-  // The Sync pane of Zotero's settings window, once it has loaded.
   interface ZoteroSyncPane {
     storeLastStorageSettings(): void;
     updateStorageSettingsUI(): Promise<void>;

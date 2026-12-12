@@ -11,8 +11,6 @@ import { readStorageUsage, usageView } from "./storage-usage.ts";
 
 const QUOTA = 25_000_000_000;
 
-// The 207 answer of the storage Worker (apps/storage/src/webdav/multistatus.ts
-// of ZotLit Cloud) to a PROPFIND with Depth 0 of /zotero/.
 const multistatus = (props: string) =>
   `<?xml version="1.0" encoding="utf-8"?>\n<D:multistatus xmlns:D="DAV:"><D:response><D:href>/zotero/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype>${props}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`;
 

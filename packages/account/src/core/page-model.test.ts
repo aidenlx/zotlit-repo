@@ -620,7 +620,7 @@ describe("the storage row of the Account group", () => {
     ).toEqual(shown);
   });
 
-  it("shows no storage row while signed out or signing in", () => {
+  it("shows no storage row while signed out", () => {
     expect(
       storageRowOf(
         AccountState.SignedOut({ notice: "none", revocationPending: false }),

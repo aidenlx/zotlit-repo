@@ -1182,7 +1182,7 @@ describe.skipIf(!reachable)("Account", () => {
       ).toBe(`${cloud.accountOrigin}/files`);
 
       const shownBox = await storageRowBox();
-      const releaseReads = cloud.holdAccountReads();
+      const reads = cloud.holdAccountReads();
       await reloadPlugin();
       await openSettingsHome();
       await rowShows(
@@ -1192,7 +1192,7 @@ describe.skipIf(!reachable)("Account", () => {
       );
       const loadingBox = await storageRowBox();
       await storageShots("loading");
-      releaseReads();
+      reads.release();
       await rowShows(
         storageRowName,
         usageOf("2.4 kB"),
@@ -1213,7 +1213,7 @@ describe.skipIf(!reachable)("Account", () => {
           key: "STOR2345",
           name: "Paper.pdf",
           bytes: new Uint8Array(2_400),
-          size,
+          reportedSize: size,
         });
         await reopenSettings();
         await rowShows(

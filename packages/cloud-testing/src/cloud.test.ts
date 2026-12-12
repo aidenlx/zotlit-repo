@@ -272,7 +272,7 @@ describe("the cloud stand-in", () => {
           key: "ABCD2345",
           name: "Paper.pdf",
           bytes: new Uint8Array(3),
-          size: 24_800_000_000,
+          reportedSize: 24_800_000_000,
         });
 
         const read = yield* client.account.retrieve();
@@ -281,7 +281,7 @@ describe("the cloud stand-in", () => {
           quota_bytes: 25_000_000_000,
         });
 
-        const release = cloud.holdAccountReads();
+        const { release } = cloud.holdAccountReads();
         let answered = false;
         const held = yield* Effect.forkChild(
           client.account.retrieve().pipe(

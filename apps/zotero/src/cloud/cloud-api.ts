@@ -218,11 +218,9 @@ export function decodeStorageUsage(
   const quotaBytes = byteCount(body, QUOTA_COUNT.quota);
   if (usedBytes === undefined || quotaBytes === undefined)
     return { _tag: "Failed" };
-  // In the month after a plan ends, the storage Worker refuses each upload and
-  // answers no available bytes below the quota.
-  const locked =
+  const planEnded =
     usedBytes < quotaBytes && byteCount(body, QUOTA_COUNT.available) === 0;
-  return { _tag: locked ? "Locked" : "Open", usedBytes, quotaBytes };
+  return { _tag: planEnded ? "Locked" : "Open", usedBytes, quotaBytes };
 }
 
 export interface StorageHttp {

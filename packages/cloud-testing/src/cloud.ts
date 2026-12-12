@@ -33,8 +33,7 @@ export interface NewFile {
   readonly name: string;
   readonly bytes: Uint8Array;
   readonly kind?: FakeFile["kind"];
-  /** The size that the api reports for the file, to stand for a large library. */
-  readonly size?: number;
+  readonly reportedSize?: number;
 }
 
 interface StoredFile extends FakeFile {
@@ -78,8 +77,7 @@ export interface Cloud extends AsyncDisposable {
     route: Route,
     refusal: Refusals[Route],
   ) => void;
-  /** Holds each read of /v1/account until the returned release runs. */
-  readonly holdAccountReads: () => () => void;
+  readonly holdAccountReads: () => { readonly release: () => void };
   readonly stop: () => Promise<void>;
 }
 
@@ -178,14 +176,14 @@ export async function startCloud({
     setPlan: (accountId, plan) => {
       entryOf(accountId).plan = plan;
     },
-    putFile: (accountId, { key, name, bytes, kind = "raw", size }) => {
+    putFile: (accountId, { key, name, bytes, kind = "raw", reportedSize }) => {
       const entry = entryOf(accountId);
       const file = {
         key,
         name,
         kind,
         md5: createHash("md5").update(bytes).digest("hex"),
-        size: size ?? bytes.byteLength,
+        size: reportedSize ?? bytes.byteLength,
       };
       entry.files = [
         ...entry.files.filter((stored) => stored.key !== key),
@@ -206,9 +204,11 @@ export async function startCloud({
     holdAccountReads: () => {
       const { promise, resolve } = Promise.withResolvers<void>();
       accountReads = promise;
-      return () => {
-        accountReads = undefined;
-        resolve();
+      return {
+        release: () => {
+          accountReads = undefined;
+          resolve();
+        },
       };
     },
     stop,
