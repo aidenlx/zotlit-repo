@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Clock, DateTime, Duration, Effect, Redacted } from "effect";
+import { Clock, DateTime, Duration, Effect, Fiber, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 import { TestClock } from "effect/testing";
@@ -255,6 +255,47 @@ describe("the cloud stand-in", () => {
           code: "plan_required",
           pricing_url: lineOrigins("development").pricingUrl,
         });
+      }),
+  );
+
+  it.effect(
+    "answers the stored bytes and the quota of the account, with the size that a file stands for, and holds a read of the account until its release",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const account = yield* Effect.promise(() =>
+          cloud.createAccount({ ...ADA, ...PRO }),
+        );
+        const { accessToken } = yield* signIn(cloud);
+        const client = yield* apiClient(cloud, accessToken);
+        cloud.putFile(account.id, {
+          key: "ABCD2345",
+          name: "Paper.pdf",
+          bytes: new Uint8Array(3),
+          size: 24_800_000_000,
+        });
+
+        const read = yield* client.account.retrieve();
+        assert.deepStrictEqual(read.storage, {
+          used_bytes: 24_800_000_000,
+          quota_bytes: 25_000_000_000,
+        });
+
+        const release = cloud.holdAccountReads();
+        let answered = false;
+        const held = yield* Effect.forkChild(
+          client.account.retrieve().pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                answered = true;
+              }),
+            ),
+          ),
+        );
+        yield* Effect.sleep("200 millis").pipe(TestClock.withLive);
+        assert.isFalse(answered);
+        release();
+        assert.strictEqual((yield* Fiber.join(held)).object, "account");
       }),
   );
 

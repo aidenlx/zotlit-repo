@@ -907,6 +907,16 @@
       }
     }
   ],
+  "settings_account_storage_name": "Your files in ZotLit Cloud",
+  "settings_account_storage_usage": "{used} of {limit} used",
+  "settings_account_storage_loading": "Checking how much storage is used…",
+  "settings_account_storage_near": "Only {left} of space is free. Zotero cannot upload a file that is larger than this.",
+  "settings_account_storage_full": "Your storage is full. Zotero cannot upload files to ZotLit Cloud. Your files stay in ZotLit Cloud, and Zotero can download them.",
+  "settings_account_storage_ended": "Your plan ended. For one month after the end of the plan, Zotero can download your files. To upload files again, renew your plan.",
+  "settings_account_storage_no_plan": "Zotero file sync comes with a plan. Get a plan to connect Zotero.",
+  "settings_account_storage_unread": "ZotLit could not load how much storage is used.",
+  "settings_account_storage_files_action": "Manage files",
+  "settings_account_storage_plans_action": "See plans",
   "settings_failed_account": "Could not complete the account action",
   "notice_account_signed_in": "Signed in to ZotLit.",
   "notice_account_sign_in_cancelled": "Sign-in cancelled.",

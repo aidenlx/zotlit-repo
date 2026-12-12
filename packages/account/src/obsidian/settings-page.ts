@@ -36,6 +36,10 @@ const run = (action: AccountAction, win: Window) =>
         return account.reload;
       case "manage-account":
         return account.openCloudPage("account");
+      case "open-files":
+        return account.openCloudPage("files");
+      case "see-plans":
+        return account.openCloudPage("billing");
       case "sign-out":
         return account.signOut;
     }
