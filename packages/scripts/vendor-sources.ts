@@ -1,6 +1,10 @@
 import type { VendoredSource } from "#vendor-upstream";
 
+import { driftSkip } from "#drift-skip";
+import { currentBranch } from "#site-checkout";
 import { daySuffixes } from "#vendor-upstream";
+
+const skipDrift = driftSkip(currentBranch(import.meta.dirname));
 
 export const SOURCES: Readonly<Record<string, VendoredSource>> = {
   "zotero-schema": {
@@ -35,6 +39,7 @@ export const SOURCES: Readonly<Record<string, VendoredSource>> = {
   "cloud-contract": {
     repository: "aidenlx/zotlit-cloud",
     checkout: "zotlit-cloud",
+    ...(skipDrift !== undefined && { skipDrift }),
     dest: "packages/cloud-contract/zotlit-cloud",
     paths: ["packages/contract/LICENSE", "packages/contract/src"],
     next: "Check the contract: turbo run test --filter=@zotlit/cloud-contract, then pnpm lint.",

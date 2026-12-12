@@ -28,6 +28,7 @@
     "#desktop-paint": "./lib/desktop-paint.ts",
     "#desktop-slot": "./lib/desktop-slot.ts",
     "#device-slot": "./lib/device-slot.ts",
+    "#drift-skip": "./lib/drift-skip.ts",
     "#slot-run": "./lib/slot-run.ts",
     "#fixture": "./lib/fixture/build.ts",
     "#fixture/*": "./lib/fixture/*.ts",
