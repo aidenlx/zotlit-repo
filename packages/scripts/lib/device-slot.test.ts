@@ -1203,6 +1203,98 @@ esac
     expect(next.output()).toContain("old end gone");
   });
 
+  /** A package in place of pymobiledevice3: its inspector evaluates in a Node page, and gives no reply to a message above the limit of the iPhone. */
+  async function fakeInspector(): Promise<string> {
+    const dir = await tempDir();
+    await mkdir(join(dir, "pymobiledevice3/cli"), { recursive: true });
+    await writeFile(join(dir, "pymobiledevice3/__init__.py"), "");
+    await writeFile(join(dir, "pymobiledevice3/cli/__init__.py"), "");
+    await writeFile(
+      join(dir, "pymobiledevice3/lockdown.py"),
+      "async def create_using_usbmux(serial=None):\n    return serial\n",
+    );
+    await writeFile(
+      join(dir, "page.mjs"),
+      `import { createInterface } from "node:readline";
+import { createContext, runInContext } from "node:vm";
+const page = createContext({ performance: { timeOrigin: 1 } });
+for await (const line of createInterface({ input: process.stdin })) {
+  const value = runInContext(JSON.parse(line), page);
+  process.stdout.write(JSON.stringify(value ?? null) + "\\n");
+}
+`,
+    );
+    await writeFile(
+      join(dir, "pymobiledevice3/cli/webinspector.py"),
+      `import asyncio
+import contextlib
+import json
+import subprocess
+from types import SimpleNamespace
+
+
+class Session:
+    def __init__(self):
+        self.page = subprocess.Popen([${JSON.stringify(process.execPath)}, ${JSON.stringify(join(dir, "page.mjs"))}], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    async def runtime_enable(self):
+        pass
+
+    async def runtime_evaluate(self, expression, return_by_value=False):
+        if len(json.dumps(json.dumps(expression))) > 6000:
+            await asyncio.sleep(3600)
+        self.page.stdin.write(json.dumps(expression) + "\\n")
+        self.page.stdin.flush()
+        return json.loads(self.page.stdout.readline())
+
+
+class Inspector:
+    async def get_open_application_pages(self, timeout=1):
+        return [SimpleNamespace(application=SimpleNamespace(bundle="md.obsidian"), page=SimpleNamespace(web_url="capacitor://localhost"))]
+
+    async def inspector_session(self, application, page):
+        return Session()
+
+
+@contextlib.asynccontextmanager
+async def webinspector_service(lockdown):
+    yield Inspector()
+`,
+    );
+    return dir;
+  }
+
+  it("gives the page of an iPhone an expression above the message limit of its inspector in parts", async () => {
+    const dir = await tempDir();
+    const inspector = await fakeInspector();
+    using held = await hold(dir, "00009999-0000FAKEIPHONE", "iPhone");
+    const text = `a"b\\c${String.fromCodePoint(0xe9, 0x1f600)} `.repeat(20_000);
+    const evaluation = spawn(
+      "python3",
+      [join(MOBILE, "ios-eval.py"), "-", "20"],
+      {
+        env: {
+          ...process.env,
+          PYTHONPATH: inspector,
+          TMPDIR: dir,
+          [DEVICE_DIR_ENV]: dir,
+          [DEVICE_SLOT_ENV]: held.owner.token,
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    onTestFinished(() => void evaluation.kill());
+    let output = "";
+    for (const stream of [evaluation.stdout, evaluation.stderr])
+      stream.on("data", (chunk: Buffer) => (output += String(chunk)));
+    const closed = once(evaluation, "close");
+    evaluation.stdin.end(
+      `await Promise.resolve(${JSON.stringify(text)}).then((s) => s === ${JSON.stringify(text)} && s.length)`,
+    );
+    expect((await closed)[0]).toBe(0);
+    expect(output.trim()).toBe(String(text.length));
+  });
+
   it("refuses an evaluation whose hold is over", async () => {
     const { env } = await macWithEmulator();
     const evaluation = await start([CDP_EVAL, "-"], {
