@@ -85,6 +85,7 @@ import {
   KEPT_ROW,
   RETRY_ROW,
   stopRow,
+  until,
 } from "./__fixtures__/keep-stand.ts";
 import type { KeepOnDeviceShape } from "./keep-on-device.ts";
 import { keepFileMenu, keepStopOf, stopNotice } from "./keep-on-device.ts";
@@ -1209,6 +1210,252 @@ it.effect(
         presence: [{ start: 0, end: DAV_PDF.byteLength }],
         same: Option.some(true),
         ranged: true,
+      });
+    }),
+);
+
+const OFFLINE_LOCATION = {
+  kind: "unavailable",
+  reason: { kind: "offline" },
+} as const;
+
+const KEPT_OLD = bytesOf(40, 9);
+const KEPT_OLD_FILE = { md5: OLD_MD5, size: KEPT_OLD.byteLength };
+
+type KeepSource = "zotlit-cloud" | "zotero-storage" | "webdav";
+
+const KEEP_SOURCES: KeepSource[] = ["zotlit-cloud", "zotero-storage", "webdav"];
+
+const unreachable: FileSyncSource["locate"] = () =>
+  Effect.succeed(OFFLINE_LOCATION);
+
+const keepSource = (kind: KeepSource, online: boolean) => {
+  const { r2 } = serveR2(fileOf);
+  switch (kind) {
+    case "zotlit-cloud":
+      return {
+        stand: online ? {} : { locate: () => Effect.succeed(OFFLINE_LOCATION) },
+        current: FILES[FIRST]!,
+        sent: (t: { readonly account: { readonly locates: string[] } }) =>
+          t.account.locates.length + r2.asked.length,
+        offline: "offline",
+      };
+    case "zotero-storage": {
+      const log: string[] = [];
+      const source = wholeSource([], () => "file", log);
+      return {
+        stand: {
+          device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+          sources: [online ? source : { ...source, locate: unreachable }],
+        },
+        current: FILES[FIRST]!,
+        sent: () => log.length,
+        offline: "zotero-storage-offline",
+      };
+    }
+    case "webdav": {
+      const dav = davWith(online ? {} : { offline: true });
+      return {
+        stand: {
+          device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+          sources: [davSource(dav)],
+        },
+        current: { md5: DAV_MD5, bytes: DAV_PDF },
+        sent: () => dav.requests.length,
+        offline: "webdav-offline",
+      };
+    }
+  }
+};
+
+const keepStored = (
+  kind: KeepSource,
+  {
+    stored,
+    named,
+    online = true,
+  }: {
+    readonly stored: "old" | "current";
+    readonly named: "current" | null;
+    readonly online?: boolean;
+  },
+) =>
+  Effect.gen(function* () {
+    const source = keepSource(kind, online);
+    const { md5, bytes: currentBytes } = source.current;
+    const t = yield* keepWith(source.stand);
+    const [file, bytes] =
+      stored === "old"
+        ? [KEPT_OLD_FILE, KEPT_OLD]
+        : [{ md5, size: currentBytes.byteLength }, currentBytes];
+    yield* t.store.open(file, {
+      attachmentKey: FIRST,
+      itemKey: ITEM,
+      name: "A.pdf",
+    });
+    yield* t.store.write(file, 0, bytes);
+    if (named === "current")
+      t.library.files.set(FIRST, {
+        md5,
+        mtime: 1_700_000_000_000,
+        size: null,
+      });
+    yield* keepToEnd(t);
+    const found = yield* t.store.find(FIRST);
+    const old = yield* t.store.read(KEPT_OLD_FILE, 0, 8);
+    return {
+      sent: source.sent(t),
+      offline: source.offline,
+      size: currentBytes.byteLength,
+      seen: {
+        status: yield* someKeep(t.keep).status(ITEM),
+        stored: Option.map(found, ({ file: held }) =>
+          held.md5 === md5 ? "current" : held.md5,
+        ),
+        whole: yield* isWhole(t.store, FIRST),
+        old: Option.isSome(old),
+        usage: yield* t.store.usage([ITEM]),
+      },
+    };
+  });
+
+const DONE = { kept: true, download: { state: "done", files: 1 } };
+
+it.effect.each(KEEP_SOURCES)(
+  "takes a whole stored file of %s as done with no request while the online library names its md5 or names none",
+  (kind) =>
+    Effect.gen(function* () {
+      const same = yield* keepStored(kind, {
+        stored: "current",
+        named: "current",
+      });
+      const unnamed = yield* keepStored(kind, { stored: "old", named: null });
+      expect({
+        same: [same.sent, same.seen],
+        unnamed: [unnamed.sent, unnamed.seen],
+      }).toEqual({
+        same: [
+          0,
+          {
+            status: DONE,
+            stored: Option.some("current"),
+            whole: true,
+            old: false,
+            usage: { kept: same.size, notKept: 0 },
+          },
+        ],
+        unnamed: [
+          0,
+          {
+            status: DONE,
+            stored: Option.some(OLD_MD5),
+            whole: true,
+            old: true,
+            usage: { kept: KEPT_OLD.byteLength, notKept: 0 },
+          },
+        ],
+      });
+    }),
+);
+
+it.effect.each(KEEP_SOURCES)(
+  "replaces a whole kept file with the newer one that %s holds when the online library names its md5",
+  (kind) =>
+    Effect.gen(function* () {
+      const newer = yield* keepStored(kind, {
+        stored: "old",
+        named: "current",
+      });
+      expect(newer.sent).toBeGreaterThan(0);
+      expect(newer.seen).toEqual({
+        status: DONE,
+        stored: Option.some("current"),
+        whole: true,
+        old: false,
+        usage: { kept: newer.size, notKept: 0 },
+      });
+    }),
+);
+
+it.effect.each(KEEP_SOURCES)(
+  "keeps the older whole file and stops as offline when %s cannot be reached for the newer one",
+  (kind) =>
+    Effect.gen(function* () {
+      const { seen, offline } = yield* keepStored(kind, {
+        stored: "old",
+        named: "current",
+        online: false,
+      });
+      expect(seen).toEqual({
+        status: { kept: true, download: { state: "failed", reason: offline } },
+        stored: Option.some(OLD_MD5),
+        whole: true,
+        old: true,
+        usage: { kept: KEPT_OLD.byteLength, notKept: 0 },
+      });
+    }),
+);
+
+it.effect(
+  "fills a kept file again with the newer version at the next sync of the online library, and keeps it with no request after Keep is turned off and on",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+      const oldHeld = Effect.map(t.store.read(KEPT_OLD_FILE, 0, 8), (bytes) =>
+        Option.isSome(bytes),
+      );
+      yield* t.store.open(KEPT_OLD_FILE, {
+        attachmentKey: FIRST,
+        itemKey: ITEM,
+        name: "A.pdf",
+      });
+      yield* t.store.write(KEPT_OLD_FILE, 0, KEPT_OLD);
+      t.library.files.set(FIRST, {
+        md5: OLD_MD5,
+        mtime: 1_700_000_000_000,
+        size: null,
+      });
+      yield* keepToEnd(t);
+      const before = {
+        locates: t.account.locates.length,
+        ranges: r2.asked.length,
+      };
+
+      t.library.files.set(FIRST, {
+        md5: FILES[FIRST]!.md5,
+        mtime: 1_700_000_000_001,
+        size: null,
+      });
+      yield* PubSub.publish(t.events, { _tag: "changed" });
+      yield* fireTriggers;
+      yield* until(() => expect(t.account.locates).toEqual([FIRST]));
+      yield* settled(keep);
+      const found = yield* t.store.find(FIRST);
+      const synced = {
+        status: yield* keep.status(ITEM),
+        md5: Option.map(found, ({ file }) => file.md5),
+        old: yield* oldHeld,
+      };
+      yield* keep.release(ITEM);
+      const asked = r2.asked.length;
+      yield* keepToEnd(t);
+
+      expect({
+        before,
+        synced,
+        again: yield* keep.status(ITEM),
+        requests: [t.account.locates.length, r2.asked.length - asked],
+      }).toEqual({
+        before: { locates: 0, ranges: 0 },
+        synced: {
+          status: DONE,
+          md5: Option.some(FILES[FIRST]!.md5),
+          old: false,
+        },
+        again: DONE,
+        requests: [1, 0],
       });
     }),
 );

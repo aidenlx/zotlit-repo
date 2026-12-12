@@ -126,9 +126,9 @@ type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
 type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 
-const MD5 = Schema.decodeSync(Md5)("0123456789abcdef0123456789abcdef");
-const OLD_MD5 = Schema.decodeSync(Md5)("fedcba9876543210fedcba9876543210");
 const PDF = new TextEncoder().encode("%PDF-1.7 a small file");
+const MD5 = Schema.decodeSync(Md5)(createHash("md5").update(PDF).digest("hex"));
+const OLD_MD5 = Schema.decodeSync(Md5)("fedcba9876543210fedcba9876543210");
 const WEB = "https://www.zotero.org/sandbox_reader/items/ABCD2345";
 
 const ANNOTATION: OpenTarget = {
@@ -390,14 +390,11 @@ const pdfAs = (name: string) => (): SourceFile => ({
 const servePdf = () =>
   serveR2(pdfAs("Lovelace 2020.pdf"), (_key, range) => range).r2.asked;
 
-const STORAGE_MD5 = Schema.decodeSync(Md5)(
-  createHash("md5").update(PDF).digest("hex"),
-);
 const ZOTERO_KEY = "k3yOfTheSandboxReader012";
 
 const cloudChosen = () => deviceWith([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]);
 
-function zoteroStand() {
+function zoteroStand(offline = false) {
   const api = new FakeZoteroApi({
     userID: 7654321,
     username: "Sandbox Reader",
@@ -425,6 +422,7 @@ function zoteroStand() {
     method,
     headers,
   }: RequestUrlParam): Promise<RequestUrlResponse> => {
+    if (offline) return Promise.reject(new TypeError("Failed to fetch"));
     const response = await api.handle(new Request(url, { method, headers }));
     return {
       status: response.status,
@@ -442,6 +440,7 @@ function zoteroStand() {
         files: requestUrlHttpClient(send),
       }),
       Layer.succeed(FetchHttpClient.Fetch, async (input, init) => {
+        if (offline) return Promise.reject(new TypeError("Failed to fetch"));
         const request = new Request(input, init);
         return request.url.startsWith(api.baseUrl)
           ? api.handle(request)
@@ -474,7 +473,11 @@ interface Stand {
   /** The user's WebDAV server; an empty one by default. */
   readonly webdav?: ReturnType<typeof davStand>;
   /** The md5 and size that the replica names for the attachment; those of PDF by default. */
-  readonly replicaFile?: { readonly md5: Md5; readonly size: number | null };
+  readonly replicaFile?: {
+    readonly md5: Md5;
+    readonly size: number | null;
+  } | null;
+  readonly zoteroOffline?: boolean;
   readonly readerMinor?: number;
   readonly handshake?: boolean;
   readonly whilePending?: () => Promise<void>;
@@ -615,7 +618,7 @@ function standOf(stand: Stand) {
       ),
     ),
   );
-  const zotero = zoteroStand();
+  const zotero = zoteroStand(stand.zoteroOffline);
   const layer = layerMobileTargetOpener.pipe(
     Layer.provide(fileSync),
     Layer.provide([
@@ -646,13 +649,17 @@ function standOf(stand: Stand) {
           webApi: Effect.succeed(stand.apiKey === false ? null : zotero.access),
           reads: stubService<LibrarySource["Service"]["reads"]>("ZoteroReads", {
             AttachmentFile: (() =>
-              Effect.succeed({
-                mtime: 1_700_000_000_000,
-                ...(stand.replicaFile ?? {
-                  md5: STORAGE_MD5,
-                  size: PDF.byteLength,
-                }),
-              })) as LibrarySource["Service"]["reads"]["AttachmentFile"],
+              Effect.succeed(
+                stand.replicaFile === null
+                  ? null
+                  : {
+                      mtime: 1_700_000_000_000,
+                      ...(stand.replicaFile ?? {
+                        md5: MD5,
+                        size: PDF.byteLength,
+                      }),
+                    },
+              )) as LibrarySource["Service"]["reads"]["AttachmentFile"],
             SourceIdentity: (() =>
               Effect.succeed({
                 kind: "web-api",
@@ -2023,7 +2030,7 @@ const webDavChosen = (without: readonly string[] = []) =>
 const davHolding = (
   options: Parameters<typeof davStand>[0] = {},
   entries: Parameters<typeof zipOf>[0] = [{ bytes: PDF, method: 8 }],
-  md5: string = STORAGE_MD5,
+  md5: string = MD5,
 ) => {
   const stand = davStand(options);
   stand.files.set("ABCD2345.zip", zipOf(entries));
@@ -2141,7 +2148,7 @@ it.effect(
         ),
         offline: yield* told(davStand({ offline: true })),
         unreadable: yield* told(davHolding({}, [{ bytes: PDF, flags: 0x1 }])),
-        newer: yield* told(davHolding({}, undefined, MD5)),
+        newer: yield* told(davHolding({}, undefined, OLD_MD5)),
         noRange: yield* told(davHolding({ ranges: false }, [{ bytes: big }])),
       }).toEqual({
         missing: [[m.notice_open_mobile_not_on_webdav()], 0, 0],
@@ -2232,6 +2239,216 @@ it.effect(
         titles: [m.notice_open_mobile_over_size({ limit: 20 })],
         opened: 0,
         largest: 4 * 1024 * 1024,
+      });
+    }),
+);
+
+const OLD_PDF = new TextEncoder().encode("%PDF-1.7 an old file!");
+const OLD_FILE: FileIdentity = { md5: OLD_MD5, size: OLD_PDF.byteLength };
+
+const storedWhole = (file: FileIdentity, bytes: Uint8Array) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const folder = memoryStoreFolder();
+      const store = yield* makeFileStore(folder);
+      yield* store.open(file, STORED_OWNER);
+      yield* store.write(file, 0, bytes);
+      return folder;
+    }),
+  );
+
+const holdingsOf = (folder: MemoryStoreFolder) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const store = yield* makeFileStore(folder);
+      const old = yield* store.read(OLD_FILE, 0, OLD_PDF.byteLength);
+      const current = yield* store.read(FILE, 0, PDF.byteLength);
+      return {
+        old: Option.isSome(old),
+        current: Option.isSome(current),
+        usage: yield* store.usage([]),
+      };
+    }),
+  );
+
+type SourceKind = "zotlit-cloud" | "zotero-storage" | "webdav";
+
+const SOURCE_KINDS: SourceKind[] = ["zotlit-cloud", "zotero-storage", "webdav"];
+
+const sourceStand = (kind: SourceKind, online: boolean) => {
+  const r2 = servePdf();
+  switch (kind) {
+    case "zotlit-cloud":
+      return {
+        stand: online
+          ? {}
+          : {
+              locate: () =>
+                Effect.succeed({
+                  kind: "unavailable",
+                  reason: { kind: "offline" },
+                } as const),
+            },
+        sent: (opened: { readonly locates: readonly string[] }) =>
+          opened.locates.length + r2.length,
+        offline: m.notice_open_mobile_offline(),
+      };
+    case "zotero-storage":
+      return {
+        stand: {
+          device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+          zoteroOffline: !online,
+        },
+        sent: (opened: { readonly zotero: readonly unknown[] }) =>
+          opened.zotero.length,
+        offline: m.notice_open_mobile_zotero_storage_offline(),
+      };
+    case "webdav": {
+      const webdav = online ? davHolding() : davStand({ offline: true });
+      return {
+        stand: { device: webDavChosen(), secrets: DAV_SECRETS, webdav },
+        sent: () => webdav.requests.length,
+        offline: m.notice_open_mobile_webdav_offline(),
+      };
+    }
+  }
+};
+
+const openStored = (
+  kind: SourceKind,
+  [file, bytes]: readonly [FileIdentity, Uint8Array],
+  {
+    online = true,
+    replicaFile,
+  }: Pick<Stand, "replicaFile"> & { readonly online?: boolean } = {},
+) =>
+  Effect.gen(function* () {
+    const folder = yield* storedWhole(file, bytes);
+    const source = sourceStand(kind, online);
+    using logs = captureLogRecords("info");
+    const opened = yield* openWith(ANNOTATION, {
+      ...source.stand,
+      folder,
+      reads: [[0, PDF.byteLength]],
+      ...(replicaFile === undefined ? {} : { replicaFile }),
+    });
+    const compared = logs.records.find(({ rawMessage }) =>
+      rawMessage.startsWith("An open compared the stored file"),
+    )?.properties;
+    const held = yield* holdingsOf(folder);
+    return {
+      sent: source.sent(opened),
+      offline: source.offline,
+      seen: {
+        outcome: opened.outcome,
+        shown: opened.reads.map((read) =>
+          typeof read === "string" ? read : new TextDecoder().decode(read),
+        ),
+        located: logs.records.filter(
+          ({ rawMessage }) =>
+            rawMessage === "The source answered where the file is",
+        ).length,
+        notices: opened.notices.map(({ title, lines }) => ({ title, lines })),
+        held,
+        compared: [
+          compared?.["storedMd5"],
+          compared?.["replicaMd5"],
+          compared?.["path"],
+        ],
+      },
+    };
+  });
+
+const SHOWN = new TextDecoder().decode(PDF);
+const OLD_SHOWN = new TextDecoder().decode(OLD_PDF);
+
+it.effect.each(SOURCE_KINDS)(
+  "opens a whole stored file of %s with no request while the online library names its md5 or names none",
+  (kind) =>
+    Effect.gen(function* () {
+      const same = yield* openStored(kind, [FILE, PDF]);
+      const unnamed = yield* openStored(kind, [OLD_FILE, OLD_PDF], {
+        replicaFile: null,
+      });
+      expect({
+        same: [same.sent, same.seen],
+        unnamed: [unnamed.sent, unnamed.seen],
+      }).toEqual({
+        same: [
+          0,
+          {
+            outcome: { kind: "reader" },
+            shown: [SHOWN],
+            located: 0,
+            notices: [],
+            held: {
+              old: false,
+              current: true,
+              usage: { kept: 0, notKept: PDF.byteLength },
+            },
+            compared: [MD5, MD5, "stored"],
+          },
+        ],
+        unnamed: [
+          0,
+          {
+            outcome: { kind: "reader" },
+            shown: [OLD_SHOWN],
+            located: 0,
+            notices: [],
+            held: {
+              old: true,
+              current: false,
+              usage: { kept: 0, notKept: OLD_PDF.byteLength },
+            },
+            compared: [OLD_MD5, null, "stored"],
+          },
+        ],
+      });
+    }),
+);
+
+it.effect.each(SOURCE_KINDS)(
+  "opens the file that the online library names when %s holds a newer one than the whole stored file, and drops the old one",
+  (kind) =>
+    Effect.gen(function* () {
+      const newer = yield* openStored(kind, [OLD_FILE, OLD_PDF]);
+      expect(newer.sent).toBeGreaterThan(0);
+      expect(newer.seen).toEqual({
+        outcome: { kind: "reader" },
+        shown: [SHOWN],
+        located: 1,
+        notices: [],
+        held: {
+          old: false,
+          current: true,
+          usage: { kept: 0, notKept: PDF.byteLength },
+        },
+        compared: [OLD_MD5, MD5, "locate"],
+      });
+    }),
+);
+
+it.effect.each(SOURCE_KINDS)(
+  "opens the whole stored file when %s cannot be reached for the newer one that the online library names, and says it is the copy on this device",
+  (kind) =>
+    Effect.gen(function* () {
+      const { seen, offline } = yield* openStored(kind, [OLD_FILE, OLD_PDF], {
+        online: false,
+      });
+      expect(seen).toEqual({
+        outcome: { kind: "reader" },
+        shown: [OLD_SHOWN],
+        located: 1,
+        notices: [
+          { title: m.notice_open_mobile_older_copy(), lines: [offline] },
+        ],
+        held: {
+          old: true,
+          current: false,
+          usage: { kept: 0, notKept: OLD_PDF.byteLength },
+        },
+        compared: [OLD_MD5, MD5, "locate"],
       });
     }),
 );

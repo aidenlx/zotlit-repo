@@ -503,6 +503,13 @@ export const layerKeepOnDevice = (
 
       const notTheFile = new Map<string, AttachmentFile>();
 
+      const namedFile = (attachment: AttachmentRef) =>
+        reads.reads
+          .AttachmentFile({
+            attachmentKey: formatIndexedKey(attachment.key, attachment.groupID),
+          })
+          .pipe(Effect.orElseSucceed(() => null));
+
       const unlessNotTheFile = (
         attachment: AttachmentRef,
         download: Effect.Effect<void, KeepStopped>,
@@ -512,9 +519,7 @@ export const layerKeepOnDevice = (
             attachment.key,
             attachment.groupID,
           );
-          const named = yield* reads.reads
-            .AttachmentFile({ attachmentKey: indexedKey })
-            .pipe(Effect.orElseSucceed(() => null));
+          const named = yield* namedFile(attachment);
           const failed = notTheFile.get(indexedKey);
           if (
             named !== null &&
@@ -542,8 +547,15 @@ export const layerKeepOnDevice = (
         > {
           const attachmentKey = attachment.key;
           const stored = yield* store.find(attachmentKey);
-          if (Option.isSome(stored)) {
-            const { file, owner } = stored.value;
+          const named = Option.isSome(stored)
+            ? yield* namedFile(attachment)
+            : null;
+          const current = Option.filter(
+            stored,
+            ({ file }) => named === null || named.md5 === file.md5,
+          );
+          if (Option.isSome(current)) {
+            const { file, owner } = current.value;
             const presence = yield* storedPresence(store, file, {
               ...owner,
               itemKey,

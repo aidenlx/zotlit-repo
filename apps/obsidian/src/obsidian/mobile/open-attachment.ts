@@ -327,6 +327,12 @@ export function refusalNotice(
   }
 }
 
+const olderCopyNotice = (notice: NoticeContent): NoticeContent => ({
+  ...notice,
+  title: m.notice_open_mobile_older_copy(),
+  lines: [notice.title, ...(notice.lines ?? [])],
+});
+
 const documentSource = (
   {
     key,
@@ -360,6 +366,11 @@ interface StoredFile extends StoredAttachment {
   readonly presence: PresenceMap;
 }
 
+interface StoredFallback {
+  readonly refusal: OpenRefusal;
+  readonly olderThanLibrary: boolean;
+}
+
 const holdsAll = ({ file, presence }: StoredFile) =>
   missingRanges(presence, { start: 0, end: file.size }).length === 0;
 
@@ -372,7 +383,7 @@ type Choice =
       readonly kind: "chosen";
       readonly name: string;
       readonly source: AttachmentSource;
-      readonly tellAfter: OpenRefusal | null;
+      readonly tellAfter: StoredFallback | null;
     };
 
 const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
@@ -380,7 +391,7 @@ const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
 const chosen = (
   name: string,
   source: AttachmentSource,
-  tellAfter: OpenRefusal | null = null,
+  tellAfter: StoredFallback | null = null,
 ): Choice => ({ kind: "chosen", name, source, tellAfter });
 
 const direct = (name: string, located: AttachmentSource): Choice =>
@@ -460,6 +471,11 @@ const subpathOf = (target: OpenTarget) =>
     : "";
 
 interface Track {
+  compared(
+    stored: string,
+    replica: string | null,
+    path: "stored" | "locate",
+  ): Effect.Effect<void>;
   chose(source: FileSyncSourceId, stored: boolean): Effect.Effect<void>;
   addressed(ms: number, answer: string): Effect.Effect<void>;
   bytes(
@@ -596,6 +612,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
       let loggedAt = 0;
       const { trace } = entry;
       return {
+        compared: (stored, replica, path) =>
+          stage(
+            entry,
+            "An open compared the stored file with the file that the online library names",
+            { storedMd5: stored, replicaMd5: replica, path },
+          ),
         chose: (source, stored) =>
           Effect.suspend(() => {
             trace.source = source;
@@ -667,6 +689,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const notify = Effect.fnUntraced(function* (
       refusal: OpenRefusal,
       attachment: AttachmentRef,
+      olderThanLibrary = false,
     ) {
       yield* Effect.logDebug("Open refused on Mobile").pipe(
         Effect.annotateLogs({ attachmentKey: attachment.key, ...refusal }),
@@ -676,19 +699,18 @@ export const layerMobileTargetOpener = Layer.effectContext(
         attachment.groupID,
         attachment.groupID === null ? yield* username : null,
       );
-      yield* notifier.show(
-        refusalNotice(refusal, {
-          web,
-          cloud,
-          signIn: () => {
-            if (Option.isSome(entry))
-              bridge.runAndForget(entry.value.activate(activeDocument.body));
-          },
-          open: (url) => {
-            window.open(url);
-          },
-        }),
-      );
+      const notice = refusalNotice(refusal, {
+        web,
+        cloud,
+        signIn: () => {
+          if (Option.isSome(entry))
+            bridge.runAndForget(entry.value.activate(activeDocument.body));
+        },
+        open: (url) => {
+          window.open(url);
+        },
+      });
+      yield* notifier.show(olderThanLibrary ? olderCopyNotice(notice) : notice);
     });
 
     const refused = (refusal: OpenRefusal, attachment: AttachmentRef) =>
@@ -948,7 +970,25 @@ export const layerMobileTargetOpener = Layer.effectContext(
           : Effect.fail(readsNoRange),
       );
       const { usable, stored } = yield* storedOf(attachment.key, onStoreFailed);
-      if (Option.isSome(stored) && holdsAll(stored.value)) {
+      const replicaMd5 = Option.isSome(stored)
+        ? yield* library.reads
+            .AttachmentFile({ attachmentKey: indexedKey })
+            .pipe(
+              Effect.map((named) => named?.md5 ?? null),
+              Effect.orElseSucceed(() => null),
+            )
+        : null;
+      const older =
+        Option.isSome(stored) &&
+        replicaMd5 !== null &&
+        replicaMd5 !== stored.value.file.md5;
+      if (Option.isSome(stored))
+        yield* track.compared(
+          stored.value.file.md5,
+          replicaMd5,
+          holdsAll(stored.value) && !older ? "stored" : "locate",
+        );
+      if (Option.isSome(stored) && holdsAll(stored.value) && !older) {
         const { file, owner, presence } = stored.value;
         yield* track.chose(from.id, true);
         const source = yield* throughStore(file, presence, later);
@@ -972,7 +1012,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
         if (Option.isNone(stored)) return refuse(refusal);
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(file, presence, later);
-        return chosen(owner.name, source, refusal);
+        return chosen(owner.name, source, {
+          refusal,
+          olderThanLibrary: older,
+        });
       }
       const located = answer.source;
       const same = Option.filter(stored, ({ file }) => sameFile(file, located));
@@ -1096,7 +1139,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
       }
       yield* tabOpened(entry, target.attachmentKey);
       if (choice.tellAfter !== null)
-        yield* notify(choice.tellAfter, attachment);
+        yield* notify(
+          choice.tellAfter.refusal,
+          attachment,
+          choice.tellAfter.olderThanLibrary,
+        );
       yield* evictLater;
       return outcome;
     }, Effect.scoped);
@@ -1250,7 +1297,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
             );
           }
           if (tapped && choice.tellAfter !== null)
-            yield* notify(choice.tellAfter, attachment);
+            yield* notify(
+              choice.tellAfter.refusal,
+              attachment,
+              choice.tellAfter.olderThanLibrary,
+            );
           yield* evictLater;
           return documentSource(
             { key, name: choice.name, source: choice.source },

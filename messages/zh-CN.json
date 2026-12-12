@@ -1233,6 +1233,7 @@
   "notice_open_mobile_key_settings_action": "打开密钥设置",
   "notice_open_mobile_rate_limited": "Zotero 要求 ZotLit 稍候。请稍后重试。",
   "notice_open_mobile_file_changed": "此文件已在 Zotero 中更改。请在在线文库同步后重试。",
+  "notice_open_mobile_older_copy": "正在显示此设备上保存的 PDF 副本，因为无法加载 Zotero 中的较新版本。",
   "notice_open_mobile_webdav_setup": "请在“设置 → ZotLit → Zotero”中填写 WebDAV 服务器的地址、用户名和密码，才能从中打开文件。",
   "notice_open_mobile_webdav_refused": "你的 WebDAV 服务器拒绝了此用户名和密码。请在“设置 → ZotLit → Zotero”中检查，它们应与 Zotero 使用的相同。",
   "notice_open_mobile_webdav_refused_address": "另请确认地址是最终地址；如果服务器使用 https，请以 https:// 开头。",
