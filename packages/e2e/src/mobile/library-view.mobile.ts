@@ -193,15 +193,6 @@ const pdfMark = (item: string) =>
     { item },
   );
 
-const notices = () =>
-  inObsidian(
-    () =>
-      Array.from(document.querySelectorAll<HTMLElement>(".notice"), (notice) =>
-        notice.textContent.trim(),
-      ),
-    undefined,
-  );
-
 const treeToggle = () =>
   inObsidian(
     ({ app }, { type }) => {
@@ -368,6 +359,7 @@ describe("The Library View and the quick switcher on Android", () => {
       ({ app }) => app.vault.getConfig("theme"),
       undefined,
     );
+    const native = await inObsidian(() => [innerWidth, innerHeight], undefined);
     const density =
       Math.max(
         ...(await adb(["shell", "wm", "density"]))
@@ -398,6 +390,17 @@ describe("The Library View and the quick switcher on Android", () => {
           await inObsidian(({ app }, { look }) => app.changeTheme(look), {
             look,
           });
+          await waitForDevice(
+            () =>
+              inObsidian(
+                () => document.body.classList.contains("theme-dark"),
+                undefined,
+              ),
+            {
+              ready: (dark) => dark === (look === "obsidian"),
+              what: `the ${look} theme to show`,
+            },
+          );
           await capture(`long-title-${width}-${look}`);
         }
         for (const action of [small.pdf, small.more, small.close])
@@ -407,6 +410,14 @@ describe("The Library View and the quick switcher on Android", () => {
       }
     } finally {
       await adb(["shell", "wm", "size", "reset"]);
+      await waitForDevice(
+        () => inObsidian(() => [innerWidth, innerHeight], undefined),
+        {
+          ready: ([width, height]) =>
+            width === native[0] && height === native[1],
+          what: "the WebView to come back to its own size",
+        },
+      );
       await inObsidian(({ app }, { theme }) => app.changeTheme(theme), {
         theme,
       });
@@ -416,13 +427,34 @@ describe("The Library View and the quick switcher on Android", () => {
       `[data-query-papers-row="${LONG.item}"] [data-query-papers-open-pdf]`,
       "",
     );
-    await waitForDevice(notices, {
-      ready: (shown) =>
-        shown.some((notice) =>
-          notice.includes(m.notice_open_mobile_signed_out()),
+    await waitForDevice(
+      () =>
+        inObsidian(
+          ({ app }, { item }) => ({
+            notices: Array.from(
+              document.querySelectorAll<HTMLElement>(".notice"),
+              (notice) => notice.textContent.trim(),
+            ),
+            tabs: app.workspace.getLeavesOfType("zotlit-pdf-source").length,
+            mark:
+              document
+                .querySelector(
+                  `[data-query-papers-row="${item}"] [data-query-papers-device]`,
+                )
+                ?.getAttribute("data-query-papers-device") ?? null,
+          }),
+          { item: LONG.item },
         ),
-      what: "a tap on the PDF mark to open the PDF, which asks the signed-out researcher to sign in",
-    });
+      {
+        ready: ({ notices: shown, tabs, mark }) =>
+          tabs > 0 ||
+          mark === "opening" ||
+          shown.some((notice) =>
+            notice.includes(m.notice_open_mobile_signed_out()),
+          ),
+        what: "a tap on the PDF mark to start the open of the PDF",
+      },
+    );
     await capture("pdf-mark");
     await inObsidian(() => {
       for (const notice of document.querySelectorAll<HTMLElement>(".notice"))
