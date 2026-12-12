@@ -289,6 +289,25 @@ it("with guardEndsRuns, ends the newest admitted run after guardCriticalSamples 
   ]);
 });
 
+it(
+  "removes no emulator record and ends no emulator in a reading whose ps took more than 1 s",
+  { timeout: 20_000 },
+  async () => {
+    writeFileSync(
+      config,
+      JSON.stringify({ guardPollSeconds: 0.1, strayEmulatorGraceSeconds: 0 }),
+    );
+    writeFileSync(pressure, "1");
+    const unrecorded = fakeEmulator("-avd ZotLitSlow");
+    process.env.ZOTLIT_TEST_PS_DELAY_MS = "1200";
+    const { stdout } = guard();
+    delete process.env.ZOTLIT_TEST_PS_DELAY_MS;
+    await stdout.until((text) => text.split("ps took").length > 2);
+    expect(alive(unrecorded.child)).toBe(true);
+    expect(existsSync(join(dir, MEMORY_GUARD_ENDS))).toBe(false);
+  },
+);
+
 it("keeps the record of an emulator that started after the process table was read, and removes the record of an ended emulator", () => {
   const nowMs = 1_000_000_000;
   recordEmulator(dir, {

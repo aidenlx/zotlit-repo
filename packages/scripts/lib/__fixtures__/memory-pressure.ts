@@ -39,7 +39,11 @@ childProcess.execFileSync = new Proxy(childProcess.execFileSync, {
   apply(target, receiver, args: Parameters<typeof childProcess.execFileSync>) {
     if (faked(args[0])) return reading(args[0]);
     const root = process.env.ZOTLIT_TEST_PS_ROOT;
-    if (args[0] === "ps" && args[1]?.[0] === "-axo" && root) return subtree(String(Reflect.apply(target, receiver, args)), Number(root));
+    if (args[0] === "ps" && args[1]?.[0] === "-axo" && root) {
+      const delayMs = Number(process.env.ZOTLIT_TEST_PS_DELAY_MS ?? 0);
+      if (delayMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+      return subtree(String(Reflect.apply(target, receiver, args)), Number(root));
+    }
     if (args[0] !== "top") return Reflect.apply(target, receiver, args);
     if (process.env.ZOTLIT_TEST_NO_TOP) throw new Error("top failed");
     return TOP;

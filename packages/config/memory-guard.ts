@@ -29,7 +29,7 @@ import {
   processStartMs,
   readMacosMemorySync,
   readMemoryConfig,
-  readProcessTable,
+  readProcessTableTimed,
   removeEmulator,
   RERUN_ADVICE,
 } from "./memory-host.ts";
@@ -39,6 +39,7 @@ export const MEMORY_GUARD_ENDS = "memory-guard-ends.jsonl";
 const NOTE_KEEP_MS = 60_000;
 const SAME_START_MS = 2_000;
 const RECORD_START_MS = 3_000;
+const PS_STEADY_MS = 1_000;
 
 interface EndedProcess {
   readonly pid: number;
@@ -237,7 +238,7 @@ export function endStrayEmulator(
   stray: StrayEmulator,
   graceSeconds: number,
 ): GuardEnd | undefined {
-  const startMs = processStartMs(stray.process.pid, nowMs);
+  const startMs = processStartMs(stray.process.pid);
   if (
     startMs === undefined ||
     !sameStart(startMs, stray.process.startMs, SAME_START_MS)
@@ -291,9 +292,9 @@ interface GuardState {
 }
 
 function guardStep(dir: string, config: MemoryConfig, state: GuardState) {
-  const nowMs = now().epochMilliseconds;
   const memory = readMacosMemorySync();
-  const tick: GuardTick = { dir, table: readProcessTable(nowMs), nowMs };
+  const { table, nowMs, tookMs } = readProcessTableTimed();
+  const tick: GuardTick = { dir, table, nowMs };
   for (const pid of finishEndedRuns(
     tick,
     config.guardKillAfterSeconds * 1000,
@@ -328,6 +329,12 @@ function guardStep(dir: string, config: MemoryConfig, state: GuardState) {
           `macOS memory pressure is critical on ${state.criticalReadings} readings in a row (${describeMacosMemory(memory)})`,
         ),
       );
+  }
+  if (tookMs > PS_STEADY_MS) {
+    log(
+      `ps took ${tookMs} ms, so the starts of this reading are not exact: no emulator record is removed and no emulator is ended`,
+    );
+    return;
   }
   pruneEmulatorRecords(tick);
   if (config.endStrayEmulators) {

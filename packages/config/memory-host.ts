@@ -394,22 +394,41 @@ export function parseProcessTable(ps: string, nowMs: number): ProcessTable {
   return table;
 }
 
+const instantMs = () => Temporal.Now.instant().epochMilliseconds;
+const psTable = () =>
+  execFileSync("ps", ["-axo", "pid=,ppid=,etime=,command="], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 ** 2,
+  });
+
 export function readProcessTable(nowMs: number): ProcessTable {
-  return parseProcessTable(
-    execFileSync("ps", ["-axo", "pid=,ppid=,etime=,command="], {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 ** 2,
-    }),
-    nowMs,
-  );
+  return parseProcessTable(psTable(), nowMs);
 }
 
-export function processStartMs(pid: number, nowMs: number): number | undefined {
+export interface TimedProcessTable {
+  readonly table: ProcessTable;
+  readonly nowMs: number;
+  readonly tookMs: number;
+}
+
+/** Reads the clock when ps has ended, so each start in the table is late by at most tookMs. */
+export function readProcessTableTimed(): TimedProcessTable {
+  const beforeMs = instantMs();
+  const ps = psTable();
+  const nowMs = instantMs();
+  return {
+    table: parseProcessTable(ps, nowMs),
+    nowMs,
+    tookMs: nowMs - beforeMs,
+  };
+}
+
+export function processStartMs(pid: number): number | undefined {
   try {
     const etime = execFileSync("ps", ["-o", "etime=", "-p", String(pid)], {
       encoding: "utf8",
     }).trim();
-    return etime ? startFromElapsed(etime, nowMs) : undefined;
+    return etime ? startFromElapsed(etime, instantMs()) : undefined;
   } catch {
     return undefined;
   }
