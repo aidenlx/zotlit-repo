@@ -382,7 +382,6 @@ async function wholeBytes() {
   );
 }
 
-/** The log of a ranged open from the mount to "Opened a PDF", of a reload that the source's watch starts, and of an open whose reads never answer. */
 async function openLogs(
   bytes: Uint8Array,
 ): Promise<Omit<OpenLogs, "failedRanges" | "waitsForReload">> {
