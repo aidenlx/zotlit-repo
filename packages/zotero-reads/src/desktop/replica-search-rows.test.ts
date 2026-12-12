@@ -102,7 +102,7 @@ function writtenRows(later: readonly WebApiItem[]) {
   }
   const written = searchRows(db);
   followLocalSearchIndex(db, searchSource(db));
-  while (writePendingSearchRecords(db, 50) > 0);
+  while (db.transaction((tx) => writePendingSearchRecords(tx, 50)) > 0);
   const recorded = searchRows(db);
   handle.close();
   return { written, recorded };

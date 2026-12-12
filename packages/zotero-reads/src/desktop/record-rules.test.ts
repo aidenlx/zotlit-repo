@@ -281,7 +281,11 @@ for (const engine of ENGINES)
       it("stores the romanized creator of an item in cmn, cmn-Hans, chi and zh-guoyu family name first, and in jar given name first", async () => {
         using opened = await engine.open(matchRuleSeed(namePapers));
         followLocalSearchIndex(opened.db, searchSource(opened.db));
-        while (writePendingSearchRecords(opened.db, BATCH_ROWS) > 0);
+        while (
+          opened.db.transaction((tx) =>
+            writePendingSearchRecords(tx, BATCH_ROWS),
+          ) > 0
+        );
         const stored = new Map(
           opened.db
             .all<{ key: string; creators: string }>(

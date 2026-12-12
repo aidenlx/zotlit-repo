@@ -1,4 +1,4 @@
-import type { ZoteroDatabase } from "#client/database.ts";
+import type { ZoteroDatabase, ZoteroTransaction } from "#client/database.ts";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
@@ -161,7 +161,7 @@ export function countPendingSearchRecords(db: ZoteroDatabase): number {
 const named = sql.raw("temp.searchNamed");
 
 export function writeSearchRecords(
-  db: ZoteroDatabase,
+  db: ZoteroTransaction,
   itemIDs: readonly number[],
 ): void {
   if (itemIDs.length === 0) return;
@@ -179,7 +179,7 @@ export function writeSearchRecords(
 const pending = sql.raw("itemIndexPending");
 
 export function writePendingSearchRecords(
-  db: ZoteroDatabase,
+  db: ZoteroTransaction,
   rows: number,
 ): number {
   startBatch(db);

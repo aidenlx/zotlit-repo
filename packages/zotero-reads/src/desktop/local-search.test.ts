@@ -92,7 +92,7 @@ function storedRecords(path: string): Record<string, unknown>[] {
     directory: "zotero",
     layout: layoutOf(path),
   });
-  while (writePendingSearchRecords(db, 7) > 0);
+  while (db.transaction((tx) => writePendingSearchRecords(tx, 7)) > 0);
   return db.all<Record<string, unknown>>(STORED).map((row) => ({
     ...row,
     itemID: Number(row.itemID),

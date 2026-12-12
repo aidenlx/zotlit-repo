@@ -336,7 +336,7 @@ const plansOf = (
     },
   });
   followLocalSearchIndex(db, searchSource(db));
-  while (writePendingSearchRecords(db, 500) > 0);
+  while (db.transaction((tx) => writePendingSearchRecords(tx, 500)) > 0);
   statements.length = 0;
   expect(searched(db, request)).toEqual(keys);
   return [...new Set(statements)].map((statement) =>

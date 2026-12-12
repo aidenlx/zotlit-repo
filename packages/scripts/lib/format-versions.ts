@@ -73,6 +73,63 @@ export const formatVersions: readonly FormatVersion[] = [
   },
 ];
 
+/** A numeric version in the src of a workspace that is not a ZotLit-owned persisted format, and the contract that sets it. */
+export interface OtherVersion {
+  file: string;
+  constant: string;
+  contract: string;
+}
+
+export const otherVersions: readonly OtherVersion[] = [
+  {
+    file: "packages/protocol/src/version.ts",
+    constant: "PROTOCOL_VERSION",
+    contract: "wire protocol: compareHttpSurface",
+  },
+  {
+    file: "packages/zotero-types/src/vocabulary.ts",
+    constant: "ZOTERO_SCHEMA_VERSION",
+    contract: "upstream Zotero schema pin",
+  },
+  {
+    file: "packages/notes/src/core/note-import/note-marks.ts",
+    constant: "MIN_SCHEMA_VERSION",
+    contract: "minimum schema of a Zotero note",
+  },
+  {
+    file: "packages/citations/src/core/pandoc/contract.ts",
+    constant: "CONTRACT_VERSION",
+    contract: "exchange with the Pandoc filter",
+  },
+  {
+    file: "packages/citations/src/obsidian/citation-index/cli/envelope.ts",
+    constant: "CONTRACT_VERSION",
+    contract: "CLI envelope",
+  },
+  {
+    file: "packages/plugin-services/src/obsidian/library-scope/cli.ts",
+    constant: "CONTRACT_VERSION",
+    contract: "CLI envelope",
+  },
+  {
+    file: "packages/template-workbench/src/desktop/cli/envelope.ts",
+    constant: "CONTRACT_VERSION",
+    contract: "CLI envelope",
+  },
+  {
+    file: "packages/query-views/src/worker/item-query/contract.ts",
+    constant: "CONTRACT_VERSION",
+    contract:
+      "CLI envelope (contract-version.json, read also by the zotlit-query skill)",
+  },
+  {
+    file: "packages/db/src/search/index-tables.ts",
+    constant: "SEARCH_INDEX_VERSION",
+    contract:
+      "stamp of the Item Index and of the Web Library Replica (packages/db/src/replica/stamp.ts): a change rebuilds both",
+  },
+];
+
 export function latestReleaseTag(tags: readonly string[], prefix = ""): string {
   const version = tags
     .filter((tag) => tag.startsWith(prefix))

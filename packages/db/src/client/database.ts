@@ -18,3 +18,8 @@ export type ZoteroDatabase = Omit<
 
 /** The client of a writer, which also opens transactions. */
 export type ZoteroWriteDatabase = DrizzleZoteroDatabase;
+
+/** The client inside `ZoteroWriteDatabase.transaction`, which rolls back when its callback throws. */
+export type ZoteroTransaction = Parameters<
+  Parameters<ZoteroWriteDatabase["transaction"]>[0]
+>[0];
