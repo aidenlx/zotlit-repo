@@ -187,16 +187,20 @@ async function readOffer(): Promise<Offer> {
     throw error;
   });
   if (text === undefined) return undefined;
-  const list = JSON.parse(text) as unknown;
+  const shape = `${path} must be a JSON object of serial to name, such as {"<serial>": "Pixel 7a"}`;
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${shape}; it is not JSON: ${(error as Error).message}.`);
+  }
   if (
     typeof list !== "object" ||
     list === null ||
     Array.isArray(list) ||
     Object.values(list).some((name) => typeof name !== "string")
   ) {
-    throw new Error(
-      `${path} must be a JSON object of serial to name, such as {"<serial>": "Pixel 7a"}.`,
-    );
+    throw new Error(`${shape}.`);
   }
   return new Map(Object.entries(list as Record<string, string>));
 }

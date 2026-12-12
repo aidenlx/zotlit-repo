@@ -365,6 +365,10 @@ describe("the phones that their owner offers for tests", () => {
     await expect(DEVICE_HOST.offered()).rejects.toThrow(
       `${path} must be a JSON object of serial to name`,
     );
+    await writeFile(path, `{ "${PIXEL}": "Pixel 7a", }`);
+    await expect(DEVICE_HOST.offered()).rejects.toThrow(
+      `${path} must be a JSON object of serial to name, such as {"<serial>": "Pixel 7a"}; it is not JSON: `,
+    );
   });
 });
 
