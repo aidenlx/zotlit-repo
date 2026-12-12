@@ -3604,6 +3604,94 @@ describe("a refresh whose answer is lost", () => {
   );
 });
 
+describe("the order of the window check, the host check and the send", () => {
+  const MARKS = [
+    "no mark",
+    "a mark inside the window",
+    "a mark past the window",
+  ] as const;
+  const PROBE_SECONDS = [0, 2, 4.5, 5.5, 14];
+  const READ = AccountState.SignedIn({
+    account: AccountRead.Read({ me: ME, warning: Warning.None() }),
+  });
+  const ON_NEXT = {
+    "no mark": { state: READ, refreshes: 1, probes: 1 },
+    "a mark inside the window": { state: READ, refreshes: 1, probes: 0 },
+    "a mark past the window": {
+      state: CONNECTION_LOST,
+      refreshes: 0,
+      probes: 0,
+    },
+  };
+  const probesOf = (cloud: ReturnType<typeof scriptedCloud>) =>
+    cloud.requests.filter(({ url }) =>
+      url.endsWith("/.well-known/openid-configuration"),
+    ).length;
+
+  const readAfterProbe = Effect.fnUntraced(function* (
+    mark: (typeof MARKS)[number],
+    seconds: number,
+  ) {
+    const { cloud, service, signedIn } = yield* vault;
+    yield* signedIn;
+    yield* accessExpires;
+    if (mark !== "no mark") {
+      cloud.script.token = answers.transport;
+      yield* Effect.flip(service.api.me);
+      yield* TestClock.adjust(Duration.millis(300));
+    }
+    const probes = probesOf(cloud);
+    const refreshes = cloud.tokenRequests().length;
+    cloud.script.discovery = Effect.andThen(
+      Effect.sleep(Duration.seconds(seconds)),
+      answers.json(200, { issuer: SCRIPTED_CLOUD.issuer }),
+    );
+    cloud.script.token = answers.json(200, ROTATED);
+    const clock = yield* clockAhead(
+      Duration.seconds(mark === "a mark past the window" ? 5 : 0),
+    );
+
+    const reading = yield* Effect.forkChild(
+      service.reload.pipe(Effect.provideService(Clock.Clock, clock)),
+    );
+    yield* TestClock.adjust(Duration.seconds(seconds));
+    yield* Fiber.join(reading);
+    yield* TestClock.adjust(Duration.seconds(10));
+
+    return {
+      state: yield* service.state,
+      refreshes: cloud.tokenRequests().length - refreshes,
+      probes: probesOf(cloud) - probes,
+    };
+  });
+
+  it.effect(
+    "Tokens-design: a host check of 0, 2, 4.5, 5.5 or 14 s ends each read as on next, with no mark, with a mark inside the window and with a mark past it, and runs only with no mark",
+    () =>
+      Effect.gen(function* () {
+        const outcomes = [];
+        for (const mark of MARKS)
+          for (const seconds of PROBE_SECONDS)
+            outcomes.push({
+              mark,
+              seconds,
+              ...(yield* readAfterProbe(mark, seconds)),
+            });
+
+        assert.deepStrictEqual(
+          outcomes,
+          MARKS.flatMap((mark) =>
+            PROBE_SECONDS.map((seconds) => ({
+              mark,
+              seconds,
+              ...ON_NEXT[mark],
+            })),
+          ),
+        );
+      }),
+  );
+});
+
 describe("a restart with the unsettled mark in the session record", () => {
   it.effect(
     "sends the same refresh token again at the start within 5 s of the first send and clears the unsettled mark",
@@ -3908,7 +3996,9 @@ describe("a refresh that never leaves the device", () => {
         const later = yield* service.state;
         const kept = store.held.record;
         const sentWhileUnanswered = sentTokens(cloud);
-        cloud.script.discovery = answers.json(200, {});
+        cloud.script.discovery = answers.json(200, {
+          issuer: SCRIPTED_CLOUD.issuer,
+        });
         cloud.script.token = answers.json(200, ROTATED);
         yield* service.reload;
         const answered = yield* service.state;
@@ -3959,6 +4049,115 @@ describe("a refresh that never leaves the device", () => {
         assert.strictEqual(state._tag, "SignedIn");
         assert.deepStrictEqual(sentTokens(cloud), sentAtSignIn);
         assert.deepStrictEqual(store.held.record, kept);
+      }),
+  );
+
+  const PORTAL_PAGE: Scripted = Effect.succeed({
+    status: 200,
+    body: "<html><body>Sign in to the Wi-Fi of the train</body></html>",
+    headers: { "content-type": "text/html" },
+  });
+
+  it.effect.each([
+    ["a captive portal with its login page (200, HTML)", PORTAL_PAGE],
+    [
+      "a server with the discovery document of another issuer",
+      answers.json(200, { issuer: "https://portal.test/api/auth" }),
+    ],
+    ["a server that answers 404", answers.text(404, "Not Found")],
+    ["a proxy that answers 502", answers.text(502, "Bad Gateway")],
+    [
+      "a captive portal that redirects to its login page (302)",
+      Effect.succeed({
+        status: 302,
+        body: "",
+        headers: { location: "https://portal.test/login" },
+      }),
+    ],
+  ] as const)(
+    "keeps the session past 5 s with the connection line and sends no refresh token at a start while %s answers each request in place of the account host",
+    ([, portal]) =>
+      Effect.gen(function* () {
+        const { cloud, service, store, settled } = yield* restartedVault({
+          discovery: portal,
+          token: portal,
+          me: portal,
+        });
+
+        const unread = yield* settled;
+        yield* TestClock.adjust(Duration.seconds(6));
+        const later = yield* service.state;
+
+        assert.deepStrictEqual(
+          unread,
+          AccountState.SignedIn({
+            account: AccountRead.Unread({ warning: Warning.Connection() }),
+          }),
+        );
+        assert.deepStrictEqual(later, unread);
+        assert.deepStrictEqual(store.held.record, Option.some(STORED));
+        assert.deepStrictEqual(sentTokens(cloud), []);
+      }),
+  );
+
+  it.effect(
+    "asks the account host before a refresh with a GET that carries no credential, refuses a redirect and reads no stored answer",
+    () =>
+      Effect.gen(function* () {
+        const cloud = fetchCloud();
+        const browser = recordingBrowser();
+        const context = yield* Layer.build(
+          layerAccount({
+            vaultId: VAULT,
+            clientVersion: "2.3.0",
+            config: Effect.succeed(SCRIPTED_CLOUD),
+          }).pipe(
+            Layer.provide([
+              memoryTokenStore().layer,
+              memoryRevocationStore().layer,
+              memoryPendingStore().layer,
+              browser.layer,
+              cloud.layer,
+            ]),
+          ),
+        );
+        const service = Context.get(context, Account);
+        cloud.script.token = () => Response.json(TOKENS);
+        cloud.script.me = () => Response.json(ME);
+        yield* service.signIn;
+        yield* service.receiveCallback({
+          state: new URL(browser.opened.at(-1)!).searchParams.get("state")!,
+          code: Redacted.make(SECRETS.code),
+          iss: SCRIPTED_CLOUD.issuer,
+        });
+        yield* accessExpires;
+
+        yield* service.api.me;
+
+        assert.deepStrictEqual(
+          cloud.requests
+            .filter(({ url }) =>
+              url.endsWith("/.well-known/openid-configuration"),
+            )
+            .map(({ url, init, headers }) => ({
+              url,
+              method: init.method,
+              redirect: init.redirect,
+              credentials: init.credentials,
+              cache: init.cache,
+              headers,
+            })),
+          [
+            {
+              url: `${SCRIPTED_CLOUD.issuer}/.well-known/openid-configuration`,
+              method: "GET",
+              redirect: "error",
+              credentials: "omit",
+              cache: "no-store",
+              headers: {},
+            },
+          ],
+        );
       }),
   );
 

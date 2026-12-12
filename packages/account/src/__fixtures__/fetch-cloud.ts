@@ -3,6 +3,8 @@ import { FetchHttpClient } from "effect/http";
 
 import { layerCloudHttpClient } from "#core/transport.ts";
 
+import { SCRIPTED_CLOUD } from "./scripted-cloud.ts";
+
 export interface FetchedRequest {
   readonly url: string;
   readonly init: RequestInit;
@@ -18,7 +20,8 @@ export const transportOver = (fetch: typeof globalThis.fetch) =>
 export function fetchCloud() {
   const requests: FetchedRequest[] = [];
   const unanswered: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
-  const discovered: Answer = () => Response.json({});
+  const discovered: Answer = () =>
+    Response.json({ issuer: SCRIPTED_CLOUD.issuer });
   const script = {
     discovery: discovered,
     token: unanswered,
