@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 
 const debugDirs = {
-  profilePath: Schema.optional(Schema.String),
-  dataPath: Schema.optional(Schema.String),
+  profilePath: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+  dataPath: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 };
 
 export const dbUpdatedSchema = Schema.Struct({

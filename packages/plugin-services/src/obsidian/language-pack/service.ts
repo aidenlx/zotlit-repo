@@ -83,7 +83,7 @@ export class LanguagePackDownloadFailed extends Schema.TaggedError<
 >()("LanguagePackDownloadFailed", {
   message: Schema.String,
   updateNeeded: Schema.Boolean,
-  cause: Schema.optional(Schema.Defect()),
+  cause: Schema.optionalKey(Schema.UndefinedOr(Schema.Defect())),
 }) {}
 
 class CachedPackRejected extends Schema.TaggedError<

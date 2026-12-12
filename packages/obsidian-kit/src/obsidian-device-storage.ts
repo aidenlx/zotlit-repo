@@ -53,7 +53,7 @@ export class DeviceStorageError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("DeviceStorageError", {
   operation: Schema.Literals(["loadLocalStorage", "saveLocalStorage", "keys"]),
-  key: Schema.optional(Schema.String),
+  key: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
   message: Schema.String,
   cause: Schema.Defect(),
 }) {}

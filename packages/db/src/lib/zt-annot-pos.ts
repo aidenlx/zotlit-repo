@@ -61,7 +61,7 @@ export type PdfTextPosition = typeof PdfTextSchema.Type;
 const pdfRectsFields = {
   pageIndex: Schema.Finite,
   rects: RectsSchema,
-  nextPageRects: Schema.optional(RectsSchema),
+  nextPageRects: Schema.optionalKey(Schema.UndefinedOr(RectsSchema)),
 };
 const PdfRectsSchema = Schema.Struct(pdfRectsFields).pipe(
   Schema.decodeTo(
@@ -109,7 +109,7 @@ const TextRangeSchema = Schema.Struct({
 const SnapshotCssSchema = Schema.Struct({
   type: Schema.Literal("CssSelector"),
   value: Schema.String,
-  refinedBy: Schema.optional(TextRangeSchema),
+  refinedBy: Schema.optionalKey(Schema.UndefinedOr(TextRangeSchema)),
 }).pipe(
   Schema.decodeTo(
     Schema.Struct({

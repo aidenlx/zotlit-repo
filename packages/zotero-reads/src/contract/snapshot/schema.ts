@@ -45,7 +45,7 @@ const snapshotProvenanceSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("sample"),
     id: Schema.String,
-    source: Schema.optional(Schema.String),
+    source: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
   }),
   Schema.Struct({
     kind: Schema.Literal("connected"),
@@ -86,6 +86,6 @@ export const itemSnapshotSchema = Schema.Struct({
     annotations: Schema.Array(snapshotRootDescriptorsSchema),
   }),
   unavailable: Schema.Array(snapshotUnavailableValueSchema),
-  seed: Schema.optional(queryItemSeedSchema),
+  seed: Schema.optionalKey(Schema.UndefinedOr(queryItemSeedSchema)),
 });
 export type ItemSnapshot = typeof itemSnapshotSchema.Type;

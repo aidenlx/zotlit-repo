@@ -424,7 +424,7 @@ function readPreview(input: unknown): Partial<WorkbenchPreviewSettings> {
 const savedPreview = Schema.Struct({
   shown: Schema.Boolean,
   width: Schema.Finite,
-  height: Schema.optional(Schema.Finite),
+  height: Schema.optionalKey(Schema.UndefinedOr(Schema.Finite)),
 });
 
 const savedFields = Schema.Struct({
@@ -464,16 +464,16 @@ function readPanels(input: unknown): SavedWorkbench["panels"] {
 const position = Schema.Struct({ top: Schema.Finite, left: Schema.Finite });
 const ephemeral = Schema.Struct({
   context: Schema.String,
-  selection: Schema.optional(Schema.Unknown),
-  selected: Schema.optional(Schema.Unknown),
-  field: Schema.optional(Schema.Unknown),
-  scroll: Schema.optional(Schema.Unknown),
+  selection: Schema.optionalKey(Schema.UndefinedOr(Schema.Unknown)),
+  selected: Schema.optionalKey(Schema.UndefinedOr(Schema.Unknown)),
+  field: Schema.optionalKey(Schema.UndefinedOr(Schema.Unknown)),
+  scroll: Schema.optionalKey(Schema.UndefinedOr(Schema.Unknown)),
 });
 const range = Schema.Struct({
   from: Schema.Finite,
   to: Schema.Finite,
-  anchor: Schema.optional(Schema.Finite),
-  head: Schema.optional(Schema.Finite),
+  anchor: Schema.optionalKey(Schema.UndefinedOr(Schema.Finite)),
+  head: Schema.optionalKey(Schema.UndefinedOr(Schema.Finite)),
 });
 const insertTarget = Schema.Struct({ slice: Schema.String, range });
 

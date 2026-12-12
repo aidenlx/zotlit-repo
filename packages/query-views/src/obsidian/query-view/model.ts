@@ -44,7 +44,9 @@ export const holdQueryViewModel = (
   };
 };
 
-const savedQueryView = Schema.Struct({ view: Schema.optional(Schema.String) });
+const savedQueryView = Schema.Struct({
+  view: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+});
 export const readSavedQueryViewName = (state: unknown): string | null =>
   Option.getOrNull(
     Option.flatMap(Schema.decodeUnknownOption(savedQueryView)(state), (saved) =>

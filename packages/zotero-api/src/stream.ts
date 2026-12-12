@@ -217,13 +217,15 @@ export class StreamClosed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("StreamClosed", {
   reason: Schema.Literals(closeReasons),
-  code: Schema.optional(Schema.Int),
+  code: Schema.optionalKey(Schema.UndefinedOr(Schema.Int)),
 }) {}
 
 export class InvalidStreamEvent extends Schema.TaggedError<
   InvalidStreamEvent,
   { readonly brand: unique symbol }
->()("InvalidStreamEvent", { event: Schema.optional(Schema.String) }) {}
+>()("InvalidStreamEvent", {
+  event: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+}) {}
 
 const closed = (error: Socket.SocketError) => {
   const code =

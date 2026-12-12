@@ -49,11 +49,11 @@ export function parseItemUri(uri: string): ZoteroRef | null {
 
 const CitationItemSchema = Schema.Struct({
   uris: Schema.mutable(Schema.Array(Schema.String)),
-  locator: Schema.optional(Schema.String),
-  label: Schema.optional(Schema.String),
-  "suppress-author": Schema.optional(Schema.Boolean),
-  prefix: Schema.optional(Schema.String),
-  suffix: Schema.optional(Schema.String),
+  locator: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+  label: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+  "suppress-author": Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
+  prefix: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+  suffix: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 });
 
 const CitationSchema = Schema.Struct({
@@ -63,9 +63,9 @@ const CitationSchema = Schema.Struct({
 const AnnotationSchema = Schema.Struct({
   attachmentURI: Schema.String,
   annotationKey: Schema.String,
-  color: Schema.optional(Schema.String),
-  pageLabel: Schema.optional(Schema.String),
-  citationItem: Schema.optional(CitationItemSchema),
+  color: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+  pageLabel: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+  citationItem: Schema.optionalKey(Schema.UndefinedOr(CitationItemSchema)),
 });
 
 function parseDataAttribute<TSchema extends Schema.Decoder<unknown>>(
@@ -109,10 +109,14 @@ export function parseCitationData(encoded: string | null): CitationInfo | null {
 
 const EmbeddedCitationItemSchema = Schema.Struct({
   uris: Schema.Array(Schema.String),
-  itemData: Schema.optional(
-    Schema.StructWithRest(
-      Schema.Struct({ "citation-key": Schema.optional(Schema.String) }),
-      [Schema.Record(Schema.String, Schema.Unknown)],
+  itemData: Schema.optionalKey(
+    Schema.UndefinedOr(
+      Schema.StructWithRest(
+        Schema.Struct({
+          "citation-key": Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+        }),
+        [Schema.Record(Schema.String, Schema.Unknown)],
+      ),
     ),
   ),
 });
