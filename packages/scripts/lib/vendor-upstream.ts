@@ -1,7 +1,15 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, lstat, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, sep } from "node:path";
+import {
+  access,
+  cp,
+  lstat,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -11,11 +19,17 @@ export interface VendoredExtract {
   readonly build: (tree: string) => Promise<string>;
 }
 
+export interface VendoredFollow {
+  readonly file: string;
+  readonly change: string;
+}
+
 export interface VendoredSource {
   readonly repository: string;
   readonly checkout?: string;
   readonly dest: string;
   readonly paths: readonly string[];
+  readonly follows?: Readonly<Record<string, VendoredFollow>>;
   readonly extracts?: Readonly<Record<string, VendoredExtract>>;
   readonly next: string;
 }
@@ -34,6 +48,15 @@ export async function installVendoredTree({
   const extracts = await Promise.all(
     Object.entries(source.extracts ?? {}).map(
       async ([file, { build }]) => [file, await build(tree)] as const,
+    ),
+  );
+  const follows = await Promise.all(
+    Object.entries(source.follows ?? {}).map(
+      async ([path, follow]) =>
+        [
+          path,
+          { sha256: sha256Of(await readFile(join(tree, path))), ...follow },
+        ] as const,
     ),
   );
   for (const path of source.paths) {
@@ -62,6 +85,7 @@ export async function installVendoredTree({
             ]),
           ),
         }),
+        ...(source.follows && { follows: Object.fromEntries(follows) }),
         sha256,
       },
       null,
@@ -97,17 +121,18 @@ async function hashVendoredFiles(
   }
   return Object.fromEntries(
     await Promise.all(
-      files.toSorted().map(
-        async (file) =>
-          [
-            file,
-            createHash("sha256")
-              .update(await readFile(join(dest, file)))
-              .digest("hex"),
-          ] as const,
-      ),
+      files
+        .toSorted()
+        .map(
+          async (file) =>
+            [file, sha256Of(await readFile(join(dest, file)))] as const,
+        ),
     ),
   );
+}
+
+function sha256Of(content: Uint8Array): string {
+  return createHash("sha256").update(content).digest("hex");
 }
 
 interface VendoredProvenance {
@@ -115,6 +140,9 @@ interface VendoredProvenance {
   readonly commit: string;
   readonly paths: readonly string[];
   readonly extracts?: Readonly<Record<string, string>>;
+  readonly follows?: Readonly<
+    Record<string, VendoredFollow & { readonly sha256: string }>
+  >;
   readonly sha256?: Readonly<Record<string, string>>;
 }
 
@@ -179,14 +207,199 @@ export async function checkVendoredTrees(root: string): Promise<void> {
   }
 }
 
+export function checkoutVariable(name: string): string {
+  return `${name.toUpperCase().replaceAll("-", "_")}_DIR`;
+}
+
+export async function checkoutDir(
+  root: string,
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  const named = env[checkoutVariable(name)];
+  if (named) return resolve(named);
+  const parent = dirname(resolve(root));
+  const branch = await git(root, "branch", "--show-current");
+  const pair = join(parent, `${name}.${branch.replaceAll("/", "-")}`);
+  return branch !== "" && (await exists(pair)) ? pair : join(parent, name);
+}
+
+async function driftLines(
+  provenance: VendoredProvenance,
+  checkout: string,
+): Promise<string[]> {
+  const extracts = provenance.extracts ?? {};
+  const follows = provenance.follows ?? {};
+  const recorded = provenance.sha256 ?? {};
+  const current = await hashCommittedFiles(checkout, [
+    ...provenance.paths,
+    ...Object.keys(follows),
+  ]);
+  const copied = new Set([
+    ...Object.keys(recorded).filter((path) => !Object.hasOwn(extracts, path)),
+    ...Object.keys(current).filter((path) => !Object.hasOwn(follows, path)),
+  ]);
+  const changed = [...copied]
+    .toSorted()
+    .flatMap((path) =>
+      !Object.hasOwn(current, path)
+        ? [`  gone    ${path}`]
+        : !Object.hasOwn(recorded, path)
+          ? [`  new     ${path}`]
+          : recorded[path] === current[path]
+            ? []
+            : [`  changed ${path}`],
+    );
+  const ports = Object.entries(follows)
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .flatMap(([path, follow]) =>
+      current[path] === follow.sha256
+        ? []
+        : [`  port    ${path} into ${follow.file} (${follow.change})`],
+    );
+  return changed.length + ports.length === 0
+    ? []
+    : [
+        ...changed,
+        ...ports,
+        ...(ports.length > 0
+          ? ["Change the file of each port line by hand first."]
+          : []),
+      ];
+}
+
+async function hashCommittedFiles(
+  checkout: string,
+  paths: readonly string[],
+): Promise<Record<string, string>> {
+  const listing = await git(
+    checkout,
+    "ls-tree",
+    "-r",
+    "-z",
+    "HEAD",
+    "--",
+    ...paths,
+  );
+  return Object.fromEntries(
+    await Promise.all(
+      listing
+        .split("\0")
+        .filter(Boolean)
+        .map(async (entry) => {
+          const [meta = "", path = ""] = entry.split("\t");
+          const { stdout } = await run(
+            "git",
+            ["cat-file", "blob", meta.split(" ")[2]!],
+            { cwd: checkout, encoding: "buffer", maxBuffer: Infinity },
+          );
+          return [path, sha256Of(stdout)] as const;
+        }),
+    ),
+  );
+}
+
+export async function checkVendoredDrift(
+  root: string,
+  sources: Readonly<Record<string, VendoredSource>>,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string[]> {
+  const notices: string[] = [];
+  const problems: string[] = [];
+  for (const [name, source] of Object.entries(sources)) {
+    if (source.checkout === undefined) continue;
+    const variable = checkoutVariable(source.checkout);
+    const checkout = await checkoutDir(root, source.checkout, env);
+    if (!(await exists(checkout))) {
+      if (env[variable]) {
+        problems.push(
+          `${name}: ${variable} names ${checkout}, which does not exist.`,
+        );
+      } else {
+        notices.push(`${name}: no checkout at ${checkout}; drift not checked.`);
+      }
+      continue;
+    }
+    const provenance = await readProvenance(join(root, source.dest));
+    if (provenance?.sha256 === undefined) continue;
+    const head = await git(checkout, "rev-parse", "HEAD");
+    if (await behindCopy(checkout, head, provenance.commit)) {
+      notices.push(
+        `${name}: ${checkout} at ${head.slice(0, 12)} is behind the copy, which records ${provenance.commit.slice(0, 12)}; drift not checked. Update the checkout, for example git -C ${checkout} pull.`,
+      );
+      continue;
+    }
+    const drift = await driftLines(provenance, checkout);
+    if (drift.length > 0) {
+      problems.push(
+        `${join(source.dest, "provenance.json")} records ${source.repository} at ${provenance.commit.slice(0, 12)}. At ${head.slice(0, 12)}, ${checkout} differs:
+${drift.join("\n")}
+Copy the source again: node packages/scripts/scripts/vendor-upstream.ts ${name}
+A change to a copied file of ${source.repository} is a pair of pull requests: the change in ${source.repository}, and the new copy in this repository.`,
+      );
+    }
+  }
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  return notices;
+}
+
+async function readProvenance(
+  dest: string,
+): Promise<VendoredProvenance | undefined> {
+  const text = await readFile(join(dest, "provenance.json"), "utf8").catch(
+    () => undefined,
+  );
+  const provenance: unknown = text === undefined ? undefined : JSON.parse(text);
+  return isVendoredProvenance(provenance) ? provenance : undefined;
+}
+
+async function behindCopy(
+  checkout: string,
+  head: string,
+  recorded: string,
+): Promise<boolean> {
+  return (await hasCommit(checkout, recorded))
+    ? await olderThan(checkout, head, recorded)
+    : (await git(checkout, "rev-parse", "--is-shallow-repository")) === "false";
+}
+
+async function olderThan(
+  checkout: string,
+  commit: string,
+  recorded: string,
+): Promise<boolean> {
+  return (
+    commit !== recorded &&
+    (await gitSucceeds(
+      checkout,
+      "merge-base",
+      "--is-ancestor",
+      commit,
+      recorded,
+    ))
+  );
+}
+
+async function hasCommit(checkout: string, commit: string): Promise<boolean> {
+  return await gitSucceeds(
+    checkout,
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${commit}^{commit}`,
+  );
+}
+
 export async function resolveCheckoutCommit({
   checkout,
   ref,
   paths,
+  dest,
 }: {
   readonly checkout: string;
   readonly ref: string;
   readonly paths: readonly string[];
+  readonly dest: string;
 }): Promise<string> {
   const changed = await git(checkout, "status", "--porcelain", "--", ...paths);
   if (changed !== "") {
@@ -194,7 +407,23 @@ export async function resolveCheckoutCommit({
       `${checkout} has uncommitted changes under the vendored paths. Commit or remove them first:\n${changed}`,
     );
   }
-  return await git(checkout, "rev-parse", "--verify", `${ref}^{commit}`);
+  const commit = await git(
+    checkout,
+    "rev-parse",
+    "--verify",
+    `${ref}^{commit}`,
+  );
+  const recorded = (await readProvenance(dest))?.commit;
+  if (
+    recorded !== undefined &&
+    (await hasCommit(checkout, recorded)) &&
+    (await olderThan(checkout, commit, recorded))
+  ) {
+    throw new Error(
+      `${ref} of ${checkout} is ${commit.slice(0, 12)}, which is older than the copy in ${dest} at ${recorded.slice(0, 12)}. A refresh does not move a copy back. Update the checkout, for example git -C ${checkout} pull, then copy again.`,
+    );
+  }
+  return commit;
 }
 
 export async function extractCheckoutPaths({
@@ -215,6 +444,25 @@ export async function extractCheckoutPaths({
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   return (await run("git", args, { cwd })).stdout.trimEnd();
+}
+
+async function gitSucceeds(cwd: string, ...args: string[]): Promise<boolean> {
+  return await run("git", args, { cwd }).then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === 1) {
+        return false;
+      }
+      throw error;
+    },
+  );
+}
+
+async function exists(path: string): Promise<boolean> {
+  return await access(path).then(
+    () => true,
+    () => false,
+  );
 }
 
 export function readPropertiesValue(

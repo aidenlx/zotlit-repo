@@ -7,7 +7,7 @@ import baseConfig, {
   fileSystemAdapterPath,
   nodeAllowed,
   scriptImports,
-} from "./packages/config/oxlint.base.ts";
+} from "./packages/config/oxlint.repo.ts";
 import { restrictImports } from "./packages/config/restrict-imports.ts";
 
 export default defineConfig({

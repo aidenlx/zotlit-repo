@@ -76,6 +76,7 @@
     "#pack-gate": "./lib/pack-gate.ts",
     "#prepare": "./lib/prepare.ts",
     "#try-build": "./lib/try-build.ts",
+    "#vendor-sources": "./vendor-sources.ts",
     "#vendor-upstream": "./lib/vendor-upstream.ts"
   },
   "exports": {
