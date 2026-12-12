@@ -16,6 +16,7 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { connectClient } from "@zotlit/db/client/node";
 import {
   followLocalSearchIndex,
+  UNIT_INDEX_VERSION,
   unitTokens,
   writeLocalSearchStep,
   writeLocalUnitStep,
@@ -485,7 +486,7 @@ describe.skipIf(LIBRARY === null)(
     it.effect.each([
       [
         "of another version",
-        "update unitIndexMeta set value = 1 where key = 'version'",
+        `update unitIndexMeta set value = ${UNIT_INDEX_VERSION + 1} where key = 'version'`,
       ],
       [
         "of another tokenizer",

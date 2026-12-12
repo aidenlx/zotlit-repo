@@ -43,6 +43,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { LocalSearchFollow } from "@zotlit/db/search";
 import {
   followLocalSearchIndex,
+  UNIT_INDEX_VERSION,
   writeLocalSearchStep,
   writeLocalUnitStep,
   writePendingSearchRecords,
@@ -1655,8 +1656,8 @@ describe.skipIf(LIBRARY === null)(
         "drop table unitIndexTerms; drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
       ],
       [
-        "the unit version 1",
-        "update unitIndexMeta set value = 1 where key = 'version'",
+        "an older unit version",
+        `update unitIndexMeta set value = ${UNIT_INDEX_VERSION - 1} where key = 'version'`,
       ],
     ] as const)(
       "builds the units of an index with %s, and answers that they build and then the hits",

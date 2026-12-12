@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
-export const UNIT_INDEX_VERSION = 2;
+export const UNIT_INDEX_VERSION = 1;
 
 export const UNIT_RANGE = 128;
 
