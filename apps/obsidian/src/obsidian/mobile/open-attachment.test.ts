@@ -536,6 +536,11 @@ const OTHER_PDF = sourceShown("WXYZ2345");
 
 const VIEWS_IN_TAB_HISTORY = new Set([NOTE.state.type, SOURCE_VIEW]);
 
+const VIEWS_LENT_TO_AN_OPEN = new Set([
+  ...VIEWS_IN_TAB_HISTORY,
+  NEW_TAB.state.type,
+]);
+
 type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
 
 type AttachedReader = Parameters<
@@ -660,7 +665,7 @@ function standOf(stand: Stand) {
       return { view: now.view, signal: now.asking.signal };
     };
     const navigate = (next: Shown) => {
-      if (VIEWS_IN_TAB_HISTORY.has(next.state.type)) {
+      if (VIEWS_IN_TAB_HISTORY.has(now.state.type)) {
         history.backHistory.push({ state: now.state, eState: now.eState });
         history.forwardHistory = [];
       }
@@ -720,9 +725,9 @@ function standOf(stand: Stand) {
           : OTHER_PDF;
     const start = origin === "library-view" ? library : tabShowing(first);
     if (origin === "another-pdf") readers.set(start.view, shownReader());
-    tabShowing(NEW_TAB);
+    const blank = tabShowing(NEW_TAB);
     activate(start.leaf);
-    return { library, start, first };
+    return { library, start, first, blank };
   };
   const place = stand.origin === undefined ? null : placeOf(stand.origin);
   const ask = (
@@ -760,7 +765,7 @@ function standOf(stand: Stand) {
       const lent =
         (options?.pane ?? false) === false &&
         active !== null &&
-        VIEWS_IN_TAB_HISTORY.has(active.getViewState().type)
+        VIEWS_LENT_TO_AN_OPEN.has(active.getViewState().type)
           ? navigators.get(active)
           : undefined;
       const tab = lent?.(sourceShown(source.key)) ?? madeTab(source.key);
@@ -995,6 +1000,13 @@ function standOf(stand: Stand) {
     },
     inLibraryView: () => {
       if (place !== null) activate(place.library.leaf);
+    },
+    hideActiveBehindLibraryView: (hidden: "start" | "blank") => {
+      if (place === null) return null;
+      const tab = place[hidden];
+      tabs.active = tab.leaf;
+      tabs.current = place.library.leaf;
+      return tab;
     },
     evictions,
     syncs,
@@ -3975,6 +3987,48 @@ it.effect.each(
         for (
           let turn = 0;
           turn < 100 && !isDeepStrictEqual(observed(), expected);
+          turn++
+        )
+          yield* Effect.yieldNow;
+        expect(observed()).toEqual(expected);
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect.each([
+  ["a note", "note", "start", NOTE, "as it was"],
+  ["a New tab", "library-view", "blank", NEW_TAB, "closed"],
+] as const)(
+  "shows the Library View after a Stop in it when the open took %s that was active but hidden behind the Library View",
+  ([, origin, hidden, first, end]) =>
+    Effect.gen(function* () {
+      servePdf();
+      const answer = yield* Deferred.make<void>();
+      const tabShown = Promise.withResolvers<void>();
+      const t = standOf({ ...openStand(answer, tabShown), origin });
+      return yield* Effect.gen(function* () {
+        const mobile = yield* MobileOpens;
+        const tab = t.hideActiveBehindLibraryView(hidden);
+        if (tab === null) return expect.fail("The stand has no place");
+        mobile.openItem(ITEM_KEY, false);
+        while (t.pendings.length === 0) yield* Effect.yieldNow;
+        stopInLibraryView({ mobile, t, tabShown });
+        tabShown.resolve();
+        yield* Deferred.succeed(answer, undefined);
+        const observed = () => ({
+          tabs: pdfTabsOf(t).length,
+          screen: screenOf(t),
+          hidden: !t.tabs.leaves.includes(tab.leaf)
+            ? "closed"
+            : isDeepStrictEqual(tab.shown(), first) &&
+                tab.history.backHistory.length === 0
+              ? "as it was"
+              : "changed",
+        });
+        const expected = { tabs: 0, screen: "the Library View", hidden: end };
+        for (
+          let turn = 0;
+          turn < 5_000 && !isDeepStrictEqual(observed(), expected);
           turn++
         )
           yield* Effect.yieldNow;
