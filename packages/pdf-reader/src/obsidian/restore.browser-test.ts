@@ -1,3 +1,5 @@
+import type { PdfReader } from "#/core/index.ts";
+import type { ShownPlace } from "#test/reader.ts";
 import type { App, ItemView, PluginManifest, WorkspaceLeaf } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -5,11 +7,20 @@ import type { RangedDocumentSource } from "@zotlit/reader-api";
 
 import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
-import { addStyle, installStyles, testEngine, within } from "#test/reader.ts";
+import {
+  addStyle,
+  installStyles,
+  placeOf,
+  scrollHandled,
+  stateWhere,
+  testEngine,
+  within,
+} from "#test/reader.ts";
 import { recordWaiter } from "#test/records.ts";
 import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
+const SONG = fixturePdf("sakimas-song/sakimas-song.pdf");
 
 export interface TabShot {
   readonly open: boolean;
@@ -45,6 +56,14 @@ export interface ResolversReport {
   readonly refusals: readonly Readonly<Record<string, unknown>>[];
 }
 
+export interface HistoryReport {
+  readonly entry: Record<string, unknown>;
+  readonly left: ShownPlace;
+  readonly returned: ShownPlace;
+  readonly other: { readonly left: ShownPlace; readonly returned: ShownPlace };
+  readonly pageEntry: ShownPlace;
+}
+
 export interface RestoreTrialReport {
   readonly saved: Record<string, unknown>;
   readonly before: { readonly pageIndex: number };
@@ -55,6 +74,7 @@ export interface RestoreTrialReport {
     readonly resolved: readonly string[];
     readonly restored: readonly boolean[];
   };
+  readonly history: HistoryReport;
   readonly resolvers: ResolversReport;
 }
 
@@ -67,6 +87,18 @@ function cloudSource(): RangedDocumentSource {
     ownerName: "Cloud",
     size: NAVIGATION.length,
     read: async (offset, length) => NAVIGATION.slice(offset, offset + length),
+  };
+}
+
+function songSource(): RangedDocumentSource {
+  return {
+    kind: "ranged",
+    key: "cloud/sakimas-song.pdf",
+    name: "sakimas-song.pdf",
+    owner: "cloud",
+    ownerName: "Cloud",
+    size: SONG.length,
+    read: async (offset, length) => SONG.slice(offset, offset + length),
   };
 }
 
@@ -273,6 +305,114 @@ async function resolverTrial({
   };
 }
 
+interface Tab {
+  readonly leaf: WorkspaceLeaf;
+  readonly reader: PdfReader;
+}
+
+interface Left {
+  readonly state: Record<string, unknown>;
+  readonly entry: Record<string, unknown>;
+  readonly place: ShownPlace;
+}
+
+async function openTab({
+  app,
+  plugin,
+  registration,
+  stack,
+}: Trial): Promise<Tab> {
+  const leaf = trialLeaf(app, plugin, pane(stack));
+  Object.assign(app.workspace, { getLeaf: () => leaf });
+  await registration.api.openSource(songSource());
+  const reader = registration.readerOf(leaf.view);
+  if (!reader) throw new Error("openSource showed no reader");
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  return { leaf, reader };
+}
+
+async function readOn(
+  reader: PdfReader,
+  pageIndex: number,
+  zoom?: number,
+): Promise<void> {
+  if (zoom !== undefined) {
+    reader.set({ zoom });
+    await within(
+      "zoom",
+      stateWhere(reader, ({ scale }) => scale === zoom),
+    );
+  }
+  await reader.navigate({ pageIndex });
+  await within("settled", reader.settled());
+  const handled = scrollHandled(reader.container);
+  reader.container.scrollTop += 120;
+  await within("the scroll", handled);
+}
+
+async function leave({ leaf, reader }: Tab): Promise<Left> {
+  const view = leaf.view as ItemView;
+  const left = {
+    state: view.getState(),
+    entry: view.getEphemeralState(),
+    place: placeOf(reader),
+  };
+  await view.close();
+  return left;
+}
+
+async function back(
+  { app, plugin, registration, waiter, stack }: Trial,
+  state: Record<string, unknown>,
+  entry: Record<string, unknown>,
+): Promise<ShownPlace> {
+  const leaf = trialLeaf(app, plugin, pane(stack));
+  const answer = waiter.step("answered");
+  await leaf.setViewState({ type: "trial-pdf-source", state }, entry);
+  await answer;
+  const reader = registration.readerOf(leaf.view);
+  if (!reader) throw new Error("Back showed no reader");
+  await within("returned ready", reader.whenReady());
+  await within("returned settled", reader.settled());
+  const place = placeOf(reader);
+  await (leaf.view as ItemView).close();
+  return place;
+}
+
+async function history(trial: Trial): Promise<HistoryReport> {
+  const first = await openTab(trial);
+  await readOn(first.reader, 2, 1.6);
+  const a = await leave(first);
+  const second = await openTab(trial);
+  await readOn(second.reader, 14);
+  const b = await leave(second);
+  const returned = await back(trial, a.state, a.entry);
+  const otherReturned = await back(trial, b.state, b.entry);
+
+  const third = await openTab(trial);
+  await third.reader.navigate({ pageIndex: 4 });
+  await until(
+    "the kept position on page 5",
+    () => trial.app.loadLocalStorage("trial-pdf:positions") as unknown,
+    (positions) =>
+      Array.isArray(positions) &&
+      (positions[0] as { pageIndex?: number } | undefined)?.pageIndex === 4,
+  );
+  const c = await leave(third);
+  const pageEntry = await back(trial, c.state, {
+    subpath: "#page=12",
+    resume: true,
+  });
+  return {
+    entry: a.entry,
+    left: a.place,
+    returned,
+    other: { left: b.place, returned: otherReturned },
+    pageEntry,
+  };
+}
+
 export async function run(): Promise<RestoreTrialReport> {
   setMockPlatform({ isMacOS: false, isDesktopApp: true });
   installStyles();
@@ -325,7 +465,7 @@ export async function run(): Promise<RestoreTrialReport> {
     owner: "cloud",
     resolve: async (key) => {
       resolved.push(key);
-      return cloudSource();
+      return key === songSource().key ? songSource() : cloudSource();
     },
   });
   const secondLeaf = trialLeaf(app, plugin, pane(stack));
@@ -340,15 +480,12 @@ export async function run(): Promise<RestoreTrialReport> {
     status: second.state.get().status,
     pageIndex: second.state.get().pageIndex,
     title: secondLeaf.view.getDisplayText(),
-    resolved,
+    resolved: [...resolved],
     restored: [...restored],
   };
-  const resolvers = await resolverTrial({
-    app,
-    plugin,
-    registration,
-    waiter,
-    stack,
-  });
-  return { saved, before, after, resolvers };
+  await (secondLeaf.view as ItemView).close();
+  const trial = { app, plugin, registration, waiter, stack };
+  const back = await history(trial);
+  const resolvers = await resolverTrial(trial);
+  return { saved, before, after, history: back, resolvers };
 }

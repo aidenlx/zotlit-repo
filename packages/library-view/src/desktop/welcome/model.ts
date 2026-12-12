@@ -10,6 +10,7 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { held, viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
+import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
 import { makeConversionCommand } from "./atoms.ts";
@@ -61,12 +62,13 @@ const evidenceAtom = viewRuntime.atom((get) => {
     };
   });
 });
-export function makeWelcomeModel() {
+export function makeWelcomeModel(source: LibrarySourceKind) {
   const session = Atom.make<WelcomeSession>({ requests: 0, converted: false });
   const state = Atom.make((get): WelcomeState => {
     const s = get(welcomeSettingsAtom);
     return {
       ...get(session),
+      source,
       migrationPending: s["release.migration-pending"],
       dismissed: s["welcome.dismissed"],
       requested: s["welcome.requested"],

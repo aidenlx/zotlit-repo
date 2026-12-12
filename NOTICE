@@ -204,6 +204,23 @@ commit.
 
 =========================================================================
 
+The following files of this project are also available under the MIT
+License (https://spdx.org/licenses/MIT.html). ZotLit Cloud keeps copies of
+them for its api contract and its machine module, which are licensed under
+the MIT License. You can use each of these files under the GNU Affero General
+Public License, as stated above, or under the MIT License.
+
+  packages/config/src/worker/regex.ts
+  packages/config/src/worker/regex.test.ts
+  packages/plugin-kernel/src/worker/machine/machine.ts
+  packages/plugin-kernel/src/worker/machine/machine.test.ts
+  packages/plugin-kernel/src/worker/machine/replay.ts
+  packages/plugin-kernel/src/worker/machine/replay.test.ts
+
+  Copyright (C) 2022-present AidenLx
+
+=========================================================================
+
 This project also contains code derived from Mozilla web-ext:
 
   apps/zotero/scripts/dev-server/remote-firefox.ts

@@ -5,7 +5,6 @@ import { afterAll } from "vitest";
 import {
   ANNOTATIONS,
   ATTACHMENTS,
-  DEMO_ATTACHMENTS,
   DEMO_ITEMS,
   discardFixture,
   getFixtureLayout,
@@ -118,9 +117,7 @@ const readingState = {
       (attachment) =>
         attachment.parentItemID === item.itemID &&
         attachment.contentType === "application/pdf" &&
-        attachment.linkMode !== "linked_url" &&
-        attachment.sourceAsset !== null &&
-        !DEMO_ATTACHMENTS.includes(attachment),
+        attachment.linkMode !== "linked_url",
     ),
 };
 

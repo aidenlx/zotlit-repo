@@ -3,7 +3,11 @@ import type {
   ManagedDocument,
   ReaderDocument,
 } from "#/core/document/document.ts";
-import type { PdfEngine, WatchedSource } from "#/core/engine/engine.ts";
+import type {
+  DocumentSource,
+  PdfEngine,
+  WatchedSource,
+} from "#/core/engine/engine.ts";
 import type { Emitter } from "#/core/extensions/events.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
@@ -73,11 +77,20 @@ function failureOf(error: PdfLoadError): Failure {
   switch (error.reason) {
     case "unreadable":
     case "invalid":
+    case "too-large":
     case "engine-disposed":
       return { reason: error.reason, message: error.message };
     default:
       return { reason: "invalid", message: error.message };
   }
+}
+
+function pick(
+  source: WatchedSource,
+  signal: AbortSignal,
+  large: boolean,
+): Promise<DocumentSource> {
+  return source.pick ? source.pick(signal, { large }) : Promise.resolve(source);
 }
 
 function promiseOf<A, E>(deferred: Deferred.Deferred<A, E>): Promise<A> {
@@ -114,6 +127,7 @@ export class DocumentLifetime<K> {
   #session: Fiber.Fiber<void> | null = null;
   #current: Held | null = null;
   #password: Redacted.Redacted<string> | undefined = undefined;
+  #large = false;
   #queued: Queued | null = null;
   #hadReady = false;
   #disposed = false;
@@ -156,6 +170,16 @@ export class DocumentLifetime<K> {
       reason: "password-cancelled",
       message: "The password prompt was cancelled",
     });
+  }
+
+  /** Loads a large file whole after the researcher chose "Load anyway"; a reload of this reader keeps the choice. */
+  loadAnyway(): void {
+    if (this.#disposed) return;
+    const { status, failure } = this.#options.atoms.state.get();
+    if (status !== "failed" || failure?.reason !== "too-large") return;
+    this.#large = true;
+    this.#options.atoms.update(loading);
+    this.#start(this.#open(null, { deferred: false }));
   }
 
   inRange(pageIndex: number): boolean {
@@ -291,12 +315,13 @@ export class DocumentLifetime<K> {
     const { engine, source, host, root, viewer, view } = this.#options;
     const password = this.#password;
     const readFailure = Deferred.makeUnsafe<PdfLoadError>();
+    const large = this.#large;
     const adopt = Effect.suspend(() => {
       const scope = Scope.forkUnsafe(this.#scope);
       return Effect.gen({ self: this }, function* () {
         const headless = yield* acquireDocument(
-          (signal) =>
-            engine.load(source, {
+          async (signal) =>
+            engine.load(await pick(source, signal, large), {
               signal,
               ownerDocument: root.ownerDocument,
               onReadFailure: (error) =>
@@ -352,9 +377,11 @@ export class DocumentLifetime<K> {
         ),
       );
       if (!held) return;
+      yield* Effect.logDebug("Reading the page labels");
       held.labels = yield* Effect.promise(() =>
         held.headless.proxy.getPageLabels().catch(() => null),
       );
+      yield* Effect.logDebug("Laying out the pages");
       const viewShown = yield* Effect.callback<boolean, PdfLoadError>(
         (resume) => {
           const shown = new AbortController();
@@ -406,12 +433,16 @@ export class DocumentLifetime<K> {
       yield* Effect.logDebug("Opened a PDF").pipe(
         Effect.annotateLogs({ pages: held.headless.proxy.numPages }),
       );
-    }).pipe(
+    });
+    const visible = Effect.logDebug("Waiting until the reader is visible").pipe(
+      Effect.andThen(untilVisible(root)),
+      Effect.andThen(Effect.logDebug("The reader is visible")),
+    );
+    return (options.deferred ? Effect.andThen(visible, show) : show).pipe(
       Effect.withLogSpan("open"),
       Effect.annotateLogs({ source: source.key }),
       logTo(host, "document"),
     );
-    return options.deferred ? Effect.andThen(untilVisible(root), show) : show;
   }
 
   #failed(error: PdfLoadError): void {
@@ -430,7 +461,17 @@ export class DocumentLifetime<K> {
   }
 
   #readFailed(error: PdfLoadError): void {
-    if (changedRead(error) && this.#options.source.watch) return;
+    const { host, source } = this.#options;
+    if (changedRead(error) && source.watch) {
+      logNow(
+        host,
+        "document",
+        Effect.logDebug(
+          "A read found the PDF changed, so the reader waits for the source to reload it",
+        ).pipe(Effect.annotateLogs({ source: source.key })),
+      );
+      return;
+    }
     // Before ready, the open still waits on pdf.js for the range that failed.
     this.#session?.interruptUnsafe();
     this.#session = null;

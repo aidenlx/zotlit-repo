@@ -61,6 +61,16 @@ export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 /** A source whose host reports each change of its bytes, so that the reader loads it again. A ranged source reads its `size` again on each load. */
 export type WatchedSource = DocumentSource & {
   watch?(onChange: () => void): () => void;
+  /**
+   * Gives the source that this load reads, when the host chooses how to read
+   * the file at each load. It rejects with `PdfLoadError` reason `too-large`
+   * when only a whole read of a large file is left and `large` is false: the
+   * reader passes `large: true` after the researcher chose "Load anyway".
+   */
+  pick?(
+    signal: AbortSignal,
+    options: { readonly large: boolean },
+  ): Promise<DocumentSource>;
 };
 
 export interface PdfEngine extends Disposable {
@@ -112,10 +122,18 @@ class SourceTransport extends PDFDataRangeTransport {
   readonly #signal: AbortSignal;
   readonly #fail: (error: PdfLoadError) => void;
   readonly #chunks = new Map<number, Promise<Uint8Array>>();
+  readonly #log: (line: Effect.Effect<void>) => void;
+  #reads = 0;
+  #asked = false;
 
-  constructor(source: RangedDocumentSource, signal: AbortSignal) {
+  constructor(
+    source: RangedDocumentSource,
+    signal: AbortSignal,
+    log: (line: Effect.Effect<void>) => void,
+  ) {
     super(source.size, null);
     this.#source = source;
+    this.#log = log;
     this.#signal = AbortSignal.any([signal, this.#aborted.signal]);
     const failure = Promise.withResolvers<never>();
     failure.promise.catch(() => undefined);
@@ -146,7 +164,33 @@ class SourceTransport extends PDFDataRangeTransport {
   }
 
   #read(begin: number, end: number): void {
+    const first = this.#reads++ === 0;
+    const started = performance.now();
+    const line = (
+      record: Effect.Effect<void>,
+      fields: Readonly<Record<string, unknown>> = {},
+    ) =>
+      this.#log(
+        record.pipe(
+          Effect.annotateLogs({
+            begin,
+            end,
+            ms: Math.round(performance.now() - started),
+            ...fields,
+          }),
+        ),
+      );
+    if (first) line(Effect.logDebug("Asked the source for its first range"));
     const read = this.#source.read(begin, end - begin, this.#signal);
+    read.then(
+      () => {
+        if (first) line(Effect.logDebug("The source gave its first range"));
+      },
+      (error: unknown) => {
+        if (!this.#signal.aborted)
+          line(Effect.logDebug("A read of a range failed"), { error });
+      },
+    );
     for (let chunk = begin; chunk < end; chunk += RANGE_CHUNK) {
       const offset = chunk - begin;
       const part = read.then((bytes) =>
@@ -160,6 +204,15 @@ class SourceTransport extends PDFDataRangeTransport {
 
   override requestDataRange(begin: number, end: number): void {
     const signal = this.#signal;
+    const firstAsk = !this.#asked;
+    this.#asked = true;
+    const asked = performance.now();
+    if (firstAsk)
+      this.#log(
+        Effect.logDebug("pdf.js asked for its first range").pipe(
+          Effect.annotateLogs({ begin, end }),
+        ),
+      );
     const first = Math.floor(begin / RANGE_CHUNK) * RANGE_CHUNK;
     this.#fetch(first, end);
     const parts: Promise<Uint8Array>[] = [];
@@ -180,6 +233,16 @@ class SourceTransport extends PDFDataRangeTransport {
           at += chunk.byteLength;
         }
         this.onDataRange(begin, range);
+        if (firstAsk)
+          this.#log(
+            Effect.logDebug("Gave pdf.js its first range").pipe(
+              Effect.annotateLogs({
+                begin,
+                end,
+                ms: Math.round(performance.now() - asked),
+              }),
+            ),
+          );
       },
       (cause: unknown) => {
         if (!signal.aborted)
@@ -328,10 +391,26 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
   ): Effect.Effect<HeadlessDocument, PdfLoadError> => {
     const lifetime = new AbortController();
     return Effect.gen(function* () {
+      yield* Effect.logDebug("Started to load a PDF").pipe(
+        Effect.annotateLogs({
+          ...(source.kind === "ranged" ? { bytes: source.size } : {}),
+          worker: spawned === null ? "starts" : "reused",
+        }),
+      );
       const script = (workerScript ??= inflate(workerSource));
       const reads = AbortSignal.any([lifetime.signal, disposal.signal]);
       const transport =
-        source.kind === "ranged" ? new SourceTransport(source, reads) : null;
+        source.kind === "ranged"
+          ? new SourceTransport(source, reads, (line) =>
+              logNow(
+                options,
+                "engine",
+                line.pipe(
+                  Effect.annotateLogs({ source: source.key, kind: "ranged" }),
+                ),
+              ),
+            )
+          : null;
       const data =
         source.kind === "ranged"
           ? undefined
@@ -345,6 +424,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       const starts = spawned === null;
       const worker = pdfWorker(scriptResult);
       if (starts) yield* Effect.logDebug("Started the pdf.js worker");
+      yield* Effect.logDebug("Asked pdf.js to load a PDF");
       const task = getDocument({
         ...(transport
           ? {

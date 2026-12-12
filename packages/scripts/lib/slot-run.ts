@@ -26,14 +26,15 @@ const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 export interface SlotHold<T extends AsyncDisposable> {
   /** The started device, or undefined with no start. It rejects when the start fails or end() comes first. */
   readonly started: Promise<T | undefined>;
-  /** Ends the start or stops the device, waits until it is gone and `until` has settled, and then releases the slot. Each call gets the same promise. */
+  /** Ends the start or stops the device, waits until it is gone and `until` and then `settle` have settled, and then releases the slot. Each call gets the same promise. */
   end(until?: Promise<unknown>): Promise<void>;
 }
 
-/** Starts a device in a held slot, so that the slot is free only after the device has stopped. */
+/** Starts a device in a held slot, so that the slot is free only after the device has stopped and `settle` has run. */
 export function holdInSlot<T extends AsyncDisposable>(
   slot: Pick<DesktopSlot, "release">,
   start?: (signal: AbortSignal) => Promise<T>,
+  settle?: () => Promise<void>,
 ): SlotHold<T> {
   const abort = new AbortController();
   const started = start ? start(abort.signal) : Promise.resolve(undefined);
@@ -49,7 +50,7 @@ export function holdInSlot<T extends AsyncDisposable>(
               (device) => device?.[Symbol.asyncDispose](),
               () => undefined,
             ),
-            until,
+            Promise.resolve(until).then(settle),
           ]);
         } finally {
           slot.release();
@@ -107,6 +108,7 @@ export async function runHeld({
   outputRenews = false,
   acquire,
   start,
+  settle,
 }: {
   command: readonly string[];
   slotName: string;
@@ -118,6 +120,8 @@ export async function runHeld({
   ) => Promise<DesktopSlot>;
   /** Starts a device after the slot is held; the hold stops it before the slot is released. A command inside the hold of another run uses that run's device. */
   start?: (signal: AbortSignal) => Promise<AsyncDisposable>;
+  /** Runs after the command's process group is gone and before the slot is free, by each end: the command's exit, the end of the Lease, a signal. A command inside the hold of another run leaves it to that run. */
+  settle?: (slot: DesktopSlot) => Promise<void>;
 }): Promise<void> {
   const posix = process.platform !== "win32";
   let child: ChildProcess | undefined;
@@ -139,17 +143,17 @@ export async function runHeld({
       await delay(100);
     signalGroup("SIGKILL");
   }
-  function end(signal?: NodeJS.Signals): Promise<void> {
+  function endGroupThenHold(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
     return (ending ??= (async () => {
-      if (signal) signalGroup(signal);
-      const group = signal ? groupGone() : undefined;
+      signalGroup(signal);
+      const group = groupGone();
       await (hold ? hold.end(group) : group);
     })());
   }
   function endWith(code: number, signal?: NodeJS.Signals) {
-    void end(signal).finally(() => exitHold(code));
+    void endGroupThenHold(signal).finally(() => exitHold(code));
   }
-  endOnSignals(end);
+  endOnSignals(endGroupThenHold);
   const slot = await acquire({
     command: command.join(" "),
     signals: false,
@@ -161,7 +165,9 @@ export async function runHeld({
     },
   });
   if (ending !== undefined) return;
-  hold = holdInSlot(slot, slot.reused ? undefined : start);
+  hold = slot.reused
+    ? holdInSlot(slot)
+    : holdInSlot(slot, start, settle && (() => settle(slot)));
   try {
     await hold.started;
   } catch (error) {

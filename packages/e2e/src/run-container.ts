@@ -43,6 +43,7 @@ import {
 } from "./results-dir.ts";
 import {
   OWNER_LABEL,
+  RUN_CONTAINER_CPUS,
   VNC_ENV,
   WORKTREE_LABEL,
   runContainerArgs,
@@ -232,6 +233,12 @@ const child = spawn(
     repeat,
     hostEnv: process.env,
     vnc,
+    cpus: performanceRun
+      ? undefined
+      : Math.min(
+          RUN_CONTAINER_CPUS,
+          Number(docker(["info", "--format", "{{.NCPU}}"])),
+        ),
     imageTag: image.tag,
     vitestArgs,
   }),

@@ -12,12 +12,10 @@ import {
 } from "@zotlit/cloud-contract";
 import { layerFake } from "@zotlit/cloud-contract/fake";
 
-const PLAN_ENDS_AT = DateTime.toDateUtc(
-  DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
-);
+const PLAN_ENDS_AT = DateTime.makeUnsafe("2099-01-01T00:00:00Z");
 
 const ada = {
-  token: "token-ada",
+  token: Redacted.make("token-ada"),
   account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
   planUntil: PLAN_ENDS_AT,
 } as const;
@@ -54,7 +52,7 @@ describe("the api client over the fetch HttpClient", () => {
             HttpApiMiddleware.layerClientSecurity(
               BearerAuth,
               "bearer",
-              Effect.succeed(Redacted.make(ada.token)),
+              Effect.succeed(ada.token),
             ),
             layerClientVersionClient("1.10.0"),
           ]),
@@ -66,7 +64,7 @@ describe("the api client over the fetch HttpClient", () => {
           object: "account",
           ...ada.account,
           id: AccountId.make(ada.account.id),
-          plan_ends_at: PLAN_ENDS_AT,
+          plan_ends_at: DateTime.toDateUtc(PLAN_ENDS_AT),
           storage: { used_bytes: 0, quota_bytes: 25_000_000_000 },
         });
       }),

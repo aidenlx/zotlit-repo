@@ -11,7 +11,7 @@ Before you design or debug against a platform fact (an API, the vault ID, storag
 ## Attach
 
 1. **Connect.** The owner connects the iPhone over USB, keeps it unlocked with Obsidian in the foreground, and enables Web Inspector under Settings → Apps → Safari → Advanced (iOS 18 and later; Settings → Safari before).
-2. **Find the WebView.** Continue when the list shows `Obsidian … capacitor://localhost`. With several devices, add `--udid <device-id>`.
+2. **Find the WebView.** Continue when the list shows `Obsidian … capacitor://localhost`. Inside `pnpm device-slot run`, `PYMOBILEDEVICE3_UDID` names the held iPhone, so the call reaches it and no other iPhone.
 
    ```sh
    pmd webinspector opened-tabs --timeout 6
@@ -61,7 +61,7 @@ A run that outlives one evaluation must survive a reload and a dropped session:
 
 ## Move files to the phone
 
-`Runtime.evaluate` stalls on expressions of 16 KB and more, so a plugin build, a PDF or a large probe script goes over the local network: `vault.mjs push`, `serve.mjs` and `install.mjs` serve the files on the Mac's LAN address, and the page reads them with `requestUrl`. The first request from Obsidian makes iOS ask for Local Network access; until the owner allows it, requests fail with "The Internet connection appears to be offline". The first connection to the server makes the macOS firewall ask one time to let node accept incoming connections, and the owner answers it.
+The inspector gives no reply to a message above 6 to 9 KB, the lower the more escapes its text has (iPhone SE, iOS 18.6, 2026-12-12). So `ios-eval.py` gives a longer expression to the page in parts, and `eval.mjs` takes an expression of any size: 1 MB of text answered in about 30 s. A plugin build, a PDF or a large data file goes over the local network: `vault.mjs push`, `serve.mjs` and `install.mjs` serve the files on the Mac's LAN address, and the page reads them with `requestUrl`. The first request from Obsidian makes iOS ask for Local Network access; until the owner allows it, requests fail with "The Internet connection appears to be offline". The first connection to the server makes the macOS firewall ask one time to let node accept incoming connections, and the owner answers it.
 
 A shell with a proxy (Surge) answers the Mac's own `curl` to that address with 503; check it with `curl --noproxy '*'`.
 

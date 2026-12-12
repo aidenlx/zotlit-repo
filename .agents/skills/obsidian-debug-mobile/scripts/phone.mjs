@@ -109,6 +109,15 @@ export async function appPid(device) {
   return Number(pid) || null;
 }
 
+export async function startObsidianAgain(device) {
+  if (device.platform === "android") {
+    await adb(device, ["shell", "am force-stop " + APP]);
+    await adb(device, ["shell", "am start -W -n " + APP + "/.MainActivity"]);
+  } else {
+    await pymobiledevice3(device, ["developer", "dvt", "launch", "--userspace", "--kill-existing", APP]);
+  }
+}
+
 export async function bringForwardOnIos(device, bundle) {
   await pymobiledevice3(device, ["developer", "dvt", "launch", "--userspace", "--no-kill-existing", bundle]);
 }

@@ -447,8 +447,7 @@ const FACETS: Readonly<
   annotated: { filter: "annotations.length > 0" },
   "has-note": { vault: "has-literature-note" },
   pdf: {
-    filter:
-      'attachments.filter(value.fileType == "pdf" && value.exists).length > 0',
+    filter: 'attachments.filter(value.fileType == "pdf").length > 0',
   },
 };
 

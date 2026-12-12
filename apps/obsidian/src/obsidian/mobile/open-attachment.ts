@@ -340,6 +340,12 @@ const olderCopyNotice = (notice: NoticeContent): NoticeContent => ({
   lines: [notice.title, ...(notice.lines ?? [])],
 });
 
+type ServeRange = <E>(
+  offset: number,
+  length: number,
+  read: Effect.Effect<Uint8Array, E>,
+) => Effect.Effect<Uint8Array, E>;
+
 const documentSource = (
   {
     key,
@@ -347,6 +353,7 @@ const documentSource = (
     source,
   }: { key: string; name: string; source: AttachmentSource },
   run: <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) => Promise<A>,
+  serve: ServeRange,
 ): DocumentSource => {
   const named = {
     key,
@@ -360,7 +367,7 @@ const documentSource = (
         ...named,
         size: source.size,
         read: (offset, length, signal) =>
-          run(source.read(offset, length), signal),
+          run(serve(offset, length, source.read(offset, length)), signal),
       }
     : {
         kind: "whole",
@@ -422,6 +429,9 @@ const replacedInStore = SourceReadFailed.make({
 
 const sourceRefusal = (reason: string, message: string) =>
   Object.assign(new Error(message), { reason });
+
+const stoppedRefusal = () =>
+  sourceRefusal("stopped", m.notice_open_mobile_stopped());
 
 const answered = (
   source: FileSyncSourceId,
@@ -592,6 +602,47 @@ export const layerMobileTargetOpener = Layer.effectContext(
         withLogCategory("attachment-open"),
       );
 
+    const servedTo = (entry: OpenEntry): ServeRange => {
+      let asked = 0;
+      return (offset, length, read) =>
+        Effect.suspend(() => {
+          const first = asked++ === 0;
+          entry.trace.readerReads++;
+          const askedAt = opens.since(entry);
+          const fields = { offset, length };
+          const readMs = () => opens.since(entry) - askedAt;
+          return (
+            first
+              ? stage(entry, "The Reader asked for its first range", fields)
+              : Effect.void
+          ).pipe(
+            Effect.andThen(read),
+            Effect.tap((bytes) =>
+              first
+                ? stage(entry, "The Reader got its first range", {
+                    ...fields,
+                    bytes: bytes.byteLength,
+                    readMs: readMs(),
+                  })
+                : Effect.void,
+            ),
+            Effect.tapError((error) =>
+              Effect.logWarning(
+                "A range that the Reader asked for failed",
+              ).pipe(
+                Effect.annotateLogs({
+                  openId: entry.trace.openId,
+                  ...fields,
+                  readMs: readMs(),
+                  error,
+                }),
+                withLogCategory("attachment-open"),
+              ),
+            ),
+          );
+        });
+    };
+
     const showsPdf = (leaf: WorkspaceLeaf) =>
       Effect.map(
         connection.current,
@@ -600,10 +651,23 @@ export const layerMobileTargetOpener = Layer.effectContext(
           reader.api.readerOf(leaf.view) !== null,
       );
 
-    const leave = (tab: WorkspaceLeaf) => {
-      if (tab.history.backHistory.length > 0) void tab.history.back();
-      else tab.detach();
-    };
+    const leave = (tab: WorkspaceLeaf, origin: WorkspaceLeaf | null) =>
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          if (tab.history.backHistory.length > 0) {
+            void tab.history.back();
+            return;
+          }
+          const shown = (yield* workspace.activeLeaf) === tab;
+          tab.detach();
+          if (
+            shown &&
+            origin !== null &&
+            (yield* workspace.leaves).includes(origin)
+          )
+            yield* workspace.setActiveLeaf(origin, { focus: true });
+        }),
+      );
 
     const letGo = (entry: OpenEntry) =>
       Effect.gen(function* () {
@@ -614,7 +678,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           (state.kind === "failed" && !(yield* showsPdf(tab)));
         if (!lets) return;
         entry.tab = null;
-        leave(tab);
+        yield* leave(tab, entry.origin);
       });
 
     const closeStaleTabs = (entry: OpenEntry) =>
@@ -905,7 +969,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const subpath = subpathOf(target);
       const reader = yield* tabOf(entry, target.attachmentKey, () =>
         state.api.openSource(
-          documentSource({ key: target.attachmentKey, name, source }, run),
+          documentSource(
+            { key: target.attachmentKey, name, source },
+            run,
+            servedTo(entry),
+          ),
           { pane, ...(subpath ? { subpath } : {}) },
         ),
       );
@@ -1376,7 +1444,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       stop: (key, view) => {
         const entry = opens.ofAttachment(key);
         if (entry === undefined || !isRunning(entry.state)) {
-          leave(view.leaf);
+          bridge.runSync(leave(view.leaf, null));
           return;
         }
         entry.tab = view.leaf;
@@ -1389,9 +1457,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             sourceRefusal("unknown", m.notice_attachment_open_failed()),
           );
         if (tabsOpening.get(key)?.state.kind === "stopped")
-          return Promise.reject(
-            sourceRefusal("stopped", m.notice_open_mobile_stopped()),
-          );
+          return Promise.reject(stoppedRefusal());
         const running = opens.ofAttachment(key);
         const last = opens.lastItemOf(key);
         const entry =
@@ -1439,6 +1505,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           return documentSource(
             { key, name: choice.name, source: choice.source },
             run,
+            servedTo(entry),
           );
         });
         return run(
@@ -1460,7 +1527,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
             withLogCategory("attachment-open"),
           ),
           AbortSignal.any([signal, stopping.signal]),
-        );
+        ).catch((error: unknown) => {
+          if (stopping.signal.aborted) throw stoppedRefusal();
+          throw error;
+        });
       },
     };
 
@@ -1515,7 +1585,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
           bridge.runAndForget(join(running));
           return;
         }
-        const entry = opens.begin({ itemKey, attachmentKey: null }, "item");
+        const entry = opens.begin(
+          {
+            itemKey,
+            attachmentKey: null,
+            origin: bridge.runSync(workspace.activeLeaf),
+          },
+          "item",
+        );
         bridge.runAndForget(
           stage(entry, "An open of the PDF of a paper was asked").pipe(
             Effect.andThen(
@@ -1548,7 +1625,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
             return { kind: "reader" } satisfies OpenOutcome;
           }
           const entry = opens.begin(
-            { itemKey: null, attachmentKey: target.attachmentKey },
+            {
+              itemKey: null,
+              attachmentKey: target.attachmentKey,
+              origin: yield* workspace.activeLeaf,
+            },
             "target",
           );
           yield* stage(entry, "An open of an attachment was asked");

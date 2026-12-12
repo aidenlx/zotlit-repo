@@ -116,11 +116,12 @@ import { interfaceFont } from "./render.ts";
 import type { SelectionPage } from "./selection-capture.ts";
 import {
   applyTransform,
-  distanceFrom,
   edgeGlyph,
   layerPosition,
   pagePointOf,
+  selectionDistance,
   selectionPagesOf,
+  SHOWN_TOLERANCE,
   textLayerOf,
 } from "./selection-capture.ts";
 import type { SelectOptions } from "./selection.ts";
@@ -128,7 +129,7 @@ import {
   addInkWidths,
   addTextFontSizes,
   colorMenu,
-  onScreen,
+  anchorInView,
   pageContentBox,
   pdfPointAt,
   selectionCollapsed,
@@ -186,6 +187,14 @@ interface HeldEnds {
 
 const modeOf = (detail: number): PointerMode =>
   detail === 2 ? "words" : detail >= 3 ? "lines" : "chars";
+
+/**
+ * Room under an anchor for the create popup, in CSS pixels: Obsidian sets a
+ * popover 20 px under its point, and the popup's row of verbs stands 34 px
+ * tall. With less room up to the window's bottom, Obsidian turns the popup
+ * above the point, over the text, and back under it at the next scroll.
+ */
+export const POPUP_ROOM = 64;
 
 /** A plain press released where it went down: it selected nothing itself. */
 const stillPress = ({ client, mode, extend }: Press, release: Point) =>
@@ -439,13 +448,13 @@ export class MarkCreation implements CreationGestures, Disposable {
           x: (pagesEl.left + pagesEl.right) / 2,
           y: (pagesEl.top + pagesEl.bottom) / 2,
         }));
-    if (!page) {
-      this.#notify(m.pdf_selection_no_text());
+    const layer = page && textLayerOf(page.view);
+    if (!layer) {
+      this.#notify(m.pdf_selection_page_loading());
       return true;
     }
-    const layer = textLayerOf(page.view);
     const selection = this.#deps.containerEl.win.getSelection();
-    if (!layer?.textContent?.trim() || !selection) {
+    if (!layer.textContent?.trim() || !selection) {
       this.#notify(m.pdf_selection_no_text());
       return true;
     }
@@ -1202,9 +1211,18 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#notify(m.pdf_selection_unplaced());
       return;
     }
-    const { selected: captured, visible, trimmed } = outcome.placement;
-    if (visible)
-      this.#show(visible, { backward: read.backward, captured, trimmed });
+    const { selected: captured, visible, trimmed, via } = outcome.placement;
+    if (visible || via === "pointer") {
+      const shown = this.#shown(visible, captured, trimmed);
+      // A pointer placement saves the glyphs under the pointer's path, which
+      // the text layer can show elsewhere: past the tolerance the popup would
+      // offer to save other text than the page shows.
+      if (via === "pointer" && shown.distance > SHOWN_TOLERANCE) {
+        this.#notify(m.pdf_selection_unplaced());
+        return;
+      }
+      if (shown.move) this.#select(shown.move, read.backward);
+    }
     if (trimmed) this.#notify(m.pdf_selection_two_pages());
     const { armed, colors } = this.#state();
     if (isSelectionTool(armed)) {
@@ -1221,6 +1239,10 @@ export class MarkCreation implements CreationGestures, Disposable {
       anchorFractionOf(read.pages, captured.pageIndex);
     if (!anchorAt) {
       this.#notify(m.pdf_selection_unplaced());
+      return;
+    }
+    if (!this.#pointOf(anchorAt, { inView: true })) {
+      this.#notify(m.pdf_selection_out_of_view());
       return;
     }
     update(this.#deps.surface, captureSelection({ captured, anchorAt }));
@@ -1255,18 +1277,36 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   /**
-   * Moves the native selection onto the saved text, unless the selection the
-   * user made already lies closer to where it is saved: the text layer can
-   * hold a page's glyphs twice or out of order, and the move then lands off.
+   * What the page should show of a placement: the saved text's own range when
+   * it lies nearer the saved rectangles than the selection the user made, else
+   * that selection, as the text layer can hold a page's glyphs twice or out of
+   * order and the move then lands off. With it, how far the shown range lies.
    */
-  #show(
-    visible: VisibleRange,
-    {
-      backward,
-      captured,
-      trimmed,
-    }: { backward: boolean; captured: SelectedText; trimmed: boolean },
-  ): void {
+  #shown(
+    visible: VisibleRange | null,
+    captured: SelectedText,
+    trimmed: boolean,
+  ): { move: Range | null; distance: number } {
+    const pages = this.#deps.pages();
+    const distanceOf = (range: Range) =>
+      selectionDistance(range, pages, captured);
+    const selection = this.#deps.containerEl.win.getSelection();
+    const made = selection?.rangeCount === 1 ? selection.getRangeAt(0) : null;
+    const moved = visible && this.#rangeOf(visible);
+    if (!moved)
+      return {
+        move: null,
+        distance: made ? distanceOf(made) : Number.POSITIVE_INFINITY,
+      };
+    const distance = distanceOf(moved);
+    if (trimmed || !made) return { move: moved, distance };
+    const kept = distanceOf(made);
+    return kept <= distance
+      ? { move: null, distance: kept }
+      : { move: moved, distance };
+  }
+
+  #rangeOf(visible: VisibleRange): Range | null {
     const at = (
       { pageIndex, offset }: VisibleRange["start"],
       prefer: "start" | "end",
@@ -1279,53 +1319,31 @@ export class MarkCreation implements CreationGestures, Disposable {
     };
     const start = at(visible.start, "start");
     const end = at(visible.end, "end");
+    if (!start || !end) return null;
+    const range = this.#deps.containerEl.doc.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    return range.collapsed ? null : range;
+  }
+
+  #select(range: Range, backward: boolean): void {
     const selection = this.#deps.containerEl.win.getSelection();
-    if (!start || !end || !selection) return;
-    const moved = this.#deps.containerEl.doc.createRange();
-    moved.setStart(start.node, start.offset);
-    moved.setEnd(end.node, end.offset);
-    if (moved.collapsed) return;
-    const made = selection.rangeCount === 1 ? selection.getRangeAt(0) : null;
-    if (
-      !trimmed &&
-      made &&
-      this.#distance(made, captured) <= this.#distance(moved, captured)
-    )
-      return;
+    if (!selection) return;
     if (backward)
       selection.setBaseAndExtent(
-        end.node,
-        end.offset,
-        start.node,
-        start.offset,
+        range.endContainer,
+        range.endOffset,
+        range.startContainer,
+        range.startOffset,
       );
     else
       selection.setBaseAndExtent(
-        start.node,
-        start.offset,
-        end.node,
-        end.offset,
+        range.startContainer,
+        range.startOffset,
+        range.endContainer,
+        range.endOffset,
       );
     this.#hold(selection);
-  }
-
-  #distance(
-    range: Range,
-    { pageIndex, rects, nextPageRects }: SelectedText,
-  ): number {
-    const pageOf = (index: number) =>
-      this.#deps.pages().find((one) => one.pageIndex === index);
-    const first = pageOf(pageIndex);
-    if (!first) return Number.POSITIVE_INFINITY;
-    const near = distanceFrom(range, first, rects);
-    if (nextPageRects === undefined || nextPageRects.length === 0) return near;
-    const next = pageOf(pageIndex + 1);
-    return Math.max(
-      near,
-      next
-        ? distanceFrom(range, next, nextPageRects)
-        : Number.POSITIVE_INFINITY,
-    );
   }
 
   #anchorOf({
@@ -1339,37 +1357,46 @@ export class MarkCreation implements CreationGestures, Disposable {
     ].filter((span) => span !== null);
     const first = spans[0];
     if (!first) return null;
+    const last = first.lines.reduce((a, b) => (b.fy > a.fy ? b : a));
     const below: AnchorAt = {
       pageIndex: first.pageIndex,
       fx: first.fx,
-      fy: Math.max(...first.lines.map(({ fy }) => fy)),
+      fy: last.fy,
+      top: last.top,
     };
     if (this.#pointOf(below, { inView: true })) return below;
     // A selection taller than the view, such as a whole page, has its bottom
-    // out of view: the popup goes under its lowest line in view.
-    const lines = spans.flatMap(({ pageIndex: index, fx, lines }) =>
-      lines.flatMap((line) => [
-        { pageIndex: index, fx, fy: line.fy },
-        { pageIndex: index, fx: line.fx, fy: line.fy },
-      ]),
-    );
-    return (
-      lines
-        .filter((at) => this.#pointOf(at, { inView: true }))
-        .toSorted((a, b) =>
-          a.pageIndex === b.pageIndex ? b.fy - a.fy : b.pageIndex - a.pageIndex,
-        )[0] ?? below
-    );
+    // out of view: the popup goes under its lowest line in view that leaves
+    // the popup room below.
+    const bottom = this.#deps.containerEl.win.innerHeight;
+    const inView = spans
+      .flatMap(({ pageIndex: index, fx, lines }) =>
+        lines.flatMap((line) => [
+          { pageIndex: index, fx, fy: line.fy, top: line.top },
+          { pageIndex: index, fx: line.fx, fy: line.fy, top: line.top },
+        ]),
+      )
+      .flatMap((at) => {
+        const point = this.#pointOf(at, { inView: true });
+        return point ? [{ at, roomy: point.y + POPUP_ROOM <= bottom }] : [];
+      })
+      .toSorted(({ at: a }, { at: b }) =>
+        a.pageIndex === b.pageIndex ? b.fy - a.fy : b.pageIndex - a.pageIndex,
+      );
+    return (inView.find(({ roomy }) => roomy) ?? inView[0])?.at ?? below;
   }
 
-  /** Each rectangle's bottom middle, and the middle of them all, as page fractions. */
+  /**
+   * Each rectangle's bottom middle and top, and the middle of them all, as
+   * page fractions.
+   */
   #linesOf(
     pageIndex: number,
     rects: SelectedText["rects"],
   ): {
     pageIndex: number;
     fx: number;
-    lines: { fx: number; fy: number }[];
+    lines: { fx: number; fy: number; top: number }[];
   } | null {
     const page = this.#deps.pages().find((one) => one.pageIndex === pageIndex);
     if (!page || rects.length === 0) return null;
@@ -1382,6 +1409,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       return {
         left: Math.min(ax, bx),
         right: Math.max(ax, bx),
+        top: Math.min(ay, by),
         bottom: Math.max(ay, by),
       };
     });
@@ -1393,6 +1421,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       lines: boxes.map((one) => ({
         fx: (one.left + one.right) / 2 / box.width,
         fy: one.bottom / box.height,
+        top: one.top / box.height,
       })),
     };
   }
@@ -1461,7 +1490,10 @@ export class MarkCreation implements CreationGestures, Disposable {
     return this.#pointOf(floating.anchorAt, { inView: true });
   }
 
-  /** Where an anchor lies in the window, or null off its page or out of view. */
+  /**
+   * Where an anchor lies in the window, or null off its page or out of view.
+   * A line that the scroller's edge cuts holds its anchor at that edge.
+   */
   #pointOf(at: AnchorAt, { inView }: { inView: boolean }): Point | null {
     const page = this.#deps
       .pages()
@@ -1473,7 +1505,14 @@ export class MarkCreation implements CreationGestures, Disposable {
       x: rect.left + at.fx * rect.width,
       y: rect.top + at.fy * rect.height,
     };
-    return !inView || onScreen(this.#deps.containerEl, point) ? point : null;
+    if (!inView) return point;
+    const top =
+      at.top === undefined ? point.y : rect.top + at.top * rect.height;
+    return anchorInView(
+      this.#deps.pagesEl() ?? this.#deps.containerEl,
+      point,
+      top,
+    );
   }
 
   #pressedPage(event: PointerEvent): ReaderPage | null {

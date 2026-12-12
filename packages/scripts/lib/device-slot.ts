@@ -6,12 +6,13 @@ import type {
   DesktopSlotStatus,
   SlotOwner,
 } from "#desktop-slot";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -32,17 +33,20 @@ import {
   DesktopSlotBlockedError,
   evictDesktopSlot,
   readDesktopSlotStatus,
+  recordDesktopSlotGroup,
   reportDesktopProgress,
   SLOT_HOST,
 } from "#desktop-slot";
+import { isErrnoException } from "#errno";
 
 export const DEVICE_SLOT_ENV = "ZOTLIT_DEVICE_SLOT";
 export const DEVICE_DIR_ENV = "ZOTLIT_DEVICE_DIR";
+export const TEST_DEVICES_ENV = "ZOTLIT_TEST_DEVICES";
 export const EXIT_DEVICE_UNREACHABLE = 69;
 export const MEASURE_SILENCE_MS = 15 * 60_000;
 export const EMULATOR_DEVICE = "emulator";
-/** The longest hand hold of the Emulator Slot, so a forgotten hold gives back about 3.4 GiB of RAM. */
-export const EMULATOR_HOLD_MS = 30 * 60_000;
+/** A forgotten hold gives the device back, and the emulator about 3.4 GiB of RAM. */
+export const MANUAL_HOLD_CAP_MS = 30 * 60_000;
 const EMULATOR_NAME = "Android emulator";
 
 const APPLE = "1452";
@@ -50,6 +54,12 @@ const GOOGLE = "6353";
 const REDISCOVERY_MS = 15_000;
 const REATTACH_MS = 10_000;
 const USBMUXD = "/var/run/usbmuxd";
+const HANDOVER = join(
+  import.meta.dirname,
+  "../../../.agents/skills/obsidian-debug-mobile/scripts/handover.mjs",
+);
+/** handover.mjs ends itself after the longest path of its steps, 240 s; this ends one that a blocking call holds. A waiter that gave notice evicts a holder 2 min after its Lease, also in its end, and the next begin does an end that did not finish. */
+const HANDOVER_WATCHDOG_MS = 300_000;
 const USBMUX_LIST = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>MessageType</key><string>ListDevices</string><key>ClientVersionString</key><string>device-slot</string><key>ProgName</key><string>device-slot</string></dict></plist>`;
 
 export interface Device {
@@ -61,8 +71,18 @@ export interface Device {
   usbmuxdDropMacLocalTime?: string;
 }
 
+export type HandoverPhase = "begin" | "end";
+
+/** Serial to name; undefined when the owner wrote no list. */
+export type Offer = ReadonlyMap<string, string> | undefined;
+
 export interface DeviceHost {
   run: (command: string, args: readonly string[]) => Promise<string>;
+  offered: () => Promise<Offer>;
+  handOver: (
+    phase: HandoverPhase,
+    hold: { token: string; slotDir: string },
+  ) => Promise<void>;
   usbmux: () => Promise<string>;
   sleep: (ms: number) => Promise<void>;
   reenumerate: (location: number) => Promise<void>;
@@ -70,6 +90,8 @@ export interface DeviceHost {
 
 export const DEVICE_HOST: DeviceHost = {
   run,
+  offered: readOffer,
+  handOver,
   usbmux: listUsbmux,
   sleep: (ms) => delay(ms),
   reenumerate: async (location) => {
@@ -80,6 +102,125 @@ export const DEVICE_HOST: DeviceHost = {
 async function run(command: string, args: readonly string[]): Promise<string> {
   return (await promisify(execFile)(command, args, { maxBuffer: 1 << 26 }))
     .stdout;
+}
+
+async function handOver(
+  phase: HandoverPhase,
+  { token, slotDir }: { token: string; slotDir: string },
+): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const child = spawn(process.execPath, [HANDOVER, phase], {
+      stdio: ["ignore", "inherit", "inherit"],
+      env: {
+        ...process.env,
+        [DEVICE_SLOT_ENV]: token,
+        [DEVICE_DIR_ENV]: dirname(slotDir),
+      },
+      detached: true,
+    });
+    let timedOut = false;
+    const endGroup = () => {
+      if (child.pid === undefined) return;
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch (error) {
+        if (!isErrnoException(error, "ESRCH")) throw error;
+      }
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      endGroup();
+    }, HANDOVER_WATCHDOG_MS);
+    process.on("exit", endGroup);
+    const done = () => {
+      clearTimeout(timer);
+      process.off("exit", endGroup);
+      resolve();
+    };
+    if (child.pid !== undefined) {
+      recordDesktopSlotGroup(token, child.pid, { dir: slotDir }).catch(
+        (error: unknown) => {
+          console.error(
+            `Device Slot: the slot has no record of the process group of the ${phase}, so an evict does not end it: ${(error as Error).message}.`,
+          );
+        },
+      );
+    }
+    child.on("error", (error) => {
+      console.error(
+        `Device Slot: the ${phase} of the hold did not run: ${error.message}.`,
+      );
+      done();
+    });
+    child.on("close", (_code, signal) => {
+      endGroup();
+      if (signal)
+        console.error(
+          `Device Slot: the ${phase} of the hold ended with ${signal}${timedOut ? ` after ${HANDOVER_WATCHDOG_MS / 1000} s` : ""}; the next hold of this phone does its work at its begin.`,
+        );
+      done();
+    });
+  });
+}
+
+/** A holder that ends with no end leaves it to the begin of the next hold. */
+export async function endDeviceHold(
+  slot: Pick<DesktopSlot, "owner" | "dir" | "reused">,
+  host: DeviceHost = DEVICE_HOST,
+): Promise<void> {
+  if (slot.reused || basename(slot.dir) === SERIAL) return;
+  await host.handOver("end", { token: slot.owner.token, slotDir: slot.dir });
+}
+
+/** The list of the phones that their owner offers for tests. It is on the Mac, not in the repository: it names the serials of the owner's phones. */
+export function testDevicesFile(): string {
+  return (
+    process.env[TEST_DEVICES_ENV] ||
+    join(homedir(), ".config/zotlit/test-devices.json")
+  );
+}
+
+async function readOffer(): Promise<Offer> {
+  const path = testDevicesFile();
+  const text = await readFile(path, "utf8").catch((error: unknown) => {
+    if (isErrnoException(error, "ENOENT")) return undefined;
+    throw error;
+  });
+  if (text === undefined) return undefined;
+  const shape = `${path} must be a JSON object of serial to name, such as {"<serial>": "Pixel 7a"}`;
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${shape}; it is not JSON: ${(error as Error).message}.`);
+  }
+  if (
+    typeof list !== "object" ||
+    list === null ||
+    Array.isArray(list) ||
+    Object.values(list).some((name) => typeof name !== "string")
+  ) {
+    throw new Error(`${shape}.`);
+  }
+  return new Map(Object.entries(list as Record<string, string>));
+}
+
+function notOffered(offer: Offer): string {
+  const why = offer
+    ? "its owner did not offer it for tests"
+    : "its owner offered no phone for tests";
+  return `${why}. The Device Slot holds only a phone that ${testDevicesFile()} lists, as {"<serial>": "<name>"}. Only the owner of a phone adds it there; hold no other phone`;
+}
+
+function namedByOffer(
+  devices: readonly Device[],
+  offer: Offer,
+): (Device & { offered: boolean })[] {
+  return devices.map((device) => ({
+    ...device,
+    name: offer?.get(device.serial) ?? device.name,
+    offered: offer?.has(device.serial) ?? false,
+  }));
 }
 
 export class DeviceUnreachableError extends Error {
@@ -261,13 +402,36 @@ export function findDevice(devices: readonly Device[], query: string): Device {
   return device;
 }
 
-function pickDevice(devices: readonly Device[], query: string): Device {
+function matching<T extends Device>(devices: readonly T[], query: string): T[] {
   const wanted = query.toLowerCase();
   const exact = devices.filter(({ serial }) => serial === query);
-  const found =
-    exact.length > 0
-      ? exact
-      : devices.filter(({ name }) => name.toLowerCase().includes(wanted));
+  return exact.length > 0
+    ? exact
+    : devices.filter(({ name }) => name.toLowerCase().includes(wanted));
+}
+
+export function offeredDevice(
+  devices: readonly Device[],
+  query: string,
+  offer: Offer,
+): Device {
+  const named = namedByOffer(devices, offer);
+  const others = matching(
+    named.filter(({ offered }) => !offered),
+    query,
+  );
+  const offered = named
+    .filter(({ offered }) => offered)
+    .map(({ offered: _offered, ...device }) => device);
+  if (others.length > 0 && matching(offered, query).length === 0)
+    throw new DeviceUnreachableError(
+      `${others.map(label).join(", ")}: ${notOffered(offer)}.`,
+    );
+  return pickDevice(offered, query);
+}
+
+function pickDevice(devices: readonly Device[], query: string): Device {
+  const found = matching(devices, query);
   const [device] = found;
   if (!device || found.length > 1) {
     const listed = (device ? found : devices).map(label).join(", ");
@@ -426,6 +590,7 @@ export function reportEmulatorProgress(
   });
 }
 
+/** Takes the slot of a device and runs the begin of the hold. Run endDeviceHold before the release, as run and holdDevice do. */
 export async function acquireDeviceSlot(
   query: string,
   options: DesktopSlotOptions,
@@ -438,13 +603,14 @@ export async function acquireDeviceSlot(
     const slot = await acquireEmulatorSlot(options, { dir });
     process.env.ANDROID_SERIAL = SERIAL;
     console.error(
-      `Emulator Slot: ${label({ name: EMULATOR_NAME, serial: SERIAL })} is yours. A call outside this command needs the prefix ${DEVICE_SLOT_ENV}=${slot.owner.token}.`,
+      `Emulator Slot: ${label({ name: EMULATOR_NAME, serial: SERIAL })} is yours for this command.`,
     );
     return slot;
   }
-  const device = pickDevice(
+  const device = offeredDevice(
     (await readDevices(host)).filter(({ serial }) => serial !== SERIAL),
     query,
+    await host.offered(),
   );
   if (!canReattach(device))
     findDevice(await readDropTimes([device], host), query);
@@ -465,10 +631,31 @@ export async function acquireDeviceSlot(
     }
   }
   if (device.platform === "android") process.env.ANDROID_SERIAL = device.serial;
-  console.error(
-    `Device Slot: ${label(device)} is yours. A call outside this command needs the prefix ${DEVICE_SLOT_ENV}=${slot.owner.token}.`,
-  );
+  else process.env.PYMOBILEDEVICE3_UDID = device.serial;
+  console.error(`Device Slot: ${label(device)} is yours for this command.`);
+  if (!slot.reused)
+    await host.handOver("begin", {
+      token: slot.owner.token,
+      slotDir: slot.dir,
+    });
   return slot;
+}
+
+export async function holdDevice(
+  query: string,
+  options: DesktopSlotOptions,
+  context: { host?: DeviceHost; dir?: string } = {},
+): Promise<AsyncDisposable> {
+  const slot = await acquireDeviceSlot(query, options, context);
+  return {
+    [Symbol.asyncDispose]: async () => {
+      try {
+        await endDeviceHold(slot, context.host);
+      } finally {
+        slot.release();
+      }
+    },
+  };
 }
 
 export interface DeviceStatus {
@@ -479,6 +666,7 @@ export interface DeviceStatus {
   screen?: string;
   /** Set for the emulator of the Emulator Slot only. */
   emulator?: EmulatorState;
+  notOffered?: string;
   slot: DesktopSlotStatus;
 }
 
@@ -490,8 +678,12 @@ export async function readDeviceStatus({
   host = DEVICE_HOST,
   dir = deviceStateDir(),
 }: { host?: DeviceHost; dir?: string } = {}): Promise<DeviceStatus[]> {
+  const offer = await host.offered();
   const listed = await readDropTimes(await readDevices(host), host);
-  const devices = listed.filter(({ serial }) => serial !== SERIAL);
+  const devices = namedByOffer(
+    listed.filter(({ serial }) => serial !== SERIAL),
+    offer,
+  );
   const known = new Set([SERIAL, ...devices.map(({ serial }) => serial)]);
   const emulator = (async (): Promise<DeviceStatus> => {
     const slot = await readDesktopSlotStatus({
@@ -511,7 +703,18 @@ export async function readDeviceStatus({
       slot,
     };
   })();
-  const connected = devices.map(async (device) => {
+  const connected = devices.map(async ({ offered, ...device }) => {
+    if (!offered) {
+      return {
+        serial: device.serial,
+        name: device.name,
+        device,
+        notOffered: notOffered(offer),
+        slot: await readDesktopSlotStatus({
+          admission: deviceAdmission(device, dir),
+        }),
+      };
+    }
     const problem = linkProblem(device);
     return {
       serial: device.serial,
@@ -570,7 +773,13 @@ const EMULATOR_STATES: Record<EmulatorState, string> = {
     "running, but no holder of the Emulator Slot started it; the next holder waits until it stops",
 };
 
-function describeLink({ problem, screen, emulator }: DeviceStatus): string {
+function describeLink({
+  problem,
+  screen,
+  emulator,
+  notOffered: refused,
+}: DeviceStatus): string {
+  if (refused) return `NOT OFFERED: ${refused}`;
   if (emulator)
     return `${EMULATOR_STATES[emulator]}${screen ? `; ${screen}` : ""}`;
   if (problem) return `NOT REACHABLE: ${problem}`;
@@ -635,11 +844,17 @@ export async function repairIphones({
   held: string[];
 }> {
   const before = await readDeviceStatus({ host, dir });
+  const offered = new Set(
+    before.flatMap(({ serial, notOffered: refused }) =>
+      refused ? [] : serial,
+    ),
+  );
   const now = SLOT_HOST.now();
   const held = new Map<string, string>();
   const free: Device[] = [];
   for (const { device, slot } of before) {
-    if (!device || !canReattach(device)) continue;
+    if (!device || !canReattach(device) || !offered.has(device.serial))
+      continue;
     const holder = slot.holders.find(({ alive }) => alive);
     if (holder) {
       held.set(
@@ -654,7 +869,8 @@ export async function repairIphones({
       : before.flatMap(({ device }) => device ?? []);
   return {
     iphones: devices.filter(
-      ({ platform, serial }) => platform === "ios" && !held.has(serial),
+      ({ platform, serial }) =>
+        platform === "ios" && offered.has(serial) && !held.has(serial),
     ),
     held: [...held.values()],
   };
@@ -666,8 +882,10 @@ export async function repairAdb({
 }: { host?: DeviceHost; dir?: string } = {}): Promise<Device[]> {
   const before = await readDeviceStatus({ host, dir });
   const lost = before.filter(
-    ({ device }) =>
-      device?.platform === "android" && linkProblem(device) !== undefined,
+    ({ device, notOffered: refused }) =>
+      !refused &&
+      device?.platform === "android" &&
+      linkProblem(device) !== undefined,
   );
   if (lost.length === 0) return before.flatMap(({ device }) => device ?? []);
   const held = before.filter(

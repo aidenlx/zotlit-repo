@@ -9,12 +9,14 @@ import type { LiteratureNoteTemplateMigrationResult } from "@zotlit/notes/deskto
 import { companionDocsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { CONVERTED_DEFAULT_PROFILE_DOCUMENT } from "@zotlit/templates/facade";
 
 import type { ConnectionReadout } from "./connection.ts";
 import { templateMigrationNotice } from "./migration-notice.ts";
 
 export interface WelcomeState {
+  source: LibrarySourceKind;
   migrationPending: boolean;
   dismissed: boolean;
   requested: boolean;
@@ -245,7 +247,7 @@ export function bannerSections(state: WelcomeState): BannerSections | null {
   const steps = open ? "open" : notice && done ? "folded" : false;
   const sections: BannerSections = {
     steps,
-    connect: steps !== false && !state.notFound,
+    connect: steps !== false && !state.notFound && state.source === "file",
     conversion,
     migration,
     companion,

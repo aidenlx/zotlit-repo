@@ -224,6 +224,49 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           JSON.stringify(shown.rows) === JSON.stringify(expected),
         what,
       });
+    const keyRowShownBy = async (action: string) => {
+      await obRun(
+        vaultId,
+        ({ app, page }, { action }) => {
+          app.setting.close();
+          app.vault.setConfig("settingsPopoutWindow", true);
+          page.press(
+            app.workspace
+              .getLeavesOfType("zotlit-library")[0]
+              ?.view.containerEl.querySelector<HTMLElement>(action),
+            action,
+          );
+        },
+        { action },
+      );
+      await obRunUntil(
+        vaultId,
+        ({ app }, { row }) => {
+          const win = app.setting.getPopoutWindow();
+          const el = [
+            ...(win?.document.querySelectorAll<HTMLElement>(".setting-item") ??
+              []),
+          ].find(
+            (item) =>
+              item.querySelector(".setting-item-name")?.textContent === row,
+          );
+          if (!win || !el) return null;
+          const { top, bottom } = el.getBoundingClientRect();
+          return {
+            inView: top >= 0 && bottom <= win.innerHeight,
+            focused: el.contains(win.document.activeElement),
+          };
+        },
+        { row: keyRow },
+        {
+          ready: (shown) => shown?.inView === true && shown.focused,
+          what: `${action} to show the key row, with the focus, in the settings window`,
+        },
+      );
+      await obRun(vaultId, ({ app }) => {
+        app.setting.close();
+      });
+    };
     const statusShows = (pattern: RegExp, what: string) =>
       onlineStatusShows(vaultId, { name: names.status, pattern, what });
     const syncNow = async () => {
@@ -547,6 +590,42 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       );
       expect(await replicaPoolFiles(vaultId)).toBeNull();
 
+      const asked = await obRunUntil(
+        vaultId,
+        ({ app }) => {
+          app.setting.close();
+          if (app.workspace.getLeavesOfType("zotlit-library").length === 0)
+            app.commands.executeCommandById("zotlit:open-library-view");
+          const list = app.workspace
+            .getLeavesOfType("zotlit-library")[0]
+            ?.view.containerEl.querySelector<HTMLElement>(
+              '[data-library-not-found="list"]',
+            );
+          if (!list?.checkVisibility()) return null;
+          return {
+            text: list.textContent,
+            buttons: [...list.querySelectorAll("button")].map(
+              (button) => button.textContent,
+            ),
+          };
+        },
+        undefined,
+        {
+          ready: (shown) => shown !== null,
+          what: "the Library View to ask for the Zotero API key",
+        },
+      );
+      expect(asked?.text).toContain(m.library_view_online_no_key());
+      expect(asked?.text).toContain(m.library_view_online_no_key_body());
+      expect(asked?.buttons).toEqual([m.library_view_sync_add_key()]);
+      for (const action of [
+        '[data-library-not-found="list"] button',
+        "[data-library-sync]",
+      ])
+        await keyRowShownBy(action);
+      await openZoteroPage();
+      await rowsShow(onlineRows, "the Zotero settings with the key row");
+
       const releaseCollections = api.main.hold(
         (request) => request.query.collectionKey !== undefined,
       );
@@ -829,6 +908,69 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ),
       ).toEqual(file);
       expect(await fileOf(DATED_ITEM.key)).toBeNull();
+
+      const listed = (pdf: boolean) =>
+        obRunUntil(
+          vaultId,
+          async ({ app, page }, { pdf }) => {
+            app.setting.close();
+            if (app.workspace.getLeavesOfType("zotlit-library").length === 0)
+              app.commands.executeCommandById("zotlit:open-library-view");
+            const leaf = (
+              app.workspace.getLeavesOfType(
+                "zotlit-library",
+              ) as (WorkspaceLeaf & {
+                view: LibraryView;
+              })[]
+            )[0];
+            if (!leaf) return null;
+            const el = leaf.view.contentEl;
+            const pane = el.querySelector<HTMLElement>("[data-library-tree]");
+            if (!pane) return null;
+            if (getComputedStyle(pane).display === "none") {
+              page.press(
+                el.querySelector<HTMLElement>("[data-library-tree-toggle]"),
+                "the Library Tree button",
+              );
+              return null;
+            }
+            const facet = pane.querySelector<HTMLElement>(
+              '[data-library-facet="pdf"]',
+            );
+            if (!facet) return null;
+            if ((facet.getAttribute("aria-pressed") === "true") !== pdf) {
+              page.press(facet, "the PDF filter");
+              return null;
+            }
+            await leaf.view.query.settled;
+            const rows = [
+              ...el.querySelectorAll<HTMLElement>("[data-query-papers-row]"),
+            ];
+            return {
+              rows: rows.map((row) => row.dataset.queryPapersRow!).toSorted(),
+              marked: rows
+                .filter((row) =>
+                  row.querySelector('[data-query-papers-attachment="pdf"]'),
+                )
+                .map((row) => row.dataset.queryPapersRow!)
+                .toSorted(),
+            };
+          },
+          { pdf },
+          {
+            ready: (shown) =>
+              shown !== null &&
+              shown.rows.length > 0 &&
+              (!pdf || shown.rows.length === shown.marked.length),
+            what: `the Library View with the PDF filter ${pdf ? "on" : "off"}`,
+            tries: 120,
+          },
+        );
+      const all = await listed(false);
+      expect(all!.marked).toContain(DATED_ITEM.key);
+      expect(all!.marked.length).toBeLessThan(all!.rows.length);
+      expect((await listed(true))!.rows).toEqual(all!.marked);
+      await listed(false);
     }, 240_000);
 
     it.runIf(!onWasm)(

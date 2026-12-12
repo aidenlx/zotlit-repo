@@ -54,6 +54,29 @@ describe("a device held in a slot", () => {
     expect(events).toEqual(["start ended", "released"]);
   });
 
+  it("settles after the command has ended and before it releases the slot", async () => {
+    const events: string[] = [];
+    let endCommand = () => undefined as void;
+    const commandGone = new Promise<void>((done) => {
+      endCommand = () => {
+        events.push("command gone");
+        done();
+      };
+    });
+    const hold = holdInSlot(
+      { release: () => events.push("released") },
+      undefined,
+      () => {
+        events.push("settled");
+        return Promise.resolve();
+      },
+    );
+    const ended = hold.end(commandGone);
+    endCommand();
+    await ended;
+    expect(events).toEqual(["command gone", "settled", "released"]);
+  });
+
   it("releases the slot when the start fails", async () => {
     const events: string[] = [];
     const hold = holdInSlot({ release: () => events.push("released") }, () =>
@@ -200,7 +223,9 @@ describe.skipIf(process.platform === "win32")(
         dir,
         command: ["sh", "-c", `trap "" TERM; touch ${trapped}; sleep 60`],
       });
-      await expect.poll(() => existsSync(trapped)).toBe(true);
+      await expect
+        .poll(() => existsSync(trapped), { timeout: 10_000 })
+        .toBe(true);
       held.child.kill("SIGTERM");
       await held.until("device gone");
       expect(await held.events()).not.toContain("released");
@@ -222,6 +247,91 @@ describe.skipIf(process.platform === "win32")(
         deviceAlive: false,
       });
       expect(held.stderr()).toContain("EACCES");
+    });
+
+    const PHONE = { HELD_DEVICE_SETTLE: "1" };
+    const SETTLED = ["acquired", "settle, command gone", "released"];
+
+    it("settles a hold of a phone after its command ends, and then releases the slot", async () => {
+      const held = await run({
+        command: [process.execPath, "-e", "process.exit(3)"],
+        env: PHONE,
+      });
+      expect((await held.end()).events).toEqual(SETTLED);
+    });
+
+    it("ends the processes that its command left running before it settles a hold of a phone", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "slot-run-"));
+      const left = join(dir, "left");
+      const held = await run({
+        dir,
+        command: [
+          "sh",
+          "-c",
+          `sleep 60 >/dev/null 2>&1 & echo $! > ${left}; sleep 1`,
+        ],
+        env: PHONE,
+      });
+      expect((await held.end()).events).toEqual(SETTLED);
+      expect(alive(Number(await readFile(left, "utf8")))).toBe(false);
+    });
+
+    it("ends the processes that its command left running when it stops the device", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "slot-run-"));
+      const left = join(dir, "left");
+      const held = await run({
+        dir,
+        command: [
+          "sh",
+          "-c",
+          `sleep 60 >/dev/null 2>&1 & echo $! > ${left}; exit 3`,
+        ],
+      });
+      expect(await held.end()).toMatchObject({ code: 3, deviceAlive: false });
+      expect(alive(Number(await readFile(left, "utf8")))).toBe(false);
+    });
+
+    it("settles a hold of a phone after SIGTERM has ended its command", async () => {
+      const held = await run({ command: ["sleep", "60"], env: PHONE });
+      await expect
+        .poll(
+          async () =>
+            (
+              await readFile(
+                join(held.slot, "slot-0/owner.json"),
+                "utf8",
+              ).catch(() => "")
+            ).includes('"pgid"'),
+          { timeout: 10_000 },
+        )
+        .toBe(true);
+      held.child.kill("SIGTERM");
+      expect(await held.end()).toMatchObject({ code: 143, events: SETTLED });
+    });
+
+    it("settles a hold of a phone that ends with exit 76", async () => {
+      const held = await run({
+        capMs: 1000,
+        command: ["sleep", "60"],
+        env: PHONE,
+      });
+      expect(await held.end()).toMatchObject({ code: 76, events: SETTLED });
+    });
+
+    it("leaves the settle of a phone to the outer run when a command runs inside its hold", async () => {
+      const outer = await run({ command: ["sleep", "60"], env: PHONE });
+      await outer.until("acquired");
+      const { token } = JSON.parse(
+        await readFile(join(outer.slot, "slot-0/owner.json"), "utf8"),
+      ) as { token: string };
+      const inner = await run({
+        dir: outer.dir,
+        command: ["true"],
+        env: { ...PHONE, ZOTLIT_DEVICE_SLOT: token },
+      });
+      expect((await inner.end()).events).toEqual(["acquired", "released"]);
+      outer.child.kill("SIGTERM");
+      expect((await outer.end()).events).toEqual(SETTLED);
     });
 
     it("runs a command inside the hold of another run on that run's device, with no second start", async () => {

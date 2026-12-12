@@ -2,6 +2,7 @@ import type {
   DocumentSource,
   RangedDocumentSource,
   ReaderHost,
+  ReaderPlace,
   ReaderStringKey,
   WholeDocumentSource,
 } from "#/core/index.ts";
@@ -33,6 +34,7 @@ export interface SourceProgress {
 export interface SourceMount {
   readonly restored: boolean;
   readonly subpath: string | null;
+  readonly place?: ReaderPlace | null;
 }
 
 interface Waiting {
@@ -349,7 +351,11 @@ export type SourceEvent =
   | { readonly kind: "stalled"; readonly stall: ReadStall | null }
   | { readonly kind: "changed"; readonly reopenAt: SourceMount }
   | { readonly kind: "retry"; readonly reopenAt: SourceMount }
-  | { readonly kind: "aimed"; readonly subpath: string }
+  | {
+      readonly kind: "aimed";
+      readonly subpath: string;
+      readonly place: ReaderPlace | null;
+    }
   | { readonly kind: "closed" };
 
 export type SourceStep =
@@ -488,7 +494,11 @@ export function sourceStep(
             kind: "mark",
             phase: {
               ...phase,
-              mount: { ...phase.mount, subpath: event.subpath },
+              mount: {
+                ...phase.mount,
+                subpath: event.subpath,
+                place: event.place,
+              },
             },
           }
         : STAY;
