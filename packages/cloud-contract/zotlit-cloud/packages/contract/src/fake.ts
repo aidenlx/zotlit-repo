@@ -1,13 +1,19 @@
 import { Equal, Clock, DateTime, Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 
+import type { ZoteroAccess } from "./api.ts";
+import { storedBaseName } from "./api.ts";
 import type { ServiceUnavailable } from "./errors.ts";
 import { Unauthorized } from "./errors.ts";
+import type { WorkerLine } from "./lines.ts";
+import { lineOrigins } from "./lines.ts";
+import { OAUTH_CLIENT_ID, isOAuthClientId } from "./oauth.ts";
 import {
   AccountDirectory,
   AttachmentFiles,
   TokenVerifier,
   WebdavCredentials,
+  ZoteroConnections,
   layerZotlitApi,
 } from "./server.ts";
 import { FILE_ADDRESS_SECONDS } from "./tokens.ts";
@@ -21,11 +27,20 @@ export interface FakeAccount {
   };
   readonly planUntil?: Date | null;
   readonly scopes?: readonly string[];
+  readonly clientId?: string;
   readonly files?: readonly FakeFile[];
+  readonly zotero?: FakeZoteroConnection;
 }
 
-// A row of ZotLit Cloud storage: "raw" is one PDF, "zip" an attachment of
-// several files that stays a ZIP.
+export interface FakeZoteroConnection {
+  readonly userId: number;
+  readonly userName: string;
+  readonly key: string;
+  readonly access: ZoteroAccess;
+  readonly status?: "active" | "refused";
+  readonly keyCheck?: "accepts" | "refuses" | "silent" | "rate-limited";
+}
+
 export interface FakeFile {
   readonly key: string;
   readonly kind: "raw" | "zip";
@@ -40,16 +55,16 @@ export interface FakeOptions {
     | Effect.Effect<readonly FakeAccount[], ServiceUnavailable>;
   readonly minimumClientVersion: string;
   readonly retryAfterSeconds: number;
+  readonly line?: WorkerLine;
   readonly webdavUrl?: string;
-  // Where the stand-in's file addresses point: <filesUrl>raw/<account>/<key>/<md5>.
   readonly filesUrl?: string;
 }
 
-const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+const LOWER_BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 const randomText = (length: number) =>
   Array.from(
     crypto.getRandomValues(new Uint8Array(length)),
-    (byte) => BASE32[byte % BASE32.length],
+    (byte) => LOWER_BASE32[byte % LOWER_BASE32.length],
   ).join("");
 
 export const layerFake = (options: FakeOptions) => {
@@ -58,26 +73,32 @@ export const layerFake = (options: FakeOptions) => {
       ? options.accounts
       : Effect.succeed(options.accounts),
     (entries) =>
-      entries.map(({ account, token, scopes, planUntil, files }) => ({
-        account: {
-          id: account.id,
-          email: Redacted.make(account.email),
-          name: Redacted.make(account.name),
-        },
-        token: Redacted.make(token),
-        scopes,
-        planUntil,
-        files: files ?? [],
-      })),
+      entries.map(
+        ({ account, token, scopes, clientId, planUntil, files, zotero }) => ({
+          account: {
+            id: account.id,
+            email: Redacted.make(account.email),
+            name: Redacted.make(account.name),
+          },
+          token: Redacted.make(token),
+          scopes,
+          clientId: clientId ?? OAUTH_CLIENT_ID,
+          planUntil,
+          files: files ?? [],
+          zotero,
+        }),
+      ),
   );
   const auth = Layer.succeed(TokenVerifier)({
     verify: Effect.fnUntraced(function* (credential) {
       const entry = (yield* accounts).findLast((entry) =>
         Equal.equals(entry.token, credential),
       );
-      if (!entry) return yield* Unauthorized.make({});
+      if (!entry || !isOAuthClientId(entry.clientId))
+        return yield* Unauthorized.make({});
       return {
         accountId: entry.account.id,
+        clientId: entry.clientId,
         scopes: entry.scopes ?? ["profile", "email"],
       };
     }),
@@ -105,7 +126,6 @@ export const layerFake = (options: FakeOptions) => {
       );
       if (!entry) return "AccountMissing" as const;
       const now = yield* DateTime.now;
-      // A credential is a way to export: the plan, or the month after it.
       if (
         !entry.planUntil ||
         !DateTime.isLessThan(
@@ -143,15 +163,53 @@ export const layerFake = (options: FakeOptions) => {
         expiresAt: DateTime.toDateUtc(DateTime.makeUnsafe(expires * 1000)),
         size: file.size,
         md5: file.md5,
-        name: file.name,
+        name: storedBaseName(file.name, key),
       };
+    }),
+  });
+  const refusedByCheck = new Set<string>();
+  const zoteroOf = (accountId: string) =>
+    Effect.map(accounts, (entries) => {
+      const zotero = entries.findLast(
+        (entry) => entry.account.id === accountId,
+      )?.zotero;
+      return zotero &&
+        (zotero.status === "refused" || refusedByCheck.has(accountId))
+        ? ("Refused" as const)
+        : (zotero ?? ("NotConnected" as const));
+    });
+  const zoteroConnections = Layer.succeed(ZoteroConnections)({
+    read: Effect.fnUntraced(function* (accountId) {
+      const zotero = yield* zoteroOf(accountId);
+      if (typeof zotero === "string") return zotero;
+      return {
+        userId: zotero.userId,
+        userName: zotero.userName,
+        key: Redacted.make(zotero.key),
+        access: zotero.access,
+      };
+    }),
+    check: Effect.fnUntraced(function* (accountId) {
+      const zotero = yield* zoteroOf(accountId);
+      if (typeof zotero === "string") return zotero;
+      if (zotero.keyCheck === "silent") return "ZoteroUnavailable" as const;
+      if (zotero.keyCheck === "rate-limited")
+        return { retryAfterSeconds: options.retryAfterSeconds };
+      if (zotero.keyCheck !== "refuses") return "Active" as const;
+      refusedByCheck.add(accountId);
+      return "Refused" as const;
     }),
   });
   return layerZotlitApi({
     minimumClientVersion: Effect.succeed(options.minimumClientVersion),
     retryAfterSeconds: options.retryAfterSeconds,
+    pricingUrl: Effect.succeed(
+      lineOrigins(options.line ?? "development").pricingUrl,
+    ),
   }).pipe(
-    HttpRouter.provideRequest(Layer.mergeAll(directory, credentials, files)),
+    HttpRouter.provideRequest(
+      Layer.mergeAll(directory, credentials, files, zoteroConnections),
+    ),
     Layer.provide(auth),
   );
 };

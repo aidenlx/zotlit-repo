@@ -1,7 +1,7 @@
-import { PRICING_URL } from "@zotlit/cloud-contract";
 import type { ErrorCode } from "@zotlit/cloud-contract";
 
 import type { AccountApiError, AccountApiFailed } from "./api.ts";
+import { linePricingUrl } from "./cloud.ts";
 import { Warning } from "./state.ts";
 
 interface ReadFailure {
@@ -20,10 +20,13 @@ type Problem = Pick<
 const serverFailed = ({ requestId }: Problem) =>
   Warning.ServerFailed({ requestId });
 const planRequired = ({ pricingUrl }: Problem) =>
-  Warning.PlanRequired({ pricingUrl: pricingUrl ?? PRICING_URL });
+  Warning.PlanRequired({ pricingUrl: pricingUrl ?? linePricingUrl() });
 const other = () => Warning.Other();
 
-type RefusalCode = "rate_limited" | "service_unavailable";
+type RefusalCode =
+  | "rate_limited"
+  | "service_unavailable"
+  | "zotero_unavailable";
 
 export const CODE_WARNINGS: Record<
   Exclude<ErrorCode, RefusalCode>,
@@ -36,6 +39,8 @@ export const CODE_WARNINGS: Record<
   resource_missing: other,
   route_missing: other,
   file_not_readable: other,
+  zotero_not_connected: other,
+  zotero_key_refused: other,
   client_update_required: () => Warning.UpdateRequired(),
   internal_error: serverFailed,
 };

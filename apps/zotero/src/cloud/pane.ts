@@ -3,7 +3,6 @@ import type { FluentMessageId } from "#types/fluent.ts";
 import { getLogger } from "@logtape/logtape";
 import type { Redacted } from "effect";
 
-import { PRICING_URL } from "@zotlit/cloud-contract";
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
 
@@ -275,7 +274,12 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
         if (flow._tag === "Code") launchExternalUrl(flow.page);
       }),
     ],
-    [ui.pricing, act("pricing", () => launchExternalUrl(PRICING_URL))],
+    [
+      ui.pricing,
+      act("pricing", () =>
+        launchExternalUrl(lineOrigins(options.line).pricingUrl),
+      ),
+    ],
     [
       ui.account,
       act("account", () =>

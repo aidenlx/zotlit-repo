@@ -1,12 +1,16 @@
 import { Redacted, Context, Effect } from "effect";
+import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
+import type { ZoteroAccess } from "./api.ts";
 import {
   Account,
   AttachmentFile,
   Plan,
   WebdavCredential,
   WebdavUserName,
+  ZoteroConnection,
+  ZoteroKeyCheck,
   ZotlitApi,
 } from "./api.ts";
 import { AccountId } from "./conventions.ts";
@@ -14,11 +18,14 @@ import type { ServiceUnavailable } from "./errors.ts";
 import {
   FileNotReadable,
   PlanRequired,
+  RateLimited,
   ResourceMissing,
   Unauthorized,
+  ZoteroKeyRefused,
+  ZoteroNotConnected,
+  ZoteroUnavailable,
 } from "./errors.ts";
 import { CurrentAccount } from "./middleware.ts";
-import { PRICING_URL } from "./oauth.ts";
 
 interface DirectoryEntry {
   readonly account: {
@@ -84,16 +91,50 @@ export class AttachmentFiles extends Context.Service<
   }
 >()("zotlit/contract/AttachmentFiles") {}
 
-const fileRefusals = {
-  PlanRequired: () => PlanRequired.make({ pricing_url: PRICING_URL }),
-  NotStored: () => ResourceMissing.make({}),
-  NotReadable: () => FileNotReadable.make({}),
-} satisfies Record<FileRefusal, () => unknown>;
+export interface ConnectedZotero {
+  readonly userId: number;
+  readonly userName: string;
+  readonly key: Redacted.Redacted<string>;
+  readonly access: ZoteroAccess;
+}
 
-export const accountHandlers = HttpApiBuilder.group(
-  ZotlitApi,
-  "account",
-  (handlers) => {
+export type ZoteroConnectionRefusal = "NotConnected" | "Refused";
+
+export interface ZoteroKeyCheckWait {
+  readonly retryAfterSeconds: number;
+}
+
+export type ZoteroKeyCheckOutcome =
+  | "Active"
+  | "Refused"
+  | "NotConnected"
+  | "ZoteroUnavailable"
+  | ZoteroKeyCheckWait;
+
+export class ZoteroConnections extends Context.Service<
+  ZoteroConnections,
+  {
+    readonly read: (
+      accountId: string,
+    ) => Effect.Effect<
+      ConnectedZotero | ZoteroConnectionRefusal,
+      ServiceUnavailable
+    >;
+    readonly check: (
+      accountId: string,
+    ) => Effect.Effect<ZoteroKeyCheckOutcome, ServiceUnavailable>;
+  }
+>()("zotlit/contract/ZoteroConnections") {}
+
+const fileRefusals = (pricingUrl: string) =>
+  ({
+    PlanRequired: () => PlanRequired.make({ pricing_url: pricingUrl }),
+    NotStored: () => ResourceMissing.make({}),
+    NotReadable: () => FileNotReadable.make({}),
+  }) satisfies Record<FileRefusal, () => unknown>;
+
+export const accountHandlers = (pricingUrl: string) =>
+  HttpApiBuilder.group(ZotlitApi, "account", (handlers) => {
     const currentAccount = Effect.gen(function* () {
       const { accountId } = yield* CurrentAccount;
       const directory = yield* AccountDirectory;
@@ -116,19 +157,14 @@ export const accountHandlers = HttpApiBuilder.group(
         Effect.gen(function* () {
           const { planUntil } = yield* currentAccount;
           if (planUntil === null)
-            return yield* PlanRequired.make({
-              pricing_url: PRICING_URL,
-            });
+            return yield* PlanRequired.make({ pricing_url: pricingUrl });
           return Plan.make({ ends_at: planUntil });
         }),
       );
-  },
-);
+  });
 
-export const webdavCredentialHandlers = HttpApiBuilder.group(
-  ZotlitApi,
-  "webdavCredentials",
-  (handlers) =>
+export const webdavCredentialHandlers = (pricingUrl: string) =>
+  HttpApiBuilder.group(ZotlitApi, "webdavCredentials", (handlers) =>
     handlers.handle("create", ({ payload: { name } }) =>
       Effect.gen(function* () {
         const { accountId } = yield* CurrentAccount;
@@ -136,7 +172,7 @@ export const webdavCredentialHandlers = HttpApiBuilder.group(
         const minted = yield* credentials.mint({ accountId, name });
         if (minted === "AccountMissing") return yield* Unauthorized.make({});
         if (minted === "PlanRequired")
-          return yield* PlanRequired.make({ pricing_url: PRICING_URL });
+          return yield* PlanRequired.make({ pricing_url: pricingUrl });
         return WebdavCredential.make({
           id: WebdavUserName.make(minted.userName),
           name,
@@ -146,18 +182,17 @@ export const webdavCredentialHandlers = HttpApiBuilder.group(
         });
       }),
     ),
-);
+  );
 
-export const fileHandlers = HttpApiBuilder.group(
-  ZotlitApi,
-  "files",
-  (handlers) =>
+export const fileHandlers = (pricingUrl: string) =>
+  HttpApiBuilder.group(ZotlitApi, "files", (handlers) =>
     handlers.handle("retrieve", ({ params: { id } }) =>
       Effect.gen(function* () {
         const { accountId } = yield* CurrentAccount;
         const files = yield* AttachmentFiles;
         const located = yield* files.locate({ accountId, key: id });
-        if (typeof located === "string") return yield* fileRefusals[located]();
+        if (typeof located === "string")
+          return yield* fileRefusals(pricingUrl)[located]();
         return AttachmentFile.make({
           id,
           url: located.url,
@@ -168,4 +203,66 @@ export const fileHandlers = HttpApiBuilder.group(
         });
       }),
     ),
+  );
+
+const NO_STORE = HttpEffect.appendPreResponseHandler((_request, response) =>
+  Effect.succeed(
+    HttpServerResponse.setHeader(response, "cache-control", "no-store"),
+  ),
+);
+
+const retryAfter = (seconds: number) =>
+  HttpEffect.appendPreResponseHandler((_request, response) =>
+    Effect.succeed(
+      HttpServerResponse.setHeader(response, "retry-after", String(seconds)),
+    ),
+  );
+
+const keyCheckRefusals = {
+  NotConnected: () => ZoteroNotConnected.make({}),
+  ZoteroUnavailable: () => ZoteroUnavailable.make({}),
+} satisfies Record<
+  Exclude<ZoteroKeyCheckOutcome, "Active" | "Refused" | ZoteroKeyCheckWait>,
+  () => unknown
+>;
+
+export const zoteroConnectionHandlers = HttpApiBuilder.group(
+  ZotlitApi,
+  "zoteroConnection",
+  (handlers) =>
+    handlers
+      .handle("retrieve", () =>
+        Effect.gen(function* () {
+          yield* NO_STORE;
+          const { accountId } = yield* CurrentAccount;
+          const connections = yield* ZoteroConnections;
+          const connection = yield* connections.read(accountId);
+          if (connection === "NotConnected")
+            return yield* ZoteroNotConnected.make({});
+          if (connection === "Refused") return yield* ZoteroKeyRefused.make({});
+          return ZoteroConnection.make({
+            user_id: connection.userId,
+            user_name: connection.userName,
+            key: connection.key,
+            access: connection.access,
+            status: "active",
+          });
+        }),
+      )
+      .handle("check", () =>
+        Effect.gen(function* () {
+          const { accountId } = yield* CurrentAccount;
+          const connections = yield* ZoteroConnections;
+          const outcome = yield* connections.check(accountId);
+          if (typeof outcome === "object") {
+            yield* retryAfter(outcome.retryAfterSeconds);
+            return yield* RateLimited.make({});
+          }
+          if (outcome === "Active" || outcome === "Refused")
+            return ZoteroKeyCheck.make({
+              status: outcome === "Active" ? "active" : "refused",
+            });
+          return yield* keyCheckRefusals[outcome]();
+        }),
+      ),
 );

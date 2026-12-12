@@ -8,11 +8,17 @@ import {
   ServiceUnavailable,
   Unauthorized,
 } from "./errors.ts";
-import type { OAuthScope } from "./oauth.ts";
+import type { OAuthClientId, OAuthScope } from "./oauth.ts";
+import { OAUTH_CLIENTS, isOAuthClientId } from "./oauth.ts";
 
 export const RequiredScopes = Context.Reference<readonly OAuthScope[]>(
   "zotlit/contract/RequiredScopes",
   { defaultValue: () => [] },
+);
+
+export const AllowedClients = Context.Reference<readonly OAuthClientId[]>(
+  "zotlit/contract/AllowedClients",
+  { defaultValue: () => Object.keys(OAUTH_CLIENTS).filter(isOAuthClientId) },
 );
 
 export const CLIENT_VERSION_HEADER = "x-zotlit-client-version";

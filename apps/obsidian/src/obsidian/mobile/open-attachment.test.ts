@@ -41,7 +41,7 @@ import {
   layerReaderConnection,
   ReaderConnection,
 } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
-import { PRICING_URL } from "@zotlit/cloud-contract";
+import { lineOrigins } from "@zotlit/cloud-contract/lines";
 import type { Attachment, Item } from "@zotlit/db";
 import { formatAnnotationSubpath } from "@zotlit/db";
 import {
@@ -326,7 +326,11 @@ it("sends each action of a notice where it names", () => {
   ] as const)
     refusalNotice(refusal, actions).actions?.[0]?.run();
   expect({ opened, signIns }).toEqual({
-    opened: [WEB, PRICING_URL, showPluginPage("zotlit-reader")],
+    opened: [
+      WEB,
+      lineOrigins("beta").pricingUrl,
+      showPluginPage("zotlit-reader"),
+    ],
     signIns: 1,
   });
 });
