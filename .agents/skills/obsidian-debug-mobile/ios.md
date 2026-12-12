@@ -71,7 +71,7 @@ A Worker on the device can `fetch` a LAN `http://` server directly when the serv
 
 For a fresh vault, run `app.openVaultChooser()`: the page reloads (`eval.mjs` exits 3), then click "Create new vault", set the name input (dispatch an `input` event), click "Device storage" and "Create a vault". Confirm `app.vault.getName()`.
 
-Install the build with `install.mjs put`. For a desktop-only plugin, set `isDesktopOnly: false` in the manifest of the build folder that you install. When a plugin does not enable, `install.mjs` prints what Obsidian logged to `console.error`; Safari's stack holds no message.
+Install the build with `install.mjs put`. Before a series of puts, read [Puts and reloads](#memory): each put adds memory to the page. For a desktop-only plugin, set `isDesktopOnly: false` in the manifest of the build folder that you install. When a plugin does not enable, `install.mjs` prints what Obsidian logged to `console.error`; Safari's stack holds no message.
 
 ## Workers
 
@@ -85,6 +85,7 @@ The page has no memory API. Read memory from the Mac:
 
 - **Limit.** The page and its Workers are one `com.apple.WebKit.WebContent` process with a per-process limit set by the device (1,536 MB on a 3 GB iPhone). Above it, iOS kills the process and the page reloads.
 - **Baseline.** [Start a fresh process](#start-a-fresh-process) before each sample. A process that has done earlier runs keeps their memory: one started a run at 1,093 MB and was killed, and the same run passed from a fresh 355 MB.
+- **Puts and reloads.** On the iPhone, put few builds per job, and start Obsidian again (`relaunch.mjs`) before a series of measurements and after a put, when the page memory is above about 1 GB. A put, the put-back at the end of a hold and a clear of the plugin's files each load ZotLit again in the same WebContent process, and most of the memory of the old load stays. On the iPhone SE (3 GB, iOS 18.6, 2026-12-12), one put took the process from 973 MB to 1,291 MB, and another from 627 MB to 937 MB. In one job of three PDF opens, each after a clear of the stored files, it went from 687 MB to 1,212 MB. At 20:52Z a put got no answer, and the page came back with a new `timeOrigin`. From 23:08Z the page answered no evaluation; its process held 1,002 MB, and `relaunch.mjs` gave a new page that answered.
 - **Footprint during a run.** Stream every WebContent process and keep the timestamps; a device can hold a second, idle WebContent process, so match footprint and CPU to your run instead of trusting the newest PID. A 500 ms interval gives a lower bound on the peak.
 
   ```sh
