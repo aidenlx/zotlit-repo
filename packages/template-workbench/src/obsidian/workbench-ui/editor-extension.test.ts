@@ -206,7 +206,7 @@ describe("expression tooltips", () => {
     provide: (field) => showTooltip.from(field),
   });
 
-  function expressionEditor(parent: HTMLElement) {
+  function expressionEditor(parent?: HTMLElement) {
     view = new EditorView({
       state: EditorState.create({
         doc: "zt.title",
@@ -225,6 +225,21 @@ describe("expression tooltips", () => {
     await Promise.resolve();
     expect(editor.dom.contains(hint)).toBe(false);
     expect(popover.contains(hint)).toBe(true);
+    popover.remove();
+  });
+
+  it("draws a tooltip in the popover that an editor built outside the page joins later", async () => {
+    const popover = document.createElement("div");
+    popover.className = PINNED_POPOVER_BODY;
+    document.body.append(popover);
+    const editor = expressionEditor();
+    await Promise.resolve();
+    popover.append(editor.dom);
+    editor.dispatch({});
+    await vi.waitFor(() => {
+      expect(popover.contains(hint)).toBe(true);
+      expect(editor.dom.contains(hint)).toBe(false);
+    });
     popover.remove();
   });
 
