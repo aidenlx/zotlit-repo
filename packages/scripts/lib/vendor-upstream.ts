@@ -349,7 +349,7 @@ async function readProvenance(
   const text = await readFile(join(dest, "provenance.json"), "utf8").catch(
     () => undefined,
   );
-  const provenance: unknown = text === undefined ? text : JSON.parse(text);
+  const provenance: unknown = text === undefined ? undefined : JSON.parse(text);
   return isVendoredProvenance(provenance) ? provenance : undefined;
 }
 
