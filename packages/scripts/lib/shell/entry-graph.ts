@@ -1,0 +1,118 @@
+import { globSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import type { Plugin } from "vite";
+
+export interface EntryGraphRule {
+  /** The source file of the entry, relative to the package root. */
+  readonly entry: string;
+  /** "static" follows static imports only; "all" also follows import(). */
+  readonly follow: "static" | "all";
+  /** The name of what a module brings that the rule refuses, or undefined; imports holds the ids that the module imports. */
+  readonly refuse: (
+    id: string,
+    imports: readonly string[],
+  ) => string | undefined;
+  /** What the entry may not reach and what to do instead. */
+  readonly fix: string;
+}
+
+const path = (id: string) => id.split("?", 1)[0]!.replaceAll("\\", "/");
+
+/** Fails the build when the entry reaches a module that the rule refuses, and prints the import chain. */
+export function entryGraph(
+  packageRoot: string,
+  { entry, follow, refuse, fix }: EntryGraphRule,
+): Plugin {
+  const root = path(packageRoot);
+  const entryPath = `${root}/${entry}`;
+  return {
+    name: "zotlit-entry-graph",
+    buildEnd(error) {
+      if (error) return;
+      const from = new Map<string, string | null>([[entryPath, null]]);
+      const queue = [entryPath];
+      const found = new Map<string, string>();
+      for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+        const info = this.getModuleInfo(id);
+        const imports = info
+          ? [...info.importedIds, ...info.dynamicallyImportedIds]
+          : [];
+        const refused = refuse(path(id), imports);
+        if (refused !== undefined && !found.has(refused))
+          found.set(refused, id);
+        for (const next of follow === "all"
+          ? imports
+          : (info?.importedIds ?? []))
+          if (!from.has(next)) {
+            from.set(next, id);
+            queue.push(next);
+          }
+      }
+      if (!from.has(entryPath) || this.getModuleInfo(entryPath) === null)
+        this.error(`The entry graph check found no module ${entryPath}`);
+      if (found.size === 0) return;
+      const chain = (id: string) => {
+        const ids: string[] = [];
+        for (let at: string | null = id; at !== null; at = from.get(at) ?? null)
+          ids.unshift(relative(root, path(at)));
+        return ids.join(" -> ");
+      };
+      this.error(
+        [...found]
+          .map(
+            ([refused, id]) =>
+              `${entry} reaches ${refused} through ${follow === "static" ? "static imports" : "its imports"}: ${chain(id)}. ${fix}`,
+          )
+          .join("\n"),
+      );
+    },
+  };
+}
+
+/** The npm package of a module, such as "effect" or "@effect/platform-browser", also for an external id. */
+function nodePackageOf(id: string): string | undefined {
+  const at = id.lastIndexOf("/node_modules/");
+  if (at < 0 && (id.startsWith("/") || id.startsWith("\0") || id.includes(":")))
+    return undefined;
+  const [first, second] = id
+    .slice(at < 0 ? 0 : at + "/node_modules/".length)
+    .split("/");
+  return first?.startsWith("@") ? `${first}/${second}` : first;
+}
+
+/** Effect and its platform packages. */
+export const effectPackage = (id: string): string | undefined => {
+  const name = nodePackageOf(id);
+  return name === "effect" || name?.startsWith("@effect/") ? name : undefined;
+};
+
+/** The class mergers of Tailwind classes: cn, and tailwind-merge, which tailwind-variants also brings. */
+export const classMerger = (id: string): string | undefined => {
+  const name = nodePackageOf(id);
+  return name === "cn" || name === "tailwind-merge" ? name : undefined;
+};
+
+/** A feature package gives the shell a feature, so it depends on @zotlit/plugin-shell. */
+export function featurePackage(
+  workspaceRoot: string,
+): (id: string) => string | undefined {
+  const features = new Map<string, string>();
+  for (const manifest of globSync("packages/*/package.json", {
+    cwd: workspaceRoot,
+  })) {
+    const { name, dependencies = {} } = JSON.parse(
+      readFileSync(join(workspaceRoot, manifest), "utf8"),
+    ) as { name: string; dependencies?: Record<string, string> };
+    if (Object.hasOwn(dependencies, "@zotlit/plugin-shell"))
+      features.set(`${path(join(workspaceRoot, dirname(manifest)))}/`, name);
+  }
+  return (id) => {
+    for (const [root, name] of features)
+      if (
+        id.startsWith(root) &&
+        !id.slice(root.length).includes("/node_modules/")
+      )
+        return name;
+    return undefined;
+  };
+}
