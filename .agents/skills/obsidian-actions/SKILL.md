@@ -40,7 +40,7 @@ menu.addItem((item) =>
   item
     .setSection(dangerSection) // from the shared section list
     .setTitle(m.example_overwrite_name())
-    .setWarning(true) // every danger entry
+    .setWarning(true)
     .setIcon("file-x")
     .onClick(() => void overwrite()),
 );

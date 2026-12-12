@@ -77,10 +77,14 @@ export default defineConfig({
       jsPlugins: [
         "./packages/config/oxlint-plugin-obsidian-css.ts",
         "./packages/config/oxlint-plugin-popout-windows.ts",
+        "./packages/config/oxlint-plugin-design.ts",
+        "./packages/config/oxlint-plugin-menu-sections.ts",
       ],
       rules: {
         "zotlit-css/no-ancestor-has-variant": "error",
         "zotlit-obsidian/no-html-popover": "error",
+        "zotlit-design/tooltip-attrs": "error",
+        "zotlit-design/container-name": "error",
       },
     },
     {

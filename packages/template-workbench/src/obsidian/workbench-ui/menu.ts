@@ -16,6 +16,7 @@ export interface WorkbenchMenuRequest {
   readonly items: readonly WorkbenchMenuItem[];
   readonly submenus?: readonly {
     label: string;
+    icon?: IconName;
     items: readonly WorkbenchMenuItem[];
   }[];
 }
@@ -45,7 +46,7 @@ export function showWorkbenchMenu({
   addWorkbenchMenuItems(menu, items);
   for (const group of submenus ?? [])
     menu.addItem((entry) => {
-      entry.setTitle(group.label);
+      entry.setTitle(group.label).setIcon(group.icon ?? null);
       addWorkbenchMenuItems(entry.setSubmenu(), group.items);
     });
   if (pointerEvent) {

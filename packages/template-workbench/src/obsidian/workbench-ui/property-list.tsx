@@ -45,15 +45,13 @@ export function propertyType(property: RenderedProperty): PropertyType {
 
 export function PropertyList({
   properties,
-  label,
   variant = "list",
 }: {
   properties: readonly RenderedProperty[];
-  label?: string;
   variant?: "list" | "note" | "spread";
 }) {
   return (
-    <dl aria-label={label} data-part={variant} className="metadata-properties">
+    <dl data-part={variant} className="metadata-properties">
       {properties.map((property) => {
         const type = propertyType(property);
         return (
