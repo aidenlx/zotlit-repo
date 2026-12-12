@@ -134,6 +134,7 @@ class PinnedHoverPopover extends HoverPopover {
         this.hide();
         if (!held) return;
         const { doc, win } = this.hoverEl;
+        // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- gives focus back once, after the click that hid the popover; not a loop.
         win.setTimeout(() => {
           const active = doc.activeElement;
           if (!active || active === doc.body)
