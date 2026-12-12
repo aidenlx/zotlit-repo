@@ -1,5 +1,7 @@
 import type { RuleTester } from "oxlint/plugins-dev";
 
+import type { AstNode } from "./oxlint-ast.ts";
+import { constOf, definitionOf, importOf, isAstNode } from "./oxlint-ast.ts";
 import {
   isObsidianClass,
   widgetPrefixes,
@@ -173,12 +175,314 @@ export const noSettingInReact: Rule = {
   },
 };
 
+type Context = Parameters<NonNullable<Rule["create"]>>[0];
+
+/** Each node under `node`, and the value of each const that an identifier under it names. */
+function* reach(
+  context: Context,
+  node: unknown,
+  seen = new Set<unknown>(),
+): Generator<AstNode> {
+  if (!isAstNode(node) || seen.has(node)) return;
+  seen.add(node);
+  yield node;
+  if (node.type === "Identifier") {
+    yield* reach(context, constOf(definitionOf(context, node))?.init, seen);
+    return;
+  }
+  for (const [key, value] of Object.entries(node))
+    if (key !== "parent")
+      for (const child of Array.isArray(value) ? value : [value])
+        yield* reach(context, child, seen);
+}
+
+function stringsOf(context: Context, node: unknown): [AstNode, string][] {
+  const strings: [AstNode, string][] = [];
+  for (const each of reach(context, node))
+    if (each.type === "Literal" && typeof each.value === "string")
+      strings.push([each, each.value]);
+    else if (each.type === "TemplateElement") {
+      const { cooked } = each.value as { cooked?: string | null };
+      strings.push([each, cooked ?? ""]);
+    }
+  return strings;
+}
+
+function propertyName(context: Context, property: AstNode): string | undefined {
+  const { key, computed } = property as { key?: unknown; computed?: boolean };
+  if (!isAstNode(key)) return undefined;
+  if (key.type === "Identifier" && !computed) return String(key.name);
+  if (key.type === "Literal" && typeof key.value === "string") return key.value;
+  const quasis = key.type === "TemplateLiteral" ? stringsOf(context, key) : [];
+  return quasis.length === 1 ? quasis[0]?.[1] : undefined;
+}
+
+export const styleProperty: Rule = {
+  meta: {
+    type: "suggestion",
+    docs: {
+      description:
+        "Rejects a custom property in a JSX style object whose name does not start with --zt-.",
+    },
+    messages: {
+      property:
+        '"{{name}}" is not a ZotLit property. Pass a runtime value as a --zt-* custom property and read it back with a utility, such as zt:border-s-(--zt-annot-color) (apps/obsidian/policies/tailwind-first.md).',
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      JSXAttribute(node) {
+        if (node.name.type !== "JSXIdentifier" || node.name.name !== "style")
+          return;
+        for (const each of reach(context, node.value))
+          if (each.type === "Property") {
+            const name = propertyName(context, each);
+            if (name?.startsWith("--") && !name.startsWith("--zt-"))
+              context.report({
+                node: each as never,
+                messageId: "property",
+                data: { name },
+              });
+          }
+      },
+    };
+  },
+};
+
+const NATIVE_CONTROLS = new Set(["button", "input", "textarea", "select"]);
+const CONTROL_ELEMENTS = new Set([
+  "buttonEl",
+  "inputEl",
+  "selectEl",
+  "textAreaEl",
+]);
+const CLASS_CALLS = new Set(["addClass", "addClasses", "toggleClass", "add"]);
+
+/** The variants and the utility of a class token, split at its top-level colons. */
+function partsOf(token: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < token.length; index++) {
+    const char = token[index];
+    if (char === "[" || char === "(") depth++;
+    else if (char === "]" || char === ")") depth--;
+    else if (char === ":" && depth === 0) {
+      parts.push(token.slice(start, index));
+      start = index + 1;
+    }
+  }
+  return [...parts, token.slice(start)];
+}
+
+/** A variant that moves the utility onto a descendant, such as *: or [&_svg]:. */
+const descendantVariant = /^(?:\*{1,2}|\[&[\s_>~+].*\])$/;
+
+const appearanceUtility =
+  /^(?:bg|border|rounded|p[xytrblse]?|pb[se]|h|min-h|max-h|size)(?:-|$)/;
+const textNotColor =
+  /^text-(?:xs|sm|base|lg|\d*xl|\(length:|\[length:|left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)/;
+
+export function isAppearanceUtility(token: string): boolean {
+  const [prefix, ...rest] = partsOf(token);
+  const utility = (rest.pop() ?? "")
+    .replace(/^!/, "")
+    .replace(/!$/, "")
+    .replace(/^-/, "");
+  if (
+    prefix !== "zt" ||
+    rest.some((variant) => descendantVariant.test(variant))
+  )
+    return false;
+  return (
+    appearanceUtility.test(utility) ||
+    (utility.startsWith("text-") && !textNotColor.test(utility))
+  );
+}
+
+export const nativeControlLayout: Rule = {
+  meta: {
+    type: "suggestion",
+    docs: {
+      description:
+        "Rejects a background, border, padding, radius, height or text color utility on a bare button, input, textarea or select, which Obsidian draws.",
+    },
+    messages: {
+      appearance:
+        'Obsidian draws a bare <{{element}}>, so "{{name}}" fights its theme. Keep layout utilities here and draw the control with its kit component (packages/obsidian-kit/registry.json). A control whose whole look comes from its utilities, such as a chip, disables this rule on the line and says why the wrapper adds nothing (the obsidian-css skill).',
+    },
+    schema: [],
+  },
+  create(context) {
+    const check = (element: string, value: unknown) => {
+      for (const [node, text] of stringsOf(context, value))
+        for (const name of text.split(/\s+/))
+          if (isAppearanceUtility(name))
+            context.report({
+              node: node as never,
+              messageId: "appearance",
+              data: { element, name },
+            });
+    };
+    return {
+      JSXOpeningElement(node) {
+        if (
+          node.name.type !== "JSXIdentifier" ||
+          !NATIVE_CONTROLS.has(node.name.name)
+        )
+          return;
+        for (const attribute of node.attributes)
+          if (
+            attribute.type === "JSXAttribute" &&
+            attribute.name.type === "JSXIdentifier" &&
+            attribute.name.name === "className"
+          )
+            check(node.name.name, attribute.value);
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        const [first, second] = node.arguments;
+        const name =
+          callee.type === "Identifier"
+            ? callee.name
+            : callee.type === "MemberExpression" &&
+                callee.property.type === "Identifier"
+              ? callee.property.name
+              : undefined;
+        if (
+          name === "createEl" &&
+          first?.type === "Literal" &&
+          typeof first.value === "string" &&
+          NATIVE_CONTROLS.has(first.value) &&
+          second?.type === "ObjectExpression"
+        ) {
+          for (const property of second.properties)
+            if (
+              property.type === "Property" &&
+              propertyName(context, property) === "cls"
+            )
+              check(first.value, property.value);
+          return;
+        }
+        if (callee.type !== "MemberExpression" || !CLASS_CALLS.has(name ?? ""))
+          return;
+        let target = callee.object;
+        if (
+          name === "add" &&
+          target.type === "MemberExpression" &&
+          target.property.type === "Identifier" &&
+          target.property.name === "classList"
+        )
+          target = target.object;
+        else if (name === "add") return;
+        if (
+          target.type === "MemberExpression" &&
+          target.property.type === "Identifier" &&
+          CONTROL_ELEMENTS.has(target.property.name)
+        )
+          for (const argument of node.arguments)
+            check(target.property.name, argument);
+      },
+    };
+  },
+};
+
+const UI_ROOTS = new Set([
+  "ItemView",
+  "FileView",
+  "TextFileView",
+  "EditableFileView",
+  "Modal",
+  "HoverPopover",
+  "SingletonHoverPopover",
+]);
+
+function rootName(context: Context, node: unknown): string | undefined {
+  if (!isAstNode(node) || node.type !== "Identifier") return undefined;
+  const name = importOf(definitionOf(context, node))?.name;
+  return name !== undefined && UI_ROOTS.has(name) ? name : undefined;
+}
+
+function marksRoot(context: Context, node: AstNode): boolean {
+  for (const each of reach(context, node)) {
+    if (
+      each.type === "CallExpression" &&
+      each.callee?.type === "Identifier" &&
+      each.callee.name === "frameDialog"
+    )
+      return true;
+    if (
+      (each.type === "Literal" &&
+        typeof each.value === "string" &&
+        each.value.split(/\s+/).includes("zt-root")) ||
+      (each.type === "TemplateElement" &&
+        ((each.value as { cooked?: string | null }).cooked ?? "")
+          .split(/\s+/)
+          .includes("zt-root"))
+    )
+      return true;
+  }
+  return false;
+}
+
+export const uiRoot: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects a class that extends an Obsidian view, modal or hover popover, and a new Modal, whose code names no zt-root and calls no frameDialog.",
+    },
+    messages: {
+      root: 'Mark the root of this {{name}} with zt-root before you render into it, such as contentEl.addClass("zt-root"), or call frameDialog(this) for a modal: without it, the browser and Obsidian defaults reach the zt: utilities inside (the obsidian-css skill, Scoped preflight).',
+    },
+    schema: [],
+  },
+  create(context) {
+    const check = (root: unknown, superClass: unknown, id: unknown) => {
+      const name = rootName(context, superClass);
+      if (name !== undefined && isAstNode(root) && !marksRoot(context, root))
+        context.report({
+          node: (id ?? root) as never,
+          messageId: "root",
+          data: { name },
+        });
+    };
+    return {
+      ClassDeclaration: (node) => check(node, node.superClass, node.id),
+      ClassExpression: (node) => check(node, node.superClass, node.id),
+      NewExpression(node) {
+        if (rootName(context, node.callee) !== "Modal") return;
+        let scope: unknown = node;
+        while (isAstNode(scope) && !FUNCTION_SCOPES.has(scope.type))
+          scope = scope.parent;
+        if (isAstNode(scope) && !marksRoot(context, scope))
+          context.report({
+            node,
+            messageId: "root",
+            data: { name: "Modal" },
+          });
+      },
+    };
+  },
+};
+
+const FUNCTION_SCOPES = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "Program",
+]);
+
 export default {
   meta: { name: "zotlit-css" },
   rules: {
     "class-in-cn": classInCn,
+    "native-control-layout": nativeControlLayout,
     "no-ancestor-has-variant": noAncestorHasVariant,
     "no-obsidian-class": noObsidianClass,
     "no-setting-in-react": noSettingInReact,
+    "style-property": styleProperty,
+    "ui-root": uiRoot,
   },
 };

@@ -68,6 +68,14 @@ export default defineConfig({
       rules: { "zotlit-item-query/no-dataset-branch": "off" },
     },
     {
+      // A vault editor draws the editor of a Bases table cell: borderless, transparent, at the row height, with the cell's text color.
+      files: [
+        "src/obsidian/query-view/vault-editors.tsx",
+        "src/obsidian/query-view/vault-cell.tsx",
+      ],
+      rules: { "zotlit-css/native-control-layout": "off" },
+    },
+    {
       // The query job installs its own Scheduler.
       files: ["src/worker/item-query/job.ts"],
       rules: { "no-restricted-imports": ["error", jobImports] },

@@ -40,6 +40,7 @@ const matchControl = cn(
   "zt:min-w-0 zt:max-w-full zt:[div&]:flex zt:[div&]:flex-col",
 );
 const matchInput = cn(
+  // oxlint-disable-next-line zotlit-css/native-control-layout -- the height is Obsidian's own --input-height, so that this bare input lines up with the MatchInput beside it.
   "zt:min-h-(--input-height) zt:min-w-0 zt:w-full zt:flex-auto zt:shrink-0",
 );
 

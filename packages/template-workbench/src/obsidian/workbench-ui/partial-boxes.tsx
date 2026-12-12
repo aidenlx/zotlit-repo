@@ -34,6 +34,7 @@ const notePanePartialBox = cn(
 );
 const notePanePartialProblem = cn(
   templateWorkbenchButton,
+  // oxlint-disable-next-line zotlit-css/native-control-layout -- the missing-partial button is an underlined chip inside the partial box, and its whole look comes from these utilities.
   "zt:shrink-0 zt:rounded-sm zt:px-1.5 zt:py-0.5 zt:underline",
 );
 const notePaneAnnotationToggle = chipIcon;
