@@ -1011,6 +1011,9 @@ function standOf(stand: Stand) {
     inLibraryView: () => {
       if (place !== null) activate(place.library.leaf);
     },
+    inNewTab: () => {
+      if (place !== null) activate(place.blank.leaf);
+    },
     tryAgainIn: (
       key: string,
       tab: { readonly view: View; readonly signal: AbortSignal },
@@ -3699,7 +3702,16 @@ interface TabEnd {
   readonly notices: readonly string[];
   readonly lentTab: StartTab;
   readonly screen: Screen;
+  readonly fromLibraryView?: {
+    readonly startTab: StartTab;
+    readonly screen: Screen;
+  };
 }
+
+const notInCloudOnceAnswered = (answer: Deferred.Deferred<void>): Stand => ({
+  locate: () =>
+    Deferred.await(answer).pipe(Effect.andThen(answering("not-in-source")())),
+});
 
 const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
   [
@@ -3891,6 +3903,78 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
     },
   ],
   [
+    "the person moving to a New tab while it loads, then a refusal",
+    {
+      stand: notInCloudOnceAnswered,
+      act: tapWhenTabShown(({ t }) => t.inNewTab()),
+      tabs: 0,
+      asked: 1,
+      notices: [m.notice_open_mobile_not_in_cloud()],
+      lentTab: "as it was",
+      screen: "a New tab",
+    },
+  ],
+  [
+    "the person moving to a New tab while it loads, then a Stop in a Library View of the side drawer",
+    {
+      act: tapWhenTabShown(({ mobile, t }) => {
+        t.inNewTab();
+        mobile.stop(ITEM_KEY);
+      }),
+      tabs: 0,
+      asked: 1,
+      notices: [],
+      lentTab: "as it was",
+      screen: "a New tab",
+    },
+  ],
+  [
+    "the person moving to a New tab while it loads, then the first page drawn",
+    {
+      act: tapWhenTabShown(({ t }) => t.inNewTab()),
+      tabs: 1,
+      asked: 1,
+      notices: [],
+      lentTab: "the PDF",
+      screen: "a New tab",
+    },
+  ],
+  [
+    "the person closing the Library View while it loads, then a Stop inside the tab",
+    {
+      act: tapWhenTabShown(({ t }) => {
+        t.place?.library.leaf.detach();
+        const [tab] = pdfTabsOf(t);
+        if (tab) t.pressStop(tab);
+      }),
+      tabs: 0,
+      asked: 1,
+      notices: [],
+      lentTab: "as it was",
+      screen: "where the open started",
+      fromLibraryView: {
+        startTab: "closed by the person",
+        screen: "a New tab",
+      },
+    },
+  ],
+  [
+    "the person closing the Library View while it loads, then a refusal",
+    {
+      stand: notInCloudOnceAnswered,
+      act: tapWhenTabShown(({ t }) => t.place?.library.leaf.detach()),
+      tabs: 0,
+      asked: 1,
+      notices: [m.notice_open_mobile_not_in_cloud()],
+      lentTab: "as it was",
+      screen: "where the open started",
+      fromLibraryView: {
+        startTab: "closed by the person",
+        screen: "a New tab",
+      },
+    },
+  ],
+  [
     "a second tap on the paper that joins the open",
     {
       act: tapWhenTabShown(({ mobile }) => mobile.openItem(ITEM_KEY, false)),
@@ -4037,11 +4121,15 @@ it.effect.each(
           tabs: lent ? (end.tabsWhenLent ?? end.tabs) : end.tabs,
           asked: end.asked,
           notices: end.notices,
-          startTab: lent ? end.lentTab : "as it was",
-          screen:
-            !lent && end.screen === "where the open started"
-              ? "the Library View"
-              : end.screen,
+          startTab: lent
+            ? end.lentTab
+            : (end.fromLibraryView?.startTab ?? "as it was"),
+          screen: lent
+            ? end.screen
+            : (end.fromLibraryView?.screen ??
+              (end.screen === "where the open started"
+                ? "the Library View"
+                : end.screen)),
         };
         for (
           let turn = 0;
