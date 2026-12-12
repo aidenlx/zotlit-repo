@@ -5,7 +5,9 @@ import type {
   SourceEvent,
   SourcePhase,
   SourceProgress,
+  SourceStatus,
 } from "#/obsidian/source-state.ts";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { SourceResolver } from "@zotlit/reader-api";
@@ -190,6 +192,96 @@ describe("sourceStatus", () => {
           sourceStatus({ kind: "shown", source, stall: "changed" })?.retry,
       ),
     ).toEqual([true, false]);
+  });
+});
+
+const MESSAGES = Object.fromEntries(
+  (["en", "zh-CN"] as const).map((locale) => [
+    locale,
+    JSON.parse(
+      readFileSync(
+        new URL(`../../../../messages/${locale}.json`, import.meta.url),
+        "utf8",
+      ),
+    ) as Record<string, string>,
+  ]),
+);
+
+function render(
+  locale: "en" | "zh-CN",
+  text: SourceStatus["text"] | null | undefined,
+): string {
+  if (!text) return "";
+  if ("message" in text) return text.message;
+  return Object.entries(text.vars ?? {}).reduce(
+    (line, [name, value]) => line.replaceAll(`{${name}}`, value),
+    MESSAGES[locale]![text.key]!,
+  );
+}
+
+function tabLines(
+  source: DocumentSource,
+  events: readonly SourceEvent[],
+  locale: "en" | "zh-CN" = "en",
+): string[] {
+  const resolver: SourceResolver = {
+    owner: "cloud",
+    resolve: () => Promise.reject(new Error("unused")),
+  };
+  let phase: SourcePhase | null = null;
+  return [
+    { kind: "pending", saved: SAVED, subpath: null } as const,
+    ...events,
+    { kind: "answered", answer: { kind: "source", source } } as const,
+  ].map((event) => {
+    const step = sourceStep(phase, event, () => resolver);
+    if (step.kind === "show")
+      phase = {
+        kind: "shown",
+        source: step.source,
+        stall: null,
+        beforeFirstPage: { from: step.from, received: 0 },
+      };
+    else if ("phase" in step) phase = step.phase;
+    const status = sourceStatus(phase);
+    return [render(locale, status?.text), render(locale, status?.detail)]
+      .filter(Boolean)
+      .join(" ");
+  });
+}
+
+const WHOLE: DocumentSource = {
+  kind: "whole",
+  key: "K1",
+  name: "paper.pdf",
+  owner: "cloud",
+  read: async () => new Uint8Array(8),
+};
+
+const progress = (
+  received: number,
+  total?: number,
+  from = "Zotero storage",
+): SourceEvent => ({
+  kind: "progress",
+  progress: { from, received, total: total ?? null },
+});
+
+describe("the line of a tab that loads a PDF", () => {
+  it("says where a whole download came from once all of it arrived, until page 1 is drawn", () => {
+    const download = [
+      progress(0),
+      progress(0, 1_500_000),
+      progress(700_000, 1_500_000),
+      progress(1_500_000, 1_500_000),
+    ];
+    expect([
+      tabLines(SOURCE, download).at(-1),
+      tabLines(WHOLE, download).at(-1),
+    ]).toEqual([
+      "Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB",
+      "Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB",
+    ]);
   });
 });
 
