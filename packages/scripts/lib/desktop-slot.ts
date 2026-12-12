@@ -3,10 +3,12 @@ import { Effect } from "effect";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import {
@@ -93,6 +95,7 @@ const QUEUE_SEQ = "queue.seq";
 const ORPHAN_MS = 10 * SECOND;
 const STALE_TAKEOVER_MS = 30 * SECOND;
 const STALE_QUEUE_LOCK_MS = 10 * SECOND;
+const OWNER_LOCK = "owner.lock";
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export function formatDuration(ms: number): string {
@@ -118,9 +121,7 @@ export function removedLeaseFlag(args: readonly string[]): string | undefined {
 export function runExitCode(end: {
   code: number | null;
   signal: NodeJS.Signals | null;
-  leaseOver: boolean;
 }): number {
-  if (end.leaseOver) return EXIT_LEASE_ENDED;
   return end.code ?? 128 + (end.signal ? constants.signals[end.signal] : 0);
 }
 
@@ -297,6 +298,7 @@ export async function acquireDesktopSlot(
   });
   const { seq: _seq, ...record } = ticket;
   const dropTicket = () => rmSync(ticketPath(dir, ticket), { force: true });
+  const offTicket = host.onExit(dropTicket);
 
   let reported: { key: string; at: number } | undefined;
   const evicting = new Map<string, { at: number; killed: boolean }>();
@@ -407,10 +409,10 @@ export async function acquireDesktopSlot(
                   ),
                 },
           );
-          if (given) {
+          if (given?.leaseEndsAt) {
             noticed = true;
             log(
-              `${slotName}: gave the manual hold of pid ${holder.pid} (${holder.command}) ${formatDuration(NOTICE_MS)} of notice; it ends at ${notice.endsAt}, and then this run can take its slot.`,
+              `${slotName}: gave the manual hold of pid ${holder.pid} (${holder.command}) ${formatDuration(roundToSecond(epochOf(given.leaseEndsAt) - now()))} of notice; it ends at ${given.leaseEndsAt}, and then this run can take its slot.`,
             );
           }
         }
@@ -447,8 +449,13 @@ export async function acquireDesktopSlot(
     }
   } finally {
     dropTicket();
+    offTicket();
   }
 
+  const { token } = owner;
+  const offClaim = host.onExit(() => {
+    releaseIfHeld(dir, token);
+  });
   let gateAdmitted = false;
   try {
     if (admission.memoryGate) {
@@ -473,6 +480,8 @@ export async function acquireDesktopSlot(
         now: now(),
       }),
     );
+  } finally {
+    offClaim();
   }
   const admittedAt = now();
   const claimed = owner;
@@ -581,6 +590,8 @@ export async function evictDesktopSlot(options: {
   killAfterMs?: number;
   log?: (message: string) => void;
   host?: SlotHost;
+  /** Runs after the holder is gone and before its slot is free. */
+  beforeFree?: (owner: SlotOwner) => Promise<void>;
 }): Promise<SlotOwner> {
   const admission = options.admission ?? DESKTOP_ADMISSION;
   const { slotName } = admission;
@@ -613,6 +624,7 @@ export async function evictDesktopSlot(options: {
     while (host.now() < until && (await holds())) await host.sleep(100);
   }
   await endOrphanGroup(owner, { host, ownPgid: self.pgid, killAfterMs, log });
+  await options.beforeFree?.(owner);
   await takeOver(dir, host, owner);
   return owner;
 }
@@ -1049,6 +1061,7 @@ function updateOwnerSync(
   } catch {
     return undefined;
   }
+  using _lock = lockOwner(dir);
   const slots = slotIndices(names).filter(
     (index) => readOwnerSync(dir, index)?.token === token,
   );
@@ -1072,6 +1085,26 @@ function updateOwnerSync(
     }
   }
   return written ? next : undefined;
+}
+
+function lockOwner(dir: string): Disposable {
+  const path = join(dir, OWNER_LOCK);
+  for (;;) {
+    try {
+      mkdirSync(path);
+      return {
+        [Symbol.dispose]: () => {
+          rmSync(path, { recursive: true, force: true });
+        },
+      };
+    } catch (error) {
+      if (!isErrnoException(error, "EEXIST")) throw error;
+      const changed = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+      if (changed !== undefined && epochMs() - changed > STALE_QUEUE_LOCK_MS)
+        rmSync(path, { recursive: true, force: true });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
 }
 
 function parseRecord<T extends { token: string; pid: number }>(
@@ -1363,11 +1396,11 @@ function watchLease(
     const current = readOwnerSync(dir, owner.slots[0]!);
     if (current?.token !== owner.token) return stop();
     if (current.manual && reused) return;
-    const { notice } = current;
-    if (notice && announced !== notice.endsAt) {
+    const { notice, leaseEndsAt } = current;
+    if (notice && leaseEndsAt && announced !== notice.endsAt) {
       announced = notice.endsAt;
       log(
-        `${slotName}: ${notice.waiter} waits for a slot. This manual hold ends at ${notice.endsAt}, in ${formatDuration(roundToSecond(epochOf(notice.endsAt) - host.now()))}; save your work. It then ends its command's process group with exit ${EXIT_LEASE_ENDED}.`,
+        `${slotName}: ${notice.waiter} waits for a slot. This manual hold ends at ${leaseEndsAt}, in ${formatDuration(roundToSecond(epochOf(leaseEndsAt) - host.now()))}; save your work. It then ends its command's process group with exit ${EXIT_LEASE_ENDED}.`,
       );
     }
     const verdict = leaseVerdict(current, host.now());

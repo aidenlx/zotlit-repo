@@ -1,12 +1,15 @@
 /**
  * A device-slot run whose device is a stand-in for the emulator: a process
  * that exits 500 ms after SIGTERM, as qemu does. Each step goes to the log.
- * It is an admitted run of the Memory Gate in ZOTLIT_DESKTOP_DIR.
+ * It is an admitted run of the Memory Gate in ZOTLIT_DESKTOP_DIR. With
+ * HELD_DEVICE_GATE=closed, the Memory Gate stays closed; with
+ * HELD_DEVICE_SLOT=read-only, the record of the slot cannot change.
  * Usage: node held-device.ts <slot dir> <log> <boot ms> <cap ms> -- <command...>
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, chmodSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { recordAdmittedRun } from "@zotlit/config/memory-gate";
@@ -42,18 +45,28 @@ await runHeld({
       pollMs: 50,
       host: {
         ...SLOT_HOST,
-        env: {},
+        env: { ZOTLIT_DEVICE_SLOT: process.env.ZOTLIT_DEVICE_SLOT },
         memoryGate: () => {
+          if (process.env.HELD_DEVICE_GATE === "closed") {
+            note("gate");
+            return new Promise<boolean>(() => {
+              setInterval(() => undefined, 1000);
+            });
+          }
           recordAdmittedRun(desktopStateDir());
           return Promise.resolve(true);
         },
       },
     });
     note("acquired");
+    const record = join(dir, "slot-0");
+    if (process.env.HELD_DEVICE_SLOT === "read-only") chmodSync(record, 0o555);
     return {
       ...slot,
       release: () => {
         note("released");
+        if (process.env.HELD_DEVICE_SLOT === "read-only")
+          chmodSync(record, 0o755);
         slot.release();
       },
     };

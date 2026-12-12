@@ -23,6 +23,7 @@ import {
   pinnedObsidianApk,
   SERIAL,
   startEmulator,
+  stopEmulatorsOf,
 } from "#android-emulator";
 import {
   acquireDesktopSlot,
@@ -441,7 +442,10 @@ export async function acquireDeviceSlot(
     );
     return slot;
   }
-  const device = pickDevice(await readDevices(host), query);
+  const device = pickDevice(
+    (await readDevices(host)).filter(({ serial }) => serial !== SERIAL),
+    query,
+  );
   if (!canReattach(device))
     findDevice(await readDropTimes([device], host), query);
   const slot = await acquireDesktopSlot({
@@ -611,7 +615,13 @@ export async function evictDeviceSlot(
         ({ token, pid }) => token === target || String(pid) === target,
       )
     ) {
-      return await evictDesktopSlot({ target, admission });
+      return await evictDesktopSlot({
+        target,
+        admission,
+        ...(serial === SERIAL
+          ? { beforeFree: ({ pid }) => stopEmulatorsOf(pid) }
+          : {}),
+      });
     }
   }
   throw new Error(`Device Slot: ${target} names no holder.`);

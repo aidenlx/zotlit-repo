@@ -10,6 +10,7 @@ import {
   EXIT_ADMISSION_BLOCKED,
   EXIT_LEASE_ENDED,
   formatDuration,
+  KILL_AFTER_MS,
   MAX_LEASE_MS,
   NOTICE_MS,
   parseDuration,
@@ -57,7 +58,7 @@ Exit codes of run:
   ${EXIT_USAGE}    usage error.
   otherwise the command's code, or 128 plus the signal number.
 
-A hold ends when its command ends or its process is gone. SIGTERM, SIGINT and SIGHUP go to the command's process group; before the command starts, they end the hold. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
+A hold ends when its command ends or its process is gone. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
 
 Inside run, ANDROID_SERIAL names the held device, so plain adb calls reach it.
 

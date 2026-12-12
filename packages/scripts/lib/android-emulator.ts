@@ -1,14 +1,18 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, rmSync } from "node:fs";
+import { createWriteStream, existsSync, openSync, rmSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { constants, homedir } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import { zotlitAvd } from "@zotlit/config/memory-guard";
 import {
   desktopStateDir,
+  emulatorRecords,
+  isAlive,
+  readProcessTable,
   recordEmulator,
   removeEmulator,
 } from "@zotlit/config/memory-host";
@@ -37,7 +41,6 @@ const CHROME_COMMAND_LINE = "/data/local/tmp/chrome-command-line";
 const USED_MARKER = "/data/local/tmp/zotlit-used";
 const READY_PREFIX = "zotlit-ready-";
 const HELD = "another Mobile run holds the emulator";
-const SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
 /** Part of the snapshot name. Increase it when makeReadySnapshot changes, so that each run makes the snapshot again. */
 export const READY_RECIPE = 1;
 
@@ -177,20 +180,15 @@ export function readyProblems(
 
 export function avdProcesses(ps: string): number[] {
   return ps.split("\n").flatMap((line) => {
-    const [pid = "", program = "", ...args] = line.trim().split(/\s+/);
-    const avd = args.indexOf("-avd");
-    return program.split("/").at(-1)?.startsWith("qemu-system") &&
-      avd !== -1 &&
-      args[avd + 1] === AVD
-      ? [Number(pid)]
-      : [];
+    const [pid = "", ...command] = line.trim().split(/\s+/);
+    return zotlitAvd(command.join(" ")) === AVD ? [Number(pid)] : [];
   });
 }
 
 /** An emulator of an earlier run can still be stopping. It is not the process of this run, so this run waits and does not end it. */
-async function waitUntilNoEmulator(signal: AbortSignal | undefined) {
+async function waitUntilNoEmulator(signal: AbortSignal) {
   for (let second = 0; ; second++) {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     const held = (await adb(["devices"]).catch(() => "")).includes(SERIAL);
     const { stdout } = await execFileAsync("ps", ["-axo", "pid,command"], {
       maxBuffer: 1 << 24,
@@ -273,8 +271,7 @@ interface Run {
   logFile: string;
   /** The process that spawns the emulator. The Memory Guard spares an emulator whose holder is alive. */
   holder: number;
-  /** Ends the emulator, also during its boot. Without it, a SIGTERM, SIGINT or SIGHUP to this process does. */
-  signal?: AbortSignal;
+  signal: AbortSignal;
 }
 
 /** The emulator is a child of this process, not detached, so that it stays a descendant of the admitted run. */
@@ -282,25 +279,59 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
   const { logFile, signal } = run;
   await waitUntilNoEmulator(signal);
   await using stack = new AsyncDisposableStack();
-  const log = stack.adopt(
-    createWriteStream(logFile, { flags: "a" }),
-    (stream) => {
-      stream.end();
-    },
-  );
+  let failure: Error | undefined;
   const child = spawn(
     `${androidHome}/emulator/emulator`,
     ["-avd", AVD, ...EMULATOR_FLAGS, "-port", String(EMULATOR_PORT), ...flags],
     { env: androidEnv, stdio: ["ignore", "pipe", "pipe"] },
   );
+  child.on("error", (error) => {
+    failure ??= error;
+  });
   const { pid } = child;
   if (pid === undefined)
     throw new Error(`The emulator did not start; see ${logFile}`);
+  let recorded = false;
+  const exited = new Promise<void>((done) =>
+    child.once("exit", () => {
+      if (recorded) removeEmulator(desktopStateDir(), pid);
+      done();
+    }),
+  );
+  const within = (ms: number) =>
+    Promise.race([exited.then(() => true), delay(ms, false, { ref: false })]);
+  const onAbort = () => {
+    child.kill("SIGTERM");
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  const stopGently = async () => {
+    signal.removeEventListener("abort", onAbort);
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    // A SIGKILL makes the emulator delete the loaded snapshot at its next boot.
+    const killed = await adb(["emu", "kill"]).then(
+      () => true,
+      () => false,
+    );
+    if (killed && (await within(30_000))) return;
+    child.kill("SIGTERM");
+    if (await within(10_000)) return;
+    child.kill("SIGKILL");
+    await exited;
+  };
+  stack.defer(stopGently);
   recordEmulator(desktopStateDir(), {
     pid,
     holder: run.holder,
     avd: AVD,
     startedMs: Temporal.Now.instant().epochMilliseconds,
+  });
+  recorded = true;
+  const log = createWriteStream(logFile, { fd: openSync(logFile, "a") });
+  log.on("error", (error) => {
+    failure ??= error;
+  });
+  stack.defer(() => {
+    log.end();
   });
   let output = "";
   for (const stream of [child.stdout, child.stderr])
@@ -308,50 +339,10 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
       output += chunk.toString();
       log.write(chunk);
     });
-  const exited = new Promise<void>((done) =>
-    child.once("exit", () => {
-      removeEmulator(desktopStateDir(), pid);
-      done();
-    }),
-  );
-  const within = (ms: number) =>
-    Promise.race([exited.then(() => true), delay(ms, false, { ref: false })]);
-  const onSignal = (received: NodeJS.Signals) => {
-    child.kill("SIGTERM");
-    removeEmulator(desktopStateDir(), pid);
-    release();
-    process.kill(process.pid, received);
-    setTimeout(() => process.exit(128 + constants.signals[received]), 2000);
-  };
-  const onAbort = () => {
-    child.kill("SIGTERM");
-  };
-  const release = () => {
-    for (const each of SIGNALS) process.off(each, onSignal);
-    signal?.removeEventListener("abort", onAbort);
-  };
-  if (signal) {
-    signal.addEventListener("abort", onAbort, { once: true });
-    if (signal.aborted) onAbort();
-  } else for (const each of SIGNALS) process.on(each, onSignal);
-  const stop = async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      // A SIGKILL makes the emulator delete the loaded snapshot at its next boot.
-      await adb(["emu", "kill"]).catch(() => undefined);
-      if (!(await within(30_000))) {
-        child.kill("SIGTERM");
-        if (!(await within(10_000))) {
-          child.kill("SIGKILL");
-          await exited;
-        }
-      }
-    }
-    release();
-  };
-  stack.defer(stop);
   const until = performance.now() + 240_000;
   for (;;) {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
+    if (failure) throw failure;
     if (child.exitCode !== null || child.signalCode !== null)
       throw output.includes("Running multiple emulators with the same AVD")
         ? new Error(HELD)
@@ -386,11 +377,11 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
 async function untilDevice(
   args: readonly string[],
   ready: (output: string) => boolean,
-  signal: AbortSignal | undefined,
+  signal: AbortSignal,
 ) {
   const until = performance.now() + 120_000;
   for (;;) {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     const output = await adb(args).catch((error: unknown) => String(error));
     if (ready(output)) return;
     if (performance.now() > until)
@@ -452,7 +443,7 @@ export async function startEmulator({
 }: {
   apk: { path: string; sha256: string };
   logFile: string;
-  signal?: AbortSignal;
+  signal: AbortSignal;
 }): Promise<Emulator> {
   const run = { logFile, holder: process.pid, signal };
   await ensureAvd();
@@ -464,7 +455,7 @@ export async function startEmulator({
   if (existsSync(join(snapshotsDir, name))) {
     loaded = await boot(["-snapshot", name, "-no-snapshot-save"], run).catch(
       (error: unknown) => {
-        if (!(error instanceof EmulatorExitError) || signal?.aborted)
+        if (!(error instanceof EmulatorExitError) || signal.aborted)
           throw error;
         rmSync(join(snapshotsDir, name), { recursive: true, force: true });
         reason = `the emulator stopped while it loaded the snapshot (${error.exit})`;
@@ -473,6 +464,8 @@ export async function startEmulator({
     );
   }
   if (loaded) {
+    await using owned = new AsyncDisposableStack();
+    owned.use(loaded);
     const problems = readyProblems(
       name,
       loaded.output(),
@@ -483,15 +476,31 @@ export async function startEmulator({
     if (problems.length === 0) {
       await adb(["shell", "touch", USED_MARKER]);
       console.log(`Android emulator: booted from ${name} in ${seconds()} s`);
+      owned.move();
       return loaded;
     }
     reason = problems.join(", ");
-    await loaded.stop();
   }
-  signal?.throwIfAborted();
+  signal.throwIfAborted();
   const made = await makeReadySnapshot(name, apk.path, run);
   console.log(
     `Android emulator: made ${name} in ${seconds()} s, because ${reason}`,
   );
   return made;
+}
+
+/** Stops each emulator that a holder recorded and left running, and waits until it is gone. */
+export async function stopEmulatorsOf(holder: number): Promise<void> {
+  const dir = desktopStateDir();
+  const table = readProcessTable(Temporal.Now.instant().epochMilliseconds);
+  for (const [pid, record] of emulatorRecords(dir)) {
+    if (record.holder !== holder) continue;
+    if (zotlitAvd(table.get(pid)?.command ?? "") === AVD) {
+      process.kill(pid, "SIGTERM");
+      const until = performance.now() + 30_000;
+      while (isAlive(pid) && performance.now() < until) await delay(100);
+      if (isAlive(pid)) process.kill(pid, "SIGKILL");
+    }
+    removeEmulator(dir, pid);
+  }
 }

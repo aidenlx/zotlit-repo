@@ -476,16 +476,11 @@ describe("what the commands print", () => {
   });
 
   it.each([
-    ["the command's exit code", { code: 7, signal: null, leaseOver: false }, 7],
+    ["the command's exit code", { code: 7, signal: null }, 7],
     [
       "128 plus the signal number when a signal ends the command",
-      { code: null, signal: "SIGTERM", leaseOver: false },
+      { code: null, signal: "SIGTERM" },
       143,
-    ],
-    [
-      "76 when the Lease ended, whatever ended the command",
-      { code: null, signal: "SIGTERM", leaseOver: true },
-      EXIT_LEASE_ENDED,
     ],
   ] as const)("run exits with %s", (_name, end, code) => {
     expect(runExitCode(end)).toBe(code);
@@ -1121,6 +1116,38 @@ describe("a manual hold", () => {
 
     await machine.advance(2 * MINUTE + 2 * SECOND);
     expect(machine.exits.get(manual.pid)).toBe(EXIT_LEASE_ENDED);
+    using _slot = await turn;
+  });
+
+  it("tells the waiter and the holder the end at the cap when it comes before the end of the notice", async () => {
+    await using machine = await slotMachine();
+    const manual = machine.process();
+    await manual.acquire({
+      manual: true,
+      capMs: 30 * MINUTE,
+      command: "manual",
+    });
+    await machine.advance(29 * MINUTE);
+    const next = machine.process();
+    const turn = next.acquire({
+      silenceMs: MINUTE,
+      command: "next",
+      worktree: "/b",
+    });
+    await machine.settled();
+    expect(next.logs[0]).toBe(
+      `Desktop Slot: gave the manual hold of pid ${
+        manual.pid
+      } (manual) 1 min of notice; it ends at ${at(
+        30 * MINUTE,
+      )}, and then this run can take its slot.`,
+    );
+
+    await machine.advance(2 * SECOND);
+    expect(manual.logs[0]).toContain(
+      `This manual hold ends at ${at(30 * MINUTE)}, in `,
+    );
+    await machine.advance(MINUTE);
     using _slot = await turn;
   });
 

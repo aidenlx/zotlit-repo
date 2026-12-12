@@ -1,10 +1,10 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { constants } from "node:os";
 import { join, resolve } from "node:path";
 
 import { regex } from "@zotlit/config/regex";
+import type { Emulator } from "@zotlit/scripts/android-emulator";
 import {
   obsidianApk,
   OBSIDIAN_PACKAGE,
@@ -12,6 +12,8 @@ import {
   startEmulator,
 } from "@zotlit/scripts/android-emulator";
 import {
+  DesktopSlotBlockedError,
+  EXIT_ADMISSION_BLOCKED,
   EXIT_LEASE_ENDED,
   describeLeaseEnd,
   SILENCE_LIMIT_MS,
@@ -21,7 +23,8 @@ import {
   DEVICE_SLOT_ENV,
   reportEmulatorProgress,
 } from "@zotlit/scripts/device-slot";
-import { holdInSlot } from "@zotlit/scripts/slot-run";
+import type { SlotHold } from "@zotlit/scripts/slot-run";
+import { endOnSignals, exitHold, holdInSlot } from "@zotlit/scripts/slot-run";
 
 import {
   adb,
@@ -44,7 +47,6 @@ const servedDirs: Record<string, string> = {
   ...pluginDirs,
   [PACK_ID]: join(root, "apps/resources/dist-dev"),
 };
-const SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
 
 async function recordVersions(evidence: string) {
   const floor = (
@@ -133,13 +135,18 @@ export async function afterFailedSetup(
 
 /**
  * Takes the Emulator Slot, so this run and a hand hold of the emulator wait
- * in one queue. The slot is released only after the emulator has stopped: at
- * the end, at the end of the Lease, and on SIGTERM, SIGINT and SIGHUP.
+ * in one queue, and passes the Memory Gate in it. The slot is released only
+ * after the emulator has stopped: at the end, at the end of the Lease, on
+ * SIGTERM, SIGINT and SIGHUP, and at an end by the Memory Guard.
  */
 export async function holdEmulator(evidence: string) {
-  let end = (code: number): void => {
-    process.exit(code);
+  let hold: SlotHold<Emulator> | undefined;
+  let ending = false;
+  const end = async () => {
+    ending = true;
+    await hold?.end();
   };
+  const offSignals = endOnSignals(end);
   const slot = await acquireEmulatorSlot({
     command: "pnpm e2e:mobile",
     silenceMs: SILENCE_LIMIT_MS.e2e,
@@ -148,16 +155,22 @@ export async function holdEmulator(evidence: string) {
       console.error(
         `Emulator Slot: ${describeLeaseEnd(owner, Temporal.Now.instant().epochMilliseconds)}. Ending this run with exit ${EXIT_LEASE_ENDED}.`,
       );
-      end(EXIT_LEASE_ENDED);
+      void end().finally(() => exitHold(EXIT_LEASE_ENDED));
     },
+  }).catch((error: unknown) => {
+    offSignals();
+    if (!(error instanceof DesktopSlotBlockedError)) throw error;
+    console.error(error.message);
+    return process.exit(EXIT_ADMISSION_BLOCKED);
   });
   if (slot.reused) {
     slot.release();
+    offSignals();
     throw new Error(
       `This run inherited ${DEVICE_SLOT_ENV}=${slot.owner.token}, a hold of the Emulator Slot by pid ${slot.owner.pid} (${slot.owner.command}), and its emulator is that holder's. Run pnpm e2e:mobile outside that hold: it waits in the queue of the slot and starts its own emulator.`,
     );
   }
-  const hold = holdInSlot(slot, async (signal) =>
+  const held = holdInSlot(slot, async (signal) =>
     startEmulator({
       apk: await obsidianApk({
         version: OBSIDIAN_VERSION,
@@ -167,18 +180,16 @@ export async function holdEmulator(evidence: string) {
       signal,
     }),
   );
-  end = (code) => {
-    void hold.end().finally(() => process.exit(code));
-  };
-  const onSignal = (signal: NodeJS.Signals) => {
-    end(128 + constants.signals[signal]);
-  };
-  for (const signal of SIGNALS) process.on(signal, onSignal);
+  hold = held;
+  const untilTheEndExits = new Promise<never>(() => undefined);
   return {
-    started: hold.started,
+    started: held.started.catch((error: unknown) => {
+      if (!ending) throw error;
+      return untilTheEndExits;
+    }),
     end: async () => {
-      await hold.end();
-      for (const signal of SIGNALS) process.off(signal, onSignal);
+      await held.end();
+      offSignals();
     },
   };
 }
