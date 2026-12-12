@@ -64,6 +64,15 @@ tester.run("file-menu", fileMenu, {
       filename,
       errors: owned,
     },
+    { code: 'workspace["onFileMenu"](handler);', filename, errors: owned },
+    {
+      code: 'plugin.registerEvent(app.workspace.on("file-menu", handler));',
+      filename: join(
+        repo,
+        "packages/plugin-services/src/obsidian/file-menu.tsx",
+      ),
+      errors: owned,
+    },
   ],
 });
 
@@ -99,6 +108,11 @@ tester.run("library-log-sink", libraryLogSink, {
       filename,
       errors: owned,
     },
+    {
+      code: 'logging["setLibraryLogSink"](sink);',
+      filename,
+      errors: owned,
+    },
   ],
 });
 
@@ -107,6 +121,14 @@ tester.run("cloud-contract-client", cloudContractClient, {
     {
       code: 'import { PRICING_URL } from "@zotlit/cloud-contract";',
       filename,
+    },
+    {
+      code: "HttpApiClient.make(ZotlitApi);",
+      filename: join(repo, "packages/account/src/core/api.ts"),
+    },
+    {
+      code: "HttpApiClient.make(ZotlitApi);",
+      filename: join(repo, "packages/cloud-testing/src/api.ts"),
     },
   ],
   invalid: [
@@ -123,6 +145,21 @@ tester.run("cloud-contract-client", cloudContractClient, {
     {
       code: 'import * as Contract from "@zotlit/cloud-contract";\nHttpApiClient.make(Contract.ZotlitApi);',
       filename,
+      errors: owned,
+    },
+    {
+      code: "HttpApiClient.make(Contract[`ZotlitApi`]);",
+      filename,
+      errors: owned,
+    },
+    {
+      code: 'import { FilesGroup } from "@zotlit/cloud-contract";',
+      filename,
+      errors: owned,
+    },
+    {
+      code: "HttpApiClient.make(ZotlitApi);",
+      filename: join(repo, "packages/account/src/core/api.tsx"),
       errors: owned,
     },
   ],

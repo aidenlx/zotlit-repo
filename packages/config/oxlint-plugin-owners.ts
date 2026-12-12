@@ -4,10 +4,10 @@ import type { AstNode, Rule } from "./oxlint-ast.ts";
 
 interface Owned {
   readonly description: string;
-  /** Paths, from the repository root, of the files and folders that own the API. */
+  /** Paths, from the repository root, of the files and of the folders (with a trailing `/`) that own the API. */
   readonly owners: readonly string[];
   readonly message: string;
-  /** Names that reach the owned API, in any position but their own declaration. */
+  /** Names that reach the owned API, in any position but their own declaration, and as a string (a computed member). */
   readonly names: readonly string[];
   /** Strings that name the owned API, as a literal or a template with no expression. */
   readonly strings?: readonly string[];
@@ -36,11 +36,16 @@ function owned({
       const filename = context.filename.split(sep).join("/");
       if (
         context.filename === import.meta.filename ||
-        owners.some((owner) => filename.includes(`/${owner}`))
+        owners.some((owner) =>
+          owner.endsWith("/")
+            ? filename.includes(`/${owner}`)
+            : filename.endsWith(`/${owner}`),
+        )
       )
         return {};
       // An import or export specifier with no alias holds its name twice, at one place.
       const reported = new Set<number>();
+      const values = new Set([...names, ...strings]);
       const report = (node: AstNode) => {
         const { start } = node as AstNode & { start: number };
         if (reported.has(start)) return;
@@ -52,7 +57,7 @@ function owned({
           if (names.includes(node.name) && !declares(node)) report(node);
         },
         Literal(node) {
-          if (typeof node.value === "string" && strings.includes(node.value))
+          if (typeof node.value === "string" && values.has(node.value))
             report(node);
         },
         TemplateLiteral(node) {
@@ -60,7 +65,7 @@ function owned({
           if (
             node.expressions.length === 0 &&
             quasi?.value.cooked != null &&
-            strings.includes(quasi.value.cooked)
+            values.has(quasi.value.cooked)
           )
             report(node);
         },
@@ -96,15 +101,15 @@ export const libraryLogSink = owned({
 
 export const cloudContractClient = owned({
   description:
-    "Report ZotlitApi, the ZotLit Cloud contract, outside the client module of @zotlit/account.",
+    "Report ZotlitApi of the ZotLit Cloud contract, or one of its groups, outside the client module of @zotlit/account.",
   message:
-    "Call a ZotLit Cloud contract endpoint in packages/account/src/core/api.ts: its client adds the access token and reads each refusal of ZotLit Cloud.",
+    "Call an endpoint of ZotlitApi (the account, files and WebDAV credentials groups of ZotLit Cloud) in packages/account/src/core/api.ts: its client adds the access token and reads each refusal of ZotLit Cloud. The OAuth endpoints (OAuthApi) have their own client in core/oauth.ts.",
   owners: [
     "packages/cloud-contract/",
     "packages/cloud-testing/",
     "packages/account/src/core/api.ts",
   ],
-  names: ["ZotlitApi"],
+  names: ["ZotlitApi", "AccountGroup", "FilesGroup", "WebdavCredentialsGroup"],
 });
 
 export default {

@@ -125,6 +125,14 @@ export default defineConfig({
             ],
           }),
         ],
+        // An import() type reaches a file that no import declaration names.
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            fixStyle: "separate-type-imports",
+            disallowTypeAnnotations: true,
+          },
+        ],
       },
     },
   ],

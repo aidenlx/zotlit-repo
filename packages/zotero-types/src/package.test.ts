@@ -6,8 +6,13 @@ describe("@zotlit/zotero-types", () => {
   it("depends on no workspace package but @zotlit/config, so the key grammar stays at the root of the package graph", () => {
     const workspace = Object.entries(manifest)
       .filter(([field]) => /dependencies$/iu.test(field))
-      .flatMap(([, packages]) => Object.keys(packages))
-      .filter((name) => name.startsWith("@zotlit/"));
+      .flatMap(([, packages]) => Object.entries(packages))
+      .filter(
+        ([name, version]) =>
+          name.startsWith("@zotlit/") ||
+          /^(?:workspace|link):/u.test(String(version)),
+      )
+      .map(([name]) => name);
     expect(workspace).toEqual(["@zotlit/config"]);
   });
 });
