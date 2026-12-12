@@ -3,6 +3,7 @@ import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
 import { finishSearchIndex } from "./index-tables.ts";
+import { writeUnits } from "./units.ts";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 import { INDEXED_FIELD_NAMES, zoteroActivity } from "#queries/index-items.ts";
@@ -144,6 +145,7 @@ function writeBatch(db: ZoteroDatabase): void {
     select r.itemID, r.libraryID, r.key, r.citationKey, r.modified, r.activity from temp.searchRecords as r
     where not exists (select 1 from itemIndexItems as d where d.itemID = r.itemID)`);
   db.run(sql`delete from itemIndexPending where itemID in ${batch}`);
+  writeUnits(db, batch);
 }
 
 export function hasSearchRecords(db: ZoteroDatabase): boolean {

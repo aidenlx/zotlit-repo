@@ -10,9 +10,17 @@ export {
   localSearchPragmas,
   readLocalSearchRecords,
   writeLocalSearchStep,
+  writeLocalUnitStep,
   type LocalSearchFollow,
   type LocalSearchSource,
 } from "./local-index.ts";
+export {
+  createUnitIndex,
+  isUnitIndexCurrent,
+  UNIT_INDEX_VERSION,
+  UNIT_RANGE,
+  writeUnitStep,
+} from "./units.ts";
 export {
   countPendingSearchRecords,
   hasSearchRecords,

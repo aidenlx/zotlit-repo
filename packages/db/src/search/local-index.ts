@@ -21,6 +21,14 @@ import {
   writePendingSearchRecords,
   writeSearchRecords,
 } from "./records.ts";
+import {
+  createUnitIndex,
+  isUnitIndexCurrent,
+  restartUnitBuild,
+  trashedUnitSources,
+  unitBuildRuns,
+  writeUnitStep,
+} from "./units.ts";
 
 import { zoteroActivity } from "#queries/index-items.ts";
 
@@ -67,11 +75,14 @@ export type LocalSearchFollow =
       readonly _tag: "update";
       readonly changes: number;
       readonly mark: string | null;
+      readonly units: boolean;
     };
 
 const inScopeOrIndexed = sql`(${inScope} or i.itemID in (select itemID from itemIndexItems))`;
 
 const isChild = sql`i.itemTypeID in (select itemTypeID from itemTypesCombined where typeName in (${childTypes}))`;
+
+const isUnitSource = sql`i.itemTypeID in (select itemTypeID from itemTypesCombined where typeName in ('annotation', 'attachment'))`;
 
 const parentOfChild = sql`coalesce((select parentItemID from itemNotes where itemID = i.itemID),
   (select parentItemID from itemAttachments where itemID = i.itemID),
@@ -81,7 +92,7 @@ const parentOfChild = sql`coalesce((select parentItemID from itemNotes where ite
 const movedItems = ({ source, filter }: MovedItems) =>
   sql`select itemID from (select case t.column1 when 0 then i.itemID else ${parentOfChild} end as itemID
     from ${source} cross join (values (0), (1)) as t
-    where ${filter} and case t.column1 when 0 then ${inScopeOrIndexed} else ${isChild} end)
+    where ${filter} and case t.column1 when 0 then ${inScopeOrIndexed} or ${isUnitSource} else ${isChild} end)
     where itemID is not null`;
 
 function storedSource(db: ZoteroDatabase): Map<string, string> {
@@ -109,6 +120,7 @@ function changedItems({
 }) {
   const parts = [
     sql`select itemID from deletedItems where itemID in (select itemID from itemIndexItems)`,
+    trashedUnitSources,
   ];
   if (move.moved !== null) parts.push(movedItems(move.moved));
   parts.push(...rows.removed);
@@ -178,6 +190,8 @@ export function followLocalSearchIndex(
   };
   const mark = JSON.stringify(now);
   if (before === null) return rebuild(db, source, mark);
+  if (!isUnitIndexCurrent(db, source.tokenizerVersion))
+    db.transaction((tx) => createUnitIndex(tx, source.tokenizerVersion));
   const move = compareChangeMarks(db, before, now);
   const backwards = move.retreat === "every-item";
   const rows = rowChange(before, rowMark.kept);
@@ -194,6 +208,7 @@ export function followLocalSearchIndex(
               union select itemID from itemIndexItems`
           : sql`insert or ignore into itemIndexPending (itemID) ${changedItems({ move, rows, unfinished })}`,
       );
+      if (backwards) restartUnitBuild(tx);
       tx.run(
         sql`update itemIndexSource set value = ${mark} where key = 'changes'`,
       );
@@ -213,6 +228,7 @@ export function followLocalSearchIndex(
     _tag: "update",
     changes: countOf(db, "localSearchChanges"),
     mark: mark === changes ? null : mark,
+    units: unitBuildRuns(db),
   };
 }
 
@@ -263,6 +279,10 @@ export function writeLocalSearchStep(
   return db.transaction((tx) => writePendingSearchRecords(tx, batchRows), {
     behavior: "immediate",
   });
+}
+
+export function writeLocalUnitStep(db: ZoteroWriteDatabase): number {
+  return db.transaction((tx) => writeUnitStep(tx), { behavior: "immediate" });
 }
 
 interface LocalSearchRecord {

@@ -14,7 +14,9 @@ import {
 import {
   createReplicaSearchTables,
   followLocalSearchIndex,
+  writeLocalUnitStep,
   writePendingSearchRecords,
+  writeUnitStep,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import type {
@@ -38,7 +40,7 @@ const person = (firstName: string, lastName: string): WebApiCreator => ({
 });
 const SHARED = [person("Ada", "Lovelace"), person("Grace", "Hopper")];
 
-const item = (
+const child = (
   key: string,
   version: number,
   data: Partial<WebApiItemData>,
@@ -47,13 +49,41 @@ const item = (
     key,
     version,
     library: { type: "user", id: 7, name: "user" },
-    data: {
-      key,
-      version,
-      itemType: "journalArticle",
-      title: `Search row ${key}`,
-      ...data,
-    },
+    data: { key, version, ...data },
+  });
+
+const item = (
+  key: string,
+  version: number,
+  data: Partial<WebApiItemData>,
+): WebApiItem =>
+  child(key, version, {
+    itemType: "journalArticle",
+    title: `Search row ${key}`,
+    ...data,
+  });
+
+const pdf = (key: string, parentItem?: string) =>
+  child(key, 1, {
+    itemType: "attachment",
+    ...(parentItem !== undefined && { parentItem }),
+    linkMode: "imported_file",
+    contentType: "application/pdf",
+    filename: `${key}.pdf`,
+  });
+
+const annotation = (
+  key: string,
+  version: number,
+  data: Partial<WebApiItemData>,
+) =>
+  child(key, version, {
+    itemType: "annotation",
+    annotationType: "highlight",
+    annotationColor: "#ffd400",
+    annotationSortIndex: "00000|000000|00000",
+    annotationPosition: '{"pageIndex":0,"rects":[[0,0,1,1]]}',
+    ...data,
   });
 
 const WAVE = [
@@ -76,12 +106,102 @@ const WAVE = [
   item("SAMELST2", 1, { creators: SHARED }),
 ];
 
+const UNIT_WAVE = [
+  item("PAPER001", 1, {
+    abstractNote: "Ledgers of river towns and 研究方法の歴史",
+  }),
+  item("PAPER002", 1, { abstractNote: "" }),
+  item("TRASHED2", 1, { abstractNote: "Hidden abstract", deleted: 1 }),
+  pdf("ATTACH01", "PAPER001"),
+  pdf("ATTACH02", "PAPER001"),
+  pdf("STANDALN"),
+  annotation("ANNOT001", 1, {
+    parentItem: "ATTACH01",
+    annotationText: "Marked passage",
+    annotationComment: "Bright idea about harbours",
+  }),
+  annotation("ANNOT002", 1, {
+    parentItem: "ATTACH01",
+    annotationType: "note",
+    annotationComment: "Lonely remark",
+  }),
+  annotation("ANNOT003", 1, {
+    parentItem: "ATTACH01",
+    annotationText: "",
+    annotationComment: "",
+  }),
+  annotation("ANNOT004", 1, {
+    parentItem: "ATTACH01",
+    annotationText: "Trashed passage",
+    deleted: 1,
+  }),
+  annotation("ANNOT005", 1, {
+    parentItem: "STANDALN",
+    annotationText: "Passage of a standalone file",
+  }),
+  annotation("ANNOT006", 1, {
+    parentItem: "ATTACH02",
+    annotationText: "Passage of a moved file",
+  }),
+];
+
+const UNIT_CHANGES = [
+  annotation("ANNOT001", 2, {
+    parentItem: "ATTACH01",
+    annotationText: "Marked passage",
+    annotationComment: "Edited thought on ledgers",
+  }),
+  annotation("ANNOT002", 2, {
+    parentItem: "ATTACH01",
+    annotationType: "note",
+    annotationComment: "Lonely remark",
+    deleted: 1,
+  }),
+  child("ATTACH02", 2, {
+    itemType: "attachment",
+    parentItem: "PAPER002",
+    linkMode: "imported_file",
+    contentType: "application/pdf",
+    filename: "ATTACH02.pdf",
+  }),
+  item("PAPER002", 2, { abstractNote: "Harbour cities after the war" }),
+];
+
+const UNITS = `select u.kind, u.key, p.key as paper,
+  (select group_concat(t.col || ':' || t.term, ' ' order by t.col, t."offset")
+    from temp.unitTerms as t where t.doc = u.unitID) as terms
+  from unitIndexUnits as u join items as p on p.itemID = u.parentItemID
+  order by u.key, u.kind`;
+
+function unitRows(db: ZoteroDatabase) {
+  db.run(
+    "create virtual table if not exists temp.unitTerms using fts5vocab(main, unitIndex, instance)",
+  );
+  return db.all<{ kind: string; key: string; paper: string; terms: string }>(
+    UNITS,
+  );
+}
+
+const matched = (db: ZoteroDatabase, query: string) =>
+  db
+    .all<{ key: string }>(
+      `select u.key from unitIndex join unitIndexUnits as u on u.unitID = unitIndex.rowid
+        where unitIndex match '${query}' order by u.key`,
+    )
+    .map((row) => row.key);
+
 const searchRows = (db: ZoteroDatabase) =>
   db.all(
     "select d.key, s.title, s.shortTitle, s.creators, s.venue, s.year from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID order by d.key",
   );
 
-function writtenRows(later: readonly WebApiItem[]) {
+function writtenRows(
+  later: readonly WebApiItem[],
+  {
+    wave = WAVE,
+    removed = [],
+  }: { wave?: readonly WebApiItem[]; removed?: readonly string[] } = {},
+) {
   const handle = nodeReplicaDriver(mkdtempSync(join(root, "file-")), {
     searchTokenizer: { library: LIBRARY!, version: 1 },
   }).open("replica.sqlite");
@@ -90,22 +210,32 @@ function writtenRows(later: readonly WebApiItem[]) {
   createReplicaSearchTables(db, 1);
   const build = new ReplicaWriter(db, "build");
   drain(
-    build.wave(db, { libraryID: 1, items: WAVE }, { report: emptyReport() }),
+    build.wave(db, { libraryID: 1, items: wave }, { report: emptyReport() }),
   );
   drain(closeBuild(db));
-  if (later.length > 0) {
+  const unbuilt = unitRows(db);
+  while (db.transaction((tx) => writeUnitStep(tx)) > 0);
+  if (later.length > 0 || removed.length > 0) {
     const delta = new ReplicaWriter(db, "delta");
     const report = emptyReport();
     drain(delta.wave(db, { libraryID: 1, items: later }, { report }));
+    drain(delta.remove(db, { libraryID: 1, items: removed }, { report }));
     drain(delta.closePass(db, 1, { report }));
     drain(delta.finish(db));
   }
   const written = searchRows(db);
+  const units = unitRows(db);
+  const matches = {
+    comment: matched(db, "comment : ledgers"),
+    abstract: matched(db, 'abstract : "研究方法"'),
+  };
   followLocalSearchIndex(db, searchSource(db));
   while (db.transaction((tx) => writePendingSearchRecords(tx, 50)) > 0);
+  while (writeLocalUnitStep(db) > 0);
   const recorded = searchRows(db);
+  const recordedUnits = unitRows(db);
   handle.close();
-  return { written, recorded };
+  return { written, recorded, unbuilt, units, recordedUnits, matches };
 }
 
 describe.skipIf(LIBRARY === null)(
@@ -142,6 +272,43 @@ describe.skipIf(LIBRARY === null)(
         ["SAMELST2", "Grace Hopper; Ada Lovelace"],
       ]);
       expect(synced.written).toEqual(synced.recorded);
+    });
+
+    it("give the units of a fresh build of the local index, after a build and after a sync that edits, trashes, deletes and moves annotations", () => {
+      const built = writtenRows([], { wave: UNIT_WAVE });
+      expect(built.unbuilt).toEqual([]);
+      expect(
+        built.units.map(({ kind, key, paper }) => [kind, key, paper]),
+      ).toEqual([
+        ["annotation", "ANNOT001", "PAPER001"],
+        ["annotation", "ANNOT002", "PAPER001"],
+        ["annotation", "ANNOT005", "STANDALN"],
+        ["annotation", "ANNOT006", "PAPER001"],
+        ["abstract", "PAPER001", "PAPER001"],
+      ]);
+      expect(built.units).toEqual(built.recordedUnits);
+      expect(built.matches).toEqual({
+        comment: [],
+        abstract: ["PAPER001"],
+      });
+
+      const synced = writtenRows(UNIT_CHANGES, {
+        wave: UNIT_WAVE,
+        removed: ["ANNOT005"],
+      });
+      expect(
+        synced.units.map(({ kind, key, paper }) => [kind, key, paper]),
+      ).toEqual([
+        ["annotation", "ANNOT001", "PAPER001"],
+        ["annotation", "ANNOT006", "PAPER002"],
+        ["abstract", "PAPER001", "PAPER001"],
+        ["abstract", "PAPER002", "PAPER002"],
+      ]);
+      expect(synced.units).toEqual(synced.recordedUnits);
+      expect(synced.matches).toEqual({
+        comment: ["ANNOT001"],
+        abstract: ["PAPER001"],
+      });
     });
   },
 );

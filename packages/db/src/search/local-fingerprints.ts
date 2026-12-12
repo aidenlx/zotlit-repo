@@ -2,6 +2,8 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
+import { goneUnitSources } from "./units.ts";
+
 type ItemRows = readonly [last: number, count: number, mixed: number];
 
 type Fingerprint = readonly [count: number, mixed: number];
@@ -133,11 +135,13 @@ export function rowChange(before: RowMark, kept: KeptRows): RowChange {
   const removed = [
     sql`select k.itemID from itemIndexItems as k where k.itemID > ${last}
       and not exists (select 1 from items as i where i.itemID = k.itemID)`,
+    goneUnitSources(last),
   ];
   const [keptCount, keptMixed] = kept.rows;
   if (keptCount !== count || keptMixed !== mixed)
     removed.push(
       sql`select itemID from itemIndexItems where itemID not in (select itemID from items)`,
+      goneUnitSources(null),
     );
   const [keptChildren, keptChildMixed] = kept.children;
   return {
