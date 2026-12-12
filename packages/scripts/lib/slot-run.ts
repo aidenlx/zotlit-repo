@@ -22,7 +22,6 @@ import { isErrnoException } from "#errno";
 
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-/** A held slot and the device that its holder started in it. */
 export interface SlotHold<T extends AsyncDisposable> {
   /** The started device, or undefined with no start. It rejects when the start fails or end() comes first. */
   readonly started: Promise<T | undefined>;

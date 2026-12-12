@@ -63,7 +63,7 @@ const avdDir = join(
 const snapshotsDir = join(avdDir, "snapshots");
 const root = resolve(import.meta.dirname, "../../..");
 const apkCache = join(root, ".scratch/android-e2e");
-/** The Obsidian version of the journeys. The Mobile journey imports it; the device slot reads it as text, as packages/scripts cannot import @zotlit/e2e. */
+/** The device slot reads the pin as text, as packages/scripts cannot import @zotlit/e2e. */
 const OBSIDIAN_PIN = join(root, "packages/e2e/src/obsidian-version.ts");
 
 export interface ObsidianApk {
@@ -74,8 +74,8 @@ export interface ObsidianApk {
 const PIN_VERSION = regex('OBSIDIAN_VERSION = "(?<version>[^"]+)"');
 const PIN_SHA256 = regex('OBSIDIAN_APK_SHA256 =\\s*"(?<sha256>[0-9a-f]{64})"');
 
-/** The pinned APK in the text of packages/e2e/src/obsidian-version.ts. */
-function parseObsidianPin(text: string): ObsidianApk {
+export async function pinnedObsidianApk(): Promise<ObsidianApk> {
+  const text = await readFile(OBSIDIAN_PIN, "utf8");
   const version = PIN_VERSION.exec(text)?.groups.version;
   const sha256 = PIN_SHA256.exec(text)?.groups.sha256;
   if (!version || !sha256)
@@ -85,11 +85,6 @@ function parseObsidianPin(text: string): ObsidianApk {
   return { version, sha256 };
 }
 
-export async function pinnedObsidianApk(): Promise<ObsidianApk> {
-  return parseObsidianPin(await readFile(OBSIDIAN_PIN, "utf8"));
-}
-
-/** The path of the official APK of `pin`, downloaded once to .scratch and checked against its sha256. */
 export async function obsidianApk({ version, sha256 }: ObsidianApk) {
   const path = join(apkCache, `Obsidian-${version}.apk`);
   if (!existsSync(path)) {

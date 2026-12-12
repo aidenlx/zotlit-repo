@@ -39,7 +39,6 @@ export const DEVICE_SLOT_ENV = "ZOTLIT_DEVICE_SLOT";
 export const DEVICE_DIR_ENV = "ZOTLIT_DEVICE_DIR";
 export const EXIT_DEVICE_UNREACHABLE = 69;
 export const MEASURE_SILENCE_MS = 15 * 60_000;
-/** The device name of the Emulator Slot: the slot of the one emulator of the Mobile journeys. */
 export const EMULATOR_DEVICE = "emulator";
 /** The longest hand hold of the Emulator Slot, so a forgotten hold gives back about 3.4 GiB of RAM. */
 export const EMULATOR_HOLD_MS = 30 * 60_000;
@@ -122,7 +121,6 @@ export function isEmulatorQuery(query: string): boolean {
 
 export type EmulatorState = "idle" | "booting" | "running" | "unheld";
 
-/** The state of the reserved emulator from its adb link and whether a live holder has its slot. */
 export function emulatorState(
   link: string | undefined,
   held: boolean,
@@ -389,7 +387,7 @@ async function holderPlace(): Promise<string> {
   return session ? `${worktree} (session ${session.slice(0, 8)})` : worktree;
 }
 
-/** Takes the Emulator Slot. The emulator is not in adb before its boot, so this reads no device list. */
+/** The emulator is not in adb before its boot, so this reads no device list. */
 export async function acquireEmulatorSlot(
   options: DesktopSlotOptions,
   { dir = deviceStateDir() }: { dir?: string } = {},
@@ -401,7 +399,6 @@ export async function acquireEmulatorSlot(
   });
 }
 
-/** Starts the emulator of the Mobile journeys with the pinned Obsidian, for a holder of the Emulator Slot. */
 export async function startHeldEmulator(
   signal: AbortSignal,
   dir = deviceStateDir(),
@@ -418,7 +415,6 @@ export async function startHeldEmulator(
   });
 }
 
-/** Renews the Lease of the Emulator Slot that this process holds, as reportDesktopProgress does for the Desktop Slot. */
 export function reportEmulatorProgress(
   what: string,
   dir = deviceStateDir(),
