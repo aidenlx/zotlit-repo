@@ -8,7 +8,6 @@ import { MATCH_RULE_PAPERS, matchRuleSeed } from "./match-rules.ts";
 
 const PAPERS = MATCH_RULE_PAPERS.slice(0, 6);
 
-export const UNIT_PAPER_KEYS = PAPERS.map((paper) => paper.key);
 
 const ABSTRACT_FIELD = 20;
 const ATTACHMENT = 3;
