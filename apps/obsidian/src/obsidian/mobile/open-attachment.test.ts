@@ -3658,6 +3658,44 @@ const resolveOnce = (t: ReturnType<typeof standOf>, reported: unknown[] = []) =>
       ),
   );
 
+it.effect(
+  "names no network source to the Reader for a partly stored file, whose first reads are on the device, also after ZotLit Cloud was asked",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const offline = () =>
+        Effect.succeed<FileLocation>({
+          kind: "unavailable",
+          reason: { kind: "offline" },
+        });
+      const reports: unknown[][] = [];
+      for (const stand of [
+        { plan: "unknown" },
+        { plan: "none", locate: offline },
+      ] as const) {
+        const t = standOf({
+          device: cloudChosen(),
+          readerMinor: OPEN_PENDING_SINCE_MINOR,
+          folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+          changes: Stream.make("connected"),
+          ...stand,
+        });
+        const reported: unknown[] = [];
+        yield* Effect.gen(function* () {
+          const { opens, openItem } = yield* MobileOpens;
+          openItem(ITEM_KEY, false);
+          while (!tabOpened(opens)) yield* Effect.yieldNow;
+          yield* resolveOnce(t, reported);
+        }).pipe(Effect.provide(t.layer));
+        reports.push(reported);
+      }
+      expect(reports).toEqual([
+        [],
+        [{ from: "ZotLit Cloud", received: 0 }, { received: 0 }],
+      ]);
+    }),
+);
+
 const notInCloud = () =>
   Effect.succeed<FileLocation>({
     kind: "unavailable",

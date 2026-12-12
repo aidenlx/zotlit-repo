@@ -3,6 +3,7 @@ import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
 import type { WatchedReads } from "#/obsidian/source-reads.ts";
 import type {
+  FirstPageLoad,
   SourceEvent,
   SourceMount,
   SourcePhase,
@@ -157,7 +158,7 @@ export abstract class PdfSourceView extends ItemView {
       case "stay":
         return;
       case "show":
-        this.#show(step.source, step.mount, step.from);
+        this.#show(step.source, step.mount, step.load);
         return;
       case "wait":
         this.#cancel();
@@ -185,7 +186,11 @@ export abstract class PdfSourceView extends ItemView {
     }
   }
 
-  #show(source: DocumentSource, mount: SourceMount, from: string | null): void {
+  #show(
+    source: DocumentSource,
+    mount: SourceMount,
+    beforeFirstPage: FirstPageLoad,
+  ): void {
     this.#cancel();
     this.#release();
     const reads =
@@ -226,7 +231,7 @@ export abstract class PdfSourceView extends ItemView {
         kind: "shown",
         source,
         stall: null,
-        beforeFirstPage: { from, received: 0 },
+        beforeFirstPage,
       },
     );
   }

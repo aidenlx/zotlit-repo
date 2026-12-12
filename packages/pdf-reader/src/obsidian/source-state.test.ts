@@ -2,6 +2,7 @@ import type { DocumentSource, ReaderLogRecord } from "#/core/index.ts";
 import type {
   ReadStall,
   SavedSource,
+  FirstPageLoad,
   SourceEvent,
   SourcePhase,
   SourceProgress,
@@ -103,12 +104,19 @@ describe("sourceStatus", () => {
       kind: "shown",
       source: SOURCE,
       stall: null,
-      beforeFirstPage: { from: null, received: 420_000 },
+      beforeFirstPage: { reads: "device", received: 420_000, arrived: null },
     };
     const looks = [
       resolving,
       loading,
-      { ...loading, beforeFirstPage: { from: "Cloud", received: 0 } },
+      {
+        ...loading,
+        beforeFirstPage: {
+          reads: "network",
+          from: "Cloud",
+          received: 0,
+        } as const,
+      },
       { kind: "resolving", saved: SAVED, mount: RESTORE } as const,
     ].map((phase) => {
       const status = sourceStatus(phase);
@@ -119,13 +127,13 @@ describe("sourceStatus", () => {
         { key: "pdf_reader_source_loading_from", vars: { source: "Cloud" } },
         {
           key: "pdf_reader_source_received_of",
-          vars: { received: "2.5 MB", total: "13.0 MB" },
+          vars: { received: "2.5 MB", total: "13.0 MB" },
         },
         true,
       ],
       [
         { key: "pdf_reader_source_loading" },
-        { key: "pdf_reader_source_received", vars: { received: "420 KB" } },
+        { key: "pdf_reader_source_received", vars: { received: "420 KB" } },
         true,
       ],
       [
@@ -149,17 +157,17 @@ describe("sourceStatus", () => {
       mount: RESTORE,
       progress,
     });
-    const shown = (from: string | null): SourcePhase => ({
+    const shown = (beforeFirstPage: FirstPageLoad): SourcePhase => ({
       kind: "shown",
       source: SOURCE,
       stall: null,
-      beforeFirstPage: { from, received: 0 },
+      beforeFirstPage,
     });
     const looks = [
       resolving({ from: "Cloud", received: 0, total: null }),
       resolving({ from: "Cloud", received: 0, total: 13_000_000 }),
-      shown("Cloud"),
-      shown(null),
+      shown({ reads: "network", from: "Cloud", received: 0 }),
+      shown({ reads: "device", received: 0, arrived: null }),
     ].map((phase) => {
       const status = sourceStatus(phase);
       return status && [status.text, status.detail];
@@ -172,7 +180,7 @@ describe("sourceStatus", () => {
       [
         {
           key: "pdf_reader_source_downloading",
-          vars: { source: "Cloud", size: "13.0 MB" },
+          vars: { source: "Cloud", size: "13.0 MB" },
         },
         null,
       ],
@@ -220,35 +228,38 @@ function render(
 }
 
 function tabLines(
-  source: DocumentSource,
   events: readonly SourceEvent[],
   locale: "en" | "zh-CN" = "en",
+  saved: SavedSource = SAVED,
 ): string[] {
   const resolver: SourceResolver = {
     owner: "cloud",
     resolve: () => Promise.reject(new Error("unused")),
   };
   let phase: SourcePhase | null = null;
-  return [
-    { kind: "pending", saved: SAVED, subpath: null } as const,
-    ...events,
-    { kind: "answered", answer: { kind: "source", source } } as const,
-  ].map((event) => {
-    const step = sourceStep(phase, event, () => resolver);
-    if (step.kind === "show")
-      phase = {
-        kind: "shown",
-        source: step.source,
-        stall: null,
-        beforeFirstPage: { from: step.from, received: 0 },
-      };
-    else if ("phase" in step) phase = step.phase;
-    const status = sourceStatus(phase);
-    return [render(locale, status?.text), render(locale, status?.detail)]
-      .filter(Boolean)
-      .join(" ");
-  });
+  return [{ kind: "pending", saved, subpath: null } as const, ...events].map(
+    (event) => {
+      const step = sourceStep(phase, event, () => resolver);
+      if (step.kind === "show")
+        phase = {
+          kind: "shown",
+          source: step.source,
+          stall: null,
+          beforeFirstPage: step.load,
+        };
+      else if ("phase" in step) phase = step.phase;
+      const status = sourceStatus(phase);
+      return [render(locale, status?.text), render(locale, status?.detail)]
+        .filter(Boolean)
+        .join(" ");
+    },
+  );
 }
+
+const answered = (source: DocumentSource): SourceEvent => ({
+  kind: "answered",
+  answer: { kind: "source", source },
+});
 
 const WHOLE: DocumentSource = {
   kind: "whole",
@@ -267,21 +278,180 @@ const progress = (
   progress: { from, received, total: total ?? null },
 });
 
+const ON_DEVICE: SourceEvent = {
+  kind: "progress",
+  progress: { from: null, received: 0, total: null },
+};
+
+const received = (bytes: number): SourceEvent => ({ kind: "received", bytes });
+
+function eventName(event: SourceEvent): string {
+  switch (event.kind) {
+    case "progress": {
+      const { from, received, total } = event.progress;
+      return `progress ${from ?? "-"} ${received}/${total ?? "-"}`;
+    }
+    case "received":
+      return `received ${event.bytes}`;
+    case "stalled":
+      return `stalled ${event.stall ?? "-"}`;
+    case "answered":
+      return event.answer.kind === "source"
+        ? `answered ${event.answer.source.kind ?? "whole"}`
+        : "refused";
+    default:
+      return event.kind;
+  }
+}
+
+const CLOUD = progress(0, undefined, "ZotLit Cloud");
+
+const DOWNLOAD = [
+  progress(0),
+  progress(0, 1_500_000),
+  progress(700_000, 1_500_000),
+  progress(1_500_000, 1_500_000),
+];
+
+function tableOf(
+  journeys: readonly (readonly [string, SourceEvent[], SavedSource?])[],
+): string {
+  return journeys
+    .flatMap(([name, events, saved]) => {
+      const [en, zh] = (["en", "zh-CN"] as const).map((locale) =>
+        tabLines(events, locale, saved),
+      );
+      return ["pending", ...events.map(eventName)].map(
+        (event, at) => `${name} | ${event} | ${en![at]} | ${zh![at]}`,
+      );
+    })
+    .join("\n");
+}
+
 describe("the line of a tab that loads a PDF", () => {
   it("says where a whole download came from once all of it arrived, until page 1 is drawn", () => {
-    const download = [
-      progress(0),
-      progress(0, 1_500_000),
-      progress(700_000, 1_500_000),
-      progress(1_500_000, 1_500_000),
-    ];
     expect([
-      tabLines(SOURCE, download).at(-1),
-      tabLines(WHOLE, download).at(-1),
+      tabLines([...DOWNLOAD, answered(SOURCE)]).at(-1),
+      tabLines([...DOWNLOAD, answered(WHOLE)]).at(-1),
     ]).toEqual([
-      "Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB",
-      "Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB",
+      "Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB",
+      "Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB",
     ]);
+  });
+
+  it("says Connecting to a ranged source only while its first read waits and no byte came", () => {
+    expect(
+      tableOf([
+        [
+          "ranged",
+          [
+            CLOUD,
+            answered(SOURCE),
+            received(222_000),
+            received(1_000_000),
+            { kind: "drawn" },
+          ],
+        ],
+        [
+          "ranged, a read fails",
+          [CLOUD, answered(SOURCE), { kind: "stalled", stall: "failed" }],
+        ],
+        ["ranged, Stop", [CLOUD, answered(SOURCE), { kind: "closed" }]],
+        [
+          "ranged, no names",
+          [ON_DEVICE, answered(SOURCE), received(222_000)],
+          UNNAMED,
+        ],
+      ]),
+    ).toMatchInlineSnapshot(`
+      "ranged | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      ranged | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged | received 222000 | Loading this PDF from ZotLit Cloud… 222 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 222 KB
+      ranged | received 1000000 | Loading this PDF from ZotLit Cloud… 1.2 MB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 1.2 MB
+      ranged | drawn |  | 
+      ranged, a read fails | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      ranged, a read fails | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, a read fails | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, a read fails | stalled failed | Some pages could not be loaded. Check your internet connection and try again. | 部分页面无法加载。请检查网络连接，然后重试。
+      ranged, Stop | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      ranged, Stop | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, Stop | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, Stop | closed |  | 
+      ranged, no names | pending | Opening this PDF… | 正在打开此 PDF…
+      ranged, no names | progress - 0/- | Loading this PDF… | 正在加载此 PDF…
+      ranged, no names | answered ranged | Loading this PDF… | 正在加载此 PDF…
+      ranged, no names | received 222000 | Loading this PDF… 222 KB received | 正在加载此 PDF… 已接收 222 KB"
+    `);
+  });
+
+  it("never says Connecting while the bytes of the first reads are on the device: a whole download that arrived, a kept file, a stored part", () => {
+    expect(
+      tableOf([
+        [
+          "whole, stored copy",
+          [...DOWNLOAD, answered(SOURCE), received(65_536), { kind: "drawn" }],
+        ],
+        ["whole, in memory", [...DOWNLOAD, answered(WHOLE), { kind: "drawn" }]],
+        [
+          "whole, a read fails",
+          [...DOWNLOAD, answered(SOURCE), { kind: "stalled", stall: "failed" }],
+        ],
+        ["kept", [answered(SOURCE), received(65_536), { kind: "drawn" }]],
+        [
+          "partly stored, after ZotLit Cloud was asked",
+          [CLOUD, ON_DEVICE, answered(SOURCE), received(65_536)],
+        ],
+        [
+          "partly stored, a gap before page 1, a gap after",
+          [
+            answered(SOURCE),
+            received(65_536),
+            received(300_000),
+            { kind: "drawn" },
+            { kind: "stalled", stall: "failed" },
+          ],
+        ],
+      ]),
+    ).toMatchInlineSnapshot(`
+      "whole, stored copy | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      whole, stored copy | progress Zotero storage 0/- | Connecting to Zotero storage… | 正在连接 Zotero storage…
+      whole, stored copy | progress Zotero storage 0/1500000 | Downloading this PDF (1.5 MB) from Zotero storage… | 正在从 Zotero storage 下载此 PDF（1.5 MB）…
+      whole, stored copy | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.5 MB
+      whole, stored copy | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, stored copy | answered ranged | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, stored copy | received 65536 | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, stored copy | drawn |  | 
+      whole, in memory | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      whole, in memory | progress Zotero storage 0/- | Connecting to Zotero storage… | 正在连接 Zotero storage…
+      whole, in memory | progress Zotero storage 0/1500000 | Downloading this PDF (1.5 MB) from Zotero storage… | 正在从 Zotero storage 下载此 PDF（1.5 MB）…
+      whole, in memory | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.5 MB
+      whole, in memory | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, in memory | answered whole | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, in memory | drawn |  | 
+      whole, a read fails | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      whole, a read fails | progress Zotero storage 0/- | Connecting to Zotero storage… | 正在连接 Zotero storage…
+      whole, a read fails | progress Zotero storage 0/1500000 | Downloading this PDF (1.5 MB) from Zotero storage… | 正在从 Zotero storage 下载此 PDF（1.5 MB）…
+      whole, a read fails | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.5 MB
+      whole, a read fails | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, a read fails | answered ranged | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, a read fails | stalled failed | Some pages could not be loaded. Check your internet connection and try again. | 部分页面无法加载。请检查网络连接，然后重试。
+      kept | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      kept | answered ranged | Loading this PDF… | 正在加载此 PDF…
+      kept | received 65536 | Loading this PDF… 66 KB received | 正在加载此 PDF… 已接收 66 KB
+      kept | drawn |  | 
+      partly stored, after ZotLit Cloud was asked | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      partly stored, after ZotLit Cloud was asked | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      partly stored, after ZotLit Cloud was asked | progress - 0/- | Loading this PDF… | 正在加载此 PDF…
+      partly stored, after ZotLit Cloud was asked | answered ranged | Loading this PDF… | 正在加载此 PDF…
+      partly stored, after ZotLit Cloud was asked | received 65536 | Loading this PDF… 66 KB received | 正在加载此 PDF… 已接收 66 KB
+      partly stored, a gap before page 1, a gap after | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      partly stored, a gap before page 1, a gap after | answered ranged | Loading this PDF… | 正在加载此 PDF…
+      partly stored, a gap before page 1, a gap after | received 65536 | Loading this PDF… 66 KB received | 正在加载此 PDF… 已接收 66 KB
+      partly stored, a gap before page 1, a gap after | received 300000 | Loading this PDF… 366 KB received | 正在加载此 PDF… 已接收 366 KB
+      partly stored, a gap before page 1, a gap after | drawn |  | 
+      partly stored, a gap before page 1, a gap after | stalled failed | Some pages could not be loaded. Check your internet connection and try again. | 部分页面无法加载。请检查网络连接，然后重试。"
+    `);
   });
 });
 
@@ -530,7 +700,12 @@ describe("sourceStep", () => {
         { kind: "answered", answer: { kind: "source", source: SOURCE } },
         noResolver,
       ),
-    ).toEqual({ kind: "show", source: SOURCE, mount: HERE, from: null });
+    ).toEqual({
+      kind: "show",
+      source: SOURCE,
+      mount: HERE,
+      load: { reads: "device", received: 0, arrived: null },
+    });
     const refusal: SourceEvent = {
       kind: "answered",
       answer: { kind: "refused", message: "Sign in to open this PDF." },
@@ -670,7 +845,12 @@ describe("sourceStep", () => {
         { kind: "answered", answer: { kind: "source", source: SOURCE } },
         noResolver,
       ),
-    ).toEqual({ kind: "show", source: SOURCE, mount: HERE, from: "Cloud" });
+    ).toEqual({
+      kind: "show",
+      source: SOURCE,
+      mount: HERE,
+      load: { reads: "network", from: "Cloud", received: 0 },
+    });
     expect(
       [waiting, shown(null)].map((phase) =>
         sourceStep(phase, { kind: "progress", progress }, noResolver),
@@ -683,7 +863,7 @@ describe("sourceStep", () => {
       kind: "shown",
       source: SOURCE,
       stall: null,
-      beforeFirstPage: { from: "Cloud", received: 0 },
+      beforeFirstPage: { reads: "network", from: "Cloud", received: 0 },
     };
     const steps: SourceEvent[] = [
       { kind: "received", bytes: 65_536 },
@@ -703,8 +883,8 @@ describe("sourceStep", () => {
         at.kind === "shown" ? at.beforeFirstPage : undefined,
       ),
     ).toEqual([
-      { from: "Cloud", received: 65_536 },
-      { from: "Cloud", received: 131_072 },
+      { reads: "network", from: "Cloud", received: 65_536 },
+      { reads: "network", from: "Cloud", received: 131_072 },
       undefined,
       undefined,
     ]);
