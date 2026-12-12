@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Option, Stream } from "effect";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -77,3 +77,25 @@ export const syncOnlineLibrary: Effect.Effect<
     yield* notifier.show(m.notice_online_synced(), { duration: 2000 });
   else yield* notifier.show(m.notice_online_sync_failed(), { duration: 4000 });
 }).pipe(Effect.withSpan("syncOnlineLibrary"));
+
+export interface LibrarySync {
+  readonly changes: Stream.Stream<SyncActionView>;
+  readonly run: Effect.Effect<void>;
+}
+
+/** The sync action of a host whose library source is the online library. */
+export const librarySync: Effect.Effect<
+  Option.Option<LibrarySync>,
+  never,
+  LibrarySource | Notifier
+> = Effect.gen(function* () {
+  const source = yield* LibrarySource;
+  if (source.active !== "web-api") return Option.none();
+  const context = yield* Effect.context<LibrarySource | Notifier>();
+  return Option.some({
+    changes: Stream.map(source.viewChanges, (view) =>
+      syncActionOf(view, formatSyncTime),
+    ),
+    run: Effect.provideContext(syncOnlineLibrary, context),
+  });
+});
