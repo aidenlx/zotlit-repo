@@ -349,6 +349,7 @@ export type SourceEvent =
   | { readonly kind: "stalled"; readonly stall: ReadStall | null }
   | { readonly kind: "changed"; readonly reopenAt: SourceMount }
   | { readonly kind: "retry"; readonly reopenAt: SourceMount }
+  | { readonly kind: "aimed"; readonly subpath: string }
   | { readonly kind: "closed" };
 
 export type SourceStep =
@@ -366,7 +367,7 @@ export type SourceStep =
       readonly resolver: SourceResolver;
     }
   | { readonly kind: "end"; readonly phase: Refused | Unreadable | null }
-  | { readonly kind: "mark"; readonly phase: Resolving | Shown }
+  | { readonly kind: "mark"; readonly phase: Waiting | Resolving | Shown }
   | { readonly kind: "reread"; readonly phase: Shown };
 
 const STAY: SourceStep = { kind: "stay" };
@@ -481,9 +482,58 @@ export function sourceStep(
       const saved = savedOf(phase.source);
       return saved ? restore(saved, event.reopenAt, resolverOf) : STAY;
     }
+    case "aimed":
+      return phase?.kind === "waiting" || phase?.kind === "resolving"
+        ? {
+            kind: "mark",
+            phase: {
+              ...phase,
+              mount: { ...phase.mount, subpath: event.subpath },
+            },
+          }
+        : STAY;
     case "closed":
       return { kind: "end", phase: null };
   }
+}
+
+function sourceNamedBy(
+  event: SourceEvent,
+): { readonly owner: string | null; readonly key: string } | null {
+  switch (event.kind) {
+    case "offered": {
+      const source = parseSource(event.value, null);
+      return source && { owner: source.owner ?? null, key: source.key };
+    }
+    case "pending":
+      return event.saved;
+    case "opened":
+      return parseSavedSource(event.state);
+    default:
+      return null;
+  }
+}
+
+function sourceShownBy(
+  phase: SourcePhase,
+): { readonly owner: string | null; readonly key: string } | null {
+  if (phase.kind === "unreadable") return null;
+  if (phase.kind !== "shown") return phase.saved;
+  return { owner: phase.source.owner ?? null, key: phase.source.key };
+}
+
+/**
+ * Whether a state that Obsidian hands a view names another source than the
+ * one it shows: an open in its tab, Back or Forward.
+ */
+export function switchesSource(
+  phase: SourcePhase | null,
+  event: SourceEvent,
+): boolean {
+  const next = sourceNamedBy(event);
+  if (phase === null || next === null) return false;
+  const now = sourceShownBy(phase);
+  return now?.owner !== next.owner || now.key !== next.key;
 }
 
 export function sourceTitle(phase: SourcePhase | null): string | null {
