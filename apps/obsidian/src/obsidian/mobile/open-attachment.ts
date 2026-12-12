@@ -340,6 +340,12 @@ const olderCopyNotice = (notice: NoticeContent): NoticeContent => ({
   lines: [notice.title, ...(notice.lines ?? [])],
 });
 
+type ServeRange = <E>(
+  offset: number,
+  length: number,
+  read: Effect.Effect<Uint8Array, E>,
+) => Effect.Effect<Uint8Array, E>;
+
 const documentSource = (
   {
     key,
@@ -347,6 +353,7 @@ const documentSource = (
     source,
   }: { key: string; name: string; source: AttachmentSource },
   run: <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) => Promise<A>,
+  serve: ServeRange,
 ): DocumentSource => {
   const named = {
     key,
@@ -360,7 +367,7 @@ const documentSource = (
         ...named,
         size: source.size,
         read: (offset, length, signal) =>
-          run(source.read(offset, length), signal),
+          run(serve(offset, length, source.read(offset, length)), signal),
       }
     : {
         kind: "whole",
@@ -591,6 +598,47 @@ export const layerMobileTargetOpener = Layer.effectContext(
         }),
         withLogCategory("attachment-open"),
       );
+
+    const servedTo = (entry: OpenEntry): ServeRange => {
+      let asked = 0;
+      return (offset, length, read) =>
+        Effect.suspend(() => {
+          const first = asked++ === 0;
+          entry.trace.readerReads++;
+          const askedAt = opens.since(entry);
+          const fields = { offset, length };
+          const readMs = () => opens.since(entry) - askedAt;
+          return (
+            first
+              ? stage(entry, "The Reader asked for its first range", fields)
+              : Effect.void
+          ).pipe(
+            Effect.andThen(read),
+            Effect.tap((bytes) =>
+              first
+                ? stage(entry, "The Reader got its first range", {
+                    ...fields,
+                    bytes: bytes.byteLength,
+                    readMs: readMs(),
+                  })
+                : Effect.void,
+            ),
+            Effect.tapError((error) =>
+              Effect.logWarning(
+                "A range that the Reader asked for failed",
+              ).pipe(
+                Effect.annotateLogs({
+                  openId: entry.trace.openId,
+                  ...fields,
+                  readMs: readMs(),
+                  error,
+                }),
+                withLogCategory("attachment-open"),
+              ),
+            ),
+          );
+        });
+    };
 
     const showsPdf = (leaf: WorkspaceLeaf) =>
       Effect.map(
@@ -905,7 +953,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const subpath = subpathOf(target);
       const reader = yield* tabOf(entry, target.attachmentKey, () =>
         state.api.openSource(
-          documentSource({ key: target.attachmentKey, name, source }, run),
+          documentSource(
+            { key: target.attachmentKey, name, source },
+            run,
+            servedTo(entry),
+          ),
           { pane, ...(subpath ? { subpath } : {}) },
         ),
       );
@@ -1439,6 +1491,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           return documentSource(
             { key, name: choice.name, source: choice.source },
             run,
+            servedTo(entry),
           );
         });
         return run(

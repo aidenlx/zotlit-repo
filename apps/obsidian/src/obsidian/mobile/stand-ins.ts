@@ -10,7 +10,10 @@ import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/no
 import { vaultPresentation } from "@zotlit/citations/obsidian/pandoc/document-presentation.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
-import { LibraryViewHost } from "@zotlit/library-view/obsidian/library/host-port.ts";
+import {
+  LibraryViewHost,
+  onlineRecovery,
+} from "@zotlit/library-view/obsidian/library/host-port.ts";
 import {
   layerRelease,
   Release,
@@ -42,10 +45,6 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import { layerLibrarySourceSearchComponent } from "@zotlit/plugin-services/obsidian/library-source/search-component.ts";
-import {
-  formatSyncTime,
-  statusText,
-} from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -380,12 +379,7 @@ export const mobileStandIns = [
         const sync = yield* librarySync;
         return LibraryViewHost.of({
           welcome: Option.none(),
-          recovery: {
-            kind: "online-library",
-            status: Stream.map(source.viewChanges, ({ status }) =>
-              statusText(status, formatSyncTime),
-            ),
-          },
+          recovery: onlineRecovery(source),
           onDevice,
           opens: Option.some({
             openOrJoin: mobileOpens.openItem,

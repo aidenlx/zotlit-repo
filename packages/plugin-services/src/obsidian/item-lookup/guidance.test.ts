@@ -167,6 +167,7 @@ describe("the guidance for the state of search", () => {
           items: [row],
         },
       ],
+      getElementForDefinition: () => undefined,
     });
     const shown = vi.fn();
     const app = stubService<App>("App", {
@@ -175,6 +176,7 @@ describe("the guidance for the state of search", () => {
         openTabById: (id: string) => (id === "zotlit" ? tab : null),
         navigateToSearchResult: () => undefined,
         scrollToDefinition: shown,
+        getCurrentPageEl: () => undefined,
       }),
     });
 
