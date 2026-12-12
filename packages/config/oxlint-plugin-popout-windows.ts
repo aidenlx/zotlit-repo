@@ -286,12 +286,15 @@ export const noHtmlPopover: Rule = {
 
 const ADR_0050 = "docs/adr/0050-chunked-work-yields-via-messagechannel.md";
 
-/** A delay of zero: no argument, a literal 0, or a const that holds one. */
+/** A delay of zero: no argument, a literal 0, undefined, or a const or a parameter default that holds one. */
 function zeroDelay(context: Context, argument: Node | undefined): boolean {
   if (argument === undefined) return true;
   const value = unwrapped(argument);
   if (value.type === "Literal") return value.value === 0;
-  if (value.type === "UnaryExpression" && value.operator === "-")
+  if (
+    value.type === "UnaryExpression" &&
+    (value.operator === "-" || value.operator === "+")
+  )
     return zeroDelay(context, value.argument);
   if (value.type !== "Identifier") return false;
   for (
@@ -301,6 +304,14 @@ function zeroDelay(context: Context, argument: Node | undefined): boolean {
   ) {
     const def = scope.set.get(value.name)?.defs[0];
     if (!def) continue;
+    if (def.type === "Parameter") {
+      const pattern = def.name.parent;
+      return (
+        pattern?.type === "AssignmentPattern" &&
+        pattern.left === def.name &&
+        zeroDelay(context, pattern.right)
+      );
+    }
     const declarator = def.node;
     return (
       declarator.type === "VariableDeclarator" &&
@@ -310,7 +321,7 @@ function zeroDelay(context: Context, argument: Node | undefined): boolean {
       zeroDelay(context, declarator.init)
     );
   }
-  return false;
+  return value.name === "undefined";
 }
 
 const named = (node: Node, name: string): boolean =>
