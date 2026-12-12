@@ -1,3 +1,4 @@
+import type { MemoryRowStore } from "#memory-row-store.ts";
 import type { RowStore } from "#row-store.ts";
 import { describe, expect, it } from "vitest";
 
@@ -135,6 +136,71 @@ describe("a stored file", () => {
     expect(Uint8Array.from(chunks.read("file", 0) ?? [])).toEqual(
       pattern(CHUNK, 11),
     );
+  });
+
+  it("keeps each earlier write of a transaction and changes no byte when the row store refuses a staged write", () => {
+    const rows = memoryRowStore();
+    committed(rows, pattern(4 * CHUNK, 12));
+    let refuse = false;
+    const file = new StoredFile(
+      "file",
+      4 * CHUNK,
+      new ChunkStore(
+        {
+          ...rows,
+          writeStaged: (name, staged) => {
+            if (refuse) throw new Error("the staged write fails");
+            rows.writeStaged(name, staged);
+          },
+        },
+        SETTINGS,
+        { cacheBytes: CHUNK * 8, spillBytes: 2 * CHUNK },
+      ),
+    );
+    const earlier = pattern(2 * CHUNK, 13);
+    file.write(earlier, 0);
+    refuse = true;
+    expect(() => file.write(pattern(4096, 14), 3 * CHUNK)).toThrow(
+      "the staged write fails",
+    );
+
+    const expected = pattern(4 * CHUNK, 12);
+    expected.set(earlier);
+    expect(contents(file)).toEqual(expected);
+    refuse = false;
+    file.commit();
+    expect(contents(open(rows))).toEqual(expected);
+  });
+
+  it("reads its own staged pages when a file of the same name left staged pages in the same chunk store", () => {
+    const rows = memoryRowStore();
+    const chunks = new ChunkStore(rows, SETTINGS, {
+      cacheBytes: CHUNK * 8,
+      spillBytes: 2 * CHUNK,
+    });
+    const left = new StoredFile("file", 0, chunks);
+    left.write(pattern(4 * CHUNK, 17), 0);
+    expect(contents(left)).toEqual(pattern(4 * CHUNK, 17));
+    const again = new StoredFile("file", 0, chunks);
+    again.write(pattern(4 * CHUNK, 18), 0);
+
+    expect(contents(again)).toEqual(pattern(4 * CHUNK, 18));
+    again.commit();
+    expect(contents(open(rows))).toEqual(pattern(4 * CHUNK, 18));
+  });
+
+  it("deletes its staged segments at a commit after it grows past the spill limit and shrinks back", () => {
+    const rows: MemoryRowStore = memoryRowStore();
+    committed(rows, pattern(CHUNK, 15));
+    const file = open(rows, 2 * CHUNK);
+    for (let chunk = 1; chunk <= 8; chunk++)
+      file.write(pattern(CHUNK, 16 + chunk), chunk * CHUNK);
+    expect(rows.stagedRows()).toBeGreaterThan(0);
+    file.truncate(CHUNK);
+    file.commit();
+
+    expect(rows.stagedRows()).toBe(0);
+    expect(contents(open(rows))).toEqual(pattern(CHUNK, 15));
   });
 
   it("keeps the row store unchanged until the commit", () => {

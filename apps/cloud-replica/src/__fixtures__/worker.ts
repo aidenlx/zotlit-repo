@@ -14,7 +14,7 @@ import { BUILD } from "#build.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
-import { HELD_LIMIT_BYTES, REQUEST_LIMIT_MS } from "#limits.ts";
+import { HELD_LIMIT_BYTES, REQUEST_LIMIT_MS, SPILL_BYTES } from "#limits.ts";
 import type { ReplicaEnv } from "#replica.ts";
 import { Replica } from "#replica.ts";
 
@@ -89,6 +89,8 @@ function inCommit(): boolean {
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
   #failChunkWrites = false;
+  #failStagedWrites = false;
+  #spillBytes = SPILL_BYTES;
   #commitReadsBeforeFailure: number | undefined;
   #heldLimitBytes = HELD_LIMIT_BYTES;
   readonly #incarnation = ++incarnations;
@@ -118,6 +120,11 @@ export class TestReplica extends Replica {
               throw new Error("SQLITE_IOERR: the test refuses this chunk write");
             store.writeChunk(file, chunk);
           },
+          writeStaged: (file, staged) => {
+            if (this.#failStagedWrites)
+              throw new Error("SQLITE_IOERR: the test refuses this staged write");
+            store.writeStaged(file, staged);
+          },
           readChunks: (file, from, to) => {
             if (
               this.#storeReadFailures > 0 &&
@@ -139,6 +146,7 @@ export class TestReplica extends Replica {
         };
       },
       heldLimitBytes: () => this.#heldLimitBytes,
+      spillBytes: () => this.#spillBytes,
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
@@ -160,6 +168,14 @@ export class TestReplica extends Replica {
 
   failChunkWrites(): void {
     this.#failChunkWrites = true;
+  }
+
+  failStagedWrites(): void {
+    this.#failStagedWrites = true;
+  }
+
+  spillAbove(bytes: number): void {
+    this.#spillBytes = bytes;
   }
 
   writeEachCommit(): void {

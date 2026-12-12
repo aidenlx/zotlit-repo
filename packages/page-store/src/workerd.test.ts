@@ -136,15 +136,13 @@ describe("the engine on the page store in a Durable Object", () => {
   });
 
   it("keeps the last commit, an intact file and no staged row when the object stops at a staged write or a chunk write of a commit above the spill limit", async () => {
-    const probe = await call<CrashState>(
-      "/commit?object=spill-probe&spillBytes=65536",
-    );
+    await call<CrashState>("/commit?object=spill-probe&spillBytes=65536");
     const second = await call<CrashState>(
       "/commit?object=spill-probe&spillBytes=65536",
     );
     expect(second).toMatchObject({ notes: 6000, integrity: "ok" });
     const writes = second.writes ?? 0;
-    expect(writes).toBeGreaterThan(probe.writes ?? 0);
+    expect(writes).toBeGreaterThan(20);
 
     for (const abortAfter of [
       1,

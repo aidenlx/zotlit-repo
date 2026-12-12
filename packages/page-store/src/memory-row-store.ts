@@ -5,7 +5,12 @@ import type {
   StoredChunk,
 } from "./row-store.ts";
 
-export function memoryRowStore(): RowStore {
+export interface MemoryRowStore extends RowStore {
+  /** The count of staged segments of all files. */
+  stagedRows(): number;
+}
+
+export function memoryRowStore(): MemoryRowStore {
   const rows = { read: 0, written: 0 };
   let settings: ChunkSettings | undefined;
   const files = new Map<string, FileFacts>();
@@ -40,6 +45,8 @@ export function memoryRowStore(): RowStore {
 
   return {
     rows,
+    stagedRows: () =>
+      staged.values().reduce((sum, segments) => sum + segments.size, 0),
     readSettings() {
       if (settings) rows.read++;
       return settings;

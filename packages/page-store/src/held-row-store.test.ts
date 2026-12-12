@@ -63,6 +63,44 @@ async function written(limitBytes: number) {
 }
 
 describe("the held row store", () => {
+  it("keeps the held commits as they were when the write of the held commits fails, so the next flush writes no byte of the failed transaction", () => {
+    const below = memoryRowStore();
+    let refuse = false;
+    const held = heldRowStore(
+      {
+        ...below,
+        writeChunk: (file, chunk) => {
+          if (refuse) throw new Error("the write fails");
+          below.writeChunk(file, chunk);
+        },
+      },
+      { limitBytes: 4 },
+    );
+    held.transaction(() => {
+      held.writeChunk("file", { index: 1, data: Uint8Array.of(1, 1, 1) });
+      held.writeFile("file", { size: 1 });
+    });
+    refuse = true;
+    expect(() =>
+      held.transaction(() => {
+        held.writeChunk("file", { index: 2, data: Uint8Array.of(2, 2, 2) });
+        held.writeFile("file", { size: 2 });
+      }),
+    ).toThrow("the write fails");
+
+    expect(held.readChunks("file", 0, 10).map(({ index }) => index)).toEqual([
+      1,
+    ]);
+    expect(held.readFile("file")).toEqual({ size: 1 });
+    expect(held.heldBytes()).toBe(3);
+    refuse = false;
+    held.flush();
+    expect(below.readChunks("file", 0, 10).map(({ index }) => index)).toEqual([
+      1,
+    ]);
+    expect(below.readFile("file")).toEqual({ size: 1 });
+  });
+
   it("writes the files of the last commit, in fewer rows than a write for each commit", async () => {
     const each = await written(0);
     const held = await written(64 * 1024 * 1024);

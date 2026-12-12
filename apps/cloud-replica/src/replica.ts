@@ -237,6 +237,7 @@ export interface ReplicaHooks {
   readonly beforeRead: () => Promise<void>;
   readonly rowStore: (store: RowStore) => RowStore;
   readonly heldLimitBytes: () => number;
+  readonly spillBytes: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -249,6 +250,7 @@ const NO_HOOKS: ReplicaHooks = {
   beforeRead: () => Promise.resolve(),
   rowStore: (store) => store,
   heldLimitBytes: () => HELD_LIMIT_BYTES,
+  spillBytes: () => SPILL_BYTES,
   perform: (_effect, perform) => perform(),
 };
 
@@ -448,7 +450,7 @@ export class Replica
     });
     const pages = openPageStore(held, {
       cacheBytes: CACHE_BYTES,
-      spillBytes: SPILL_BYTES,
+      spillBytes: this.#hooks.spillBytes(),
       onFailedCommit: () =>
         this.ctx.abort(
           "A commit of the copy failed: the object starts again from its last write",
