@@ -205,6 +205,9 @@ export abstract class PdfSourceView extends ItemView {
                 if (reads === this.#reads)
                   this.#dispatch({ kind: "received", bytes });
               },
+              silent: () => {
+                if (reads === this.#reads) this.#dispatch({ kind: "silent" });
+              },
             },
             this.readerLayer(),
           )

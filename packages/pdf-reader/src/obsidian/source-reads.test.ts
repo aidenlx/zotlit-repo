@@ -1,8 +1,9 @@
 import type { RangedDocumentSource, ReaderLogRecord } from "#/core/index.ts";
 import type { ReadStall } from "#/obsidian/source-state.ts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { watchReads } from "#/obsidian/source-reads.ts";
+import { SILENT_AFTER_MS } from "#/obsidian/source-state.ts";
 
 const BYTES = Uint8Array.from({ length: 256 }, (_, index) => index);
 
@@ -42,6 +43,7 @@ function watched(source: RangedDocumentSource) {
       stalled: arrive,
       changed: () => arrive("changed-event"),
       received: () => {},
+      silent: () => arrive("silent"),
     },
     { log: (record) => records.push(record) },
   );
@@ -199,5 +201,58 @@ describe("watchReads", () => {
       },
     ]);
     expect(JSON.stringify(records)).not.toContain("a.pdf");
+  });
+});
+
+describe("watchReads while no bytes arrive", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function gated() {
+    const gates: PromiseWithResolvers<Uint8Array>[] = [];
+    const source: RangedDocumentSource = {
+      kind: "ranged",
+      key: "cloud/a.pdf",
+      name: "a.pdf",
+      size: BYTES.length,
+      read: () => {
+        const gate = Promise.withResolvers<Uint8Array>();
+        gates.push(gate);
+        return gate.promise;
+      },
+    };
+    const open = (index: number, length: number) =>
+      gates[index]!.resolve(BYTES.slice(0, length));
+    return { source, open };
+  }
+
+  it("tells the view once when a waiting read gets no bytes for 30 s, counted from the last bytes that arrived", async () => {
+    vi.useFakeTimers();
+    const { source, open } = gated();
+    const { reads, events } = watched(source);
+    void reads.source.read(0, 8, signal());
+    void reads.source.read(8, 8, signal());
+    await vi.advanceTimersByTimeAsync(20_000);
+    open(0, 8);
+    await vi.advanceTimersByTimeAsync(SILENT_AFTER_MS - 1);
+    expect(events).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(events).toEqual(["silent"]);
+    await vi.advanceTimersByTimeAsync(SILENT_AFTER_MS * 2);
+    expect(events).toEqual(["silent"]);
+  });
+
+  it("keeps a slow load that gives bytes within 30 s each time, and is not silent when no read waits", async () => {
+    vi.useFakeTimers();
+    const { source, open } = gated();
+    const { reads, events } = watched(source);
+    for (let index = 0; index < 4; index++) {
+      void reads.source.read(index * 8, 8, signal());
+      await vi.advanceTimersByTimeAsync(SILENT_AFTER_MS - 1_000);
+      open(index, 8);
+    }
+    await vi.advanceTimersByTimeAsync(SILENT_AFTER_MS * 3);
+    expect(events).toEqual([]);
   });
 });

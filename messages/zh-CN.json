@@ -3018,6 +3018,7 @@
   "pdf_reader_source_gone": "无法再从打开此 PDF 的位置获取它。",
   "pdf_reader_source_read_refused": "访问此 PDF 被拒绝，因此无法加载其余页面。",
   "pdf_reader_source_changed": "打开此 PDF 的位置中的文件已被替换。请重新打开。",
+  "pdf_reader_source_silent": "{seconds} 秒内没有收到此 PDF 的任何数据。请检查网络连接，然后重试。",
   "command_new_query_file_name": "新建查询文件",
   "query_file_new": "新建查询文件",
   "empty_state_new_query": "新建 Zotero 查询表格",

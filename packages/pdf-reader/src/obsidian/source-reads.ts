@@ -1,12 +1,13 @@
 import type { RangedDocumentSource } from "#/core/index.ts";
 import type { ReadStall, SourceLog } from "#/obsidian/source-state.ts";
 
-import { logSource } from "#/obsidian/source-state.ts";
+import { logSource, SILENT_AFTER_MS } from "#/obsidian/source-state.ts";
 
 export interface ReadEvents {
   stalled(stall: ReadStall | null): void;
   changed(): void;
   received(bytes: number): void;
+  silent(): void;
 }
 
 export interface WatchedReads {
@@ -40,6 +41,8 @@ function reasonOf(cause: unknown): string {
  * Wraps the reads of a ranged source: a failed read is retried once, then
  * stays pending as a stall until `retry`, so pdf.js keeps the pages it drew.
  * A read that gives fewer or more bytes than asked (a detached buffer) fails.
+ * While a read waits for its bytes, `silent` fires when no read has given
+ * bytes for `SILENT_AFTER_MS`.
  */
 export function watchReads(
   source: RangedDocumentSource,
@@ -48,6 +51,26 @@ export function watchReads(
 ): WatchedReads {
   const stalled = new Set<PendingRead>();
   let retrying = 0;
+  let waiting = 0;
+  let silence: ReturnType<typeof setTimeout> | undefined;
+
+  const listen = (): void => {
+    clearTimeout(silence);
+    silence =
+      waiting > 0
+        ? setTimeout(() => events.silent(), SILENT_AFTER_MS)
+        : undefined;
+  };
+
+  const asked = (count: number): void => {
+    waiting += count;
+    if (silence === undefined) listen();
+  };
+
+  const answered = (outcome: Outcome): void => {
+    waiting--;
+    if (outcome.ok || waiting === 0) listen();
+  };
 
   const attempt = async ({
     offset,
@@ -112,6 +135,7 @@ export function watchReads(
       },
       { once: true },
     );
+    asked(1);
     void (async () => {
       let outcome = await attempt(pending);
       if (!outcome.ok && !signal.aborted && !NO_RETRY.has(outcome.reason)) {
@@ -122,6 +146,7 @@ export function watchReads(
         });
         outcome = await attempt(pending);
       }
+      answered(outcome);
       finish(pending, outcome);
     })();
     return promise;
@@ -141,9 +166,11 @@ export function watchReads(
       stalled.clear();
       logSource(host, "Retrying stalled reads", { reads: reads.length });
       retrying += reads.length;
+      asked(reads.length);
       for (const pending of reads) {
         void attempt(pending).then((outcome) => {
           retrying--;
+          answered(outcome);
           finish(pending, outcome);
           settle();
         });
