@@ -111,11 +111,16 @@ async function styleRecalcReport(): Promise<BundleReport> {
     sheets,
   });
   return {
-    name: "Style recalculation after one insert, sheet on against off",
-    lines: [...measured.sheets, measured.control].map(
-      ({ name, onMs, offMs }) => `${name} ${(onMs / offMs).toFixed(2)}`,
+    name: "Style recalculation, sheet on against off",
+    lines: measured.flatMap(({ case: { what }, sheets: each, control }) =>
+      [...each, control].map(
+        ({ name, onMs, offMs }) =>
+          `${name} after ${what} ${(onMs / offMs).toFixed(2)}`,
+      ),
     ),
-    failures: recalcFailures(measured.sheets, measured.control),
+    failures: measured.flatMap(({ case: { what }, sheets: each, control }) =>
+      recalcFailures(each, control, what),
+    ),
   };
 }
 

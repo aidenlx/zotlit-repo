@@ -1,0 +1,11 @@
+.a:has(.b) *{opacity:1}
+.a:has(.b)>*{opacity:1}
+.a:has(.b)>:not(.c){opacity:1}
+.a:has(.b) .c>*{opacity:1}
+.a:has(.b)>label{opacity:1}
+.u:is(.a:has(.b) *){opacity:1}
+.u:not(.a:has(.b) *){opacity:1}
+.a:where(.b:has(.c)>*){opacity:1}
+:where(.a):is(:where(.b:has(.c)) *){opacity:1}
+.zt\:peer-has-\[\.c\]\:opacity-100:is(:where(.zt\:peer):has(.c)~*){opacity:1}
+.zt\:group-not-has-\[\.c\]\:opacity-100:is(:where(.zt\:group):not(:has(.c)) *){opacity:1}

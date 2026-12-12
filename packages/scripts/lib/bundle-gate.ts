@@ -319,40 +319,97 @@ function sizeLine(
 }
 
 const SELECTOR_LISTS = new Set(["is", "where", "any", "not"]);
-const ANCESTOR_COMBINATORS = new Set(["descendant", "child"]);
+const MATCHES_ANY = new Set(["is", "where", "any"]);
 
-function selectorLists(
+type Part = Selector[number];
+
+function selectorLists(part: Part): Selector[] {
+  if (part.type !== "pseudo-class" || !("selectors" in part)) return [];
+  const selectors = part.selectors ?? [];
+  return (Array.isArray(selectors[0]) ? selectors : [selectors]) as Selector[];
+}
+
+function compoundsOf(selector: Selector): Part[][] {
+  const compounds: Part[][] = [[]];
+  for (const part of selector)
+    if (part.type === "combinator") compounds.push([]);
+    else compounds.at(-1)!.push(part);
+  return compounds;
+}
+
+const isHas = (part: Part) =>
+  part.type === "pseudo-class" && part.kind === "has";
+
+function namesElements(compound: readonly Part[]): boolean {
+  return compound.some(
+    (part) =>
+      part.type === "class" ||
+      part.type === "id" ||
+      part.type === "attribute" ||
+      (part.type === "pseudo-class" &&
+        MATCHES_ANY.has(part.kind) &&
+        selectorLists(part).every((each) =>
+          namesElements(compoundsOf(each).at(-1)!),
+        )),
+  );
+}
+
+function rootElement(compound: readonly Part[]): boolean {
+  return compound.some(
+    (part) =>
+      (part.type === "type" &&
+        (part.name === "html" || part.name === "body")) ||
+      (part.type === "pseudo-class" && part.kind === "root"),
+  );
+}
+
+function opensInsertFilter(argument: Selector): boolean {
+  return argument.some(
+    (part) =>
+      part.type === "attribute" ||
+      part.type === "universal" ||
+      part.type === "type" ||
+      (part.type === "pseudo-class" &&
+        (part.kind === "not" || selectorLists(part).some(opensInsertFilter))),
+  );
+}
+
+type CostlyHas = "root-anchor" | "open-subject" | "open-argument";
+
+const COSTLY_HAS: Record<CostlyHas, (file: string, text: string) => string> = {
+  "root-anchor": (file, text) =>
+    `${file} holds ":has()" on html, :root or body before a combinator, in ${text}: once any sheet holds a ":has()" with no class on its right, Chromium restyles the whole page after each insert. Make :root the subject (":root:has(…)"), or set a data attribute on <html> from the code that owns the state (policies/has-selectors.md).`,
+  "open-subject": (file, text) =>
+    `${file} holds ":has()" before a combinator and ends with no class, id or attribute on its right, in ${text}: Chromium then restyles the whole subtree of each ":has()" anchor after each insert, and the whole page once any sheet anchors ":has()" on html or body. Name the target with a class or attribute and the ancestor outside ":is()": ":where(.owner):has(…) .target", in Tailwind zt:[:where(.zt-owner):has(…)_&]:… (policies/has-selectors.md).`,
+  "open-argument": (file, text) =>
+    `${file} holds an attribute, ":not()", "*" or an element name inside ":has()", in ${text}: each insert of a matching element, any element for the first three, then makes Chromium walk its ancestors and scan the subtree of each ":has()" anchor it finds. Inside ":has()" use classes, ids and state pseudo-classes such as :checked or :focus-visible, or set a data attribute from the code that owns the state (policies/has-selectors.md).`,
+};
+
+interface Position {
+  readonly subject: boolean;
+  readonly namedRight: boolean;
+}
+
+function costlyHas(
   selector: Selector,
-): { kind: string; list: Selector[] }[] {
-  return selector.flatMap((part) => {
-    if (part.type !== "pseudo-class" || !("selectors" in part)) return [];
-    const selectors = part.selectors ?? [];
-    const list = (
-      Array.isArray(selectors[0]) ? selectors : [selectors]
-    ) as Selector[];
-    return [{ kind: part.kind, list }];
+  outer: Position,
+  found: Set<CostlyHas>,
+): void {
+  const compounds = compoundsOf(selector);
+  const namedRight = namesElements(compounds.at(-1)!);
+  compounds.forEach((compound, index) => {
+    const at: Position =
+      index === compounds.length - 1 ? outer : { subject: false, namedRight };
+    for (const part of compound) {
+      if (isHas(part)) {
+        if (!at.subject && rootElement(compound)) found.add("root-anchor");
+        if (!at.subject && !at.namedRight) found.add("open-subject");
+        if (selectorLists(part).some(opensInsertFilter))
+          found.add("open-argument");
+      } else if (part.type === "pseudo-class" && SELECTOR_LISTS.has(part.kind))
+        for (const each of selectorLists(part)) costlyHas(each, at, found);
+    }
   });
-}
-
-function holdsHas(selector: Selector): boolean {
-  return selectorLists(selector).some(
-    ({ kind, list }) => kind === "has" || list.some(holdsHas),
-  );
-}
-
-function recalculatesDocument(selector: Selector, nested: boolean): boolean {
-  let has = false;
-  for (const part of selector) {
-    if (part.type === "combinator") {
-      if (nested && has && ANCESTOR_COMBINATORS.has(part.value)) return true;
-      has = false;
-    } else has ||= holdsHas([part]);
-  }
-  return selectorLists(selector).some(({ kind, list }) =>
-    list.some((each) =>
-      recalculatesDocument(each, nested || SELECTOR_LISTS.has(kind)),
-    ),
-  );
 }
 
 export function checkSelectors(file: string, css: string): string[] {
@@ -369,12 +426,16 @@ export function checkSelectors(file: string, css: string): string[] {
           const prelude = line.slice(loc.column - 1).split("{", 1)[0]!;
           const texts = prelude.split(",");
           selectors.forEach((selector, index) => {
-            if (!recalculatesDocument(selector, false)) return;
-            const text =
-              texts.length === selectors.length ? texts[index]! : prelude;
-            failures.push(
-              `${file} holds ":has()" inside ":is()", ":where()" or ":not()" with a descendant after it, in ${JSON.stringify(text.trim())}: Chromium then recalculates the whole document after each insert. Name the ancestor outside ":is()", as the arbitrary variant zt:[:where(.zt-owner):has(…)_&]:… does (apps/obsidian/policies/tailwind-first.md).`,
+            const found = new Set<CostlyHas>();
+            costlyHas(selector, { subject: true, namedRight: true }, found);
+            const text = JSON.stringify(
+              (texts.length === selectors.length
+                ? texts[index]!
+                : prelude
+              ).trim(),
             );
+            for (const shape of found)
+              failures.push(COSTLY_HAS[shape](file, text));
           });
         },
       },
