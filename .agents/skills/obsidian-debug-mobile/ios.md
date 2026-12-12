@@ -11,7 +11,7 @@ Before you design or debug against a platform fact (an API, the vault ID, storag
 ## Attach
 
 1. **Connect.** The owner connects the iPhone over USB, keeps it unlocked with Obsidian in the foreground, and enables Web Inspector under Settings → Apps → Safari → Advanced (iOS 18 and later; Settings → Safari before).
-2. **Find the WebView.** Continue when the list shows `Obsidian … capacitor://localhost`. With several devices, add `--udid <device-id>`.
+2. **Find the WebView.** Continue when the list shows `Obsidian … capacitor://localhost`. Inside `pnpm device-slot run`, `PYMOBILEDEVICE3_UDID` names the held iPhone, so the call reaches it and no other iPhone.
 
    ```sh
    pmd webinspector opened-tabs --timeout 6

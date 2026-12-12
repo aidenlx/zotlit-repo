@@ -28,13 +28,14 @@ import {
   readDesktopSlotStatus,
   SLOT_HOST,
 } from "./desktop-slot.ts";
-import type { Device, DeviceHost } from "./device-slot.ts";
+import type { Device, DeviceHost, Offer } from "./device-slot.ts";
 import {
   acquireDeviceSlot,
   acquireEmulatorSlot,
   describeDevices,
   DEVICE_DIR_ENV,
   DEVICE_SLOT_ENV,
+  DEVICE_HOST,
   deviceAdmission,
   DeviceUnreachableError,
   HAND_HOLD_MS,
@@ -43,17 +44,28 @@ import {
   endDeviceHold,
   evictDeviceSlot,
   findDevice,
+  offeredDevice,
   readDevices,
   readDeviceStatus,
   reattachIphones,
   repairAdb,
   repairIphones,
+  TEST_DEVICES_ENV,
+  testDevicesFile,
 } from "./device-slot.ts";
 
 const SLOW_NOTICE = join(import.meta.dirname, "__fixtures__/slow-notice.ts");
 const PIXEL = "PIXEL0SERIAL00";
 const IPHONE = "00001111-0000AAAABBBBCCCC";
 const EMULATOR = "emulator-5554";
+/** A phone on the cable that its owner did not offer for tests, as the owner's own phone. */
+const OTHER = "OWNERS0PHONE00";
+const OFFER: Offer = new Map([
+  [PIXEL, "Pixel 7a"],
+  [IPHONE, "iPhone"],
+  [EMULATOR, "Android emulator"],
+  ["emulator-5560", "Android emulator"],
+]);
 const PIXEL_PORT = 34668544;
 const IPHONE_PORT = 34865152;
 
@@ -98,6 +110,7 @@ function fakeMac({
   rediscoveryMs = 0,
   locked = false,
   afterReplug = mux,
+  offer = OFFER,
 }: {
   adb?: Record<string, string>;
   mux?: string;
@@ -106,6 +119,7 @@ function fakeMac({
   rediscoveryMs?: number;
   locked?: boolean;
   afterReplug?: string;
+  offer?: Offer;
 } = {}): FakeMac {
   let listed = adb;
   let muxed = mux;
@@ -113,6 +127,7 @@ function fakeMac({
   const mac: FakeMac = {
     calls: [],
     forwards: [...forwards],
+    offered: () => Promise.resolve(offer),
     handOver: (phase, { token }) => {
       mac.calls.push(`handover ${phase} ${token}`);
       return Promise.resolve();
@@ -291,6 +306,66 @@ describe("the devices of the Mac", () => {
       expect(refusal(() => findDevice(devices, query)).message).toContain(why);
     },
   );
+});
+
+describe("the phones that their owner offers for tests", () => {
+  const offer: Offer = new Map([[PIXEL, "Pixel 7a (test)"]]);
+  const twoPixels = { adb: { [PIXEL]: "device", [OTHER]: "device" }, offer };
+
+  it("finds the offered phone by a name that two phones on the cable have", async () => {
+    const devices = await readDevices(fakeMac(twoPixels));
+    expect(refusal(() => findDevice(devices, "pixel")).message).toContain(
+      "names 2 devices",
+    );
+    expect(offeredDevice(devices, "pixel", offer)).toMatchObject({
+      serial: PIXEL,
+      name: "Pixel 7a (test)",
+    });
+  });
+
+  it("refuses a phone that its owner did not offer, also by its serial, and takes no slot", async () => {
+    const dir = await tempDir();
+    await expect(
+      acquireDeviceSlot(
+        OTHER,
+        { manual: true, command: "by serial", signals: false },
+        { host: fakeMac(twoPixels), dir },
+      ),
+    ).rejects.toThrow(
+      `Pixel 7a (${OTHER}): its owner did not offer it for tests. The Device Slot holds only a phone that ${testDevicesFile()} lists`,
+    );
+    expect(existsSync(join(dir, OTHER))).toBe(false);
+    const devices = await readDevices(fakeMac(twoPixels));
+    expect(
+      refusal(() => offeredDevice(devices, "pixel", undefined)).message,
+    ).toContain("its owner offered no phone for tests");
+  });
+
+  it("shows a phone that its owner did not offer and reads nothing from it", async () => {
+    const mac = fakeMac(twoPixels);
+    const status = await readDeviceStatus({ dir: await tempDir(), host: mac });
+    expect(describeDevices(status, SLOT_HOST.now())).toContain(
+      `Pixel 7a (${OTHER}): NOT OFFERED: its owner did not offer it for tests.`,
+    );
+    expect(mac.calls.filter((call) => call.startsWith(`-s ${OTHER}`))).toEqual(
+      [],
+    );
+  });
+
+  it("reads the list from the file that ZOTLIT_TEST_DEVICES names", async () => {
+    const path = join(await tempDir(), "test-devices.json");
+    vi.stubEnv(TEST_DEVICES_ENV, path);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    expect(await DEVICE_HOST.offered()).toBeUndefined();
+    await writeFile(path, JSON.stringify({ [PIXEL]: "Pixel 7a (test)" }));
+    expect(await DEVICE_HOST.offered()).toEqual(offer);
+    await writeFile(path, JSON.stringify([PIXEL]));
+    await expect(DEVICE_HOST.offered()).rejects.toThrow(
+      `${path} must be a JSON object of serial to name`,
+    );
+  });
 });
 
 describe("the status", () => {
@@ -599,6 +674,10 @@ describe("the iPhone that usbmuxd dropped", () => {
   });
 
   it("is re-enumerated by a waiter only once the waiter holds it", async () => {
+    vi.stubEnv("PYMOBILEDEVICE3_UDID", undefined);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const dir = await tempDir();
     const held = await hold(dir, IPHONE, "iPhone");
     const mac = fakeMac({ afterReplug: REATTACHED });
@@ -624,6 +703,7 @@ describe("the iPhone that usbmuxd dropped", () => {
     held.release();
     using _slot = await waiter;
     expect(mac.calls).toContain(`reenumerate ${IPHONE_PORT}`);
+    expect(process.env.PYMOBILEDEVICE3_UDID).toBe(IPHONE);
   });
 
   it("is re-enumerated by a run inside its holder's own hold", async () => {
@@ -765,7 +845,7 @@ describe.skipIf(
     };
   }
 
-  /** A Mac with one phone, emulator-5999. Each line of cases is a case of its adb for a call that it answers itself. */
+  /** A Mac with one phone, emulator-5999, offered for tests. Each line of cases is a case of its adb for a call that it answers itself. */
   async function macWithEmulator({ pagePort = 0, cases = "" } = {}) {
     const dir = await tempDir();
     const bin = await tempDir();
@@ -781,10 +861,15 @@ esac
 `,
     );
     await chmod(join(bin, "adb"), 0o755);
+    await writeFile(
+      join(bin, "test-devices.json"),
+      JSON.stringify({ "emulator-5999": "Android emulator" }),
+    );
     return {
       dir,
       env: {
         [DEVICE_DIR_ENV]: dir,
+        [TEST_DEVICES_ENV]: join(bin, "test-devices.json"),
         PATH: `${bin}${delimiter}${process.env.PATH}`,
       },
     };
