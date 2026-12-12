@@ -29,6 +29,7 @@ import { LibrarySource } from "./service.ts";
 import type { OnlineLibraryStatus } from "./status.ts";
 import { formatSyncTime, isProblem, statusText } from "./status.ts";
 import type { StoredReplicaFolder } from "./stored-replica.ts";
+import { syncOnlineLibrary } from "./sync-action.ts";
 
 import { AUTOMATIC_ZOTERO_LANGUAGE } from "#core/database/settings.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
@@ -153,17 +154,7 @@ function renderStatusRow(setting: Setting, ctx: SettingTabContext): () => void {
     button = b
       .setButtonText(m.settings_online_sync_now())
       .setCta()
-      .onClick(
-        () =>
-          void ctx.tab.run(
-            Effect.flatMap(source, (s) =>
-              s.syncNow.pipe(
-                Effect.catchTag("UserCancelled", () => Effect.void),
-              ),
-            ),
-            m.settings_failed_online_sync(),
-          ),
-      );
+      .onClick(() => void ctx.tab.run(syncOnlineLibrary));
   });
   const paint = ({ status, actions }: LibrarySourceView) => {
     text.textContent = statusText(status, formatSyncTime);

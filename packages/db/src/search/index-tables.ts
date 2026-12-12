@@ -1,7 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 
-const SEARCH_INDEX_VERSION = 2;
+const SEARCH_INDEX_VERSION = 1;
 
 const SEARCH_INDEX_TABLES = [
   "itemIndex",

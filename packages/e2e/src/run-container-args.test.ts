@@ -29,6 +29,7 @@ function hostAccess(args: string[]) {
   const options = args.slice(1, args.indexOf(imageTag));
   const mounts: { flag: string; value: string }[] = [];
   const publish: { flag: string; value: string }[] = [];
+  const flags: string[] = [];
   for (let index = 0; index < options.length; index++) {
     const option = options[index]!;
     if (!option.startsWith("-")) continue;
@@ -39,6 +40,7 @@ function hostAccess(args: string[]) {
         : [option.slice(0, equals), option.slice(equals + 1)]
       : [option.slice(0, 2), option.slice(2).replace(/^=/u, "") || undefined];
     const take = () => inline ?? options[++index] ?? "";
+    flags.push(flag);
     if (["-v", "--volume", "--mount", "--volumes-from"].includes(flag))
       mounts.push({ flag, value: take() });
     else if (["-p", "--publish"].includes(flag))
@@ -50,10 +52,10 @@ function hostAccess(args: string[]) {
       if (value === "host") publish.push({ flag, value });
     }
   }
-  return { mounts, publish };
+  return { mounts, publish, flags };
 }
 
-/** The host path or volume that a mount reads, and whether it is a host path. */
+/** The host path or volume that a mount reads, whether it is a host path, and whether the guest can write it. */
 function mountSource({ flag, value }: { flag: string; value: string }) {
   if (flag === "--mount") {
     const fields = new Map(
@@ -67,13 +69,37 @@ function mountSource({ flag, value }: { flag: string; value: string }) {
     const options = [...fields.keys()].filter((key) =>
       key.startsWith("volume-"),
     );
-    return { host: type !== "volume" || options.length > 0, source };
+    const readonly = ["readonly", "ro"].some(
+      (key) => fields.has(key) && !["false", "0"].includes(fields.get(key)!),
+    );
+    return { host: type !== "volume" || options.length > 0, source, readonly };
   }
-  if (flag === "--volumes-from") return { host: true, source: value };
+  if (flag === "--volumes-from")
+    return { host: true, source: value, readonly: value.endsWith(":ro") };
   const parts = value.split(":");
-  if (parts.length === 1) return { host: false, source: "" };
-  return { host: !/^[\w][\w.-]*$/u.test(parts[0]!), source: parts[0]! };
+  if (parts.length === 1) return { host: false, source: "", readonly: false };
+  return {
+    host: !/^[\w][\w.-]*$/u.test(parts[0]!),
+    source: parts[0]!,
+    readonly: (parts[2] ?? "").split(",").includes("ro"),
+  };
 }
+
+/** The docker run options whose effect stays inside the container. */
+const CONTAINED_OPTIONS = [
+  "--rm",
+  "--init",
+  "--user",
+  "--group-add",
+  "--interactive",
+  "--memory",
+  "--shm-size",
+  "--name",
+  "--label",
+  "--mount",
+  "--env",
+  "--publish",
+];
 
 const cases = [undefined, "5901"].flatMap((vnc) =>
   [base.worktreeVolume, undefined].map((worktreeVolume) => ({
@@ -110,6 +136,31 @@ describe("runContainerArgs", () => {
           )
           .map(({ shown }) => shown),
         "the Run Container mounts only its own zotlit-e2e- volumes",
+      ).toEqual([]);
+    },
+  );
+
+  it.each(cases)(
+    "lets root in the guest change only the container (vnc $vnc, volume $worktreeVolume)",
+    (input) => {
+      const args = runContainerArgs(input);
+      const { mounts, flags } = hostAccess(args);
+      expect(
+        flags.filter((flag) => !CONTAINED_OPTIONS.includes(flag)),
+        "an option outside CONTAINED_OPTIONS can let root in the guest change the host (--privileged, --cap-add, --device, --pid=host); confirm that its effect stays in the container, then add it to the list",
+      ).toEqual([]);
+      expect(
+        mounts
+          .map((mount) => ({
+            ...mountSource(mount),
+            shown: `${mount.flag} ${mount.value}`,
+          }))
+          .filter(
+            ({ host, source, readonly }) =>
+              host && source !== results && !readonly,
+          )
+          .map(({ shown }) => shown),
+        "the guest writes only the evidence folder of the host; bind the worktree readonly",
       ).toEqual([]);
     },
   );

@@ -1,6 +1,5 @@
 import type { WorkbenchIdentity } from "#worker/cli/workbench-identity.ts";
 import { Effect, Result, Schema } from "effect";
-import type { CliData } from "obsidian";
 
 import type { CitationVariant, ContractRoot } from "@zotlit/db";
 import {
@@ -32,6 +31,7 @@ import {
   parseProfileSelector,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { catchRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -60,6 +60,7 @@ import {
 import { renderGuide } from "./guide.ts";
 import { INSPECT_DIAGNOSTICS } from "./inspect-contract.ts";
 import type { InspectionNote } from "./inspect.ts";
+import type { Targeted } from "./request.ts";
 import {
   parseDataRequest,
   parseDocumentRenderRequest,
@@ -179,14 +180,14 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
 
   const gated = <T extends object, E>(
     { command, span }: { command: WorkbenchCommand; span: string },
-    parse: (params: CliData) => Effect.Effect<T, CliRejection>,
+    parse: (params: CliInput) => Effect.Effect<Targeted<T>, CliRejection>,
     run: (request: T, identity: WorkbenchIdentity) => Effect.Effect<string, E>,
   ) =>
-    Effect.fn(span)(function* (params: CliData) {
-      const request = yield* parse(params);
+    Effect.fn(span)(function* (params: CliInput) {
+      const { request, expectSource } = yield* parse(params);
 
       const identity = yield* getIdentity();
-      const mismatch = targetMismatch(params, identity);
+      const mismatch = targetMismatch(expectSource, identity);
       if (mismatch) {
         return envelope(command, {
           ok: false,
@@ -210,7 +211,7 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
 
   return {
     [TEMPLATE_STATUS_COMMAND]: Effect.fn("TemplateWorkbenchCli.status")(
-      function* (params: CliData) {
+      function* (params: CliInput) {
         yield* parseStatusRequest(params);
 
         const outcome = yield* waitUntilSettled();
@@ -470,7 +471,7 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
         }),
     ),
 
-    [TEMPLATE_GUIDE_COMMAND]: (params: CliData) =>
+    [TEMPLATE_GUIDE_COMMAND]: (params: CliInput) =>
       parseGuideRequest(params).pipe(
         Effect.map((topic) => renderGuide(topic)),
         answerRejection(TEMPLATE_GUIDE_COMMAND),

@@ -2018,6 +2018,50 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
     expect(indexState(index).records).toEqual(storedRecords(scenario.path));
   });
 
+  it("rebuilds once an Item Index that a next build stamped with version 2, and keeps none of its records", () => {
+    using scenario = openScenarioDatabase((sqlite) => sqlite, {
+      storage: "temp-directory",
+    });
+    using index = new DatabaseSync(join(scenario.path, "..", "search.sqlite"), {
+      allowExtension: true,
+    });
+    loadSearchTokenizer(index, LIBRARY!);
+    const follow = () => {
+      index
+        .prepare("attach database ? as zotero")
+        .run(`file:${scenario.path}?mode=ro`);
+      const db = connectClient(index);
+      const next = followLocalSearchIndex(db, {
+        tokenizerVersion: 1,
+        directory: "zotero",
+        layout: layoutOf(scenario.path),
+      });
+      while (writeLocalSearchStep(db, next, 320) > 0);
+      index.exec("detach database zotero");
+      return next;
+    };
+    const indexVersion = () =>
+      index.prepare("select value from itemIndexMeta where key = 'index'").get()
+        ?.value;
+    const staleRows = () =>
+      index
+        .prepare("select count(*) as n from itemIndexItems where key = 'STALE'")
+        .get()?.n;
+    follow();
+    index.exec("update itemIndexMeta set value = 2 where key = 'index'");
+    index.exec(
+      "insert into itemIndexItems (itemID, libraryID, key, citationKey, modified) values (999999, 1, 'STALE', '', '2026-11-30 00:00:00')",
+    );
+    expect(staleRows()).toBe(1);
+
+    expect(follow()).toMatchObject({ _tag: "build", done: 0 });
+
+    expect(indexVersion()).toBe(1);
+    expect(staleRows()).toBe(0);
+    expect(indexState(index).records).toEqual(storedRecords(scenario.path));
+    expect(follow()).toMatchObject({ _tag: "update", changes: 0 });
+  });
+
   it.each(FORMS)(
     "stores in a %s index the Last Activity of a paper after a change of each input of it",
     (_, form) => {

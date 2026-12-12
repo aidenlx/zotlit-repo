@@ -4,6 +4,7 @@ import { describe, expect } from "vitest";
 
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { QUERY_MEASURE_COMMAND, registerQueryMeasureCli } from "./measure.ts";
@@ -21,7 +22,7 @@ function measureHandler(): CliCommandHandler {
 }
 
 const rejection = (params: Record<string, string>) =>
-  Effect.flip(measureHandler()(params)).pipe(
+  Effect.flip(measureHandler()(cliInput(params))).pipe(
     Effect.map((error) => {
       expect(error).toBeInstanceOf(TypeError);
       return error.message;

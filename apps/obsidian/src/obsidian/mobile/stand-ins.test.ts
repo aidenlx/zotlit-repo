@@ -17,7 +17,11 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { viewOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
+import {
+  formatSyncTime,
+  viewOf,
+} from "@zotlit/plugin-services/obsidian/library-source/status.ts";
+import { syncActionOf } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
@@ -106,6 +110,7 @@ it.effect(
   "gives the Library View no Welcome, no files on the device where Keep on this device is absent, and the status of the online library as its recovery",
   () => {
     const source = stubService<LibrarySource["Service"]>("LibrarySource", {
+      active: "web-api",
       viewChanges: Stream.concat(
         Stream.succeed(
           viewOf({
@@ -128,9 +133,10 @@ it.effect(
       expect(sentence).toBe(m.settings_online_status_no_key());
     }).pipe(
       Effect.provide(
-        layerOf<LibraryViewHost, LibrarySource | KeepOnDevice | MobileOpens>(
+        layerOf<
           LibraryViewHost,
-        ).pipe(
+          LibrarySource | KeepOnDevice | MobileOpens | Notifier
+        >(LibraryViewHost).pipe(
           Layer.provide([
             Layer.succeed(LibrarySource, source),
             Layer.succeed(KeepOnDevice, KeepOnDevice.of(Option.none())),
@@ -142,6 +148,61 @@ it.effect(
                 stop: () => {},
               }),
             ),
+            testNotifier().layer,
+          ]),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "gives the Library View a sync action that follows the online library and syncs it",
+  () => {
+    const notifier = testNotifier();
+    const view = viewOf({
+      selected: "web-api",
+      status: { kind: "no-key" },
+      replace: null,
+      removal: false,
+    });
+    let syncs = 0;
+    const source = stubService<LibrarySource["Service"]>("LibrarySource", {
+      active: "web-api",
+      view: Effect.succeed(view),
+      viewChanges: Stream.concat(Stream.succeed(view), Stream.never),
+      syncNow: Effect.sync(() => {
+        syncs += 1;
+      }),
+    });
+    return Effect.gen(function* () {
+      const { sync } = yield* LibraryViewHost;
+      const { changes, run } = Option.getOrThrowWith(
+        sync,
+        () => new Error("The Library View got no sync action"),
+      );
+      const [first] = yield* Stream.runCollect(Stream.take(changes, 1));
+      expect(first).toEqual(syncActionOf(view, formatSyncTime));
+      yield* run;
+      expect(syncs).toBe(1);
+    }).pipe(
+      Effect.provide(
+        layerOf<
+          LibraryViewHost,
+          LibrarySource | KeepOnDevice | MobileOpens | Notifier
+        >(LibraryViewHost).pipe(
+          Layer.provide([
+            Layer.succeed(LibrarySource, source),
+            Layer.succeed(KeepOnDevice, KeepOnDevice.of(Option.none())),
+            Layer.succeed(
+              MobileOpens,
+              MobileOpens.of({
+                opens: makeOpens(() => 0),
+                openItem: () => {},
+                stop: () => {},
+              }),
+            ),
+            notifier.layer,
           ]),
         ),
       ),

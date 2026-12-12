@@ -2,6 +2,8 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+
 import {
   createPandocIntegrationHandlers,
   PANDOC_FILES_COMMAND,
@@ -29,7 +31,7 @@ describe("Pandoc integration CLI", () => {
     "returns the exact installed Pandoc Integration Pair in one response",
     () =>
       Effect.gen(function* () {
-        const response = yield* handlers[PANDOC_FILES_COMMAND]({});
+        const response = yield* handlers[PANDOC_FILES_COMMAND](cliInput({}));
         expect(JSON.parse(response)).toEqual({
           contractVersion: 3,
           command: PANDOC_FILES_COMMAND,
@@ -45,7 +47,7 @@ describe("Pandoc integration CLI", () => {
   it.effect.each(PARAMETER_FREE_COMMANDS)("%s rejects parameters", (command) =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
-        handlers[command]({ unexpected: "true" }),
+        handlers[command](cliInput({ unexpected: "true" })),
       );
       expect(error).toBeInstanceOf(PandocParamsRejected);
       expect(error).toHaveProperty(

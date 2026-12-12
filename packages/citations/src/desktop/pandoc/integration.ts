@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
-import type { CliData } from "obsidian";
 
 import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   decodeCliParams,
   noCliParams,
@@ -40,7 +40,7 @@ export function createPandocIntegrationHandlers(
 ): PandocIntegrationHandlers {
   return {
     [PANDOC_FILES_COMMAND]: Effect.fn("PandocCli.files")(function* (
-      params: CliData,
+      params: CliInput,
     ) {
       yield* assertNoParameters(PANDOC_FILES_COMMAND, params);
       return yield* encodePrettyJson({
@@ -51,7 +51,7 @@ export function createPandocIntegrationHandlers(
       }).pipe(cannotFail("the Pandoc files answer is plain data"));
     }),
     [PANDOC_GUIDE_COMMAND]: Effect.fn("PandocCli.guide")(function* (
-      params: CliData,
+      params: CliInput,
     ) {
       yield* assertNoParameters(PANDOC_GUIDE_COMMAND, params);
       return renderPandocGuide(pluginVersion);
@@ -69,7 +69,7 @@ export class PandocParamsRejected extends Schema.TaggedError<
 
 function assertNoParameters(
   command: string,
-  params: CliData,
+  params: CliInput,
 ): Effect.Effect<void, PandocParamsRejected> {
   return decodeCliParams(params, noCliParams, { command }).pipe(
     Effect.asVoid,

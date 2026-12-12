@@ -46,6 +46,7 @@ import {
   formatSyncTime,
   statusText,
 } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
+import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -376,6 +377,7 @@ export const mobileStandIns = [
         const onDevice = yield* Effect.transposeOption(
           Option.map(keep, (shape) => onDeviceFiles(shape, mobileOpens.opens)),
         );
+        const sync = yield* librarySync;
         return LibraryViewHost.of({
           welcome: Option.none(),
           recovery: {
@@ -389,6 +391,7 @@ export const mobileStandIns = [
             openOrJoin: mobileOpens.openItem,
             stop: mobileOpens.stop,
           }),
+          sync,
         });
       }),
     ),

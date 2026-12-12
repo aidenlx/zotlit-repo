@@ -34,6 +34,7 @@ import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts
 import { layerFileManagerFrom } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -119,7 +120,7 @@ function registeredData(deps: FixtureDeps) {
   );
   const { handler } = command(TEMPLATE_DATA_COMMAND);
   return (params: CliData) =>
-    handler(params).pipe(
+    handler(cliInput(params)).pipe(
       Effect.map((output) => JSON.parse(output) as DataResult),
     );
 }
@@ -1057,14 +1058,14 @@ function runTemplateData(
       waitUntilSettled: () => Effect.succeed("settled" as const),
     },
   });
-  return handlers[TEMPLATE_DATA_COMMAND]({
-    ...(typeof selector === "string" ? { key: selector } : selector),
-    root,
-    full: "",
-    format: "json",
-  }).pipe(
-    Effect.map((output) => JSON.parse(output) as Record<string, unknown>),
-  );
+  return handlers[TEMPLATE_DATA_COMMAND](
+    cliInput({
+      ...(typeof selector === "string" ? { key: selector } : selector),
+      root,
+      full: "",
+      format: "json",
+    }),
+  ).pipe(Effect.map((output) => JSON.parse(output) as Record<string, unknown>));
 }
 
 function seed(sqlite: DatabaseSync): void {

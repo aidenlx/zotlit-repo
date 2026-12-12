@@ -1,18 +1,23 @@
 import type { WelcomeHostOptions } from "#__fixtures__/welcome.ts";
 // @vitest-environment happy-dom
 import type { SetupActions } from "#desktop/welcome/setup-actions.ts";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import type { App, WorkspaceLeaf } from "obsidian";
-import { Scope } from "obsidian";
+import { Menu as ObsidianMenu, Scope } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { PluginStub } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import {
+  Menu,
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type {
+  LibrarySync,
+  SyncActionView,
+} from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { QueryCardFocus } from "@zotlit/query-views/obsidian/query-view/card-focus.ts";
@@ -50,8 +55,14 @@ async function openView(
   services: Layer.Layer<never> = Layer.empty,
   {
     withWelcome = true,
+    sync = Option.none(),
+    openSettings = () => {},
     ...options
-  }: WelcomeHostOptions & { withWelcome?: boolean } = {},
+  }: WelcomeHostOptions & {
+    withWelcome?: boolean;
+    sync?: Option.Option<LibrarySync>;
+    openSettings?: () => void;
+  } = {},
 ) {
   const app = stubService<App>("App", {
     scope: new Scope(),
@@ -92,9 +103,10 @@ async function openView(
           )
         : Option.none(),
       onDevice: Option.none(),
+      sync,
       setupActions: {
         recovery: { kind: "locate-zotero", locate: Effect.void },
-        openSettings: () => {},
+        openSettings,
       },
       annotationView: { showItem: Option.none() },
       items: stubService<ItemActions>("ItemActions", {}),
@@ -364,3 +376,138 @@ const NO_ROWS_READ = Effect.succeed({
     libraries: [],
   }),
 } as const);
+
+function paneMenu(view: LibraryView): Menu {
+  Menu.instances.length = 0;
+  view.onPaneMenu(new ObsidianMenu(), "more-options");
+  return Menu.instances[0]!;
+}
+
+const UP_TO_DATE: SyncActionView = {
+  title: "Sync now",
+  status: "Up to date.",
+  tap: "sync",
+  running: false,
+  problem: false,
+};
+
+async function openWithSync(
+  shown: SyncActionView,
+  run: Effect.Effect<void> = Effect.void,
+  openSettings: () => void = () => {},
+) {
+  const { view } = await openView(
+    Layer.merge(
+      libraryScopeLayer(),
+      Layer.mock(QueryService, { run: () => NO_ROWS_READ }),
+    ),
+    {
+      withWelcome: false,
+      openSettings,
+      sync: Option.some({
+        changes: Stream.concat(Stream.succeed(shown), Stream.never),
+        run,
+      }),
+    },
+  );
+  setMockPlatform({ isMacOS: true });
+  cleanup.defer(resetMockPlatform);
+  cleanup.defer(() => view.close());
+  const actions: HTMLElement[] = [];
+  const add = view.addAction.bind(view);
+  vi.spyOn(view, "addAction").mockImplementation((icon, title, callback) => {
+    const added = add(icon, title, callback);
+    actions.push(added);
+    return added;
+  });
+  await view.onOpen();
+  const action = actions.find((el) => el.hasAttribute("data-library-sync"));
+  if (!action) throw new Error("The Library View has no sync action");
+  await vi.waitFor(() => {
+    expect(action.getAttribute("aria-label")).toBe(
+      `${shown.title}\n${shown.status}`,
+    );
+  });
+  const menuEntry = () =>
+    paneMenu(view).items.find((item) => item.icon === "refresh-cw");
+  return { actions, action, menuEntry };
+}
+
+it("adds the sync action before the others, so that it sits next to More options, with the verb and the status in its label", async () => {
+  const { actions, action, menuEntry } = await openWithSync(UP_TO_DATE);
+  expect(actions[0]).toBe(action);
+  expect(action.dataset.icon).toBe("refresh-cw");
+  expect(action.getAttribute("aria-disabled")).toBe("false");
+  const entry = menuEntry();
+  expect(entry).toMatchObject({ section: "action", disabled: false });
+  expect(entry?.title).toContain(UP_TO_DATE.title);
+  expect(entry?.title).toContain(UP_TO_DATE.status);
+});
+
+it("shows at once that a tap was taken, before the sync reports, and runs one sync for two taps", async () => {
+  let runs = 0;
+  const { action, menuEntry } = await openWithSync(
+    UP_TO_DATE,
+    Effect.andThen(
+      Effect.sync(() => {
+        runs += 1;
+      }),
+      Effect.never,
+    ),
+  );
+  action.click();
+  expect(action.hasAttribute("data-running")).toBe(true);
+  expect(action.getAttribute("aria-disabled")).toBe("true");
+  action.click();
+  menuEntry()?.click();
+  await vi.waitFor(() => {
+    expect(runs).toBe(1);
+  });
+  expect(menuEntry()?.disabled).toBe(true);
+});
+
+it("runs nothing for a tap while the online library syncs", async () => {
+  let runs = 0;
+  const { action, menuEntry } = await openWithSync(
+    { ...UP_TO_DATE, status: "Downloading…", tap: null, running: true },
+    Effect.sync(() => {
+      runs += 1;
+    }),
+  );
+  expect(action.hasAttribute("data-running")).toBe(true);
+  action.click();
+  menuEntry()?.click();
+  await Promise.resolve();
+  expect(runs).toBe(0);
+});
+
+it("opens the settings from the sync action where no key is set", async () => {
+  const openSettings = vi.fn();
+  const { action, menuEntry } = await openWithSync(
+    {
+      title: "Add Zotero API key",
+      status: "Select the secret.",
+      tap: "open-settings",
+      running: false,
+      problem: false,
+    },
+    Effect.void,
+    openSettings,
+  );
+  action.click();
+  menuEntry()?.click();
+  expect(openSettings).toHaveBeenCalledTimes(2);
+});
+
+it("marks the sync action when the last sync ended with a problem", async () => {
+  const { action } = await openWithSync({ ...UP_TO_DATE, problem: true });
+  expect(action.hasAttribute("data-problem")).toBe(true);
+});
+
+it("has no sync action where the host gives none", async () => {
+  const { view } = await openWithList(Effect.succeed(LIST_ROWS));
+  const addAction = vi.spyOn(view, "addAction");
+  await view.onOpen();
+  expect(addAction).not.toHaveBeenCalled();
+  expect(paneMenu(view).items).toEqual([]);
+});

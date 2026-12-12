@@ -67,7 +67,7 @@ export const libraryView = defineFeature({
   onload: (ctx) => {
     const { plugin, app, manifest, bridge, read } = ctx;
     const registry = read(ViewRegistry);
-    const { welcome, recovery, onDevice, opens } = read(LibraryViewHost);
+    const { welcome, recovery, onDevice, opens, sync } = read(LibraryViewHost);
     const navigation = read(LiteratureNoteNavigation);
     const opener = read(TargetOpener);
     registerLibraryView(plugin, {
@@ -75,6 +75,7 @@ export const libraryView = defineFeature({
       annotationView: read(AnnotationViewLink),
       welcome,
       onDevice,
+      sync,
       setupActions: {
         recovery,
         openSettings: () =>

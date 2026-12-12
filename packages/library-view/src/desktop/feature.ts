@@ -3,6 +3,8 @@ import { Effect, Layer, Option } from "effect";
 import { TemplateMigrationPrompt } from "@zotlit/notes/desktop/template/migration.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { librarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import {
   extendFeature,
   serviceGroup,
@@ -27,11 +29,13 @@ export const libraryView = extendFeature(obsidianLibraryView, {
   services: [
     serviceGroup(
       "LibraryViewHost",
-      { provides: [LibraryViewHost] },
+      { provides: [LibraryViewHost], requires: [LibrarySource] },
       Layer.effect(
         LibraryViewHost,
-        Effect.map(PluginHost, ({ app, manifest }) =>
-          LibraryViewHost.of({
+        Effect.gen(function* () {
+          const { app, manifest } = yield* PluginHost;
+          const sync = yield* librarySync;
+          return LibraryViewHost.of({
             welcome: Option.some(
               ({ registry, run, el, searchLibrary }) =>
                 new WelcomeBanner(
@@ -56,8 +60,9 @@ export const libraryView = extendFeature(obsidianLibraryView, {
             },
             onDevice: Option.none(),
             opens: Option.none(),
-          }),
-        ),
+            sync,
+          });
+        }),
       ),
     ),
     serviceGroup(

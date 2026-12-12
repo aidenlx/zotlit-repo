@@ -1,5 +1,4 @@
 import { Effect, Layer } from "effect";
-import type { CliData } from "obsidian";
 
 import type {
   CliCommandHandler,
@@ -10,6 +9,7 @@ import {
   INVALID_ARGUMENT_HINT,
   createCliDiagnostics,
 } from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   catchRejection,
   decodeCliParams,
@@ -96,7 +96,7 @@ export function registerLibraryScopeCli(
 function createLibraryScopeHandler(
   deps: LibraryScopeCliDeps,
 ): CliCommandHandler {
-  return Effect.fn("LibraryScopeCli.report")(function* (params: CliData) {
+  return Effect.fn("LibraryScopeCli.report")(function* (params: CliInput) {
     yield* decodeCliParams(params, noCliParams, {
       command: LIBRARY_SCOPE_COMMAND,
     });

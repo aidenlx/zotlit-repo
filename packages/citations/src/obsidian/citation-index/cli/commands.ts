@@ -3,9 +3,9 @@ import type {
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
 import { Cause, Effect } from "effect";
-import type { CliData } from "obsidian";
 
 import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { catchRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
@@ -31,6 +31,7 @@ import {
   reportOccurrences,
 } from "./envelope.ts";
 import { renderCitationsGuide } from "./guide.ts";
+import type { Targeted } from "./request.ts";
 import {
   parseAnnotationUsesRequest,
   parseCitedByRequest,
@@ -60,15 +61,15 @@ export function createCitationsCliHandlers(
   const timeout = deps.settleTimeoutMs ?? 5_000;
   const answer = <A extends object, E extends Error, ReadE extends Error>(
     command: CitationsCommand,
-    decode: (params: CliData) => Effect.Effect<A, E>,
+    decode: (params: CliInput) => Effect.Effect<Targeted<A>, E>,
     read: (request: A) => Effect.Effect<EnvelopeTail, ReadE>,
   ): CliCommandHandler =>
     Effect.fn(`CitationsCli.${command}`)(
-      function* (params: CliData) {
-        const request = yield* decode(params);
+      function* (params: CliInput) {
+        const { request, expectSource } = yield* decode(params);
         const identity = yield* deps.getIdentity();
         const echoed = { request, identity };
-        const mismatch = targetMismatch(params, identity);
+        const mismatch = targetMismatch(expectSource, identity);
         if (mismatch)
           return envelope(command, {
             ok: false,

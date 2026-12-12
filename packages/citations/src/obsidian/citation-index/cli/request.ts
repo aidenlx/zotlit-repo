@@ -1,6 +1,6 @@
 import type { Effect } from "effect";
-import type { CliData } from "obsidian";
 
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   cliIndexedKey,
   cliMap,
@@ -37,21 +37,29 @@ const citedByParams = cliVariants(
         "expect-source": expectSourceParam,
       },
       { key: `${SELECTOR_EXCLUSIVITY_MESSAGE} Neither was set.` },
-    ).pipe(cliMap(({ key }) => ({ key }))),
+    ).pipe(
+      cliMap(({ key, "expect-source": expectSource }) =>
+        targeted({ key }, expectSource),
+      ),
+    ),
     citekey: cliParams({
       citekey: cliValue("citekey"),
       "expect-source": expectSourceParam,
-    }).pipe(cliMap(({ citekey }) => ({ citekey }))),
+    }).pipe(
+      cliMap(({ citekey, "expect-source": expectSource }) =>
+        targeted({ citekey }, expectSource),
+      ),
+    ),
   },
 );
 
-export type CitedBySelector = CliOutput<typeof citedByParams>;
+export type CitedBySelector = CliOutput<typeof citedByParams>["request"];
 
 export type CitedByParam = CliParamName<typeof citedByParams>;
 
 export function parseCitedByRequest(
-  params: CliData,
-): Effect.Effect<CitedBySelector, CliRejection> {
+  params: CliInput,
+): Effect.Effect<Targeted<CitedBySelector>, CliRejection> {
   return decodeCliParams(params, citedByParams, { command: "cited-by" });
 }
 
@@ -63,11 +71,15 @@ const annotationUsesParams = cliParams({
     ),
   ),
   "expect-source": expectSourceParam,
-}).pipe(cliMap(({ key }) => ({ key })));
+}).pipe(
+  cliMap(({ key, "expect-source": expectSource }) =>
+    targeted({ key }, expectSource),
+  ),
+);
 
 export type AnnotationUsesParam = CliParamName<typeof annotationUsesParams>;
 
-export function parseAnnotationUsesRequest(params: CliData) {
+export function parseAnnotationUsesRequest(params: CliInput) {
   return decodeCliParams(params, annotationUsesParams, {
     command: "annotation-uses",
   });
@@ -78,31 +90,46 @@ const referencesParams = cliParams(
   {
     file: "references takes the vault-relative path of one Markdown note, as file=folder/note.md.",
   },
-).pipe(cliMap(({ file }) => ({ file })));
+).pipe(
+  cliMap(({ file, "expect-source": expectSource }) =>
+    targeted({ file }, expectSource),
+  ),
+);
 
-export type ReferencesSelector = CliOutput<typeof referencesParams>;
+export type ReferencesSelector = CliOutput<typeof referencesParams>["request"];
 
 export type ReferencesParam = CliParamName<typeof referencesParams>;
 
 export function parseReferencesRequest(
-  params: CliData,
-): Effect.Effect<ReferencesSelector, CliRejection> {
+  params: CliInput,
+): Effect.Effect<Targeted<ReferencesSelector>, CliRejection> {
   return decodeCliParams(params, referencesParams, { command: "references" });
 }
 
 const guideParams = noCliParams.pipe(cliMap(() => null));
 
 export function parseGuideRequest(
-  params: CliData,
+  params: CliInput,
 ): Effect.Effect<null, CliRejection> {
   return decodeCliParams(params, guideParams, { command: "citations-guide" });
 }
 
+export interface Targeted<TRequest> {
+  readonly request: TRequest;
+  readonly expectSource: string | undefined;
+}
+
+function targeted<TRequest>(
+  request: TRequest,
+  expectSource: string | undefined,
+): Targeted<TRequest> {
+  return { request, expectSource };
+}
+
 export function targetMismatch(
-  params: CliData,
+  expectedSource: string | undefined,
   identity: CitationsIdentity,
 ): Diagnostic | null {
-  const expectedSource = params["expect-source"];
   const actual = identity.source?.id ?? null;
   if (expectedSource !== undefined && expectedSource !== actual) {
     return diagnostic(
