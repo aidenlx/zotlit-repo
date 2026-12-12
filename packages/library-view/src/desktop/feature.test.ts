@@ -138,6 +138,16 @@ describe("the empty state of the Library View on desktop, where the library sour
       },
     ],
     [
+      "the online library with no key",
+      "web-api",
+      { kind: "no-key" },
+      {
+        title: m.library_view_online_no_key(),
+        body: m.library_view_online_no_key_body(),
+        actions: [{ kind: "open-key", label: m.library_view_sync_add_key() }],
+      },
+    ],
+    [
       "the online library with a key that Zotero refuses, before the first sync",
       "web-api",
       beforeFirstSync({ _tag: "key-invalid", message: "Forbidden" }),

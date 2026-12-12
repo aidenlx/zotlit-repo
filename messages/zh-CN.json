@@ -596,6 +596,8 @@
   "library_view_save_leaves_out_search": "查询文件无法保存搜索，因此此文件不包含搜索。",
   "library_view_not_found_body": "定位您的 Zotero 数据文件夹，即可在这里列出文献，无论 Zotero 是否打开。",
   "library_view_online_unavailable": "在线文库不可用",
+  "library_view_online_no_key": "需要 Zotero API 密钥",
+  "library_view_online_no_key_body": "ZotLit 需要 Zotero API 密钥，才能从 zotero.org 读取您的文库。",
   "library_view_menu_open_pdf": "打开 PDF",
   "library_view_menu_open_pdf_right": "在右侧打开 PDF",
   "library_view_menu_open_note": "打开文献笔记",

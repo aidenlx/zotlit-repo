@@ -23,6 +23,8 @@ import { refreshFailed, unavailable } from "#core/welcome/connection-state.ts";
 export interface ZoteroSetupActions {
   recovery: LibraryRecovery;
   openSettings: () => void;
+  /** Opens Settings → Zotero at the Zotero API key of the online library. */
+  openKey: () => void;
 }
 
 export interface ZoteroNotFoundDeps {
@@ -161,12 +163,12 @@ function ListNotFound({
   run,
   actions,
 }: RecoveryProps & { state: EmptyState }) {
-  const { recovery, openSettings } = actions;
+  const { recovery, openSettings, openKey } = actions;
   const handlers: Readonly<Record<EmptyStateAction["kind"], () => void>> = {
     "locate-zotero": () => {
       if (recovery.kind === "locate-zotero") run(recovery.locate);
     },
-    "open-key": openSettings,
+    "open-key": openKey,
     "open-settings": openSettings,
   };
   return (

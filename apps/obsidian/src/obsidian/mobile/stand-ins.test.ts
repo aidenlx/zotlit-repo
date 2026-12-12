@@ -169,6 +169,19 @@ it.effect(
 );
 
 it.effect(
+  "asks for the Zotero API key where none is set, with the action that opens the key",
+  () =>
+    Effect.gen(function* () {
+      const shown = yield* shownOn({ kind: "no-key" });
+      expect(shown).toEqual({
+        title: m.library_view_online_no_key(),
+        body: m.library_view_online_no_key_body(),
+        actions: [{ kind: "open-key", label: m.library_view_sync_add_key() }],
+      });
+    }),
+);
+
+it.effect(
   "shows a key that Zotero refuses before the first sync, with the action that opens the key",
   () =>
     Effect.gen(function* () {

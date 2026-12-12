@@ -4,11 +4,15 @@ import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-
 import { citationTemplateOf } from "@zotlit/notes/obsidian/note-feature/citation-template.ts";
 import type { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import type { Template } from "@zotlit/notes/obsidian/template/service.ts";
-import { openSettingsTab } from "@zotlit/obsidian-kit/open-settings.ts";
+import {
+  openSettingsTab,
+  revealSetting,
+} from "@zotlit/obsidian-kit/open-settings.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import { ONLINE_KEY_ROW_ID } from "@zotlit/plugin-services/obsidian/library-source/settings-rows.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   defineFeature,
@@ -80,6 +84,7 @@ export const libraryView = defineFeature({
         recovery,
         openSettings: () =>
           openSettingsTab(app, manifest.id, ["settings_page_zotero"]),
+        openKey: () => revealSetting(app, manifest.id, ONLINE_KEY_ROW_ID),
       },
       items: itemActions({
         navigation,

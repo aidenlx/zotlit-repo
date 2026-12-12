@@ -56,12 +56,12 @@ async function openView(
   {
     withWelcome = true,
     sync = Option.none(),
-    openSettings = () => {},
+    openKey = () => {},
     ...options
   }: WelcomeHostOptions & {
     withWelcome?: boolean;
     sync?: Option.Option<LibrarySync>;
-    openSettings?: () => void;
+    openKey?: () => void;
   } = {},
 ) {
   const app = stubService<App>("App", {
@@ -95,6 +95,7 @@ async function openView(
                 {
                   registry: host.registry,
                   run,
+                  source: "file",
                   setupActions: stubService<SetupActions>("SetupActions", {}),
                 },
                 { searchLibrary },
@@ -106,7 +107,8 @@ async function openView(
       sync,
       setupActions: {
         recovery: { kind: "locate-zotero", locate: Effect.void },
-        openSettings,
+        openSettings: () => {},
+        openKey,
       },
       annotationView: { showItem: Option.none() },
       items: stubService<ItemActions>("ItemActions", {}),
@@ -394,7 +396,7 @@ const UP_TO_DATE: SyncActionView = {
 async function openWithSync(
   shown: SyncActionView,
   run: Effect.Effect<void> = Effect.void,
-  openSettings: () => void = () => {},
+  openKey: () => void = () => {},
 ) {
   const { view } = await openView(
     Layer.merge(
@@ -403,7 +405,7 @@ async function openWithSync(
     ),
     {
       withWelcome: false,
-      openSettings,
+      openKey,
       sync: Option.some({
         changes: Stream.concat(Stream.succeed(shown), Stream.never),
         run,
@@ -481,8 +483,8 @@ it("runs nothing for a tap while the online library syncs", async () => {
   expect(runs).toBe(0);
 });
 
-it("opens the settings from the sync action where no key is set", async () => {
-  const openSettings = vi.fn();
+it("opens the Zotero API key in the settings from the sync action where no key is set", async () => {
+  const openKey = vi.fn();
   const { action, menuEntry } = await openWithSync(
     {
       title: "Add Zotero API key",
@@ -492,11 +494,11 @@ it("opens the settings from the sync action where no key is set", async () => {
       problem: false,
     },
     Effect.void,
-    openSettings,
+    openKey,
   );
   action.click();
   menuEntry()?.click();
-  expect(openSettings).toHaveBeenCalledTimes(2);
+  expect(openKey).toHaveBeenCalledTimes(2);
 });
 
 it("marks the sync action when the last sync ended with a problem", async () => {

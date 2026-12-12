@@ -547,6 +547,53 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       );
       expect(await replicaPoolFiles(vaultId)).toBeNull();
 
+      const asked = await obRunUntil(
+        vaultId,
+        ({ app }) => {
+          app.setting.close();
+          if (app.workspace.getLeavesOfType("zotlit-library").length === 0)
+            app.commands.executeCommandById("zotlit:open-library-view");
+          const list = app.workspace
+            .getLeavesOfType("zotlit-library")[0]
+            ?.view.containerEl.querySelector<HTMLElement>(
+              '[data-library-not-found="list"]',
+            );
+          if (!list?.checkVisibility()) return null;
+          return {
+            text: list.textContent,
+            buttons: [...list.querySelectorAll("button")].map(
+              (button) => button.textContent,
+            ),
+          };
+        },
+        undefined,
+        {
+          ready: (shown) => shown !== null,
+          what: "the Library View to ask for the Zotero API key",
+        },
+      );
+      expect(asked?.text).toContain(m.library_view_online_no_key());
+      expect(asked?.text).toContain(m.library_view_online_no_key_body());
+      expect(asked?.buttons).toEqual([m.library_view_sync_add_key()]);
+      await obRun(
+        vaultId,
+        ({ app, page }, { label }) => {
+          page.press(
+            app.workspace
+              .getLeavesOfType("zotlit-library")[0]
+              ?.view.containerEl.querySelector<HTMLElement>(
+                '[data-library-not-found="list"] button',
+              ),
+            label,
+          );
+        },
+        { label: m.library_view_sync_add_key() },
+      );
+      await rowsShow(
+        onlineRows,
+        "Add Zotero API key to open the Zotero settings with the key",
+      );
+
       const releaseCollections = api.main.hold(
         (request) => request.query.collectionKey !== undefined,
       );
