@@ -283,7 +283,6 @@ export function lastGateStart(
 
 let endsOnGuardNote = false;
 
-/** Writes the marker of an admitted run. For its own pid, a SIGTERM with a note of the Memory Guard prints why and exits 75; one without a note exits as the default action does, unless another listener handles SIGTERM. */
 export function recordAdmittedRun(dir: string, pid: number = process.pid) {
   const running = join(dir, MEMORY_RUNNING);
   mkdirSync(running, { recursive: true });
@@ -464,7 +463,6 @@ export interface MemoryGateOptions {
 
 const GATE_OFF = `Memory Gate: off: this run starts without the wait; it is recorded, so the Memory Guard can end it.`;
 
-/** A wait reason without its changing numbers, so a new number alone prints no new line. */
 const waitKind = (wait: string) =>
   wait
     .replaceAll(/\d+ admitted runs? (?:is|are)/g, "admitted runs")

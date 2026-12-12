@@ -202,7 +202,6 @@ export function memoryConfigPath(): string {
   );
 }
 
-/** An absent file gives the defaults; a key with a wrong type or an unknown key is a problem, and that key keeps its default. */
 export function readMemoryConfig(
   path: string = memoryConfigPath(),
 ): MemoryConfigReading {
@@ -263,7 +262,6 @@ export function readMemoryConfig(
   };
 }
 
-/** Writes the config file with every key at its default, unless a file is there. */
 export function initMemoryConfig(
   path: string = memoryConfigPath(),
 ): "wrote" | "kept" {
@@ -322,7 +320,6 @@ function vmStatPageBytes(vmStat: string): number {
     : Number.parseInt(vmStat.slice(at + marker.length), 10);
 }
 
-/** Reads the output of `sysctl` with MACOS_SYSCTL_ARGS and of `vm_stat`. */
 export function parseMacosMemory(sysctl: string, vmStat: string): MacosMemory {
   const [level = "", free = "", memsize = ""] = sysctl.trim().split("\n");
   return {
@@ -382,7 +379,6 @@ function leadingWords(line: string, count: number): [string[], string] {
   return [words, rest];
 }
 
-/** Reads the output of `ps -axo pid=,ppid=,etime=,command=`. */
 export function parseProcessTable(ps: string, nowMs: number): ProcessTable {
   const table = new Map<number, HostProcess>();
   for (const line of ps.split("\n")) {
@@ -424,7 +420,6 @@ export interface AdmittedRun {
   readonly markedMs: number;
 }
 
-/** The admitted runs, newest first. With a table, a marker counts only when its process started at or before the marker was written; each other marker is removed. Without one, any live pid counts. */
 export function admittedRuns(
   dir: string,
   table: ProcessTable | undefined,

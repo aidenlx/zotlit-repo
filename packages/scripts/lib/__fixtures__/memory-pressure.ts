@@ -14,7 +14,6 @@ function reading(command: string): string {
   return `${level}\n${freePercent}\n${MEMSIZE}\n`;
 }
 
-/** Keeps only the subtree of ZOTLIT_TEST_PS_ROOT, so a guard under test never sees a process of the host. */
 function subtree(ps: string, root: number): string {
   const lines = ps.split("\n").filter((line) => line.trim());
   const parents = new Map(lines.map((line) => {

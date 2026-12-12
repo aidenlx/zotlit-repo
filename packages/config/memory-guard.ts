@@ -96,7 +96,6 @@ export interface GuardTick {
 const sameStart = (a: number, b: number, toleranceMs: number) =>
   Math.abs(a - b) <= toleranceMs;
 
-/** The newest admitted run that the guard has not ended, when the guard ended no run in the last spacingMs. */
 export function runToEnd(
   { dir, nowMs }: Omit<GuardTick, "table">,
   runs: readonly AdmittedRun[],
@@ -129,7 +128,6 @@ function signal(pid: number, name: NodeJS.Signals) {
 const ageSeconds = (startMs: number, nowMs: number) =>
   Math.max(0, Math.round((nowMs - startMs) / 1000));
 
-/** Sends SIGTERM to the run and each of its descendants, and removes its marker. */
 export function endRun(
   { dir, table, nowMs }: GuardTick,
   run: AdmittedRun,
@@ -152,7 +150,6 @@ export function endRun(
   });
 }
 
-/** Once killAfterMs has passed since its SIGTERM, sends SIGKILL to each process of an ended run that still runs with the same start, then forgets them. Removes old notes. */
 export function finishEndedRuns(
   { dir, table, nowMs }: GuardTick,
   killAfterMs: number,
@@ -195,7 +192,6 @@ export interface StrayEmulator {
   readonly avd: string;
 }
 
-/** The AVD of a qemu-system process of a ZotLit AVD, named as "-avd ZotLit…" or "@ZotLit…". */
 export function zotlitAvd(command: string): string | undefined {
   const [program = "", ...args] = command.split(/\s+/);
   if (!basename(program).startsWith("qemu-system-")) return undefined;
@@ -207,7 +203,6 @@ export function zotlitAvd(command: string): string | undefined {
   return avd?.startsWith("ZotLit") ? avd : undefined;
 }
 
-/** Removes each emulator record whose qemu process does not run with the recorded start. */
 export function pruneEmulatorRecords(dir: string, table: ProcessTable) {
   for (const [pid, record] of emulatorRecords(dir)) {
     const qemu = table.get(pid);
@@ -216,7 +211,6 @@ export function pruneEmulatorRecords(dir: string, table: ProcessTable) {
   }
 }
 
-/** Each ZotLit emulator at least graceMs old that no record ties to a live holder. */
 export function strayEmulators(
   { dir, table, nowMs }: GuardTick,
   graceMs: number,
@@ -236,7 +230,6 @@ export function strayEmulators(
   return strays;
 }
 
-/** Sends SIGTERM to a stray emulator only when the process of that pid still has the start that the table gave. */
 export function endStrayEmulator(
   { dir, nowMs }: Omit<GuardTick, "table">,
   stray: StrayEmulator,
@@ -270,7 +263,6 @@ export function formatGuardEnd(end: GuardEnd): string {
   return `${end.time} ${end.kind} pid ${end.pid}${end.avd ? ` (${end.avd})` : ""}, age ${end.ageSeconds} s: ${end.reason}`;
 }
 
-/** The last entries of the journal of ends, oldest first. */
 export function guardEnds(dir: string, count: number): GuardEnd[] {
   let text: string;
   try {
