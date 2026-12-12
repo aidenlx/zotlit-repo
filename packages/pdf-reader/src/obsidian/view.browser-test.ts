@@ -209,6 +209,8 @@ function rejection(fields: object): Promise<never> {
   return Promise.reject(Object.assign(new Error("trial"), fields));
 }
 
+const PLACE = { pageIndex: 2, left: -20, top: 500, zoom: 1.6 } as const;
+
 function restoreHarness() {
   const { log: record, logged, step } = recordWaiter();
   const offers = new Map<WorkspaceLeaf, DocumentSource>();
@@ -236,13 +238,13 @@ function restoreHarness() {
         return () => listeners.delete(listener);
       },
       mountSource: (request: SourceMountRequest) => {
-        const { source, restored, subpath, resume } = request;
+        const { source, restored, subpath, place } = request;
         mounts.push(request);
         log.push(
-          `mount:${source.name}:restored=${restored}:${subpath}${resume ? ":resume" : ""}`,
+          `mount:${source.name}:restored=${restored}:${subpath}${place ? `:place=${Object.values(place).join(",")}` : ""}`,
         );
         const reader = drawingReader({
-          position: () => ({ pageIndex: 2, subpath: "#page=3" }),
+          position: () => ({ pageIndex: 2, subpath: "#page=3", place: PLACE }),
           navigate: (target) => {
             log.push(`navigate:${JSON.stringify(target)}`);
             return Promise.resolve("shown");
@@ -557,7 +559,7 @@ async function navigation(): Promise<NavigationReport> {
   await answered;
   const shownPage = view.getEphemeralState();
   shown.shot(view);
-  view.setEphemeralState({ subpath: "#page=2", resume: true });
+  view.setEphemeralState({ subpath: "#page=2", place: PLACE });
   const returnedWhileShown = shown.shot(view).log;
   asked.splice(0);
   const result: ClosingViewStateResult = { history: false };
@@ -574,7 +576,7 @@ async function navigation(): Promise<NavigationReport> {
   const aimedWhileResolving = await whileResolving({ subpath: "#page=2" });
   const returnedWhileResolving = await whileResolving({
     subpath: "#page=2",
-    resume: true,
+    place: { ...PLACE, pageIndex: 1 },
   });
 
   const stopping = restoreHarness();

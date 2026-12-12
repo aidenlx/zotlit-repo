@@ -495,19 +495,20 @@ describe("sourceStep", () => {
   });
 
   it("takes the page of a link, or the page and the mark of a return from Back or Forward, into the mount of a source it waits for or asks for", () => {
-    const link = { kind: "aimed", subpath: "#page=2", resume: false } as const;
-    const back = { kind: "aimed", subpath: "#page=2", resume: true } as const;
+    const place = { pageIndex: 1, left: 0, top: 500, zoom: 1.6 } as const;
+    const link = { kind: "aimed", subpath: "#page=2", place: null } as const;
+    const back = { kind: "aimed", subpath: "#page=2", place } as const;
     expect(
       [waiting, resolving].flatMap((phase) =>
         [link, back].map((aimed) => sourceStep(phase, aimed, noResolver)),
       ),
     ).toEqual(
       [waiting, resolving].flatMap((phase) =>
-        [false, true].map((resume) => ({
+        [null, place].map((at) => ({
           kind: "mark",
           phase: {
             ...phase,
-            mount: { restored: true, subpath: "#page=2", resume },
+            mount: { restored: true, subpath: "#page=2", place: at },
           },
         })),
       ),

@@ -40,7 +40,7 @@ export interface MountOptions<H = unknown> {
   readonly hostContext: H;
   readonly kind: SurfaceKind;
   readonly subpath?: string | null;
-  readonly resume?: boolean;
+  readonly place?: ReaderPlace | null;
   readonly extensions?: readonly ReaderExtension<H>[];
   readonly deferUntilVisible?: boolean;
 }
@@ -59,9 +59,17 @@ export type NavigateOutcome =
   | "unknown-destination"
   | "superseded";
 
+export interface ReaderPlace {
+  readonly pageIndex: number;
+  readonly left: number;
+  readonly top: number;
+  readonly zoom: ReaderZoom;
+}
+
 export interface ReaderPosition {
   readonly pageIndex: number;
   readonly subpath: string;
+  readonly place: ReaderPlace | null;
 }
 
 export type ReaderZoom =

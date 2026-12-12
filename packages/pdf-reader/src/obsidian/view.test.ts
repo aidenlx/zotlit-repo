@@ -212,7 +212,7 @@ it.skipIf(!testElectron)(
         status: null,
         log: [
           "release:paper.pdf",
-          "mount:paper-v2.pdf:restored=true:#page=3:resume",
+          "mount:paper-v2.pdf:restored=true:#page=3:place=2,-20,500,1.6",
         ],
       },
     });
@@ -240,7 +240,7 @@ it.skipIf(!testElectron)(
         status: null,
         log: [
           "release:paper.pdf",
-          "mount:paper-v2.pdf:restored=true:#page=3:resume",
+          "mount:paper-v2.pdf:restored=true:#page=3:place=2,-20,500,1.6",
         ],
       },
     });
@@ -273,10 +273,15 @@ it.skipIf(!testElectron)(
     const { navigation } = await trial();
     expect(navigation).toEqual({
       navigable: true,
-      shownPage: { subpath: "#page=3", resume: true },
+      shownPage: {
+        subpath: "#page=3",
+        place: { pageIndex: 2, left: -20, top: 500, zoom: 1.6 },
+      },
       returnedWhileShown: ['navigate:"#page=2"'],
       aimedWhileResolving: ["mount:paper.pdf:restored=true:#page=2"],
-      returnedWhileResolving: ["mount:paper.pdf:restored=true:#page=2:resume"],
+      returnedWhileResolving: [
+        "mount:paper.pdf:restored=true:#page=2:place=1,-20,500,1.6",
+      ],
       switched: {
         history: true,
         asked: ["cloud/K2"],

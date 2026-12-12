@@ -1,5 +1,5 @@
 import type { ReaderHost } from "#/core/host.ts";
-import type { ReaderState, ReaderZoom } from "#/core/types.ts";
+import type { ReaderPlace, ReaderState } from "#/core/types.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -9,7 +9,6 @@ export interface StoredPosition {
   readonly left: number;
   readonly top: number;
   readonly spread?: ReaderState["spread"];
-  readonly zoom?: ReaderZoom;
 }
 
 const POSITIONS_KEY = "positions";
@@ -28,11 +27,23 @@ const Positions = Schema.Array(
     left: Schema.Finite,
     top: Schema.Finite,
     spread: Schema.optionalKey(Spread),
-    zoom: Schema.optionalKey(Zoom),
   }),
 );
 
 const decodePositions = Schema.decodeUnknownOption(Positions);
+
+const decodePlace = Schema.decodeUnknownOption(
+  Schema.Struct({
+    pageIndex: Schema.Finite,
+    left: Schema.Finite,
+    top: Schema.Finite,
+    zoom: Zoom,
+  }),
+);
+
+export function readPlace(value: unknown): ReaderPlace | null {
+  return Option.getOrNull(decodePlace(value));
+}
 
 function stored(host: ReaderHost): readonly StoredPosition[] {
   return Option.getOrElse(

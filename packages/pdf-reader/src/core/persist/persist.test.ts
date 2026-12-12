@@ -76,21 +76,24 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "returns to a file from Back or Forward at the zoom and the place inside the page where it was left, and at the page of the history entry when it kept no position; a link to the page and a fresh open still show it at fit width",
+  "returns to a file from Back or Forward at the zoom and the place inside the page that the history entry holds, whatever position the reader kept for the file; a link to the page and a fresh open still show it at fit width",
   async () => {
     const { returns } = await trial();
     const { left } = returns;
     expect(left).toMatchObject({ pageIndex: 1, zoom: 1.6 });
     expect(left.pageTop - left.top).toBeGreaterThan(20);
-    expect(returns.returned).toMatchObject({ pageIndex: 1, zoom: 1.6 });
-    expect(Math.abs(returns.returned.top - left.top)).toBeLessThan(2);
-    expect(returns.stored).toMatchObject({ pageIndex: 1, zoom: 1.6 });
+    for (const back of [
+      returns.returned,
+      returns.keptElsewhere,
+      returns.unkept,
+    ]) {
+      expect(back).toMatchObject({ pageIndex: 1, zoom: 1.6 });
+      expect(Math.abs(back.top - left.top)).toBeLessThan(2);
+    }
     expect(returns.opened).toMatchObject({ pageIndex: 1, zoom: "page-width" });
     expect(Math.abs(returns.opened.top - left.top)).toBeLessThan(2);
-    for (const atPage of [returns.aimed, returns.unkept]) {
-      expect(atPage).toMatchObject({ pageIndex: 1, zoom: "page-width" });
-      expect(Math.abs(atPage.top - atPage.pageTop)).toBeLessThan(2);
-    }
+    expect(returns.aimed).toMatchObject({ pageIndex: 1, zoom: "page-width" });
+    expect(Math.abs(returns.aimed.top - returns.aimed.pageTop)).toBeLessThan(2);
   },
   120_000,
 );

@@ -116,10 +116,10 @@ export abstract class PdfSourceView extends ItemView {
 
   override setEphemeralState(state: unknown): void {
     super.setEphemeralState(state);
-    const { subpath, resume, focus } = ephemeral(state);
+    const { subpath, place, focus } = ephemeral(state);
     const reader = this.reader;
     if (!reader) {
-      if (subpath !== null) this.#dispatch({ kind: "aimed", subpath, resume });
+      if (subpath !== null) this.#dispatch({ kind: "aimed", subpath, place });
       return;
     }
     if (subpath !== null) void reader.navigate(subpath);
@@ -290,10 +290,11 @@ export abstract class PdfSourceView extends ItemView {
   }
 
   #reopenAt(): SourceMount {
+    const position = this.reader?.position();
     return {
       restored: true,
-      subpath: this.reader?.position()?.subpath ?? null,
-      resume: true,
+      subpath: position?.subpath ?? null,
+      place: position?.place ?? null,
     };
   }
 

@@ -59,9 +59,10 @@ it.skipIf(!testElectron)(
     expect(report.causes.named).toEqual([
       { pageIndex: 1, previous: 0, cause: "navigate" },
     ]);
-    expect(report.causes.position).toEqual({
+    expect(report.causes.position).toMatchObject({
       pageIndex: 4,
       subpath: "#page=5",
+      place: { zoom: "page-width" },
     });
     expect(report.causes.navigated).toEqual([
       { pageIndex: 1, previous: 4, cause: "navigate" },

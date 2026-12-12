@@ -14,6 +14,7 @@ import type {
   NavigationTarget,
   PageChangeCause,
   ReaderPage,
+  ReaderPlace,
   ReaderState,
   ReaderZoom,
   SurfaceKind,
@@ -55,10 +56,6 @@ interface Spot {
   readonly top: number;
 }
 
-export interface Kept extends Spot {
-  readonly zoom: ReaderZoom;
-}
-
 interface Highlight {
   readonly target: HighlightTarget;
   readonly cause: PageChangeCause;
@@ -82,8 +79,8 @@ interface NavigationOptions {
   readonly pages: PageRegistry;
   readonly scroller: HTMLElement;
   readonly mount: Subpath | null;
-  readonly resume: boolean;
-  readonly lifetime: DocumentLifetime<Kept>;
+  readonly place: ReaderPlace | null;
+  readonly lifetime: DocumentLifetime<ReaderPlace>;
   readonly cancelSearch: () => void;
 }
 
@@ -138,25 +135,24 @@ export class Navigation {
     });
   }
 
-  begin(held: Held, kept: Kept | null): Promise<void> {
-    const { kind, host, atoms, viewer, mount, resume, lifetime } =
-      this.#options;
+  begin(held: Held, kept: ReaderPlace | null): Promise<void> {
+    const { kind, host, atoms, viewer, mount, place, lifetime } = this.#options;
     const queued = lifetime.takeQueued();
     const saved =
       kept === null && kind === "view"
         ? readPosition(host, held.lease.document.fingerprint)
         : null;
-    const stored: Spot | null = kept ?? saved;
-    const returned = resume && saved !== null;
+    const returned = lifetime.hadReady ? null : place;
+    const left = kept ?? returned;
+    const stored: Spot | null = left ?? saved;
     const first = lifetime.hadReady || returned ? null : mount;
     const spread = saved?.spread;
-    const zoom = returned ? saved.zoom : undefined;
-    if (spread || zoom !== undefined)
-      atoms.update((state) => intended(state, { spread, zoom }));
+    if (spread || left)
+      atoms.update((state) => intended(state, { spread, zoom: left?.zoom }));
     this.#held = held;
     this.#motion.run("restore", () => {
       viewer.pdfViewer.spreadMode = SPREADS[atoms.state.get().spread];
-      this.#applyZoom(kept?.zoom ?? atoms.state.get().zoom);
+      this.#applyZoom(atoms.state.get().zoom);
     });
     this.#initialPending = true;
     const initial = this.#applyInitial(held, {
@@ -297,7 +293,7 @@ export class Navigation {
     );
   }
 
-  kept(): Kept | null {
+  kept(): ReaderPlace | null {
     if (!this.#held) return null;
     const { viewer, atoms } = this.#options;
     viewer.refreshLocation();

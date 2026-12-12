@@ -262,14 +262,14 @@ export function topEdge(reader: PdfReader, pageIndex: number): number {
   return y;
 }
 
-export interface ReaderPlace {
+export interface ShownPlace {
   readonly pageIndex: number;
   readonly zoom: ReaderZoom;
   readonly top: number;
   readonly pageTop: number;
 }
 
-export function placeOf(reader: PdfReader): ReaderPlace {
+export function placeOf(reader: PdfReader): ShownPlace {
   const { pageIndex, zoom } = reader.state.get();
   const [, pageTop = 0] = reader
     .pageAt(pageIndex)!
