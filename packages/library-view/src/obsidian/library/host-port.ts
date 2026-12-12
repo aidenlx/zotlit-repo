@@ -1,5 +1,5 @@
-import type { Effect, Option, Stream } from "effect";
-import { Context } from "effect";
+import type { Effect, Option } from "effect";
+import { Context, Stream } from "effect";
 import type { Component, PaneType } from "obsidian";
 
 import type {
@@ -7,7 +7,9 @@ import type {
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { OnlineLibraryStatus } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import type { LibrarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
+import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 
 export interface LibraryWelcomeHost {
@@ -36,8 +38,15 @@ export type LibraryRecovery =
     }
   | {
       readonly kind: "online-library";
-      readonly status: Stream.Stream<string>;
+      readonly status: Stream.Stream<OnlineLibraryStatus>;
     };
+
+export const onlineRecovery = (
+  source: LibrarySource["Service"],
+): LibraryRecovery => ({
+  kind: "online-library",
+  status: Stream.map(source.viewChanges, ({ status }) => status),
+});
 
 export interface ItemOpens {
   openOrJoin(itemKey: string, pane: PaneType | boolean): void;

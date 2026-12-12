@@ -71,16 +71,73 @@ const settingItems: SettingDefinitionItem[] = [
   },
 ];
 
+function settingsWindow() {
+  const observing = new Set<() => void>();
+  class ResizeObserver {
+    readonly #notify: () => void;
+    constructor(callback: ResizeObserverCallback) {
+      this.#notify = () => callback([], this);
+    }
+    observe() {
+      observing.add(this.#notify);
+    }
+    unobserve() {}
+    disconnect() {
+      observing.delete(this.#notify);
+    }
+  }
+  const events = new EventTarget();
+  return {
+    win: stubService<Window & typeof globalThis>("Window", {
+      ResizeObserver,
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+    }),
+    input: (type: string) => events.dispatchEvent(new Event(type)),
+    resize: () => {
+      for (const notify of observing) notify();
+    },
+  };
+}
+
+function settingRow() {
+  const row = {
+    connected: true,
+    scrollIntoView: vi.fn<HTMLElement["scrollIntoView"]>(),
+  };
+  return Object.assign(row, {
+    element: stubService<HTMLElement>("row", {
+      get isConnected() {
+        return row.connected;
+      },
+      scrollIntoView: row.scrollIntoView,
+    }),
+  });
+}
+
 function createSettingsModal(items = settingItems) {
+  const { win, input, resize } = settingsWindow();
+  const rows = new Map<string, ReturnType<typeof settingRow>>();
+  const rowOf = (id: string) => {
+    const row = rows.get(id) ?? settingRow();
+    rows.set(id, row);
+    return row;
+  };
   const tab = stubService<SettingTab>("SettingTab", {
     id: TAB_ID,
     settingItems: items,
+    getElementForDefinition: (definition) => rowOf(definition.id).element,
   });
   const setting = {
     open: vi.fn(),
     openTabById: vi.fn((id: string) => (id === TAB_ID ? tab : null)),
     navigateToSearchResult: vi.fn<SettingsModal["navigateToSearchResult"]>(),
     scrollToDefinition: vi.fn(),
+    getCurrentPageEl: () =>
+      stubService<HTMLElement>("page", {
+        win,
+        onWindowMigrated: () => () => {},
+      }),
   };
   return {
     app: stubService<App>("App", {
@@ -88,6 +145,9 @@ function createSettingsModal(items = settingItems) {
     }),
     setting,
     tab,
+    input,
+    resize,
+    rowOf,
   };
 }
 
@@ -224,6 +284,57 @@ describe("revealSetting", () => {
     expect(setting.open).toHaveBeenCalledOnce();
     expect(setting.navigateToSearchResult).not.toHaveBeenCalled();
     expect(setting.scrollToDefinition).not.toHaveBeenCalled();
+  });
+});
+
+describe("revealSetting while the settings window takes its size", () => {
+  it("centres the row again each time the settings change size", () => {
+    const { app, resize, rowOf } = createSettingsModal();
+
+    revealSetting(app, TAB_ID, style.id);
+    resize();
+    resize();
+
+    expect(rowOf(style.id).scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(rowOf(style.id).scrollIntoView).toHaveBeenLastCalledWith({
+      block: "center",
+    });
+  });
+
+  it.each(["wheel", "pointerdown", "keydown"])(
+    "leaves the scroll to the person after a %s in the settings window",
+    (type) => {
+      const { app, input, resize, rowOf } = createSettingsModal();
+
+      revealSetting(app, TAB_ID, style.id);
+      input(type);
+      resize();
+
+      expect(rowOf(style.id).scrollIntoView).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lets go of a row that the settings no longer show", () => {
+    const { app, resize, rowOf } = createSettingsModal();
+
+    revealSetting(app, TAB_ID, style.id);
+    rowOf(style.id).connected = false;
+    resize();
+    rowOf(style.id).connected = true;
+    resize();
+
+    expect(rowOf(style.id).scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("holds only the row of the last reveal", () => {
+    const { app, resize, rowOf } = createSettingsModal();
+
+    revealSetting(app, TAB_ID, style.id);
+    revealSetting(app, TAB_ID, logLevel.id);
+    resize();
+
+    expect(rowOf(style.id).scrollIntoView).not.toHaveBeenCalled();
+    expect(rowOf(logLevel.id).scrollIntoView).toHaveBeenCalledOnce();
   });
 });
 

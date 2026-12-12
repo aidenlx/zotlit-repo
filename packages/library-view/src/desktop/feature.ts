@@ -21,7 +21,10 @@ import { resourcesGroup } from "./welcome/settings-resources.ts";
 import { createSetupActions } from "./welcome/setup-actions.ts";
 
 import { libraryView as obsidianLibraryView } from "#obsidian/feature.ts";
-import { LibraryViewHost } from "#obsidian/library/host-port.ts";
+import {
+  LibraryViewHost,
+  onlineRecovery,
+} from "#obsidian/library/host-port.ts";
 import { openLibraryView } from "#obsidian/library/register.ts";
 import { layerRelease, Release } from "#obsidian/release/service.ts";
 
@@ -34,6 +37,7 @@ export const libraryView = extendFeature(obsidianLibraryView, {
         LibraryViewHost,
         Effect.gen(function* () {
           const { app, manifest } = yield* PluginHost;
+          const source = yield* LibrarySource;
           const sync = yield* librarySync;
           return LibraryViewHost.of({
             welcome: Option.some(
@@ -42,6 +46,7 @@ export const libraryView = extendFeature(obsidianLibraryView, {
                   {
                     registry,
                     run,
+                    source: source.active,
                     setupActions: createSetupActions({
                       app,
                       registry,
@@ -52,12 +57,15 @@ export const libraryView = extendFeature(obsidianLibraryView, {
                   el,
                 ),
             ),
-            recovery: {
-              kind: "locate-zotero",
-              locate: locateZotero.pipe(
-                Effect.withSpan("LibraryViewHost.locate"),
-              ),
-            },
+            recovery:
+              source.active === "web-api"
+                ? onlineRecovery(source)
+                : {
+                    kind: "locate-zotero",
+                    locate: locateZotero.pipe(
+                      Effect.withSpan("LibraryViewHost.locate"),
+                    ),
+                  },
             onDevice: Option.none(),
             opens: Option.none(),
             sync,

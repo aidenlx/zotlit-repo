@@ -405,6 +405,7 @@ describe("the account link", () => {
         items: [{ id: ACCOUNT_ROW_ID, name: m.settings_account_name() }],
       },
     ],
+    getElementForDefinition: () => undefined,
   });
 
   const openAccount = (options: {
@@ -428,6 +429,7 @@ describe("the account link", () => {
       scrollToDefinition: (_tab, definition) => {
         calls.push(`row ${definition.id}`);
       },
+      getCurrentPageEl: () => undefined,
     });
     return accountLink.handle({ action: "zotlit-auth" }).pipe(
       Effect.provide([

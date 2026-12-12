@@ -3,6 +3,7 @@ import fcntl
 import glob
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -15,13 +16,32 @@ CALL_SECONDS = 15.0
 EXIT_ERROR, EXIT_NO_ANSWER, EXIT_RELOADED, EXIT_BUSY, EXIT_NO_HOLD = 1, 2, 3, 4, 5
 
 
+def runs_inside(holder: int) -> bool:
+    # A call outside the command of the hold would outlive its end.
+    table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, check=True).stdout
+    parents = dict(tuple(map(int, line.split())) for line in table.splitlines() if line.strip())
+    pid = os.getpid()
+    for _ in range(64):
+        if pid == holder:
+            return True
+        if pid <= 1:
+            return False
+        pid = parents.get(pid, 1)
+    return False
+
+
 def held_device() -> str:
     token = os.environ.get("ZOTLIT_DEVICE_SLOT")
     root = os.environ.get("ZOTLIT_DEVICE_DIR") or f"/tmp/zotlit-device-{os.getuid()}"
     for path in glob.glob(os.path.join(root, "*", "slot-0", "owner.json")):
-        with open(path) as owner:
-            if json.load(owner)["token"] == token:
-                return path.split(os.sep)[-3]
+        with open(path) as file:
+            owner = json.load(file)
+        if owner["token"] != token:
+            continue
+        if runs_inside(owner["pid"]):
+            return path.split(os.sep)[-3]
+        print(f"NO HOLD: this call runs outside the command of the hold of pid {owner['pid']} ({owner['command']}). A hold covers only its command and the processes that it starts: put the call in that command, or run it in a hold of its own with pnpm device-slot run")
+        raise SystemExit(EXIT_NO_HOLD)
     print("NO HOLD: take the Device Slot first; pnpm device-slot --help tells how")
     raise SystemExit(EXIT_NO_HOLD)
 
