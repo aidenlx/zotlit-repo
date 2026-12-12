@@ -22,6 +22,7 @@ import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 import {
   adb,
   inObsidian,
+  reverse,
   savedLogcat,
   screenshot,
   topActivity,
@@ -189,28 +190,58 @@ const openPdfFromCard = (item: string) =>
     { item },
   );
 
-const sourceReader = () =>
+const sourceTabs = () =>
   inObsidian(
-    ({ app }, { type }) => {
-      const leaf = app.workspace.getLeavesOfType(type)[0];
-      const view = leaf?.view as
-        | {
-            reader?: {
-              state: { get(): { status: string; pageCount: number } };
-              renderedPages(): readonly { pageIndex: number }[];
-            } | null;
-          }
-        | undefined;
-      const reader = view?.reader ?? null;
-      return {
-        tab: leaf?.getDisplayText() ?? null,
-        status: reader?.state.get().status ?? null,
-        pageCount: reader?.state.get().pageCount ?? 0,
-        rendered:
-          reader?.renderedPages().map(({ pageIndex }) => pageIndex) ?? [],
-      };
-    },
+    ({ app }, { type }) =>
+      app.workspace.getLeavesOfType(type).map((leaf) => {
+        const view = leaf.view as {
+          reader?: {
+            state: { get(): { status: string; pageCount: number } };
+            renderedPages(): readonly { pageIndex: number }[];
+          } | null;
+        };
+        const reader = view.reader ?? null;
+        return {
+          tab: leaf.getDisplayText(),
+          status: reader?.state.get().status ?? null,
+          pageCount: reader?.state.get().pageCount ?? 0,
+          rendered:
+            reader?.renderedPages().map(({ pageIndex }) => pageIndex) ?? [],
+        };
+      }),
     { type: SOURCE_VIEW },
+  );
+
+const tabsOf = async (name: string) =>
+  (await sourceTabs()).filter(({ tab }) => tab === name);
+
+const traceOpens = () =>
+  inObsidian(() => {
+    const lines: unknown[] = [];
+    const info = console.info.bind(console);
+    console.info = (...args: unknown[]) => {
+      const format = String(args[0]);
+      if (format.includes("attachment-open"))
+        lines.push({
+          line: format.split("%c").at(-1),
+          ...(args.at(-1) as object),
+        });
+      info(...args);
+    };
+    Object.assign(window, { zotlitOpenTrace: lines });
+  }, undefined);
+
+const savedTrace = async () =>
+  writeFile(
+    join(e2eResultsDir(), "open-attachment-trace.json"),
+    JSON.stringify(
+      await inObsidian(
+        () => ("zotlitOpenTrace" in window ? window.zotlitOpenTrace : []),
+        undefined,
+      ),
+      null,
+      2,
+    ),
   );
 
 describe("Open an attachment on Android", () => {
@@ -238,7 +269,7 @@ describe("Open an attachment on Android", () => {
       portOf(cloud.filesOrigin),
       String(zotero.port),
     ])
-      await adb(["reverse", `tcp:${port}`, `tcp:${port}`]);
+      await reverse(port);
   });
 
   afterAll(async () => {
@@ -251,6 +282,7 @@ describe("Open an attachment on Android", () => {
   }) => {
     onTestFailed(async () => {
       await capture("failure");
+      await savedTrace().catch(() => {});
       await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
     });
 
@@ -306,6 +338,12 @@ describe("Open an attachment on Android", () => {
       "the signed-out notice after Open PDF",
     );
     await capture("signed-out");
+    expect
+      .soft(
+        await tabsOf(HELD.name),
+        "no tab of the PDF after the signed-out notice",
+      )
+      .toEqual([]);
     await pressInNotice(
       m.notice_open_mobile_signed_out(),
       m.settings_account_sign_in_action(),
@@ -335,15 +373,20 @@ describe("Open an attachment on Android", () => {
     );
 
     await showLibraryRow(HELD.item);
+    await traceOpens();
     await openPdfFromCard(HELD.item);
-    const shown = await waitForDevice(sourceReader, {
-      ready: ({ status, rendered }) =>
-        status === "ready" && rendered.includes(0),
+    const shown = await waitForDevice(() => tabsOf(HELD.name), {
+      ready: (tabs) =>
+        tabs.some(
+          ({ status, rendered }) => status === "ready" && rendered.includes(0),
+        ),
       what: "the ZotLit Reader to show page 1 of the PDF from ZotLit Cloud",
       timeoutMs: 60_000,
     });
-    expect(shown).toMatchObject({ tab: HELD.name, status: "ready" });
-    expect(shown.pageCount).toBeGreaterThan(1);
+    expect.soft(shown, "one tab of the PDF after the sign-in").toHaveLength(1);
+    expect(
+      shown.find(({ status }) => status === "ready")?.pageCount,
+    ).toBeGreaterThan(1);
     await capture("page-1");
 
     await showLibraryRow(ABSENT.item);
@@ -353,5 +396,11 @@ describe("Open an attachment on Android", () => {
       "the notice that ZotLit Cloud does not hold the PDF",
     );
     await capture("not-in-cloud");
+    await waitForDevice(sourceTabs, {
+      ready: (tabs) => tabs.length === 1 && tabs[0]?.tab === HELD.name,
+      what: "the tab of the PDF that ZotLit Cloud does not hold to close, and the tab of the other PDF to stay",
+      timeoutMs: 10_000,
+    });
+    await savedTrace();
   });
 });

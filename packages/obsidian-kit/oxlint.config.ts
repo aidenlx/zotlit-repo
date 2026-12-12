@@ -30,6 +30,7 @@ export default defineConfig({
       rules: {
         "shadcn/no-restyle": "off",
         "shadcn/require-static-classes": "off",
+        "zotlit-css/native-control-layout": "off",
       },
     },
     {
@@ -43,7 +44,14 @@ export default defineConfig({
       rules: {
         "zotlit-css/no-obsidian-class": "off",
         "shadcn/no-unknown-classes": "off",
+        // An icon or a slider sets the variables of Obsidian's own control.
+        "zotlit-css/style-property": "off",
       },
+    },
+    {
+      // The base popovers render nothing; each subclass marks its own root.
+      files: ["src/hover-popover.ts", "src/singleton-hover-popover.ts"],
+      rules: { "zotlit-css/ui-root": "off" },
     },
     {
       // The one module that wraps Obsidian's popover itself.

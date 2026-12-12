@@ -1,0 +1,8 @@
+{
+  "name": "@zotlit/brand",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*.svg": "./*.svg"
+  }
+}

@@ -8,7 +8,9 @@
 2. For the Account journey, start the zotlit-cloud development servers on ports 8898 and 8897 as the Local development section of the zotlit-cloud guide says. For a database of the journey only, give both servers the address of that database.
 3. For the Account journey, seed the development line and set `ZOTLIT_E2E_CLOUD_PASSWORD` to the password of its test account.
 4. The cloud limits code sign-ins. Give the servers a local Redis of their own, and empty your local Redis between repeated runs.
-5. The Open journey and the Library View journey need no server of their own. Run one alone with `pnpm --filter @zotlit/e2e mobile src/mobile/<journey>.mobile.ts` after the build step of `pnpm e2e:mobile`.
+5. The Open journey and the Library View journey need no server of their own. Run one alone with `pnpm --filter @zotlit/e2e mobile src/mobile/<journey>.mobile.ts`. Like `pnpm e2e:mobile`, it builds the plugins with Turbo before Vitest starts.
+
+A run takes the Emulator Slot of `pnpm device-slot` before it boots the emulator, so it waits in one queue with the hand holds of `pnpm device-slot run --device emulator`. A run inside a hand hold fails, because the emulator is that holder's. A run boots the emulator from the Ready Snapshot, which holds Obsidian and the Chrome set-up. The first run after a new APK, emulator, system image or `READY_RECIPE` (in `packages/scripts/lib/android-emulator.ts`) makes the snapshot, which takes 45 to 166 s on this Mac (more under a high load); each other run boots from it in about 3 s.
 
 ## What blocks a device run
 

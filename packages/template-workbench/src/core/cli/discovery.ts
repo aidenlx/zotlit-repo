@@ -33,14 +33,12 @@ export function parseDiscoveryPath(text: string): TemplatePathSegment[] | null {
       } catch {
         return null;
       }
-      if (
-        !(
-          typeof segment === "string" ||
-          (typeof segment === "number" &&
-            Number.isSafeInteger(segment) &&
-            segment >= 0)
-        )
-      )
+      if (!(
+        typeof segment === "string" ||
+        (typeof segment === "number" &&
+          Number.isSafeInteger(segment) &&
+          segment >= 0)
+      ))
         return null;
       path.push(segment);
       rest = rest.slice(end + 1);

@@ -237,6 +237,7 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "zotlit-services/family-key": "error",
     "zotlit-services/cli-command-registration": "error",
     "zotlit-effect-style/no-tacit": "error",
+    "zotlit-css/native-control-layout": "error",
     "shadcn/no-restyle": ["error", { allow: ["layout"] }],
     "shadcn/no-raw-colors": "error",
     "shadcn/no-arbitrary-values": [
@@ -372,6 +373,20 @@ export function pluginCodeOverrides({
       files: ["src/**"],
       rules: { "zotlit-services/worker-rpc": "error" },
     },
+    {
+      // A test double of a view or a modal renders no zt: utilities, and a test sets the theme variables of Obsidian.
+      files: ["src/**"],
+      excludeFiles: [
+        "src/**/*.test.{ts,tsx}",
+        "src/**/__fixtures__/**",
+        "src/**/__fixtures__.ts",
+        "src/**/__mocks__/**",
+      ],
+      rules: {
+        "zotlit-css/style-property": "error",
+        "zotlit-css/ui-root": "error",
+      },
+    },
     secretAtSource,
     {
       files: ["src/**"],
@@ -500,6 +515,7 @@ export function pluginCodeOverrides({
       rules: {
         "zotlit-css/class-in-cn": "error",
         "zotlit-css/no-ancestor-has-variant": "error",
+        "zotlit-css/no-open-has-argument": "error",
       },
     },
     {

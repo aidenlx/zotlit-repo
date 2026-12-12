@@ -43,6 +43,23 @@ function text(key: ZoteroStoragePrefKey): string {
   return typeof value === "string" ? value : "";
 }
 
+// Zotero's Sync pane draws the file sync settings only when it loads. When it
+// is open beside the ZotLit pane, draw it again after a write.
+export async function redrawZoteroFileSync(window: Window): Promise<void> {
+  const pane = window.Zotero_Preferences?.Sync;
+  if (!pane) return;
+  pane.storeLastStorageSettings();
+  await pane.updateStorageSettingsUI();
+  const password = window.document.getElementById(
+    "storage-password",
+  ) as HTMLInputElement | null;
+  if (password) {
+    password.value = await sync()
+      .Runner.getStorageController("webdav")
+      .getPassword();
+  }
+}
+
 export const zoteroFileSyncPort: ZoteroFileSyncPort = {
   read: () => ({
     enabled: zoteroStoragePrefs.get("sync.storage.enabled") === true,

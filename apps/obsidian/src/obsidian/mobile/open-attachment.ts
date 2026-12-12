@@ -11,7 +11,7 @@ import {
   Schema,
   Scope,
 } from "effect";
-import type { PaneType, WorkspaceLeaf } from "obsidian";
+import type { PaneType, ViewState, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
 import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
@@ -84,7 +84,13 @@ import {
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { OpenEntry, OpenEvent, Opens } from "./open-progress.ts";
+import type {
+  OpenEntry,
+  OpenEvent,
+  Opens,
+  OpenTab,
+  ShownBefore,
+} from "./open-progress.ts";
 import { isRunning, makeOpens } from "./open-progress.ts";
 
 const openFailedNotice = (error: unknown) =>
@@ -93,6 +99,7 @@ const openFailedNotice = (error: unknown) =>
     : m.notice_attachment_open_failed();
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
+type PdfReader = NonNullable<ReturnType<ReaderApi["readerOf"]>>;
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
 type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 type ReaderProgress = NonNullable<Parameters<SourceResolver["resolve"]>[2]>;
@@ -128,6 +135,12 @@ const decodeSourceViewState = Schema.decodeUnknownOption(
     }),
   }),
 );
+
+const showsSourceOf = (key: string, { state }: ViewState) =>
+  Option.exists(
+    decodeSourceViewState(state),
+    ({ source }) => source.key === key,
+  );
 
 /**
  * How long after the last open eviction waits. The store serves one call at a
@@ -327,6 +340,12 @@ export function refusalNotice(
   }
 }
 
+const olderCopyNotice = (notice: NoticeContent): NoticeContent => ({
+  ...notice,
+  title: m.notice_open_mobile_older_copy(),
+  lines: [notice.title, ...(notice.lines ?? [])],
+});
+
 const documentSource = (
   {
     key,
@@ -360,6 +379,11 @@ interface StoredFile extends StoredAttachment {
   readonly presence: PresenceMap;
 }
 
+interface StoredFallback {
+  readonly refusal: OpenRefusal | null;
+  readonly olderThanLibrary: boolean;
+}
+
 const holdsAll = ({ file, presence }: StoredFile) =>
   missingRanges(presence, { start: 0, end: file.size }).length === 0;
 
@@ -372,7 +396,7 @@ type Choice =
       readonly kind: "chosen";
       readonly name: string;
       readonly source: AttachmentSource;
-      readonly tellAfter: OpenRefusal | null;
+      readonly tellAfter: StoredFallback | null;
     };
 
 const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
@@ -380,7 +404,7 @@ const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
 const chosen = (
   name: string,
   source: AttachmentSource,
-  tellAfter: OpenRefusal | null = null,
+  tellAfter: StoredFallback | null = null,
 ): Choice => ({ kind: "chosen", name, source, tellAfter });
 
 const direct = (name: string, located: AttachmentSource): Choice =>
@@ -395,6 +419,11 @@ const direct = (name: string, located: AttachmentSource): Choice =>
 const readsNoRange = SourceReadFailed.make({
   reason: "failed",
   message: "A whole source reads no range.",
+});
+
+const replacedInStore = SourceReadFailed.make({
+  reason: "changed",
+  message: "The store holds a newer file of this attachment now.",
 });
 
 const sourceRefusal = (reason: string, message: string) =>
@@ -460,6 +489,11 @@ const subpathOf = (target: OpenTarget) =>
     : "";
 
 interface Track {
+  compared(
+    stored: string,
+    replica: string | null,
+    path: "stored" | "locate",
+  ): Effect.Effect<void>;
   chose(source: FileSyncSourceId, stored: boolean): Effect.Effect<void>;
   addressed(ms: number, answer: string): Effect.Effect<void>;
   bytes(
@@ -564,6 +598,45 @@ export const layerMobileTargetOpener = Layer.effectContext(
         withLogCategory("attachment-open"),
       );
 
+    const showsPdf = (leaf: WorkspaceLeaf) =>
+      Effect.map(
+        connection.current,
+        (reader) =>
+          reader.status === "connected" &&
+          reader.api.readerOf(leaf.view) !== null,
+      );
+
+    const letGo = (entry: OpenEntry) =>
+      Effect.gen(function* () {
+        const { tab, state, attachmentKey } = entry;
+        if (tab === null || attachmentKey === null) return;
+        const lets =
+          state.kind === "stopped" ||
+          (state.kind === "failed" && !(yield* showsPdf(tab.leaf)));
+        if (!lets) return;
+        entry.tab = null;
+        if (!showsSourceOf(attachmentKey, tab.leaf.getViewState())) return;
+        if (tab.kind === "own") tab.leaf.detach();
+        else
+          void tab.leaf.setViewState(
+            { ...tab.before.state, popstate: true },
+            tab.before.eState,
+          );
+      });
+
+    const closeStaleTabs = (entry: OpenEntry) =>
+      Effect.gen(function* () {
+        const { staleTabs, attachmentKey } = entry;
+        entry.staleTabs = [];
+        if (attachmentKey === null) return;
+        for (const leaf of staleTabs)
+          if (
+            showsSourceOf(attachmentKey, leaf.getViewState()) &&
+            !(yield* showsPdf(leaf))
+          )
+            leaf.detach();
+      });
+
     const end = (entry: OpenEntry, event: OpenEvent) =>
       Effect.suspend(() => {
         if (!isRunning(entry.state)) return Effect.void;
@@ -577,6 +650,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ms: opens.since(entry),
           }),
           withLogCategory("attachment-open"),
+          Effect.andThen(state.kind === "failed" ? letGo(entry) : Effect.void),
         );
       });
 
@@ -585,7 +659,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
         if (!isRunning(entry.state)) return Effect.void;
         entry.trace.drawnMs = opens.since(entry);
         entry.trace.bytesBeforeDrawn = entry.trace.networkBytes;
-        return end(entry, { kind: "drawn" });
+        return Effect.andThen(
+          end(entry, { kind: "drawn" }),
+          closeStaleTabs(entry),
+        );
       });
 
     const trackOf = (
@@ -596,6 +673,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
       let loggedAt = 0;
       const { trace } = entry;
       return {
+        compared: (stored, replica, path) =>
+          stage(
+            entry,
+            "An open compared the stored file with the file that the online library names",
+            { storedMd5: stored, replicaMd5: replica, path },
+          ),
         chose: (source, stored) =>
           Effect.suspend(() => {
             trace.source = source;
@@ -667,6 +750,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const notify = Effect.fnUntraced(function* (
       refusal: OpenRefusal,
       attachment: AttachmentRef,
+      olderThanLibrary = false,
     ) {
       yield* Effect.logDebug("Open refused on Mobile").pipe(
         Effect.annotateLogs({ attachmentKey: attachment.key, ...refusal }),
@@ -676,25 +760,31 @@ export const layerMobileTargetOpener = Layer.effectContext(
         attachment.groupID,
         attachment.groupID === null ? yield* username : null,
       );
-      yield* notifier.show(
-        refusalNotice(refusal, {
-          web,
-          cloud,
-          signIn: () => {
-            if (Option.isSome(entry))
-              bridge.runAndForget(entry.value.activate(activeDocument.body));
-          },
-          open: (url) => {
-            window.open(url);
-          },
-        }),
-      );
+      const notice = refusalNotice(refusal, {
+        web,
+        cloud,
+        signIn: () => {
+          if (Option.isSome(entry))
+            bridge.runAndForget(entry.value.activate(activeDocument.body));
+        },
+        open: (url) => {
+          window.open(url);
+        },
+      });
+      yield* notifier.show(olderThanLibrary ? olderCopyNotice(notice) : notice);
     });
 
     const refused = (refusal: OpenRefusal, attachment: AttachmentRef) =>
       Effect.as(notify(refusal, attachment), {
         kind: "failed",
       } satisfies OpenOutcome);
+
+    const tell = (fallback: StoredFallback, attachment: AttachmentRef) =>
+      fallback.refusal === null
+        ? Effect.asVoid(
+            notifier.show({ title: m.notice_open_mobile_older_copy() }),
+          )
+        : notify(fallback.refusal, attachment, fallback.olderThanLibrary);
 
     const logStoreFailure = (failure: StoreFailed) =>
       Effect.logWarning(
@@ -748,6 +838,18 @@ export const layerMobileTargetOpener = Layer.effectContext(
         ),
       );
 
+    const wholeNetwork = (attachmentKey: string, shown: FileIdentity) =>
+      store.find(attachmentKey).pipe(
+        Effect.orElseSucceed(() => Option.none()),
+        Effect.flatMap((found) =>
+          Effect.fail(
+            Option.exists(found, ({ file }) => !sameFile(file, shown))
+              ? replacedInStore
+              : readsNoRange,
+          ),
+        ),
+      );
+
     const throughStore = (
       file: FileIdentity,
       presence: PresenceMap,
@@ -757,49 +859,66 @@ export const layerMobileTargetOpener = Layer.effectContext(
         Effect.provideService(Scope.Scope, scope),
       );
 
-    const leafOf = (key: string) =>
-      Effect.map(
-        workspace.leaves,
-        (leaves) =>
-          leaves.find((leaf) =>
-            Option.exists(
-              decodeSourceViewState(leaf.getViewState().state),
-              ({ source }) => source.key === key,
-            ),
-          ) ?? null,
+    const leavesOf = (key: string) =>
+      Effect.map(workspace.leaves, (leaves) =>
+        leaves.filter((leaf) => showsSourceOf(key, leaf.getViewState())),
       );
 
-    const tabsOpening = new Map<string, OpenEntry>();
+    const shownBefore = Effect.map(
+      workspace.leaves,
+      (leaves) =>
+        new Map(
+          leaves.map((leaf): [WorkspaceLeaf, ShownBefore] => [
+            leaf,
+            { state: leaf.getViewState(), eState: leaf.getEphemeralState() },
+          ]),
+        ),
+    );
 
-    const closeTab = (key: string) =>
-      Effect.gen(function* () {
-        if (isRunning(opens.ofAttachment(key)?.state ?? null)) return;
-        (yield* leafOf(key))?.detach();
+    const tabAfter = (
+      key: string,
+      before: ReadonlyMap<WorkspaceLeaf, ShownBefore>,
+    ) =>
+      Effect.map(leavesOf(key), (leaves): OpenTab | null => {
+        for (const leaf of leaves) {
+          const shown = before.get(leaf);
+          if (shown === undefined) return { kind: "own", leaf };
+          if (!showsSourceOf(key, shown.state))
+            return { kind: "borrowed", leaf, before: shown };
+        }
+        return null;
       });
+
+    const tabsOpening = new Map<string, OpenEntry>();
 
     const tabOf = <A>(
       entry: OpenEntry,
       key: string,
       opening: () => Promise<A>,
     ) =>
-      Effect.callback<A, ReaderOpenFailed>((resume) => {
-        tabsOpening.set(key, entry);
-        const opened = () => {
-          if (tabsOpening.get(key) === entry) tabsOpening.delete(key);
-          if (entry.state.kind !== "stopped") return true;
-          bridge.runAndForget(closeTab(key));
-          resume(Effect.interrupt);
-          return false;
-        };
-        opening().then(
-          (value) => {
-            if (opened()) resume(Effect.succeed(value));
-          },
-          (cause: unknown) => {
-            if (opened()) resume(Effect.fail(ReaderOpenFailed.make({ cause })));
-          },
-        );
-      });
+      Effect.flatMap(shownBefore, (before) =>
+        Effect.callback<A, ReaderOpenFailed>((resume) => {
+          tabsOpening.set(key, entry);
+          const opened = () => {
+            if (tabsOpening.get(key) === entry) tabsOpening.delete(key);
+            if (bridge.closed()) return false;
+            entry.tab = bridge.runSync(tabAfter(key, before));
+            bridge.runSync(letGo(entry));
+            if (entry.state.kind !== "stopped") return true;
+            resume(Effect.interrupt);
+            return false;
+          };
+          opening().then(
+            (value) => {
+              if (opened()) resume(Effect.succeed(value));
+            },
+            (cause: unknown) => {
+              if (opened())
+                resume(Effect.fail(ReaderOpenFailed.make({ cause })));
+            },
+          );
+        }),
+      );
 
     const show = Effect.fnUntraced(function* (
       { entry, target, attachment, pane }: TrackedOpen,
@@ -832,10 +951,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
       status: readerStatus(state, readerInstalled(app)),
     });
 
-    const changedFile = Effect.as(
-      Effect.forkIn(Effect.ignore(library.syncNow), scope),
-      refuse({ kind: "file-changed" }),
-    );
+    const syncSoon = Effect.forkIn(Effect.ignore(library.syncNow), scope);
+
+    const changedFile = Effect.as(syncSoon, refuse({ kind: "file-changed" }));
 
     /**
      * Downloads a whole source once the Reader can show it, writes it into
@@ -922,7 +1040,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const source = yield* throughStore(
         located,
         written.success,
-        Effect.fail(readsNoRange),
+        wholeNetwork(owner.attachmentKey, located),
       );
       return chosen(owner.name, source);
     });
@@ -940,18 +1058,39 @@ export const layerMobileTargetOpener = Layer.effectContext(
           resolution,
         );
       const { source: from } = resolution;
-      const later = counted(
-        track,
-        from.id,
-        from.shape === "ranged"
-          ? from.network(attachment.key)
-          : Effect.fail(readsNoRange),
+      const later = (file: FileIdentity) =>
+        counted(
+          track,
+          from.id,
+          from.shape === "ranged"
+            ? from.network(attachment.key)
+            : wholeNetwork(attachment.key, file),
+        );
+      const [{ usable, stored }, named] = yield* Effect.all(
+        [
+          storedOf(attachment.key, onStoreFailed),
+          library.reads.AttachmentFile({ attachmentKey: indexedKey }).pipe(
+            Effect.map((file) => file?.md5 ?? null),
+            Effect.orElseSucceed(() => null),
+          ),
+        ],
+        { concurrency: 2 },
       );
-      const { usable, stored } = yield* storedOf(attachment.key, onStoreFailed);
-      if (Option.isSome(stored) && holdsAll(stored.value)) {
+      const replicaMd5 = Option.isSome(stored) ? named : null;
+      const older =
+        Option.isSome(stored) &&
+        replicaMd5 !== null &&
+        replicaMd5 !== stored.value.file.md5;
+      if (Option.isSome(stored))
+        yield* track.compared(
+          stored.value.file.md5,
+          replicaMd5,
+          holdsAll(stored.value) && !older ? "stored" : "locate",
+        );
+      if (Option.isSome(stored) && holdsAll(stored.value) && !older) {
         const { file, owner, presence } = stored.value;
         yield* track.chose(from.id, true);
-        const source = yield* throughStore(file, presence, later);
+        const source = yield* throughStore(file, presence, later(file));
         return chosen(owner.name, source);
       }
       yield* track.chose(from.id, false);
@@ -966,13 +1105,23 @@ export const layerMobileTargetOpener = Layer.effectContext(
           (yield* Clock.currentTimeMillis) - asked,
           answer.kind === "file" ? "file" : answer.reason.kind,
         );
+      const storedCopy = (
+        { file, owner, presence }: StoredFile,
+        refusal: OpenRefusal | null,
+      ) =>
+        Effect.map(throughStore(file, presence, later(file)), (source) =>
+          chosen(owner.name, source, { refusal, olderThanLibrary: older }),
+        );
+      const whole = Option.filter(stored, (file) => holdsAll(file));
       if (answer.kind === "unavailable") {
         const refusal = answered(from.id, answer.reason);
-        if (refusal.kind === "file-changed") return yield* changedFile;
+        if (refusal.kind === "file-changed") {
+          if (Option.isNone(whole)) return yield* changedFile;
+          yield* syncSoon;
+          return yield* storedCopy(whole.value, refusal);
+        }
         if (Option.isNone(stored)) return refuse(refusal);
-        const { file, owner, presence } = stored.value;
-        const source = yield* throughStore(file, presence, later);
-        return chosen(owner.name, source, refusal);
+        return yield* storedCopy(stored.value, refusal);
       }
       const located = answer.source;
       const same = Option.filter(stored, ({ file }) => sameFile(file, located));
@@ -986,12 +1135,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
         return chosen(owner.name, source);
       }
-      if (Option.isSome(stored) && Option.isNone(same))
-        yield* store
-          .drop(stored.value.file)
-          .pipe(
-            Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
-          );
       if (!usable) return direct(answer.name, unstored);
       const itemKey = yield* itemKeyOf(library.reads, attachment, indexedKey);
       if (Option.isNone(itemKey)) return direct(answer.name, unstored);
@@ -1017,26 +1160,37 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
         return chosen(answer.name, source);
       }
-      return yield* downloadWhole(
+      const download = downloadWhole(
         { from: from.id, owner, located: unstored },
         onStoreFailed,
         track,
       );
+      if (Option.isNone(whole)) return yield* download;
+      const downloaded = yield* Effect.result(download);
+      if (Result.isSuccess(downloaded)) {
+        const choice = downloaded.success;
+        if (choice.kind === "chosen" || choice.refusal.kind === "reader")
+          return choice;
+        return yield* storedCopy(whole.value, choice.refusal);
+      }
+      yield* Effect.logWarning(
+        "The download of the newer file failed, so Open shows the stored file",
+      ).pipe(Effect.annotateLogs({ error: downloaded.failure }));
+      return yield* storedCopy(whole.value, null);
     });
 
-    const tabOpened = (entry: OpenEntry, key: string) =>
-      Effect.gen(function* () {
-        entry.leaf = yield* leafOf(key);
+    const tabOpened = (entry: OpenEntry) =>
+      Effect.suspend(() => {
         entry.trace.tabMs = opens.since(entry);
-        yield* stage(entry, "The Reader opened the tab of an open");
+        return stage(entry, "The Reader opened the tab of an open");
       });
 
     const join = (entry: OpenEntry) =>
       Effect.gen(function* () {
-        if (entry.leaf !== null)
-          yield* Effect.ignore(workspace.revealLeaf(entry.leaf));
+        if (entry.tab !== null)
+          yield* Effect.ignore(workspace.revealLeaf(entry.tab.leaf));
         yield* stage(entry, "A tap joined the open that runs", {
-          tab: entry.leaf !== null,
+          tab: entry.tab !== null,
         });
       });
 
@@ -1094,9 +1248,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
         yield* end(entry, { kind: "failed", reason: "no-view" });
         return outcome;
       }
-      yield* tabOpened(entry, target.attachmentKey);
-      if (choice.tellAfter !== null)
-        yield* notify(choice.tellAfter, attachment);
+      yield* tabOpened(entry);
+      if (choice.tellAfter !== null) yield* tell(choice.tellAfter, attachment);
       yield* evictLater;
       return outcome;
     }, Effect.scoped);
@@ -1122,7 +1275,32 @@ export const layerMobileTargetOpener = Layer.effectContext(
         yield* end(entry, { kind: "failed", reason: "no-view" });
         return { kind: "failed" } satisfies OpenOutcome;
       }
-      yield* tabOpened(entry, target.attachmentKey);
+      yield* tabOpened(entry);
+      return { kind: "reader" } satisfies OpenOutcome;
+    });
+
+    const needOf = (attachment: AttachmentRef) =>
+      Effect.flatMap(
+        fileSync.resolve(attachment.groupID === null ? "my-library" : "group"),
+        (resolution) =>
+          resolution.kind === "source"
+            ? resolution.source.need
+            : Effect.succeed(null),
+      );
+
+    const showTab = Effect.fnUntraced(function* (
+      entry: OpenEntry,
+      target: OpenTarget,
+      {
+        tab,
+        reader,
+      }: { readonly tab: WorkspaceLeaf; readonly reader: PdfReader },
+    ) {
+      yield* Effect.ignore(workspace.revealLeaf(tab));
+      const subpath = subpathOf(target);
+      if (subpath) yield* Effect.promise(() => reader.navigate(subpath));
+      yield* stage(entry, "An open showed the tab of its PDF");
+      yield* drawn(entry);
       return { kind: "reader" } satisfies OpenOutcome;
     });
 
@@ -1139,9 +1317,21 @@ export const layerMobileTargetOpener = Layer.effectContext(
           }
           const open = { entry, target, attachment, pane };
           const state = yield* connection.current;
+          if (pane === false && state.status === "connected") {
+            const tabs = yield* leavesOf(target.attachmentKey);
+            entry.staleTabs = tabs.filter(
+              (tab) => state.api.readerOf(tab.view) === null,
+            );
+            for (const tab of tabs) {
+              const reader = state.api.readerOf(tab.view);
+              if (reader !== null)
+                return yield* showTab(entry, target, { tab, reader });
+            }
+          }
           if (
             state.status !== "connected" ||
-            state.api.api.minor < OPEN_PENDING_SINCE_MINOR
+            state.api.api.minor < OPEN_PENDING_SINCE_MINOR ||
+            (yield* needOf(attachment)) !== null
           )
             return yield* openNow(open);
           const shownName =
@@ -1231,8 +1421,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
                 yield* Effect.logWarning("Restore failed on Mobile").pipe(
                   Effect.annotateLogs({ error }),
                 );
-                yield* end(entry, { kind: "failed", reason: "error" });
                 if (tapped) yield* notifier.show(openFailedNotice(error));
+                yield* end(entry, { kind: "failed", reason: "error" });
               }),
             ),
             Effect.mapError((error) =>
@@ -1240,8 +1430,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ),
           );
           if (choice.kind === "refused") {
-            yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
             if (tapped) yield* notify(choice.refusal, attachment);
+            yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
             return yield* Effect.fail(
               sourceRefusal(
                 choice.refusal.kind,
@@ -1250,7 +1440,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             );
           }
           if (tapped && choice.tellAfter !== null)
-            yield* notify(choice.tellAfter, attachment);
+            yield* tell(choice.tellAfter, attachment);
           yield* evictLater;
           return documentSource(
             { key, name: choice.name, source: choice.source },
@@ -1286,7 +1476,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         if (host.source.owner !== SOURCE_OWNER) return;
         const entry = opens.ofAttachment(host.source.key);
         if (entry === undefined || !isRunning(entry.state)) return;
-        if (host.view !== null) entry.leaf = host.view.leaf;
+        if (
+          host.view !== null &&
+          (entry.trace.via === "restore" || entry.trace.via === "retry")
+        )
+          entry.tab ??= { kind: "own", leaf: host.view.leaf };
         const stops = [
           reader.on("page-rendered", () => bridge.runSync(drawn(entry))),
           reader.state.subscribe(({ status }) => {
@@ -1346,9 +1540,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
         bridge.runSync(
           stage(entry, "An open was stopped", { by: "library-view" }).pipe(
             Effect.andThen(end(entry, { kind: "stop" })),
+            Effect.andThen(letGo(entry)),
           ),
         );
-        entry.leaf?.detach();
         entry.stop?.();
         bridge.runAndForget(FiberMap.remove(fibers, entry.trace.openId));
       },

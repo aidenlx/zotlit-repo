@@ -656,6 +656,10 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         this.#bridge.runAndForget(
           this.#notifier.show(m.pdf_create_failed({ reason })),
         ),
+      notifier: this.#notifier,
+      pagesEl: () => (this.#attached ? this.#reader.container : null),
+      currentPage: () =>
+        this.#attached ? this.#reader.state.get().pageIndex : null,
       renderCapability: (slot) => {
         this.#capabilitySlot = slot;
         this.#drawCapability(registry.get(model.capabilityAffordance));
@@ -720,6 +724,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
           undo: () => this.stepHistory("undo"),
           redo: () => this.stepHistory("redo"),
           copy: () => selection.copy(),
+          selectAll: () => creation.selectPage(),
         },
         { isMacOS: Platform.isMacOS },
       ),

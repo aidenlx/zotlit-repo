@@ -10,7 +10,7 @@ export interface CloudConfig {
   readonly issuer: string;
 }
 
-export type CloudPage = "account";
+export type CloudPage = "account" | "files" | "billing";
 
 declare const onAccountSite: unique symbol;
 

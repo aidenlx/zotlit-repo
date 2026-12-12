@@ -97,8 +97,9 @@ export class ReferencesView extends ItemView {
       onDismissEngineHint: () => registry.set(engineHintDismissedAtom, true),
       getCopySnapshot: () => registry.get(this.model.snapshot),
       writeClipboard: this.#deps.writeClipboard,
-      reportCopy: (outcome) =>
-        void new BaseNotice(copyBibliographyMessage(outcome)),
+      reportCopy: (outcome) => {
+        new BaseNotice(copyBibliographyMessage(outcome));
+      },
     });
     cleanup.defer(
       registry.subscribe(this.model.state, () => this.leaf.updateHeader()),

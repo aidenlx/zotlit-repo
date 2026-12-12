@@ -242,7 +242,9 @@ export class AnnotationsLayout extends Component {
       app: deps.app,
       execute: annotationInsert,
       run,
-      notify: (message) => void new BaseNotice(message),
+      notify: (message) => {
+        new BaseNotice(message);
+      },
       snapshot: (annotation) =>
         annotationInsertSnapshot(this.store.getState(), annotation),
     };

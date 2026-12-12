@@ -9,11 +9,12 @@ Read [the Obsidian kit guide](../../../packages/obsidian-kit/AGENTS.md) → Styl
 
 ## Rules the lint does not check
 
-- **A bare native element takes layout utilities only.** Obsidian draws `<button>`, `<select>`, `<textarea>` and most `<input>` types (the script under Scoped preflight lists them), so give them `zt:flex`, `zt:w-full`, `zt:mt-2` and the like. The exception is a control whose whole look comes from the caller's utilities, such as a chip, where the wrapper's button box and `mod-*` variants are what the chip takes back off: build the bare element, and write in a comment there why the wrapper adds nothing.
-- **Leave `!important` out of class lists and stylesheets**, so that a user snippet can override ZotLit. Scope a stylesheet rule under a `zt-` class on ZotLit's own DOM, and expose a knob as a `--zt-*` property that defaults to an Obsidian variable.
+- **A bare native element takes layout utilities only.** Obsidian draws `<button>`, `<select>`, `<textarea>` and most `<input>` types (the script under Scoped preflight lists them), so give them `zt:flex`, `zt:w-full`, `zt:mt-2` and the like. The exception is a control whose whole look comes from the caller's utilities, such as a chip, where the wrapper's button box and `mod-*` variants are what the chip takes back off: build the bare element, and disable `zotlit-css/native-control-layout` on that line with the reason why the wrapper adds nothing.
+- **Scope a stylesheet rule under a `zt-` class on ZotLit's own DOM**, and expose a knob as a `--zt-*` property that defaults to an Obsidian variable, so that a user snippet can override ZotLit.
 - **Obsidian's stylesheet is unlayered**, so its rule beats a `zt:` utility on the same element and property. Override it from a feature stylesheet, as the policy says.
 - **Read Obsidian's semantic variables** (`--background-*`, `--text-*`, `--interactive-*`) and not the `--color-base-*` scale that a theme recolours. Take a z-index from `--layer-*`.
 - **A length variable needs its type hint**: `zt:border-(length:--tag-border-width)`, `zt:text-(length:--font-ui-small)`. Without the hint Tailwind reads `border-(…)` and `text-(…)` as a colour.
+- **Each `:has()` takes a form from [`:has()` selectors](../../../policies/has-selectors.md)**, which also lists the judgment calls its checks leave to review.
 - **A data variant matches presence.** `zt:data-selected:` matches `data-selected="false"` too, so pass `undefined` for an off state.
 
 ## Choose the element

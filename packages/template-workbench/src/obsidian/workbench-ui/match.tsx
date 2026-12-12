@@ -94,7 +94,7 @@ const matchButton = templateWorkbenchButton;
 const matchStatement = cn(
   "zt:flex zt:min-w-0 zt:items-start zt:overflow-hidden zt:rounded-md zt:bg-input zt:ring-1 zt:ring-border-hover zt:focus-within:ring-2 zt:focus-within:ring-border-focus",
   "zt:[--dropdown-background-hover:var(--background-modifier-form-field-hover)] zt:[--dropdown-background:var(--background-modifier-form-field)] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-radius:0px] zt:[--input-shadow:none]",
-  "zt:[&_[data-part=wrapper]>select]:[field-sizing:content] zt:[&_[data-part=wrapper]>select]:w-full zt:[&:has([aria-invalid=true])]:ring-(--background-modifier-error)",
+  "zt:[&_[data-part=wrapper]>select]:[field-sizing:content] zt:[&_[data-part=wrapper]>select]:w-full zt:data-invalid:ring-(--background-modifier-error)",
   "zt:[&>[data-part=actions]]:h-(--input-height) zt:[&>[data-part=actions]]:shrink-0 zt:[&>[data-part=actions]]:flex-nowrap zt:[&>[data-part=actions]]:gap-0 zt:[&>[data-part=actions]]:px-0.5",
 );
 const matchFields = cn(
@@ -606,6 +606,9 @@ function Row<Row extends LabelledRow>({
       <div
         data-part="statement"
         data-state={issue ? "error" : undefined}
+        data-invalid={
+          isExpression(condition) && issue !== null ? "" : undefined
+        }
         className={look("statement", matchStatement)}
       >
         <div data-part="fields" className={matchFields}>

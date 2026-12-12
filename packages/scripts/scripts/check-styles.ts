@@ -31,6 +31,32 @@ for (const file of await unimportedStylesheets(
 ))
   errors.push(`${file} has no importer: import it from the file that owns it`);
 
+// A cursor that must hold over every element while a drag runs is the one use of !important.
+const blankComment = (comment: string) => comment.replaceAll(/[^\n]/g, " ");
+const applied = regex("@apply\\s+([^;{}]+)", "g");
+for (const file of tracked.filter((name) => stylesheet.test(name))) {
+  const css = read(file).replaceAll(/\/\*[\s\S]*?\*\//g, blankComment);
+  for (const { index } of css.matchAll(/!\s*important/gi)) {
+    const start =
+      Math.max(
+        css.lastIndexOf(";", index),
+        css.lastIndexOf("{", index),
+        css.lastIndexOf("}", index),
+      ) + 1;
+    const declaration = css.slice(start, index).trim();
+    if (/^cursor\s*:/i.test(declaration)) continue;
+    errors.push(
+      `${file}:${css.slice(0, index).split("\n").length} declares "${declaration}" with !important, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element (apps/obsidian/policies/tailwind-first.md)`,
+    );
+  }
+  for (const { index, 1: list = "" } of css.matchAll(applied))
+    for (const utility of list.trim().split(/\s+/))
+      if (utility.endsWith("!") || /(?:^|:)!/.test(utility))
+        errors.push(
+          `${file}:${css.slice(0, index).split("\n").length} applies "${utility}" with the important modifier, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element (apps/obsidian/policies/tailwind-first.md)`,
+        );
+}
+
 const utilities = {
   text: ["text", "xs"],
   leading: ["leading", "none"],

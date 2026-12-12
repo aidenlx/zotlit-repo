@@ -14,7 +14,7 @@ The annotation research proposed carrying a `{ serverID, library, attachmentKey 
 - A server change invalidates the Zotero Local API cache partition without renaming any object.
 - Two Zotero databases holding the same key for different objects are indistinguishable at the identity level; the source discriminant, not the key, is what detects that case.
 
-Use Indexed Keys on the normalized Annotation and Attachment records. Numeric SQLite item IDs and the parent's content type stay off those records. Add the server identity when a draft or write needs to distinguish the same key across databases. [Repository model](../../../../packages/annotations/src/obsidian/annotation-repository/core/model.ts)
+The normalized Annotation record names the Annotation and its Attachment (`parentKey`) by Indexed Key; its [type test](../../../../packages/annotations/src/obsidian/annotation-repository/core/model.test.ts) refuses a numeric item ID and a content type of the parent on it. Add the server identity when a draft or write needs to distinguish the same key across databases. [Repository model](../../../../packages/annotations/src/obsidian/annotation-repository/core/model.ts)
 
 ### Attachment child read proof
 

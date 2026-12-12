@@ -319,40 +319,108 @@ function sizeLine(
 }
 
 const SELECTOR_LISTS = new Set(["is", "where", "any", "not"]);
-const ANCESTOR_COMBINATORS = new Set(["descendant", "child"]);
+const MATCHES_ANY = new Set(["is", "where", "any"]);
 
-function selectorLists(
+type Part = Selector[number];
+
+function selectorLists(part: Part): Selector[] {
+  if (part.type !== "pseudo-class" || !("selectors" in part)) return [];
+  const selectors = part.selectors ?? [];
+  return (Array.isArray(selectors[0]) ? selectors : [selectors]) as Selector[];
+}
+
+function compoundsOf(selector: Selector): Part[][] {
+  const compounds: Part[][] = [[]];
+  for (const part of selector)
+    if (part.type === "combinator") compounds.push([]);
+    else compounds.at(-1)!.push(part);
+  return compounds;
+}
+
+const isHas = (part: Part) =>
+  part.type === "pseudo-class" && part.kind === "has";
+
+function namesElements(compound: readonly Part[]): boolean {
+  return compound.some(
+    (part) =>
+      part.type === "class" ||
+      part.type === "id" ||
+      part.type === "attribute" ||
+      (part.type === "pseudo-class" &&
+        MATCHES_ANY.has(part.kind) &&
+        selectorLists(part).every((each) =>
+          namesElements(compoundsOf(each).at(-1)!),
+        )),
+  );
+}
+
+function rootElement(compound: readonly Part[]): boolean {
+  return compound.some(
+    (part) =>
+      (part.type === "type" &&
+        (part.name === "html" || part.name === "body")) ||
+      (part.type === "pseudo-class" && part.kind === "root"),
+  );
+}
+
+function opensInsertFilter(argument: Selector): boolean {
+  return argument.some(
+    (part) =>
+      part.type === "attribute" ||
+      part.type === "universal" ||
+      part.type === "type" ||
+      (part.type === "pseudo-class" &&
+        (part.kind === "not" || selectorLists(part).some(opensInsertFilter))),
+  );
+}
+
+type CostlyHas =
+  | "root-anchor"
+  | "open-subject"
+  | "nested-anchor"
+  | "open-argument";
+
+const COSTLY_HAS: Record<CostlyHas, (file: string, text: string) => string> = {
+  "root-anchor": (file, text) =>
+    `${file} holds ":has()" on html, :root or body before a combinator, in ${text}: once any sheet holds a ":has()" with no class on its right, Chromium restyles the whole page after each insert. Make :root the subject (":root:has(…)"), or set a data attribute on <html> from the code that owns the state (policies/has-selectors.md).`,
+  "open-subject": (file, text) =>
+    `${file} holds ":has()" before a combinator and ends with no class, id or attribute on its right, in ${text}: Chromium then restyles the whole subtree of each ":has()" anchor after each insert, and the whole page once any sheet anchors ":has()" on html or body. Name the target with a class or attribute and the ancestor outside ":is()": ":where(.owner):has(…) .target", in Tailwind zt:[:where(.zt-owner):has(…)_&]:… (policies/has-selectors.md).`,
+  "nested-anchor": (file, text) =>
+    `${file} holds ":has()" before a combinator inside ":is()", ":where()" or ":not()", in ${text}: Tailwind's group-has-*, peer-has-* and in-[…:has()] variants compile to this form, and it restyles the whole subtree of each ":has()" anchor as soon as its right side names no class. Write the anchor at the top level: ":where(.owner):has(…) .target", in Tailwind zt:[:where(.zt-owner):has(…)_&]:… (policies/has-selectors.md).`,
+  "open-argument": (file, text) =>
+    `${file} holds an attribute, ":not()", "*" or an element name inside ":has()", in ${text}: each insert of a matching element, any element for the first three, then makes Chromium walk its ancestors and scan the subtree of each ":has()" anchor it finds. Inside ":has()" use classes, ids and state pseudo-classes such as :checked or :focus-visible, or set a data attribute from the code that owns the state (policies/has-selectors.md).`,
+};
+
+interface Position {
+  readonly subject: boolean;
+  readonly namedRight: boolean;
+  readonly nested: boolean;
+}
+
+function costlyHas(
   selector: Selector,
-): { kind: string; list: Selector[] }[] {
-  return selector.flatMap((part) => {
-    if (part.type !== "pseudo-class" || !("selectors" in part)) return [];
-    const selectors = part.selectors ?? [];
-    const list = (
-      Array.isArray(selectors[0]) ? selectors : [selectors]
-    ) as Selector[];
-    return [{ kind: part.kind, list }];
+  outer: Position,
+  found: Set<CostlyHas>,
+): void {
+  const compounds = compoundsOf(selector);
+  const namedRight = namesElements(compounds.at(-1)!);
+  compounds.forEach((compound, index) => {
+    const last = index === compounds.length - 1;
+    const at: Position = last
+      ? outer
+      : { subject: false, namedRight, nested: outer.nested };
+    for (const part of compound) {
+      if (isHas(part)) {
+        if (!at.subject && rootElement(compound)) found.add("root-anchor");
+        if (!at.subject && !at.namedRight) found.add("open-subject");
+        if (outer.nested && !last) found.add("nested-anchor");
+        if (selectorLists(part).some(opensInsertFilter))
+          found.add("open-argument");
+      } else if (part.type === "pseudo-class" && SELECTOR_LISTS.has(part.kind))
+        for (const each of selectorLists(part))
+          costlyHas(each, { ...at, nested: true }, found);
+    }
   });
-}
-
-function holdsHas(selector: Selector): boolean {
-  return selectorLists(selector).some(
-    ({ kind, list }) => kind === "has" || list.some(holdsHas),
-  );
-}
-
-function recalculatesDocument(selector: Selector, nested: boolean): boolean {
-  let has = false;
-  for (const part of selector) {
-    if (part.type === "combinator") {
-      if (nested && has && ANCESTOR_COMBINATORS.has(part.value)) return true;
-      has = false;
-    } else has ||= holdsHas([part]);
-  }
-  return selectorLists(selector).some(({ kind, list }) =>
-    list.some((each) =>
-      recalculatesDocument(each, nested || SELECTOR_LISTS.has(kind)),
-    ),
-  );
 }
 
 export function checkSelectors(file: string, css: string): string[] {
@@ -369,12 +437,20 @@ export function checkSelectors(file: string, css: string): string[] {
           const prelude = line.slice(loc.column - 1).split("{", 1)[0]!;
           const texts = prelude.split(",");
           selectors.forEach((selector, index) => {
-            if (!recalculatesDocument(selector, false)) return;
-            const text =
-              texts.length === selectors.length ? texts[index]! : prelude;
-            failures.push(
-              `${file} holds ":has()" inside ":is()", ":where()" or ":not()" with a descendant after it, in ${JSON.stringify(text.trim())}: Chromium then recalculates the whole document after each insert. Name the ancestor outside ":is()", as the arbitrary variant zt:[:where(.zt-owner):has(…)_&]:… does (apps/obsidian/policies/tailwind-first.md).`,
+            const found = new Set<CostlyHas>();
+            costlyHas(
+              selector,
+              { subject: true, namedRight: true, nested: false },
+              found,
             );
+            const text = JSON.stringify(
+              (texts.length === selectors.length
+                ? texts[index]!
+                : prelude
+              ).trim(),
+            );
+            for (const shape of found)
+              failures.push(COSTLY_HAS[shape](file, text));
           });
         },
       },
@@ -505,16 +581,42 @@ export async function checkStyleSources(
       ...compiler.sources,
     ],
   });
-  scanner.scan();
+  const candidates = scanner.scan();
   const held = scanner.files
     .map((file) => relative(workspaceRoot, file))
     .filter((file) => UNSHIPPED_SOURCE.test(file))
     .toSorted();
-  return held.length === 0
-    ? []
-    : [
-        `${stylesheet} scans ${held.length} test, fixture or Markdown files, so their class names compile into the shipped sheet, for example ${held.slice(0, 3).join(", ")}. Leave them out with an "@source not" rule (apps/obsidian/policies/tailwind-first.md).`,
-      ];
+  return [
+    ...(held.length === 0
+      ? []
+      : [
+          `${stylesheet} scans ${held.length} test, fixture or Markdown files, so their class names compile into the shipped sheet, for example ${held.slice(0, 3).join(", ")}. Leave them out with an "@source not" rule (apps/obsidian/policies/tailwind-first.md).`,
+        ]),
+    ...importantCandidates((more) => compiler.build(more), candidates).map(
+      (candidate) =>
+        `${stylesheet} compiles "${candidate}" with !important, which a user snippet cannot override. Drop the important modifier; to outrank a rule of Obsidian, write the rule in the feature's stylesheet under a zt- class (apps/obsidian/policies/tailwind-first.md).`,
+    ),
+  ];
+}
+
+const important = /!\s*important/gi;
+
+/** The candidates that add an !important declaration to the output of an incremental Tailwind build. */
+export function importantCandidates(
+  build: (candidates: string[]) => string,
+  candidates: readonly string[],
+): string[] {
+  const count = (css: string) => css.match(important)?.length ?? 0;
+  let declared = count(build([]));
+  return candidates
+    .filter((candidate) => candidate.includes("!"))
+    .toSorted()
+    .filter((candidate) => {
+      const now = count(build([candidate]));
+      const adds = now > declared;
+      declared = now;
+      return adds;
+    });
 }
 
 export async function checkBundle(

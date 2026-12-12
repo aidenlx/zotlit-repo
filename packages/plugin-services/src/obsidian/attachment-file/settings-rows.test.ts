@@ -19,6 +19,7 @@ import {
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { dataSize } from "@zotlit/shared/storage-usage";
 
 import type { FileSyncShape } from "./file-sync.ts";
 import { FileSync } from "./file-sync.ts";
@@ -36,7 +37,6 @@ import type { WebDavAccountShape } from "./webdav-account.ts";
 import { WebDavAccount } from "./webdav-account.ts";
 
 import { testSettingTab } from "#__fixtures__/setting-tab.ts";
-import { dataSize } from "#obsidian/library-source/settings-rows.ts";
 import { StoreFailed } from "#worker/attachment-file/store.ts";
 
 const securityError = StoreFailed.make({

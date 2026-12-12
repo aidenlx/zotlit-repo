@@ -141,36 +141,44 @@ describe("checkBundle", () => {
 describe("checkSelectors", () => {
   const fixture = (name: string) =>
     readFile(join(import.meta.dirname, "__fixtures__/selectors", name), "utf8");
+  const rules = async (name: string) =>
+    (await fixture(name)).trim().split("\n");
+  const ROOT_ANCHOR =
+    'styles.css holds ":has()" on html, :root or body before a combinator';
+  const OPEN_SUBJECT =
+    'styles.css holds ":has()" before a combinator and ends with no class, id or attribute on its right';
+  const NESTED_ANCHOR =
+    'styles.css holds ":has()" before a combinator inside ":is()", ":where()" or ":not()"';
+  const OPEN_ARGUMENT =
+    'styles.css holds an attribute, ":not()", "*" or an element name inside ":has()"';
 
   it("fails the selector that Tailwind compiled the group-has variant of the Annotation View card to", async () => {
-    const failures = checkSelectors(
-      "styles.css",
-      await fixture("group-has.css"),
-    );
-    expect(failures).toEqual([
+    expect(
+      checkSelectors("styles.css", await fixture("group-has.css")),
+    ).toEqual([
       expect.stringMatching(
-        /^styles\.css holds ":has\(\)" inside ":is\(\)", ":where\(\)" or ":not\(\)" with a descendant after it, in "\.zt.+group-has-.+:is\(:where\(.+\):has\(:focus-visible:not\(\.cm-content\)\) \*\)": Chromium then recalculates the whole document after each insert\. Name the ancestor outside ":is\(\)"/,
+        /^styles\.css holds ":has\(\)" before a combinator and ends with no class, id or attribute on its right, in "\.zt.+group-has-.+:is\(:where\(.+\):has\(:focus-visible:not\(\.cm-content\)\) \*\)": Chromium then restyles the whole subtree of each ":has\(\)" anchor after each insert/,
       ),
+      expect.stringContaining(NESTED_ANCHOR),
+      expect.stringContaining(OPEN_ARGUMENT),
     ]);
   });
 
-  it("fails a child combinator after the ancestor, :where() or :not() around it, and the form of an in-[…:has()] variant", () => {
-    expect(
-      checkSelectors(
-        "styles.css",
-        [
-          ".a:where(.b:has(.c) > .d){opacity:1}",
-          ".a:not(.b:has(.c) .d){opacity:1}",
-          ":where(.a):is(:where(.b:has(.c)) *){opacity:1}",
-        ].join(""),
-      ),
-    ).toHaveLength(3);
+  it.each([
+    ["root-anchor.css", ROOT_ANCHOR],
+    ["open-subject.css", OPEN_SUBJECT],
+    ["nested-anchor.css", NESTED_ANCHOR],
+    ["open-argument.css", OPEN_ARGUMENT],
+  ])("fails each rule of %s", async (name, message) => {
+    for (const rule of await rules(name))
+      expect(checkSelectors("styles.css", rule), rule).toContainEqual(
+        expect.stringContaining(message),
+      );
   });
 
-  it("passes the scoped ancestor, a subject :has(), and a sibling after the ancestor", async () => {
-    expect(
-      checkSelectors("styles.css", await fixture("scoped-has.css")),
-    ).toEqual([]);
+  it("passes a named target after a top-level anchor, a subject :has(), and an argument of classes, ids and state pseudo-classes", async () => {
+    for (const rule of await rules("scoped-has.css"))
+      expect(checkSelectors("styles.css", rule), rule).toEqual([]);
   });
 
   it("joins the stylesheet check to a plugin's report", async () => {
@@ -189,7 +197,8 @@ describe("checkSelectors", () => {
       dir,
     );
     expect(report.failures).toEqual([
-      expect.stringContaining('styles.css holds ":has()" inside'),
+      expect.stringContaining(OPEN_SUBJECT),
+      expect.stringContaining(NESTED_ANCHOR),
     ]);
   });
 });
@@ -307,8 +316,30 @@ describe("checkStyleSources", () => {
     expect(await checkStyleSources(scratch, entry, "skips-tests")).toEqual([]);
   });
 
+  it("fails each utility that the important modifier makes important", async () => {
+    const entry = await sheet(
+      "important",
+      [
+        '@import "tailwindcss/theme.css" prefix(tw);',
+        '@import "tailwindcss/utilities.css" source(none) prefix(tw);',
+        '@source "./view.tsx";',
+      ].join("\n"),
+    );
+    await writeFile(
+      join(scratch, "important/src/view.tsx"),
+      "<i class=\"tw:p-1 tw:p-2! tw:!p-3 tw:hover:m-1! tw:content-['!']\" />",
+    );
+    const failures = await checkStyleSources(scratch, entry, "important");
+    expect(failures.map((failure) => failure.split('"')[1])).toEqual([
+      "tw:!p-3",
+      "tw:hover:m-1!",
+      "tw:p-2!",
+    ]);
+    expect(failures[0]).toContain("with !important");
+  });
+
   it.each(STYLESHEET_ENTRIES)(
-    "keeps the class names of test files out of $stylesheet",
+    "keeps test class names and important utilities out of $stylesheet",
     async ({ stylesheet, base }) => {
       expect(await checkStyleSources(workspace, stylesheet, base)).toEqual([]);
     },

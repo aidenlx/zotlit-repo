@@ -8,6 +8,7 @@ export type {
   PdfEngine,
   PdfEngineOptions,
   RangedDocumentSource,
+  WatchedSource,
   WholeDocumentSource,
 } from "#/core/engine/engine.ts";
 export { PdfLoadError } from "#/core/engine/error.ts";

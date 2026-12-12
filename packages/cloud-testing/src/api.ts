@@ -59,6 +59,7 @@ export interface ApiSettings {
     | undefined;
   readonly endedAt: (accountId: string) => number | undefined;
   readonly takeRefusal?: () => AccountRefusal | undefined;
+  readonly accountReadGate?: () => Promise<void>;
 }
 
 const isAccountRead = (request: HttpServerRequest.HttpServerRequest) =>
@@ -128,7 +129,13 @@ export function startApi(settings: ApiSettings) {
         if (refusal?.status === 503)
           return Effect.fail(ServiceUnavailable.make({}));
         if (refusal?.status === 401) return Effect.succeed([]);
-        return Effect.promise(() => verify(request));
+        const gate = isAccountRead(request)
+          ? settings.accountReadGate?.()
+          : undefined;
+        return Effect.promise(async () => {
+          await gate;
+          return verify(request);
+        });
       },
     }),
   );

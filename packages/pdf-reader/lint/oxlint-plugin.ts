@@ -81,10 +81,40 @@ export const documentScope: Rule = {
   },
 };
 
+const pluginPrefix = /(?:^|\s)!?zt:/u;
+
+export const zprPrefix: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Forbid a class string with the plugin's zt: prefix in the reader, which compiles only zpr: utilities.",
+    },
+    messages: {
+      pluginPrefix:
+        "Write the zpr: utility: this package's stylesheet (src/core/styles/index.css) compiles only zpr: classes, and no zt: stylesheet reads this package.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      Literal(node) {
+        if (typeof node.value === "string" && pluginPrefix.test(node.value))
+          context.report({ node, messageId: "pluginPrefix" });
+      },
+      TemplateElement(node) {
+        if (pluginPrefix.test(node.value.cooked ?? ""))
+          context.report({ node, messageId: "pluginPrefix" });
+      },
+    };
+  },
+};
+
 const plugin: { meta: { name: string }; rules: Record<string, Rule> } = {
   meta: { name: "zotlit-reader" },
   rules: {
     "document-scope": documentScope,
+    "zpr-prefix": zprPrefix,
   },
 };
 

@@ -39,10 +39,14 @@ A silent inspector has three causes, and the first is the common one after heavy
 
 An evaluation in flight when the process is replaced never returns, so it looks like a locked phone. Ping before you ask a person.
 
+usbmuxd can drop the iPhone while its USB device stays on the Mac, and it attaches the phone again only when the USB device appears anew. The cause is unknown. In each of the five drops of 2026-12-10 and 2026-12-11, adb lost the Pixel in the same window. In that state, `/Applications/Xcode.app/Contents/Developer/usr/bin/devicectl list devices` still shows the iPhone as connected, but pymobiledevice3 has no route.
+
 ## Start a fresh process
 
 `relaunch.mjs` ends the app and its WebContent process and starts both again; Obsidian reopens the last vault. It is the only command that does so: `background.mjs` leaves and returns with the same process.
 The phone must be unlocked. The script waits up to 90 s until the ping answers with the vault name, `visibility: "visible"` and a new `timeOrigin`; this takes about 10 s.
+
+A launch command that answers with a new pid started the app again. `pymobiledevice3 developer dvt launch` prints `Process launched with pid <n>`, and its default is `--kill-existing`.
 
 A page reload, a plugin disable and a Worker termination all keep the same WebContent process and the memory it already holds. Relaunch before each memory sample, each timed run that must not inherit state, and each start-up sample.
 

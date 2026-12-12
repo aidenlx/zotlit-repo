@@ -16,7 +16,6 @@ The Papers Layout is a fifth Layout of the Query View for the Items dataset, nex
 - A Papers row starts with the icon of its Item type, as Zotero's item list does: a book, a journal article, a thesis, a letter, a web page and the rest each show a Lucide icon from one map, with a document icon for a type the map does not name. The icon is decoration; the type is not read out, since the title names the row.
 
 Choose a Lucide icon included in Obsidian for each top-level Zotero Item type.
-Reserve the PDF icon for a PDF attachment indicator, so articles use their
-periodical icon. Use a document icon for unknown types. Keep Show in Library
+Use a document icon for unknown types. Keep Show in Library
 behind a capability provided by the Library View so other surfaces can
 request it without the App.

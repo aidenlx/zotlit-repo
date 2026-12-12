@@ -19,12 +19,10 @@ export function importedNoteProfileErrorNotice(
   error: unknown,
   options: { app?: App; path?: string } = {},
 ): NoticeMessage | undefined {
-  if (
-    !(
-      Schema.is(NoteImportProfileError)(error) ||
-      Schema.is(ProfileAnnotationError)(error)
-    )
-  )
+  if (!(
+    Schema.is(NoteImportProfileError)(error) ||
+    Schema.is(ProfileAnnotationError)(error)
+  ))
     return undefined;
   return options.app &&
     error.diagnostic.code === "unknown-literature-note-profile"

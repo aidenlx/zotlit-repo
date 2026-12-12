@@ -12,6 +12,7 @@ import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 import {
   adb,
   inObsidian,
+  reverse,
   savedLogcat,
   screenshot,
   waitForDevice,
@@ -181,7 +182,7 @@ describe("The Library View and the quick switcher on Android", () => {
     api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
     libraryOf(api);
     zotero = await startFakeZoteroServer(api);
-    await adb(["reverse", `tcp:${zotero.port}`, `tcp:${zotero.port}`]);
+    await reverse(zotero.port);
   });
 
   afterAll(async () => {

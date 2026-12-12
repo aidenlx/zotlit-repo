@@ -653,6 +653,7 @@ export interface ReaderSurfacesOptions {
   colors?: ToolColorStore;
   isMacOS?: boolean;
   notifier?: ReturnType<typeof testNotifier>;
+  currentPage?: () => number | null;
 }
 
 export function readerSurfaces({
@@ -669,6 +670,7 @@ export function readerSurfaces({
   colors = toolColors(),
   isMacOS = false,
   notifier = testNotifier(),
+  currentPage = () => 0,
 }: ReaderSurfacesOptions) {
   const parent: HoverParent = { hoverPopover: null };
   const draggedOut = vi.fn<MarkSelectionDeps["dragOut"]>();
@@ -728,6 +730,9 @@ export function readerSurfaces({
     },
     reportBlockedGesture: gestures.reportBlockedGesture,
     reportCreateFailure,
+    notifier: notifier.service,
+    pagesEl: () => containerEl,
+    currentPage,
     renderCapability: vi.fn(),
     focusReader,
     colors,
@@ -778,6 +783,7 @@ export function readerSurfaces({
       undo: () => stepped.push("undo"),
       redo: () => stepped.push("redo"),
       copy: () => selection.copy(),
+      selectAll: () => creation.selectPage(),
     },
     { isMacOS },
   );

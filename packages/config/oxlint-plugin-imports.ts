@@ -1,7 +1,9 @@
-import { matchesGlob } from "node:path";
-
 import type { ModuleStatement, Rule } from "./oxlint-ast.ts";
-import { resolveSource, subjectOf } from "./oxlint-ast.ts";
+import {
+  matchesWorkspaceGlob,
+  resolveSource,
+  subjectOf,
+} from "./oxlint-ast.ts";
 
 export type RestrictedModule = {
   files: string[];
@@ -63,11 +65,7 @@ export const noRestrictedModule: Rule = {
       modules: RestrictedModule[];
     };
     const owner = subjectOf(context.filename);
-    if (
-      modules.some((module) =>
-        module.files.some((glob) => matchesGlob(owner, glob)),
-      )
-    )
+    if (modules.some((module) => matchesWorkspaceGlob(owner, module.files)))
       return {};
     const check = (node: unknown) => {
       const statement = node as ModuleStatement;
@@ -76,7 +74,7 @@ export const noRestrictedModule: Rule = {
       const path = resolveSource(source, context.filename);
       const restricted = modules.find(
         (module) =>
-          module.files.some((glob) => matchesGlob(path, glob)) &&
+          matchesWorkspaceGlob(path, module.files) &&
           !(module.allowTypeImports && typeOnly(statement)),
       );
       if (restricted)

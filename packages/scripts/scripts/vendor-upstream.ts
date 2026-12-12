@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import type { VendoredSource } from "#vendor-upstream";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -8,73 +7,103 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { getWorkspaceRoot } from "#package-roots";
+import { SOURCES } from "#vendor-sources";
 import {
-  daySuffixes,
+  checkoutDir,
+  checkoutVariable,
+  checkVendoredDrift,
+  checkVendoredTrees,
+  DRIFT_GRACE_HOURS,
   extractCheckoutPaths,
   installVendoredTree,
   resolveCheckoutCommit,
 } from "#vendor-upstream";
 
-const SOURCES: Readonly<Record<string, VendoredSource>> = {
-  "zotero-schema": {
-    repository: "zotero/zotero-schema",
-    dest: "packages/zotero-types/zotero-schema",
-    paths: ["schema.json"],
-    next: "Regenerate the item shapes: pnpm --filter @zotlit/zotero-types generate:fields (and the other generate:* scripts of that package).",
-  },
-  "zotero-client": {
-    repository: "zotero/zotero",
-    dest: "packages/zotero-compat/zotero-client",
-    paths: [
-      "app/assets/multilocale.txt",
-      "chrome/content/zotero/xpcom/isbn.js",
-      "resource/schema/dateFormats.json",
-    ],
-    extracts: {
-      "day-suffixes.json": {
-        source:
-          "the date.daySuffixes entry of chrome/locale/*/zotero/zotero.properties",
-        build: daySuffixes,
-      },
-    },
-    next: "Regenerate the client data: pnpm --filter @zotlit/zotero-compat generate:client-data.",
-  },
-  "pdfjs-dist": {
-    repository: "zotero-plugin-dev/zotero-pdfjs-types",
-    dest: "packages/pdfjs-dist",
-    paths: ["types"],
-    next: "Check the Companion types: pnpm lint:files apps/zotero.",
-  },
-  "cloud-contract": {
-    repository: "aidenlx/zotlit-cloud",
-    checkout: "zotlit-cloud",
-    dest: "packages/cloud-contract/zotlit-cloud",
-    paths: ["packages/contract/LICENSE", "packages/contract/src"],
-    next: "Check the contract: turbo run test --filter=@zotlit/cloud-contract, then pnpm lint.",
-  },
-};
+const COMMAND = "node packages/scripts/scripts/vendor-upstream.ts";
+const USAGE = `Usage: ${COMMAND} <${Object.keys(SOURCES).join("|")}> [ref] [--checkout <path>]
+       ${COMMAND} --check`;
+const REFERENCE = `<source> [ref]  Copy the paths of <source> at ref (default HEAD) and write its provenance.json.
+                A source with a checkout is read from --checkout, else from the folder in its
+                variable, else from ../<checkout>.<branch with / as ->, else from ../<checkout>.
+                It refuses a commit of the checkout that is older than the copy.
+--check         Fail when a copy differs from its provenance.json. For a copy from a checkout,
+                also compare the source at the HEAD of that checkout. When they differ, the age
+                is the time since the oldest commit on the first-parent history of HEAD that
+                changed a copied file away from the recorded content. Up to the grace time of
+                ${DRIFT_GRACE_HOURS} hours, print a notice and pass; past it, fail.
+                With too little history for the age, print a notice and pass, but fail in CI
+                (CI=true or WORKERS_CI=1). In CI, clone the source with the grace time and a
+                day of history (--shallow-since=${DRIFT_GRACE_HOURS + 24}.hours.ago), then run git fetch --deepen=1
+                in the clone: the step reads each file at the parent of the oldest commit that
+                changed it. Clone with --depth 1 when git finds no commit in that time.
+                With a checkout that is behind the copy, print a notice and pass. A clone in CI
+                is new, so there a recorded commit that it does not hold comes from a squashed
+                branch, and the step finds the age from the content.
+                With no checkout, print a notice and pass, also in CI: the CI of a public
+                repository has no token to clone a private source, so a local run beside a
+                checkout of the source is the check there.
+                With the variable set to a folder that does not exist, fail.
+                A copy follows the next branch of its source. A stable line sets skipDrift on
+                the source, because its copies come from a promotion of next: the drift step
+                then prints the reason and passes, and the copy check still runs.
+                A pull request that changes a copied file lands in its source alone. Each
+                target repository then brings all the waiting changes in one refresh pull
+                request, with the code fixes that a new rule needs, within the grace time.
+
+Sources:
+${Object.entries(SOURCES)
+  .map(
+    ([name, source]) =>
+      `  ${name}: ${source.repository} into ${source.dest}${source.checkout === undefined ? "" : `, checkout ${source.checkout}, variable ${checkoutVariable(source.checkout)}`}${source.skipDrift === undefined ? "" : `, drift not checked (${source.skipDrift})`}`,
+  )
+  .join("\n")}`;
 
 const {
-  values: { checkout: checkoutOption },
+  values: { check, checkout: checkoutOption, help },
   positionals: [name, ref = "HEAD"],
 } = parseArgs({
   allowPositionals: true,
-  options: { checkout: { type: "string" } },
+  options: {
+    check: { type: "boolean" },
+    checkout: { type: "string" },
+    help: { type: "boolean" },
+  },
 });
-const source = name === undefined ? undefined : SOURCES[name];
+if (help) {
+  console.log(`${USAGE}\n\n${REFERENCE}`);
+  process.exit(0);
+}
+const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
+if (check && name === undefined && checkoutOption === undefined) {
+  try {
+    await checkVendoredTrees(workspaceRoot, SOURCES);
+    for (const notice of await checkVendoredDrift(workspaceRoot, SOURCES, {
+      env: process.env,
+      nowMs: Temporal.Now.instant().epochMilliseconds,
+      ci: process.env.CI === "true" || process.env.WORKERS_CI === "1",
+    })) {
+      console.log(notice);
+    }
+  } catch (error) {
+    fail(error);
+  }
+  console.log("Each vendored copy agrees with its provenance.json.");
+  process.exit(0);
+}
+const source = check || name === undefined ? undefined : SOURCES[name];
 if (source === undefined) {
-  console.error(
-    `Usage: node packages/scripts/scripts/vendor-upstream.ts <${Object.keys(SOURCES).join("|")}> [ref] [--checkout <path>]`,
-  );
+  console.error(USAGE);
   process.exit(2);
 }
 
-const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const dest = join(workspaceRoot, source.dest);
+const sourcePaths = [...source.paths, ...Object.keys(source.follows ?? {})];
 const checkout =
   source.checkout === undefined
     ? undefined
-    : resolve(checkoutOption ?? join(workspaceRoot, "..", source.checkout));
+    : resolve(
+        checkoutOption ?? (await checkoutDir(workspaceRoot, source.checkout)),
+      );
 if (checkout !== undefined && !existsSync(checkout)) {
   console.error(
     `${source.repository} is read from a local checkout, and ${checkout} does not exist. Pass --checkout <path>.`,
@@ -84,7 +113,12 @@ if (checkout !== undefined && !existsSync(checkout)) {
 const commit =
   checkout === undefined
     ? await resolveCommit(source.repository, ref)
-    : await resolveCheckoutCommit({ checkout, ref, paths: source.paths });
+    : await resolveCheckoutCommit({
+        checkout,
+        ref,
+        paths: sourcePaths,
+        dest,
+      }).catch(fail);
 const work = await mkdtemp(join(tmpdir(), "zotlit-vendor-"));
 
 try {
@@ -98,7 +132,7 @@ try {
     );
     execFileSync("tar", ["-xzf", archive, "-C", tree, "--strip-components=1"]);
   } else {
-    await extractCheckoutPaths({ checkout, commit, paths: source.paths, tree });
+    await extractCheckoutPaths({ checkout, commit, paths: sourcePaths, tree });
   }
 
   await installVendoredTree({ source, tree, dest, commit });
@@ -108,6 +142,11 @@ try {
 
 console.log(`${source.dest}: ${source.repository} at ${commit}.`);
 console.log(source.next);
+
+function fail(error: unknown): never {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
 
 async function resolveCommit(repository: string, ref: string): Promise<string> {
   const url = `https://api.github.com/repos/${repository}/commits/${encodeURIComponent(ref)}`;

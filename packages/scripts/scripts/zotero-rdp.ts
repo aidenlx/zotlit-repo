@@ -8,6 +8,7 @@ import { hideBin } from "yargs/helpers";
 import { getFixtureLayout, getFixtureRoot } from "#fixture/layout";
 import { livePairedZotero, pairedRunStatePath } from "#fixture/run-state";
 import { getWorkspaceRoot } from "#package-roots";
+import { prefCallsWithoutGlobalFlag } from "#zotero-pref-flag";
 import {
   ASYNC_EVAL_TIMEOUT_MS,
   openRdpSession,
@@ -84,6 +85,12 @@ await yargs(hideBin(process.argv))
           default: RDP_CALL_TIMEOUT_MS / 1_000,
         }),
     async (argv) => {
+      const [unflagged] = prefCallsWithoutGlobalFlag(argv.expression);
+      if (unflagged !== undefined) {
+        throw new Error(
+          `${unflagged} names an "extensions.*" pref without the global flag true, so Zotero reads "extensions.zotero.extensions.*" instead. Pass true as the global flag: Zotero.Prefs.get(key, true), Zotero.Prefs.set(key, value, true).`,
+        );
+      }
       using session = await openRdpSession(await resolvePort(argv.port), {
         timeoutMs: argv.timeout * 1_000,
       });

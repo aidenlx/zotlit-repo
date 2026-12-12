@@ -27,6 +27,11 @@ declare global {
     clearCachedCredentials(): void;
   }
 
+  interface ZoteroSyncPane {
+    storeLastStorageSettings(): void;
+    updateStorageSettingsUI(): Promise<void>;
+  }
+
   interface ZoteroOSKeyStore {
     encrypt(text: string): Promise<string>;
   }
@@ -62,6 +67,7 @@ declare global {
     readonly MozXULElement: {
       insertFTLIfNeeded(path: string): void;
     };
+    readonly Zotero_Preferences?: { readonly Sync?: ZoteroSyncPane };
   }
 
   const Services: {

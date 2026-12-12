@@ -1,5 +1,6 @@
-import { matchesGlob, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
+
+import { matchesWorkspaceGlob } from "./oxlint-ast.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 
@@ -41,7 +42,7 @@ export const guardedMember: Rule = {
     },
     messages: {
       guardedMember:
-        "`{{name}}` is a private Obsidian member that an update can change or remove (ADR 0068). Call its guarded module: registerEmbed (packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts), writeBlockCode (packages/query-views/src/obsidian/query-view/block-write.ts) or makeTakeover (packages/pdf-reader/src/obsidian/takeover.ts). A new guarded module, with its fallback for a missing member, goes into guardedPrivateMemberModules of packages/config/oxlint.base.ts.",
+        "`{{name}}` is a private Obsidian member that an update can change or remove (ADR 0068). Call its guarded module: registerEmbed (packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts), writeBlockCode (packages/query-views/src/obsidian/query-view/block-write.ts) or makeTakeover (packages/pdf-reader/src/obsidian/takeover.ts). A new guarded module, with its fallback for a missing member, goes into guardedPrivateMemberModules of packages/config/oxlint.repo.ts.",
     },
     schema: [
       {
@@ -56,8 +57,7 @@ export const guardedMember: Rule = {
   },
   create(context) {
     const { modules } = context.options[0] as { modules: string[] };
-    const path = context.filename.split(sep).join("/");
-    if (modules.some((glob) => matchesGlob(path, glob))) return {};
+    if (matchesWorkspaceGlob(context.filename, modules)) return {};
     const check = (
       node: NonNullable<Parameters<typeof context.report>[0]["node"]>,
       name: string,

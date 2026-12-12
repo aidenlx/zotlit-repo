@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
@@ -35,7 +36,14 @@ tester.run("no-effect-die", noEffectDie, {
   invalid: [
     { code: `${effect} Effect.die(new Error("x"));`, errors: die },
     { code: `${effect} Effect.dieMessage("x");`, errors: die },
-    { code: `${wrapper} Effect.die("x");`, errors: die },
+    {
+      code: `${wrapper} Effect.die("x");`,
+      filename: join(
+        import.meta.dirname,
+        "__fixtures__/workspace/packages/plugin-kernel/src/probe.ts",
+      ),
+      errors: die,
+    },
     {
       code: 'import * as Effect from "effect/Effect"; Effect.die("x");',
       errors: die,

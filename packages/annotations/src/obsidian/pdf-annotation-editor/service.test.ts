@@ -17,6 +17,7 @@ import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { openNoteVault } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
+import { forgetInterfaceFonts, interfaceFont } from "./render.ts";
 import type { AttachmentResolution } from "./service.ts";
 
 import {
@@ -150,6 +151,9 @@ function workspace(views: { view: ReaderView }[]) {
         handler({ view });
       }
     },
+    changeTheme: () => {
+      for (const handler of handlers.get("css-change") ?? []) handler();
+    },
   };
 }
 
@@ -267,6 +271,26 @@ it("refreshes the repository when an open PDF leaf becomes active", async () => 
   expect(annotations.refresh).toHaveBeenCalledExactlyOnceWith("ABCD2345");
 });
 
+it("reads the interface font again after a theme change", async () => {
+  const view = pdfView("attachments/rougier-2014.pdf");
+  const harness = workspace([{ view }]);
+  await using _service = await PdfAnnotationEditor({
+    app: harness.app,
+    attachments: attachmentReads(RESOLVED),
+    annotations: annotationReads(),
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+  interfaceFont(window);
+
+  document.body.style.fontFamily = "Lora";
+  harness.changeTheme();
+
+  expect(interfaceFont(window).family).toBe("Lora");
+  document.body.style.fontFamily = "";
+  forgetInterfaceFonts();
+});
+
 it("rebuilds the marks from data after PDF.js recycles the page", async () => {
   const reader = pdfReader();
   const view = pdfView("attachments/rougier-2014.pdf", reader);
@@ -305,7 +329,8 @@ function paintedPage() {
   reader.paintBeforeReady();
   const view = pdfView("attachments/rougier-2014.pdf", reader);
   view.containerEl.getBoundingClientRect = () => box as never;
-  view.containerEl.append(page.div);
+  view.containerEl.append(reader.container);
+  reader.container.append(page.div);
   document.body.append(view.containerEl);
   return {
     page,
@@ -324,6 +349,9 @@ function paintedPage() {
           rangeCount: 1,
           isCollapsed: false,
           anchorNode: textLayer,
+          anchorOffset: 0,
+          focusNode: textLayer,
+          focusOffset: 1,
           getRangeAt: () => range,
           removeAllRanges: () => undefined,
           toString: () => "E",

@@ -28,9 +28,50 @@ export interface TextLayerSelection {
   readonly rects: readonly Rect[];
 }
 
+export type PointerMode = "chars" | "words" | "lines";
+
+/**
+ * One end of a gesture: a character offset the reader already holds, the
+ * point under the pointer, or the centre of the glyph at the edge of the
+ * native selection.
+ */
+export type SelectionEnd =
+  | { readonly pageIndex: number; readonly offset: number }
+  | PagePoint
+  | (PagePoint & { readonly glyph: "start" | "end" });
+
+export interface PointerSelection {
+  readonly anchor: SelectionEnd;
+  readonly head: SelectionEnd;
+  readonly mode: PointerMode;
+}
+
 export interface TextSelection {
   readonly text: string;
   readonly pages: readonly TextLayerSelection[];
+  /** The gesture's ends, used only when the text layer's text does not match the page's characters. */
+  readonly pointer?: PointerSelection;
+}
+
+/** A position in a page's text layer, as an offset into its `layerText`. */
+export interface LayerPoint {
+  readonly pageIndex: number;
+  readonly offset: number;
+}
+
+export interface VisibleRange {
+  readonly start: LayerPoint;
+  readonly end: LayerPoint;
+}
+
+export interface Placement {
+  readonly selected: SelectedText;
+  /** `text` when the text layer's text maps onto the characters, `pointer` when the gesture's ends placed it. */
+  readonly via: "text" | "pointer";
+  /** The selection covered more than the two pages one highlight can hold. */
+  readonly trimmed: boolean;
+  /** Where the native selection must move to show what is saved, or null when it already does. */
+  readonly visible: VisibleRange | null;
 }
 
 export interface SelectedText {
@@ -128,6 +169,52 @@ function normalizedPrefix(text: string): { units: string[]; prefix: number[] } {
   return { units, prefix };
 }
 
+// structure.js marks every line-final dash ignorable. Only a hyphen-minus
+// breaks a word across lines; an em dash or a CJK dash is text the reader sees.
+const WORD_BREAKING_HYPHEN = "-";
+
+/**
+ * A fake bold draws a glyph again a fraction of a point away; a doubled
+ * letter ("ff", "99") sits an advance away, however wide its box is drawn.
+ * The share of the glyph's size and the cap in points bound the shift of a
+ * fake bold.
+ */
+const OVERPRINT_SHIFT = 0.12;
+const OVERPRINT_SHIFT_CAP = 1;
+
+function overprints(kept: StructuredChar, char: StructuredChar): boolean {
+  if (kept.c !== char.c || kept.rotation !== char.rotation) return false;
+  const [ax1, ay1, ax2, ay2] = kept.rect;
+  const [bx1, by1, bx2, by2] = char.rect;
+  const size = Math.min(ax2 - ax1, bx2 - bx1, ay2 - ay1, by2 - by1);
+  if (size <= 0) return false;
+  const shift = Math.hypot(
+    (ax1 + ax2 - bx1 - bx2) / 2,
+    (ay1 + ay2 - by1 - by2) / 2,
+  );
+  return shift <= Math.min(size * OVERPRINT_SHIFT, OVERPRINT_SHIFT_CAP);
+}
+
+/**
+ * The page's characters as the reader sees them: a line-final dash other
+ * than a hyphen-minus stays in the text, and a glyph drawn again over itself
+ * (an offset fake bold) is read once. Offsets and boxes stay as they are.
+ */
+export function readableChars(
+  chars: readonly StructuredChar[],
+): readonly StructuredChar[] {
+  let kept: StructuredChar | undefined;
+  return chars.map((char) => {
+    if (char.ignorable)
+      return char.c === WORD_BREAKING_HYPHEN
+        ? char
+        : { ...char, ignorable: false };
+    if (kept && overprints(kept, char)) return { ...char, ignorable: true };
+    kept = char;
+    return char;
+  });
+}
+
 interface PageRange {
   readonly pageIndex: number;
   readonly chars: readonly StructuredChar[];
@@ -184,42 +271,268 @@ function rangesByRects(
     }));
 }
 
-export function selectText(
+function closestChar(chars: readonly StructuredChar[], { x, y }: PagePoint) {
+  let closest = 0;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const [index, char] of chars.entries()) {
+    const d = rectsDist(char.rect, [x, y, x, y]);
+    if (d < distance) {
+      distance = d;
+      closest = index;
+    }
+  }
+  return closest;
+}
+
+function closestSpan(
+  chars: readonly StructuredChar[],
+  { x, y }: PagePoint,
+  ends: (char: StructuredChar) => boolean | undefined,
+): { from: number; to: number } {
+  let best = { from: 0, to: chars.length };
+  let distance = Number.POSITIVE_INFINITY;
+  let start = 0;
+  for (const [index, char] of chars.entries()) {
+    if (!ends(char) && index < chars.length - 1) continue;
+    const span = chars.slice(start, index + 1);
+    const box: Rect = [
+      Math.min(...span.map(({ inlineRect }) => inlineRect[0])),
+      Math.min(...span.map(({ inlineRect }) => inlineRect[1])),
+      Math.max(...span.map(({ inlineRect }) => inlineRect[2])),
+      Math.max(...span.map(({ inlineRect }) => inlineRect[3])),
+    ];
+    const d = rectsDist(box, [x, y, x, y]);
+    if (d < distance) {
+      distance = d;
+      best = { from: start, to: index + 1 };
+    }
+    start = index + 1;
+  }
+  return best;
+}
+
+const SPAN_ENDS: Record<
+  Exclude<PointerMode, "chars">,
+  (char: StructuredChar) => boolean | undefined
+> = {
+  words: (char) => char.wordBreakAfter,
+  lines: (char) => char.lineBreakAfter,
+};
+
+interface PageOffset {
+  readonly pageIndex: number;
+  readonly from: number;
+  readonly to: number;
+}
+
+function endOffsets(
+  end: SelectionEnd,
+  mode: PointerMode,
+  chars: readonly StructuredChar[],
+): { from: number; to: number } {
+  if ("offset" in end) {
+    const offset = Math.min(Math.max(end.offset, 0), chars.length);
+    return { from: offset, to: offset };
+  }
+  if ("glyph" in end) {
+    const index = closestChar(chars, end);
+    const offset = end.glyph === "end" ? index + 1 : index;
+    return { from: offset, to: offset };
+  }
+  if (mode !== "chars") return closestSpan(chars, end, SPAN_ENDS[mode]);
+  const offset = offsetAtPoint(chars, end);
+  return { from: offset, to: offset };
+}
+
+function pointerRanges(
+  { anchor, head, mode }: PointerSelection,
+  pages: ReadonlyMap<number, StructuredPage>,
+): PageRange[] | null {
+  const charsOf = (pageIndex: number) =>
+    readableChars(pages.get(pageIndex)?.chars ?? []);
+  const anchorChars = charsOf(anchor.pageIndex);
+  const headChars = charsOf(head.pageIndex);
+  if (anchorChars.length === 0 || headChars.length === 0) return null;
+  const a: PageOffset = {
+    pageIndex: anchor.pageIndex,
+    ...endOffsets(anchor, mode, anchorChars),
+  };
+  const h: PageOffset = {
+    pageIndex: head.pageIndex,
+    ...endOffsets(head, mode, headChars),
+  };
+  const forward =
+    a.pageIndex < h.pageIndex ||
+    (a.pageIndex === h.pageIndex && a.from <= h.from);
+  const [first, last] = forward ? [a, h] : [h, a];
+  const ranges: PageRange[] = [];
+  for (
+    let pageIndex = first.pageIndex;
+    pageIndex <= last.pageIndex;
+    pageIndex++
+  ) {
+    const chars = charsOf(pageIndex);
+    const from = pageIndex === first.pageIndex ? first.from : 0;
+    const to =
+      pageIndex === last.pageIndex
+        ? Math.max(last.to, pageIndex === first.pageIndex ? first.to : 0)
+        : chars.length;
+    if (from < to) ranges.push({ pageIndex, chars, from, to });
+  }
+  return ranges.length > 0 ? ranges : null;
+}
+
+function unitBounds(text: string): { starts: number[]; ends: number[] } {
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let source = 0;
+  for (const character of text) {
+    for (const _ of getNormalizedUnits(character)) {
+      starts.push(source);
+      ends.push(source + character.length);
+    }
+    source += character.length;
+  }
+  return { starts, ends };
+}
+
+function layerOffset(
+  layerText: string,
+  { chars, offset }: { chars: readonly StructuredChar[]; offset: number },
+  edge: "start" | "end",
+): number {
+  const reader = buildReaderUnitMap(chars);
+  let unit = 0;
+  for (const char of chars.slice(0, offset))
+    if (!char.ignorable) unit += getNormalizedUnits(char.c).length;
+  const dom = unitBounds(layerText);
+  const toDom = alignTextUnits(
+    reader.readerUnits,
+    getNormalizedUnits(layerText),
+  );
+  const at = toDom[unit] ?? dom.starts.length;
+  if (edge === "start")
+    return at < dom.starts.length ? dom.starts[at]! : layerText.length;
+  return at > 0 ? dom.ends[at - 1]! : 0;
+}
+
+function visibleRange(
+  first: PageRange,
+  last: PageRange,
+  layers: ReadonlyMap<number, TextLayerSelection>,
+): VisibleRange | null {
+  const startLayer = layers.get(first.pageIndex);
+  const endLayer = layers.get(last.pageIndex);
+  if (!startLayer || !endLayer) return null;
+  return {
+    start: {
+      pageIndex: first.pageIndex,
+      offset: layerOffset(
+        startLayer.layerText,
+        { chars: first.chars, offset: first.from },
+        "start",
+      ),
+    },
+    end: {
+      pageIndex: last.pageIndex,
+      offset: layerOffset(
+        endLayer.layerText,
+        { chars: last.chars, offset: last.to },
+        "end",
+      ),
+    },
+  };
+}
+
+function placementOf(
+  ranges: readonly PageRange[],
+  via: Placement["via"],
+  layers: ReadonlyMap<number, TextLayerSelection>,
+): Placement | null {
+  const placed = ranges
+    .map((range) => ({
+      range,
+      ...textRange(range.chars, range.from, range.to),
+    }))
+    .filter(({ rects }) => rects.length > 0);
+  const [first, spilled] = placed;
+  if (!first) return null;
+  const next =
+    spilled?.range.pageIndex === first.range.pageIndex + 1
+      ? spilled
+      : undefined;
+  const trimmed = placed.length > (next ? 2 : 1);
+  const last = next ?? first;
+  return {
+    selected: {
+      pageIndex: first.range.pageIndex,
+      rects: first.rects,
+      ...(next && { nextPageRects: next.rects }),
+      text: next ? `${first.text} ${next.text}` : first.text,
+    },
+    via,
+    trimmed,
+    visible:
+      via === "pointer" || trimmed
+        ? visibleRange(first.range, last.range, layers)
+        : null,
+  };
+}
+
+const glyphsOf = (text: string) =>
+  getNormalizedUnits(text.replaceAll("-", "")).toSorted().join("");
+
+/** The same glyphs, in any order, setting aside hyphens a line end may drop. */
+function sameGlyphs(selected: string, text: string): boolean {
+  return glyphsOf(selected) === glyphsOf(text);
+}
+
+/**
+ * Places a native text selection on the page's characters. The text layer's
+ * text, aligned with the characters, places it first; when the two texts
+ * differ, the gesture's ends place it, as Zotero's reader does, and the
+ * placement says where the native selection must move to show it.
+ */
+export function placeText(
   selection: TextSelection,
   pages: ReadonlyMap<number, StructuredPage>,
-): SelectedText | null {
+): Placement | null {
   const layers = selection.pages
     .toSorted((a, b) => a.pageIndex - b.pageIndex)
     .flatMap((layer) => {
       const page = pages.get(layer.pageIndex);
-      return page ? [{ layer, chars: page.chars }] : [];
+      return page ? [{ layer, chars: readableChars(page.chars) }] : [];
     });
-  if (layers.length === 0) return null;
+  const layersByPage = new Map(
+    selection.pages.map((layer) => [layer.pageIndex, layer]),
+  );
 
-  const quoted = (ranges: readonly PageRange[] | null) => {
+  const quoted = (
+    ranges: readonly PageRange[] | null,
+    matches: (selected: string, text: string) => boolean,
+  ) => {
     if (ranges === null || ranges.length === 0) return null;
-    const placed = ranges.map((range) => ({
-      pageIndex: range.pageIndex,
-      ...textRange(range.chars, range.from, range.to),
-    }));
-    const text = placed.map((range) => range.text).join("\n");
-    return selectionTextMatches(selection.text, text) ? placed : null;
+    const text = ranges
+      .map((range) => textRange(range.chars, range.from, range.to).text)
+      .join("\n");
+    return matches(selection.text, text) ? ranges : null;
   };
   const mapped = layers.map(({ layer, chars }) => mappedRange(layer, chars));
   const allMapped = mapped.every((range): range is PageRange => range !== null);
-  const placed =
-    quoted(allMapped ? mapped : null) ?? quoted(rangesByRects(layers));
-  if (!placed) return null;
-
-  const [first, spilled] = placed.filter((range) => range.rects.length > 0);
-  if (!first) return null;
-  const next = spilled?.pageIndex === first.pageIndex + 1 ? spilled : undefined;
-  return {
-    pageIndex: first.pageIndex,
-    rects: first.rects,
-    ...(next && { nextPageRects: next.rects }),
-    text: next ? `${first.text} ${next.text}` : first.text,
-  };
+  const byRects = layers.length > 0 ? rangesByRects(layers) : null;
+  // The characters under the selection's rectangles may hold its glyphs in
+  // reading order where the text layer holds them in another.
+  const byText =
+    layers.length > 0
+      ? (quoted(allMapped ? mapped : null, selectionTextMatches) ??
+        quoted(byRects, selectionTextMatches) ??
+        quoted(byRects, sameGlyphs))
+      : null;
+  const byTextPlaced = byText && placementOf(byText, "text", layersByPage);
+  if (byTextPlaced) return byTextPlaced;
+  if (!selection.pointer) return null;
+  const byPointer = pointerRanges(selection.pointer, pages);
+  return byPointer && placementOf(byPointer, "pointer", layersByPage);
 }
 
 export type RangeEnd = "start" | "end";

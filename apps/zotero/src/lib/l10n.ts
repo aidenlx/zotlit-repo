@@ -21,6 +21,12 @@ export type FluentMessageArgs<I extends FluentMessageId> = [
     ? [args: FluentMessages[I]]
     : [args?: FluentMessages[I]];
 
+export type FluentMessage = {
+  [I in FluentMessageId]: [FluentMessages[I]] extends [never]
+    ? { readonly id: I }
+    : { readonly id: I; readonly args: FluentMessages[I] };
+}[FluentMessageId];
+
 export function formatValue<I extends FluentMessageId>(
   id: I,
   ...[args]: FluentMessageArgs<I>
@@ -32,7 +38,6 @@ export function l10nArgs<I extends FluentMessageId>(
   id: I,
   args: FluentMessages[I],
 ): string {
-  void id;
   return JSON.stringify(args);
 }
 

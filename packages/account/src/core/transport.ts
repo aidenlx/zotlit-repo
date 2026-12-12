@@ -1,7 +1,9 @@
 import { Duration, Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
-export const REQUEST_DEADLINE = Duration.seconds(15);
+import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
+
+export const REQUEST_DEADLINE = Duration.millis(CLOUD_REQUEST_DEADLINE_MS);
 
 export const layerCloudHttpClient = Layer.effect(
   HttpClient.HttpClient,

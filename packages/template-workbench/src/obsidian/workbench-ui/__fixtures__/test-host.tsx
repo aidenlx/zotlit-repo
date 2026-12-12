@@ -179,7 +179,9 @@ export function fakeHost(): FakeHost {
       popoverId: "fake-fields-panel",
       details: FakeFieldDetails,
       insertShortcut: "Ctrl+Enter",
-      focus: () => void host.calls.actionFocuses++,
+      focus: () => {
+        host.calls.actionFocuses++;
+      },
     },
     persistence: {
       read: (scope, name) => preferences.get(key(scope, name)) ?? null,

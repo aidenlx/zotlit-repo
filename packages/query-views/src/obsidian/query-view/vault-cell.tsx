@@ -269,6 +269,7 @@ function VaultPreview({
         className={cn(
           FIELD,
           ONE_LINE,
+          // oxlint-disable-next-line zotlit-css/native-control-layout -- the shown date has the same room for the date icon as the date editor, so that the text does not move when the editor opens.
           "zt:pointer-events-none zt:ps-7 zt:tabular-nums",
         )}
       />

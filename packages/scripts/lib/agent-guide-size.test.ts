@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
-
 import { checkSkill, countGuide, coversSkill } from "./agent-guide-size.ts";
 
 const words = (count: number) =>
@@ -113,9 +111,10 @@ describe("checkSkill", () => {
   });
 
   it("passes a listed skill that is now under the limit with a note to remove it", () => {
-    expect(checkSkill(path, words(800), 2000)).toEqual({
-      ok: true,
-      note: stringContaining("remove it from SKILL_CEILINGS"),
-    });
+    const result = checkSkill(path, words(800), 2000);
+    expect(result.ok).toBe(true);
+    expect(result.ok ? result.note : undefined).toContain(
+      "remove it from SKILL_CEILINGS",
+    );
   });
 });
