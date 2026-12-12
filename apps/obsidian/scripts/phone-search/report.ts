@@ -319,7 +319,7 @@ export function markdownOf(
       ]),
     ),
     "",
-    `Phone: ${reports[0]?.device?.userAgent ?? "no answer"}`,
+    `User agent of the page: ${reports[0]?.device?.userAgent ?? "no answer"}`,
     `Search budget of the SQLite heap on the phone: ${reports[0]?.device?.searchBudgetMiB ?? "-"} MiB`,
   ].join("\n");
 }

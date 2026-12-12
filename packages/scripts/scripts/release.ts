@@ -18,6 +18,7 @@ import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
+import { phonePass, repositoryInputs } from "#phone-pass";
 import { parseReleaseArgs, RELEASE_USAGE } from "#release/args";
 import {
   bumpOptions,
@@ -139,6 +140,7 @@ const conflict = lineConflict({
 });
 if (conflict !== null) fail(conflict);
 const changelog = await readChangelog();
+const phoneEvidence = await phonePassEvidence();
 
 await completeRelease();
 
@@ -275,8 +277,23 @@ async function releaseBody(): Promise<string> {
     bumps: planned,
     changelog,
     commits,
-    evidence: await nightlyEvidence(),
+    evidence: [...phoneEvidence, ...(await nightlyEvidence())],
   });
+}
+
+/** The phone pass reports of a ZotLit release that changes search or mobile code, after a reminder of each pass to run (CONTRIBUTING.md, Releasing). The release never stops here. */
+async function phonePassEvidence(): Promise<readonly string[]> {
+  const zotlit = bumps.find((b) => b.app.name === "obsidian");
+  if (zotlit === undefined) return [];
+  const tag = releaseTag("obsidian", zotlit.current);
+  const verdict = await phonePass(
+    await repositoryInputs(
+      workspaceRoot,
+      (await hasTag(tag)) ? tag : undefined,
+    ),
+  );
+  if (verdict.reminder !== undefined) p.log.warn(verdict.reminder);
+  return verdict.evidence;
 }
 
 async function readChangelog(): Promise<ChangelogEntry> {

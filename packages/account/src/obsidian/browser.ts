@@ -77,7 +77,7 @@ export function openSessionEndPage(
   );
 }
 
-export function closesInAppBrowser(
+function closesInAppBrowser(
   platform: { readonly isAndroidApp: boolean },
   end: PageEnd,
 ): boolean {
