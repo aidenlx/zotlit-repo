@@ -10,13 +10,12 @@ const CATALOG = {
 } as const;
 const ALIASES = { zh: "zh-CN" } as const;
 
-function assertAliasesRejectUnknownTargets(): void {
+function _assertAliasesRejectUnknownTargets(): void {
   resolveLocale("zh", CATALOG, {
     // @ts-expect-error Locale Alias targets must exist in this catalog.
     zh: "fr",
   });
 }
-void assertAliasesRejectUnknownTargets;
 
 describe("Locale Aliases", () => {
   test("resolve supported Obsidian codes and default to the base locale", () => {

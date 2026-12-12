@@ -161,13 +161,11 @@ export function admitReads<Client extends ZoteroReadsClient>(
           const first = yield* Effect.result(page(payload, options));
           if (first._tag === "Success") return first.success;
           const error = first.failure;
-          if (
-            !(
-              isReadTooLarge(error) &&
-              error.maximumItemKeys != null &&
-              error.maximumItemKeys !== 0
-            )
-          )
+          if (!(
+            isReadTooLarge(error) &&
+            error.maximumItemKeys != null &&
+            error.maximumItemKeys !== 0
+          ))
             return yield* error;
           width = error.maximumItemKeys;
         }

@@ -135,12 +135,10 @@ describe("loading the wasm", () => {
   it("loads three times at once with no line on the console from any load", async () => {
     const lines = consoleLines();
     try {
+      const compiled = await WebAssembly.compile(wasm);
       const loaded = await Promise.all([
         loadSqliteWasm({ wasm, storage: "memory" }),
-        loadSqliteWasm({
-          wasm: await WebAssembly.compile(wasm),
-          storage: "memory",
-        }),
+        loadSqliteWasm({ wasm: compiled, storage: "memory" }),
         loadSqliteWasm({ wasm, storage: "memory" }),
       ]);
       for (const engine of loaded) engine.close();

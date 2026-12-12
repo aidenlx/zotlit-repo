@@ -93,13 +93,11 @@ export function buildModules(entry: string): Set<string> {
       },
     }).visit(parsed.program);
     for (const specifier of imports) {
-      if (
-        !(
-          specifier.startsWith(".") ||
-          specifier.startsWith("#") ||
-          specifier.startsWith("@zotlit/")
-        )
-      )
+      if (!(
+        specifier.startsWith(".") ||
+        specifier.startsWith("#") ||
+        specifier.startsWith("@zotlit/")
+      ))
         continue;
       const target = resolveBuildModule(specifier, file);
       if (

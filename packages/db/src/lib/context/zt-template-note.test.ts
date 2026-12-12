@@ -571,8 +571,8 @@ describe("buildNoteContext", () => {
       annotationImageLink: () => null,
     });
 
-    void ctx.notePath;
-    void ctx.relatedItems[0]!.notePath;
+    expect(ctx.notePath).toBe("");
+    expect(ctx.relatedItems[0]!.notePath).toBe("");
 
     expect(captured).toHaveLength(2);
     const [main, rel] = captured as [
