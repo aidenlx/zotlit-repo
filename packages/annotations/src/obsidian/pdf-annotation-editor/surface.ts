@@ -61,6 +61,7 @@ export function addInkWidths(
   current: InkWidth,
   onPick: (width: InkWidth) => void,
 ): void {
+  menu.setNoIcon();
   menu.addItem((item) =>
     item
       .setSection(SECTION["ink-width"])
@@ -83,6 +84,7 @@ export function addTextFontSizes(
   current: TextFontSize,
   onPick: (size: TextFontSize) => void,
 ): void {
+  menu.setNoIcon();
   menu.addItem((item) =>
     item
       .setSection(SECTION["font-size"])

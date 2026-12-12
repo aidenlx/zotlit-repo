@@ -93,6 +93,26 @@ async function partNames() {
   return names.filter((name) => name.endsWith(".part"));
 }
 
+const MANY = 500;
+const KEY_LETTERS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
+const keyOf = (i: number) =>
+  Array.from(
+    { length: 8 },
+    (_, place) =>
+      KEY_LETTERS[
+        Math.floor(i / KEY_LETTERS.length ** place) % KEY_LETTERS.length
+      ],
+  ).join("");
+const manyFile = (i: number) => ({
+  md5: Schema.decodeSync(Md5)(`f${i.toString(16).padStart(31, "0")}`),
+  size: 1024,
+});
+const manyOwner = (i: number) => ({
+  attachmentKey: keyOf(i),
+  itemKey: keyOf(i + MANY),
+  name: `${i}.pdf`,
+});
+
 const equal = (a: Uint8Array, b: Uint8Array) =>
   a.byteLength === b.byteLength && a.every((byte, i) => byte === b[i]);
 
@@ -178,13 +198,37 @@ export async function run(): Promise<unknown> {
   await removeFolder();
   const held = await withStore(source, (first) =>
     Effect.andThen(
-      first.write(leftover, 0, bytes.slice(0, RANGE)),
+      Effect.andThen(
+        first.open(leftover, owner),
+        first.write(leftover, 0, bytes.slice(0, RANGE)),
+      ),
       Effect.promise(() =>
         withStore(source, (second) =>
           Effect.flip(second.read(leftover, 0, RANGE)),
         ),
       ),
     ),
+  );
+  await removeFolder();
+  await withStore(source, (store) =>
+    Effect.forEach(
+      Array.from({ length: MANY }, (_, i) => i),
+      (i) =>
+        Effect.gen(function* () {
+          yield* store.open(manyFile(i), manyOwner(i));
+          yield* store.write(manyFile(i), 0, bytes.slice(0, 1024));
+          yield* store.close(manyFile(i));
+        }),
+      { concurrency: 1, discard: true },
+    ),
+  );
+  const many = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      yield* store.find(owner.attachmentKey);
+      const start = performance.now();
+      const usage = yield* store.usage([]);
+      return { usage, ms: performance.now() - start };
+    }),
   );
   await removeFolder();
   const dead = await withStore('throw new Error("dead")', (store) =>
@@ -209,5 +253,7 @@ export async function run(): Promise<unknown> {
     },
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,
+    many: many.usage,
+    usageOfManyMs: many.ms,
   };
 }

@@ -1,6 +1,6 @@
 # @zotlit/annotations
 
-The package imports no other feature. A capability of another feature comes in as a port that the host fills: `AnnotationNoteActions` (`obsidian/annot-view/note-actions.ts`) inserts an Annotation into a note and renders its citation, and the notes feature provides its layer. `@zotlit/query-views` holds the sidebar Annotation View, which shows the cards in a Query View (`desktop/annot-view/`).
+A capability of another feature comes in as a port that the host fills: `AnnotationNoteActions` (`obsidian/annot-view/note-actions.ts`) inserts an Annotation into a note and renders its citation, and the notes feature provides its layer. `@zotlit/query-views` holds the sidebar Annotation View, which shows the cards in a Query View (`desktop/annot-view/`).
 
 ## Layers
 

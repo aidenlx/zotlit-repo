@@ -74,7 +74,7 @@ export function addSidebarQueryMenu(
     sorts.find((option) => option.path === sort.property)?.kind ?? "text";
   menu.addItem((item) => {
     item.setTitle(m.annot_view_sort()).setIcon("arrow-up-down");
-    const sub = item.setSubmenu();
+    const sub = item.setSubmenu().setNoIcon();
     for (const option of sorts)
       sub.addItem((row) =>
         row
@@ -99,7 +99,7 @@ export function addSidebarQueryMenu(
   });
   menu.addItem((item) => {
     item.setTitle(m.annot_view_group_by()).setIcon("layout-list");
-    const sub = item.setSubmenu();
+    const sub = item.setSubmenu().setNoIcon();
     sub.addItem((row) =>
       row
         .setTitle(m.annot_view_group_by_none())

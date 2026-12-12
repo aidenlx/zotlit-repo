@@ -1,7 +1,10 @@
 import type { Duration } from "effect";
 import {
+  Cause,
+  Clock,
   Context,
   Effect,
+  Exit,
   Fiber,
   FiberMap,
   Layer,
@@ -14,7 +17,7 @@ import {
 } from "effect";
 import type { Menu } from "obsidian";
 
-import { PRICING_URL } from "@zotlit/cloud-contract";
+import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
 import type { AttachmentFile } from "@zotlit/db";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
@@ -120,7 +123,7 @@ export function stopNotice(
         actions: [
           {
             label: m.notice_open_mobile_plans_action(),
-            run: () => actions.open(PRICING_URL),
+            run: () => actions.open(linePricingUrl()),
           },
         ],
       };
@@ -211,8 +214,15 @@ class KeepStopped extends Schema.TaggedError<
 const stopWith = (reason: KeepStop) =>
   Effect.fail(KeepStopped.make({ reason }));
 
-const storeStop = (failure: StoreFailed): KeepStop =>
-  isOutOfSpace(failure) ? "device-full" : "store-failed";
+const storeStop = (failure: StoreFailed) =>
+  Effect.logWarning(
+    "The attachment store failed, so Keep on this device stopped",
+  ).pipe(
+    Effect.annotateLogs({ error: failure }),
+    Effect.andThen(
+      stopWith(isOutOfSpace(failure) ? "device-full" : "store-failed"),
+    ),
+  );
 
 const NOT_IN_SOURCE_STOP: Record<FileSyncSourceId, KeepStop> = {
   "zotero-storage": "not-in-zotero-storage",
@@ -493,6 +503,13 @@ export const layerKeepOnDevice = (
 
       const notTheFile = new Map<string, AttachmentFile>();
 
+      const namedFile = (attachment: AttachmentRef) =>
+        reads.reads
+          .AttachmentFile({
+            attachmentKey: formatIndexedKey(attachment.key, attachment.groupID),
+          })
+          .pipe(Effect.orElseSucceed(() => null));
+
       const unlessNotTheFile = (
         attachment: AttachmentRef,
         download: Effect.Effect<void, KeepStopped>,
@@ -502,9 +519,7 @@ export const layerKeepOnDevice = (
             attachment.key,
             attachment.groupID,
           );
-          const named = yield* reads.reads
-            .AttachmentFile({ attachmentKey: indexedKey })
-            .pipe(Effect.orElseSucceed(() => null));
+          const named = yield* namedFile(attachment);
           const failed = notTheFile.get(indexedKey);
           if (
             named !== null &&
@@ -521,6 +536,75 @@ export const layerKeepOnDevice = (
           );
         });
 
+      const fetchFile = Effect.fnUntraced(function* (
+        attachment: AttachmentRef,
+        itemKey: string,
+        report: (event: DownloadEvent) => Effect.Effect<void>,
+      ): Effect.fn.Return<
+        { readonly download: Effect.Effect<void, KeepStopped> },
+        KeepStopped | StoreFailed
+      > {
+        const attachmentKey = attachment.key;
+        const resolution = yield* fileSync.resolve(
+          attachment.groupID === null ? "my-library" : "group",
+        );
+        if (resolution.kind !== "source") return yield* stopWith("failed");
+        const { source } = resolution;
+        const need = yield* source.need;
+        if (need !== null) return yield* stopWith(keepStopOf(source.id, need));
+        const located = Effect.gen(function* () {
+          const answer = yield* source
+            .locate(attachment)
+            .pipe(
+              Effect.mapError(() => KeepStopped.make({ reason: "failed" })),
+            );
+          if (answer.kind === "unavailable")
+            return yield* stopWith(keepStopOf(source.id, answer.reason));
+          const file = answer.source;
+          const owner = { attachmentKey, itemKey, name: answer.name };
+          const presence = yield* storedPresence(store, file, owner);
+          yield* report({
+            kind: "start",
+            done: presentBytes(presence),
+            total: file.size,
+          });
+          if (file.kind === "whole") {
+            const download = Effect.gen(function* () {
+              const whole = yield* writeWholeFile(
+                { store, source: file, owner },
+                (written) => report({ kind: "progress", bytes: written }),
+              ).pipe(
+                Effect.catchTag("SourceReadFailed", (error) =>
+                  stopWith(wholeStop(source.id, error.reason)),
+                ),
+              );
+              if (rangesToKeep(whole, file.size).length > 0)
+                return yield* stopWith("store-failed");
+              yield* report({ kind: "finish" });
+            }).pipe(
+              Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
+            );
+            return { download };
+          }
+          const download = fillFile(
+            { store, file, owner, presence, network: Effect.succeed(file) },
+            report,
+            options,
+          ).pipe(
+            Effect.catchTags({
+              SourceReadFailed: (error) => stopWith(READ_STOP[error.reason]),
+              StoreFailed: (failure) => storeStop(failure),
+            }),
+          );
+          return { download };
+        });
+        if (source.shape === "ranged") return yield* located;
+        const download = Effect.flatMap(located, (next) => next.download).pipe(
+          Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
+        );
+        return { download: unlessNotTheFile(attachment, download) };
+      });
+
       const downloadOf = Effect.fnUntraced(
         function* (
           attachment: AttachmentRef,
@@ -532,102 +616,61 @@ export const layerKeepOnDevice = (
         > {
           const attachmentKey = attachment.key;
           const stored = yield* store.find(attachmentKey);
-          if (Option.isSome(stored)) {
-            const { file, owner } = stored.value;
-            const presence = yield* storedPresence(store, file, {
-              ...owner,
-              itemKey,
-            });
-            if (rangesToKeep(presence, file.size).length === 0) {
-              yield* report({
-                kind: "start",
-                done: file.size,
-                total: file.size,
-              });
-              yield* report({ kind: "finish" });
-              return null;
-            }
-          }
-          const resolution = yield* fileSync.resolve(
-            attachment.groupID === null ? "my-library" : "group",
-          );
-          if (resolution.kind !== "source") return yield* stopWith("failed");
-          const { source } = resolution;
-          const need = yield* source.need;
-          if (need !== null)
-            return yield* stopWith(keepStopOf(source.id, need));
-          const located = Effect.gen(function* () {
-            const answer = yield* source
-              .locate(attachment)
-              .pipe(
-                Effect.mapError(() => KeepStopped.make({ reason: "failed" })),
-              );
-            if (answer.kind === "unavailable")
-              return yield* stopWith(keepStopOf(source.id, answer.reason));
-            const file = answer.source;
-            if (
-              Option.isSome(stored) &&
-              (stored.value.file.md5 !== file.md5 ||
-                stored.value.file.size !== file.size)
-            )
-              yield* store.drop(stored.value.file);
-            const owner = { attachmentKey, itemKey, name: answer.name };
-            const presence = yield* storedPresence(store, file, owner);
-            yield* report({
-              kind: "start",
-              done: presentBytes(presence),
-              total: file.size,
-            });
-            if (file.kind === "whole") {
-              const download = Effect.gen(function* () {
-                const whole = yield* writeWholeFile(
-                  { store, source: file, owner },
-                  (written) => report({ kind: "progress", bytes: written }),
-                ).pipe(
-                  Effect.catchTag("SourceReadFailed", (error) =>
-                    stopWith(wholeStop(source.id, error.reason)),
-                  ),
-                );
-                if (rangesToKeep(whole, file.size).length > 0)
-                  return yield* stopWith("store-failed");
-                yield* report({ kind: "finish" });
-              }).pipe(
-                Effect.catchTag("StoreFailed", (failure) =>
-                  stopWith(storeStop(failure)),
-                ),
-              );
-              return { download };
-            }
-            const download = fillFile(
-              { store, file, owner, presence, network: Effect.succeed(file) },
-              report,
-              options,
-            ).pipe(
-              Effect.mapError((error) =>
-                KeepStopped.make({
-                  reason:
-                    error._tag === "SourceReadFailed"
-                      ? READ_STOP[error.reason]
-                      : storeStop(error),
-                }),
-              ),
-            );
-            return { download };
+          if (Option.isNone(stored))
+            return yield* fetchFile(attachment, itemKey, report);
+          const { file, owner } = stored.value;
+          const named = yield* namedFile(attachment);
+          const presence = yield* storedPresence(store, file, {
+            ...owner,
+            itemKey,
           });
-          if (source.shape === "ranged") return yield* located;
-          const download = Effect.flatMap(
-            located,
-            (next) => next.download,
+          const whole = rangesToKeep(presence, file.size).length === 0;
+          const current = named === null || named.md5 === file.md5;
+          yield* Effect.logInfo(
+            "A keep compared the stored file with the file that the online library names",
           ).pipe(
-            Effect.catchTag("StoreFailed", (failure) =>
-              stopWith(storeStop(failure)),
+            Effect.annotateLogs({
+              itemKey,
+              attachmentKey,
+              storedMd5: file.md5,
+              replicaMd5: named?.md5 ?? null,
+              path: whole && current ? "stored" : "locate",
+            }),
+          );
+          const onDevice = Effect.andThen(
+            report({ kind: "start", done: file.size, total: file.size }),
+            report({ kind: "finish" }),
+          );
+          if (whole && current) return yield* Effect.as(onDevice, null);
+          if (!whole) return yield* fetchFile(attachment, itemKey, report);
+          const keepsStored = (stop: KeepStopped) =>
+            Effect.logInfo(
+              "A keep kept the stored file while the newer one is not on this device",
+            ).pipe(
+              Effect.annotateLogs({
+                itemKey,
+                attachmentKey,
+                reason: stop.reason,
+              }),
+              Effect.andThen(onDevice),
+            );
+          const next = yield* fetchFile(attachment, itemKey, report).pipe(
+            Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
+            Effect.catchTag("KeepStopped", (stop) =>
+              Effect.as(keepsStored(stop), null),
             ),
           );
-          return { download: unlessNotTheFile(attachment, download) };
+          return next === null
+            ? null
+            : {
+                download: Effect.catchTag(
+                  next.download,
+                  "KeepStopped",
+                  (stop) => keepsStored(stop),
+                ),
+              };
         },
-        Effect.catchTag("StoreFailed", (failure) =>
-          stopWith(storeStop(failure)),
-        ),
+        Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
       );
 
       const fillItem = (itemKey: string, notice: Effect.Effect<void>) =>
@@ -724,15 +767,50 @@ export const layerKeepOnDevice = (
             ],
           });
           const started = yield* summary(itemKey);
+          const startedAt = yield* Clock.currentTimeMillis;
+          let loggedAt = startedAt;
+          yield* Effect.logInfo("A keep of a paper started").pipe(
+            Effect.annotateLogs({ itemKey, ms: 0 }),
+          );
           const notice = yield* notifier.show(progress(started), {
             duration: 0,
           });
           yield* fillItem(
             itemKey,
-            Effect.flatMap(summary(itemKey), (download) =>
-              notice.setMessage(progress(download)),
+            Effect.gen(function* () {
+              const download = yield* summary(itemKey);
+              yield* notice.setMessage(progress(download));
+              const now = yield* Clock.currentTimeMillis;
+              if (download?.state !== "running" || now - loggedAt < 1000)
+                return;
+              loggedAt = now;
+              yield* Effect.logInfo("A keep of a paper runs").pipe(
+                Effect.annotateLogs({
+                  itemKey,
+                  done: download.done,
+                  total: download.total,
+                  ms: now - startedAt,
+                }),
+              );
+            }),
+          ).pipe(
+            Effect.ensuring(notice.hide),
+            Effect.onExit((exit) =>
+              Effect.gen(function* () {
+                yield* Effect.logInfo("A keep of a paper ended").pipe(
+                  Effect.annotateLogs({
+                    itemKey,
+                    ...(yield* summary(itemKey)),
+                    ...(Exit.isFailure(exit) &&
+                    Cause.hasInterruptsOnly(exit.cause)
+                      ? { state: "cancelled" }
+                      : {}),
+                    ms: (yield* Clock.currentTimeMillis) - startedAt,
+                  }),
+                );
+              }),
             ),
-          ).pipe(Effect.ensuring(notice.hide));
+          );
           const download = yield* summary(itemKey);
           const outcome =
             download === null ? null : outcomeNotice(download, actions);

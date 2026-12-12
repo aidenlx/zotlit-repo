@@ -1777,6 +1777,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
         .setIcon("puzzle");
       const submenu = item.setSubmenu();
       for (const partial of partials.value)
+        // oxlint-disable-next-line zotlit-menu/item-look -- the partials are names beside the verbs New and Unpack, which keep their icons
         submenu.addItem((entry) =>
           entry
             .setTitle(partial.name)

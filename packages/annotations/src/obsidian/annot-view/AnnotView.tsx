@@ -217,6 +217,7 @@ function AnnotHeader() {
         aria-haspopup="menu"
         aria-labelledby={labelId}
         onClick={(evt) => actions.onHeaderMenu(evt)}
+        // oxlint-disable-next-line zotlit-css/native-control-layout -- the header is the view's title that opens a menu; style.css takes off Obsidian's button box, and these utilities draw its whole look.
         className="zt-annot-header zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-2 zt:rounded-sm zt:px-1.5 zt:py-1 zt:text-start zt:hover:bg-card zt:hover:ring-1 zt:hover:ring-border zt:focus-visible:bg-card zt:focus-visible:ring-2 zt:focus-visible:ring-border-focus"
       >
         <span id={labelId} className="zt:sr-only">

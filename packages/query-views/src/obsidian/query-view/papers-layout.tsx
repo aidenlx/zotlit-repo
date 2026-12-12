@@ -238,9 +238,24 @@ function DeviceMark({
   if (state === null) return null;
   const look = onDeviceLook(state);
   return (
-    <span className="zt:flex" data-query-papers-device={state.kind}>
+    <span
+      className="zt:flex zt:items-center zt:gap-0.5"
+      data-query-papers-device={state.kind}
+    >
       <span className="zt:sr-only">{look.label}</span>
-      <Icon name={look.icon} size="xs" />
+      <Icon
+        name={look.icon}
+        size="xs"
+        className={cn(state.kind === "opening" && "zt:animate-pulse")}
+      />
+      {look.progress !== null && (
+        <span
+          aria-hidden="true"
+          className="zt:text-xs zt:whitespace-nowrap zt:text-muted-foreground zt:tabular-nums"
+        >
+          {look.progress}
+        </span>
+      )}
     </span>
   );
 }
@@ -254,7 +269,10 @@ export function DeviceSlot({
 }) {
   if (files === undefined) return null;
   return (
-    <span className={MARK_SLOT} data-query-papers-slot="device">
+    <span
+      className={cn(MARK_SLOT, "zt:w-auto zt:min-w-(--icon-xs)")}
+      data-query-papers-slot="device"
+    >
       <DeviceMark files={files} itemKey={itemKey} />
     </span>
   );

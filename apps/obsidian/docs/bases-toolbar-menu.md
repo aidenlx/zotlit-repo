@@ -238,13 +238,13 @@ What a popup control owes the keyboard, the screen reader and the pointer. `Sele
 | Row chevron and ArrowRight                                | `Chooser.Item`'s `end` slot for the chevron, and `ChooserRow.next` (`chooser-logic.ts`) for the ArrowRight action                                            |
 | Escape on a page goes back                                | The Escape handler of the popup session                                                                                                                      |
 | Enter in a text field saves                               | `commitField` in the popup session: focus moves to the page, the field blurs and saves, and the form submits                                                 |
-| Save on blur                                              | The field's own blur handler. `useChooserPageText` keeps the typed text, and `useChooserPageSave` runs the save as a page unmounts                           |
+| Save on blur                                              | The field's own blur handler. `useChooserPageText` keeps the typed text and runs the save again as a page unmounts                                           |
 
 Differences from Bases:
 
 - **`…` menu surface.** Bases opens an Obsidian `Menu` at `--layer-menu`. `Chooser.PageMenu` opens a `PinnedPopover` rendered in the popup ([ADR 0044](adr/0044-menus-and-popovers-are-obsidians-own-primitives.md)). The icon is `more-horizontal`; Bases uses `lucide-more-vertical`.
 - **Escape.** On a page, the popup steps back from any focus; when the `…` popover is open, it closes first. In Configure view, Bases reverts a focused text field first and goes back on the next Escape.
-- **Unmount.** A Chooser page leaves the DOM with no blur event, so `useChooserPageSave` saves again as the page unmounts. Bases has no such hook.
+- **Unmount.** A Chooser page leaves the DOM with no blur event, so `useChooserPageText` saves again as the page unmounts. Bases has no such hook.
 - **`Chooser.PageGone`.** It steps back when a page's subject has left the file. Bases has no counterpart.
 
 ## Not verified

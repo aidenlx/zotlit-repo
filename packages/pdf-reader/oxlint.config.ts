@@ -9,6 +9,7 @@ import baseConfig, {
 import {
   noticePath,
   registryProviderPath,
+  uiSeamRules,
 } from "@zotlit/config/oxlint-plugin-code";
 import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 import { restrictImports } from "@zotlit/config/restrict-imports";
@@ -26,17 +27,55 @@ const zotlitPackagesExcept = (allowed: string[]) => ({
 
 const CORE_PACKAGES = ["@zotlit/pdfjs", "@zotlit/ui", "@zotlit/config/regex"];
 const otherPackages = zotlitPackagesExcept(CORE_PACKAGES);
+const readerState =
+  "Reader state lives in effect/reactivity atoms (src/core/state/atoms.ts), and a synchronous state holder is a plain class, as Emitter, PageRegistry, Motion and FindSession are.";
+const stateStores = [
+  {
+    name: "effect",
+    importNames: [
+      "MutableRef",
+      "Ref",
+      "SubscriptionRef",
+      "SynchronizedRef",
+      "TxRef",
+      "TxSubscriptionRef",
+    ],
+    allowTypeImports: true,
+    message: readerState,
+  },
+  {
+    group: [
+      "effect/MutableRef",
+      "effect/Ref",
+      "effect/SubscriptionRef",
+      "effect/SynchronizedRef",
+      "effect/TxRef",
+      "effect/TxSubscriptionRef",
+      "@preact/signals",
+      "@preact/signals/**",
+      "@preact/signals-core",
+      "@preact/signals-core/**",
+    ],
+    allowTypeImports: true,
+    message: readerState,
+  },
+];
 // The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
 const readerImports = restrictImports(baseImports, {
   add: [noticePath, registryProviderPath],
 });
-const coreImports = restrictImports(readerImports, { add: [otherPackages] });
+const obsidianImports = restrictImports(readerImports, { add: stateStores });
+const coreImports = restrictImports(readerImports, {
+  add: [otherPackages, ...stateStores],
+});
 
 export default defineConfig({
   extends: [baseConfig],
   jsPlugins: [
     jsPlugin("oxlint-plugin-obsidian-css.ts"),
     jsPlugin("oxlint-plugin-popout-windows.ts"),
+    jsPlugin("oxlint-plugin-design.ts"),
+    jsPlugin("oxlint-plugin-menu-sections.ts"),
     "./lint/oxlint-plugin.ts",
   ],
   overrides: [
@@ -53,7 +92,7 @@ export default defineConfig({
     },
     {
       files: ["src/obsidian/**"],
-      rules: { "no-restricted-imports": ["error", readerImports] },
+      rules: { "no-restricted-imports": ["error", obsidianImports] },
     },
     {
       // macOS Look Up needs the desktop app's Electron.
@@ -66,6 +105,12 @@ export default defineConfig({
         "zotlit-css/no-ancestor-has-variant": "error",
         "zotlit-obsidian/no-html-popover": "error",
       },
+    },
+    {
+      // The reader shows Obsidian's tooltips and menus.
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: ["src/**/*.test.{ts,tsx}"],
+      rules: uiSeamRules,
     },
     {
       files: ["src/core/**/*.tsx"],

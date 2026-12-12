@@ -657,7 +657,7 @@ export function TableLayout({ view }: { view: QueryView }) {
   const sizes = useQueryViewState(view, (s) => s.view?.columnSize);
   const vaultVersion = useVaultVersion(literatureNotes);
   const visible = useMemo(() => {
-    void vaultVersion;
+    const _vaultVersion = vaultVersion;
     if (search === "") return rows;
     const host = view.vaultHost();
     return rows.filter(({ row }) =>

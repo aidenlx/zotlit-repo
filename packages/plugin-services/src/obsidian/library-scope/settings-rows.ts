@@ -164,7 +164,7 @@ function openAddMenu(
   scope: LibraryScope,
 ): void {
   const candidates = addableLibraries(ctx, scope);
-  const menu = new Menu();
+  const menu = new Menu().setNoIcon();
   if (candidates.length === 0) {
     menu.addItem((item) =>
       item.setTitle(m.settings_library_scope_add_none()).setDisabled(true),

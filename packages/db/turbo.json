@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "generate:contract": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "@zotlit/zotero-types#generate:fields"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "!src/contract/generated/**",

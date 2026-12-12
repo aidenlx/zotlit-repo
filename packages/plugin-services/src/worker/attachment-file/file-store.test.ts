@@ -4,7 +4,7 @@ import { Effect, Exit, Option, Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { TestClock } from "effect/testing";
 
-import { makeFileStore } from "./file-store.ts";
+import { makeFileStore, storeFailed } from "./file-store.ts";
 import type { StoreFile, StoreFolder } from "./layout.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
 import type { FileIdentity } from "./source.ts";
@@ -90,6 +90,47 @@ const countingReads = (folder: MemoryStoreFolder) => {
 
 const failure = <A>(effect: Effect.Effect<A, StoreFailed>) =>
   Effect.map(Effect.flip(effect), (error) => error._tag);
+
+const WEBKIT_HANDLES = 253;
+
+const cappedHandles = (base: StoreFolder, cap: number) => {
+  let open = 0;
+  let peak = 0;
+  const counted = (file: StoreFile): StoreFile => {
+    let closed = false;
+    return {
+      getSize: () => file.getSize(),
+      read: (buffer, options) => file.read(buffer, options),
+      write: (buffer, options) => file.write(buffer, options),
+      truncate: (size) => file.truncate(size),
+      flush: () => file.flush(),
+      close: () => {
+        if (!closed) open -= 1;
+        closed = true;
+        file.close();
+      },
+    };
+  };
+  const folder: StoreFolder = {
+    names: base.names,
+    remove: (name) => base.remove(name),
+    move: (from, to) => base.move(from, to),
+    open: (name, mode) =>
+      open >= cap
+        ? Effect.fail(
+            storeFailed(
+              new DOMException("Invalid platform file handle", "UnknownError"),
+            ),
+          )
+        : Effect.map(base.open(name, mode), (file) => {
+            if (Option.isNone(file)) return file;
+            open += 1;
+            peak = Math.max(peak, open);
+            return Option.some(counted(file.value));
+          }),
+  };
+  return { folder, open: () => open, peak: () => peak };
+};
 
 describe("the file store", () => {
   it.effect("reads ranges written out of order back as the file", () =>
@@ -608,6 +649,190 @@ describe("the file store", () => {
       }),
   );
 
+  it.effect(
+    "keeps the whole file of an attachment while a newer version is in part, and replaces it when the newer one is whole",
+    () =>
+      Effect.gen(function* () {
+        const foundOf = (store: Store) =>
+          Effect.map(store.find(ownerA.attachmentKey), (found) =>
+            Option.map(found, ({ file }) => file.md5),
+          );
+        const seen = yield* inStore(memoryStoreFolder(), (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerA);
+            for (const start of [0, 16, 32])
+              yield* writeRange(store, fileB, start);
+            const during = {
+              found: yield* foundOf(store),
+              old: yield* store.read(fileA, 0, SIZE),
+              usage: yield* store.usage([]),
+            };
+            yield* writeRange(store, fileB, 48);
+            const after = {
+              found: yield* foundOf(store),
+              old: yield* store.read(fileA, 0, SIZE),
+              usage: yield* store.usage([]),
+            };
+            return { during, after };
+          }),
+        );
+        expect(seen).toEqual({
+          during: {
+            found: Option.some(fileA.md5),
+            old: Option.some(bytesOf(fileA)),
+            usage: { kept: 0, notKept: SIZE + 48 },
+          },
+          after: {
+            found: Option.some(fileB.md5),
+            old: Option.none(),
+            usage: { kept: 0, notKept: SIZE },
+          },
+        });
+      }),
+  );
+
+  it.effect(
+    "keeps the whole file when the download of a newer version stops, also after a restart, and replaces it at the commit of the next download",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const foundOf = (store: Store) =>
+          Effect.map(store.find(ownerA.attachmentKey), (found) =>
+            Option.map(found, ({ file }) => file.md5),
+          );
+        const stopped = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerA);
+            const part = yield* store.begin(fileB, ownerA);
+            yield* store.stage(part, 0, range(fileB, 0, 32));
+            yield* store.discard(part);
+            return [yield* foundOf(store), yield* store.read(fileA, 0, SIZE)];
+          }),
+        );
+        const restarted = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            const before = [
+              yield* foundOf(store),
+              yield* store.read(fileA, 0, SIZE),
+            ];
+            yield* store.open(fileB, ownerA);
+            const part = yield* store.begin(fileB, ownerA);
+            yield* store.stage(part, 0, bytesOf(fileB));
+            const staged = yield* foundOf(store);
+            yield* store.commit(part);
+            return {
+              before,
+              staged,
+              after: yield* foundOf(store),
+              old: yield* store.read(fileA, 0, SIZE),
+              usage: yield* store.usage([]),
+            };
+          }),
+        );
+        expect({ stopped, restarted }).toEqual({
+          stopped: [Option.some(fileA.md5), Option.some(bytesOf(fileA))],
+          restarted: {
+            before: [Option.some(fileA.md5), Option.some(bytesOf(fileA))],
+            staged: Option.some(fileA.md5),
+            after: Option.some(fileB.md5),
+            old: Option.none(),
+            usage: { kept: 0, notKept: SIZE },
+          },
+        });
+      }),
+  );
+
+  it.effect(
+    "replaces at once a version that is not whole, and keeps the whole file when a third version replaces the newer one",
+    () =>
+      Effect.gen(function* () {
+        const seen = yield* inStore(memoryStoreFolder(), (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerA);
+            yield* writeRange(store, fileB, 0);
+            yield* store.open(fileC, ownerA);
+            yield* writeRange(store, fileC, 0);
+            const foundA = yield* store.find(ownerA.attachmentKey);
+            const third = {
+              found: Option.map(foundA, ({ file }) => file.md5),
+              b: yield* store.read(fileB, 0, 16),
+              usage: yield* store.usage([]),
+            };
+            yield* store.open(fileD, ownerB);
+            yield* writeRange(store, fileD, 0);
+            yield* store.open(fileB, ownerB);
+            const foundB = yield* store.find(ownerB.attachmentKey);
+            return {
+              third,
+              partly: {
+                found: Option.map(foundB, ({ file }) => file.md5),
+                d: yield* store.read(fileD, 0, 16),
+              },
+            };
+          }),
+        );
+        expect(seen).toEqual({
+          third: {
+            found: Option.some(fileA.md5),
+            b: Option.none(),
+            usage: { kept: 0, notKept: SIZE + 16 },
+          },
+          partly: { found: Option.some(fileB.md5), d: Option.none() },
+        });
+      }),
+  );
+
+  it.effect(
+    "evicts the older version of a file before any other file, and the newer one stays the attachment's file",
+    () =>
+      Effect.gen(function* () {
+        const seen = yield* inStore(memoryStoreFolder(), (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileC, ownerC);
+            yield* writeWhole(store, fileC);
+            yield* store.close(fileC);
+            yield* TestClock.adjust("1 second");
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.close(fileA);
+            yield* TestClock.adjust("1 second");
+            yield* store.open(fileB, ownerA);
+            yield* writeRange(store, fileB, 0);
+            yield* store.close(fileB);
+            const evicted = yield* store.evict(
+              { kind: "fit", limit: SIZE + 16 },
+              NOTHING_KEPT,
+            );
+            const found = yield* store.find(ownerA.attachmentKey);
+            return {
+              evicted,
+              found: Option.map(found, ({ file }) => file.md5),
+              reads: [
+                yield* store.read(fileA, 0, 16),
+                yield* store.read(fileB, 0, 16),
+                yield* store.read(fileC, 0, 16),
+              ].map(Option.isSome),
+            };
+          }),
+        );
+        expect(seen).toEqual({
+          evicted: {
+            freed: SIZE,
+            files: 1,
+            usage: { kept: 0, notKept: SIZE + 16 },
+          },
+          found: Option.some(fileB.md5),
+          reads: [false, true, true],
+        });
+      }),
+  );
+
   it.effect("refuses a key that is not a Zotero key", () =>
     Effect.gen(function* () {
       const failures = yield* inStore(memoryStoreFolder(), (store) =>
@@ -639,19 +864,26 @@ describe("the file store", () => {
     }),
   );
 
-  it.effect("fails with the name of the error the file system threw", () =>
-    Effect.gen(function* () {
-      const folder = memoryStoreFolder();
-      const error = yield* inStore(folder, (first) =>
-        Effect.andThen(
-          writeRange(first, fileA, 0),
-          Effect.flip(inStore(folder, (second) => second.read(fileA, 0, 16))),
-        ),
-      );
-      expect(error._tag).toBe("StoreFailed");
-      expect(error.message).toMatch(/^NoModificationAllowedError: /u);
-      expect(error.errorName).toBe("NoModificationAllowedError");
-    }),
+  it.effect(
+    "fails with the name of the error the file system threw on a file in use",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const error = yield* inStore(folder, (first) =>
+          Effect.andThen(
+            Effect.andThen(
+              first.open(fileA, ownerA),
+              writeRange(first, fileA, 0),
+            ),
+            Effect.flip(inStore(folder, (second) => second.read(fileA, 0, 16))),
+          ),
+        );
+        expect(error._tag).toBe("StoreFailed");
+        expect(error.message).toMatch(
+          /did not open with 0 handles of the store open: NoModificationAllowedError: /u,
+        );
+        expect(error.errorName).toBe("NoModificationAllowedError");
+      }),
   );
 
   it.effect(
@@ -661,7 +893,10 @@ describe("the file store", () => {
         const folder = memoryStoreFolder();
         const error = yield* inStore(folder, (first) =>
           Effect.andThen(
-            writeRange(first, fileA, 0),
+            Effect.andThen(
+              first.open(fileA, ownerA),
+              writeRange(first, fileA, 0),
+            ),
             Effect.flip(inStore(folder, (second) => second.read(fileA, 0, 16))),
           ),
         );
@@ -855,6 +1090,151 @@ describe("the file store", () => {
           evicted: { freed: 0, files: 0, usage: { kept: 0, notKept: 48 } },
           read: Option.some(bytesOf(fileA)),
         });
+      }),
+  );
+});
+
+describe("the handles of the file store", () => {
+  const md5Of = (i: number) => md5(i.toString(16).padStart(32, "0"));
+  const keyOf = (i: number, letter: string) =>
+    `${letter}${String(i).padStart(3, "0").replaceAll("0", "Z").replaceAll("1", "Y")}2345`;
+  const fileOf = (i: number): FileIdentity => ({ md5: md5Of(i), size: SIZE });
+  const ownerOf = (i: number) => ({
+    attachmentKey: keyOf(i, "A"),
+    itemKey: keyOf(i, "I"),
+    name: `${i}.pdf`,
+  });
+  const FILES = 300;
+  const stored = Array.from({ length: FILES }, (_, i) => i);
+
+  it.effect(
+    "opens, writes and closes 300 files, then counts, evicts and opens one more, with at most 2 handles open at a time",
+    () =>
+      Effect.gen(function* () {
+        const handles = cappedHandles(memoryStoreFolder(), WEBKIT_HANDLES);
+        const counted = yield* inStore(handles.folder, (store) =>
+          Effect.gen(function* () {
+            for (const i of stored) {
+              yield* store.open(fileOf(i), ownerOf(i));
+              yield* writeRange(store, fileOf(i), 0);
+              yield* store.close(fileOf(i));
+            }
+            return yield* store.usage([]);
+          }),
+        );
+        const afterStart = yield* inStore(handles.folder, (store) =>
+          Effect.gen(function* () {
+            const usage = yield* store.usage([]);
+            const eviction = yield* store.evict(
+              { kind: "fit", limit: 100 * 16 },
+              NOTHING_KEPT,
+            );
+            const next = fileOf(FILES);
+            const presence = yield* store.open(next, ownerOf(FILES));
+            yield* writeRange(store, next, 0);
+            const read = yield* store.read(next, 0, 16);
+            const whileOpen = handles.open();
+            yield* store.close(next);
+            return { usage, eviction, presence, read, whileOpen };
+          }),
+        );
+        expect({
+          counted,
+          ...afterStart,
+          openAtEnd: handles.open(),
+          peak: handles.peak(),
+        }).toEqual({
+          counted: { kept: 0, notKept: FILES * 16 },
+          usage: { kept: 0, notKept: FILES * 16 },
+          eviction: {
+            freed: 200 * 16,
+            files: 200,
+            usage: { kept: 0, notKept: 100 * 16 },
+          },
+          presence: [],
+          read: Option.some(range(fileOf(FILES), 0, 16)),
+          whileOpen: 1,
+          openAtEnd: 0,
+          peak: 2,
+        });
+      }),
+  );
+
+  it.effect("closes the part of a discarded download and removes it", () =>
+    Effect.gen(function* () {
+      const handles = cappedHandles(memoryStoreFolder(), WEBKIT_HANDLES);
+      const whileOpen = yield* inStore(handles.folder, (store) =>
+        Effect.gen(function* () {
+          const part = yield* store.begin(fileA, ownerA);
+          yield* store.stage(part, 0, range(fileA, 0, 16));
+          yield* store.discard(part);
+          return handles.open();
+        }),
+      );
+      expect({
+        whileOpen,
+        names: yield* handles.folder.names,
+      }).toEqual({ whileOpen: 0, names: [] });
+    }),
+  );
+
+  it.effect(
+    "leaves a file whose open the file system refused out of use, so its handle closes and an eviction clears it",
+    () =>
+      Effect.gen(function* () {
+        const handles = cappedHandles(memoryStoreFolder(), 2);
+        const result = yield* inStore(handles.folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeRange(store, fileA, 0);
+            yield* store.close(fileA);
+            const part = yield* store.begin(fileB, ownerB);
+            const opened = yield* Effect.exit(store.open(fileA, ownerA));
+            yield* store.discard(part);
+            const afterOpen = handles.open();
+            const eviction = yield* store.evict(
+              { kind: "clear" },
+              NOTHING_KEPT,
+            );
+            return { opened: Exit.isFailure(opened), afterOpen, eviction };
+          }),
+        );
+        expect(result).toEqual({
+          opened: true,
+          afterOpen: 0,
+          eviction: { freed: 16, files: 1, usage: { kept: 0, notKept: 0 } },
+        });
+      }),
+  );
+
+  it.effect(
+    "names the handles of the store that were open when the file system refused one, in the error the page receives",
+    () =>
+      Effect.gen(function* () {
+        const handles = cappedHandles(memoryStoreFolder(), 2);
+        const error = yield* inStore(handles.folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeRange(store, fileA, 0);
+            yield* store.begin(fileB, ownerB);
+            return yield* Effect.flip(store.usage([]));
+          }),
+        );
+        const codec = Schema.toCodecJson(
+          Rpc.exitSchema(AttachmentStoreRpc.requests.get("Usage")!),
+        );
+        const wire = yield* Schema.encodeEffect(codec)(Exit.fail(error));
+        const received = yield* Schema.decodeEffect(codec)(
+          structuredClone(wire),
+        );
+        const onPage = Option.getOrUndefined(Exit.findErrorOption(received));
+        expect(onPage?.message).toMatch(
+          /did not open with 2 handles of the store open: UnknownError: Invalid platform file handle$/u,
+        );
+        expect({
+          errorName: onPage?.errorName,
+          openAtEnd: handles.open(),
+        }).toEqual({ errorName: "UnknownError", openAtEnd: 0 });
       }),
   );
 });

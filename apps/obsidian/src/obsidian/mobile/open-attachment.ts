@@ -1,7 +1,10 @@
 import type { Duration } from "effect";
 import {
+  Clock,
+  Context,
   Effect,
   FiberHandle,
+  FiberMap,
   Layer,
   Option,
   Result,
@@ -11,6 +14,7 @@ import {
 import type { PaneType, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
+import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type {
   OpenOutcome,
@@ -28,12 +32,12 @@ import {
   readerStatus,
   readerStatusCopy,
 } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
-import { PRICING_URL } from "@zotlit/cloud-contract";
 import { formatAnnotationSubpath, itemWebUrl } from "@zotlit/db";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier, withOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -47,7 +51,11 @@ import type {
 import { writeWholeFile } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
-import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
+import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
+import {
+  FileSync,
+  SOURCE_NAMES,
+} from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
@@ -76,6 +84,9 @@ import {
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import type { OpenEntry, OpenEvent, Opens } from "./open-progress.ts";
+import { isRunning, makeOpens } from "./open-progress.ts";
+
 const openFailedNotice = (error: unknown) =>
   isOutOfSpace(error)
     ? m.notice_attachment_open_device_full()
@@ -84,6 +95,27 @@ const openFailedNotice = (error: unknown) =>
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
 type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
+type ReaderProgress = NonNullable<Parameters<SourceResolver["resolve"]>[2]>;
+type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
+
+export const OPEN_PENDING_SINCE_MINOR = 9;
+
+export interface MobileOpensShape {
+  readonly opens: Opens;
+  readonly openItem: (itemKey: string, pane: PaneType | boolean) => void;
+  readonly stop: (itemKey: string) => void;
+}
+
+export class MobileOpens extends Context.Service<
+  MobileOpens,
+  MobileOpensShape
+>()("zotlit/attachment-open/MobileOpens") {}
+
+const placeOf = (offset: number, length: number, size: number) => {
+  if (offset === 0) return "head";
+  if (offset + length >= size) return "tail";
+  return "body";
+};
 
 export const SOURCE_OWNER = "zotlit-attachment";
 const SOURCE_OWNER_NAME = "ZotLit";
@@ -244,7 +276,7 @@ export function refusalNotice(
         actions: [
           {
             label: m.notice_open_mobile_plans_action(),
-            run: () => actions.open(PRICING_URL),
+            run: () => actions.open(linePricingUrl()),
           },
         ],
       };
@@ -295,6 +327,12 @@ export function refusalNotice(
   }
 }
 
+const olderCopyNotice = (notice: NoticeContent): NoticeContent => ({
+  ...notice,
+  title: m.notice_open_mobile_older_copy(),
+  lines: [notice.title, ...(notice.lines ?? [])],
+});
+
 const documentSource = (
   {
     key,
@@ -328,6 +366,11 @@ interface StoredFile extends StoredAttachment {
   readonly presence: PresenceMap;
 }
 
+interface StoredFallback {
+  readonly refusal: OpenRefusal | null;
+  readonly olderThanLibrary: boolean;
+}
+
 const holdsAll = ({ file, presence }: StoredFile) =>
   missingRanges(presence, { start: 0, end: file.size }).length === 0;
 
@@ -340,7 +383,7 @@ type Choice =
       readonly kind: "chosen";
       readonly name: string;
       readonly source: AttachmentSource;
-      readonly tellAfter: OpenRefusal | null;
+      readonly tellAfter: StoredFallback | null;
     };
 
 const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
@@ -348,7 +391,7 @@ const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
 const chosen = (
   name: string,
   source: AttachmentSource,
-  tellAfter: OpenRefusal | null = null,
+  tellAfter: StoredFallback | null = null,
 ): Choice => ({ kind: "chosen", name, source, tellAfter });
 
 const direct = (name: string, located: AttachmentSource): Choice =>
@@ -389,6 +432,15 @@ interface OpenRequest {
   readonly pane: PaneType | boolean;
 }
 
+interface TrackedOpen extends OpenRequest {
+  readonly entry: OpenEntry;
+}
+
+interface Watch {
+  readonly onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>;
+  readonly track: Track;
+}
+
 export const itemKeyOf = (
   reads: LibrarySource["Service"]["reads"],
   attachment: { readonly key: string },
@@ -418,8 +470,66 @@ const subpathOf = (target: OpenTarget) =>
       })
     : "";
 
-export const layerMobileTargetOpener = Layer.effect(
-  TargetOpener,
+interface Track {
+  compared(
+    stored: string,
+    replica: string | null,
+    path: "stored" | "locate",
+  ): Effect.Effect<void>;
+  chose(source: FileSyncSourceId, stored: boolean): Effect.Effect<void>;
+  addressed(ms: number, answer: string): Effect.Effect<void>;
+  bytes(
+    from: FileSyncSourceId,
+    added: number,
+    total: number | null,
+  ): Effect.Effect<void>;
+  range(read: {
+    readonly offset: number;
+    readonly bytes: number;
+    readonly ms: number;
+    readonly size: number;
+  }): Effect.Effect<void>;
+}
+
+const countedSource = <S extends AttachmentSource>(
+  track: Track,
+  from: FileSyncSourceId,
+  source: S,
+): S =>
+  source.kind === "ranged"
+    ? {
+        ...source,
+        read: (offset: number, length: number) =>
+          Effect.gen(function* () {
+            const start = yield* Clock.currentTimeMillis;
+            const bytes = yield* source.read(offset, length);
+            const ms = (yield* Clock.currentTimeMillis) - start;
+            yield* track.range({
+              offset,
+              bytes: bytes.byteLength,
+              ms,
+              size: source.size,
+            });
+            yield* track.bytes(from, bytes.byteLength, null);
+            return bytes;
+          }),
+      }
+    : source;
+
+const counted = (
+  track: Track,
+  from: FileSyncSourceId,
+  network: Effect.Effect<RangedSource, SourceReadFailed>,
+) => Effect.map(network, (source) => countedSource(track, from, source));
+
+const STORAGE_PATH_PREFIX = "storage:";
+
+const storedName = (path: string | null, key: string) =>
+  path?.startsWith(STORAGE_PATH_PREFIX)
+    ? path.slice(STORAGE_PATH_PREFIX.length)
+    : `${key}.pdf`;
+
+export const layerMobileTargetOpener = Layer.effectContext(
   Effect.gen(function* () {
     const notifier = yield* Notifier;
     const library = yield* LibrarySource;
@@ -428,6 +538,7 @@ export const layerMobileTargetOpener = Layer.effect(
     const fileSync = yield* FileSync;
     const cloud = fileSync.offered.some(({ id }) => id === "zotlit-cloud");
     const app = yield* ObsidianApp;
+    const workspace = yield* Workspace;
     const bridge = yield* scopedBridge;
     const store = yield* AttachmentStore;
     const space = yield* AttachmentSpace;
@@ -452,10 +563,133 @@ export const layerMobileTargetOpener = Layer.effect(
     );
     const run = <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) =>
       bridge.runPromise(effect, { signal });
+    const opens = makeOpens(() => bridge.runSync(Clock.currentTimeMillis));
+    const fibers = yield* FiberMap.make<number>();
+
+    const stage = (
+      entry: OpenEntry,
+      message: string,
+      fields: Readonly<Record<string, unknown>> = {},
+    ) =>
+      Effect.logInfo(message).pipe(
+        Effect.annotateLogs({
+          openId: entry.trace.openId,
+          ms: opens.since(entry),
+          ...fields,
+        }),
+        withLogCategory("attachment-open"),
+      );
+
+    const end = (entry: OpenEntry, event: OpenEvent) =>
+      Effect.suspend(() => {
+        if (!isRunning(entry.state)) return Effect.void;
+        const { state } = opens.step(entry, event);
+        if (isRunning(state)) return Effect.void;
+        return Effect.logInfo("An open of an attachment ended").pipe(
+          Effect.annotateLogs({
+            ...entry.trace,
+            outcome: state.kind,
+            ...(state.kind === "failed" ? { reason: state.reason } : {}),
+            ms: opens.since(entry),
+          }),
+          withLogCategory("attachment-open"),
+        );
+      });
+
+    const drawn = (entry: OpenEntry) =>
+      Effect.suspend(() => {
+        if (!isRunning(entry.state)) return Effect.void;
+        entry.trace.drawnMs = opens.since(entry);
+        entry.trace.bytesBeforeDrawn = entry.trace.networkBytes;
+        return end(entry, { kind: "drawn" });
+      });
+
+    const trackOf = (
+      entry: OpenEntry,
+      report: ReaderProgress | null,
+    ): Track => {
+      let received = 0;
+      let loggedAt = 0;
+      const { trace } = entry;
+      return {
+        compared: (stored, replica, path) =>
+          stage(
+            entry,
+            "An open compared the stored file with the file that the online library names",
+            { storedMd5: stored, replicaMd5: replica, path },
+          ),
+        chose: (source, stored) =>
+          Effect.suspend(() => {
+            trace.source = source;
+            trace.stored = stored;
+            if (stored && isRunning(entry.state))
+              opens.step(entry, { kind: "on-device" });
+            if (!stored) report?.({ from: SOURCE_NAMES[source](), received });
+            return stage(entry, "An open chose its source", {
+              source,
+              stored,
+            });
+          }),
+        addressed: (ms, answer) =>
+          Effect.suspend(() => {
+            trace.addressMs = ms;
+            return stage(entry, "The source answered where the file is", {
+              addressMs: ms,
+              answer,
+            });
+          }),
+        bytes: (from, added, total) =>
+          Effect.suspend(() => {
+            const first = received === 0;
+            received += added;
+            trace.networkBytes += added;
+            if (isRunning(entry.state))
+              opens.step(entry, { kind: "bytes", from, added, total });
+            report?.({
+              from: SOURCE_NAMES[from](),
+              received,
+              ...(total === null ? {} : { total }),
+            });
+            const ms = opens.since(entry);
+            const lines: Effect.Effect<void>[] = [];
+            if (first)
+              lines.push(stage(entry, "The first bytes of an open arrived"));
+            if (total !== null && received >= total) {
+              trace.networkReads++;
+              lines.push(
+                stage(entry, "The download of an open ended", {
+                  bytes: received,
+                }),
+              );
+            } else if (total !== null && ms - loggedAt >= 1000) {
+              loggedAt = ms;
+              lines.push(
+                stage(entry, "The download of an open runs", {
+                  received,
+                  total,
+                }),
+              );
+            }
+            return Effect.all(lines, { concurrency: 1, discard: true });
+          }),
+        range: ({ offset, bytes, ms, size }) =>
+          Effect.suspend(() => {
+            trace.networkReads++;
+            trace.networkMs += ms;
+            trace.slowestReadMs = Math.max(trace.slowestReadMs, ms);
+            return stage(entry, "A range came from the network", {
+              place: placeOf(offset, bytes, size),
+              bytes,
+              readMs: ms,
+            });
+          }),
+      };
+    };
 
     const notify = Effect.fnUntraced(function* (
       refusal: OpenRefusal,
       attachment: AttachmentRef,
+      olderThanLibrary = false,
     ) {
       yield* Effect.logDebug("Open refused on Mobile").pipe(
         Effect.annotateLogs({ attachmentKey: attachment.key, ...refusal }),
@@ -465,25 +699,31 @@ export const layerMobileTargetOpener = Layer.effect(
         attachment.groupID,
         attachment.groupID === null ? yield* username : null,
       );
-      yield* notifier.show(
-        refusalNotice(refusal, {
-          web,
-          cloud,
-          signIn: () => {
-            if (Option.isSome(entry))
-              bridge.runAndForget(entry.value.activate(activeDocument.body));
-          },
-          open: (url) => {
-            window.open(url);
-          },
-        }),
-      );
+      const notice = refusalNotice(refusal, {
+        web,
+        cloud,
+        signIn: () => {
+          if (Option.isSome(entry))
+            bridge.runAndForget(entry.value.activate(activeDocument.body));
+        },
+        open: (url) => {
+          window.open(url);
+        },
+      });
+      yield* notifier.show(olderThanLibrary ? olderCopyNotice(notice) : notice);
     });
 
     const refused = (refusal: OpenRefusal, attachment: AttachmentRef) =>
       Effect.as(notify(refusal, attachment), {
         kind: "failed",
       } satisfies OpenOutcome);
+
+    const tell = (fallback: StoredFallback, attachment: AttachmentRef) =>
+      fallback.refusal === null
+        ? Effect.asVoid(
+            notifier.show({ title: m.notice_open_mobile_older_copy() }),
+          )
+        : notify(fallback.refusal, attachment, fallback.olderThanLibrary);
 
     const logStoreFailure = (failure: StoreFailed) =>
       Effect.logWarning(
@@ -546,8 +786,52 @@ export const layerMobileTargetOpener = Layer.effect(
         Effect.provideService(Scope.Scope, scope),
       );
 
+    const leafOf = (key: string) =>
+      Effect.map(
+        workspace.leaves,
+        (leaves) =>
+          leaves.find((leaf) =>
+            Option.exists(
+              decodeSourceViewState(leaf.getViewState().state),
+              ({ source }) => source.key === key,
+            ),
+          ) ?? null,
+      );
+
+    const tabsOpening = new Map<string, OpenEntry>();
+
+    const closeTab = (key: string) =>
+      Effect.gen(function* () {
+        if (isRunning(opens.ofAttachment(key)?.state ?? null)) return;
+        (yield* leafOf(key))?.detach();
+      });
+
+    const tabOf = <A>(
+      entry: OpenEntry,
+      key: string,
+      opening: () => Promise<A>,
+    ) =>
+      Effect.callback<A, ReaderOpenFailed>((resume) => {
+        tabsOpening.set(key, entry);
+        const opened = () => {
+          if (tabsOpening.get(key) === entry) tabsOpening.delete(key);
+          if (entry.state.kind !== "stopped") return true;
+          bridge.runAndForget(closeTab(key));
+          resume(Effect.interrupt);
+          return false;
+        };
+        opening().then(
+          (value) => {
+            if (opened()) resume(Effect.succeed(value));
+          },
+          (cause: unknown) => {
+            if (opened()) resume(Effect.fail(ReaderOpenFailed.make({ cause })));
+          },
+        );
+      });
+
     const show = Effect.fnUntraced(function* (
-      { target, attachment, pane }: OpenRequest,
+      { entry, target, attachment, pane }: TrackedOpen,
       name: string,
       source: AttachmentSource,
     ) {
@@ -555,14 +839,12 @@ export const layerMobileTargetOpener = Layer.effect(
       if (state.status !== "connected")
         return yield* refused(readerRefusal(state), attachment);
       const subpath = subpathOf(target);
-      const reader = yield* Effect.tryPromise({
-        try: () =>
-          state.api.openSource(
-            documentSource({ key: target.attachmentKey, name, source }, run),
-            { pane, ...(subpath ? { subpath } : {}) },
-          ),
-        catch: (cause) => ReaderOpenFailed.make({ cause }),
-      });
+      const reader = yield* tabOf(entry, target.attachmentKey, () =>
+        state.api.openSource(
+          documentSource({ key: target.attachmentKey, name, source }, run),
+          { pane, ...(subpath ? { subpath } : {}) },
+        ),
+      );
       if (reader === null) {
         yield* Effect.logDebug(
           "The Reader showed no view, as when its tab closes while it loads",
@@ -579,10 +861,9 @@ export const layerMobileTargetOpener = Layer.effect(
       status: readerStatus(state, readerInstalled(app)),
     });
 
-    const changedFile = Effect.as(
-      Effect.forkIn(Effect.ignore(library.syncNow), scope),
-      refuse({ kind: "file-changed" }),
-    );
+    const syncSoon = Effect.forkIn(Effect.ignore(library.syncNow), scope);
+
+    const changedFile = Effect.as(syncSoon, refuse({ kind: "file-changed" }));
 
     /**
      * Downloads a whole source once the Reader can show it, writes it into
@@ -603,6 +884,7 @@ export const layerMobileTargetOpener = Layer.effect(
         readonly located: WholeSource;
       },
       onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
+      track: Track,
     ) {
       const state = yield* connection.current;
       if (state.status !== "connected") return refuse(readerRefusal(state));
@@ -614,6 +896,7 @@ export const layerMobileTargetOpener = Layer.effect(
         ...store,
         stage: (part, offset, bytes) =>
           Effect.gen(function* () {
+            yield* track.bytes(from, bytes.byteLength, located.size);
             if (held !== null) {
               held.set(bytes, offset);
               heldBytes += bytes.byteLength;
@@ -675,7 +958,7 @@ export const layerMobileTargetOpener = Layer.effect(
     const choose = Effect.fnUntraced(function* (
       attachment: AttachmentRef,
       indexedKey: string,
-      onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
+      { onStoreFailed, track }: Watch,
     ) {
       const kind = attachment.groupID === null ? "my-library" : "group";
       const resolution = yield* fileSync.resolve(kind);
@@ -685,49 +968,85 @@ export const layerMobileTargetOpener = Layer.effect(
           resolution,
         );
       const { source: from } = resolution;
-      const later =
+      const later = counted(
+        track,
+        from.id,
         from.shape === "ranged"
           ? from.network(attachment.key)
-          : Effect.fail(readsNoRange);
-      const { usable, stored } = yield* storedOf(attachment.key, onStoreFailed);
-      if (Option.isSome(stored) && holdsAll(stored.value)) {
+          : Effect.fail(readsNoRange),
+      );
+      const [{ usable, stored }, named] = yield* Effect.all(
+        [
+          storedOf(attachment.key, onStoreFailed),
+          library.reads.AttachmentFile({ attachmentKey: indexedKey }).pipe(
+            Effect.map((file) => file?.md5 ?? null),
+            Effect.orElseSucceed(() => null),
+          ),
+        ],
+        { concurrency: 2 },
+      );
+      const replicaMd5 = Option.isSome(stored) ? named : null;
+      const older =
+        Option.isSome(stored) &&
+        replicaMd5 !== null &&
+        replicaMd5 !== stored.value.file.md5;
+      if (Option.isSome(stored))
+        yield* track.compared(
+          stored.value.file.md5,
+          replicaMd5,
+          holdsAll(stored.value) && !older ? "stored" : "locate",
+        );
+      if (Option.isSome(stored) && holdsAll(stored.value) && !older) {
         const { file, owner, presence } = stored.value;
+        yield* track.chose(from.id, true);
         const source = yield* throughStore(file, presence, later);
         return chosen(owner.name, source);
       }
+      yield* track.chose(from.id, false);
       const need = yield* from.need;
+      const asked = yield* Clock.currentTimeMillis;
       const answer =
         need === null
           ? yield* from.locate(attachment)
           : ({ kind: "unavailable", reason: need } as const);
+      if (need === null)
+        yield* track.addressed(
+          (yield* Clock.currentTimeMillis) - asked,
+          answer.kind === "file" ? "file" : answer.reason.kind,
+        );
+      const storedCopy = (
+        { file, owner, presence }: StoredFile,
+        refusal: OpenRefusal | null,
+      ) =>
+        Effect.map(throughStore(file, presence, later), (source) =>
+          chosen(owner.name, source, { refusal, olderThanLibrary: older }),
+        );
+      const whole = Option.filter(stored, (file) => holdsAll(file));
       if (answer.kind === "unavailable") {
         const refusal = answered(from.id, answer.reason);
-        if (refusal.kind === "file-changed") return yield* changedFile;
+        if (refusal.kind === "file-changed") {
+          if (Option.isNone(whole)) return yield* changedFile;
+          yield* syncSoon;
+          return yield* storedCopy(whole.value, refusal);
+        }
         if (Option.isNone(stored)) return refuse(refusal);
-        const { file, owner, presence } = stored.value;
-        const source = yield* throughStore(file, presence, later);
-        return chosen(owner.name, source, refusal);
+        return yield* storedCopy(stored.value, refusal);
       }
       const located = answer.source;
       const same = Option.filter(stored, ({ file }) => sameFile(file, located));
-      if (located.kind === "ranged" && Option.isSome(same)) {
+      const unstored = countedSource(track, from.id, located);
+      if (unstored.kind === "ranged" && Option.isSome(same)) {
         const { file, owner, presence } = same.value;
         const source = yield* throughStore(
           file,
           presence,
-          Effect.succeed(located),
+          Effect.succeed(unstored),
         );
         return chosen(owner.name, source);
       }
-      if (Option.isSome(stored) && Option.isNone(same))
-        yield* store
-          .drop(stored.value.file)
-          .pipe(
-            Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
-          );
-      if (!usable) return direct(answer.name, located);
+      if (!usable) return direct(answer.name, unstored);
       const itemKey = yield* itemKeyOf(library.reads, attachment, indexedKey);
-      if (Option.isNone(itemKey)) return direct(answer.name, located);
+      if (Option.isNone(itemKey)) return direct(answer.name, unstored);
       const owner = {
         attachmentKey: attachment.key,
         itemKey: itemKey.value,
@@ -741,114 +1060,384 @@ export const layerMobileTargetOpener = Layer.effect(
               Effect.as(onStoreFailed(failure), Option.none()),
             ),
           );
-      if (Option.isNone(presence)) return direct(answer.name, located);
-      if (located.kind === "ranged") {
+      if (Option.isNone(presence)) return direct(answer.name, unstored);
+      if (unstored.kind === "ranged") {
         const source = yield* throughStore(
           located,
           presence.value,
-          Effect.succeed(located),
+          Effect.succeed(unstored),
         );
         return chosen(answer.name, source);
       }
-      return yield* downloadWhole(
-        { from: from.id, owner, located },
+      const download = downloadWhole(
+        { from: from.id, owner, located: unstored },
         onStoreFailed,
+        track,
       );
+      if (Option.isNone(whole)) return yield* download;
+      const downloaded = yield* Effect.result(download);
+      if (Result.isSuccess(downloaded)) {
+        const choice = downloaded.success;
+        if (choice.kind === "chosen" || choice.refusal.kind === "reader")
+          return choice;
+        return yield* storedCopy(whole.value, choice.refusal);
+      }
+      yield* Effect.logWarning(
+        "The download of the newer file failed, so Open shows the stored file",
+      ).pipe(Effect.annotateLogs({ error: downloaded.failure }));
+      return yield* storedCopy(whole.value, null);
     });
 
-    const open = Effect.fnUntraced(function* (
-      target: OpenTarget,
-      pane: PaneType | boolean,
-    ) {
-      const attachment = parseIndexedKey(target.attachmentKey);
-      if (attachment === null) return { kind: "unknown" } satisfies OpenOutcome;
-      const choice = yield* choose(
-        attachment,
-        target.attachmentKey,
-        withoutStore,
-      );
-      if (choice.kind === "refused")
+    const tabOpened = (entry: OpenEntry, key: string) =>
+      Effect.gen(function* () {
+        entry.leaf = yield* leafOf(key);
+        entry.trace.tabMs = opens.since(entry);
+        yield* stage(entry, "The Reader opened the tab of an open");
+      });
+
+    const join = (entry: OpenEntry) =>
+      Effect.gen(function* () {
+        if (entry.leaf !== null)
+          yield* Effect.ignore(workspace.revealLeaf(entry.leaf));
+        yield* stage(entry, "A tap joined the open that runs", {
+          tab: entry.leaf !== null,
+        });
+      });
+
+    const nameOf = (attachment: AttachmentRef, indexedKey: string) =>
+      library.reads
+        .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
+        .pipe(
+          Effect.map(({ attachments }) =>
+            storedName(
+              attachments.find((row) => row.indexedKey === indexedKey)?.path ??
+                null,
+              attachment.key,
+            ),
+          ),
+          Effect.orElseSucceed(() => storedName(null, attachment.key)),
+        );
+
+    const firstPdf = (itemKey: string) =>
+      Effect.gen(function* () {
+        const items = yield* library.reads.ItemsByIndexedKeys({
+          indexedKeys: [itemKey],
+        });
+        const item = items.get(itemKey);
+        if (item === undefined) return null;
+        const attachments = yield* library.reads.AttachmentsOf({
+          itemIDs: [item.itemID],
+        });
+        const pdf = attachments.find(({ contentType, path }) =>
+          isPdfAttachment(contentType, path ?? ""),
+        );
+        if (pdf === undefined) return null;
+        return { attachmentKey: pdf.indexedKey, path: pdf.path };
+      }).pipe(Effect.orElseSucceed(() => null));
+
+    const openNow = Effect.fnUntraced(function* ({
+      entry,
+      target,
+      attachment,
+      pane,
+    }: TrackedOpen) {
+      const choice = yield* choose(attachment, target.attachmentKey, {
+        onStoreFailed: withoutStore,
+        track: trackOf(entry, null),
+      });
+      if (choice.kind === "refused") {
+        yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
         return yield* refused(choice.refusal, attachment);
+      }
       const outcome = yield* show(
-        { target, attachment, pane },
+        { entry, target, attachment, pane },
         choice.name,
         choice.source,
       );
-      if (choice.tellAfter !== null && outcome.kind === "reader")
-        yield* notify(choice.tellAfter, attachment);
-      if (outcome.kind === "reader") yield* evictLater;
+      if (outcome.kind !== "reader") {
+        yield* end(entry, { kind: "failed", reason: "no-view" });
+        return outcome;
+      }
+      yield* tabOpened(entry, target.attachmentKey);
+      if (choice.tellAfter !== null) yield* tell(choice.tellAfter, attachment);
+      yield* evictLater;
       return outcome;
     }, Effect.scoped);
 
+    const openInTab = Effect.fnUntraced(function* (
+      { entry, target, pane }: TrackedOpen,
+      name: string,
+      api: ReaderApi,
+    ) {
+      const subpath = subpathOf(target);
+      const shown = yield* tabOf(entry, target.attachmentKey, () =>
+        api.openPending(
+          {
+            key: target.attachmentKey,
+            name,
+            owner: SOURCE_OWNER,
+            ownerName: SOURCE_OWNER_NAME,
+          },
+          { pane, ...(subpath ? { subpath } : {}) },
+        ),
+      );
+      if (!shown) {
+        yield* end(entry, { kind: "failed", reason: "no-view" });
+        return { kind: "failed" } satisfies OpenOutcome;
+      }
+      yield* tabOpened(entry, target.attachmentKey);
+      return { kind: "reader" } satisfies OpenOutcome;
+    });
+
+    const openAttachment = (
+      { entry, target, pane }: Omit<TrackedOpen, "attachment">,
+      name: string | null,
+    ) =>
+      withOutcome(
+        Effect.gen(function* () {
+          const attachment = parseIndexedKey(target.attachmentKey);
+          if (attachment === null) {
+            yield* end(entry, { kind: "failed", reason: "unknown" });
+            return { kind: "unknown" } satisfies OpenOutcome;
+          }
+          const open = { entry, target, attachment, pane };
+          const state = yield* connection.current;
+          if (
+            state.status !== "connected" ||
+            state.api.api.minor < OPEN_PENDING_SINCE_MINOR
+          )
+            return yield* openNow(open);
+          const shownName =
+            name ?? (yield* nameOf(attachment, target.attachmentKey));
+          return yield* openInTab(open, shownName, state.api);
+        }),
+        { success: () => undefined, error: openFailedNotice },
+      ).pipe(
+        recover(
+          (cause) =>
+            Effect.andThen(
+              Effect.logWarning("Open failed on Mobile").pipe(
+                Effect.annotateLogs({
+                  attachmentKey: target.attachmentKey,
+                  cause,
+                }),
+              ),
+              end(entry, { kind: "failed", reason: "error" }),
+            ),
+          Effect.succeed<OpenOutcome>({ kind: "failed" }),
+        ),
+        Effect.onInterrupt(() => end(entry, { kind: "stop" })),
+        Effect.provideService(Notifier, notifier),
+        withLogCategory("attachment-open"),
+      );
+
+    const openItem = Effect.fnUntraced(function* (
+      entry: OpenEntry,
+      itemKey: string,
+      pane: PaneType | boolean,
+    ) {
+      const pdf = yield* firstPdf(itemKey);
+      if (pdf === null) {
+        yield* notifier.show(m.notice_no_pdf_attachment());
+        return yield* end(entry, { kind: "failed", reason: "no-pdf" });
+      }
+      const running = opens.ofAttachment(pdf.attachmentKey);
+      if (running !== undefined && isRunning(running.state)) {
+        opens.step(entry, { kind: "stop" });
+        running.itemKey ??= itemKey;
+        return yield* join(running);
+      }
+      opens.link(entry, pdf.attachmentKey);
+      const attachment = parseIndexedKey(pdf.attachmentKey);
+      yield* openAttachment(
+        {
+          entry,
+          target: { kind: "attachment", attachmentKey: pdf.attachmentKey },
+          pane,
+        },
+        attachment === null ? null : storedName(pdf.path, attachment.key),
+      );
+    });
+
     const resolver: SourceResolver = {
       owner: SOURCE_OWNER,
-      resolve: (key, signal) => {
+      resolve: (key, signal, progress) => {
         const attachment = parseIndexedKey(key);
         if (attachment === null)
           return Promise.reject(
             sourceRefusal("unknown", m.notice_attachment_open_failed()),
           );
-        return run(
-          choose(attachment, key, logStoreFailure).pipe(
+        if (tabsOpening.get(key)?.state.kind === "stopped")
+          return Promise.reject(
+            sourceRefusal("stopped", m.notice_open_mobile_stopped()),
+          );
+        const running = opens.ofAttachment(key);
+        const last = opens.lastItemOf(key);
+        const entry =
+          running !== undefined && isRunning(running.state)
+            ? running
+            : opens.begin(
+                { itemKey: last ?? null, attachmentKey: key },
+                last === undefined ? "restore" : "retry",
+              );
+        const tapped = entry.trace.via !== "restore";
+        const stopping = new AbortController();
+        entry.stop = () => stopping.abort();
+        const answer = Effect.gen(function* () {
+          const choice = yield* choose(attachment, key, {
+            onStoreFailed: tapped ? withoutStore : logStoreFailure,
+            track: trackOf(entry, progress ?? null),
+          }).pipe(
             Effect.scoped,
             Effect.tapError((error) =>
-              Effect.logWarning("Restore failed on Mobile").pipe(
-                Effect.annotateLogs({ error }),
-              ),
+              Effect.gen(function* () {
+                yield* Effect.logWarning("Restore failed on Mobile").pipe(
+                  Effect.annotateLogs({ error }),
+                );
+                yield* end(entry, { kind: "failed", reason: "error" });
+                if (tapped) yield* notifier.show(openFailedNotice(error));
+              }),
             ),
             Effect.mapError((error) =>
               sourceRefusal("failed", openFailedNotice(error)),
             ),
-            Effect.flatMap((choice) =>
-              choice.kind === "refused"
-                ? Effect.fail(
-                    sourceRefusal(
-                      choice.refusal.kind,
-                      refusalNotice(choice.refusal, NO_ACTIONS).title,
-                    ),
-                  )
-                : Effect.succeed(
-                    documentSource(
-                      { key, name: choice.name, source: choice.source },
-                      run,
-                    ),
-                  ),
+          );
+          if (choice.kind === "refused") {
+            yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
+            if (tapped) yield* notify(choice.refusal, attachment);
+            return yield* Effect.fail(
+              sourceRefusal(
+                choice.refusal.kind,
+                refusalNotice(choice.refusal, NO_ACTIONS).title,
+              ),
+            );
+          }
+          if (tapped && choice.tellAfter !== null)
+            yield* tell(choice.tellAfter, attachment);
+          yield* evictLater;
+          return documentSource(
+            { key, name: choice.name, source: choice.source },
+            run,
+          );
+        });
+        return run(
+          (entry.trace.via === "retry"
+            ? stage(entry, "A tab asked for its PDF again")
+            : Effect.void
+          ).pipe(
+            Effect.andThen(answer),
+            Effect.onInterrupt(() =>
+              Effect.suspend(() =>
+                isRunning(entry.state)
+                  ? Effect.andThen(
+                      stage(entry, "An open was stopped", { by: "tab" }),
+                      end(entry, { kind: "stop" }),
+                    )
+                  : Effect.void,
+              ),
             ),
             withLogCategory("attachment-open"),
           ),
-          signal,
+          AbortSignal.any([signal, stopping.signal]),
         );
       },
     };
+
+    const extension: ReaderExtension = {
+      id: "zotlit-open-progress",
+      attachSource: ({ reader, host }) => {
+        if (host.source.owner !== SOURCE_OWNER) return;
+        const entry = opens.ofAttachment(host.source.key);
+        if (entry === undefined || !isRunning(entry.state)) return;
+        if (host.view !== null) entry.leaf = host.view.leaf;
+        const stops = [
+          reader.on("page-rendered", () => bridge.runSync(drawn(entry))),
+          reader.state.subscribe(({ status }) => {
+            if (status === "password") bridge.runSync(drawn(entry));
+            if (status === "failed")
+              bridge.runSync(
+                end(entry, { kind: "failed", reason: "unreadable" }),
+              );
+          }),
+        ];
+        return {
+          [Symbol.dispose]: () => {
+            for (const stop of stops) stop();
+            bridge.runSync(end(entry, { kind: "stop" }));
+          },
+        };
+      },
+    };
+
     yield* whileConnected(connection, scope, (api) =>
       Effect.acquireRelease(
-        Effect.sync(() => api.addSourceResolver(resolver)),
-        (remove) => Effect.sync(remove),
+        Effect.sync(() => [
+          api.addSourceResolver(resolver),
+          api.addExtension(extension),
+        ]),
+        (removes) =>
+          Effect.sync(() => {
+            for (const remove of removes) remove();
+          }),
       ),
     );
 
-    return TargetOpener.of({
-      open: Effect.fn("TargetOpener.open")(
-        (target: OpenTarget, pane: PaneType | boolean) =>
-          withOutcome(open(target, pane), {
-            success: () => undefined,
-            error: openFailedNotice,
-          }).pipe(
-            recover(
-              (cause) =>
-                Effect.logWarning("Open failed on Mobile").pipe(
-                  Effect.annotateLogs({
-                    attachmentKey: target.attachmentKey,
-                    cause,
-                  }),
-                ),
-              Effect.succeed<OpenOutcome>({ kind: "failed" }),
+    const mobileOpens: MobileOpensShape = {
+      opens,
+      openItem: (itemKey, pane) => {
+        const running = opens.ofItem(itemKey);
+        if (running !== undefined && isRunning(running.state)) {
+          bridge.runAndForget(join(running));
+          return;
+        }
+        const entry = opens.begin({ itemKey, attachmentKey: null }, "item");
+        bridge.runAndForget(
+          stage(entry, "An open of the PDF of a paper was asked").pipe(
+            Effect.andThen(
+              FiberMap.run(
+                fibers,
+                entry.trace.openId,
+                openItem(entry, itemKey, pane),
+              ),
             ),
-            Effect.provideService(Notifier, notifier),
-            withLogCategory("attachment-open"),
           ),
-      ),
-      follow: Effect.fn("TargetOpener.follow")(() => Effect.succeed(null)),
-    });
+        );
+      },
+      stop: (itemKey) => {
+        const entry = opens.ofItem(itemKey);
+        if (entry === undefined || !isRunning(entry.state)) return;
+        bridge.runSync(
+          stage(entry, "An open was stopped", { by: "library-view" }).pipe(
+            Effect.andThen(end(entry, { kind: "stop" })),
+          ),
+        );
+        entry.leaf?.detach();
+        entry.stop?.();
+        bridge.runAndForget(FiberMap.remove(fibers, entry.trace.openId));
+      },
+    };
+
+    return Context.make(
+      TargetOpener,
+      TargetOpener.of({
+        open: Effect.fn("TargetOpener.open")(function* (
+          target: OpenTarget,
+          pane: PaneType | boolean,
+        ) {
+          const running = opens.ofAttachment(target.attachmentKey);
+          if (running !== undefined && isRunning(running.state)) {
+            yield* join(running);
+            return { kind: "reader" } satisfies OpenOutcome;
+          }
+          const entry = opens.begin(
+            { itemKey: null, attachmentKey: target.attachmentKey },
+            "target",
+          );
+          yield* stage(entry, "An open of an attachment was asked");
+          return yield* openAttachment({ entry, target, pane }, null);
+        }),
+        follow: Effect.fn("TargetOpener.follow")(() => Effect.succeed(null)),
+      }),
+    ).pipe(Context.add(MobileOpens, MobileOpens.of(mobileOpens)));
   }),
 );

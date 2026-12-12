@@ -21,6 +21,8 @@ const menuMock = Menu as typeof Menu & {
   instances: {
     items: { title: string; click: () => void }[];
     sections: string[];
+    parentEl: HTMLElement | null;
+    mouseEvent: MouseEvent | null;
   }[];
 };
 
@@ -89,7 +91,7 @@ describe("attachCitationNavigation", () => {
     expect(opened).toEqual([["doe2024", false]]);
   });
 
-  it("shows the existing item menu for a multi-work Citation", () => {
+  it("shows the existing item menu for a multi-work Citation under the citation", () => {
     const { element, opened, menus, navigation } = attach([
       work("doe2024", "Doe (2024)"),
       work("smith2025", "Smith (2025)"),
@@ -105,6 +107,8 @@ describe("attachCitationNavigation", () => {
       "Smith (2025)",
     ]);
     expect(menu?.sections).toEqual(["open", ""]);
+    expect(menu?.parentEl).toBe(element);
+    expect(menu?.mouseEvent).toBeNull();
     expect(menus).toEqual([
       ["zotlit:cited-works-menu", menu, { works: navigation.works }],
     ]);

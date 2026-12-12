@@ -817,7 +817,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     const safari: Partial<Window> = win;
     const cancel = safari.requestIdleCallback
       ? win.cancelIdleCallback.bind(win, win.requestIdleCallback(pass))
-      : win.clearTimeout.bind(win, win.setTimeout(pass));
+      : // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- stands in for requestIdleCallback where Safari lacks it; one pass, not a loop.
+        win.clearTimeout.bind(win, win.setTimeout(pass));
     this.#held = { document: document_, structure, cancel };
     return structure;
   }

@@ -7,6 +7,7 @@ import {
   constOf,
   declaredName,
   definitionOf,
+  isWindowMember,
   resolveSource,
 } from "./oxlint-ast.ts";
 import { isBoundaryAdapter } from "./oxlint-boundary-adapters.ts";
@@ -1040,7 +1041,6 @@ function sleepExports(source: unknown): "*" | readonly string[] | undefined {
   if (/(?:^|[/#])test\/reader(?:\.ts)?$/.test(source)) return ["pause"];
   return undefined;
 }
-const windowObjects = new Set(["window", "activeWindow", "globalThis", "self"]);
 const caseCalls = new Set([
   "it",
   "test",
@@ -1173,13 +1173,7 @@ export const noFixedWait: Rule = {
         !declared(callee)
       )
         return "timer";
-      if (
-        callee.type === "MemberExpression" &&
-        callee.object.type === "Identifier" &&
-        windowObjects.has(callee.object.name) &&
-        staticName(callee) === "sleep"
-      )
-        return "timer";
+      if (isWindowMember(callee, "sleep")) return "timer";
       if (
         callee.type === "MemberExpression" &&
         callee.object.type === "Identifier" &&

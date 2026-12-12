@@ -24,6 +24,8 @@ export function makeReaderApi(
         : "opened",
     openSource: async (source, options) =>
       (await registration.openSource(source, options))?.reader ?? null,
+    openPending: async (source, options) =>
+      (await registration.openPending(source, options)) !== null,
     readerOf: (view) => registration.readerOf(view),
     loadDocument: (source, options) =>
       registration.engine.load(source, options),

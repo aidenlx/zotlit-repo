@@ -4,15 +4,22 @@ import { vi } from "vitest";
 import type { AnnotationSources, Attachment, Item } from "@zotlit/db";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import type {
+  FileSyncSource,
+  FileSyncSourceId,
+} from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
+  AttachmentSource,
   Md5,
   RangedSource,
+  WholeSource,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  downloadOfBytes,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { downloadOfBytes } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
 export interface SourceFile {
@@ -160,6 +167,90 @@ export function storageSource(
           },
         };
       }),
+  };
+}
+
+export type SourceFailure =
+  | "offline-at-half"
+  | "waits-until-stopped"
+  | "refused"
+  | "offline-at-start";
+
+export const SOURCE_FAILURES: SourceFailure[] = [
+  "offline-at-half",
+  "waits-until-stopped",
+  "refused",
+  "offline-at-start",
+];
+
+export function scriptedSource(
+  kind: FileSyncSourceId,
+  file: SourceFile,
+  {
+    failure,
+    log,
+  }: {
+    readonly failure: SourceFailure | "unreachable" | null;
+    readonly log: string[];
+  },
+): FileSyncSource {
+  const { md5, bytes, name } = file;
+  const half = Math.floor(bytes.byteLength / 2);
+  const failed = (reason: "offline" | "refused") =>
+    SourceReadFailed.make({ reason, message: `The source read ${reason}` });
+  const waits = Effect.andThen(
+    Effect.sync(() => log.push("waiting")),
+    Effect.never,
+  );
+  const locate = (source: AttachmentSource) => () =>
+    Effect.sync(() => {
+      log.push("locate");
+      return failure === "unreachable"
+        ? ({ kind: "unavailable", reason: { kind: "offline" } } as const)
+        : ({ kind: "file", name, source } as const);
+    });
+  if (kind === "zotlit-cloud") {
+    const source: RangedSource = {
+      kind: "ranged",
+      md5,
+      size: bytes.byteLength,
+      read: (offset, length) =>
+        Effect.suspend(() => {
+          log.push("read");
+          if (failure === "waits-until-stopped") return waits;
+          if (failure === "refused") return Effect.fail(failed("refused"));
+          if (failure === "offline-at-start" || (failure === "offline-at-half" && offset >= half))
+            return Effect.fail(failed("offline"));
+          return Effect.succeed(bytes.slice(offset, offset + length));
+        }),
+    };
+    return {
+      id: kind,
+      shape: "ranged",
+      need: Effect.succeed(null),
+      locate: locate(source),
+      network: () => Effect.succeed(source),
+    };
+  }
+  const source: WholeSource = {
+    kind: "whole",
+    md5,
+    size: bytes.byteLength,
+    download: (write) =>
+      Effect.gen(function* () {
+        log.push("read");
+        if (failure === "refused") return yield* failed("refused");
+        if (failure === "offline-at-start") return yield* failed("offline");
+        yield* write(bytes.slice(0, failure === null ? bytes.byteLength : half));
+        if (failure === "waits-until-stopped") return yield* waits;
+        if (failure === "offline-at-half") return yield* failed("offline");
+      }),
+  };
+  return {
+    id: kind,
+    shape: "whole",
+    need: Effect.succeed(null),
+    locate: locate(source),
   };
 }
 

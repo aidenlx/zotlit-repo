@@ -806,7 +806,7 @@ it.effect.each([
   "custom['a,b'],title",
   '"a,b",title',
   "'a,b',title",
-  'custom["a\\\"b,c"],title',
+  'custom["a\\"b,c"],title',
 ])("keeps quoted commas in %s", (fields) =>
   Effect.gen(function* () {
     const query = yield* decodeQuery({ fields });

@@ -18,6 +18,12 @@
       ]
     },
     "generate:machine-table": {
+      "dependsOn": [
+        "@zotlit/filter-expression#generate:parser",
+        "@zotlit/zotero-types#generate:csl",
+        "@zotlit/zotero-types#generate:field-labels",
+        "@zotlit/zotero-types#generate:fields"
+      ],
       "inputs": [
         "scripts/generate-machine-table.ts",
         "src/worker/web-api-machine.ts",

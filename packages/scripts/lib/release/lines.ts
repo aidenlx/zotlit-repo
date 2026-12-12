@@ -1,6 +1,8 @@
 import type { PublishedPluginName } from "#shell/plugins";
 
-export type ReleaseLine = "beta" | "stable";
+export const RELEASE_LINES = ["beta", "stable"] as const;
+
+export type ReleaseLine = (typeof RELEASE_LINES)[number];
 
 export function releaseLine(version: string): ReleaseLine {
   return version.split("+")[0]!.includes("-") ? "beta" : "stable";
@@ -25,6 +27,23 @@ export const CLOUD_LINE = {
   beta: "beta",
   stable: null,
 } as const satisfies Record<ReleaseLine, string | null>;
+
+export function cloudLineOf(
+  plugin: PublishedPluginName,
+  line: ReleaseLine,
+): string | null {
+  return plugin === "desktop" ? CLOUD_LINE[line] : null;
+}
+
+export function releaseBuildEnv(
+  plugin: PublishedPluginName,
+  line: ReleaseLine,
+): { DOCS_SITE_URL: string; ZOTLIT_CLOUD_LINE: string } {
+  return {
+    DOCS_SITE_URL: DOCS_SITE_URL[line],
+    ZOTLIT_CLOUD_LINE: cloudLineOf(plugin, line) ?? "",
+  };
+}
 
 export const PRODUCTS = {
   obsidian: {

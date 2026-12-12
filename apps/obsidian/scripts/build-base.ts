@@ -37,7 +37,9 @@ export function pluginBuildBase(
   runtime: Runtime,
   { webApiUrlOverride = false, cloudLine }: PluginBuildOptions = {},
 ) {
+  const parsedCloudLine = parseCloudLine(mode, cloudLine);
   return {
+    cloudLine: parsedCloudLine,
     resolve: {
       alias: {
         ...contractIRAlias,
@@ -50,7 +52,7 @@ export function pluginBuildBase(
       __WEB_API_URL_OVERRIDE__: JSON.stringify(
         mode === "development" || webApiUrlOverride,
       ),
-      __CLOUD_LINE__: JSON.stringify(parseCloudLine(mode, cloudLine)),
+      __CLOUD_LINE__: JSON.stringify(parsedCloudLine),
       __CLOUD_FILES__: JSON.stringify(mode === "development"),
       __PLUGIN_ID__: JSON.stringify(packageJson.obsidian.id),
       __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(

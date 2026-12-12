@@ -268,6 +268,7 @@ function fillCommentMenu(menu: Menu, view: EditorView): void {
         .setSection(FORMAT_SECTION.danger)
         .setTitle(m.comment_editor_clear_formatting())
         .setIcon("lucide-eraser")
+        .setWarning(true)
         .onClick(() => apply(view, clearFormatting(docOf(view), selOf(view)))),
     );
   });

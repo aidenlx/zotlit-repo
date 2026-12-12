@@ -55,8 +55,10 @@ pull request, and it fails in three cases:
   name, or change the pair so that the site does not use the name.
 - The pull request changes an interface file, and no pair changes the site
   content. An interface file is a Messages file with a changed key that does
-  not start with `docs_`, or a `.tsx` or `.css` file of the shipped code
-  ([`interactionFiles`](packages/scripts/lib/try-section.ts)). Change the
+  not start with `docs_`, a `.tsx` or `.css` file of the shipped code
+  ([`interactionFiles`](packages/scripts/lib/try-section.ts)), or the
+  theme-hook registry, whose names the theme-hooks reference of the site
+  lists ([`siteInterfaceFiles`](packages/scripts/lib/site-check.ts)). Change the
   content in the pair. If the site needs no change, add a section `## 网站`
   to the description and give the reason.
 - The pull request raises the version of the Obsidian plugin, and the site has
@@ -81,13 +83,33 @@ binary with the same interface keeps it.
 
 1. Check out `next` at the tip of `origin/next` (`stable` for a stable
    hotfix), with a clean tree.
-   For a release that changes search, the SQLite Engine or the Worker, run
-   the phone search pass with an iPhone connected and Obsidian unlocked in
-   the foreground: `pnpm --filter @zotlit/obsidian measure:phone-search`.
-   It relaunches Obsidian for each library size, compares the phone's
+   Run the phone pass before a release of ZotLit that changes search or
+   mobile code since the last ZotLit tag: a file of the Mobile build, of the
+   search Worker or of the SQLite Engine. Version files, tests,
+   `packages/e2e`, `apps/zotero` and `packages/scripts` do not count.
+   `pnpm release` reminds you and never stops: for such a release with no
+   valid report, it names each pass to run and its command, and goes on;
+   for another release, it says that no pass is needed. For a release that
+   changes search or mobile code:
+   1. Connect an iPhone or an Android phone, with Obsidian unlocked in the
+      foreground, and set `PHONE_VAULT` to the name of the test vault.
+   2. In the checkout of the release, with no uncommitted change, run
+      `PHONE_MODE=plugin pnpm --filter @zotlit/obsidian measure:phone-search`.
+      When the release changes the search Worker or the SQLite Engine, also
+      run `PHONE_MODE=phone pnpm --filter @zotlit/obsidian measure:phone-search`.
+   3. Go on with step 2. `pnpm release` reads the newest report from a
+      phone of each pass in `apps/obsidian/.scratch/phone-search` and puts it in the
+      Release PR. A report stays valid until the code that the pass runs
+      changes after its commit, so a merge of other code or the release
+      commit keeps it. A report from WebKit on the Mac, a report with a
+      problem, a report from a tree with uncommitted changes in that code, or
+      a report older than a change to that code does not go in the Release
+      PR, and `pnpm release` reminds you to run that pass again. When you
+      run a pass after the Release PR opens, paste its report into the PR.
+
+   The search pass (`PHONE_MODE=phone`, the default) relaunches Obsidian for each library size, compares the phone's
    answers with the Mac's, and fails on a difference or on a SQLite heap
-   above the search budget that the phone's Worker budget gives. Paste the `report.md` that it names into the
-   Release PR. `PHONE_MODE=webkit` runs the same pass in WebKit on
+   above the search budget that the phone's Worker budget gives. `PHONE_MODE=webkit` runs the same pass in WebKit on
    the Mac, with no phone; `PHONE_MODE=clean` removes the OPFS pools of
    earlier passes from the phone. Set `PHONE_VAULT` to the name of the test
    vault: a relaunch stops when the phone opens another vault.
@@ -107,6 +129,7 @@ binary with the same interface keeps it.
    `adb reverse` on `PHONE_PORT` (8766), and starts Obsidian again with `am`.
    Its memory column is the PSS plus swap PSS of the WebView renderer, from
    `dumpsys meminfo`.
+
 2. Run `pnpm release` (`mise run release`). The script bumps the versions,
    syncs the root `manifest.json` and `versions.json` for a stable plugin
    release, refreshes the lockfile, commits on a local release branch, pushes

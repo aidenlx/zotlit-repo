@@ -189,7 +189,9 @@ export const queryViews = extendFeature(obsidianQueryViews, {
         bridge,
         runner: annotationInsertRunner,
         settings,
-        notify: (message) => void new BaseNotice(message),
+        notify: (message) => {
+          new BaseNotice(message);
+        },
         commentRenderer: (owner, sourcePath) =>
           createCommentRenderer({
             app,

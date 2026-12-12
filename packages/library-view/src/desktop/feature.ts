@@ -59,6 +59,7 @@ export const libraryView = extendFeature(obsidianLibraryView, {
               ),
             },
             onDevice: Option.none(),
+            opens: Option.none(),
             sync,
           });
         }),

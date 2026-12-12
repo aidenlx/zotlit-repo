@@ -18,7 +18,8 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  *   Eviction removes the files opened longest ago first.
  * - `<attachmentKey>.owner`: 40 ASCII bytes, the md5 of the attachment's file
  *   and the key of its top-level item, then the file name in UTF-8 and a
- *   newline that ends the record.
+ *   newline. While the store holds a newer version of the file in part, its
+ *   md5 and a newline follow; a record written before has none.
  * - `<part>.part`: the bytes of one whole download while it runs, at their
  *   offsets, under a name that the store makes for it. No read of a file
  *   sees them: the commit of the download moves the entry to `<md5>` once
@@ -66,6 +67,7 @@ export interface OwnerRecord {
   readonly md5: Md5;
   readonly itemKey: ZoteroKey;
   readonly name: string;
+  readonly newerInPart: Md5 | null;
 }
 
 export const RANGE_RECORD_BYTES = 16;
@@ -184,8 +186,9 @@ export function decodeHead(bytes: Uint8Array): FileHead | null {
 }
 
 export function encodeOwner(owner: OwnerRecord): Uint8Array {
+  const newer = owner.newerInPart === null ? "" : `${owner.newerInPart}\n`;
   return new TextEncoder().encode(
-    `${owner.md5}${owner.itemKey}${owner.name}\n`,
+    `${owner.md5}${owner.itemKey}${owner.name}\n${newer}`,
   );
 }
 
@@ -202,6 +205,12 @@ export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
   }
   const md5 = text.slice(0, 32);
   const itemKey = text.slice(32, OWNER_KEYS_BYTES);
-  const name = text.slice(OWNER_KEYS_BYTES, -1);
-  return isMd5(md5) && isZoteroKey(itemKey) ? { md5, itemKey, name } : null;
+  const rest = text.slice(OWNER_KEYS_BYTES, -1);
+  const cut = rest.lastIndexOf("\n");
+  const tail = rest.slice(cut + 1);
+  const newer = cut !== -1 && isMd5(tail) ? tail : null;
+  const name = newer === null ? rest : rest.slice(0, cut);
+  return isMd5(md5) && isZoteroKey(itemKey)
+    ? { md5, itemKey, name, newerInPart: newer }
+    : null;
 }

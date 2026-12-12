@@ -48,12 +48,10 @@ export function embedsInReader(
 }
 
 export function anchorIn(subpath: string): ParsedAnnotationSubpath | null {
-  if (
-    !(
-      subpath.includes(ANNOTATION_ANCHOR_KEY) ||
-      subpath.includes(ATTACHMENT_ANCHOR_KEY)
-    )
-  ) {
+  if (!(
+    subpath.includes(ANNOTATION_ANCHOR_KEY) ||
+    subpath.includes(ATTACHMENT_ANCHOR_KEY)
+  )) {
     return null;
   }
   const anchor = parseAnnotationSubpath(subpath);

@@ -62,6 +62,8 @@ it.skipIf(!testElectron)(
       },
       dead: "StoreFailed",
       readRoundTripMs: anyNumber,
+      many: { kept: 0, notKept: 500 * 1024 },
+      usageOfManyMs: anyNumber,
     });
   },
   180_000,

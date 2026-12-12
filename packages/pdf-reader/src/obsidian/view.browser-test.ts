@@ -5,6 +5,7 @@ import type { WorkspaceLeaf } from "obsidian";
 
 import type { SourceResolver } from "@zotlit/reader-api";
 
+import { initialReaderState } from "#/core/state/atoms.ts";
 import { sourceViewCreator } from "#/obsidian/source-view.ts";
 import { viewCreator } from "#/obsidian/view.ts";
 import { within } from "#test/reader.ts";
@@ -40,6 +41,20 @@ function trialLeaf(): WorkspaceLeaf {
   });
 }
 
+function drawingReader(members: Partial<PdfReader>): PdfReader {
+  return {
+    ...members,
+    on: (event: string, listener: (...args: never[]) => void) => {
+      if (event === "page-rendered") queueMicrotask(() => listener());
+      return () => {};
+    },
+    state: {
+      get: () => initialReaderState,
+      subscribe: () => () => {},
+    },
+  } satisfies Partial<PdfReader> as PdfReader;
+}
+
 function namedSource(name: string): DocumentSource {
   return {
     kind: "ranged",
@@ -59,14 +74,15 @@ async function sourceView(): Promise<SourceViewReport> {
     {
       displayName: "PDF",
       icon: "lucide-file-text",
+      t: (key: string) => key,
       claimSource: (leaf: WorkspaceLeaf) => {
         const source = offers.get(leaf) ?? null;
         offers.delete(leaf);
-        return source;
+        return source && { kind: "source" as const, value: source };
       },
       mountSource: ({ source }: SourceMountRequest) => {
         log.push(`mount:${source.name}`);
-        const reader = {} satisfies Partial<PdfReader> as PdfReader;
+        const reader = drawingReader({});
         names.set(reader, source.name);
         return {
           reader,
@@ -210,7 +226,7 @@ function restoreHarness() {
       claimSource: (leaf: WorkspaceLeaf) => {
         const source = offers.get(leaf) ?? null;
         offers.delete(leaf);
-        return source;
+        return source && { kind: "source" as const, value: source };
       },
       log: record,
       resolverOf: (owner: string) => resolvers.get(owner) ?? null,
@@ -222,9 +238,9 @@ function restoreHarness() {
         const { source, restored, subpath } = request;
         mounts.push(request);
         log.push(`mount:${source.name}:restored=${restored}:${subpath}`);
-        const reader = {
+        const reader = drawingReader({
           position: () => ({ pageIndex: 2, subpath: "#page=3" }),
-        } satisfies Partial<PdfReader> as PdfReader;
+        });
         names.set(reader, source.name);
         return {
           reader,

@@ -2200,6 +2200,119 @@ export const layerName: Rule = {
   },
 };
 
+const QUERY_CORE = "@tanstack/query-core";
+const QUERY_OBSERVERS = new Set([
+  "QueryObserver",
+  "QueriesObserver",
+  "InfiniteQueryObserver",
+]);
+
+export const queryObserverOwner: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Observe a TanStack query only in the module of the service that owns it.",
+    },
+    messages: {
+      observer:
+        "Only the owner service pins a query: create {{name}} in the module that declares its Context.Service, and let a surface ask the service for the answer (docs/adr/0060-held-reads-are-realized-on-tanstack-query-core.md). An observer that a surface holds keeps the query, its memory and its reads alive after the surface closes.",
+      reexport:
+        "Keep {{name}} in the module of the service that owns the query; a re-export hands it to surfaces (docs/adr/0060-held-reads-are-realized-on-tanstack-query-core.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    const observerOf = (node: AstNode | undefined): string | undefined => {
+      if (node?.type === "Identifier") {
+        const imported = importOf(definitionOf(context, node));
+        return imported?.source === QUERY_CORE &&
+          QUERY_OBSERVERS.has(imported.name)
+          ? imported.name
+          : undefined;
+      }
+      if (
+        node?.type === "MemberExpression" &&
+        node.object?.type === "Identifier" &&
+        node.property?.type === "Identifier" &&
+        typeof node.property.name === "string" &&
+        QUERY_OBSERVERS.has(node.property.name)
+      ) {
+        const imported = importOf(definitionOf(context, node.object));
+        return imported?.source === QUERY_CORE && imported.name === "*"
+          ? node.property.name
+          : undefined;
+      }
+      return undefined;
+    };
+    let service = false;
+    const uses: { node: AstNode; name: string }[] = [];
+    const use = (node: AstNode, target: AstNode | undefined) => {
+      const name = observerOf(target);
+      if (name !== undefined) uses.push({ node, name });
+    };
+    const reexport = (node: AstNode, name: string) =>
+      context.report({
+        node: node as never,
+        messageId: "reexport",
+        data: { name },
+      });
+    return {
+      CallExpression(node) {
+        const inner = node.callee;
+        if (
+          inner.type === "CallExpression" &&
+          inner.callee.type === "MemberExpression" &&
+          inner.callee.object.type === "Identifier" &&
+          inner.callee.object.name === "Context" &&
+          inner.callee.property.type === "Identifier" &&
+          inner.callee.property.name === "Service"
+        )
+          service = true;
+      },
+      NewExpression(node) {
+        use(node, node.callee);
+      },
+      ClassDeclaration(node) {
+        if (node.superClass) use(node, node.superClass);
+      },
+      ClassExpression(node) {
+        if (node.superClass) use(node, node.superClass);
+      },
+      ExportAllDeclaration(node) {
+        if (node.source.value === QUERY_CORE && node.exportKind !== "type")
+          reexport(node, "every observer of @tanstack/query-core");
+      },
+      ExportNamedDeclaration(node) {
+        if (node.exportKind === "type") return;
+        for (const specifier of node.specifiers) {
+          if (specifier.exportKind === "type") continue;
+          const local = specifier.local as AstNode;
+          const name =
+            node.source?.value === QUERY_CORE
+              ? typeof local.name === "string" &&
+                QUERY_OBSERVERS.has(local.name)
+                ? local.name
+                : undefined
+              : node.source
+                ? undefined
+                : observerOf(local);
+          if (name !== undefined) reexport(specifier, name);
+        }
+      },
+      "Program:exit"() {
+        if (service) return;
+        for (const { node, name } of uses)
+          context.report({
+            node: node as never,
+            messageId: "observer",
+            data: { name },
+          });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-services" },
   rules: {
@@ -2220,6 +2333,7 @@ export default {
     "no-plain-service-adapters": noPlainServiceAdapters,
     "no-signal-in-effect-api": noSignalInEffectApi,
     "obsidian-capabilities": obsidianCapabilities,
+    "query-observer-owner": queryObserverOwner,
     "scope-closed": scopeClosed,
     "scoped-runner": scopedRunner,
     "service-method-span": serviceMethodSpan,

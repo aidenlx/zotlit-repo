@@ -208,19 +208,25 @@ function setup() {
   const getLeaf = vi.fn(() => leaf);
   const openPopoutLeaf = vi.fn(() => leaf);
   const setActiveLeaf = vi.fn();
-  const workspace = stubService<App["workspace"]>("Workspace", {
-    rootSplit: stubService<App["workspace"]["rootSplit"]>("WorkspaceRoot", {}),
-    getActiveFile: () => file,
-    getActiveViewOfType: () => null,
-    getLeavesOfType: () => [],
-    getLeaf,
-    openPopoutLeaf,
-    revealLeaf: vi.fn(),
-    setActiveLeaf,
-    moveLeafToPopout: vi.fn(),
-    on: workspaceOn,
-    onLayoutReady: vi.fn(),
-  });
+  // tsrs 7.1.0-rc.3 reports a setActiveLeaf key in a Workspace object literal as deprecated, a false positive, so Object.assign adds it.
+  const workspace = Object.assign(
+    stubService<App["workspace"]>("Workspace", {
+      rootSplit: stubService<App["workspace"]["rootSplit"]>(
+        "WorkspaceRoot",
+        {},
+      ),
+      getActiveFile: () => file,
+      getActiveViewOfType: () => null,
+      getLeavesOfType: () => [],
+      getLeaf,
+      openPopoutLeaf,
+      revealLeaf: vi.fn(),
+      moveLeafToPopout: vi.fn(),
+      on: workspaceOn,
+      onLayoutReady: vi.fn(),
+    }),
+    { setActiveLeaf },
+  );
   const loadLocalStorage = vi.fn<() => unknown>(() => null);
   const saveLocalStorage = vi.fn();
   const app = stubService<App>("App", {

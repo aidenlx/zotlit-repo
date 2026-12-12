@@ -280,7 +280,7 @@ describe("signing in with the device flow", () => {
       status: 402,
       body: {
         code: "plan_required",
-        pricing_url: "https://zotlit.com/pricing",
+        pricing_url: "https://account-beta.zotlit.com/billing",
       },
     });
     const flow = run(fetchFn);

@@ -90,9 +90,6 @@ export function setTooltip(el: HTMLElement, tooltip: string): void {
   el.setAttribute("aria-label", tooltip);
 }
 
-globalThis.sleep ??= (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 function mockOf<T extends object>(members: object): T {
   return members as T;
 }

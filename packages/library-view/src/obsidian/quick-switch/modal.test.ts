@@ -107,6 +107,7 @@ const searchDeps = (app: App = stubService<App>("App", {})) => ({
   bridge: stubService<QuickSwitchDeps["bridge"]>("EffectBridge", {
     runSync: Effect.runSync,
   }),
+  opens: Option.none(),
 });
 
 function makeModal(app?: App): QuickSwitchModal {
@@ -508,18 +509,22 @@ describe("QuickSwitchModal Profile creation", () => {
     const setActiveLeaf = vi.fn(() => {
       reached.resolve();
     });
+    // tsrs 7.1.0-rc.3 reports a setActiveLeaf key in a Workspace object literal as deprecated, a false positive, so Object.assign adds it.
+    const appWorkspace = Object.assign(
+      stubService<App["workspace"]>("Workspace", {
+        openLinkText,
+        getLeavesOfType,
+        revealLeaf,
+      }),
+      { setActiveLeaf },
+    );
     const app = stubService<App>("App", {
       metadataCache: stubService<App["metadataCache"]>("MetadataCache", {
         getFileCache: () => ({
           frontmatter: { "zotlit-profile": `Books (${books})` },
         }),
       }),
-      workspace: stubService<App["workspace"]>("Workspace", {
-        openLinkText,
-        getLeavesOfType,
-        revealLeaf,
-        setActiveLeaf,
-      }),
+      workspace: appWorkspace,
     });
     const workspace = layerWorkspaceFrom(
       Object.assign(new MemoryWorkspace(), app.workspace),

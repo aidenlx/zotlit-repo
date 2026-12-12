@@ -6,18 +6,14 @@ import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
-import {
-  CLOUD_LINE,
-  DOCS_SITE_URL,
-  NPM_DIST_TAG,
-  releaseLine,
-} from "./lines.ts";
+import { NPM_DIST_TAG, releaseBuildEnv, releaseLine } from "./lines.ts";
 import type { PublishRepoOptions, ShellCommit } from "./publish-repo.ts";
 import { prepareShellCommit } from "./publish-repo.ts";
 import type { Registry } from "./registry.ts";
 import { NPM_REGISTRY } from "./registry.ts";
 import { tarballDifferences } from "./tarball.ts";
 
+import { publishedBundleReports } from "#bundle-gate";
 import {
   compareBuilds,
   describeBuilds,
@@ -38,10 +34,7 @@ export interface ObsidianPublish {
   sourceCommit: string;
   sourceTag: string;
   workDir: string;
-  build: (env: {
-    DOCS_SITE_URL: string;
-    ZOTLIT_CLOUD_LINE: string;
-  }) => Promise<void>;
+  build: (env: ReturnType<typeof releaseBuildEnv>) => Promise<void>;
   registry: Registry;
   publishPackage: (tarball: string, distTag: string) => Promise<void>;
   publishRepo: PublishRepoOptions;
@@ -72,20 +65,32 @@ export async function publishObsidian(
   await rm(workDir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
 
-  const cloudLine = options.plugin === "desktop" ? CLOUD_LINE[line] : null;
+  const env = releaseBuildEnv(options.plugin, line);
   step(
-    `build: ${plugin.app}, docs site ${DOCS_SITE_URL[line]}, cloud line ${cloudLine ?? "none"}`,
+    `build: ${plugin.app}, docs site ${env.DOCS_SITE_URL}, cloud line ${env.ZOTLIT_CLOUD_LINE || "none"}`,
   );
-  await options.build({
-    DOCS_SITE_URL: DOCS_SITE_URL[line],
-    ZOTLIT_CLOUD_LINE: cloudLine ?? "",
-  });
+  await options.build(env);
   const built = JSON.parse(
     await readFile(join(bundleDir, "package.json"), "utf8"),
   ) as { name: string; version: string };
   if (built.name !== plugin.bundlePackage || built.version !== version) {
     throw new Error(
       `The build wrote ${built.name}@${built.version}, not ${plugin.bundlePackage}@${version}.`,
+    );
+  }
+
+  step(`check: the bundle gate on ${plugin.app}/dist, ${line} line`);
+  const failures = (
+    await publishedBundleReports({
+      name: options.plugin,
+      plugin,
+      appDir,
+      line,
+    })
+  ).flatMap((report) => report.failures);
+  if (failures.length > 0) {
+    throw new Error(
+      `The bundle gate refuses this build:\n${failures.join("\n")}`,
     );
   }
 

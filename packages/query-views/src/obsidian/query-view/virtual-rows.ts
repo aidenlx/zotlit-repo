@@ -21,6 +21,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 
 const VIRTUAL_MIN_ENTRIES = 100;
 
@@ -133,6 +134,7 @@ type RowVirtualizer = Virtualizer<HTMLElement, Element>;
 const MEASURING = new WeakSet<RowVirtualizer>();
 
 function useLazyVirtualizer(
+  windowMoves: number,
   options: Omit<
     VirtualizerOptions<HTMLElement, Element>,
     "observeElementOffset" | "scrollToFn"
@@ -166,7 +168,11 @@ function useLazyVirtualizer(
   });
   if (virtualizer !== held) setHeld(virtualizer);
   virtualizer?.setOptions(resolved);
-  useLayoutEffect(() => virtualizer?._didMount(), [virtualizer]);
+  // TanStack Virtual listens in the window of the scroll element and attaches
+  // again only when the element changes. A window move reruns `_didMount`,
+  // whose cleanup lets go of the element, so `_willUpdate` attaches it in the
+  // new window.
+  useLayoutEffect(() => virtualizer?._didMount(), [virtualizer, windowMoves]);
   useLayoutEffect(() => virtualizer?._willUpdate());
   return virtualizer;
 }
@@ -212,19 +218,11 @@ export function useVirtualRows({
   );
   const enabled = !all && count > VIRTUAL_MIN_ENTRIES;
   const scroller = own;
-  const [moved, setMoved] = useState(false);
   const [moves, setMoves] = useState(0);
   useLayoutEffect(
-    () =>
-      own?.onWindowMigrated(() => {
-        setMoved(true);
-        setMoves((count) => count + 1);
-      }),
+    () => own?.onWindowMigrated(() => setMoves((count) => count + 1)),
     [own],
   );
-  useLayoutEffect(() => {
-    if (moved) setMoved(false);
-  }, [moved]);
 
   const focusedIndex = useMemo(() => {
     if (focused === null) return -1;
@@ -251,10 +249,10 @@ export function useVirtualRows({
     },
     [kindOf, learned, estimate],
   );
-  const virtualizer = useLazyVirtualizer({
+  const virtualizer = useLazyVirtualizer(moves, {
     count,
     enabled,
-    getScrollElement: () => (moved ? null : scroller),
+    getScrollElement: () => scroller,
     estimateSize,
     getItemKey: useCallback(
       (index: number) => keyOf(index),
@@ -320,7 +318,7 @@ export function useVirtualRows({
     const row = held.current;
     held.current = null;
     const item = row && virtualizer?.measurementsCache[row.index];
-    if (scroller && item) scroller.scrollTop = item.start + row.inside;
+    if (scroller && item) scroller.scrollTo({ top: item.start + row.inside });
   }, [learned, scroller, virtualizer]);
 
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs after each draw on purpose
@@ -384,10 +382,14 @@ export function useVirtualRows({
   const complete = shown >= count;
   useEffect(() => {
     if (complete) return;
-    const win = own?.win ?? activeWindow;
-    const later = win.setTimeout(() => setDrawn(shown + step), 0);
-    return () => win.clearTimeout(later);
-  }, [complete, shown, step, own]);
+    let live = true;
+    void yieldToMain().then(() => {
+      if (live) setDrawn(shown + step);
+    });
+    return () => {
+      live = false;
+    };
+  }, [complete, shown, step]);
 
   const scrollTo = useCallback(
     (index: number) => {

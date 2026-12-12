@@ -32,7 +32,6 @@ export function l10nArgs<I extends FluentMessageId>(
   id: I,
   args: FluentMessages[I],
 ): string {
-  void id;
   return JSON.stringify(args);
 }
 

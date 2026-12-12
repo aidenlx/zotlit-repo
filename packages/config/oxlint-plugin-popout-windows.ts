@@ -284,6 +284,108 @@ export const noHtmlPopover: Rule = {
   },
 };
 
+const ADR_0050 = "docs/adr/0050-chunked-work-yields-via-messagechannel.md";
+
+/** A delay of zero: no argument, a literal 0, undefined, or a const or a parameter default that holds one. */
+function zeroDelay(context: Context, argument: Node | undefined): boolean {
+  if (argument === undefined) return true;
+  const value = unwrapped(argument);
+  if (value.type === "Literal") return value.value === 0;
+  if (
+    value.type === "UnaryExpression" &&
+    (value.operator === "-" || value.operator === "+")
+  )
+    return zeroDelay(context, value.argument);
+  if (value.type !== "Identifier") return false;
+  for (
+    let scope = context.sourceCode.getScope(value);
+    scope != null;
+    scope = scope.upper!
+  ) {
+    const def = scope.set.get(value.name)?.defs[0];
+    if (!def) continue;
+    if (def.type === "Parameter") {
+      const pattern = def.name.parent;
+      return (
+        pattern?.type === "AssignmentPattern" &&
+        pattern.left === def.name &&
+        zeroDelay(context, pattern.right)
+      );
+    }
+    const declarator = def.node;
+    return (
+      declarator.type === "VariableDeclarator" &&
+      declarator.parent?.type === "VariableDeclaration" &&
+      declarator.parent.kind === "const" &&
+      declarator.init != null &&
+      zeroDelay(context, declarator.init)
+    );
+  }
+  return value.name === "undefined";
+}
+
+const named = (node: Node, name: string): boolean =>
+  (node.type === "Identifier" && node.name === name) ||
+  (node.type === "Literal" && node.value === name);
+
+/** scheduler, or scheduler on a window: window.scheduler, globalThis.scheduler, activeWindow.scheduler. */
+function isScheduler(node: Node): boolean {
+  const value = unwrapped(node);
+  if (value.type === "Identifier") return value.name === "scheduler";
+  return (
+    value.type === "MemberExpression" && named(value.property, "scheduler")
+  );
+}
+
+export const noTimerYield: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Yield a chunked main-thread loop with the shared MessageChannel yield, not a timer of zero delay or scheduler.yield().",
+    },
+    messages: {
+      timerYield: `Yield with yieldToMain from @zotlit/plugin-kernel/yield-to-main.ts, or let the Effect scheduler of @zotlit/plugin-kernel end the slice ({{what}}): Chromium throttles a timer in a background window to about one a second, and scheduler.yield() starves the timers of other plugins (${ADR_0050}). For a real wait, give the timer its delay.`,
+    },
+    schema: [],
+  },
+  create(context) {
+    const report = (node: Node, what: string) =>
+      context.report({ node, messageId: "timerYield", data: { what } });
+    return {
+      CallExpression(node) {
+        const callee = unwrapped(node.callee);
+        const name =
+          callee.type === "Identifier"
+            ? callee.name
+            : callee.type === "MemberExpression" &&
+                callee.property.type === "Identifier"
+              ? callee.property.name
+              : null;
+        if (name === "setTimeout") {
+          if (zeroDelay(context, node.arguments[1]))
+            report(node, "setTimeout with no delay");
+        } else if (
+          (name === "delay" || name === "sleep") &&
+          zeroDelay(context, node.arguments[0])
+        )
+          report(node, `${name} with no delay`);
+      },
+      MemberExpression(node) {
+        if (named(node.property, "yield") && isScheduler(node.object))
+          report(node, "scheduler.yield()");
+      },
+      VariableDeclarator(node) {
+        if (node.id.type !== "ObjectPattern" || node.init == null) return;
+        if (!isScheduler(node.init)) return;
+        for (const property of node.id.properties)
+          if (property.type === "Property" && named(property.key, "yield"))
+            report(property, "scheduler.yield()");
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-obsidian" },
   rules: {
@@ -291,5 +393,6 @@ export default {
     "no-global-resize-observer": noGlobalResizeObserver,
     "no-global-timer": noGlobalTimer,
     "no-html-popover": noHtmlPopover,
+    "no-timer-yield": noTimerYield,
   },
 };

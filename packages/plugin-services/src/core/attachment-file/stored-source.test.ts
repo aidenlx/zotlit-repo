@@ -94,6 +94,7 @@ describe("a source that reads through the attachment store", () => {
         const first = yield* source.read(32, 192);
         const asked = [...net.reads];
         const again = yield* source.read(0, SIZE);
+        yield* source.idle;
         const whole = yield* store.read(file, 0, SIZE);
 
         expect({
@@ -110,7 +111,7 @@ describe("a source that reads through the attachment store", () => {
           ],
           again: BYTES,
           after: 3,
-          stored: false,
+          stored: true,
         });
         expect(net.reads.at(-1)).toEqual([224, 256]);
       }),

@@ -28,6 +28,12 @@ export function accountPage(
     : Option.none();
 }
 
+export const linePricingUrl = () => {
+  if (__CLOUD_LINE__ === null)
+    throw new Error("A build without a cloud line offers no plan.");
+  return lineOrigins(__CLOUD_LINE__).pricingUrl;
+};
+
 export const cloudPageUrl = ({ accountOrigin }: CloudConfig, page: CloudPage) =>
   `${accountOrigin}/${page}` as AccountPage;
 

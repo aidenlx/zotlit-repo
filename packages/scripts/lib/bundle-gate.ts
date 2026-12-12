@@ -1,3 +1,4 @@
+import type { ReleaseLine } from "#release/lines";
 import type { Runtime } from "#runtime-table";
 import type { PublishedPlugin } from "#shell/plugins";
 import { compile } from "@tailwindcss/node";
@@ -22,6 +23,7 @@ import {
   literalOf,
   walkScopes,
 } from "#scope-walk";
+import { BUNDLE_PACKAGE_DIR } from "#shell/plugins";
 
 export interface BundleReport {
   readonly name: string;
@@ -503,24 +505,50 @@ export async function checkStyleSources(
       ...compiler.sources,
     ],
   });
-  scanner.scan();
+  const candidates = scanner.scan();
   const held = scanner.files
     .map((file) => relative(workspaceRoot, file))
     .filter((file) => UNSHIPPED_SOURCE.test(file))
     .toSorted();
-  return held.length === 0
-    ? []
-    : [
-        `${stylesheet} scans ${held.length} test, fixture or Markdown files, so their class names compile into the shipped sheet, for example ${held.slice(0, 3).join(", ")}. Leave them out with an "@source not" rule (apps/obsidian/policies/tailwind-first.md).`,
-      ];
+  return [
+    ...(held.length === 0
+      ? []
+      : [
+          `${stylesheet} scans ${held.length} test, fixture or Markdown files, so their class names compile into the shipped sheet, for example ${held.slice(0, 3).join(", ")}. Leave them out with an "@source not" rule (apps/obsidian/policies/tailwind-first.md).`,
+        ]),
+    ...importantCandidates((more) => compiler.build(more), candidates).map(
+      (candidate) =>
+        `${stylesheet} compiles "${candidate}" with !important, which a user snippet cannot override. Drop the important modifier; to outrank a rule of Obsidian, write the rule in the feature's stylesheet under a zt- class (apps/obsidian/policies/tailwind-first.md).`,
+    ),
+  ];
+}
+
+const important = /!\s*important/gi;
+
+/** The candidates that add an !important declaration to the output of an incremental Tailwind build. */
+export function importantCandidates(
+  build: (candidates: string[]) => string,
+  candidates: readonly string[],
+): string[] {
+  const count = (css: string) => css.match(important)?.length ?? 0;
+  let declared = count(build([]));
+  return candidates
+    .filter((candidate) => candidate.includes("!"))
+    .toSorted()
+    .filter((candidate) => {
+      const now = count(build([candidate]));
+      const adds = now > declared;
+      declared = now;
+      return adds;
+    });
 }
 
 export async function checkBundle(
   name: string,
   plugin: Pick<
     PublishedPlugin,
-    "profile" | "budget" | "runtime" | "moduleLevelRuntime" | "developmentOnly"
-  >,
+    "profile" | "runtime" | "moduleLevelRuntime" | "developmentOnly"
+  > & { readonly budget: { mainJsBytes: number; stylesCssBytes: number } },
   appDir: string,
 ): Promise<BundleReport> {
   const { profile } = plugin;
@@ -565,4 +593,44 @@ export async function checkBundle(
       ...pack.failures,
     ],
   };
+}
+
+export async function publishedBundleReports({
+  name,
+  plugin,
+  appDir,
+  line,
+}: {
+  name: string;
+  plugin: PublishedPlugin;
+  appDir: string;
+  line: ReleaseLine;
+}): Promise<BundleReport[]> {
+  const bundle = await checkBundle(
+    `${name}, ${line}`,
+    {
+      ...plugin,
+      budget: {
+        mainJsBytes: plugin.budget.mainJsBytes[line],
+        stylesCssBytes: plugin.budget.stylesCssBytes,
+      },
+    },
+    appDir,
+  );
+  if (!plugin.developmentOnly) return [bundle];
+  const packaged = await bundleFile(
+    join(appDir, BUNDLE_PACKAGE_DIR, "main.js"),
+  );
+  return [
+    bundle,
+    {
+      name: `${name} packaged host, ${line}`,
+      lines: ["checked development-only markers"],
+      failures: developmentOnlyFailures(
+        packaged.file,
+        packaged.code,
+        plugin.developmentOnly,
+      ),
+    },
+  ];
 }

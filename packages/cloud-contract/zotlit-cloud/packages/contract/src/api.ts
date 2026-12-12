@@ -6,13 +6,22 @@ import {
   RetryClass,
   Timestamp,
   opaqueId,
+  openEnum,
   resource,
   singleton,
   withConventions,
 } from "./conventions.ts";
-import { FileNotReadable, PlanRequired, ResourceMissing } from "./errors.ts";
-import { BearerAuth, RequiredScopes } from "./middleware.ts";
-import { WEBDAV_SCOPE } from "./oauth.ts";
+import {
+  FileNotReadable,
+  PlanRequired,
+  RateLimited,
+  ResourceMissing,
+  ZoteroKeyRefused,
+  ZoteroNotConnected,
+  ZoteroUnavailable,
+} from "./errors.ts";
+import { AllowedClients, BearerAuth, RequiredScopes } from "./middleware.ts";
+import { OAUTH_CLIENT_ID, WEBDAV_SCOPE } from "./oauth.ts";
 
 export const Account = resource("account", AccountId, {
   email: Schema.String,
@@ -24,12 +33,13 @@ export type Account = typeof Account.Type;
 export const Plan = singleton("plan", { ends_at: Timestamp });
 export type Plan = typeof Plan.Type;
 
-// The WebDAV user name: a random public id that the server makes.
 export const WebdavUserName = opaqueId("WebdavUserName");
 export type WebdavUserName = typeof WebdavUserName.Type;
 
-// What Zotero needs for its WebDAV settings. The server makes the password and
-// keeps only its hash, so this answer is the one time that it is shown.
+/**
+ * What Zotero needs for its WebDAV settings. The server makes the password and
+ * keeps only its hash, so this answer is the one time that it is shown.
+ */
 export const WebdavCredential = resource("webdav_credential", WebdavUserName, {
   name: Schema.String,
   url: Schema.String,
@@ -49,15 +59,17 @@ export const WebdavCredentialCreate = Schema.Struct({
 });
 export type WebdavCredentialCreate = typeof WebdavCredentialCreate.Type;
 
-// A Zotero attachment key, in the alphabet of Zotero.Utilities.generateObjectKey.
+/** A Zotero attachment key, in the alphabet of Zotero.Utilities.generateObjectKey. */
 export const AttachmentKey = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$/u)),
   Schema.brand("AttachmentKey"),
 );
 export type AttachmentKey = typeof AttachmentKey.Type;
 
-// The PDF of one attachment in ZotLit Cloud. The url reads it with GET and
-// Range until expires_at; then the client asks for the file again.
+/**
+ * The PDF of one attachment in ZotLit Cloud. The url reads it with GET and
+ * Range until expires_at; then the client asks for the file again.
+ */
 export const AttachmentFile = resource("file", AttachmentKey, {
   url: Schema.String,
   expires_at: Timestamp,
@@ -66,6 +78,53 @@ export const AttachmentFile = resource("file", AttachmentKey, {
   name: Schema.String,
 });
 export type AttachmentFile = typeof AttachmentFile.Type;
+
+export const storedBaseName = (stored: string, attachmentKey: string) => {
+  const last = stored.split(/[/\\]/u).at(-1) ?? "";
+  return last === "" || last === "." || last === ".." ? attachmentKey : last;
+};
+
+const granted = Schema.optionalKey(Schema.Boolean);
+
+/**
+ * The access of the key as Zotero reports it at GET /keys/current. A key of
+ * `groups` is a group id, or `all` for each group of the Zotero user.
+ */
+export const ZoteroAccess = Schema.Struct({
+  user: Schema.optionalKey(
+    Schema.Struct({
+      library: granted,
+      notes: granted,
+      files: granted,
+      write: granted,
+    }),
+  ),
+  groups: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ library: granted, write: granted }),
+    ),
+  ),
+});
+export type ZoteroAccess = typeof ZoteroAccess.Type;
+
+/**
+ * The Zotero key of the account. The device keeps it in memory only and sends
+ * it to api.zotero.org itself.
+ */
+export const ZoteroConnection = singleton("zotero_connection", {
+  user_id: Schema.Int,
+  user_name: Schema.String,
+  key: Schema.RedactedFromValue(Schema.String),
+  access: ZoteroAccess,
+  status: openEnum("active"),
+});
+export type ZoteroConnection = typeof ZoteroConnection.Type;
+
+export const ZoteroKeyCheck = singleton("zotero_key_check", {
+  status: openEnum("active", "refused"),
+});
+export type ZoteroKeyCheck = typeof ZoteroKeyCheck.Type;
 
 export class AccountGroup extends HttpApiGroup.make("account")
   .add(
@@ -82,8 +141,10 @@ export class AccountGroup extends HttpApiGroup.make("account")
   )
   .middleware(BearerAuth) {}
 
-// A repeat makes a second credential. The lost one has a password that no one
-// knows, so it gives no access; the account site lists it to remove.
+/**
+ * A repeat makes a second credential. The lost one has a password that no one
+ * knows, so it gives no access; the account site lists it to remove.
+ */
 export class WebdavCredentialsGroup extends HttpApiGroup.make(
   "webdavCredentials",
 )
@@ -98,8 +159,10 @@ export class WebdavCredentialsGroup extends HttpApiGroup.make(
   )
   .middleware(BearerAuth) {}
 
-// The plugin reads a file only while the plan is active: the export month
-// after the plan is for Zotero and the export page.
+/**
+ * The plugin reads a file only while the plan is active: the export month
+ * after the plan is for Zotero and the export page.
+ */
 export class FilesGroup extends HttpApiGroup.make("files")
   .add(
     HttpApiEndpoint.get("retrieve", "/files/:id", {
@@ -110,9 +173,37 @@ export class FilesGroup extends HttpApiGroup.make("files")
   )
   .middleware(BearerAuth) {}
 
+/**
+ * Only the token of the plugin reads the key: the token of another client of
+ * the same account must not get a credential of Zotero. A device that got 403
+ * from Zotero asks for a key check: ZotLit Cloud asks Zotero itself and marks
+ * the connection refused only when Zotero refuses the key. A repeat converges,
+ * as the account has one connection.
+ */
+export class ZoteroConnectionGroup extends HttpApiGroup.make("zoteroConnection")
+  .add(
+    HttpApiEndpoint.get("retrieve", "/zotero_connection", {
+      success: ZoteroConnection,
+      error: [ZoteroNotConnected, ZoteroKeyRefused],
+    })
+      .annotate(RequiredScopes, ["profile"])
+      .annotate(AllowedClients, [OAUTH_CLIENT_ID]),
+  )
+  .add(
+    HttpApiEndpoint.post("check", "/zotero_key_checks", {
+      success: ZoteroKeyCheck,
+      error: [ZoteroNotConnected, ZoteroUnavailable, RateLimited],
+    })
+      .annotate(RequiredScopes, ["profile"])
+      .annotate(AllowedClients, [OAUTH_CLIENT_ID])
+      .annotate(RetryClass, "natural"),
+  )
+  .middleware(BearerAuth) {}
+
 export class ZotlitApi extends withConventions(
   HttpApi.make("zotlit-api")
     .add(AccountGroup)
     .add(WebdavCredentialsGroup)
-    .add(FilesGroup),
+    .add(FilesGroup)
+    .add(ZoteroConnectionGroup),
 ) {}

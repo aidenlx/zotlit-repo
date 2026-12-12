@@ -115,7 +115,7 @@ it.skipIf(!testElectron)(
           reason: null,
           role: "status",
           text: "pdf_reader_source_resolving_named:Cloud",
-          button: null,
+          button: "pdf_reader_source_stop",
         },
         log: [],
       },

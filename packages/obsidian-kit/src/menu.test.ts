@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { showMenuAtBox, showMenuAtButton } from "./menu.ts";
+import {
+  showMenuAtBox,
+  showMenuAtButton,
+  showMenuFromGesture,
+} from "./menu.ts";
 
 // @vitest-environment happy-dom
 import { Menu } from "#__mocks__/obsidian.ts";
@@ -105,5 +109,44 @@ describe("showMenuAtBox", () => {
     });
     expect(menu.positionDoc).toBe(doc);
     expect(menu.parentEl).toBeNull();
+  });
+});
+
+describe("showMenuFromGesture", () => {
+  const UNDER_BUTTON = {
+    x: BUTTON.x,
+    y: BUTTON.y + BUTTON.height,
+    width: BUTTON.width,
+    overlap: true,
+    left: false,
+  };
+
+  it("opens a right-click's menu at the pointer", () => {
+    const menu = new Menu();
+    const event = new MouseEvent("contextmenu", { clientX: 12, clientY: 34 });
+
+    showMenuFromGesture(menu as never, trigger(BUTTON), event);
+
+    expect(menu.mouseEvent).toBe(event);
+    expect(menu.position).toBeNull();
+  });
+
+  it("opens a left click's menu under its control, not at the pointer", () => {
+    const menu = new Menu();
+    const event = new MouseEvent("click", { clientX: 12, clientY: 34 });
+
+    showMenuFromGesture(menu as never, trigger(BUTTON), event);
+
+    expect(menu.mouseEvent).toBeNull();
+    expect(menu.position).toStrictEqual(UNDER_BUTTON);
+  });
+
+  it("opens the menu of the context-menu key under its control, as that key carries no pointer", () => {
+    const menu = new Menu();
+    const event = new MouseEvent("contextmenu", { clientX: 0, clientY: 0 });
+
+    showMenuFromGesture(menu as never, trigger(BUTTON), event);
+
+    expect(menu.position).toStrictEqual(UNDER_BUTTON);
   });
 });
