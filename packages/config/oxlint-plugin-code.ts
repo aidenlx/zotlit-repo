@@ -515,6 +515,7 @@ export function pluginCodeOverrides({
       rules: {
         "zotlit-css/class-in-cn": "error",
         "zotlit-css/no-ancestor-has-variant": "error",
+        "zotlit-css/no-open-has-argument": "error",
       },
     },
     {

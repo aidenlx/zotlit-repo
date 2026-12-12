@@ -1,0 +1,5 @@
+.a:where(.b:has(.c)>.d){opacity:1}
+.a:not(.b:has(.c) .d){opacity:1}
+.a:is(.b:has(.c) .d){opacity:1}
+.a:is(.b:has(.c)~.d){opacity:1}
+.zt\:in-\[\.zt-card\:has\(\.zt-open\)\]\:flex:where(.zt-card:has(.zt-open) *){display:flex}

@@ -70,6 +70,12 @@ The Fixture build copies them into the Fixture Vault:
   link to it comes only from auto-linking, and one AcroForm text field
   (`reviewer`, value "Ada Lovelace") with its own appearance stream. SHA-256:
   `e3c2094f0358941591785c3856846880c56cf179e65d9c71e3db0bf44899cf4f`.
+- `checkboxes.pdf` — one Letter page of Helvetica labels with two AcroForm
+  checkboxes, `agree` (on) and `notify` (off), and the radio group `format`
+  with the options `A` and `B` (`B` on). Each widget has an on and an off
+  appearance stream, so the reader draws a `checked` and an `unchecked`
+  canvas for it, for the Fixture Vault page `has-selectors.md`. SHA-256:
+  `f37c37ae1ca07759cd3c6733a395d5677d518e938168f1504aab14027a8249da`.
 - `theme.pdf` — one 300 × 200 pt page for the Adapt to theme test: a dark
   blue (`0 0 0.5 rg`) rectangle, a black 72 pt Helvetica "H", a 2 × 2 RGB
   image of the colour (200, 40, 40) drawn 80 pt wide, and a text field
@@ -79,7 +85,7 @@ The Fixture build copies them into the Fixture Vault:
   Fixture Vault page `pdf-reader-theme.md`.
 
 The two mocks are byte-identical to the files attached to #2033, which the
-issue's `mkmock.py` (pikepdf) wrote. Regenerate all eleven from the repository
+issue's `mkmock.py` (pikepdf) wrote. Regenerate all twelve from the repository
 root:
 
 ```sh
