@@ -24,6 +24,7 @@ export const EXIT_ADMISSION_BLOCKED = 75;
 export const ADMISSION_DEADLINE_MS = 9 * 60_000;
 
 const MAX_COMMIT = 1.25;
+const CLOSED_COMPRESSOR_SHARE = 0.25;
 const MAX_CGROUP_USAGE = 0.9;
 const STALE_LOCK_MS = 10_000;
 const LAST_START = "last-start";
@@ -68,9 +69,50 @@ export function admissionWaitMs(): number {
   return wait ? parseDuration(wait) : ADMISSION_DEADLINE_MS;
 }
 
-export function macosVerdict(level: number): string | undefined {
-  if (level === 1) return undefined;
-  return `macOS memory pressure is ${level === 2 ? "warning" : level === 4 ? "critical" : `level ${level}`}`;
+export interface MacosMemory {
+  readonly pressureLevel: number;
+  readonly physicalBytes: number;
+  readonly compressorBytes: number;
+  readonly swapFreeBytes: number;
+}
+
+const SWAP_FREE = regex("free = (?<size>[\\d.]+)(?<unit>[KMG])");
+const COMPRESSOR_PAGES = regex(
+  "Pages occupied by compressor:\\s+(?<pages>\\d+)",
+);
+const PAGE_SIZE = regex("page size of (?<bytes>\\d+) bytes");
+const UNIT_BYTES = { K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
+
+/** Reads the output of `sysctl -n kern.memorystatus_vm_pressure_level hw.memsize vm.swapusage` and of `vm_stat`. */
+export function parseMacosMemory(sysctl: string, vmStat: string): MacosMemory {
+  const [level = "", memsize = "", swap = ""] = sysctl.trim().split("\n");
+  const free = SWAP_FREE.exec(swap)?.groups;
+  const pages = Number(COMPRESSOR_PAGES.exec(vmStat)?.groups.pages ?? 0);
+  const pageBytes = Number(PAGE_SIZE.exec(vmStat)?.groups.bytes ?? 16_384);
+  return {
+    pressureLevel: Number(level),
+    physicalBytes: Number(memsize),
+    compressorBytes: pages * pageBytes,
+    swapFreeBytes: free ? Number(free.size) * UNIT_BYTES[free.unit] : Infinity,
+  };
+}
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+function compressorReason(memory: MacosMemory, limit: number) {
+  const share = memory.compressorBytes / memory.physicalBytes;
+  return share >= limit
+    ? `the memory compressor holds ${percent(share)} of memory, at or above ${percent(limit)}`
+    : undefined;
+}
+
+/** Closes the gate: a new run waits, and a new subagent is refused. */
+export function macosVerdict(memory: MacosMemory): string | undefined {
+  if (memory.pressureLevel === 2) return "macOS memory pressure is warning";
+  if (memory.pressureLevel === 4) return "macOS memory pressure is critical";
+  if (memory.pressureLevel !== 1)
+    return `macOS memory pressure is level ${memory.pressureLevel}`;
+  return compressorReason(memory, CLOSED_COMPRESSOR_SHARE);
 }
 
 function commitVerdict(committed: number, physical: number) {
@@ -167,13 +209,21 @@ function run(command: string, args: string[]) {
   });
 }
 
+export const readMacosMemory = Effect.fnUntraced(function* () {
+  const sysctl = yield* run("sysctl", [
+    "-n",
+    "kern.memorystatus_vm_pressure_level",
+    "hw.memsize",
+    "vm.swapusage",
+  ]);
+  const vmStat = yield* run("vm_stat", []);
+  return parseMacosMemory(sysctl, vmStat);
+});
+
 const memoryVerdict = Effect.fnUntraced(function* () {
   if (process.platform === "darwin") {
-    const pressureLevel = yield* run("sysctl", [
-      "-n",
-      "kern.memorystatus_vm_pressure_level",
-    ]);
-    return macosVerdict(Number(pressureLevel));
+    const memory = yield* readMacosMemory();
+    return macosVerdict(memory);
   }
   if (process.platform === "win32") {
     const output = yield* run("powershell.exe", [

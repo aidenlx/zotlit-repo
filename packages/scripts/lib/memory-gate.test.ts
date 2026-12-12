@@ -19,6 +19,7 @@ import {
   linuxCgroupVerdict,
   linuxVerdict,
   macosVerdict,
+  parseMacosMemory,
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
   recordAdmittedRun,
@@ -220,10 +221,38 @@ it("is skipped under a run it already admitted", async () => {
   expect(await ran()).toBe("ran\n");
 });
 
-it("opens on each OS's reading up to its limit", () => {
-  expect(macosVerdict(1)).toBeUndefined();
-  expect(macosVerdict(2)).toBe("macOS memory pressure is warning");
-  expect(macosVerdict(4)).toBe("macOS memory pressure is critical");
+it("reads the macOS memory numbers from sysctl and vm_stat", () => {
+  expect(
+    parseMacosMemory(
+      "1\n34359738368\ntotal = 7168.00M  used = 6134.19M  free = 1033.81M  (encrypted)\n",
+      "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               53205.\nPages occupied by compressor:            664976.\n",
+    ),
+  ).toEqual({
+    pressureLevel: 1,
+    physicalBytes: 34_359_738_368,
+    compressorBytes: 664_976 * 16_384,
+    swapFreeBytes: 1033.81 * 1024 ** 2,
+  });
+});
+
+it("closes on the compressor share of the 12:31 jetsam report, and opens on the earlier reports", () => {
+  const mac = (
+    pressureLevel: number,
+    compressorPages: number,
+    swapFreeMiB = 1033,
+  ) => ({
+    pressureLevel,
+    physicalBytes: 2_097_152 * 16_384,
+    compressorBytes: compressorPages * 16_384,
+    swapFreeBytes: swapFreeMiB * 1024 ** 2,
+  });
+  expect(macosVerdict(mac(1, 664_976))).toBe(
+    "the memory compressor holds 32% of memory, at or above 25%",
+  );
+  expect(macosVerdict(mac(1, 445_710))).toBeUndefined();
+  expect(macosVerdict(mac(1, 414_982))).toBeUndefined();
+  expect(macosVerdict(mac(2, 0))).toBe("macOS memory pressure is warning");
+  expect(macosVerdict(mac(4, 0))).toBe("macOS memory pressure is critical");
 
   const windows = (committedGiB: number) => ({
     TotalVisibleMemorySize: 16 * GiB,
