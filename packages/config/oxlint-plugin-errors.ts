@@ -464,7 +464,7 @@ const FS_MODULES = new Set([
   "fs/promises",
   "node:fs/promises",
 ]);
-/** Receivers that are a file system: Node `fs`, Effect's `FileSystem` and a vault adapter. */
+/** Receivers named as a file system: `fs` (Node or Effect's `FileSystem`) and `adapter` (a vault adapter). Other names are not checked. */
 const FS_RECEIVERS = new Set(["fs", "adapter"]);
 
 interface FlowNode extends AstNode {
@@ -520,7 +520,7 @@ function propertyName(member: FlowNode): string | undefined {
   return undefined;
 }
 
-/** The called function's name, through an import rename or a const alias. */
+/** The called function's name, through an import rename or a const alias. A bare call counts only when its name is an import of `node:fs`. */
 function calledName(context: Context, call: FlowNode): string | undefined {
   const callee = call.callee;
   if (callee?.type === "Identifier") return declaredName(context, callee);
