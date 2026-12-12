@@ -45,7 +45,6 @@ export class LibraryViewHost extends Context.Service<
     readonly welcome: Option.Option<OpenLibraryWelcome>;
     readonly recovery: LibraryRecovery;
     readonly onDevice: Option.Option<OnDeviceFiles>;
-    /** Present where the library source of this device is the online library. */
     readonly sync: Option.Option<LibrarySync>;
   }
 >()("zotlit/library-view/LibraryViewHost") {}
