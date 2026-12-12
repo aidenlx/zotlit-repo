@@ -5,6 +5,7 @@
   "type": "module",
   "imports": {
     "#startup-instance": "./src/startup-instance.ts",
+    "#vitest-mobile-config": "./vitest.mobile.config.ts",
     "#fixtures/*": "./fixtures/*",
     "#*": "./src/*"
   },

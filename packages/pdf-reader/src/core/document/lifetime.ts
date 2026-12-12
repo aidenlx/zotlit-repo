@@ -3,7 +3,7 @@ import type {
   ManagedDocument,
   ReaderDocument,
 } from "#/core/document/document.ts";
-import type { DocumentSource, PdfEngine } from "#/core/engine/engine.ts";
+import type { PdfEngine, WatchedSource } from "#/core/engine/engine.ts";
 import type { Emitter } from "#/core/extensions/events.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { ReaderAtoms } from "#/core/state/atoms.ts";
@@ -58,7 +58,7 @@ interface LifetimeView<K> {
 
 interface LifetimeOptions<K> {
   readonly engine: PdfEngine;
-  readonly source: DocumentSource;
+  readonly source: WatchedSource;
   readonly host: ReaderHost;
   readonly root: HTMLElement;
   readonly deferUntilVisible: boolean;
@@ -78,6 +78,17 @@ function failureOf(error: PdfLoadError): Failure {
     default:
       return { reason: "invalid", message: error.message };
   }
+}
+
+/** A read that failed because the file changed: the source's watcher loads the file again. */
+function changedRead(error: PdfLoadError): boolean {
+  const { cause } = error;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "reason" in cause &&
+    cause.reason === "changed"
+  );
 }
 
 function promiseOf<A, E>(deferred: Deferred.Deferred<A, E>): Promise<A> {
@@ -290,6 +301,7 @@ export class DocumentLifetime<K> {
   ): Effect.Effect<void> {
     const { engine, source, host, root, viewer, view } = this.#options;
     const password = this.#password;
+    const readFailure = Deferred.makeUnsafe<PdfLoadError>();
     const adopt = Effect.suspend(() => {
       const scope = Scope.forkUnsafe(this.#scope);
       return Effect.gen({ self: this }, function* () {
@@ -298,6 +310,8 @@ export class DocumentLifetime<K> {
             engine.load(source, {
               signal,
               ownerDocument: root.ownerDocument,
+              onReadFailure: (error) =>
+                Deferred.doneUnsafe(readFailure, Exit.succeed(error)),
               ...(password === undefined
                 ? {}
                 : { password: Redacted.value(password) }),
@@ -390,6 +404,12 @@ export class DocumentLifetime<K> {
       );
       if (!viewShown) return;
       this.#ready(held);
+      yield* Effect.forkIn(
+        Deferred.await(readFailure).pipe(
+          Effect.flatMap((error) => Effect.sync(() => this.#readFailed(error))),
+        ),
+        held.scope,
+      );
       yield* Effect.logDebug("Opened a PDF").pipe(
         Effect.annotateLogs({ pages: held.headless.proxy.numPages }),
       );
@@ -413,6 +433,11 @@ export class DocumentLifetime<K> {
       this.check();
       return;
     }
+    this.#end(failureOf(error));
+  }
+
+  #readFailed(error: PdfLoadError): void {
+    if (changedRead(error) && this.#options.source.watch) return;
     this.#end(failureOf(error));
   }
 

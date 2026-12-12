@@ -3,12 +3,14 @@
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
+import { AVD, SERIAL } from "#android-emulator";
 import {
   ADMISSION_DEADLINE_MS,
   DesktopSlotBlockedError,
   EXIT_ADMISSION_BLOCKED,
   EXIT_LEASE_ENDED,
   formatDuration,
+  KILL_AFTER_MS,
   MAX_LEASE_MS,
   NOTICE_MS,
   parseDuration,
@@ -20,13 +22,17 @@ import {
   DEVICE_SLOT_ENV,
   deviceStateDir,
   DeviceUnreachableError,
+  EMULATOR_DEVICE,
+  EMULATOR_HOLD_MS,
   evictDeviceSlot,
   EXIT_DEVICE_UNREACHABLE,
+  isEmulatorQuery,
   linkProblem,
   MEASURE_SILENCE_MS,
   readDeviceStatus,
   repairAdb,
   repairIphones,
+  startHeldEmulator,
 } from "#device-slot";
 import { runHeld } from "#slot-run";
 
@@ -34,7 +40,10 @@ const EXIT_USAGE = 2;
 
 const epilogue = `A phone or an emulator runs one Obsidian, with one open vault and one set of plugin builds. One task holds the device from its first write to its last read, and every other session on this Mac waits in that device's queue, in first-in, first-out order.
 
-Device: a part of the name (pixel, iphone), or a serial that status prints (emulator-5554).
+Device: a part of the name (pixel, iphone), a serial that status prints, or ${EMULATOR_DEVICE}.
+
+The device ${EMULATOR_DEVICE} is the Emulator Slot: the Android emulator ${SERIAL} of the AVD ${AVD}, which pnpm e2e:mobile also takes. It runs only inside a hold: run --device ${EMULATOR_DEVICE} passes the Memory Gate, boots it, runs the command, then stops it and waits until it is gone before the next holder gets the slot. A hand hold of it ends ${formatDuration(EMULATOR_HOLD_MS)} after its admission at the latest. Do not start an emulator of a ZotLit AVD outside this command.
+  pnpm device-slot run --device ${EMULATOR_DEVICE} -- adb shell getprop ro.build.version.sdk
 
 Hold a device around one script:
   pnpm device-slot run --device pixel -- node .scratch/check.mjs
@@ -42,13 +51,14 @@ Hold it while you make single calls: run this as a background task, read the tok
   pnpm device-slot run --device pixel -- sleep 86400
 
 Exit codes of run:
+  1    the emulator did not start; the message names the cause.
   ${EXIT_DEVICE_UNREACHABLE}   the Mac cannot reach the device; the message names the cause and who repairs it.
-  ${EXIT_ADMISSION_BLOCKED}   another session has the device; the message names it. Run again later, or give a longer --wait.
-  ${EXIT_LEASE_ENDED}   the hold ended before the command did: a waiter's notice ran out, or a --measure command was silent or too long.
+  ${EXIT_ADMISSION_BLOCKED}   another session has the device, the Memory Gate stayed closed, or the Memory Guard ended the run; the message names it. Run again later, or give a longer --wait.
+  ${EXIT_LEASE_ENDED}   the hold ended before the command did: a waiter's notice ran out, a hand hold of the emulator reached its cap, or a --measure command was silent or too long.
   ${EXIT_USAGE}    usage error.
   otherwise the command's code, or 128 plus the signal number.
 
-A hold ends when its command ends or its process is gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
+A hold ends when its command ends or its process is gone. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
 
 Inside run, ANDROID_SERIAL names the held device, so plain adb calls reach it.
 
@@ -128,9 +138,10 @@ await yargs(hideBin(process.argv))
       const command = ((argv["--"] as unknown[] | undefined) ?? []).map(String);
       if (command.length === 0) usage("name the command after --.");
       const waitMs = argv.wait === undefined ? undefined : duration(argv.wait);
+      const emulator = isEmulatorQuery(argv.device);
       await runHeld({
         command,
-        slotName: "Device Slot",
+        slotName: emulator ? "Emulator Slot" : "Device Slot",
         outputRenews: argv.measure,
         acquire: (hold) =>
           acquireDeviceSlot(argv.device, {
@@ -138,8 +149,13 @@ await yargs(hideBin(process.argv))
             waitMs,
             ...(argv.measure
               ? { silenceMs: MEASURE_SILENCE_MS }
-              : { manual: true, insideOwnHold: true }),
+              : {
+                  manual: true,
+                  insideOwnHold: true,
+                  ...(emulator ? { capMs: EMULATOR_HOLD_MS } : {}),
+                }),
           }),
+        ...(emulator ? { start: (signal) => startHeldEmulator(signal) } : {}),
       }).catch(failed);
     },
   )

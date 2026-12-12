@@ -2,6 +2,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -9,7 +10,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { DESKTOP_DIR_ENV, emulatorRecords } from "@zotlit/config/memory-host";
+import {
+  DESKTOP_DIR_ENV,
+  emulatorRecords,
+  MEMORY_EMULATORS,
+} from "@zotlit/config/memory-host";
 
 import type { ReadyInputs } from "./android-emulator.ts";
 import {
@@ -109,6 +114,12 @@ describe("avdProcesses", () => {
     ].join("\n");
     expect(avdProcesses(ps)).toEqual([101]);
   });
+
+  it("finds a qemu that names the AVD with @", () => {
+    expect(
+      avdProcesses("  111 qemu-system-aarch64 @ZotLitE2E36 -port 5580"),
+    ).toEqual([111]);
+  });
 });
 
 /** Its ps lists no emulator, so that a real emulator of the Mac does not hold the test. */
@@ -131,6 +142,7 @@ case "$1 $2" in
   "shell getprop") echo 1 ;;
   "shell pm"*) printf 'package:/data/app/md.obsidian/base.apk\\n/data/local/tmp/chrome-command-line\\n' ;;
   "emu kill") kill "$(cat "${root}/emulator.pid")" ;;
+  "shell touch") [ -z "$FAKE_TOUCH_FAILS" ] || exit 1 ;;
 esac
 exit 0
 `,
@@ -150,7 +162,11 @@ exit 0
 }
 
 describe("startEmulator", () => {
-  it("records the emulator for the Memory Guard at the start and removes the record at the stop", async () => {
+  async function start({
+    touchFails = false,
+    recordsBlocked = false,
+    logIsDir = false,
+  } = {}) {
     const root = mkdtempSync(join(tmpdir(), "android-emulator-"));
     onTestFinished(() => {
       vi.unstubAllEnvs();
@@ -169,18 +185,34 @@ describe("startEmulator", () => {
       }),
     );
     const state = join(root, "state");
+    mkdirSync(state);
+    if (recordsBlocked)
+      mkdirSync(join(state, MEMORY_EMULATORS), { mode: 0o555 });
+    const logFile = join(root, "emulator.log");
+    if (logIsDir) mkdirSync(logFile);
     vi.stubEnv("ANDROID_HOME", sdk);
     vi.stubEnv("PATH", `${join(sdk, "bin")}:${process.env.PATH}`);
     vi.stubEnv("ANDROID_AVD_HOME", avdHome);
     vi.stubEnv(DESKTOP_DIR_ENV, state);
+    vi.stubEnv("FAKE_TOUCH_FAILS", touchFails ? "1" : "");
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.resetModules();
     const { startEmulator } = await import("./android-emulator.ts");
+    return {
+      state,
+      emulatorPid: () =>
+        Number(readFileSync(join(root, "emulator.pid"), "utf8")),
+      started: startEmulator({
+        apk: { path: join(root, "obsidian.apk"), sha256: apkSha256 },
+        logFile,
+        signal: new AbortController().signal,
+      }),
+    };
+  }
 
-    const emulator = await startEmulator({
-      apk: { path: join(root, "obsidian.apk"), sha256: apkSha256 },
-      logFile: join(root, "emulator.log"),
-    });
+  it("records the emulator for the Memory Guard at the start and removes the record at the stop", async () => {
+    const { state, started } = await start();
+    const emulator = await started;
     expect(emulatorRecords(state).get(emulator.pid)).toMatchObject({
       holder: process.pid,
       avd: AVD,
@@ -188,4 +220,36 @@ describe("startEmulator", () => {
     await emulator.stop();
     expect(emulatorRecords(state).size).toBe(0);
   });
+
+  it.each([
+    {
+      failure: "the write of the used marker fails",
+      touchFails: true,
+      error: "Command failed",
+    },
+    {
+      failure: "the record for the Memory Guard cannot be written",
+      recordsBlocked: true,
+      error: "EACCES",
+    },
+    { failure: "the log is a directory", logIsDir: true, error: "EISDIR" },
+  ])(
+    "stops the emulator and removes its record when $failure",
+    { timeout: 30_000 },
+    async ({ error, ...failure }) => {
+      const { state, started, emulatorPid } = await start(failure);
+      await expect(started).rejects.toThrow(error);
+      expect(alive(emulatorPid())).toBe(false);
+      expect(emulatorRecords(state).size).toBe(0);
+    },
+  );
 });
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
