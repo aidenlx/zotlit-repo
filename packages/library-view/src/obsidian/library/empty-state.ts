@@ -35,7 +35,9 @@ function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
       more: [],
     };
   const problem =
-    status.kind === "running" ? status.sync.problem?._tag : undefined;
+    status.kind === "running" && !status.sync.syncing
+      ? status.sync.problem?._tag
+      : undefined;
   return {
     title: m.library_view_online_unavailable(),
     body: statusText(status, formatSyncTime),
