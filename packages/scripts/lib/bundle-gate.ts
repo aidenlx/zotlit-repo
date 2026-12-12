@@ -1,3 +1,4 @@
+import type { ReleaseLine } from "#release/lines";
 import type { Runtime } from "#runtime-table";
 import type { PublishedPlugin } from "#shell/plugins";
 import { compile } from "@tailwindcss/node";
@@ -22,6 +23,7 @@ import {
   literalOf,
   walkScopes,
 } from "#scope-walk";
+import { BUNDLE_PACKAGE_DIR } from "#shell/plugins";
 
 export interface BundleReport {
   readonly name: string;
@@ -519,8 +521,8 @@ export async function checkBundle(
   name: string,
   plugin: Pick<
     PublishedPlugin,
-    "profile" | "budget" | "runtime" | "moduleLevelRuntime" | "developmentOnly"
-  >,
+    "profile" | "runtime" | "moduleLevelRuntime" | "developmentOnly"
+  > & { readonly budget: { mainJsBytes: number; stylesCssBytes: number } },
   appDir: string,
 ): Promise<BundleReport> {
   const { profile } = plugin;
@@ -565,4 +567,44 @@ export async function checkBundle(
       ...pack.failures,
     ],
   };
+}
+
+export async function publishedBundleReports({
+  name,
+  plugin,
+  appDir,
+  line,
+}: {
+  name: string;
+  plugin: PublishedPlugin;
+  appDir: string;
+  line: ReleaseLine;
+}): Promise<BundleReport[]> {
+  const bundle = await checkBundle(
+    `${name}, ${line}`,
+    {
+      ...plugin,
+      budget: {
+        mainJsBytes: plugin.budget.mainJsBytes[line],
+        stylesCssBytes: plugin.budget.stylesCssBytes,
+      },
+    },
+    appDir,
+  );
+  if (!plugin.developmentOnly) return [bundle];
+  const packaged = await bundleFile(
+    join(appDir, BUNDLE_PACKAGE_DIR, "main.js"),
+  );
+  return [
+    bundle,
+    {
+      name: `${name} packaged host, ${line}`,
+      lines: ["checked development-only markers"],
+      failures: developmentOnlyFailures(
+        packaged.file,
+        packaged.code,
+        plugin.developmentOnly,
+      ),
+    },
+  ];
 }

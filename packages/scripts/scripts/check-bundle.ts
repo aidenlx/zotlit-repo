@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 
 import type { BundleReport } from "#bundle-gate";
-import type { BuiltRoot, PublishedPlugin } from "#shell/plugins";
+import type { ReleaseLine } from "#release/lines";
+import type {
+  BuiltRoot,
+  PublishedPlugin,
+  PublishedPluginName,
+} from "#shell/plugins";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -9,12 +14,11 @@ import { $ } from "zx";
 
 import {
   bundleFile,
-  checkBundle,
   checkBundleRuntime,
   checkResetLayer,
   checkSelectors,
   checkStyleSources,
-  developmentOnlyFailures,
+  publishedBundleReports,
   STYLESHEET_ENTRIES,
 } from "#bundle-gate";
 import {
@@ -22,32 +26,53 @@ import {
   OBSIDIAN_RUNTIME_VERSION,
 } from "#obsidian-runtime";
 import { getWorkspaceRoot } from "#package-roots";
+import { cloudLineOf, RELEASE_LINES } from "#release/lines";
 import { BUILT_ROOTS, PUBLISHED_PLUGINS } from "#shell/plugins";
 import { measureStyleRecalc, recalcFailures } from "#style-recalc";
 import { ELECTRON_MISSING, installedElectron } from "#test-electron";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const plugins = Object.entries<PublishedPlugin>(PUBLISHED_PLUGINS).map(
-  ([name, plugin]) => ({ name, plugin }),
+  ([name, plugin]) => ({ name: name as PublishedPluginName, plugin }),
 );
-
-await $({
-  cwd: workspaceRoot,
-  stdio: "inherit",
-})`pnpm exec turbo run build build:mobile ${plugins.map(({ plugin }) => `--filter=./${plugin.app}`)} --concurrency=2`;
-
 const builtRoots = Object.values<BuiltRoot>(BUILT_ROOTS);
-const rootSheets = await Promise.all(
-  builtRoots.flatMap(({ title, app, stylesheet }) =>
-    stylesheet
-      ? [
-          readFile(join(workspaceRoot, app, stylesheet), "utf8").then(
-            (css) => ({ title, name: `${app}/${stylesheet}`, css }),
-          ),
-        ]
-      : [],
+
+type Bundle = (typeof plugins)[number] & {
+  readonly line: ReleaseLine;
+};
+
+const bundlesByCloudLine = Map.groupBy(
+  RELEASE_LINES.flatMap((line): Bundle[] =>
+    plugins.map((each) => ({ ...each, line })),
   ),
+  ({ name, line }) => cloudLineOf(name, line),
 );
+
+async function build(
+  cloudLine: string | null,
+  bundles: readonly Bundle[],
+): Promise<void> {
+  const apps = new Set(bundles.map(({ plugin }) => plugin.app));
+  await $({
+    cwd: workspaceRoot,
+    stdio: "inherit",
+    env: { ...process.env, ZOTLIT_CLOUD_LINE: cloudLine ?? "" },
+  })`pnpm exec turbo run build build:mobile ${[...apps].map((app) => `--filter=./${app}`)} --concurrency=2`;
+}
+
+function rootSheets() {
+  return Promise.all(
+    builtRoots.flatMap(({ title, app, stylesheet }) =>
+      stylesheet
+        ? [
+            readFile(join(workspaceRoot, app, stylesheet), "utf8").then(
+              (css) => ({ title, name: `${app}/${stylesheet}`, css }),
+            ),
+          ]
+        : [],
+    ),
+  );
+}
 
 function testElectron(): string {
   const binary =
@@ -78,7 +103,7 @@ async function styleRecalcReport(): Promise<BundleReport> {
           };
         }),
     )),
-    ...rootSheets,
+    ...(await rootSheets()),
   ];
   const measured = await measureStyleRecalc({
     electron: testElectron(),
@@ -94,38 +119,55 @@ async function styleRecalcReport(): Promise<BundleReport> {
   };
 }
 
-const reports = [
-  ...(await Promise.all(
-    plugins.map(({ name, plugin }) =>
-      checkBundle(name, plugin, join(workspaceRoot, plugin.app)),
-    ),
-  )),
-  ...(await Promise.all(
-    builtRoots.flatMap(({ title, app, runtime, output }) =>
-      output
-        ? [
-            bundleFile(join(workspaceRoot, app, output)).then((bundle) =>
-              checkBundleRuntime(
-                title,
-                {
-                  ...bundle,
-                  developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
-                },
-                runtime,
+async function cloudLineReports(
+  cloudLine: string | null,
+  bundles: readonly Bundle[],
+): Promise<BundleReport[]> {
+  const configuration = `cloud line ${cloudLine ?? "none"}`;
+  return [
+    ...(
+      await Promise.all(
+        bundles.map(({ name, plugin, line }) =>
+          publishedBundleReports({
+            name,
+            plugin,
+            appDir: join(workspaceRoot, plugin.app),
+            line,
+          }),
+        ),
+      )
+    ).flat(),
+    ...(await Promise.all(
+      builtRoots.flatMap(({ title, app, runtime, output }) =>
+        output
+          ? [
+              bundleFile(join(workspaceRoot, app, output)).then((bundle) =>
+                checkBundleRuntime(
+                  `${title}, ${configuration}`,
+                  {
+                    ...bundle,
+                    developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
+                  },
+                  runtime,
+                ),
               ),
-            ),
-          ]
-        : [],
-    ),
-  )),
-];
+            ]
+          : [],
+      ),
+    )),
+    ...(await rootSheets()).map(({ title, name, css }) => ({
+      name: `${title} stylesheet, ${configuration}`,
+      lines: [`${name} ${Buffer.byteLength(css).toLocaleString("en-US")} B`],
+      failures: [...checkSelectors(name, css), ...checkResetLayer(name, css)],
+    })),
+  ];
+}
 
-for (const { title, name, css } of rootSheets)
-  reports.push({
-    name: `${title} stylesheet`,
-    lines: [`${name} ${Buffer.byteLength(css).toLocaleString("en-US")} B`],
-    failures: [...checkSelectors(name, css), ...checkResetLayer(name, css)],
-  });
+const reports: BundleReport[] = [];
+for (const [cloudLine, bundles] of bundlesByCloudLine) {
+  await build(cloudLine, bundles);
+  reports.push(...(await cloudLineReports(cloudLine, bundles)));
+}
 reports.push({
   name: "Tailwind sources",
   lines: STYLESHEET_ENTRIES.map(({ stylesheet }) => stylesheet),
@@ -148,20 +190,6 @@ reports.push(
       }
     : await styleRecalcReport(),
 );
-
-const desktop = PUBLISHED_PLUGINS.desktop;
-const packaged = await bundleFile(
-  join(workspaceRoot, desktop.app, "dist/package/main.js"),
-);
-reports.push({
-  name: "ZotLit packaged host",
-  lines: ["checked development-only markers"],
-  failures: developmentOnlyFailures(
-    packaged.file,
-    packaged.code,
-    desktop.developmentOnly,
-  ),
-});
 
 let failed = false;
 for (const report of reports) {

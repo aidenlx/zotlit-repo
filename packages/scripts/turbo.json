@@ -14,7 +14,7 @@
         "!**/*.test.ts",
         "!lib/__fixtures__/**",
         "!lib/shell/__fixtures__/**",
-        "!lib/release/**",
+        "!lib/release/{args,bump,credentials,forward-port,github,local-registry,obsidian,outward,plan,prepare,publish-repo,registry,site-changelog,source,tarball,workflow,zotero}.ts",
         "!lib/affected-base.ts",
         "!lib/agent-*.ts",
         "!lib/ai-attribution.ts",
