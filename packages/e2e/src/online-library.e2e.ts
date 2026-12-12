@@ -1560,8 +1560,29 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         version: before.version + 1,
         data: { ...before.data, name: renamed },
       };
-      await openZoteroPage();
-      await syncNow();
+      const syncLabel = () =>
+        obRun(
+          vaultId,
+          ({ app }) =>
+            app.workspace
+              .getLeavesOfType("zotlit-library")[0]
+              ?.view.containerEl.querySelector<HTMLElement>(
+                "[data-library-sync]",
+              )
+              ?.getAttribute("aria-label") ?? null,
+        );
+      await clearNotices(vaultId);
+      expect(
+        await obRun(vaultId, ({ app }) => {
+          const action = app.workspace
+            .getLeavesOfType("zotlit-library")[0]
+            ?.view.containerEl.querySelector<HTMLElement>(
+              "[data-library-sync]",
+            );
+          action?.click();
+          return action?.hasAttribute("data-running") ?? null;
+        }),
+      ).toBe(true);
       expect(
         await tree(
           (text) => text.includes(renamed),
@@ -1574,6 +1595,18 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           return (view as { e2eMark?: true } | undefined)?.e2eMark ?? false;
         }),
       ).toBe(true);
+      await readUntil(
+        syncLabel,
+        (shown) => {
+          const [verb, status] = shown?.split("\n") ?? [];
+          return (
+            verb === m.library_view_sync_action() &&
+            status !== undefined &&
+            upToDate.test(status)
+          );
+        },
+        { what: "the sync action to say that the library is up to date" },
+      );
     }, 120_000);
 
     it("offers to replace the data for a key of another account, and replaces the replica with that account's library", async () => {
