@@ -11,7 +11,7 @@ import {
   Schema,
   Scope,
 } from "effect";
-import type { PaneType, WorkspaceLeaf } from "obsidian";
+import type { PaneType, ViewState, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
 import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
@@ -84,7 +84,13 @@ import {
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { OpenEntry, OpenEvent, Opens } from "./open-progress.ts";
+import type {
+  OpenEntry,
+  OpenEvent,
+  Opens,
+  OpenTab,
+  ShownBefore,
+} from "./open-progress.ts";
 import { isRunning, makeOpens } from "./open-progress.ts";
 
 const openFailedNotice = (error: unknown) =>
@@ -129,6 +135,12 @@ const decodeSourceViewState = Schema.decodeUnknownOption(
     }),
   }),
 );
+
+const showsSourceOf = (key: string, { state }: ViewState) =>
+  Option.exists(
+    decodeSourceViewState(state),
+    ({ source }) => source.key === key,
+  );
 
 /**
  * How long after the last open eviction waits. The store serves one call at a
@@ -586,24 +598,43 @@ export const layerMobileTargetOpener = Layer.effectContext(
         withLogCategory("attachment-open"),
       );
 
-    const showsNoPdf = (leaf: WorkspaceLeaf) =>
+    const showsPdf = (leaf: WorkspaceLeaf) =>
       Effect.map(
         connection.current,
         (reader) =>
-          reader.status !== "connected" ||
-          reader.api.readerOf(leaf.view) === null,
+          reader.status === "connected" &&
+          reader.api.readerOf(leaf.view) !== null,
       );
 
-    const closeStoppedOrEmptyTab = (entry: OpenEntry) =>
+    const letGo = (entry: OpenEntry) =>
       Effect.gen(function* () {
-        const { leaf, state } = entry;
-        if (leaf === null) return;
-        const closes =
+        const { tab, state, attachmentKey } = entry;
+        if (tab === null || attachmentKey === null) return;
+        const lets =
           state.kind === "stopped" ||
-          (state.kind === "failed" && (yield* showsNoPdf(leaf)));
-        if (!closes) return;
-        entry.leaf = null;
-        leaf.detach();
+          (state.kind === "failed" && !(yield* showsPdf(tab.leaf)));
+        if (!lets) return;
+        entry.tab = null;
+        if (!showsSourceOf(attachmentKey, tab.leaf.getViewState())) return;
+        if (tab.kind === "own") tab.leaf.detach();
+        else
+          void tab.leaf.setViewState(
+            { ...tab.before.state, popstate: true },
+            tab.before.eState,
+          );
+      });
+
+    const replaceStale = (entry: OpenEntry) =>
+      Effect.gen(function* () {
+        const { replaces, attachmentKey } = entry;
+        entry.replaces = [];
+        if (attachmentKey === null) return;
+        for (const leaf of replaces)
+          if (
+            showsSourceOf(attachmentKey, leaf.getViewState()) &&
+            !(yield* showsPdf(leaf))
+          )
+            leaf.detach();
       });
 
     const end = (entry: OpenEntry, event: OpenEvent) =>
@@ -619,11 +650,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ms: opens.since(entry),
           }),
           withLogCategory("attachment-open"),
-          Effect.andThen(
-            state.kind === "failed"
-              ? closeStoppedOrEmptyTab(entry)
-              : Effect.void,
-          ),
+          Effect.andThen(state.kind === "failed" ? letGo(entry) : Effect.void),
         );
       });
 
@@ -632,7 +659,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
         if (!isRunning(entry.state)) return Effect.void;
         entry.trace.drawnMs = opens.since(entry);
         entry.trace.bytesBeforeDrawn = entry.trace.networkBytes;
-        return end(entry, { kind: "drawn" });
+        return Effect.andThen(
+          end(entry, { kind: "drawn" }),
+          replaceStale(entry),
+        );
       });
 
     const trackOf = (
@@ -831,13 +861,33 @@ export const layerMobileTargetOpener = Layer.effectContext(
 
     const leavesOf = (key: string) =>
       Effect.map(workspace.leaves, (leaves) =>
-        leaves.filter((leaf) =>
-          Option.exists(
-            decodeSourceViewState(leaf.getViewState().state),
-            ({ source }) => source.key === key,
-          ),
-        ),
+        leaves.filter((leaf) => showsSourceOf(key, leaf.getViewState())),
       );
+
+    const shownBefore = Effect.map(
+      workspace.leaves,
+      (leaves) =>
+        new Map(
+          leaves.map((leaf): [WorkspaceLeaf, ShownBefore] => [
+            leaf,
+            { state: leaf.getViewState(), eState: leaf.getEphemeralState() },
+          ]),
+        ),
+    );
+
+    const tabAfter = (
+      key: string,
+      before: ReadonlyMap<WorkspaceLeaf, ShownBefore>,
+    ) =>
+      Effect.map(leavesOf(key), (leaves): OpenTab | null => {
+        for (const leaf of leaves) {
+          const shown = before.get(leaf);
+          if (shown === undefined) return { kind: "own", leaf };
+          if (!showsSourceOf(key, shown.state))
+            return { kind: "borrowed", leaf, before: shown };
+        }
+        return null;
+      });
 
     const tabsOpening = new Map<string, OpenEntry>();
 
@@ -846,17 +896,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
       key: string,
       opening: () => Promise<A>,
     ) =>
-      Effect.flatMap(leavesOf(key), (before) =>
+      Effect.flatMap(shownBefore, (before) =>
         Effect.callback<A, ReaderOpenFailed>((resume) => {
           tabsOpening.set(key, entry);
           const opened = () => {
             if (tabsOpening.get(key) === entry) tabsOpening.delete(key);
             if (bridge.closed()) return false;
-            entry.leaf =
-              bridge
-                .runSync(leavesOf(key))
-                .find((leaf) => !before.includes(leaf)) ?? null;
-            bridge.runSync(closeStoppedOrEmptyTab(entry));
+            entry.tab = bridge.runSync(tabAfter(key, before));
+            bridge.runSync(letGo(entry));
             if (entry.state.kind !== "stopped") return true;
             resume(Effect.interrupt);
             return false;
@@ -1140,10 +1187,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
 
     const join = (entry: OpenEntry) =>
       Effect.gen(function* () {
-        if (entry.leaf !== null)
-          yield* Effect.ignore(workspace.revealLeaf(entry.leaf));
+        if (entry.tab !== null)
+          yield* Effect.ignore(workspace.revealLeaf(entry.tab.leaf));
         yield* stage(entry, "A tap joined the open that runs", {
-          tab: entry.leaf !== null,
+          tab: entry.tab !== null,
         });
       });
 
@@ -1270,13 +1317,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
           }
           const open = { entry, target, attachment, pane };
           const state = yield* connection.current;
-          if (pane === false && state.status === "connected")
-            for (const tab of yield* leavesOf(target.attachmentKey)) {
+          if (pane === false && state.status === "connected") {
+            entry.replaces = yield* leavesOf(target.attachmentKey);
+            for (const tab of entry.replaces) {
               const reader = state.api.readerOf(tab.view);
               if (reader !== null)
                 return yield* showTab(entry, target, { tab, reader });
-              tab.detach();
             }
+          }
           if (
             state.status !== "connected" ||
             state.api.api.minor < OPEN_PENDING_SINCE_MINOR ||
@@ -1425,7 +1473,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         if (host.source.owner !== SOURCE_OWNER) return;
         const entry = opens.ofAttachment(host.source.key);
         if (entry === undefined || !isRunning(entry.state)) return;
-        if (host.view !== null) entry.leaf = host.view.leaf;
+        if (
+          host.view !== null &&
+          (entry.trace.via === "restore" || entry.trace.via === "retry")
+        )
+          entry.tab ??= { kind: "own", leaf: host.view.leaf };
         const stops = [
           reader.on("page-rendered", () => bridge.runSync(drawn(entry))),
           reader.state.subscribe(({ status }) => {
@@ -1485,7 +1537,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         bridge.runSync(
           stage(entry, "An open was stopped", { by: "library-view" }).pipe(
             Effect.andThen(end(entry, { kind: "stop" })),
-            Effect.andThen(closeStoppedOrEmptyTab(entry)),
+            Effect.andThen(letGo(entry)),
           ),
         );
         entry.stop?.();

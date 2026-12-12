@@ -1,4 +1,4 @@
-import type { WorkspaceLeaf } from "obsidian";
+import type { ViewState, WorkspaceLeaf } from "obsidian";
 
 import type { FileSyncSourceId } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 
@@ -94,12 +94,33 @@ export interface OpenTrace {
   bytesBeforeDrawn: number | null;
 }
 
+/** What a tab showed: its view, and the scroll and cursor that Back restores. */
+export interface ShownBefore {
+  readonly state: ViewState;
+  readonly eState: unknown;
+}
+
+/**
+ * The tab in which an open shows its PDF. A tab of its own closes when the
+ * open lets it go; a tab that Obsidian lent it from what the person had open
+ * shows again what it showed before.
+ */
+export type OpenTab =
+  | { readonly kind: "own"; readonly leaf: WorkspaceLeaf }
+  | {
+      readonly kind: "borrowed";
+      readonly leaf: WorkspaceLeaf;
+      readonly before: ShownBefore;
+    };
+
 export interface OpenEntry {
   readonly startedAt: number;
   itemKey: string | null;
   attachmentKey: string | null;
   state: OpenState;
-  leaf: WorkspaceLeaf | null;
+  tab: OpenTab | null;
+  /** The tabs of the PDF at the start; those with no PDF close once it shows. */
+  replaces: readonly WorkspaceLeaf[];
   stop: (() => void) | null;
   readonly trace: OpenTrace;
 }
@@ -149,7 +170,8 @@ export function makeOpens(now: () => number) {
         startedAt: now(),
         ...keys,
         state: { kind: "asked" },
-        leaf: null,
+        tab: null,
+        replaces: [],
         stop: null,
         trace: {
           openId: ++opens,
