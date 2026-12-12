@@ -28,7 +28,7 @@ import {
   Icon,
 } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
-import { itemTypeIcon } from "@zotlit/obsidian-kit/item-type-icon.ts";
+import { itemTypeIcon, PDF_ICON } from "@zotlit/obsidian-kit/item-type-icon.ts";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -239,7 +239,7 @@ export class ReadingCard extends Component {
 }
 
 const FILE_ICONS: Readonly<Record<string, string>> = {
-  pdf: "file-text",
+  pdf: PDF_ICON,
   epub: "book-open",
   web: "globe",
   image: "image",
