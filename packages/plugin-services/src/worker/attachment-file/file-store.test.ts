@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 
 import { makeFileStore, storeFailed } from "./file-store.ts";
 import type { StoreFile, StoreFolder } from "./layout.ts";
+import { decodeOwner, parseEntryName } from "./layout.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
 import type { FileIdentity } from "./source.ts";
 import { Md5 } from "./source.ts";
@@ -131,6 +132,109 @@ const cappedHandles = (base: StoreFolder, cap: number) => {
   };
   return { folder, open: () => open, peak: () => peak };
 };
+
+const OWNER_A = `${ownerA.attachmentKey}.owner`;
+
+type Fault =
+  | {
+      readonly call: "remove" | "create" | "truncate";
+      readonly entry: string;
+    }
+  | { readonly call: "write"; readonly entry: string; readonly lands: number };
+
+const endingAt = (base: StoreFolder, fault: Fault | null) => {
+  let armed = false;
+  const ends = (call: string, entry: string) => {
+    if (!armed || fault?.call !== call || fault.entry !== entry) return false;
+    armed = false;
+    return true;
+  };
+  const ended = (call: string, entry: string) =>
+    new Error(`The Worker ended at ${call} ${entry}`);
+  const handle = (entry: string, file: StoreFile): StoreFile => ({
+    ...file,
+    write: (buffer, options) => {
+      if (fault?.call !== "write" || !ends("write", entry))
+        return file.write(buffer, options);
+      file.write(buffer.subarray(0, fault.lands), options);
+      throw ended("write", entry);
+    },
+    truncate: (size) => {
+      if (ends("truncate", entry)) throw ended("truncate", entry);
+      file.truncate(size);
+    },
+  });
+  const folder: StoreFolder = {
+    names: base.names,
+    open: (entry, mode) =>
+      Effect.suspend(() =>
+        ends(mode, entry)
+          ? Effect.fail(storeFailed(ended(mode, entry)))
+          : Effect.map(
+              base.open(entry, mode),
+              Option.map((file) => handle(entry, file)),
+            ),
+      ),
+    remove: (entry) =>
+      Effect.suspend(() =>
+        ends("remove", entry)
+          ? Effect.fail(storeFailed(ended("remove", entry)))
+          : base.remove(entry),
+      ),
+    move: (from, to) => base.move(from, to),
+  };
+  return {
+    folder,
+    arm: () => {
+      armed = true;
+    },
+  };
+};
+
+const SWAP_POINTS: readonly (readonly [string, Fault | null])[] = [
+  [
+    "before the removal of the older file",
+    { call: "remove", entry: `${fileA.md5}.ranges` },
+  ],
+  [
+    "between the removals of the older file",
+    { call: "remove", entry: fileA.md5 },
+  ],
+  ["between the removal and the record", { call: "create", entry: OWNER_A }],
+  [
+    "inside the md5 of the record",
+    { call: "write", entry: OWNER_A, lands: fileB.md5.length / 2 },
+  ],
+  [
+    "inside the name of the record",
+    {
+      call: "write",
+      entry: OWNER_A,
+      lands: fileB.md5.length + ownerA.itemKey.length + 1,
+    },
+  ],
+  [
+    "between the write of the record and its truncate",
+    { call: "truncate", entry: OWNER_A },
+  ],
+  ["after the record", null],
+];
+
+const dataWithNoOwner = (folder: MemoryStoreFolder) =>
+  Effect.map(folder.names, (names) => {
+    const named = new Set<string | null>(
+      names.flatMap((name) => {
+        const bytes = name.endsWith(".owner")
+          ? folder.contents(name)
+          : undefined;
+        const record = bytes === undefined ? null : decodeOwner(bytes);
+        return record === null ? [] : [record.md5, record.newerInPart];
+      }),
+    );
+    return names.filter(
+      (name) => parseEntryName(name)?.kind === "data" && !named.has(name),
+    );
+  });
 
 describe("the file store", () => {
   it.effect("reads ranges written out of order back as the file", () =>
@@ -833,61 +937,75 @@ describe("the file store", () => {
       }),
   );
 
-  it.effect.each([
-    ["the write of its record", "create", `${ownerA.attachmentKey}.owner`],
-    ["the removal of its older file", "remove", fileA.md5],
-  ] as const)(
-    "finishes at the next find a swap that a Worker ended at %s: the newer file is the attachment's file and the older one counts no more",
-    ([, op, name]) =>
+  it.effect.each(
+    SWAP_POINTS.flatMap(([point, fault]) =>
+      (["range write", "commit"] as const).map(
+        (path) => [point, path, fault] as const,
+      ),
+    ),
+  )(
+    "keeps the newer file readable and owned when a Worker ends %s of a swap through a %s, at an eviction, a find and an open after it",
+    ([, path, fault]) =>
       Effect.gen(function* () {
         const base = memoryStoreFolder();
-        let ends = false;
-        const endAt = (call: string, entry: string) =>
-          Effect.suspend(() => {
-            if (!ends || call !== op || entry !== name) return Effect.void;
-            ends = false;
-            return Effect.fail(
-              storeFailed(new Error(`The Worker ended at ${call} ${entry}`)),
-            );
-          });
-        const folder: StoreFolder = {
-          names: base.names,
-          open: (entry, mode) =>
-            Effect.andThen(endAt(mode, entry), base.open(entry, mode)),
-          remove: (entry) =>
-            Effect.andThen(endAt("remove", entry), base.remove(entry)),
-          move: (from, to) => base.move(from, to),
-        };
+        const { folder, arm } = endingAt(base, fault);
         const ended = yield* Effect.exit(
           inStore(folder, (store) =>
             Effect.gen(function* () {
+              yield* store.open(fileC, ownerC);
+              yield* writeWhole(store, fileC);
+              yield* store.close(fileC);
+              yield* TestClock.adjust("1 second");
               yield* store.open(fileA, ownerA);
               yield* writeWhole(store, fileA);
+              yield* store.close(fileA);
               yield* store.open(fileB, ownerA);
-              for (const start of [0, 16, 32])
-                yield* writeRange(store, fileB, start);
-              ends = true;
-              yield* writeRange(store, fileB, 48);
+              if (path === "commit") {
+                const part = yield* store.begin(fileB, ownerA);
+                yield* store.stage(part, 0, bytesOf(fileB));
+                arm();
+                yield* store.commit(part);
+              } else {
+                for (const start of [0, 16, 32])
+                  yield* writeRange(store, fileB, start);
+                arm();
+                yield* writeRange(store, fileB, 48);
+              }
             }),
           ),
         );
         const seen = yield* inStore(base, (store) =>
           Effect.gen(function* () {
+            yield* store.evict({ kind: "fit", limit: SIZE }, NOTHING_KEPT);
             const found = yield* store.find(ownerA.attachmentKey);
+            const opened = Option.isSome(found)
+              ? yield* Effect.asSome(
+                  store.open(found.value.file, found.value.owner),
+                )
+              : Option.none();
             return {
-              found: Option.map(found, ({ file }) => file.md5),
-              old: yield* store.read(fileA, 0, SIZE),
+              found: Option.map(found, ({ file, owner }) => [
+                file.md5,
+                owner.name,
+              ]),
+              opened,
               current: yield* store.read(fileB, 0, SIZE),
+              old: yield* store.read(fileA, 0, SIZE),
+              other: yield* store.read(fileC, 0, SIZE),
               usage: yield* store.usage([]),
+              withNoOwner: yield* dataWithNoOwner(base),
             };
           }),
         );
-        expect(Exit.isFailure(ended)).toBe(true);
+        expect(Exit.isFailure(ended)).toBe(fault !== null);
         expect(seen).toEqual({
-          found: Option.some(fileB.md5),
-          old: Option.none(),
+          found: Option.some([fileB.md5, ownerA.name]),
+          opened: Option.some([{ start: 0, end: SIZE }]),
           current: Option.some(bytesOf(fileB)),
+          old: Option.none(),
+          other: Option.none(),
           usage: { kept: 0, notKept: SIZE },
+          withNoOwner: [],
         });
       }),
   );
