@@ -32,7 +32,7 @@ Keep the followed Attachment filter outside the dialog's editable Match tree. Th
 
 ## Suggester search and insertion
 
-Use database-only search so it works with Zotero closed.
+Use database-only search so it works with Zotero closed. The lint of `packages/query-views` refuses an import of the Zotero Local API or the Annotation Repository in the suggester folders.
 
 Cancel the previous search on a new keystroke. A superseded request returns null, which Obsidian skips. An empty list would instead close the popup.
 
