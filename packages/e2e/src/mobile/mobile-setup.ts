@@ -12,7 +12,13 @@ import {
   startEmulator,
 } from "@zotlit/scripts/android-emulator";
 
-import { adb, inObsidian, savedLogcat, waitForDevice } from "./android.ts";
+import {
+  adb,
+  inObsidian,
+  reverse,
+  savedLogcat,
+  waitForDevice,
+} from "./android.ts";
 
 import { OBSIDIAN_APK_SHA256, OBSIDIAN_VERSION } from "#obsidian-version.ts";
 import { e2eResultsDir } from "#results-dir.ts";
@@ -231,8 +237,7 @@ export default async function setup() {
       },
     );
     const { port } = server.address() as AddressInfo;
-    for (const reversed of [8898, 8897, port])
-      await adb(["reverse", `tcp:${reversed}`, `tcp:${reversed}`]);
+    for (const reversed of [8898, 8897, port]) await reverse(reversed);
     await installPack(`http://127.0.0.1:${port}`);
     await inObsidian(
       async ({ app }, { origin, ids }) => {

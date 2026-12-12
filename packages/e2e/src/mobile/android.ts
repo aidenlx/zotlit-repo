@@ -99,28 +99,72 @@ export async function waitForDevice<T>(
   throw new Error(`${what}: ${JSON.stringify(last)}`);
 }
 
-const forwards = new Map<string, number>();
+export interface Target {
+  type: string;
+  url: string;
+  webSocketDebuggerUrl: string;
+}
 
-async function forwardPort(socket: string): Promise<number> {
-  const known = forwards.get(socket);
-  if (known !== undefined) return known;
-  const port = Number(
-    (await adb(["forward", "tcp:0", `localabstract:${socket}`])).trim(),
-  );
-  forwards.set(socket, port);
-  return port;
+/**
+ * The adb forwards to the DevTools sockets and the adb reverses of this
+ * process. An adb reconnect of the emulator removes each forward and each
+ * reverse, so when a kept forward refuses the connection, it waits for the
+ * device, makes the reverses and the forward again, and reads the pages one
+ * more time.
+ */
+export function adbLink(
+  run: (args: readonly string[], timeoutMs?: number) => Promise<string> = adb,
+  get: (url: string, init: RequestInit) => Promise<Response> = fetch,
+) {
+  const forwards = new Map<string, number>();
+  const reverses = new Set<string>();
+  const reverse = async (port: string) => {
+    await run(["reverse", `tcp:${port}`, `tcp:${port}`]);
+    reverses.add(port);
+  };
+  const list = async (socket: string) => {
+    let port = forwards.get(socket);
+    if (port === undefined) {
+      port = Number(
+        (await run(["forward", "tcp:0", `localabstract:${socket}`])).trim(),
+      );
+      forwards.set(socket, port);
+    }
+    const response = await get(`http://127.0.0.1:${port}/json/list`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    return (await response.json()) as Target[];
+  };
+  const targets = async (socket: string): Promise<Target[]> => {
+    const kept = forwards.has(socket);
+    try {
+      return await list(socket);
+    } catch (error) {
+      if (!kept || !(error instanceof TypeError)) throw error;
+      forwards.delete(socket);
+      await waitForDevice(() => run(["get-state"], 5_000), {
+        ready: (state) => state.trim() === "device",
+        what: "the emulator to be in adb again",
+        timeoutMs: 30_000,
+      });
+      for (const port of reverses) await reverse(port);
+      return list(socket);
+    }
+  };
+  return { reverse, targets };
+}
+
+const link = adbLink();
+
+/** Lets the emulator reach `port` of the Mac at the same port. */
+export async function reverse(port: number | string): Promise<void> {
+  await link.reverse(String(port));
 }
 
 async function webViewSocket(): Promise<string> {
   const pid = (await adb(["shell", "pidof", OBSIDIAN_PACKAGE])).trim();
   if (pid === "") throw new Error("Obsidian is not running on the emulator");
   return `webview_devtools_remote_${pid}`;
-}
-
-interface Target {
-  type: string;
-  url: string;
-  webSocketDebuggerUrl: string;
 }
 
 async function evaluateIn(
@@ -131,12 +175,7 @@ async function evaluateIn(
     timeoutMs = 30_000,
   }: { expression: string; timeoutMs?: number },
 ): Promise<unknown> {
-  const port = await forwardPort(socket);
-  const targets = (await (
-    await fetch(`http://127.0.0.1:${port}/json/list`, {
-      signal: AbortSignal.timeout(10_000),
-    })
-  ).json()) as Target[];
+  const targets = await link.targets(socket);
   const target = targets.find(
     (candidate) =>
       candidate.type === "page" && candidate.url.startsWith(urlPrefix),
