@@ -13,6 +13,8 @@ import {
 import { restrictImports } from "@zotlit/config/restrict-imports";
 import type { RestrictedImports } from "@zotlit/config/restrict-imports";
 
+import { VANILLA_DOM } from "./lint/oxlint-plugin.ts";
+
 const readerModules = {
   group: [
     "@zotlit/pdf-reader",
@@ -27,6 +29,29 @@ const readerModules = {
 const featureImports = restrictImports(runtimeImports, {
   add: [readerModules],
 });
+
+const preactModules = {
+  group: [
+    "react",
+    "react/**",
+    "react-dom",
+    "react-dom/**",
+    "preact",
+    "preact/**",
+    "@preact/**",
+    "@effect/atom-react",
+    "@effect/atom-react/**",
+  ],
+  allowTypeImports: true,
+  message: VANILLA_DOM,
+};
+// A .tsx module holds components. colorDot (a cva class builder) and the row builders of the Mark Popup are plain functions in one.
+const componentModules = {
+  group: ["**/*.tsx"],
+  allowTypeImports: true,
+  allowImportNames: ["colorDot", "createPopupRow", "markPopupRow"],
+  message: VANILLA_DOM,
+};
 
 const NOT_TESTS = [
   "src/**/*.test.ts",
@@ -69,7 +94,7 @@ const SERVICES = [
 export default defineConfig({
   extends: [baseConfig],
   settings: pluginCodeSettings,
-  jsPlugins: pluginCodeJsPlugins,
+  jsPlugins: [...pluginCodeJsPlugins, "./lint/oxlint-plugin.ts"],
   rules: pluginCodeRules(runtimeImports),
   overrides: [
     // the cache and pending-request keys and the write scope id are JSON arrays of strings and numbers, which cannot fail to encode
@@ -100,6 +125,26 @@ export default defineConfig({
       services: SERVICES,
       imports: featureImports,
     }),
+    {
+      // The Mark Popup (mark-popup*, its host and create-popup.tsx) is the one Preact root of the reader; creation.ts and selection.ts make its create and selected variants.
+      files: ["src/*/pdf-annotation-editor/**"],
+      excludeFiles: [
+        ...NOT_TESTS,
+        "src/obsidian/pdf-annotation-editor/mark-popup*",
+        "src/obsidian/pdf-annotation-editor/create-popup.tsx",
+        "src/obsidian/pdf-annotation-editor/creation.ts",
+        "src/obsidian/pdf-annotation-editor/selection.ts",
+      ],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(featureImports, {
+            add: [preactModules, componentModules],
+          }),
+        ],
+        "zotlit-annotations/vanilla-dom": "error",
+      },
+    },
     {
       files: ["src/*/annot-view/**"],
       rules: { "zotlit-obsidian/no-global-timer": "error" },
