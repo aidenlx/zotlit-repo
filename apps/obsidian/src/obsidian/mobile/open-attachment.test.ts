@@ -1827,6 +1827,83 @@ it.effect(
 );
 
 it.effect(
+  "asks ZotLit Cloud one new address for two missing ranges that start at the same instant after the address expired",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const renewed = yield* Deferred.make<void>();
+      let asked = 0;
+      const t = yield* partlyStored(() =>
+        asked++ === 0
+          ? expiresIn(10 * 60_000)()
+          : Deferred.await(renewed).pipe(
+              Effect.andThen(expiresIn(10 * 60_000)()),
+            ),
+      );
+      return yield* Effect.gen(function* () {
+        const read = yield* rangedOf(t);
+        const first = yield* read(8, 4);
+        yield* TestClock.adjust("11 minutes");
+        const both = yield* Effect.forkChild(
+          Effect.all([read(12, 4), read(16, 4)], { concurrency: 2 }),
+        );
+        while (t.locates.length < 2) yield* Effect.yieldNow;
+        yield* Deferred.succeed(renewed, undefined);
+        const reads = yield* Fiber.join(both);
+        expect({ first, reads, locates: t.locates.length }).toEqual({
+          first: PDF.slice(8, 12),
+          reads: [PDF.slice(12, 16), PDF.slice(16, 20)],
+          locates: 2,
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "opens a partly stored file with no address while no account read has told the plan yet, online and offline",
+  () =>
+    Effect.gen(function* () {
+      const ranges = servePdf();
+      const cases = [];
+      for (const network of ["online", "offline"] as const) {
+        const { outcome, titles, locates, reads } = yield* openWith(
+          ANNOTATION,
+          {
+            folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+            plan: "unknown",
+            ...(network === "offline" && {
+              locate: () =>
+                Effect.succeed({
+                  kind: "unavailable",
+                  reason: { kind: "offline" },
+                }),
+            }),
+            reads: [[0, 8]],
+          },
+        );
+        cases.push({
+          network,
+          outcome,
+          titles,
+          locates: locates.length,
+          reads,
+        });
+      }
+
+      expect({ cases, ranges }).toEqual({
+        cases: ["online", "offline"].map((network) => ({
+          network,
+          outcome: { kind: "reader" },
+          titles: [],
+          locates: 0,
+          reads: [PDF.slice(0, 8)],
+        })),
+        ranges: [],
+      });
+    }),
+);
+
+it.effect(
   "reads from ZotLit Cloud with no cache when the store fails, and asks once in a load to update Android System WebView when OPFS refuses with SecurityError, on Android only",
   () =>
     Effect.gen(function* () {
