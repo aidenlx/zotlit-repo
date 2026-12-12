@@ -4,6 +4,7 @@ import type {
   QueryCliCommand,
   QueryOutputFormat,
 } from "#worker/item-query/contract.ts";
+import type { QueryArguments } from "#worker/item-query/decode.ts";
 import type {
   CancellationEvent,
   QueryObserver,
@@ -22,6 +23,7 @@ import {
 } from "effect";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 
@@ -35,6 +37,19 @@ export type AnswerTarget =
       readonly path: string;
       readonly format: QueryOutputFormat;
     };
+
+export function answerTarget({ output, ...query }: QueryArguments): {
+  readonly query: DecodedQuery;
+  readonly target: AnswerTarget;
+} {
+  return {
+    query,
+    target:
+      output === undefined
+        ? { kind: "inline" }
+        : { kind: "file", path: output, format: query.format },
+  };
+}
 
 export class DeliveryFailure extends Schema.TaggedError<
   DeliveryFailure,

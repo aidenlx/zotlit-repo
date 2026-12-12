@@ -1,4 +1,4 @@
-import type { SyntaxNode } from "@lezer/common";
+import type { ExpressionSyntaxNode } from "@zotlit/filter-expression/editor";
 
 import type {
   Caret,
@@ -16,7 +16,11 @@ function bracketKeyAt({ inner, pos, source }: Caret): {
   query: string;
   closed: boolean;
 } | null {
-  for (let node: SyntaxNode | null = inner; node; node = node.parent) {
+  for (
+    let node: ExpressionSyntaxNode | null = inner;
+    node;
+    node = node.parent
+  ) {
     if (node.name !== "ArrayAccess") continue;
     const open = node.getChild("[");
     const close = node.getChild("]");

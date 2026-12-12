@@ -1,6 +1,9 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { jsonWireText } from "@zotlit/config/oxlint";
+import baseConfig, {
+  filterExpressionEditorPath,
+  jsonWireText,
+} from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -8,8 +11,26 @@ import {
   pluginCodeSettings,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const SERVICES = ["src/*/cli/**", "src/desktop/view/customize.ts"];
+
+/** The units of src/<layer>/<unit>/, each after the units that it imports, so the units form no cycle. */
+const UNITS = [
+  "language",
+  "data-tree",
+  "filter-fields",
+  "document",
+  "render",
+  "lint",
+  "workbench-ui",
+  "editor",
+  "data-explorer",
+  "cli",
+  "view",
+  "profile-settings",
+  "protocol",
+];
 
 export default defineConfig({
   extends: [baseConfig],
@@ -18,6 +39,11 @@ export default defineConfig({
   rules: {
     ...pluginCodeRules(runtimeImports),
     "zotlit-workbench/no-controller-source-slice": "error",
+    "zotlit-workbench/unit-order": [
+      "error",
+      // A test may also read the Workbench UI's test host.
+      { units: UNITS, testUnits: ["workbench-ui"] },
+    ],
   },
   overrides: [
     // the checks compare two freshness version maps as JSON text
@@ -25,6 +51,18 @@ export default defineConfig({
       "src/desktop/cli/check-plain-document.ts",
       "src/desktop/cli/check-profile-document.ts",
     ]),
+    {
+      // The expression editor reads the Lezer tree of a Filter Expression (ADR 0062).
+      files: ["src/core/language/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(runtimeImports, {
+            allow: [filterExpressionEditorPath],
+          }),
+        ],
+      },
+    },
     ...pluginCodeOverrides({
       services: SERVICES,
     }),

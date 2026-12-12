@@ -7,9 +7,10 @@ ZotLit defines and evolves the Filter Expression language. Its syntax takes insp
 Consumers validate identifiers and calls against the typed AST in
 `packages/filter-expression/src/ast.ts`. The package owns Lezer node names
 and token layout. Strict vocabulary validation gets a typed AST only after
-a clean parse. `parseExpression` also returns Lezer's recovered tree so an
-editor can inspect it while the user types. Recovery shape is an internal
-detail. Syntax Fault locations use UTF-16 offsets.
+a clean parse. The editor inspects Lezer's recovered tree while the user
+types, through `@zotlit/filter-expression/editor`, which lint refuses outside
+the editor. Recovery shape is an internal detail. Syntax Fault locations use
+UTF-16 offsets.
 
 A partial typed AST allows a call or bracket still open at the end of input
 and treats unfinished uncalled member access as its object. The editor can

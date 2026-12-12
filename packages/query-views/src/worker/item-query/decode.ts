@@ -313,10 +313,12 @@ const queryOptions = (isExportPath: ExportPathCheck) => ({
 
 type QueryOptions = Schema.Struct.Type<ReturnType<typeof queryOptions>>;
 
+export type QueryArguments = DecodedQuery & { readonly output?: string };
+
 function decodedQuery(
   options: QueryOptions,
   libraries: NamedLibraries | null,
-): DecodedQuery {
+): QueryArguments {
   const {
     from,
     filter,
@@ -335,12 +337,13 @@ function decodedQuery(
     from,
     libraries,
     limit,
+    format,
     ...(group === undefined ? {} : { group }),
     ...(filter === undefined ? {} : { filter }),
     ...(fields === undefined ? {} : { fields }),
     ...(formulas === undefined ? {} : { formulas }),
     ...(sort === undefined ? {} : { sort }),
-    ...(output === undefined ? {} : { export: { path: output, format } }),
+    ...(output === undefined ? {} : { output }),
     ...(id === undefined ? {} : { id }),
     ...(item === undefined && attachment === undefined
       ? {}
@@ -406,7 +409,7 @@ export type QueryParam = CliParamName<ReturnType<typeof queryParams>>;
 
 export function queryDecoder(
   isExportPath: ExportPathCheck,
-): (params: CliInput) => Effect.Effect<DecodedQuery, CliRejection> {
+): (params: CliInput) => Effect.Effect<QueryArguments, CliRejection> {
   const decoded = queryParams(isExportPath);
   return (params) =>
     decodeCliParams(params, decoded, {
