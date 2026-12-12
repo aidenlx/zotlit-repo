@@ -9,10 +9,13 @@ export class CloudFiles extends Context.Service<
 >()("zotlit/account/CloudFiles") {}
 
 export const layerCloudFiles: Layer.Layer<CloudFiles, never, Account> =
-  Layer.effect(
+  /* @__PURE__ */ Layer.effect(
     CloudFiles,
-    Effect.map(Account, (account) =>
-      CloudFiles.of(Option.some(account.api.files)),
+    /* @__PURE__ */ Effect.withSpan(
+      /* @__PURE__ */ Effect.map(Account, (account) =>
+        CloudFiles.of(Option.some(account.api.files)),
+      ),
+      "CloudFiles.offered",
     ),
   );
 
