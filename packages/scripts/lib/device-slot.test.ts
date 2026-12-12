@@ -1164,7 +1164,6 @@ esac
     expect(await held.code()).toBe(143);
   });
 
-  /** A Mac whose adb hangs in the end of a hold: the command makes the hang flag, and the adb call of the end writes its pid to end. */
   async function macWithHangingEnd() {
     const flags = await tempDir();
     const mac = await macWithEmulator({
@@ -1230,7 +1229,6 @@ esac
     expect(next.output()).toContain("old end gone");
   });
 
-  /** A package in place of pymobiledevice3: its inspector evaluates in a Node page, and gives no reply to a message above the limit of the iPhone. */
   async function fakeInspector(): Promise<string> {
     const dir = await tempDir();
     await mkdir(join(dir, "pymobiledevice3/cli"), { recursive: true });

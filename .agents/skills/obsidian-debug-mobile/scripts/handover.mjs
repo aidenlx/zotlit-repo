@@ -24,11 +24,12 @@ Each line that it prints says what the hold found or left, and what it repaired.
          in the state folder of the phone.
   end    On Android it turns airplane mode off, and waits for the Wi-Fi when
          it was connected at begin. When the Wi-Fi does not come back and its
-         network of begin is open, it connects that network again. It puts back each build of a put that is
-         not kept, and opens the tabs of begin again, so a tab that the hold
-         opened does not come back at the next start of Obsidian. When the page
-         answered at begin and does not answer now, it starts Obsidian again,
-         as relaunch.mjs does, and then does that.`,
+         network of begin is open, it connects that network again. It puts
+         back each build of a put that is not kept, and opens the tabs of
+         begin again, so a tab that the hold opened does not come back at the
+         next start of Obsidian. When the page answered at begin and does not
+         answer now, it starts Obsidian again, as relaunch.mjs does, and then
+         does that.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
   },

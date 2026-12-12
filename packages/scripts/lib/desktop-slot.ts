@@ -613,23 +613,22 @@ export async function evictDesktopSlot(options: {
   const holds = async () =>
     Boolean(await findHolder(dir, owner.token)) &&
     (await isHolderAlive(owner, host));
-  /** The holder records each new process group of its hold (its command, then the end step of a phone), so read the group again before each signal. */
-  let current = owner;
-  const reread = async () => {
-    current = (await findHolder(dir, owner.token)) ?? current;
-    return current;
-  };
+  const currentHolder = async () =>
+    (await findHolder(dir, owner.token)) ?? owner;
   log(`${slotName}: evicting ${describeHolder(owner, host.now())}.`);
   for (const [signal, waitMs] of [
     ["SIGTERM", killAfterMs],
     ["SIGKILL", 5 * SECOND],
   ] as const) {
     if (!(await holds())) break;
-    await signalHolder(await reread(), signal, { host, ownPgid: self.pgid });
+    await signalHolder(await currentHolder(), signal, {
+      host,
+      ownPgid: self.pgid,
+    });
     const until = host.now() + waitMs;
     while (host.now() < until && (await holds())) await host.sleep(100);
   }
-  await endOrphanGroup(await reread(), {
+  await endOrphanGroup(await currentHolder(), {
     host,
     ownPgid: self.pgid,
     killAfterMs,

@@ -80,10 +80,9 @@ export type Offer = ReadonlyMap<string, string> | undefined;
 export interface DeviceHost {
   run: (command: string, args: readonly string[]) => Promise<string>;
   offered: () => Promise<Offer>;
-  /** dir is the state folder of the slot of the phone. */
   handOver: (
     phase: HandoverPhase,
-    hold: { token: string; dir: string },
+    hold: { token: string; slotDir: string },
   ) => Promise<void>;
   usbmux: () => Promise<string>;
   sleep: (ms: number) => Promise<void>;
@@ -106,16 +105,9 @@ async function run(command: string, args: readonly string[]): Promise<string> {
     .stdout;
 }
 
-/**
- * Runs handover.mjs in the hold: it puts back the builds of the puts and
- * leaves the phone as the hold found it. It runs in a process group of its
- * own, which the slot records as the group of the hold, so an evict and a
- * waiter that takes over the slot of a dead holder end it before the phone is
- * free. It reports a failure and never throws, so the hold still ends.
- */
 async function handOver(
   phase: HandoverPhase,
-  { token, dir }: { token: string; dir: string },
+  { token, slotDir }: { token: string; slotDir: string },
 ): Promise<void> {
   await new Promise<void>((resolve) => {
     const child = spawn(process.execPath, [HANDOVER, phase], {
@@ -123,16 +115,17 @@ async function handOver(
       env: {
         ...process.env,
         [DEVICE_SLOT_ENV]: token,
-        [DEVICE_DIR_ENV]: dirname(dir),
+        [DEVICE_DIR_ENV]: dirname(slotDir),
       },
       detached: true,
     });
     let timedOut = false;
     const endGroup = () => {
+      if (child.pid === undefined) return;
       try {
-        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // The group is gone.
+        process.kill(-child.pid, "SIGKILL");
+      } catch (error) {
+        if (!isErrnoException(error, "ESRCH")) throw error;
       }
     };
     const timer = setTimeout(() => {
@@ -146,7 +139,7 @@ async function handOver(
       resolve();
     };
     if (child.pid !== undefined) {
-      recordDesktopSlotGroup(token, child.pid, { dir }).catch(
+      recordDesktopSlotGroup(token, child.pid, { dir: slotDir }).catch(
         (error: unknown) => {
           console.error(
             `Device Slot: the slot has no record of the process group of the ${phase}, so an evict does not end it: ${(error as Error).message}.`,
@@ -176,7 +169,7 @@ export async function endDeviceHold(
   host: DeviceHost = DEVICE_HOST,
 ): Promise<void> {
   if (slot.reused || basename(slot.dir) === SERIAL) return;
-  await host.handOver("end", { token: slot.owner.token, dir: slot.dir });
+  await host.handOver("end", { token: slot.owner.token, slotDir: slot.dir });
 }
 
 /** The list of the phones that their owner offers for tests. It is on the Mac, not in the repository: it names the serials of the owner's phones. */
@@ -638,7 +631,10 @@ export async function acquireDeviceSlot(
   else process.env.PYMOBILEDEVICE3_UDID = device.serial;
   console.error(`Device Slot: ${label(device)} is yours for this command.`);
   if (!slot.reused)
-    await host.handOver("begin", { token: slot.owner.token, dir: slot.dir });
+    await host.handOver("begin", {
+      token: slot.owner.token,
+      slotDir: slot.dir,
+    });
   return slot;
 }
 

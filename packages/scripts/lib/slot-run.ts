@@ -143,8 +143,7 @@ export async function runHeld({
       await delay(100);
     signalGroup("SIGKILL");
   }
-  /** Ends the processes of the command's group, also the ones that the command left running when it exited, and then the hold. */
-  function end(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
+  function endGroupThenHold(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
     return (ending ??= (async () => {
       signalGroup(signal);
       const group = groupGone();
@@ -152,9 +151,9 @@ export async function runHeld({
     })());
   }
   function endWith(code: number, signal?: NodeJS.Signals) {
-    void end(signal).finally(() => exitHold(code));
+    void endGroupThenHold(signal).finally(() => exitHold(code));
   }
-  endOnSignals(end);
+  endOnSignals(endGroupThenHold);
   const slot = await acquire({
     command: command.join(" "),
     signals: false,

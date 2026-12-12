@@ -40,7 +40,6 @@ const { platform, many } = await yargs(hideBin(process.argv))
   .help()
   .parse();
 
-/** The variable that pnpm device-slot run sets to the held device of the platform. */
 const held =
   platform === "ios"
     ? ({ platform: "ios", variable: "PYMOBILEDEVICE3_UDID" } as const)
@@ -63,7 +62,6 @@ const evalScript = join(
   ".agents/skills/obsidian-debug-mobile/scripts/eval.mjs",
 );
 
-/** Evaluates the expression with eval.mjs, which finds the held device by the token of the hold. */
 function evaluate(step: string, expression: string) {
   return new Promise<string>((resolve, reject) => {
     const child = spawn(
@@ -83,7 +81,6 @@ function evaluate(step: string, expression: string) {
   });
 }
 
-/** One expression, not statements: the iPhone evaluator awaits (<expression>). */
 const phase = (name: string, files?: number) =>
   evaluate(
     `${name} phase`,

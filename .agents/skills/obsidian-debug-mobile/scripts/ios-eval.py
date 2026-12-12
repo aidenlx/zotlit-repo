@@ -13,7 +13,7 @@ from pymobiledevice3.lockdown import create_using_usbmux
 
 BUNDLE = "md.obsidian"
 CALL_SECONDS = 15.0
-# The inspector of iOS 18 gives no reply to a message above 6 to 9 KB, the lower the more escapes its text has; each text that we tried passed at 5 KB.
+# The inspector of iOS 18.6 gives no reply to a message above 6 to 9 KB, the lower the more escapes its text has; each text that we tried passed at 5 KB.
 MESSAGE_BYTES = 3500
 EXIT_ERROR, EXIT_NO_ANSWER, EXIT_RELOADED, EXIT_BUSY, EXIT_NO_HOLD = 1, 2, 3, 4, 5
 
@@ -102,7 +102,6 @@ def starter(source: str) -> str:
 
 
 async def start(session, source: str) -> None:
-    """Starts the source in the page. A source that is too long for one message goes to the page in parts first."""
     if message_bytes(starter(source)) <= MESSAGE_BYTES:
         await evaluate(session, starter(source))
         return
