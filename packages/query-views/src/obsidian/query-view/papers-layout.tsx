@@ -301,9 +301,13 @@ function PdfMark({
           event.clientY < box.top ||
           event.clientY > box.bottom;
       }}
+      onPointerCancel={() => {
+        pressedOutside.current = false;
+      }}
       onClick={(event) => {
         event.stopPropagation();
-        const outside = event.detail > 0 && pressedOutside.current;
+        const byPointer = event.detail > 0;
+        const outside = byPointer && pressedOutside.current;
         pressedOutside.current = false;
         onTap(!outside, event.nativeEvent);
       }}
