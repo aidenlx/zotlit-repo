@@ -293,6 +293,18 @@ const ITEM_TERMS: Terms = {
     "文件夹",
     "集合",
   ],
+  attachments: [
+    "attachment",
+    "pdf",
+    "file",
+    "full text",
+    "epub",
+    "snapshot",
+    "附件",
+    "文件",
+    "全文",
+  ],
+  notes: ["note", "child note", "笔记", "子笔记"],
 };
 
 const ATTACHMENT_TERMS: Terms = {
@@ -348,6 +360,7 @@ const ANNOTATION_TERMS: Terms = {
     "截图",
   ],
   tags: ["tag", "keyword", "label", "标签", "关键词"],
+  attachment: ["parent attachment", "pdf", "file", "document", "附件", "文件"],
 };
 
 const SHARED_TERMS: Terms = {
@@ -356,6 +369,26 @@ const SHARED_TERMS: Terms = {
   library: ["group library", "my library", "shared library", "文献库", "群组"],
   key: ["item key", "zotero key", "id", "键"],
   indexedKey: ["item id", "unique id", "索引键"],
+  annotations: [
+    "annotation",
+    "highlight",
+    "comment",
+    "underline",
+    "markup",
+    "批注",
+    "标注",
+    "高亮",
+    "注释",
+  ],
+  item: [
+    "parent item",
+    "parent",
+    "paper",
+    "source item",
+    "条目",
+    "文献",
+    "父条目",
+  ],
 };
 
 const TERMS_OF_DATASET: Readonly<Record<DatasetId, Terms>> = {

@@ -18,9 +18,9 @@ const offers = (
 const FIELDS_WITHOUT_TERMS: Readonly<
   Record<Parameters<typeof fieldSearchTerms>[0], readonly string[]>
 > = {
-  items: ["custom", "attachments", "annotations", "notes"],
-  attachments: ["annotations", "item"],
-  annotations: ["position", "attachment", "item"],
+  items: ["custom"],
+  attachments: [],
+  annotations: ["position"],
 };
 
 describe("fieldSearchTerms", () => {
@@ -66,6 +66,28 @@ describe("fieldSearchTerms", () => {
     ["date.year", "年份"],
   ])("finds %s by %s on Items", (path, query) => {
     expect(offers("items", path, query)).toBe(true);
+  });
+
+  it.each([
+    ["items", "attachments", "PDF"],
+    ["items", "attachments", "file"],
+    ["items", "attachments", "附件"],
+    ["items", "annotations", "highlight"],
+    ["items", "annotations", "comment"],
+    ["items", "annotations", "批注"],
+    ["items", "annotations", "标注"],
+    ["items", "notes", "笔记"],
+    ["attachments", "annotations", "highlight"],
+    ["attachments", "annotations", "批注"],
+    ["attachments", "item", "parent item"],
+    ["attachments", "item", "条目"],
+    ["attachments", "item", "文献"],
+    ["annotations", "attachment", "PDF"],
+    ["annotations", "attachment", "附件"],
+    ["annotations", "item", "parent item"],
+    ["annotations", "item", "文献"],
+  ] as const)("finds the %s relation %s by %s", (dataset, path, query) => {
+    expect(offers(dataset, path, query)).toBe(true);
   });
 
   it("finds an Item field through its parent path", () => {
