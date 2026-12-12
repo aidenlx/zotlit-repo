@@ -129,7 +129,7 @@ import {
   addInkWidths,
   addTextFontSizes,
   colorMenu,
-  onScreen,
+  anchorInView,
   pageContentBox,
   pdfPointAt,
   selectionCollapsed,
@@ -188,7 +188,6 @@ interface HeldEnds {
 const modeOf = (detail: number): PointerMode =>
   detail === 2 ? "words" : detail >= 3 ? "lines" : "chars";
 
-/** A plain press released where it went down: it selected nothing itself. */
 /**
  * Room under an anchor for the create popup, in CSS pixels: Obsidian sets a
  * popover 20 px under its point, and the popup's row of verbs stands 34 px
@@ -197,6 +196,7 @@ const modeOf = (detail: number): PointerMode =>
  */
 export const POPUP_ROOM = 64;
 
+/** A plain press released where it went down: it selected nothing itself. */
 const stillPress = ({ client, mode, extend }: Press, release: Point) =>
   mode === "chars" &&
   !extend &&
@@ -1357,10 +1357,12 @@ export class MarkCreation implements CreationGestures, Disposable {
     ].filter((span) => span !== null);
     const first = spans[0];
     if (!first) return null;
+    const last = first.lines.reduce((a, b) => (b.fy > a.fy ? b : a));
     const below: AnchorAt = {
       pageIndex: first.pageIndex,
       fx: first.fx,
-      fy: Math.max(...first.lines.map(({ fy }) => fy)),
+      fy: last.fy,
+      top: last.top,
     };
     if (this.#pointOf(below, { inView: true })) return below;
     // A selection taller than the view, such as a whole page, has its bottom
@@ -1370,8 +1372,8 @@ export class MarkCreation implements CreationGestures, Disposable {
     const inView = spans
       .flatMap(({ pageIndex: index, fx, lines }) =>
         lines.flatMap((line) => [
-          { pageIndex: index, fx, fy: line.fy },
-          { pageIndex: index, fx: line.fx, fy: line.fy },
+          { pageIndex: index, fx, fy: line.fy, top: line.top },
+          { pageIndex: index, fx: line.fx, fy: line.fy, top: line.top },
         ]),
       )
       .flatMap((at) => {
@@ -1384,14 +1386,17 @@ export class MarkCreation implements CreationGestures, Disposable {
     return (inView.find(({ roomy }) => roomy) ?? inView[0])?.at ?? below;
   }
 
-  /** Each rectangle's bottom middle, and the middle of them all, as page fractions. */
+  /**
+   * Each rectangle's bottom middle and top, and the middle of them all, as
+   * page fractions.
+   */
   #linesOf(
     pageIndex: number,
     rects: SelectedText["rects"],
   ): {
     pageIndex: number;
     fx: number;
-    lines: { fx: number; fy: number }[];
+    lines: { fx: number; fy: number; top: number }[];
   } | null {
     const page = this.#deps.pages().find((one) => one.pageIndex === pageIndex);
     if (!page || rects.length === 0) return null;
@@ -1404,6 +1409,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       return {
         left: Math.min(ax, bx),
         right: Math.max(ax, bx),
+        top: Math.min(ay, by),
         bottom: Math.max(ay, by),
       };
     });
@@ -1415,6 +1421,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       lines: boxes.map((one) => ({
         fx: (one.left + one.right) / 2 / box.width,
         fy: one.bottom / box.height,
+        top: one.top / box.height,
       })),
     };
   }
@@ -1483,7 +1490,10 @@ export class MarkCreation implements CreationGestures, Disposable {
     return this.#pointOf(floating.anchorAt, { inView: true });
   }
 
-  /** Where an anchor lies in the window, or null off its page or out of view. */
+  /**
+   * Where an anchor lies in the window, or null off its page or out of view.
+   * A line that the scroller's edge cuts holds its anchor at that edge.
+   */
   #pointOf(at: AnchorAt, { inView }: { inView: boolean }): Point | null {
     const page = this.#deps
       .pages()
@@ -1495,10 +1505,14 @@ export class MarkCreation implements CreationGestures, Disposable {
       x: rect.left + at.fx * rect.width,
       y: rect.top + at.fy * rect.height,
     };
-    return !inView ||
-      onScreen(this.#deps.pagesEl() ?? this.#deps.containerEl, point)
-      ? point
-      : null;
+    if (!inView) return point;
+    const top =
+      at.top === undefined ? point.y : rect.top + at.top * rect.height;
+    return anchorInView(
+      this.#deps.pagesEl() ?? this.#deps.containerEl,
+      point,
+      top,
+    );
   }
 
   #pressedPage(event: PointerEvent): ReaderPage | null {

@@ -467,6 +467,23 @@ it("opens no popup for a mark in the strip of the view below the scroller of pag
   expect(h.popup()).toBeNull();
 });
 
+it("opens the popup of a mark whose bottom the scroller's edge cuts by a few pixels, at that edge", async () => {
+  const scroller = document.body.appendChild(document.createElement("div"));
+  scroller.getBoundingClientRect = rect({
+    left: 0,
+    top: 0,
+    width: 612,
+    height: 180,
+  });
+  await using h = await setup(undefined, undefined, {
+    pagesEl: () => scroller,
+  });
+
+  click(h.page.div, ON_WORD);
+
+  expect(h.popup()?.staticPos?.y).toBe(180);
+});
+
 it("drops a selection whose Annotation the last read retired", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);

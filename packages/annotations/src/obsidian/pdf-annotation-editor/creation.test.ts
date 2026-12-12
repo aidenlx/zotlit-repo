@@ -675,6 +675,26 @@ it("anchors the popup of a selection taller than the view where it has room belo
   expect(open.creation.anchor()!.y + POPUP_ROOM).toBeLessThanOrEqual(half + 10);
 });
 
+it("opens the popup under a line whose bottom the scroller's edge cuts by a few pixels", async () => {
+  const line = [QUOTE[0]];
+  await using open = await reader({
+    selected: {
+      pageIndex: 0,
+      rects: line.map((rect) => [...rect] as const),
+      text: "Scientific visualization",
+    },
+  });
+  const { bottom } = clientBox(QUOTE[0]);
+  open.containerEl.getBoundingClientRect = () =>
+    DOMRect.fromRect({ x: 0, y: 0, width: PAGE_BOX.width, height: bottom - 3 });
+
+  await open.selectText(boxes(line));
+
+  expect(open.popup()).not.toBeNull();
+  expect(open.notices).toEqual([]);
+  expect(open.creation.anchor()?.y).toBe(bottom - 3);
+});
+
 it("says so when the selection has left the view by the time it is placed", async () => {
   await using open = await reader();
 

@@ -85,6 +85,7 @@ import type {
 import {
   distance,
   markAnchor,
+  markTop,
   marksAtPoint,
   pagePointOf,
   resolveMarkClick,
@@ -151,7 +152,7 @@ import {
 import {
   colorMenu,
   drawnBoxOf,
-  onScreen,
+  anchorInView,
   pageBoxOf,
   pdfPointAt,
   pdfPointOf,
@@ -1362,9 +1363,13 @@ export class MarkSelection implements Disposable {
       const page = drawn.length === 0 ? null : this.#deps.pageAt(index);
       if (!page) continue;
       const [target] = markTargets(page, drawn);
-      const point = target && markAnchor(target.rects, pageBoxOf(page));
+      if (!target) continue;
+      const box = pageBoxOf(page);
+      const point = markAnchor(target.rects, box);
       const view = this.#deps.pagesEl() ?? this.#deps.containerEl;
-      if (point && onScreen(view, point)) return point;
+      const shown =
+        point && anchorInView(view, point, markTop(target.rects, box));
+      if (shown) return shown;
     }
     return null;
   }

@@ -118,6 +118,12 @@ export function markAnchor(
   };
 }
 
+/** The top edge of a mark in the window. */
+export function markTop(rects: readonly PageRect[], box: PageBox): number {
+  const top = Math.min(...rects.map((rect) => rect[1]));
+  return box.top + (top * box.height) / box.unitHeight;
+}
+
 export function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
