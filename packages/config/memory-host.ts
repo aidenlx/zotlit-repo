@@ -177,7 +177,7 @@ export const MEMORY_SETTINGS: { readonly [K in MemoryConfigKey]: Setting } = {
   endStrayEmulators: {
     ...flag,
     meaning:
-      "the Memory Guard sends SIGTERM to a ZotLit Android emulator that no live admitted run holds",
+      "the Memory Guard sends SIGTERM to a ZotLit Android emulator that no live holder has recorded",
   },
   strayEmulatorGraceSeconds: {
     ...seconds,

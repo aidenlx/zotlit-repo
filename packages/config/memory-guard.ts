@@ -216,14 +216,12 @@ export function pruneEmulatorRecords(dir: string, table: ProcessTable) {
   }
 }
 
-/** Each ZotLit emulator at least graceMs old that no record ties to a live admitted run. */
+/** Each ZotLit emulator at least graceMs old that no record ties to a live holder. */
 export function strayEmulators(
   { dir, table, nowMs }: GuardTick,
-  runs: readonly AdmittedRun[],
   graceMs: number,
 ): StrayEmulator[] {
   const records = emulatorRecords(dir);
-  const holders = new Set(runs.map((run) => run.pid));
   const strays: StrayEmulator[] = [];
   for (const each of table.values()) {
     const avd = zotlitAvd(each.command);
@@ -231,7 +229,7 @@ export function strayEmulators(
     const record = records.get(each.pid);
     const held =
       record !== undefined &&
-      holders.has(record.holder) &&
+      table.has(record.holder) &&
       sameStart(record.startedMs, each.startMs, RECORD_START_MS);
     if (!held) strays.push({ process: each, avd });
   }
@@ -258,7 +256,7 @@ export function endStrayEmulator(
     pid: stray.process.pid,
     avd: stray.avd,
     ageSeconds: ageSeconds(stray.process.startMs, nowMs),
-    reason: `a ZotLit emulator that no live admitted run holds, older than ${graceSeconds} s`,
+    reason: `a ZotLit emulator that no live holder has recorded, older than ${graceSeconds} s`,
   });
 }
 
@@ -339,10 +337,8 @@ function guardStep(dir: string, config: MemoryConfig, state: GuardState) {
   }
   pruneEmulatorRecords(dir, tick.table);
   if (config.endStrayEmulators) {
-    const runs = admittedRuns(dir, tick.table);
     for (const stray of strayEmulators(
       tick,
-      runs,
       config.strayEmulatorGraceSeconds * 1000,
     ))
       report(endStrayEmulator(tick, stray, config.strayEmulatorGraceSeconds));

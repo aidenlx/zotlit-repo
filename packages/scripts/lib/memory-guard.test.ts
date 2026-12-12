@@ -288,7 +288,7 @@ it("with guardEndsRuns, ends the newest admitted run after guardCriticalSamples 
 });
 
 it(
-  "sends SIGTERM to each stray ZotLit emulator after the grace, and spares one that a record ties to a live admitted run",
+  "sends SIGTERM to each stray ZotLit emulator after the grace, and spares one whose record names a live holder that the gate did not admit",
   { timeout: 20_000 },
   async () => {
     writeFileSync(
@@ -296,7 +296,6 @@ it(
       JSON.stringify({ guardPollSeconds: 0.1, strayEmulatorGraceSeconds: 3 }),
     );
     writeFileSync(pressure, "2");
-    mark(process.pid);
     const unrecorded = fakeEmulator("-avd ZotLitA");
     const held = fakeEmulator("-avd ZotLitB");
     const orphaned = fakeEmulator("-avd ZotLitC");
