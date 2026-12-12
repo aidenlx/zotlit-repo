@@ -2,16 +2,18 @@ import type { HeadlessDocument, PdfReader, SurfaceKind } from "#/core/index.ts";
 import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
 import type { EmbedContext } from "#/obsidian/private.ts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type { TFile } from "obsidian";
 import { Component, Menu, setIcon, setTooltip } from "obsidian";
 
 import { acquireDocument } from "#/core/engine/acquire.ts";
 import { renderPage } from "#/core/engine/render.ts";
-import { parseSubpath } from "#/core/index.ts";
+import { parseSubpath, PdfLoadError } from "#/core/index.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
 import { showBelow } from "#/obsidian/host.ts";
 import { keptValues } from "#/obsidian/kept.ts";
-import { vaultSource } from "#/obsidian/source.ts";
+
+const isPdfLoadError = Schema.is(PdfLoadError);
 
 const STATIC_SCALE = 2;
 
@@ -147,8 +149,9 @@ export class PdfEmbed extends Component {
   }
 
   async #paintStatic(): Promise<void> {
-    const { app, containerEl } = this.#context;
+    const { containerEl } = this.#context;
     const { engine, report } = this.#layer;
+    const source = this.#layer.vaultSource(this.#file);
     containerEl.addClass("zpr-static");
     const draw = (document: HeadlessDocument) =>
       Effect.gen({ self: this }, function* () {
@@ -166,10 +169,14 @@ export class PdfEmbed extends Component {
           attr: { src: canvas.toDataURL(), alt: this.#file.basename },
         });
       });
-    const failed = (error: unknown) => report(error, { phase: "static" });
+    const failed = (error: unknown) => {
+      // A static embed has no "Load anyway": it draws nothing for a large PDF that Obsidian Mobile can read only whole.
+      if (isPdfLoadError(error) && error.reason === "too-large") return;
+      report(error, { phase: "static" });
+    };
     const paint = acquireDocument(
-      (signal) =>
-        engine.load(vaultSource(app, this.#file), {
+      async (signal) =>
+        engine.load((await source.pick?.(signal, { large: false })) ?? source, {
           signal,
           ownerDocument: containerEl.doc,
         }),

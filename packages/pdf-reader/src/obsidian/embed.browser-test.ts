@@ -5,6 +5,7 @@ import type { App } from "obsidian";
 import { TFile } from "obsidian";
 
 import { PdfEmbed } from "#/obsidian/embed.ts";
+import { vaultSource } from "#/obsidian/source.ts";
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import { onRender, testEngine, within } from "#test/reader.ts";
 
@@ -47,6 +48,8 @@ function staticEmbed(
     },
   });
   const layer = {
+    vaultSource: (vaultFile: TFile) =>
+      vaultSource(app, vaultFile, async () => false),
     engine: {
       [Symbol.dispose]: () => {},
       load: async (...args: Parameters<PdfEngine["load"]>) => {

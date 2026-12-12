@@ -7,6 +7,7 @@ import type {
   ReaderExtension,
   ReaderHost,
   SurfaceKind,
+  WatchedSource,
 } from "#/core/index.ts";
 import type { SavedSource } from "#/obsidian/source-state.ts";
 import type { PdfSourceView } from "#/obsidian/source-view.ts";
@@ -21,6 +22,7 @@ import type {
 
 import { mountExtensible } from "#/core/index.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
+import { servesRanges } from "#/obsidian/ranges.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
 export interface ObsidianHostContext {
@@ -81,6 +83,8 @@ export interface ReaderLayer {
   onResolvers(listener: () => void): () => void;
   mount(request: MountRequest): Mounted | null;
   mountSource(request: SourceMountRequest): Mounted | null;
+  /** The source of a vault file, for a reader or a static embed. */
+  vaultSource(file: TFile): WatchedSource;
 }
 
 export interface SourceMountRequest {
@@ -102,6 +106,14 @@ export interface LayerOptions {
   readonly report: ReaderHost["report"];
   readonly log: NonNullable<ReaderHost["log"]>;
   readonly foundOpen: ReadonlySet<WorkspaceLeaf>;
+  /**
+   * A vault file of at least 2 KiB, such as the plugin's `main.js`, whose
+   * resource URL tells whether Obsidian Mobile serves ranges of a file. The
+   * check reads two small ranges of it once a session, so it never asks for a
+   * large PDF on a server that would answer with the whole file. Without it,
+   * the check reads the PDF that is opening.
+   */
+  readonly rangeProbe?: string;
 }
 
 export interface OwnedLayer extends ReaderLayer, Disposable {
@@ -157,6 +169,33 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const resolverListeners = new Set<() => void>();
   const foundOpen = new WeakSet(options.foundOpen);
   let unloading = false;
+  let ranges: Promise<boolean> | null = null;
+  const rangesOf = (file: TFile): Promise<boolean> => {
+    const { adapter } = options.app.vault;
+    ranges ??= servesRanges(
+      adapter.getResourcePath(options.rangeProbe ?? file.path),
+    ).then(
+      (served) => {
+        options.log({
+          level: "info",
+          area: "source",
+          message: served
+            ? "Obsidian serves ranges of a vault file"
+            : "Obsidian serves only whole vault files",
+          fields: {},
+        });
+        return served;
+      },
+      (error: unknown) => {
+        ranges = null;
+        options.report(error, { phase: "ranges" });
+        return false;
+      },
+    );
+    return ranges;
+  };
+  const sourceOf = (file: TFile): WatchedSource =>
+    vaultSource(options.app, file, () => rangesOf(file));
   const layer: OwnedLayer = {
     app: options.app,
     viewType: options.viewType,
@@ -196,7 +235,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       };
       const mounted = mountExtensible<ObsidianHostContext>(request.element, {
         engine: options.engine,
-        source: vaultSource(app, request.file),
+        source: sourceOf(request.file),
         host: obsidianHost(layer, {
           file: request.file,
           sourcePath: request.sourcePath,
@@ -218,6 +257,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         },
       };
     },
+    vaultSource: sourceOf,
     mountSource: ({ element, source, view, restored, subpath }) => {
       if (unloading) return null;
       const hostContext: ReaderSourceContext = {

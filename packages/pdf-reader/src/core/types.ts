@@ -88,6 +88,7 @@ export interface FindState {
 export type FailureReason =
   | "unreadable"
   | "invalid"
+  | "too-large"
   | "password-cancelled"
   | "engine-disposed";
 

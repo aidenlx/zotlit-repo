@@ -1,0 +1,126 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { servesRanges } from "#/obsidian/ranges.ts";
+
+const FILE = Uint8Array.from(
+  { length: 8192 },
+  (_, index) => (index * 31) % 251,
+);
+const URL_OF_FILE = "capacitor://localhost/_capacitor_file_/vault/main.js";
+
+interface Served {
+  readonly asked: string[];
+  readonly cancelled: number;
+}
+
+function serve(answer: (range: readonly [number, number]) => Response): Served {
+  const served = { asked: [] as string[], cancelled: 0 };
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    expect(url).toBe(URL_OF_FILE);
+    const header = new Headers(init.headers).get("Range") ?? "";
+    served.asked.push(header);
+    const [start = 0, end = 0] = header
+      .slice("bytes=".length)
+      .split("-")
+      .map(Number);
+    const response = answer([start, end + 1]);
+    const { body } = response;
+    if (body) {
+      const cancel = body.cancel.bind(body);
+      body.cancel = async (reason) => {
+        served.cancelled++;
+        return cancel(reason);
+      };
+    }
+    return response;
+  });
+  return served;
+}
+
+/** A body that gives `bytes` in chunks of 1 KiB as the reader pulls them, and counts what it gave. */
+function pulled(bytes: Uint8Array): {
+  readonly body: ReadableStream<Uint8Array>;
+  readonly counted: { given: number };
+} {
+  const counted = { given: 0 };
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull: (controller) => {
+        const chunk = bytes.subarray(counted.given, counted.given + 1024);
+        if (chunk.length === 0) {
+          controller.close();
+          return;
+        }
+        counted.given += chunk.length;
+        controller.enqueue(chunk.slice());
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { body, counted };
+}
+
+function partial([start, end]: readonly [number, number]): Response {
+  return new Response(FILE.slice(start, end), {
+    status: 206,
+    headers: { "Content-Range": `bytes ${start}-${end - 1}/${FILE.length}` },
+  });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("servesRanges", () => {
+  it("finds ranges when two overlapping ranges give the same bytes", async () => {
+    const served = serve(partial);
+
+    expect(await servesRanges(URL_OF_FILE)).toBe(true);
+    expect(served.asked).toEqual(["bytes=0-2047", "bytes=1024-2047"]);
+  });
+
+  it("finds ranges when the server sends the rest of the file after the range, as on Android, and reads only the bytes it asks for", async () => {
+    const bodies: { given: number }[] = [];
+    serve(([start, end]) => {
+      const { body, counted } = pulled(FILE.slice(start));
+      bodies.push(counted);
+      return new Response(body, {
+        status: 206,
+        headers: {
+          "Content-Range": `bytes ${start}-${end - 1}/${FILE.length}`,
+        },
+      });
+    });
+
+    expect(await servesRanges(URL_OF_FILE)).toBe(true);
+    expect(bodies.map(({ given }) => given)).toEqual([2048, 1024]);
+  });
+
+  it("finds none when the server answers with the whole file, and reads no more of it", async () => {
+    const served = serve(() => new Response(FILE, { status: 200 }));
+
+    expect(await servesRanges(URL_OF_FILE)).toBe(false);
+    expect(served.asked).toEqual(["bytes=0-2047"]);
+    expect(served.cancelled).toBe(1);
+  });
+
+  it("finds none when the server says 206 but sends the file from its first byte", async () => {
+    serve(
+      ([start, end]) =>
+        new Response(FILE.slice(0, end - start), {
+          status: 206,
+          headers: {
+            "Content-Range": `bytes ${start}-${end - 1}/${FILE.length}`,
+          },
+        }),
+    );
+
+    expect(await servesRanges(URL_OF_FILE)).toBe(false);
+  });
+
+  it("finds none when a range comes back short", async () => {
+    serve(([start, end]) => partial([start, end - 1]));
+
+    expect(await servesRanges(URL_OF_FILE)).toBe(false);
+  });
+});

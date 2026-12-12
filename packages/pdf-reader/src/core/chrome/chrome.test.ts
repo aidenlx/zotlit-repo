@@ -8,7 +8,7 @@ import type { ChromeReport } from "./chrome.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "asks for a password in the reader, drives the toolbar, thumbnails and outline, and zooms at the cursor of the wheel",
+  "asks for a password in the reader, offers Load anyway for a PDF too large to read whole, drives the toolbar, thumbnails and outline, and zooms at the cursor of the wheel",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "chrome.browser-test.ts"),
@@ -47,6 +47,21 @@ it.skipIf(!testElectron)(
       reloadAfterCancel: { status: "password", passwordRetry: false },
       reloadMessage: "Enter the password below",
     });
+
+    expect(report.large).toEqual({
+      refused: {
+        status: "failed",
+        failure: { reason: "too-large", message: anyString },
+      },
+      message:
+        "This PDF is too large to open safely on this device. Loading it anyway may close Obsidian.",
+      button: "Load anyway",
+      loaded: { status: "ready", pageCount: report.large.loaded.pageCount },
+      cardGone: true,
+      reloadStatuses: ["loading", "ready"],
+      picks: [false, true, true],
+    });
+    expect(report.large.loaded.pageCount).toBeGreaterThan(0);
 
     expect(report.toolbar).toEqual({
       labelInput: { type: "text", value: "i" },
