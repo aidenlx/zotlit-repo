@@ -61,9 +61,9 @@ export interface RowStore {
 }
 
 /**
- * The row store `rows`, with each write that fails calling `stop`. The page
- * store keeps changed pages in memory that no row holds yet, so after a failed
- * write the host ends the engine or the process: `stop` does not return.
+ * Gives `rows` with a guard on each write and on `transaction`: when one of
+ * them throws, the guard calls `stop` with the error. A read that throws does
+ * not call `stop`.
  */
 export function stopOnFailedWrite(
   rows: RowStore,

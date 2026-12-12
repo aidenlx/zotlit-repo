@@ -11,14 +11,13 @@ export class StoredFile {
   readonly name: string;
   readonly #chunks: ChunkStore;
   readonly #dirty = new Map<number, Uint8Array>();
-  /** The staged pages of each chunk, in the order of their segments. */
   readonly #staged = new Map<number, StagedPages>();
   #segments = 0;
   #size: number;
   #storedSize: number;
   #kept: number;
-  #transactions = 0;
-  readonly #journals = new Set<StoredFile>();
+  #endedTransactions = 0;
+  readonly #truncatedAtEnd = new Set<StoredFile>();
 
   constructor(name: string, size: number, chunks: ChunkStore) {
     this.name = name;
@@ -30,14 +29,12 @@ export class StoredFile {
     return this.#size;
   }
 
-  /** The count of transactions that ended, by a commit or a rollback. */
-  get transactions(): number {
-    return this.#transactions;
+  get endedTransactions(): number {
+    return this.#endedTransactions;
   }
 
-  /** Holds `bytes`, the bytes of a journal, until the open transaction ends: then they go. */
-  journal(bytes: StoredFile): void {
-    this.#journals.add(bytes);
+  truncateAtTransactionEnd(bytes: StoredFile): void {
+    this.#truncatedAtEnd.add(bytes);
   }
 
   read(dest: Uint8Array, offset: number): number {
@@ -72,7 +69,6 @@ export class StoredFile {
     }
   }
 
-  /** Makes room in the spill limit and reads each page that the write changes in part before it changes a byte, so a write that fails changes nothing. */
   write(src: Uint8Array, offset: number): void {
     const end = offset + src.length;
     let added = 0;
@@ -175,7 +171,6 @@ export class StoredFile {
     this.#endTransaction();
   }
 
-  /** Ends the open transaction with no commit: the file reads its last commit again, and its staged segments go. */
   rollBack(): void {
     this.#chunks.dirty(this, -this.#dirty.size * PAGE);
     this.#dirty.clear();
@@ -185,7 +180,6 @@ export class StoredFile {
     this.#endTransaction();
   }
 
-  /** Writes one staged segment of at least `bytes` of the oldest changed pages, or of each changed page when they are fewer. */
   spill(bytes: number): void {
     const { chunksPerSegment } = this.#chunks;
     const perChunk = this.#chunks.chunkSize / PAGE;
@@ -224,9 +218,9 @@ export class StoredFile {
   }
 
   #endTransaction(): void {
-    for (const bytes of this.#journals) bytes.truncate(0);
-    this.#journals.clear();
-    this.#transactions++;
+    for (const bytes of this.#truncatedAtEnd) bytes.truncate(0);
+    this.#truncatedAtEnd.clear();
+    this.#endedTransactions++;
   }
 
   #dropSegments(): void {

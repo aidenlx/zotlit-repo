@@ -6,7 +6,6 @@ import type {
 } from "./row-store.ts";
 
 export interface MemoryRowStore extends RowStore {
-  /** The count of staged segments of all files. */
   stagedRows(): number;
 }
 

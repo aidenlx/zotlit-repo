@@ -12,16 +12,14 @@ const ZERO_HEADER = 28;
  * checksum at its end. SQLite ends the journal before it sends
  * SQLITE_FCNTL_COMMIT_PHASETWO, the commit point of the page store. Thus a
  * record can refer to the page of the last commit until the next commit.
- * Each other byte is in `bytes`, a stored file that SQLite does not see and
- * that never commits: its changed pages count in the spill limit and spill to
- * staged segments as the pages of the database do.
  *
- * SQLite ends a transaction with a truncate of the rollback journal to 0
- * bytes, or with 28 zero bytes at its start, or with a delete; the journal
- * then drops its records and bytes. Only a full rollback reads the 8 bytes at
- * the start of the rollback journal: when a rollback ends, the database file
- * drops the changes of the transaction. A statement journal drops its bytes
- * when the transaction of its database ends.
+ * SQLite ends a transaction of a rollback journal with a truncate to 0 bytes,
+ * a write of 28 zero bytes at offset 0, or a delete (`pager_end_transaction`
+ * and `zeroJournalHdr` in SQLite `src/pager.c`). Only a full rollback reads
+ * the 8 bytes at offset 0, and it reads them when the transaction wrote a
+ * page of the database: `syncJournal` moves `journalHdr` from 0 before each
+ * write of the database, and `readJournalHdr` reads them when `journalHdr`
+ * is not 0.
  */
 export class JournalFile implements FileBody {
   readonly #db: StoredFile;
@@ -35,7 +33,7 @@ export class JournalFile implements FileBody {
     | { readonly offset: number; readonly bytes: Uint8Array }
     | undefined;
   #size = 0;
-  #transactions: number;
+  #endedTransactions: number;
   #stored = new Uint8Array(0);
   #rollingBack = false;
 
@@ -47,7 +45,7 @@ export class JournalFile implements FileBody {
     this.#db = db;
     this.#bytes = bytes;
     this.#main = main;
-    this.#transactions = db.transactions;
+    this.#endedTransactions = db.endedTransactions;
   }
 
   get size(): number {
@@ -87,7 +85,7 @@ export class JournalFile implements FileBody {
     }
     this.#rollingBack = false;
     this.#dropRecordsAfterTransaction();
-    this.#db.journal(this.#bytes);
+    this.#db.truncateAtTransactionEnd(this.#bytes);
     const end = offset + src.length;
     if (this.#isRecordPage(src, offset)) {
       this.#at.push(offset);
@@ -227,8 +225,8 @@ export class JournalFile implements FileBody {
   }
 
   #dropRecordsAfterTransaction(): void {
-    if (this.#transactions === this.#db.transactions) return;
-    this.#transactions = this.#db.transactions;
+    if (this.#endedTransactions === this.#db.endedTransactions) return;
+    this.#endedTransactions = this.#db.endedTransactions;
     this.#at.length = this.#page.length = this.#tail.length = 0;
   }
 }

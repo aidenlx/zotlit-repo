@@ -101,7 +101,6 @@ export class ChunkStore {
     return bytes;
   }
 
-  /** Writes the slots as one new staged segment of `file`. Each segment number is new in this store, so no cached slot of a dropped segment is read again. */
   stage(file: string, slots: readonly Uint8Array[]): StagedAt[] {
     const segment = this.#nextSegment++;
     const encoded = slots.map((bytes) => this.#encode(bytes));
@@ -146,7 +145,6 @@ export class ChunkStore {
     }
   }
 
-  /** Deletes each staged segment of `file` and forgets its cached slots. */
   dropSegments(file: string): void {
     this.#forgetSegments(file);
     this.#rows.deleteStaged(file);
@@ -179,11 +177,6 @@ export class ChunkStore {
     this.#heldPeakBytes = Math.max(this.#heldPeakBytes, this.#heldBytes);
   }
 
-  /**
-   * Makes room for `bytes` of new changed pages: when they would pass the
-   * spill limit, the files with the most changed pages write them to staged
-   * segments until the changed pages are below the spill target.
-   */
   makeRoom(bytes: number): void {
     if (this.#dirtyBytes + bytes <= this.#spillBytes) return;
     for (

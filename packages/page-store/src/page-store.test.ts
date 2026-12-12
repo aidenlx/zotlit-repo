@@ -30,7 +30,6 @@ async function load(rows: RowStore, options?: PageStoreOptions) {
   return { engine, pages };
 }
 
-/** Loads an engine on the page store, with the `xDelete` of its VFS. */
 async function loadWithDelete(rows: RowStore, options?: PageStoreOptions) {
   const pages = openPageStore(rows, options);
   let xDelete: ((path: string) => number) | undefined;
@@ -830,6 +829,42 @@ describe("a transaction above the spill limit", () => {
       integrity: "ok",
     });
   }, 120_000);
+
+  it("keeps no staged row and no change of a commit that fails in its first phase, before SQLite spills its cache", async () => {
+    const memory = memoryRowStore();
+    const failing = { stagedWritesLeft: Infinity };
+    const rows: RowStore = {
+      ...memory,
+      writeStaged: (file, staged) => {
+        if (--failing.stagedWritesLeft === 0)
+          throw new Error("the test fails a staged write");
+        memory.writeStaged(file, staged);
+      },
+    };
+    const { engine, pages } = await load(rows, { spillBytes: SPILL });
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -65536; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${NOTES}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
+    );
+    const before = bodiesOf(database);
+    database.exec(`begin; ${CHANGE}`);
+    expect(memory.stagedRows()).toBe(0);
+    failing.stagedWritesLeft = 3;
+    expect(() => database.exec("commit")).toThrow();
+    failing.stagedWritesLeft = Infinity;
+    try {
+      database.exec("rollback");
+    } catch {
+      // SQLite rolled the transaction back itself.
+    }
+
+    expect(bodiesOf(database)).toEqual(before);
+    expect(memory.stagedRows()).toBe(0);
+    pages.takeCounters();
+    database.exec("update notes set body = 'one' where id = 7");
+    expect(pages.takeCounters().rowsWritten).toBeLessThanOrEqual(4);
+  });
 
   it.each([
     {

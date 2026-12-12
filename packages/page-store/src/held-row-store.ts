@@ -9,7 +9,6 @@ interface HeldFile {
 
 type Layer = Map<string, HeldFile>;
 
-/** The held commits and the bytes of their chunks. A transaction replaces it as one value when it ends, so a failed transaction keeps it. */
 interface Held {
   readonly files: Layer;
   readonly bytes: number;
