@@ -1,5 +1,7 @@
 import type { InputHTMLAttributes, Ref } from "react";
 
+import { unlessComposing } from "@zotlit/ui";
+
 import { cn, tooltipAttrs } from "#utils.ts";
 
 export interface SearchInputProps extends Omit<
@@ -21,6 +23,7 @@ export function SearchInput({
   clearLabel,
   type = "search",
   ref,
+  onKeyDown,
   ...rest
 }: SearchInputProps) {
   return (
@@ -31,6 +34,7 @@ export function SearchInput({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
+        onKeyDown={onKeyDown && unlessComposing(onKeyDown)}
         {...rest}
       />
       <div

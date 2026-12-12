@@ -2,7 +2,7 @@ import type { KeyboardEvent } from "react";
 import { useState } from "react";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { useUniqueId } from "@zotlit/ui";
+import { unlessComposing, useUniqueId } from "@zotlit/ui";
 
 import type { LibraryTree } from "./library-tree.tsx";
 import { useTreeState } from "./tree-model.ts";
@@ -130,12 +130,14 @@ export function TagSelector({ tree }: { tree: LibraryTree }) {
           value={filter}
           className="zt:w-full"
           onChange={(event) => tree.setTagFilter(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || filter === "") return;
-            event.preventDefault();
-            event.stopPropagation();
-            tree.setTagFilter("");
-          }}
+          onKeyDown={unlessComposing(
+            (event: KeyboardEvent<HTMLInputElement>) => {
+              if (event.key !== "Escape" || filter === "") return;
+              event.preventDefault();
+              event.stopPropagation();
+              tree.setTagFilter("");
+            },
+          )}
         />
       </div>
     </div>
