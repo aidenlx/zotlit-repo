@@ -21,6 +21,7 @@ const TABLES = [
   "create table if not exists page_store_settings (id integer primary key check (id = 1), chunk_size integer not null, codec text not null, level integer not null)",
   "create table if not exists page_store_files (file text primary key, size integer not null) without rowid",
   "create table if not exists page_store_chunks (file text not null, chunk integer not null, data blob not null, primary key (file, chunk)) without rowid",
+  "create table if not exists page_store_staged (file text not null, segment integer not null, data blob not null, primary key (file, segment)) without rowid",
 ];
 
 export function durableObjectRowStore(
@@ -104,6 +105,34 @@ export function durableObjectRowStore(
         file,
         from,
       );
+    },
+    readStaged(file, segment, range) {
+      const [row] = range
+        ? run(
+            "select substr(data, ?, ?) as data from page_store_staged where file = ? and segment = ?",
+            range.start + 1,
+            range.length,
+            file,
+            segment,
+          )
+        : run(
+            "select data from page_store_staged where file = ? and segment = ?",
+            file,
+            segment,
+          );
+      return row ? new Uint8Array(row.data as ArrayBuffer) : undefined;
+    },
+    writeStaged(file, { segment, data }) {
+      run(
+        "insert into page_store_staged (file, segment, data) values (?, ?, ?) on conflict (file, segment) do update set data = excluded.data",
+        file,
+        segment,
+        data,
+      );
+    },
+    deleteStaged(file) {
+      if (file === undefined) run("delete from page_store_staged");
+      else run("delete from page_store_staged where file = ?", file);
     },
     transaction: (body) => storage.transactionSync(body),
   };

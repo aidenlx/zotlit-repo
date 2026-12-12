@@ -47,6 +47,8 @@ export interface CrashState {
   readonly instance: string;
   readonly notes: number;
   readonly integrity: string;
+  readonly stagedRows?: number;
+  readonly writes?: number;
 }
 
 export interface WalState extends CrashState {
@@ -80,6 +82,8 @@ export class PageStoreObject {
   readonly #instance = String(Math.random());
   #abortAfter = 0;
   #failAfter = 0;
+  #spillBytes: number | undefined;
+  #stops = 0;
   #writes: RowWrites = { chunks: 0, newChunks: 0, repeatedInCommit: 0, facts: 0 };
 
   constructor(ctx: DurableObjectState) {
@@ -97,6 +101,9 @@ export class PageStoreObject {
         case "/commit":
           this.#abortAfter = Number(url.searchParams.get("abortAfter") ?? 0);
           this.#failAfter = Number(url.searchParams.get("failAfter") ?? 0);
+          this.#spillBytes = url.searchParams.has("spillBytes")
+            ? Number(url.searchParams.get("spillBytes"))
+            : undefined;
           return Response.json(await this.#commit());
         case "/wal":
           return Response.json(await this.#wal());
@@ -125,17 +132,30 @@ export class PageStoreObject {
         .map(({ file, chunk }) => `${String(file)}:${Number(chunk)}`),
     );
     let inCommit = new Set<string>();
+    const stopHere = () => {
+      if (++this.#stops >= this.#abortAfter && this.#abortAfter > 0)
+        this.#ctx.abort("the test stops the object in the middle of a commit");
+    };
     return {
       ...rows,
+      writeStaged: (file, chunk) => {
+        rows.writeStaged(file, chunk);
+        stopHere();
+      },
       writeChunk: (file, chunk) => {
         rows.writeChunk(file, chunk);
+        if (this.#spillBytes !== undefined) stopHere();
         const at = `${file}:${chunk.index}`;
         this.#writes.chunks++;
         if (!stored.has(at)) this.#writes.newChunks++;
         if (inCommit.has(at)) this.#writes.repeatedInCommit++;
         stored.add(at);
         inCommit.add(at);
-        if (this.#abortAfter > 0 && this.#writes.chunks >= this.#abortAfter)
+        if (
+          this.#spillBytes === undefined &&
+          this.#abortAfter > 0 &&
+          this.#writes.chunks >= this.#abortAfter
+        )
           this.#ctx.abort("the test stops the object in the middle of a commit");
         if (this.#failAfter > 0 && this.#writes.chunks >= this.#failAfter)
           throw new Error("the test fails a chunk write in the middle of a commit");
@@ -237,15 +257,18 @@ export class PageStoreObject {
   }
 
   async #commit(): Promise<CrashState> {
-    using engine = await this.#engine(openPageStore(this.#rows()));
+    using engine = await this.#engine(
+      openPageStore(this.#rows(), { spillBytes: this.#spillBytes }),
+    );
     using database = engine.open({ file: "crash.sqlite" });
     database.exec(
-      "pragma locking_mode = exclusive; pragma journal_mode = truncate; create table if not exists notes (id integer primary key, body text not null)",
+      "pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table if not exists notes (id integer primary key, body text not null)",
     );
     const count = Number(database.db.get<{ n: number }>("select count(*) as n from notes")?.n);
     this.#writes.chunks = 0;
+    this.#stops = 0;
     database.exec(`begin; ${fill(count + 1, count + NOTES)}; commit`);
-    return this.#read(database);
+    return { ...this.#read(database), writes: this.#stops };
   }
 
   async #wal(): Promise<WalState> {
@@ -287,7 +310,14 @@ export class PageStoreObject {
   async #state(): Promise<CrashState> {
     using engine = await this.#engine(openPageStore(this.#rows()));
     using database = engine.open({ file: "crash.sqlite" });
-    return this.#read(database);
+    return {
+      ...this.#read(database),
+      stagedRows: Number(
+        this.#ctx.storage.sql
+          .exec("select count(*) as n from page_store_staged")
+          .toArray()[0]?.n,
+      ),
+    };
   }
 
   #read(database: { db: { get<T>(query: string): T | undefined } }): CrashState {

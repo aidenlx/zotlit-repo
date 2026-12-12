@@ -14,7 +14,7 @@ import { BUILD } from "#build.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
-import { HELD_LIMIT_BYTES, REQUEST_LIMIT_MS } from "#limits.ts";
+import { HELD_LIMIT_BYTES, REQUEST_LIMIT_MS, SPILL_BYTES } from "#limits.ts";
 import type { ReplicaEnv } from "#replica.ts";
 import { Replica } from "#replica.ts";
 
@@ -75,9 +75,22 @@ const asText = (value: unknown): string =>
     ? decoder.decode(value)
     : String(value);
 
+/** Whether the caller runs in `ChunkStore.commit`, which reads the chunks deeper than the default stack limit of 10 frames. */
+function inCommit(): boolean {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = Infinity;
+  try {
+    return /\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "");
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
+}
+
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
   #failChunkWrites = false;
+  #failStagedWrites = false;
+  #spillBytes = SPILL_BYTES;
   #commitReadsBeforeFailure: number | undefined;
   #heldLimitBytes = HELD_LIMIT_BYTES;
   readonly #incarnation = ++incarnations;
@@ -107,17 +120,22 @@ export class TestReplica extends Replica {
               throw new Error("SQLITE_IOERR: the test refuses this chunk write");
             store.writeChunk(file, chunk);
           },
+          writeStaged: (file, staged) => {
+            if (this.#failStagedWrites)
+              throw new Error("SQLITE_IOERR: the test refuses this staged write");
+            store.writeStaged(file, staged);
+          },
           readChunks: (file, from, to) => {
             if (
               this.#storeReadFailures > 0 &&
-              !/\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "")
+              !inCommit()
             ) {
               this.#storeReadFailures--;
               throw new Error("SQLITE_IOERR: the test refuses a read of the store");
             }
             if (
               this.#commitReadsBeforeFailure !== undefined &&
-              /\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "") &&
+              inCommit() &&
               this.#commitReadsBeforeFailure-- === 0
             ) {
               this.#commitReadsBeforeFailure = undefined;
@@ -128,6 +146,7 @@ export class TestReplica extends Replica {
         };
       },
       heldLimitBytes: () => this.#heldLimitBytes,
+      spillBytes: () => this.#spillBytes,
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
@@ -151,12 +170,31 @@ export class TestReplica extends Replica {
     this.#failChunkWrites = true;
   }
 
+  failStagedWrites(): void {
+    this.#failStagedWrites = true;
+  }
+
+  spillAbove(bytes: number): void {
+    this.#spillBytes = bytes;
+  }
+
   writeEachCommit(): void {
     this.#heldLimitBytes = 0;
   }
 
   failCommitRead(readsBefore = 0): void {
     this.#commitReadsBeforeFailure = readsBefore;
+  }
+
+  refuseStoreTables(): void {
+    this.ctx.storage.sql.exec("drop table page_store_staged");
+    this.ctx.storage.sql.exec(
+      "create index page_store_staged on page_store_files (size)",
+    );
+  }
+
+  allowStoreTables(): void {
+    this.ctx.storage.sql.exec("drop index page_store_staged");
   }
 
   override async alarm(): Promise<void> {
