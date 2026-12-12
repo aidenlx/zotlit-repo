@@ -133,11 +133,18 @@ export async function checkVendoredTrees(root: string): Promise<void> {
   const problems: string[] = [];
   const listed = await git(root, "ls-files", "--", "*provenance.json");
   for (const file of listed.split("\n").filter(Boolean)) {
-    const provenance: unknown = JSON.parse(
-      await readFile(join(root, file), "utf8"),
-    );
-    if (!isVendoredProvenance(provenance)) continue;
     const dest = dirname(file);
+    const text = await readFile(join(root, file), "utf8").catch(
+      () => undefined,
+    );
+    if (text === undefined) {
+      problems.push(
+        `${file} is missing, so the vendored tree ${dest} has no check.`,
+      );
+      continue;
+    }
+    const provenance: unknown = JSON.parse(text);
+    if (!isVendoredProvenance(provenance)) continue;
     const source = `${provenance.repository ?? "the upstream repository"} at ${provenance.commit}`;
     if (provenance.sha256 === undefined) {
       problems.push(`${file} records no sha256 of the vendored files.`);

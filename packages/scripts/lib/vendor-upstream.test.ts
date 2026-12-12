@@ -303,6 +303,14 @@ describe("checkVendoredTrees", () => {
     );
   });
 
+  it("names the vendored tree whose provenance.json is deleted", async () => {
+    const { cwd, dest } = await workspace();
+    await rm(join(dest, "provenance.json"));
+    await expect(checkVendoredTrees(cwd)).rejects.toThrow(
+      /packages\/x\/vendor\/provenance.json is missing, so the vendored tree packages\/x\/vendor has no check/,
+    );
+  });
+
   it("leaves out a provenance.json of a port, which lists no vendored paths", async () => {
     const { cwd } = await workspace();
     await mkdir(join(cwd, "packages/y"), { recursive: true });
