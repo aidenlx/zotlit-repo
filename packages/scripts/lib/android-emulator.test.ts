@@ -111,7 +111,7 @@ describe("avdProcesses", () => {
   });
 });
 
-/** An Android SDK whose emulator prints a snapshot load and waits for SIGTERM, and whose adb answers the boot and state checks. Its ps lists no emulator of the Mac. */
+/** Its ps lists no emulator, so that a real emulator of the Mac does not hold the test. */
 function fakeSdk(root: string, snapshot: string) {
   const sdk = join(root, "sdk");
   const files: Record<string, string> = {

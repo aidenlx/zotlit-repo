@@ -105,13 +105,7 @@ export interface Target {
   webSocketDebuggerUrl: string;
 }
 
-/**
- * The adb forwards to the DevTools sockets and the adb reverses of this
- * process. An adb reconnect of the emulator removes each forward and each
- * reverse, so when a kept forward refuses the connection, it waits for the
- * device, makes the reverses and the forward again, and reads the pages one
- * more time.
- */
+/** An adb reconnect of the emulator removes each adb forward and each adb reverse. */
 export function adbLink(
   run: (args: readonly string[], timeoutMs?: number) => Promise<string> = adb,
   get: (url: string, init: RequestInit) => Promise<Response> = fetch,
@@ -156,7 +150,6 @@ export function adbLink(
 
 const link = adbLink();
 
-/** Lets the emulator reach `port` of the Mac at the same port. */
 export async function reverse(port: number | string): Promise<void> {
   await link.reverse(String(port));
 }

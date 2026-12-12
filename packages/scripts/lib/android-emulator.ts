@@ -15,7 +15,6 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-/** The one AVD of the Android journeys. The Mac runs one emulator of it at a time, on one port. */
 export const AVD = "ZotLitE2E36";
 export const EMULATOR_PORT = 5570;
 export const SERIAL = `emulator-${EMULATOR_PORT}`;
@@ -74,7 +73,6 @@ export async function adb(
   return stdout;
 }
 
-/** The value of `key` in a source.properties or config.ini file of the Android SDK. */
 export function sdkProperty(text: string, key: string): string {
   const line = text
     .split("\n")
@@ -91,7 +89,6 @@ export interface ReadyInputs {
   flags: readonly string[];
 }
 
-/** The name of the Ready Snapshot. A new recipe, APK, emulator, system image or flag set gives a new name, so a run makes the snapshot again. */
 export function readySnapshotName({
   recipe,
   apkSha256,
@@ -113,10 +110,8 @@ export function readySnapshotName({
   return `${READY_PREFIX}${key.slice(0, 12)}`;
 }
 
-/** The shell command whose output readyProblems reads. */
 const READY_CHECK = `pm path ${OBSIDIAN_PACKAGE}; for file in ${CHROME_COMMAND_LINE} ${USED_MARKER}; do [ -f $file ] && echo $file; done; true`;
 
-/** Why a boot from the Ready Snapshot `name` is not in the Ready state, from the emulator output and the output of READY_CHECK. */
 export function readyProblems(
   name: string,
   emulatorOutput: string,
@@ -137,7 +132,6 @@ export function readyProblems(
   ].flat();
 }
 
-/** The pids of the qemu-system processes of AVD in the output of "ps -axo pid,command". */
 export function avdProcesses(ps: string): number[] {
   return ps.split("\n").flatMap((line) => {
     const [pid = "", program = "", ...args] = line.trim().split(/\s+/);
@@ -172,11 +166,10 @@ async function waitUntilNoEmulator() {
 
 export interface Emulator extends AsyncDisposable {
   readonly pid: number;
-  /** Stops the emulator so that its snapshots stay valid: a SIGKILL makes the emulator delete the snapshot at the next boot. */
   stop(): Promise<void>;
 }
 
-/** The emulator ended before boot_completed. A damaged snapshot ends it this way at each load, about 2 s after the start. */
+/** A damaged snapshot ends the emulator this way at each load, about 2 s after the start. */
 class EmulatorExitError extends Error {
   readonly exit: string;
   constructor(exit: string, logFile: string) {
@@ -232,17 +225,13 @@ async function currentReadyName(apkSha256: string) {
   });
 }
 
-/**
- * Spawns the emulator as a child of this process, not detached, so that it
- * stays a descendant of the admitted run. Until the stop, a SIGTERM, SIGINT
- * or SIGHUP to this process sends SIGTERM to the emulator first.
- */
 interface Run {
   logFile: string;
   /** The process that spawns the emulator. The Memory Guard spares an emulator whose holder is alive. */
   holder: number;
 }
 
+/** The emulator is a child of this process, not detached, so that it stays a descendant of the admitted run. */
 async function boot(flags: readonly string[], run: Run): Promise<Booted> {
   const { logFile } = run;
   await waitUntilNoEmulator();
@@ -294,6 +283,7 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
   for (const signal of SIGNALS) process.on(signal, onSignal);
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) {
+      // A SIGKILL makes the emulator delete the loaded snapshot at its next boot.
       await adb(["emu", "kill"]).catch(() => undefined);
       if (!(await within(30_000))) {
         child.kill("SIGTERM");
@@ -394,13 +384,7 @@ async function makeReadySnapshot(name: string, apk: string, run: Run) {
   return emulator;
 }
 
-/**
- * Starts the emulator in the Ready state: Obsidian installed and Chrome set up
- * to open a Custom Tab with no first-run pages. It boots from the Ready
- * Snapshot in about 3 s. When the snapshot is missing or not in the Ready
- * state, it boots with wiped data, makes the Ready state and saves it as the
- * snapshot. The wipe deletes each other snapshot of the AVD.
- */
+/** Making the Ready Snapshot again wipes the data, which deletes each other snapshot of the AVD. */
 export async function startEmulator({
   apk,
   logFile,

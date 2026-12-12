@@ -124,7 +124,6 @@ async function installPack(origin: string) {
   );
 }
 
-/** Saves the evidence of a failed set-up when it can, and always stops the server and the emulator. */
 export async function afterFailedSetup(
   saveEvidence: () => Promise<void>,
   teardown: () => Promise<void>,
