@@ -1,6 +1,11 @@
 {
   "permissions": {
+    "allow": [
+      "read_file(.git)"
+    ],
     "deny": [
+      "read_file(.env)",
+      "read_file(.env.local)",
       "command(git commit)",
       "command(git push)",
       "command(git reset --hard)",

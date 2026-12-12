@@ -3,7 +3,7 @@ import { describe, it } from "vitest";
 
 import { assertRuleDescriptions } from "@zotlit/config/oxlint-rule-docs";
 
-import plugin, { noControllerSourceSlice } from "./oxlint-plugin.ts";
+import plugin, { noControllerSourceSlice, unitOrder } from "./oxlint-plugin.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -27,6 +27,104 @@ tester.run("no-controller-source-slice", noControllerSourceSlice, {
     {
       code: "editor.controller.source.slice(from, to)",
       errors: [{ messageId: "sourceSlice" }],
+    },
+  ],
+});
+
+const SRC = "/repo/packages/template-workbench/src";
+const order = [
+  {
+    units: ["render", "workbench-ui", "editor", "view"],
+    testUnits: ["workbench-ui"],
+  },
+];
+const at = (filename: string, code: string) => ({
+  code,
+  filename: `${SRC}/${filename}`,
+  options: order,
+});
+
+tester.run("unit-order", unitOrder, {
+  valid: [
+    at(
+      "obsidian/editor/host.tsx",
+      'import { x } from "#obsidian/workbench-ui/index.tsx";',
+    ),
+    at("obsidian/editor/host.tsx", 'import { x } from "./item-choice.ts";'),
+    at("obsidian/feature.ts", 'import { x } from "#desktop/view/view.tsx";'),
+    at(
+      "core/render/index.test.ts",
+      'import { x } from "#obsidian/workbench-ui/problems.ts";',
+    ),
+    at(
+      "obsidian/editor/host.tsx",
+      'import { x } from "#obsidian/view/__fixtures__/host.ts";',
+    ),
+    at(
+      "obsidian/editor/host.tsx",
+      'import { x } from "@zotlit/notes/desktop/batch/run.ts";',
+    ),
+  ],
+  invalid: [
+    {
+      ...at(
+        "obsidian/workbench-ui/slice-editor.tsx",
+        'import { x } from "#obsidian/editor/editor-extension.ts";',
+      ),
+      errors: [{ messageId: "later" }],
+    },
+    {
+      ...at(
+        "obsidian/workbench-ui/model.ts",
+        'import type { X } from "#core/editor/selection-data.ts";',
+      ),
+      errors: [{ messageId: "later" }],
+    },
+    {
+      ...at(
+        "obsidian/editor/host.tsx",
+        'export * from "@zotlit/template-workbench/desktop/view/open.ts";',
+      ),
+      errors: [{ messageId: "later" }],
+    },
+    {
+      ...at(
+        "obsidian/editor/host.tsx",
+        'const open = () => import("#desktop/view/open.ts");',
+      ),
+      errors: [{ messageId: "later" }],
+    },
+    {
+      ...at(
+        "obsidian/editor/host.tsx",
+        'type Open = import("#desktop/view/open.ts").Open;',
+      ),
+      errors: [{ messageId: "later" }],
+    },
+    {
+      ...at(
+        "obsidian/editor/host.tsx",
+        'import { x } from "#obsidian/feature.ts";',
+      ),
+      errors: [{ messageId: "later" }],
+    },
+    {
+      ...at(
+        "core/render/index.test.ts",
+        'import { x } from "#obsidian/editor/host.tsx";',
+      ),
+      errors: [{ messageId: "later" }],
+    },
+    {
+      ...at(
+        "obsidian/editor/host.tsx",
+        'import { x } from "#obsidian/sidebar/panel.tsx";',
+      ),
+      errors: [{ messageId: "unknown" }],
+    },
+    {
+      ...at("obsidian/sidebar/panel.tsx", "export const x = 1;"),
+      errors: [{ messageId: "unknown" }],
     },
   ],
 });

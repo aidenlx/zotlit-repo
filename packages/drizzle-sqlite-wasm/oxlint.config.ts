@@ -1,10 +1,41 @@
 import { defineConfig } from "oxlint";
 
-import { nonEffectConfig, promiseBridge } from "@zotlit/config/oxlint";
+import {
+  baseImports,
+  nonEffectConfig,
+  promiseBridge,
+} from "@zotlit/config/oxlint";
+import { restrictImports } from "@zotlit/config/restrict-imports";
+
+const hostFree = {
+  group: [
+    "@zotlit/*",
+    "@zotlit/*/**",
+    "*zotero*",
+    "*zotero*/**",
+    "*obsidian*",
+    "*obsidian*/**",
+  ],
+  message:
+    "@zotlit/drizzle-sqlite-wasm is a generic driver: it knows no Zotero, ZotLit or Obsidian module, and a caller gives its own relations (as @zotlit/db/client/wasm does). Put the app code in the caller.",
+};
+
+const driverImports = restrictImports(baseImports, { add: [hostFree] });
 
 export default defineConfig({
   extends: [nonEffectConfig],
+  rules: { "no-restricted-imports": ["error", driverImports] },
   overrides: [
+    {
+      // The workerd fixture runs the driver conformance suite of @zotlit/db-testing, as the tests do.
+      files: ["src/__fixtures__/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(driverImports, { allow: [hostFree] }),
+        ],
+      },
+    },
     // sqlite3InitModule is a Promise-based Emscripten loader.
     promiseBridge(["src/sqlite-wasm.ts"]),
     {

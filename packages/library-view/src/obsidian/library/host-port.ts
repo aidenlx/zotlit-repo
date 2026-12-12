@@ -7,6 +7,7 @@ import type {
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { LibrarySync } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 
 export interface LibraryWelcomeHost {
@@ -44,5 +45,6 @@ export class LibraryViewHost extends Context.Service<
     readonly welcome: Option.Option<OpenLibraryWelcome>;
     readonly recovery: LibraryRecovery;
     readonly onDevice: Option.Option<OnDeviceFiles>;
+    readonly sync: Option.Option<LibrarySync>;
   }
 >()("zotlit/library-view/LibraryViewHost") {}

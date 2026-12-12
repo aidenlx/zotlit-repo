@@ -1,5 +1,4 @@
-import type { SyntaxNode } from "@lezer/common";
-
+import type { ExpressionSyntaxNode } from "@zotlit/filter-expression/editor";
 import { METHOD_ENTRIES, PROPERTY_ENTRIES } from "@zotlit/item-query";
 import type {
   FilterValueType,
@@ -98,8 +97,12 @@ function memberAccessAt({
   inner,
   pos,
   source,
-}: Caret): { receiver: SyntaxNode; from: number; to: number } | null {
-  for (let node: SyntaxNode | null = inner; node; node = node.parent) {
+}: Caret): { receiver: ExpressionSyntaxNode; from: number; to: number } | null {
+  for (
+    let node: ExpressionSyntaxNode | null = inner;
+    node;
+    node = node.parent
+  ) {
     if (node.name !== "ObjectAccess") continue;
     const dot = node.getChild(".");
     const receiver = node.firstChild;
@@ -136,7 +139,7 @@ export function namespaceAccessAt(caret: Caret): {
   };
 }
 
-const isNamespace = (receiver: SyntaxNode, text: string) =>
+const isNamespace = (receiver: ExpressionSyntaxNode, text: string) =>
   receiver.name === "Identifier" && NAMESPACES.has(text);
 
 export function memberCompletions(

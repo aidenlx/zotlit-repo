@@ -1,6 +1,5 @@
-import type { SyntaxNode } from "@lezer/common";
-
-import { parser } from "@zotlit/filter-expression";
+import type { ExpressionSyntaxNode } from "@zotlit/filter-expression/editor";
+import { parseExpressionTree } from "@zotlit/filter-expression/editor";
 import {
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,
@@ -71,8 +70,15 @@ function signature(
   };
 }
 
-function callAround(inner: SyntaxNode, pos: number): SyntaxNode | null {
-  for (let node: SyntaxNode | null = inner; node; node = node.parent) {
+function callAround(
+  inner: ExpressionSyntaxNode,
+  pos: number,
+): ExpressionSyntaxNode | null {
+  for (
+    let node: ExpressionSyntaxNode | null = inner;
+    node;
+    node = node.parent
+  ) {
     if (node.name !== "Call") continue;
     const open = node.getChild("(");
     const close = node.getChild(")");
@@ -86,7 +92,7 @@ export function signatureAt(
   pos: number,
   { receiver: receiverOf }: SignatureHintOptions = {},
 ): SignatureHintResult | null {
-  const tree = parser.parse(text);
+  const tree = parseExpressionTree(text);
   const call = callAround(tree.resolveInner(pos, -1), pos);
   if (!call) return null;
   let argument = 0;

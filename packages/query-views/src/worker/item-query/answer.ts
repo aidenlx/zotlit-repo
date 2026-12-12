@@ -250,7 +250,7 @@ function runQuery<A, E, R>(
               ? { ...selector, name: name ?? "" }
               : selector,
           ),
-          format: decoded.export?.format ?? "json",
+          format: decoded.format,
           onAnswerStep: env.onAnswerStep,
         }),
     ).pipe(

@@ -21,7 +21,6 @@ import { HiddenName } from "./host.tsx";
 import { editorBox } from "./look.ts";
 import { underlineOnlyLint } from "./underline-lint.ts";
 
-import { nativeCompletion } from "#core/editor/native-completion.ts";
 import { filterExpressionCompletion } from "#core/language/filter-expression-completion.ts";
 import {
   filterExpressionHighlighting,
@@ -30,11 +29,12 @@ import {
 } from "#core/language/filter-expression.ts";
 import { expressionOption } from "#core/language/index.ts";
 import { signatureHint } from "#core/language/signature-hint-tooltip.ts";
+import { nativeCompletion } from "#core/workbench-ui/native-completion.ts";
 import {
   hostedEditor,
   popoverTooltips,
-} from "#obsidian/editor/editor-extension.ts";
-import { obsidianPopupKeys } from "#obsidian/editor/field-popup.ts";
+} from "#obsidian/workbench-ui/editor-extension.ts";
+import { obsidianPopupKeys } from "#obsidian/workbench-ui/field-popup.ts";
 
 const matchExpression = cn(
   themeHook.templateEditor,

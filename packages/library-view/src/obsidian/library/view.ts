@@ -2,7 +2,7 @@ import type { LibrarySelection } from "#obsidian/library/model.ts";
 import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import type { Component, Modifier, WorkspaceLeaf } from "obsidian";
+import type { Component, Menu, Modifier, WorkspaceLeaf } from "obsidian";
 import { debounce, ItemView, Keymap, Platform, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
@@ -25,10 +25,15 @@ import type {
   LatestSlot,
   ViewRunner,
 } from "@zotlit/obsidian-kit/view-runner.ts";
+import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { libraryScopeStateAtom } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
+import type {
+  LibrarySync,
+  SyncActionView,
+} from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { notedItemKeysAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import { useLedgerAtom } from "@zotlit/plugin-services/obsidian/use-ledger/atoms.ts";
 import {
@@ -115,11 +120,14 @@ import {
 
 export const LIBRARY_VIEW_TYPE = "zotlit-library";
 
+const SYNC_ICON = "refresh-cw";
+
 export interface LibraryViewDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
   items: ItemActions;
   welcome: Option.Option<OpenLibraryWelcome>;
   onDevice: Option.Option<OnDeviceFiles>;
+  sync: Option.Option<LibrarySync>;
   setupActions: ZoteroSetupActions;
   annotationView: AnnotationViewLink["Service"];
 }
@@ -188,6 +196,9 @@ export class LibraryView extends ItemView {
   #cardHeight: PaneWidth | null = null;
   #treeWidth: PaneWidth | null = null;
   #details: DetailsToggle | null = null;
+  #syncAction: HTMLElement | null = null;
+  #syncShown: SyncActionView | null = null;
+  #syncPressed = false;
   #listed: ShownRows = NO_ROWS;
   #saving: Promise<void> = Promise.resolve();
   readonly #keep = debounce(
@@ -411,6 +422,77 @@ export class LibraryView extends ItemView {
     );
   }
 
+  #addSyncAction(sync: LibrarySync): void {
+    const action = this.addAction(SYNC_ICON, m.library_view_sync_action(), () =>
+      this.#tapSync(sync),
+    );
+    action.dataset.librarySync = "";
+    action.addClass(
+      "zt-library-sync",
+      cn("zt:motion-safe:data-running:*:animate-spin"),
+    );
+    this.#syncAction = action;
+    this.#paintSync();
+    this.register(
+      this.#runner.subscribe(sync.changes, (shown) => {
+        this.#syncShown = shown;
+        this.#paintSync();
+      }),
+    );
+  }
+
+  #syncTap(): SyncActionView["tap"] {
+    const shown = this.#syncShown;
+    return !shown || shown.running || this.#syncPressed ? null : shown.tap;
+  }
+
+  #tapSync(sync: LibrarySync): void {
+    const tap = this.#syncTap();
+    if (tap === "open-settings") this.#deps.setupActions.openSettings();
+    if (tap !== "sync") return;
+    this.#syncPressed = true;
+    this.#paintSync();
+    this.#runner.run(sync.run).addObserver(() => {
+      this.#syncPressed = false;
+      this.#paintSync();
+    });
+  }
+
+  #paintSync(): void {
+    const action = this.#syncAction;
+    if (!action) return;
+    const shown = this.#syncShown;
+    const running = this.#syncPressed || (shown?.running ?? false);
+    action.toggleAttribute("data-running", running);
+    action.toggleAttribute("data-problem", !running && shown?.problem === true);
+    action.setAttribute("aria-disabled", String(this.#syncTap() === null));
+    action.setAttribute(
+      "aria-label",
+      shown ? `${shown.title}\n${shown.status}` : m.library_view_sync_action(),
+    );
+  }
+
+  override onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    const sync = Option.getOrNull(this.#deps.sync);
+    const shown = this.#syncShown;
+    if (!sync || !shown) return;
+    const title = createFragment();
+    title.append(shown.title);
+    title.createDiv({
+      text: shown.status,
+      cls: cn("zt:text-(length:--font-ui-smaller) zt:text-(--text-muted)"),
+    });
+    menu.addItem((item) =>
+      item
+        .setSection(MENU_SECTION.action)
+        .setIcon(SYNC_ICON)
+        .setTitle(title)
+        .setDisabled(this.#syncTap() === null)
+        .onClick(() => this.#tapSync(sync)),
+    );
+  }
+
   #addAccountEntry(treePane: HTMLElement): void {
     const entry = this.#runner.runSync(AccountEntry);
     if (Option.isNone(entry)) return;
@@ -617,6 +699,8 @@ export class LibraryView extends ItemView {
       ),
     );
     if (this.welcome) this.#parts.push(this.welcome);
+    if (Option.isSome(this.#deps.sync))
+      this.#addSyncAction(this.#deps.sync.value);
     this.#addAccountEntry(treePane);
     for (const part of this.#parts) part.load();
     if (this.welcome) this.#addWelcomeAction(this.welcome);

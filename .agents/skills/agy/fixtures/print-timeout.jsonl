@@ -1,0 +1,4 @@
+{"event":"init","conversation_id":"5506b054-d26c-431a-9297-2f4fa9de8813","init":{"model":"gemini-4-neon-high","cwd":"/workspace/zotlit-repo","tools":["list_dir","read_file","run_command","view_file","write_to_file"],"permission_mode":"request-review"}}
+{"event":"step_update","step_update":{"conversation_id":"5506b054-d26c-431a-9297-2f4fa9de8813","step_index":0,"state":"DONE","step_type":"user_input"}}
+{"event":"step_update","step_update":{"conversation_id":"5506b054-d26c-431a-9297-2f4fa9de8813","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Reading the brief"}}
+{"event":"result","result":{"conversation_id":"5506b054-d26c-431a-9297-2f4fa9de8813","status":"ERROR","finished_reason":"print_timeout","response":"Reading the brief","num_turns":1}}
