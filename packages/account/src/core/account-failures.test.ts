@@ -116,6 +116,7 @@ interface VaultStart {
   readonly record?: string;
   readonly revocations?: string;
   readonly revoke?: Scripted;
+  readonly discovery?: Scripted;
   readonly token?: Scripted;
   readonly me?: Scripted;
 }
@@ -128,11 +129,13 @@ const vaultWith = Effect.fnUntraced(function* (
     record,
     revocations,
     revoke,
+    discovery,
     token,
     me,
   }: VaultStart = {},
 ) {
   const cloud = scriptedCloud();
+  if (discovery) cloud.script.discovery = discovery;
   if (token) cloud.script.token = token;
   if (revoke) cloud.script.revoke = revoke;
   if (me) cloud.script.me = me;
@@ -3873,6 +3876,75 @@ describe("a refresh that never leaves the device", () => {
         );
         assert.deepStrictEqual(state, CONNECTION_LOST);
         assert.deepStrictEqual(store.held.record, Option.none());
+      }),
+  );
+
+  it.effect(
+    "keeps the session past 5 s with the connection line and sends no refresh token at a start while the account host does not answer and the device says it is online, and refreshes when the host answers again",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, settled } = yield* restartedVault({
+          online: true,
+          discovery: answers.transport,
+          token: answers.transport,
+        });
+
+        const unanswered = yield* settled;
+        yield* TestClock.adjust(Duration.seconds(6));
+        const later = yield* service.state;
+        const kept = store.held.record;
+        const sentWhileUnanswered = sentTokens(cloud);
+        cloud.script.discovery = answers.json(200, {});
+        cloud.script.token = answers.json(200, ROTATED);
+        yield* service.reload;
+        const answered = yield* service.state;
+
+        assert.deepStrictEqual(
+          unanswered,
+          AccountState.SignedIn({
+            account: AccountRead.Unread({ warning: Warning.Connection() }),
+          }),
+        );
+        assert.deepStrictEqual(later, unanswered);
+        assert.deepStrictEqual(kept, Option.some(STORED));
+        assert.deepStrictEqual(sentWhileUnanswered, []);
+        assert.deepStrictEqual(
+          answered,
+          AccountState.SignedIn({
+            account: AccountRead.Read({ me: ME, warning: Warning.None() }),
+          }),
+        );
+        assert.deepStrictEqual(sentTokens(cloud), [SECRETS.refresh]);
+        assert.deepStrictEqual(
+          store.held.record,
+          Option.some(recordOf("RotatedMarker")),
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps the session past 5 s and sends no refresh token when the access token expires while the account host does not answer and the device says it is online",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        const kept = store.held.record;
+        const sentAtSignIn = sentTokens(cloud);
+        cloud.script.discovery = answers.transport;
+        cloud.script.token = answers.transport;
+        yield* accessExpires;
+
+        const error = yield* Effect.flip(service.api.me);
+        yield* TestClock.adjust(Duration.seconds(6));
+        const state = yield* service.state;
+
+        assert.deepStrictEqual(
+          error,
+          AccountRefreshUnsettled.make({ reason: "transport" }),
+        );
+        assert.strictEqual(state._tag, "SignedIn");
+        assert.deepStrictEqual(sentTokens(cloud), sentAtSignIn);
+        assert.deepStrictEqual(store.held.record, kept);
       }),
   );
 

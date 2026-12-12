@@ -18,7 +18,12 @@ export const transportOver = (fetch: typeof globalThis.fetch) =>
 export function fetchCloud() {
   const requests: FetchedRequest[] = [];
   const unanswered: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
-  const script = { token: unanswered, me: unanswered, revoke: unanswered };
+  const script = {
+    discovery: (() => Response.json({})) as Answer,
+    token: unanswered,
+    me: unanswered,
+    revoke: unanswered,
+  };
   const fetch: typeof globalThis.fetch = async (input, init = {}) => {
     const url = input instanceof Request ? input.url : String(input);
     const { body } = init;
@@ -35,7 +40,9 @@ export function fetchCloud() {
     };
     requests.push(request);
     const { pathname } = new URL(url);
-    return (pathname.endsWith("/oauth2/token")
+    return (pathname.endsWith("/.well-known/openid-configuration")
+      ? script.discovery
+      : pathname.endsWith("/oauth2/token")
       ? script.token
       : pathname.endsWith("/oauth2/revoke")
         ? script.revoke
