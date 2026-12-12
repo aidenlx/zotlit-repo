@@ -13,6 +13,7 @@ import {
 import type { LiteratureNoteProfile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
@@ -104,7 +105,7 @@ it("runs ZotLit Query view jobs of the online library on the Mobile host, and an
   expect(
     JSON.parse(
       await runtime.runPromise(
-        service.query({ output: "/exports/items.json", limit: "1" }),
+        service.query(cliInput({ output: "/exports/items.json", limit: "1" })),
       ),
     ),
   ).toMatchObject({

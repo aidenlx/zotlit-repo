@@ -10,6 +10,7 @@ import { describe, expect, vi } from "vitest";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { createClient, connectClient } from "@zotlit/db/client/node";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -545,7 +546,7 @@ describe("Excerpt request for an Indexed Key", () => {
         const db = yield* scenarioReads();
         const noFiles = { dataDir: null, baseAttachmentPath: null };
         const answerAnnotationImageResult = yield* answerAnnotationImage(
-          { key },
+          cliInput({ key }),
           {
             read: (key) =>
               excerptRequestForKey({ reads: db.reads, key, paths: noFiles }),
@@ -627,7 +628,7 @@ describe("Excerpt request for an Indexed Key", () => {
           zoteroPngPath: null,
         });
         const answerAnnotationImageResult = yield* answerAnnotationImage(
-          { key: "ANN2HGHT" },
+          cliInput({ key: "ANN2HGHT" }),
           {
             read: (key) =>
               excerptRequestForKey({ reads: db.reads, key, paths: keyPaths }),

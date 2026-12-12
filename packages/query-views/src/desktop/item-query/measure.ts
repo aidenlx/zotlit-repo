@@ -4,17 +4,19 @@ import type {
 } from "#worker/item-query/trace.ts";
 import { Cause, Clock, Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { isAbsolute } from "node:path";
-import type { CliData, CliFlags } from "obsidian";
+import type { CliFlags } from "obsidian";
 
 import type { ItemQueryReader } from "@zotlit/db/item-query";
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   cliMap,
   cliParams,
   cliSwitch,
   decodeCliParams,
   rejectionText,
+  splitCliInput,
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
   CliOutput,
@@ -131,14 +133,8 @@ export function registerQueryMeasureCli(
   host: CliHost,
   queryService: Pick<QueryService["Service"], "measure">,
 ): void {
-  const measure = Effect.fn("QueryCli.measure")(function* (params: CliData) {
-    const runParams: CliData = {};
-    const query: CliData = {};
-    for (const [key, value] of Object.entries(params)) {
-      const name = key.replace(/^--/, "");
-      (Object.hasOwn(measureParams.fields, name) ? runParams : query)[key] =
-        value;
-    }
+  const measure = Effect.fn("QueryCli.measure")(function* (params: CliInput) {
+    const [runParams, query] = splitCliInput(params, measureParams);
     const rejected = (rejection: CliRejection) =>
       new TypeError(rejectionText(rejection));
     const measured = yield* decodeCliParams(runParams, measureParams, {
@@ -164,7 +160,7 @@ const measureRun = Effect.fn("QueryCli.measureRun")(function* ({
   measured,
 }: {
   queryService: Pick<QueryService["Service"], "measure">;
-  query: CliData;
+  query: CliInput;
   measured: CliOutput<typeof measureParams>;
 }) {
   const clock = yield* Clock.Clock;

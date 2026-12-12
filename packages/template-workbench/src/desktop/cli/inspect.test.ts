@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import { INSPECT_DIAGNOSTICS, inspectFlags } from "./inspect-contract.ts";
@@ -75,10 +76,10 @@ async function fixture(
   );
   const inspect = (params: CliData = {}) =>
     command(TEMPLATE_INSPECT_COMMAND)
-      .handler(params)
+      .handler(cliInput(params))
       .pipe(Effect.map((output) => assertRefusalsHint(output)));
   const guide = () =>
-    command("zotlit:template-guide").handler({ topic: "inspect" });
+    command("zotlit:template-guide").handler(cliInput({ topic: "inspect" }));
   const cleanup = stack.move();
   return {
     ...f,

@@ -13,6 +13,7 @@ import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   anyOf,
   arrayContaining,
@@ -56,7 +57,7 @@ function answerTextOf(
   scope: LibraryScope = MY_LIBRARY_SCOPE,
 ) {
   return (params: CliData = {}) =>
-    queryDecoder(isAbsolute)(params).pipe(
+    queryDecoder(isAbsolute)(cliInput(params)).pipe(
       Effect.flatMap((query) =>
         answerText(
           {
@@ -112,7 +113,7 @@ describe("zotlit:query-cancel", () => {
     return {
       requested,
       run: (params: CliData) =>
-        handler(params).pipe(
+        handler(cliInput(params)).pipe(
           Effect.map((text) => JSON.parse(text) as Record<string, unknown>),
         ),
     };
@@ -271,15 +272,19 @@ describe("zotlit:query formula answer text", () => {
 describe("zotlit:query-guide", () => {
   it.effect("decodes the guide topic, or null for the quickstart", () =>
     Effect.gen(function* () {
-      const guideArguments = yield* decodeGuideArguments({ topic: "filter" });
+      const guideArguments = yield* decodeGuideArguments(
+        cliInput({ topic: "filter" }),
+      );
       expect(guideArguments).toBe("filter");
-      const quickstartTopic = yield* decodeGuideArguments({});
+      const quickstartTopic = yield* decodeGuideArguments(cliInput({}));
       expect(quickstartTopic).toBeNull();
       for (const [params, parameter] of [
         [{ topic: "nope" }, "topic"],
         [{ "--topic": "filter" }, "--topic"],
       ] as const) {
-        const error = yield* Effect.flip(decodeGuideArguments(params));
+        const error = yield* Effect.flip(
+          decodeGuideArguments(cliInput(params)),
+        );
         expect(rejectionDiagnostic(error)).toMatchObject({
           code: "invalid-argument",
           details: { parameter },
@@ -290,9 +295,11 @@ describe("zotlit:query-guide", () => {
 
   it.effect("answers an unknown topic with the diagnostic envelope", () =>
     Effect.gen(function* () {
-      const itemQueryGuideHandlerResult = yield* itemQueryGuideHandler({
-        topic: "bogus",
-      });
+      const itemQueryGuideHandlerResult = yield* itemQueryGuideHandler(
+        cliInput({
+          topic: "bogus",
+        }),
+      );
       const answer: unknown = JSON.parse(itemQueryGuideHandlerResult);
 
       expect(answer).toMatchObject({
@@ -415,13 +422,17 @@ describe("registerQueryCli", () => {
           }),
         );
         const handlerFor = (name: string) => command(name).handler;
-        const valuesAnswer = yield* handlerFor("zotlit:query-values")({
-          kind: "collections",
-        });
+        const valuesAnswer = yield* handlerFor("zotlit:query-values")(
+          cliInput({
+            kind: "collections",
+          }),
+        );
         expect(valuesAnswer).toBe("values");
-        const cancelAnswer = yield* handlerFor(QUERY_CANCEL_COMMAND)({
-          id: "export-a",
-        });
+        const cancelAnswer = yield* handlerFor(QUERY_CANCEL_COMMAND)(
+          cliInput({
+            id: "export-a",
+          }),
+        );
         expect(JSON.parse(cancelAnswer)).toMatchObject({
           cancelRequested: true,
         });
@@ -438,7 +449,9 @@ describe("registerQueryCli", () => {
           "zotlit:query-guide",
           "zotlit:query-cancel",
         ]);
-        const run = yield* Effect.forkChild(handlerFor(QUERY_COMMAND)({}));
+        const run = yield* Effect.forkChild(
+          handlerFor(QUERY_COMMAND)(cliInput({})),
+        );
         yield* Deferred.await(started);
         const isDone = yield* Deferred.isDone(interrupted);
         expect(isDone).toBe(false);

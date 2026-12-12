@@ -6,6 +6,7 @@ import {
   InertTemplateError,
   TemplateOperationError,
 } from "@zotlit/notes/core/template/errors.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";
 
 import {
@@ -128,7 +129,7 @@ describe("Template Workbench Profile documents", () => {
       Effect.gen(function* () {
         const { handlers } = makeHandlers();
 
-        const output = yield* handlers[TEMPLATE_STATUS_COMMAND]({});
+        const output = yield* handlers[TEMPLATE_STATUS_COMMAND](cliInput({}));
 
         expect(JSON.parse(output)).toMatchObject({
           ok: true,
@@ -177,7 +178,7 @@ describe("Template Workbench Profile documents", () => {
         profiles: [],
         diagnostics,
       });
-      const statusJson = yield* handlers[TEMPLATE_STATUS_COMMAND]({});
+      const statusJson = yield* handlers[TEMPLATE_STATUS_COMMAND](cliInput({}));
       const output = parseJsonObject<{
         profiles: unknown;
         profileDiagnostics: unknown;
@@ -191,11 +192,13 @@ describe("Template Workbench Profile documents", () => {
     Effect.gen(function* () {
       const { handlers, getDocument } = makeHandlers();
 
-      const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND]({
-        key: "not-a-key",
-        profile: "default",
-        document: "default.md",
-      });
+      const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND](
+        cliInput({
+          key: "not-a-key",
+          profile: "default",
+          document: "default.md",
+        }),
+      );
 
       expect(JSON.parse(output)).toMatchObject({
         ok: false,
@@ -216,11 +219,13 @@ describe("Template Workbench Profile documents", () => {
         const { handlers, getDocument, renderSource } = makeHandlers();
         const source = "---\nid: draft\n---\n# {{ zt.title }}";
 
-        const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND]({
-          key: "ITEM2345",
-          source,
-          "expect-source": IDENTITY.source.id,
-        });
+        const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND](
+          cliInput({
+            key: "ITEM2345",
+            source,
+            "expect-source": IDENTITY.source.id,
+          }),
+        );
 
         expect(JSON.parse(output)).toMatchObject({
           ok: true,
@@ -258,8 +263,9 @@ describe("Template Workbench Profile documents", () => {
         if (value !== undefined) cliParams[key] = value;
       }
 
-      const output =
-        yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND](cliParams);
+      const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND](
+        cliInput(cliParams),
+      );
 
       expect(JSON.parse(output)).toMatchObject({
         ok: false,
@@ -277,10 +283,12 @@ describe("Template Workbench Profile documents", () => {
       Effect.gen(function* () {
         const { handlers } = makeHandlers();
 
-        const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND]({
-          key: "ITEM2345",
-          profile: "nope",
-        });
+        const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND](
+          cliInput({
+            key: "ITEM2345",
+            profile: "nope",
+          }),
+        );
 
         expect(JSON.parse(output)).toMatchObject({
           ok: false,
@@ -353,10 +361,12 @@ describe("Template Workbench Profile documents", () => {
         },
       });
 
-      const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND]({
-        key: "ITEM2345",
-        source: "invalid source",
-      });
+      const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND](
+        cliInput({
+          key: "ITEM2345",
+          source: "invalid source",
+        }),
+      );
       const registered =
         DIAGNOSTIC_HINTS[code as keyof typeof DIAGNOSTIC_HINTS];
       const recovery =
@@ -391,10 +401,12 @@ describe("Template Workbench Profile documents", () => {
         );
       });
 
-      const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND]({
-        key: "ITEM2345",
-        document: "default.md",
-      });
+      const output = yield* handlers[TEMPLATE_DOCUMENT_RENDER_COMMAND](
+        cliInput({
+          key: "ITEM2345",
+          document: "default.md",
+        }),
+      );
 
       expect(JSON.parse(output)).toMatchObject({
         ok: false,
