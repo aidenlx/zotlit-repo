@@ -927,24 +927,26 @@ function PageBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   );
 }
 
-export function useChooserPageSave(save: () => void): void {
+/**
+ * The typed text of a field on a Chooser page and its save. `save` takes the text as typed, also before its render, and runs again as the page unmounts, which fires no blur; the field calls `commit` from its own blur and Enter handlers.
+ */
+export function useChooserPageText(
+  initial: string,
+  save: (typed: string) => void,
+): [text: string, setText: (next: string) => void, commit: () => void] {
+  const [text, setTextState] = useState(initial);
+  const typed = useRef(initial);
   const latest = useRef(save);
   useLayoutEffect(() => {
     latest.current = save;
   });
-  useEffect(() => () => latest.current(), []);
-}
-
-export function useChooserPageText(
-  initial: string,
-): [text: string, setText: (next: string) => void, typed: RefObject<string>] {
-  const [text, setTextState] = useState(initial);
-  const typed = useRef(initial);
   const setText = useCallback((next: string) => {
     typed.current = next;
     setTextState(next);
   }, []);
-  return [text, setText, typed];
+  const commit = useCallback(() => latest.current(typed.current), []);
+  useEffect(() => commit, [commit]);
+  return [text, setText, commit];
 }
 
 function PageGone() {

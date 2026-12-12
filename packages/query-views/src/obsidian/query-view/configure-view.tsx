@@ -2,7 +2,6 @@ import type { QueryFileDataset } from "#core/query-view/query-file.ts";
 
 import {
   Chooser,
-  useChooserPageSave,
   useChooserPageText,
 } from "@zotlit/obsidian-kit/components/chooser.tsx";
 import type { ChooserPageMenuItem } from "@zotlit/obsidian-kit/components/chooser.tsx";
@@ -103,18 +102,16 @@ export function ConfigureViewFields({
   const file = useQueryViewState(view, shownFile);
   const index = file?.views.findIndex((shown) => shown.name === name) ?? -1;
   const shown = file?.views[index];
-  const [draft, setDraft, typed] = useChooserPageText(name);
-  const issue = file && index >= 0 ? viewNameIssue(file, index, draft) : null;
-  const rename = () => {
+  const [draft, setDraft, rename] = useChooserPageText(name, (typed) => {
     const now = view.state.getState().file;
     const at = now?.views.findIndex((candidate) => candidate.name === name);
-    const next = typed.current.trim();
+    const next = typed.trim();
     if (!now || at === undefined || at < 0 || next === name) return;
     if (viewNameIssue(now, at, next) !== null) return;
     view.document.renameView(at, next);
     onRenamed(next);
-  };
-  useChooserPageSave(rename);
+  });
+  const issue = file && index >= 0 ? viewNameIssue(file, index, draft) : null;
   if (!shown) return null;
   const set = (key: string, value: unknown) =>
     view.document.setViewOption(index, key, value);

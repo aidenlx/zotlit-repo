@@ -5,7 +5,6 @@ import { FORMULA_NAME, nameDictionary } from "@zotlit/item-query";
 import {
   Chooser,
   useChooserPage,
-  useChooserPageSave,
   useChooserPageText,
 } from "@zotlit/obsidian-kit/components/chooser.tsx";
 import type { ChooserPageMenuItem } from "@zotlit/obsidian-kit/components/chooser.tsx";
@@ -221,24 +220,22 @@ function PropertyDisplayName({
   property: string;
   formula: string | null;
 }) {
-  const [name, setName, typed] = useChooserPageText(
+  const [name, setName, save] = useChooserPageText(
     (() => {
       const file = view.state.getState().file;
       return (file && displayName(file, property)) ?? "";
     })(),
+    (typed) => {
+      const file = view.state.getState().file;
+      if (
+        !file ||
+        (formula !== null && !Object.hasOwn(file.formulas ?? {}, formula))
+      )
+        return;
+      const now = displayName(file, property) ?? "";
+      if (typed.trim() !== now) view.document.renameProperty(property, typed);
+    },
   );
-  const save = () => {
-    const file = view.state.getState().file;
-    if (
-      !file ||
-      (formula !== null && !Object.hasOwn(file.formulas ?? {}, formula))
-    )
-      return;
-    const now = displayName(file, property) ?? "";
-    if (typed.current.trim() !== now)
-      view.document.renameProperty(property, typed.current);
-  };
-  useChooserPageSave(save);
   return (
     <DisplayNameField
       property={property}
@@ -260,7 +257,6 @@ function FormulaText({ view, name }: { view: QueryView; name: string }) {
   const issue = useQueryViewState(view, (s) =>
     ownEntry(formulaIssuesOf(s), name),
   );
-  const [text, setText, typed] = useChooserPageText(saved);
   const pending = useRef<{ win: Window; timer: number } | null>(null);
   const save = (next: string) => {
     if (pending.current)
@@ -270,7 +266,7 @@ function FormulaText({ view, name }: { view: QueryView; name: string }) {
     if (now !== undefined && next !== now && formulaSyntaxIssue(next) === null)
       view.document.saveFormula(name, next);
   };
-  useChooserPageSave(() => save(typed.current));
+  const [text, setText, commit] = useChooserPageText(saved, save);
   const check = useMemo(
     () => formulaCheck(text, issue === undefined ? null : { ...issue, saved }),
     [text, saved, issue],
@@ -290,7 +286,7 @@ function FormulaText({ view, name }: { view: QueryView; name: string }) {
           timer: win.setTimeout(() => save(next), FORMULA_SAVE_DELAY),
         };
       }}
-      onBlur={() => save(typed.current)}
+      onBlur={commit}
     />
   );
 }
