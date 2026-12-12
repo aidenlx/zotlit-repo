@@ -494,6 +494,7 @@ interface Stand {
   readonly whilePending?: () => Promise<void>;
   readonly readerResolvesPendingTabs?: boolean;
   readonly readerFails?: boolean;
+  readonly readerReleases?: boolean;
   readonly readerAsksAfterPending?: boolean;
   readonly origin?: Origin;
 }
@@ -554,11 +555,11 @@ const drawAtOnce = (extensions: readonly ReaderExtension[], key: string) =>
 function attachAtOnce(
   extensions: readonly ReaderExtension[],
   key: string,
-  outcome: "drawn" | "failed",
+  outcome: "drawn" | "failed" | "released",
 ) {
   for (const extension of extensions) {
     const listeners: (() => void)[] = [];
-    extension.attachSource?.({
+    const attached = extension.attachSource?.({
       reader: stubService<AttachedReader>("PdfReader", {
         on: (event: string, listener: (...args: never[]) => void) => {
           if (event === "page-rendered" && outcome === "drawn")
@@ -589,6 +590,7 @@ function attachAtOnce(
     });
     queueMicrotask(() => {
       for (const listener of listeners) listener();
+      if (outcome === "released") attached?.[Symbol.dispose]();
     });
   }
 }
@@ -740,8 +742,16 @@ function standOf(stand: Stand) {
       .then(
         () => {
           if (signal.aborted) return;
-          readers.set(view, shownReader());
-          attachAtOnce(extensions, key, stand.readerFails ? "failed" : "drawn");
+          if (!stand.readerReleases) readers.set(view, shownReader());
+          attachAtOnce(
+            extensions,
+            key,
+            stand.readerReleases
+              ? "released"
+              : stand.readerFails
+                ? "failed"
+                : "drawn",
+          );
         },
         (error: { readonly reason?: unknown }) => {
           answers.push(typeof error.reason === "string" ? error.reason : null);
@@ -3763,6 +3773,17 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
     "a Reader that fails before page 1",
     {
       stand: () => ({ readerFails: true }),
+      tabs: 1,
+      asked: 1,
+      notices: [],
+      lentTab: "the PDF",
+      screen: "the PDF",
+    },
+  ],
+  [
+    "a Reader that lets go of its reader before page 1 and keeps the tab with Try again, as after a read that stalls",
+    {
+      stand: () => ({ readerReleases: true }),
       tabs: 1,
       asked: 1,
       notices: [],
