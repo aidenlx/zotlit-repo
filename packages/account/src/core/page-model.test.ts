@@ -369,6 +369,27 @@ describe("the rows of the Account group", () => {
     },
   );
 
+  it("keeps Check again on, beside Manage account and Sign out, when a start found no connection and sent no refresh", () => {
+    const state = signedIn(
+      AccountRead.Unread({ warning: Warning.Connection() }),
+    );
+
+    const [row] = accountRows(state);
+    expect(row).toMatchObject({
+      desc: m.settings_account_session_desc(),
+      warning: m.settings_account_load_failed_connection(),
+    });
+    expect(row?.actions?.map(({ kind }) => kind)).toEqual([
+      "refresh",
+      "manage-account",
+      "sign-out",
+    ]);
+    expect(refreshOf(state)).toMatchObject({
+      label: m.settings_account_refresh_action(),
+    });
+    expect(refreshOf(state)).not.toHaveProperty("disabled");
+  });
+
   const HALF_PAST = DateTime.toEpochMillis(
     DateTime.makeUnsafe("2026-12-07T09:01:30Z"),
   );
