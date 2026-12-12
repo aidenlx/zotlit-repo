@@ -118,6 +118,7 @@ export function otherSource(
         return { kind: "file", name: fileOf(key).name, source: ranged(key) };
       }),
     network: (key) => Effect.succeed(ranged(key)),
+    planEnded: Effect.succeed(false),
   };
 }
 
@@ -230,6 +231,7 @@ export function scriptedSource(
       need: Effect.succeed(null),
       locate: locate(source),
       network: () => Effect.succeed(source),
+      planEnded: Effect.succeed(false),
     };
   }
   const source: WholeSource = {

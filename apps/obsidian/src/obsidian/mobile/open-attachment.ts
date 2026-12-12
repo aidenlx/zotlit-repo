@@ -500,6 +500,7 @@ interface Track {
   ): Effect.Effect<void>;
   chose(source: FileSyncSourceId, stored: boolean): Effect.Effect<void>;
   addressed(ms: number, answer: string): Effect.Effect<void>;
+  readonly downloading: Effect.Effect<void>;
   bytes(
     from: FileSyncSourceId,
     added: number,
@@ -606,6 +607,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       let asked = 0;
       return (offset, length, read) =>
         Effect.suspend(() => {
+          if (entry.state.kind === "stopped") return Effect.interrupt;
           const first = asked++ === 0;
           entry.trace.readerReads++;
           const askedAt = opens.since(entry);
@@ -728,6 +730,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     ): Track => {
       let received = 0;
       let loggedAt = 0;
+      let downloadFrom = 0;
       const { trace } = entry;
       return {
         compared: (stored, replica, path) =>
@@ -748,6 +751,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
               stored,
             });
           }),
+        downloading: Effect.sync(() => {
+          downloadFrom = opens.since(entry);
+        }),
         addressed: (ms, answer) =>
           Effect.suspend(() => {
             trace.addressMs = ms;
@@ -774,6 +780,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
               lines.push(stage(entry, "The first bytes of an open arrived"));
             if (total !== null && received >= total) {
               trace.networkReads++;
+              trace.networkMs += ms - downloadFrom;
+              trace.slowestReadMs = Math.max(
+                trace.slowestReadMs,
+                ms - downloadFrom,
+              );
               lines.push(
                 stage(entry, "The download of an open ended", {
                   bytes: received,
@@ -1049,6 +1060,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
               download: downloadOfBytes(Effect.succeed(held)),
             })
           : null;
+      yield* track.downloading;
       const written = yield* Effect.result(
         writeWholeFile({ store: teeing, source: located, owner }),
       );
@@ -1137,6 +1149,17 @@ export const layerMobileTargetOpener = Layer.effectContext(
       }
       yield* track.chose(from.id, false);
       const need = yield* from.need;
+      if (
+        need === null &&
+        from.shape === "ranged" &&
+        Option.isSome(stored) &&
+        !older &&
+        !(yield* from.planEnded)
+      ) {
+        const { file, owner, presence } = stored.value;
+        const source = yield* throughStore(file, presence, later(file));
+        return chosen(owner.name, source);
+      }
       const asked = yield* Clock.currentTimeMillis;
       const answer =
         need === null

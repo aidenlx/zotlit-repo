@@ -44,6 +44,10 @@ export const zotlitCloudSource = (
         state === "signed-out" ? ({ kind: "signed-out" } as const) : null,
       ),
   }),
+  planEnded: Option.match(plan, {
+    onNone: () => Effect.succeed(false),
+    onSome: ({ current }) => Effect.map(current, (state) => state === "none"),
+  }),
   locate: ({ key }) =>
     openCloudFile(files, key).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
