@@ -1670,6 +1670,40 @@ describe("PluginSettings persistence", () => {
   );
 
   it.effect(
+    "hands the last write to the next plugin instance of the same app when no handoff is given",
+    () =>
+      Effect.gen(function* () {
+        const app = {};
+        const unloading = Object.assign(new PluginStub(), { app });
+        const { service: before } = yield* makeService({ plugin: unloading });
+        yield* Effect.promise(() => before.loaded);
+        let finishWrite!: () => void;
+        vi.spyOn(unloading, "saveData").mockImplementationOnce(
+          (data) =>
+            new Promise<void>((resolve) => {
+              finishWrite = () => {
+                unloading.__data = data;
+                resolve();
+              };
+            }),
+        );
+        before.update({ "citation.at-trigger": true });
+        before.release();
+        const loading = Object.assign(new PluginStub(), { app });
+        vi.spyOn(loading, "loadData").mockImplementation(() =>
+          Promise.resolve(unloading.__data),
+        );
+        const reopening = yield* Effect.forkChild(
+          makeService({ plugin: loading }),
+          { startImmediately: true },
+        );
+        finishWrite();
+        const { service: after } = yield* Fiber.join(reopening);
+        expect(after.current?.["citation.at-trigger"]).toBe(true);
+      }),
+  );
+
+  it.effect(
     "finishes the unload save when the runtime closes during it, and hands it over",
     () =>
       Effect.gen(function* () {
