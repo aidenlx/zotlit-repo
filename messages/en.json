@@ -3088,6 +3088,8 @@
   "pdf_reader_source_retry": "Try again",
   "pdf_reader_source_loading": "Loading this PDF…",
   "pdf_reader_source_loading_from": "Loading this PDF from {source}…",
+  "pdf_reader_source_connecting": "Connecting to {source}…",
+  "pdf_reader_source_downloading": "Downloading this PDF ({size}) from {source}…",
   "pdf_reader_source_received": "{received} received",
   "pdf_reader_source_received_of": "{received} of {total}",
   "pdf_reader_source_stop": "Stop",

@@ -497,6 +497,7 @@ interface Track {
   ): Effect.Effect<void>;
   chose(source: FileSyncSourceId, stored: boolean): Effect.Effect<void>;
   addressed(ms: number, answer: string): Effect.Effect<void>;
+  downloading(from: FileSyncSourceId, total: number): Effect.Effect<void>;
   bytes(
     from: FileSyncSourceId,
     added: number,
@@ -732,6 +733,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
               stored,
             });
           }),
+        downloading: (from, total) =>
+          Effect.sync(() =>
+            report?.({ from: SOURCE_NAMES[from](), received: 0, total }),
+          ),
         addressed: (ms, answer) =>
           Effect.suspend(() => {
             trace.addressMs = ms;
@@ -1033,6 +1038,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
               download: downloadOfBytes(Effect.succeed(held)),
             })
           : null;
+      yield* track.downloading(from, located.size);
       const written = yield* Effect.result(
         writeWholeFile({ store: teeing, source: located, owner }),
       );

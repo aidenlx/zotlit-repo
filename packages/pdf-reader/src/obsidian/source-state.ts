@@ -586,27 +586,36 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / MEGABYTE).toFixed(1)} MB`;
 }
 
-function loadingText({ from }: FirstPageLoad): StatusText {
-  return from === null
-    ? { key: "pdf_reader_source_loading" }
-    : { key: "pdf_reader_source_loading_from", vars: { source: from } };
+function loadingText({
+  from,
+  received,
+  total = null,
+}: FirstPageLoad & { readonly total?: number | null }): StatusText {
+  if (from === null) return { key: "pdf_reader_source_loading" };
+  if (received > 0)
+    return { key: "pdf_reader_source_loading_from", vars: { source: from } };
+  return total !== null && total > 0
+    ? {
+        key: "pdf_reader_source_downloading",
+        vars: { source: from, size: formatBytes(total) },
+      }
+    : { key: "pdf_reader_source_connecting", vars: { source: from } };
 }
 
 function receivedText({
   received,
   total = null,
 }: FirstPageLoad & { readonly total?: number | null }): StatusText | null {
-  if (total !== null && total > 0)
-    return {
-      key: "pdf_reader_source_received_of",
-      vars: { received: formatBytes(received), total: formatBytes(total) },
-    };
-  return received > 0
+  if (received === 0) return null;
+  return total !== null && total > 0
     ? {
+        key: "pdf_reader_source_received_of",
+        vars: { received: formatBytes(received), total: formatBytes(total) },
+      }
+    : {
         key: "pdf_reader_source_received",
         vars: { received: formatBytes(received) },
-      }
-    : null;
+      };
 }
 
 const STATUS: {

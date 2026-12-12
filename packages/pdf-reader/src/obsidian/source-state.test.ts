@@ -4,6 +4,7 @@ import type {
   SavedSource,
   SourceEvent,
   SourcePhase,
+  SourceProgress,
 } from "#/obsidian/source-state.ts";
 import { describe, expect, it } from "vitest";
 
@@ -126,7 +127,7 @@ describe("sourceStatus", () => {
         true,
       ],
       [
-        { key: "pdf_reader_source_loading_from", vars: { source: "Cloud" } },
+        { key: "pdf_reader_source_connecting", vars: { source: "Cloud" } },
         null,
         true,
       ],
@@ -137,6 +138,48 @@ describe("sourceStatus", () => {
       ],
     ]);
     expect(sourceStatus({ ...loading, stall: "failed" })?.stop).toBe(false);
+  });
+
+  it("names the connection while no byte of a load came, and the size of a whole download that has not come yet", () => {
+    const resolving = (progress: SourceProgress): SourcePhase => ({
+      kind: "resolving",
+      saved: SAVED,
+      mount: RESTORE,
+      progress,
+    });
+    const shown = (from: string | null): SourcePhase => ({
+      kind: "shown",
+      source: SOURCE,
+      stall: null,
+      beforeFirstPage: { from, received: 0 },
+    });
+    const looks = [
+      resolving({ from: "Cloud", received: 0, total: null }),
+      resolving({ from: "Cloud", received: 0, total: 13_000_000 }),
+      shown("Cloud"),
+      shown(null),
+    ].map((phase) => {
+      const status = sourceStatus(phase);
+      return status && [status.text, status.detail];
+    });
+    expect(looks).toEqual([
+      [
+        { key: "pdf_reader_source_connecting", vars: { source: "Cloud" } },
+        null,
+      ],
+      [
+        {
+          key: "pdf_reader_source_downloading",
+          vars: { source: "Cloud", size: "13.0 MB" },
+        },
+        null,
+      ],
+      [
+        { key: "pdf_reader_source_connecting", vars: { source: "Cloud" } },
+        null,
+      ],
+      [{ key: "pdf_reader_source_loading" }, null],
+    ]);
   });
 
   it("offers Try again on a changed source only when an owner can give it again", () => {
