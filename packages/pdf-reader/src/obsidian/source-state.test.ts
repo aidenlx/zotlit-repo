@@ -88,6 +88,56 @@ describe("sourceStatus", () => {
     ]);
   });
 
+  it("names the place a load comes from with the bytes received, of the total when the owner knows it, and offers Stop until the first page is drawn", () => {
+    const resolving: SourcePhase = {
+      kind: "resolving",
+      saved: SAVED,
+      mount: RESTORE,
+      progress: { from: "Cloud", received: 2_500_000, total: 13_000_000 },
+    };
+    const loading: SourcePhase = {
+      kind: "shown",
+      source: SOURCE,
+      stall: null,
+      beforeFirstPage: { from: null, received: 420_000 },
+    };
+    const looks = [
+      resolving,
+      loading,
+      { ...loading, beforeFirstPage: { from: "Cloud", received: 0 } },
+      { kind: "resolving", saved: SAVED, mount: RESTORE } as const,
+    ].map((phase) => {
+      const status = sourceStatus(phase);
+      return status && [status.text, status.detail, status.stop];
+    });
+    expect(looks).toEqual([
+      [
+        { key: "pdf_reader_source_loading_from", vars: { source: "Cloud" } },
+        {
+          key: "pdf_reader_source_received_of",
+          vars: { received: "2.5 MB", total: "13.0 MB" },
+        },
+        true,
+      ],
+      [
+        { key: "pdf_reader_source_loading" },
+        { key: "pdf_reader_source_received", vars: { received: "420 KB" } },
+        true,
+      ],
+      [
+        { key: "pdf_reader_source_loading_from", vars: { source: "Cloud" } },
+        null,
+        true,
+      ],
+      [
+        { key: "pdf_reader_source_resolving_named", vars: { plugin: "Cloud" } },
+        null,
+        true,
+      ],
+    ]);
+    expect(sourceStatus({ ...loading, stall: "failed" })?.stop).toBe(false);
+  });
+
   it("offers Try again on a changed source only when an owner can give it again", () => {
     const { owner: _owner, ...unowned } = SOURCE;
     expect(
@@ -234,6 +284,31 @@ describe("askResolver", () => {
     expect(JSON.stringify(records)).not.toMatch(/K1|paper|example|Sign in/);
   });
 
+  it("reads the progress a resolver reports, and drops what is no count", async () => {
+    const reported: unknown[] = [];
+    await askResolver(
+      {
+        owner: "cloud",
+        resolve: async (_key, _signal, progress) => {
+          progress?.({ from: "Cloud", received: 10, total: 20 });
+          if (progress)
+            Reflect.apply(progress, undefined, [{ received: -1, total: "x" }]);
+          return SOURCE;
+        },
+      },
+      SAVED,
+      {
+        signal: new AbortController().signal,
+        log: () => {},
+        progress: (progress) => reported.push(progress),
+      },
+    );
+    expect(reported).toEqual([
+      { from: "Cloud", received: 10, total: 20 },
+      { from: null, received: 0, total: null },
+    ]);
+  });
+
   it("gives the source of an answer that is one", async () => {
     const answer = await ask(async () => SOURCE);
     expect(answer.kind === "source" && answer.source).toMatchObject({
@@ -319,7 +394,7 @@ describe("sourceStep", () => {
         { kind: "answered", answer: { kind: "source", source: SOURCE } },
         noResolver,
       ),
-    ).toEqual({ kind: "show", source: SOURCE, mount: HERE });
+    ).toEqual({ kind: "show", source: SOURCE, mount: HERE, from: null });
     const refusal: SourceEvent = {
       kind: "answered",
       answer: { kind: "refused", message: "Sign in to open this PDF." },
@@ -391,6 +466,86 @@ describe("sourceStep", () => {
         waiting,
       ].map((phase) => sourceStep(phase, retry, withResolver)),
     ).toEqual(Array(3).fill({ kind: "stay" }));
+  });
+
+  it("opens a pending source at once and asks its owner for it, at the place it was opened at, also over a shown source", () => {
+    const pending: SourceEvent = {
+      kind: "pending",
+      saved: SAVED,
+      subpath: "#page=3",
+    };
+    const asked = {
+      kind: "ask",
+      phase: {
+        kind: "resolving",
+        saved: SAVED,
+        mount: { restored: false, subpath: "#page=3" },
+      },
+      resolver: RESOLVER,
+    };
+    expect(
+      [null, shown(null)].map((phase) =>
+        sourceStep(phase, pending, withResolver),
+      ),
+    ).toEqual([asked, asked]);
+    expect(sourceStep(null, pending, noResolver)).toMatchObject({
+      kind: "wait",
+    });
+  });
+
+  it("shows how far the owner has come while it is asked, and carries the place the bytes come from into the load of its answer", () => {
+    const progress = { from: "Cloud", received: 2_500_000, total: 13_000_000 };
+    const step = sourceStep(
+      resolving,
+      { kind: "progress", progress },
+      noResolver,
+    );
+    expect(step).toEqual({ kind: "mark", phase: { ...resolving, progress } });
+    const asking = step.kind === "mark" ? step.phase : resolving;
+    expect(
+      sourceStep(
+        asking,
+        { kind: "answered", answer: { kind: "source", source: SOURCE } },
+        noResolver,
+      ),
+    ).toEqual({ kind: "show", source: SOURCE, mount: HERE, from: "Cloud" });
+    expect(
+      [waiting, shown(null)].map((phase) =>
+        sourceStep(phase, { kind: "progress", progress }, noResolver),
+      ),
+    ).toEqual([{ kind: "stay" }, { kind: "stay" }]);
+  });
+
+  it("counts the bytes a shown source loads until its first page is drawn, and then counts no more", () => {
+    const loading: SourcePhase = {
+      kind: "shown",
+      source: SOURCE,
+      stall: null,
+      beforeFirstPage: { from: "Cloud", received: 0 },
+    };
+    const steps: SourceEvent[] = [
+      { kind: "received", bytes: 65_536 },
+      { kind: "received", bytes: 65_536 },
+      { kind: "drawn" },
+      { kind: "received", bytes: 65_536 },
+    ];
+    const phases: SourcePhase[] = [];
+    let phase: SourcePhase = loading;
+    for (const event of steps) {
+      const step = sourceStep(phase, event, noResolver);
+      if (step.kind === "mark") phase = step.phase;
+      phases.push(phase);
+    }
+    expect(
+      phases.map((at) =>
+        at.kind === "shown" ? at.beforeFirstPage : undefined,
+      ),
+    ).toEqual([
+      { from: "Cloud", received: 65_536 },
+      { from: "Cloud", received: 131_072 },
+      undefined,
+      undefined,
+    ]);
   });
 
   it("ends every phase when the view closes", () => {

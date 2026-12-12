@@ -42,7 +42,7 @@ it.skipIf(!testElectron)(
     });
 
     expect(report.identity).toEqual({
-      api: { major: 1, minor: 8 },
+      api: { major: 1, minor: 9 },
       readerVersion: "9.9.9-trial",
       pdfjsBuild: provenance.commit,
       viewType: "trial-pdf",
@@ -72,8 +72,28 @@ it.skipIf(!testElectron)(
       returned: true,
     });
     expect(report.openedSource.reads).toBeGreaterThan(0);
+    expect(report.pending).toEqual({
+      opened: true,
+      waiting: {
+        phase: "resolving",
+        lines: ["Loading this PDF from Trial Cloud…", "2.5 MB of 13.0 MB"],
+        buttons: ["Stop"],
+      },
+      ready: {
+        phase: "shown",
+        lines: [
+          "Loading this PDF from Trial Cloud…",
+          expect.stringMatching(/^\d+ KB received$/),
+        ],
+        buttons: ["Stop"],
+      },
+      title: "navigation.pdf",
+      pages: 8,
+    });
     expect(report.sourceExtensions.events).toEqual([
       "attach:source-option:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=false",
+      "attach:source-option:slow/navigation.pdf:navigation.pdf:owner=slow:view:trial-pdf-source:restored=false",
+      "dispose:source-option:slow/navigation.pdf:unloading=false",
       "attach:source-early:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=true",
       "attach:source-gone:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=true",
       "attach:source-option:shelf.pdf:shelf.pdf:owner=null:view:trial-pdf-source:restored=false",

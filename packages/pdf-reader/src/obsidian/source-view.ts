@@ -6,6 +6,7 @@ import type {
   SourceEvent,
   SourceMount,
   SourcePhase,
+  SourceStatus,
 } from "#/obsidian/source-state.ts";
 import type { Menu, WorkspaceLeaf } from "obsidian";
 import { ItemView, Scope } from "obsidian";
@@ -26,6 +27,8 @@ import { addDisplayItems, ephemeral, focusWhenReady } from "#/obsidian/view.ts";
 
 const STATUS =
   "zpr-root zpr:pointer-events-none zpr:absolute zpr:inset-0 zpr:z-20 zpr:flex zpr:items-center zpr:justify-center zpr:p-4";
+export const LOADING_SHOWN_AFTER_MS = 150;
+
 const STATUS_CARD =
   "zpr:pointer-events-auto zpr:flex zpr:flex-col zpr:items-center zpr:gap-2 zpr:rounded-md zpr:bg-popup zpr:p-4 zpr:text-center zpr:text-sm zpr:text-foreground zpr:shadow-md";
 
@@ -37,6 +40,13 @@ export abstract class PdfSourceView extends ItemView {
   #resolving: AbortController | null = null;
   #waiting: (() => void) | null = null;
   #status: HTMLElement | null = null;
+  #statusShape: string | null = null;
+  #statusLines: {
+    readonly text: HTMLElement;
+    readonly detail: HTMLElement;
+  } | null = null;
+  #revealing: ReturnType<typeof setTimeout> | null = null;
+  #drawn: (() => void) | null = null;
 
   constructor(leaf: WorkspaceLeaf) {
     super(leaf);
@@ -76,9 +86,13 @@ export abstract class PdfSourceView extends ItemView {
     result: ClosingViewStateResult,
   ): Promise<void> {
     await super.setState(state, result);
-    const offered = this.readerLayer().claimSource(this.leaf);
+    const offer = this.readerLayer().claimSource(this.leaf);
     this.#dispatch(
-      offered ? { kind: "offered", value: offered } : { kind: "opened", state },
+      offer === null
+        ? { kind: "opened", state }
+        : offer.kind === "source"
+          ? { kind: "offered", value: offer.value }
+          : { kind: "pending", saved: offer.saved, subpath: offer.subpath },
     );
     if (!this.#phase) result.close = true;
   }
@@ -122,7 +136,7 @@ export abstract class PdfSourceView extends ItemView {
       case "stay":
         return;
       case "show":
-        this.#show(step.source, step.mount);
+        this.#show(step.source, step.mount, step.from);
         return;
       case "wait":
         this.#cancel();
@@ -150,7 +164,7 @@ export abstract class PdfSourceView extends ItemView {
     }
   }
 
-  #show(source: DocumentSource, mount: SourceMount): void {
+  #show(source: DocumentSource, mount: SourceMount, from: string | null): void {
     this.#cancel();
     this.#release();
     const reads =
@@ -169,6 +183,10 @@ export abstract class PdfSourceView extends ItemView {
                     reopenAt: this.#reopenAt(),
                   });
               },
+              received: (bytes) => {
+                if (reads === this.#reads)
+                  this.#dispatch({ kind: "received", bytes });
+              },
             },
             this.readerLayer(),
           )
@@ -181,7 +199,32 @@ export abstract class PdfSourceView extends ItemView {
     });
     this.#mounted = mounted;
     this.#reads = mounted && reads;
-    this.#setPhase(mounted && { kind: "shown", source, stall: null });
+    this.#drawn = mounted && this.#whenDrawn(mounted.reader);
+    this.#setPhase(
+      mounted && {
+        kind: "shown",
+        source,
+        stall: null,
+        beforeFirstPage: { from, received: 0 },
+      },
+    );
+  }
+
+  #whenDrawn(reader: PdfReader): () => void {
+    const stops: (() => void)[] = [];
+    const drawn = () => {
+      for (const stop of stops.splice(0)) stop();
+      if (this.reader === reader) this.#dispatch({ kind: "drawn" });
+    };
+    stops.push(
+      reader.on("page-rendered", drawn),
+      reader.state.subscribe(({ status }) => {
+        if (status === "failed" || status === "password") drawn();
+      }),
+    );
+    return () => {
+      for (const stop of stops.splice(0)) stop();
+    };
   }
 
   #ask(
@@ -194,6 +237,10 @@ export abstract class PdfSourceView extends ItemView {
     void askResolver(resolver, phase.saved, {
       signal: resolving.signal,
       log: this.readerLayer().log,
+      progress: (progress) => {
+        if (this.#resolving === resolving)
+          this.#dispatch({ kind: "progress", progress });
+      },
     }).then((answer) => {
       if (this.#resolving !== resolving) {
         logSource(this.readerLayer(), "A source view dropped a late answer", {
@@ -216,10 +263,25 @@ export abstract class PdfSourceView extends ItemView {
   #setPhase(phase: SourcePhase | null): void {
     this.#phase = phase;
     this.titleEl.setText(this.getDisplayText());
-    this.#status?.remove();
-    this.#status = null;
     const status = sourceStatus(phase);
+    const shape =
+      status &&
+      [status.phase, status.reason, status.retry, status.stop].join(":");
+    if (shape === null || shape !== this.#statusShape) this.#clearStatus();
     if (!status) return;
+    const { t } = this.readerLayer();
+    const text = (value: NonNullable<SourceStatus["detail"]>) =>
+      "key" in value ? t(value.key, value.vars) : value.message;
+    const lines = this.#statusLines ?? this.#renderStatus(status, shape);
+    lines.text.setText(text(status.text));
+    lines.detail.setText(status.detail ? text(status.detail) : "");
+    lines.detail.hidden = status.detail === null;
+  }
+
+  #renderStatus(
+    status: SourceStatus,
+    shape: string | null,
+  ): { readonly text: HTMLElement; readonly detail: HTMLElement } {
     const { t } = this.readerLayer();
     const element = this.contentEl.createDiv({
       cls: STATUS,
@@ -231,12 +293,22 @@ export abstract class PdfSourceView extends ItemView {
       },
     });
     const card = element.createDiv({ cls: STATUS_CARD });
-    card.createEl("p", {
-      text:
-        "key" in status.text
-          ? t(status.text.key, status.text.vars)
-          : status.text.message,
-    });
+    const lines = {
+      text: card.createEl("p"),
+      detail: card.createEl("p", {
+        cls: "zpr:text-xs zpr:text-muted-foreground zpr:tabular-nums",
+        attr: { "data-zpr-part": "source-received" },
+      }),
+    };
+    if (status.stop) {
+      card
+        .createEl("button", { text: t("pdf_reader_source_stop") })
+        .addEventListener("click", () => this.leaf.detach());
+      element.hidden = true;
+      this.#revealing = setTimeout(() => {
+        element.hidden = false;
+      }, LOADING_SHOWN_AFTER_MS);
+    }
     if (status.retry) {
       card
         .createEl("button", { text: t("pdf_reader_source_retry") })
@@ -245,6 +317,18 @@ export abstract class PdfSourceView extends ItemView {
         );
     }
     this.#status = element;
+    this.#statusShape = shape;
+    this.#statusLines = lines;
+    return lines;
+  }
+
+  #clearStatus(): void {
+    if (this.#revealing !== null) clearTimeout(this.#revealing);
+    this.#revealing = null;
+    this.#status?.remove();
+    this.#status = null;
+    this.#statusShape = null;
+    this.#statusLines = null;
   }
 
   #cancel(): void {
@@ -258,6 +342,8 @@ export abstract class PdfSourceView extends ItemView {
     const mounted = this.#mounted;
     this.#mounted = null;
     this.#reads = null;
+    this.#drawn?.();
+    this.#drawn = null;
     mounted?.[Symbol.dispose]();
   }
 }
