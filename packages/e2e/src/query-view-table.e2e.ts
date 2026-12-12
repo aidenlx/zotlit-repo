@@ -14,6 +14,7 @@ import {
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { pressPromptKey, selectSuggestion } from "./e2e-run-note-helpers.ts";
 import type { ItemQueryReport } from "./e2e-run-query-types.ts";
+import { revealQueryView } from "./note-query-view.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
 import { cliCommand, waitFor } from "./obsidian-cli.ts";
@@ -618,6 +619,290 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { notePath: linked.notes[book] },
       ),
     ).toBe(book);
+  }, 180000);
+
+  it("opens a PDF, a Literature Note and a Zotero note from the links of a Query Block in a note, in Live Preview and Reading view, each once, and gives Obsidian no note name to create", async () => {
+    const notePath = "Table links.md";
+    const item = ITEMS.find(
+      ({ itemID }) => itemID === annotationAttachment.parentItemID,
+    )!.key;
+    const noted = ITEMS.find(({ itemID }) => itemID === 1)!.key;
+    const childNote = NOTES.find(
+      (note) => note.parentItemID === 1 && !note.trashed,
+    )!.key;
+    const pdfName = annotationAttachment.path!.split("/").pop()!;
+    const layout = await obRun(
+      run.vaultId,
+      async ({ app }) => {
+        return JSON.stringify(app.workspace.getLayout());
+      },
+      undefined,
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { notePath, layout }) => {
+          pageHelpers.closePopovers(activeDocument);
+          const file = app.vault.getFileByPath(notePath);
+          if (file) await app.vault.delete(file);
+          await app.workspace.changeLayout(JSON.parse(layout));
+        },
+        { notePath, layout },
+      );
+    });
+    await obRun(
+      run.vaultId,
+      async ({ app }, { notePath, item, noted }) => {
+        const block = (lines: string[]) =>
+          ["```zotquery", "views:", ...lines, "```", ""].join("\n");
+        await app.vault.create(
+          notePath,
+          [
+            block([
+              "  - type: table",
+              "    name: Links",
+              "    from: items",
+              `    filters: '${JSON.stringify([item, noted])}.contains(indexedKey)'`,
+            ]),
+            block([
+              "  - type: papers",
+              "    name: Papers",
+              "    from: items",
+              `    filters: indexedKey == "${noted}"`,
+            ]),
+          ].join("\n"),
+        );
+      },
+      { notePath, item, noted },
+    );
+
+    for (const mode of ["source", "preview"] as const) {
+      await obRun(
+        run.vaultId,
+        async ({ app }, { notePath, mode }) => {
+          const leaf = app.workspace.getLeaf("tab");
+          await leaf.openFile(app.vault.getFileByPath(notePath)!, {
+            state: mode === "source" ? { mode, source: false } : { mode },
+          });
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+        },
+        { notePath, mode },
+      );
+      const table = await revealQueryView(run.vaultId, notePath, { block: 0 });
+      const papers = await revealQueryView(run.vaultId, notePath, {
+        block: 1,
+      });
+      const gestures = await obRun(
+        run.vaultId,
+        async (
+          { app, page: pageHelpers },
+          { table, papers, item, noted, childNote, attachmentKey, pdfName },
+        ) => {
+          const { press, until, observeFor } = pageHelpers;
+          const note = app.workspace.getMostRecentLeaf()!;
+          const shown = async (
+            block: typeof table,
+            expand: string,
+            selector: string,
+          ) => {
+            const host = await pageHelpers.revealQueryView(block);
+            if (!host.querySelector(selector))
+              press(
+                host.querySelector<HTMLElement>(
+                  `[data-query-expand="item:${expand}"]`,
+                ),
+                `the expander of ${expand}`,
+              );
+            return await until(
+              selector,
+              () => host.querySelector<HTMLElement>(selector),
+              10_000,
+            );
+          };
+          const pdf = await shown(
+            table,
+            item,
+            `[data-query-table-row="attachment"][data-query-key="${attachmentKey}"] [data-query-open="attachment"]`,
+          );
+          const zoteroNote = await shown(
+            table,
+            noted,
+            `[data-query-table-row="note"][data-query-key="${childNote}"] [data-query-open="note"]`,
+          );
+          const tableNote = await shown(
+            table,
+            noted,
+            `[data-query-table-row="item"][data-query-key="${noted}"] [data-query-note]`,
+          );
+          const papersNote = await shown(
+            papers,
+            noted,
+            '[data-query-papers-child="literature-note"] [data-query-note]',
+          );
+          const pdfTabs = () =>
+            app.workspace
+              .getLeavesOfType(pageHelpers.reader.viewType)
+              .filter(
+                (leaf) =>
+                  (leaf.view as import("obsidian").FileView).file?.name ===
+                  pdfName,
+              ).length;
+          const tabs = () => {
+            let count = 0;
+            app.workspace.iterateRootLeaves(() => {
+              count++;
+            });
+            return count;
+          };
+          const notices: string[] = [];
+          const observer = new MutationObserver((records) => {
+            for (const record of records)
+              for (const node of record.addedNodes)
+                if (node instanceof HTMLElement && node.matches(".notice"))
+                  notices.push(node.textContent);
+          });
+          observer.observe(activeDocument.body, {
+            childList: true,
+            subtree: true,
+          });
+          const hovered: string[] = [];
+          const hover = (app.workspace as import("obsidian").Events).on(
+            "hover-link",
+            (info) => {
+              hovered.push((info as { linktext: string }).linktext);
+            },
+          );
+          const native = window.open;
+          const opened: string[] = [];
+          try {
+            const mod = {
+              metaKey: process.platform === "darwin",
+              ctrlKey: process.platform !== "darwin",
+            };
+            const fire = (
+              link: HTMLElement,
+              type: string,
+              init: MouseEventInit,
+            ) =>
+              link.dispatchEvent(
+                new (
+                  link.ownerDocument.defaultView as Window & typeof globalThis
+                ).MouseEvent(type, {
+                  bubbles: true,
+                  cancelable: true,
+                  ...init,
+                }),
+              );
+            const newTabs = async (
+              link: HTMLElement,
+              type: string,
+              init: MouseEventInit,
+            ) => {
+              const before = { pdf: pdfTabs(), tabs: tabs() };
+              fire(link, type, init);
+              await until(
+                `a ${type} opens a tab`,
+                () => tabs() > before.tabs,
+                10_000,
+              );
+              await observeFor(500, `a ${type} to open no second tab`);
+              return {
+                pdf: pdfTabs() - before.pdf,
+                tabs: tabs() - before.tabs,
+              };
+            };
+
+            fire(pdf, "mouseover", mod);
+            pageHelpers.closePopovers(activeDocument);
+            const menuOf = (el: HTMLElement, what: string) =>
+              pageHelpers
+                .menu(what, () => fire(el, "contextmenu", { button: 2 }), 1000)
+                .then(
+                  async (shown) => {
+                    await shown.close();
+                    return shown.rows.map(({ label }) => label);
+                  },
+                  () => null,
+                );
+            const linkMenu = await menuOf(pdf, "the PDF link's context menu");
+            const cellMenu = await menuOf(
+              pdf.closest("td")!,
+              "the context menu of the PDF link's cell",
+            );
+            const modClick = await newTabs(pdf, "click", { button: 0, ...mod });
+            const middleClick = await newTabs(pdf, "auxclick", { button: 1 });
+            const literatureNote = {
+              table: (await newTabs(tableNote, "click", { button: 0, ...mod }))
+                .tabs,
+              papers: (
+                await newTabs(papersNote, "click", { button: 0, ...mod })
+              ).tabs,
+            };
+            window.open = (url) => {
+              opened.push(String(url));
+              return null;
+            };
+            fire(zoteroNote, "click", { button: 0 });
+            await observeFor(500, "Zotero to open the note once");
+            window.open = native;
+
+            app.workspace.setActiveLeaf(note, { focus: true });
+            const beforePlain = tabs();
+            fire(pdf, "click", { button: 0 });
+            await until(
+              "a click opens the PDF in the note's tab",
+              () =>
+                (note.view as import("obsidian").FileView).file?.name ===
+                pdfName,
+              10_000,
+            );
+            await observeFor(1000, "Obsidian to raise no notice for the links");
+            return {
+              notices: notices.filter((text) =>
+                text.includes("File name cannot contain"),
+              ),
+              hovered: hovered.filter((text) => text.startsWith("zotero:")),
+              menu:
+                JSON.stringify(linkMenu) === JSON.stringify(cellMenu)
+                  ? "the menu of its cell"
+                  : linkMenu,
+              modClick,
+              middleClick,
+              plainClick: {
+                pdf: note.view.getViewType() === pageHelpers.reader.viewType,
+                tabs: tabs() - beforePlain,
+              },
+              literatureNote,
+              zoteroNote: opened,
+            };
+          } finally {
+            window.open = native;
+            observer.disconnect();
+            app.workspace.offref(hover);
+          }
+        },
+        {
+          table,
+          papers,
+          item,
+          noted,
+          childNote,
+          attachmentKey: annotationAttachment.key,
+          pdfName,
+        },
+      );
+      expect(gestures, mode).toEqual({
+        notices: [],
+        hovered: [],
+        menu: "the menu of its cell",
+        modClick: { pdf: 1, tabs: 1 },
+        middleClick: { pdf: 1, tabs: 1 },
+        plainClick: { pdf: true, tabs: 0 },
+        literatureNote: { table: 1, papers: 1 },
+        zoteroNote: [`zotero://select/library/items/${childNote}`],
+      });
+    }
   }, 180000);
 
   it("edits vault properties in the Table with real input, creates a note on a first edit, and sorts and filters by them", async () => {
