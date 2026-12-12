@@ -342,6 +342,7 @@ export function pluginCodeOverrides({
         "obsidianmd/no-forbidden-elements": "error",
         "obsidianmd/no-global-this": "error",
         "obsidianmd/no-restricted-globals": "error",
+        "obsidianmd/no-save-data": "error",
         "obsidianmd/no-sample-code": "error",
         "obsidianmd/no-tfile-tfolder-cast": "error",
         "obsidianmd/no-static-styles-assignment": "error",
