@@ -5,6 +5,10 @@ import type { App, PluginManifest, WorkspaceLeaf } from "obsidian";
 import { Events } from "obsidian";
 import { vi } from "vitest";
 
+import {
+  layerCloudFiles,
+  layerNoCloudFiles,
+} from "@zotlit/account/obsidian/cloud-files.ts";
 import { accountOn } from "@zotlit/account/obsidian/feature.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
@@ -94,7 +98,9 @@ it.effect.each([
     Effect.gen(function* () {
       const replaced: readonly Feature[] = mobileFeatures.map((feature) =>
         feature.name === "account"
-          ? accountOn("beta", { cloudFiles })
+          ? accountOn("beta", {
+              cloudFiles: cloudFiles ? layerCloudFiles : layerNoCloudFiles,
+            })
           : feature,
       );
       const features = replaced as typeof mobileFeatures;

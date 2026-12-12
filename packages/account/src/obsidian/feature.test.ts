@@ -12,7 +12,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { settingDefinitions } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
 
-import { CloudFiles } from "./cloud-files.ts";
+import { CloudFiles, layerCloudFiles } from "./cloud-files.ts";
 import { accountOff, accountOn } from "./feature.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
 import { SESSION_SECRET_KEY } from "./storage.ts";
@@ -64,7 +64,7 @@ describe("the account feature of a build with no cloud line", () => {
 });
 
 describe("the account feature of a build with a cloud line", () => {
-  const feature = accountOn("beta", { cloudFiles: true });
+  const feature = accountOn("beta", { cloudFiles: layerCloudFiles });
 
   it("registers the account action of the cloud pages, the callback action of the sign-in and the return action of the sign-out", () => {
     expect(feature.protocol.map(({ action }) => action)).toEqual([

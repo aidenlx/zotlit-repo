@@ -63,7 +63,7 @@ export function accountOn(
     cloudFiles,
     originsOverride,
   }: {
-    readonly cloudFiles: boolean;
+    readonly cloudFiles: Layer.Layer<CloudFiles, never, Account>;
     readonly originsOverride?: ((app: App) => unknown) | undefined;
   },
 ) {
@@ -117,7 +117,7 @@ export function accountOn(
             return Layer.mergeAll(
               layerAccountEntry,
               layerAccountPlan,
-              cloudFiles ? layerCloudFiles : layerNoCloudFiles,
+              cloudFiles,
             ).pipe(
               Layer.provideMerge(layerSignInSurface),
               Layer.provideMerge(layer),
@@ -141,7 +141,7 @@ export const account =
   __CLOUD_LINE__ === null
     ? accountOff
     : accountOn(__CLOUD_LINE__, {
-        cloudFiles: __CLOUD_FILES__,
+        cloudFiles: __CLOUD_FILES__ ? layerCloudFiles : layerNoCloudFiles,
         originsOverride: __DEV__
           ? (app): unknown => app.loadLocalStorage(CLOUD_ORIGINS_KEY)
           : undefined,
