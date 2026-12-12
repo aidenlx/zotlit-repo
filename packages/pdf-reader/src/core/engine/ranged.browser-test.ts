@@ -30,7 +30,10 @@ export interface RangedReport {
   readonly firstPage: Traffic;
   readonly idle: Traffic;
   readonly lastPage: Traffic;
-  readonly unreadable: string;
+  readonly unreadable: {
+    readonly outcome: string;
+    readonly unhandled: readonly string[];
+  };
   readonly disposedDuringRead: {
     readonly outcome: string;
     readonly delivered: number;
@@ -40,6 +43,7 @@ export interface RangedReport {
   readonly wholeBytes: boolean;
   readonly lateFailure: LateRead;
   readonly lateChange: LateRead;
+  readonly lateChangeUnwatched: LateRead;
   readonly earlyFailure: EarlyRead;
 }
 
@@ -160,6 +164,26 @@ async function disposedDuringRead(bytes: Uint8Array) {
   }
 }
 
+/** Every read fails, so the load fails; a chunk that the engine read ahead and pdf.js never asked for must not reject unhandled. */
+async function unreadable(
+  bytes: Uint8Array,
+): Promise<RangedReport["unreadable"]> {
+  using engine = createPdfEngine({ idPrefix: "u", fetchData: testFetchData });
+  const unhandled: string[] = [];
+  const onRejection = (event: PromiseRejectionEvent) =>
+    unhandled.push(String(event.reason));
+  window.addEventListener("unhandledrejection", onRejection);
+  try {
+    const stub = rangedStub(bytes, () => Promise.reject(new Error("offline")));
+    const settled = await outcome(engine.load(stub));
+    await stub.settled();
+    await observeFor(100, "no read rejects unhandled after the failed load");
+    return { outcome: settled, unhandled };
+  } finally {
+    window.removeEventListener("unhandledrejection", onRejection);
+  }
+}
+
 async function watched() {
   using engine = createPdfEngine({ idPrefix: "w", fetchData: testFetchData });
   let bytes = bookPdf(3, 0);
@@ -193,8 +217,15 @@ async function watched() {
 /** A read fails after the document is open, as when the file loses its read permission or its disk goes away; the reader then goes to a page that it has not read. */
 async function lateRead(
   bytes: Uint8Array,
-  failure: Error,
-  shows: "error" | "document",
+  {
+    failure,
+    shows,
+    watched = true,
+  }: {
+    readonly failure: Error;
+    readonly shows: "error" | "document";
+    readonly watched?: boolean;
+  },
 ): Promise<LateRead> {
   let warnings = 0;
   using engine = createPdfEngine({
@@ -215,7 +246,9 @@ async function lateRead(
     }
     return bytes.slice(offset, offset + length);
   });
-  const source: WatchedSource = { ...stub, watch: () => () => {} };
+  const source: WatchedSource = watched
+    ? { ...stub, watch: () => () => {} }
+    : stub;
   using mounted = mountFixture(engine, { source });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
@@ -244,6 +277,12 @@ async function lateRead(
         .querySelector("[data-zpr-part='error']")
         ?.getAttribute("data-reason") ?? null,
   };
+}
+
+function changed(): Error {
+  return Object.assign(new Error("book.pdf changed on disk"), {
+    reason: "changed",
+  });
 }
 
 function outcomeOf(state: ReaderState): string {
@@ -325,28 +364,25 @@ export async function run(): Promise<RangedReport> {
     firstPage,
     idle,
     lastPage,
-    unreadable: await outcome(
-      engine.load(
-        rangedStub(bytes, () => Promise.reject(new Error("offline"))),
-      ),
-    ),
+    unreadable: await unreadable(bytes),
     disposedDuringRead: await disposedDuringRead(bytes),
     watched: await watched(),
     wholeBytes: await wholeBytes(),
-    lateFailure: await lateRead(
-      bytes,
-      Object.assign(new Error("EACCES: permission denied"), {
+    lateFailure: await lateRead(bytes, {
+      failure: Object.assign(new Error("EACCES: permission denied"), {
         code: "EACCES",
       }),
-      "error",
-    ),
-    lateChange: await lateRead(
-      bytes,
-      Object.assign(new Error("book.pdf changed on disk"), {
-        reason: "changed",
-      }),
-      "document",
-    ),
+      shows: "error",
+    }),
+    lateChange: await lateRead(bytes, {
+      failure: changed(),
+      shows: "document",
+    }),
+    lateChangeUnwatched: await lateRead(bytes, {
+      failure: changed(),
+      shows: "error",
+      watched: false,
+    }),
     earlyFailure: await earlyRead(bytes),
   };
 }

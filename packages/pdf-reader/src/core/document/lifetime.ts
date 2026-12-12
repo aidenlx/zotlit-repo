@@ -301,6 +301,7 @@ export class DocumentLifetime<K> {
               ownerDocument: root.ownerDocument,
               onReadFailure: (error) =>
                 Deferred.doneUnsafe(readFailure, Exit.succeed(error)),
+              reloadsOnChange: source.watch !== undefined,
               ...(password === undefined
                 ? {}
                 : { password: Redacted.value(password) }),
