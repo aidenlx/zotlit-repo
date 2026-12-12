@@ -423,6 +423,9 @@ const replacedInStore = SourceReadFailed.make({
 const sourceRefusal = (reason: string, message: string) =>
   Object.assign(new Error(message), { reason });
 
+const stoppedRefusal = () =>
+  sourceRefusal("stopped", m.notice_open_mobile_stopped());
+
 const answered = (
   source: FileSyncSourceId,
   reason: SourceNeed | SourceReason,
@@ -600,10 +603,23 @@ export const layerMobileTargetOpener = Layer.effectContext(
           reader.api.readerOf(leaf.view) !== null,
       );
 
-    const leave = (tab: WorkspaceLeaf) => {
-      if (tab.history.backHistory.length > 0) void tab.history.back();
-      else tab.detach();
-    };
+    const leave = (tab: WorkspaceLeaf, origin: WorkspaceLeaf | null) =>
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          if (tab.history.backHistory.length > 0) {
+            void tab.history.back();
+            return;
+          }
+          const shown = (yield* workspace.activeLeaf) === tab;
+          tab.detach();
+          if (
+            shown &&
+            origin !== null &&
+            (yield* workspace.leaves).includes(origin)
+          )
+            yield* workspace.setActiveLeaf(origin, { focus: true });
+        }),
+      );
 
     const letGo = (entry: OpenEntry) =>
       Effect.gen(function* () {
@@ -614,7 +630,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           (state.kind === "failed" && !(yield* showsPdf(tab)));
         if (!lets) return;
         entry.tab = null;
-        leave(tab);
+        yield* leave(tab, entry.origin);
       });
 
     const closeStaleTabs = (entry: OpenEntry) =>
@@ -1376,7 +1392,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       stop: (key, view) => {
         const entry = opens.ofAttachment(key);
         if (entry === undefined || !isRunning(entry.state)) {
-          leave(view.leaf);
+          bridge.runSync(leave(view.leaf, null));
           return;
         }
         entry.tab = view.leaf;
@@ -1389,9 +1405,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             sourceRefusal("unknown", m.notice_attachment_open_failed()),
           );
         if (tabsOpening.get(key)?.state.kind === "stopped")
-          return Promise.reject(
-            sourceRefusal("stopped", m.notice_open_mobile_stopped()),
-          );
+          return Promise.reject(stoppedRefusal());
         const running = opens.ofAttachment(key);
         const last = opens.lastItemOf(key);
         const entry =
@@ -1460,7 +1474,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
             withLogCategory("attachment-open"),
           ),
           AbortSignal.any([signal, stopping.signal]),
-        );
+        ).catch((error: unknown) => {
+          if (stopping.signal.aborted) throw stoppedRefusal();
+          throw error;
+        });
       },
     };
 
@@ -1515,7 +1532,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
           bridge.runAndForget(join(running));
           return;
         }
-        const entry = opens.begin({ itemKey, attachmentKey: null }, "item");
+        const entry = opens.begin(
+          {
+            itemKey,
+            attachmentKey: null,
+            origin: bridge.runSync(workspace.activeLeaf),
+          },
+          "item",
+        );
         bridge.runAndForget(
           stage(entry, "An open of the PDF of a paper was asked").pipe(
             Effect.andThen(
@@ -1548,7 +1572,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
             return { kind: "reader" } satisfies OpenOutcome;
           }
           const entry = opens.begin(
-            { itemKey: null, attachmentKey: target.attachmentKey },
+            {
+              itemKey: null,
+              attachmentKey: target.attachmentKey,
+              origin: yield* workspace.activeLeaf,
+            },
             "target",
           );
           yield* stage(entry, "An open of an attachment was asked");
