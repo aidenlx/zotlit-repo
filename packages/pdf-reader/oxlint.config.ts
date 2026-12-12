@@ -31,15 +31,25 @@ const readerState =
 const stateStores = [
   {
     name: "effect",
-    importNames: ["Ref", "SubscriptionRef", "SynchronizedRef"],
+    importNames: [
+      "MutableRef",
+      "Ref",
+      "SubscriptionRef",
+      "SynchronizedRef",
+      "TxRef",
+      "TxSubscriptionRef",
+    ],
     allowTypeImports: true,
     message: readerState,
   },
   {
     group: [
+      "effect/MutableRef",
       "effect/Ref",
       "effect/SubscriptionRef",
       "effect/SynchronizedRef",
+      "effect/TxRef",
+      "effect/TxSubscriptionRef",
       "@preact/signals",
       "@preact/signals/**",
       "@preact/signals-core",
@@ -53,6 +63,7 @@ const stateStores = [
 const readerImports = restrictImports(baseImports, {
   add: [noticePath, registryProviderPath],
 });
+const obsidianImports = restrictImports(readerImports, { add: stateStores });
 const coreImports = restrictImports(readerImports, {
   add: [otherPackages, ...stateStores],
 });
@@ -78,7 +89,7 @@ export default defineConfig({
     },
     {
       files: ["src/obsidian/**"],
-      rules: { "no-restricted-imports": ["error", readerImports] },
+      rules: { "no-restricted-imports": ["error", obsidianImports] },
     },
     {
       // macOS Look Up needs the desktop app's Electron.
