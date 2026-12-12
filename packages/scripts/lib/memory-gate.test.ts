@@ -17,6 +17,7 @@ import {
   DESKTOP_DIR_ENV,
   DESKTOP_WAIT_ENV,
   EXIT_ADMISSION_BLOCKED,
+  largestHolders,
   linuxCgroupVerdict,
   linuxVerdict,
   macosCritical,
@@ -155,6 +156,42 @@ it("refuses a new run on the memory of the 12:31 jetsam report, at normal pressu
   await writeFile(pressure, REPORT_1311);
   expect(await gated().exit).toBe(0);
   expect(await ran()).toBe("ran\n");
+});
+
+it("probes with exit 75 and the numbers while the gate is closed, and exit 0 while it is open", async () => {
+  const probe = async () => {
+    const child = spawn(
+      process.execPath,
+      [
+        "--import",
+        new URL("./__fixtures__/memory-pressure.ts", import.meta.url).href,
+        SCRIPT,
+        "--probe",
+      ],
+      {
+        env: {
+          ...process.env,
+          [DESKTOP_DIR_ENV]: dir,
+          ZOTLIT_TEST_PRESSURE: pressure,
+        },
+        stdio: ["ignore", "pipe", "inherit"],
+      },
+    );
+    let output = "";
+    child.stdout.on("data", (chunk: Buffer) => (output += String(chunk)));
+    const code = await new Promise<number | null>((resolve) =>
+      child.once("exit", resolve),
+    );
+    return { code, output };
+  };
+  await writeFile(pressure, REPORT_1231);
+  expect(await probe()).toEqual({
+    code: EXIT_ADMISSION_BLOCKED,
+    output:
+      "Memory Gate: closed: the memory compressor holds 32% of memory, at or above 25%. macOS memory pressure normal, compressor 10.1 GB (32% of 32.0 GB), 1.0 GB of swap free. Largest: com.apple.Virtua 5.6 GB, node x2 1.6 GB.\n",
+  });
+  await writeFile(pressure, REPORT_1311);
+  expect((await probe()).code).toBe(0);
 });
 
 it("ends an admitted run at critical memory, which prints why and exits 75", async () => {
@@ -396,3 +433,12 @@ it.each(["unlimited", "missing"])(
     expect(await ran()).toBe("");
   },
 );
+
+it("sums the largest footprints by program", () => {
+  const top = "Processes: 712 total\nPID    COMMAND          MEM\n";
+  expect(
+    largestHolders(
+      `${top.replace("PID    ", "")}com.apple.Virtua 5716M\nnode             1181M\nnode             498M\nWindowServer     2301M\nOblivion Helper  0B\n`,
+    ),
+  ).toBe("com.apple.Virtua 5.6 GB, WindowServer 2.2 GB, node x2 1.6 GB");
+});

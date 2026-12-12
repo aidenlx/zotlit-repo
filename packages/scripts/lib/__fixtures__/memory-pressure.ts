@@ -2,8 +2,8 @@ import childProcess from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 
-// ZOTLIT_TEST_PRESSURE holds "<pressure level> [<compressor pages> [<free swap MiB>]]" of a Mac with 32 GiB and 16 KiB pages.
 const MEMSIZE = 32 * 1024 ** 3;
+const TOP = "Processes: 3 total\n\nCOMMAND          MEM\ncom.apple.Virtua 5716M\nnode             1181M\nnode             498M\n";
 
 function reading(command: string): string {
   const [level = "1", compressorPages = "0", swapFreeMiB = "4096"] = readFileSync(process.env.ZOTLIT_TEST_PRESSURE!, "utf8").trim().split(" ");
@@ -21,6 +21,11 @@ childProcess.execFile = new Proxy(childProcess.execFile, {
     const stdout = reading(args[0]);
     queueMicrotask(() => args[3]?.(null, stdout, ""));
     return new childProcess.ChildProcess();
+  },
+});
+childProcess.execFileSync = new Proxy(childProcess.execFileSync, {
+  apply(target, receiver, args: Parameters<typeof childProcess.execFileSync>) {
+    return args[0] === "top" ? TOP : Reflect.apply(target, receiver, args);
   },
 });
 syncBuiltinESMExports();

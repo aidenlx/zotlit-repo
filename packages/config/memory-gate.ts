@@ -83,7 +83,9 @@ const COMPRESSOR_PAGES = regex(
   "Pages occupied by compressor:\\s+(?<pages>\\d+)",
 );
 const PAGE_SIZE = regex("page size of (?<bytes>\\d+) bytes");
-const UNIT_BYTES = { K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
+const UNIT_BYTES = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
+const TOP_SIZE = regex("^(?<count>[\\d.]+)(?<unit>[BKMG])");
+const SPACES = regex("\\s+");
 
 /** Reads the output of `sysctl -n kern.memorystatus_vm_pressure_level hw.memsize vm.swapusage` and of `vm_stat`. */
 export function parseMacosMemory(sysctl: string, vmStat: string): MacosMemory {
@@ -136,6 +138,32 @@ export function macosCritical(memory: MacosMemory): string | undefined {
   if (memory.swapFreeBytes < CRITICAL_SWAP_FREE_BYTES)
     return `only ${Math.round(memory.swapFreeBytes / 1024 ** 2)} MB of swap is free, below ${CRITICAL_SWAP_FREE_BYTES / 1024 ** 2} MB`;
   return compressorReason(memory, CRITICAL_COMPRESSOR_SHARE);
+}
+
+/** The largest memory footprints in the output of `top -l 1 -o mem -stats command,mem`, summed by program name. */
+export function largestHolders(top: string, count = 3): string {
+  const lines = top.split("\n");
+  const header = lines.findIndex((line) => line.trim().startsWith("COMMAND"));
+  const sums = new Map<string, { bytes: number; processes: number }>();
+  for (const line of lines.slice(header + 1)) {
+    const words = line.trim().split(SPACES);
+    const size = TOP_SIZE.exec(words.pop() ?? "")?.groups;
+    const name = words.join(" ");
+    if (!size || !name) continue;
+    const sum = sums.get(name) ?? { bytes: 0, processes: 0 };
+    sums.set(name, {
+      bytes: sum.bytes + Number(size.count) * UNIT_BYTES[size.unit],
+      processes: sum.processes + 1,
+    });
+  }
+  return [...sums]
+    .toSorted(([, a], [, b]) => b.bytes - a.bytes)
+    .slice(0, count)
+    .map(
+      ([name, { bytes, processes }]) =>
+        `${name}${processes > 1 ? ` x${processes}` : ""} ${(bytes / 1024 ** 3).toFixed(1)} GB`,
+    )
+    .join(", ");
 }
 
 function commitVerdict(committed: number, physical: number) {
@@ -243,7 +271,7 @@ export const readMacosMemory = Effect.fnUntraced(function* () {
   return parseMacosMemory(sysctl, vmStat);
 });
 
-const memoryVerdict = Effect.fnUntraced(function* () {
+export const memoryVerdict = Effect.fnUntraced(function* () {
   if (process.platform === "darwin") {
     const memory = yield* readMacosMemory();
     return macosVerdict(memory);

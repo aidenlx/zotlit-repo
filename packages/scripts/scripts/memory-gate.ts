@@ -14,9 +14,12 @@ import {
   desktopStateDir,
   EXIT_ADMISSION_BLOCKED,
   describeMacosMemory,
+  largestHolders,
   macosCritical,
+  macosVerdict,
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
+  memoryVerdict,
   readMacosMemory,
 } from "@zotlit/config/memory-gate";
 import {
@@ -60,8 +63,12 @@ function usage(message: string): never {
 const argv = await yargs(hideBin(process.argv))
   .scriptName("memory-gate")
   .usage(
-    "node packages/scripts/scripts/memory-gate.ts -- <command> [args...]\nnode packages/scripts/scripts/memory-gate.ts --guard",
+    "node packages/scripts/scripts/memory-gate.ts -- <command> [args...]\nnode packages/scripts/scripts/memory-gate.ts --probe\nnode packages/scripts/scripts/memory-gate.ts --guard",
   )
+  .option("probe", {
+    type: "boolean",
+    describe: `print whether the gate admits a run now, with the memory numbers and the largest holders; exit 0 when open, ${EXIT_ADMISSION_BLOCKED} when closed`,
+  })
   .option("guard", {
     type: "boolean",
     describe: `run the Memory Guard (macOS): every ${GUARD_POLL_MS / 1000} s, at critical memory, end the newest admitted run`,
@@ -77,6 +84,24 @@ const argv = await yargs(hideBin(process.argv))
   })
   .parseAsync();
 const now = () => Temporal.Now.instant();
+
+if (argv.probe) {
+  const memory =
+    process.platform === "darwin"
+      ? await Effect.runPromise(readMacosMemory())
+      : undefined;
+  const verdict = memory
+    ? macosVerdict(memory)
+    : await Effect.runPromise(memoryVerdict());
+  const numbers = memory ? ` ${describeMacosMemory(memory)}.` : "";
+  const holders = memory
+    ? ` Largest: ${largestHolders(execFileSync("top", ["-l", "1", "-o", "mem", "-n", "20", "-stats", "command,mem"], { encoding: "utf8" }))}.`
+    : "";
+  console.log(
+    `Memory Gate: ${verdict ? `closed: ${verdict}` : "open"}.${numbers}${holders}`,
+  );
+  process.exit(verdict ? EXIT_ADMISSION_BLOCKED : 0);
+}
 
 if (argv.guard) {
   if (process.platform !== "darwin") usage("--guard runs on macOS only");
@@ -113,7 +138,9 @@ const [command, ...args] = ((argv["--"] as unknown[] | undefined) ?? []).map(
   String,
 );
 if (!command)
-  usage("name the command after: -- <command> [args...], or give --guard");
+  usage(
+    "name the command after: -- <command> [args...], or give --probe or --guard",
+  );
 
 const admitted = await admitMemoryRun();
 const options = {
