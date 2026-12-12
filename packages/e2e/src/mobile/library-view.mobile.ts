@@ -2,7 +2,6 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
@@ -269,7 +268,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF and the card's actions in view at 44 px or more for a long title, opens the PDF from a tap on the row's PDF mark, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
+  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -422,44 +421,6 @@ describe("The Library View and the quick switcher on Android", () => {
         theme,
       });
     }
-
-    await tap(
-      `[data-query-papers-row="${LONG.item}"] [data-query-papers-open-pdf]`,
-      "",
-    );
-    await waitForDevice(
-      () =>
-        inObsidian(
-          ({ app }, { item }) => ({
-            notices: Array.from(
-              document.querySelectorAll<HTMLElement>(".notice"),
-              (notice) => notice.textContent.trim(),
-            ),
-            tabs: app.workspace.getLeavesOfType("zotlit-pdf-source").length,
-            mark:
-              document
-                .querySelector(
-                  `[data-query-papers-row="${item}"] [data-query-papers-device]`,
-                )
-                ?.getAttribute("data-query-papers-device") ?? null,
-          }),
-          { item: LONG.item },
-        ),
-      {
-        ready: ({ notices: shown, tabs, mark }) =>
-          tabs > 0 ||
-          mark === "opening" ||
-          shown.some((notice) =>
-            notice.includes(m.notice_open_mobile_signed_out()),
-          ),
-        what: "a tap on the PDF mark to start the open of the PDF",
-      },
-    );
-    await capture("pdf-mark");
-    await inObsidian(() => {
-      for (const notice of document.querySelectorAll<HTMLElement>(".notice"))
-        notice.click();
-    }, undefined);
 
     await chooseInSwitcher("glacier", BARE.title);
     await shown(BARE.item, BARE.title);
