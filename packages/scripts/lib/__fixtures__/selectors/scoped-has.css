@@ -2,8 +2,7 @@
 .cm-embed-block:has(>.zt-query-note){margin:0}
 :where(.zt-citation-popover-content):has(>.zt-citation-popover-status:only-child){width:fit-content}
 .a:is(.b:has(.c)){margin:0}
-.a:is(.b:has(.c) .d){margin:0}
-.a:not(.b:has(.c)>.d){margin:0}
+:where(.a:has(.b)) .c{margin:0}
 .a:has(.b) [data-part]{margin:0}
 .a:has(.b) #c{margin:0}
 .a:has(.b) :is(.c,.d){margin:0}

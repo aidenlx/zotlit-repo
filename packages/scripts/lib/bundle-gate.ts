@@ -374,13 +374,19 @@ function opensInsertFilter(argument: Selector): boolean {
   );
 }
 
-type CostlyHas = "root-anchor" | "open-subject" | "open-argument";
+type CostlyHas =
+  | "root-anchor"
+  | "open-subject"
+  | "nested-anchor"
+  | "open-argument";
 
 const COSTLY_HAS: Record<CostlyHas, (file: string, text: string) => string> = {
   "root-anchor": (file, text) =>
     `${file} holds ":has()" on html, :root or body before a combinator, in ${text}: once any sheet holds a ":has()" with no class on its right, Chromium restyles the whole page after each insert. Make :root the subject (":root:has(…)"), or set a data attribute on <html> from the code that owns the state (policies/has-selectors.md).`,
   "open-subject": (file, text) =>
     `${file} holds ":has()" before a combinator and ends with no class, id or attribute on its right, in ${text}: Chromium then restyles the whole subtree of each ":has()" anchor after each insert, and the whole page once any sheet anchors ":has()" on html or body. Name the target with a class or attribute and the ancestor outside ":is()": ":where(.owner):has(…) .target", in Tailwind zt:[:where(.zt-owner):has(…)_&]:… (policies/has-selectors.md).`,
+  "nested-anchor": (file, text) =>
+    `${file} holds ":has()" before a combinator inside ":is()", ":where()" or ":not()", in ${text}: Tailwind's group-has-*, peer-has-* and in-[…:has()] variants compile to this form, and it restyles the whole subtree of each ":has()" anchor as soon as its right side names no class. Write the anchor at the top level: ":where(.owner):has(…) .target", in Tailwind zt:[:where(.zt-owner):has(…)_&]:… (policies/has-selectors.md).`,
   "open-argument": (file, text) =>
     `${file} holds an attribute, ":not()", "*" or an element name inside ":has()", in ${text}: each insert of a matching element, any element for the first three, then makes Chromium walk its ancestors and scan the subtree of each ":has()" anchor it finds. Inside ":has()" use classes, ids and state pseudo-classes such as :checked or :focus-visible, or set a data attribute from the code that owns the state (policies/has-selectors.md).`,
 };
@@ -388,6 +394,7 @@ const COSTLY_HAS: Record<CostlyHas, (file: string, text: string) => string> = {
 interface Position {
   readonly subject: boolean;
   readonly namedRight: boolean;
+  readonly nested: boolean;
 }
 
 function costlyHas(
@@ -398,16 +405,20 @@ function costlyHas(
   const compounds = compoundsOf(selector);
   const namedRight = namesElements(compounds.at(-1)!);
   compounds.forEach((compound, index) => {
-    const at: Position =
-      index === compounds.length - 1 ? outer : { subject: false, namedRight };
+    const last = index === compounds.length - 1;
+    const at: Position = last
+      ? outer
+      : { subject: false, namedRight, nested: outer.nested };
     for (const part of compound) {
       if (isHas(part)) {
         if (!at.subject && rootElement(compound)) found.add("root-anchor");
         if (!at.subject && !at.namedRight) found.add("open-subject");
+        if (outer.nested && !last) found.add("nested-anchor");
         if (selectorLists(part).some(opensInsertFilter))
           found.add("open-argument");
       } else if (part.type === "pseudo-class" && SELECTOR_LISTS.has(part.kind))
-        for (const each of selectorLists(part)) costlyHas(each, at, found);
+        for (const each of selectorLists(part))
+          costlyHas(each, { ...at, nested: true }, found);
     }
   });
 }
@@ -427,7 +438,11 @@ export function checkSelectors(file: string, css: string): string[] {
           const texts = prelude.split(",");
           selectors.forEach((selector, index) => {
             const found = new Set<CostlyHas>();
-            costlyHas(selector, { subject: true, namedRight: true }, found);
+            costlyHas(
+              selector,
+              { subject: true, namedRight: true, nested: false },
+              found,
+            );
             const text = JSON.stringify(
               (texts.length === selectors.length
                 ? texts[index]!

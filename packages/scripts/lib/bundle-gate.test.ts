@@ -147,6 +147,8 @@ describe("checkSelectors", () => {
     'styles.css holds ":has()" on html, :root or body before a combinator';
   const OPEN_SUBJECT =
     'styles.css holds ":has()" before a combinator and ends with no class, id or attribute on its right';
+  const NESTED_ANCHOR =
+    'styles.css holds ":has()" before a combinator inside ":is()", ":where()" or ":not()"';
   const OPEN_ARGUMENT =
     'styles.css holds an attribute, ":not()", "*" or an element name inside ":has()"';
 
@@ -157,6 +159,7 @@ describe("checkSelectors", () => {
       expect.stringMatching(
         /^styles\.css holds ":has\(\)" before a combinator and ends with no class, id or attribute on its right, in "\.zt.+group-has-.+:is\(:where\(.+\):has\(:focus-visible:not\(\.cm-content\)\) \*\)": Chromium then restyles the whole subtree of each ":has\(\)" anchor after each insert/,
       ),
+      expect.stringContaining(NESTED_ANCHOR),
       expect.stringContaining(OPEN_ARGUMENT),
     ]);
   });
@@ -164,6 +167,7 @@ describe("checkSelectors", () => {
   it.each([
     ["root-anchor.css", ROOT_ANCHOR],
     ["open-subject.css", OPEN_SUBJECT],
+    ["nested-anchor.css", NESTED_ANCHOR],
     ["open-argument.css", OPEN_ARGUMENT],
   ])("fails each rule of %s", async (name, message) => {
     for (const rule of await rules(name))
@@ -172,7 +176,7 @@ describe("checkSelectors", () => {
       );
   });
 
-  it("passes a named target after the anchor, a subject :has(), and an argument of classes, ids and state pseudo-classes", async () => {
+  it("passes a named target after a top-level anchor, a subject :has(), and an argument of classes, ids and state pseudo-classes", async () => {
     for (const rule of await rules("scoped-has.css"))
       expect(checkSelectors("styles.css", rule), rule).toEqual([]);
   });
@@ -192,7 +196,10 @@ describe("checkSelectors", () => {
       },
       dir,
     );
-    expect(report.failures).toEqual([expect.stringContaining(OPEN_SUBJECT)]);
+    expect(report.failures).toEqual([
+      expect.stringContaining(OPEN_SUBJECT),
+      expect.stringContaining(NESTED_ANCHOR),
+    ]);
   });
 });
 
