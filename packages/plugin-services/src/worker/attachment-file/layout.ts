@@ -208,9 +208,9 @@ export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
   const rest = text.slice(OWNER_KEYS_BYTES, -1);
   const cut = rest.lastIndexOf("\n");
   const tail = rest.slice(cut + 1);
-  const newer = cut !== -1 && isMd5(tail) ? tail : null;
-  const name = newer === null ? rest : rest.slice(0, cut);
+  const line = cut !== -1 && isMd5(tail) ? tail : null;
+  const name = line === null ? rest : rest.slice(0, cut);
   return isMd5(md5) && isZoteroKey(itemKey)
-    ? { md5, itemKey, name, newerInPart: newer }
+    ? { md5, itemKey, name, newerInPart: line === md5 ? null : line }
     : null;
 }
