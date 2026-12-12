@@ -1,5 +1,7 @@
 import { DateTime } from "effect";
 import { readFile, writeFile } from "node:fs/promises";
+import type { AddressInfo, Socket } from "node:net";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -49,6 +51,24 @@ const CUSTOM_TAB =
   "com.android.chrome/org.chromium.chrome.browser.customtabs.CustomTabActivity";
 const OBSIDIAN = "md.obsidian/.MainActivity";
 const SETUP_FILE = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
+const NOTE_PATH = "Reading/Papers to read.md";
+const NOTE_TEXT = [
+  "# Papers to read",
+  ...Array.from(
+    { length: 120 },
+    (_, line) =>
+      `Line ${line} of the reading notes, long enough to wrap on a phone.`,
+  ),
+  "```zotquery",
+  "views:",
+  "  - type: table",
+  "    name: Papers",
+  "    from: items",
+  "    order:",
+  "      - title",
+  "```",
+  ...Array.from({ length: 40 }, (_, line) => `Closing line ${line}.`),
+].join("\n");
 
 const capture = (name: string) =>
   screenshot(join(e2eResultsDir(), `open-attachment-${name}.png`));
@@ -214,6 +234,121 @@ const sourceTabs = () =>
 
 const tabsOf = async (name: string) =>
   (await sourceTabs()).filter(({ tab }) => tab === name);
+
+const openNote = () =>
+  inObsidian(
+    async ({ app }, { path, text }) => {
+      const folder = path.split("/")[0] ?? "";
+      if (!app.vault.getFolderByPath(folder))
+        await app.vault.createFolder(folder);
+      if (!app.vault.getFileByPath(path)) await app.vault.create(path, text);
+      const leaf = app.workspace.getLeaf("tab");
+      await leaf.setViewState({
+        type: "markdown",
+        state: { file: path, mode: "source", source: false },
+        active: true,
+      });
+      const { editor } = leaf.view as import("obsidian").MarkdownView;
+      editor.setCursor({ line: 4, ch: 6 });
+      editor.scrollIntoView(
+        { from: { line: 118, ch: 0 }, to: { line: 130, ch: 0 } },
+        true,
+      );
+      await new Promise((wait) => setTimeout(wait, 800));
+      return leaf.id;
+    },
+    { path: NOTE_PATH, text: NOTE_TEXT },
+  );
+
+const noteTab = (id: string) =>
+  inObsidian(
+    ({ app }, { id }) => {
+      const leaf = app.workspace.getLeafById(id);
+      let rootTabs = 0;
+      app.workspace.iterateRootLeaves(() => {
+        rootTabs++;
+      });
+      if (!leaf) return { gone: true, rootTabs } as const;
+      const view = leaf.view as import("obsidian").View & {
+        file?: { path: string } | null;
+        editor?: import("obsidian").Editor;
+        reader?: {
+          state: { get(): { status: string; pageIndex: number } };
+          renderedPages(): readonly { pageIndex: number }[];
+        } | null;
+      };
+      const reader = view.reader ?? null;
+      const eState = leaf.getEphemeralState() as { scroll?: number };
+      return {
+        gone: false,
+        rootTabs,
+        type: view.getViewType(),
+        file: view.file?.path ?? null,
+        cursor: view.editor?.getCursor() ?? null,
+        scroll: eState.scroll ?? null,
+        back: leaf.history.backHistory.length,
+        stop:
+          leaf.view.containerEl.querySelector(
+            '[data-zpr-part="source-status"] button',
+          ) !== null,
+        status: reader?.state.get().status ?? null,
+        pageIndex: reader?.state.get().pageIndex ?? null,
+        rendered:
+          reader?.renderedPages().map(({ pageIndex }) => pageIndex) ?? [],
+      } as const;
+    },
+    { id },
+  );
+
+const tapPdfInNote = (
+  id: string,
+  { item, pdf }: { item: string; pdf: string },
+) =>
+  inObsidian(
+    async ({ app }, { id, item, pdf }) => {
+      const note = app.workspace.getLeafById(id)?.view.containerEl;
+      const find = async (selector: string) => {
+        for (let attempt = 0; attempt < 60; attempt++) {
+          const found = note?.querySelector<HTMLElement>(selector);
+          if (found) return found;
+          await new Promise((wait) => setTimeout(wait, 250));
+        }
+        throw new Error(`The Query Block of the note shows no ${selector}`);
+      };
+      const link = `[data-query-table-row="attachment"][data-query-key$="${pdf}"] [data-query-open="attachment"]`;
+      if (!note?.querySelector(link))
+        (await find(`[data-query-expand$="${item}"]`)).click();
+      (await find(link)).click();
+    },
+    { id, item, pdf },
+  );
+
+const inTab = (id: string, act: "stop" | "page-2") =>
+  inObsidian(
+    ({ app }, { id, act }) => {
+      const leaf = app.workspace.getLeafById(id);
+      if (act === "page-2") leaf?.setEphemeralState({ subpath: "#page=2" });
+      else
+        leaf?.view.containerEl
+          .querySelector<HTMLElement>('[data-zpr-part="source-status"] button')
+          ?.click();
+    },
+    { id, act },
+  );
+
+const forwardBytes = (id: string) =>
+  inObsidian(
+    ({ app }, { id }) => {
+      const history = app.workspace.getLeafById(id)?.history;
+      return JSON.stringify(
+        Reflect.get(history ?? {}, "forwardHistory") as unknown,
+      ).length;
+    },
+    { id },
+  );
+
+const command = (id: string) =>
+  inObsidian(({ app }, { id }) => app.commands.executeCommandById(id), { id });
 
 const traceOpens = () =>
   inObsidian(() => {
@@ -401,6 +536,92 @@ describe("Open an attachment on Android", () => {
       what: "the tab of the PDF that ZotLit Cloud does not hold to close, and the tab of the other PDF to stay",
       timeoutMs: 10_000,
     });
+
+    const apiPort = portOf(cloud.apiOrigin);
+    const held = new Set<Socket>();
+    const hole = createServer((socket) => {
+      held.add(socket);
+      socket.on("error", () => {});
+    });
+    await new Promise<void>((listening) =>
+      hole.listen(0, "127.0.0.1", listening),
+    );
+    cleanup.defer(
+      () =>
+        new Promise<void>((closed) => {
+          for (const socket of held) socket.destroy();
+          hole.close(() => closed());
+        }),
+    );
+    const holePort = String((hole.address() as AddressInfo).port);
+    await inObsidian(
+      ({ app }, { type }) => {
+        for (const leaf of app.workspace.getLeavesOfType(type)) leaf.detach();
+      },
+      { type: SOURCE_VIEW },
+    );
+    const note = await openNote();
+    const before = await noteTab(note);
+    await adb(["reverse", `tcp:${apiPort}`, `tcp:${holePort}`]);
+    await tapPdfInNote(note, ABSENT);
+    await waitForDevice(() => noteTab(note), {
+      ready: (tab) => !tab.gone && tab.type === SOURCE_VIEW && tab.stop,
+      what: "the tab of the note to show the PDF loading, with Stop",
+    });
+    await capture("note-loading");
+    await inTab(note, "stop");
+    const stopped = await waitForDevice(() => noteTab(note), {
+      ready: (tab) => tab.gone || tab.type === "markdown",
+      what: "the note to come back after Stop inside the tab",
+    });
+    await capture("note-stopped");
+    expect(stopped, "the note at its place after Stop inside the tab").toEqual(
+      before,
+    );
+    await adb(["reverse", `tcp:${apiPort}`, `tcp:${apiPort}`]);
+    for (const socket of held) socket.destroy();
+
+    await tapPdfInNote(note, HELD);
+    await waitForDevice(() => noteTab(note), {
+      ready: (tab) =>
+        !tab.gone && tab.status === "ready" && tab.rendered.includes(0),
+      what: "page 1 of the PDF in the tab of the note",
+      timeoutMs: 60_000,
+    });
+    await inTab(note, "page-2");
+    await waitForDevice(() => noteTab(note), {
+      ready: (tab) => !tab.gone && tab.pageIndex === 1,
+      what: "page 2 of the PDF",
+    });
+    await capture("note-page-2");
+    await command("app:go-back");
+    const back = await waitForDevice(() => noteTab(note), {
+      ready: (tab) => tab.gone || tab.type === "markdown",
+      what: "Back to give the note back",
+    });
+    await capture("note-back");
+    expect(back, "the note at its place after Back").toEqual(before);
+    const historyBytes = await forwardBytes(note);
+    expect(await sourceTabs(), "no PDF view kept after Back").toEqual([]);
+    await command("app:go-forward");
+    await waitForDevice(() => noteTab(note), {
+      ready: (tab) =>
+        !tab.gone &&
+        tab.type === SOURCE_VIEW &&
+        tab.status === "ready" &&
+        tab.pageIndex === 1,
+      what: "Forward to show the PDF at page 2",
+      timeoutMs: 60_000,
+    });
+    await capture("note-forward");
+    await writeFile(
+      join(e2eResultsDir(), "open-attachment-history.json"),
+      JSON.stringify(
+        { before, stopped, back, forwardBytes: historyBytes },
+        null,
+        2,
+      ),
+    );
     await savedTrace();
   });
 });

@@ -506,10 +506,15 @@ export class WorkspaceLeaf {
 
 export class View extends Component {
   readonly leaf: ObsidianWorkspaceLeaf;
+  navigation = false;
 
   constructor(leaf: ObsidianWorkspaceLeaf) {
     super();
     this.leaf = leaf;
+  }
+
+  getEphemeralState(): Record<string, unknown> {
+    return {};
   }
 
   setEphemeralState(_state: unknown): void {}

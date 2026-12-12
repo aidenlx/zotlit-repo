@@ -18,6 +18,7 @@ export interface ViewStateReport {
   readonly source: SourceViewReport;
   readonly restore: RestoreReport;
   readonly reads: ReadsReport;
+  readonly navigation: NavigationReport;
 }
 
 interface SourceStep {
@@ -500,6 +501,100 @@ async function reads(): Promise<ReadsReport> {
   };
 }
 
+export interface NavigationReport {
+  readonly navigable: boolean;
+  readonly shownPage: Record<string, unknown>;
+  readonly aimedWhileResolving: readonly string[];
+  readonly switched: {
+    readonly history: boolean;
+    readonly asked: readonly string[];
+    readonly after: Shot;
+    readonly state: Record<string, unknown>;
+  };
+  readonly stopToOwner: {
+    readonly stopped: readonly string[];
+    readonly log: readonly string[];
+  };
+  readonly stopWithNoOwnerStop: readonly string[];
+}
+
+const OTHER = { ...SAVED, key: "cloud/K2", name: "other.pdf" };
+
+async function navigation(): Promise<NavigationReport> {
+  const shown = restoreHarness();
+  const asked: string[] = [];
+  shown.addResolver({
+    owner: "cloud",
+    resolve: async (key) => {
+      asked.push(key);
+      return key === OTHER.key
+        ? { ...ownedSource("other.pdf"), key }
+        : ownedSource("paper.pdf");
+    },
+  });
+  const answered = shown.step("answered");
+  const { view } = await shown.open({ source: SAVED });
+  await answered;
+  const shownPage = view.getEphemeralState();
+  shown.shot(view);
+  asked.splice(0);
+  const result: ClosingViewStateResult = { history: false };
+  const switchedAnswer = shown.step("answered");
+  await view.setState({ source: OTHER }, result);
+  await switchedAnswer.catch(() => undefined);
+  const switched = {
+    history: result.history,
+    asked,
+    after: shown.shot(view),
+    state: view.getState(),
+  };
+
+  const aiming = restoreHarness();
+  const answer = Promise.withResolvers<DocumentSource>();
+  aiming.addResolver({ owner: "cloud", resolve: () => answer.promise });
+  const aimed = (await aiming.open({ source: SAVED })).view;
+  aimed.setEphemeralState({ subpath: "#page=2" });
+  const aimedAnswer = aiming.step("answered");
+  answer.resolve(ownedSource("paper.pdf"));
+  await aimedAnswer;
+  const aimedWhileResolving = aiming.shot(aimed).log;
+
+  const stopping = restoreHarness();
+  const stopped: string[] = [];
+  stopping.addResolver({
+    owner: "cloud",
+    resolve: () => new Promise<never>(() => {}),
+    stop: (key, on) => {
+      stopped.push(`${key}:${on === stoppedView ? "this view" : "another"}`);
+    },
+  });
+  const stoppedView = (await stopping.open({ source: SAVED })).view;
+  const detached: string[] = [];
+  Object.assign(stoppedView.leaf, { detach: () => detached.push("detach") });
+  click(stoppedView);
+
+  const plain = restoreHarness();
+  plain.addResolver({
+    owner: "cloud",
+    resolve: () => new Promise<never>(() => {}),
+  });
+  const plainView = (await plain.open({ source: SAVED })).view;
+  const plainDetached: string[] = [];
+  Object.assign(plainView.leaf, {
+    detach: () => plainDetached.push("detach"),
+  });
+  click(plainView);
+
+  return {
+    navigable: view.navigation,
+    shownPage,
+    aimedWhileResolving,
+    switched,
+    stopToOwner: { stopped, log: detached },
+    stopWithNoOwnerStop: plainDetached,
+  };
+}
+
 export async function run(): Promise<ViewStateReport> {
   const leaf = trialLeaf();
   const view = viewCreator({} as ReaderLayer)(leaf);
@@ -521,5 +616,6 @@ export async function run(): Promise<ViewStateReport> {
     source: await sourceView(),
     restore: await restore(),
     reads: await reads(),
+    navigation: await navigation(),
   };
 }
