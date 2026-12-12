@@ -227,6 +227,61 @@ const tapAt = async (x: number, y: number) => {
   ]);
 };
 
+const longPressAt = async (x: number, y: number) => {
+  const ratio = await inObsidian(() => devicePixelRatio, undefined);
+  const [deviceX, deviceY] = [x, y].map((at) => String(Math.round(at * ratio)));
+  await adb([
+    "shell",
+    "input",
+    "swipe",
+    deviceX!,
+    deviceY!,
+    deviceX!,
+    deviceY!,
+    "800",
+  ]);
+};
+
+const menuItems = () =>
+  inObsidian(
+    () =>
+      (document.querySelector<HTMLElement>(".menu")?.innerText ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== ""),
+    undefined,
+  );
+
+const closeMenu = async () => {
+  await adb(["shell", "input", "keyevent", "KEYCODE_ESCAPE"]);
+  await waitForDevice(menuItems, {
+    ready: (items) => items.length === 0,
+    what: "the row menu to close",
+  });
+};
+
+const titleMiddle = (item: string) =>
+  inObsidian(
+    (_context, { item }) => {
+      const title = document.querySelector<HTMLElement>(
+        `[data-query-papers-row="${item}"] [data-query-papers-title]`,
+      );
+      if (!title) throw new Error(`The row ${item} shows no title`);
+      title.scrollIntoView({ block: "center" });
+      const box = title.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    },
+    { item },
+  );
+
+const ROW_MENU_OF_A_PDF = [
+  "Open PDF",
+  "Open PDF to the right",
+  "Insert citation",
+  "Copy citation key",
+  "Show in Zotero",
+];
+
 const traceOpens = () =>
   inObsidian(() => {
     const lines: string[] = [];
@@ -413,7 +468,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, only selects a tapped row on a tablet-wide screen where the card lies beside the list, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
+  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -616,6 +671,55 @@ describe("The Library View and the quick switcher on Android", () => {
       ).toEqual({ card: null, rows: before.rows });
     }
     await capture("pdf-mark-taps");
+
+    for (const place of [
+      "PDF mark",
+      "6 px beside the PDF mark",
+      "title",
+    ] as const) {
+      const other = await titleMiddle(BARE.item);
+      await longPressAt(other.x, other.y);
+      await waitForDevice(menuItems, {
+        ready: (items) => items.length > 0,
+        what: `a long press on ${BARE.title} to show its row menu`,
+      });
+      await closeMenu();
+      const box = await markBox(LONG.item);
+      const middle = {
+        x: (box.left + box.right) / 2,
+        y: (box.top + box.bottom) / 2,
+      };
+      const { x, y } = {
+        "PDF mark": middle,
+        "6 px beside the PDF mark": { x: box.left - 6, y: middle.y },
+        title: await titleMiddle(LONG.item),
+      }[place];
+      const count = await opens();
+      await longPressAt(x, y);
+      const items = await waitForDevice(menuItems, {
+        ready: (shown) => shown.length > 0,
+        what: `a long press on the ${place} to show the row menu`,
+      });
+      await capture(`long-press-${place.replaceAll(" ", "-")}`);
+      const after = await libraryView();
+      expect(
+        {
+          items,
+          card: after.card,
+          selected: after.rows
+            .filter((row) => row.selected)
+            .map((row) => row.item),
+          opens: await opens(),
+        },
+        `a long press on the ${place} of ${LONG.title.slice(0, 30)}`,
+      ).toEqual({
+        items: ROW_MENU_OF_A_PDF,
+        card: null,
+        selected: [LONG.item],
+        opens: count,
+      });
+      await closeMenu();
+    }
 
     try {
       await adb([

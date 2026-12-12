@@ -48,10 +48,16 @@ export const ITEM_ROW_ATTRIBUTE = "data-query-item-row";
 
 export const ITEM_ROW_REVEALED_ATTRIBUTE = "data-revealed";
 
-function onControl(event: { target: EventTarget; currentTarget: Element }) {
+const TAP_CONTROL = 'a, button, [role="button"]';
+const MENU_CONTROL = "a, button";
+
+function onControl(
+  event: { target: EventTarget; currentTarget: Element },
+  controls = TAP_CONTROL,
+) {
   const target = event.target as Node;
   if (!target.instanceOf(Element)) return false;
-  const control = target.closest('a, button, [role="button"]');
+  const control = target.closest(controls);
   return control !== null && event.currentTarget.contains(control);
 }
 
@@ -89,7 +95,7 @@ export function useItemRow(
       gestures.open(key, event.nativeEvent);
     },
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
-      if (onControl(event)) return;
+      if (onControl(event, MENU_CONTROL)) return;
       event.preventDefault();
       gestures.menu(key, event.nativeEvent);
     },
