@@ -1,4 +1,8 @@
-import type { HeadlessDocument, RangedDocumentSource } from "#/core/index.ts";
+import type {
+  HeadlessDocument,
+  RangedDocumentSource,
+  WatchedSource,
+} from "#/core/index.ts";
 import { Schema } from "effect";
 
 import { PDFDataRangeTransport } from "@zotlit/pdfjs/lib";
@@ -6,7 +10,7 @@ import { PDFDataRangeTransport } from "@zotlit/pdfjs/lib";
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { testFetchData } from "#test/data.ts";
 import { bookPdf } from "#test/pdf.ts";
-import { observeFor } from "#test/reader.ts";
+import { mountFixture, observeFor, within } from "#test/reader.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
 
@@ -30,6 +34,8 @@ export interface RangedReport {
     readonly delivered: number;
     readonly errors: readonly string[];
   };
+  readonly watched: { readonly before: number; readonly after: number };
+  readonly wholeBytes: boolean;
 }
 
 interface Stub extends RangedDocumentSource {
@@ -136,6 +142,47 @@ async function disposedDuringRead(bytes: Uint8Array) {
   }
 }
 
+async function watched() {
+  using engine = createPdfEngine({ idPrefix: "w", fetchData: testFetchData });
+  let bytes = bookPdf(3, 0);
+  const listeners = new Set<() => void>();
+  const source: WatchedSource = {
+    kind: "ranged",
+    key: "book.pdf",
+    name: "book.pdf",
+    get size() {
+      return bytes.length;
+    },
+    read: async (offset, length) => bytes.slice(offset, offset + length),
+    watch: (onChange) => {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+  };
+  using mounted = mountFixture(engine, { source });
+  const pages = async () => {
+    await within("ready", mounted.reader.whenReady());
+    return mounted.reader.document.get()?.proxy.numPages ?? 0;
+  };
+  const before = await pages();
+  bytes = bookPdf(5, 0);
+  for (const listener of listeners) listener();
+  return { before, after: await pages() };
+}
+
+async function wholeBytes() {
+  using engine = createPdfEngine({ idPrefix: "b", fetchData: testFetchData });
+  const bytes = bookPdf(3, 2 * 1024 * 1024);
+  await using document = await engine.load(rangedStub(bytes));
+  const data = await document.bytes();
+  return (
+    data?.length === bytes.length &&
+    data.every((byte, index) => byte === bytes[index])
+  );
+}
+
 export async function run(): Promise<RangedReport> {
   const bytes = bookPdf(PAGES, PADDING);
   using engine = createPdfEngine({ idPrefix: "r", fetchData: testFetchData });
@@ -162,5 +209,7 @@ export async function run(): Promise<RangedReport> {
       ),
     ),
     disposedDuringRead: await disposedDuringRead(bytes),
+    watched: await watched(),
+    wholeBytes: await wholeBytes(),
   };
 }

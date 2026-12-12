@@ -8,6 +8,7 @@ import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { testFetchData } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { inflateSpy, inflations } from "#test/inflate.ts";
+import { observeFor } from "#test/reader.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
 
@@ -19,6 +20,15 @@ export interface EngineReport {
   readonly failureRecords: readonly string[];
   readonly interrupted: Interrupted;
   readonly assets: Assets;
+  readonly idleWorker: IdleWorker;
+}
+
+interface IdleWorker {
+  readonly workersForQuickLoads: number;
+  readonly stoppedWhileOpen: number;
+  readonly stoppedWhenIdle: number;
+  readonly workersAfterIdle: number;
+  readonly loadAfterIdle: string;
 }
 
 interface Assets {
@@ -175,10 +185,17 @@ function watchPosts(onPost: (action: unknown) => void): Disposable {
   };
 }
 
-function countWorkers(): { readonly count: number } & Disposable {
+function countWorkers(): {
+  readonly count: number;
+  readonly terminated: number;
+  nextTerminate(): Promise<void>;
+} & Disposable {
   const original = globalThis.Worker;
+  let terminate = Promise.withResolvers<void>();
   const counter = {
     count: 0,
+    terminated: 0,
+    nextTerminate: () => terminate.promise,
     [Symbol.dispose]: () => {
       globalThis.Worker = original;
     },
@@ -188,8 +205,45 @@ function countWorkers(): { readonly count: number } & Disposable {
       super(url, options);
       counter.count++;
     }
+
+    override terminate(): void {
+      counter.terminated++;
+      super.terminate();
+      terminate.resolve();
+      terminate = Promise.withResolvers();
+    }
   };
   return counter;
+}
+
+async function idleWorker(): Promise<IdleWorker> {
+  using workers = countWorkers();
+  using engine = createPdfEngine({ idPrefix: "i", fetchData: testFetchData });
+  const name = "sandve-2013/sandve-2013.pdf";
+  await (await engine.load(source(name)))[Symbol.asyncDispose]();
+  await (await engine.load(source(name)))[Symbol.asyncDispose]();
+  const workersForQuickLoads = workers.count;
+  const held = await engine.load(source(name));
+  await (await engine.load(source(name)))[Symbol.asyncDispose]();
+  await observeFor(
+    1500,
+    "the engine keeps its worker while a document is open",
+  );
+  const stoppedWhileOpen = workers.terminated;
+  const terminated = workers.nextTerminate();
+  await held[Symbol.asyncDispose]();
+  await terminated;
+  const stoppedWhenIdle = workers.terminated;
+  const again = engine.load(source(name));
+  const loadAfterIdle = await outcome(again);
+  if (loadAfterIdle === "loaded") await (await again)[Symbol.asyncDispose]();
+  return {
+    workersForQuickLoads,
+    stoppedWhileOpen,
+    stoppedWhenIdle,
+    workersAfterIdle: workers.count,
+    loadAfterIdle,
+  };
 }
 
 async function concurrentFirstLoads() {
@@ -291,5 +345,6 @@ export async function run(): Promise<EngineReport> {
       firstInflate: inflations.finished[0],
       concurrentFirstLoads: await concurrentFirstLoads(),
     },
+    idleWorker: await idleWorker(),
   };
 }
