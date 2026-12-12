@@ -693,11 +693,11 @@ export class AnnotationView extends ItemView implements HistorySurface {
 
     const { itemKey, lockedAttachmentKey, lock, key, groupID } = target;
     const memoryKey = itemKey ?? lockedAttachmentKey ?? key;
-    const memoryChanged = memoryKey !== this.#memoryKey;
+    const staging = memoryKey !== this.#memoryKey || this.#staged !== null;
     this.#itemKey = itemKey;
     this.#memoryKey = memoryKey;
 
-    if (memoryChanged) {
+    if (staging) {
       this.#loadDisposables?.[Symbol.dispose]();
       this.#loadDisposables = null;
       this.#layout.cancelReads();
@@ -718,7 +718,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
       pinnable: itemKey,
     } satisfies Partial<AnnotState>;
 
-    if (memoryChanged) {
+    if (staging) {
       this.#reading = this.#stage(
         target,
         { load, reading: read.promise },
