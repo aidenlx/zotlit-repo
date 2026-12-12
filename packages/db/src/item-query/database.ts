@@ -87,7 +87,6 @@ export const ITEM_QUERY_READERS = [
   "annotation-universe-rows",
   "annotation-details",
   "annotation-tags",
-  "annotation-attachment-titles",
   "layout",
   "libraries",
   "library-row-count",
