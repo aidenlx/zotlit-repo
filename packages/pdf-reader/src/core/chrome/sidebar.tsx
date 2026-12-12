@@ -22,7 +22,7 @@ function Thumbnail(props: {
   const item = useRef<HTMLAnchorElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [painted, setPainted] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = item.current;
     const target = canvas.current;
     const View = element?.ownerDocument.defaultView?.IntersectionObserver;
