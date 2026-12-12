@@ -13,6 +13,7 @@ import {
   handlerCheckedFlags,
   printableCliHandler,
 } from "@zotlit/obsidian-kit/cli-rejection.ts";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
 import { fillWindow } from "./floor.ts";
@@ -105,9 +106,8 @@ export function shellEntry(
         });
       }
       workspace.onLayoutReady(() => {
-        this.#start().catch(async (error: unknown) => {
+        this.#start().catch((error: unknown) => {
           // No onload awaits this start, and the entry has no Language Pack yet.
-          const { BaseNotice } = await import("@zotlit/obsidian-kit/notice.ts");
           new BaseNotice(`Failed to load plugin ${this.manifest.name}`);
           // oxlint-disable-next-line effecttsgo/global-console, zotlit-logging/effect-logging-only -- the entry module stays free of Effect
           console.error(`Plugin failure: ${this.manifest.id}`, error);
