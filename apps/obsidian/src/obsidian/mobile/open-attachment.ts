@@ -1154,7 +1154,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         from.shape === "ranged" &&
         Option.isSome(stored) &&
         !older &&
-        !(yield* from.addressFirst ?? Effect.succeed(false))
+        !(yield* from.planEnded)
       ) {
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(file, presence, later(file));

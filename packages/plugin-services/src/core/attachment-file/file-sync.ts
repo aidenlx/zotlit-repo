@@ -86,11 +86,7 @@ export interface RangedFileSyncSource extends SourceOf {
    * a stored file, asked for only when a read needs a part the store lacks.
    */
   network(attachmentKey: string): Effect.Effect<RangedSource, SourceReadFailed>;
-  /**
-   * True when a file that the store holds in part asks for its address before
-   * it opens, as the source knows that this user may not read it now.
-   */
-  readonly addressFirst?: Effect.Effect<boolean>;
+  readonly planEnded: Effect.Effect<boolean>;
 }
 
 /**

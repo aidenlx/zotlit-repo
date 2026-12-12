@@ -44,7 +44,7 @@ export const zotlitCloudSource = (
         state === "signed-out" ? ({ kind: "signed-out" } as const) : null,
       ),
   }),
-  addressFirst: Option.match(plan, {
+  planEnded: Option.match(plan, {
     onNone: () => Effect.succeed(false),
     onSome: ({ current }) => Effect.map(current, (state) => state === "none"),
   }),
