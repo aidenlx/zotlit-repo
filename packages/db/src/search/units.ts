@@ -161,11 +161,12 @@ export function restartUnitBuild(db: ZoteroDatabase): void {
 /** `sourceIDs` selects each item ID once. */
 export function writeUnits(db: ZoteroDatabase, sourceIDs: SQL): void {
   rewriteUnits(db, sourceIDs, owned);
-  db.run(sql`${sources(sourceIDs)} update unitIndexUnits set parentItemID = moved.parentItemID
-    from (select n.itemID, ${paperOfAnnotation} as parentItemID
-      from s cross join itemAnnotations as n on n.parentItemID = s.itemID) as moved
-    where unitIndexUnits.itemID = moved.itemID and unitIndexUnits.kind = 'annotation'
-      and unitIndexUnits.parentItemID <> moved.parentItemID and ${owned(sql`unitIndexUnits.itemID`)}`);
+  db.run(sql`${sources(sourceIDs)} update unitIndexUnits
+    set parentItemID = (select ${paperOfAnnotation} from itemAnnotations as n where n.itemID = unitIndexUnits.itemID)
+    where unitID in (select u.unitID from s
+      cross join itemAnnotations as n on n.parentItemID = s.itemID
+      cross join unitIndexUnits as u on u.itemID = n.itemID
+      where u.kind = 'annotation' and u.parentItemID <> ${paperOfAnnotation} and ${owned(sql`u.itemID`)})`);
 }
 
 export function writeUnitStep(db: ZoteroDatabase): number {
