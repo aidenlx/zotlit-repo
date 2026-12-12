@@ -14,7 +14,7 @@ The settings are one flat key→value map, built from slices. A slice (`settings
 
 ## File menu
 
-`registerFileMenu` (`obsidian/file-menu.ts`) is the one `file-menu` listener of a host. A feature's `onload` answers its segments by name. In tests, `fileMenuHandler(segments, frontmatter)` (`__fixtures__/file-menu.ts`) drives the real listener.
+A feature's `onload` answers its segments by name, and `registerFileMenu` (`obsidian/file-menu.ts`) adds them. In tests, `fileMenuHandler(segments, frontmatter)` (`__fixtures__/file-menu.ts`) drives the real listener.
 
 ## Setting tab
 
