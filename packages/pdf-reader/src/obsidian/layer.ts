@@ -89,6 +89,7 @@ export interface SourceMountRequest {
   readonly view: PdfSourceView;
   readonly restored: boolean;
   readonly subpath: string | null;
+  readonly resume?: boolean;
 }
 
 export interface LayerOptions {

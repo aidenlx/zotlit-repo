@@ -174,6 +174,22 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
+  "brings a source tab back from Back and Forward at the zoom and the place inside the page where the person left it, with a history entry that names its page and marks it a return",
+  async () => {
+    const { history } = await restoreTrial();
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(history, null, 2)}\n`);
+    });
+    expect(history.left).toMatchObject({ pageIndex: 1, zoom: 1.6 });
+    expect(history.left.pageTop - history.left.top).toBeGreaterThan(20);
+    expect(history.returned).toMatchObject({ pageIndex: 1, zoom: 1.6 });
+    expect(Math.abs(history.returned.top - history.left.top)).toBeLessThan(2);
+    expect(history.entry).toEqual({ subpath: "#page=2", resume: true });
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
   "keeps a restored source tab on screen with a status whatever its owner's resolver does: throws, answers no source, is added later and throws, or never answers",
   async () => {
     const { resolvers } = await restoreTrial();

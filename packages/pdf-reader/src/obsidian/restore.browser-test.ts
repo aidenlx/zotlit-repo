@@ -1,3 +1,4 @@
+import type { ReaderPlace } from "#test/reader.ts";
 import type { App, ItemView, PluginManifest, WorkspaceLeaf } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -5,7 +6,15 @@ import type { RangedDocumentSource } from "@zotlit/reader-api";
 
 import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
-import { addStyle, installStyles, testEngine, within } from "#test/reader.ts";
+import {
+  addStyle,
+  installStyles,
+  placeOf,
+  scrollHandled,
+  stateWhere,
+  testEngine,
+  within,
+} from "#test/reader.ts";
 import { recordWaiter } from "#test/records.ts";
 import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
 
@@ -45,6 +54,12 @@ export interface ResolversReport {
   readonly refusals: readonly Readonly<Record<string, unknown>>[];
 }
 
+export interface HistoryReport {
+  readonly entry: Record<string, unknown>;
+  readonly left: ReaderPlace;
+  readonly returned: ReaderPlace;
+}
+
 export interface RestoreTrialReport {
   readonly saved: Record<string, unknown>;
   readonly before: { readonly pageIndex: number };
@@ -55,6 +70,7 @@ export interface RestoreTrialReport {
     readonly resolved: readonly string[];
     readonly restored: readonly boolean[];
   };
+  readonly history: HistoryReport;
   readonly resolvers: ResolversReport;
 }
 
@@ -273,6 +289,47 @@ async function resolverTrial({
   };
 }
 
+async function history({
+  app,
+  plugin,
+  registration,
+  waiter,
+  stack,
+}: Trial): Promise<HistoryReport> {
+  const leaf = trialLeaf(app, plugin, pane(stack));
+  Object.assign(app.workspace, { getLeaf: () => leaf });
+  await registration.api.openSource(cloudSource());
+  const reader = registration.readerOf(leaf.view);
+  if (!reader) throw new Error("openSource showed no reader");
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  reader.set({ zoom: 1.6 });
+  await within(
+    "zoom",
+    stateWhere(reader, ({ scale }) => scale === 1.6),
+  );
+  await reader.navigate({ pageIndex: 1 });
+  await within("settled", reader.settled());
+  const handled = scrollHandled(reader.container);
+  reader.container.scrollTop += 120;
+  await within("the scroll", handled);
+  const left = placeOf(reader);
+  const view = leaf.view as ItemView;
+  const state = view.getState();
+  const entry = view.getEphemeralState();
+  await view.close();
+
+  const forward = trialLeaf(app, plugin, pane(stack));
+  const answer = waiter.step("answered");
+  await forward.setViewState({ type: "trial-pdf-source", state }, entry);
+  await answer;
+  const returned = registration.readerOf(forward.view);
+  if (!returned) throw new Error("Forward showed no reader");
+  await within("returned ready", returned.whenReady());
+  await within("returned settled", returned.settled());
+  return { entry, left, returned: placeOf(returned) };
+}
+
 export async function run(): Promise<RestoreTrialReport> {
   setMockPlatform({ isMacOS: false, isDesktopApp: true });
   installStyles();
@@ -340,15 +397,12 @@ export async function run(): Promise<RestoreTrialReport> {
     status: second.state.get().status,
     pageIndex: second.state.get().pageIndex,
     title: secondLeaf.view.getDisplayText(),
-    resolved,
+    resolved: [...resolved],
     restored: [...restored],
   };
-  const resolvers = await resolverTrial({
-    app,
-    plugin,
-    registration,
-    waiter,
-    stack,
-  });
-  return { saved, before, after, resolvers };
+  await (secondLeaf.view as ItemView).close();
+  const trial = { app, plugin, registration, waiter, stack };
+  const back = await history(trial);
+  const resolvers = await resolverTrial(trial);
+  return { saved, before, after, history: back, resolvers };
 }

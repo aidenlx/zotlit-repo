@@ -7,6 +7,7 @@ import type {
   PdfReader,
   ReaderEvents,
   ReaderState,
+  ReaderZoom,
   WholeDocumentSource,
 } from "#/core/index.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
@@ -248,6 +249,32 @@ export function stateWhere(
     resolve(state);
   });
   return promise;
+}
+
+export function topEdge(reader: PdfReader, pageIndex: number): number {
+  const page = reader.pageAt(pageIndex)!;
+  const box = page.div.getBoundingClientRect();
+  const edge = reader.container.getBoundingClientRect().top;
+  const [, y = 0] = page.viewport.convertToPdfPoint(
+    0,
+    edge - box.top - page.div.clientTop,
+  ) as number[];
+  return y;
+}
+
+export interface ReaderPlace {
+  readonly pageIndex: number;
+  readonly zoom: ReaderZoom;
+  readonly top: number;
+  readonly pageTop: number;
+}
+
+export function placeOf(reader: PdfReader): ReaderPlace {
+  const { pageIndex, zoom } = reader.state.get();
+  const [, pageTop = 0] = reader
+    .pageAt(pageIndex)!
+    .viewport.convertToPdfPoint(0, 0) as number[];
+  return { pageIndex, zoom, top: topEdge(reader, pageIndex), pageTop };
 }
 
 export function part<E extends Element = HTMLElement>(

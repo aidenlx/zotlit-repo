@@ -40,6 +40,7 @@ export interface MountOptions<H = unknown> {
   readonly hostContext: H;
   readonly kind: SurfaceKind;
   readonly subpath?: string | null;
+  readonly resume?: boolean;
   readonly extensions?: readonly ReaderExtension<H>[];
   readonly deferUntilVisible?: boolean;
 }
