@@ -33,17 +33,6 @@ export class PreviewDataUnavailable extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-export class ObsidianViewFailed extends Schema.TaggedError<
-  ObsidianViewFailed,
-  { readonly brand: unique symbol }
->()("ObsidianViewFailed", {
-  cause: Schema.Defect(),
-}) {
-  override get message(): string {
-    return formatErrorMessage(this.cause);
-  }
-}
-
 export class PartialPreviewFailed extends Schema.TaggedError<
   PartialPreviewFailed,
   { readonly brand: unique symbol }

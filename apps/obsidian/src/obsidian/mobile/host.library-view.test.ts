@@ -15,6 +15,7 @@ import {
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import {
   Workspace,
   workspaceTrigger,
@@ -214,7 +215,7 @@ const libraryViewHostLayer = () => {
   return group.layer as Layer.Layer<
     LibraryViewHost,
     never,
-    KeepOnDevice | LibrarySource
+    KeepOnDevice | LibrarySource | Notifier
   >;
 };
 
@@ -227,9 +228,11 @@ const filesOn = (keep: KeepOnDevice["Service"]) =>
           Layer.succeed(
             LibrarySource,
             stubService<LibrarySource["Service"]>("LibrarySource", {
+              active: "web-api",
               viewChanges: Stream.never,
             }),
           ),
+          testNotifier().layer,
         ]),
       ),
     );

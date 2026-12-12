@@ -57,7 +57,8 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { DeliveryFailure } from "./delivery.ts";
-import { deliverAnswer, reportCancel } from "./delivery.ts";
+import type { AnswerTarget } from "./delivery.ts";
+import { answerTarget, deliverAnswer, reportCancel } from "./delivery.ts";
 
 import {
   QUERY_COMMAND,
@@ -281,20 +282,13 @@ export function layerQueryService({
       const job = (
         command: QueryCommand,
         measure?: QueryMeasure,
-      ): Effect.Effect<string, ItemQueryError> => {
-        const exported = command.schema ? undefined : command.query?.export;
-        return Effect.gen(function* () {
+        target: AnswerTarget = { kind: "inline" },
+      ): Effect.Effect<string, ItemQueryError> =>
+        Effect.gen(function* () {
           const job = yield* jobOf(command, measure);
           return yield* deliverAnswer({
             command: command.command,
-            target:
-              exported === undefined
-                ? { kind: "inline" }
-                : {
-                    kind: "file",
-                    path: exported.path,
-                    format: exported.format,
-                  },
+            target,
             answer: reads.QueryAnswer({ job }),
             files: exports?.files,
             observer: measure,
@@ -304,7 +298,6 @@ export function layerQueryService({
           Effect.onInterrupt(() => reportCancel(measure, "cleanup-finished")),
           withLogCategory("item-query"),
         );
-      };
 
       const start = Effect.fnUntraced(function* (
         command: QueryCliCommand,
@@ -330,12 +323,13 @@ export function layerQueryService({
           const command = QUERY_COMMAND;
           const request = yield* decodeOrAnswer(command, decodeQuery(params));
           if (Result.isFailure(request)) return request.failure;
-          const query = request.success;
+          const { query, target } = answerTarget(request.success);
           return yield* start(
             command,
             job(
               { schema: false, dataset: query.from, command, query },
               measure,
+              target,
             ),
             query.id,
           );

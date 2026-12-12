@@ -1,9 +1,9 @@
 import type { WorkbenchDocumentAtoms } from "#core/document/atoms.ts";
 import type { WorkbenchDocumentController } from "#core/document/controller.ts";
 import type { WorkbenchDocumentKind } from "#core/document/controller.ts";
-import type { WorkbenchItemChoice } from "#core/editor/selection-data.ts";
 import type { RenderRequest } from "#core/render/request.ts";
 import type { TemplateRenderResult } from "#core/render/result.ts";
+import type { WorkbenchItemChoice } from "#core/workbench-ui/selection-data.ts";
 import { Cause, Effect } from "effect";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";

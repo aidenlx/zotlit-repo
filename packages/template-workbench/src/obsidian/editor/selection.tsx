@@ -12,11 +12,11 @@ import { useUniqueId } from "@zotlit/ui";
 
 import { sampleTypeLabel, useRecentItems } from "./item-choice.ts";
 
+import { SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
 import {
   getSampleItem,
   SAMPLE_ITEM_CHOICES,
-} from "#core/editor/selection-data.ts";
-import { SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
+} from "#core/workbench-ui/selection-data.ts";
 import { annotationOption } from "#obsidian/workbench-ui/index.tsx";
 import {
   selectionGroup,

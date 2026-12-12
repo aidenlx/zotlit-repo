@@ -2,8 +2,14 @@ import { Effect, FileSystem, Stream } from "effect";
 
 import { renderDiagnostic } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
-import type { DeliveryFailure } from "@zotlit/query-views/obsidian/item-query/delivery.ts";
-import { deliverAnswer } from "@zotlit/query-views/obsidian/item-query/delivery.ts";
+import type {
+  AnswerTarget,
+  DeliveryFailure,
+} from "@zotlit/query-views/obsidian/item-query/delivery.ts";
+import {
+  answerTarget,
+  deliverAnswer,
+} from "@zotlit/query-views/obsidian/item-query/delivery.ts";
 import {
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
@@ -54,8 +60,8 @@ const noFileSystem = FileSystem.layerNoop({});
 function answerJob(
   command: QueryCommand,
   { connection, budgetBytes }: AnswerSource,
+  target: AnswerTarget = { kind: "inline" },
 ): Effect.Effect<CliAnswer> {
-  const exported = command.schema ? undefined : command.query?.export;
   const answer = Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* connection.borrow;
@@ -85,10 +91,7 @@ function answerJob(
   ).pipe(Stream.provide(noFileSystem));
   return deliverAnswer({
     command: command.command,
-    target:
-      exported === undefined
-        ? { kind: "inline" }
-        : { kind: "file", path: exported.path, format: exported.format },
+    target,
     answer,
     files: undefined,
   }).pipe(replyFailure(command.command));
@@ -166,12 +169,14 @@ function decoded<A>(
 
 export const answerCli = {
   query: (args: CliArguments, source: AnswerSource) =>
-    decoded(QUERY_COMMAND, decodeQuery(cliInput(args)), (query) =>
-      answerJob(
+    decoded(QUERY_COMMAND, decodeQuery(cliInput(args)), (request) => {
+      const { query, target } = answerTarget(request);
+      return answerJob(
         { schema: false, dataset: query.from, command: QUERY_COMMAND, query },
         source,
-      ),
-    ),
+        target,
+      );
+    }),
   values: (args: CliArguments, source: AnswerSource) =>
     decoded(QUERY_VALUES_COMMAND, decodeValues(cliInput(args)), (values) =>
       answerJob(

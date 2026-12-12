@@ -61,16 +61,17 @@ import {
   toggleSections,
 } from "./model.ts";
 
-import { getSampleItem } from "#core/editor/selection-data.ts";
 import {
   failedRender,
   renderIdentity,
   SAMPLE_ANNOTATIONS,
 } from "#core/render/index.ts";
+import { getSampleItem } from "#core/workbench-ui/selection-data.ts";
 import {
   createExplorerActions,
   ExplorerActionsContext,
 } from "#obsidian/data-explorer/actions.ts";
+import { ObsidianViewFailed } from "#obsidian/editor/errors.ts";
 import {
   copyToClipboard,
   createTemplateWorkbenchHost,
@@ -84,7 +85,6 @@ import {
   selectionViewTitle,
   updateSelectionTitle,
 } from "#obsidian/editor/selection.tsx";
-import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
 import {
   visibleSectionIds,
   WorkbenchHostProvider,

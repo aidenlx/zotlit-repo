@@ -100,7 +100,7 @@
         "@zotlit/scripts#transit",
         "@zotlit/zotero-types#transit"
       ],
-      "inputs": ["skills/zotlit-query/**"],
+      "inputs": ["skills/zotlit-query/**", ".agents/skills/agy/**"],
       "outputLogs": "errors-only"
     },
     "//#lint:format-versions": {

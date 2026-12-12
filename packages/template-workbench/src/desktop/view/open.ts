@@ -3,7 +3,7 @@ import type {
   WorkbenchOpened,
 } from "#desktop/editor/actions.ts";
 import type { ProfileTarget } from "#desktop/view/customize.ts";
-import type { ObsidianViewFailed } from "#obsidian/view/errors.ts";
+import type { ObsidianViewFailed } from "#obsidian/editor/errors.ts";
 import { Effect, Layer, Semaphore } from "effect";
 import type { WorkspaceLeaf } from "obsidian";
 import { TFile } from "obsidian";
