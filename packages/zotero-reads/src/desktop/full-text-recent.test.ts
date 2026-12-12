@@ -99,7 +99,7 @@ function recentSearch(usedPerGroup: number) {
     },
   });
   followLocalSearchIndex(db, searchSource(db));
-  while (writePendingSearchRecords(db, 500) > 0);
+  while (db.transaction((tx) => writePendingSearchRecords(tx, 500)) > 0);
   const used = GROUP_IDS.flatMap((groupID) =>
     Array.from({ length: usedPerGroup }, (_, item) =>
       formatIndexedKey(groupKey(groupID, item), groupID),
@@ -422,7 +422,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         },
       });
       followLocalSearchIndex(db, searchSource(db));
-      while (writePendingSearchRecords(db, 500) > 0);
+      while (db.transaction((tx) => writePendingSearchRecords(tx, 500)) > 0);
       statements.length = 0;
       searchNow(db, {
         libraryIDs: [1],
