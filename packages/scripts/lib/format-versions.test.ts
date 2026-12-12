@@ -1,13 +1,70 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+
+import { regex } from "@zotlit/config/regex";
 
 import type { HttpSurface } from "./format-versions.ts";
 import {
   compareFormatVersion,
   compareHttpSurface,
   compareReleasedEntries,
+  formatVersions,
   latestReleaseTag,
+  moduleBindings,
+  otherVersions,
   readFormatVersion,
 } from "./format-versions.ts";
+
+const root = join(import.meta.dirname, "../../..");
+
+function numericVersions(): string[] {
+  const versionName = regex("(?:^|_)(?:VERSION|REVISION)$");
+  const support = regex(
+    "(?:^|/)(?:__fixtures__|__mocks__)(?:/|\\.tsx?$)|\\.(?:test|bench|browser-test)\\.tsx?$",
+  );
+  return ["apps", "packages"].flatMap((group) =>
+    readdirSync(join(root, group)).flatMap((name) => {
+      const src = join(root, group, name, "src");
+      let files: string[];
+      try {
+        files = readdirSync(src, { recursive: true, encoding: "utf8" });
+      } catch {
+        return [];
+      }
+      return files
+        .filter((file) => regex("\\.tsx?$").test(file) && !support.test(file))
+        .flatMap((file) => {
+          const path = `${group}/${name}/src/${file}`;
+          const source = readFileSync(join(root, path), "utf8");
+          if (!regex("VERSION|REVISION").test(source)) return [];
+          return moduleBindings(source, path)
+            .filter(
+              ({ name: constant, init }) =>
+                versionName.test(constant) &&
+                init?.type === "Literal" &&
+                typeof init.value === "number",
+            )
+            .map(({ name: constant }) => `${path} ${constant}`);
+        });
+    }),
+  );
+}
+
+it("lists each numeric version constant of a src folder as a persisted format or as another contract", () => {
+  const listed = [...formatVersions, ...otherVersions].map(
+    ({ file, constant }) => `${file} ${constant}`,
+  );
+  const found = numericVersions();
+  expect(
+    found.filter((entry) => !listed.includes(entry)),
+    "Register a ZotLit-owned persisted format in formatVersions of packages/scripts/lib/format-versions.ts at version 1. List a version that another contract sets (an upstream pin, a CLI or wire contract, a Zotero minimum) in otherVersions with that contract.",
+  ).toEqual([]);
+  expect(
+    listed.filter((entry) => !found.includes(entry)),
+    "Remove the entry of a version constant that no longer exists, or give its new file and name.",
+  ).toEqual([]);
+});
 
 const entry = {
   name: "Fixture store",
