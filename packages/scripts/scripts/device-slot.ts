@@ -166,7 +166,7 @@ await yargs(hideBin(process.argv))
   )
   .command(
     "evict <holder>",
-    "end the hold named by its token or pid",
+    "end the hold named by its token or pid: its command and the end step of a phone hold get SIGTERM, and SIGKILL 10 s later, before the device is free; the next hold of a phone does an end that did not finish",
     (y) => y.positional("holder", { type: "string", demandOption: true }),
     async ({ holder }) => {
       const owner = await evictDeviceSlot(holder).catch((error: unknown) =>

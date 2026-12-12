@@ -1137,6 +1137,72 @@ esac
     expect(await held.code()).toBe(143);
   });
 
+  /** A Mac whose adb hangs in the end of a hold: the command makes the hang flag, and the adb call of the end writes its pid to end. */
+  async function macWithHangingEnd() {
+    const flags = await tempDir();
+    const mac = await macWithEmulator({
+      cases: `*airplane_mode_on*) if [ -e ${flags}/hang ]; then echo $$ > ${flags}/end; sleep 600; fi; echo 0 ;;`,
+    });
+    const endPid = async () => {
+      await expect
+        .poll(() => existsSync(join(flags, "end")), { timeout: 20_000 })
+        .toBe(true);
+      return Number(await readFile(join(flags, "end"), "utf8"));
+    };
+    const owner = async () =>
+      JSON.parse(
+        await readFile(
+          join(mac.dir, "emulator-5999/slot-0/owner.json"),
+          "utf8",
+        ),
+      ) as SlotOwner;
+    return { ...mac, flags, endPid, owner };
+  }
+
+  it("ends the end step of a hold that evict ends before the phone is free", async () => {
+    const mac = await macWithHangingEnd();
+    const held = await start(
+      run("--", "touch", join(mac.flags, "hang")),
+      mac.env,
+    );
+    const end = await mac.endPid();
+    onTestFinished(() => {
+      if (alive(end)) process.kill(end, "SIGKILL");
+    });
+    const evicted = await start(
+      [SCRIPT, "evict", (await mac.owner()).token],
+      mac.env,
+    );
+    expect(await evicted.code()).toBe(0);
+    expect(alive(end)).toBe(false);
+    expect(existsSync(join(mac.dir, "emulator-5999/slot-0"))).toBe(false);
+    expect(await held.code()).toBe(0);
+  });
+
+  it("ends the end step of a killed holder before the next hold takes the phone", async () => {
+    const mac = await macWithHangingEnd();
+    await start(run("--", "touch", join(mac.flags, "hang")), mac.env);
+    const end = await mac.endPid();
+    onTestFinished(() => {
+      if (alive(end)) process.kill(end, "SIGKILL");
+    });
+    const { pid } = await mac.owner();
+    process.kill(pid, "SIGKILL");
+    await expect.poll(() => alive(pid), { timeout: 10_000 }).toBe(false);
+    await rm(join(mac.flags, "hang"));
+    const next = await start(
+      run(
+        "--",
+        "sh",
+        "-c",
+        `kill -0 ${end} && echo "old end runs" || echo "old end gone"`,
+      ),
+      mac.env,
+    );
+    expect(await next.code()).toBe(0);
+    expect(next.output()).toContain("old end gone");
+  });
+
   it("refuses an evaluation whose hold is over", async () => {
     const { env } = await macWithEmulator();
     const evaluation = await start([CDP_EVAL, "-"], {
@@ -1191,4 +1257,13 @@ function readFrame(
     text: payload.toString(),
     size: offset + length,
   };
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
