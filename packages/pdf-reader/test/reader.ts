@@ -201,13 +201,16 @@ export function answered<A>(
 
 export function onRender(
   proto: PDFPageProxy,
-  seen: (task: ReturnType<PDFPageProxy["render"]>) => void,
+  seen: (
+    task: ReturnType<PDFPageProxy["render"]>,
+    parameters: Parameters<PDFPageProxy["render"]>[0],
+  ) => void,
 ): Disposable {
   const render = Object.getOwnPropertyDescriptor(proto, "render")!;
   proto.render = function (this: PDFPageProxy, ...args) {
     const task = (render.value as PDFPageProxy["render"]).apply(this, args);
     task.onContinue = () => {};
-    seen(task);
+    seen(task, args[0]);
     return task;
   };
   return {
