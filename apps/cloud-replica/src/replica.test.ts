@@ -79,7 +79,7 @@ describe("the Replica", () => {
 
   test("source() gives the repository and the commit of the build", async () => {
     expect(await worker.call<SourceOffer>("source", "source")).toEqual({
-      repository: "https://github.com/aidenlx/zotlit",
+      repository: "https://github.com/aidenlx/zotlit-repo",
       commit: buildFacts().commit,
     });
   });

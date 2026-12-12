@@ -1,0 +1,49 @@
+name: Ask the store for a Cloud Replica Build
+
+on:
+  workflow_call:
+    inputs:
+      digest:
+        description: The build digest of the Cloud Replica Build (the BUILD_DIGEST that apps/cloud-replica/scripts/pack.ts writes)
+        type: string
+        required: true
+    outputs:
+      stored:
+        description: true when the release cloud-replica-builds holds the Cloud Replica Build of the digest
+        value: ${{ jobs.ask.outputs.stored }}
+      url:
+        description: The address of the asset of the digest
+        value: ${{ jobs.ask.outputs.url }}
+
+permissions:
+  contents: read
+
+jobs:
+  ask:
+    name: Ask the store
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      stored: ${{ steps.store.outputs.stored }}
+      url: ${{ steps.store.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/cloud-replica/scripts/store.ts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Look for the Cloud Replica Build in the store
+        id: store
+        env:
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          answer=$(node apps/cloud-replica/scripts/store.ts look-up "$DIGEST")
+          echo "The store answered: $answer"
+          read -r kind url <<< "$answer"
+          {
+            echo "stored=$([ "$kind" = found ] && echo true || echo false)"
+            echo "url=$url"
+          } >> "$GITHUB_OUTPUT"

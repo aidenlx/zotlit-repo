@@ -1,7 +1,7 @@
 import { Context, Effect, Exit, Layer, Redacted, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { createHash } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -66,7 +66,7 @@ export function answered<T>(
 }
 
 export async function syncToEnd(
-  worker: ReplicaWorker,
+  worker: Pick<ReplicaWorker, "call">,
   object: string,
   request: SyncRequest,
 ): Promise<ReplicaStatus> {
@@ -75,7 +75,7 @@ export async function syncToEnd(
 }
 
 export async function waitForEnd(
-  worker: ReplicaWorker,
+  worker: Pick<ReplicaWorker, "call">,
   object: string,
   limitMs = SYNC_LIMIT_MS,
 ): Promise<ReplicaStatus> {
@@ -121,10 +121,15 @@ export async function copyDigest(
 const tokenizer = hostLibrary();
 
 export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
+  await using stack = new AsyncDisposableStack();
+  const folder = stack.use(
+    mkdtempDisposableSync(join(tmpdir(), "cloud-replica-node-")),
+  );
   const scope = Scope.makeUnsafe();
+  stack.defer(() => Effect.runPromise(Scope.close(scope, Exit.void)));
   const layer = layerWebApiSource({
     driver: Effect.succeed(
-      nodeReplicaDriver(mkdtempSync(join(tmpdir(), "cloud-replica-node-")), {
+      nodeReplicaDriver(folder.path, {
         searchTokenizer:
           tokenizer === null
             ? null
@@ -152,6 +157,7 @@ export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
     budgetBytes: BUDGET_BYTES,
     pluginVersion: buildFacts().pluginVersion,
   };
+  const owned = stack.move();
   return {
     sync: () => Effect.runPromise(connection.refresh),
     query: (args: CliArguments) =>
@@ -170,7 +176,6 @@ export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
               ),
             ),
           ),
-    [Symbol.asyncDispose]: () =>
-      Effect.runPromise(Scope.close(scope, Exit.void)),
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
   };
 }
