@@ -95,6 +95,17 @@ export function describeDriverConformance(
       expect(row).toEqual({ n: 7, s: "Zotero", z: null, r: 1.5 });
     });
 
+    it("runs a statement after a write of a rowid above 2^53, as the tombstone of a contentless FTS5 table has one", () => {
+      using connection = driver.open(SETUP);
+      connection.db.run(sql`create table tall (id integer primary key)`);
+      connection.db.run(sql`insert into tall (id) values (9007336693694464)`);
+      connection.db.run(sql`delete from probe where id = 2`);
+      expect(connection.db.all(sql`select id from probe order by id`)).toEqual([
+        { id: 1 },
+        { id: Number.MAX_SAFE_INTEGER },
+      ]);
+    });
+
     it("runs one prepared statement again with new parameters", () => {
       using connection = driver.open(SETUP);
       const statement = connection.db
