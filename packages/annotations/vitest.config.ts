@@ -32,7 +32,7 @@ export default defineConfig({
   ],
   test: {
     ...testDefaults,
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "lint/**/*.test.ts"],
     environment: "node",
     clearMocks: true,
     server: {
