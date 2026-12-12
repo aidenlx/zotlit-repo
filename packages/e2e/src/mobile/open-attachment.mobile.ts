@@ -1,7 +1,5 @@
 import { DateTime } from "effect";
 import { readFile, writeFile } from "node:fs/promises";
-import type { AddressInfo, Socket } from "node:net";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -366,6 +364,45 @@ const traceOpens = () =>
     Object.assign(window, { zotlitOpenTrace: lines });
   }, undefined);
 
+const holdRequests = (origin: string, hold: boolean) =>
+  inObsidian(
+    (_context, { origin, hold }) => {
+      const real: unknown = Reflect.get(window, "zotlitRealFetch");
+      if (typeof real === "function") window.fetch = real as typeof fetch;
+      Reflect.deleteProperty(window, "zotlitRealFetch");
+      if (!hold) return;
+      const send = window.fetch;
+      Reflect.set(window, "zotlitRealFetch", send);
+      window.fetch = (input, init) =>
+        String(input instanceof Request ? input.url : input).startsWith(origin)
+          ? new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () =>
+                reject(new DOMException("Stopped", "AbortError")),
+              );
+            })
+          : send(input, init);
+    },
+    { origin, hold },
+  );
+
+const lastOpenEnd = () =>
+  inObsidian(() => {
+    const lines: unknown[] =
+      "zotlitOpenTrace" in window && Array.isArray(window.zotlitOpenTrace)
+        ? window.zotlitOpenTrace
+        : [];
+    const ended = lines
+      .filter(
+        (line): line is { line: string; outcome: unknown; via: unknown } =>
+          typeof line === "object" &&
+          line !== null &&
+          "line" in line &&
+          String(line.line).includes("An open of an attachment ended"),
+      )
+      .at(-1);
+    return ended ? { outcome: ended.outcome, via: ended.via } : null;
+  }, undefined);
+
 const savedTrace = async () =>
   writeFile(
     join(e2eResultsDir(), "open-attachment-trace.json"),
@@ -537,23 +574,6 @@ describe("Open an attachment on Android", () => {
       timeoutMs: 10_000,
     });
 
-    const apiPort = portOf(cloud.apiOrigin);
-    const held = new Set<Socket>();
-    const hole = createServer((socket) => {
-      held.add(socket);
-      socket.on("error", () => {});
-    });
-    await new Promise<void>((listening) =>
-      hole.listen(0, "127.0.0.1", listening),
-    );
-    cleanup.defer(
-      () =>
-        new Promise<void>((closed) => {
-          for (const socket of held) socket.destroy();
-          hole.close(() => closed());
-        }),
-    );
-    const holePort = String((hole.address() as AddressInfo).port);
     await inObsidian(
       ({ app }, { type }) => {
         for (const leaf of app.workspace.getLeavesOfType(type)) leaf.detach();
@@ -562,7 +582,7 @@ describe("Open an attachment on Android", () => {
     );
     const note = await openNote();
     const before = await noteTab(note);
-    await adb(["reverse", `tcp:${apiPort}`, `tcp:${holePort}`]);
+    await holdRequests(cloud.apiOrigin, true);
     await tapPdfInNote(note, ABSENT);
     await waitForDevice(() => noteTab(note), {
       ready: (tab) => !tab.gone && tab.type === SOURCE_VIEW && tab.stop,
@@ -575,11 +595,17 @@ describe("Open an attachment on Android", () => {
       what: "the note to come back after Stop inside the tab",
     });
     await capture("note-stopped");
+    expect(
+      await lastOpenEnd(),
+      "the open that Stop inside the tab ended",
+    ).toEqual({
+      outcome: "stopped",
+      via: "target",
+    });
     expect(stopped, "the note at its place after Stop inside the tab").toEqual(
       before,
     );
-    await adb(["reverse", `tcp:${apiPort}`, `tcp:${apiPort}`]);
-    for (const socket of held) socket.destroy();
+    await holdRequests(cloud.apiOrigin, false);
 
     await tapPdfInNote(note, HELD);
     await waitForDevice(() => noteTab(note), {
