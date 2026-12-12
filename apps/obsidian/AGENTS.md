@@ -27,4 +27,4 @@ For a CLI schema or downloadable resource, read `packages/template-workbench/src
 
 ## Tests and private APIs
 
-Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/obsidian-ex.d.ts`; update the mock separately. Obsidian's global `sleep` is absent in Node; use `delay` from `@zotlit/shared/async` for a timed wait, or `yieldToMain` from `@zotlit/plugin-kernel/yield-to-main.ts` for a macrotask yield without timer clamping.
+Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/obsidian-ex.d.ts`; update the mock separately.

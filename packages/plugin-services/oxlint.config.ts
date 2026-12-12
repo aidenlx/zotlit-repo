@@ -1,6 +1,10 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { nodeGlobals, promiseBridge } from "@zotlit/config/oxlint";
+import baseConfig, {
+  nodeGlobals,
+  promiseBridge,
+  sleepGlobal,
+} from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -28,7 +32,10 @@ export default defineConfig({
       ],
       rules: {
         "effecttsgo/global-date": "off",
-        "no-restricted-globals": ["error", nodeGlobals],
+        "no-restricted-globals": [
+          "error",
+          { ...nodeGlobals, globals: [...nodeGlobals.globals, sleepGlobal] },
+        ],
       },
     },
     {
