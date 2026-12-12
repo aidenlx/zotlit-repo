@@ -7,15 +7,18 @@ import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import {
+  advanceCase,
   answered,
   copyDigest,
   serveCase,
   syncToEnd,
+  waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import { STOPPED } from "#lifecycle.ts";
 
 const CASE = "small@0.02#1/scattered-edits";
+const LARGER_CASE = "small@2#1/scattered-edits";
 const ALL_ROWS = [""];
 const QUERY = { fields: '["key"]', limit: "1" };
 
@@ -79,4 +82,28 @@ test("after a store read that fails one time at the first read, the next read op
     state: "ready",
   });
   expect(await copyDigest(worker, object, ALL_ROWS)).toEqual(before);
+});
+
+test("when the store fails its first read as a sync opens it, a read during the sync does not stop the sync, and the sync ends ready", async () => {
+  const object = "read during a sync";
+  const larger = await serveCase(server, LARGER_CASE);
+  expect((await syncToEnd(worker, object, larger)).state).toBe("ready");
+  await advanceCase(server, LARGER_CASE);
+  await worker
+    .call(object, "restartWithStoreReadFailures", 1)
+    .catch(() => undefined);
+  const reached = Promise.withResolvers<void>();
+  const release = server.api.hold(() => {
+    reached.resolve();
+    return true;
+  });
+  try {
+    await worker.call(object, "sync", larger);
+    await answered("a request of the sync", reached.promise);
+    await answered("a read during the sync", queryAnswer(object));
+  } finally {
+    release();
+  }
+  expect(await waitForEnd(worker, object)).toMatchObject({ state: "ready" });
+  expect(await queryAnswer(object)).toMatchObject({ ok: true });
 });

@@ -135,26 +135,55 @@ test("an erase while a read waits for a sync whose request gets no answer answer
   }
 });
 
-test("a request with no answer ends at its limit: the sync fails, keeps the copy, and the next sync ends ready", async () => {
-  const object = "hang past the limit";
-  const served = await changedCopy(object);
-  const before = await copyDigest(worker, object);
-  await worker
-    .call(object, "restartWithRequestLimit", 500)
-    .catch(() => undefined);
-  const held = hold(({ path }) => path.endsWith("/keys/current"));
+test("a request with no answer, or a body that stops after its headers, ends at its limit: the sync fails, keeps the copy, and the next sync ends ready", async () => {
+  const served = await serveCase(server, CASE);
+  const bodyKey = newApiKey();
+  server.api.addKey(bodyKey, READ_ALL_ACCESS);
+  const cases = [
+    {
+      object: "hang past the limit",
+      request: served,
+      stop: () => worker.holdKey(served.apiKey),
+    },
+    {
+      object: "body stops past the limit",
+      request: { ...served, apiKey: bodyKey },
+      stop: () =>
+        worker.stallBody(
+          bodyKey,
+          ({ searchParams }) =>
+            searchParams.has("itemKey") || searchParams.has("collectionKey"),
+        ),
+    },
+  ];
+  for (const { object, request } of cases)
+    expect((await syncToEnd(worker, object, request)).state).toBe("ready");
+  await advanceCase(server, CASE);
+  const before = await Promise.all(
+    cases.map(async ({ object }) => {
+      await worker
+        .call(object, "restartWithRequestLimit", 500)
+        .catch(() => undefined);
+      return copyDigest(worker, object);
+    }),
+  );
+  const stops = cases.map(({ stop }) => stop());
   try {
-    await worker.call(object, "sync", served);
-    await held.reached;
-    const failed = await waitForEnd(worker, object, 150_000);
-    expect(failed).toMatchObject({
-      state: "failed",
-      reason: expect.stringContaining("TimeoutError") as unknown,
-      copy: expect.anything() as unknown,
-    });
-    expect(await copyDigest(worker, object)).toEqual(before);
+    await Promise.all(
+      cases.map(async ({ object, request }, index) => {
+        await worker.call(object, "sync", request);
+        await answered(`the stopped request of ${object}`, stops[index]!.held);
+        expect(await waitForEnd(worker, object, 150_000)).toMatchObject({
+          state: "failed",
+          reason: expect.stringContaining("TimeoutError") as unknown,
+          copy: expect.anything() as unknown,
+        });
+        expect(await copyDigest(worker, object)).toEqual(before[index]);
+      }),
+    );
   } finally {
-    held.release();
+    for (const { release } of stops) release();
   }
-  expect((await syncToEnd(worker, object, served)).state).toBe("ready");
+  for (const { object, request } of cases)
+    expect((await syncToEnd(worker, object, request)).state).toBe("ready");
 }, 300_000);
