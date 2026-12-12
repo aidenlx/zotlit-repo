@@ -72,6 +72,7 @@ import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  REQUEST_LIMIT_MS,
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
 
@@ -188,6 +189,34 @@ function messageOf(error: unknown): string {
   return Error.isError(error) ? error.message : String(error);
 }
 
+const limitedFetch =
+  (limitMs: number): typeof fetch =>
+  (input, init) => {
+    const limit = new AbortController();
+    setTimeout(() => {
+      limit.abort(
+        Object.assign(new Error(`Zotero gave no answer in ${limitMs} ms`), {
+          name: "TimeoutError",
+        }),
+      );
+    }, limitMs);
+    return fetch(input, {
+      ...init,
+      signal: AbortSignal.any([
+        limit.signal,
+        ...(init?.signal ? [init.signal] : []),
+      ]),
+    });
+  };
+
+const stopRunningSync = ({ sync }: Source) =>
+  Effect.flatMap(sync.status, ({ syncId }) =>
+    syncId === null ? Effect.void : Effect.asVoid(sync.stopSync(syncId)),
+  );
+
+const sourceState = ({ sync }: Source) =>
+  Effect.runPromise(Effect.map(sync.status, ({ state }) => state));
+
 function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
   return {
     ...rows,
@@ -203,6 +232,8 @@ function abortOnFailedWrite(rows: RowStore, abort: () => never): RowStore {
 
 export interface ReplicaHooks {
   readonly tokenizerVersion: number;
+  readonly requestLimitMs: number;
+  readonly beforeRead: () => Promise<void>;
   readonly rowStore: (store: RowStore) => RowStore;
   readonly heldLimitBytes: () => number;
   readonly perform: (
@@ -213,6 +244,8 @@ export interface ReplicaHooks {
 
 const NO_HOOKS: ReplicaHooks = {
   tokenizerVersion: BUILD.tokenizerVersion,
+  requestLimitMs: REQUEST_LIMIT_MS,
+  beforeRead: () => Promise.resolve(),
   rowStore: (store) => store,
   heldLimitBytes: () => HELD_LIMIT_BYTES,
   perform: (_effect, perform) => perform(),
@@ -453,7 +486,18 @@ export class Replica
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
-    }).pipe(Layer.provide(FetchHttpClient.layer));
+    }).pipe(
+      Layer.provide(
+        FetchHttpClient.layer.pipe(
+          Layer.provide(
+            Layer.succeed(
+              FetchHttpClient.Fetch,
+              limitedFetch(this.#hooks.requestLimitMs),
+            ),
+          ),
+        ),
+      ),
+    );
     const built = await Effect.runPromise(Layer.buildWithScope(layer, scope));
     return {
       copier,
@@ -469,6 +513,7 @@ export class Replica
     const source = this.#source;
     if (source === undefined) return;
     this.#source = undefined;
+    await Effect.runPromise(stopRunningSync(source));
     while (source.readers > 0) {
       source.idle = Promise.withResolvers();
       await source.idle.promise;
@@ -485,14 +530,19 @@ export class Replica
     }
   }
 
-  async #holdsCopy({ sync }: Source): Promise<boolean> {
-    const { state } = await Effect.runPromise(sync.status);
-    if (state !== "loading") return true;
+  async #holdsCopy(source: Source): Promise<boolean> {
+    if ((await sourceState(source)) !== "loading") return true;
     this.#dispatch({ type: "copy-lost" });
     return false;
   }
 
   async #borrowSource(): Promise<Source | NoCopyStatus> {
+    if (
+      this.#source !== undefined &&
+      this.#life.phase === "idle" &&
+      (await sourceState(this.#source)) === "degraded"
+    )
+      await this.#closeSource();
     this.#source ??= await this.#openSource(undefined);
     const source = this.#source;
     if (await this.#holdsCopy(source)) {
@@ -540,6 +590,7 @@ export class Replica
       if ("state" in source)
         return noCopyAnswer(command, await this.#withProgress(source));
       try {
+        await this.#hooks.beforeRead();
         return await Effect.runPromise(
           answer(args, {
             connection: source.connection,

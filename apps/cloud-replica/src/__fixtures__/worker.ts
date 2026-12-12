@@ -14,7 +14,7 @@ import { BUILD } from "#build.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
-import { HELD_LIMIT_BYTES } from "#limits.ts";
+import { HELD_LIMIT_BYTES, REQUEST_LIMIT_MS } from "#limits.ts";
 import type { ReplicaEnv } from "#replica.ts";
 import { Replica } from "#replica.ts";
 
@@ -49,6 +49,8 @@ export interface TextHits {
 
 let incarnations = 0;
 const tokenizerVersions = new Map<string, number>();
+const requestLimits = new Map<string, number>();
+const storeReadFailures = new Map<string, number>();
 
 const decoder = new TextDecoder("utf-8", { fatal: false });
 
@@ -82,11 +84,20 @@ export class TestReplica extends Replica {
   #alarmRuns = 0;
   readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
   #stop: StopPoint | undefined;
+  #heldReads: PromiseWithResolvers<void> | undefined;
+  #readArrived = Promise.withResolvers<void>();
+  #storeReadFailures: number;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
       tokenizerVersion:
         tokenizerVersions.get(ctx.id.toString()) ?? BUILD.tokenizerVersion,
+      requestLimitMs: requestLimits.get(ctx.id.toString()) ?? REQUEST_LIMIT_MS,
+      beforeRead: () => {
+        if (this.#heldReads === undefined) return Promise.resolve();
+        this.#readArrived.resolve();
+        return this.#heldReads.promise;
+      },
       rowStore: (store) => {
         this.#stores.push(store);
         return {
@@ -97,6 +108,13 @@ export class TestReplica extends Replica {
             store.writeChunk(file, chunk);
           },
           readChunks: (file, from, to) => {
+            if (
+              this.#storeReadFailures > 0 &&
+              !/\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "")
+            ) {
+              this.#storeReadFailures--;
+              throw new Error("SQLITE_IOERR: the test refuses a read of the store");
+            }
             if (
               this.#commitReadsBeforeFailure !== undefined &&
               /\bChunkStore\d*\.commit\b/u.test(new Error().stack ?? "") &&
@@ -121,6 +139,8 @@ export class TestReplica extends Replica {
           this.ctx.abort(`The test stops the object after ${effect.type}`);
       },
     });
+    this.#storeReadFailures = storeReadFailures.get(ctx.id.toString()) ?? 0;
+    storeReadFailures.delete(ctx.id.toString());
   }
 
   incarnation(): number {
@@ -160,6 +180,30 @@ export class TestReplica extends Replica {
 
   restart(): never {
     return this.ctx.abort("The test starts the object again");
+  }
+
+  holdReadsAfterCheck(): void {
+    this.#heldReads = Promise.withResolvers();
+    this.#readArrived = Promise.withResolvers();
+  }
+
+  async readHeld(): Promise<void> {
+    await this.#readArrived.promise;
+  }
+
+  releaseReads(): void {
+    this.#heldReads?.resolve();
+    this.#heldReads = undefined;
+  }
+
+  restartWithRequestLimit(limitMs: number): never {
+    requestLimits.set(this.ctx.id.toString(), limitMs);
+    return this.ctx.abort("The test starts the object with another request limit");
+  }
+
+  restartWithStoreReadFailures(reads: number): never {
+    storeReadFailures.set(this.ctx.id.toString(), reads);
+    return this.ctx.abort("The test starts the object with failing reads of the store");
   }
 
   restartAsBuild(tokenizerVersion: number): never {
