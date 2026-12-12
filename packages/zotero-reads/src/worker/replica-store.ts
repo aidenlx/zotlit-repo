@@ -53,6 +53,12 @@ import { REPLICA_FILES } from "#contract/web-worker.ts";
 
 export const APPLY_SLICE_MILLIS = 8;
 
+export const replicaStoreStamp = (fullText: FullTextIndex | undefined) =>
+  replicaStamp({
+    pageSize: REPLICA_PAGE_SIZE,
+    tokenizerVersion: fullText?.tokenizerVersion ?? null,
+  });
+
 export interface Readable {
   readonly state: "loading" | "ready" | "degraded";
   readonly error: DbUnavailable | null;
@@ -547,10 +553,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           (loaded) =>
             Effect.sync(() => {
               driver = loaded;
-              stamp = replicaStamp({
-                pageSize: REPLICA_PAGE_SIZE,
-                tokenizerVersion: loaded.fullText?.tokenizerVersion ?? null,
-              });
+              stamp = replicaStoreStamp(loaded.fullText);
             }),
         ),
   );

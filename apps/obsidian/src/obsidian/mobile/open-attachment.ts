@@ -84,13 +84,7 @@ import {
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type {
-  OpenEntry,
-  OpenEvent,
-  Opens,
-  OpenTab,
-  ShownBefore,
-} from "./open-progress.ts";
+import type { OpenEntry, OpenEvent, Opens } from "./open-progress.ts";
 import { isRunning, makeOpens } from "./open-progress.ts";
 
 const openFailedNotice = (error: unknown) =>
@@ -606,22 +600,21 @@ export const layerMobileTargetOpener = Layer.effectContext(
           reader.api.readerOf(leaf.view) !== null,
       );
 
+    const leave = (tab: WorkspaceLeaf) => {
+      if (tab.history.backHistory.length > 0) void tab.history.back();
+      else tab.detach();
+    };
+
     const letGo = (entry: OpenEntry) =>
       Effect.gen(function* () {
-        const { tab, state, attachmentKey } = entry;
-        if (tab === null || attachmentKey === null) return;
+        const { tab, state } = entry;
+        if (tab === null) return;
         const lets =
           state.kind === "stopped" ||
-          (state.kind === "failed" && !(yield* showsPdf(tab.leaf)));
+          (state.kind === "failed" && !(yield* showsPdf(tab)));
         if (!lets) return;
         entry.tab = null;
-        if (!showsSourceOf(attachmentKey, tab.leaf.getViewState())) return;
-        if (tab.kind === "own") tab.leaf.detach();
-        else
-          void tab.leaf.setViewState(
-            { ...tab.before.state, popstate: true },
-            tab.before.eState,
-          );
+        leave(tab);
       });
 
     const closeStaleTabs = (entry: OpenEntry) =>
@@ -864,30 +857,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         leaves.filter((leaf) => showsSourceOf(key, leaf.getViewState())),
       );
 
-    const shownBefore = Effect.map(
-      workspace.leaves,
-      (leaves) =>
-        new Map(
-          leaves.map((leaf): [WorkspaceLeaf, ShownBefore] => [
-            leaf,
-            { state: leaf.getViewState(), eState: leaf.getEphemeralState() },
-          ]),
-        ),
-    );
-
-    const tabAfter = (
-      key: string,
-      before: ReadonlyMap<WorkspaceLeaf, ShownBefore>,
-    ) =>
-      Effect.map(leavesOf(key), (leaves): OpenTab | null => {
-        for (const leaf of leaves) {
-          const shown = before.get(leaf);
-          if (shown === undefined) return { kind: "own", leaf };
-          if (!showsSourceOf(key, shown.state))
-            return { kind: "borrowed", leaf, before: shown };
-        }
-        return null;
-      });
+    const tabAfter = (key: string, before: ReadonlySet<WorkspaceLeaf>) =>
+      Effect.map(
+        leavesOf(key),
+        (leaves) => leaves.find((leaf) => !before.has(leaf)) ?? null,
+      );
 
     const tabsOpening = new Map<string, OpenEntry>();
 
@@ -896,13 +870,13 @@ export const layerMobileTargetOpener = Layer.effectContext(
       key: string,
       opening: () => Promise<A>,
     ) =>
-      Effect.flatMap(shownBefore, (before) =>
+      Effect.flatMap(leavesOf(key), (shown) =>
         Effect.callback<A, ReaderOpenFailed>((resume) => {
           tabsOpening.set(key, entry);
           const opened = () => {
             if (tabsOpening.get(key) === entry) tabsOpening.delete(key);
             if (bridge.closed()) return false;
-            entry.tab = bridge.runSync(tabAfter(key, before));
+            entry.tab = bridge.runSync(tabAfter(key, new Set(shown)));
             bridge.runSync(letGo(entry));
             if (entry.state.kind !== "stopped") return true;
             resume(Effect.interrupt);
@@ -1188,7 +1162,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const join = (entry: OpenEntry) =>
       Effect.gen(function* () {
         if (entry.tab !== null)
-          yield* Effect.ignore(workspace.revealLeaf(entry.tab.leaf));
+          yield* Effect.ignore(workspace.revealLeaf(entry.tab));
         yield* stage(entry, "A tap joined the open that runs", {
           tab: entry.tab !== null,
         });
@@ -1386,8 +1360,28 @@ export const layerMobileTargetOpener = Layer.effectContext(
       );
     });
 
+    const stopOpen = (entry: OpenEntry, by: "library-view" | "tab") => {
+      bridge.runSync(
+        stage(entry, "An open was stopped", { by }).pipe(
+          Effect.andThen(end(entry, { kind: "stop" })),
+          Effect.andThen(letGo(entry)),
+        ),
+      );
+      entry.stop?.();
+      bridge.runAndForget(FiberMap.remove(fibers, entry.trace.openId));
+    };
+
     const resolver: SourceResolver = {
       owner: SOURCE_OWNER,
+      stop: (key, view) => {
+        const entry = opens.ofAttachment(key);
+        if (entry === undefined || !isRunning(entry.state)) {
+          leave(view.leaf);
+          return;
+        }
+        entry.tab = view.leaf;
+        stopOpen(entry, "tab");
+      },
       resolve: (key, signal, progress) => {
         const attachment = parseIndexedKey(key);
         if (attachment === null)
@@ -1480,7 +1474,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           host.view !== null &&
           (entry.trace.via === "restore" || entry.trace.via === "retry")
         )
-          entry.tab ??= { kind: "own", leaf: host.view.leaf };
+          entry.tab ??= host.view.leaf;
         const stops = [
           reader.on("page-rendered", () => bridge.runSync(drawn(entry))),
           reader.state.subscribe(({ status }) => {
@@ -1536,15 +1530,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
       },
       stop: (itemKey) => {
         const entry = opens.ofItem(itemKey);
-        if (entry === undefined || !isRunning(entry.state)) return;
-        bridge.runSync(
-          stage(entry, "An open was stopped", { by: "library-view" }).pipe(
-            Effect.andThen(end(entry, { kind: "stop" })),
-            Effect.andThen(letGo(entry)),
-          ),
-        );
-        entry.stop?.();
-        bridge.runAndForget(FiberMap.remove(fibers, entry.trace.openId));
+        if (entry !== undefined && isRunning(entry.state))
+          stopOpen(entry, "library-view");
       },
     };
 

@@ -52,6 +52,11 @@ declare module "obsidian" {
     updateHeader(): void;
     /** A history entry is the view descriptor and the ephemeral state together. */
     recordHistory(state: unknown): void;
+    /** Back pops the last entry of `backHistory` and shows it with `popstate`. Read in Obsidian 1.15.1. */
+    history: {
+      readonly backHistory: readonly unknown[];
+      back(): Promise<void>;
+    };
     /** A handoff of a view keeps the serialized id, group and pin. */
     id: string;
     group: string | null;

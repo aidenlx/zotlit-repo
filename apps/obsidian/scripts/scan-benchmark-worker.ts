@@ -1,6 +1,12 @@
+import { Effect, Scope } from "effect";
 import type { RpcMessage } from "effect/rpc";
 import type { Worker as EffectWorker } from "effect/workers";
+import { resolveObjectURL } from "node:buffer";
 import { Worker } from "node:worker_threads";
+
+import { makeRecoveringParseClient } from "@zotlit/citations/core/citation-parse/recovering-client.ts";
+import { connectParseWorker } from "@zotlit/citations/core/citation-parse/worker-host.ts";
+import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 
 import { scanWorkerBundle } from "./scan-worker-bundle.ts";
 
@@ -9,8 +15,8 @@ interface TimedMessage {
   workerMs?: number;
 }
 
-export async function scanBenchmarkWorker<ParseReply>() {
-  const bundle = await scanWorkerBundle<ParseReply>();
+export async function scanBenchmarkWorker<ParseReply>(root?: string) {
+  const bundle = await scanWorkerBundle<ParseReply>(root);
   await using stack = new AsyncDisposableStack();
   const workers = stack.use(new AsyncDisposableStack());
   let receivedAt = 0;
@@ -95,7 +101,73 @@ export async function scanBenchmarkWorker<ParseReply>() {
     get workerMs() {
       return workerMs;
     },
+    source: bundle.default,
     parse: client.parse,
     [Symbol.asyncDispose]: () => resources[Symbol.asyncDispose](),
   };
+}
+
+/**
+ * The renderer's production parse client (connectParseWorker under makeRecoveringParseClient),
+ * with a Node worker thread in place of the dedicated Web Worker that runs `source`.
+ */
+export async function indexBenchmarkClient(source: string) {
+  const threads: Worker[] = [];
+  class NodeWebWorker extends EventTarget {
+    readonly #thread: Worker;
+
+    constructor(url: string) {
+      super();
+      if (resolveObjectURL(url)?.size !== Buffer.byteLength(source))
+        throw new Error("The parse client spawned a Worker of another source");
+      this.#thread = new Worker(
+        `const { parentPort } = require("node:worker_threads");
+        globalThis.self = parentPort;
+        ${source}`,
+        { eval: true },
+      );
+      threads.push(this.#thread);
+      this.#thread.on("message", (data: unknown) =>
+        this.dispatchEvent(new MessageEvent("message", { data })),
+      );
+      this.#thread.on("error", (error) =>
+        this.dispatchEvent(
+          Object.assign(new Event("error"), { error, message: String(error) }),
+        ),
+      );
+    }
+
+    postMessage(message: unknown): void {
+      this.#thread.postMessage(message);
+    }
+
+    terminate(): void {
+      void this.#thread.terminate();
+    }
+  }
+  const previous: unknown = Reflect.get(globalThis, "Worker");
+  Reflect.set(globalThis, "Worker", NodeWebWorker);
+  const { scope, close } = openScope();
+  const dispose = async () => {
+    await close();
+    Reflect.set(globalThis, "Worker", previous);
+  };
+  try {
+    const client = await Effect.runPromise(
+      makeRecoveringParseClient(connectParseWorker(source)).pipe(
+        Scope.provide(scope),
+      ),
+    );
+    await Effect.runPromise(client.start);
+    return {
+      client,
+      get thread() {
+        return threads.at(-1);
+      },
+      [Symbol.asyncDispose]: dispose,
+    };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
 }

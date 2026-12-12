@@ -517,6 +517,13 @@ const NOTE: Shown = {
   },
 };
 
+const OTHER_NOTE: Shown = {
+  state: { type: "markdown", state: { file: "Drafts/Chapter 2.md" } },
+  eState: {},
+};
+
+const VIEWS_IN_TAB_HISTORY = new Set([NOTE.state.type, SOURCE_VIEW]);
+
 type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
 
 type AttachedReader = Parameters<
@@ -609,7 +616,16 @@ function standOf(stand: Stand) {
       view: stubService<View>("View", {}),
       asking: new AbortController(),
     };
-    const back: Shown[] = [];
+    const history = {
+      backHistory: [] as Shown[],
+      forwardHistory: [] as Shown[],
+      back: async () => {
+        const entry = history.backHistory.pop();
+        if (entry === undefined) return;
+        history.forwardHistory.push({ state: now.state, eState: now.eState });
+        show(entry);
+      },
+    };
     const show = (next: Shown) => {
       now.asking.abort();
       now = {
@@ -619,16 +635,23 @@ function standOf(stand: Stand) {
       };
       return { view: now.view, signal: now.asking.signal };
     };
+    const navigate = (next: Shown) => {
+      if (VIEWS_IN_TAB_HISTORY.has(next.state.type)) {
+        history.backHistory.push({ state: now.state, eState: now.eState });
+        history.forwardHistory = [];
+      }
+      return show(next);
+    };
     const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
       get view() {
         return now.view;
       },
+      history,
       getViewState: () => now.state,
       getEphemeralState: () => now.eState,
       setViewState: async ({ popstate, ...state }, eState) => {
-        if (!popstate && state.type === NOTE.state.type)
-          back.push({ state: now.state, eState: now.eState });
-        show({ state, eState });
+        if (popstate) show({ state, eState });
+        else navigate({ state, eState });
       },
       detach: () => {
         if (!tabs.leaves.includes(leaf)) return;
@@ -640,8 +663,8 @@ function standOf(stand: Stand) {
     tabs.leaves.push(leaf);
     return {
       leaf,
-      back,
-      show,
+      history,
+      navigate,
       shown: (): Shown => ({ state: now.state, eState: now.eState }),
       view: now.view,
       signal: now.asking.signal,
@@ -686,9 +709,9 @@ function standOf(stand: Stand) {
         (options?.pane ?? false) === false &&
         note !== null &&
         tabs.leaves.includes(note.leaf) &&
-        note.shown().state.type === NOTE.state.type;
+        VIEWS_IN_TAB_HISTORY.has(note.shown().state.type);
       const tab = lent
-        ? note.show(sourceShown(source.key))
+        ? note.navigate(sourceShown(source.key))
         : addTab(source.key, false);
       if (stand.readerResolvesPendingTabs) void ask(source.key, tab);
       await stand.whilePending?.();
@@ -888,9 +911,19 @@ function standOf(stand: Stand) {
       ),
     ]),
   );
+  const pressStop = (leaf: WorkspaceLeaf) => {
+    const { source } = leaf.getViewState().state as {
+      readonly source: { readonly key: string };
+    };
+    const resolver = resolvers.at(-1);
+    if (resolver?.stop)
+      resolver.stop(source.key, stubService<View>("View", { leaf }));
+    else leaf.detach();
+  };
   return {
     layer: layer.pipe(Layer.provide(zotero.network)),
     notifier,
+    pressStop,
     opened,
     locates,
     resolvers,
@@ -3475,6 +3508,7 @@ const withTab =
 type NoteTab =
   | "the note as it was"
   | "the note, moved or with history added"
+  | "another note, opened by the person"
   | "the PDF"
   | "closed by the person";
 
@@ -3485,7 +3519,10 @@ const noteTabOf = ({
   if (note === null) return null;
   if (!tabs.leaves.includes(note.leaf)) return "closed by the person";
   if (note.shown().state.type !== NOTE.state.type) return "the PDF";
-  return isDeepStrictEqual(note.shown(), NOTE) && note.back.length === 0
+  if (isDeepStrictEqual(note.shown(), OTHER_NOTE))
+    return "another note, opened by the person";
+  return isDeepStrictEqual(note.shown(), NOTE) &&
+    note.history.backHistory.length === 0
     ? "the note as it was"
     : "the note, moved or with history added";
 };
@@ -3494,6 +3531,7 @@ interface TabEnd {
   readonly stand?: (answer: Deferred.Deferred<void>) => Stand;
   readonly act?: (scene: OpenScene) => Effect.Effect<void>;
   readonly tabs: number;
+  readonly tabsFromNote?: number;
   readonly asked: number;
   readonly notices: readonly string[];
   readonly noteTab: NoteTab;
@@ -3622,6 +3660,33 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
     },
   ],
   [
+    "a Stop inside the tab while it loads",
+    {
+      act: tapWhenTabShown(({ t }) => {
+        const [tab] = pdfTabsOf(t);
+        if (tab) t.pressStop(tab);
+      }),
+      tabs: 0,
+      asked: 1,
+      notices: [],
+      noteTab: "the note as it was",
+    },
+  ],
+  [
+    "the person opening another note in the tab while it loads, then a Stop in the Library View",
+    {
+      act: tapWhenTabShown(({ t, mobile }) => {
+        const [tab] = pdfTabsOf(t);
+        void tab?.setViewState(OTHER_NOTE.state, OTHER_NOTE.eState);
+        mobile.stop(ITEM_KEY);
+      }),
+      tabs: 0,
+      asked: 1,
+      notices: [],
+      noteTab: "another note, opened by the person",
+    },
+  ],
+  [
     "the person closing the tab while it loads",
     {
       act: tapWhenTabShown(({ t }) => pdfTabsOf(t)[0]?.detach()),
@@ -3650,6 +3715,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
           scene.mobile.openItem(OTHER_ITEM_KEY, false);
         }),
       tabs: 2,
+      tabsFromNote: 1,
       asked: 2,
       notices: [],
       noteTab: "the PDF",
@@ -3751,7 +3817,7 @@ it.effect.each(
         });
         const expected = {
           running: false,
-          tabs: end.tabs,
+          tabs: activeNote ? (end.tabsFromNote ?? end.tabs) : end.tabs,
           asked: end.asked,
           notices: end.notices,
           noteTab: activeNote ? end.noteTab : null,

@@ -4,11 +4,14 @@ declare module "cloudflare:workers" {
       setAlarm(scheduledTime: number): Promise<void>;
       getAlarm(): Promise<number | null>;
       deleteAll(): Promise<void>;
+      sync(): Promise<void>;
       readonly kv: {
         list(): Iterable<[string, unknown]>;
       };
     };
+    readonly id: { toString(): string };
     abort(reason?: string): never;
+    blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
   }
 
   export abstract class DurableObject<Env = unknown> {

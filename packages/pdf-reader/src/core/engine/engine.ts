@@ -77,6 +77,8 @@ export interface PdfEngine extends Disposable {
        * long as the document is open.
        */
       readonly onReadFailure?: (error: PdfLoadError) => void;
+      /** The caller loads the source again when it changes, so a read that finds it changed is expected. */
+      readonly reloadsOnChange?: boolean;
     },
   ): Promise<HeadlessDocument>;
 }
@@ -145,13 +147,14 @@ class SourceTransport extends PDFDataRangeTransport {
 
   #read(begin: number, end: number): void {
     const read = this.#source.read(begin, end - begin, this.#signal);
-    read.catch(() => undefined);
     for (let chunk = begin; chunk < end; chunk += RANGE_CHUNK) {
       const offset = chunk - begin;
-      this.#chunks.set(
-        chunk,
-        read.then((bytes) => bytes.subarray(offset, offset + RANGE_CHUNK)),
+      const part = read.then((bytes) =>
+        bytes.subarray(offset, offset + RANGE_CHUNK),
       );
+      // pdf.js may never ask for a chunk read ahead, as when the load fails first.
+      part.catch(() => undefined);
+      this.#chunks.set(chunk, part);
     }
   }
 
@@ -320,6 +323,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       readonly password?: string;
       readonly ownerDocument?: Document;
       readonly onReadFailure?: (error: PdfLoadError) => void;
+      readonly reloadsOnChange?: boolean;
     },
   ): Effect.Effect<HeadlessDocument, PdfLoadError> => {
     const lifetime = new AbortController();
@@ -389,7 +393,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         logNow(
           options,
           "engine",
-          (changedRead(error)
+          (changedRead(error) && access.reloadsOnChange
             ? Effect.logDebug("A read found the PDF changed after it opened")
             : Effect.logWarning("A read failed after the PDF opened")
           ).pipe(Effect.annotateLogs({ source: source.key, error })),

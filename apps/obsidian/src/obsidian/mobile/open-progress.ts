@@ -1,4 +1,4 @@
-import type { ViewState, WorkspaceLeaf } from "obsidian";
+import type { WorkspaceLeaf } from "obsidian";
 
 import type { FileSyncSourceId } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 
@@ -94,25 +94,12 @@ export interface OpenTrace {
   bytesBeforeDrawn: number | null;
 }
 
-export interface ShownBefore {
-  readonly state: ViewState;
-  readonly eState: unknown;
-}
-
-export type OpenTab =
-  | { readonly kind: "own"; readonly leaf: WorkspaceLeaf }
-  | {
-      readonly kind: "borrowed";
-      readonly leaf: WorkspaceLeaf;
-      readonly before: ShownBefore;
-    };
-
 export interface OpenEntry {
   readonly startedAt: number;
   itemKey: string | null;
   attachmentKey: string | null;
   state: OpenState;
-  tab: OpenTab | null;
+  tab: WorkspaceLeaf | null;
   staleTabs: readonly WorkspaceLeaf[];
   stop: (() => void) | null;
   readonly trace: OpenTrace;

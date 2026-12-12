@@ -8,7 +8,9 @@ The contract crosses between two plugins, each with its own Effect and Preact co
 
 `openSource` shows a `DocumentSource` with no vault file in a view of its own type. An extension's `attach` takes the context of a vault file, and its optional `attachSource` takes the context of a source view (`ReaderSourceContext`: the source's key, name and owner, no file); an extension with no `attachSource` stays off source views.
 
-`openPending` opens a source view before the owner has the file: the view shows a loading state at once and asks the owner's `SourceResolver`, which may report its progress. A view shows a loading state, with a Stop that closes it, until its first page is drawn.
+`openPending` opens a source view before the owner has the file: the view shows a loading state at once and asks the owner's `SourceResolver`, which may report its progress. A view shows a loading state, with a Stop, until its first page is drawn. The Stop goes to the resolver's `stop`, so that the owner ends the tab; with no `stop`, it closes the tab.
+
+A source view is navigable, as a file view is: Obsidian records it in its tab's history with its page, and Back or Forward to it asks the resolver again and opens at that page.
 
 A source with an `owner` comes back after a restart: its view keeps the owner, the owner's name, key and name in its state, and asks the `SourceResolver` that the owner added with `addSourceResolver` for the source again. The view reads the resolver's answer as a source or a refusal: a throw, a rejection or an answer that is no source is a refusal. Of two resolvers of one owner, the last added answers, and its removal gives back the one before. The view also asks again when a read fails with `changed`. A ranged `read` returns a new buffer on each call, because pdf.js takes ownership of it.
 
