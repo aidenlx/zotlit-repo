@@ -126,26 +126,6 @@ export default defineConfig({
       imports: featureImports,
     }),
     {
-      // The Mark Popup (mark-popup*, its host and create-popup.tsx) is the one Preact root of the reader; creation.ts and selection.ts make its create and selected variants.
-      files: ["src/*/pdf-annotation-editor/**"],
-      excludeFiles: [
-        ...NOT_TESTS,
-        "src/obsidian/pdf-annotation-editor/mark-popup*",
-        "src/obsidian/pdf-annotation-editor/create-popup.tsx",
-        "src/obsidian/pdf-annotation-editor/creation.ts",
-        "src/obsidian/pdf-annotation-editor/selection.ts",
-      ],
-      rules: {
-        "no-restricted-imports": [
-          "error",
-          restrictImports(featureImports, {
-            add: [preactModules, componentModules],
-          }),
-        ],
-        "zotlit-annotations/vanilla-dom": "error",
-      },
-    },
-    {
       files: ["src/*/annot-view/**"],
       rules: { "zotlit-obsidian/no-global-timer": "error" },
     },
@@ -160,5 +140,27 @@ export default defineConfig({
       "src/obsidian/excerpt-image/store.browser-test.ts",
       restrictImports(featureImports, { allow: [readerModules] }),
     ),
+    {
+      // The Mark Popup (mark-popup*, its host and create-popup.tsx) is the one Preact root of the reader; creation.ts and selection.ts make its create and selected variants.
+      files: ["src/*/pdf-annotation-editor/**"],
+      excludeFiles: [
+        ...NOT_TESTS,
+        "src/obsidian/pdf-annotation-editor/mark-popup*",
+        "src/obsidian/pdf-annotation-editor/create-popup.tsx",
+        "src/obsidian/pdf-annotation-editor/creation.ts",
+        "src/obsidian/pdf-annotation-editor/selection.ts",
+      ],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          // Last, so that the entries before it keep these restrictions; the IndexedDB yield guards are for excerpt-image/store.ts only.
+          restrictImports(featureImports, {
+            add: [preactModules, componentModules],
+            allow: [yieldGuards],
+          }),
+        ],
+        "zotlit-annotations/vanilla-dom": "error",
+      },
+    },
   ],
 });
