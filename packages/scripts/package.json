@@ -78,6 +78,7 @@
     "#vendor-upstream": "./lib/vendor-upstream.ts"
   },
   "exports": {
+    "./android-emulator": "./lib/android-emulator.ts",
     "./desktop-paint": "./lib/desktop-paint.ts",
     "./desktop-slot": "./lib/desktop-slot.ts",
     "./device-slot": "./lib/device-slot.ts",

@@ -22,6 +22,7 @@ import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 import {
   adb,
   inObsidian,
+  reverse,
   savedLogcat,
   screenshot,
   topActivity,
@@ -238,7 +239,7 @@ describe("Open an attachment on Android", () => {
       portOf(cloud.filesOrigin),
       String(zotero.port),
     ])
-      await adb(["reverse", `tcp:${port}`, `tcp:${port}`]);
+      await reverse(port);
   });
 
   afterAll(async () => {
