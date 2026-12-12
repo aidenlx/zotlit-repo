@@ -432,14 +432,19 @@ function costlyHas(
 export function checkSelectors(file: string, css: string): string[] {
   // A nested rule's selector is its parent's selector joined to its own, so
   // check the selectors of the sheet with its nesting written out.
-  const flat = transform({
+  const { code: flat, warnings } = transform({
     filename: file,
     code: Buffer.from(css),
     errorRecovery: true,
     include: Features.Nesting,
-  }).code;
+  });
   const lines = flat.toString().split("\n");
-  const failures: string[] = [];
+  // lightningcss drops a rule that it cannot read, and the check below would
+  // never see it, while Chromium may still apply it.
+  const failures = warnings.map(
+    ({ message, loc }) =>
+      `${file} holds a rule that lightningcss reads with a warning, at line ${loc.line}, column ${loc.column}: "${message}". The ":has()" check cannot see such a rule whole, and Chromium may still apply it. Write the rule so that lightningcss reads it with no warning (policies/has-selectors.md).`,
+  );
   transform({
     filename: file,
     code: flat,
