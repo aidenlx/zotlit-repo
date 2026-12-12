@@ -1,5 +1,6 @@
-import { matchesGlob, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
+
+import { matchesWorkspaceGlob } from "./oxlint-ast.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 
@@ -56,8 +57,7 @@ export const guardedMember: Rule = {
   },
   create(context) {
     const { modules } = context.options[0] as { modules: string[] };
-    const path = context.filename.split(sep).join("/");
-    if (modules.some((glob) => matchesGlob(path, glob))) return {};
+    if (matchesWorkspaceGlob(context.filename, modules)) return {};
     const check = (
       node: NonNullable<Parameters<typeof context.report>[0]["node"]>,
       name: string,

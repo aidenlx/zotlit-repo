@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { dirname, resolve, sep } from "node:path";
+import { dirname, matchesGlob, resolve, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 export type Rule = Parameters<RuleTester["run"]>[1];
@@ -14,6 +14,22 @@ export function resolveSource(specifier: string, importer: string): string {
       ? resolve(dirname(importer), specifier).split(sep).join("/")
       : specifier;
   }
+}
+
+const workspaceRoot = `${resolve(import.meta.dirname, "../..")
+  .split(sep)
+  .join("/")}/`;
+
+/** The `**` of matchesGlob matches no path part that starts with a dot, so the parts above the root, such as the `.scratch` of a worktree, stay out of the match. */
+export function matchesWorkspaceGlob(
+  path: string,
+  globs: readonly string[],
+): boolean {
+  const slashed = path.split(sep).join("/");
+  const inWorkspace = slashed.startsWith(workspaceRoot)
+    ? slashed.slice(workspaceRoot.length)
+    : slashed;
+  return globs.some((glob) => matchesGlob(inWorkspace, glob));
 }
 
 const TEST_FILE = /\.test(?=\.[cm]?tsx?$)/u;
