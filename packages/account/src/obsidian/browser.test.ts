@@ -1,3 +1,4 @@
+import type { PageEnd } from "#core/ports.ts";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Option, Stream } from "effect";
 import { expect, expectTypeOf } from "vitest";
@@ -7,7 +8,6 @@ import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-captur
 import type { BrowserPage } from "./browser.ts";
 import {
   closeSignInPage,
-  closesInAppBrowser,
   makeBrowser,
   openSessionEndPage,
   openSignInPage,
@@ -116,15 +116,27 @@ it.effect(
     }),
 );
 
-it("leaves the in-app browser of Android to the obsidian:// link that ended its page, and closes it on iOS and when a live page ends in the plugin", () => {
-  const android = { isAndroidApp: true };
-  const other = { isAndroidApp: false };
+it.effect(
+  "leaves the in-app browser of Android to the obsidian:// link that ended its page, and closes it on iOS and when a live page ends in the plugin",
+  () =>
+    Effect.gen(function* () {
+      const closes = (isAndroidApp: boolean, end: PageEnd) =>
+        Effect.gen(function* () {
+          const mobile = page("answers");
+          yield* makeBrowser(mobile.value, { isAndroidApp }).close(end);
+          return mobile.calls;
+        });
 
-  expect(closesInAppBrowser(android, "returned-by-link")).toBe(false);
-  expect(closesInAppBrowser(android, "ended-in-plugin")).toBe(true);
-  expect(closesInAppBrowser(other, "returned-by-link")).toBe(true);
-  expect(closesInAppBrowser(other, "ended-in-plugin")).toBe(true);
-});
+      const androidReturn = yield* closes(true, "returned-by-link");
+      const androidEnd = yield* closes(true, "ended-in-plugin");
+      const otherReturn = yield* closes(false, "returned-by-link");
+      const otherEnd = yield* closes(false, "ended-in-plugin");
+      expect(androidReturn).toEqual([]);
+      expect(androidEnd).toEqual(["in-app close"]);
+      expect(otherReturn).toEqual(["in-app close"]);
+      expect(otherEnd).toEqual(["in-app close"]);
+    }),
+);
 
 function watchedPage() {
   const calls: string[] = [];

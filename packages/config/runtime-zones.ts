@@ -58,3 +58,36 @@ export const FOLDER_ZONES: Record<string, ZoneName> = {
   obsidian: "obsidian",
   desktop: "desktop",
 };
+
+export type FileZone = ZoneName | "test-support";
+
+/** Tests and their fixtures, which no plugin program loads. */
+export const TEST_SUPPORT =
+  /\.(?:test|browser-test|bench)\.tsx?$|(?:^|\/)(?:__fixtures__(?:\/|\.tsx?$)|__mocks__\/)/;
+
+/** The zones that a package.json states in its `zotlit` field. */
+export interface PackageZones {
+  readonly zone: FileZone | undefined;
+  readonly layers: Readonly<Record<string, FileZone>>;
+}
+
+export function packageZones(manifest: {
+  readonly zotlit?: {
+    readonly layer?: FileZone;
+    readonly layers?: Record<string, FileZone>;
+  };
+}): PackageZones {
+  return {
+    zone: manifest.zotlit?.layer,
+    layers: { ...FOLDER_ZONES, ...manifest.zotlit?.layers },
+  };
+}
+
+/** The zone of a file, from its path in its package with "/" between the parts. */
+export function zoneOfPath(pkg: PackageZones, path: string): FileZone | "none" {
+  if (TEST_SUPPORT.test(path)) return "test-support";
+  const [top, folder, ...rest] = path.split("/");
+  if (top === "src" && folder && rest.length > 0 && pkg.layers[folder])
+    return pkg.layers[folder];
+  return pkg.zone ?? "none";
+}

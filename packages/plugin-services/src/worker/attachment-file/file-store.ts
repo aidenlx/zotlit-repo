@@ -95,6 +95,12 @@ interface Part {
   readonly file: FileIdentity;
   readonly owner: { attachmentKey: ZoteroKeyType; itemKey: string };
   written: PresenceMap;
+  handle: StoreFile | null;
+}
+
+interface InUse {
+  uses: number;
+  data: StoreFile | null;
 }
 
 interface Index {
@@ -124,11 +130,19 @@ export const makeFileStore = Effect.fnUntraced(function* (
   folder: StoreFolder,
 ): Effect.fn.Return<AttachmentStore["Service"], never, Scope.Scope> {
   const serial = (yield* Semaphore.make(1)).withPermits(1);
-  const handles = new Map<string, StoreFile>();
+  const inUse = new Map<Md5, InUse>();
+  const parts = new Map<PartIdType, Part>();
+  let openHandles = 0;
+  const shut = (file: StoreFile) => {
+    openHandles -= 1;
+    file.close();
+  };
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
-      for (const file of handles.values()) file.close();
-      handles.clear();
+      for (const { data } of inUse.values()) if (data) shut(data);
+      for (const { handle } of parts.values()) if (handle) shut(handle);
+      inUse.clear();
+      parts.clear();
     }),
   );
   yield* Effect.ignore(
@@ -140,7 +154,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
       ),
     ),
   );
-  const parts = new Map<PartIdType, Part>();
   const started = yield* Clock.currentTimeMillis;
   let begun = 0;
   const newPartId = Effect.suspend(() =>
@@ -151,50 +164,106 @@ export const makeFileStore = Effect.fnUntraced(function* (
     ),
   );
 
-  const handle = Effect.fnUntraced(function* (
+  const openEntry = Effect.fnUntraced(function* (
     entry: StoreEntry,
     mode: "existing" | "create",
   ) {
     const name = entryName(entry);
-    const known = handles.get(name);
-    if (known) return Option.some(known);
-    const opened = yield* folder.open(name, mode);
-    if (Option.isSome(opened)) handles.set(name, opened.value);
+    const opened = yield* Effect.mapError(folder.open(name, mode), (error) =>
+      StoreFailed.make({
+        message: `${name} did not open with ${openHandles} handles of the store open: ${error.message}`,
+        ...(error.errorName === undefined
+          ? {}
+          : { errorName: error.errorName }),
+        ...(error.cause === undefined ? {} : { cause: error.cause }),
+      }),
+    );
+    if (Option.isSome(opened)) openHandles += 1;
     return opened;
   });
 
-  const create = (entry: StoreEntry) =>
-    handle(entry, "create").pipe(
-      Effect.flatMap((file) => Effect.fromOption(file)),
-      Effect.catchTag("NoSuchElementError", () =>
-        Effect.fail(
-          StoreFailed.make({ message: `Could not create ${entryName(entry)}` }),
+  const created =
+    (entry: StoreEntry) =>
+    <A>(opened: Option.Option<A>) =>
+      Effect.fromOption(opened).pipe(
+        Effect.catchTag("NoSuchElementError", () =>
+          Effect.fail(
+            StoreFailed.make({
+              message: `Could not create ${entryName(entry)}`,
+            }),
+          ),
         ),
-      ),
+      );
+
+  const withEntry = <A, E>(
+    entry: StoreEntry,
+    mode: "existing" | "create",
+    use: (file: StoreFile) => Effect.Effect<A, E>,
+  ) =>
+    Effect.acquireUseRelease(
+      openEntry(entry, mode),
+      (file) =>
+        Option.isSome(file)
+          ? Effect.asSome(use(file.value))
+          : Effect.succeed(Option.none<A>()),
+      (file) =>
+        Option.isSome(file) ? attempt(() => shut(file.value)) : Effect.void,
+    );
+
+  const withData = <A, E>(
+    md5: Md5,
+    mode: "existing" | "create",
+    use: (file: StoreFile) => Effect.Effect<A, E>,
+  ) => {
+    const entry: StoreEntry = { kind: "data", md5 };
+    const held = inUse.get(md5);
+    if (held === undefined) return withEntry(entry, mode, use);
+    return Effect.gen(function* () {
+      if (held.data === null) {
+        const opened = yield* openEntry(entry, mode);
+        if (Option.isNone(opened)) return Option.none<A>();
+        held.data = opened.value;
+      }
+      const value = yield* use(held.data);
+      return Option.some(value);
+    });
+  };
+
+  const writeEntry = (entry: StoreEntry, write: (file: StoreFile) => void) =>
+    Effect.flatMap(
+      withEntry(entry, "create", (file) => attempt(() => write(file))),
+      created(entry),
     );
 
   const contents = (entry: StoreEntry) =>
-    handle(entry, "existing").pipe(
-      Effect.flatMap((file) =>
-        Option.isSome(file)
-          ? attempt(() => readAll(file.value))
-          : Effect.succeed(new Uint8Array(0)),
-      ),
+    Effect.map(
+      withEntry(entry, "existing", (file) => attempt(() => readAll(file))),
+      Option.getOrElse(() => new Uint8Array(0)),
     );
 
   const decoded = <A>(entry: StoreEntry, decode: (bytes: Uint8Array) => A) =>
     Effect.map(contents(entry), (bytes) => decode(bytes));
 
-  const release = Effect.fnUntraced(function* (entry: StoreEntry) {
-    const name = entryName(entry);
-    const open = handles.get(name);
-    if (!open) return;
-    handles.delete(name);
-    yield* attempt(() => open.close());
-  });
+  const closeData = (held: InUse) => {
+    const { data } = held;
+    held.data = null;
+    return data ? attempt(() => shut(data)) : Effect.void;
+  };
 
-  const remove = (entry: StoreEntry) =>
-    Effect.andThen(release(entry), folder.remove(entryName(entry)));
+  const endUse = (md5: Md5) => {
+    const held = inUse.get(md5);
+    if (held === undefined) return Effect.void;
+    held.uses -= 1;
+    if (held.uses > 0) return Effect.void;
+    inUse.delete(md5);
+    return closeData(held);
+  };
+
+  const remove = Effect.fnUntraced(function* (entry: StoreEntry) {
+    const held = entry.kind === "data" ? inUse.get(entry.md5) : undefined;
+    if (held) yield* closeData(held);
+    yield* folder.remove(entryName(entry));
+  });
 
   const partOf = (id: PartIdType) => {
     const part = parts.get(id);
@@ -205,6 +274,23 @@ export const makeFileStore = Effect.fnUntraced(function* (
         );
   };
 
+  const partHandle = Effect.fnUntraced(function* (id: PartIdType, part: Part) {
+    if (part.handle) return part.handle;
+    const entry: StoreEntry = { kind: "part", id };
+    const handle = yield* Effect.flatMap(
+      openEntry(entry, "create"),
+      created(entry),
+    );
+    part.handle = handle;
+    return handle;
+  });
+
+  const closePart = (part: Part) => {
+    const { handle } = part;
+    part.handle = null;
+    return handle ? attempt(() => shut(handle)) : Effect.void;
+  };
+
   const partFiles = (): StoredFile[] =>
     Array.from(parts.values(), ({ file, owner, written }) => ({
       md5: file.md5,
@@ -213,22 +299,27 @@ export const makeFileStore = Effect.fnUntraced(function* (
       owners: [owner],
     }));
 
-  const presence = Effect.fnUntraced(function* (md5: Md5) {
-    const data = yield* handle({ kind: "data", md5 }, "existing");
-    if (Option.isNone(data)) return presenceOf([]);
-    const log = yield* contents({ kind: "ranges", md5 });
-    const length = yield* attempt(() => data.value.getSize());
-    return presenceOf(
-      decodeRanges(log).map((range) => ({
-        start: range.start,
-        end: Math.min(range.end, length),
-      })),
+  const stored = Effect.fnUntraced(function* (md5: Md5) {
+    const length = yield* withData(md5, "existing", (data) =>
+      attempt(() => data.getSize()),
     );
+    if (Option.isNone(length)) return { present: presenceOf([]), length: 0 };
+    const log = yield* contents({ kind: "ranges", md5 });
+    return {
+      present: presenceOf(
+        decodeRanges(log).map((range) => ({
+          start: range.start,
+          end: Math.min(range.end, length.value),
+        })),
+      ),
+      length: length.value,
+    };
   });
 
-  let index: Index | null = null;
+  const presence = (md5: Md5) =>
+    Effect.map(stored(md5), ({ present }) => present);
 
-  const inUse = new Map<Md5, number>();
+  let index: Index | null = null;
 
   const touch = (md5: Md5) =>
     Effect.sync(() => {
@@ -250,12 +341,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
   });
 
   const recordOf = Effect.fnUntraced(function* (md5: Md5) {
-    const present = yield* presence(md5);
+    const { present, length } = yield* stored(md5);
     const head = yield* decoded({ kind: "head", md5 }, decodeHead);
-    const data = yield* handle({ kind: "data", md5 }, "existing");
-    const length = Option.isSome(data)
-      ? yield* attempt(() => data.value.getSize())
-      : 0;
     return {
       bytes: present.length > 0 ? presentBytes(present) : length,
       openedAt: head?.openedAt ?? Number.NEGATIVE_INFINITY,
@@ -319,8 +406,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const itemKey = yield* parseKey(owner.itemKey);
       const openedAt = yield* Clock.currentTimeMillis;
       yield* touch(file.md5);
-      const head = yield* create({ kind: "head", md5: file.md5 });
-      yield* attempt(() =>
+      yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
       );
       const ownerEntry: StoreEntry = { kind: "owner", attachmentKey };
@@ -330,26 +416,23 @@ export const makeFileStore = Effect.fnUntraced(function* (
         current.itemKey !== itemKey ||
         current.name !== owner.name
       ) {
-        const record = yield* create(ownerEntry);
         const next = { md5: file.md5, itemKey, name: owner.name };
         const bytes = encodeOwner(next);
-        yield* attempt(() => {
+        yield* writeEntry(ownerEntry, (record) => {
           record.write(bytes, { at: 0 });
           record.truncate(bytes.byteLength);
         });
         index?.owners.set(attachmentKey, next);
       }
-      const present = yield* presence(file.md5);
-      inUse.set(file.md5, (inUse.get(file.md5) ?? 0) + 1);
-      return present;
+      const held = inUse.get(file.md5) ?? { uses: 0, data: null };
+      held.uses += 1;
+      inUse.set(file.md5, held);
+      return yield* presence(file.md5).pipe(
+        Effect.onError(() => Effect.ignore(endUse(file.md5))),
+      );
     }, serial),
     close: Effect.fn("AttachmentStore.close")(
-      (file: FileIdentity) =>
-        Effect.sync(() => {
-          const uses = (inUse.get(file.md5) ?? 0) - 1;
-          if (uses > 0) inUse.set(file.md5, uses);
-          else inUse.delete(file.md5);
-        }),
+      (file: FileIdentity) => endUse(file.md5),
       serial,
     ),
     read: Effect.fn("AttachmentStore.read")(function* (
@@ -364,11 +447,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
         0
       )
         return Option.none();
-      const data = yield* handle({ kind: "data", md5: file.md5 }, "existing");
-      if (Option.isNone(data)) return Option.none();
       const bytes = new Uint8Array(length);
-      yield* attempt(() => data.value.read(bytes, { at: offset }));
-      return Option.some(bytes);
+      const read = yield* withData(file.md5, "existing", (data) =>
+        attempt(() => data.read(bytes, { at: offset })),
+      );
+      return Option.map(read, () => bytes);
     }, serial),
     write: Effect.fn("AttachmentStore.write")(function* (
       file: FileIdentity,
@@ -377,13 +460,16 @@ export const makeFileStore = Effect.fnUntraced(function* (
     ) {
       yield* checkRange(file, offset, bytes.byteLength);
       yield* touch(file.md5);
-      const data = yield* create({ kind: "data", md5: file.md5 });
-      yield* attempt(() => {
-        data.write(bytes, { at: offset });
-        data.flush();
-      });
-      const log = yield* create({ kind: "ranges", md5: file.md5 });
-      yield* attempt(() => {
+      yield* Effect.flatMap(
+        withData(file.md5, "create", (data) =>
+          attempt(() => {
+            data.write(bytes, { at: offset });
+            data.flush();
+          }),
+        ),
+        created({ kind: "data", md5: file.md5 }),
+      );
+      yield* writeEntry({ kind: "ranges", md5: file.md5 }, (log) => {
         const size = log.getSize();
         log.write(
           encodeRange({ start: offset, end: offset + bytes.byteLength }),
@@ -436,12 +522,14 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);
       const id = yield* newPartId;
-      yield* create({ kind: "part", id });
-      parts.set(id, {
+      const part: Part = {
         file,
         owner: { attachmentKey, itemKey },
         written: presenceOf([]),
-      });
+        handle: null,
+      };
+      yield* partHandle(id, part);
+      parts.set(id, part);
       return id;
     }, serial),
     stage: Effect.fn("AttachmentStore.stage")(function* (
@@ -451,7 +539,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     ) {
       const part = yield* partOf(id);
       yield* checkRange(part.file, offset, bytes.byteLength);
-      const data = yield* create({ kind: "part", id });
+      const data = yield* partHandle(id, part);
       yield* attempt(() => data.write(bytes, { at: offset }));
       part.written = withRange(part.written, {
         start: offset,
@@ -472,18 +560,23 @@ export const makeFileStore = Effect.fnUntraced(function* (
         yield* touch(md5);
         yield* remove({ kind: "ranges", md5 });
         yield* remove({ kind: "data", md5 });
-        const data = yield* create(entry);
+        const data = yield* partHandle(id, part);
         yield* attempt(() => data.flush());
-        yield* release(entry);
+        yield* closePart(part);
         yield* folder.move(entryName(entry), entryName({ kind: "data", md5 }));
-        const log = yield* create({ kind: "ranges", md5 });
-        yield* attempt(() => log.write(encodeRange(whole), { at: 0 }));
+        yield* writeEntry({ kind: "ranges", md5 }, (log) =>
+          log.write(encodeRange(whole), { at: 0 }),
+        );
       }
       parts.delete(id);
+      yield* closePart(part);
       yield* remove(entry);
     }, serial),
     discard: Effect.fn("AttachmentStore.discard")(function* (id: PartIdType) {
-      if (!parts.delete(id)) return;
+      const part = parts.get(id);
+      if (part === undefined) return;
+      parts.delete(id);
+      yield* closePart(part);
       yield* remove({ kind: "part", id });
     }, serial),
   };

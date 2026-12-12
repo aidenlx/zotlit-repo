@@ -20,8 +20,7 @@ Only Zotero's reader computes a PDF Annotation's Sort Index and Page Label; the 
 UTF-16 offsets, layer text, and rectangles to the text structure port. It
 clamps the selected range to each text layer. Measuring only selected text
 nodes prevents a range across a page break from capturing whole-page boxes
-for the canvas or end-of-content elements. The code uses the constants on
-the Range instance so clipping also works in pop-out windows.
+for the canvas or end-of-content elements.
 
 ## Text structure, labels, and range parity
 

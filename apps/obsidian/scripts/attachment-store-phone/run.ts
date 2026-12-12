@@ -10,7 +10,7 @@ const BUILD = "node apps/obsidian/scripts/attachment-store-phone/build.ts";
 const PLATFORMS = ["android", "ios"] as const;
 const DEVICES = { android: "pixel", ios: "iphone" } as const;
 
-const { platform } = await yargs(hideBin(process.argv))
+const { platform, many } = await yargs(hideBin(process.argv))
   .command("$0 <platform>", false, (command) =>
     command.positional("platform", {
       describe: "the platform of the held device",
@@ -18,6 +18,11 @@ const { platform } = await yargs(hideBin(process.argv))
       demandOption: true,
     }),
   )
+  .option("many", {
+    type: "number",
+    describe:
+      "instead: store this many files of 1 KiB in the probe's folder, then in a new Worker count them, evict all but 100, open one more, and clear the folder",
+  })
   .usage(
     "$0 <platform>\n\nRuns the attachment store probe on a held device: the write phase, app:reload, then the read phase.",
   )
@@ -87,6 +92,15 @@ const phase = (name: string) =>
     `${name} phase`,
     `globalThis.zotlitAttachmentStoreProbe = ${JSON.stringify(name)};\n${probe}`,
   );
+
+if (many !== undefined) {
+  const answer = await evaluate(
+    "many phase",
+    `globalThis.zotlitAttachmentStoreProbe = "many";\nglobalThis.zotlitAttachmentStoreProbeFiles = ${many};\n${probe}`,
+  );
+  process.stdout.write(`${answer}\n`);
+  process.exit(0);
+}
 
 const write = await phase("write");
 await evaluate(

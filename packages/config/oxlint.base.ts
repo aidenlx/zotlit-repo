@@ -545,6 +545,8 @@ const baseConfig = defineConfig({
     "zotlit-runtime/no-node-builtin": ["error", { message: nodeImportFix }],
     "zotlit-runtime/no-app-kind-branch": "error",
     "zotlit-runtime/no-file-url-pathname": "error",
+    "zotlit-runtime/no-obsidian-global-at-load": "error",
+    "zotlit-runtime/no-obsidian-sleep": "error",
     "zotlit-runtime/no-dynamic-module": [
       "error",
       { modules: ["eta", "eta/core"], message: etaEngineFix },

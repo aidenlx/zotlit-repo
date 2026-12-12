@@ -62,6 +62,31 @@ export function isMemberOf(
   );
 }
 
+/** The objects through which code reads a global of the page. */
+export const WINDOW_OBJECTS: ReadonlySet<string> = new Set([
+  "window",
+  "activeWindow",
+  "globalThis",
+  "self",
+]);
+
+/** Whether `node` reads the member `name` of a window object, as `activeWindow.sleep` or `window["sleep"]`. */
+export function isWindowMember(
+  node: AstNode | undefined,
+  name: string,
+): boolean {
+  if (
+    node?.type !== "MemberExpression" ||
+    node.object?.type !== "Identifier" ||
+    !WINDOW_OBJECTS.has(node.object.name as string)
+  )
+    return false;
+  const { property } = node;
+  return node.computed
+    ? property?.type === "Literal" && property.value === name
+    : property?.type === "Identifier" && property.name === name;
+}
+
 export interface Definition {
   readonly type: string;
   readonly name?: AstNode;

@@ -1,7 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  globSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
+import { parseSync } from "vite";
 import { describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
@@ -51,7 +58,21 @@ function ignoredPaths(paths: readonly string[]): Set<string> {
   return new Set(stdout.split("\n").filter(Boolean));
 }
 
-function ignoredGenerators(): string[] {
+interface Generator {
+  readonly task: string;
+  readonly directory: string;
+  readonly outputs: readonly string[];
+  readonly command: string;
+}
+
+let listedGenerators: Generator[] | undefined;
+
+function generators(): Generator[] {
+  listedGenerators ??= listGenerators();
+  return listedGenerators;
+}
+
+function listGenerators(): Generator[] {
   const { packages } = JSON.parse(
     execFileSync("pnpm", ["exec", "turbo", "ls", "--output=json"], {
       cwd: root,
@@ -81,7 +102,7 @@ function ignoredGenerators(): string[] {
       .filter((task) => GENERATOR.test(task.name) && task.command !== "")
       .map((task) => `${name}#${task.name}`),
   );
-  const generators = candidates
+  return candidates
     .filter((candidate) => !(candidate in SCRIPT_ONLY))
     .flatMap((candidate) =>
       (
@@ -91,15 +112,22 @@ function ignoredGenerators(): string[] {
         })[]
       ).filter(({ taskId }) => taskId === candidate),
     )
-    .filter(({ outputs }) => (outputs?.length ?? 0) > 0)
-    .map(({ taskId, directory, outputs }) => ({
-      task: taskId,
-      paths: outputs!.map((output) =>
-        posix.join(directory, output.replaceAll(/\*+/g, "probe")),
-      ),
-    }));
-  const ignored = ignoredPaths(generators.flatMap(({ paths }) => paths));
-  return generators
+    .flatMap(({ taskId, directory, outputs, command }) =>
+      outputs && outputs.length > 0
+        ? [{ task: taskId, directory, outputs, command }]
+        : [],
+    );
+}
+
+function ignoredGenerators(): string[] {
+  const probes = generators().map(({ task, directory, outputs }) => ({
+    task,
+    paths: outputs.map((output) =>
+      posix.join(directory, output.replaceAll(/\*+/g, "probe")),
+    ),
+  }));
+  const ignored = ignoredPaths(probes.flatMap(({ paths }) => paths));
+  return probes
     .filter(({ paths }) => paths.every((path) => ignored.has(path)))
     .map(({ task }) => task)
     .sort();
@@ -149,6 +177,118 @@ describe("turbo.json root task dependencies", { timeout: 30_000 }, () => {
       companion.filter((path) => !(path in task!.inputs)),
       "add these to the test inputs in packages/scripts/turbo.json",
     ).toEqual([]);
+  });
+});
+
+interface Manifest {
+  readonly imports?: Record<string, string | { default?: string }>;
+  readonly exports?: Record<string, string | { default?: string }>;
+}
+
+const MANIFESTS = new Map(
+  globSync("{apps,packages}/*/package.json", { cwd: root }).map((path) => {
+    const manifest = JSON.parse(
+      readFileSync(join(root, path), "utf8"),
+    ) as Manifest & { name: string };
+    return [manifest.name, { dir: posix.dirname(path), manifest }] as const;
+  }),
+);
+
+function target(map: Manifest["imports"], key: string): string | undefined {
+  for (const [pattern, value] of Object.entries(map ?? {})) {
+    const path = typeof value === "string" ? value : value.default;
+    if (!path?.startsWith("./")) continue;
+    if (pattern === key) return path;
+    const [head, tail = ""] = pattern.split("*");
+    if (
+      pattern.includes("*") &&
+      key.startsWith(head!) &&
+      key.endsWith(tail) &&
+      key.length >= head!.length + tail.length
+    )
+      return path.replace(
+        "*",
+        key.slice(head!.length, key.length - tail.length),
+      );
+  }
+  return undefined;
+}
+
+function ownerOf(file: string) {
+  return [...MANIFESTS.values()].find(({ dir }) => file.startsWith(`${dir}/`));
+}
+
+const WORKSPACE_SPECIFIER = regex("^(?<name>@zotlit/[^/]+)(?<subpath>/.+)?$");
+
+function resolveImport(from: string, specifier: string): string | undefined {
+  if (specifier.startsWith(".")) {
+    return posix.join(posix.dirname(from), specifier);
+  }
+  const { name, subpath } = WORKSPACE_SPECIFIER.exec(specifier)?.groups ?? {};
+  const owner = specifier.startsWith("#")
+    ? ownerOf(from)
+    : name
+      ? MANIFESTS.get(name)
+      : undefined;
+  const path = specifier.startsWith("#")
+    ? target(owner?.manifest.imports, specifier)
+    : target(owner?.manifest.exports, subpath ? `.${subpath}` : ".");
+  return owner && path ? posix.join(owner.dir, path) : undefined;
+}
+
+function importClosure(entries: readonly string[]): Set<string> {
+  const reached = new Set(entries);
+  const pending = [...entries];
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    if (!/\.[cm]?[jt]sx?$/.test(file) || !existsSync(join(root, file)))
+      continue;
+    const { program } = parseSync(file, readFileSync(join(root, file), "utf8"));
+    for (const node of program.body) {
+      const loads =
+        (node.type === "ImportDeclaration" && node.importKind !== "type") ||
+        ((node.type === "ExportAllDeclaration" ||
+          node.type === "ExportNamedDeclaration") &&
+          node.exportKind !== "type");
+      if (!loads || !node.source) continue;
+      const next = resolveImport(file, node.source.value);
+      if (next && !reached.has(next)) {
+        reached.add(next);
+        pending.push(next);
+      }
+    }
+  }
+  return reached;
+}
+
+describe("the order of the generators", { timeout: 120_000 }, () => {
+  it("runs each generator after every generator that writes a file its scripts import", () => {
+    const all = generators();
+    const unordered = all.flatMap(({ task, directory, command }) => {
+      const scripts = command
+        .split(/\s+/)
+        .filter((word) => /\.[cm]?[jt]s$/.test(word))
+        .map((word) => posix.join(directory, word));
+      const imported = [...importClosure(scripts)];
+      const writers = all.filter(
+        (other) =>
+          other.task !== task &&
+          imported.some((file) =>
+            other.outputs.some((output) =>
+              posix.matchesGlob(file, posix.join(other.directory, output)),
+            ),
+          ),
+      );
+      if (writers.length === 0) return [];
+      const runs = scheduled([task]);
+      return writers
+        .filter((writer) => !runs.has(writer.task))
+        .map(
+          (writer) =>
+            `${task} imports a file that ${writer.task} writes: add "${writer.task}" to the dependsOn of "${task.slice(task.lastIndexOf("#") + 1)}" in ${directory}/turbo.json`,
+        );
+    });
+    expect(unordered).toEqual([]);
   });
 });
 

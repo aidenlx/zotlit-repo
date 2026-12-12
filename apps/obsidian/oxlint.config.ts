@@ -88,5 +88,27 @@ export default defineConfig({
         ],
       },
     },
+    {
+      // zt-main.ts reads these actions before it loads the body of the plugin.
+      files: ["src/obsidian/link-actions.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(runtimeImports, {
+            add: [
+              {
+                group: [
+                  "**",
+                  "!@zotlit/account/core/callback-action.ts",
+                  "!@zotlit/protocol/actions",
+                ],
+                message:
+                  "zt-main.ts reads the early link actions before it loads the body of the plugin, so this file imports only modules that import nothing: @zotlit/account/core/callback-action.ts and @zotlit/protocol/actions. Add the action there.",
+              },
+            ],
+          }),
+        ],
+      },
+    },
   ],
 });

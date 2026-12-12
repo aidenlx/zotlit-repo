@@ -5,6 +5,7 @@ import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
+import { delay } from "@zotlit/shared/async";
 
 import type { NoticeMessage } from "./notice.ts";
 import { LazyNotice, loadingNotice, noticeText } from "./notice.ts";
@@ -40,7 +41,7 @@ async function promiseToast<T>(
   if (loading !== undefined && loading !== "") {
     try {
       const loadingTimeout =
-        loadingDelay > 0 ? sleep(loadingDelay) : Promise.resolve();
+        loadingDelay > 0 ? delay(loadingDelay) : Promise.resolve();
 
       const raceResult = await Promise.race([
         promise,
@@ -64,7 +65,7 @@ async function promiseToast<T>(
         : options.success;
     if (successMessage === undefined || successMessage === "") return;
     notice.setMessage(successMessage);
-    await sleep(successDuration);
+    await delay(successDuration);
   } catch (error) {
     if (!throwAborted && AbortError.test(error)) {
       return;
@@ -87,7 +88,7 @@ async function promiseToast<T>(
     );
     if (errorMessage === undefined || errorMessage === "") return;
     notice.setMessage(errorMessage);
-    await sleep(errorDuration);
+    await delay(errorDuration);
   }
 }
 
