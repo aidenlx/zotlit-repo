@@ -154,7 +154,7 @@ export async function makeWelcomeHost<R = never>(
     },
     subscribers: () => events.subscribers,
     openSession: () => {
-      const model = makeWelcomeModel();
+      const model = makeWelcomeModel("file");
       const release = holdWelcomeModel(registry, model);
       return {
         model,

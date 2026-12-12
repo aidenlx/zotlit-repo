@@ -13,6 +13,7 @@ import {
 } from "./presentation.ts";
 
 const SET_UP: WelcomeState = {
+  source: "file",
   migrationPending: false,
   dismissed: false,
   requested: false,
@@ -57,6 +58,18 @@ describe("bannerSections", () => {
         connection: { status: "missing" },
         notFound: true,
       },
+      {
+        steps: "open",
+        connect: false,
+        conversion: null,
+        migration: false,
+        companion: false,
+        update: false,
+      },
+    ],
+    [
+      "no Connect step while the online library builds its first copy",
+      { source: "web-api", connection: { status: "missing" } },
       {
         steps: "open",
         connect: false,

@@ -8,6 +8,7 @@ import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 
 import type { WelcomeActions, WelcomeBannerHost } from "./actions.ts";
 import { WelcomeActionsContext } from "./actions.ts";
@@ -32,11 +33,12 @@ import { waitForReads } from "#obsidian/library/model.ts";
 export interface WelcomeBannerDeps {
   registry: ViewRegistryHandle;
   run: ViewRun;
+  source: LibrarySourceKind;
   setupActions: SetupActions;
 }
 
 export class WelcomeBanner extends Component {
-  readonly model = makeWelcomeModel();
+  readonly model;
   readonly #deps;
   readonly #host;
   readonly el: HTMLElement;
@@ -50,6 +52,7 @@ export class WelcomeBanner extends Component {
     el: HTMLElement,
   ) {
     super();
+    this.model = makeWelcomeModel(deps.source);
     this.#deps = deps;
     this.#host = host;
     this.el = el;
