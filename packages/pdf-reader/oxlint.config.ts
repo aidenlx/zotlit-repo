@@ -26,11 +26,36 @@ const zotlitPackagesExcept = (allowed: string[]) => ({
 
 const CORE_PACKAGES = ["@zotlit/pdfjs", "@zotlit/ui", "@zotlit/config/regex"];
 const otherPackages = zotlitPackagesExcept(CORE_PACKAGES);
+const readerState =
+  "Reader state lives in effect/reactivity atoms (src/core/state/atoms.ts), and a synchronous state holder is a plain class, as Emitter, PageRegistry, Motion and FindSession are.";
+const stateStores = [
+  {
+    name: "effect",
+    importNames: ["Ref", "SubscriptionRef", "SynchronizedRef"],
+    allowTypeImports: true,
+    message: readerState,
+  },
+  {
+    group: [
+      "effect/Ref",
+      "effect/SubscriptionRef",
+      "effect/SynchronizedRef",
+      "@preact/signals",
+      "@preact/signals/**",
+      "@preact/signals-core",
+      "@preact/signals-core/**",
+    ],
+    allowTypeImports: true,
+    message: readerState,
+  },
+];
 // The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
 const readerImports = restrictImports(baseImports, {
   add: [noticePath, registryProviderPath],
 });
-const coreImports = restrictImports(readerImports, { add: [otherPackages] });
+const coreImports = restrictImports(readerImports, {
+  add: [otherPackages, ...stateStores],
+});
 
 export default defineConfig({
   extends: [baseConfig],
