@@ -208,17 +208,23 @@ const openPdfFromCard = (item: string) =>
     { item },
   );
 
-const openPdfFromMark = (item: string) =>
-  inObsidian(
+const openPdfFromMark = async (item: string) => {
+  const { x, y } = await inObsidian(
     (_context, { item }) => {
       const mark = document.querySelector<HTMLElement>(
         `[data-query-papers-row="${item}"] [data-query-papers-open-pdf]`,
       );
       if (!mark) throw new Error(`The row ${item} has no PDF mark to tap`);
-      mark.click();
+      const box = mark.getBoundingClientRect();
+      return {
+        x: Math.round((box.left + box.width / 2) * devicePixelRatio),
+        y: Math.round((box.top + box.height / 2) * devicePixelRatio),
+      };
     },
     { item },
   );
+  await adb(["shell", "input", "tap", String(x), String(y)]);
+};
 
 const sourceTabs = () =>
   inObsidian(
