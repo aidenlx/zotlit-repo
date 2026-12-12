@@ -156,7 +156,7 @@ if (phase === "end") {
     else report(answer);
   }
   for (const { id, record: put } of answer.stay ?? []) {
-    const why = put.kept ? `kept by ${put.kept.by} on ${put.kept.at}: ${put.kept.reason}` : `a put of ${put.at} from before puts named their hold; its owner is unknown`;
+    const why = put.kept ? `kept by ${put.kept.by} on ${put.kept.at}: ${put.kept.reason}` : `a put of ${put.at} from before puts named their hold. It can be a trial that the owner of the vault keeps: ask the owner of the vault before you change it`;
     say(`${answer.vault} holds a build of ${id} that stays after its hold, ${why}`);
   }
   const wifi = (await network())?.wifi;
