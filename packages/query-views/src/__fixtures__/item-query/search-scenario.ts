@@ -4,7 +4,6 @@ import { Effect, Exit, Layer, Stream } from "effect";
 import type { Scope } from "effect";
 
 import { SCENARIO_LIBRARIES, openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
@@ -154,12 +153,9 @@ export function openSearchDatabase(): SearchDatabase {
   withSearchTokenizer(sqlite);
   seedSearchTexts(sqlite);
   const db = connectClient(sqlite);
-  const client: ZoteroDatabase = db;
-  // the fixture builds the search indexes on the client of its test database
-  const writer = client as ZoteroWriteDatabase;
-  const follow = followLocalSearchIndex(writer, searchSource(db));
-  while (writeLocalSearchStep(writer, follow, 500) > 0);
-  while (writeLocalUnitStep(writer) > 0);
+  const follow = followLocalSearchIndex(db, searchSource(db));
+  while (writeLocalSearchStep(db, follow, 500) > 0);
+  while (writeLocalUnitStep(db) > 0);
   const held = stack.move();
   return { sqlite, db, [Symbol.dispose]: () => held.dispose() };
 }
