@@ -29,6 +29,25 @@ export interface SearchIndexCoverage {
   readonly cut: boolean;
 }
 
+export type SearchIndex = SearchIndexCoverage["index"];
+
+const INDEX_OF_KIND: Readonly<Record<SearchKind, SearchIndex>> = {
+  item: "items",
+  annotation: "units",
+  abstract: "units",
+};
+
+export function searchIndexes(kinds: readonly SearchKind[]): SearchIndex[] {
+  return (["items", "units"] as const).filter((index) =>
+    kinds.some((kind) => INDEX_OF_KIND[kind] === index),
+  );
+}
+
+export interface DatasetSearch {
+  readonly kinds: readonly SearchKind[];
+  readonly row: (hit: SearchHit) => number | null;
+}
+
 export interface FoundUnits {
   readonly hits: readonly SearchHit[];
   readonly indexes: readonly SearchIndexCoverage[];
