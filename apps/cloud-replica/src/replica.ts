@@ -446,6 +446,7 @@ export class Replica
     const pages = openPageStore(held, {
       cacheBytes: CACHE_BYTES,
       spillBytes: this.#hooks.spillBytes(),
+      commitBytes: HELD_LIMIT_BYTES,
       onFailedCommit: () =>
         this.ctx.abort(
           "A commit of the copy failed: the object starts again from its last write",

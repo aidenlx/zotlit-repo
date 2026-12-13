@@ -41,6 +41,11 @@ export interface LifecycleProbe {
   readonly answersWithSourceOpen: readonly ("erase" | "alarm")[];
 }
 
+export interface StorageWork {
+  readonly writesOutside: number;
+  readonly readsInside: number;
+}
+
 export interface TextHits {
   readonly storageRows: number;
   readonly copyRows: number;
@@ -100,6 +105,7 @@ export class TestReplica extends Replica {
   #heldReads: PromiseWithResolvers<void> | undefined;
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
+  readonly #storageWork = { depth: 0, writesOutside: 0, readsInside: 0 };
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
@@ -113,19 +119,45 @@ export class TestReplica extends Replica {
       },
       rowStore: (store) => {
         this.#stores.push(store);
+        const work = this.#storageWork;
+        const write =
+          <A extends unknown[]>(method: (...args: A) => void) =>
+          (...args: A) => {
+            if (work.depth === 0) work.writesOutside++;
+            method(...args);
+          };
         return {
           ...store,
+          transaction: (body) => {
+            work.depth++;
+            try {
+              return store.transaction(body);
+            } finally {
+              work.depth--;
+            }
+          },
+          writeFile: write((file, facts) => store.writeFile(file, facts)),
+          deleteFile: write((file) => store.deleteFile(file)),
+          deleteChunks: write((file, from) => store.deleteChunks(file, from)),
+          deleteStaged: write((file) => store.deleteStaged(file)),
+          readStaged: (file, segment, range) => {
+            if (work.depth > 0 && range !== undefined) work.readsInside++;
+            return store.readStaged(file, segment, range);
+          },
           writeChunk: (file, chunk) => {
             if (this.#failChunkWrites)
               throw new Error("SQLITE_IOERR: the test refuses this chunk write");
+            if (work.depth === 0) work.writesOutside++;
             store.writeChunk(file, chunk);
           },
           writeStaged: (file, staged) => {
             if (this.#failStagedWrites)
               throw new Error("SQLITE_IOERR: the test refuses this staged write");
+            if (work.depth === 0) work.writesOutside++;
             store.writeStaged(file, staged);
           },
           readChunks: (file, from, to) => {
+            if (work.depth > 0) work.readsInside++;
             if (
               this.#storeReadFailures > 0 &&
               !inCommit()
@@ -160,6 +192,13 @@ export class TestReplica extends Replica {
     });
     this.#storeReadFailures = storeReadFailures.get(ctx.id.toString()) ?? 0;
     storeReadFailures.delete(ctx.id.toString());
+  }
+
+  storageWork(): StorageWork {
+    const { writesOutside, readsInside } = this.#storageWork;
+    this.#storageWork.writesOutside = 0;
+    this.#storageWork.readsInside = 0;
+    return { writesOutside, readsInside };
   }
 
   incarnation(): number {
