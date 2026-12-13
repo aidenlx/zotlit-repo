@@ -8,7 +8,7 @@ import { Cause, Effect, Exit, Semaphore } from "effect";
 import type { App, DataAdapter, TFile } from "obsidian";
 
 import { PdfLoadError } from "#/core/engine/error.ts";
-import { bodyBytes } from "#/obsidian/ranges.ts";
+import { bodyBytes, fetchRange } from "#/obsidian/ranges.ts";
 
 /**
  * On Obsidian Mobile, a PDF this large is read by range when the app's local
@@ -101,9 +101,9 @@ function fetchedRanges(
     size,
     read: (offset, length, signal) =>
       run(async () => {
-        const response = await fetch(app.vault.getResourcePath(file), {
-          headers: { Range: `bytes=${offset}-${offset + length - 1}` },
-          cache: "no-store",
+        const response = await fetchRange(app.vault.getResourcePath(file), {
+          offset,
+          length,
           signal,
         });
         const range = response.headers.get("Content-Range");

@@ -1,4 +1,50 @@
+import { Effect } from "effect";
+
 const PROBE_BYTES = 2048;
+
+const STALL_MS = 30_000;
+
+function unlessStalled<T>(
+  step: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  return Effect.runPromise(
+    Effect.promise(step).pipe(
+      Effect.timeoutOrElse({
+        duration: STALL_MS,
+        orElse: () =>
+          Effect.fail(
+            Object.assign(
+              new Error(
+                `The local server sent no byte for ${STALL_MS / 1000} s`,
+              ),
+              { reason: "failed" },
+            ),
+          ),
+      }),
+    ),
+  );
+}
+
+export function fetchRange(
+  url: string,
+  {
+    offset,
+    length,
+    signal,
+  }: {
+    readonly offset: number;
+    readonly length: number;
+    readonly signal: AbortSignal;
+  },
+): Promise<Response> {
+  return unlessStalled((stalled) =>
+    fetch(url, {
+      headers: { Range: `bytes=${offset}-${offset + length - 1}` },
+      cache: "no-store",
+      signal: AbortSignal.any([signal, stalled]),
+    }),
+  );
+}
 
 /**
  * The first `length` bytes of a response body, or null when the body ends
@@ -16,7 +62,7 @@ export async function bodyBytes(
   let filled = 0;
   try {
     while (filled < length) {
-      const { value, done } = await reader.read();
+      const { value, done } = await unlessStalled(() => reader.read());
       if (done) return null;
       const take = Math.min(value.length, length - filled);
       bytes.set(value.subarray(0, take), filled);
