@@ -120,6 +120,7 @@ const phoneHost = (status: OnlineLibraryStatus) =>
             LibrarySource,
             stubService<LibrarySource["Service"]>("LibrarySource", {
               active: "web-api",
+              stopSync: Effect.void,
               viewChanges: Stream.concat(
                 Stream.succeed(
                   viewOf({
@@ -229,6 +230,7 @@ it.effect(
       syncNow: Effect.sync(() => {
         syncs += 1;
       }),
+      stopSync: Effect.void,
     });
     return Effect.gen(function* () {
       const { sync } = yield* LibraryViewHost;

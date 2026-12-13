@@ -465,12 +465,13 @@ const setupSource = Effect.fn("setupSource")(function* (
   const view = yield* SubscriptionRef.make<LibrarySourceView>({
     selected: active,
     status: active === "file" ? { kind: "file-source" } : { kind: "no-key" },
-    actions: { syncNow: false, replace: null, remove: true },
+    actions: { syncNow: false, stopSync: false, replace: null, remove: true },
   });
   const show = (
     status: OnlineLibraryStatus,
     actions: LibrarySourceView["actions"] = {
       syncNow: true,
+      stopSync: false,
       replace: null,
       remove: true,
     },
@@ -752,7 +753,12 @@ it.effect("shows the state of the online library and syncs on Sync now", () =>
     };
     yield* show(accountChanged);
     expect(visible("settings_online_replace")).toBe(false);
-    yield* show(accountChanged, { syncNow: true, replace: 2, remove: true });
+    yield* show(accountChanged, {
+      syncNow: true,
+      stopSync: false,
+      replace: 2,
+      remove: true,
+    });
     expect(visible("settings_online_replace")).toBe(true);
   }).pipe(Effect.scoped),
 );
@@ -811,7 +817,7 @@ it.effect(
           m.settings_online_status_downloading({ done: 100, total: 2500 }),
         ),
       );
-      expect(button().text).toBe(m.notice_online_stop_action());
+      expect(button().text).toBe(m.settings_online_stop_sync());
       button().click();
       yield* ran(1);
       expect(calls).toEqual(["stopSync"]);

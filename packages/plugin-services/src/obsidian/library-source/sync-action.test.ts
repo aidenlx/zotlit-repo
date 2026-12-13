@@ -92,52 +92,53 @@ describe("the sync action of the Library View", () => {
         tap: "open-settings",
         running: false,
         problem: false,
+        stop: false,
       },
     ],
     [
       "starting",
       { kind: "starting" },
-      { tap: null, running: true, problem: false },
+      { tap: null, running: true, problem: false, stop: false },
     ],
     [
       "stopped",
       { kind: "stopped" },
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "no Resource Pack",
       { kind: "pack", refusal: { kind: "pack-absent" } },
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "an unreadable Worker",
       { kind: "code-unreadable" },
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "a device record that did not save",
       { kind: "device-record", message: "The device record did not save." },
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "idle and up to date",
       running(synced),
-      { tap: "sync", running: false, problem: false },
+      { tap: "sync", running: false, problem: false, stop: false },
     ],
     [
       "idle and never synced",
       running(),
-      { tap: "sync", running: false, problem: false },
+      { tap: "sync", running: false, problem: false, stop: false },
     ],
     [
       "downloading",
       syncing({ phase: "download", done: 50, total: 1200 }),
-      { tap: null, running: true, problem: false },
+      { tap: null, running: true, problem: false, stop: true },
     ],
     [
       "applying",
       syncing({ phase: "apply", done: 300, total: 1200 }),
-      { tap: null, running: true, problem: false },
+      { tap: null, running: true, problem: false, stop: false },
     ],
     [
       "waiting out a rate limit",
@@ -147,12 +148,12 @@ describe("the sync action of the Library View", () => {
           rateWaitUntil: toInstant(DateTime.makeUnsafe("2026-11-20T09:31:00Z")),
         },
       ),
-      { tap: null, running: true, problem: false },
+      { tap: null, running: true, problem: false, stop: true },
     ],
     [
       "idle after a network problem",
       running({ ...synced, problem: { _tag: "network", message: "" } }),
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "idle after Zotero refused the key: the action opens the settings to check it",
@@ -162,6 +163,7 @@ describe("the sync action of the Library View", () => {
         tap: "open-settings",
         running: false,
         problem: true,
+        stop: false,
       },
     ],
   ])("%s", (_name, status, view) => {
@@ -170,7 +172,12 @@ describe("the sync action of the Library View", () => {
 
   it("is disabled while the removal of the data waits", () => {
     expect(action(running(synced), true)).toEqual(
-      expected(running(synced), { tap: null, running: false, problem: false }),
+      expected(running(synced), {
+        tap: null,
+        running: false,
+        problem: false,
+        stop: false,
+      }),
     );
   });
 });

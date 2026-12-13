@@ -721,6 +721,7 @@ const UP_TO_DATE: SyncActionView = {
   tap: "sync",
   running: false,
   problem: false,
+  stop: false,
 };
 
 async function openWithSync(
@@ -739,6 +740,7 @@ async function openWithSync(
       sync: Option.some({
         changes: Stream.concat(Stream.succeed(shown), Stream.never),
         run,
+        stop: Effect.void,
       }),
     },
   );
@@ -822,6 +824,7 @@ it("opens the Zotero API key in the settings from the sync action where no key i
       tap: "open-settings",
       running: false,
       problem: false,
+      stop: false,
     },
     Effect.void,
     openKeySetting,
