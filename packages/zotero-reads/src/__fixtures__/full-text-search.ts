@@ -7,6 +7,7 @@ import type { LocalSearchSource } from "@zotlit/db/search";
 import {
   followLocalSearchIndex,
   writeLocalSearchStep,
+  writeLocalUnitStep,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
@@ -15,6 +16,7 @@ import { Connection, read } from "#worker/connection.ts";
 import { fullTextSearch } from "#worker/full-text.ts";
 import { hitsWithItems, ItemSearch } from "#worker/item-search.ts";
 import type { ItemSearchRequest } from "#worker/item-search.ts";
+import { searchUnits } from "#worker/unit-search.ts";
 
 const TOKENIZER_VERSION = 1;
 const SLIP_TERMS = 8;
@@ -40,6 +42,12 @@ function indexed(client: ZoteroDatabase): ZoteroDatabase {
   return db;
 }
 
+function unitsIndexed(client: ZoteroDatabase): ZoteroDatabase {
+  const db = indexed(client) as ZoteroWriteDatabase;
+  while (writeLocalUnitStep(db) > 0);
+  return db;
+}
+
 export const layerFixtureItemSearch: Layer.Layer<
   ItemSearch,
   never,
@@ -58,6 +66,14 @@ export const layerFixtureItemSearch: Layer.Layer<
               });
               return yield* read(client, (c) => hitsWithItems(c, hits));
             }),
+          ),
+        ),
+      searchUnits: (request) =>
+        Effect.scoped(
+          Effect.flatMap(connection.borrow, (client) =>
+            Effect.flatMap(read(client, unitsIndexed), (index) =>
+              searchUnits((f) => read(index, f), request),
+            ),
           ),
         ),
       configure: () => Effect.void,

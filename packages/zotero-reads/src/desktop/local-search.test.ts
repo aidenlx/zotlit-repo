@@ -43,6 +43,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { LocalSearchFollow } from "@zotlit/db/search";
 import {
   followLocalSearchIndex,
+  UNIT_INDEX_VERSION,
   writeLocalSearchStep,
   writeLocalUnitStep,
   writePendingSearchRecords,
@@ -62,6 +63,13 @@ import { layerSource } from "./source.ts";
 
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import { MATCH_RULE_PAPERS, matchRuleSeed } from "#__fixtures__/match-rules.ts";
+import {
+  UNIT_LIBRARY_ITEMS,
+  unitKeys,
+  unitLibrarySeed,
+  unitRequest,
+  unitsBuilt,
+} from "#__fixtures__/unit-library.ts";
 import { makeInProcessClient } from "#worker/in-process.ts";
 
 const LIBRARY = hostLibrary();
@@ -1624,6 +1632,68 @@ const changeCases = FORMS.flatMap(([version, form]) =>
   Object.entries(CHANGES).map(
     ([name, change]) => [`${version}: ${name}`, form, change] as const,
   ),
+);
+
+const UNIT_FILLER = 600;
+
+function unitDatabase(): string {
+  const path = join(mkdtempSync(join(root, "units-")), "zotero.sqlite");
+  using db = new DatabaseSync(path);
+  createFixtureSchema(db);
+  db.exec(unitLibrarySeed());
+  db.exec(`with recursive n(i) as (select 1 union all select i + 1 from n where i < ${UNIT_FILLER})
+    insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+    select 1000 + i, 1, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, printf('FILL%04d', i) from n`);
+  return path;
+}
+
+describe.skipIf(LIBRARY === null)(
+  `the unit search of the local Zotero database${skip}`,
+  () => {
+    it.effect.each([
+      [
+        "no unit tables",
+        "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
+      ],
+      [
+        "an older unit version",
+        `update unitIndexMeta set value = ${UNIT_INDEX_VERSION - 1} where key = 'version'`,
+      ],
+    ] as const)(
+      "builds the units of an index with %s, and answers that they build and then the hits",
+      ([, change]) =>
+        Effect.gen(function* () {
+          const databasePath = unitDatabase();
+          const path = join(databasePath, "..", "search.sqlite");
+          const config = localConfig(databasePath, {
+            library: LIBRARY!,
+            version: 1,
+            path,
+          });
+          yield* Effect.scoped(
+            Effect.flatMap(openReads(config), (reads) => unitsBuilt(reads)),
+          );
+          {
+            using index = new DatabaseSync(path, { allowExtension: true });
+            loadSearchTokenizer(index, LIBRARY!);
+            index.exec(change);
+          }
+          const reads = yield* openReads(config);
+          const building = yield* reads.SearchUnits(unitRequest("quillon"));
+          yield* unitsBuilt(reads);
+          const ready = yield* reads.SearchUnits(unitRequest("quillon"));
+          const total = UNIT_LIBRARY_ITEMS + UNIT_FILLER;
+          expect(building.state).toMatchObject({ _tag: "Building", total });
+          expect(
+            building.state._tag === "Building" ? building.state.done : total,
+          ).toBeLessThan(total);
+          expect({ keys: unitKeys(ready), state: ready.state }).toEqual({
+            keys: ["QCMNT222", "QTEXT222", "GAZZZZZ2"],
+            state: { _tag: "Ready" },
+          });
+        }).pipe(Effect.scoped),
+    );
+  },
 );
 
 describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {

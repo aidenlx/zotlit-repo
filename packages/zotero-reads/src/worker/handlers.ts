@@ -912,6 +912,7 @@ export function handlersLayer(options: HandlersOptions) {
           ),
 
         SearchItems: (request) => itemSearch.search(request),
+        SearchUnits: (request) => itemSearch.searchUnits(request),
       });
     }),
   );
