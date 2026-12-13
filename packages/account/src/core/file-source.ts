@@ -1,4 +1,4 @@
-import { Clock, Effect, Layer, Semaphore } from "effect";
+import { Clock, Duration, Effect, Layer, Semaphore, Stream } from "effect";
 import type { HttpClientError } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
@@ -7,7 +7,10 @@ import type {
   AttachmentFileAnswer,
   RangedSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  BytesArrived,
+  SourceReadFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 
 import type { AccountFiles, CloudFileReason, LocatedFile } from "./files.ts";
 
@@ -25,6 +28,20 @@ const failed = (reason: SourceReadFailed["reason"], message: string) =>
 
 const RENEW = "renew";
 
+/**
+ * How long a read of R2 waits for its answer or for its next byte before it
+ * ends as `stalled`: above the 6 s that a first connection through a VPN took
+ * on a Pixel 7a, and above 25 s, so that a link that sends a byte each 25 s
+ * keeps loading.
+ */
+const STALL_AFTER = Duration.seconds(30);
+
+const stalled = () =>
+  SourceReadFailed.make({
+    reason: "stalled",
+    message: `R2 sent no byte for ${Duration.format(STALL_AFTER)}.`,
+  });
+
 const RENEWAL_REFUSED: Record<
   CloudFileReason["kind"],
   SourceReadFailed["reason"]
@@ -34,6 +51,8 @@ const RENEWAL_REFUSED: Record<
   "several-files": "changed",
   "plan-required": "refused",
 };
+
+const otherLength = failed("failed", "R2 answered another number of bytes.");
 
 const readFailure = ({ reason }: HttpClientError.HttpClientError) =>
   SourceReadFailed.make({
@@ -112,7 +131,13 @@ export const openCloudFile = Effect.fnUntraced(function* (
           ),
         ),
       )
-      .pipe(Effect.mapError((error) => readFailure(error)));
+      .pipe(
+        Effect.mapError((error) => readFailure(error)),
+        Effect.timeoutOrElse({
+          duration: STALL_AFTER,
+          orElse: () => Effect.fail(stalled()),
+        }),
+      );
     if (response.status === 403 || response.status === 404) return RENEW;
     if (response.status !== 206)
       return yield* failed("failed", `R2 answered ${response.status}.`);
@@ -123,12 +148,24 @@ export const openCloudFile = Effect.fnUntraced(function* (
         "failed",
         `R2 answered ${response.status} "${contentRange}" to bytes=${offset}-${end}.`,
       );
-    const buffer = yield* response.arrayBuffer.pipe(
-      Effect.mapError((error) => readFailure(error)),
+    const bytes = new Uint8Array(end - offset + 1);
+    const arrived = yield* BytesArrived;
+    let at = 0;
+    yield* response.stream.pipe(
+      Stream.mapError((error) => readFailure(error)),
+      Stream.timeoutOrElse({
+        duration: STALL_AFTER,
+        orElse: () => Stream.fail(stalled()),
+      }),
+      Stream.runForEach((chunk) => {
+        if (at + chunk.byteLength > bytes.byteLength) return otherLength;
+        bytes.set(chunk, at);
+        at += chunk.byteLength;
+        return arrived(chunk.byteLength);
+      }),
     );
-    if (buffer.byteLength !== end - offset + 1)
-      return yield* failed("failed", "R2 answered another number of bytes.");
-    return new Uint8Array(buffer);
+    if (at !== bytes.byteLength) return yield* otherLength;
+    return bytes;
   });
 
   const source: RangedSource = {
