@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/aidenlx/zotlit-cloud",
-  "commit": "f890e3610e5e991b7eeadb91de1f608ebe70938f",
+  "commit": "d9776085b9d73341e9748d32e81e7eac6043b1e1",
   "paths": [
     "packages/contract/LICENSE",
     "packages/contract/src"
