@@ -117,7 +117,7 @@ describe.skipIf(!reachable)("Window reload", () => {
     ).toBe(true);
   });
 
-  it("releases each old plugin instance and its runtime after a restart, with the console kept and the New Query button left on a hidden empty tab", async () => {
+  it("releases each old plugin instance, class and runtime after a restart, with the console kept and the New Query button left on a hidden empty tab", async () => {
     const addedExitListeners = await obRun(
       vaultId,
       async ({ app, page, zotlit }, { restarts }) => {
@@ -137,8 +137,10 @@ describe.skipIf(!reachable)("Window reload", () => {
         await leaf.openFile(note);
         const old: WeakRef<object>[] = [];
         for (let i = 0; i < restarts; i++) {
+          const plugin = app.plugins.plugins.zotlit!;
           old.push(
-            new WeakRef(app.plugins.plugins.zotlit!),
+            new WeakRef(plugin),
+            new WeakRef(plugin.constructor),
             new WeakRef(zotlit.services.runtime),
           );
           await app.plugins.disablePlugin("zotlit");
