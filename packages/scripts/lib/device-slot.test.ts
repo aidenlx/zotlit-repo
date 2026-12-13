@@ -1271,6 +1271,33 @@ esac
     },
   );
 
+  it("reads the Wi-Fi again before a reconnect, and sends none when the Wi-Fi is back", async () => {
+    const flags = await tempDir();
+    const { dir, env } = await macWithEmulator({
+      cases: [
+        `*airplane_mode_on*) echo 0 ;;`,
+        `*"wifi status"*) if [ -e ${flags}/read ]; then echo 'Wifi is connected to "Lab Net"'; echo 'WifiInfo: SSID: "Lab Net", Security type: 0, Net ID: 0'; else touch ${flags}/read; echo 'Wifi is not connected'; fi ;;`,
+        `*"connect-network"*) touch ${flags}/reconnected ;;`,
+      ].join("\n"),
+    });
+    await mkdir(join(dir, "emulator-5999"), { recursive: true });
+    await writeFile(
+      join(dir, "emulator-5999/handover.json"),
+      JSON.stringify({
+        token: "gone",
+        hold: { token: "gone", pid: 1, command: "an eval", worktree: "/w" },
+        at: "2026-12-12T13:31:00.000Z",
+        wifi: true,
+        joined: { ssid: "Lab Net", open: true },
+        tabs: null,
+      }),
+    );
+    const held = await start(run("--", "true"), env);
+    expect(await held.code()).toBe(0);
+    expect(existsSync(join(flags, "reconnected"))).toBe(false);
+    expect(held.output()).not.toContain("connected its open network");
+  });
+
   it("refuses a call from outside the command of a hold, also with the hold's token, and caps a hold without --measure", async () => {
     const { dir, env } = await macWithEmulator();
     const held = await start(run("--", "sleep", "30"), env);
