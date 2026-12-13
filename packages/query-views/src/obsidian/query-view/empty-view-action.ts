@@ -55,7 +55,7 @@ function afterNewPills(app: App, list: HTMLElement): Element | null {
 function addAction(
   app: App,
   view: EmptyView,
-  { commandId, run }: EmptyViewAction,
+  { commandId, run, signal }: EmptyViewAction & { signal: AbortSignal },
 ): void {
   if (actionOf(view)) return;
   const list = view.actionListEl;
@@ -80,16 +80,24 @@ function addAction(
     if (hotkey)
       button.createSpan({ cls: "empty-state-hotkey", text: ` ${hotkey}` });
   }
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    run(event);
-  });
-  button.addEventListener("keydown", (event) => {
-    if (composing(event) || event.defaultPrevented) return;
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    run(event);
-  });
+  button.addEventListener(
+    "click",
+    (event) => {
+      event.preventDefault();
+      run(event);
+    },
+    { signal },
+  );
+  button.addEventListener(
+    "keydown",
+    (event) => {
+      if (composing(event) || event.defaultPrevented) return;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      run(event);
+    },
+    { signal },
+  );
 }
 
 function eachOpenEmptyView(app: App, callback: (view: EmptyView) => void) {
@@ -111,7 +119,11 @@ export function installEmptyViewAction(
     );
     return new DisposableStack();
   }
-  const add = (view: EmptyView) => addAction(app, view, action);
+  const installed = new AbortController();
+  const add = (view: EmptyView) => {
+    if (!installed.signal.aborted)
+      addAction(app, view, { ...action, signal: installed.signal });
+  };
   const uninstall = around(Object.getPrototypeOf(anyInstance) as EmptyView, {
     onOpen: (native) =>
       async function (this: EmptyView) {
@@ -121,7 +133,12 @@ export function installEmptyViewAction(
   });
   eachOpenEmptyView(app, add);
   return disposable(() => {
+    installed.abort();
     uninstall();
-    eachOpenEmptyView(app, (view) => actionOf(view)?.remove());
+    // A leaf that shows another view keeps its empty view, with the button.
+    app.workspace.iterateAllLeaves((leaf) => {
+      for (const view of [leaf.view, leaf._empty])
+        if (isEmptyView(view)) actionOf(view)?.remove();
+    });
   });
 }
