@@ -20,6 +20,7 @@ import {
   parseSavedSource,
   parseSource,
   savedOfPhase,
+  shownPhase,
   sourceStatus,
   sourceStep,
   sourceTitle,
@@ -45,7 +46,13 @@ const SOURCE: DocumentSource = {
 const RESTORE = { restored: true, subpath: null };
 const HERE = { restored: true, subpath: "#page=3" };
 
-const STALLS: readonly ReadStall[] = ["failed", "gone", "refused", "changed"];
+const STALLS: readonly ReadStall[] = [
+  "failed",
+  "gone",
+  "refused",
+  "changed",
+  "stalled",
+];
 
 const PHASES: {
   readonly [K in SourcePhase["kind"]]: readonly Extract<
@@ -66,7 +73,12 @@ const PHASES: {
     { kind: "refused", saved: SAVED, message: null },
   ],
   unreadable: [{ kind: "unreadable" }],
-  shown: STALLS.map((stall) => ({ kind: "shown", source: SOURCE, stall })),
+  shown: STALLS.map((stall) => ({
+    kind: "shown",
+    source: SOURCE,
+    stall,
+    from: null,
+  })),
 };
 
 describe("sourceStatus", () => {
@@ -76,7 +88,7 @@ describe("sourceStatus", () => {
       .filter((phase) => sourceStatus(phase) === null);
     expect(silent).toEqual([]);
     expect(
-      sourceStatus({ kind: "shown", source: SOURCE, stall: null }),
+      sourceStatus({ kind: "shown", source: SOURCE, stall: null, from: null }),
     ).toBeNull();
   });
 
@@ -104,6 +116,7 @@ describe("sourceStatus", () => {
       kind: "shown",
       source: SOURCE,
       stall: null,
+      from: null,
       beforeFirstPage: { reads: "device", received: 420_000, arrived: null },
     };
     const looks = [
@@ -157,12 +170,8 @@ describe("sourceStatus", () => {
       mount: RESTORE,
       progress,
     });
-    const shown = (beforeFirstPage: FirstPageLoad): SourcePhase => ({
-      kind: "shown",
-      source: SOURCE,
-      stall: null,
-      beforeFirstPage,
-    });
+    const shown = (beforeFirstPage: FirstPageLoad): SourcePhase =>
+      shownPhase(SOURCE, beforeFirstPage);
     const looks = [
       resolving({ from: "Cloud", received: 0, total: null }),
       resolving({ from: "Cloud", received: 0, total: 13_000_000 }),
@@ -197,7 +206,8 @@ describe("sourceStatus", () => {
     expect(
       [SOURCE, unowned].map(
         (source) =>
-          sourceStatus({ kind: "shown", source, stall: "changed" })?.retry,
+          sourceStatus({ kind: "shown", source, stall: "changed", from: null })
+            ?.retry,
       ),
     ).toEqual([true, false]);
   });
@@ -240,13 +250,7 @@ function tabLines(
   return [{ kind: "pending", saved, subpath: null } as const, ...events].map(
     (event) => {
       const step = sourceStep(phase, event, () => resolver);
-      if (step.kind === "show")
-        phase = {
-          kind: "shown",
-          source: step.source,
-          stall: null,
-          beforeFirstPage: step.load,
-        };
+      if (step.kind === "show") phase = shownPhase(step.source, step.load);
       else if ("phase" in step) phase = step.phase;
       const status = sourceStatus(phase);
       return [render(locale, status?.text), render(locale, status?.detail)]
@@ -382,6 +386,68 @@ describe("the line of a tab that loads a PDF", () => {
       ranged, no names | progress - 0/- | Loading this PDF… | 正在加载此 PDF…
       ranged, no names | answered ranged | Loading this PDF… | 正在加载此 PDF…
       ranged, no names | received 222000 | Loading this PDF… 222 KB received | 正在加载此 PDF… 已接收 222 KB"
+    `);
+  });
+
+  it("counts the bytes that the owner tells inside the reads of a ranged source, and names the place whose connection stopped, before and after page 1", () => {
+    const arrived = (received: number) =>
+      progress(received, undefined, "ZotLit Cloud");
+    const stalled: SourceEvent = { kind: "stalled", stall: "stalled" };
+    expect(
+      tableOf([
+        [
+          "ranged, a long read",
+          [
+            CLOUD,
+            answered(SOURCE),
+            arrived(70_000),
+            arrived(140_000),
+            received(131_072),
+            received(65_536),
+            { kind: "drawn" },
+          ],
+        ],
+        ["ranged, stops", [CLOUD, answered(SOURCE), arrived(70_000), stalled]],
+        [
+          "ranged, stops after page 1",
+          [
+            CLOUD,
+            answered(SOURCE),
+            received(65_536),
+            { kind: "drawn" },
+            stalled,
+          ],
+        ],
+        [
+          "ranged, stops, no names",
+          [ON_DEVICE, answered(SOURCE), stalled],
+          UNNAMED,
+        ],
+      ]),
+    ).toMatchInlineSnapshot(`
+      "ranged, a long read | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      ranged, a long read | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, a long read | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, a long read | progress ZotLit Cloud 70000/- | Loading this PDF from ZotLit Cloud… 70 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 70 KB
+      ranged, a long read | progress ZotLit Cloud 140000/- | Loading this PDF from ZotLit Cloud… 140 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 140 KB
+      ranged, a long read | received 131072 | Loading this PDF from ZotLit Cloud… 140 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 140 KB
+      ranged, a long read | received 65536 | Loading this PDF from ZotLit Cloud… 197 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 197 KB
+      ranged, a long read | drawn |  | 
+      ranged, stops | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      ranged, stops | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, stops | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, stops | progress ZotLit Cloud 70000/- | Loading this PDF from ZotLit Cloud… 70 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 70 KB
+      ranged, stops | stalled stalled | The connection to ZotLit Cloud stopped delivering this PDF. Try again. | 与 ZotLit Cloud 的连接已停止传输此 PDF。请重试。
+      ranged, stops after page 1 | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
+      ranged, stops after page 1 | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, stops after page 1 | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
+      ranged, stops after page 1 | received 65536 | Loading this PDF from ZotLit Cloud… 66 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 66 KB
+      ranged, stops after page 1 | drawn |  | 
+      ranged, stops after page 1 | stalled stalled | The connection to ZotLit Cloud stopped delivering this PDF. Try again. | 与 ZotLit Cloud 的连接已停止传输此 PDF。请重试。
+      ranged, stops, no names | pending | Opening this PDF… | 正在打开此 PDF…
+      ranged, stops, no names | progress - 0/- | Loading this PDF… | 正在加载此 PDF…
+      ranged, stops, no names | answered ranged | Loading this PDF… | 正在加载此 PDF…
+      ranged, stops, no names | stalled stalled | The connection stopped delivering this PDF. Try again. | 连接已停止传输此 PDF。请重试。"
     `);
   });
 
@@ -637,6 +703,7 @@ describe("sourceStep", () => {
     kind: "shown",
     source: SOURCE,
     stall,
+    from: null,
   });
   const { owner: _owner, ...UNOWNED } = SOURCE;
   const waiting: SourcePhase = { kind: "waiting", saved: SAVED, mount: HERE };
@@ -747,13 +814,13 @@ describe("sourceStep", () => {
     });
     expect(
       sourceStep(
-        { kind: "shown", source: UNOWNED, stall: null },
+        { kind: "shown", source: UNOWNED, stall: null, from: null },
         changed,
         withResolver,
       ),
     ).toEqual({
       kind: "mark",
-      phase: { kind: "shown", source: UNOWNED, stall: "changed" },
+      phase: { kind: "shown", source: UNOWNED, stall: "changed", from: null },
     });
   });
 
@@ -773,7 +840,12 @@ describe("sourceStep", () => {
     expect(
       [
         shown(null),
-        { kind: "shown", source: UNOWNED, stall: "changed" } as const,
+        {
+          kind: "shown",
+          source: UNOWNED,
+          stall: "changed",
+          from: null,
+        } as const,
         waiting,
       ].map((phase) => sourceStep(phase, retry, withResolver)),
     ).toEqual(Array(3).fill({ kind: "stay" }));
@@ -855,16 +927,18 @@ describe("sourceStep", () => {
       [waiting, shown(null)].map((phase) =>
         sourceStep(phase, { kind: "progress", progress }, noResolver),
       ),
-    ).toEqual([{ kind: "stay" }, { kind: "stay" }]);
+    ).toEqual([
+      { kind: "stay" },
+      { kind: "mark", phase: { ...shown(null), from: "Cloud" } },
+    ]);
   });
 
   it("counts the bytes a shown source loads until its first page is drawn, and then counts no more", () => {
-    const loading: SourcePhase = {
-      kind: "shown",
-      source: SOURCE,
-      stall: null,
-      beforeFirstPage: { reads: "network", from: "Cloud", received: 0 },
-    };
+    const loading: SourcePhase = shownPhase(SOURCE, {
+      reads: "network",
+      from: "Cloud",
+      received: 0,
+    });
     const steps: SourceEvent[] = [
       { kind: "received", bytes: 65_536 },
       { kind: "received", bytes: 65_536 },
@@ -906,8 +980,8 @@ describe("sourceTitle and savedOfPhase", () => {
       { kind: "unreadable" },
       PHASES.waiting[0]!,
       PHASES.refused[0]!,
-      { kind: "shown", source: SOURCE, stall: null },
-      { kind: "shown", source: unowned, stall: null },
+      { kind: "shown", source: SOURCE, stall: null, from: null },
+      { kind: "shown", source: unowned, stall: null, from: null },
     ];
     expect(phases.map(sourceTitle)).toEqual([
       null,

@@ -21,7 +21,7 @@ export interface SavedSource {
   readonly name: string;
 }
 
-export type ReadStall = "failed" | "gone" | "refused" | "changed";
+export type ReadStall = "failed" | "gone" | "refused" | "changed" | "stalled";
 
 export type SourcePhase = Waiting | Resolving | Refused | Unreadable | Shown;
 
@@ -64,18 +64,26 @@ interface Shown {
   readonly kind: "shown";
   readonly source: DocumentSource;
   readonly stall: ReadStall | null;
+  /** Where the reads go, as the owner names it in its progress. */
+  readonly from: string | null;
   readonly beforeFirstPage?: FirstPageLoad;
 }
 
+/**
+ * `received` counts the bytes of the reads that ended; `told`, the bytes
+ * that the owner told since its answer, reads that have not ended included.
+ */
 export type FirstPageLoad =
   | {
       readonly reads: "network";
       readonly from: string;
       readonly received: number;
+      readonly told?: number;
     }
   | {
       readonly reads: "device";
       readonly received: number;
+      readonly told?: number;
       readonly arrived: Arrived | null;
     };
 
@@ -96,6 +104,7 @@ const STALLS: Readonly<Record<ReadStall, ReaderStringKey>> = {
   gone: "pdf_reader_source_gone",
   refused: "pdf_reader_source_read_refused",
   changed: "pdf_reader_source_changed",
+  stalled: "pdf_reader_source_stalled",
 };
 
 export const NAME_LIMIT = 255;
@@ -406,6 +415,22 @@ function firstPageLoad(
     : { reads: "device", received: 0, arrived: { from, received, total } };
 }
 
+export function shownPhase(
+  source: DocumentSource,
+  beforeFirstPage: FirstPageLoad,
+): Shown {
+  return {
+    kind: "shown",
+    source,
+    stall: null,
+    from:
+      beforeFirstPage.reads === "network"
+        ? beforeFirstPage.from
+        : (beforeFirstPage.arrived?.from ?? null),
+    beforeFirstPage,
+  };
+}
+
 function restore(
   saved: SavedSource,
   mount: SourceMount,
@@ -435,10 +460,25 @@ export function sourceStep(
         { restored: false, subpath: event.subpath },
         resolverOf,
       );
-    case "progress":
-      return phase?.kind === "resolving"
-        ? { kind: "mark", phase: { ...phase, progress: event.progress } }
-        : STAY;
+    case "progress": {
+      if (phase?.kind === "resolving")
+        return { kind: "mark", phase: { ...phase, progress: event.progress } };
+      if (phase?.kind !== "shown") return STAY;
+      const { beforeFirstPage } = phase;
+      return {
+        kind: "mark",
+        phase: {
+          ...phase,
+          from: event.progress.from ?? phase.from,
+          ...(beforeFirstPage && {
+            beforeFirstPage: {
+              ...beforeFirstPage,
+              told: event.progress.received,
+            },
+          }),
+        },
+      };
+    }
     case "received":
       return phase?.kind === "shown" && phase.beforeFirstPage
         ? {
@@ -638,12 +678,13 @@ function firstPageText(load: FirstPageLoad): {
   readonly text: StatusText;
   readonly detail: StatusText | null;
 } {
+  const received = Math.max(load.received, load.told ?? 0);
   if (load.reads === "network")
-    return load.received === 0
+    return received === 0
       ? { text: connecting(load.from), detail: null }
-      : { text: loadingFrom(load.from), detail: receivedText(load) };
+      : { text: loadingFrom(load.from), detail: receivedText({ received }) };
   return load.arrived === null
-    ? { text: loadingFrom(null), detail: receivedText(load) }
+    ? { text: loadingFrom(null), detail: receivedText({ received }) }
     : {
         text: loadingFrom(load.arrived.from),
         detail: receivedText(load.arrived),
@@ -716,12 +757,15 @@ const STATUS: {
     retry: false,
     stop: false,
   }),
-  shown: ({ source, stall, beforeFirstPage }) => {
+  shown: ({ source, stall, from, beforeFirstPage }) => {
     if (stall !== null)
       return {
         phase: "shown",
         reason: stall,
-        text: { key: STALLS[stall] },
+        text:
+          stall === "stalled" && from !== null
+            ? { key: "pdf_reader_source_stalled_from", vars: { source: from } }
+            : { key: STALLS[stall] },
         detail: null,
         retry: stall !== "changed" || source.owner !== undefined,
         stop: false,

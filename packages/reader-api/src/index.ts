@@ -89,13 +89,15 @@ export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 /**
  * The `reason` of the error with which `RangedDocumentSource.read` rejects.
  * A rejection with another reason, or with none, counts as `failed`.
+ * `stalled`: the network stopped sending the bytes of the read (since 1.9).
  */
 export type SourceReadFailure =
   | "offline"
   | "failed"
   | "changed"
   | "gone"
-  | "refused";
+  | "refused"
+  | "stalled";
 
 /**
  * The error with which `SourceResolver.resolve` rejects when its owner has no
@@ -131,7 +133,10 @@ export interface SourceProgress {
  * Gives the source of a key: for a view that `openPending` opened, when a
  * source view of a source with this `owner` comes back after a restart, after
  * Back or Forward, and when a read of it fails with `changed`. A resolver may
- * report its `progress`, which the view shows while it waits (since 1.9).
+ * report its `progress`, which the view shows while it waits (since 1.9), and
+ * after its answer until the first page is drawn: there `received` counts the
+ * bytes of reads that have not ended too, and the view shows the larger of it
+ * and the bytes of the reads that ended.
  */
 export interface SourceResolver {
   readonly owner: string;
