@@ -1263,7 +1263,7 @@ esac
       const held = await start(run("--", "true"), env);
       expect(await held.code()).toBe(0);
       expect(held.output()).toContain(
-        "Device Slot: the Wi-Fi was connected at the start of the hold and is not now; connected its open network again.",
+        "Device Slot: the Wi-Fi did not come back in 2 s; connected its open network of the start of the hold again.",
       );
       expect(
         Temporal.Now.instant().since(started).total("milliseconds"),

@@ -7,6 +7,7 @@ import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
 import { adb, cli, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, waitForPage } from "./phone.mjs";
 
 const WIFI_SECONDS = 20;
+const RECHECK_SECONDS = 2;
 
 const { positionals } = cli({
   usage: "handover.mjs begin|end",
@@ -26,12 +27,13 @@ Each line that it prints says what the hold found or left, and what it repaired.
          records the tabs of the page and whether the Wi-Fi is connected, in
          handover.json in the state folder of the phone.
   end    On Android it turns airplane mode off. When the Wi-Fi was connected
-         at begin and is not now, it connects its network of begin again
-         when that network is open. After it turned airplane mode off, or for
-         a network with a password, it first waits ${WIFI_SECONDS} s for the
-         Wi-Fi. It puts back each build of a put that is not kept, and opens
-         the tabs of begin again, so a tab that the hold opened does not come
-         back at the next start of Obsidian. When the page answered at begin
+         at begin and is not now, it waits for the Wi-Fi: ${WIFI_SECONDS} s after it
+         turned airplane mode off or for a network with a password, and
+         ${RECHECK_SECONDS} s else. When the Wi-Fi does not come back and its
+         network of begin is open, it connects that network again. It puts
+         back each build of a put that is not kept, and opens the tabs of
+         begin again, so a tab that the hold opened does not come back at the
+         next start of Obsidian. When the page answered at begin
          and does not answer now, it starts Obsidian again, as relaunch.mjs
          does, and then does that.`,
   exits: {
@@ -96,9 +98,9 @@ async function network() {
   return { airplane, wifi: ssid !== undefined, joined: ssid === undefined ? undefined : { ssid, open: /Security type: 0\b/.test(status) } };
 }
 
-async function waitForWifi() {
+async function waitForWifi(seconds) {
   let now = await network();
-  for (let waited = 0; !now.wifi && waited < WIFI_SECONDS; waited += 2) {
+  for (let waited = 0; !now.wifi && waited < seconds; waited += 2) {
     await sleep(2000);
     now = await network();
   }
@@ -114,13 +116,12 @@ async function repairNetwork(wifiBefore, joinedBefore) {
     say("airplane mode was on; turned it off");
   }
   if (!wifiBefore) return now.airplane ? (await network()).wifi : now.wifi;
-  if (now.wifi) return true;
-  const atOnce = !now.airplane && joinedBefore?.open;
-  if (!atOnce && (await waitForWifi())) return true;
+  const seconds = !now.airplane && joinedBefore?.open ? RECHECK_SECONDS : WIFI_SECONDS;
+  if (await waitForWifi(seconds)) return true;
   if (joinedBefore?.open) {
     await adb(device, ["shell", `cmd wifi connect-network '${joinedBefore.ssid.replaceAll("'", "'\\''")}' open`]).catch(() => "");
-    if (await waitForWifi()) {
-      say(atOnce ? "the Wi-Fi was connected at the start of the hold and is not now; connected its open network again" : `the Wi-Fi did not come back in ${WIFI_SECONDS} s; connected its open network of the start of the hold again`);
+    if (await waitForWifi(WIFI_SECONDS)) {
+      say(`the Wi-Fi did not come back in ${seconds} s; connected its open network of the start of the hold again`);
       return true;
     }
   }
