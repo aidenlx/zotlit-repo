@@ -18,9 +18,7 @@ export interface SearchUnit extends SearchHit {
 }
 
 export interface SearchModelOptions {
-  /** The most matches that one index ranks: an index with more keeps the newest of them and cuts its answer. */
   readonly window?: number;
-  /** Building reads the units of the first done Items only; Unavailable reads no unit. */
   readonly states?: Partial<Record<SearchIndex, SearchIndexState>>;
 }
 
@@ -83,7 +81,6 @@ function matcher(terms: readonly SearchTerm[]) {
     );
 }
 
-/** Each search unit of a Zotero database with the words of its fields; the trash and the universe of a dataset are the engine's work. */
 export function readSearchUnits(sqlite: DatabaseSync): SearchUnit[] {
   const records = sqlite
     .prepare(
@@ -191,7 +188,6 @@ const KIND_ORDER: Readonly<Record<SearchKind, number>> = Object.fromEntries(
   SEARCH_KINDS.map((kind, index) => [kind, index]),
 ) as Record<SearchKind, number>;
 
-/** A plain SearchPort over the units of a database: all terms in one unit, a phrase for each term, exclusion, and the prefix rule of the last term. Hits come in the order kind, key, place of the Library. */
 export function searchModel(
   sqlite: DatabaseSync,
   { window = WINDOW, states = {} }: SearchModelOptions = {},

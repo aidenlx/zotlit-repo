@@ -68,7 +68,6 @@ const indexesOf = (dataset: QueryDataset, state: unknown, cut = false) =>
     cut,
   }));
 
-/** The row of each hit of the search port, in the order of the hits: on Items the top-level Item, on Annotations the annotation, on Attachments the attachment. */
 const hitRows = (
   database: SearchDatabase,
   dataset: QueryDataset,

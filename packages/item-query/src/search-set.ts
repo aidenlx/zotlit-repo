@@ -6,14 +6,12 @@ import type { DatasetSearch, QuerySearch, SearchHit } from "./search.ts";
 import { foundNothing, ItemQuerySearch } from "./search.ts";
 
 export interface SearchRow {
-  /** The place of the first hit of the row in the relevance order of the hits. */
   readonly rank: number;
   readonly libraryID: number;
   readonly hits: readonly SearchHit[];
 }
 
 export interface SearchSet {
-  /** The rows of the hits by Item ID. An Item ID names one row in one Library. */
   readonly rows: ReadonlyMap<number, SearchRow>;
   readonly answer: QuerySearch;
 }

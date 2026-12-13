@@ -44,7 +44,6 @@ const fixturesOfItemQuery = (name: string) =>
     import.meta.resolve("@zotlit/item-query/package.json"),
   ).href;
 
-/** The filters of the scenario lists of ZotLit Query, for each dataset, with their formulas and context. */
 const scenarioFilters = Effect.promise(async () => {
   const [items, relations, annotations, attachments] = await Promise.all([
     import(fixturesOfItemQuery("scenario-queries.ts")) as Promise<{
@@ -107,12 +106,6 @@ function random(seed: number): () => number {
 
 const HAN = /\p{sc=Han}+/gu;
 
-/**
- * Random search strings over the words of the fixture texts: words, prefixes of 5 or more letters,
- * short prefixes, quoted phrases, excluded words, CJK runs, words of 4 letters that begin a longer
- * word, and words that no text holds. Most searches take their words from the texts of one unit,
- * so that a search of several terms can match.
- */
 function searchStrings(
   units: readonly OracleUnit[],
   tokens: (text: string) => readonly string[],
