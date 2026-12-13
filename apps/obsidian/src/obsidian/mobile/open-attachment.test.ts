@@ -133,6 +133,10 @@ type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type PdfReader = NonNullable<ReturnType<ReaderApi["readerOf"]>>;
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
 type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
+type RangedDocumentSource = Extract<
+  DocumentSource,
+  { readonly kind: "ranged" }
+>;
 
 const PDF = new TextEncoder().encode("%PDF-1.7 a small file");
 const MD5 = Schema.decodeSync(Md5)(createHash("md5").update(PDF).digest("hex"));
@@ -3549,8 +3553,8 @@ it.effect(
             ["An open chose its source", "info", 0],
             ["The source answered where the file is", "info", 300],
             ["The Reader asked for its first range", "info", 300],
-            ["A range came from the network", "info", 300],
             ["The first bytes of an open arrived", "info", 300],
+            ["A range came from the network", "info", 300],
             ["The Reader got its first range", "info", 300],
             ["An open of an attachment ended", "info", 300],
           ],
@@ -3569,6 +3573,194 @@ it.effect(
             bytesBeforeDrawn: 8,
           },
         });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+const turns = Effect.forEach(
+  Array.from({ length: 20 }),
+  () => Effect.yieldNow,
+  {
+    concurrency: 1,
+    discard: true,
+  },
+);
+
+const until = (done: () => boolean) =>
+  Effect.gen(function* () {
+    for (let turn = 0; turn < 200 && !done(); turn++) yield* Effect.yieldNow;
+  });
+
+const readOf = (source: RangedDocumentSource, offset: number, length: number) =>
+  Effect.tryPromise({
+    try: (signal) => source.read(offset, length, signal),
+    catch: (error) => error as { readonly reason?: unknown },
+  });
+
+function streamR2() {
+  const r2 = {
+    send: (_bytes: Uint8Array) => {},
+    end: () => {},
+    signals: [] as AbortSignal[],
+  };
+  vi.stubGlobal(
+    "fetch",
+    async (input: Request | string, init?: RequestInit) => {
+      const range = new Request(input, init).headers.get("range") ?? "";
+      const [start = 0, end = 0] = range.slice(6).split("-").map(Number);
+      if (init?.signal) r2.signals.push(init.signal);
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start: (body) => {
+            r2.send = (bytes) => body.enqueue(bytes.slice());
+            r2.end = () => body.close();
+          },
+        }),
+        {
+          status: 206,
+          headers: {
+            "content-range": `bytes ${start}-${end}/${PDF.byteLength}`,
+          },
+        },
+      );
+    },
+  );
+  return r2;
+}
+
+const openedTab = Effect.fnUntraced(function* (
+  t: ReturnType<typeof standOf>,
+  gate: Deferred.Deferred<void>,
+  reported: unknown[] = [],
+) {
+  const { opens, openItem } = yield* MobileOpens;
+  openItem(ITEM_KEY, false);
+  while (!tabOpened(opens)) yield* Effect.yieldNow;
+  yield* Deferred.succeed(gate, undefined);
+  const source = yield* Effect.promise((signal) =>
+    t.resolvers
+      .at(-1)!
+      .resolve(ATTACHMENT_KEY, signal, (progress) => reported.push(progress)),
+  );
+  if (source.kind !== "ranged") return expect.fail("No ranged source");
+  return source;
+});
+
+const endsOf = (
+  records: readonly {
+    rawMessage: unknown;
+    properties: Record<string, unknown>;
+  }[],
+) =>
+  records
+    .filter(({ rawMessage }) => rawMessage === "An open of an attachment ended")
+    .map(({ properties }) => [properties["outcome"], properties["reason"]]);
+
+it.effect(
+  "tells the Reader's tab and the Library View the bytes of a range from ZotLit Cloud while they arrive, before the range ends",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      return yield* Effect.gen(function* () {
+        const { opens } = yield* MobileOpens;
+        const reported: unknown[] = [];
+        const source = yield* openedTab(t, gate, reported);
+
+        const read = yield* Effect.forkChild(readOf(source, 0, 8));
+        yield* until(() => r2.signals.length === 1);
+        r2.send(PDF.slice(0, 3));
+        yield* until(() => reported.length > 1);
+        const midway = {
+          tab: reported.at(-1),
+          row: opens.itemState(ITEM_KEY),
+        };
+        r2.send(PDF.slice(3, 8));
+        r2.end();
+        const bytes = yield* Fiber.join(read);
+
+        expect({ midway, bytes, tab: reported.at(-1) }).toEqual({
+          midway: {
+            tab: { from: "ZotLit Cloud", received: 3 },
+            row: {
+              kind: "fetching",
+              from: "zotlit-cloud",
+              received: 3,
+              total: null,
+            },
+          },
+          bytes: PDF.slice(0, 8),
+          tab: { from: "ZotLit Cloud", received: 8 },
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "fails a range as stalled when ZotLit Cloud sends no byte of it for 30 seconds, cancels its request, and ends the open as stalled",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      using logs = captureLogRecords("info");
+      return yield* Effect.gen(function* () {
+        const { opens } = yield* MobileOpens;
+        const source = yield* openedTab(t, gate);
+
+        const read = yield* Effect.forkChild(
+          readOf(source, 0, 8).pipe(
+            Effect.match({
+              onFailure: ({ reason }) => reason,
+              onSuccess: () => "read",
+            }),
+          ),
+        );
+        yield* until(() => r2.signals.length === 1);
+        r2.send(PDF.slice(0, 3));
+        yield* until(() => opens.itemState(ITEM_KEY)?.kind === "fetching");
+        yield* turns;
+        yield* TestClock.adjust("30 seconds");
+
+        expect({
+          read: yield* Fiber.join(read),
+          aborted: r2.signals.map((signal) => signal.aborted),
+          row: opens.itemState(ITEM_KEY),
+          ends: endsOf(logs.records),
+        }).toEqual({
+          read: "stalled",
+          aborted: [true],
+          row: null,
+          ends: [["failed", "stalled"]],
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "records a Stop while a range waits as a Stop: the Reader's read ends and no stall follows",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      using logs = captureLogRecords("info");
+      return yield* Effect.gen(function* () {
+        const { opens, stop } = yield* MobileOpens;
+        const source = yield* openedTab(t, gate);
+
+        const read = yield* Effect.forkChild(readOf(source, 0, 8));
+        yield* until(() => r2.signals.length === 1);
+        r2.send(PDF.slice(0, 3));
+        yield* until(() => opens.itemState(ITEM_KEY)?.kind === "fetching");
+        yield* TestClock.adjust("10 seconds");
+        stop(ITEM_KEY);
+        yield* Fiber.interrupt(read);
+        yield* TestClock.adjust("60 seconds");
+        yield* turns;
+
+        expect(endsOf(logs.records)).toEqual([["stopped", undefined]]);
       }).pipe(Effect.provide(t.layer));
     }),
 );

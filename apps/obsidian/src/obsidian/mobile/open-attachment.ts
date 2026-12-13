@@ -66,6 +66,7 @@ import type {
   WholeSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
+  BytesArrived,
   collectWhole,
   downloadOfBytes,
   SourceReadFailed,
@@ -340,11 +341,11 @@ const olderCopyNotice = (notice: NoticeContent): NoticeContent => ({
   lines: [notice.title, ...(notice.lines ?? [])],
 });
 
-type ServeRange = <E>(
+type ServeRange = (
   offset: number,
   length: number,
-  read: Effect.Effect<Uint8Array, E>,
-) => Effect.Effect<Uint8Array, E>;
+  read: Effect.Effect<Uint8Array, SourceReadFailed>,
+) => Effect.Effect<Uint8Array, SourceReadFailed>;
 
 const documentSource = (
   {
@@ -526,7 +527,13 @@ const countedSource = <S extends AttachmentSource>(
         read: (offset: number, length: number) =>
           Effect.gen(function* () {
             const start = yield* Clock.currentTimeMillis;
-            const bytes = yield* source.read(offset, length);
+            let arrived = 0;
+            const bytes = yield* source.read(offset, length).pipe(
+              Effect.provideService(BytesArrived, (added) => {
+                arrived += added;
+                return track.bytes(from, added, null);
+              }),
+            );
             const ms = (yield* Clock.currentTimeMillis) - start;
             yield* track.range({
               offset,
@@ -534,7 +541,8 @@ const countedSource = <S extends AttachmentSource>(
               ms,
               size: source.size,
             });
-            yield* track.bytes(from, bytes.byteLength, null);
+            if (bytes.byteLength > arrived)
+              yield* track.bytes(from, bytes.byteLength - arrived, null);
             return bytes;
           }),
       }
@@ -640,6 +648,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
                   error,
                 }),
                 withLogCategory("attachment-open"),
+                Effect.andThen(
+                  error.reason === "stalled"
+                    ? end(entry, { kind: "failed", reason: "stalled" })
+                    : Effect.void,
+                ),
               ),
             ),
           );
