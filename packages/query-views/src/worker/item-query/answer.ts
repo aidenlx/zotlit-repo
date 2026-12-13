@@ -316,8 +316,10 @@ export function answerView(
       CLI_DATASETS[view.from].dataset,
       request,
       (summary) =>
-        admitCollectedQuery(summary, (admitted) =>
-          collectView(admitted, libraries),
+        admitCollectedQuery(
+          summary,
+          (admitted) => collectView(admitted, libraries),
+          view.overflow ?? "fail",
         ),
     ).pipe(
       Effect.provideService(
@@ -351,7 +353,10 @@ const viewReply = (
   view,
 });
 
-function collectView(summary: QuerySummary, libraries: readonly LibraryWire[]) {
+function collectView(
+  summary: QuerySummary & { readonly overflowed?: true },
+  libraries: readonly LibraryWire[],
+) {
   const { groups: summaries, totalCount, ...metadata } = summary;
   const rows: QueryViewRow[] = [];
   const groups =

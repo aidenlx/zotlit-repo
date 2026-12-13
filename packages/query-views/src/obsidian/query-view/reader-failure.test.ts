@@ -40,7 +40,7 @@ const TABLE: Record<ViewFailureCode, ByRead> = {
   },
   "online-read-busy": m.online_library_read_queue_full,
   "online-record-too-large": m.online_library_read_large_record,
-  "online-result-too-large": m.online_library_read_too_large,
+  "online-result-too-large": m.query_view_failure_too_large,
   "database-error": m.query_view_failure_read_error,
   "unsupported-database-layout": m.query_view_failure_layout,
   "no-library-available": m.query_view_failure_no_library,
@@ -116,8 +116,8 @@ describe("the reader text of a failed Query View", () => {
     ],
     [
       "online-result-too-large",
-      "This online library result is too large. Select fewer items or narrow the query.",
-      "在线文库的结果过大。请减少选择的条目或缩小查询范围。",
+      "The results are too large to show. Add a filter or a limit to the view.",
+      "结果太多，无法显示。请为此视图添加筛选条件或数量上限。",
     ],
   ] as const)(
     "shows the recovery for %s in English and Chinese",
@@ -133,8 +133,8 @@ describe("the reader text of a failed Query View", () => {
               chinesePack.messages.online_library_read_queue_full,
             online_library_read_large_record:
               chinesePack.messages.online_library_read_large_record,
-            online_library_read_too_large:
-              chinesePack.messages.online_library_read_too_large,
+            query_view_failure_too_large:
+              chinesePack.messages.query_view_failure_too_large,
           },
         });
         expect(readerFailureText(refusal, READS.ready)).toBe(chinese);
@@ -148,7 +148,6 @@ describe("the reader text of a failed Query View", () => {
     const keys = [
       "online_library_read_queue_full",
       "online_library_read_large_record",
-      "online_library_read_too_large",
       "query_view_failure_library_loading",
       "query_view_failure_library_unavailable",
       "query_view_failure_database_missing",

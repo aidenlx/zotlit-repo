@@ -585,7 +585,7 @@ custom: kept
 
   it("reads each Formula name with its expression text", () => {
     const file = parseQueryFile(FORMULAS);
-    expect(file.problems).toEqual([]);
+    expect(file.problems).toEqual([{ code: "unknown-key", key: "custom" }]);
     expect(file.formulas).toEqual({
       year: "date.year",
       short: "title.slice(0, 10)",
@@ -699,7 +699,7 @@ custom: kept
 
   it("reads the Display Name of each property by its order entry, and a note. prefix names nothing", () => {
     const file = parseQueryFile(NAMED);
-    expect(file.problems).toEqual([]);
+    expect(file.problems).toEqual([{ code: "unknown-key", key: "custom" }]);
     expect(displayName(file, "title")).toBe("Work");
     expect(displayName(file, "formula.year")).toBe("Year of source");
     expect(displayName(file, "date")).toBeUndefined();

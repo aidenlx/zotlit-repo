@@ -264,6 +264,13 @@ export function problemText(problem: QueryFileProblem): string {
       });
     case "duplicate-view-name":
       return m.query_view_problem_duplicate_view({ name: problem.name });
+    case "unknown-key":
+      return problem.suggestion === undefined
+        ? m.query_view_problem_unknown_key({ key: problem.key })
+        : m.query_view_problem_unknown_key_near({
+            key: problem.key,
+            suggestion: problem.suggestion,
+          });
     default:
       problem satisfies never;
       return "";
@@ -1058,9 +1065,22 @@ function UnusedNote({ view }: { view: QueryView }) {
 
 function Warnings({ view }: { view: QueryView }) {
   const warnings = useQueryViewState(view, warningsOf);
-  if (warnings.length === 0) return null;
+  const firstRows = useQueryViewState(view, (s) =>
+    s.results?.overflowed === true ? s.results.count : null,
+  );
+  if (warnings.length === 0 && firstRows === null) return null;
   return (
     <>
+      {firstRows !== null && (
+        <Notice
+          tone="info"
+          announce="none"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
+          data-query-first-rows=""
+        >
+          {m.query_view_first_rows({ shown: firstRows })}
+        </Notice>
+      )}
       {warnings.map((warning) => (
         <Notice
           key={warning.message}

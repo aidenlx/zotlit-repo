@@ -19,6 +19,7 @@ export interface QueryViewRequest {
   readonly sort?: readonly SortSpec[];
   readonly group?: string;
   readonly limit?: number | null;
+  readonly overflow?: "first-rows";
   readonly libraries?: LibraryScope;
   readonly context?: QueryContext;
 }
@@ -50,6 +51,7 @@ export type QueryViewResult = {
   readonly returnedCount: number;
   readonly matchedCount: number;
   readonly truncated: boolean;
+  readonly overflowed?: true;
   readonly warnings: QuerySummary["warnings"];
   readonly formulaDiagnostics?: FormulaDiagnostics;
 } & (

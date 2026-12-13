@@ -84,12 +84,16 @@ export class ItemQueryResultTooLarge extends Schema.TaggedError<
 export function admitCollectedQuery<
   A,
   S extends Pick<QuerySummary, "returnedCount" | "groups">,
->(summary: S, collect: (admitted: S) => QueryConsumer<A>) {
+>(
+  summary: S,
+  collect: (admitted: S & { readonly overflowed?: true }) => QueryConsumer<A>,
+  overflow: "fail" | "first-rows" = "fail",
+) {
   return Effect.gen(function* () {
     const { budgetBytes } = yield* ItemQueryDatabase;
     if (budgetBytes === undefined) return collect(summary);
     let remaining = onlineReadLimits.completeViewBytes;
-    if (summary.returnedCount * 96 > remaining)
+    if (overflow === "fail" && summary.returnedCount * 96 > remaining)
       return yield* ItemQueryResultTooLarge.make();
     let admitted = summary;
     if (summary.groups) {
@@ -114,11 +118,15 @@ export function admitCollectedQuery<
       admitted = { ...summary, groups };
     }
     const pages: { rows: readonly QueryRow[]; groupIndex?: number }[] = [];
+    let kept = 0;
+    let overflowed = false;
     return {
       write: (rows: readonly QueryRow[], groupIndex?: number) =>
         Effect.suspend(() => {
+          if (overflowed) return Effect.void;
           let bytes = 64;
-          for (const row of rows) {
+          let fit = rows.length;
+          for (const [at, row] of rows.entries()) {
             bytes +=
               96 +
               2 *
@@ -126,16 +134,35 @@ export function admitCollectedQuery<
                   (row.itemIndexedKey?.length ?? 0) +
                   (row.attachmentIndexedKey?.length ?? 0));
             bytes += payloadMemoryBytes(row.values, remaining - bytes);
-            if (bytes > remaining) break;
+            if (bytes > remaining) {
+              fit = at;
+              break;
+            }
           }
-          if (bytes > remaining)
-            return Effect.fail(ItemQueryResultTooLarge.make());
+          if (fit < rows.length) {
+            if (overflow === "fail")
+              return Effect.fail(ItemQueryResultTooLarge.make());
+            overflowed = true;
+            if (fit > 0) pages.push({ rows: rows.slice(0, fit), groupIndex });
+            kept += fit;
+            return Effect.void;
+          }
           remaining -= bytes;
           pages.push({ rows, groupIndex });
+          kept += rows.length;
           return Effect.void;
         }),
       end: Effect.gen(function* () {
-        const sink = collect(admitted);
+        const sink = collect(
+          overflowed
+            ? {
+                ...admitted,
+                returnedCount: kept,
+                truncated: true,
+                overflowed: true,
+              }
+            : admitted,
+        );
         for (const page of pages) yield* sink.write(page.rows, page.groupIndex);
         return yield* sink.end;
       }),

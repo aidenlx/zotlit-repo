@@ -120,6 +120,7 @@ export class ViewPlanner {
       fields,
       ...(Object.keys(formulas).length > 0 && { formulas }),
       limit: view.limit ?? null,
+      overflow: "first-rows",
       ...(libraries && { libraries }),
       ...(context && { context }),
     };

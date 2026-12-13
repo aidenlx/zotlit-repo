@@ -84,3 +84,44 @@ it.effect("collects a complete local rich view with no replica budget", () => {
     expect(refusal._tag).toBe("ItemQueryResultTooLarge");
   });
 });
+
+it.effect(
+  "keeps the first rows that fit and counts them when the view asks for its first rows",
+  () => {
+    const rows = Array.from({ length: 5493 }, (_, i) => ({
+      indexedKey: String(i),
+      values: { title: "a".repeat(3000) },
+    }));
+    return Effect.gen(function* () {
+      const view = yield* admitCollectedQuery(
+        { returnedCount: rows.length, truncated: false },
+        (admitted) => {
+          const kept: string[] = [];
+          return {
+            write: (page) =>
+              Effect.sync(() => {
+                for (const row of page) kept.push(row.indexedKey);
+              }),
+            end: Effect.sync(() => ({ admitted, kept })),
+          };
+        },
+        "first-rows",
+      );
+      for (let at = 0; at < rows.length; at += 500)
+        yield* view.write(rows.slice(at, at + 500));
+      const { admitted, kept } = yield* view.end;
+      expect(kept.length).toBeGreaterThan(0);
+      expect(kept.length).toBeLessThan(rows.length);
+      expect(kept).toEqual(
+        rows.slice(0, kept.length).map((row) => row.indexedKey),
+      );
+      expect(admitted).toEqual({
+        returnedCount: kept.length,
+        truncated: true,
+        overflowed: true,
+      });
+    }).pipe(
+      Effect.provideService(ItemQueryDatabase, unreadDatabase(32 * 1024 ** 2)),
+    );
+  },
+);
