@@ -277,6 +277,7 @@ describe("vaultSource on Obsidian Mobile", () => {
     if (!picked || picked.kind === "ranged")
       throw new Error("expected a whole source");
     expect(await picked.read(signal)).toEqual(BYTES);
+    expect(picked.releaseWorkerOnClose).not.toBe(true);
     expect(checks).toBe(0);
     expect(changes).toBe(1);
   });
@@ -296,15 +297,19 @@ describe("vaultSource on Obsidian Mobile", () => {
     expect(server.asked).toEqual(["bytes=1000000-1004095"]);
   });
 
-  it("reads a PDF below 400 MiB whole when Obsidian serves only whole files, as Obsidian's own PDF view does", async () => {
-    const { app, file } = await mobileVault(400 * MiB - 1);
-    const picked = await vaultSource(app, file, noRanges).pick?.(signal, {
-      large: false,
-    });
-    if (!picked || picked.kind === "ranged")
-      throw new Error("expected a whole source");
-    expect(await picked.read(signal)).toEqual(BYTES);
-  });
+  it.each([200 * MiB, 400 * MiB - 1])(
+    "reads %i bytes whole without a warning and releases the idle worker when ranges are unavailable",
+    async (size) => {
+      const { app, file } = await mobileVault(size);
+      const picked = await vaultSource(app, file, noRanges).pick?.(signal, {
+        large: false,
+      });
+      if (!picked || picked.kind === "ranged")
+        throw new Error("expected a whole source");
+      expect(picked.releaseWorkerOnClose).toBe(true);
+      expect(await picked.read(signal)).toEqual(BYTES);
+    },
+  );
 
   it("finishes an interrupted whole read before reading the file again", async () => {
     const { app, file, readBinary } = await mobileVault(400 * MiB);

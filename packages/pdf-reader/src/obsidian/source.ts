@@ -197,10 +197,10 @@ export function vaultSource(
             changedOnDisk,
           });
         }
-        if (file.stat.size < WHOLE_READ_LIMIT) return whole;
-        // An idle worker can keep the old bytes through the next whole read on iOS.
-        if (large) return { ...whole, releaseWorkerOnClose: true };
-        throw PdfLoadError.make({ reason: "too-large" });
+        if (!large && file.stat.size >= WHOLE_READ_LIMIT)
+          throw PdfLoadError.make({ reason: "too-large" });
+        // Even below the warning limit, an idle worker can keep the old bytes through the next whole read.
+        return { ...whole, releaseWorkerOnClose: true };
       },
     };
   }
