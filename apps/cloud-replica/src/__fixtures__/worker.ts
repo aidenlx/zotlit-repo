@@ -108,6 +108,7 @@ export class TestReplica extends Replica {
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
   #alarms = 0;
+  readonly #alarmRows: number[] = [];
   #slices: SlicePlan = SLICES;
   #heldAlarms: PromiseWithResolvers<void> | undefined;
   #alarmArrived = Promise.withResolvers<void>();
@@ -260,12 +261,21 @@ export class TestReplica extends Replica {
         this.#alarmArrived.resolve();
         await this.#heldAlarms.promise;
       }
+      const before = this.rowCounts();
       await super.alarm();
+      const after = this.rowCounts();
+      this.#alarmRows.push(
+        after.read + after.written - before.read - before.written,
+      );
     } finally {
       this.#alarmRuns--;
     }
     if (Replica.sourceOpen(this) && (await this.status()).state !== "syncing")
       this.#answersWithSourceOpen.push("alarm");
+  }
+
+  alarmRows(): number[] {
+    return [...this.#alarmRows];
   }
 
   holdAlarms(): void {

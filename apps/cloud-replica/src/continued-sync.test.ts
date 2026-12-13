@@ -135,6 +135,34 @@ test.each(PLANS)(
   },
 );
 
+test("a first sync that does only row work in many slices takes the same alarms with the no-progress stop as with none, ends ready, and the stop lets no alarm do more rows", async () => {
+  const runs = [];
+  for (const slicesWithoutProgress of [Number.MAX_SAFE_INTEGER, 3]) {
+    const object = `row work, stop after ${slicesWithoutProgress}`;
+    await worker.call(object, "sliceAt", {
+      requests: Number.MAX_SAFE_INTEGER,
+      rows: 4,
+      wallMs: 60_000,
+      slicesWithoutProgress,
+    });
+    const end = await syncToEnd(worker, object, served);
+    const { alarms } = await settled(object);
+    runs.push({
+      end,
+      alarms,
+      mostRows: Math.max(...(await worker.call<number[]>(object, "alarmRows"))),
+      copy: await copyDigest(worker, object),
+    });
+  }
+  const [never, three] = runs;
+
+  expect(never!.alarms).toBeGreaterThan(3 * 3);
+  expect(three!.end.state).toBe("ready");
+  expect(three!.alarms).toBe(never!.alarms);
+  expect(three!.mostRows).toBeLessThanOrEqual(never!.mostRows);
+  expect(three!.copy).toEqual(clean);
+});
+
 test("a restart between two slices ends the sync with the stop reason, because the key is not stored, and the next sync continues from the last write", async () => {
   await worker.call("restarted", "sliceAt", { ...SLICE, requests: 4 });
   await worker.call("restarted", "holdAlarms");

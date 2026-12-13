@@ -151,7 +151,7 @@ test.each([
     });
     await sim.runUntil(() => ended !== undefined);
 
-    expect(ended).toEqual({ started: 2, answered });
+    expect(ended).toEqual({ started: 2, answered, rows: 0 });
   },
 );
 
@@ -170,7 +170,7 @@ test("a slice ends at its time with no request when the sync waits for no reques
   await sim.runUntil(() => ended !== undefined);
 
   expect({ ended, at: sim.now(), starts }).toEqual({
-    ended: { started: 0, answered: 0 },
+    ended: { started: 0, answered: 0, rows: 0 },
     at: 300_000,
     starts: [],
   });
@@ -199,7 +199,7 @@ test("a slice starts no request after the row store did its count of row reads a
   await sim.runUntil(() => ended !== undefined);
 
   expect({ ended, rows: rows.done }).toEqual({
-    ended: { started: 4, answered: 4 },
+    ended: { started: 4, answered: 4, rows: 120 },
     rows: 120,
   });
 });
@@ -235,10 +235,39 @@ test("work with no request waits at a pause for the next slice once the row budg
   await apply;
 
   expect({ first, inFirstSlice, inSecondSlice, steps }).toEqual({
-    first: { started: 0, answered: 0 },
+    first: { started: 0, answered: 0, rows: 120 },
     inFirstSlice: [1, 2, 3],
     inSecondSlice: 3,
     steps: [1, 2, 3, 4, 5, 6],
+  });
+});
+
+test("a slice that admits its last requests in the tick in which another request asks ends after their answers, and counts them", async () => {
+  const sim = simulatedClock();
+  const { inner, starts } = standIn(sim.clock, 1_000);
+  const gate = slicedFetch(
+    inner,
+    { requests: 2, rows: Infinity, wallMs: 300_000 },
+    sim.clock,
+  );
+  let answered = 0;
+  for (const path of ["a", "b"])
+    void gate.fetch(`https://api.test/${path}`).then(() => {
+      answered++;
+    });
+  let ended: unknown;
+  let endedAt: number | undefined;
+  void gate.open().then((end) => {
+    ended = end;
+    endedAt = sim.now();
+  });
+  void gate.fetch("https://api.test/c");
+  await sim.runUntil(() => ended !== undefined && answered === 2);
+
+  expect({ ended, endedAt, starts }).toEqual({
+    ended: { started: 2, answered: 2, rows: 0 },
+    endedAt: 1_000,
+    starts: [0, 0],
   });
 });
 

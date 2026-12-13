@@ -19,6 +19,7 @@ export const LOCAL_CPU_MS_PER_ROW = 0.065;
 const SLICE_SHARE_OF_CPU = 1 / 4;
 const SLICE_SHARE_OF_WALL = 1 / 3;
 
+/** A slice admits no new work after a bound; the work in flight then ends. Measured locally at 56,500 items: up to 191,937 rows in a slice (8 % over `rows`), and a slice can end up to one `REQUEST_LIMIT_MS` after `wallMs`. */
 export const SLICES = {
   requests: Math.floor(
     (INVOCATION_CPU_MS * SLICE_SHARE_OF_CPU) /

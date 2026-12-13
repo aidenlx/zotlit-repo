@@ -11,6 +11,7 @@ export interface SlicePlan extends SliceBounds {
 export interface SliceEnd {
   readonly started: number;
   readonly answered: number;
+  readonly rows: number;
 }
 
 export interface SliceClock {
@@ -54,7 +55,10 @@ export function slicedFetch(
   let slice: Slice | undefined;
   let free = false;
   let inFlight = 0;
-  const waiting: { readonly go: () => void; readonly request: boolean }[] = [];
+  const waiting: {
+    readonly go: (into: Slice | undefined) => void;
+    readonly request: boolean;
+  }[] = [];
 
   const spent = ({ started, rowsAtOpen }: Slice) =>
     started >= requests || rowsDone() - rowsAtOpen >= rows;
@@ -65,18 +69,21 @@ export function slicedFetch(
       (free || (slice !== undefined && !spent(slice) && now() < slice.deadline))
     ) {
       const next = waiting.shift()!;
-      if (next.request && slice !== undefined) slice.started++;
-      next.go();
+      if (next.request) {
+        inFlight++;
+        if (slice !== undefined) slice.started++;
+      }
+      next.go(slice);
     }
   };
 
   const turn = (request: boolean, signal?: AbortSignal) => {
-    const turned = Promise.withResolvers<void>();
+    const turned = Promise.withResolvers<Slice | undefined>();
     const entry = {
       request,
-      go: () => {
+      go: (into: Slice | undefined) => {
         signal?.removeEventListener("abort", stop);
-        turned.resolve();
+        turned.resolve(into);
       },
     };
     const stop = () => {
@@ -104,13 +111,15 @@ export function slicedFetch(
   const end = (ended: Slice) => {
     slice = undefined;
     ended.cancel();
-    ended.end.resolve({ started: ended.started, answered: ended.answered });
+    ended.end.resolve({
+      started: ended.started,
+      answered: ended.answered,
+      rows: rowsDone() - ended.rowsAtOpen,
+    });
   };
 
   const gated: typeof fetch = async (input, init) => {
-    await turn(true, init?.signal ?? undefined);
-    inFlight++;
-    const own = slice;
+    const own = await turn(true, init?.signal ?? undefined);
     try {
       const response = await inner(input, init);
       if (own !== undefined && (response.ok || response.status === 304))
@@ -139,7 +148,9 @@ export function slicedFetch(
       admit();
       return ends.promise;
     },
-    pause: (): Promise<void> => turn(false),
+    pause: async (): Promise<void> => {
+      await turn(false);
+    },
     close(): void {
       free = true;
       if (slice !== undefined) end(slice);

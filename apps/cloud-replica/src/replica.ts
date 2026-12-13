@@ -223,7 +223,7 @@ const limitedFetch =
 
 const stopRunningSync = ({ sync }: Source) =>
   Effect.flatMap(sync.status, ({ syncId }) =>
-    syncId === null ? Effect.void : Effect.asVoid(sync.stopSync(syncId)),
+    syncId === null ? Effect.succeed(false) : sync.stopSync(syncId),
   );
 
 const sourceState = ({ sync }: Source) =>
@@ -644,22 +644,26 @@ export class Replica
     const plan = this.#hooks.slices();
     source.slices
       .open()
-      .then(async ({ answered }) => {
+      .then(async ({ answered, rows }) => {
         const { progress } = await Effect.runPromise(source.sync.status);
         if (this.#source !== source) return;
         const moved =
-          answered > 0 || JSON.stringify(progress) !== source.progress;
+          answered > 0 ||
+          rows > 0 ||
+          JSON.stringify(progress) !== source.progress;
         source.progress = JSON.stringify(progress);
         source.stalledSlices = moved ? 0 : source.stalledSlices + 1;
-        if (source.stalledSlices < plan.slicesWithoutProgress) {
-          source.copier.held.flush();
-          return this.#dispatch({ type: "sliced" });
+        if (source.stalledSlices >= plan.slicesWithoutProgress) {
+          source.stoppedFor = noProgress(source.stalledSlices * plan.wallMs);
+          if (await Effect.runPromise(stopRunningSync(source))) return;
+          source.stoppedFor = undefined;
+          if (source.stalledSlices >= 2 * plan.slicesWithoutProgress)
+            return this.ctx.abort(
+              noProgress(source.stalledSlices * plan.wallMs),
+            );
         }
-        source.stoppedFor = noProgress(
-          plan.slicesWithoutProgress * plan.wallMs,
-        );
-        source.slices.close();
-        await Effect.runPromise(stopRunningSync(source));
+        source.copier.held.flush();
+        this.#dispatch({ type: "sliced" });
       })
       .catch((error: unknown) => this.#fail(error));
   }
