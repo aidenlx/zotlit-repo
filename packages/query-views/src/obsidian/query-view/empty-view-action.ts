@@ -25,7 +25,15 @@ function isEmptyView(view: unknown): view is EmptyView {
   );
 }
 
-function anyEmptyView(app: App): EmptyView | null {
+interface EmptyTabHost extends Pick<App, "internalPlugins" | "hotkeyManager"> {
+  workspace: {
+    iterateAllLeaves(
+      callback: (leaf: { view: unknown; _empty?: unknown }) => void,
+    ): void;
+  };
+}
+
+function anyEmptyView(app: EmptyTabHost): EmptyView | null {
   let found: EmptyView | null = null;
   app.workspace.iterateAllLeaves((leaf) => {
     if (!found && isEmptyView(leaf._empty)) found = leaf._empty;
@@ -44,7 +52,7 @@ function actionOf(view: EmptyView): HTMLElement | null {
 
 // The native actions depend on the enabled core plugins and on whether the vault
 // is empty.
-function afterNewPills(app: App, list: HTMLElement): Element | null {
+function afterNewPills(app: EmptyTabHost, list: HTMLElement): Element | null {
   const newPills =
     1 +
     Number(Boolean(app.internalPlugins.getEnabledPluginById("bases"))) +
@@ -53,7 +61,7 @@ function afterNewPills(app: App, list: HTMLElement): Element | null {
 }
 
 function addAction(
-  app: App,
+  app: EmptyTabHost,
   view: EmptyView,
   { commandId, run, signal }: EmptyViewAction & { signal: AbortSignal },
 ): void {
@@ -100,14 +108,17 @@ function addAction(
   );
 }
 
-function eachOpenEmptyView(app: App, callback: (view: EmptyView) => void) {
+function eachOpenEmptyView(
+  app: EmptyTabHost,
+  callback: (view: EmptyView) => void,
+) {
   app.workspace.iterateAllLeaves((leaf) => {
     if (isEmptyView(leaf.view)) callback(leaf.view);
   });
 }
 
 export function installEmptyViewAction(
-  app: App,
+  app: EmptyTabHost,
   action: EmptyViewAction,
 ): Disposable {
   const anyInstance = anyEmptyView(app);

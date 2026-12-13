@@ -30,9 +30,8 @@ type Plain =
 
 /**
  * The console keeps each argument for as long as its history lasts, also with no
- * inspector attached, and a logged error reaches the plugin that made it through
- * its stack. So a record goes out as text and plain data, bounded per record;
- * the log file keeps the whole record.
+ * inspector attached, and an error's captured stack reaches the module that
+ * threw it.
  */
 function plainCopy(): {
   value: (value: unknown) => Plain;

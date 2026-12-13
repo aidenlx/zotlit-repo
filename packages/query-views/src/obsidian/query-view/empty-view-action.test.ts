@@ -1,4 +1,4 @@
-import type { App, WorkspaceLeaf } from "obsidian";
+import type { App } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -45,7 +45,6 @@ class FakeActionList {
   }
 }
 
-/** Obsidian's view of an empty tab, which builds its actions again on each open. */
 class FakeEmptyView {
   readonly actionListEl = new FakeActionList();
   opening: Promise<void> = Promise.resolve();
@@ -68,21 +67,19 @@ const tab = (): FakeLeaf => {
   return { view: empty, _empty: empty };
 };
 
-// The fakes hold only the members of Obsidian's private views that the action reads.
-const asLeaf = (leaf: FakeLeaf): WorkspaceLeaf => leaf as never;
-
 const install = (leaves: FakeLeaf[], run = vi.fn()) =>
   installEmptyViewAction(
-    stubService<App>("App", {
-      workspace: stubService<App["workspace"]>("Workspace", {
-        iterateAllLeaves: (callback: (leaf: WorkspaceLeaf) => unknown) => {
-          for (const leaf of leaves) callback(asLeaf(leaf));
+    {
+      workspace: {
+        iterateAllLeaves: (callback) => {
+          for (const leaf of leaves) callback(leaf);
         },
-      }),
+      },
       internalPlugins: stubService<App["internalPlugins"]>("InternalPlugins", {
         getEnabledPluginById: () => null,
       }),
-    }),
+      hotkeyManager: stubService<App["hotkeyManager"]>("HotkeyManager", {}),
+    },
     { commandId: "zotlit:new-query-file", run },
   );
 

@@ -82,8 +82,6 @@ export const installMemoryClipboard = (vaultId: string): Promise<void> =>
       };
     };
     install(window);
-    // Weak, so that a closed pop-out goes; and no wrapper of window.open, which
-    // would keep the wrapper of the plugin that wrapped it before.
     const covered = new WeakSet<Window>([window]);
     const cover = (win: Window | null | undefined) => {
       if (!win || covered.has(win)) return;

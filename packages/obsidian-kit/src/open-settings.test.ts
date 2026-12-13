@@ -354,31 +354,11 @@ describe("revealSetting while the settings window takes its size", () => {
   });
 
   it("keeps no hold on the row after the person scrolls", async () => {
-    // Without the mocks of createSettingsModal, which Vitest keeps for the whole file.
-    const { win, input } = settingsWindow();
     const row = ((): WeakRef<object> => {
-      const { element } = settingRow();
-      const tab = stubService<SettingTab>("SettingTab", {
-        id: TAB_ID,
-        settingItems,
-        getElementForDefinition: () => element,
-      });
-      const app = stubService<App>("App", {
-        setting: stubService<SettingsModal>("SettingsModal", {
-          open: () => undefined,
-          openTabById: () => tab,
-          navigateToSearchResult: () => undefined,
-          scrollToDefinition: () => undefined,
-          getCurrentPageEl: () =>
-            stubService<HTMLElement>("page", {
-              win,
-              onWindowMigrated: () => () => {},
-            }),
-        }),
-      });
+      const { app, input, rowOf } = createSettingsModal();
       revealSetting(app, TAB_ID, style.id);
       input("wheel");
-      return new WeakRef(element);
+      return new WeakRef(rowOf(style.id).element);
     })();
 
     await expect
