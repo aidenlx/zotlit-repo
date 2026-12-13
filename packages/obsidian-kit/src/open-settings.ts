@@ -61,10 +61,13 @@ export function revealSetting(
 
 const PERSON_INPUT = ["wheel", "pointerdown", "keydown"] as const;
 
-let stopRecentring = (): void => {};
+const notRecentring = (): void => {};
+let stopRecentring = notRecentring;
 
 /** Ends the centring of the last revealed row, which listens on the settings window. */
-export function releaseRecentring(): void {}
+export function releaseRecentring(): void {
+  stopRecentring();
+}
 
 /**
  * Obsidian slides a settings page in at the size it had when it opened, and opens
@@ -79,6 +82,7 @@ function recentreOnResize(page: HTMLElement, row: HTMLElement): void {
     else release();
   });
   function release(): void {
+    if (stopRecentring === release) stopRecentring = notRecentring;
     resize[Symbol.dispose]();
     for (const type of PERSON_INPUT)
       win.removeEventListener(type, release, { capture: true });
