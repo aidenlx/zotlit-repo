@@ -21,7 +21,6 @@ export const UNIT_PREFIX_CHARACTERS = 5;
 export const UNIT_WINDOW = 2000;
 export const UNIT_RANKED_PER_HIT = 4;
 
-// Closer to the researcher weighs more: own words, marked passage, abstract.
 export const UNIT_WEIGHTS: Readonly<Record<UnitColumn, number>> = {
   text: 2,
   comment: 3,
