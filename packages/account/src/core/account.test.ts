@@ -1458,7 +1458,7 @@ describe("the files of an account in ZotLit Cloud", () => {
     yield* vault.signedIn;
     yield* vault.settled;
     const fileRequests = () =>
-      vault.requests.filter(({ path }) => path.startsWith("/v1/files/")).length;
+      vault.requests.filter(({ path }) => path === "/v1/file_addresses").length;
     return { cloud, account, stored, apiReaches, fileRequests, ...vault };
   });
 
@@ -1573,7 +1573,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
     if (answer.kind !== "file" || answer.source.kind !== "ranged")
       return assert.fail("ZotLit Cloud gave no ranged source");
     const locates = () =>
-      vault.requests.filter(({ path }) => path.startsWith("/v1/files/")).length;
+      vault.requests.filter(({ path }) => path === "/v1/file_addresses").length;
     return {
       cloud,
       account,
@@ -1871,7 +1871,7 @@ describe("a source that reads a file of ZotLit Cloud through the attachment stor
       return assert.fail("ZotLit Cloud does not hold the file");
     const file = { md5: located.file.md5, size: located.file.size };
     const locates = () =>
-      vault.requests.filter(({ path }) => path.startsWith("/v1/files/")).length;
+      vault.requests.filter(({ path }) => path === "/v1/file_addresses").length;
     return { cloud, account, store, file, network, ranges, locates };
   });
 
