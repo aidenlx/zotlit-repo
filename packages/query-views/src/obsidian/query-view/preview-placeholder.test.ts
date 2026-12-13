@@ -63,4 +63,22 @@ describe("previewPlaceholderModel", () => {
       problems: ['The query has no view named "Methods".'],
     });
   });
+
+  it("names a key that the query does not know, and the key it most likely means", () => {
+    expect(
+      previewPlaceholderModel({
+        name: "Reading",
+        file: parseQueryFile(`filter: colorName == "yellow"
+views:
+  - type: annotations
+    name: Yellow
+    from: annotations
+    rowHeight: tall
+`),
+      }).problems,
+    ).toEqual([
+      'This query has an unknown key "filter". Did you mean "filters"?',
+      'This query has an unknown key "rowHeight". Remove it or correct its spelling.',
+    ]);
+  });
 });

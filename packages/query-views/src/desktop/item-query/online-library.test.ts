@@ -23,6 +23,10 @@ import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matche
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+import {
+  onlineReadLimits,
+  workerMemoryBudgetBytes,
+} from "@zotlit/shared/worker-memory";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import type { ScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
@@ -44,6 +48,7 @@ import { nodeExportFiles } from "./export-files-node.ts";
 import { queryJobRunner } from "./job.ts";
 
 import { buildQueryService } from "#__fixtures__/item-query.ts";
+import { parseQueryFile } from "#core/query-view/query-file.ts";
 import { searchAnnotations } from "#desktop/annotation-suggest/annotation-search.ts";
 import { layerItemMatchQuery } from "#obsidian/item-query/item-matches.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
@@ -51,6 +56,7 @@ import {
   readerFailureText,
   readerWarningText,
 } from "#obsidian/query-view/reader-failure.ts";
+import { ViewPlanner } from "#obsidian/query-view/view-plan/view-plan.ts";
 import { DIAGNOSTIC_HINTS } from "#worker/item-query/contract.ts";
 import { makeQueryJobRunner } from "#worker/item-query/job.ts";
 
@@ -1070,4 +1076,71 @@ describe("ZotLit Query over a large online library", () => {
         });
       }).pipe(Effect.scoped),
   );
+});
+
+describe("A Query Block over an online library of 9,237 papers", () => {
+  const PAPERS = 9237;
+  const PIXEL_7A_BUDGET = workerMemoryBudgetBytes(8 * 1024 ** 3);
+  const BLOCK = "views:\n  - type: table\n    name: Papers\n    from: items\n";
+  let library: QueryFixture;
+
+  beforeAll(async () => {
+    const seeded = stack.use(openScenarioApi());
+    seedLibrary(seeded.api.user, { items: PAPERS });
+    const { reads } = stack.use(
+      webApiReadsService(
+        {
+          api: seeded.api,
+          key: seeded.key,
+          fetch: fakeApiFetch(seeded.api),
+        },
+        {
+          queryJobs: makeQueryJobRunner({ meter: {} }),
+          budgetBytes: PIXEL_7A_BUDGET,
+        },
+      ),
+    );
+    library = await build(reads);
+  });
+
+  it("shows the first rows of a block with no limit and the count of every paper, in a reply within the Worker's allowance", async () => {
+    const file = parseQueryFile(BLOCK);
+    const { request } = new ViewPlanner({
+      context: () => undefined,
+      host: () => null,
+      notes: { itemKeys: () => [], read: () => ({ note: false }) },
+    }).plan(file, file.views[0]!);
+    const everything = await run(library, {
+      from: "items",
+      fields: [],
+      limit: 1,
+    });
+    if (everything.kind !== "result") throw new Error(everything.kind);
+    const papers = everything.result.matchedCount;
+    expect(papers).toBeGreaterThanOrEqual(PAPERS);
+
+    const outcome = await run(library, request);
+    expect(
+      outcome.kind === "failed" ? outcome.diagnostic.code : outcome.kind,
+    ).toBe("result");
+    if (outcome.kind !== "result") return;
+    const rows = outcome.result.rows ?? [];
+    const replyBytes = new TextEncoder().encode(
+      JSON.stringify(outcome),
+    ).byteLength;
+    expect(outcome.result).toMatchObject({
+      matchedCount: papers,
+      returnedCount: rows.length,
+      truncated: true,
+    });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(papers);
+    expect(replyBytes).toBeLessThanOrEqual(onlineReadLimits.completeViewBytes);
+
+    const page = await run(library, { ...request, limit: rows.length });
+    if (page.kind !== "result") throw new Error(page.kind);
+    expect(rows.map((row) => row.indexedKey)).toEqual(
+      (page.result.rows ?? []).map((row) => row.indexedKey),
+    );
+  });
 });

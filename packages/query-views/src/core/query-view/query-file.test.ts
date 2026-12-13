@@ -56,7 +56,10 @@ custom: kept
 describe("parseQueryFile", () => {
   it("reads the views of a file in order, with their dataset, sort, grouping and limit", () => {
     const file = parseQueryFile(TWO_VIEWS);
-    expect(file.problems).toEqual([]);
+    expect(file.problems).toEqual([
+      { code: "unknown-key", key: "summaries" },
+      { code: "unknown-key", key: "custom" },
+    ]);
     expect(file.views.map((view) => view.name)).toEqual([
       "All annotations",
       "Figures",
@@ -142,6 +145,50 @@ describe("parseQueryFile", () => {
 
   it("opens an empty file with a problem that it has no views", () => {
     expect(parseQueryFile("").problems).toEqual([{ code: "no-views" }]);
+  });
+
+  it("names each key that it does not know as a problem, with the nearest known key when one is close", () => {
+    const file = parseQueryFile(`filter: title.contains("survey")
+views:
+  - type: table
+    name: Papers
+    from: items
+    limt: 20
+    rowHeight: tall
+`);
+    expect(file.problems).toEqual([
+      { code: "unknown-key", key: "filter", suggestion: "filters" },
+    ]);
+    expect(file.views[0]!.problems).toEqual([
+      { code: "unknown-key", key: "limt", suggestion: "limit" },
+      { code: "unknown-key", key: "rowHeight" },
+    ]);
+  });
+
+  it("knows the option keys of each layout", () => {
+    const file = parseQueryFile(`views:
+  - type: annotations
+    name: Annotations
+    from: annotations
+    cardWidth: 300
+    showComment: false
+    showTags: false
+    showPage: false
+  - type: list
+    name: List
+    from: items
+    markers: number
+    indentProperties: true
+    separator: " / "
+  - type: cards
+    name: Cards
+    from: items
+    cardSize: 240
+    columnSize:
+      title: 120
+`);
+    expect(file.problems).toEqual([]);
+    expect(file.views.flatMap((view) => view.problems)).toEqual([]);
   });
 });
 
