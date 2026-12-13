@@ -855,6 +855,7 @@ async function apiRead(cloud: Cloud, path: string, token?: string) {
     status: response.status,
     retryAfter: response.headers.get("retry-after"),
     requestId: response.headers.get(REQUEST_ID_HEADER),
+    cacheControl: response.headers.get("cache-control"),
     contentType: response.headers.get("content-type"),
     body: (await response.json()) as Record<string, unknown>,
   };
@@ -1309,6 +1310,31 @@ describe("the file route of the cloud stand-in", () => {
         });
         assert.strictEqual(head.status, 403);
         assert.strictEqual(withToken.status, 400);
+      }),
+  );
+
+  it.effect(
+    "answers the account, the address of a file and a refusal with Cache-Control: no-store",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, accessToken } = yield* withFile;
+
+        const answers = yield* Effect.promise(() =>
+          Promise.all([
+            apiRead(cloud, "/v1/account", accessToken),
+            apiRead(cloud, `/v1/files/${KEY}`, accessToken),
+            apiRead(cloud, "/v1/account"),
+          ]),
+        );
+
+        assert.deepStrictEqual(
+          answers.map(({ status, cacheControl }) => [status, cacheControl]),
+          [
+            [200, "no-store"],
+            [200, "no-store"],
+            [401, "no-store"],
+          ],
+        );
       }),
   );
 
