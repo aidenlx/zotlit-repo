@@ -444,17 +444,23 @@ function fuzzSearch(next: () => number) {
   };
 }
 
-function unitIndex() {
+function unitIndex(extra = "") {
   const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
   loadSearchTokenizer(sqlite, LIBRARY!);
   createFixtureSchema(sqlite);
-  sqlite.exec(SEED);
+  sqlite.exec(SEED + extra);
   const db = connectClient(sqlite);
   const follow = followLocalSearchIndex(db, searchSource(db));
   while (writeLocalSearchStep(db, follow, 500) > 0);
   while (writeLocalUnitStep(db) > 0);
   return { sqlite, db, [Symbol.dispose]: () => sqlite.close() };
 }
+
+const GROUP_TWIN_OF_ZEPKEPT2 = `
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+    values (300, 4, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 2, 'ZEPKEPT2');
+  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position)
+    values (300, 105, 1, '', 'zephyr kept', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
 
 const UNIT_DDL_B17279F56: readonly string[] = [
   `create virtual table unitIndex using fts5(
@@ -532,6 +538,35 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
+      "orders units of the same key and score by the place of their library in the request",
+      () =>
+        Effect.gen(function* () {
+          using index = unitIndex(GROUP_TWIN_OF_ZEPKEPT2);
+          const hits = (libraryIDs: readonly number[]) =>
+            Effect.map(
+              unitsIn(index.db, '"zephyr kept"', { libraryIDs }),
+              (answer) => answer.hits,
+            );
+          const first = yield* hits([1, 2]);
+          const second = yield* hits([2, 1]);
+          expect(first[0]!.score).toBe(first[1]!.score);
+          expect({
+            first: first.map(({ key, libraryID }) => [key, libraryID]),
+            second: second.map(({ key, libraryID }) => [key, libraryID]),
+          }).toEqual({
+            first: [
+              ["ZEPKEPT2", 1],
+              ["ZEPKEPT2", 2],
+            ],
+            second: [
+              ["ZEPKEPT2", 2],
+              ["ZEPKEPT2", 1],
+            ],
+          });
+        }),
+    );
+
+    it.effect(
       "says that it cut the answer only when a match is older than the window",
       () =>
         Effect.gen(function* () {
@@ -578,6 +613,10 @@ describe.skipIf(LIBRARY === null)(
 
     it.effect.each([
       ["is gone", "delete from items where key = 'ZEPKEPT2'"],
+      [
+        "is in the trash",
+        "insert into deletedItems (itemID) select itemID from items where key = 'ZEPKEPT2'",
+      ],
       [
         "holds another key",
         "update items set key = 'ZEPMOVED' where key = 'ZEPKEPT2'",
