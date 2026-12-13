@@ -33,6 +33,7 @@ import type { Loader } from "./record-loader.ts";
 import type {
   GroupValue,
   ItemQuery,
+  QueryMetadata,
   QueryRow,
   TargetLibrary,
   SortSpec,
@@ -100,6 +101,14 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
     Effect.gen(function* () {
       const { libraries, query } = run;
       const { limit } = query;
+      const metadata: Omit<QueryMetadata, "returnedCount" | "truncated"> = {
+        query,
+        warnings: run.warnings,
+        ...(run.formulaDiagnostics && {
+          formulaDiagnostics: run.formulaDiagnostics,
+        }),
+        ...(run.search && { search: run.search.answer }),
+      };
       const tuning = yield* ItemQueryTuning;
       const scanPageSize = sizeWithin(tuning.scanPageSize, SCAN_PAGE_SIZE);
       const hydrateChunkSize = sizeWithin(
@@ -222,11 +231,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       ) {
         const page = yield* readRecentPage(run, limit, scanPageSize);
         const consumer = yield* begin({
-          query,
-          warnings: run.warnings,
-          ...(run.formulaDiagnostics && {
-            formulaDiagnostics: run.formulaDiagnostics,
-          }),
+          ...metadata,
           matchedCount: page.matchedCount,
           returnedCount: page.rows.length,
           truncated: page.truncated,
@@ -313,11 +318,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           }
         }
         const consumer = yield* begin({
-          query,
-          warnings: run.warnings,
-          ...(run.formulaDiagnostics && {
-            formulaDiagnostics: run.formulaDiagnostics,
-          }),
+          ...metadata,
           matchedCount: totalCount,
           returnedCount,
           truncated: false,
@@ -383,11 +384,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const returned = truncated ? ordered.slice(0, limit) : ordered;
 
       const consumer = yield* begin({
-        query,
-        warnings: run.warnings,
-        ...(run.formulaDiagnostics && {
-          formulaDiagnostics: run.formulaDiagnostics,
-        }),
+        ...metadata,
         matchedCount: totalCount,
         returnedCount:
           query.group === undefined

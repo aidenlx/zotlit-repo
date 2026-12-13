@@ -142,6 +142,9 @@ function fixedPort(
   };
 }
 
+const READY = { _tag: "Ready" } as const;
+const TERM = (text: string) => ({ text, quoted: false, excluded: false });
+
 describe("the search of a request", () => {
   it.each(["", "   ", "-climate", '-"climate change"', "－model -data"])(
     "fails the search %j, which has no word to find, before it reads the database",
@@ -318,4 +321,130 @@ describe("relevance", () => {
       ["journalArticle", ["ART2FULL"]],
     ]);
   });
+});
+
+describe("the bound of a search", () => {
+  it.each([undefined, 1_000_000])(
+    "gives each row of the bounded set with limit all and a budget of %s bytes",
+    async (budgetBytes) => {
+      const wide = await result(
+        { libraries: [personal], search: "same", fields: [], limit: null },
+        { budgetBytes },
+      );
+      const cut = await result(
+        { libraries: [personal], search: "same", fields: [], limit: null },
+        { budgetBytes, model: { window: 1 } },
+      );
+
+      expect(wide.rows!.map((row) => row.indexedKey)).toEqual([
+        "TIE2AAAA",
+        "TIE2BBBB",
+      ]);
+      expect(wide.search!.indexes).toEqual([
+        { index: "items", state: READY, cut: false },
+        { index: "units", state: READY, cut: false },
+      ]);
+      expect(cut.rows!.map((row) => row.indexedKey)).toEqual(["TIE2BBBB"]);
+      expect(cut.search!.indexes).toEqual([
+        { index: "items", state: READY, cut: true },
+        { index: "units", state: READY, cut: false },
+      ]);
+    },
+  );
+});
+
+describe("the state of the search indexes", () => {
+  it("gives the terms and the indexes of the dataset", async () => {
+    const { search } = await result(
+      { libraries: [personal], search: 'exact "match" -lab', fields: [] },
+      { dataset: ANNOTATIONS, database: annotated },
+    );
+
+    expect(search).toEqual({
+      terms: [
+        TERM("exact"),
+        { text: "match", quoted: true, excluded: false },
+        { text: "lab", quoted: false, excluded: true },
+      ],
+      indexes: [{ index: "units", state: READY, cut: false }],
+    });
+  });
+
+  it("gives the rows of the units so far while the unit index builds", async () => {
+    const itemID = (key: string) =>
+      (
+        annotated.sqlite
+          .prepare("select itemID from items where key = ?")
+          .get(key) as { itemID: number }
+      ).itemID;
+    const count = (sql: string, ...params: number[]) =>
+      (annotated.sqlite.prepare(sql).get(...params) as { n: number }).n;
+    const done = count(
+      "select count(*) as n from items where itemID <= ?",
+      itemID("ANN2NOTE"),
+    );
+    const total = count("select count(*) as n from items");
+    const building = { _tag: "Building", done, total } as const;
+
+    const answer = await result(
+      { libraries: [personal, group], search: "formatted", fields: [] },
+      {
+        dataset: ANNOTATIONS,
+        database: annotated,
+        model: { states: { units: building } },
+      },
+    );
+
+    expect(answer.rows!.map((row) => row.indexedKey)).toEqual([
+      "ANN2NOTE",
+      "ANN2UNDR",
+    ]);
+    expect(answer.search!.indexes).toEqual([
+      { index: "units", state: building, cut: false },
+    ]);
+  });
+
+  it("answers from the other index when one index is unavailable", async () => {
+    const unavailable = {
+      _tag: "Unavailable",
+      reason: "search-tokenizer",
+    } as const;
+
+    const answer = await result(
+      { libraries: [personal, group], search: "exact", fields: [] },
+      { model: { states: { units: unavailable } } },
+    );
+
+    expect(answer.rows!.map((row) => row.indexedKey)).toEqual([
+      "ART2FULL",
+      "ART2FULLg4815",
+    ]);
+    expect(answer.search!.indexes).toEqual([
+      { index: "items", state: READY, cut: false },
+      { index: "units", state: unavailable, cut: false },
+    ]);
+  });
+
+  it.each([
+    { dataset: ITEMS, indexes: ["items", "units"] as const },
+    { dataset: ATTACHMENTS, indexes: ["units"] as const },
+  ])(
+    "says that each index of $dataset.id is unavailable when no search port is provided",
+    async ({ dataset, indexes }) => {
+      const answer = await result(
+        { libraries: [personal], search: "exact", fields: [] },
+        { dataset, database: annotated, port: null },
+      );
+
+      expect(answer.rows).toEqual([]);
+      expect(answer.search).toEqual({
+        terms: [TERM("exact")],
+        indexes: indexes.map((index) => ({
+          index,
+          state: { _tag: "Unavailable", reason: "index" },
+          cut: false,
+        })),
+      });
+    },
+  );
 });

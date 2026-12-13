@@ -48,6 +48,7 @@ export type {
   SearchKind,
   SearchPort,
   SearchRequest,
+  QuerySearch,
 } from "./search.ts";
 export {
   planItemFilter,

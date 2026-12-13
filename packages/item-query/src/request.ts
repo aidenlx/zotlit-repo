@@ -27,6 +27,7 @@ import {
   readPath,
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
+import type { QuerySearch } from "./search.ts";
 
 export interface TargetLibrary {
   readonly libraryID: number;
@@ -129,6 +130,8 @@ export interface QueryMetadata {
   >[];
   readonly formulaDiagnostics?: FormulaDiagnostics;
   readonly query: ItemQuery;
+  /** The words the search found, and the state of each index that it read: a cut index has more matches than it gave. */
+  readonly search?: QuerySearch;
   readonly returnedCount: number;
   readonly truncated: boolean;
 }
