@@ -44,8 +44,7 @@ const log = (effect: Effect.Effect<void>): unknown[] => {
   return written.at(-1)!;
 };
 
-/** The paths of the values in what the console got that are not plain data, or that are objects the code logged. */
-function references(
+function pathsHoldingReferences(
   args: readonly unknown[],
   logged: readonly object[],
 ): string[] {
@@ -78,7 +77,7 @@ describe("consoleLogSink", () => {
       Effect.logWarning("Citation lookup refresh failed", Cause.fail(error)),
     );
 
-    expect(references(args, [error])).toEqual([]);
+    expect(pathsHoldingReferences(args, [error])).toEqual([]);
     const { error: copied } = args.at(-1) as { error: Record<string, unknown> };
     expect(copied).toMatchObject({
       name: "LibraryUnavailable",
@@ -105,7 +104,7 @@ describe("consoleLogSink", () => {
       ),
     );
 
-    expect(references(args, [cause, missing])).toEqual([]);
+    expect(pathsHoldingReferences(args, [cause, missing])).toEqual([]);
     expect(args.at(-1)).toMatchObject({
       error: {
         name: "Error",
@@ -127,7 +126,7 @@ describe("consoleLogSink", () => {
       }),
     );
 
-    expect(references(args, [error])).toEqual([]);
+    expect(pathsHoldingReferences(args, [error])).toEqual([]);
     expect(args.at(-1)).toMatchObject({
       details: [
         {
@@ -153,7 +152,7 @@ describe("consoleLogSink", () => {
     );
 
     expect(
-      references(args, [library, library.items, library.items[0]!]),
+      pathsHoldingReferences(args, [library, library.items, library.items[0]!]),
     ).toEqual([]);
     expect(args).toContainEqual({
       name: "My Library",

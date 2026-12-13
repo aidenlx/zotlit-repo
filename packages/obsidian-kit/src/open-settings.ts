@@ -64,7 +64,6 @@ const PERSON_INPUT = ["wheel", "pointerdown", "keydown"] as const;
 const notRecentring = (): void => {};
 let stopRecentring = notRecentring;
 
-/** Ends the centring of the last revealed row, which listens on the settings window. */
 export function releaseRecentring(): void {
   stopRecentring();
 }
