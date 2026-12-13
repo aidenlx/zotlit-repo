@@ -14,15 +14,14 @@ import {
   UNIT_RANKED_PER_HIT,
   UNIT_WINDOW,
   unitBuildProgress,
+  unitMarks,
   unitMatch,
   unitQuery,
-  unitRanges,
   unitTermText,
   unitTokens,
   unitWindow,
   unitWindowRanks,
   unitWindowRows,
-  unitWords,
 } from "@zotlit/db/search";
 import type {
   FoundUnits,
@@ -47,7 +46,7 @@ export interface UnitSearchOptions {
   readonly window?: number;
 }
 
-const RANGE_HITS = 50;
+const TURN_UNITS = 50;
 
 const WINDOW_UNITS_PER_TURN = 250;
 
@@ -107,12 +106,18 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
     first.rows.length < request.limit && first.ranked < first.seen
       ? yield* read(window)
       : first;
-  const words = unitWords(query);
   const hits: UnitHit[] = [];
-  for (const rows of Arr.chunksOf(found.rows, RANGE_HITS)) {
-    const ranges = yield* turn((db) => unitRanges(db, rows, words));
+  for (const rows of Arr.chunksOf(found.rows, TURN_UNITS)) {
+    const marks = yield* turn((db) => unitMarks(db, rows, query));
     hits.push(
-      ...rows.map((row, index) => ({ ...row, ranges: ranges[index]! })),
+      ...rows.map((row, index) => ({
+        ...row,
+        ranges: Object.fromEntries(
+          marks[index]!.fields.flatMap(({ field, ranges }) =>
+            ranges.length === 0 ? [] : [[field, ranges]],
+          ),
+        ),
+      })),
     );
   }
   return answer(hits, query.cut || found.more);

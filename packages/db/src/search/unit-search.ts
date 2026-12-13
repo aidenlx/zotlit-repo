@@ -123,14 +123,6 @@ export function unitMatch(query: UnitQuery): string {
     : `${query.columns} : (${expression})`;
 }
 
-const WHITESPACE = /[\s\x85]/gu;
-const RUN_JOINER = "\x1f";
-
-export const unitWords = (query: UnitQuery): string =>
-  query.positive
-    .map(({ text }) => text.replaceAll(WHITESPACE, RUN_JOINER))
-    .join(" ");
-
 export function unitTokens(
   db: ZoteroDatabase,
   texts: readonly string[],
@@ -309,35 +301,6 @@ export function unitWindowRows(
 }
 
 export type UnitRange = [start: number, end: number];
-
-export type UnitRanges = { [column in UnitColumn]?: UnitRange[] };
-
-export function unitRanges(
-  db: ZoteroDatabase,
-  units: readonly Pick<UnitRow, "kind" | "itemID">[],
-  words: string,
-): UnitRanges[] {
-  if (units.length === 0) return [];
-  return db
-    .all<Record<UnitColumn, string>>(
-      sql`select zot_highlight(n.text, ${words}) as text, zot_highlight(n.comment, ${words}) as comment,
-          zot_highlight(v.value, ${words}) as abstract
-        from json_each(${JSON.stringify(units.map(({ kind, itemID }) => [kind, itemID]))}) as j
-        left join itemAnnotations as n on j.value ->> 0 = 'annotation' and n.itemID = j.value ->> 1
-        left join itemData as d on j.value ->> 0 = 'abstract' and d.itemID = j.value ->> 1
-          and d.fieldID = (select fieldID from fieldsCombined where fieldName = 'abstractNote')
-        left join itemDataValues as v on v.valueID = d.valueID
-        order by j.key`,
-    )
-    .map((row) =>
-      Object.fromEntries(
-        UNIT_COLUMNS.flatMap((column) => {
-          const ranges = JSON.parse(row[column]) as UnitRange[];
-          return ranges.length === 0 ? [] : [[column, ranges]];
-        }),
-      ),
-    );
-}
 
 export type UnitIndexMeta =
   | { readonly _tag: "outdated" }
