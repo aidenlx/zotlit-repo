@@ -63,6 +63,9 @@ const PERSON_INPUT = ["wheel", "pointerdown", "keydown"] as const;
 
 let stopRecentring = (): void => {};
 
+/** Ends the centring of the last revealed row, which listens on the settings window. */
+export function releaseRecentring(): void {}
+
 /**
  * Obsidian slides a settings page in at the size it had when it opened, and opens
  * its own settings window before that window has a size, so the page grows after

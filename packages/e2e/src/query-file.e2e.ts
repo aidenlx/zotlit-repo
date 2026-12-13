@@ -453,5 +453,67 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       focused: true,
       selected: created.title,
     });
-  }, 120000);
+    const note = "Hidden empty tab.md";
+    scratchFiles.push(note);
+    const restarted = await obRun(
+      run.vaultId,
+      async ({ app, page }, { path }) => {
+        const leaf = app.workspace.getMostRecentLeaf()!;
+        await leaf.openFile(
+          app.vault.getFileByPath(path) ?? (await app.vault.create(path, "")),
+        );
+        const buttons = () =>
+          leaf._empty?.actionListEl.querySelectorAll(
+            ".zt-empty-state-new-query",
+          ).length ?? 0;
+        const hidden = buttons();
+        await app.plugins.disablePlugin("zotlit");
+        const unloaded = buttons();
+        await app.plugins.enablePlugin("zotlit");
+        await leaf.setViewState({ type: "empty" });
+        await page.until(
+          "New Zotero query table on the empty tab shown again",
+          () => buttons() > 0,
+          10000,
+        );
+        return { hidden, unloaded, shown: buttons() };
+      },
+      { path: note },
+    );
+    expect(restarted).toEqual({ hidden: 1, unloaded: 0, shown: 1 });
+    for (const gesture of ["key", "click"] as const) {
+      const opened = await obRun(
+        run.vaultId,
+        async ({ app, page }, { gesture }) => {
+          const leaf = app.workspace.getMostRecentLeaf()!;
+          if (leaf.view.getViewType() !== "empty")
+            await leaf.setViewState({ type: "empty" });
+          const button = await page.until(
+            "New Zotero query table",
+            () =>
+              leaf._empty?.actionListEl.querySelector<HTMLElement>(
+                ".zt-empty-state-new-query",
+              ),
+            10000,
+          );
+          const input = page.trusted(button.win);
+          if (gesture === "key") {
+            button.focus();
+            await input.key("Enter");
+          } else await input.click(button);
+          await page.until(
+            "Query File opens",
+            () =>
+              leaf.view.getViewType() === "zotlit-query-file" &&
+              (leaf.view as QueryFileView).file,
+            10000,
+          );
+          return (leaf.view as QueryFileView).file!.path;
+        },
+        { gesture },
+      );
+      scratchFiles.push(opened);
+      expect(opened, gesture).toMatch(/\.zotquery$/);
+    }
+  }, 180000);
 });
