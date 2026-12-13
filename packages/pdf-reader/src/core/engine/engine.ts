@@ -42,6 +42,12 @@ export interface WholeDocumentSource {
   watch?(onChange: () => void): () => void;
 }
 
+/** A whole source of this package, not of the public contract. */
+export interface ReleasingSource extends WholeDocumentSource {
+  /** Stop the worker as soon as this document closes if no other load or document needs it. */
+  readonly releaseWorkerOnClose: boolean;
+}
+
 export interface RangedDocumentSource {
   readonly kind: "ranged";
   readonly key: string;
@@ -305,9 +311,13 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     users++;
     cancelIdle();
   };
-  const releaseWorker = () => {
+  const releaseWorker = (immediate = false) => {
     users--;
     if (users > 0 || disposal.signal.aborted || !spawned) return;
+    if (immediate) {
+      stopWorker();
+      return;
+    }
     idle = Effect.runForkWith(readerServices)(
       Effect.sleep(WORKER_IDLE_MS).pipe(
         Effect.andThen(
@@ -485,8 +495,14 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         [Symbol.asyncDispose]: async () => {
           if (!retirements.delete(retire)) return;
           retire();
-          await destroy(task);
-          releaseWorker();
+          try {
+            await destroy(task);
+          } finally {
+            releaseWorker(
+              "releaseWorkerOnClose" in source &&
+                source.releaseWorkerOnClose === true,
+            );
+          }
         },
       };
     }).pipe(
