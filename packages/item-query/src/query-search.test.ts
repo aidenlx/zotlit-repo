@@ -1,4 +1,5 @@
 import { Cause, Exit } from "effect";
+import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -9,36 +10,78 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
+import type { SearchModelOptions } from "./__fixtures__/search-model.ts";
+import { readSearchUnits, searchModel } from "./__fixtures__/search-model.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
-import type { ItemQueryRequest, QueryDataset, QueryResult } from "./index.ts";
-import { collectQuery, ITEMS } from "./index.ts";
+import type {
+  ItemQueryRequest,
+  QueryDataset,
+  QueryResult,
+  SearchHit,
+  SearchPort,
+} from "./index.ts";
+import {
+  ANNOTATIONS,
+  ATTACHMENTS,
+  collectQuery,
+  ItemQuerySearch,
+  ITEMS,
+} from "./index.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
 const databases = new DisposableStack();
 let scenario: ScenarioDatabase<NodeDatabaseClient>;
+let annotated: ScenarioDatabase<NodeDatabaseClient>;
+
+const ABSTRACT = "Sampling frames for wetland surveys";
 
 beforeAll(() => {
   scenario = databases.use(openScenarioDatabase(connectClient));
+  annotated = databases.use(
+    openScenarioDatabase(connectClient, { annotations: true }),
+  );
+  const { lastInsertRowid } = annotated.sqlite
+    .prepare("insert into itemDataValues (value) values (?)")
+    .run(ABSTRACT);
+  annotated.sqlite
+    .prepare(
+      `insert into itemData (itemID, fieldID, valueID) values (
+        (select itemID from items where key = 'CHP2YEAR'),
+        (select fieldID from fieldsCombined where fieldName = 'abstractNote'), ?)`,
+    )
+    .run(lastInsertRowid);
 });
 
 afterAll(() => {
   databases.dispose();
 });
 
-async function outcome(
-  request: ItemQueryRequest,
-  options: {
-    dataset?: QueryDataset;
-    database?: ScenarioDatabase<NodeDatabaseClient>;
-  } = {},
-) {
-  const { dataset = ITEMS, database = scenario } = options;
-  return runEffect(collectQuery(dataset, request), {
-    client: database.db,
-    scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
-  });
+interface Setup {
+  dataset?: QueryDataset;
+  database?: ScenarioDatabase<NodeDatabaseClient>;
+  port?: SearchPort | null;
+  model?: SearchModelOptions;
+  budgetBytes?: number;
+}
+
+async function outcome(request: ItemQueryRequest, setup: Setup = {}) {
+  const { dataset = ITEMS, database = scenario } = setup;
+  const port =
+    setup.port === undefined
+      ? searchModel(database.sqlite, setup.model)
+      : setup.port;
+  return runEffect(
+    collectQuery(dataset, request).pipe(
+      Effect.provideService(ItemQuerySearch, port),
+    ),
+    {
+      client: database.db,
+      budgetBytes: setup.budgetBytes,
+      scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
+    },
+  );
 }
 
 async function failure(request: ItemQueryRequest) {
@@ -52,11 +95,51 @@ async function failure(request: ItemQueryRequest) {
 
 async function result(
   request: ItemQueryRequest,
-  options?: Parameters<typeof outcome>[1],
+  setup?: Setup,
 ): Promise<QueryResult> {
-  const { exit } = await outcome(request, options);
+  const { exit } = await outcome(request, setup);
   if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
   return exit.value;
+}
+
+async function rows(
+  request: Omit<ItemQueryRequest, "libraries">,
+  setup?: Setup,
+): Promise<string[]> {
+  const { rows } = await result(
+    { libraries: [personal, group], fields: [], ...request },
+    setup,
+  );
+  return rows!.map((row) => row.indexedKey);
+}
+
+/** A port that answers each search with the hits of these units, in this order. */
+function fixedPort(
+  database: ScenarioDatabase<NodeDatabaseClient>,
+  units: readonly Pick<SearchHit, "kind" | "key" | "libraryID">[],
+): SearchPort {
+  const known = readSearchUnits(database.sqlite);
+  const hits = units.map((unit) => {
+    const found = known.find(
+      (each) =>
+        each.kind === unit.kind &&
+        each.key === unit.key &&
+        each.libraryID === unit.libraryID,
+    );
+    if (!found) throw new Error(`no search unit ${JSON.stringify(unit)}`);
+    const { fields: _fields, ...hit } = found;
+    return hit;
+  });
+  return {
+    find: () =>
+      Effect.succeed({
+        hits,
+        indexes: [
+          { index: "items", state: { _tag: "Ready" }, cut: false },
+          { index: "units", state: { _tag: "Ready" }, cut: false },
+        ],
+      }),
+  };
 }
 
 describe("the search of a request", () => {
@@ -114,5 +197,125 @@ describe("the search of a request", () => {
       search: "exact",
       sort: [{ field: "title", direction: "desc" }],
     });
+  });
+});
+
+describe("a search unit", () => {
+  it("matches each word of the search in one unit", async () => {
+    expect(await rows({ search: "lovelace exact" })).toEqual([
+      "ART2FULL",
+      "ART2FULLg4815",
+    ]);
+  });
+
+  it("finds no row for a creator name and a word of an annotation together, which the filter answers", async () => {
+    const byLovelace = 'creators.filter(value.contains("Lovelace")).length > 0';
+
+    expect(await rows({ search: "lovelace an" })).toEqual([]);
+    expect(await rows({ search: "an", filter: byLovelace })).toEqual([
+      "ART2FULL",
+    ]);
+  });
+});
+
+describe("the rows of a search", () => {
+  it.each([
+    { dataset: ITEMS, keys: ["ART2FULL", "ART2FULLg4815"] },
+    {
+      dataset: ANNOTATIONS,
+      keys: [
+        "ANN2BAD2",
+        "ANN2GRUPg4815",
+        "ANN2IMAG",
+        "ANN2INK2",
+        "ANN2LINK",
+        "ANN2NOTE",
+        "ANN2TEXT",
+        "ANN2UNDR",
+      ],
+    },
+    { dataset: ATTACHMENTS, keys: ["PDF2LINK", "PDF2GRUPg4815", "PDF2LIVE"] },
+  ])(
+    "takes the row of a matched annotation on $dataset.id",
+    async ({ dataset, keys }) => {
+      expect(
+        await rows({ search: "formatted" }, { dataset, database: annotated }),
+      ).toEqual(keys);
+    },
+  );
+
+  it.each([
+    { dataset: ITEMS, keys: ["CHP2YEAR"] },
+    { dataset: ANNOTATIONS, keys: [] },
+    { dataset: ATTACHMENTS, keys: [] },
+  ])(
+    "takes the Item of a matched abstract on $dataset.id only",
+    async ({ dataset, keys }) => {
+      expect(
+        await rows({ search: "wetland" }, { dataset, database: annotated }),
+      ).toEqual(keys);
+    },
+  );
+
+  it("gives no row for a match below an Item in the trash", async () => {
+    const port = fixedPort(annotated, [
+      { kind: "annotation", key: "ANN2GONE", libraryID: personal.libraryID },
+      { kind: "item", key: "TRS2SHED", libraryID: personal.libraryID },
+      { kind: "annotation", key: "ANN2UNDR", libraryID: personal.libraryID },
+    ]);
+
+    expect(
+      await rows({ search: "excerpt" }, { database: annotated, port }),
+    ).toEqual(["ART2FULL"]);
+  });
+});
+
+describe("relevance", () => {
+  const port = () =>
+    fixedPort(annotated, [
+      { kind: "item", key: "CNF2TEXT", libraryID: personal.libraryID },
+      { kind: "annotation", key: "ANN2HGHT", libraryID: personal.libraryID },
+      { kind: "item", key: "GRP2BK22", libraryID: group.libraryID },
+      { kind: "item", key: "BK2MNTH2", libraryID: personal.libraryID },
+      { kind: "item", key: "ART2FULL", libraryID: personal.libraryID },
+    ]);
+
+  it("puts the rows in the order of their first hit when the request gives no sort", async () => {
+    expect(
+      await rows({ search: "any" }, { database: annotated, port: port() }),
+    ).toEqual(["CNF2TEXT", "ART2FULL", "GRP2BK22g4815", "BK2MNTH2"]);
+  });
+
+  it("reverses the order for relevance descending", async () => {
+    expect(
+      await rows(
+        { search: "any", sort: [{ field: "relevance", direction: "desc" }] },
+        { database: annotated, port: port() },
+      ),
+    ).toEqual(["BK2MNTH2", "GRP2BK22g4815", "ART2FULL", "CNF2TEXT"]);
+  });
+
+  it("keeps the order of relevance under a limit and a group", async () => {
+    const { groups } = await result(
+      {
+        libraries: [personal, group],
+        search: "any",
+        fields: [],
+        group: "itemType",
+        limit: 1,
+      },
+      { database: annotated, port: port() },
+    );
+
+    expect(
+      groups!.map(({ value, rows }) => [
+        value,
+        rows.map((row) => row.indexedKey),
+      ]),
+    ).toEqual([
+      ["book", ["GRP2BK22g4815"]],
+      ["conferencePaper", ["CNF2TEXT"]],
+      ["journalArticle", ["ART2FULL"]],
+    ]);
   });
 });

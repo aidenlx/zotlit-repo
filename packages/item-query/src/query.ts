@@ -31,6 +31,7 @@ import type {
   TargetLibrary,
 } from "./request.ts";
 import { planRequest } from "./request.ts";
+import { readSearchSet } from "./search-set.ts";
 
 export interface QuerySummary extends QueryMetadata {
   readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
@@ -204,11 +205,21 @@ export function consumeQuery<A, E, R>(
     const { query, sorts } = plan;
     const clock = yield* readQueryClock;
     const engine = datasetEngine(dataset);
+    const search =
+      plan.search &&
+      (yield* readSearchSet(
+        engine.search,
+        plan.search.terms,
+        request.libraries.map((library) => library.libraryID),
+      ));
     const run = yield* engine.open(plan, request, { clock, sources });
+    const rank = (item: { scan: { itemID: number } }) =>
+      search?.rows.get(item.scan.itemID)?.rank ?? null;
     return yield* consumeDataset(
       {
         ...run,
         dataset: engine,
+        search,
         sources,
         filter: plan.filter?.root,
         query,
@@ -242,7 +253,7 @@ export function consumeQuery<A, E, R>(
         readUniverseRows: engine.readUniverseRows,
         keys: (item) =>
           sorts.map((sort) =>
-            sort.kind === "relevance" ? null : sort.key(item, clock),
+            sort.kind === "relevance" ? rank(item) : sort.key(item, clock),
           ),
         groupValues: plan.group && plan.group.values,
       },

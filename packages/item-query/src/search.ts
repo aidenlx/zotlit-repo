@@ -43,6 +43,11 @@ export function searchIndexes(kinds: readonly SearchKind[]): SearchIndex[] {
   );
 }
 
+export interface QuerySearch {
+  readonly terms: readonly SearchTerm[];
+  readonly indexes: readonly SearchIndexCoverage[];
+}
+
 export interface DatasetSearch {
   readonly kinds: readonly SearchKind[];
   readonly row: (hit: SearchHit) => number | null;

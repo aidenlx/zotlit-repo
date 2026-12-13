@@ -37,6 +37,7 @@ import type {
   TargetLibrary,
   SortSpec,
 } from "./request.ts";
+import type { SearchSet } from "./search-set.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 
@@ -70,6 +71,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly dataset: CandidateDataset;
   readonly sources: QuerySources;
   readonly filter: FilterNode<never> | undefined;
+  readonly search: SearchSet | null;
   readonly query: ItemQuery;
   readonly warnings: QuerySummary["warnings"];
   readonly formulaDiagnostics: QuerySummary["formulaDiagnostics"];
@@ -116,6 +118,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         const matching: Match<I["scan"]>[] = [];
         const grouped = new Map<GroupValue, Match<I["scan"]>[]>();
         for (const item of items) {
+          if (run.search && !run.search.rows.has(item.scan.itemID)) continue;
           if (!run.matches(item)) continue;
           const keys = run.keys(item);
           totalCount++;
