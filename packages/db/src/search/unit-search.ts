@@ -217,8 +217,7 @@ export function unitWindow(
         where t.typeName not in (${childTypes})
           and i.itemID not in (select itemID from deletedItems)
           and p.itemID not in (select itemID from deletedItems)
-          and (s.kind = 'abstract' or (exists (select 1 from items where itemID = a.itemID)
-            and a.itemID not in (select itemID from deletedItems)))
+          and (s.kind = 'abstract' or a.itemID not in (select itemID from deletedItems))
         limit ${limit})`,
   );
   const counts = rows.find((row) => row.kind === null)!;
