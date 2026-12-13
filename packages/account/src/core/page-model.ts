@@ -97,8 +97,6 @@ export function noticeText(notice: SignedOutNotice): string | undefined {
       return m.settings_account_sign_in_failed();
     case "endedByServer":
       return m.settings_account_signed_out_by_server();
-    case "connectionLost":
-      return m.settings_account_connection_lost();
     case "codeExpired":
       return m.settings_account_code_expired();
     case "codeAnswerLost":
@@ -271,8 +269,7 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
   switch (state._tag) {
     case "SignedOut": {
       const warning = noticeText(state.notice);
-      const ended =
-        state.notice === "endedByServer" || state.notice === "connectionLost";
+      const ended = state.notice === "endedByServer";
       return [
         accountRow({
           desc: m.settings_account_sign_in_desc(),

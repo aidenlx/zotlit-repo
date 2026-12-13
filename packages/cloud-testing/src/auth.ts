@@ -7,11 +7,11 @@ import {
   oauthProviderAuthServerMetadata,
 } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import type { VerifyAccessTokenRequestOptions } from "better-auth/oauth2";
 import { jwt } from "better-auth/plugins";
 import { DateTime, Option, Schema } from "effect";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import {
   ACCESS_TOKEN_SECONDS,
@@ -48,6 +48,18 @@ const API_RESOURCE_ID = "zotlit-api";
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const DEVICE_CODE_LIMIT = { window: 600, max: 5 };
 
+const FAMILY_CLAIM = "family";
+
+const issueGrant = Schema.decodeUnknownOption(
+  Schema.Struct({
+    grant_type: Schema.Literals(["authorization_code", DEVICE_CODE_GRANT]),
+  }),
+);
+
+const issuedRefresh = Schema.decodeUnknownOption(
+  Schema.Struct({ refresh_token: Schema.String }),
+);
+
 const refreshGrant = Schema.decodeUnknownOption(
   Schema.Struct({
     grant_type: Schema.Literal("refresh_token"),
@@ -80,6 +92,11 @@ const isReuse = (row: PresentedRefresh, now: number) =>
     ),
     (end) => DateTime.toEpochMillis(end) >= now,
   );
+
+interface FamilyIssue {
+  family: string | undefined;
+  presented: string | undefined;
+}
 
 export type KeySetFetch = NonNullable<
   VerifyAccessTokenRequestOptions["jwksFetch"]
@@ -133,9 +150,36 @@ export async function startAuth(
 ) {
   const db: MemoryDB = {};
   const ended = new Map<string, number>();
+  const familiesEnded = new Map<string, number>();
+  const familyOfRow = new Map<string, string>();
+  const issues = new WeakMap<Request, FamilyIssue>();
+  const issueOf = (request: Request | undefined): FamilyIssue => {
+    const issue = (request && issues.get(request)) ?? {
+      family: undefined,
+      presented: undefined,
+    };
+    if (request) issues.set(request, issue);
+    return issue;
+  };
+  const nowSecond = () =>
+    Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+  const endFamily = async (familyId: string) => {
+    const { adapter } = await auth.$context;
+    for (const [rowId, family] of familyOfRow)
+      if (family === familyId)
+        await adapter.delete({
+          model: "oauthRefreshToken",
+          where: [{ field: "id", value: rowId }],
+        });
+    familiesEnded.set(familyId, nowSecond());
+  };
+  const endReused = (row: PresentedRefresh) => {
+    const family = familyOfRow.get(row.id);
+    return family === undefined ? endSignIns(row.userId) : endFamily(family);
+  };
   const endSignIns = async (userId: string): Promise<number> => {
     const { adapter } = await auth.$context;
-    const endedAt = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+    const endedAt = nowSecond();
     for (const model of ["oauthAccessToken", "oauthRefreshToken"])
       await adapter.deleteMany({
         model,
@@ -160,7 +204,33 @@ export async function startAuth(
     cachedTrustedClients: new Set([OAUTH_CLIENT_ID]),
     refreshTokenReuseInterval: REFRESH_REUSE_SECONDS,
     accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
+    extensions: [
+      {
+        claims: {
+          accessToken: ({ ctx }) => {
+            const { family } = issueOf(ctx.request);
+            return family === undefined ? {} : { [FAMILY_CLAIM]: family };
+          },
+        },
+      },
+    ],
   } satisfies Parameters<typeof oauthProvider>[0];
+  const storedRefreshOf = async (
+    ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0],
+    token: string,
+  ) =>
+    ctx.context.adapter.findOne<PresentedRefresh>({
+      model: "oauthRefreshToken",
+      where: [
+        {
+          field: "token",
+          value: await getOAuthProviderApi(ctx, provider).hashToken(
+            token,
+            "refresh_token",
+          ),
+        },
+      ],
+    });
   const auth = betterAuth({
     appName: "ZotLit",
     baseURL: accountOrigin,
@@ -181,41 +251,59 @@ export async function startAuth(
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        const storedRefresh = async (token: string) =>
-          ctx.context.adapter.findOne<PresentedRefresh>({
-            model: "oauthRefreshToken",
-            where: [
-              {
-                field: "token",
-                value: await getOAuthProviderApi(ctx, provider).hashToken(
-                  token,
-                  "refresh_token",
-                ),
-              },
-            ],
-          });
         if (ctx.path === "/oauth2/token") {
+          const issue = issueOf(ctx.request);
+          if (Option.isSome(issueGrant(ctx.body))) {
+            issue.family = randomUUID();
+            return;
+          }
           const grant = refreshGrant(ctx.body);
           if (Option.isNone(grant)) return;
-          const row = await storedRefresh(grant.value.refresh_token);
-          if (
-            row !== null &&
-            isReuse(row, Temporal.Now.instant().epochMilliseconds)
-          )
-            await endSignIns(row.userId);
+          const row = await storedRefreshOf(ctx, grant.value.refresh_token);
+          if (row === null) return;
+          issue.family = familyOfRow.get(row.id) ?? row.id;
+          issue.presented = row.id;
+          if (isReuse(row, Temporal.Now.instant().epochMilliseconds))
+            await endReused(row);
           return;
         }
         if (ctx.path !== "/oauth2/revoke") return;
         const presented = revokeRequest(ctx.body);
         if (Option.isNone(presented)) return;
-        const row = await storedRefresh(presented.value.token);
+        const row = await storedRefreshOf(ctx, presented.value.token);
         if (
           row !== null &&
           Option.isSome(Option.fromNullishOr(row.revoked)) &&
           Option.isSome(Option.fromNullishOr(row.rotatedAt)) &&
           row.clientId === presented.value.client_id
         )
-          await endSignIns(row.userId);
+          await endReused(row);
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/oauth2/token") return;
+        const { family, presented } = issueOf(ctx.request);
+        const issued = issuedRefresh(ctx.context.returned);
+        if (family === undefined || Option.isNone(issued)) return;
+        const { adapter } = ctx.context;
+        const row = await storedRefreshOf(ctx, issued.value.refresh_token);
+        if (row === null) return;
+        const kept =
+          presented === undefined ||
+          (await adapter.findOne({
+            model: "oauthRefreshToken",
+            where: [{ field: "id", value: presented }],
+          })) !== null;
+        if (!kept) {
+          await adapter.delete({
+            model: "oauthRefreshToken",
+            where: [{ field: "id", value: row.id }],
+          });
+          throw new APIError("BAD_REQUEST", {
+            error_description: "invalid refresh token",
+            error: "invalid_grant",
+          });
+        }
+        familyOfRow.set(row.id, family);
       }),
     },
     plugins: [
@@ -285,6 +373,8 @@ export async function startAuth(
         : auth.handler(request).then(withRetryAfter),
     keySet: (() => auth.api.getJwks()) satisfies KeySetFetch,
     endedAt: (userId: string): number | undefined => ended.get(userId),
+    familyEndedAt: (familyId: string): number | undefined =>
+      familiesEnded.get(familyId),
     endSignIns,
     expireRotatedRefresh: async (): Promise<void> => {
       const past = DateTime.toDateUtc(

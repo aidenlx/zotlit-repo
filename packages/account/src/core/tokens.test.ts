@@ -30,8 +30,7 @@ const NEXT = { token: Redacted.make("next"), expiresAt: 1_800_000 };
 
 const SENT_AT = 1_000;
 const settled = Mark.Settled();
-const inside = Mark.Unsettled({ firstSentAt: SENT_AT, window: "inside" });
-const passed = Mark.Unsettled({ firstSentAt: SENT_AT, window: "passed" });
+const marked = Mark.Unsettled({ firstSentAt: SENT_AT });
 
 const none = TokensState.None();
 const valid = TokensState.Valid({
@@ -54,19 +53,13 @@ const refreshing = TokensState.Expired({
 const unsettled = TokensState.Expired({
   config: CONFIG,
   renewal: "idle",
-  mark: inside,
+  mark: marked,
   meRead: "me",
 });
 const resending = TokensState.Expired({
   config: CONFIG,
   renewal: "refresh",
-  mark: inside,
-  meRead: "me",
-});
-const resendingLate = TokensState.Expired({
-  config: CONFIG,
-  renewal: "refresh",
-  mark: passed,
+  mark: marked,
   meRead: "me",
 });
 const forced = TokensState.Expired({
@@ -89,7 +82,7 @@ const secondRead = TokensState.Valid({
 const restored = TokensEvent.SessionRestored({ config: CONFIG, mark: settled });
 const restoredUnsettled = TokensEvent.SessionRestored({
   config: CONFIG,
-  mark: inside,
+  mark: marked,
 });
 const signedIn = TokensEvent.AttemptSucceeded({
   config: CONFIG,
@@ -99,8 +92,7 @@ const expires = TokensEvent.AccessTokenAExpires();
 const sent = TokensEvent.RefreshSent();
 const answered = TokensEvent.TokenAnswered({ access: NEXT });
 const noAnswer = TokensEvent.NoAnswer({ sentAt: SENT_AT });
-const resendLost = TokensEvent.NoAnswer({ sentAt: SENT_AT + 4_000 });
-const halfWindow = TokensEvent.HalfWindowPasses();
+const resendLost = TokensEvent.NoAnswer({ sentAt: SENT_AT + 600_000 });
 const refused = TokensEvent.RefreshRefused();
 const meAnswered = TokensEvent.MeAnswered();
 const unauthorized = TokensEvent.MeUnauthorized();
@@ -149,44 +141,14 @@ describe("the transitions of the token session", () => {
       unsettled,
     ],
     [
-      "keeps the time of the first send when a resent refresh gets no answer",
+      "keeps the tokens and the time of the first send when a resent refresh gets no answer 10 minutes later",
       resending,
       resendLost,
       unsettled,
     ],
     [
-      "drops the tokens when 5 s pass after the first send with the unsettled mark set",
-      unsettled,
-      halfWindow,
-      none,
-    ],
-    [
-      "lets a resend that left within 5 s get its answer",
+      "drops the session when the cloud ends a resent refresh with invalid_grant",
       resending,
-      halfWindow,
-      resendingLate,
-    ],
-    [
-      "holds the new access token when the resend that left within 5 s answers",
-      resendingLate,
-      answered,
-      renewed,
-    ],
-    [
-      "drops the tokens when the resend that left within 5 s gets no answer",
-      resendingLate,
-      resendLost,
-      none,
-    ],
-    [
-      "drops the tokens when the cloud refuses the resend that left within 5 s for a time",
-      resendingLate,
-      refused,
-      none,
-    ],
-    [
-      "drops the session when the cloud ends the resend that left within 5 s",
-      resendingLate,
       ended,
       none,
     ],
@@ -276,13 +238,7 @@ describe("the transitions of the token session", () => {
     ["a read answer while signed out", none, meAnswered],
     ["the end of a session while signed out", none, ended],
     ["a sign-out while signed out", none, signOut],
-    ["a refresh after 5 s with the unsettled mark set", none, sent],
-    ["5 s with no mark", expired, halfWindow],
-    ["5 s during a refresh with no mark", refreshing, halfWindow],
-    ["5 s with a valid access token", valid, halfWindow],
-    ["5 s while signed out", none, halfWindow],
-    ["5 s twice", resendingLate, halfWindow],
-    ["a resend after 5 s", resendingLate, sent],
+    ["a second resend while one is sent", resending, sent],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
     expect(transition(state, event)).toEqual(Option.none());
   });
@@ -298,7 +254,6 @@ const names: TraceNames<Event> = {
     TokenAnswered: (values) => (values["accA"] === "none" ? ended : answered),
     TokenAnswerLost: () => noAnswer,
     NoAnswer: () => noAnswer,
-    HalfWindowPasses: () => halfWindow,
     YouSignOut: () => signOut,
   },
   states: { none: "None", valid: "Valid", expired: "Expired" },
@@ -308,10 +263,6 @@ const shownOf = (state: TokensState) => ({
   accA: state._tag,
   pc: state._tag === "Expired" ? state.renewal : "idle",
   unsettled: state._tag === "Expired" && state.mark._tag === "Unsettled",
-  passed:
-    state._tag === "Expired" &&
-    state.mark._tag === "Unsettled" &&
-    state.mark.window === "passed",
 });
 
 const replayed = (trace: readonly TraceStep[], from: TokensState) => {
@@ -321,7 +272,6 @@ const replayed = (trace: readonly TraceStep[], from: TokensState) => {
       accA: state,
       pc: trace[index]?.values["pc"] === "refresh" ? "refresh" : "idle",
       unsettled: trace[index]?.values["unsettled"] === "TRUE",
-      passed: trace[index]?.values["passed"] === "TRUE",
     })),
     shown: replay(
       TokensMachine,
@@ -572,15 +522,10 @@ describe("the token session replays the 401 paths of the Tokens model", () => {
 const step = (
   action: string,
   [accA, pc]: readonly [string, string],
-  marks: { readonly unsettled?: boolean; readonly passed?: boolean } = {},
+  { unsettled = false }: { readonly unsettled?: boolean } = {},
 ): TraceStep => ({
   action,
-  values: {
-    accA,
-    pc,
-    unsettled: marks.unsettled === true ? "TRUE" : "FALSE",
-    passed: marks.passed === true ? "TRUE" : "FALSE",
-  },
+  values: { accA, pc, unsettled: unsettled ? "TRUE" : "FALSE" },
 });
 
 const LOST_ANSWER: readonly TraceStep[] = [
@@ -597,7 +542,7 @@ const afterSteps = (trace: readonly TraceStep[]) =>
   ).at(-1) ?? valid;
 
 describe("the token session replays the lost refresh answers of the Tokens model", () => {
-  it("Tokens-design: sends the same refresh token again within 5 s of the first send and holds the new access token", () => {
+  it("Tokens-design: sends the same refresh token again at the next read after a lost answer and holds the new access token", () => {
     const { expected, shown } = replayed(
       [
         ...LOST_ANSWER,
@@ -609,58 +554,29 @@ describe("the token session replays the lost refresh answers of the Tokens model
     expect(shown).toEqual(expected);
   });
 
-  it("Tokens-design: drops the tokens 5 s after the first send when no resend left", () => {
-    const { expected, shown } = replayed(
-      [...LOST_ANSWER, step("HalfWindowPasses", ["none", "idle"])],
-      valid,
-    );
-    expect(shown).toEqual(expected);
-  });
-
-  it.each([
-    [
-      "Tokens-neg-nextRead",
-      "tries the old refresh token again at the next read",
-    ],
-    ["Tokens-neg-auto", "keeps the old refresh token and never drops it"],
-    [
-      "Tokens-neg-design1206",
-      "keeps the old refresh token for the next read (the 2026-12-06 rule)",
-    ],
-  ])("%s: sends no refresh after 5 s, where the control %s", () => {
-    const control = [
-      ...LOST_ANSWER,
-      step("HalfWindowPasses", ["expired", "idle"], {
-        unsettled: true,
-        passed: true,
-      }),
-    ];
-    const { expected, shown } = replayed(control, valid);
-
-    expect(shown.slice(0, 3)).toEqual(expected.slice(0, 3));
-    expect(shown[3]).toEqual({
-      accA: "None",
-      pc: "idle",
-      unsettled: false,
-      passed: false,
-    });
-    expect(shown[3]).not.toEqual(expected[3]);
-    expect(transition(afterSteps(control), sent)).toEqual(Option.none());
-  });
-
-  it("Tokens-residual-autoDrop-slow: accepted: a resend that left within 5 s keeps its answer, and invalid_grant after the window of the cloud ends the session", () => {
+  it("Tokens-design: keeps the tokens and the mark when the resend gets no answer either, and holds the answer of the next resend", () => {
     const { expected, shown } = replayed(
       [
         ...LOST_ANSWER,
         step("YouCheckAgain", ["expired", "refresh"], { unsettled: true }),
-        step("HalfWindowPasses", ["expired", "refresh"], {
-          unsettled: true,
-          passed: true,
-        }),
-        step("TokenAnswered", ["none", "idle"]),
+        step("NoAnswer", ["expired", "idle"], { unsettled: true }),
+        step("YouCheckAgain", ["expired", "refresh"], { unsettled: true }),
+        step("TokenAnswered", ["valid", "me"]),
       ],
       valid,
     );
     expect(shown).toEqual(expected);
+  });
+
+  it("Tokens-neg-resendRefusedKeeps: invalid_grant to a resend ends the session, where the control keeps the refused token, and no refresh follows", () => {
+    const trace = [
+      ...LOST_ANSWER,
+      step("YouCheckAgain", ["expired", "refresh"], { unsettled: true }),
+      step("TokenAnswered", ["none", "idle"]),
+    ];
+    const { expected, shown } = replayed(trace, valid);
+
+    expect(shown).toEqual(expected);
+    expect(transition(afterSteps(trace), sent)).toEqual(Option.none());
   });
 });

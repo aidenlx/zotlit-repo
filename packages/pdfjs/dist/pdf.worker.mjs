@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 6.5.444
- * pdfjsBuild = 4ef2758b9
+ * pdfjsVersion = 6.5.445
+ * pdfjsBuild = e83baf789
  */
 
 ;// ./src/shared/util.js
@@ -41823,11 +41823,19 @@ class Catalog {
         }
         throw new FormatError("Page dictionary kids object is not an array.");
       }
+      let fetchedTogether = 0;
+      if (currentNode === this.toplevelPagesDict) {
+        fetchedTogether = kids.length;
+      } else if (count === kids.length) {
+        fetchedTogether = pageIndex - currentPageIndex + 1;
+      }
       for (let last = kids.length - 1; last >= 0; last--) {
         const lastKid = kids[last];
         nodesToVisit.push(lastKid);
-        if (currentNode === this.toplevelPagesDict && lastKid instanceof Ref && !pageDictCache.has(lastKid)) {
-          pageDictCache.put(lastKid, xref.fetchAsync(lastKid));
+        if (last < fetchedTogether && lastKid instanceof Ref && !pageDictCache.has(lastKid)) {
+          const promise = xref.fetchAsync(lastKid);
+          promise.catch(() => {});
+          pageDictCache.put(lastKid, promise);
         }
       }
     }
@@ -64903,7 +64911,7 @@ class WorkerMessageHandler {
       docId,
       apiVersion
     } = docParams;
-    const workerVersion = "6.5.444";
+    const workerVersion = "6.5.445";
     if (apiVersion !== workerVersion) {
       throw new Error(`The API version "${apiVersion}" does not match the Worker version "${workerVersion}".`);
     }

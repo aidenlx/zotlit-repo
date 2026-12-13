@@ -33,7 +33,7 @@ const done = SignOutState.Done();
 
 const settled = SignOutEvent.SignOutRequested({ mark: Mark.Settled() });
 const unsettled = SignOutEvent.SignOutRequested({
-  mark: Mark.Unsettled({ firstSentAt: 1_000, window: "inside" }),
+  mark: Mark.Unsettled({ firstSentAt: 1_000 }),
 });
 const restored = SignOutEvent.RevocationsRestored();
 const answered = SignOutEvent.RevocationSettled();
@@ -170,10 +170,7 @@ const restartedMark = (firstSentAt: number) => {
   const mark = Option.match(stored.unsettled, {
     onNone: () => Mark.Settled(),
     onSome: (unsettledAt) =>
-      Mark.Unsettled({
-        firstSentAt: unsettledAt.firstSentAt,
-        window: "inside",
-      }),
+      Mark.Unsettled({ firstSentAt: unsettledAt.firstSentAt }),
   });
   const restarted = replay(TokensMachine, [
     TokensEvent.SessionRestored({ config: CONFIG, mark }),

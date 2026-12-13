@@ -42,6 +42,8 @@ interface StoredFile extends FakeFile {
 
 export type RefusedRoute = keyof Refusals;
 
+export type TokenStep = "request" | "answer";
+
 export type Refusal<Route extends RefusedRoute = RefusedRoute> =
   Refusals[Route];
 
@@ -77,6 +79,7 @@ export interface Cloud extends AsyncDisposable {
     route: Route,
     refusal: Refusals[Route],
   ) => void;
+  readonly closeAccountHostAt: (step: TokenStep) => void;
   readonly holdAccountReads: () => { readonly release: () => void };
   readonly closeAccountHost: () => Promise<void>;
   readonly openAccountHost: () => Promise<void>;
@@ -105,6 +108,7 @@ export async function startCloud({
     token: [],
     file: [],
   };
+  const hostCloses: TokenStep[] = [];
   let accountReads: Promise<void> | undefined;
   const entryOf = (accountId: string) => {
     const entry = accounts.get(accountId);
@@ -119,10 +123,18 @@ export async function startCloud({
     keySet: auth.keySet,
     find: (accountId) => accounts.get(accountId),
     endedAt: auth.endedAt,
+    familyEndedAt: auth.familyEndedAt,
     takeRefusal: () => refusals.account.shift(),
     accountReadGate: () => accountReads ?? Promise.resolve(),
   });
-  const refusingTokens = (request: Request): Promise<Response> => {
+  const refusingTokens = async (request: Request): Promise<Response> => {
+    const closing = isTokenRequest(request) ? hostCloses.shift() : undefined;
+    if (closing !== undefined) {
+      const answer =
+        closing === "answer" ? await auth.handler(request) : new Response();
+      await accountServer.close();
+      return answer;
+    }
     const refusal = isTokenRequest(request)
       ? refusals.token.shift()
       : undefined;
@@ -202,6 +214,9 @@ export async function startCloud({
     endSignIns: auth.endSignIns,
     refuseNext: (route, refusal) => {
       refusals[route].push(refusal);
+    },
+    closeAccountHostAt: (step) => {
+      hostCloses.push(step);
     },
     holdAccountReads: () => {
       const { promise, resolve } = Promise.withResolvers<void>();

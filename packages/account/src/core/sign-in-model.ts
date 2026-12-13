@@ -117,7 +117,6 @@ function codeEndNotice(after: AccountState): string | undefined {
     case "none":
     case "cancelled":
     case "endedByServer":
-    case "connectionLost":
     case "codeAnswerLost":
       return undefined;
   }
