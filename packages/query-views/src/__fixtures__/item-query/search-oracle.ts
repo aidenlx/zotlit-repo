@@ -2,7 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { SearchTerm } from "@zotlit/shared/search-string";
 
-/** The Search Tokenizer's tokens of a text: `zot_tokens` on the connection that loaded it. */
 export function tokenizer(sqlite: DatabaseSync): (text: string) => readonly string[] {
   const statement = sqlite.prepare("select zot_tokens(?) as tokens");
   const known = new Map<string, readonly string[]>();
@@ -25,21 +24,13 @@ export interface OracleUnit {
   readonly kind: OracleKind;
   readonly key: string;
   readonly libraryID: number;
-  /** The Item of the record or the abstract, or the annotation. */
   readonly itemID: number;
-  /** The attachment of an annotation. */
   readonly attachmentID: number | null;
-  /** The top-level Item: the Item of a record or an abstract, the parent of the attachment of an annotation. */
   readonly paperID: number | null;
   readonly texts: Readonly<Record<string, string>>;
   readonly fields: readonly (readonly string[])[];
 }
 
-/**
- * Each search unit of the database with the tokens of its texts. The item record has the texts that
- * the item index stores (title, short title, creators, venue, year). An annotation has its text and
- * its comment, and an abstract its text.
- */
 export function readOracleUnits(sqlite: DatabaseSync): OracleUnit[] {
   const tokens = tokenizer(sqlite);
   const unit = (
@@ -108,7 +99,6 @@ export function readOracleUnits(sqlite: DatabaseSync): OracleUnit[] {
   return [...records, ...annotations, ...abstracts];
 }
 
-/** The most terms, and the most tokens of one term, that the indexes read; a longer search cuts the answer. */
 export const ORACLE_TERMS = 16;
 export const ORACLE_PHRASE_TOKENS = 16;
 export const ORACLE_PREFIX_CHARACTERS = 5;
@@ -135,12 +125,6 @@ function holds(field: readonly string[], { tokens, prefix }: Phrase): boolean {
   return false;
 }
 
-/**
- * The term rules of a search unit: each term is a phrase of its tokens; every term that is not
- * excluded matches in the unit; an excluded term in the unit removes the unit; the last term
- * matches as a prefix when it is not quoted, not excluded, and its last token has 5 code points or
- * more. A term with no token is not read.
- */
 export function unitMatcher(
   terms: readonly SearchTerm[],
   tokens: (text: string) => readonly string[],
@@ -175,11 +159,6 @@ export function unitMatcher(
 
 export type OracleDataset = "items" | "annotations" | "attachments";
 
-/**
- * The row of a matched unit (rule 2): on Items the Item of the record or the abstract, or the
- * parent of the attachment of an annotation; on Annotations the annotation; on Attachments the
- * attachment of the annotation. A unit at or below an Item in the trash gives no row.
- */
 const ROW_OF: Readonly<Record<OracleDataset, (unit: OracleUnit) => number | null>> = {
   items: (unit) => unit.paperID,
   annotations: (unit) => (unit.kind === "annotation" ? unit.itemID : null),

@@ -11,11 +11,6 @@ import {
   searchReads,
 } from "#__fixtures__/item-query/search-scenario.ts";
 
-/**
- * Five searches on Items of the search scenario, each with the order of its rows by relevance and
- * the hit that placed each row: an item record before an annotation before an abstract, then the
- * score, then the key. .scratch/relevance-searches.md of the PR worktree shows the matched texts.
- */
 const SEARCHES: readonly {
   readonly search: string;
   readonly rows: readonly (readonly [row: string, hit: string])[];

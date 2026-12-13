@@ -180,7 +180,6 @@ async function outcome(
 
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-/** Provides the search model over the database to a request with a search. */
 function searched<A, E, R>(
   query: Effect.Effect<A, E, R>,
   request: ItemQueryRequest,

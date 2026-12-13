@@ -4,7 +4,6 @@ import { Effect, Exit, Layer, Stream } from "effect";
 import type { Scope } from "effect";
 
 import { SCENARIO_LIBRARIES, openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
@@ -49,7 +48,6 @@ export const SCENARIO_SEARCH_LIBRARIES = [
 const PERSONAL = SCENARIO_LIBRARIES.personal.libraryID;
 const GROUP = SCENARIO_LIBRARIES.group.libraryID;
 
-/** Abstracts of the search scenario, by key and Library. */
 export const SCENARIO_ABSTRACTS: readonly (readonly [key: string, libraryID: number, text: string])[] = [
   ["BK2MNTH2", PERSONAL, "Random sampling for everyone, with samples drawn by lot."],
   ["CNF2TEXT", PERSONAL, "A literature review of forthcoming results and their data."],
@@ -60,7 +58,6 @@ export const SCENARIO_ABSTRACTS: readonly (readonly [key: string, libraryID: num
   ["GRP2BK22", GROUP, "An exact count of group books."],
 ];
 
-/** The text and the comment that the search scenario gives to annotations of the scenario database. */
 export const SCENARIO_ANNOTATION_TEXTS: readonly (readonly [
   key: string,
   libraryID: number,
@@ -77,7 +74,6 @@ export const SCENARIO_ANNOTATION_TEXTS: readonly (readonly [
   ["ANN2DEAD", PERSONAL, { comment: "sampling in an old file" }],
 ];
 
-/** A highlight that the search scenario adds beside ANN2GRUP, on the PDF of the group copy of ART2FULL. */
 export const SCENARIO_NEW_ANNOTATION = {
   key: "ANN2CJK2",
   libraryID: GROUP,
@@ -135,11 +131,6 @@ export interface SearchDatabase extends Disposable {
   readonly db: NodeDatabaseClient;
 }
 
-/**
- * A copy of the scenario database with annotations, the texts of the search scenario, and the
- * Search Tokenizer. The real writers build its item index and its unit index in the same file, as
- * the Web Library Replica holds them.
- */
 export function openSearchDatabase(): SearchDatabase {
   const bytes = (() => {
     using scenario = openScenarioDatabase((sqlite) => sqlite, { annotations: true });
@@ -154,20 +145,13 @@ export function openSearchDatabase(): SearchDatabase {
   withSearchTokenizer(sqlite);
   seedSearchTexts(sqlite);
   const db = connectClient(sqlite);
-  const client: ZoteroDatabase = db;
-  // the fixture builds the search indexes on the client of its test database
-  const writer = client as ZoteroWriteDatabase;
-  const follow = followLocalSearchIndex(writer, searchSource(db));
-  while (writeLocalSearchStep(writer, follow, 500) > 0);
-  while (writeLocalUnitStep(writer) > 0);
+  const follow = followLocalSearchIndex(db, searchSource(db));
+  while (writeLocalSearchStep(db, follow, 500) > 0);
+  while (writeLocalUnitStep(db) > 0);
   const held = stack.move();
   return { sqlite, db, [Symbol.dispose]: () => held.dispose() };
 }
 
-/**
- * Hold the unit index as a build that has reached this Item ID: the units of later Items are not
- * written yet, as in a Web Library Replica that builds its unit index.
- */
 export function holdUnitBuild(sqlite: DatabaseSync, throughItemID: number): void {
   const through = Math.trunc(throughItemID);
   sqlite.exec(`delete from unitIndex where rowid in (select unitID from unitIndexUnits where itemID > ${through});
@@ -191,7 +175,6 @@ export type SearchRequest = Omit<ItemQueryRequest, "libraries"> &
 
 export interface SearchAnswer {
   readonly exit: Exit.Exit<QueryResult, unknown>;
-  /** Each answer of the search port to the query, in the order of the calls. */
   readonly found: readonly FoundUnits[];
 }
 
@@ -208,19 +191,12 @@ type ItemIndexState = Effect.Success<
 
 export interface SearchReadsOptions {
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
-  /** The state of the item index that the connection reports; none reports no state. */
   readonly itemIndex?: ItemIndexState;
 }
 
 const ATTACHMENT_PATHS = { dataDir: "/zotero", baseAttachmentPath: null };
 const VAULT = { name: "Research", path: "/vaults/research" };
 
-/**
- * The ZoteroReads Worker in process over the search database. A Query View job goes through the
- * ItemQuery handler, which borrows the connection and gives the job its client and the search
- * port of ItemSearch. The job runner of the fixture runs ZotLit Query on them with the services
- * that the job runner of query-views provides, and records each answer of the search port.
- */
 export const searchReads = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
   options: SearchReadsOptions = {},
@@ -311,7 +287,6 @@ export const searchReads = Effect.fnUntraced(function* (
   };
 });
 
-/** The rows of a successful answer, by Indexed Key. */
 export function answeredRows({ exit }: SearchAnswer): string[] {
   if (Exit.isFailure(exit)) throw new Error(`the query failed: ${String(exit.cause)}`);
   return (exit.value.rows ?? []).map((row) => row.indexedKey);

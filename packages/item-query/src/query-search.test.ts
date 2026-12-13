@@ -113,7 +113,6 @@ async function rows(
   return rows!.map((row) => row.indexedKey);
 }
 
-/** A port that answers each search with the hits of these units, in this order. */
 function fixedPort(
   database: ScenarioDatabase<NodeDatabaseClient>,
   units: readonly Pick<SearchHit, "kind" | "key" | "libraryID">[],

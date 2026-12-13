@@ -39,7 +39,7 @@ export {
   type ResolveAttachmentFile,
 } from "./dataset.ts";
 export { ITEMS } from "./query-items.ts";
-export { ItemQuerySearch, SEARCH_KINDS } from "./search.ts";
+export { foundNothing, ItemQuerySearch, SEARCH_KINDS } from "./search.ts";
 export type {
   FoundUnits,
   FieldMarks,

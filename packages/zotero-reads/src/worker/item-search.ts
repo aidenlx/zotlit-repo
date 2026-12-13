@@ -11,6 +11,7 @@ import type { Rpc, RpcGroup } from "effect/rpc";
 
 import { getSearchHitItems } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
+import { foundNothing } from "@zotlit/item-query";
 import type {
   FoundUnits,
   MarksRequest,
@@ -27,7 +28,6 @@ import { withItemQueryScheduler } from "./item-scan.ts";
 import type { ItemIndexRead, UnitSearchRequest } from "./unit-search.ts";
 import {
   findUnits,
-  foundNothing,
   indexFailed,
   markUnits,
   marksFailed,
@@ -153,9 +153,7 @@ export const unitsUnanswered = (
   }
 };
 
-export const itemIndexCoverage = (
-  state: SearchIndexState,
-): IndexCoverageState => {
+const itemIndexCoverage = (state: SearchIndexState): IndexCoverageState => {
   switch (state._tag) {
     case "Idle":
     case "Ready":

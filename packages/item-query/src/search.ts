@@ -43,6 +43,14 @@ export function searchIndexes(kinds: readonly SearchKind[]): SearchIndex[] {
   );
 }
 
+export const foundNothing = (
+  kinds: readonly SearchKind[],
+  state: SearchIndexState,
+): FoundUnits => ({
+  hits: [],
+  indexes: searchIndexes(kinds).map((index) => ({ index, state, cut: false })),
+});
+
 export interface QuerySearch {
   readonly terms: readonly SearchTerm[];
   readonly indexes: readonly SearchIndexCoverage[];
