@@ -27,6 +27,7 @@ import {
   readPath,
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
+import { isSearchColumn } from "./search-matches.ts";
 import type { QuerySearch } from "./search.ts";
 
 export interface TargetLibrary {
@@ -48,6 +49,11 @@ export interface ItemQueryRequest {
    * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a search.
    */
   readonly search?: string | undefined;
+  /**
+   * The Projection Paths and Formula paths of each row.
+   *
+   * With a search, two more fields are valid. matchCount is the number of matches of the row. matches holds its best 3 matches, best first: for each, the kind of the unit (item, annotation or abstract), its Zotero key, the field that matched, the page label of an annotation, a snippet of the stored text of the field (200 characters at most, with … where it is cut), and the ranges of the matched words in the snippet.
+   */
   readonly fields?: readonly string[] | undefined;
   readonly sort?: readonly SortSpec[] | undefined;
   readonly group?: string | undefined;
@@ -318,6 +324,23 @@ export function planRequest(
       if (formula === "left-out") continue;
       if (formula !== null) {
         columns.push(formula);
+        continue;
+      }
+      if (isSearchColumn(text)) {
+        if (!search) {
+          return yield* ItemQueryError.make({
+            dataset,
+            location: { argument: "fields", index, path: `fields[${index}]` },
+            argumentText: JSON.stringify(fields),
+            fault: {
+              kind: "plain",
+              code: "matches-without-search",
+              message: `${text} tells where the search matched each row, and the request has no search.`,
+              action: `Give a search, or remove ${text} from the fields.`,
+            },
+          });
+        }
+        columns.push({ kind: "search", field: text });
         continue;
       }
       const path = planPath(text, dataset.resolvePath);

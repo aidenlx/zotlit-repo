@@ -101,9 +101,9 @@ export const ITEM_ENGINE: QueryEngine = queryEngine<
         scan: hydration.scan,
         projection: hydration.projection,
         matches: (item) => !filter || isMatch(filter.root, item, clock),
-        project: (item, library, scan) => ({
+        project: (item, { library, scan, search }) => ({
           indexedKey: formatIndexedKey(scan.key, library.groupID),
-          values: projectColumns(columns, item, clock),
+          values: projectColumns(columns, item, { clock, search }),
         }),
       };
       return run;
@@ -150,13 +150,13 @@ export const ATTACHMENT_ENGINE: QueryEngine = queryEngine<
         scan: hydration.scan,
         projection: hydration.projection,
         matches: (item) => !filter || isMatch(filter.root, item, clock),
-        project: (item, library) => ({
+        project: (item, { library, search }) => ({
           indexedKey: formatIndexedKey(item.scan.key, library.groupID),
           itemIndexedKey: formatIndexedKey(
             item.scan.parent.key,
             library.groupID,
           ),
-          values: projectColumns(columns, item, clock),
+          values: projectColumns(columns, item, { clock, search }),
         }),
       };
       return run;
@@ -204,7 +204,7 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
         scan: hydration.scan,
         projection: hydration.projection,
         matches: (item) => !filter || isMatch(filter.root, item, clock),
-        project: (item, library) => ({
+        project: (item, { library, search }) => ({
           indexedKey: formatIndexedKey(item.scan.key, library.groupID),
           attachmentIndexedKey: formatIndexedKey(
             item.scan.attachmentKey,
@@ -214,7 +214,7 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
             item.scan.parent.key,
             library.groupID,
           ),
-          values: projectColumns(columns, item, clock),
+          values: projectColumns(columns, item, { clock, search }),
         }),
       };
       return run;
