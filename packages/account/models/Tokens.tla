@@ -43,7 +43,7 @@ CONSTANTS
   FaultSet,       \* "all" | "answers" (429, 426, 503 only) | "network" (loss, hang, lost answers, a stray 401)
   Faults,         \* network loss, lost answers, 503, 429, 426, transient 401
   Unsent,         \* "known": design: a refresh that never left sets no mark
-                  \* "marks": control (the model before 2026-12-09): it sets the mark as a lost answer does
+                  \* "marks": control: it sets the mark as a lost answer does
                   \* "anyFailure": control: every failed refresh counts as not sent and sets no mark
   DropEndsRow,    \* TRUE: design | FALSE: control, the end at invalid_grant clears the tokens and the row stays Signed in
   ResendRefusal,  \* "ends": design: invalid_grant ends the session, also for a resend with the mark
@@ -94,13 +94,11 @@ DropA(n) ==
 
 AccRefused == cred /\ preA
 
-\* the cloud ends the family of A's token: only vault A, or under "pair" each vault of the account
 ReuseEnds(w) ==
   /\ famA' = "wiped" /\ wipeA' = w
   /\ famB' = IF WipeScope = "pair" THEN "wiped" ELSE famB
   /\ wipeB' = IF WipeScope = "pair" /\ famB = "live" THEN "reuse" ELSE wipeB
 
-\* the plugin gets invalid_grant for the refresh token of A
 GrantRefused(w) ==
   /\ refused' = TRUE
   /\ IF ResendRefusal = "keeps" /\ unsettled
@@ -125,7 +123,7 @@ YouSignInAgain ==     \* a browser or code sign-in succeeds
   /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, wipeB, why, warning, waitOn, shownAt, forced, unsettled, restarted, vB>>
 
 \* Obsidian quits while no request is in flight and starts again: the record
-\* keeps the refresh token and the mark, and no access token
+\* keeps the refresh token, and the mark only under MarkStored, and no access token
 Restart ==
   /\ WithRestart /\ ~restarted /\ accA # "none" /\ pc = "idle"
   /\ restarted' = TRUE
