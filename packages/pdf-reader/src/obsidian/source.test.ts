@@ -404,6 +404,39 @@ describe("vaultSource on Obsidian Mobile", () => {
     expect(changes).toBe(1);
   });
 
+  it("loads the file again once for a change that several reads find, and once more for a change after the reload", async () => {
+    const server = localServer(400 * MiB);
+    const { app, file, disk } = await mobileVault(400 * MiB);
+    const source = vaultSource(app, file, async () => true);
+    let changes = 0;
+    source.watch?.(() => changes++);
+    const failures = async (picked: Awaited<ReturnType<typeof rangedOf>>) =>
+      Promise.all(
+        Array.from({ length: 8 }, (_, index) =>
+          picked.read(index * 1024, 1024, signal).then(
+            () => null,
+            (error: unknown) => error,
+          ),
+        ),
+      );
+
+    const opened = await rangedOf(source);
+    server.total = 400 * MiB + 1;
+    disk.size = 400 * MiB + 1;
+    expect(await failures(opened)).toMatchObject(
+      Array.from({ length: 8 }, () => ({ reason: "changed" })),
+    );
+    expect(changes).toBe(1);
+
+    const reloaded = await rangedOf(source);
+    server.total = 400 * MiB + 2;
+    disk.size = 400 * MiB + 2;
+    expect(await failures(reloaded)).toMatchObject(
+      Array.from({ length: 8 }, () => ({ reason: "changed" })),
+    );
+    expect(changes).toBe(2);
+  });
+
   it.each([
     ["the server reports another size", "range", true],
     ["the server answers with the whole file", "whole", false],
