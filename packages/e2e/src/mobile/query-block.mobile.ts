@@ -93,6 +93,13 @@ const looks = async (name: string) => {
         what: `the ${look} theme to show`,
       },
     );
+    await inObsidian(
+      () =>
+        new Promise((painted) =>
+          requestAnimationFrame(() => requestAnimationFrame(painted)),
+        ),
+      undefined,
+    );
     await capture(`${name}-${look === "obsidian" ? "dark" : "light"}`);
   }
 };
