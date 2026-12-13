@@ -22,7 +22,7 @@ import type { FullTextHit, FullTextRequest, NewestPaths } from "./full-text.ts";
 import { fullTextSearch } from "./full-text.ts";
 import type { ReadWith } from "./item-scan.ts";
 import { withItemQueryScheduler } from "./item-scan.ts";
-import type { ItemIndexRead, UnitSearchRequest } from "./unit-search.ts";
+import type { UnitSearchRequest } from "./unit-search.ts";
 import {
   findUnits,
   foundNothing,
@@ -147,7 +147,7 @@ export const unitsUnanswered = (
 
 export const itemIndexCoverage = (
   state: SearchIndexState,
-): ItemIndexRead | Extract<IndexCoverageState, { _tag: "Unavailable" }> => {
+): IndexCoverageState => {
   switch (state._tag) {
     case "Idle":
     case "Ready":

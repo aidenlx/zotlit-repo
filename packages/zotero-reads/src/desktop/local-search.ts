@@ -460,7 +460,7 @@ export const layerLocalItemSearch = (
           }),
         ).pipe(withItemQueryScheduler);
 
-      const found = (
+      const findOnIndex = (
         request: SearchRequest,
         search: SearchIndexConfig,
         databasePath: string,
@@ -557,7 +557,7 @@ export const layerLocalItemSearch = (
               reason: "search-tokenizer",
             });
           return yield* current(
-            found(request, search, config.databasePath),
+            findOnIndex(request, search, config.databasePath),
           ).pipe(Effect.catch(indexFailed(request.kinds)));
         }),
         configure: Effect.fn("ItemSearch.local.configure")(function* (

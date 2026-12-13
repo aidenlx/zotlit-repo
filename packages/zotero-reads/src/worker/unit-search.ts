@@ -25,6 +25,7 @@ import {
 import type {
   FoundUnits,
   SearchHit,
+  SearchIndexCoverage,
   SearchIndexState,
   SearchKind,
   SearchRequest,
@@ -130,13 +131,13 @@ interface Ranked {
 
 interface Found {
   readonly ranked: readonly Ranked[];
-  readonly indexes: FoundUnits["indexes"];
+  readonly indexes: readonly SearchIndexCoverage[];
 }
 
 const SEARCH_INDEXES = [
   "items",
   "units",
-] as const satisfies readonly FoundUnits["indexes"][number]["index"][];
+] as const satisfies readonly SearchIndexCoverage["index"][];
 
 const INDEX_OF_KIND = {
   item: "items",
