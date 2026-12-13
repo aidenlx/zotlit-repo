@@ -14,9 +14,15 @@ import { BUILD } from "#build.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
-import { HELD_LIMIT_BYTES, REQUEST_LIMIT_MS, SPILL_BYTES } from "#limits.ts";
+import {
+  HELD_LIMIT_BYTES,
+  REQUEST_LIMIT_MS,
+  SLICES,
+  SPILL_BYTES,
+} from "#limits.ts";
 import type { ReplicaEnv } from "#replica.ts";
 import { Replica } from "#replica.ts";
+import type { SlicePlan } from "#slices.ts";
 
 export type Call = "query" | "sync" | "erase";
 
@@ -38,6 +44,7 @@ export interface LifecycleProbe {
   readonly status: ReplicaStatus;
   readonly alarmAt: number | null;
   readonly alarmRuns: number;
+  readonly alarms: number;
   readonly answersWithSourceOpen: readonly ("erase" | "alarm")[];
 }
 
@@ -100,6 +107,10 @@ export class TestReplica extends Replica {
   #heldLimitBytes = HELD_LIMIT_BYTES;
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
+  #alarms = 0;
+  #slices: SlicePlan = SLICES;
+  #heldAlarms: PromiseWithResolvers<void> | undefined;
+  #alarmArrived = Promise.withResolvers<void>();
   readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
   #stop: StopPoint | undefined;
   #heldReads: PromiseWithResolvers<void> | undefined;
@@ -178,6 +189,7 @@ export class TestReplica extends Replica {
         };
       },
       heldLimitBytes: () => this.#heldLimitBytes,
+      slices: () => this.#slices,
       spillBytes: () => this.#spillBytes,
       perform: async (effect, perform) => {
         const stop =
@@ -217,6 +229,10 @@ export class TestReplica extends Replica {
     this.#spillBytes = bytes;
   }
 
+  sliceAt(plan: SlicePlan): void {
+    this.#slices = plan;
+  }
+
   writeEachCommit(): void {
     this.#heldLimitBytes = 0;
   }
@@ -237,13 +253,39 @@ export class TestReplica extends Replica {
   }
 
   override async alarm(): Promise<void> {
+    this.#alarms++;
     this.#alarmRuns++;
     try {
+      if (this.#heldAlarms !== undefined) {
+        this.#alarmArrived.resolve();
+        await this.#heldAlarms.promise;
+      }
       await super.alarm();
     } finally {
       this.#alarmRuns--;
     }
-    if (Replica.sourceOpen(this)) this.#answersWithSourceOpen.push("alarm");
+    if (Replica.sourceOpen(this) && (await this.status()).state !== "syncing")
+      this.#answersWithSourceOpen.push("alarm");
+  }
+
+  holdAlarms(): void {
+    this.#heldAlarms = Promise.withResolvers();
+    this.#alarmArrived = Promise.withResolvers();
+  }
+
+  async alarmHeld(): Promise<void> {
+    await this.#alarmArrived.promise;
+  }
+
+  passAlarm(): void {
+    const passed = this.#heldAlarms;
+    this.holdAlarms();
+    passed?.resolve();
+  }
+
+  releaseAlarms(): void {
+    this.#heldAlarms?.resolve();
+    this.#heldAlarms = undefined;
   }
 
   override async erase(): Promise<void> {
@@ -305,6 +347,7 @@ export class TestReplica extends Replica {
       status: await this.status(),
       alarmAt,
       alarmRuns,
+      alarms: this.#alarms,
       answersWithSourceOpen: [...this.#answersWithSourceOpen],
     };
   }

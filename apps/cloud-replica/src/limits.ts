@@ -4,3 +4,30 @@ export const SPILL_BYTES = BUDGET_BYTES / 4;
 export const CACHE_BYTES = BUDGET_BYTES / 2;
 export const SYNC_CACHE_BYTES = BUDGET_BYTES / 16;
 export const REQUEST_LIMIT_MS = 30_000;
+
+/** Durable Objects docs, Platform, Limits, "Wall time limits by invocation type": alarm handlers have 15 minutes of wall time. */
+export const ALARM_WALL_MS = 15 * 60_000;
+/** `limits.cpuMs` of the engine Worker of ZotLit Cloud (`apps/replica/cloudflare.config.ts`): the most that the Durable Objects docs allow ("CPU per request: 30 seconds (default) / configurable to 5 minutes"). Each alarm is an invocation with this limit. A Worker cannot read its own CPU time. */
+export const INVOCATION_CPU_MS = 300_000;
+/** CPU of a first sync on Cloudflare against local workerd, measured in December 2026: 3.4 to 6.5 times. */
+export const CLOUDFLARE_CPU_FACTOR = 6.5;
+/** Local CPU of a first sync for each request to Zotero at 226,000 items, the largest size measured: 486 s for 10,102 requests. */
+export const LOCAL_CPU_MS_PER_REQUEST = 48;
+/** Local CPU of a first sync for each row that the row store reads or writes: at most 65 µs in a slice of more than 100,000 rows, at 56,500 items. */
+export const LOCAL_CPU_MS_PER_ROW = 0.065;
+
+const SLICE_SHARE_OF_CPU = 1 / 4;
+const SLICE_SHARE_OF_WALL = 1 / 3;
+
+export const SLICES = {
+  requests: Math.floor(
+    (INVOCATION_CPU_MS * SLICE_SHARE_OF_CPU) /
+      (LOCAL_CPU_MS_PER_REQUEST * CLOUDFLARE_CPU_FACTOR),
+  ),
+  rows: Math.floor(
+    (INVOCATION_CPU_MS * SLICE_SHARE_OF_CPU) /
+      (LOCAL_CPU_MS_PER_ROW * CLOUDFLARE_CPU_FACTOR),
+  ),
+  wallMs: ALARM_WALL_MS * SLICE_SHARE_OF_WALL,
+  slicesWithoutProgress: 3,
+} as const;
