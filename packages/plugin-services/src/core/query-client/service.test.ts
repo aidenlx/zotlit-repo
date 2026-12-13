@@ -290,6 +290,29 @@ describe("QueryClients", () => {
   );
 
   plainIt(
+    "lets go of a read whose query is removed while it is in flight",
+    async () => {
+      await using queries = queryClientsFixture();
+      const gate = Promise.withResolvers<string>();
+      const reader = ((): WeakRef<object> => {
+        const read = () => gate.promise;
+        void queries.bridge.runPromise(queries.read(KEY, read));
+        return new WeakRef(read);
+      })();
+
+      queries.client.removeQueries({ queryKey: KEY });
+      gate.resolve("after the removal");
+
+      await expect
+        .poll(() => {
+          collectGarbage();
+          return reader.deref() === undefined;
+        })
+        .toBe(true);
+    },
+  );
+
+  plainIt(
     "lets go of a read that was in flight when the queries were released",
     async () => {
       const queries = queryClientsFixture();
