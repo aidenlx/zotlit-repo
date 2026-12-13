@@ -255,22 +255,26 @@ describe("the rows of the Account group", () => {
     expect(actionsOf(state)).toEqual(["sign-out", "open-files"]);
   });
 
-  it("keeps who is signed in and the plan beside the loading line, with the sign-out as its one action, while Check again reads the account", () => {
+  it("shows only the loading line with the sign-out while Check again reads an account it read before, as before the first read", () => {
     const state = signedIn(AccountRead.Loading({ last: Option.some(ADA) }));
 
     expect(
-      accountRows(state).map(({ desc, plan, status, warning }) => ({
-        desc,
-        plan,
-        status,
-        warning,
-      })),
+      accountRows(state)
+        .filter(({ id }) => id === ACCOUNT_ROW_ID)
+        .map(({ desc, plan, status, warning, nextStep }) => ({
+          desc,
+          plan,
+          status,
+          warning,
+          nextStep,
+        })),
     ).toEqual([
       {
-        desc: identityText(ADA),
-        plan: planText(ADA),
-        status: m.settings_account_loading_desc(),
+        desc: m.settings_account_loading_desc(),
+        plan: undefined,
+        status: undefined,
         warning: undefined,
+        nextStep: undefined,
       },
     ]);
     expect(actionsOf(state)).toEqual(["sign-out"]);
