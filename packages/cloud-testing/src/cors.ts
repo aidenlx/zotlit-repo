@@ -1,5 +1,3 @@
-import type { Handler } from "./loopback.ts";
-
 export const OBSIDIAN_ORIGINS = [
   "app://obsidian.md",
   "capacitor://localhost",
@@ -17,6 +15,8 @@ export interface CorsRule {
   readonly exposedHeaders?: readonly string[];
   readonly rejectCookies?: boolean;
 }
+
+type Handler = (request: Request) => Promise<Response>;
 
 export function withCors(
   origins: readonly string[],
@@ -55,16 +55,16 @@ export function withCors(
       headers.set("access-control-expose-headers", exposedHeaders.join(","));
     return { status: response.status, headers };
   };
-  return async (request, connection) => {
+  return async (request) => {
     const methods = methodsOf(new URL(request.url).pathname);
     const preflight = request.method === "OPTIONS";
     if (!methods || (!preflight && !methods.includes(request.method)))
-      return handler(request, connection);
+      return handler(request);
     const origin = request.headers.get("origin");
     if (origin === null || !origins.includes(origin)) {
       if (preflight)
         return new Response(null, { status: 403, headers: { vary: "Origin" } });
-      const response = await handler(request, connection);
+      const response = await handler(request);
       return new Response(response.body, {
         status: response.status,
         headers: varied(response),
@@ -82,7 +82,7 @@ export function withCors(
         null,
         answered(origin, new Response(null, { status: 403 })),
       );
-    const response = await handler(request, connection);
+    const response = await handler(request);
     return new Response(response.body, answered(origin, response));
   };
 }

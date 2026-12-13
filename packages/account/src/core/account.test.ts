@@ -1073,7 +1073,7 @@ describe("a refresh whose answer is lost, against the cloud stand-in", () => {
   });
 
   const lostThenBack = Effect.fnUntraced(function* (
-    lost: "request" | "answer",
+    step: "request" | "answer",
     { wait, restart }: (typeof RETURNS)[number],
   ) {
     const here = yield* signedInVault;
@@ -1081,26 +1081,21 @@ describe("a refresh whose answer is lost, against the cloud stand-in", () => {
     yield* here.signedIn;
     yield* there.signedIn;
     const first = here.store.held.record;
-    const accountReaches = {
-      now: true,
-      failure: new TypeError("Failed to fetch"),
-    };
     const running = yield* Scope.make();
-    here.cloud.loseNext("token", lost);
-    const lossy = yield* vaultOver(here.cloud, here.store, {
-      accountReaches,
-    }).pipe(Scope.provide(running));
+    here.cloud.closeAccountHostAt(step);
+    const lossy = yield* vaultOver(here.cloud, here.store).pipe(
+      Scope.provide(running),
+    );
     const unread = yield* lossy.settled;
     const marked = here.store.held.record;
 
-    accountReaches.now = false;
     yield* TestClock.adjust(Duration.seconds(6));
     yield* lossy.service.reload;
     const offline = yield* lossy.service.state;
     const sentOffline = lossy.tokenRequests();
     yield* TestClock.adjust(wait);
     yield* Effect.promise(() => here.cloud.endRefreshReuse());
-    accountReaches.now = true;
+    yield* Effect.promise(() => here.cloud.openAccountHost());
 
     let back = lossy;
     if (restart) {

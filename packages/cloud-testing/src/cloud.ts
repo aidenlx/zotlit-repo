@@ -13,7 +13,6 @@ import { ACCOUNT_CORS, AUTH_PATH, startAuth } from "./auth.ts";
 import { OBSIDIAN_ORIGINS, withCors } from "./cors.ts";
 import type { FileReadRefusal } from "./files.ts";
 import { FILES_CORS, filesHandler } from "./files.ts";
-import type { Connection } from "./loopback.ts";
 import { listen } from "./loopback.ts";
 
 const EACH_CLIENT_VERSION = "0.0.0";
@@ -43,7 +42,7 @@ interface StoredFile extends FakeFile {
 
 export type RefusedRoute = keyof Refusals;
 
-export type LostPart = "request" | "answer";
+export type TokenStep = "request" | "answer";
 
 export type Refusal<Route extends RefusedRoute = RefusedRoute> =
   Refusals[Route];
@@ -80,7 +79,7 @@ export interface Cloud extends AsyncDisposable {
     route: Route,
     refusal: Refusals[Route],
   ) => void;
-  readonly loseNext: (route: "token", part: LostPart) => void;
+  readonly closeAccountHostAt: (step: TokenStep) => void;
   readonly holdAccountReads: () => { readonly release: () => void };
   readonly closeAccountHost: () => Promise<void>;
   readonly openAccountHost: () => Promise<void>;
@@ -109,7 +108,7 @@ export async function startCloud({
     token: [],
     file: [],
   };
-  const losses: LostPart[] = [];
+  const hostCloses: TokenStep[] = [];
   let accountReads: Promise<void> | undefined;
   const entryOf = (accountId: string) => {
     const entry = accounts.get(accountId);
@@ -128,15 +127,12 @@ export async function startCloud({
     takeRefusal: () => refusals.account.shift(),
     accountReadGate: () => accountReads ?? Promise.resolve(),
   });
-  const refusingTokens = async (
-    request: Request,
-    connection: Connection,
-  ): Promise<Response> => {
-    const lost = isTokenRequest(request) ? losses.shift() : undefined;
-    if (lost !== undefined) {
+  const refusingTokens = async (request: Request): Promise<Response> => {
+    const closing = isTokenRequest(request) ? hostCloses.shift() : undefined;
+    if (closing !== undefined) {
       const answer =
-        lost === "answer" ? await auth.handler(request) : new Response();
-      connection.lose();
+        closing === "answer" ? await auth.handler(request) : new Response();
+      await accountServer.close();
       return answer;
     }
     const refusal = isTokenRequest(request)
@@ -155,9 +151,7 @@ export async function startCloud({
     );
   };
   accountServer.handle(withCors(allowedOrigins, ACCOUNT_CORS, refusingTokens));
-  apiServer.handle(
-    withCors(allowedOrigins, API_CORS, (request) => api.handler(request)),
-  );
+  apiServer.handle(withCors(allowedOrigins, API_CORS, api.handler));
   filesServer.handle(
     withCors(
       allowedOrigins,
@@ -221,8 +215,8 @@ export async function startCloud({
     refuseNext: (route, refusal) => {
       refusals[route].push(refusal);
     },
-    loseNext: (_route, part) => {
-      losses.push(part);
+    closeAccountHostAt: (step) => {
+      hostCloses.push(step);
     },
     holdAccountReads: () => {
       const { promise, resolve } = Promise.withResolvers<void>();

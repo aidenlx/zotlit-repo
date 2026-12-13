@@ -1109,8 +1109,8 @@ describe("the family of a vault sign-in at the cloud stand-in", () => {
   );
 });
 
-describe("a token request whose connection the cloud stand-in loses", () => {
-  const lostRefresh = Effect.fnUntraced(function* (at: "request" | "answer") {
+describe("the account host that the cloud stand-in closes at the next token request", () => {
+  const lostRefresh = Effect.fnUntraced(function* (step: "request" | "answer") {
     const cloud = yield* cloudStandIn;
     yield* Effect.promise(() => cloud.createAccount(ADA));
     const { refreshToken } = yield* signIn(cloud);
@@ -1119,7 +1119,7 @@ describe("a token request whose connection the cloud stand-in loses", () => {
       refresh_token: refreshToken,
       resource: audienceOf(cloud),
     };
-    cloud.loseNext("token", at);
+    cloud.closeAccountHostAt(step);
     const lost = yield* Effect.promise(() =>
       postForm(`${cloud.accountOrigin}/api/auth/oauth2/token`, refresh).then(
         () => "answered",
@@ -1127,35 +1127,37 @@ describe("a token request whose connection the cloud stand-in loses", () => {
           error instanceof TypeError ? "no answer" : String(error),
       ),
     );
-    return { cloud, refresh, lost };
+    const closed = yield* Effect.promise(() => discoveryAnswer(cloud));
+    yield* Effect.promise(() => cloud.openAccountHost());
+    return { cloud, refresh, lost, closed };
   });
 
   it.effect(
-    "closes the connection before the account server reads the request, so the refresh token stays current after the reuse window",
+    "closes before the account server reads the request, so the refresh token stays current after the reuse window",
     () =>
       Effect.gen(function* () {
-        const { cloud, refresh, lost } = yield* lostRefresh("request");
+        const { cloud, refresh, lost, closed } = yield* lostRefresh("request");
         yield* Effect.promise(() => cloud.endRefreshReuse());
 
         const resent = yield* tokenRequest(cloud, refresh);
 
-        assert.strictEqual(lost, "no answer");
+        assert.deepStrictEqual([lost, closed], ["no answer", "no answer"]);
         assert.strictEqual(resent.status, 200);
         assert.isString(resent.body.refresh_token);
       }),
   );
 
   it.effect(
-    "closes the connection after the account server rotated the refresh token: a resend within the window gets the same new refresh token, and one after it gets invalid_grant",
+    "closes after the account server rotated the refresh token: a resend within the window gets the same new refresh token, and one after it gets invalid_grant",
     () =>
       Effect.gen(function* () {
-        const { cloud, refresh, lost } = yield* lostRefresh("answer");
+        const { cloud, refresh, lost, closed } = yield* lostRefresh("answer");
 
         const inWindow = yield* tokenRequest(cloud, refresh);
         yield* Effect.promise(() => cloud.endRefreshReuse());
         const late = yield* tokenRequest(cloud, refresh);
 
-        assert.strictEqual(lost, "no answer");
+        assert.deepStrictEqual([lost, closed], ["no answer", "no answer"]);
         assert.strictEqual(inWindow.status, 200);
         assert.strictEqual(late.status, 400);
         assert.strictEqual(late.body.error, "invalid_grant");
