@@ -251,7 +251,6 @@ export async function startAuth(
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        const storedRefresh = (token: string) => storedRefreshOf(ctx, token);
         if (ctx.path === "/oauth2/token") {
           const issue = issueOf(ctx.request);
           if (Option.isSome(issueGrant(ctx.body))) {
@@ -260,7 +259,7 @@ export async function startAuth(
           }
           const grant = refreshGrant(ctx.body);
           if (Option.isNone(grant)) return;
-          const row = await storedRefresh(grant.value.refresh_token);
+          const row = await storedRefreshOf(ctx, grant.value.refresh_token);
           if (row === null) return;
           issue.family = familyOfRow.get(row.id) ?? row.id;
           issue.presented = row.id;
@@ -271,7 +270,7 @@ export async function startAuth(
         if (ctx.path !== "/oauth2/revoke") return;
         const presented = revokeRequest(ctx.body);
         if (Option.isNone(presented)) return;
-        const row = await storedRefresh(presented.value.token);
+        const row = await storedRefreshOf(ctx, presented.value.token);
         if (
           row !== null &&
           Option.isSome(Option.fromNullishOr(row.revoked)) &&
