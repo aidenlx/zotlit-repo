@@ -116,20 +116,9 @@ function plainCopy(): {
       depth,
     );
   };
-  const guarded =
-    <A, B>(write: (value: A) => B, unreadable: B) =>
-    (value: A): B => {
-      try {
-        return write(value);
-      } catch {
-        return unreadable;
-      }
-    };
   return {
-    value: guarded((value: unknown) => copy(value, 0), "[unreadable]"),
-    fields: guarded((fields) => entries(Object.entries(fields), 0), {
-      error: "[unreadable]",
-    }),
+    value: (value) => copy(value, 0),
+    fields: (fields) => entries(Object.entries(fields), 0),
   };
 }
 
