@@ -13,15 +13,12 @@ import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { connectClient } from "@zotlit/db/client/node";
 import {
-  followLocalSearchIndex,
   UNIT_INDEX_VERSION,
   UNIT_PREFIX_CHARACTERS,
   unitQuery,
   unitTermText,
   unitTokens,
-  writeLocalSearchStep,
   writeLocalUnitStep,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
@@ -34,7 +31,7 @@ import { layerFullTextItemSearch } from "./item-search.ts";
 import { layerAbsentFileSystem } from "./serve-web-api.ts";
 import { searchUnits } from "./unit-search.ts";
 
-import { searchSource } from "#__fixtures__/full-text-search.ts";
+import { indexedFile } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import {
   UNIT_LIBRARY_ITEMS,
@@ -49,7 +46,6 @@ import {
   seededApi,
 } from "#__fixtures__/web-api.ts";
 import { layerLocalItemSearch } from "#desktop/local-search.ts";
-import { loadSearchTokenizer } from "#desktop/search-tokenizer.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 import { layerSource } from "#desktop/source.ts";
 
@@ -444,18 +440,6 @@ function fuzzSearch(next: () => number) {
   };
 }
 
-function unitIndex(extra = "") {
-  const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
-  loadSearchTokenizer(sqlite, LIBRARY!);
-  createFixtureSchema(sqlite);
-  sqlite.exec(SEED + extra);
-  const db = connectClient(sqlite);
-  const follow = followLocalSearchIndex(db, searchSource(db));
-  while (writeLocalSearchStep(db, follow, 500) > 0);
-  while (writeLocalUnitStep(db) > 0);
-  return { sqlite, db, [Symbol.dispose]: () => sqlite.close() };
-}
-
 const GROUP_TWIN_OF_ZEPKEPT2 = `
   insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
     values (300, 4, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 2, 'ZEPKEPT2');
@@ -487,7 +471,7 @@ describe.skipIf(LIBRARY === null)(
   () => {
     it.effect("gives the live paper of an annotation as its parent", () =>
       Effect.gen(function* () {
-        using index = unitIndex();
+        using index = indexedFile(SEED);
         const answer = yield* unitsIn(index.db, "zephyr");
         expect(
           answer.hits.map(({ key, parentItemID }) => [key, parentItemID]),
@@ -499,7 +483,7 @@ describe.skipIf(LIBRARY === null)(
       "answers that the units build, with the items at or below the cursor, and hits from the units that exist",
       () =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           index.sqlite
             .exec(`delete from unitIndex where rowid in (select unitID from unitIndexUnits where itemID > 202);
         delete from unitIndexUnits where itemID > 202;
@@ -518,7 +502,7 @@ describe.skipIf(LIBRARY === null)(
       "finds a prefix in a unit index that the DDL of next at b17279f56 made",
       () =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           for (const { name } of index.db.all<{ name: string }>(
             "select name from sqlite_master where type = 'table' and name glob 'unitIndex*' and name not glob 'unitIndex_*'",
           ))
@@ -541,7 +525,7 @@ describe.skipIf(LIBRARY === null)(
       "orders units of the same key and score by the place of their library in the request",
       () =>
         Effect.gen(function* () {
-          using index = unitIndex(GROUP_TWIN_OF_ZEPKEPT2);
+          using index = indexedFile(SEED + GROUP_TWIN_OF_ZEPKEPT2);
           const hits = (libraryIDs: readonly number[]) =>
             Effect.map(
               unitsIn(index.db, '"zephyr kept"', { libraryIDs }),
@@ -570,7 +554,7 @@ describe.skipIf(LIBRARY === null)(
       "says that it cut the answer only when a match is older than the window",
       () =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           const kel = (window: number) =>
             searchUnits(
               (f) => Effect.sync(() => f(index.db)),
@@ -600,7 +584,7 @@ describe.skipIf(LIBRARY === null)(
       "answers that the units build, and searches nothing, for a unit index %s",
       ([, change]) =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           index.sqlite.exec(change);
           const answer = yield* unitsIn(index.db, "quillon");
           expect(answer).toEqual({
@@ -623,7 +607,7 @@ describe.skipIf(LIBRARY === null)(
       ],
     ] as const)("gives no hit for a unit whose item %s", ([, change]) =>
       Effect.gen(function* () {
-        using index = unitIndex();
+        using index = indexedFile(SEED);
         index.sqlite.exec(change);
         const answer = yield* unitsIn(index.db, "zephyr");
         expect(unitKeys(answer)).toEqual([]);
@@ -631,7 +615,7 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it("matches a last term of CJK characters as the exact phrase, because each CJK token has one character", () => {
-      using index = unitIndex();
+      using index = indexedFile(SEED);
       const { terms } = unitRequest("研究方法");
       const tokens = unitTokens(index.db, terms.map(unitTermText));
       expect(tokens[0]!.map(([token]) => token)).toEqual([
@@ -647,7 +631,7 @@ describe.skipIf(LIBRARY === null)(
       `answers ${FUZZ_SEARCHES} random search strings with no error`,
       () =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           const next = mulberry32(1244);
           let found = 0;
           for (let search = 0; search < FUZZ_SEARCHES; search++) {

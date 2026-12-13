@@ -1,8 +1,10 @@
-import type { DatabaseSync } from "node:sqlite";
 import { Effect, Layer } from "effect";
+import { DatabaseSync } from "node:sqlite";
 
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import { readDatabaseLayout } from "@zotlit/db";
+import { createFixtureSchema } from "@zotlit/db-testing";
+import { connectClient } from "@zotlit/db/client/node";
 import type { LocalSearchSource } from "@zotlit/db/search";
 import {
   followLocalSearchIndex,
@@ -46,6 +48,16 @@ function unitsIndexed(client: ZoteroDatabase): ZoteroDatabase {
   const db = indexed(client) as ZoteroWriteDatabase;
   while (writeLocalUnitStep(db) > 0);
   return db;
+}
+
+export function indexedFile(seed: string) {
+  const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
+  withSearchTokenizer(sqlite);
+  createFixtureSchema(sqlite);
+  sqlite.exec(seed);
+  const db = connectClient(sqlite);
+  unitsIndexed(db);
+  return { sqlite, db, [Symbol.dispose]: () => sqlite.close() };
 }
 
 export const layerFixtureItemSearch: Layer.Layer<
