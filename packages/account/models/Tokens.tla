@@ -1,38 +1,35 @@
 ---------------------------- MODULE Tokens ----------------------------
 (* The account row of vault A in the plugin (desktop or mobile: the row is
    the same), its access token, the refresh with rotation and the reuse
-   window of the cloud, the account read (GET /v1/account) of the api, and a
-   second vault B of the same account. The skill verify-account-models
-   names the code that each part describes.
+   window of the cloud, the account read (GET /v1/account) of the api, a
+   restart of Obsidian, and a second vault B of the same account. The skill
+   verify-account-models names the code that each part describes.
    A vault ends on the cloud by a password reset or change with "Sign out
    everywhere else", an account delete (cause "cred"), or "Sign out all
    vaults" on the account page (cause "list"; the site has no sign-out of
    one vault).
    The cloud, as @zotlit/cloud-contract and @zotlit/cloud-testing give it:
-   - a refresh retires the refresh token that it used and issues a new one;
+   - a refresh retires the refresh token that it used and issues a new one
+     of the same family: the sign-in of one vault;
    - a resend of the retired token within REFRESH_REUSE_SECONDS (10 s) gets
      the same answer again;
-   - a later resend is a reuse: it gets invalid_grant and ends each sign-in
-     of the account (client, user), so of every vault;
+   - a later resend is a reuse: it gets invalid_grant and ends the family
+     of that token, so only the sign-in of that vault (zotlit-cloud#134);
    - the account read can answer 401, 426, 429, or 503 (ServiceUnavailable)
      with Retry-After.
-   Leaves out: after a reuse the api also refuses the access tokens issued
-   before it; here vault B keeps its access token until it expires and
-   learns of the end at its next refresh. OtherVaultKept is checked when
+   When a refresh gets no answer, the plugin keeps its tokens and the
+   unsettled mark, and sends the same refresh token again at the next read
+   that the account host answers; the answer of the cloud settles it.
+   Leaves out: under WipeScope "pair" the api also refuses the access tokens
+   that vault B had; here vault B keeps its access token until it expires
+   and learns of the end at its next refresh. OtherVaultKept is checked when
    the sign-ins end, so this changes no verdict.                       *)
 EXTENDS Integers, TLC
 
 CONSTANTS
-  Policy,         \* after a refresh with no answer:
-                  \* "autoDrop": design (resend only within 5 s; then drop the
-                  \*   tokens with "ZotLit lost the connection and could not keep you signed in.
-                  \*   Sign in again." and never send the old token)
-                  \* "nextRead": control (the rule of 2026-12-06: try again at the next read)
-                  \* "auto": control (retry when the network is back, never drop)
   Window,         \* TRUE: REFRESH_REUSE_SECONDS 10 s | FALSE: 0 (negative control)
-  WipeScope,      \* "pair": a reuse ends each sign-in of (client, user), as the cloud does
-                  \* "family": an option: a reuse ends only the sign-in of the reused token's vault
-  SlowNetwork,    \* a request sent inside the window can reach the server after it
+  WipeScope,      \* "family": a reuse ends only the sign-in of the reused token's vault (zotlit-cloud#134)
+                  \* "pair": history, the cloud before zotlit-cloud#134: a reuse ends each sign-in of (client, user)
   Single401Drops, \* TRUE: one 401 drops the session (negative control)
   AsIs401,        \* TRUE: a 401 only shows "could not load" (the old row, negative control)
   ShowRetryAt,    \* FALSE: warnings without "Try again at HH:MM" (negative control of WaitShown)
@@ -42,11 +39,16 @@ CONSTANTS
                   \* "causes": control (the text names reset, change, delete)
   WithB,          \* TRUE: vault B reads and expires (FALSE only for the chart)
   WithCred,       \* TRUE: a reset, change or delete can end the vaults (FALSE only for the chart)
+  WithRestart,    \* TRUE: Obsidian can start again (FALSE only for the chart)
   FaultSet,       \* "all" | "answers" (429, 426, 503 only) | "network" (loss, hang, lost answers, a stray 401)
   Faults,         \* network loss, lost answers, 503, 429, 426, transient 401
-  Unsent,         \* "marks": control (the model before 2026-12-09): it sets the mark as a lost answer does
+  Unsent,         \* "known": design: a refresh that never left sets no mark
+                  \* "marks": control (the model before 2026-12-09): it sets the mark as a lost answer does
                   \* "anyFailure": control: every failed refresh counts as not sent and sets no mark
-  DropEndsRow     \* TRUE: design | FALSE: control, the 5 s drop clears the tokens and the row stays Signed in
+  DropEndsRow,    \* TRUE: design | FALSE: control, the end at invalid_grant clears the tokens and the row stays Signed in
+  ResendRefusal,  \* "ends": design: invalid_grant ends the session, also for a resend with the mark
+                  \* "keeps": control: invalid_grant to a resend with the mark counts as a lost answer
+  MarkStored      \* TRUE: design: the mark is in the session record | FALSE: control, a restart forgets it
 
 F(x) == Faults /\ (FaultSet = "all" \/ FaultSet = x)
 
@@ -54,26 +56,31 @@ F(x) == Faults /\ (FaultSet = "all" \/ FaultSet = x)
 VARIABLES
   net, apiUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, \* environment and server facts; why: cause behind "ended"
                                                   \* net: "up" | "down" | "offline" (down, and navigator.onLine is false)
-  famA, lag, phase, accA, preA,                   \* vault A on the cloud; phase: none|margin|late|closed
-  row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, fresh,  \* plugin A
+  famA, lag, phase, accA, preA,                   \* vault A on the cloud; phase: "open" in the 10 s after a rotation, else "closed"
+  row, notice, warning, waitOn, shownAt, pc, forced, unsettled, fresh,  \* plugin A
   reached,                                         \* a refresh of these tokens may have reached the cloud, with no answer seen
+  refused,                                         \* the cloud answered invalid_grant to these tokens
+  restarted,                                       \* Obsidian started again (one time)
   famB, accB, preB, rowB                           \* vault B
 
 env  == <<net, apiUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why>>
 srvA == <<famA, lag, phase, accA, preA>>
-plA  == <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, fresh, reached>>
+plA  == <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, fresh, reached, refused, restarted>>
 vB   == <<famB, accB, preB, rowB>>
 vars == <<env, srvA, plA, vB>>
 
 SignedInRows == {"loading", "read", "warn"}
-open == phase \in {"margin", "late"}
+replay == Window /\ phase = "open"
+reuse == famA = "live" /\ lag = 1 /\ ~replay
+late == IF phase = "open" THEN "early" ELSE "reuse"
 
 Init ==
   /\ net = "up" /\ apiUp = TRUE /\ hang = FALSE /\ t401 = FALSE /\ cred = FALSE /\ cause = "none"
   /\ wipeA = "none" /\ wipeB = "none" /\ why = "none" /\ strayDone = FALSE
-  /\ famA = "live" /\ lag = 0 /\ phase = "none" /\ accA = "valid" /\ preA = FALSE
+  /\ famA = "live" /\ lag = 0 /\ phase = "closed" /\ accA = "valid" /\ preA = FALSE
   /\ row = "read" /\ notice = "none" /\ warning = "none" /\ waitOn = FALSE /\ shownAt = FALSE
-  /\ pc = "idle" /\ forced = FALSE /\ unsettled = FALSE /\ passed = FALSE /\ fresh = TRUE /\ reached = FALSE
+  /\ pc = "idle" /\ forced = FALSE /\ unsettled = FALSE /\ fresh = TRUE /\ reached = FALSE
+  /\ refused = FALSE /\ restarted = FALSE
   /\ famB = "live" /\ accB = "valid" /\ preB = FALSE /\ rowB = "read"
 
 Warn(w, wait) ==
@@ -82,132 +89,147 @@ Warn(w, wait) ==
 
 DropA(n) ==
   /\ row' = "out" /\ notice' = n /\ warning' = "none" /\ waitOn' = FALSE /\ shownAt' = FALSE
-  /\ pc' = "idle" /\ forced' = FALSE /\ unsettled' = FALSE /\ passed' = FALSE
+  /\ pc' = "idle" /\ forced' = FALSE /\ unsettled' = FALSE
   /\ accA' = "none" /\ reached' = reached
 
 AccRefused == cred /\ preA
 
+\* the cloud ends the family of A's token: only vault A, or under "pair" each vault of the account
+ReuseEnds(w) ==
+  /\ famA' = "wiped" /\ wipeA' = w
+  /\ famB' = IF WipeScope = "pair" THEN "wiped" ELSE famB
+  /\ wipeB' = IF WipeScope = "pair" /\ famB = "live" THEN "reuse" ELSE wipeB
+
+\* the plugin gets invalid_grant for the refresh token of A
+GrantRefused(w) ==
+  /\ refused' = TRUE
+  /\ IF ResendRefusal = "keeps" /\ unsettled
+       THEN Warn("connection", FALSE) /\ UNCHANGED <<accA, notice, unsettled, why>>
+     ELSE IF DropEndsRow
+       THEN DropA("ended") /\ why' = w
+     ELSE /\ Warn("other", FALSE) /\ accA' = "none" /\ unsettled' = FALSE /\ why' = w
+          /\ UNCHANGED notice
+
 \* ---------- the person ----------
 YouCheckAgain ==      \* opening the settings page or "Check again"
   /\ row \in {"read", "warn"} /\ pc = "idle" /\ ~waitOn /\ warning # "updateRequired"
-  /\ ~(Policy = "autoDrop" /\ unsettled /\ phase # "margin")
   /\ row' = "loading"
   /\ pc' = IF accA = "expired" \/ unsettled THEN "refresh" ELSE "me"
-  /\ UNCHANGED <<env, srvA, notice, warning, waitOn, shownAt, forced, unsettled, passed, fresh, reached, vB>>
+  /\ UNCHANGED <<env, srvA, notice, warning, waitOn, shownAt, forced, unsettled, fresh, reached, refused, restarted, vB>>
 
 YouSignInAgain ==     \* a browser or code sign-in succeeds
   /\ row = "out"
   /\ row' = "loading" /\ notice' = "none" /\ pc' = "me" /\ fresh' = FALSE
-  /\ famA' = "live" /\ lag' = 0 /\ phase' = "none" /\ accA' = "valid" /\ preA' = FALSE
-  /\ wipeA' = "none" /\ reached' = FALSE
-  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, wipeB, why, warning, waitOn, shownAt, forced, unsettled, passed, vB>>
+  /\ famA' = "live" /\ lag' = 0 /\ phase' = "closed" /\ accA' = "valid" /\ preA' = FALSE
+  /\ wipeA' = "none" /\ reached' = FALSE /\ refused' = FALSE
+  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, wipeB, why, warning, waitOn, shownAt, forced, unsettled, restarted, vB>>
+
+\* Obsidian quits while no request is in flight and starts again: the record
+\* keeps the refresh token and the mark, and no access token
+Restart ==
+  /\ WithRestart /\ ~restarted /\ accA # "none" /\ pc = "idle"
+  /\ restarted' = TRUE
+  /\ accA' = "expired" /\ row' = "loading" /\ pc' = "refresh" /\ forced' = FALSE
+  /\ warning' = "none" /\ waitOn' = FALSE /\ shownAt' = FALSE
+  /\ unsettled' = (unsettled /\ MarkStored)
+  /\ UNCHANGED <<env, famA, lag, phase, preA, notice, fresh, reached, refused, vB>>
 
 \* ---------- the account read (GET /v1/account) of the api ----------
 MeAnswered(second) ==
   /\ pc = IF second THEN "me2" ELSE "me"
-  /\ net = "up" /\ ~hang
+  /\ net = "up" /\ ~hang /\ accA # "none"
   /\ \/ /\ ~apiUp /\ Warn("unavailable", TRUE)                 \* 503 + Retry-After 30
-        /\ UNCHANGED <<t401, strayDone, srvA, unsettled, passed>>
+        /\ UNCHANGED <<t401, strayDone, srvA, unsettled>>
      \/ /\ F("answers") /\ apiUp /\ Warn("tooMany", TRUE)            \* 429 + Retry-After
-        /\ UNCHANGED <<t401, strayDone, srvA, unsettled, passed>>
+        /\ UNCHANGED <<t401, strayDone, srvA, unsettled>>
      \/ /\ F("answers") /\ apiUp /\ Warn("updateRequired", FALSE)    \* 426
-        /\ UNCHANGED <<t401, strayDone, srvA, unsettled, passed>>
+        /\ UNCHANGED <<t401, strayDone, srvA, unsettled>>
      \/ /\ apiUp /\ (AccRefused \/ t401 \/ accA = "expired")    \* 401
         /\ t401' = FALSE /\ UNCHANGED strayDone
-        /\ IF AsIs401 THEN Warn("other", FALSE) /\ UNCHANGED <<srvA, unsettled, passed>>
+        /\ IF AsIs401 THEN Warn("other", FALSE) /\ UNCHANGED <<srvA, unsettled>>
            ELSE IF second \/ Single401Drops
                 THEN DropA("ended") /\ why' = (IF AccRefused THEN cause ELSE "stray") /\ UNCHANGED <<famA, lag, phase, preA>>
            ELSE /\ pc' = "refresh" /\ forced' = TRUE
-                /\ UNCHANGED <<srvA, row, notice, warning, waitOn, shownAt, unsettled, passed>>
+                /\ UNCHANGED <<srvA, row, notice, warning, waitOn, shownAt, unsettled>>
      \/ /\ apiUp /\ ~AccRefused /\ ~t401 /\ accA = "valid"      \* 200
         /\ row' = "read" /\ warning' = "none" /\ waitOn' = FALSE /\ shownAt' = FALSE
         /\ pc' = "idle" /\ forced' = FALSE
-        /\ UNCHANGED <<t401, strayDone, srvA, unsettled, passed>>
+        /\ UNCHANGED <<t401, strayDone, srvA, unsettled>>
   /\ fresh' = TRUE
   /\ IF row' = "out" THEN TRUE ELSE why' = why /\ notice' = notice
-  /\ UNCHANGED <<net, apiUp, hang, cred, cause, wipeA, wipeB, reached, vB>>
+  /\ UNCHANGED <<net, apiUp, hang, cred, cause, wipeA, wipeB, reached, refused, restarted, vB>>
 FirstRead == MeAnswered(FALSE)
 SecondRead == MeAnswered(TRUE)
 
-\* no answer: the 15 s time-out ends the wait; the plugin cannot tell whether
-\* a refresh reached the cloud, so it sets the unsettled mark
+\* a read with no tokens fails before it leaves (AccountSignedOut); only a
+\* row that an end left Signed in reads with no tokens
+ReadWithoutTokens ==
+  /\ pc \in {"me", "me2"} /\ accA = "none"
+  /\ Warn("other", FALSE)
+  /\ UNCHANGED <<env, srvA, notice, unsettled, fresh, reached, refused, restarted, vB>>
+
+\* no answer: the 15 s time-out ends the wait, or the request failed before
+\* the cloud read it; the plugin cannot tell whether a refresh reached the
+\* cloud, so it keeps its tokens and sets the unsettled mark
 NoAnswer ==
   /\ pc \in {"me", "me2", "refresh"}
   /\ (net # "up" \/ (hang /\ ClientTimeout))
   /\ ~(pc = "refresh" /\ net = "offline" /\ Unsent # "marks")
   /\ Warn("connection", FALSE)
-  /\ LET mark == pc = "refresh" /\ Unsent # "anyFailure"
-     IN /\ unsettled' = (unsettled \/ mark)
-        /\ phase' = IF mark /\ ~unsettled /\ lag = 0 THEN "margin" ELSE phase
+  /\ unsettled' = (unsettled \/ (pc = "refresh" /\ Unsent # "anyFailure"))
   /\ reached' = (reached \/ (pc = "refresh" /\ net # "offline"))
-  /\ UNCHANGED <<env, famA, lag, accA, preA, notice, passed, fresh, vB>>
+  /\ UNCHANGED <<env, srvA, notice, fresh, refused, restarted, vB>>
 
-Resend == unsettled
+\* navigator.onLine is false, or the account host does not answer the
+\* request with no token that goes before each refresh: nothing is sent
 RefreshNotSent ==
   /\ pc = "refresh" /\ Unsent # "marks"
-  /\ (net = "offline" \/ (net = "down" /\ ~Resend))
+  /\ net \in {"offline", "down"}
   /\ Warn("connection", FALSE)
-  /\ UNCHANGED <<env, srvA, notice, unsettled, passed, fresh, reached, vB>>
+  /\ UNCHANGED <<env, srvA, notice, unsettled, fresh, reached, refused, restarted, vB>>
 
 \* ---------- refresh at /oauth2/token ----------
 TokenAnswered ==
   /\ pc = "refresh" /\ net = "up" /\ ~hang
   /\ \/ /\ famA = "wiped"                                       \* invalid_grant
-        /\ DropA("ended") /\ why' = wipeA /\ UNCHANGED <<famA, lag, phase, preA, famB, wipeA, wipeB>>
-     \/ /\ famA = "live" /\ lag = 1 /\ ~open                    \* reuse after the window
-        /\ famA' = "wiped"
-        /\ famB' = IF WipeScope = "pair" THEN "wiped" ELSE famB
-        /\ wipeA' = "reuse" /\ why' = "reuse"
-        /\ wipeB' = IF WipeScope = "pair" /\ famB = "live" THEN "reuse" ELSE wipeB
-        /\ DropA(IF WipeScope = "family" THEN "connLost" ELSE "ended") /\ UNCHANGED <<lag, phase, preA>>
-     \/ /\ famA = "live" /\ (lag = 0 \/ open)                   \* rotation or replay: success
+        /\ GrantRefused(wipeA)
+        /\ UNCHANGED <<famA, lag, phase, preA, wipeA, wipeB, reached, famB>>
+     \/ /\ reuse                                                 \* a reuse: the cloud ends the family, invalid_grant
+        /\ ReuseEnds(late) /\ GrantRefused(late)
+        /\ UNCHANGED <<lag, phase, preA, reached>>
+     \/ /\ famA = "live" /\ ~reuse                              \* rotation or replay: success
         /\ lag' = 0
-        /\ phase' = IF lag = 1 THEN phase ELSE IF Window THEN "margin" ELSE "closed"
+        /\ phase' = IF lag = 1 THEN phase ELSE "open"
         /\ accA' = "valid" /\ preA' = (lag = 1 /\ preA)          \* a replay gives the same token
-        /\ pc' = (IF forced THEN "me2" ELSE "me") /\ unsettled' = FALSE /\ passed' = FALSE /\ reached' = FALSE
-        /\ UNCHANGED <<famA, famB, wipeA, wipeB, why, row, notice, warning, waitOn, shownAt, forced>>
+        /\ pc' = (IF forced THEN "me2" ELSE "me") /\ unsettled' = FALSE /\ reached' = FALSE
+        /\ UNCHANGED <<famA, famB, wipeA, wipeB, why, row, notice, warning, waitOn, shownAt, forced, refused>>
   /\ fresh' = TRUE
-  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, accB, preB, rowB>>
+  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, accB, preB, rowB, restarted>>
 
-\* the cloud rotated, the answer is lost (the plugin keeps the old token)
+\* the cloud read the refresh and its answer is lost (the plugin keeps the old token)
 TokenAnswerLost ==
-  /\ F("network") /\ pc = "refresh" /\ net = "up" /\ ~hang /\ famA = "live" /\ (lag = 0 \/ open)
-  /\ lag' = 1
-  /\ phase' = IF lag = 1 THEN phase ELSE IF Window THEN "margin" ELSE "closed"
-  /\ Warn("connection", FALSE) /\ unsettled' = (unsettled \/ Unsent # "anyFailure") /\ passed' = FALSE
+  /\ F("network") /\ pc = "refresh" /\ net = "up" /\ ~hang
+  /\ IF famA = "wiped"
+       THEN UNCHANGED <<famA, lag, phase, wipeA, wipeB, famB>>
+     ELSE IF reuse
+       THEN ReuseEnds(late) /\ UNCHANGED <<lag, phase>>
+     ELSE /\ lag' = 1
+          /\ phase' = IF lag = 1 THEN phase ELSE "open"
+          /\ UNCHANGED <<famA, wipeA, wipeB, famB>>
+  /\ Warn("connection", FALSE) /\ unsettled' = (unsettled \/ Unsent # "anyFailure")
   /\ reached' = TRUE
-  /\ UNCHANGED <<env, famA, accA, preA, notice, fresh, vB>>
+  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, cred, cause, why, accA, preA, notice, fresh, refused, restarted, accB, preB, rowB>>
 
-\* time after the rotation (or after the lost request): 5 s, then 10 s
-TimerDrop ==
-  IF DropEndsRow THEN DropA("connLost")
-  ELSE /\ accA' = "none" /\ unsettled' = FALSE /\ passed' = FALSE
-       /\ UNCHANGED <<row, notice, warning, waitOn, shownAt, pc, forced, reached>>
-HalfWindowPasses ==
-  /\ phase = "margin" /\ phase' = "late"
-  /\ IF Policy = "autoDrop" /\ unsettled /\ pc = "idle"
-       THEN TimerDrop /\ UNCHANGED fresh
-       ELSE /\ passed' = unsettled
-            /\ UNCHANGED <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, accA, fresh, reached>>
-  /\ UNCHANGED <<env, famA, lag, preA, vB>>
+\* 10 s pass after the rotation: the cloud no longer answers a resend again
 WindowEnds ==
-  /\ phase = "late" /\ phase' = "closed"
-  /\ (pc # "refresh" \/ SlowNetwork)        \* a request sent in time reaches the server in time
-  /\ IF Policy = "autoDrop" /\ unsettled /\ pc = "idle"
-       THEN TimerDrop /\ UNCHANGED fresh
-       ELSE /\ passed' = unsettled
-            /\ UNCHANGED <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, accA, fresh, reached>>
-  /\ UNCHANGED <<env, famA, lag, preA, vB>>
+  /\ phase = "open" /\ phase' = "closed"
+  /\ UNCHANGED <<env, famA, lag, accA, preA, plA, vB>>
 
 \* ---------- environment ----------
 NetworkFails == F("network") /\ net = "up" /\ net' \in {"down", "offline"}
   /\ UNCHANGED <<apiUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, plA, vB>>
-NetworkIsBack ==
-  /\ net # "up" /\ net' = "up"
-  /\ IF Policy = "auto" /\ unsettled /\ phase = "margin" /\ pc = "idle" /\ row = "warn"
-       THEN pc' = "refresh" /\ row' = "loading"                \* control "auto": retry at once
-       ELSE UNCHANGED <<pc, row>>
-  /\ UNCHANGED <<apiUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, notice, warning, waitOn, shownAt, forced, unsettled, passed, fresh, reached, vB>>
+NetworkIsBack == net # "up" /\ net' = "up"
+  /\ UNCHANGED <<apiUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, plA, vB>>
 ServerHangs == F("network") /\ ~hang /\ hang' = TRUE
   /\ UNCHANGED <<net, apiUp, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, plA, vB>>
 ServerAnswersAgain == hang /\ hang' = FALSE
@@ -221,7 +243,7 @@ ApiAvailableAgain == ~apiUp /\ apiUp' = TRUE
 OneStray401 == F("network") /\ ~t401 /\ ~cred /\ ~strayDone /\ t401' = TRUE /\ strayDone' = TRUE
   /\ UNCHANGED <<net, apiUp, hang, cred, cause, wipeA, wipeB, why, srvA, plA, vB>>
 RetryTimePasses == waitOn /\ waitOn' = FALSE
-  /\ UNCHANGED <<env, srvA, row, notice, warning, shownAt, pc, forced, unsettled, passed, fresh, reached, vB>>
+  /\ UNCHANGED <<env, srvA, row, notice, warning, shownAt, pc, forced, unsettled, fresh, reached, refused, restarted, vB>>
 AccessTokenAExpires == accA = "valid" /\ pc = "idle" /\ accA' = "expired"   \* 1 hour: never inside one read
   /\ UNCHANGED <<env, famA, lag, phase, preA, plA, vB>>
 AccessTokenBExpires == WithB /\ accB = "valid" /\ accB' = "expired"
@@ -235,7 +257,7 @@ CredentialsChangeElsewhere ==
   /\ UNCHANGED why
   /\ preA' = (accA # "none") /\ preB' = TRUE
   /\ fresh' = FALSE
-  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, reached, accB, rowB>>
+  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, reached, refused, restarted, accB, rowB>>
 
 \* "Sign out all vaults" on the account page: every vault
 SignOutAllVaults ==
@@ -246,7 +268,7 @@ SignOutAllVaults ==
        ELSE UNCHANGED <<famB, wipeB, preB>>                             \* vault B left out (chart)
   /\ UNCHANGED why
   /\ fresh' = FALSE
-  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, reached, accB, rowB>>
+  /\ UNCHANGED <<net, apiUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, reached, refused, restarted, accB, rowB>>
 
 \* vault B reads its account (its own refresh is plain: no faults)
 BReads == WithB /\
@@ -258,11 +280,11 @@ BReads == WithB /\
 
 YouSignOut ==         \* the revocation and the sign-out page are left out
   /\ row \in SignedInRows
-  /\ DropA("none") /\ UNCHANGED <<env, famA, lag, phase, preA, fresh, vB>>
+  /\ DropA("none") /\ UNCHANGED <<env, famA, lag, phase, preA, fresh, refused, restarted, vB>>
 
 Next ==
-  \/ YouCheckAgain \/ YouSignInAgain \/ FirstRead \/ SecondRead \/ NoAnswer \/ RefreshNotSent
-  \/ TokenAnswered \/ TokenAnswerLost \/ HalfWindowPasses \/ WindowEnds
+  \/ YouCheckAgain \/ YouSignInAgain \/ Restart \/ FirstRead \/ SecondRead \/ ReadWithoutTokens \/ NoAnswer \/ RefreshNotSent
+  \/ TokenAnswered \/ TokenAnswerLost \/ WindowEnds
   \/ NetworkFails \/ NetworkIsBack \/ ServerHangs \/ ServerAnswersAgain
   \/ ApiUnavailable \/ ApiAvailableAgain \/ OneStray401 \/ RetryTimePasses
   \/ AccessTokenAExpires \/ AccessTokenBExpires \/ CredentialsChangeElsewhere \/ SignOutAllVaults
@@ -278,9 +300,11 @@ HoldsTokens == accA # "none"
 SignedInWithTokens == (row \in SignedInRows) = HoldsTokens
 \* "ZotLit signed you out of this vault." shows only when the cloud ended
 \* this vault; the "causes" text also needs a reset, change or delete
-EndedTextTrue == notice = "ended" => why \in (IF EndedText = "causes" THEN {"cred"} ELSE {"cred", "list", "reuse"})
+EndedTextTrue == notice = "ended" => why \in (IF EndedText = "causes" THEN {"cred"} ELSE {"cred", "list", "reuse", "early"})
 \* what happens in vault A never ends vault B
 OtherVaultKept == wipeB # "reuse"
+\* a resend that reaches the cloud within 10 s of the rotation gets the answer again
+ResendInWindowKept == wipeA # "early"
 \* after its own answer, vault A shows "signed in" only when the cloud lets it in
 AUsable == (accA = "valid" /\ ~AccRefused) \/ famA = "live"
 SignedInAfterOwnAnswer == (fresh /\ pc = "idle" /\ (row = "read" \/ warning = "other")) => AUsable
@@ -292,10 +316,12 @@ Buttons == CASE row = "out" -> {"signIn", "useCode"}
 WayForward == Buttons # {}
 \* a wait shows its time, and Check again is off until then
 WaitShown == warning \in {"unavailable", "tooMany"} /\ waitOn => shownAt
-\* "ZotLit lost the connection" shows only after a refresh that may have reached the cloud
-ConnLostTextTrue == notice = "connLost" => reached
 \* the unsettled mark: tokens that a refresh may have used stay marked until an answer settles them
 MaybeUsedMarked == (reached /\ HoldsTokens) => unsettled
+\* a refresh that never left the device sets no mark
+MarkOnlyAfterSend == unsettled => reached
+\* a refresh token that the cloud refused with invalid_grant is never sent again
+RefusedTokenNotSent == refused => pc # "refresh"
 \* a loading row always ends
 BusyEnds == [](row = "loading" => <>(row # "loading"))
 =============================================================================
