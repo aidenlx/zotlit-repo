@@ -34,7 +34,7 @@ export interface ResultSnapshot {
   matched: number;
   groups: readonly LayoutGroup[];
   truncated: boolean;
-  overflowed: boolean;
+  overflowed?: true;
   ranked: boolean;
   warnings: readonly QueryViewWarning[];
   formulaIssues: NameDictionary<FormulaIssue>;
@@ -59,7 +59,6 @@ export const NO_RESULTS: ResultSnapshot = {
   matched: 0,
   groups: [],
   truncated: false,
-  overflowed: false,
   ranked: false,
   warnings: [],
   formulaIssues: nameDictionary(),
@@ -90,7 +89,7 @@ export function readySnapshot(
     matched: result.matchedCount,
     groups: shown.groups.length > 0 ? shown.groups : NO_RESULTS.groups,
     truncated: result.truncated || shown.dropped,
-    overflowed: result.overflowed === true,
+    ...(result.overflowed && { overflowed: true }),
     ranked,
     warnings:
       result.warnings.length > 0

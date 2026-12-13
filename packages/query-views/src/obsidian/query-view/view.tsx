@@ -1066,7 +1066,7 @@ function UnusedNote({ view }: { view: QueryView }) {
 function Warnings({ view }: { view: QueryView }) {
   const warnings = useQueryViewState(view, warningsOf);
   const firstRows = useQueryViewState(view, (s) =>
-    s.results?.overflowed === true ? s.results.count : null,
+    s.results?.overflowed ? s.results.count : null,
   );
   if (warnings.length === 0 && firstRows === null) return null;
   return (
