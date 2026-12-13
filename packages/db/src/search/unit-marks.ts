@@ -5,9 +5,9 @@ import type { SearchToken } from "./statements.ts";
 import type { UnitKind, UnitQuery, UnitRange } from "./unit-search.ts";
 import { unitTokens } from "./unit-search.ts";
 
-type MarkKind = UnitKind | "item";
+export type MarkKind = UnitKind | "item";
 
-const MARK_FIELDS = [
+export const MARK_FIELDS = [
   "title",
   "shortTitle",
   "creators",
@@ -18,14 +18,14 @@ const MARK_FIELDS = [
   "abstract",
 ] as const;
 
-type MarkField = (typeof MARK_FIELDS)[number];
+export type MarkField = (typeof MARK_FIELDS)[number];
 
 export interface MarkUnit {
   readonly kind: MarkKind;
   readonly itemID: number;
 }
 
-interface MarkedField {
+export interface MarkedField {
   readonly field: MarkField;
   /** The whole stored text. */
   readonly text: string;
@@ -112,7 +112,7 @@ function utf16Offsets(text: string): Map<number, number> {
   return offsets;
 }
 
-interface MarkedRange {
+export interface MarkedRange {
   readonly range: UnitRange;
   /** The text in the range. */
   readonly text: string;
@@ -200,17 +200,25 @@ export function unitMarks(
       ),
     ]),
   );
-  const foundAt = Map.groupBy(found, ({ at }) => at);
+  const ranges = new Map<string, UnitRange[]>();
+  for (const match of found)
+    ranges.set(match.at, [
+      ...(ranges.get(match.at) ?? []),
+      ...(exact.get(match) ?? [match.range]),
+    ]);
   return units.map((_, unit) => ({
     pageLabel: pageLabels.get(unit) ?? null,
     fields: MARK_FIELDS.flatMap((field): MarkedField[] => {
-      const at = place(unit, field);
-      const text = texts.get(at);
-      if (text === undefined) return [];
-      const ranges = (foundAt.get(at) ?? []).flatMap(
-        (match) => exact.get(match) ?? [match.range],
-      );
-      return [{ field, text, ranges: mergedRanges(ranges) }];
+      const text = texts.get(place(unit, field));
+      return text === undefined
+        ? []
+        : [
+            {
+              field,
+              text,
+              ranges: mergedRanges(ranges.get(place(unit, field)) ?? []),
+            },
+          ];
     }),
   }));
 }

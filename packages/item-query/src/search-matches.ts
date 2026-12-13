@@ -11,21 +11,22 @@ import type {
 } from "./search.ts";
 import { ItemQuerySearch } from "./search.ts";
 
-const MATCHES_SHOWN = 3;
+/** The most matches that one row shows, best first. */
+export const MATCHES_SHOWN = 3;
 
 /** The most UTF-16 units of a stored text in a snippet. */
-const SNIPPET_LENGTH = 200;
+export const SNIPPET_LENGTH = 200;
 
 const SNIPPET_LEAD = 40;
 const CUT = "…";
 
-const SEARCH_COLUMNS = ["matches", "matchCount"] as const;
+export const SEARCH_COLUMNS = ["matches", "matchCount"] as const;
 export type SearchColumn = (typeof SEARCH_COLUMNS)[number];
 
 export const isSearchColumn = (text: string): text is SearchColumn =>
   (SEARCH_COLUMNS as readonly string[]).includes(text);
 
-type RowMatch = {
+export type RowMatch = {
   readonly kind: SearchKind;
   /** The Zotero key of the matched item or annotation. */
   readonly key: string;
@@ -41,6 +42,8 @@ export interface RowSearch {
   readonly matches: readonly RowMatch[];
   readonly matchCount: number;
 }
+
+export const NO_ROW_SEARCH: RowSearch = { matches: [], matchCount: 0 };
 
 /** The fields of each kind, in the order that chooses the field of a match. */
 const FIELD_ORDER: Readonly<Record<SearchKind, readonly SearchField[]>> = {
@@ -58,7 +61,7 @@ const splitsPair = (text: string, at: number) =>
   isHighSurrogate(text.charCodeAt(at - 1)) &&
   isLowSurrogate(text.charCodeAt(at));
 
-function snippetOf({
+export function snippetOf({
   text,
   ranges,
 }: Pick<FieldMarks, "text" | "ranges">): Pick<RowMatch, "snippet" | "ranges"> {
@@ -77,10 +80,9 @@ function snippetOf({
   return {
     snippet: before + text.slice(start, end) + after,
     ranges: ranges.flatMap(([rangeStart, rangeEnd]): MatchRange[] => {
-      const shownStart = Math.max(rangeStart, start);
-      const shownEnd = Math.min(rangeEnd, end);
-      return shownStart < shownEnd
-        ? [[shownStart + shift, shownEnd + shift]]
+      const shown = [Math.max(rangeStart, start), Math.min(rangeEnd, end)];
+      return shown[0]! < shown[1]!
+        ? [[shown[0]! + shift, shown[1]! + shift]]
         : [];
     }),
   };
