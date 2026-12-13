@@ -31,6 +31,10 @@ const LONG = {
     "Long-term monitoring of sediment transport, shoreline retreat and dune recovery along the eastern barrier islands after three successive storm seasons: a multi-method field survey",
 };
 const COLLECTION = { key: "LVCOLL22", name: "Field surveys" };
+const TAGS = Array.from(
+  { length: 120 },
+  (_, index) => `field site ${String(index + 1).padStart(3, "0")}`,
+);
 const NOTE_PATH = `${NOTED.title}.md`;
 const LIBRARY_VIEW = "zotlit-library";
 const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
@@ -54,7 +58,7 @@ function libraryOf(api: FakeZoteroApi) {
         { creatorType: "author", firstName: "Ada", lastName: "Reader" },
       ],
       date: "2021",
-      tags: [],
+      tags: item === BARE.item ? TAGS.map((tag) => ({ tag })) : [],
       collections: [COLLECTION.key],
       relations: {},
       dateAdded: added,
@@ -411,6 +415,60 @@ const treeToggle = () =>
     { type: LIBRARY_VIEW },
   );
 
+const tagFacet = () =>
+  inObsidian(
+    ({ app }, { type }) => {
+      const view = app.workspace
+        .getLeavesOfType(type)
+        .map(
+          (leaf) =>
+            leaf.view as typeof leaf.view & {
+              tree?: { state: { tagList: string[] | null } };
+            },
+        )
+        .find((each) => each.containerEl.offsetParent !== null);
+      const tags = Array.from(
+        view?.containerEl.querySelectorAll<HTMLElement>("[data-library-tag]") ??
+          [],
+      );
+      return {
+        listed: view?.tree?.state.tagList?.length ?? null,
+        tags: tags.map((tag) => tag.getAttribute("data-library-tag")),
+        pressed: tags
+          .filter((tag) => tag.getAttribute("aria-pressed") === "true")
+          .map((tag) => tag.getAttribute("data-library-tag")),
+        more:
+          view?.containerEl
+            .querySelector("[data-library-tags-more]")
+            ?.textContent.trim() ?? null,
+      };
+    },
+    { type: LIBRARY_VIEW },
+  );
+
+const reveal = (selector: string) =>
+  inObsidian(
+    (_context, { selector }) => {
+      document
+        .querySelector<HTMLElement>(selector)
+        ?.scrollIntoView({ block: "center" });
+    },
+    { selector },
+  );
+
+const filterTags = (text: string) =>
+  inObsidian(
+    (_context, { text }) => {
+      const input = document.querySelector<HTMLInputElement>(
+        "[data-library-tags-filter]",
+      );
+      if (!input) throw new Error("The Tag Selector has no filter box");
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    { text },
+  );
+
 const suggestions = () =>
   inObsidian(
     () =>
@@ -468,7 +526,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
+  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, renders no tag in the closed Library tree and 50 tags with Show 50 more in the open one, filters, selects and deselects a tag there, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -518,6 +576,13 @@ describe("The Library View and the quick switcher on Android", () => {
         what: "the notices of an earlier journey to close",
       },
     );
+    const closedTree = await waitForDevice(tagFacet, {
+      ready: ({ listed }) => listed === TAGS.length,
+      what: "the Library View to list the tags of the library",
+    });
+    expect(closedTree.tags, "the closed Library tree renders no tag").toEqual(
+      [],
+    );
     await tap("[data-library-tree-toggle]", "");
     const toggle = await waitForDevice(treeToggle, {
       ready: (size) => size !== null,
@@ -527,7 +592,55 @@ describe("The Library View and the quick switcher on Android", () => {
     expect(toggle?.height, "the details toggle has the touch size").toBe(
       toggle?.touch,
     );
+    const openTree = await waitForDevice(tagFacet, {
+      ready: ({ tags }) => tags.length > 0,
+      what: "the open Library tree to render tags",
+    });
+    expect({ tags: openTree.tags, more: openTree.more }).toEqual({
+      tags: TAGS.slice(0, 50),
+      more: "Show 50 more",
+    });
+    await reveal("[data-library-tags-more]");
+    await capture("tag-facet");
+    await tap("[data-library-tags-more]", "Show 50 more");
+    const shownMore = await waitForDevice(tagFacet, {
+      ready: ({ tags }) => tags.length === 100,
+      what: "Show 50 more to render 50 more tags",
+    });
+    expect(shownMore.more).toBe("Show 20 more");
+    await filterTags("site 11");
+    const site11 = TAGS.filter((tag) => tag.includes("site 11"));
+    const filtered = await waitForDevice(tagFacet, {
+      ready: ({ tags }) => tags.length === site11.length,
+      what: "the tag filter to keep the tags that match it",
+    });
+    expect({ tags: filtered.tags, more: filtered.more }).toEqual({
+      tags: site11,
+      more: null,
+    });
+    await reveal('[data-library-tag="field site 115"]');
+    await tap('[data-library-tag="field site 115"]', "field site 115");
+    await waitForDevice(tagFacet, {
+      ready: ({ pressed }) => pressed.includes("field site 115"),
+      what: "a tap on a tag to select it",
+    });
+    const tagged = await waitForDevice(libraryView, {
+      ready: ({ rows }) => rows.length === 1,
+      what: "the list to keep the papers with the selected tag",
+    });
+    expect(tagged.rows.map(({ item }) => item)).toEqual([BARE.item]);
+    await reveal("[data-library-tags-clear]");
+    await tap("[data-library-tags-clear]", "Deselect all");
+    await waitForDevice(libraryView, {
+      ready: ({ rows }) => rows.length > 1,
+      what: "Deselect all to list every paper again",
+    });
+    await filterTags("");
     await tap("[data-library-tree-toggle]", "");
+    await waitForDevice(tagFacet, {
+      ready: ({ tags }) => tags.length === 0,
+      what: "the closed Library tree to drop its tags",
+    });
 
     await tap("[data-query-papers-row]", NOTED.title);
     await shown(NOTED.item, NOTED.title);

@@ -2022,8 +2022,36 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await obRun(
       run.vaultId,
-      async ({ app }) => {
+      async ({ app, page }) => {
+        const { press, until } = page;
         app.commands.executeCommandById("zotlit:open-library-view");
+        const el = await until(
+          "Library View",
+          () =>
+            (
+              app.workspace.getLeavesOfType(
+                "zotlit-library",
+              ) as (WorkspaceLeaf & {
+                view: LibraryView;
+              })[]
+            )[0]?.view.contentEl,
+          10_000,
+        );
+        const pane = await until(
+          "Library Tree",
+          () => el.querySelector<HTMLElement>("[data-library-tree]"),
+          10_000,
+        );
+        if (getComputedStyle(pane).display === "none") {
+          press(
+            el.querySelector<HTMLElement>("[data-library-tree-toggle]"),
+            "Library Tree button",
+          );
+          await until(
+            "Library Tree",
+            () => getComputedStyle(pane).display !== "none",
+          );
+        }
       },
       undefined,
     );
