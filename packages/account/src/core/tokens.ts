@@ -10,14 +10,9 @@ export interface Access {
   readonly expiresAt: number;
 }
 
-export const RESEND_WINDOW_MS = 5 * 1000;
-
 export type Mark = Data.TaggedEnum<{
   Settled: object;
-  Unsettled: {
-    readonly firstSentAt: number;
-    readonly window: "inside" | "passed";
-  };
+  Unsettled: { readonly firstSentAt: number };
 }>;
 export const Mark = Data.taggedEnum<Mark>();
 
@@ -47,7 +42,6 @@ export type TokensEvent = Data.TaggedEnum<{
   TokenAnswered: { readonly access: Access };
   RefreshRefused: object;
   NoAnswer: { readonly sentAt: number };
-  HalfWindowPasses: object;
   MeAnswered: object;
   MeUnauthorized: object;
   SessionEndedByServer: object;
@@ -63,16 +57,6 @@ const expired = (
     readonly meRead: MeRead;
   },
 ) => TokensState.Expired({ config, ...fields });
-
-const afterLoss = (
-  config: CloudConfig,
-  mark: Mark,
-): Option.Option<TokensState> =>
-  Option.some(
-    mark._tag === "Unsettled" && mark.window === "passed"
-      ? TokensState.None()
-      : expired(config, { renewal: "idle", mark, meRead: "me" }),
-  );
 
 export function transition(
   state: TokensState,
@@ -131,33 +115,27 @@ export function transition(
         : Option.none();
     case "RefreshRefused":
       return state._tag === "Expired" && state.renewal === "refresh"
-        ? afterLoss(state.config, state.mark)
+        ? Option.some(
+            expired(state.config, {
+              renewal: "idle",
+              mark: state.mark,
+              meRead: "me",
+            }),
+          )
         : Option.none();
     case "NoAnswer":
-      if (state._tag !== "Expired" || state.renewal !== "refresh")
-        return Option.none();
-      return afterLoss(
-        state.config,
-        state.mark._tag === "Settled"
-          ? Mark.Unsettled({ firstSentAt: event.sentAt, window: "inside" })
-          : state.mark,
-      );
-    case "HalfWindowPasses":
-      if (
-        state._tag !== "Expired" ||
-        state.mark._tag !== "Unsettled" ||
-        state.mark.window !== "inside"
-      )
-        return Option.none();
-      return Option.some(
-        state.renewal === "idle"
-          ? TokensState.None()
-          : expired(state.config, {
-              renewal: state.renewal,
-              mark: Mark.Unsettled({ ...state.mark, window: "passed" }),
-              meRead: state.meRead,
+      return state._tag === "Expired" && state.renewal === "refresh"
+        ? Option.some(
+            expired(state.config, {
+              renewal: "idle",
+              mark:
+                state.mark._tag === "Settled"
+                  ? Mark.Unsettled({ firstSentAt: event.sentAt })
+                  : state.mark,
+              meRead: "me",
             }),
-      );
+          )
+        : Option.none();
     case "MeAnswered":
       if (state._tag === "None") return Option.none();
       return Option.some(
