@@ -4,7 +4,7 @@ import type { UnitKind } from "#contract/unit-search.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it, layer } from "@effect/vitest";
 import type { FileSystem } from "effect";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,10 +21,12 @@ import {
   unitTokens,
   writeLocalUnitStep,
 } from "@zotlit/db/search";
+import { SEARCH_KINDS } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { parseSearch } from "@zotlit/shared/search-string";
 
 import type { Connection } from "./connection.ts";
+import type { QueryJobRunner } from "./handlers.ts";
 import { makeInProcessClient } from "./in-process.ts";
 import type { ItemSearch } from "./item-search.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";
@@ -129,11 +131,33 @@ class UnitReads extends Context.Service<UnitReads, ZoteroReadsClient>()(
   "zotlit/zotero-reads/UnitReads",
 ) {}
 
+const findJobs: QueryJobRunner = {
+  run: (job, { search }) =>
+    Effect.map(
+      search!.find({
+        terms: parseSearch(job.command, []).terms,
+        kinds: SEARCH_KINDS,
+        libraryIDs: [1, 2],
+      }),
+      ({ hits, indexes }) => ({
+        command: job.command,
+        hits: hits.map(({ kind, key, libraryID }) => [kind, key, libraryID]),
+        indexes,
+      }),
+    ),
+  answer: () => Stream.empty,
+  cancelled: (job) => ({ command: job.command }),
+};
+
 const unitReads = (source: UnitSource, unitWindow?: number) => {
   const { itemSearch, connection } = source.layers(unitWindow);
   return Layer.effect(UnitReads)(
     Effect.tap(
-      makeInProcessClient({ snapshotRevision, itemSearch }),
+      makeInProcessClient({
+        snapshotRevision,
+        itemSearch,
+        queryJobs: findJobs,
+      }),
       unitsBuilt,
     ),
   ).pipe(Layer.provide(connection));
@@ -325,6 +349,43 @@ for (const source of SOURCES)
                 { comment: [[0, 13]] },
                 { text: [[0, 13]] },
               ]);
+            }),
+        );
+
+        it.effect(
+          "gives the query job a search port that finds the item records and the units in relevance order",
+          () =>
+            Effect.gen(function* () {
+              const reads = yield* Effect.service(UnitReads);
+              const harbour = yield* reads.ItemQuery({
+                job: { id: "harbour", command: "harbour" },
+              });
+              const quillon = yield* reads.ItemQuery({
+                job: { id: "quillon", command: "quillon" },
+              });
+              const ready = [
+                { index: "items", state: { _tag: "Ready" }, cut: false },
+                { index: "units", state: { _tag: "Ready" }, cut: false },
+              ];
+              expect({ harbour, quillon }).toEqual({
+                harbour: {
+                  command: "harbour",
+                  hits: [
+                    ["item", "GRPPAPR2", 2],
+                    ["abstract", "GAZZZZZ4", 1],
+                  ],
+                  indexes: ready,
+                },
+                quillon: {
+                  command: "quillon",
+                  hits: [
+                    ["annotation", "QCMNT222", 1],
+                    ["annotation", "QTEXT222", 1],
+                    ["abstract", "GAZZZZZ2", 1],
+                  ],
+                  indexes: ready,
+                },
+              });
             }),
         );
 
