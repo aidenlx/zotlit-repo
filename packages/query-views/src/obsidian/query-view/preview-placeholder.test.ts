@@ -77,8 +77,8 @@ views:
 `),
       }).problems,
     ).toEqual([
-      'This query has an unknown key "filter". Did you mean "filters"?',
-      'This query has an unknown key "rowHeight". Remove it or correct its spelling.',
+      'ZotLit ignores the key "filter". Did you mean "filters"?',
+      'ZotLit ignores the key "rowHeight".',
     ]);
   });
 });

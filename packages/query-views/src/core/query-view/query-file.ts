@@ -74,6 +74,16 @@ export type QueryFileProblem =
       readonly suggestion?: string;
     };
 
+export const PROBLEM_STOPS = {
+  "invalid-yaml": true,
+  "not-a-map": true,
+  "no-views": true,
+  "missing-key": true,
+  "invalid-value": true,
+  "duplicate-view-name": true,
+  "unknown-key": false,
+} as const satisfies Record<QueryFileProblem["code"], boolean>;
+
 export type ColumnSizes = Readonly<Record<string, number>>;
 
 export interface QueryFileView {

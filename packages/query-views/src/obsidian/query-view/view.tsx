@@ -139,6 +139,7 @@ import {
 import { DrawLatch } from "#core/query-view/draw-latch.ts";
 import {
   LITERATURE_NOTE,
+  PROBLEM_STOPS,
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
@@ -240,6 +241,7 @@ export interface QueryViewState {
   file: QueryFile | null;
   view: QueryFileView | null;
   problems: readonly string[];
+  textWarnings: readonly string[];
   phase: "waiting" | "idle" | "loading" | "ready" | "failed";
   results: ResultSnapshot | null;
   failure: QueryViewFailure | null;
@@ -294,6 +296,26 @@ export function layoutProblems(view: QueryFileView): string[] {
           }),
     );
   return problems;
+}
+
+export function textProblems(
+  file: QueryFile,
+  view: QueryFileView | null,
+  wanted: string | null,
+): Pick<QueryViewState, "problems" | "textWarnings"> {
+  const found = [...file.problems, ...(view?.problems ?? [])];
+  const problems = found
+    .filter((problem) => PROBLEM_STOPS[problem.code])
+    .map(problemText);
+  if (view) problems.push(...layoutProblems(view));
+  else if (wanted !== null && file.views.length > 0)
+    problems.push(m.query_view_problem_no_view({ name: wanted }));
+  return {
+    problems,
+    textWarnings: found
+      .filter((problem) => !PROBLEM_STOPS[problem.code])
+      .map(problemText),
+  };
 }
 
 export function canRunQueryView(
@@ -682,13 +704,8 @@ export class QueryView extends Component implements HistorySurface {
     const { file, view, wanted } = this.#document;
     this.registry.set(this.model.wanted, this.#document.viewName);
     if (!file) return;
-    const problems = file.problems.map(problemText);
-    if (view) {
-      problems.push(...view.problems.map(problemText), ...layoutProblems(view));
-    } else if (wanted !== null && file.views.length > 0) {
-      problems.push(m.query_view_problem_no_view({ name: wanted }));
-    }
-    this.state.setState({ file, view, problems });
+    const { problems, textWarnings } = textProblems(file, view, wanted);
+    this.state.setState({ file, view, problems, textWarnings });
     if (
       view &&
       problems.length === 0 &&
@@ -1065,12 +1082,25 @@ function UnusedNote({ view }: { view: QueryView }) {
 
 function Warnings({ view }: { view: QueryView }) {
   const warnings = useQueryViewState(view, warningsOf);
+  const textWarnings = useQueryViewState(view, (s) => s.textWarnings);
   const firstRows = useQueryViewState(view, (s) =>
     s.results?.overflowed ? s.results.count : null,
   );
-  if (warnings.length === 0 && firstRows === null) return null;
+  if (warnings.length === 0 && textWarnings.length === 0 && firstRows === null)
+    return null;
   return (
     <>
+      {textWarnings.map((warning) => (
+        <Notice
+          key={warning}
+          tone="warning"
+          announce="none"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
+          data-query-text-warning=""
+        >
+          {warning}
+        </Notice>
+      ))}
       {firstRows !== null && (
         <Notice
           tone="info"

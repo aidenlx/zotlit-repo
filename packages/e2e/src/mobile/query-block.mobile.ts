@@ -56,6 +56,11 @@ const blockState = () =>
       problems: all("[data-query-problems]").map((el) => el.textContent),
       failure: all("[data-query-diagnostic]").map((el) => el.textContent),
       firstRows: all("[data-query-first-rows]").map((el) => el.textContent),
+      textWarnings: all("[data-query-text-warning]").map((el) => ({
+        text: el.textContent,
+        bottom: el.getBoundingClientRect().bottom,
+      })),
+      tableTop: box?.top ?? null,
       columns: all("th[data-query-column]").map((th) => {
         const { left, width } = th.getBoundingClientRect();
         return { path: th.dataset.queryColumn ?? "", left, width };
@@ -227,20 +232,26 @@ describe("A Query Block on Android", () => {
     expect(state.firstRows[0]).toContain("Add a filter or a limit");
   }, 300_000);
 
-  it("names a mistyped key and the key it means, and runs no query", async ({
+  it("shows the rows of a block with a mistyped key, and names the key it means above them", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("mistyped"));
     await showNote(MISTYPED);
     const state = await waitForDevice(blockState, {
-      ready: ({ problems, rows }) => problems.length > 0 || rows > 0,
-      what: "the block with a mistyped key to show a problem or rows",
+      ready: ({ failure, rows, textWarnings }) =>
+        failure.length > 0 || (rows > 0 && textWarnings.length > 0),
+      what: "the block with a mistyped key to show its rows and the warning",
       timeoutMs: 120_000,
     });
     await looks("mistyped");
-    expect(state.problems.join(" ")).toContain(
-      'This query has an unknown key "filter". Did you mean "filters"?',
+    expect(state.failure).toEqual([]);
+    expect(state.problems).toEqual([]);
+    expect(state.rows).toBeGreaterThan(0);
+    expect(state.textWarnings.map(({ text }) => text)).toEqual([
+      'ZotLit ignores the key "filter". Did you mean "filters"?',
+    ]);
+    expect(state.textWarnings[0]!.bottom).toBeLessThanOrEqual(
+      state.tableTop ?? 0,
     );
-    expect(state.rows).toBe(0);
   }, 300_000);
 });
