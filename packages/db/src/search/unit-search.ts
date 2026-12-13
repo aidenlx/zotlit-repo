@@ -156,6 +156,7 @@ export interface UnitRow {
 export interface UnitWindow {
   readonly seen: number;
   readonly ranked: number;
+  readonly more: boolean;
   readonly rows: UnitRow[];
 }
 
@@ -172,10 +173,15 @@ const BM25 = sql.raw(
 );
 
 type WindowRow =
-  | (UnitRow & { readonly seen: null; readonly ranked: null })
+  | (UnitRow & {
+      readonly seen: null;
+      readonly ranked: null;
+      readonly more: null;
+    })
   | (Record<keyof UnitRow, null> & {
       readonly seen: number;
       readonly ranked: number;
+      readonly more: number;
     });
 
 export function unitWindow(
@@ -183,9 +189,11 @@ export function unitWindow(
   { match, libraryIDs, limit, window, take }: UnitWindowRequest,
 ): UnitWindow {
   const rows = db.all<WindowRow>(
-    sql`with w as materialized (
+    sql`with f as materialized (
         select rowid as unitID, ${BM25} as rank from unitIndex
-        where unitIndex match ${match} order by rowid desc limit ${window}
+        where unitIndex match ${match} order by rowid desc limit ${window + 1}
+      ), w as materialized (
+        select unitID, rank from f order by unitID desc limit ${window}
       ), r as materialized (
         select unitID, rank from w
         where rank <= ifnull((select rank from w order by rank limit 1 offset ${take - 1}), rank)
@@ -196,9 +204,10 @@ export function unitWindow(
         order by r.rank, u.key, l.key limit ${window}
       )
       select null as kind, null as key, null as itemID, null as parentItemID, null as libraryID,
-        null as score, (select count(*) from w) as seen, (select count(*) from r) as ranked
+        null as score, (select count(*) from w) as seen, (select count(*) from r) as ranked,
+        (select count(*) from f) > ${window} as more
       union all
-      select *, null, null from (
+      select *, null, null, null from (
         select s.kind, s.key, s.itemID, p.itemID, s.libraryID, -s.rank
         from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
         left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
@@ -216,6 +225,7 @@ export function unitWindow(
   return {
     seen: Number(counts.seen),
     ranked: Number(counts.ranked),
+    more: Number(counts.more) === 1,
     rows: rows.flatMap((row): UnitRow[] =>
       row.kind === null
         ? []

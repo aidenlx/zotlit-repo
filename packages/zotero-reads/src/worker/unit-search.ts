@@ -87,5 +87,5 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
       ...rows.map((row, index) => ({ ...row, ranges: ranges[index]! })),
     );
   }
-  return answer(hits, query.cut || found.seen >= window);
+  return answer(hits, query.cut || found.more);
 });

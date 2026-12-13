@@ -491,6 +491,26 @@ describe.skipIf(LIBRARY === null)(
         }),
     );
 
+    it.effect(
+      "says that it cut the answer only when a match is older than the window",
+      () =>
+        Effect.gen(function* () {
+          using index = unitIndex();
+          const kel = (window: number) =>
+            searchUnits(
+              (f) => Effect.sync(() => f(index.db)),
+              unitRequest("kel"),
+              { window },
+            );
+          const all = yield* kel(5);
+          const newest = yield* kel(4);
+          expect({
+            all: [all.hits.length, all.cut],
+            newest: [newest.hits.length, newest.cut],
+          }).toEqual({ all: [5, false], newest: [4, true] });
+        }),
+    );
+
     it.effect.each([
       [
         "of another version",
