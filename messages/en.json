@@ -506,6 +506,15 @@
   "library_view_tags_clear": "Deselect all",
   "library_view_tags_none": "No tags",
   "library_view_tags_no_match": "No tags match",
+  "library_view_tags_more": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Show {formatted} more"
+      }
+    }
+  ],
   "library_view_all_libraries": "Show all libraries",
   "library_view_scope_libraries": "Hide other libraries",
   "library_view_show_tree": "Show libraries and collections",
