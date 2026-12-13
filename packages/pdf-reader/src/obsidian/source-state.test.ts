@@ -140,7 +140,7 @@ describe("sourceStatus", () => {
         { key: "pdf_reader_source_loading_from", vars: { source: "Cloud" } },
         {
           key: "pdf_reader_source_received_of",
-          vars: { received: "2.5 MB", total: "13.0 MB" },
+          vars: { received: "2.50 MB", total: "13.00 MB" },
         },
         true,
       ],
@@ -338,8 +338,8 @@ describe("the line of a tab that loads a PDF", () => {
       tabLines([...DOWNLOAD, answered(SOURCE)]).at(-1),
       tabLines([...DOWNLOAD, answered(WHOLE)]).at(-1),
     ]).toEqual([
-      "Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB",
-      "Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB",
+      "Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB",
+      "Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB",
     ]);
   });
 
@@ -372,7 +372,7 @@ describe("the line of a tab that loads a PDF", () => {
       ranged | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
       ranged | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
       ranged | received 222000 | Loading this PDF from ZotLit Cloud… 222 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 222 KB
-      ranged | received 1000000 | Loading this PDF from ZotLit Cloud… 1.2 MB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 1.2 MB
+      ranged | received 1000000 | Loading this PDF from ZotLit Cloud… 1.22 MB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 1.22 MB
       ranged | drawn |  | 
       ranged, a read fails | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
       ranged, a read fails | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
@@ -401,8 +401,9 @@ describe("the line of a tab that loads a PDF", () => {
             CLOUD,
             answered(SOURCE),
             arrived(70_000),
-            arrived(140_000),
+            arrived(131_072),
             received(131_072),
+            arrived(196_608),
             received(65_536),
             { kind: "drawn" },
           ],
@@ -429,8 +430,9 @@ describe("the line of a tab that loads a PDF", () => {
       ranged, a long read | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
       ranged, a long read | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
       ranged, a long read | progress ZotLit Cloud 70000/- | Loading this PDF from ZotLit Cloud… 70 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 70 KB
-      ranged, a long read | progress ZotLit Cloud 140000/- | Loading this PDF from ZotLit Cloud… 140 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 140 KB
-      ranged, a long read | received 131072 | Loading this PDF from ZotLit Cloud… 140 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 140 KB
+      ranged, a long read | progress ZotLit Cloud 131072/- | Loading this PDF from ZotLit Cloud… 131 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 131 KB
+      ranged, a long read | received 131072 | Loading this PDF from ZotLit Cloud… 131 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 131 KB
+      ranged, a long read | progress ZotLit Cloud 196608/- | Loading this PDF from ZotLit Cloud… 197 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 197 KB
       ranged, a long read | received 65536 | Loading this PDF from ZotLit Cloud… 197 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 197 KB
       ranged, a long read | drawn |  | 
       ranged, stops | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
@@ -449,6 +451,24 @@ describe("the line of a tab that loads a PDF", () => {
       ranged, stops, no names | answered ranged | Loading this PDF… | 正在加载此 PDF…
       ranged, stops, no names | stalled stalled | The connection stopped delivering this PDF. Try again. | 连接已停止传输此 PDF。请重试。"
     `);
+  });
+
+  it("changes the count of a read at 50 KB/s each second, at every size up to the 20 MiB limit", () => {
+    const lines: string[] = [];
+    for (
+      let received = 50_000;
+      received <= 20 * 1024 * 1024;
+      received += 50_000
+    )
+      lines.push(
+        tabLines([
+          CLOUD,
+          answered(SOURCE),
+          progress(received, undefined, "ZotLit Cloud"),
+        ]).at(-1)!,
+      );
+
+    expect(lines.filter((line, at) => line === lines[at - 1])).toEqual([]);
   });
 
   it("never says Connecting while the bytes of the first reads are on the device: a whole download that arrived, a kept file, a stored part", () => {
@@ -483,24 +503,24 @@ describe("the line of a tab that loads a PDF", () => {
       "whole, stored copy | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
       whole, stored copy | progress Zotero storage 0/- | Connecting to Zotero storage… | 正在连接 Zotero storage…
       whole, stored copy | progress Zotero storage 0/1500000 | Downloading this PDF (1.5 MB) from Zotero storage… | 正在从 Zotero storage 下载此 PDF（1.5 MB）…
-      whole, stored copy | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.5 MB
-      whole, stored copy | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
-      whole, stored copy | answered ranged | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
-      whole, stored copy | received 65536 | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, stored copy | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.50 MB
+      whole, stored copy | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
+      whole, stored copy | answered ranged | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
+      whole, stored copy | received 65536 | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
       whole, stored copy | drawn |  | 
       whole, in memory | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
       whole, in memory | progress Zotero storage 0/- | Connecting to Zotero storage… | 正在连接 Zotero storage…
       whole, in memory | progress Zotero storage 0/1500000 | Downloading this PDF (1.5 MB) from Zotero storage… | 正在从 Zotero storage 下载此 PDF（1.5 MB）…
-      whole, in memory | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.5 MB
-      whole, in memory | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
-      whole, in memory | answered whole | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, in memory | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.50 MB
+      whole, in memory | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
+      whole, in memory | answered whole | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
       whole, in memory | drawn |  | 
       whole, a read fails | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
       whole, a read fails | progress Zotero storage 0/- | Connecting to Zotero storage… | 正在连接 Zotero storage…
       whole, a read fails | progress Zotero storage 0/1500000 | Downloading this PDF (1.5 MB) from Zotero storage… | 正在从 Zotero storage 下载此 PDF（1.5 MB）…
-      whole, a read fails | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.5 MB
-      whole, a read fails | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
-      whole, a read fails | answered ranged | Loading this PDF from Zotero storage… 1.5 MB of 1.5 MB | 正在从 Zotero storage 加载此 PDF… 1.5 MB / 1.5 MB
+      whole, a read fails | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.50 MB
+      whole, a read fails | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
+      whole, a read fails | answered ranged | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
       whole, a read fails | stalled failed | Some pages could not be loaded. Check your internet connection and try again. | 部分页面无法加载。请检查网络连接，然后重试。
       kept | pending | Opening this PDF from Cloud… | 正在从 Cloud 打开此 PDF…
       kept | answered ranged | Loading this PDF… | 正在加载此 PDF…

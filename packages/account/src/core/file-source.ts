@@ -1,6 +1,12 @@
-import { Clock, Duration, Effect, Layer, Semaphore, Stream } from "effect";
+import type { Scope } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Semaphore } from "effect";
 import type { HttpClientError } from "effect/http";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {
@@ -54,6 +60,66 @@ const readFailure = ({ reason }: HttpClientError.HttpClientError) =>
     message: `The read of R2 failed: ${reason._tag}`,
   });
 
+const nextChunk = <T>(read: () => Promise<T>) =>
+  Effect.tryPromise({
+    try: read,
+    catch: () =>
+      SourceReadFailed.make({
+        reason: "failed",
+        message: "The body of an answer of R2 failed.",
+      }),
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: STALL_AFTER,
+      orElse: () => Effect.fail(stalled()),
+    }),
+  );
+
+/** WebKit before Safari 26.4 gives a fetch body no byte stream (MDN browser-compat-data: `api.Response.body.readable_byte_stream`), so it has no BYOB reader. */
+const byobReader = (body: ReadableStream<Uint8Array>) => {
+  try {
+    return body.getReader({ mode: "byob" });
+  } catch {
+    return null;
+  }
+};
+
+const bodyBytes = Effect.fnUntraced(function* (
+  body: ReadableStream<Uint8Array>,
+  length: number,
+): Effect.fn.Return<Uint8Array<ArrayBuffer>, SourceReadFailed> {
+  const arrived = yield* BytesArrived;
+  const byob = byobReader(body);
+  if (byob !== null) {
+    let buffer = new ArrayBuffer(length);
+    let at = 0;
+    while (at < length) {
+      const view = new Uint8Array(buffer, at, length - at);
+      const { done, value } = yield* nextChunk(() => byob.read(view));
+      if (done || value === undefined) return yield* otherLength;
+      buffer = value.buffer;
+      at += value.byteLength;
+      yield* arrived(value.byteLength);
+    }
+    const past = yield* nextChunk(() => byob.read(new Uint8Array(1)));
+    if (!past.done) return yield* otherLength;
+    return new Uint8Array(buffer);
+  }
+  const reader = body.getReader();
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  for (;;) {
+    const { done, value } = yield* nextChunk(() => reader.read());
+    if (done) break;
+    if (at + value.byteLength > length) return yield* otherLength;
+    bytes.set(value, at);
+    at += value.byteLength;
+    yield* arrived(value.byteLength);
+  }
+  if (at !== length) return yield* otherLength;
+  return bytes;
+});
+
 export const openCloudFile = Effect.fnUntraced(function* (
   files: AccountFiles,
   key: string,
@@ -62,7 +128,8 @@ export const openCloudFile = Effect.fnUntraced(function* (
   Effect.Error<ReturnType<AccountFiles["locate"]>>,
   HttpClient.HttpClient
 > {
-  const http = yield* HttpClient.HttpClient;
+  const client = yield* HttpClient.HttpClient;
+  const http = HttpClient.withScope(client);
   const location = yield* files.locate(key);
   if (location.kind === "unavailable") return location;
   const { md5, size } = location.file;
@@ -114,7 +181,8 @@ export const openCloudFile = Effect.fnUntraced(function* (
     length: number,
   ): Effect.fn.Return<
     Uint8Array<ArrayBuffer> | typeof RENEW,
-    SourceReadFailed
+    SourceReadFailed,
+    Scope.Scope
   > {
     const response = yield* http
       .execute(
@@ -142,25 +210,12 @@ export const openCloudFile = Effect.fnUntraced(function* (
         "failed",
         `R2 answered ${response.status} "${contentRange}" to bytes=${offset}-${end}.`,
       );
-    const bytes = new Uint8Array(end - offset + 1);
-    const arrived = yield* BytesArrived;
-    let at = 0;
-    yield* response.stream.pipe(
-      Stream.mapError((error) => readFailure(error)),
-      Stream.timeoutOrElse({
-        duration: STALL_AFTER,
-        orElse: () => Stream.fail(stalled()),
-      }),
-      Stream.runForEach((chunk) => {
-        if (at + chunk.byteLength > bytes.byteLength) return otherLength;
-        bytes.set(chunk, at);
-        at += chunk.byteLength;
-        return arrived(chunk.byteLength);
-      }),
-    );
-    if (at !== bytes.byteLength) return yield* otherLength;
-    return bytes;
-  });
+    const body = Option.getOrUndefined(
+      HttpClientResponse.toWeb(response),
+    )?.body;
+    if (!body) return yield* failed("failed", "R2 answered no body.");
+    return yield* bodyBytes(body, end - offset + 1);
+  }, Effect.scoped);
 
   const source: RangedSource = {
     kind: "ranged",

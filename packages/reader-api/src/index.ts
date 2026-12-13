@@ -135,8 +135,9 @@ export interface SourceProgress {
  * Back or Forward, and when a read of it fails with `changed`. A resolver may
  * report its `progress`, which the view shows while it waits (since 1.9), and
  * after its answer until the first page is drawn: there `received` counts the
- * bytes of reads that have not ended too, and the view shows the larger of it
- * and the bytes of the reads that ended.
+ * bytes that the open holds for the file, those of the reads that have not
+ * ended included and those of a read that failed left out, and the view shows
+ * it in place of its own count of the reads that ended.
  */
 export interface SourceResolver {
   readonly owner: string;

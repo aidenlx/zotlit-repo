@@ -1594,34 +1594,46 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
 
   const STALL = Duration.seconds(30);
 
-  const turns = Effect.forEach(
-    Array.from({ length: 20 }),
-    () => Effect.yieldNow,
-    {
-      concurrency: 1,
-      discard: true,
-    },
+  const stallArmed = TestClock.testClockWith((clock) =>
+    Effect.gen(function* () {
+      const at = clock.currentTimeMillisUnsafe() + Duration.toMillis(STALL);
+      while (!clock.stateUnsafe().sleeps.some(([deadline]) => deadline === at))
+        yield* Effect.yieldNow;
+    }),
   );
 
   const until = (done: () => boolean) =>
     Effect.gen(function* () {
-      for (let turn = 0; turn < 200 && !done(); turn++) yield* Effect.yieldNow;
+      while (!done()) yield* Effect.yieldNow;
     });
 
-  const slowBody = (contentRange = "bytes 10-109/4096") => {
-    let body!: ReadableStreamDefaultController<Uint8Array>;
+  type BodyKind = "byte stream" | "chunks";
+
+  const slowBody = (
+    contentRange = "bytes 10-109/4096",
+    kind: BodyKind = "byte stream",
+  ) => {
+    let body!: {
+      enqueue: (bytes: Uint8Array<ArrayBuffer>) => void;
+      close: () => void;
+      byobRequest?: { respond: (written: number) => void } | null;
+    };
+    const start = (controller: typeof body) => {
+      body = controller;
+    };
     const response = new Response(
-      new ReadableStream<Uint8Array>({
-        start: (controller) => {
-          body = controller;
-        },
-      }),
+      kind === "byte stream"
+        ? new ReadableStream({ type: "bytes", start })
+        : new ReadableStream<Uint8Array>({ start }),
       { status: 206, headers: { "content-range": contentRange } },
     );
     return {
       response,
       send: (bytes: Uint8Array) => body.enqueue(bytes.slice()),
-      end: () => body.close(),
+      end: () => {
+        body.close();
+        body.byobRequest?.respond(0);
+      },
     };
   };
 
@@ -1898,7 +1910,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         yield* until(() => reads.length === 1);
         body.send(PDF.slice(10, 50));
         yield* until(() => arrived.length === 1);
-        yield* turns;
+        yield* stallArmed;
         const midway = [...arrived];
         body.send(PDF.slice(50, 110));
         body.end();
@@ -1916,27 +1928,39 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
     () =>
       Effect.gen(function* () {
         const { source, forged, reads } = yield* sourceOf;
-        const body = slowBody();
-        forged.push(body.response);
-
-        const { arrived, tell } = told();
-        const read = yield* Effect.forkChild(tell(source.read(10, 100)));
-        yield* until(() => reads.length === 1);
-        body.send(PDF.slice(10, 50));
-        yield* until(() => arrived.length === 1);
-        yield* turns;
-        yield* TestClock.adjust(Duration.subtract(STALL, Duration.millis(1)));
-        yield* turns;
-        const before = outcome(read);
-        yield* TestClock.adjust(Duration.millis(1));
-        yield* until(() => outcome(read) !== "waiting");
-        const after = outcome(read);
-        const aborted = reads.at(-1)?.init.signal?.aborted;
-        yield* Fiber.interrupt(read);
+        const kinds: BodyKind[] = ["byte stream", "chunks"];
+        const results: unknown[] = [];
+        for (const kind of kinds) {
+          const body = slowBody(undefined, kind);
+          forged.push(body.response);
+          const { arrived, tell } = told();
+          const read = yield* Effect.forkChild(tell(source.read(10, 100)));
+          yield* until(() => reads.length === results.length + 1);
+          yield* TestClock.adjust(Duration.seconds(10));
+          body.send(PDF.slice(10, 50));
+          yield* until(() => arrived.length === 1);
+          yield* stallArmed;
+          yield* TestClock.adjust(Duration.subtract(STALL, Duration.millis(1)));
+          const before = outcome(read);
+          yield* TestClock.adjust(Duration.millis(1));
+          yield* until(() => outcome(read) !== "waiting");
+          results.push({
+            kind,
+            before,
+            after: outcome(read),
+            aborted: reads.at(-1)?.init.signal?.aborted,
+          });
+          yield* Fiber.interrupt(read);
+        }
 
         assert.deepStrictEqual(
-          { before, after, aborted },
-          { before: "waiting", after: "stalled", aborted: true },
+          results,
+          kinds.map((kind) => ({
+            kind,
+            before: "waiting",
+            after: "stalled",
+            aborted: true,
+          })),
         );
       }),
   );
@@ -1950,9 +1974,8 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
 
         const read = yield* Effect.forkChild(source.read(10, 100));
         yield* until(() => reads.length === 1);
-        yield* turns;
+        yield* stallArmed;
         yield* TestClock.adjust(Duration.subtract(STALL, Duration.millis(1)));
-        yield* turns;
         const before = outcome(read);
         yield* TestClock.adjust(Duration.millis(1));
         yield* until(() => outcome(read) !== "waiting");
@@ -1985,11 +2008,11 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         const { arrived, tell } = told();
         const read = yield* Effect.forkChild(tell(source.read(10, 8)));
         yield* until(() => reads.length === 1);
-        yield* turns;
+        yield* stallArmed;
         yield* TestClock.adjust(Duration.seconds(25));
         answer();
         for (let at = 10; at < 18; at++) {
-          yield* turns;
+          yield* stallArmed;
           yield* TestClock.adjust(Duration.seconds(25));
           body.send(PDF.slice(at, at + 1));
           yield* until(() => arrived.length === at - 9);
@@ -2023,7 +2046,6 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         yield* Fiber.interrupt(beforeAnswer);
         yield* Fiber.interrupt(inBody);
         yield* TestClock.adjust(Duration.times(STALL, 2));
-        yield* turns;
 
         assert.deepStrictEqual(
           {

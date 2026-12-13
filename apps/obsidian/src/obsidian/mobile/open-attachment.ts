@@ -3,6 +3,7 @@ import {
   Clock,
   Context,
   Effect,
+  Exit,
   FiberHandle,
   FiberMap,
   Layer,
@@ -72,6 +73,7 @@ import {
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
+  ByteRange,
   FileOwner,
   PresenceMap,
   StoredAttachment,
@@ -80,6 +82,8 @@ import {
   AttachmentStore,
   isOutOfSpace,
   missingRanges,
+  presenceOf,
+  presentBytes,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -508,6 +512,8 @@ interface Track {
     added: number,
     total: number | null,
   ): Effect.Effect<void>;
+  reading(from: FileSyncSourceId, offset: number): RangeRead;
+  served(offset: number, length: number): Effect.Effect<void>;
   range(read: {
     readonly offset: number;
     readonly bytes: number;
@@ -515,6 +521,15 @@ interface Track {
     readonly size: number;
   }): Effect.Effect<void>;
 }
+
+interface RangeRead {
+  readonly arrived: (bytes: number) => Effect.Effect<void>;
+  readonly ended: (
+    exit: Exit.Exit<Uint8Array, SourceReadFailed>,
+  ) => Effect.Effect<void>;
+}
+
+const REPORT_EVERY_MS = 100;
 
 const countedSource = <S extends AttachmentSource>(
   track: Track,
@@ -527,12 +542,10 @@ const countedSource = <S extends AttachmentSource>(
         read: (offset: number, length: number) =>
           Effect.gen(function* () {
             const start = yield* Clock.currentTimeMillis;
-            let arrived = 0;
+            const read = track.reading(from, offset);
             const bytes = yield* source.read(offset, length).pipe(
-              Effect.provideService(BytesArrived, (added) => {
-                arrived += added;
-                return track.bytes(from, added, null);
-              }),
+              Effect.provideService(BytesArrived, read.arrived),
+              Effect.onExit((exit) => read.ended(exit)),
             );
             const ms = (yield* Clock.currentTimeMillis) - start;
             yield* track.range({
@@ -541,8 +554,6 @@ const countedSource = <S extends AttachmentSource>(
               ms,
               size: source.size,
             });
-            if (bytes.byteLength > arrived)
-              yield* track.bytes(from, bytes.byteLength - arrived, null);
             return bytes;
           }),
       }
@@ -612,7 +623,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         withLogCategory("attachment-open"),
       );
 
-    const servedTo = (entry: OpenEntry): ServeRange => {
+    const servedTo = (entry: OpenEntry, track: Track): ServeRange => {
       let asked = 0;
       return (offset, length, read) =>
         Effect.suspend(() => {
@@ -628,6 +639,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
               : Effect.void
           ).pipe(
             Effect.andThen(read),
+            Effect.tap((bytes) => track.served(offset, bytes.byteLength)),
             Effect.tap((bytes) =>
               first
                 ? stage(entry, "The Reader got its first range", {
@@ -746,7 +758,70 @@ export const layerMobileTargetOpener = Layer.effectContext(
       let loggedAt = 0;
       let downloadFrom = 0;
       let sourceNamed = false;
+      let arrivedAny = false;
+      let held = presenceOf([]);
+      const arriving = new Set<{ readonly start: number; end: number }>();
+      let named: FileSyncSourceId | null = null;
+      let reportedAt = Number.NEGATIVE_INFINITY;
+      let latest: Parameters<ReaderProgress>[0] | null = null;
+      let trailing = false;
       const { trace } = entry;
+      const sendLatest = () => {
+        reportedAt = opens.since(entry);
+        if (latest !== null) report?.(latest);
+      };
+      const tell = (
+        progress: Parameters<ReaderProgress>[0],
+        now = false,
+      ): Effect.Effect<void> =>
+        Effect.suspend(() => {
+          if (report === null) return Effect.void;
+          latest = progress;
+          const since = opens.since(entry) - reportedAt;
+          if (now || since >= REPORT_EVERY_MS) {
+            sendLatest();
+            return Effect.void;
+          }
+          if (trailing) return Effect.void;
+          trailing = true;
+          return Effect.asVoid(
+            Effect.forkIn(
+              Effect.delay(
+                Effect.sync(() => {
+                  trailing = false;
+                  sendLatest();
+                }),
+                REPORT_EVERY_MS - since,
+              ),
+              scope,
+            ),
+          );
+        });
+      const holds = () =>
+        Effect.suspend(() => {
+          if (named === null) return Effect.void;
+          const bytes = presentBytes(presenceOf([...held, ...arriving]));
+          return tell({ from: SOURCE_NAMES[named](), received: bytes });
+        });
+      const network = (
+        from: FileSyncSourceId,
+        added: number,
+        total: number | null,
+      ) => {
+        const first = !arrivedAny;
+        arrivedAny = true;
+        trace.networkBytes += added;
+        if (isRunning(entry.state))
+          opens.step(entry, { kind: "bytes", from, added, total });
+        return first
+          ? stage(entry, "The first bytes of an open arrived")
+          : Effect.void;
+      };
+      const keep = (range: ByteRange) =>
+        Effect.suspend(() => {
+          held = presenceOf([...held, range]);
+          return holds();
+        });
       return {
         compared: (stored, replica, path) =>
           stage(
@@ -790,20 +865,19 @@ export const layerMobileTargetOpener = Layer.effectContext(
           }),
         bytes: (from, added, total) =>
           Effect.suspend(() => {
-            const first = received === 0;
             received += added;
-            trace.networkBytes += added;
-            if (isRunning(entry.state))
-              opens.step(entry, { kind: "bytes", from, added, total });
-            report?.({
-              from: SOURCE_NAMES[from](),
-              received,
-              ...(total === null ? {} : { total }),
-            });
             const ms = opens.since(entry);
-            const lines: Effect.Effect<void>[] = [];
-            if (first)
-              lines.push(stage(entry, "The first bytes of an open arrived"));
+            const lines: Effect.Effect<void>[] = [
+              network(from, added, total),
+              tell(
+                {
+                  from: SOURCE_NAMES[from](),
+                  received,
+                  ...(total === null ? {} : { total }),
+                },
+                total !== null && received >= total,
+              ),
+            ];
             if (total !== null && received >= total) {
               trace.networkReads++;
               trace.networkMs += ms - downloadFrom;
@@ -827,6 +901,32 @@ export const layerMobileTargetOpener = Layer.effectContext(
             }
             return Effect.all(lines, { concurrency: 1, discard: true });
           }),
+        reading: (from, offset) => {
+          const part = { start: offset, end: offset };
+          arriving.add(part);
+          return {
+            arrived: (added) =>
+              Effect.suspend(() => {
+                part.end += added;
+                named = from;
+                return Effect.andThen(network(from, added, null), holds());
+              }),
+            ended: (exit) =>
+              Effect.suspend(() => {
+                arriving.delete(part);
+                if (Exit.isFailure(exit)) return holds();
+                const bytes = exit.value;
+                const rest = bytes.byteLength - (part.end - part.start);
+                named = from;
+                return Effect.andThen(
+                  rest > 0 ? network(from, rest, null) : Effect.void,
+                  keep({ start: offset, end: offset + bytes.byteLength }),
+                );
+              }),
+          };
+        },
+        served: (offset, length) =>
+          keep({ start: offset, end: offset + length }),
         range: ({ offset, bytes, ms, size }) =>
           Effect.suspend(() => {
             trace.networkReads++;
@@ -996,7 +1096,13 @@ export const layerMobileTargetOpener = Layer.effectContext(
       );
 
     const show = Effect.fnUntraced(function* (
-      { entry, target, attachment, pane }: TrackedOpen,
+      {
+        entry,
+        target,
+        attachment,
+        pane,
+        track,
+      }: TrackedOpen & Pick<Watch, "track">,
       name: string,
       source: AttachmentSource,
     ) {
@@ -1009,7 +1115,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           documentSource(
             { key: target.attachmentKey, name, source },
             run,
-            servedTo(entry),
+            servedTo(entry, track),
           ),
           { pane, ...(subpath ? { subpath } : {}) },
         ),
@@ -1332,16 +1438,17 @@ export const layerMobileTargetOpener = Layer.effectContext(
       attachment,
       pane,
     }: TrackedOpen) {
+      const track = trackOf(entry, null);
       const choice = yield* choose(attachment, target.attachmentKey, {
         onStoreFailed: withoutStore,
-        track: trackOf(entry, null),
+        track,
       });
       if (choice.kind === "refused") {
         yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
         return yield* refused(choice.refusal, attachment);
       }
       const outcome = yield* show(
-        { entry, target, attachment, pane },
+        { entry, target, attachment, pane, track },
         choice.name,
         choice.source,
       );
@@ -1529,10 +1636,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         const tapped = entry.trace.via !== "restore";
         const stopping = new AbortController();
         entry.stop = () => stopping.abort();
+        const track = trackOf(entry, progress ?? null);
         const answer = Effect.gen(function* () {
           const choice = yield* choose(attachment, key, {
             onStoreFailed: tapped ? withoutStore : logStoreFailure,
-            track: trackOf(entry, progress ?? null),
+            track,
           }).pipe(
             Effect.scoped,
             Effect.tapError((error) =>
@@ -1564,7 +1672,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           return documentSource(
             { key, name: choice.name, source: choice.source },
             run,
-            servedTo(entry),
+            servedTo(entry, track),
           );
         });
         return run(

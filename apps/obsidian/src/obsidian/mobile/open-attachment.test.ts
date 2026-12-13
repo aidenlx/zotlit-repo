@@ -3577,18 +3577,19 @@ it.effect(
     }),
 );
 
-const turns = Effect.forEach(
-  Array.from({ length: 20 }),
-  () => Effect.yieldNow,
-  {
-    concurrency: 1,
-    discard: true,
-  },
+const STALL_MS = 30_000;
+
+const stallArmed = TestClock.testClockWith((clock) =>
+  Effect.gen(function* () {
+    const at = clock.currentTimeMillisUnsafe() + STALL_MS;
+    while (!clock.stateUnsafe().sleeps.some(([deadline]) => deadline === at))
+      yield* Effect.yieldNow;
+  }),
 );
 
 const until = (done: () => boolean) =>
   Effect.gen(function* () {
-    for (let turn = 0; turn < 200 && !done(); turn++) yield* Effect.yieldNow;
+    while (!done()) yield* Effect.yieldNow;
   });
 
 const readOf = (source: RangedDocumentSource, offset: number, length: number) =>
@@ -3610,10 +3611,14 @@ function streamR2() {
       const [start = 0, end = 0] = range.slice(6).split("-").map(Number);
       if (init?.signal) r2.signals.push(init.signal);
       return new Response(
-        new ReadableStream<Uint8Array>({
+        new ReadableStream({
+          type: "bytes",
           start: (body) => {
             r2.send = (bytes) => body.enqueue(bytes.slice());
-            r2.end = () => body.close();
+            r2.end = () => {
+              body.close();
+              body.byobRequest?.respond(0);
+            };
           },
         }),
         {
@@ -3679,6 +3684,7 @@ it.effect(
         r2.send(PDF.slice(3, 8));
         r2.end();
         const bytes = yield* Fiber.join(read);
+        yield* TestClock.adjust("100 millis");
 
         expect({ midway, bytes, tab: reported.at(-1) }).toEqual({
           midway: {
@@ -3720,7 +3726,7 @@ it.effect(
         yield* until(() => r2.signals.length === 1);
         r2.send(PDF.slice(0, 3));
         yield* until(() => opens.itemState(ITEM_KEY)?.kind === "fetching");
-        yield* turns;
+        yield* stallArmed;
         yield* TestClock.adjust("30 seconds");
 
         expect({
@@ -3734,6 +3740,71 @@ it.effect(
           row: null,
           ends: [["failed", "stalled"]],
         });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "counts on the tab the bytes that the open holds: a range that stalls gives its bytes back, Try again counts them once, and the store's read of a range that the Reader stopped counts until it stalls",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      return yield* Effect.gen(function* () {
+        const reported: { readonly received: number }[] = [];
+        const source = yield* openedTab(t, gate, reported);
+        const count = () => reported.at(-1)?.received;
+        const read = Effect.fnUntraced(function* (
+          [offset, length]: readonly [number, number],
+          sent: number,
+          end: "stall" | "rest" | "stop",
+        ) {
+          const asked = r2.signals.length;
+          const fiber = yield* Effect.forkChild(
+            readOf(source, offset, length).pipe(
+              Effect.match({
+                onFailure: ({ reason }) => reason,
+                onSuccess: () => "read",
+              }),
+            ),
+          );
+          yield* until(() => r2.signals.length === asked + 1);
+          yield* TestClock.adjust("1 second");
+          r2.send(PDF.slice(offset, offset + sent));
+          yield* stallArmed;
+          yield* TestClock.adjust("1 second");
+          const during = count();
+          if (end === "stop") {
+            yield* Fiber.interrupt(fiber);
+            yield* TestClock.adjust("1 second");
+            const stopped = count();
+            yield* TestClock.adjust("28 seconds");
+            yield* until(() => count() !== stopped);
+            return [during, stopped, "stopped", count()];
+          }
+          if (end === "stall") yield* TestClock.adjust("29 seconds");
+          else {
+            r2.send(PDF.slice(offset + sent, offset + length));
+            r2.end();
+          }
+          const outcome = yield* Fiber.join(fiber);
+          yield* TestClock.adjust("1 second");
+          return [during, count(), outcome];
+        });
+
+        const quarter = yield* read([0, 12], 3, "stall");
+        const most = yield* read([0, 12], 11, "stall");
+        const rest = yield* read([0, 12], 6, "rest");
+        const stopped = yield* read([12, 9], 4, "stop");
+
+        expect({ quarter, most, rest, stopped }).toEqual({
+          quarter: [3, 0, "stalled"],
+          most: [11, 0, "stalled"],
+          rest: [6, 12, "read"],
+          stopped: [16, 16, "stopped", 12],
+        });
+        expect(Math.max(...reported.map(({ received }) => received))).toBe(16);
       }).pipe(Effect.provide(t.layer));
     }),
 );
@@ -3758,7 +3829,6 @@ it.effect(
         stop(ITEM_KEY);
         yield* Fiber.interrupt(read);
         yield* TestClock.adjust("60 seconds");
-        yield* turns;
 
         expect(endsOf(logs.records)).toEqual([["stopped", undefined]]);
       }).pipe(Effect.provide(t.layer));

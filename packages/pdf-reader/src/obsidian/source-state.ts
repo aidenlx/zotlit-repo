@@ -643,10 +643,11 @@ function named(
 
 const MEGABYTE = 1_000_000;
 
-export function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number, moving = false): string {
   if (bytes < MEGABYTE)
     return `${Math.max(1, Math.round(bytes / 1000)).toString()}\u00A0KB`;
-  return `${(bytes / MEGABYTE).toFixed(1)}\u00A0MB`;
+  const places = moving && bytes < 100 * MEGABYTE ? 2 : 1;
+  return `${(bytes / MEGABYTE).toFixed(places)}\u00A0MB`;
 }
 
 function loadingFrom(from: string | null): StatusText {
@@ -673,7 +674,7 @@ function firstPageText(load: FirstPageLoad): {
   readonly text: StatusText;
   readonly detail: StatusText | null;
 } {
-  const received = Math.max(load.received, load.reported ?? 0);
+  const received = load.reported ?? load.received;
   if (load.reads === "network")
     return received === 0
       ? { text: connecting(load.from), detail: null }
@@ -697,11 +698,14 @@ function receivedText({
   return total !== null && total > 0
     ? {
         key: "pdf_reader_source_received_of",
-        vars: { received: formatBytes(received), total: formatBytes(total) },
+        vars: {
+          received: formatBytes(received, true),
+          total: formatBytes(total, true),
+        },
       }
     : {
         key: "pdf_reader_source_received",
-        vars: { received: formatBytes(received) },
+        vars: { received: formatBytes(received, true) },
       };
 }
 
