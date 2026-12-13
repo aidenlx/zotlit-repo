@@ -20,6 +20,10 @@ prints its settled value. Run it inside pnpm device-slot run --device pixel|ipho
 inspector of the iPhone takes about 6 KB in one message, so a longer expression
 goes to the page in parts.
 
+The expression runs as (async (env, tap) => (<expression>))(…), so it can use
+await. Put statements in an async arrow function and call it:
+  (async () => { const name = app.vault.getName(); return name; })()
+
 The expression can call tap(<element or CSS selector>): it sends pointerdown,
 pointerup and click at the centre of the element, as a finger does, and returns
 the element. Use it for each action that opens, focuses or moves a leaf:
@@ -28,7 +32,7 @@ pointerdown, so the file opens in the leaf that was active before.
 
 --seconds <n>     how long to wait for the value (default 120).
 --env <NAME>      gives the page the value of the Mac's environment variable NAME
-                  as env.NAME: the expression runs as ((env) => (<expression>))({...}).
+                  as env.NAME.
 --secret <NAME>   the same as --env for a secret. The value goes to the phone
                   through a pipe, never through a file or an argument, and each
                   copy of it in the output is replaced by [NAME]. The script
