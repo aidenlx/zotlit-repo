@@ -147,6 +147,7 @@ export interface UnitRow {
   readonly kind: UnitKind;
   readonly key: string;
   readonly itemID: number;
+  readonly attachmentID: number | null;
   readonly parentItemID: number;
   readonly libraryID: number;
   readonly score: number;
@@ -202,12 +203,12 @@ export function unitWindow(
         cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
         order by r.rank, u.key, l.key limit ${window}
       )
-      select null as kind, null as key, null as itemID, null as parentItemID, null as libraryID,
+      select null as kind, null as key, null as itemID, null as attachmentID, null as parentItemID, null as libraryID,
         null as score, (select count(*) from w) as seen, (select count(*) from r) as ranked,
         (select count(*) from f) > ${window} as more
       union all
       select *, null, null, null from (
-        select s.kind, s.key, s.itemID, p.itemID, s.libraryID, -s.rank
+        select s.kind, s.key, s.itemID, a.itemID, p.itemID, s.libraryID, -s.rank
         from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
         left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
         left join itemAttachments as a on a.itemID = n.parentItemID
@@ -232,6 +233,8 @@ export function unitWindow(
               kind: row.kind,
               key: row.key,
               itemID: Number(row.itemID),
+              attachmentID:
+                row.attachmentID === null ? null : Number(row.attachmentID),
               parentItemID: Number(row.parentItemID),
               libraryID: Number(row.libraryID),
               score: row.score,

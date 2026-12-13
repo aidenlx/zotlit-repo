@@ -469,14 +469,28 @@ const unitsIn = (db: ZoteroDatabase, query: string, options?: UnitQuery) =>
 describe.skipIf(LIBRARY === null)(
   `the unit search of one index file${skip}`,
   () => {
-    it.effect("gives the live paper of an annotation as its parent", () =>
-      Effect.gen(function* () {
-        using index = indexedFile(SEED);
-        const answer = yield* unitsIn(index.db, "zephyr");
-        expect(
-          answer.hits.map(({ key, parentItemID }) => [key, parentItemID]),
-        ).toEqual([["ZEPKEPT2", 1]]);
-      }),
+    it.effect(
+      "gives the PDF of an annotation as its attachment and the live paper as its parent, and no attachment for an abstract",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const annotation = yield* unitsIn(index.db, "zephyr");
+          const abstract = yield* unitsIn(index.db, "quillon", {
+            kinds: ["abstract"],
+          });
+          expect(
+            [...annotation.hits, ...abstract.hits].map(
+              ({ key, attachmentID, parentItemID }) => [
+                key,
+                attachmentID,
+                parentItemID,
+              ],
+            ),
+          ).toEqual([
+            ["ZEPKEPT2", 101, 1],
+            ["GAZZZZZ2", null, 2],
+          ]);
+        }),
     );
 
     it.effect(
