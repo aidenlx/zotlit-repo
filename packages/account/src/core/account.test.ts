@@ -7,6 +7,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Option,
   Redacted,
@@ -32,6 +33,7 @@ import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-s
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import { BytesArrived } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 
 import { Account, layerAccount } from "./account.ts";
 import { authCallbackAction, signedOutAction } from "./callback-action.ts";
@@ -1508,13 +1510,15 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
       readonly init: RequestInit;
     }[] = [];
     const r2Reaches = { now: true };
-    const forged: Response[] = [];
+    const forged: (Response | ((init: RequestInit) => Promise<Response>))[] =
+      [];
     const send: typeof fetch = (input, init = {}) => {
       reads.push({
         headers: Object.fromEntries(new Headers(init.headers)),
         init,
       });
       const answer = forged.shift();
+      if (typeof answer === "function") return answer(init);
       if (answer) return Promise.resolve(answer);
       return r2Reaches.now
         ? fetch(input, init)
@@ -1546,6 +1550,68 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
 
   const failureOf = (read: Effect.Effect<Uint8Array, SourceReadFailed>) =>
     Effect.map(Effect.flip(read), ({ reason }) => reason);
+
+  const STALL = Duration.seconds(30);
+
+  const turns = Effect.forEach(
+    Array.from({ length: 20 }),
+    () => Effect.yieldNow,
+    {
+      concurrency: 1,
+      discard: true,
+    },
+  );
+
+  const until = (done: () => boolean) =>
+    Effect.gen(function* () {
+      for (let turn = 0; turn < 200 && !done(); turn++) yield* Effect.yieldNow;
+    });
+
+  const slowBody = (contentRange = "bytes 10-109/4096") => {
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          body = controller;
+        },
+      }),
+      { status: 206, headers: { "content-range": contentRange } },
+    );
+    return {
+      response,
+      send: (bytes: Uint8Array) => body.enqueue(bytes.slice()),
+      end: () => body.close(),
+    };
+  };
+
+  const noAnswer = (init: RequestInit) =>
+    new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener("abort", () =>
+        reject(new DOMException("The request was aborted", "AbortError")),
+      );
+    });
+
+  const told = () => {
+    const arrived: number[] = [];
+    return {
+      arrived,
+      tell: Effect.provideService(BytesArrived, (bytes) =>
+        Effect.sync(() => {
+          arrived.push(bytes);
+        }),
+      ),
+    };
+  };
+
+  const outcome = (fiber: Fiber.Fiber<Uint8Array, SourceReadFailed>) => {
+    const exit = fiber.pollUnsafe();
+    if (exit === undefined) return "waiting";
+    if (Exit.isSuccess(exit)) return "read";
+    return Option.match(Exit.findErrorOption(exit), {
+      onNone: () => "interrupted",
+      onSome: ({ reason }) => reason,
+    });
+  };
 
   it.effect(
     "reads the exact bytes of each range with one ranged GET to R2 that carries no credential of the account, in a new buffer each time",
@@ -1775,6 +1841,156 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         const resized = yield* failureOf(answer.source.read(0, 10));
 
         assert.strictEqual(resized, "changed");
+      }),
+  );
+
+  it.effect(
+    "tells the bytes of a read as they arrive from R2, before the read ends",
+    () =>
+      Effect.gen(function* () {
+        const { source, forged, reads } = yield* sourceOf;
+        const body = slowBody();
+        forged.push(body.response);
+        const { arrived, tell } = told();
+
+        const read = yield* Effect.forkChild(tell(source.read(10, 100)));
+        yield* until(() => reads.length === 1);
+        body.send(PDF.slice(10, 50));
+        yield* until(() => arrived.length === 1);
+        yield* turns;
+        const midway = [...arrived];
+        body.send(PDF.slice(50, 110));
+        body.end();
+        const bytes = yield* Fiber.join(read);
+
+        assert.deepStrictEqual(
+          { midway, arrived, bytes },
+          { midway: [40], arrived: [40, 60], bytes: PDF.slice(10, 110) },
+        );
+      }),
+  );
+
+  it.effect(
+    "fails a read as stalled and cancels its request when R2 sends no byte for 30 seconds inside the body",
+    () =>
+      Effect.gen(function* () {
+        const { source, forged, reads } = yield* sourceOf;
+        const body = slowBody();
+        forged.push(body.response);
+
+        const { arrived, tell } = told();
+        const read = yield* Effect.forkChild(tell(source.read(10, 100)));
+        yield* until(() => reads.length === 1);
+        body.send(PDF.slice(10, 50));
+        yield* until(() => arrived.length === 1);
+        yield* turns;
+        yield* TestClock.adjust(Duration.subtract(STALL, Duration.millis(1)));
+        yield* turns;
+        const before = outcome(read);
+        yield* TestClock.adjust(Duration.millis(1));
+        yield* until(() => outcome(read) !== "waiting");
+        const after = outcome(read);
+        const aborted = reads.at(-1)?.init.signal?.aborted;
+        yield* Fiber.interrupt(read);
+
+        assert.deepStrictEqual(
+          { before, after, aborted },
+          { before: "waiting", after: "stalled", aborted: true },
+        );
+      }),
+  );
+
+  it.effect(
+    "fails a read as stalled and aborts its request when R2 sends no answer for 30 seconds",
+    () =>
+      Effect.gen(function* () {
+        const { source, forged, reads } = yield* sourceOf;
+        forged.push(noAnswer);
+
+        const read = yield* Effect.forkChild(source.read(10, 100));
+        yield* until(() => reads.length === 1);
+        yield* turns;
+        yield* TestClock.adjust(Duration.subtract(STALL, Duration.millis(1)));
+        yield* turns;
+        const before = outcome(read);
+        yield* TestClock.adjust(Duration.millis(1));
+        yield* until(() => outcome(read) !== "waiting");
+        const after = outcome(read);
+        const aborted = reads.at(-1)?.init.signal?.aborted;
+        yield* Fiber.interrupt(read);
+
+        assert.deepStrictEqual(
+          { before, after, aborted },
+          { before: "waiting", after: "stalled", aborted: true },
+        );
+      }),
+  );
+
+  it.effect(
+    "reads on while R2 sends one byte each 25 seconds, for more than 3 minutes from the request",
+    () =>
+      Effect.gen(function* () {
+        const { source, forged, reads } = yield* sourceOf;
+        const body = slowBody("bytes 10-17/4096");
+        let answer = () => {};
+        forged.push(
+          () =>
+            new Promise<Response>((resolve) => {
+              answer = () => resolve(body.response);
+            }),
+        );
+        const started = yield* Clock.currentTimeMillis;
+
+        const { arrived, tell } = told();
+        const read = yield* Effect.forkChild(tell(source.read(10, 8)));
+        yield* until(() => reads.length === 1);
+        yield* turns;
+        yield* TestClock.adjust(Duration.seconds(25));
+        answer();
+        for (let at = 10; at < 18; at++) {
+          yield* turns;
+          yield* TestClock.adjust(Duration.seconds(25));
+          body.send(PDF.slice(at, at + 1));
+          yield* until(() => arrived.length === at - 9);
+        }
+        body.end();
+        const bytes = yield* Fiber.join(read);
+
+        assert.deepStrictEqual(
+          { bytes, ms: (yield* Clock.currentTimeMillis) - started },
+          { bytes: PDF.slice(10, 18), ms: 225_000 },
+        );
+      }),
+  );
+
+  it.effect(
+    "cancels the request of a read that is stopped while it waits for R2, and fails no read as stalled",
+    () =>
+      Effect.gen(function* () {
+        const { source, forged, reads } = yield* sourceOf;
+        const body = slowBody();
+        forged.push(noAnswer, body.response);
+
+        const { arrived, tell } = told();
+        const beforeAnswer = yield* Effect.forkChild(source.read(10, 100));
+        yield* until(() => reads.length === 1);
+        const inBody = yield* Effect.forkChild(tell(source.read(10, 100)));
+        yield* until(() => reads.length === 2);
+        body.send(PDF.slice(10, 50));
+        yield* until(() => arrived.length === 1);
+        yield* TestClock.adjust(Duration.seconds(10));
+        yield* Fiber.interrupt(beforeAnswer);
+        yield* Fiber.interrupt(inBody);
+        yield* TestClock.adjust(Duration.times(STALL, 2));
+        yield* turns;
+
+        assert.deepStrictEqual(
+          {
+            outcomes: [outcome(beforeAnswer), outcome(inBody)],
+            aborted: reads.map(({ init }) => init.signal?.aborted),
+          },
+          { outcomes: ["interrupted", "interrupted"], aborted: [true, true] },
+        );
       }),
   );
 

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Context, Effect, Schema } from "effect";
 
 import { Md5 } from "@zotlit/zotero-api";
 
@@ -20,8 +20,19 @@ export class SourceReadFailed extends Schema.TaggedError<
     "changed",
     "unreadable",
     "failed",
+    "stalled",
   ]),
   message: Schema.String,
+}) {}
+
+/**
+ * Told the bytes of a network read as they arrive, before the read ends. A
+ * read that tells none counts its bytes when it ends.
+ */
+export class BytesArrived extends Context.Reference<
+  (bytes: number) => Effect.Effect<void>
+>("zotlit/attachment-file/BytesArrived", {
+  defaultValue: () => () => Effect.void,
 }) {}
 
 export interface RangedSource extends FileIdentity {

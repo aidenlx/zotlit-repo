@@ -263,6 +263,7 @@ function wholeStop(
 ): KeepStop {
   switch (reason) {
     case "offline":
+    case "stalled":
       return keepStopOf(source, { kind: "offline" });
     case "gone":
       return keepStopOf(source, { kind: "not-in-source" });

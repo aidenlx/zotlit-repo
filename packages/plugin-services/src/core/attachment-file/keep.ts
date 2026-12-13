@@ -199,6 +199,7 @@ export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
   changed: "failed",
   unreadable: "failed",
   failed: "failed",
+  stalled: "offline",
 };
 
 export const storedPresence = (
