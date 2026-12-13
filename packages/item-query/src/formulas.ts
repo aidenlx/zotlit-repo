@@ -28,7 +28,6 @@ import type {
   QueryContext,
 } from "./request.ts";
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
-import { NO_ROW_SEARCH } from "./search-matches.ts";
 
 export const FORMULA_SEGMENT = "formula";
 
@@ -495,7 +494,6 @@ export type PlannedColumn<Item = never, Needs = unknown> =
 
 export interface ProjectedRow {
   readonly clock: QueryClock;
-  /** The search values of the row, when the request has a search. */
   readonly search: RowSearch | null;
 }
 
@@ -516,7 +514,7 @@ export function projectColumns<Item>(
         );
         break;
       case "search":
-        values[column.field] = (search ?? NO_ROW_SEARCH)[column.field];
+        values[column.field] = search![column.field];
         break;
     }
   }
