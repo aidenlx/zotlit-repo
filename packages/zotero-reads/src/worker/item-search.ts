@@ -5,6 +5,7 @@ import type {
   SearchIndexState,
   ZoteroReads,
 } from "#contract/rpc.ts";
+import type { UnitSearchAnswer } from "#contract/unit-search.ts";
 import { Array as Arr, Context, Effect, Layer, Stream } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
@@ -16,6 +17,8 @@ import type { FullTextHit, FullTextRequest, NewestPaths } from "./full-text.ts";
 import { fullTextSearch } from "./full-text.ts";
 import type { ReadWith } from "./item-scan.ts";
 import { withItemQueryScheduler } from "./item-scan.ts";
+import type { UnitSearchRequest } from "./unit-search.ts";
+import { searchUnits } from "./unit-search.ts";
 
 import {
   DbUnavailable,
@@ -24,6 +27,7 @@ import {
   SearchIndexBuilding,
   SearchIndexIncomplete,
 } from "#contract/rpc.ts";
+import { unitSearchUnavailable } from "#contract/unit-search.ts";
 
 export type ItemSearchRequest = Rpc.Payload<
   Rpc.ExtractTag<RpcGroup.Rpcs<typeof ZoteroReads>, "SearchItems">
@@ -41,6 +45,9 @@ export class ItemSearch extends Context.Service<
       | SearchIndexIncomplete
       | SearchComponentMissing
     >;
+    readonly searchUnits: (
+      request: UnitSearchRequest,
+    ) => Effect.Effect<UnitSearchAnswer, DbUnavailable>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
     readonly status: Effect.Effect<SearchIndexState>;
     readonly changes?: Stream.Stream<SearchIndexEvent>;
@@ -109,7 +116,23 @@ export interface FullTextOptions {
   readonly slipTerms: number;
   readonly rankWindow?: number;
   readonly newestPaths?: NewestPaths;
+  readonly unitWindow?: number;
 }
+
+export const unitsUnanswered = (
+  state: SearchIndexState,
+): Effect.Effect<UnitSearchAnswer, DbUnavailable> | null => {
+  switch (state._tag) {
+    case "ComponentMissing":
+      return Effect.succeed(unitSearchUnavailable(state.component));
+    case "Incomplete":
+      return Effect.succeed(unitSearchUnavailable("index"));
+    case "Unavailable":
+      return Effect.fail(DbUnavailable.make({ message: state.problem }));
+    default:
+      return null;
+  }
+};
 
 export const unanswered = (state: SearchIndexState) => {
   switch (state._tag) {
@@ -160,6 +183,20 @@ export const layerFullTextItemSearch = (
             }),
           ).pipe(withItemQueryScheduler);
         }),
+        searchUnits: Effect.fn("ItemSearch.fullText.searchUnits")(function* (
+          request: UnitSearchRequest,
+        ) {
+          const now = yield* state;
+          const refused = unitsUnanswered(now);
+          if (refused !== null) return yield* refused;
+          return yield* Effect.scoped(
+            Effect.flatMap(connection.borrow, (client) =>
+              searchUnits((f) => read(client, f), request, {
+                window: options.unitWindow,
+              }),
+            ),
+          ).pipe(withItemQueryScheduler);
+        }),
         configure: Effect.fn("ItemSearch.fullText.configure")(function* () {}),
         status: state.pipe(Effect.withSpan("ItemSearch.fullText.status")),
         ...(index && {
@@ -180,6 +217,9 @@ export const layerAbsentItemSearch: Layer.Layer<ItemSearch> = Layer.succeed(
         component: "search-tokenizer",
       });
     }),
+    searchUnits: Effect.fn("ItemSearch.absent.searchUnits")(() =>
+      Effect.succeed(unitSearchUnavailable("search-tokenizer")),
+    ),
     configure: Effect.fn("ItemSearch.absent.configure")(function* () {}),
     status: Effect.succeed<SearchIndexState>({
       _tag: "ComponentMissing",
