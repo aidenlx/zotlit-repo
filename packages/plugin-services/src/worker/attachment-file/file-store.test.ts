@@ -6,7 +6,12 @@ import { TestClock } from "effect/testing";
 
 import { makeFileStore, storeFailed } from "./file-store.ts";
 import type { StoreFile, StoreFolder } from "./layout.ts";
-import { decodeOwner, parseEntryName } from "./layout.ts";
+import {
+  decodeOwner,
+  encodeOwner,
+  parseEntryName,
+  ZoteroKey,
+} from "./layout.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
 import type { FileIdentity } from "./source.ts";
 import { Md5 } from "./source.ts";
@@ -1232,13 +1237,13 @@ describe("the file store", () => {
           freed: eviction.freed,
           files: eviction.files,
           after,
-          left: yield* folder.names,
+          left: (yield* folder.names).toSorted(),
         }).toEqual({
           usage: { kept: 0, notKept: SIZE },
           freed: SIZE,
           files: 1,
           after: { kept: 0, notKept: 0 },
-          left: [],
+          left: ["index", "journal"],
         });
       }),
   );
@@ -1475,6 +1480,384 @@ describe("the handles of the file store", () => {
           errorName: onPage?.errorName,
           openAtEnd: handles.open(),
         }).toEqual({ errorName: "UnknownError", openAtEnd: 0 });
+      }),
+  );
+});
+
+const KEY_LETTERS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
+
+const keyOf = (i: number) =>
+  Array.from(
+    { length: 8 },
+    (_, place) =>
+      KEY_LETTERS[
+        Math.floor(i / KEY_LETTERS.length ** place) % KEY_LETTERS.length
+      ],
+  ).join("");
+
+const manyFile = (i: number) => ({
+  file: { md5: md5(i.toString(16).padStart(32, "0")), size: SIZE },
+  owner: {
+    attachmentKey: keyOf(i),
+    itemKey: keyOf(i + 100_000),
+    name: `${i}.pdf`,
+  },
+});
+
+const COUNT_ENTRIES = ["index", "journal"];
+const OWNER_C_ITEM = Schema.decodeSync(ZoteroKey)(ownerC.itemKey);
+const KEPT_ITEM = Schema.decodeSync(ZoteroKey)("KEPT2345");
+
+const openings = (base: StoreFolder) => {
+  const opened: string[] = [];
+  const folder: StoreFolder = {
+    names: base.names,
+    remove: (name) => base.remove(name),
+    move: (from, to) => base.move(from, to),
+    open: (name, mode) =>
+      Effect.suspend(() => {
+        opened.push(name);
+        return base.open(name, mode);
+      }),
+  };
+  return { folder, opened };
+};
+
+const copyOf = (source: MemoryStoreFolder, leave: readonly string[]) =>
+  Effect.gen(function* () {
+    const copy = memoryStoreFolder();
+    for (const name of yield* source.names) {
+      const bytes = source.contents(name);
+      if (bytes === undefined || leave.includes(name)) continue;
+      const file = yield* Effect.flatMap(copy.open(name, "create"), (opened) =>
+        Effect.fromOption(opened),
+      );
+      file.write(bytes, { at: 0 });
+      file.close();
+    }
+    return copy;
+  });
+
+interface CountQuery {
+  readonly keptItems: readonly string[];
+  readonly limit: number;
+}
+
+const countOf = (folder: StoreFolder, { keptItems, limit }: CountQuery) =>
+  inStore(folder, (store) =>
+    Effect.gen(function* () {
+      const usage = yield* store.usage(keptItems);
+      const eviction = yield* store.evict(
+        { kind: "fit", limit },
+        { keptItems, open: [] },
+      );
+      const left = (yield* folder.names)
+        .filter((name) => !COUNT_ENTRIES.includes(name))
+        .toSorted();
+      return { usage, eviction, left };
+    }),
+  );
+
+const countBesideTruth = (
+  folder: StoreFolder,
+  source: MemoryStoreFolder,
+  query: CountQuery,
+) =>
+  Effect.gen(function* () {
+    const copy = yield* copyOf(source, COUNT_ENTRIES);
+    const counted = yield* countOf(folder, query);
+    const truth = yield* countOf(copy, query);
+    return { counted, truth };
+  });
+
+const endingAtStep = (base: StoreFolder, at: number | null) => {
+  const steps: string[] = [];
+  let ended = false;
+  const end = () => new Error("The Worker ended");
+  const step = (what: string) => {
+    if (ended) return true;
+    if (steps.push(what) - 1 === at) ended = true;
+    return ended;
+  };
+  const handle = (name: string, file: StoreFile): StoreFile => ({
+    getSize: () => {
+      if (ended) throw end();
+      return file.getSize();
+    },
+    read: (buffer, options) => {
+      if (ended) throw end();
+      return file.read(buffer, options);
+    },
+    write: (buffer, options) => {
+      if (!step(`write ${name}`)) return file.write(buffer, options);
+      if (steps.length - 1 === at)
+        file.write(buffer.subarray(0, buffer.byteLength >> 1), options);
+      throw end();
+    },
+    truncate: (size) => {
+      if (step(`truncate ${name}`)) throw end();
+      file.truncate(size);
+    },
+    flush: () => {
+      if (ended) throw end();
+      file.flush();
+    },
+    close: () => file.close(),
+  });
+  const folder: StoreFolder = {
+    names: Effect.suspend(() =>
+      ended ? Effect.fail(storeFailed(end())) : base.names,
+    ),
+    open: (name, mode) =>
+      Effect.suspend(() =>
+        ended || (mode === "create" && step(`create ${name}`))
+          ? Effect.fail(storeFailed(end()))
+          : Effect.map(
+              base.open(name, mode),
+              Option.map((file) => handle(name, file)),
+            ),
+      ),
+    remove: (name) =>
+      Effect.suspend(() =>
+        step(`remove ${name}`)
+          ? Effect.fail(storeFailed(end()))
+          : base.remove(name),
+      ),
+    move: (from, to) =>
+      Effect.suspend(() =>
+        step(`move ${from}`)
+          ? Effect.fail(storeFailed(end()))
+          : base.move(from, to),
+      ),
+  };
+  return { folder, steps };
+};
+
+const seedCount = (store: Store) =>
+  Effect.gen(function* () {
+    yield* store.open(fileA, ownerA);
+    yield* writeRange(store, fileA, 0);
+    yield* writeRange(store, fileA, 16);
+    yield* store.close(fileA);
+    yield* TestClock.adjust("1 second");
+    yield* store.open(fileB, ownerB);
+    yield* writeRange(store, fileB, 0);
+    yield* writeRange(store, fileB, 16);
+    yield* writeRange(store, fileB, 32);
+    yield* store.close(fileB);
+    yield* store.usage([]);
+  });
+
+const sessionAfterStart = (store: Store) =>
+  Effect.gen(function* () {
+    yield* TestClock.adjust("1 second");
+    yield* store.open(fileC, ownerC);
+    yield* writeRange(store, fileC, 0);
+    yield* writeRange(store, fileC, 16);
+    yield* store.close(fileC);
+    yield* TestClock.adjust("1 second");
+    yield* store.open(fileA, ownerA);
+    yield* writeRange(store, fileA, 32);
+    yield* store.close(fileA);
+    yield* store.evict(
+      { kind: "fit", limit: 60 },
+      { keptItems: [ownerA.itemKey], open: [] },
+    );
+    yield* TestClock.adjust("1 second");
+    yield* store.open(fileD, ownerC);
+    yield* writeRange(store, fileD, 48);
+    yield* store.close(fileD);
+    yield* store.usage([ownerA.itemKey]);
+  });
+
+describe("the count of the file store", () => {
+  it.effect(
+    "counts 300 stored files after a start from its index, and reads again only the file opened since",
+    () =>
+      Effect.gen(function* () {
+        const FILES = 300;
+        const folder = memoryStoreFolder();
+        yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            for (let i = 0; i < FILES; i++) {
+              const { file, owner } = manyFile(i);
+              yield* store.open(file, owner);
+              yield* writeRange(store, file, 0);
+              yield* store.close(file);
+            }
+            yield* store.usage([]);
+          }),
+        );
+        const settings = openings(folder);
+        const atStart = yield* inStore(settings.folder, (store) =>
+          store.usage([]),
+        );
+        const afterOpen = openings(folder);
+        const first = manyFile(0);
+        const eviction = yield* inStore(afterOpen.folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(first.file, first.owner);
+            afterOpen.opened.length = 0;
+            return yield* store.evict(
+              { kind: "fit", limit: FILES * 16 },
+              NOTHING_KEPT,
+            );
+          }),
+        );
+        const { truth } = yield* countBesideTruth(folder, folder, {
+          keptItems: [],
+          limit: FILES * 16,
+        });
+        expect({
+          atStart,
+          settingsOpened: settings.opened.toSorted(),
+          eviction,
+          evictionOpened: afterOpen.opened.filter(
+            (name) =>
+              !name.startsWith(first.file.md5) && !COUNT_ENTRIES.includes(name),
+          ),
+        }).toEqual({
+          atStart: truth.usage,
+          settingsOpened: COUNT_ENTRIES,
+          eviction: truth.eviction,
+          evictionOpened: [],
+        });
+      }),
+  );
+
+  it.effect(
+    "answers as a count of every file does after a Worker that ends at any step of a session",
+    () =>
+      Effect.gen(function* () {
+        const dryFolder = memoryStoreFolder();
+        yield* inStore(dryFolder, seedCount);
+        const { folder: dry, steps } = endingAtStep(dryFolder, null);
+        yield* inStore(dry, sessionAfterStart);
+        const rows = yield* Effect.forEach(
+          steps.map((step, at) => [step, at] as const),
+          ([step, at]) =>
+            Effect.gen(function* () {
+              const folder = memoryStoreFolder();
+              yield* inStore(folder, seedCount);
+              const ending = endingAtStep(folder, at);
+              yield* Effect.exit(inStore(ending.folder, sessionAfterStart));
+              const { counted, truth } = yield* countBesideTruth(
+                folder,
+                folder,
+                { keptItems: [ownerA.itemKey], limit: 20 },
+              );
+              return { at, step, counted, truth };
+            }),
+          { concurrency: 1 },
+        );
+        expect(steps.length).toBeGreaterThan(40);
+        expect(steps).toEqual(
+          expect.arrayContaining([
+            "create journal",
+            "write journal",
+            "write index",
+            "truncate index",
+            "truncate journal",
+          ]),
+        );
+        expect(
+          rows.map(({ at, step, counted }) => ({ at, step, ...counted })),
+        ).toEqual(rows.map(({ at, step, truth }) => ({ at, step, ...truth })));
+      }),
+  );
+
+  it.effect(
+    "counts every file again when its index is torn or a byte of it changed",
+    () =>
+      Effect.gen(function* () {
+        const damages = {
+          torn: (folder: MemoryStoreFolder) => folder.tear("index", 3),
+          changed: (folder: MemoryStoreFolder) => {
+            const bytes = folder.contents("index")!;
+            const at = new TextDecoder().decode(bytes).indexOf(",48,") + 1;
+            bytes[at] = "5".charCodeAt(0);
+            folder.tear("index", bytes.byteLength);
+            return Effect.flatMap(folder.open("index", "existing"), (opened) =>
+              Effect.sync(() => {
+                const file = Option.getOrThrow(opened);
+                file.write(bytes, { at: 0 });
+                file.close();
+              }),
+            );
+          },
+        };
+        for (const [damage, apply] of Object.entries(damages)) {
+          const folder = memoryStoreFolder();
+          yield* inStore(folder, seedCount);
+          const applied = apply(folder);
+          if (Effect.isEffect(applied)) yield* applied;
+          const counting = openings(folder);
+          const { counted, truth } = yield* countBesideTruth(
+            counting.folder,
+            folder,
+            { keptItems: [], limit: 20 },
+          );
+          expect({ damage, ...counted }).toEqual({ damage, ...truth });
+          expect(counting.opened).toEqual(
+            expect.arrayContaining([`${fileA.md5}.head`, `${fileB.md5}.head`]),
+          );
+        }
+      }),
+  );
+
+  it.effect(
+    "counts every file again when the folder holds a name that neither its index nor its journal names",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        yield* inStore(folder, seedCount);
+        const record = yield* Effect.flatMap(
+          folder.open(`${ownerC.attachmentKey}.owner`, "create"),
+          (opened) => Effect.fromOption(opened),
+        );
+        record.write(
+          encodeOwner({
+            md5: fileB.md5,
+            itemKey: OWNER_C_ITEM,
+            name: ownerC.name,
+            newerInPart: null,
+          }),
+          { at: 0 },
+        );
+        record.close();
+        const counted = yield* countOf(folder, {
+          keptItems: [ownerC.itemKey],
+          limit: 1000,
+        });
+        expect(counted.usage).toEqual({ kept: 48, notKept: 32 });
+      }),
+  );
+
+  it.effect(
+    "keeps a file whose owner record names a kept item now, though its index names another",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        yield* inStore(folder, seedCount);
+        const record = yield* Effect.flatMap(
+          folder.open(OWNER_A, "existing"),
+          (opened) => Effect.fromOption(opened),
+        );
+        const moved = encodeOwner({
+          md5: fileA.md5,
+          itemKey: KEPT_ITEM,
+          name: ownerA.name,
+          newerInPart: null,
+        });
+        record.write(moved, { at: 0 });
+        record.truncate(moved.byteLength);
+        record.close();
+        const eviction = yield* inStore(folder, (store) =>
+          store.evict({ kind: "clear" }, { keptItems: [KEPT_ITEM], open: [] }),
+        );
+        expect(eviction.files).toBe(1);
+        expect(folder.contents(fileA.md5)).toBeDefined();
+        expect(folder.contents(fileB.md5)).toBeUndefined();
       }),
   );
 });

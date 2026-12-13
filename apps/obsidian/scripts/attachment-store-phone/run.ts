@@ -21,7 +21,7 @@ const { platform, many } = await yargs(hideBin(process.argv))
   .option("many", {
     type: "number",
     describe:
-      "instead: store this many files of 1 KiB in the probe's folder, then in a new Worker count them, evict all but 100, open one more, and clear the folder",
+      "instead: store this many files of 1 KiB in the probe's folder; three times, count them in a new Worker, and in another open one and evict after it; then count them in a new Worker with no index, evict all but 100, open one more, and clear the folder",
   })
   .usage(
     "$0 <platform>\n\nRuns the attachment store probe on a held device: the write phase, app:reload, then the read phase.",

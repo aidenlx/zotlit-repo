@@ -20,6 +20,7 @@ const MIB = 1024 * 1024;
 const SMALL = 1024;
 const KEY_LETTERS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
 const ROUND_TRIPS = 20;
+const ROUNDS = 3;
 /** The probe's own store folder, apart from the store of any vault, so its evict(0) removes only what the probe wrote. */
 const FOLDER = ["zotlit-attachment-store-probe", "files"];
 
@@ -109,13 +110,45 @@ const seed = (store: Store, count: number, bytes: Uint8Array) =>
         yield* store.close(file);
       }),
     { concurrency: 1, discard: true },
-  );
+  ).pipe(Effect.andThen(store.usage([])));
+
+const LIMIT_THAT_KEEPS_ALL = Number.MAX_SAFE_INTEGER;
+
+const timed = <A, E>(effect: Effect.Effect<A, E>) =>
+  Effect.gen(function* () {
+    const start = performance.now();
+    const value = yield* effect;
+    return { value, ms: Math.round(performance.now() - start) };
+  });
+
+/** What the opener asks the store before the first page of a stored file, then the eviction that follows an open. */
+const firstOpen = (store: Store) =>
+  Effect.gen(function* () {
+    const { file, owner } = yield* smallFile(0);
+    const opened = yield* timed(
+      Effect.gen(function* () {
+        yield* store.find(owner.attachmentKey);
+        yield* store.open(file, owner);
+        return yield* store.read(file, 0, SMALL);
+      }),
+    );
+    const evicted = yield* timed(
+      store.evict(
+        { kind: "fit", limit: LIMIT_THAT_KEEPS_ALL },
+        { keptItems: [], open: [] },
+      ),
+    );
+    yield* store.close(file);
+    return {
+      openMs: opened.ms,
+      read: Option.isSome(opened.value) ? "read" : "missing",
+      evictMs: evicted.ms,
+      evictedFiles: evicted.value.files,
+    };
+  });
 
 const recount = (store: Store, count: number, bytes: Uint8Array) =>
   Effect.gen(function* () {
-    const start = performance.now();
-    const usage = yield* store.usage([]);
-    const usageMs = performance.now() - start;
     const eviction = yield* store.evict(
       { kind: "fit", limit: 100 * SMALL },
       { keptItems: [], open: [] },
@@ -125,13 +158,16 @@ const recount = (store: Store, count: number, bytes: Uint8Array) =>
     yield* store.write(file, 0, bytes.subarray(0, SMALL));
     const read = yield* store.read(file, 0, SMALL);
     yield* store.close(file);
-    return {
-      usage,
-      usageMs,
-      eviction,
-      read: Option.isSome(read) ? "read" : "missing",
-    };
+    return { eviction, read: Option.isSome(read) ? "read" : "missing" };
   });
+
+/** Removes the store's index, so the next start counts every file. */
+async function removeIndex() {
+  let directory = await navigator.storage.getDirectory();
+  for (const name of FOLDER)
+    directory = await directory.getDirectoryHandle(name);
+  await directory.removeEntry("index").catch(() => undefined);
+}
 
 export async function run(): Promise<unknown> {
   const scope = globalThis as ProbeScope;
@@ -164,13 +200,31 @@ export async function run(): Promise<unknown> {
       () => count,
       failed,
     );
+    const rounds = [];
+    for (let round = 0; round < ROUNDS; round++)
+      rounds.push({
+        counted: await inStore((store) => timed(store.usage([]))).catch(failed),
+        opened: await inStore(firstOpen).catch(failed),
+      });
+    await removeIndex();
+    const fullCount = await inStore((store) => timed(store.usage([]))).catch(
+      failed,
+    );
     const counted = await inStore((store) =>
       recount(store, count, bytes),
     ).catch(failed);
     const cleared = await inStore((store) =>
       store.evict({ kind: "clear" }, { keptItems: [], open: [] }),
     ).catch(failed);
-    return { phase, folder: FOLDER.join("/"), seeded, counted, cleared };
+    return {
+      phase,
+      folder: FOLDER.join("/"),
+      seeded,
+      rounds,
+      fullCount,
+      counted,
+      cleared,
+    };
   }
   const identity = { folder: FOLDER.join("/"), md5: file.md5, size: file.size };
   if (phase === "write") {
