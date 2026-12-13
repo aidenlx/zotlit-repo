@@ -32,13 +32,13 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  *   index reads as absent.
  * - `journal`: the md5s and attachment keys whose entries the store changed
  *   since it wrote the index, one per line, each line added before the
- *   change. The store holds its access handle while it runs.
+ *   change.
  *
  * A store that starts takes the index in place of each head, presence log
  * and owner record, and reads again only the entries that the journal names.
  * A name that the folder lists and the index lacks, or the reverse, must be
  * in the journal, or the store counts every file again: so does a store with
- * no index, a torn one, or a journal that another store holds.
+ * no index, a torn one, or a journal that fails to open or to decode.
  *
  * A half-written state reads as less, never as wrong bytes. A write lands its
  * bytes before its range record, so a lost or torn record leaves the range
@@ -349,27 +349,26 @@ export function encodeJournalLine(line: JournalLine): Uint8Array {
   return encoder.encode(`${"md5" in line ? line.md5 : line.attachmentKey}\n`);
 }
 
-/**
- * The md5s and keys that a journal names. A line that a crash cut before its
- * newline belongs to a change that had not begun; any other line that names
- * neither makes the journal damaged.
- */
-export function decodeJournal(
-  bytes: Uint8Array,
-): { readonly md5s: Set<Md5>; readonly owners: Set<ZoteroKey> } | null {
+export interface Journal {
+  readonly md5s: Set<Md5>;
+  readonly owners: Set<ZoteroKey>;
+  readonly completeBytes: number;
+}
+
+export function decodeJournal(bytes: Uint8Array): Journal | null {
+  const completeBytes = bytes.lastIndexOf(NEWLINE) + 1;
   let text: string;
   try {
-    text = utf8.decode(bytes);
+    text = utf8.decode(bytes.subarray(0, completeBytes));
   } catch {
     return null;
   }
-  const lines = text.split("\n").slice(0, -1);
   const md5s = new Set<Md5>();
   const owners = new Set<ZoteroKey>();
-  for (const line of lines) {
+  for (const line of text.split("\n").slice(0, -1)) {
     if (isMd5(line)) md5s.add(line);
     else if (isZoteroKey(line)) owners.add(line);
     else return null;
   }
-  return { md5s, owners };
+  return { md5s, owners, completeBytes };
 }

@@ -121,8 +121,7 @@ const timed = <A, E>(effect: Effect.Effect<A, E>) =>
     return { value, ms: Math.round(performance.now() - start) };
   });
 
-/** What the opener asks the store before the first page of a stored file, then the eviction that follows an open. */
-const firstOpen = (store: Store) =>
+const openThenEvict = (store: Store) =>
   Effect.gen(function* () {
     const { file, owner } = yield* smallFile(0);
     const opened = yield* timed(
@@ -161,7 +160,6 @@ const recount = (store: Store, count: number, bytes: Uint8Array) =>
     return { eviction, read: Option.isSome(read) ? "read" : "missing" };
   });
 
-/** Removes the store's index, so the next start counts every file. */
 async function removeIndex() {
   let directory = await navigator.storage.getDirectory();
   for (const name of FOLDER)
@@ -204,7 +202,7 @@ export async function run(): Promise<unknown> {
     for (let round = 0; round < ROUNDS; round++)
       rounds.push({
         counted: await inStore((store) => timed(store.usage([]))).catch(failed),
-        opened: await inStore(firstOpen).catch(failed),
+        opened: await inStore(openThenEvict).catch(failed),
       });
     await removeIndex();
     const fullCount = await inStore((store) => timed(store.usage([]))).catch(

@@ -371,10 +371,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const read = yield* Effect.option(
       withEntry(JOURNAL, "existing", (file) =>
         attempt(() => {
-          const bytes = readAll(file);
-          const whole = bytes.lastIndexOf(0x0a) + 1;
-          if (whole < bytes.byteLength) file.truncate(whole);
-          return decodeJournal(bytes.subarray(0, whole));
+          const journal = decodeJournal(readAll(file));
+          if (journal !== null && journal.completeBytes < file.getSize())
+            file.truncate(journal.completeBytes);
+          return journal;
         }),
       ),
     );
