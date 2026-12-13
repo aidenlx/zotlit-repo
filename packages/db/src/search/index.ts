@@ -56,6 +56,7 @@ export {
 } from "./records.ts";
 export {
   hasTermWithPrefix,
+  itemWindow,
   nearTerms,
   searchByCitationKeyPrefix,
   searchByZoteroKey,
@@ -69,6 +70,9 @@ export {
   searchTokens,
   searchHighlights,
   type FieldMatch,
+  type ItemWindow,
+  type ItemWindowRequest,
+  type ItemWindowRow,
   type MatchedField,
   type MatchRanges,
   type SearchHighlights,

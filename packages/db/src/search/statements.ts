@@ -121,6 +121,61 @@ export function searchRankedWindow(
   return searchRows(rows);
 }
 
+export interface ItemWindowRequest {
+  readonly match: string;
+  readonly libraryIDs: readonly number[];
+  readonly window: number;
+}
+
+export interface ItemWindowRow extends SearchRow {
+  readonly score: number;
+}
+
+export interface ItemWindow {
+  readonly more: boolean;
+  readonly rows: ItemWindowRow[];
+}
+
+type ItemWindowMatch =
+  | (SearchRow & { readonly rank: number; readonly more: null })
+  | (Record<keyof SearchRow | "rank", null> & { readonly more: number });
+
+export function itemWindow(
+  db: ZoteroDatabase,
+  { match, libraryIDs, window }: ItemWindowRequest,
+): ItemWindow {
+  const rows = db.all<ItemWindowMatch>(
+    sql`with f as materialized (
+        select rowid as itemID, ${BM25} as rank from itemIndex
+        where itemIndex match ${match} order by rowid desc limit ${window + 1}
+      ), w as materialized (
+        select itemID, rank from f order by itemID desc limit ${window}
+      )
+      select null as itemID, null as libraryID, null as key, null as rank, null as place,
+        (select count(*) from f) > ${window} as more
+      union all
+      select d.itemID, d.libraryID, d.key, w.rank, l.key, null
+      from w cross join itemIndexItems as d on d.itemID = w.itemID
+      cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = d.libraryID
+      order by rank, key, place`,
+  );
+  return {
+    more: rows.some((row) => Number(row.more) === 1),
+    rows: rows.flatMap((row): ItemWindowRow[] =>
+      row.itemID === null
+        ? []
+        : [
+            {
+              itemID: Number(row.itemID),
+              libraryID: Number(row.libraryID),
+              key: row.key,
+              score: -row.rank,
+            },
+          ],
+    ),
+  };
+}
+
 export function searchNewest(
   db: ZoteroDatabase,
   match: string,
