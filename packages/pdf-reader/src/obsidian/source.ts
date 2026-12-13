@@ -1,8 +1,5 @@
-import type {
-  RangedDocumentSource,
-  WatchedSource,
-  WholeDocumentSource,
-} from "#/core/index.ts";
+import type { ReleasingSource } from "#/core/engine/engine.ts";
+import type { RangedDocumentSource, WatchedSource } from "#/core/index.ts";
 import type { NodeVaultAdapter } from "#/obsidian/private.ts";
 import { Cause, Effect, Exit, Semaphore } from "effect";
 import type { App, DataAdapter, TFile } from "obsidian";
@@ -153,7 +150,7 @@ export function vaultSource(
     };
     // Obsidian's readBinary keeps reading even after a reload aborts its caller.
     const run = limited(1);
-    const whole: WholeDocumentSource = {
+    const wholeSource = (releaseWorkerOnClose: boolean): ReleasingSource => ({
       get key() {
         return file.path;
       },
@@ -165,7 +162,10 @@ export function vaultSource(
           signal.throwIfAborted();
           return new Uint8Array(await app.vault.readBinary(file));
         }),
-    };
+      releaseWorkerOnClose,
+    });
+    const whole = wholeSource(false);
+    const releasing = wholeSource(true);
     return {
       get key() {
         return file.path;
@@ -200,7 +200,7 @@ export function vaultSource(
         if (!large && file.stat.size >= WHOLE_READ_LIMIT)
           throw PdfLoadError.make({ reason: "too-large" });
         // Even below the warning limit, an idle worker can keep the old bytes through the next whole read.
-        return { ...whole, releaseWorkerOnClose: true };
+        return releasing;
       },
     };
   }

@@ -34,14 +34,18 @@ export interface PdfEngineOptions {
 
 export interface WholeDocumentSource {
   readonly kind?: "whole";
-  /** Stop the worker as soon as this document closes if no other load or document needs it. */
-  readonly releaseWorkerOnClose?: boolean;
   readonly key: string;
   readonly name: string;
   readonly owner?: string;
   readonly ownerName?: string;
   read(signal: AbortSignal): Promise<Uint8Array>;
   watch?(onChange: () => void): () => void;
+}
+
+/** A whole source of this package, not of the public contract. */
+export interface ReleasingSource extends WholeDocumentSource {
+  /** Stop the worker as soon as this document closes if no other load or document needs it. */
+  readonly releaseWorkerOnClose: boolean;
 }
 
 export interface RangedDocumentSource {
@@ -495,7 +499,8 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
             await destroy(task);
           } finally {
             releaseWorker(
-              source.kind !== "ranged" && source.releaseWorkerOnClose,
+              "releaseWorkerOnClose" in source &&
+                source.releaseWorkerOnClose === true,
             );
           }
         },

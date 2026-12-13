@@ -277,7 +277,7 @@ describe("vaultSource on Obsidian Mobile", () => {
     if (!picked || picked.kind === "ranged")
       throw new Error("expected a whole source");
     expect(await picked.read(signal)).toEqual(BYTES);
-    expect(picked.releaseWorkerOnClose).not.toBe(true);
+    expect(picked).toHaveProperty("releaseWorkerOnClose", false);
     expect(checks).toBe(0);
     expect(changes).toBe(1);
   });
@@ -306,10 +306,19 @@ describe("vaultSource on Obsidian Mobile", () => {
       });
       if (!picked || picked.kind === "ranged")
         throw new Error("expected a whole source");
-      expect(picked.releaseWorkerOnClose).toBe(true);
+      expect(picked).toHaveProperty("releaseWorkerOnClose", true);
       expect(await picked.read(signal)).toEqual(BYTES);
     },
   );
+
+  it("follows a rename of a large PDF that it reads whole", async () => {
+    const { app, file } = await mobileVault(200 * MiB);
+    const picked = await vaultSource(app, file, noRanges).pick?.(signal, {
+      large: false,
+    });
+    Object.assign(file, { path: "renamed.pdf" });
+    expect(picked?.key).toBe("renamed.pdf");
+  });
 
   it("finishes an interrupted whole read before reading the file again", async () => {
     const { app, file, readBinary } = await mobileVault(400 * MiB);
@@ -346,7 +355,7 @@ describe("vaultSource on Obsidian Mobile", () => {
     const picked = await source.pick?.(signal, { large: true });
     if (!picked || picked.kind === "ranged")
       throw new Error("expected a whole source");
-    expect(picked.releaseWorkerOnClose).toBe(true);
+    expect(picked).toHaveProperty("releaseWorkerOnClose", true);
     expect(await picked.read(signal)).toEqual(BYTES);
   });
 
