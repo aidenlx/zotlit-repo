@@ -8,7 +8,7 @@ import { Cause, Effect, Exit, Semaphore } from "effect";
 import type { App, DataAdapter, TFile } from "obsidian";
 
 import { PdfLoadError } from "#/core/engine/error.ts";
-import { bodyBytes } from "#/obsidian/ranges.ts";
+import { bodyBytes, fetchRange } from "#/obsidian/ranges.ts";
 
 /**
  * On Obsidian Mobile, a PDF this large is read by range when the app's local
@@ -65,12 +65,14 @@ interface OnDisk {
   readonly mtime: number;
 }
 
-/**
- * Reads ranges of the file from its resource URL. A read that gets no range
- * of the file looks at the file on disk: when it changed, the reader loads it
- * again (`changedOnDisk`) and the read fails as `changed`; else the read
- * fails, and the reader shows the error.
- */
+function once(run: () => void): () => void {
+  let ran = false;
+  return () => {
+    if (!ran) run();
+    ran = true;
+  };
+}
+
 function fetchedRanges(
   app: App,
   file: TFile,
@@ -81,10 +83,11 @@ function fetchedRanges(
 ): RangedDocumentSource {
   const { size } = opened;
   const run = limited();
+  const reloadOnce = once(changedOnDisk);
   const refusal = async (status: number): Promise<Error> => {
     const now = await app.vault.adapter.stat(file.path).catch(() => null);
     if (now?.size !== size || now.mtime !== opened.mtime) {
-      changedOnDisk();
+      reloadOnce();
       return changed(file);
     }
     return Object.assign(
@@ -101,9 +104,9 @@ function fetchedRanges(
     size,
     read: (offset, length, signal) =>
       run(async () => {
-        const response = await fetch(app.vault.getResourcePath(file), {
-          headers: { Range: `bytes=${offset}-${offset + length - 1}` },
-          cache: "no-store",
+        const response = await fetchRange(app.vault.getResourcePath(file), {
+          offset,
+          length,
           signal,
         });
         const range = response.headers.get("Content-Range");

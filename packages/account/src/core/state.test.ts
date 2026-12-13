@@ -99,8 +99,6 @@ const loadFailed = AccountEvent.AccountLoadFailed({
 const ended = AccountEvent.SessionEndedByServer();
 const restored = AccountEvent.SessionRestored({ session: "first" });
 const signOut = AccountEvent.SignOutRequested();
-const renewalLost = AccountEvent.RenewalLost();
-const connectionLost = RowState.SignedOut({ notice: "connectionLost" });
 
 const RETRY_AT = DateTime.toEpochMillis(
   DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
@@ -338,18 +336,6 @@ describe("the transitions of the account state", () => {
       ended,
       RowState.SignedOut({ notice: "endedByServer" }),
     ],
-    [
-      "signs out with the lost connection when a renewal has no answer for 5 s",
-      readWith(Warning.Connection()),
-      renewalLost,
-      connectionLost,
-    ],
-    [
-      "signs out with the lost connection while the account loads",
-      reloading,
-      renewalLost,
-      connectionLost,
-    ],
   ])("%s", (...[, state, event, next]) => {
     expect(transition(state, event)).toEqual(Option.some(next));
   });
@@ -441,8 +427,6 @@ describe("the transitions of the account state", () => {
       readWith(tooMany("running")),
       AccountEvent.RetryTimePasses({ retryAt: RETRY_AT - 60_000 }),
     ],
-    ["a lost renewal while signed out", signedOut, renewalLost],
-    ["a lost renewal while a sign-in waits", waiting, renewalLost],
     [
       "a code sign-in that starts during the wait of a refused code",
       refusedCode("running"),
@@ -510,8 +494,6 @@ const LOADING_ROW = "'Loading your account' [Sign out]";
 const ENDED_ROW =
   "'ZotLit signed you out of this vault. Sign in again.' [Sign in]";
 const CONNECTION_ROW = "Signed in + 'No connection.' [Check again]";
-const CONNECTION_LOST_ROW =
-  "'ZotLit lost the connection and could not keep you signed in. Sign in again.' [Sign in]";
 
 const tokens: TraceNames<Event> = {
   variable: "row",
@@ -542,7 +524,6 @@ const TEXTS: Readonly<Record<string, string>> = {
   settings_account_loading_desc: m.settings_account_loading_desc(),
   settings_account_signed_out_by_server:
     m.settings_account_signed_out_by_server(),
-  settings_account_connection_lost: m.settings_account_connection_lost(),
 };
 
 const viewOf = (state: RowState) => accountStateOf(state, SignOutState.None());
@@ -844,7 +825,6 @@ const rows: TraceNames<Event> = {
     YouSignOut: () => signOut,
     TokenAnswerLost: (values) => failedWith(values),
     NoAnswer: (values) => failedWith(values),
-    HalfWindowPasses: () => renewalLost,
   },
   states: {
     out: "SignedOut",
@@ -863,7 +843,6 @@ const rows: TraceNames<Event> = {
       [OUT_ROW]: "settings_account_sign_in_desc",
       [LOADING_ROW]: "settings_account_loading_desc",
       [ENDED_ROW]: "settings_account_signed_out_by_server",
-      [CONNECTION_LOST_ROW]: "settings_account_connection_lost",
       [CONNECTION_ROW]: "settings_account_load_failed_connection",
       [TOO_MANY_ROW]: "settings_account_too_many_requests",
       [UNAVAILABLE_ROW]: "settings_account_unavailable",
@@ -1113,7 +1092,7 @@ describe("the account row replays the paths of the Tokens model", () => {
     ])
       expect(text.toLowerCase()).not.toContain(cause);
   });
-  it("Tokens-design: a lost refresh answer shows the connection line, and 5 s later the row signs out with the lost-connection text", () => {
+  it("Tokens-design: a lost refresh answer shows the connection line and keeps the row Signed in, and the resend after the window ends the vault with the neutral text", () => {
     const { expected, shown } = replayedRows(
       [
         {
@@ -1126,22 +1105,9 @@ describe("the account row replays the paths of the Tokens model", () => {
           },
         },
         {
-          action: "HalfWindowPasses",
-          values: {
-            row: "out",
-            notice: "connLost",
-            "Vault A": CONNECTION_LOST_ROW,
-          },
+          action: "YouCheckAgain",
+          values: { row: "loading", "Vault A": LOADING_ROW },
         },
-      ],
-      reloading,
-    );
-    expect(shown).toEqual(expected);
-  });
-
-  it("Tokens-alt-family: vault A ends with the lost-connection text that the family option also shows, and needs no reuse at the cloud", () => {
-    const { expected, shown } = replayedRows(
-      [
         {
           action: "NoAnswer",
           values: {
@@ -1152,25 +1118,9 @@ describe("the account row replays the paths of the Tokens model", () => {
           },
         },
         {
-          action: "HalfWindowPasses",
-          values: {
-            row: "out",
-            notice: "connLost",
-            "Vault A": CONNECTION_LOST_ROW,
-          },
+          action: "YouCheckAgain",
+          values: { row: "loading", "Vault A": LOADING_ROW },
         },
-      ],
-      reloading,
-    );
-    expect(shown).toEqual(expected);
-    expect(shown.at(-1)?.text).not.toEqual(
-      Option.some(m.settings_account_signed_out_by_server()),
-    );
-  });
-
-  it("Tokens-residual-autoDrop-slow-noC8: accepted: a resend that reaches the cloud after its window ends the vault with the neutral text", () => {
-    const { expected, shown } = replayedRows(
-      [
         {
           action: "TokenAnswered",
           values: { row: "out", notice: "ended", "Vault A": ENDED_ROW },

@@ -29,6 +29,7 @@ import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { Cloud, StandInAccount } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
@@ -43,6 +44,7 @@ import {
   layerFileHttpClient,
   openCloudFile,
 } from "./file-source.ts";
+import { accountRows } from "./page-model.ts";
 import {
   AccountRead,
   AccountState,
@@ -956,7 +958,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
   );
 
   it.effect(
-    "Tokens-neg-noWindow: stays signed in when the answer of a refresh is lost and the same refresh token goes again within 5 s, inside the reuse window of the cloud, and another vault stays signed in",
+    "Tokens-neg-noWindow: stays signed in when the answer of a refresh is lost and the same refresh token goes again 4 s later, inside the reuse window of the cloud, and another vault stays signed in",
     () =>
       Effect.gen(function* () {
         const here = yield* signedInVault;
@@ -1002,94 +1004,10 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(restarted.requests, [
           { path: DISCOVERY, record: first },
           { path: "/api/auth/oauth2/token", record: first },
+          { path: DISCOVERY, record: marked },
           { path: "/api/auth/oauth2/token", record: marked },
           { path: "/v1/account", record: second },
         ]);
-        const other = yield* vaultOver(here.cloud, there.store);
-        const state = yield* other.settled;
-        assert.strictEqual(
-          state._tag === "SignedIn" && state.account._tag,
-          "Read",
-        );
-      }),
-  );
-
-  it.effect(
-    "Tokens-neg-nextRead: a vault that lost a refresh answer drops its tokens 5 s later with the lost-connection text, sends its old refresh token never again, and another vault of the account stays signed in",
-    () =>
-      Effect.gen(function* () {
-        const here = yield* signedInVault;
-        const there = yield* vaultOver(here.cloud);
-        yield* here.signedIn;
-        yield* there.signedIn;
-        const lossy = yield* vaultOver(here.cloud, here.store, {
-          losesTokenAnswers: 1,
-        });
-        yield* lossy.settled;
-
-        yield* TestClock.adjust(Duration.seconds(5));
-        const dropped = yield* lossy.service.state;
-        yield* Effect.promise(() => here.cloud.endRefreshReuse());
-        yield* lossy.service.reload;
-        const error = yield* Effect.flip(lossy.service.api.me);
-
-        assert.deepStrictEqual(
-          dropped,
-          AccountState.SignedOut({
-            notice: "connectionLost",
-            revocationPending: false,
-          }),
-        );
-        assert.strictEqual(error._tag, "AccountSignedOut");
-        assert.deepStrictEqual(here.store.held.record, Option.none());
-        assert.deepStrictEqual(
-          lossy.requests.map(({ path }) => path),
-          [DISCOVERY, "/api/auth/oauth2/token"],
-        );
-        const other = yield* vaultOver(here.cloud, there.store);
-        const state = yield* other.settled;
-        assert.deepStrictEqual(
-          state,
-          AccountState.SignedIn({
-            account: AccountRead.Read({
-              me: readOf(here.account, PRO.planUntil),
-              warning: Warning.None(),
-            }),
-          }),
-        );
-      }),
-  );
-
-  it.effect(
-    "a vault that lost a refresh answer keeps the unsettled mark across a restart, drops its tokens at the start after 5 s with no request, and another vault of the account stays signed in",
-    () =>
-      Effect.gen(function* () {
-        const here = yield* signedInVault;
-        const there = yield* vaultOver(here.cloud);
-        yield* here.signedIn;
-        yield* there.signedIn;
-        const closed = yield* Scope.make();
-        const lossy = yield* vaultOver(here.cloud, here.store, {
-          losesTokenAnswers: 1,
-        }).pipe(Scope.provide(closed));
-        yield* lossy.settled;
-        yield* Scope.close(closed, Exit.void);
-
-        yield* TestClock.adjust(Duration.seconds(5));
-        const restarted = yield* vaultOver(here.cloud, here.store);
-        const atStart = yield* restarted.service.state;
-        yield* restarted.service.signOut;
-        yield* Effect.promise(() => here.cloud.endRefreshReuse());
-
-        assert.deepStrictEqual(
-          atStart,
-          AccountState.SignedOut({
-            notice: "connectionLost",
-            revocationPending: false,
-          }),
-        );
-        assert.deepStrictEqual(here.store.held.record, Option.none());
-        assert.lengthOf(restarted.requests, 0);
         const other = yield* vaultOver(here.cloud, there.store);
         const state = yield* other.settled;
         assert.strictEqual(
@@ -1131,6 +1049,129 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           state._tag === "SignedIn" && state.account._tag,
           "Read",
         );
+      }),
+  );
+});
+
+describe("a refresh whose answer is lost, against the cloud stand-in", () => {
+  const RETURNS = [
+    { when: "30 s later", wait: Duration.seconds(30), restart: false },
+    { when: "10 minutes later", wait: Duration.minutes(10), restart: false },
+    {
+      when: "at a restart of Obsidian an hour later",
+      wait: Duration.hours(1),
+      restart: true,
+    },
+  ] as const;
+  const READ_ROW = (account: StandInAccount) =>
+    AccountState.SignedIn({
+      account: AccountRead.Read({
+        me: readOf(account, PRO.planUntil),
+        warning: Warning.None(),
+      }),
+    });
+  const NO_CONNECTION = AccountState.SignedIn({
+    account: AccountRead.Unread({ warning: Warning.Connection() }),
+  });
+
+  const lostThenBack = Effect.fnUntraced(function* (
+    step: "request" | "answer",
+    { wait, restart }: (typeof RETURNS)[number],
+  ) {
+    const here = yield* signedInVault;
+    const there = yield* vaultOver(here.cloud);
+    yield* here.signedIn;
+    yield* there.signedIn;
+    const first = here.store.held.record;
+    const running = yield* Scope.make();
+    here.cloud.closeAccountHostAt(step);
+    const lossy = yield* vaultOver(here.cloud, here.store).pipe(
+      Scope.provide(running),
+    );
+    const unread = yield* lossy.settled;
+    const marked = here.store.held.record;
+
+    yield* TestClock.adjust(Duration.seconds(6));
+    yield* lossy.service.reload;
+    const offline = yield* lossy.service.state;
+    const sentOffline = lossy.tokenRequests();
+    yield* TestClock.adjust(wait);
+    yield* Effect.promise(() => here.cloud.endRefreshReuse());
+    yield* Effect.promise(() => here.cloud.openAccountHost());
+
+    let back = lossy;
+    if (restart) {
+      yield* Scope.close(running, Exit.void);
+      back = yield* vaultOver(here.cloud, here.store);
+      yield* back.settled;
+    } else yield* lossy.service.reload;
+    const state = yield* back.service.state;
+    const resent = back.requests.filter(({ path }) =>
+      path.endsWith("/oauth2/token"),
+    );
+    const sentBack = back.tokenRequests();
+    yield* back.service.reload;
+    const sentLater = back.tokenRequests();
+    const other = yield* vaultOver(here.cloud, there.store);
+    const otherState = yield* other.settled;
+
+    assert.deepStrictEqual(unread, NO_CONNECTION);
+    assert.deepStrictEqual(
+      Option.map(marked, (record) => refreshTokenOf(record)),
+      Option.map(first, (record) => refreshTokenOf(record)),
+    );
+    assert.include(Option.getOrThrow(marked), '"unsettled":{"firstSentAt":');
+    assert.deepStrictEqual(offline, NO_CONNECTION);
+    assert.strictEqual(sentOffline, 1);
+    assert.deepStrictEqual(resent.at(-1)?.record, marked);
+    assert.deepStrictEqual(otherState, READ_ROW(here.account));
+    return { here, back, state, sentBack, sentLater };
+  });
+
+  it.effect.each(RETURNS)(
+    "keeps the sign-in when a refresh that never reached the cloud gets no answer, and carries on with the same refresh token when the account host answers again $when",
+    (back) =>
+      Effect.gen(function* () {
+        const { here, state, sentBack, sentLater } = yield* lostThenBack(
+          "request",
+          back,
+        );
+
+        assert.deepStrictEqual(state, READ_ROW(here.account));
+        const record = Option.getOrThrow(here.store.held.record);
+        assert.notInclude(record, "unsettled");
+        assert.strictEqual(sentLater, sentBack);
+      }),
+  );
+
+  it.effect.each(RETURNS)(
+    "ends only the sign-in of this vault, with the text that ZotLit signed it out, when a refresh reached the cloud, its answer is lost and the same refresh token goes again $when, and sends that refresh token never again; another vault of the account stays signed in and refreshes",
+    (back) =>
+      Effect.gen(function* () {
+        const {
+          here,
+          back: vault,
+          state,
+          sentBack,
+          sentLater,
+        } = yield* lostThenBack("answer", back);
+        const error = yield* Effect.flip(vault.service.api.me);
+
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({
+            notice: "endedByServer",
+            revocationPending: false,
+          }),
+        );
+        assert.strictEqual(
+          accountRows(state)[0]?.warning,
+          m.settings_account_signed_out_by_server(),
+        );
+        assert.deepStrictEqual(here.store.held.record, Option.none());
+        assert.strictEqual(error._tag, "AccountSignedOut");
+        assert.strictEqual(sentLater, sentBack);
+        assert.strictEqual(vault.tokenRequests(), sentBack);
       }),
   );
 });

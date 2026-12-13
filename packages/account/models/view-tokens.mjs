@@ -2,9 +2,7 @@ const rowA = (v) =>
   v.row === "out"
     ? v.notice === "ended"
       ? "'ZotLit signed you out of this vault. Sign in again.' [Sign in]"
-      : v.notice === "connLost"
-        ? "'ZotLit lost the connection and could not keep you signed in. Sign in again.' [Sign in]"
-        : "'The sign-in page opens in your browser.' [Sign in] [Use a code]"
+      : "'The sign-in page opens in your browser.' [Sign in] [Use a code]"
     : v.row === "loading"
       ? "'Loading your account' [Sign out]"
       : v.row === "read"
@@ -37,6 +35,7 @@ export const step = (a, f, t) => {
         ? "you press Check again [after the wait]"
         : "you open the settings or press Check again",
     YouSignInAgain: "you sign in again",
+    Restart: "Obsidian starts again",
     FirstRead: null,
     SecondRead: null,
     MeAnswered:
@@ -54,7 +53,8 @@ export const step = (a, f, t) => {
               }[t.warning] ?? "the account read answers")
             : "the account read answers 401: one forced refresh",
     NoAnswer: "no answer (15 s)",
-    RefreshNotSent: "the network is down: no refresh is sent",
+    RefreshNotSent:
+      "the account host does not answer: no refresh token is sent",
     TokenAnswered:
       t.row === "out"
         ? "the refresh answers invalid_grant"
@@ -62,14 +62,7 @@ export const step = (a, f, t) => {
           ? "the refresh answers 429"
           : "the refresh answers",
     TokenAnswerLost: "the refresh answer is lost",
-    HalfWindowPasses:
-      t.row === "out"
-        ? "5 s pass with no answer: the plugin drops its copy"
-        : null,
-    WindowEnds:
-      t.row === "out"
-        ? "10 s pass with no answer: the plugin drops its copy"
-        : null,
+    WindowEnds: null,
     NetworkFails: null,
     NetworkIsBack: null,
     ServerHangs: null,
