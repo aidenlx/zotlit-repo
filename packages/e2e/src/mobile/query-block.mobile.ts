@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -100,6 +101,7 @@ const looks = async (name: string) => {
         ),
       undefined,
     );
+    await delay(1000);
     await capture(`${name}-${look === "obsidian" ? "dark" : "light"}`);
   }
 };
