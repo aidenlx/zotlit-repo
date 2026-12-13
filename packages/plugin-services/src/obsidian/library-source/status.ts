@@ -91,7 +91,7 @@ export function syncPhaseOf(sync: WebSyncStatus): SyncPhase | null {
   return { kind: "download", done: progress.done, total: progress.total };
 }
 
-export function syncPhaseLines(
+function syncPhaseLines(
   phase: SyncPhase,
   formatTime: (instant: Temporal.Instant) => string,
 ): string[] {
@@ -220,7 +220,6 @@ export function isProblem(status: OnlineLibraryStatus): boolean {
 
 export interface LibrarySourceActions {
   readonly syncNow: boolean;
-  /** Whether the Worker accepts a stop of the running sync now. */
   readonly stopSync: boolean;
   readonly replace: number | null;
   readonly remove: boolean;
