@@ -118,7 +118,7 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
   return answer(hits, query.cut || found.more);
 });
 
-export type ItemIndexRead = Extract<
+type ItemIndexRead = Extract<
   SearchIndexState,
   { readonly _tag: "Ready" | "Building" }
 >;
@@ -237,20 +237,7 @@ export const findUnits = <E>(
           ...(yield* turn((db) => unitWindowRows(db, { ranks, libraryIDs }))),
         );
       return {
-        ranked: rows.map(
-          ({
-            kind,
-            key,
-            libraryID,
-            itemID,
-            attachmentID,
-            parentItemID,
-            score,
-          }) => ({
-            hit: { kind, key, libraryID, itemID, attachmentID, parentItemID },
-            score,
-          }),
-        ),
+        ranked: rows.map(({ score, ...hit }) => ({ hit, score })),
         indexes: [
           {
             index: "units",

@@ -33,14 +33,11 @@ export const readSearchSet = Effect.fnUntraced(function* (
       return row === null ? [] : [{ row, rank, hit }];
     });
     const rows = new Map<number, SearchRow>();
-    for (const [row, [first, ...more]] of Map.groupBy(
-      placed,
-      (place) => place.row,
-    ))
+    for (const [row, places] of Map.groupBy(placed, (place) => place.row))
       rows.set(row, {
-        rank: first!.rank,
-        libraryID: first!.hit.libraryID,
-        hits: [first!.hit, ...more.map((place) => place.hit)],
+        rank: places[0]!.rank,
+        libraryID: places[0]!.hit.libraryID,
+        hits: places.map((place) => place.hit),
       });
     return { rows, answer: { terms, indexes: found.indexes } };
   });

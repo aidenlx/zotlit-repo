@@ -283,7 +283,6 @@ export function unitWindowRows(
     "libraryIDs"
   >,
 ): UnitRow[] {
-  if (ranks.length === 0) return [];
   const rankOf = new Map(ranks.map(({ unitID, rank }) => [unitID, rank]));
   return db
     .all<Omit<UnitRow, "score"> & { unitID: number }>(

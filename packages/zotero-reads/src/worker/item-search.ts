@@ -141,9 +141,7 @@ export const unitsUnanswered = (
   }
 };
 
-export const itemIndexCoverage = (
-  state: SearchIndexState,
-): IndexCoverageState => {
+const itemIndexCoverage = (state: SearchIndexState): IndexCoverageState => {
   switch (state._tag) {
     case "Idle":
     case "Ready":
