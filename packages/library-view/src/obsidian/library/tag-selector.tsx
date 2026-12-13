@@ -9,16 +9,25 @@ import { useTreeState } from "./tree-model.ts";
 
 import { TAG_CHIP_CLASS } from "#core/library/chip.ts";
 
+export interface TagFacet {
+  readonly selected: readonly string[];
+  readonly filter: string;
+  readonly shown: boolean;
+  readonly limit: number;
+}
+
 export function shownTags(
   names: readonly string[],
-  selected: readonly string[],
-  filter: string,
-): string[] {
+  { selected, filter }: TagFacet,
+): { readonly tags: string[]; readonly more: number } | null {
   const needle = filter.trim().toLocaleLowerCase();
-  return names.filter(
-    (name) =>
-      selected.includes(name) || name.toLocaleLowerCase().includes(needle),
-  );
+  return {
+    tags: names.filter(
+      (name) =>
+        selected.includes(name) || name.toLocaleLowerCase().includes(needle),
+    ),
+    more: 0,
+  };
 }
 
 const STEPS: Readonly<Record<string, (at: number, last: number) => number>> = {
@@ -37,7 +46,13 @@ export function TagSelector({ tree }: { tree: LibraryTree }) {
   const headingId = useUniqueId();
   const filterLabel = useUniqueId();
   const [current, setCurrent] = useState<string | null>(null);
-  const shown = shownTags(names ?? selected, selected, filter);
+  const shown =
+    shownTags(names ?? selected, {
+      selected,
+      filter,
+      shown: true,
+      limit: Infinity,
+    })?.tags ?? [];
   const stop = current !== null && shown.includes(current) ? current : shown[0];
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
