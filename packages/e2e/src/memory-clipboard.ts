@@ -82,20 +82,28 @@ export const installMemoryClipboard = (vaultId: string): Promise<void> =>
       };
     };
     install(window);
-    const covered = new Set<Window>([window]);
+    // Weak, so that a closed pop-out goes; and no wrapper of window.open, which
+    // would keep the wrapper of the plugin that wrapped it before.
+    const covered = new WeakSet<Window>([window]);
     const cover = (win: Window | null | undefined) => {
       if (!win || covered.has(win)) return;
       covered.add(win);
       install(win as Window & typeof globalThis);
     };
     app.workspace.iterateAllLeaves((leaf) => cover(leaf.getContainer().win));
+    app.workspace.on("window-open", (_workspaceWindow, win) => cover(win));
+    // No workspace event announces the settings window: Obsidian sets this field
+    // when it opens one.
+    let popout: unknown = Reflect.get(app.setting, "popout");
+    Reflect.defineProperty(app.setting, "popout", {
+      configurable: true,
+      get: () => popout,
+      set: (next: { readonly win?: Window } | null) => {
+        popout = next;
+        cover(next?.win);
+      },
+    });
     cover(app.setting.getPopoutWindow());
-    const open = window.open;
-    window.open = function (...args) {
-      const win = open.apply(this, args);
-      cover(win);
-      return win;
-    };
   });
 
 declare global {
