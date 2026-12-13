@@ -251,7 +251,8 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             ? searchRowsOf(run.search, libraryID)
             : null;
         const filterCandidates =
-          searchRows?.length === 0
+          searchRows !== null &&
+          (searchRows.length === 0 || run.filter === undefined)
             ? null
             : yield* runCandidatePass({
                 dataset: run.dataset,
