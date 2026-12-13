@@ -1,7 +1,10 @@
+import type { UnitRequest } from "#__fixtures__/unit-library.ts";
 import type { SeededApi } from "#__fixtures__/web-api.ts";
+import type { ZoteroReadsClient } from "#contract/rpc.ts";
 import type { WebApiSourceOptions } from "#worker/web-api-source.ts";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
-import type { Layer as LayerType } from "effect";
+import type { FileSystem, Layer as LayerType } from "effect";
 import { Context, Effect, Layer } from "effect";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,13 +12,22 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect } from "vitest";
 
+import { createFixtureSchema } from "@zotlit/db-testing";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
+import { fileConfig } from "#__fixtures__/in-process.ts";
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import {
   PARITY_PAPERS as PAPERS,
   PARITY_QUERIES as QUERIES,
 } from "#__fixtures__/parity-library.ts";
+import {
+  UNIT_ABSTRACTS,
+  UNIT_ANNOTATIONS,
+  unitLibrarySeed,
+  unitRequest,
+  unitsBuilt,
+} from "#__fixtures__/unit-library.ts";
 import {
   keptEngine,
   loadSearchEngine,
@@ -24,8 +36,13 @@ import {
   seededApi,
 } from "#__fixtures__/web-api.ts";
 import { REPLICA_FILES } from "#contract/web-worker.ts";
+import { layerLocalItemSearch } from "#desktop/local-search.ts";
+import { snapshotRevision } from "#desktop/snapshot-revision.ts";
+import { layerSource } from "#desktop/source.ts";
 import { Connection } from "#worker/connection.ts";
+import { makeInProcessClient } from "#worker/in-process.ts";
 import { ItemSearch, layerFullTextItemSearch } from "#worker/item-search.ts";
+import { layerAbsentFileSystem } from "#worker/serve-web-api.ts";
 
 const [REPLICA_FILE] = REPLICA_FILES;
 
@@ -178,6 +195,122 @@ describe.skipIf(LIBRARY === null)(
           const pageSize = yield* node.pageSize;
           expect(pageSize).toBe(4096);
         }),
+      60_000,
+    );
+  },
+);
+
+const UNIT_WORDS = [
+  ...new Set(
+    [
+      ...UNIT_ANNOTATIONS.flatMap(({ text, comment }) => [text, comment]),
+      ...UNIT_ABSTRACTS,
+    ]
+      .join(" ")
+      .split(" ")
+      .filter((word) => word !== ""),
+  ),
+];
+
+const UNIT_QUERIES: readonly UnitRequest[] = [
+  ...UNIT_WORDS.flatMap((word) => [
+    unitRequest(word, { libraryIDs: [1, 2] }),
+    unitRequest(`"${word}"`, { libraryIDs: [2, 1] }),
+    unitRequest(word.slice(0, 2), { libraryIDs: [1, 2] }),
+    unitRequest(`${word} -kel`, { libraryIDs: [1], kinds: ["annotation"] }),
+    unitRequest(`zephyr ${word}`, { libraryIDs: [1, 2], kinds: ["abstract"] }),
+  ]),
+  unitRequest('"river towns"'),
+  unitRequest("研究方法"),
+  unitRequest("quillon notes kept", { libraryIDs: [1, 2] }),
+];
+
+const unitAnswers = (reads: ZoteroReadsClient) =>
+  Effect.forEach(
+    UNIT_QUERIES,
+    (request) =>
+      Effect.map(reads.SearchUnits(request), ({ hits, cut, state }) => ({
+        request,
+        cut,
+        state,
+        hits: hits.map(({ kind, key, libraryID, score, ranges }) => ({
+          kind,
+          key,
+          libraryID,
+          score: Math.round(score * 1e9) / 1e9,
+          ranges,
+        })),
+      })),
+    { concurrency: 1 },
+  );
+
+const unitClient = (
+  itemSearch: LayerType.Layer<ItemSearch, never, Connection>,
+  connection: LayerType.Layer<Connection | FileSystem.FileSystem>,
+) =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(connection);
+    const reads = yield* makeInProcessClient({
+      snapshotRevision,
+      itemSearch,
+    }).pipe(Effect.provideContext(context));
+    yield* unitsBuilt(reads);
+    return reads;
+  });
+
+describe.skipIf(LIBRARY === null)(
+  `the unit search of the local index and of the replica${LIBRARY === null ? " (skipped: no Search Tokenizer library)" : ""}`,
+  () => {
+    it.effect(
+      "gives the same hits, kinds, order and ranges for each uncut answer",
+      () =>
+        Effect.gen(function* () {
+          const seed = unitLibrarySeed();
+          const databasePath = join(
+            mkdtempSync(join(replicas, "local-")),
+            "zotero.sqlite",
+          );
+          {
+            using db = new DatabaseSync(databasePath);
+            createFixtureSchema(db);
+            db.exec(seed);
+          }
+          const config = {
+            ...fileConfig(databasePath, null),
+            searchIndex: {
+              library: LIBRARY!,
+              version: 1,
+              path: join(databasePath, "..", "search.sqlite"),
+            },
+          };
+          const local = yield* unitClient(
+            layerLocalItemSearch(config),
+            layerSource({ initial: config }).pipe(
+              Layer.provideMerge(NodeFileSystem.layer),
+            ),
+          );
+          const seeded = seededApi(seed, ACCOUNT);
+          const node = yield* unitClient(
+            layerFullTextItemSearch({ slipTerms: 8 }),
+            Layer.merge(
+              nodeSource(seeded, mkdtempSync(join(replicas, "node-"))),
+              layerAbsentFileSystem,
+            ),
+          );
+          const wasm = yield* unitClient(
+            layerFullTextItemSearch({ slipTerms: 8 }),
+            Layer.merge(mobileWebApiSource(seeded), layerAbsentFileSystem),
+          );
+          const fromLocal = yield* unitAnswers(local);
+          expect(fromLocal.every(({ cut }) => !cut)).toBe(true);
+          expect(
+            fromLocal.filter(({ hits }) => hits.length > 1).length,
+          ).toBeGreaterThan(20);
+          const fromNode = yield* unitAnswers(node);
+          const fromWasm = yield* unitAnswers(wasm);
+          expect(fromNode).toEqual(fromLocal);
+          expect(fromWasm).toEqual(fromLocal);
+        }).pipe(Effect.scoped),
       60_000,
     );
   },

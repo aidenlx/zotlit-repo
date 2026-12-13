@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { MarkdownView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import { ITEMS } from "@zotlit/scripts/fixture";
+import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
 
 import { e2eFixture } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
@@ -27,6 +27,11 @@ const SPANNING_PART = "域的城";
 const EDITED_ITEM = ITEMS.find(({ key }) => key === "AAAAAAAA")!;
 const EDIT_WORD = "Quillwort";
 const SMALL_ITEM = ITEMS.find(({ key }) => key === "SMALL73A")!;
+const COMMENTED = ANNOTATIONS.find(({ key }) => key === "S8WTHP4F")!;
+const COMMENTED_PDF = ATTACHMENTS.find(
+  ({ itemID }) => itemID === COMMENTED.parentItemID,
+)!;
+const COMMENT_WORD = "Redraw";
 
 const saveTitle = (saved: SavedTitle) =>
   writeTitleAsZoteroSaves(
@@ -131,6 +136,49 @@ describe("Search of the Zotero database file", () => {
       { timeoutMs: 60000 },
     );
     expect(inserted).toContain(`@${CJK_ITEM.citationKey}`);
+  });
+
+  it("finds an annotation by a word of its comment in the unit search of the Zotero database", async () => {
+    const start = COMMENTED.comment!.indexOf(COMMENT_WORD);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const answer = await obRunUntil(
+      run.vaultId,
+      async ({ zotlit }, { word, libraryID }) => {
+        const services = zotlit.services;
+        const { hits, state } = await services.bridge.runPromise(
+          services.zoteroReads.reads.SearchUnits({
+            terms: [{ text: word, quoted: false, excluded: false }],
+            libraryIDs: [libraryID],
+            limit: 10,
+          }),
+        );
+        return {
+          state: state._tag,
+          hits: hits.map(({ kind, key, parentItemID, ranges }) => ({
+            kind,
+            key,
+            parentItemID,
+            ranges,
+          })),
+        };
+      },
+      { word: COMMENT_WORD.toLowerCase(), libraryID: COMMENTED.libraryID },
+      {
+        ready: ({ state }) => state === "Ready",
+        what: "the unit index of the Zotero database to finish its build",
+      },
+    );
+    expect(answer).toEqual({
+      state: "Ready",
+      hits: [
+        {
+          kind: "annotation",
+          key: COMMENTED.key,
+          parentItemID: COMMENTED_PDF.parentItemID,
+          ranges: { comment: [[start, start + COMMENT_WORD.length]] },
+        },
+      ],
+    });
   });
 
   it("finds a title edited in Zotero after the first build, with no Preparing search line", async () => {
