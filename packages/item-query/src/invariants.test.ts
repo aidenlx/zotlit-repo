@@ -1,4 +1,4 @@
-import { Cause, Exit } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -17,12 +17,19 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ITEM_QUERY_READERS } from "@zotlit/db/item-query";
 
+import { searchModel } from "./__fixtures__/search-model.ts";
 import type { Run, RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { CandidateFallback } from "./candidate-plan.ts";
 import { CANDIDATE_FALLBACKS } from "./candidate-plan.ts";
 import type { ItemQueryRequest, QueryResult } from "./index.ts";
-import { ANNOTATIONS, ATTACHMENTS, collectQuery, ITEMS } from "./index.ts";
+import {
+  ANNOTATIONS,
+  ATTACHMENTS,
+  collectQuery,
+  ItemQuerySearch,
+  ITEMS,
+} from "./index.ts";
 
 const BULK_ITEMS = 2600;
 const BULK_CAP = 650;
@@ -133,21 +140,25 @@ async function run(
         : annotation
           ? "annotations"
           : "items";
+  const { db, sqlite } = await database(copy);
+  const query = collectQuery(
+    relation
+      ? ITEMS
+      : attachment
+        ? ATTACHMENTS
+        : annotation
+          ? ANNOTATIONS
+          : ITEMS,
+    {
+      ...request,
+      libraries,
+    },
+  );
   return runEffect(
-    collectQuery(
-      relation
-        ? ITEMS
-        : attachment
-          ? ATTACHMENTS
-          : annotation
-            ? ANNOTATIONS
-            : ITEMS,
-      {
-        ...request,
-        libraries,
-      },
-    ),
-    { client: (await database(copy)).db, ...rest },
+    request.search === undefined
+      ? query
+      : query.pipe(Effect.provideService(ItemQuerySearch, searchModel(sqlite))),
+    { client: db, ...rest },
   );
 }
 
@@ -801,6 +812,56 @@ const PLAN_PATHS: readonly {
       "universe-rows": [10],
       "hydrate-chunk": [10],
       "activity-signals": [10],
+    },
+  },
+  {
+    name: "a search of Items",
+    request: { search: "bulk", fields: ["title"], limit: 10 },
+    result: { returnedCount: 10, truncated: true },
+    reads: {
+      "universe-rows": [500, 500, 500, 500],
+      "hydrate-chunk": [10],
+    },
+  },
+  {
+    name: "a search with the candidate set of a filter",
+    request: {
+      search: "bulk",
+      filter: `tags.contains("${BULK_FIFTH_TAG}")`,
+      fields: ["title"],
+      limit: 10,
+    },
+    result: { returnedCount: 10, truncated: true },
+    reads: {
+      "candidate-set": [520],
+      "universe-rows": [400],
+      "hydrate-chunk": [250, 150, 10],
+    },
+  },
+  {
+    name: "a search of Annotations",
+    annotation: true,
+    request: { search: "annotation", fields: ["text"], limit: 10 },
+    result: { returnedCount: 10, truncated: true },
+    reads: {
+      "annotation-universe-rows": [500, 500, 500, 500],
+      "annotation-details": [10],
+    },
+  },
+  {
+    name: "a search with the sort of the recent page",
+    recentRows: true,
+    request: {
+      search: "bulk",
+      fields: ["title", "lastActivity"],
+      sort: [{ field: "lastActivity", direction: "desc" }],
+      limit: 10,
+    },
+    result: { returnedCount: 10, truncated: true },
+    reads: {
+      "universe-rows": [500, 500, 500, 500],
+      "hydrate-chunk": [10],
+      "activity-signals": [250, 250, 250, 250, 250, 250, 250, 250, 10],
     },
   },
 ];

@@ -241,13 +241,26 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
 
       for (const [index, library] of libraries.entries()) {
         const { libraryID } = library;
-        const candidates = yield* runCandidatePass({
-          dataset: run.dataset,
-          filter: run.filter,
-          sources: run.sources,
-          library,
-          tuning,
-        });
+        const searchRows =
+          run.search && !tuning.forceScan
+            ? searchRowsOf(run.search, libraryID)
+            : null;
+        const filterCandidates =
+          searchRows?.length === 0
+            ? null
+            : yield* runCandidatePass({
+                dataset: run.dataset,
+                filter: run.filter,
+                sources: run.sources,
+                library,
+                tuning,
+              });
+        const candidates =
+          searchRows === null
+            ? filterCandidates
+            : filterCandidates
+              ? searchRows.filter((itemID) => filterCandidates.has(itemID))
+              : searchRows;
         if (candidates) {
           const itemIDs = [...candidates].sort((a, b) => a - b);
           for (let start = 0; start < itemIDs.length; start += scanPageSize) {
@@ -432,6 +445,13 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
   });
 }
 
+function searchRowsOf(search: SearchSet, libraryID: number): number[] {
+  const itemIDs: number[] = [];
+  for (const [itemID, row] of search.rows)
+    if (row.libraryID === libraryID) itemIDs.push(itemID);
+  return itemIDs;
+}
+
 function compareGroups(a: GroupValue, b: GroupValue) {
   if (a === b) return 0;
   const order = compareScalars(a, b);
@@ -451,6 +471,7 @@ function takesRecentRows<I extends { scan: ScanRow }>(
   return (
     recentRows === true &&
     !tuning.forceScan &&
+    run.search === null &&
     run.dataset.readsRecentRows === true &&
     run.filter === undefined &&
     run.query.group === undefined &&
