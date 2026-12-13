@@ -1,8 +1,8 @@
 {
-  "fork": "~/repo/zotlit-repo/pdf.js-zotlit",
-  "branch": "zotlit/v6.5.438",
-  "tag": "v6.5.438-zotlit.3",
-  "commit": "4ef2758b9684618e14f847615235c29fe1ca16aa",
+  "fork": "/private/tmp/claude-501/s/862764315687/scratchpad/pdf.js-zotlit",
+  "branch": "zotlit/parallel-page-kids",
+  "tag": "v6.5.438-zotlit.4",
+  "commit": "e83baf789f328880e3b42c4b0fcd6977d18dbd3b",
   "upstreamTag": "v6.5.438",
   "patches": [
     {
@@ -28,10 +28,15 @@
     {
       "sha": "4ef2758b9684618e14f847615235c29fe1ca16aa",
       "subject": "Add an invert render option for themed pages (P6)"
+    },
+    {
+      "sha": "e83baf789f328880e3b42c4b0fcd6977d18dbd3b",
+      "subject": "Fetch the kids of a nested /Pages node up to the page in parallel"
     }
   ],
   "modifiedFiles": [
     "gulpfile.mjs",
+    "src/core/catalog.js",
     "src/core/document.js",
     "src/core/evaluator.js",
     "src/core/worker.js",
@@ -50,5 +55,5 @@
     "web/pdf_viewer.js"
   ],
   "buildCommand": "npx gulp zotlit-dist",
-  "vendoredAt": "2026-11-18T04:56:11Z"
+  "vendoredAt": "2026-12-13T00:47:48Z"
 }
