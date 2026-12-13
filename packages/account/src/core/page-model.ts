@@ -152,20 +152,10 @@ export function planText({ plan_ends_at }: CloudAccount): string {
 function signedInRow(read: AccountRead): AccountRow {
   switch (read._tag) {
     case "Loading":
-      return accountRow(
-        Option.match(read.last, {
-          onNone: () => ({
-            desc: m.settings_account_loading_desc(),
-            actions: [signOut()],
-          }),
-          onSome: (me) => ({
-            desc: identityText(me),
-            plan: planText(me),
-            status: m.settings_account_loading_desc(),
-            actions: [signOut()],
-          }),
-        }),
-      );
+      return accountRow({
+        desc: m.settings_account_loading_desc(),
+        actions: [signOut()],
+      });
     case "Unread": {
       const text = warningText(read.warning);
       return accountRow({

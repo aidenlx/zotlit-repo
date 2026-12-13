@@ -171,7 +171,10 @@ export interface SettingTabContribution<out R = never> {
    * Changes of row membership, such as a new effective listener port, approved
    * folder or Library Scope: a rebuild renders every render row again. Normal
    * scalar setting edits follow Obsidian's render cycle, so that inputs keep focus.
-   * Drop the initial replay of each stream.
+   * The shell runs each Effect before it adds the tab, and subscribes to the
+   * stream after: give each change since the value that the Effect read. A
+   * stream that drops the first value it sees loses a change made before the
+   * subscription starts.
    */
   readonly rebuild?: readonly Effect.Effect<Stream.Stream<unknown>, never, R>[];
   readonly controls?: readonly ControlCodec[];
