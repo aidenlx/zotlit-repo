@@ -104,7 +104,12 @@ const makeQueryClients = Effect.gen(function* () {
     (client) =>
       Effect.sync(() => {
         closed = true;
+        const released = client.getQueryCache().getAll();
         client.clear();
+        // A read that the clear cancels, and an observer that leaves after it,
+        // start the gc timer of their query again, which holds this plugin
+        // through the query's options for the whole gc time.
+        for (const query of released) query.gcTime = 0;
       }),
   );
 
