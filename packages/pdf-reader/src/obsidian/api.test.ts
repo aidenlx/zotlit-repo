@@ -83,7 +83,7 @@ it.skipIf(!testElectron)(
         ],
         buttons: ["Stop"],
       },
-      told: {
+      reported: {
         phase: "shown",
         lines: ["Loading this PDF from Trial Cloud…", "1\u00A0KB received"],
         buttons: ["Stop"],

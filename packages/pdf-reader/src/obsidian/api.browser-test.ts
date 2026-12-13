@@ -69,7 +69,7 @@ export interface ApiReport {
   readonly pending: {
     readonly opened: boolean;
     readonly waiting: SourceStatusShot | null;
-    readonly told: SourceStatusShot | null;
+    readonly reported: SourceStatusShot | null;
     readonly ready: SourceStatusShot | null;
     readonly title: string | null;
     readonly pages: number | null;
@@ -330,11 +330,11 @@ export async function run(): Promise<ApiReport> {
   Object.assign(app.workspace, { getLeaf: () => pendingLeaf });
   const arrived = Promise.withResolvers<void>();
   const readable = Promise.withResolvers<void>();
-  let tell: ((progress: SourceProgress) => void) | undefined;
+  let report: ((progress: SourceProgress) => void) | undefined;
   api.addSourceResolver({
     owner: "slow",
     resolve: async (key, _signal, progress) => {
-      tell = progress;
+      report = progress;
       progress?.({
         from: "Trial Cloud",
         received: 2_500_000,
@@ -369,14 +369,14 @@ export async function run(): Promise<ApiReport> {
     await new Promise((resolve) => setTimeout(resolve, 20));
   const pendingReader = registration.readerOf(pendingLeaf.view);
   if (!pendingReader) throw new Error("openPending showed no reader");
-  tell?.({ from: "Trial Cloud", received: 1_000 });
-  const told = sourceStatusOf(pendingHost);
+  report?.({ from: "Trial Cloud", received: 1_000 });
+  const reported = sourceStatusOf(pendingHost);
   readable.resolve();
   await within("pending ready", pendingReader.whenReady());
   const pending = {
     opened: pendingOpened,
     waiting: pendingWaiting,
-    told,
+    reported,
     ready: sourceStatusOf(pendingHost),
     title: pendingLeaf.view.getDisplayText(),
     pages: pendingReader?.document.get()?.proxy.numPages ?? null,

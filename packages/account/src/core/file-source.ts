@@ -28,12 +28,6 @@ const failed = (reason: SourceReadFailed["reason"], message: string) =>
 
 const RENEW = "renew";
 
-/**
- * How long a read of R2 waits for its answer or for its next byte before it
- * ends as `stalled`: above the 6 s that a first connection through a VPN took
- * on a Pixel 7a, and above 25 s, so that a link that sends a byte each 25 s
- * keeps loading.
- */
 const STALL_AFTER = Duration.seconds(30);
 
 const stalled = () =>

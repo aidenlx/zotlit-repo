@@ -64,26 +64,21 @@ interface Shown {
   readonly kind: "shown";
   readonly source: DocumentSource;
   readonly stall: ReadStall | null;
-  /** Where the reads go, as the owner names it in its progress. */
   readonly from: string | null;
   readonly beforeFirstPage?: FirstPageLoad;
 }
 
-/**
- * `received` counts the bytes of the reads that ended; `told`, the bytes
- * that the owner told since its answer, reads that have not ended included.
- */
 export type FirstPageLoad =
   | {
       readonly reads: "network";
       readonly from: string;
       readonly received: number;
-      readonly told?: number;
+      readonly reported?: number;
     }
   | {
       readonly reads: "device";
       readonly received: number;
-      readonly told?: number;
+      readonly reported?: number;
       readonly arrived: Arrived | null;
     };
 
@@ -473,7 +468,7 @@ export function sourceStep(
           ...(beforeFirstPage && {
             beforeFirstPage: {
               ...beforeFirstPage,
-              told: event.progress.received,
+              reported: event.progress.received,
             },
           }),
         },
@@ -678,7 +673,7 @@ function firstPageText(load: FirstPageLoad): {
   readonly text: StatusText;
   readonly detail: StatusText | null;
 } {
-  const received = Math.max(load.received, load.told ?? 0);
+  const received = Math.max(load.received, load.reported ?? 0);
   if (load.reads === "network")
     return received === 0
       ? { text: connecting(load.from), detail: null }

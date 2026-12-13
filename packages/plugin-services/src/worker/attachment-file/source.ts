@@ -25,10 +25,6 @@ export class SourceReadFailed extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-/**
- * Told the bytes of a network read as they arrive, before the read ends. A
- * read that tells none counts its bytes when it ends.
- */
 export class BytesArrived extends Context.Reference<
   (bytes: number) => Effect.Effect<void>
 >("zotlit/attachment-file/BytesArrived", {
