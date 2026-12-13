@@ -78,14 +78,9 @@ export const layerAccount = (options: AccountOptions) =>
       const sheet = yield* run(SheetMachine);
       const session = yield* makeSession({
         clientFor,
-        ended: (end) =>
-          Effect.option(
-            machine.send(
-              end === "renewal-lost"
-                ? AccountEvent.RenewalLost()
-                : AccountEvent.SessionEndedByServer(),
-            ),
-          ).pipe(Effect.andThen(FiberHandle.clear(retryWait))),
+        ended: Effect.option(
+          machine.send(AccountEvent.SessionEndedByServer()),
+        ).pipe(Effect.andThen(FiberHandle.clear(retryWait))),
       });
 
       const state = Effect.zipWith(

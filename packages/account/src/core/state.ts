@@ -14,7 +14,6 @@ export type SignedOutNotice =
   | "cancelled"
   | "failed"
   | "endedByServer"
-  | "connectionLost"
   | "codeExpired"
   | "codeAnswerLost";
 
@@ -126,7 +125,6 @@ export type AccountEvent = Data.TaggedEnum<{
   StartTimePasses: { readonly attempt: string; readonly retryAt: number };
   SessionRestored: { readonly session: string };
   SessionEndedByServer: object;
-  RenewalLost: object;
   SignOutRequested: object;
 }>;
 export const AccountEvent = Data.taggedEnum<AccountEvent>();
@@ -314,10 +312,6 @@ export function transition(
     case "SessionEndedByServer":
       return state._tag === "SignedIn"
         ? Option.some(RowState.SignedOut({ notice: "endedByServer" }))
-        : Option.none();
-    case "RenewalLost":
-      return state._tag === "SignedIn"
-        ? Option.some(RowState.SignedOut({ notice: "connectionLost" }))
         : Option.none();
     case "SignOutRequested":
       return state._tag === "SignedIn"

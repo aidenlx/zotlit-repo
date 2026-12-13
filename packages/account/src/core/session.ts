@@ -1,13 +1,4 @@
-import {
-  Clock,
-  Context,
-  Duration,
-  Effect,
-  FiberHandle,
-  Option,
-  Result,
-  Semaphore,
-} from "effect";
+import { Clock, Context, Effect, Option, Result, Semaphore } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
@@ -25,18 +16,10 @@ import {
   AccountRefused,
   AccountSignedOut,
 } from "./state.ts";
-import type { Access, TokensState } from "./tokens.ts";
-import {
-  Mark,
-  markOf,
-  RESEND_WINDOW_MS,
-  TokensEvent,
-  TokensMachine,
-} from "./tokens.ts";
+import type { Access } from "./tokens.ts";
+import { Mark, markOf, TokensEvent, TokensMachine } from "./tokens.ts";
 
 const ACCESS_TOKEN_MARGIN_MS = 30 * 1000;
-
-type SessionEnd = "renewal-lost" | "ended-by-server";
 
 export class OutsideTokenLock extends Context.Service<OutsideTokenLock, true>()(
   "zotlit/account/OutsideTokenLock",
@@ -56,7 +39,7 @@ export const outsideTokenLock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 interface SessionOptions {
   readonly clientFor: (config: CloudConfig) => OAuthClient;
-  readonly ended: (end: SessionEnd) => Effect.Effect<unknown>;
+  readonly ended: Effect.Effect<unknown>;
 }
 
 const ofIssuer = (
@@ -73,7 +56,6 @@ export const makeSession = Effect.fnUntraced(function* ({
   const lock: TokenLock = (body) => Semaphore.withPermit(tokenLock)(body);
   const tokenStore = yield* TokenStore;
   const online = yield* Online;
-  const renewalWait = yield* FiberHandle.make<void, never>();
   const session = yield* run(TokensMachine);
 
   const held = Effect.map(tokenStore.read, (text) =>
@@ -101,59 +83,16 @@ export const makeSession = Effect.fnUntraced(function* ({
     } satisfies Access;
   });
 
-  const dropTokens = (end: SessionEnd) =>
-    Effect.gen(function* () {
-      yield* tokenStore.clear;
-      yield* ended(end);
-      return yield* AccountSignedOut.make({});
-    });
-
-  const signedOutByServer = dropTokens("ended-by-server");
+  const signedOutByServer = Effect.gen(function* () {
+    yield* tokenStore.clear;
+    yield* ended;
+    return yield* AccountSignedOut.make({});
+  });
 
   const end = Effect.andThen(
     Effect.option(session.send(TokensEvent.SessionEndedByServer())),
     signedOutByServer,
   );
-
-  const renewalLost = dropTokens("renewal-lost");
-
-  const passHalfWindow = Effect.gen(function* () {
-    const next = yield* Effect.option(
-      session.send(TokensEvent.HalfWindowPasses()),
-    );
-    if (Option.exists(next, ({ _tag }) => _tag === "None"))
-      yield* Effect.ignore(renewalLost);
-    return next;
-  }).pipe(withLogCategory("account"));
-
-  const windowOpen = Effect.fnUntraced(function* (
-    mark: Mark,
-    whileOpen: (left: Duration.Duration) => Effect.Effect<unknown> = () =>
-      Effect.void,
-  ) {
-    if (mark._tag === "Settled" || mark.window === "passed") return true;
-    const now = yield* Clock.currentTimeMillis;
-    const left = mark.firstSentAt + RESEND_WINDOW_MS - now;
-    if (left > 0) {
-      yield* whileOpen(Duration.millis(left));
-      return true;
-    }
-    const next = yield* passHalfWindow;
-    return !Option.exists(next, ({ _tag }) => _tag === "None");
-  });
-
-  const holdMark = (mark: Mark) =>
-    windowOpen(mark, (left) =>
-      FiberHandle.run(
-        renewalWait,
-        Effect.asVoid(Effect.andThen(Effect.sleep(left), passHalfWindow)),
-      ),
-    );
-
-  const lost = (next: Option.Option<TokensState>) =>
-    Option.exists(next, ({ _tag }) => _tag === "None")
-      ? renewalLost
-      : Effect.void;
 
   const unsettle = Effect.fnUntraced(function* (
     config: CloudConfig,
@@ -164,7 +103,6 @@ export const makeSession = Effect.fnUntraced(function* ({
     const next = yield* Effect.option(
       session.send(TokensEvent.NoAnswer({ sentAt })),
     );
-    yield* lost(next);
     const mark = Option.map(next, (state) => markOf(state));
     if (Option.isSome(mark) && mark.value._tag === "Unsettled") {
       const { firstSentAt } = mark.value;
@@ -174,8 +112,6 @@ export const makeSession = Effect.fnUntraced(function* ({
         unsettled: Option.some({ firstSentAt }),
       });
       yield* tokenStore.write(record);
-      if (!(yield* holdMark(mark.value)))
-        return yield* AccountSignedOut.make({});
     }
     return yield* AccountRefreshUnsettled.make({ reason });
   });
@@ -194,10 +130,7 @@ export const makeSession = Effect.fnUntraced(function* ({
       yield* tokenFailureLog("refresh", failure);
       if (failure.invalidGrant) return yield* end;
       if (failure.refusal !== undefined) {
-        const next = yield* Effect.option(
-          session.send(TokensEvent.RefreshRefused()),
-        );
-        yield* lost(next);
+        yield* Effect.option(session.send(TokensEvent.RefreshRefused()));
         return yield* AccountRefused.make({ refusal: failure.refusal });
       }
       return yield* unsettle(config, stored, {
@@ -212,7 +145,6 @@ export const makeSession = Effect.fnUntraced(function* ({
     yield* Effect.option(
       session.send(TokensEvent.TokenAnswered({ access: kept })),
     );
-    yield* FiberHandle.clear(renewalWait);
     return { token: kept.token, apiOrigin: config.apiOrigin };
   });
 
@@ -231,23 +163,18 @@ export const makeSession = Effect.fnUntraced(function* ({
       Effect.andThen(AccountRefreshUnsettled.make({ reason })),
     );
 
-  const notSent = Effect.fnUntraced(function* (
-    config: CloudConfig,
-    mark: Mark,
-  ) {
+  const notSent = Effect.fnUntraced(function* (config: CloudConfig) {
     if (!isSecureIssuer(config.issuer))
       return yield* unsent("insecure", "issuer");
     if (!(yield* online)) return yield* unsent("transport", "online");
-    const resend = mark._tag === "Unsettled";
-    if (!resend && !(yield* clientFor(config).reachable))
+    if (!(yield* clientFor(config).reachable))
       return yield* unsent("transport", "answer");
   });
 
   const forcedRefresh = lock(
     Effect.gen(function* () {
       const current = yield* session.state;
-      if (current._tag === "Valid")
-        yield* notSent(current.config, markOf(current));
+      if (current._tag === "Valid") yield* notSent(current.config);
       const next = yield* Effect.option(
         session.send(TokensEvent.MeUnauthorized()),
       );
@@ -273,10 +200,7 @@ export const makeSession = Effect.fnUntraced(function* ({
           };
         yield* Effect.option(session.send(TokensEvent.AccessTokenAExpires()));
       }
-      const before = yield* session.state;
-      const mark = markOf(before);
-      if (!(yield* windowOpen(mark))) return yield* AccountSignedOut.make({});
-      yield* notSent(config, mark);
+      yield* notSent(config);
       const sent = yield* Effect.option(
         session.send(TokensEvent.RefreshSent()),
       );
@@ -341,14 +265,13 @@ export const makeSession = Effect.fnUntraced(function* ({
     if (Option.isSome(stored)) {
       const mark = Option.match(stored.value.unsettled, {
         onNone: () => Mark.Settled(),
-        onSome: ({ firstSentAt }) =>
-          Mark.Unsettled({ firstSentAt, window: "inside" }),
+        onSome: ({ firstSentAt }) => Mark.Unsettled({ firstSentAt }),
       });
       yield* Effect.option(
         session.send(TokensEvent.SessionRestored({ config, mark })),
       );
       yield* restored;
-      return (yield* holdMark(mark)) ? ("usable" as const) : ("lost" as const);
+      return "usable" as const;
     }
     if (Option.isSome(record)) {
       yield* tokenStore.clear;

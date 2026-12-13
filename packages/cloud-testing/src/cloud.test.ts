@@ -365,7 +365,7 @@ describe("the cloud stand-in", () => {
   );
 
   it.effect(
-    "revokes a refresh token for the page of Obsidian and refuses a refresh with it",
+    "revokes a refresh token for the page of Obsidian and refuses a refresh with it, which ends only the sign-in of that vault",
     () =>
       Effect.gen(function* () {
         const cloud = yield* cloudStandIn;
@@ -390,7 +390,7 @@ describe("the cloud stand-in", () => {
         assert.strictEqual(refresh.status, 400);
         assert.strictEqual(refresh.body.error, "invalid_grant");
         const read = yield* meAnswer(cloud, there.accessToken);
-        assert.strictEqual(read.status, 401);
+        assert.strictEqual(read.status, 200);
       }),
   );
 
@@ -484,6 +484,7 @@ describe("the cloud stand-in", () => {
                   filesUrl: "http://127.0.0.1:1/",
                   find: () => ({ account, plan: {}, files: [] }),
                   endedAt: () => undefined,
+                  familyEndedAt: () => undefined,
                 }),
               ),
               ({ dispose }) => Effect.promise(dispose),
@@ -962,71 +963,92 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
       yield* meAnswer(cloud, successor),
       yield* meAnswer(cloud, there.accessToken),
     ].map(({ status }) => status);
-    return { cloud, there, refresh, successor, before };
+    return {
+      cloud,
+      there,
+      refresh,
+      successor,
+      successorRefresh: String(body.refresh_token),
+      before,
+    };
   });
 
-  const afterReuse = Effect.fnUntraced(function* ({
+  const afterEnd = Effect.fnUntraced(function* ({
     cloud,
     there,
-    refresh,
     successor,
+    successorRefresh,
   }: Effect.Success<typeof vaultsWithSuccessor>) {
-    const replay = yield* tokenRequest(cloud, refresh);
     const reads = [
       yield* meAnswer(cloud, successor),
       yield* meAnswer(cloud, there.accessToken),
     ].map(({ status }) => status);
+    const successorAnswer = yield* tokenRequest(cloud, {
+      grant_type: "refresh_token",
+      refresh_token: successorRefresh,
+      resource: audienceOf(cloud),
+    });
     const otherRefresh = yield* tokenRequest(cloud, {
       grant_type: "refresh_token",
       refresh_token: there.refreshToken,
       resource: audienceOf(cloud),
     });
     return {
-      replay: replay.body.error,
       reads,
-      otherRefresh: otherRefresh.body.error,
+      successor: successorAnswer.body.error,
+      otherRefresh: otherRefresh.status,
+      otherRead: (yield* meAnswer(
+        cloud,
+        String(otherRefresh.body.access_token),
+      )).status,
     };
   });
 
-  const ended = {
-    replay: "invalid_grant",
-    reads: [401, 401],
-    otherRefresh: "invalid_grant",
+  const onlyThatVaultEnded = {
+    reads: [401, 200],
+    successor: "invalid_grant",
+    otherRefresh: 200,
+    otherRead: 200,
   };
 
   it.effect(
-    "Tokens-design: answers invalid_grant after the reuse window of the cloud, and the api refuses the access tokens that each vault of the account had",
+    "Tokens-design: answers invalid_grant after the reuse window of the cloud and ends only the sign-in of that vault: the api refuses its access tokens, and the other vault of the account reads and refreshes",
     () =>
       Effect.gen(function* () {
         const vaults = yield* vaultsWithSuccessor;
         yield* Effect.promise(() => vaults.cloud.endRefreshReuse());
 
-        const after = yield* afterReuse(vaults);
+        const replay = yield* tokenRequest(vaults.cloud, vaults.refresh);
+        const after = yield* afterEnd(vaults);
 
         assert.deepStrictEqual(vaults.before, [200, 200]);
-        assert.deepStrictEqual(after, ended);
+        assert.strictEqual(replay.body.error, "invalid_grant");
+        assert.deepStrictEqual(after, onlyThatVaultEnded);
       }),
   );
 
   it.effect(
-    "ends each sign-in of the account at the reuse of a retired token that has expired",
+    "ends only the sign-in of that vault at the reuse of a retired token that has expired",
     () =>
       Effect.gen(function* () {
         const vaults = yield* vaultsWithSuccessor;
         yield* Effect.promise(() => vaults.cloud.expireRotatedRefresh());
 
-        const after = yield* afterReuse(vaults);
+        const replay = yield* tokenRequest(vaults.cloud, vaults.refresh);
+        const after = yield* afterEnd(vaults);
 
         assert.deepStrictEqual(vaults.before, [200, 200]);
-        assert.deepStrictEqual(after, ended);
+        assert.strictEqual(replay.body.error, "invalid_grant");
+        assert.deepStrictEqual(after, onlyThatVaultEnded);
       }),
   );
 
   it.effect(
-    "ends each sign-in of the account, approved device codes included, at the revocation of a retired token",
+    "ends only the sign-in of that vault at the revocation of a retired token, and keeps an approved device code of the account",
     () =>
       Effect.gen(function* () {
-        const { cloud, there, refresh, successor } = yield* vaultsWithSuccessor;
+        const vaults = yield* vaultsWithSuccessor;
+        const { cloud, refresh } = vaults;
         const device = yield* Effect.promise(() =>
           postForm(`${cloud.accountOrigin}/api/auth/device/code`, {
             scope: OAUTH_SCOPES.join(" "),
@@ -1044,28 +1066,101 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
           }),
         );
 
-        const reads = [
-          yield* meAnswer(cloud, successor),
-          yield* meAnswer(cloud, there.accessToken),
-        ].map(({ status }) => status);
-        const otherRefresh = yield* tokenRequest(cloud, {
-          grant_type: "refresh_token",
-          refresh_token: there.refreshToken,
-          resource: audienceOf(cloud),
-        });
-
+        const after = yield* afterEnd(vaults);
         const poll = yield* tokenRequest(cloud, {
           grant_type: DEVICE_CODE_GRANT,
           device_code: String(device.body.device_code),
           resource: audienceOf(cloud),
         });
 
-        assert.deepStrictEqual(reads, [401, 401]);
-        assert.strictEqual(otherRefresh.body.error, "invalid_grant");
-        assert.deepStrictEqual(poll.body, {
-          error: "invalid_grant",
-          error_description: "Invalid device code",
+        assert.deepStrictEqual(after, onlyThatVaultEnded);
+        assert.strictEqual(poll.status, 200);
+        assert.isString(poll.body.refresh_token);
+      }),
+  );
+});
+
+describe("the family of a vault sign-in at the cloud stand-in", () => {
+  it.effect(
+    "names a new family in the access token of each sign-in and keeps it in the access token of each refresh",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount(ADA));
+        const here = yield* signIn(cloud);
+        const there = yield* signIn(cloud);
+
+        const { body } = yield* tokenRequest(cloud, {
+          grant_type: "refresh_token",
+          refresh_token: here.refreshToken,
+          resource: audienceOf(cloud),
         });
+        const families = [
+          here.accessToken,
+          String(body.access_token),
+          there.accessToken,
+        ].map((token) => jwtPart(token, 1).family);
+
+        assert.isString(families[0]);
+        assert.strictEqual(families[1], families[0]);
+        assert.isString(families[2]);
+        assert.notStrictEqual(families[2], families[0]);
+      }),
+  );
+});
+
+describe("the account host that the cloud stand-in closes at the next token request", () => {
+  const lostRefresh = Effect.fnUntraced(function* (step: "request" | "answer") {
+    const cloud = yield* cloudStandIn;
+    yield* Effect.promise(() => cloud.createAccount(ADA));
+    const { refreshToken } = yield* signIn(cloud);
+    const refresh = {
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      resource: audienceOf(cloud),
+    };
+    cloud.closeAccountHostAt(step);
+    const lost = yield* Effect.promise(() =>
+      postForm(`${cloud.accountOrigin}/api/auth/oauth2/token`, refresh).then(
+        () => "answered",
+        (error: unknown) =>
+          error instanceof TypeError ? "no answer" : String(error),
+      ),
+    );
+    const closed = yield* Effect.promise(() => discoveryAnswer(cloud));
+    yield* Effect.promise(() => cloud.openAccountHost());
+    return { cloud, refresh, lost, closed };
+  });
+
+  it.effect(
+    "closes before the account server reads the request, so the refresh token stays current after the reuse window",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, refresh, lost, closed } = yield* lostRefresh("request");
+        yield* Effect.promise(() => cloud.endRefreshReuse());
+
+        const resent = yield* tokenRequest(cloud, refresh);
+
+        assert.deepStrictEqual([lost, closed], ["no answer", "no answer"]);
+        assert.strictEqual(resent.status, 200);
+        assert.isString(resent.body.refresh_token);
+      }),
+  );
+
+  it.effect(
+    "closes after the account server rotated the refresh token: a resend within the window gets the same new refresh token, and one after it gets invalid_grant",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, refresh, lost, closed } = yield* lostRefresh("answer");
+
+        const inWindow = yield* tokenRequest(cloud, refresh);
+        yield* Effect.promise(() => cloud.endRefreshReuse());
+        const late = yield* tokenRequest(cloud, refresh);
+
+        assert.deepStrictEqual([lost, closed], ["no answer", "no answer"]);
+        assert.strictEqual(inWindow.status, 200);
+        assert.strictEqual(late.status, 400);
+        assert.strictEqual(late.body.error, "invalid_grant");
       }),
   );
 });
