@@ -6,6 +6,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
 import { adb, cli, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, waitForPage } from "./phone.mjs";
 
+const WIFI_SECONDS = 20;
+
 const { positionals } = cli({
   usage: "handover.mjs begin|end",
   positionals: [1, 1],
@@ -23,12 +25,13 @@ Each line that it prints says what the hold found or left, and what it repaired.
          names each kept build. On Android it turns airplane mode off. Then it
          records the tabs of the page and whether the Wi-Fi is connected, in
          handover.json in the state folder of the phone.
-  end    On Android it turns airplane mode off, and waits for the Wi-Fi when
-         it was connected at begin. When the Wi-Fi does not come back and its
-         network of begin is open, it connects that network again. It puts
-         back each build of a put that is not kept, and opens the tabs of
-         begin again, so a tab that the hold opened does not come back at the
-         next start of Obsidian. When the page answered at begin and does not
+  end    On Android it turns airplane mode off. When the Wi-Fi was connected
+         at begin and is not now, it connects its network of begin again
+         when that network is open. After it turned airplane mode off, or for
+         a network with a password, it first waits ${WIFI_SECONDS} s for the
+         Wi-Fi. It puts back each build of a put that is not kept, and opens
+         the tabs of begin again, so a tab that the hold opened does not come
+         back at the next start of Obsidian. When the page answered at begin and does not
          answer now, it starts Obsidian again, as relaunch.mjs does, and then
          does that.`,
   exits: {
@@ -39,7 +42,6 @@ Each line that it prints says what the hold found or left, and what it repaired.
 
 /** A ping before the put-back, so that a page that does not answer costs this and not the time of a put-back. */
 const PING_SECONDS = 10;
-const WIFI_SECONDS = 20;
 const START_SECONDS = 50;
 /** The start command of Obsidian, the last ping of the wait for its page, and the adb calls, which have no limit of their own. */
 const SLACK_SECONDS = 60;
@@ -112,11 +114,13 @@ async function repairNetwork(wifiBefore, joinedBefore) {
     say("airplane mode was on; turned it off");
   }
   if (!wifiBefore) return now.airplane ? (await network()).wifi : now.wifi;
-  if (await waitForWifi()) return true;
+  if (now.wifi) return true;
+  const atOnce = !now.airplane && joinedBefore?.open;
+  if (!atOnce && (await waitForWifi())) return true;
   if (joinedBefore?.open) {
     await adb(device, ["shell", `cmd wifi connect-network '${joinedBefore.ssid.replaceAll("'", "'\\''")}' open`]).catch(() => "");
     if (await waitForWifi()) {
-      say(`the Wi-Fi did not come back in ${WIFI_SECONDS} s; connected its open network of the start of the hold again`);
+      say(atOnce ? "the Wi-Fi was connected at the start of the hold and is not now; connected its open network again" : `the Wi-Fi did not come back in ${WIFI_SECONDS} s; connected its open network of the start of the hold again`);
       return true;
     }
   }
