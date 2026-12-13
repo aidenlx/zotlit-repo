@@ -51,6 +51,7 @@ it("gives the defaults when the config file is absent", () => {
     gatePressureLevel: "warning",
     gateCompressorPercent: null,
     loneRunWaits: false,
+    cpuSlots: null,
     maxCommitRatio: 1.25,
     maxCgroupUsagePercent: 90,
     guardLogPressureLevel: "warning",
@@ -97,6 +98,26 @@ it("takes the values of the file, and keeps the default of a key with a wrong ty
     config: MEMORY_CONFIG_DEFAULTS,
     problems: [expect.stringContaining("every value is the default")],
   });
+});
+
+it("reads cpuSlots as null or a whole number of 1 or more", () => {
+  const path = join(dir, "memory.json");
+  const read = (cpuSlots: unknown) => {
+    writeFileSync(path, JSON.stringify({ cpuSlots }));
+    return readMemoryConfig(path);
+  };
+  expect(read(10)).toMatchObject({ config: { cpuSlots: 10 }, problems: [] });
+  expect(read(null)).toMatchObject({
+    config: { cpuSlots: null },
+    problems: [],
+  });
+  for (const bad of [0, 2.5, "10"])
+    expect(read(bad)).toMatchObject({
+      config: { cpuSlots: null },
+      problems: [
+        `${path}: "cpuSlots" must be null or a whole number of 1 or more, not ${JSON.stringify(bad)}; the default null is used`,
+      ],
+    });
 });
 
 it("reads the start of each process from ps", () => {

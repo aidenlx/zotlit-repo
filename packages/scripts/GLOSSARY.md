@@ -138,9 +138,11 @@ The machine-wide check that admits a heavy run (a test invocation or an
 End-to-end Run) in arrival order while the OS reports that memory can grow.
 Under memory pressure (on macOS, the kernel level warning or critical) a run
 waits only while another admitted run is still running; with none running it
-starts with a warning. The operator changes its limits in
+starts with a warning. Each run states a width in CPU slots; with
+`cpuSlots` set, a run also waits while the widths of the admitted runs and its
+own would be more than `cpuSlots`. The operator changes its limits in
 `~/.config/zotlit/memory.json`. An admitted run counts as running until its
-process exits, also with the gate off.
+process exits, also with the gate off, where it counts as 1 CPU slot.
 _Avoid_: memory lock, memory slot
 
 **Memory Guard**:
