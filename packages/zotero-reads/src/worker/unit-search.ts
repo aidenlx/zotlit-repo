@@ -7,7 +7,9 @@ import type {
 import { Array as Arr, Effect } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
+import type { SearchToken } from "@zotlit/db/search";
 import {
+  itemWindow,
   readUnitIndexMeta,
   UNIT_RANKED_PER_HIT,
   UNIT_WINDOW,
@@ -20,8 +22,19 @@ import {
   unitWindow,
   unitWords,
 } from "@zotlit/db/search";
+import type {
+  FoundUnits,
+  SearchHit,
+  SearchIndexState,
+  SearchKind,
+  SearchRequest,
+} from "@zotlit/item-query";
+import { SEARCH_KINDS } from "@zotlit/item-query";
+import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import type { ReadWith } from "./item-scan.ts";
+
+import { UNIT_KINDS } from "#contract/unit-search.ts";
 
 export type UnitSearchRequest = Rpc.Payload<
   Rpc.ExtractTag<RpcGroup.Rpcs<typeof ZoteroReads>, "SearchUnits">
@@ -35,12 +48,12 @@ const RANGE_HITS = 50;
 
 const READY: UnitIndexState = { _tag: "Ready" };
 
-export const searchUnits = Effect.fnUntraced(function* <E>(
-  readWith: ReadWith<E>,
-  request: UnitSearchRequest,
-  { window = UNIT_WINDOW }: UnitSearchOptions = {},
-) {
-  const turn: ReadWith<E> = (f) => Effect.andThen(Effect.yieldNow, readWith(f));
+const turnOf =
+  <E>(readWith: ReadWith<E>): ReadWith<E> =>
+  (f) =>
+    Effect.andThen(Effect.yieldNow, readWith(f));
+
+const readUnitIndexState = Effect.fnUntraced(function* <E>(turn: ReadWith<E>) {
   const meta = yield* turn(readUnitIndexMeta);
   const state: UnitIndexState =
     meta._tag === "ready"
@@ -51,6 +64,16 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
             unitBuildProgress(db, meta._tag === "building" ? meta.cursor : 0),
           )),
         };
+  return { meta, state };
+});
+
+export const searchUnits = Effect.fnUntraced(function* <E>(
+  readWith: ReadWith<E>,
+  request: UnitSearchRequest,
+  { window = UNIT_WINDOW }: UnitSearchOptions = {},
+) {
+  const turn = turnOf(readWith);
+  const { meta, state } = yield* readUnitIndexState(turn);
   const answer = (
     hits: readonly UnitHit[],
     cut: boolean,
@@ -89,3 +112,183 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
   }
   return answer(hits, query.cut || found.more);
 });
+
+export type ItemIndexRead = Extract<
+  SearchIndexState,
+  { readonly _tag: "Ready" | "Building" }
+>;
+
+export interface FindOptions {
+  readonly items: ItemIndexRead;
+  readonly window?: number;
+}
+
+interface Ranked {
+  readonly hit: SearchHit;
+  readonly score: number;
+}
+
+interface Found {
+  readonly ranked: readonly Ranked[];
+  readonly indexes: FoundUnits["indexes"];
+}
+
+const SEARCH_INDEXES = [
+  "items",
+  "units",
+] as const satisfies readonly FoundUnits["indexes"][number]["index"][];
+
+const INDEX_OF_KIND = {
+  item: "items",
+  annotation: "units",
+  abstract: "units",
+} as const satisfies Record<SearchKind, (typeof SEARCH_INDEXES)[number]>;
+
+export const foundNothing = (
+  kinds: readonly SearchKind[],
+  state: SearchIndexState,
+): FoundUnits => ({
+  hits: [],
+  indexes: SEARCH_INDEXES.filter((index) =>
+    kinds.some((kind) => INDEX_OF_KIND[kind] === index),
+  ).map((index) => ({ index, state, cut: false })),
+});
+
+export const INDEX_UNAVAILABLE: SearchIndexState = {
+  _tag: "Unavailable",
+  reason: "index",
+};
+
+export const indexFailed =
+  (kinds: readonly SearchKind[]) =>
+  (error: unknown): Effect.Effect<FoundUnits> =>
+    Effect.logWarning("The search index could not be read").pipe(
+      Effect.annotateLogs({
+        problem: error instanceof Error ? error.message : String(error),
+      }),
+      withLogCategory("zotero-reads", "search"),
+      Effect.as(foundNothing(kinds, INDEX_UNAVAILABLE)),
+    );
+
+const failedFor =
+  (kinds: readonly SearchKind[]) =>
+  (error: unknown): Effect.Effect<Found> =>
+    Effect.map(indexFailed(kinds)(error), ({ indexes }) => ({
+      ranked: [],
+      indexes,
+    }));
+
+const relevance =
+  (libraryPlace: ReadonlyMap<number, number>) =>
+  (a: Ranked, b: Ranked): number => {
+    if (a.hit.kind !== b.hit.kind)
+      return (
+        SEARCH_KINDS.indexOf(a.hit.kind) - SEARCH_KINDS.indexOf(b.hit.kind)
+      );
+    if (a.score !== b.score) return b.score - a.score;
+    if (a.hit.key !== b.hit.key) return a.hit.key < b.hit.key ? -1 : 1;
+    return (
+      libraryPlace.get(a.hit.libraryID)! - libraryPlace.get(b.hit.libraryID)!
+    );
+  };
+
+export const findUnits = <E>(
+  readWith: ReadWith<E>,
+  request: SearchRequest,
+  { items, window = UNIT_WINDOW }: FindOptions,
+): Effect.Effect<FoundUnits> => {
+  const turn = turnOf(readWith);
+  const libraryIDs = [...new Set(request.libraryIDs)];
+  const unitKinds = UNIT_KINDS.filter((kind) => request.kinds.includes(kind));
+
+  const itemHits = (tokens: readonly (readonly SearchToken[])[]) =>
+    Effect.gen(function* () {
+      const query = unitQuery(request.terms, tokens);
+      const found =
+        query === null || libraryIDs.length === 0
+          ? { more: false, rows: [] }
+          : yield* turn((db) =>
+              itemWindow(db, { match: unitMatch(query), libraryIDs, window }),
+            );
+      return {
+        ranked: found.rows.map(({ itemID, libraryID, key, score }) => ({
+          hit: {
+            kind: "item",
+            key,
+            libraryID,
+            itemID,
+            attachmentID: null,
+            parentItemID: itemID,
+          },
+          score,
+        })),
+        indexes: [
+          {
+            index: "items",
+            state: items,
+            cut: (query?.cut ?? false) || found.more,
+          },
+        ],
+      } satisfies Found;
+    }).pipe(Effect.catch(failedFor(["item"])));
+
+  const unitHits = (tokens: readonly (readonly SearchToken[])[]) =>
+    Effect.gen(function* () {
+      const { meta, state } = yield* readUnitIndexState(turn);
+      const query = unitQuery(request.terms, tokens, unitKinds);
+      const found =
+        meta._tag === "outdated" || query === null || libraryIDs.length === 0
+          ? { more: false, rows: [] }
+          : yield* turn((db) =>
+              unitWindow(db, {
+                match: unitMatch(query),
+                libraryIDs,
+                limit: window,
+                window,
+                take: window,
+              }),
+            );
+      return {
+        ranked: found.rows.map(
+          ({
+            kind,
+            key,
+            libraryID,
+            itemID,
+            attachmentID,
+            parentItemID,
+            score,
+          }) => ({
+            hit: { kind, key, libraryID, itemID, attachmentID, parentItemID },
+            score,
+          }),
+        ),
+        indexes: [
+          {
+            index: "units",
+            state,
+            cut: (query?.cut ?? false) || found.more,
+          },
+        ],
+      } satisfies Found;
+    }).pipe(Effect.catch(failedFor(unitKinds)));
+
+  return Effect.gen(function* () {
+    if (request.kinds.length === 0) return foundNothing([], READY);
+    const tokens = yield* turn((db) =>
+      unitTokens(db, request.terms.map(unitTermText)),
+    );
+    const found: Found[] = [
+      ...(request.kinds.includes("item") ? [yield* itemHits(tokens)] : []),
+      ...(unitKinds.length > 0 ? [yield* unitHits(tokens)] : []),
+    ];
+    const libraryPlace = new Map(libraryIDs.map((id, place) => [id, place]));
+    return {
+      hits: found
+        .flatMap(({ ranked }) => ranked)
+        .toSorted(relevance(libraryPlace))
+        .map(({ hit }) => hit),
+      indexes: found.flatMap(({ indexes }) => indexes),
+    };
+  }).pipe(Effect.catch(indexFailed(request.kinds)));
+};
