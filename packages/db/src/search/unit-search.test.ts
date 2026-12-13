@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SearchToken } from "./statements.ts";
 import type { UnitKind, UnitTerm } from "./unit-search.ts";
 import {
-  UNIT_PREFIX_TERMS,
+  UNIT_PREFIX_CHARACTERS,
   UNIT_TERMS,
   unitMatch,
   unitQuery,
@@ -33,10 +33,7 @@ const term = (text: string, options: Partial<UnitTerm> = {}): UnitTerm => ({
 
 function matchOf(
   terms: readonly UnitTerm[],
-  {
-    prefixTerms = [],
-    kinds,
-  }: { prefixTerms?: readonly string[]; kinds?: readonly UnitKind[] } = {},
+  { kinds }: { kinds?: readonly UnitKind[] } = {},
 ) {
   const query = unitQuery(
     terms,
@@ -46,11 +43,14 @@ function matchOf(
   return query === null
     ? null
     : {
-        ...unitMatch(query, prefixTerms),
+        match: unitMatch(query),
+        cut: query.cut,
         prefix: query.prefix,
         words: unitWords(query),
       };
 }
+
+const PREFIX = "learning".slice(0, UNIT_PREFIX_CHARACTERS);
 
 describe("the FTS5 expression of a unit search", () => {
   it("quotes each term as a phrase, doubles its quotes, and joins the terms with AND", () => {
@@ -97,36 +97,26 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
-  it("matches the last unquoted term also as a prefix through the vocabulary, with the exact token kept as an alternative", () => {
-    expect(
-      matchOf([term("deep"), term("machine lear")], {
-        prefixTerms: ["lear", "learn", "learning"],
-      }),
-    ).toMatchObject({
-      prefix: { lead: "machine ", token: "lear" },
-      match:
-        '"deep" AND ("machine lear" OR "machine lear" OR "machine learn" OR "machine learning")',
+  it("matches the last unquoted term as the exact phrase or as a prefix of its last token, when that token is long enough", () => {
+    expect(matchOf([term("deep"), term(`machine ${PREFIX}`)])).toMatchObject({
+      prefix: true,
+      match: `"deep" AND ("machine ${PREFIX}" OR "machine ${PREFIX}" *)`,
       cut: false,
     });
   });
 
-  it("gives the plain phrase when the vocabulary holds no longer term of the prefix", () => {
-    expect(
-      matchOf([term("deep"), term("machine learn")], {
-        prefixTerms: ["learn"],
-      })?.match,
-    ).toBe('"deep" AND "machine learn"');
-    expect(matchOf([term("zzq")], { prefixTerms: [] })?.match).toBe('"zzq"');
+  it("matches the last unquoted term as the exact phrase only, when its last token is one character too short", () => {
+    const short = PREFIX.slice(0, -1);
+    expect(matchOf([term("deep"), term(`machine ${short}`)])).toMatchObject({
+      prefix: false,
+      match: `"deep" AND "machine ${short}"`,
+    });
   });
 
-  it("says that it cut the alternatives of a prefix with more than 16 terms", () => {
-    const prefixTerms = Array.from(
-      { length: UNIT_PREFIX_TERMS + 1 },
-      (_, index) => `k${index}`,
+  it("doubles a quote inside the last unquoted term and puts the prefix star after the closing quote", () => {
+    expect(matchOf([term(`o"${PREFIX}*`)])?.match).toBe(
+      `("o""${PREFIX}*" OR "o""${PREFIX}*" *)`,
     );
-    const found = matchOf([term("k")], { prefixTerms });
-    expect(found?.match.split(" OR ")).toHaveLength(UNIT_PREFIX_TERMS + 1);
-    expect(found?.cut).toBe(true);
   });
 
   it.each([
@@ -137,7 +127,7 @@ describe("the FTS5 expression of a unit search", () => {
     ],
     ["a last term with no token", [term("kari"), term("--")]],
   ])("gives no prefix for %s", (_, terms) => {
-    expect(matchOf(terms)?.prefix).toBeNull();
+    expect(matchOf(terms)?.prefix).toBe(false);
   });
 
   it("removes the units of each excluded term", () => {

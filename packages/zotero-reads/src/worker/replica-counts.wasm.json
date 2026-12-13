@@ -1,11 +1,11 @@
 {
   "seed 1000 / first sync": {
-    "compiled": 205,
-    "statements": 1029,
+    "compiled": 203,
+    "statements": 1027,
     "misses": 0,
     "writes": 870,
     "changes": 30718,
-    "longestRun": 606,
+    "longestRun": 604,
     "fileBytes": 1748992,
     "logBytes": 0,
     "peakFileBytes": 1748992,
@@ -241,12 +241,12 @@
     "filesOpenAtOnce": 3
   },
   "seed 1000 / language rebuild": {
-    "compiled": 205,
-    "statements": 1028,
+    "compiled": 203,
+    "statements": 1026,
     "misses": 0,
     "writes": 887,
     "changes": 30723,
-    "longestRun": 642,
+    "longestRun": 640,
     "fileBytes": 1810432,
     "logBytes": 0,
     "peakFileBytes": 5660672,
@@ -257,12 +257,12 @@
     "swapStatements": 0
   },
   "seed 2000 / first sync": {
-    "compiled": 205,
-    "statements": 1194,
+    "compiled": 203,
+    "statements": 1192,
     "misses": 0,
     "writes": 1689,
     "changes": 58403,
-    "longestRun": 606,
+    "longestRun": 604,
     "fileBytes": 3117056,
     "logBytes": 0,
     "peakFileBytes": 3117056,
@@ -408,12 +408,12 @@
     "filesOpenAtOnce": 1
   },
   "long notes and CJK 1000 / first sync": {
-    "compiled": 203,
-    "statements": 1083,
+    "compiled": 201,
+    "statements": 1081,
     "misses": 553,
     "writes": 3344,
     "changes": 31191,
-    "longestRun": 606,
+    "longestRun": 604,
     "fileBytes": 11902976,
     "logBytes": 0,
     "peakFileBytes": 11902976,

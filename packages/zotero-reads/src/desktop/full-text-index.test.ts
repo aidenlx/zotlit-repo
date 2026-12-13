@@ -12,7 +12,6 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect } from "vitest";
 
 import { getIndexedItemsByID } from "@zotlit/db";
-import { UNIT_INDEX_VERSION } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { layerWebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 import type {
@@ -443,18 +442,11 @@ describe.skipIf(LIBRARY === null)(
               units,
               version,
             })),
-          ).toEqual([
-            {
-              complete: true,
-              cursor: 0,
-              units: 0,
-              version: UNIT_INDEX_VERSION,
-            },
-          ]);
+          ).toEqual([{ complete: true, cursor: 0, units: 0, version: 1 }]);
           expect(state()).toMatchObject({
             cursor: undefined,
             units: 1,
-            version: UNIT_INDEX_VERSION,
+            version: 1,
           });
         }).pipe(Effect.scoped),
     );

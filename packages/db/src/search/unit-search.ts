@@ -17,7 +17,7 @@ export interface UnitTerm {
 
 export const UNIT_TERMS = 16;
 export const UNIT_PHRASE_TOKENS = 16;
-export const UNIT_PREFIX_TERMS = 16;
+export const UNIT_PREFIX_CHARACTERS = 4;
 export const UNIT_WINDOW = 2000;
 export const UNIT_RANKED_PER_HIT = 4;
 
@@ -47,7 +47,7 @@ interface UnitPhrase {
 export interface UnitQuery {
   readonly positive: readonly UnitPhrase[];
   readonly excluded: readonly UnitPhrase[];
-  readonly prefix: { readonly lead: string; readonly token: string } | null;
+  readonly prefix: boolean;
   readonly columns: string | null;
   readonly cut: boolean;
 }
@@ -85,7 +85,6 @@ export function unitQuery(
   const positive = kept.filter(({ term }) => !term.excluded);
   if (positive.length === 0) return null;
   const last = kept.at(-1)!;
-  const lastToken = last.phrase.tokens.at(-1)!;
   const only = new Set(kinds);
   return {
     positive: positive.map(({ phrase }) => phrase),
@@ -95,12 +94,9 @@ export function unitQuery(
     prefix:
       last.index === terms.length - 1 &&
       !last.term.quoted &&
-      !last.term.excluded
-        ? {
-            lead: bytesBefore(last.phrase.text, lastToken[1]),
-            token: lastToken[0],
-          }
-        : null,
+      !last.term.excluded &&
+      Array.from(last.phrase.tokens.at(-1)![0]).length >=
+        UNIT_PREFIX_CHARACTERS,
     columns: only.size === 1 ? KIND_COLUMNS[[...only][0]!] : null,
     cut:
       found.length > UNIT_TERMS ||
@@ -112,17 +108,10 @@ export function unitQuery(
 
 const phrase = (text: string): string => `"${text.replaceAll('"', '""')}"`;
 
-export function unitMatch(
-  query: UnitQuery,
-  prefixTerms: readonly string[],
-): { readonly match: string; readonly cut: boolean } {
-  const { prefix } = query;
-  const alternatives = prefixTerms.slice(0, UNIT_PREFIX_TERMS);
-  const longer =
-    prefix !== null && alternatives.some((term) => term !== prefix.token);
+export function unitMatch(query: UnitQuery): string {
   const clauses = query.positive.map(({ text }, index) =>
-    longer && index === query.positive.length - 1
-      ? `(${[text, ...alternatives.map((term) => prefix.lead + term)].map(phrase).join(" OR ")})`
+    query.prefix && index === query.positive.length - 1
+      ? `(${phrase(text)} OR ${phrase(text)} *)`
       : phrase(text),
   );
   const body = clauses.join(" AND ");
@@ -130,13 +119,9 @@ export function unitMatch(
     query.excluded.length === 0
       ? body
       : `(${body}) NOT (${query.excluded.map(({ text }) => phrase(text)).join(" OR ")})`;
-  return {
-    match:
-      query.columns === null
-        ? expression
-        : `${query.columns} : (${expression})`,
-    cut: query.cut || prefixTerms.length > UNIT_PREFIX_TERMS,
-  };
+  return query.columns === null
+    ? expression
+    : `${query.columns} : (${expression})`;
 }
 
 const WHITESPACE = /[\s\x85]/gu;
@@ -157,26 +142,6 @@ export function unitTokens(
       sql`select zot_tokens(j.value) as tokens from json_each(${JSON.stringify(texts)}) as j order by j.key`,
     )
     .map((row) => JSON.parse(row.tokens) as SearchToken[]);
-}
-
-const TOP = String.fromCodePoint(0x10ffff);
-
-export function unitPrefixTerms(
-  db: ZoteroDatabase,
-  token: string,
-  limit: number,
-): string[] {
-  const end = token + TOP;
-  return db
-    .all<{ term: string }>(
-      sql`with recursive t(term, n) as (
-          select (select term from unitIndexTerms where term >= ${token} and term < ${end} order by term limit 1), 1
-          union all
-          select (select v.term from unitIndexTerms as v where v.term >= (t.term || char(1)) and v.term < ${end} order by v.term limit 1), t.n + 1
-            from t where t.term is not null and t.n < ${limit})
-        select term from t where term is not null`,
-    )
-    .map((row) => row.term);
 }
 
 export interface UnitRow {

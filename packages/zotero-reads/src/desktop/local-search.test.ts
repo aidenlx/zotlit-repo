@@ -1653,7 +1653,7 @@ describe.skipIf(LIBRARY === null)(
     it.effect.each([
       [
         "no unit tables",
-        "drop table unitIndexTerms; drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
+        "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
       ],
       [
         "an older unit version",

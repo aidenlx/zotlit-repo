@@ -8,12 +8,7 @@ export const UNIT_INDEX_VERSION = 1;
 
 export const UNIT_RANGE = 128;
 
-const UNIT_TABLES = [
-  "unitIndexTerms",
-  "unitIndex",
-  "unitIndexUnits",
-  "unitIndexMeta",
-] as const;
+const UNIT_TABLES = ["unitIndex", "unitIndexUnits", "unitIndexMeta"] as const;
 
 // FTS5 holds up to 1 MiB of a transaction's terms by default; the abstracts of
 // a large sync would take that much of the search budget of the SQLite Engine.
@@ -23,7 +18,6 @@ const UNIT_DDL: readonly string[] = [
   `create virtual table unitIndex using fts5(
     text, comment, abstract, tokenize = 'zotlit', content = '', contentless_delete = 1)`,
   `insert into unitIndex (unitIndex, rank) values ('hashsize', ${UNIT_PENDING_BYTES})`,
-  `create virtual table unitIndexTerms using fts5vocab(unitIndex, instance)`,
   `create table unitIndexUnits (
     unitID integer primary key autoincrement,
     kind text not null,

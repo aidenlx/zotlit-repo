@@ -9,12 +9,10 @@ import type { Rpc, RpcGroup } from "effect/rpc";
 
 import {
   readUnitIndexMeta,
-  UNIT_PREFIX_TERMS,
   UNIT_RANKED_PER_HIT,
   UNIT_WINDOW,
   unitBuildProgress,
   unitMatch,
-  unitPrefixTerms,
   unitQuery,
   unitRanges,
   unitTermText,
@@ -69,14 +67,7 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
   );
   const query = unitQuery(request.terms, tokens, request.kinds);
   if (query === null) return answer([], false);
-  const { prefix } = query;
-  const prefixTerms =
-    prefix === null
-      ? []
-      : yield* turn((db) =>
-          unitPrefixTerms(db, prefix.token, UNIT_PREFIX_TERMS + 1),
-        );
-  const { match, cut } = unitMatch(query, prefixTerms);
+  const match = unitMatch(query);
   const read = (take: number) =>
     turn((db) =>
       unitWindow(db, { match, libraryIDs, limit: request.limit, window, take }),
@@ -96,5 +87,5 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
       ...rows.map((row, index) => ({ ...row, ranges: ranges[index]! })),
     );
   }
-  return answer(hits, cut || found.seen >= window);
+  return answer(hits, query.cut || found.seen >= window);
 });

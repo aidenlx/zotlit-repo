@@ -17,6 +17,9 @@ import { connectClient } from "@zotlit/db/client/node";
 import {
   followLocalSearchIndex,
   UNIT_INDEX_VERSION,
+  UNIT_PREFIX_CHARACTERS,
+  unitQuery,
+  unitTermText,
   unitTokens,
   writeLocalSearchStep,
   writeLocalUnitStep,
@@ -51,6 +54,7 @@ import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 import { layerSource } from "#desktop/source.ts";
 
 const LIBRARY = hostLibrary();
+const PREFIX = "ledgers".slice(0, UNIT_PREFIX_CHARACTERS);
 const SEED = unitLibrarySeed();
 const ACCOUNT = { userID: 42, username: "reader" } as const;
 const directory = mkdtempSync(join(tmpdir(), "zotlit-unit-search-"));
@@ -207,15 +211,19 @@ for (const source of SOURCES)
             }),
         );
 
-        it.effect("matches the last unquoted word as a prefix", () =>
-          Effect.gen(function* () {
-            const prefix = yield* keyed("ledg");
-            const quoted = yield* keyed('"ledg"');
-            expect({ prefix, quoted }).toEqual({
-              prefix: ["GAZZZZZ4"],
-              quoted: [],
-            });
-          }),
+        it.effect(
+          "matches the last unquoted word as a prefix from its prefix length, and as the exact word below it or when it is quoted",
+          () =>
+            Effect.gen(function* () {
+              const prefix = yield* keyed(PREFIX);
+              const short = yield* keyed(PREFIX.slice(0, -1));
+              const quoted = yield* keyed(`"${PREFIX}"`);
+              expect({ prefix, short, quoted }).toEqual({
+                prefix: ["GAZZZZZ4"],
+                short: [],
+                quoted: [],
+              });
+            }),
         );
 
         it.effect(
@@ -523,18 +531,17 @@ describe.skipIf(LIBRARY === null)(
       }),
     );
 
-    it("tokenizes each term of the vocabulary to itself, so a prefix alternative matches its term", () => {
+    it("matches a last term of CJK characters as the exact phrase, because each CJK token has one character", () => {
       using index = unitIndex();
-      const terms = index.db
-        .all<{ term: string }>("select distinct term from unitIndexTerms")
-        .map((row) => row.term);
-      const tokens = unitTokens(index.db, terms).map((found) =>
-        found.map(([term]) => term),
-      );
-      expect(terms.length).toBeGreaterThan(20);
-      expect(
-        terms.filter((term, place) => tokens[place]?.join(" ") !== term),
-      ).toEqual([]);
+      const { terms } = unitRequest("研究方法");
+      const tokens = unitTokens(index.db, terms.map(unitTermText));
+      expect(tokens[0]!.map(([token]) => token)).toEqual([
+        "研",
+        "究",
+        "方",
+        "法",
+      ]);
+      expect(unitQuery(terms, tokens)?.prefix).toBe(false);
     });
 
     it.effect(
