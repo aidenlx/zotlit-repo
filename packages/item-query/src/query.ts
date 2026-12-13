@@ -240,7 +240,10 @@ export function consumeQuery<A, E, R>(
         sort: plan.order,
         readScanPage: engine.readScanPage,
         readUniverseRows: engine.readUniverseRows,
-        keys: (item) => sorts.map((sort) => sort.key(item, clock)),
+        keys: (item) =>
+          sorts.map((sort) =>
+            sort.kind === "relevance" ? null : sort.key(item, clock),
+          ),
         groupValues: plan.group && plan.group.values,
       },
       begin,

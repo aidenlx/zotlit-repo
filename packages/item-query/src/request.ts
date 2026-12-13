@@ -1,5 +1,7 @@
 import { Effect, Result, Schema } from "effect";
 
+import { parseSearch } from "@zotlit/shared/search-string";
+import type { SearchTerm } from "@zotlit/shared/search-string";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { QueryDataset } from "./dataset.ts";
@@ -35,6 +37,16 @@ export interface ItemQueryRequest {
   readonly uses?: Readonly<Record<string, number>>;
   readonly libraries: readonly TargetLibrary[];
   readonly filter?: string | undefined;
+  /**
+   * One search text: words, "quoted phrases", and words with - before them, which the search excludes.
+   *
+   * A search unit is the item record (title, short title, creators, venue and year), an annotation (its text and its comment), or an abstract. All words of the search match in one unit. Thus a creator name and a word of an annotation together find no row, because no unit holds the two. For that question, search for the word of the annotation and give the creator in the filter.
+   *
+   * A row is in the answer when the row or a unit below it matched and the filter holds. On Items, these units are the item record, its abstract, and the annotations of its attachments. On Annotations, the unit is the annotation. On Attachments, the units are the annotations of the attachment. The rows are the rows of the dataset without a search: a match below an item in the trash gives no row.
+   *
+   * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a search.
+   */
+  readonly search?: string | undefined;
   readonly fields?: readonly string[] | undefined;
   readonly sort?: readonly SortSpec[] | undefined;
   readonly group?: string | undefined;
@@ -58,6 +70,7 @@ export interface SortSpec {
 
 export interface ItemQuery {
   readonly filter: string | null;
+  readonly search?: string;
   readonly fields: readonly string[];
   readonly sort: readonly SortSpec[];
   readonly limit: number | null;
@@ -124,6 +137,7 @@ export interface ItemQueryPlan<Item = never, Needs = unknown> {
   readonly dataset: QueryDataset;
   readonly query: ItemQuery;
   readonly filter: FilterPlan<Item, Needs> | null;
+  readonly search: PlannedSearch | null;
   readonly paths: readonly PlannedPath<Item, Needs>[];
   readonly formulas: readonly PlannedFormula<Item, Needs>[];
   readonly unusedFormulas: readonly string[];
@@ -133,6 +147,11 @@ export interface ItemQueryPlan<Item = never, Needs = unknown> {
   readonly groupNeeds: readonly Needs[];
   readonly order: readonly SortSpec[];
   readonly sorts: readonly PlannedSort<Item, Needs>[];
+}
+
+export interface PlannedSearch {
+  readonly text: string;
+  readonly terms: readonly SearchTerm[];
 }
 
 export interface PlannedGroup<
@@ -166,14 +185,21 @@ function groupValues<Item, Needs>(
   };
 }
 
-export interface PlannedSort<Item = QueryItem, Needs = FieldNeeds> {
-  readonly direction: SortSpec["direction"];
-  readonly needs: Needs;
-  readonly key: (item: Item, clock: QueryClock) => SortKey;
-}
+export type PlannedSort<Item = QueryItem, Needs = FieldNeeds> =
+  | {
+      readonly kind: "field";
+      readonly direction: SortSpec["direction"];
+      readonly needs: Needs;
+      readonly key: (item: Item, clock: QueryClock) => SortKey;
+    }
+  | { readonly kind: "relevance"; readonly direction: SortSpec["direction"] };
 
 export const COUNT_FIELDS: readonly string[] = [];
 export const UNLIMITED_LIMIT = "all";
+export const RELEVANCE = "relevance";
+const RELEVANCE_ORDER: readonly SortSpec[] = [
+  { field: RELEVANCE, direction: "asc" },
+];
 
 export function planRequest(
   dataset: QueryDataset,
@@ -217,6 +243,30 @@ export function planRequest(
         });
       }
       context = { ...context, [member]: key };
+    }
+
+    let search: PlannedSearch | null = null;
+    if (request.search !== undefined) {
+      const text = request.search;
+      const { terms } = parseSearch(text, []);
+      if (!terms.some((term) => !term.excluded)) {
+        return yield* ItemQueryError.make({
+          dataset,
+          location: { argument: "search" },
+          argumentText: text,
+          fault: {
+            kind: "plain",
+            code: "invalid-search",
+            message:
+              terms.length === 0
+                ? `The search ${JSON.stringify(text)} has no word to find.`
+                : `The search ${JSON.stringify(text)} has a - before each word, so it only excludes words.`,
+            action:
+              "Give at least one word without - before it, such as climate -model, or omit the search.",
+          },
+        });
+      }
+      search = { text, terms };
     }
 
     const fields = request.fields ?? dataset.defaultFields;
@@ -309,7 +359,8 @@ export function planRequest(
       group = { ...path, values: groupValues(path) };
     }
 
-    const sort = request.sort ?? dataset.defaultSort;
+    const sort =
+      request.sort ?? (search ? RELEVANCE_ORDER : dataset.defaultSort);
     const sorts: PlannedSort<never, unknown>[] = [];
     for (const [index, { field, direction }] of sort.entries()) {
       const byFormula = formulaOrderFault("unsortable-field", field);
@@ -320,6 +371,25 @@ export function planRequest(
           argumentText: JSON.stringify(sort),
           fault: byFormula,
         });
+      }
+      if (field === RELEVANCE) {
+        if (!search) {
+          return yield* ItemQueryError.make({
+            dataset,
+            location: { argument: "sort", index, path: `sort[${index}].field` },
+            argumentText: JSON.stringify(sort),
+            fault: {
+              kind: "plain",
+              code: "relevance-without-search",
+              message:
+                "relevance puts the rows in the order of how well they match the search, and the request has no search.",
+              action:
+                "Give a search, or sort by another field, such as dateModified.",
+            },
+          });
+        }
+        sorts.push({ kind: "relevance", direction });
+        continue;
       }
       const sortable = dataset.sortable(field);
       if (!sortable) {
@@ -335,13 +405,13 @@ export function planRequest(
           },
         });
       }
-      sorts.push({ direction, ...sortable });
+      sorts.push({ kind: "field", direction, ...sortable });
     }
     const tieBreakers = dataset.tieBreakers.filter(
       (tie) => !sort.some(({ field }) => field === tie.field),
     );
     for (const { field, direction } of tieBreakers) {
-      sorts.push({ direction, ...dataset.sortable(field)! });
+      sorts.push({ kind: "field", direction, ...dataset.sortable(field)! });
     }
 
     const limit = request.limit ?? null;
@@ -368,6 +438,7 @@ export function planRequest(
       dataset,
       query: {
         filter: request.filter ?? null,
+        ...(search && { search: search.text }),
         fields: [...fields],
         sort: normalized,
         limit,
@@ -378,6 +449,7 @@ export function planRequest(
           : { formulas: { ...request.formulas } }),
       },
       filter,
+      search,
       paths,
       formulas: planned.planned,
       unusedFormulas: planned.unused,
