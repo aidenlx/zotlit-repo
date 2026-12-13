@@ -596,16 +596,6 @@ export interface SourceStatus {
   readonly stop: boolean;
 }
 
-function named(
-  saved: SavedSource,
-  unnamed: ReaderStringKey,
-  withName: ReaderStringKey,
-): StatusText {
-  return saved.ownerName === undefined
-    ? { key: unnamed }
-    : { key: withName, vars: { plugin: saved.ownerName } };
-}
-
 const MEGABYTE = 1_000_000;
 
 export function formatBytes(bytes: number): string {
@@ -677,25 +667,23 @@ const STATUS: {
   waiting: ({ saved }) => ({
     phase: "waiting",
     reason: null,
-    text: named(
-      saved,
-      "pdf_reader_source_waiting",
-      "pdf_reader_source_waiting_named",
-    ),
+    text:
+      saved.ownerName === undefined
+        ? { key: "pdf_reader_source_waiting" }
+        : {
+            key: "pdf_reader_source_waiting_named",
+            vars: { plugin: saved.ownerName },
+          },
     detail: null,
     retry: false,
     stop: false,
   }),
-  resolving: ({ saved, progress }) => ({
+  resolving: ({ progress }) => ({
     phase: "resolving",
     reason: null,
     text: progress
       ? progressText(progress)
-      : named(
-          saved,
-          "pdf_reader_source_resolving",
-          "pdf_reader_source_resolving_named",
-        ),
+      : { key: "pdf_reader_source_resolving" },
     detail: progress ? receivedText(progress) : null,
     retry: false,
     stop: true,

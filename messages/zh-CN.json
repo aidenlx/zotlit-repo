@@ -3007,7 +3007,6 @@
   "pdf_reader_source_waiting": "正在等待打开此 PDF 的插件。如果该插件已关闭，请开启它。",
   "pdf_reader_source_waiting_named": "正在等待 {plugin}。如果它已关闭，请开启它。",
   "pdf_reader_source_resolving": "正在打开此 PDF…",
-  "pdf_reader_source_resolving_named": "正在从 {plugin} 打开此 PDF…",
   "pdf_reader_source_refused": "现在无法打开此 PDF。",
   "pdf_reader_source_retry": "重试",
   "pdf_reader_source_loading": "正在加载此 PDF…",
