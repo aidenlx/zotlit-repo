@@ -48,8 +48,8 @@ function changed(file: TFile): Error {
  */
 const READS_AT_ONCE = 4;
 
-function limited(): <T>(task: () => Promise<T>) => Promise<T> {
-  const permits = Semaphore.makeUnsafe(READS_AT_ONCE);
+function limited(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
+  const permits = Semaphore.makeUnsafe(limit);
   return async (task) => {
     const exit = await Effect.runPromiseExit(
       permits.withPermits(1)(Effect.promise(task)),
@@ -82,7 +82,7 @@ function fetchedRanges(
   }: { readonly opened: OnDisk; readonly changedOnDisk: () => void },
 ): RangedDocumentSource {
   const { size } = opened;
-  const run = limited();
+  const run = limited(READS_AT_ONCE);
   const reloadOnce = once(changedOnDisk);
   const refusal = async (status: number): Promise<Error> => {
     const now = await app.vault.adapter.stat(file.path).catch(() => null);
@@ -151,6 +151,8 @@ export function vaultSource(
     const changedOnDisk = () => {
       for (const onChange of watchers) onChange();
     };
+    // Obsidian's readBinary keeps reading even after a reload aborts its caller.
+    const run = limited(1);
     const whole: WholeDocumentSource = {
       get key() {
         return file.path;
@@ -158,7 +160,11 @@ export function vaultSource(
       get name() {
         return file.name;
       },
-      read: async () => new Uint8Array(await app.vault.readBinary(file)),
+      read: (signal) =>
+        run(async () => {
+          signal.throwIfAborted();
+          return new Uint8Array(await app.vault.readBinary(file));
+        }),
     };
     return {
       get key() {
@@ -191,7 +197,9 @@ export function vaultSource(
             changedOnDisk,
           });
         }
-        if (large || file.stat.size < WHOLE_READ_LIMIT) return whole;
+        if (file.stat.size < WHOLE_READ_LIMIT) return whole;
+        // An idle worker can keep the old bytes through the next whole read on iOS.
+        if (large) return { ...whole, releaseWorkerOnClose: true };
         throw PdfLoadError.make({ reason: "too-large" });
       },
     };

@@ -26,6 +26,7 @@ export interface EngineReport {
 interface IdleWorker {
   readonly workersForQuickLoads: number;
   readonly stoppedWhileOpen: number;
+  readonly stoppedOnClose: number;
   readonly stoppedWhenIdle: number;
   readonly workersAfterIdle: number;
   readonly loadAfterIdle: string;
@@ -223,8 +224,9 @@ async function idleWorker(): Promise<IdleWorker> {
   await (await engine.load(source(name)))[Symbol.asyncDispose]();
   await (await engine.load(source(name)))[Symbol.asyncDispose]();
   const workersForQuickLoads = workers.count;
+  const large = { ...source(name), releaseWorkerOnClose: true };
   const held = await engine.load(source(name));
-  await (await engine.load(source(name)))[Symbol.asyncDispose]();
+  await (await engine.load(large))[Symbol.asyncDispose]();
   await observeFor(
     1500,
     "the engine keeps its worker while a document is open",
@@ -234,13 +236,14 @@ async function idleWorker(): Promise<IdleWorker> {
   await held[Symbol.asyncDispose]();
   await terminated;
   const stoppedWhenIdle = workers.terminated;
-  const again = engine.load(source(name));
+  const again = engine.load(large);
   const loadAfterIdle = await outcome(again);
   if (loadAfterIdle === "loaded") await (await again)[Symbol.asyncDispose]();
   return {
     workersForQuickLoads,
     stoppedWhileOpen,
     stoppedWhenIdle,
+    stoppedOnClose: workers.terminated - stoppedWhenIdle,
     workersAfterIdle: workers.count,
     loadAfterIdle,
   };
