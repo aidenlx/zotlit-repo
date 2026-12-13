@@ -583,6 +583,15 @@
   "library_view_tags_clear": "取消全选",
   "library_view_tags_none": "无标签",
   "library_view_tags_no_match": "没有匹配的标签",
+  "library_view_tags_more": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "再显示 {formatted} 个"
+      }
+    }
+  ],
   "library_view_all_libraries": "显示所有文库",
   "library_view_scope_libraries": "隐藏其他文库",
   "library_view_show_tree": "显示文库和分类",
