@@ -180,7 +180,10 @@ try {
 }
 passDiskGate("pnpm e2e", workspaceRoot);
 
-const admitted = await admitMemoryRun({ alone: performanceRun });
+const admitted = await admitMemoryRun({
+  alone: performanceRun,
+  width: RUN_CONTAINER_CPUS,
+});
 if (performanceRun && !admitted) {
   reportNoVerdict(
     `the Memory Gate was skipped, so nothing shows that this run is alone. Run it without ${MEMORY_GATE_ENV}=off and outside another gated command.`,
