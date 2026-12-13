@@ -76,7 +76,8 @@ A view's own state is the source of truth for a load: a Reader can resolve `when
 ## Start-up time and memory
 
 - **Start-up:** `relaunch.mjs`, then read the breakdown with [`scripts/startup-time.js`](scripts/startup-time.js). Emulator times run on a software GPU; compare them with each other, not with a device.
-- **Memory:** the page runs in the WebView renderer process, not in `md.obsidian`. Find it with `adb shell ps -A | grep sandboxed_process` and read `adb shell dumpsys meminfo <pid>` (TOTAL PSS / RSS). `performance.memory` gives the JS heap only.
+- **Memory:** the page runs in the WebView renderer process, not in `md.obsidian`. Take the youngest renderer: the `sandboxed_process` line with the shortest elapsed time in `adb shell ps -A -o PID,ETIME,NAME`. After a pid wrap, an old renderer can have the highest pid (#1220). Read `adb shell dumpsys meminfo <pid>` (TOTAL PSS / RSS). `performance.memory` gives the JS heap only.
+- **A series of opens:** at each start, Obsidian opens the tabs of its saved layout, so a tab of the book from the sample before loads the book before your open. Before each relaunch, close the tab of the book and run `await app.workspace.requestSaveLayout.run()`, or move the book out of the vault until Obsidian has started.
 
 ## Clean up
 

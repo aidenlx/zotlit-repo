@@ -34,14 +34,14 @@ export function fetchRange(
   }: {
     readonly offset: number;
     readonly length: number;
-    readonly signal: AbortSignal;
+    readonly signal?: AbortSignal;
   },
 ): Promise<Response> {
   return unlessStalled((stalled) =>
     fetch(url, {
       headers: { Range: `bytes=${offset}-${offset + length - 1}` },
       cache: "no-store",
-      signal: AbortSignal.any([signal, stalled]),
+      signal: signal ? AbortSignal.any([signal, stalled]) : stalled,
     }),
   );
 }
@@ -79,9 +79,9 @@ async function range(
   start: number,
   end: number,
 ): Promise<Uint8Array | null> {
-  const response = await fetch(url, {
-    headers: { Range: `bytes=${start}-${end - 1}` },
-    cache: "no-store",
+  const response = await fetchRange(url, {
+    offset: start,
+    length: end - start,
   });
   if (response.status !== 206) {
     await response.body?.cancel();
