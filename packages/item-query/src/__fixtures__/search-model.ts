@@ -5,16 +5,33 @@ import { Effect } from "effect";
 import type { SearchTerm } from "@zotlit/shared/search-string";
 
 import type {
+  FieldMarks,
+  MatchRange,
+  SearchField,
   SearchHit,
   SearchIndex,
   SearchIndexState,
   SearchKind,
   SearchPort,
+  UnitMarks,
 } from "#search.ts";
 import { SEARCH_KINDS, searchIndexes } from "#search.ts";
 
+interface Token {
+  readonly term: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+interface UnitField {
+  readonly field: SearchField;
+  readonly text: string;
+  readonly tokens: readonly Token[];
+}
+
 export interface SearchUnit extends SearchHit {
-  readonly fields: readonly (readonly string[])[];
+  readonly pageLabel: string | null;
+  readonly fields: readonly UnitField[];
 }
 
 export interface SearchModelOptions {
@@ -33,26 +50,46 @@ const CHILD_TYPES = "'attachment', 'note', 'annotation'";
 export const searchTokens = (text: string): string[] =>
   Array.from(text.toLowerCase().matchAll(TOKEN), ([token]) => token);
 
+const tokensOf = (text: string): Token[] =>
+  Array.from(text.matchAll(TOKEN), (match) => ({
+    term: match[0].toLowerCase(),
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+
+const unitField = (field: SearchField, text: string): UnitField => ({
+  field,
+  text,
+  tokens: tokensOf(text),
+});
+
 interface Phrase {
   readonly tokens: readonly string[];
   readonly prefix: boolean;
 }
 
-function holds(field: readonly string[], { tokens, prefix }: Phrase): boolean {
+function places(
+  { tokens: field }: UnitField,
+  { tokens, prefix }: Phrase,
+): MatchRange[] {
+  const found: MatchRange[] = [];
   for (let start = 0; start + tokens.length <= field.length; start++) {
     if (
       tokens.every((token, index) =>
         prefix && index === tokens.length - 1
-          ? field[start + index]!.startsWith(token)
-          : field[start + index] === token,
+          ? field[start + index]!.term.startsWith(token)
+          : field[start + index]!.term === token,
       )
     )
-      return true;
+      found.push([field[start]!.start, field[start + tokens.length - 1]!.end]);
   }
-  return false;
+  return found;
 }
 
-function matcher(terms: readonly SearchTerm[]) {
+const holds = (field: UnitField, phrase: Phrase): boolean =>
+  places(field, phrase).length > 0;
+
+function phrasesOf(terms: readonly SearchTerm[]) {
   const phrases = terms.flatMap((term, index) => {
     const tokens = searchTokens(term.text);
     return tokens.length === 0 ? [] : [{ term, index, tokens }];
@@ -73,6 +110,11 @@ function matcher(terms: readonly SearchTerm[]) {
   const excluded = phrases
     .filter(({ term }) => term.excluded)
     .map(({ tokens }) => ({ tokens, prefix: false }));
+  return { positive, excluded };
+}
+
+function matcher(terms: readonly SearchTerm[]) {
+  const { positive, excluded } = phrasesOf(terms);
   return (unit: SearchUnit): boolean =>
     positive.length > 0 &&
     positive.every((phrase) =>
@@ -116,7 +158,7 @@ export function readSearchUnits(sqlite: DatabaseSync): SearchUnit[] {
   const annotations = sqlite
     .prepare(
       `select n.itemID, i.key, i.libraryID, n.parentItemID as attachmentID,
-          coalesce(a.parentItemID, n.parentItemID) as parentItemID, n.text, n.comment
+          coalesce(a.parentItemID, n.parentItemID) as parentItemID, n.text, n.comment, n.pageLabel
         from itemAnnotations as n join items as i on i.itemID = n.itemID
         left join itemAttachments as a on a.itemID = n.parentItemID
         where coalesce(n.text, '') <> '' or coalesce(n.comment, '') <> ''
@@ -130,6 +172,7 @@ export function readSearchUnits(sqlite: DatabaseSync): SearchUnit[] {
     parentItemID: number;
     text: string | null;
     comment: string | null;
+    pageLabel: string | null;
   }[];
   const fieldsOf = Map.groupBy(values, (value) => value.itemID);
   const namesOf = Map.groupBy(creators, (creator) => creator.itemID);
@@ -150,27 +193,41 @@ export function readSearchUnits(sqlite: DatabaseSync): SearchUnit[] {
           : `${creator.firstName} ${creator.lastName}`,
       )
       .join("; ");
-    const own = { key, libraryID, itemID, attachmentID: null, parentItemID: itemID };
+    const own = {
+      key,
+      libraryID,
+      itemID,
+      attachmentID: null,
+      parentItemID: itemID,
+      pageLabel: null,
+    };
     units.push({
       ...own,
       kind: "item",
       fields: [
-        text("title"),
-        text("shortTitle"),
-        names,
-        text("publicationTitle", "court"),
-        year === "0000" ? "" : year,
-      ].map(searchTokens),
+        unitField("title", text("title")),
+        unitField("shortTitle", text("shortTitle")),
+        unitField("creators", names),
+        unitField("venue", text("publicationTitle", "court")),
+        unitField("year", year === "0000" ? "" : year),
+      ],
     });
     const abstract = text("abstractNote");
     if (abstract !== "")
-      units.push({ ...own, kind: "abstract", fields: [searchTokens(abstract)] });
+      units.push({
+        ...own,
+        kind: "abstract",
+        fields: [unitField("abstract", abstract)],
+      });
   }
   for (const { text, comment, ...annotation } of annotations)
     units.push({
       ...annotation,
       kind: "annotation",
-      fields: [searchTokens(text ?? ""), searchTokens(comment ?? "")],
+      fields: [
+        unitField("text", text ?? ""),
+        unitField("comment", comment ?? ""),
+      ],
     });
   return units;
 }
@@ -191,7 +248,7 @@ const KIND_ORDER: Readonly<Record<SearchKind, number>> = Object.fromEntries(
   SEARCH_KINDS.map((kind, index) => [kind, index]),
 ) as Record<SearchKind, number>;
 
-/** A plain SearchPort over the units of a database: all terms in one unit, a phrase for each term, exclusion, and the prefix rule of the last term. Hits come in the order kind, key, place of the Library. */
+/** A plain SearchPort over the units of a database: all terms in one unit, a phrase for each term, exclusion, and the prefix rule of the last term. Hits come in the order kind, key, place of the Library. The marks are the places of each positive term in each field, by the same rules. */
 export function searchModel(
   sqlite: DatabaseSync,
   { window = WINDOW, states = {} }: SearchModelOptions = {},
@@ -229,8 +286,49 @@ export function searchModel(
               libraryIDs.indexOf(a.libraryID) - libraryIDs.indexOf(b.libraryID)
             );
           })
-          .map(({ fields: _fields, ...hit }) => hit);
+          .map(({ fields: _fields, pageLabel: _pageLabel, ...hit }) => hit);
         return { hits, indexes: indexes.map((index) => index.coverage) };
       }),
+    marks: ({ terms, units: requested }) =>
+      Effect.sync(() => {
+        const { positive } = phrasesOf(terms);
+        const units = new Map(
+          readSearchUnits(sqlite).map((unit) => [
+            `${unit.kind} ${unit.itemID}`,
+            unit,
+          ]),
+        );
+        return requested.map(({ kind, itemID }): UnitMarks => {
+          const unit = units.get(`${kind} ${itemID}`);
+          return {
+            pageLabel: unit?.pageLabel ?? null,
+            fields: (unit?.fields ?? []).flatMap((field): FieldMarks[] =>
+              field.text === ""
+                ? []
+                : [
+                    {
+                      field: field.field,
+                      text: field.text,
+                      ranges: joined(
+                        positive.flatMap((phrase) => places(field, phrase)),
+                      ),
+                    },
+                  ],
+            ),
+          };
+        });
+      }),
   };
+}
+
+function joined(ranges: readonly MatchRange[]): MatchRange[] {
+  const merged: [number, number][] = [];
+  for (const [start, end] of ranges.toSorted(([a, b], [c, d]) =>
+    a === c ? b - d : a - c,
+  )) {
+    const last = merged.at(-1);
+    if (last !== undefined && start < last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
 }

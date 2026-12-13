@@ -127,10 +127,11 @@ function fixedPort(
         each.libraryID === unit.libraryID,
     );
     if (!found) throw new Error(`no search unit ${JSON.stringify(unit)}`);
-    const { fields: _fields, ...hit } = found;
+    const { fields: _fields, pageLabel: _pageLabel, ...hit } = found;
     return hit;
   });
   return {
+    marks: searchModel(database.sqlite).marks,
     find: () =>
       Effect.succeed({
         hits,

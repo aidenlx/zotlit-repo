@@ -98,6 +98,10 @@ export interface MarksRequest {
 
 export interface SearchPort {
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
+  /** The marks of each unit of the request, in its order. A unit that the port cannot read gives no field. */
+  readonly marks: (
+    request: MarksRequest,
+  ) => Effect.Effect<readonly UnitMarks[]>;
 }
 
 export const ItemQuerySearch = Context.Reference<SearchPort | null>(
