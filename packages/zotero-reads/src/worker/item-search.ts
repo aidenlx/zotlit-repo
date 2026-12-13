@@ -11,6 +11,7 @@ import type { Rpc, RpcGroup } from "effect/rpc";
 
 import { getSearchHitItems } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
+import { foundNothing } from "@zotlit/item-query";
 import type {
   FoundUnits,
   SearchIndexState as IndexCoverageState,
@@ -23,12 +24,7 @@ import { fullTextSearch } from "./full-text.ts";
 import type { ReadWith } from "./item-scan.ts";
 import { withItemQueryScheduler } from "./item-scan.ts";
 import type { UnitSearchRequest } from "./unit-search.ts";
-import {
-  findUnits,
-  foundNothing,
-  indexFailed,
-  searchUnits,
-} from "./unit-search.ts";
+import { findUnits, indexFailed, searchUnits } from "./unit-search.ts";
 
 import {
   DbUnavailable,

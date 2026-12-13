@@ -22,6 +22,7 @@ import {
   writeLocalSearchStep,
   writeLocalUnitStep,
 } from "@zotlit/db/search";
+import { foundNothing } from "@zotlit/item-query";
 import type { SearchRequest } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
@@ -48,7 +49,6 @@ import {
 import { SEARCH_BUDGET_MIB } from "#worker/replica-driver.ts";
 import {
   findUnits,
-  foundNothing,
   INDEX_UNAVAILABLE,
   indexFailed,
   searchUnits,

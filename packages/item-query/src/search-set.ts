@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type { SearchTerm } from "@zotlit/shared/search-string";
 
 import type { DatasetSearch, QuerySearch, SearchHit } from "./search.ts";
-import { ItemQuerySearch, searchIndexes } from "./search.ts";
+import { foundNothing, ItemQuerySearch } from "./search.ts";
 
 export interface SearchRow {
   /** The place of the first hit of the row in the relevance order of the hits. */
@@ -26,14 +26,7 @@ export const readSearchSet = Effect.fnUntraced(function* (
   const port = yield* ItemQuerySearch;
   const found = port
     ? yield* port.find({ terms, kinds: search.kinds, libraryIDs })
-    : {
-        hits: [],
-        indexes: searchIndexes(search.kinds).map((index) => ({
-          index,
-          state: { _tag: "Unavailable", reason: "index" } as const,
-          cut: false,
-        })),
-      };
+    : foundNothing(search.kinds, { _tag: "Unavailable", reason: "index" });
   return yield* Effect.sync((): SearchSet => {
     const placed = found.hits.flatMap((hit, rank) => {
       const row = search.row(hit);

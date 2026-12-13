@@ -32,7 +32,7 @@ import type {
   SearchKind,
   SearchRequest,
 } from "@zotlit/item-query";
-import { SEARCH_KINDS } from "@zotlit/item-query";
+import { foundNothing, SEARCH_KINDS } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import type { ReadWith } from "./item-scan.ts";
@@ -138,27 +138,6 @@ interface Found {
   readonly ranked: readonly Ranked[];
   readonly indexes: readonly SearchIndexCoverage[];
 }
-
-const SEARCH_INDEXES = [
-  "items",
-  "units",
-] as const satisfies readonly SearchIndexCoverage["index"][];
-
-const INDEX_OF_KIND = {
-  item: "items",
-  annotation: "units",
-  abstract: "units",
-} as const satisfies Record<SearchKind, (typeof SEARCH_INDEXES)[number]>;
-
-export const foundNothing = (
-  kinds: readonly SearchKind[],
-  state: SearchIndexState,
-): FoundUnits => ({
-  hits: [],
-  indexes: SEARCH_INDEXES.filter((index) =>
-    kinds.some((kind) => INDEX_OF_KIND[kind] === index),
-  ).map((index) => ({ index, state, cut: false })),
-});
 
 export const INDEX_UNAVAILABLE: SearchIndexState = {
   _tag: "Unavailable",
