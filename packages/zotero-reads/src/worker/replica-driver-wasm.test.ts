@@ -327,7 +327,7 @@ const sizeCases = (count: number) => {
             libraryIDs: [1],
             limit: 50,
           });
-        expect((yield* unitSearch("k")).hits).toHaveLength(50);
+        expect((yield* unitSearch("drabe")).hits).toHaveLength(50);
         for (const query of queriesOf(papers)) yield* unitSearch(query);
         withinBudget();
         yield* revise;
