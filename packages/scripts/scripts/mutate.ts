@@ -20,9 +20,9 @@ import { hideBin } from "yargs/helpers";
 
 import { copyWorkspace } from "./mutate-workspace.ts";
 
-import { isErrnoException } from "#errno";
 import { applyMutant, mutantsOf, outcomeOf } from "#mutate";
 import { getPackageRoot, getWorkspaceRoot } from "#package-roots";
+import { killGroup } from "#process-group";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 function stopTests(child: ReturnType<typeof spawn>) {
@@ -31,13 +31,7 @@ function stopTests(child: ReturnType<typeof spawn>) {
     spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
       stdio: "ignore",
     });
-  else {
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch (error) {
-      if (!isErrnoException(error, "ESRCH")) throw error;
-    }
-  }
+  else killGroup(child.pid);
 }
 const reportFields = {
   testResults: Schema.Array(
