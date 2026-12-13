@@ -3810,6 +3810,39 @@ it.effect(
 );
 
 it.effect(
+  "tells the tab the count of a range at most once each 100 ms while its bytes arrive, and the count at its end",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      return yield* Effect.gen(function* () {
+        const reported: { readonly received: number }[] = [];
+        const source = yield* openedTab(t, gate, reported);
+        const before = reported.length;
+
+        const read = yield* Effect.forkChild(readOf(source, 0, 20));
+        yield* until(() => r2.signals.length === 1);
+        for (let at = 0; at < 20; at++) {
+          r2.send(PDF.slice(at, at + 1));
+          yield* stallArmed;
+          yield* TestClock.adjust("10 millis");
+        }
+        r2.end();
+        yield* Fiber.join(read);
+        yield* TestClock.adjust("100 millis");
+        const told = reported.slice(before).map(({ received }) => received);
+
+        expect({
+          first: told[0],
+          last: told.at(-1),
+          atMost: told.length <= 4,
+        }).toEqual({ first: 1, last: 20, atMost: true });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
   "records a Stop while a range waits as a Stop: the Reader's read ends and no stall follows",
   () =>
     Effect.gen(function* () {
