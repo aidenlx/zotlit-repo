@@ -20,7 +20,7 @@ Each common job has one script in [`scripts/`](scripts/). Each script works on b
 
    | Job | Script |
    | --- | --- |
-   | Evaluate an expression in the page; give it a secret with `--secret <NAME>` | `eval.mjs` |
+   | Evaluate one expression in the page; give it a secret with `--secret <NAME>` | `eval.mjs` |
    | Send Obsidian to the background and bring the same page back | `background.mjs` |
    | Start Obsidian again with a new page: start-up, memory, a fresh state | `relaunch.mjs` |
    | Print the vault folder; put files in the vault | `vault.mjs` |
