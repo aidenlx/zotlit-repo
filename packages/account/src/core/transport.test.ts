@@ -11,7 +11,7 @@ const URL_OF_ME = "https://api.test/v1/account";
 
 describe("the transport of the account", () => {
   it.effect(
-    "refuses a redirect, sends no cookie, reads no cache and adds no tracing header",
+    "refuses a redirect, sends no cookie and adds no tracing header; sends a request with a bearer token in the default cache mode, so the WebView reuses its preflight, and keeps every other request out of the HTTP cache",
     () =>
       Effect.gen(function* () {
         const cloud = fetchCloud();
@@ -23,17 +23,30 @@ describe("the transport of the account", () => {
           Effect.provideService(Tracer.DisablePropagation, false),
           Effect.provide(cloud.layer),
         );
+        yield* HttpClient.get(URL_OF_ME).pipe(Effect.provide(cloud.layer));
 
-        const [{ init, headers } = {}] = cloud.requests;
         assert.deepStrictEqual(
-          {
-            redirect: init?.redirect,
-            credentials: init?.credentials,
-            cache: init?.cache,
-          },
-          { redirect: "error", credentials: "omit", cache: "no-store" },
+          cloud.requests.map(({ init, headers }) => ({
+            redirect: init.redirect,
+            credentials: init.credentials,
+            cache: init.cache,
+            headers,
+          })),
+          [
+            {
+              redirect: "error",
+              credentials: "omit",
+              cache: "default",
+              headers: { authorization: "Bearer token" },
+            },
+            {
+              redirect: "error",
+              credentials: "omit",
+              cache: "no-store",
+              headers: {},
+            },
+          ],
         );
-        assert.deepStrictEqual(headers, { authorization: "Bearer token" });
       }),
   );
 

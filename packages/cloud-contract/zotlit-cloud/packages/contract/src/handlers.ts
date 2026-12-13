@@ -252,12 +252,6 @@ export const fileHandlers = (pricingUrl: string) =>
     ),
   );
 
-const NO_STORE = HttpEffect.appendPreResponseHandler((_request, response) =>
-  Effect.succeed(
-    HttpServerResponse.setHeader(response, "cache-control", "no-store"),
-  ),
-);
-
 const retryAfter = (seconds: number) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
     Effect.succeed(
@@ -280,7 +274,6 @@ export const zoteroConnectionHandlers = HttpApiBuilder.group(
     handlers
       .handle("retrieve", () =>
         Effect.gen(function* () {
-          yield* NO_STORE;
           const { accountId } = yield* CurrentAccount;
           const connections = yield* ZoteroConnections;
           const connection = yield* connections.read(accountId);
