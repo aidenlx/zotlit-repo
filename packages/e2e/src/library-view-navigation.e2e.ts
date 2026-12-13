@@ -2179,31 +2179,54 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         what: "the zotlit plugin to finish its disable and enable reload",
       },
     );
-    const reloaded = await shownWith(both);
-    expect(reloaded.rows).toEqual(two.rows);
-
     await obRun(
       run.vaultId,
-      async ({ app, page }, { deselectAll }) => {
+      async ({ app, page }) => {
         const { press, until } = page;
-        const el = (
-          app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
-            view: LibraryView;
-          })[]
-        )[0]!.view.contentEl;
-        const pane = el.querySelector<HTMLElement>("[data-library-tree]");
-        if (getComputedStyle(pane!).display === "none") {
+        const el = await until(
+          "Library View",
+          () =>
+            (
+              app.workspace.getLeavesOfType(
+                "zotlit-library",
+              ) as (WorkspaceLeaf & {
+                view: LibraryView;
+              })[]
+            )[0]?.view.contentEl,
+          10_000,
+        );
+        const pane = await until(
+          "Library Tree",
+          () => el.querySelector<HTMLElement>("[data-library-tree]"),
+          10_000,
+        );
+        if (getComputedStyle(pane).display === "none") {
           press(
             el.querySelector<HTMLElement>("[data-library-tree-toggle]"),
             "Library Tree button",
           );
           await until(
             "Library Tree",
-            () => getComputedStyle(pane!).display !== "none",
+            () => getComputedStyle(pane).display !== "none",
           );
         }
+      },
+      undefined,
+    );
+    const reloaded = await shownWith(both);
+    expect(reloaded.rows).toEqual(two.rows);
+
+    await obRun(
+      run.vaultId,
+      async ({ app, page }, { deselectAll }) => {
+        const { press } = page;
+        const el = (
+          app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
+            view: LibraryView;
+          })[]
+        )[0]!.view.contentEl;
         press(
-          pane!.querySelector<HTMLElement>("[data-library-tags-clear]"),
+          el.querySelector<HTMLElement>("[data-library-tags-clear]"),
           deselectAll,
         );
       },
