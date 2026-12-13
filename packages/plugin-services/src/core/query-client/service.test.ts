@@ -294,14 +294,17 @@ describe("QueryClients", () => {
     async () => {
       await using queries = queryClientsFixture();
       const gate = Promise.withResolvers<string>();
+      let reading: Promise<string | null> | undefined;
       const reader = ((): WeakRef<object> => {
         const read = () => gate.promise;
-        void queries.bridge.runPromise(queries.read(KEY, read));
+        reading = queries.bridge.runPromise(queries.read(KEY, read));
         return new WeakRef(read);
       })();
 
       queries.client.removeQueries({ queryKey: KEY });
       gate.resolve("after the removal");
+
+      expect(await reading).toBeNull();
 
       await expect
         .poll(() => {
@@ -317,14 +320,17 @@ describe("QueryClients", () => {
     async () => {
       const queries = queryClientsFixture();
       const gate = Promise.withResolvers<string>();
+      let reading: Promise<string | null> | undefined;
       const reader = ((): WeakRef<object> => {
         const read = () => gate.promise;
-        void queries.bridge.runPromise(queries.read(KEY, read));
+        reading = queries.bridge.runPromise(queries.read(KEY, read));
         return new WeakRef(read);
       })();
 
       await queries[Symbol.asyncDispose]();
       gate.resolve("after the release");
+
+      await expect(reading).rejects.toMatchObject({ name: "AbortError" });
 
       await expect
         .poll(() => {
