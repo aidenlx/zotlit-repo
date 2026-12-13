@@ -62,7 +62,6 @@ type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
 export interface RowPlace<S> {
   readonly library: TargetLibrary;
   readonly scan: S;
-  /** The search values of the row, when the request has a search. */
   readonly search: RowSearch | null;
 }
 
@@ -78,7 +77,6 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly sources: QuerySources;
   readonly filter: FilterNode<never> | undefined;
   readonly search: SearchSet | null;
-  /** The search fields of the request, which read the search set for each returned row. */
   readonly searchColumns: readonly SearchColumn[];
   readonly query: ItemQuery;
   readonly warnings: QuerySummary["warnings"];

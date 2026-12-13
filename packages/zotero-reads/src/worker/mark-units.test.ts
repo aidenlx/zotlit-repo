@@ -387,11 +387,10 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
 
     it.effect("reads the marks in the test fixture", () =>
       Effect.gen(function* () {
-        const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
+        using sqlite = new DatabaseSync(":memory:", { allowExtension: true });
         withSearchTokenizer(sqlite);
         createFixtureSchema(sqlite);
         sqlite.exec(SEED);
-        using _sqlite = { [Symbol.dispose]: () => sqlite.close() };
         const marks = yield* marksWith(
           layerFixtureItemSearch,
           connectionOf(connectClient(sqlite)),
