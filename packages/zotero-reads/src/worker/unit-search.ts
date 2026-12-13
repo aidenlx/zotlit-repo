@@ -7,7 +7,7 @@ import type {
 import { Array as Arr, Effect } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
-import type { SearchToken } from "@zotlit/db/search";
+import type { SearchToken, UnitRow } from "@zotlit/db/search";
 import {
   itemWindow,
   readUnitIndexMeta,
@@ -20,6 +20,8 @@ import {
   unitTermText,
   unitTokens,
   unitWindow,
+  unitWindowRanks,
+  unitWindowRows,
   unitWords,
 } from "@zotlit/db/search";
 import type {
@@ -46,6 +48,8 @@ export interface UnitSearchOptions {
 }
 
 const RANGE_HITS = 50;
+
+const WINDOW_UNITS_PER_TURN = 250;
 
 const READY: UnitIndexState = { _tag: "Ready" };
 
@@ -122,6 +126,7 @@ export type ItemIndexRead = Extract<
 export interface FindOptions {
   readonly items: ItemIndexRead;
   readonly window?: number;
+  readonly rowsPerTurn?: number;
 }
 
 interface Ranked {
@@ -196,7 +201,11 @@ const relevance =
 export const findUnits = <E>(
   readWith: ReadWith<E>,
   request: SearchRequest,
-  { items, window = UNIT_WINDOW }: FindOptions,
+  {
+    items,
+    window = UNIT_WINDOW,
+    rowsPerTurn = WINDOW_UNITS_PER_TURN,
+  }: FindOptions,
 ): Effect.Effect<FoundUnits> => {
   const turn = turnOf(readWith);
   const libraryIDs = [...new Set(request.libraryIDs)];
@@ -237,20 +246,19 @@ export const findUnits = <E>(
     Effect.gen(function* () {
       const { meta, state } = yield* readUnitIndexState(turn);
       const query = unitQuery(request.terms, tokens, unitKinds);
-      const found =
+      const ranked =
         meta._tag === "outdated" || query === null || libraryIDs.length === 0
-          ? { more: false, rows: [] }
+          ? { more: false, ranks: [] }
           : yield* turn((db) =>
-              unitWindow(db, {
-                match: unitMatch(query),
-                libraryIDs,
-                limit: window,
-                window,
-                take: window,
-              }),
+              unitWindowRanks(db, { match: unitMatch(query), window }),
             );
+      const rows: UnitRow[] = [];
+      for (const ranks of Arr.chunksOf(ranked.ranks, rowsPerTurn))
+        rows.push(
+          ...(yield* turn((db) => unitWindowRows(db, { ranks, libraryIDs }))),
+        );
       return {
-        ranked: found.rows.map(
+        ranked: rows.map(
           ({
             kind,
             key,
@@ -268,7 +276,7 @@ export const findUnits = <E>(
           {
             index: "units",
             state,
-            cut: (query?.cut ?? false) || found.more,
+            cut: (query?.cut ?? false) || ranked.more,
           },
         ],
       } satisfies Found;

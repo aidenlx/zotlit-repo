@@ -265,6 +265,35 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       }),
     );
 
+    it.effect(
+      "reads the units of the window in one turn for each rowsPerTurn units, and gives the same hits",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const counted = (rowsPerTurn?: number) => {
+            let reads = 0;
+            return Effect.map(
+              findUnits(
+                (f) => {
+                  reads++;
+                  return read(index.db, f);
+                },
+                request("quillon", { kinds: ["annotation", "abstract"] }),
+                {
+                  items: READY,
+                  ...(rowsPerTurn !== undefined && { rowsPerTurn }),
+                },
+              ),
+              ({ hits }) => ({ reads, hits: hits.map(({ key }) => key) }),
+            );
+          };
+          const whole = yield* counted();
+          expect(whole.hits).toEqual(["QCMNT222", "QTEXT222", "GAZZZZZ2"]);
+          const single = yield* counted(1);
+          expect(single).toEqual({ reads: whole.reads + 2, hits: whole.hits });
+        }),
+    );
+
     it.effect("reads only the indexes of the kinds it names", () =>
       Effect.gen(function* () {
         using index = indexedFile(SEED);
