@@ -3,15 +3,24 @@ import type { AddressInfo } from "node:net";
 
 const LOOPBACK = "127.0.0.1";
 
+export interface Connection {
+  readonly lose: () => void;
+}
+
+export type Handler = (
+  request: Request,
+  connection: Connection,
+) => Promise<Response>;
+
 export interface LoopbackServer {
   readonly origin: string;
-  readonly handle: (handler: (request: Request) => Promise<Response>) => void;
+  readonly handle: (handler: Handler) => void;
   readonly close: () => Promise<void>;
   readonly reopen: () => Promise<void>;
 }
 
 export async function listen(): Promise<LoopbackServer> {
-  let handler = (_request: Request): Promise<Response> =>
+  let handler: Handler = () =>
     Promise.resolve(new Response(null, { status: 503 }));
   const {
     promise: listening,
@@ -19,7 +28,12 @@ export async function listen(): Promise<LoopbackServer> {
     reject,
   } = Promise.withResolvers<AddressInfo>();
   const server = serve(
-    { fetch: (request) => handler(request), port: 0, hostname: LOOPBACK },
+    {
+      fetch: (request, { outgoing }) =>
+        handler(request, { lose: () => outgoing.destroy() }),
+      port: 0,
+      hostname: LOOPBACK,
+    },
     resolve,
   );
   server.once("error", reject);
