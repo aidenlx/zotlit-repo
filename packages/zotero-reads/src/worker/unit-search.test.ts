@@ -456,6 +456,23 @@ function unitIndex() {
   return { sqlite, db, [Symbol.dispose]: () => sqlite.close() };
 }
 
+const UNIT_DDL_B17279F56: readonly string[] = [
+  `create virtual table unitIndex using fts5(
+    text, comment, abstract, tokenize = 'zotlit', content = '', contentless_delete = 1)`,
+  `insert into unitIndex (unitIndex, rank) values ('hashsize', ${128 * 1024})`,
+  `create table unitIndexUnits (
+    unitID integer primary key autoincrement,
+    kind text not null,
+    itemID integer not null,
+    parentItemID integer not null,
+    libraryID integer not null,
+    key text not null)`,
+  `create index unitIndexUnitItems on unitIndexUnits (itemID)`,
+  `create table unitIndexMeta (
+    key text primary key,
+    value integer not null) without rowid`,
+];
+
 const unitsIn = (db: ZoteroDatabase, query: string, options?: UnitQuery) =>
   searchUnits((f) => Effect.sync(() => f(db)), unitRequest(query, options));
 
@@ -488,6 +505,29 @@ describe.skipIf(LIBRARY === null)(
             state: { _tag: "Building", done: 14, total: UNIT_LIBRARY_ITEMS },
           });
           expect(unitKeys(unbuilt)).toEqual([]);
+        }),
+    );
+
+    it.effect(
+      "finds a prefix in a unit index that the DDL of next at b17279f56 made",
+      () =>
+        Effect.gen(function* () {
+          using index = unitIndex();
+          for (const { name } of index.db.all<{ name: string }>(
+            "select name from sqlite_master where type = 'table' and name glob 'unitIndex*' and name not glob 'unitIndex_*'",
+          ))
+            index.sqlite.exec(`drop table ${name}`);
+          for (const statement of UNIT_DDL_B17279F56)
+            index.sqlite.exec(statement);
+          index.sqlite
+            .exec(`insert into unitIndexMeta (key, value) values ('version', 1),
+            ('tokenizer', (select value from itemIndexMeta where key = 'tokenizer')), ('cursor', 0)`);
+          while (writeLocalUnitStep(index.db) > 0);
+          const answer = yield* unitsIn(index.db, PREFIX);
+          expect({ keys: unitKeys(answer), state: answer.state }).toEqual({
+            keys: ["GAZZZZZ4"],
+            state: { _tag: "Ready" },
+          });
         }),
     );
 
