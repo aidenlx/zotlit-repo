@@ -1,22 +1,42 @@
+import type { SearchIndexState } from "#contract/rpc.ts";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Layer, Stream } from "effect";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
+import { createFixtureSchema } from "@zotlit/db-testing";
+import { connectClient } from "@zotlit/db/client/node";
 import { UNIT_TERMS } from "@zotlit/db/search";
-import type { SearchKind, SearchRequest } from "@zotlit/item-query";
+import type { FoundUnits, SearchKind, SearchRequest } from "@zotlit/item-query";
 import { SEARCH_KINDS } from "@zotlit/item-query";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { parseSearch } from "@zotlit/shared/search-string";
 
-import { read } from "./connection.ts";
+import { Connection, read } from "./connection.ts";
+import {
+  ItemSearch,
+  layerAbsentItemSearch,
+  layerFullTextItemSearch,
+} from "./item-search.ts";
 import type { FindOptions } from "./unit-search.ts";
 import { findUnits } from "./unit-search.ts";
 
 import {
   FIXTURE_LIBRARY,
   indexedFile,
+  layerFixtureItemSearch,
+  withSearchTokenizer,
 } from "#__fixtures__/full-text-search.ts";
+import { fileConfig } from "#__fixtures__/in-process.ts";
 import { unitLibrarySeed } from "#__fixtures__/unit-library.ts";
 import { DbUnavailable } from "#contract/rpc.ts";
+import { layerLocalItemSearch } from "#desktop/local-search.ts";
+import { layerSource } from "#desktop/source.ts";
 
 const skip =
   FIXTURE_LIBRARY === null
@@ -405,6 +425,264 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             ],
           });
         }),
+    );
+  },
+);
+
+const UNAVAILABLE = { _tag: "Unavailable", reason: "index" } as const;
+
+const findWith = (
+  itemSearch: Layer.Layer<ItemSearch, never, Connection>,
+  connection: Layer.Layer<Connection>,
+  search: string,
+) =>
+  Effect.flatMap(Effect.service(ItemSearch), (searching) =>
+    searching.find(request(search)),
+  ).pipe(Effect.provide(Layer.provide(itemSearch, connection)));
+
+const connectionOf = (
+  db: ZoteroDatabase,
+  state?: SearchIndexState,
+  borrow: Connection["Service"]["borrow"] = Effect.succeed(db),
+) =>
+  Layer.succeed(Connection)(
+    stubService<Connection["Service"]>("Connection", {
+      borrow,
+      searchIndex: state && {
+        state: Effect.succeed(state),
+        changes: Stream.empty,
+      },
+    }),
+  );
+
+const summary = ({ hits, indexes }: FoundUnits) => ({
+  hits: hits.map(({ kind, key }) => `${kind} ${key}`),
+  indexes: indexes.map(({ index, state }) => [index, state]),
+});
+
+const QUILLON = [
+  "item ZQUILL22",
+  "item TWINKEY1",
+  "item TWINKEY2",
+  "annotation QCMNT222",
+  "annotation QTEXT222",
+  "abstract GAZZZZZ2",
+];
+
+const directory = mkdtempSync(join(tmpdir(), "zotlit-find-units-"));
+afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+function localConfig(searchIndex: "loaded" | "missing" | null) {
+  const databasePath = join(
+    mkdtempSync(join(directory, "zotero-")),
+    "zotero.sqlite",
+  );
+  {
+    using db = new DatabaseSync(databasePath);
+    createFixtureSchema(db);
+    db.exec(SEED);
+  }
+  return {
+    ...fileConfig(databasePath, null),
+    searchIndex:
+      searchIndex === null
+        ? null
+        : {
+            library:
+              searchIndex === "loaded"
+                ? FIXTURE_LIBRARY!
+                : join(directory, "missing-library"),
+            version: 1,
+            path: join(databasePath, "..", "search.sqlite"),
+          },
+  };
+}
+
+const findLocal = (searchIndex: "loaded" | "missing" | null) => {
+  const config = localConfig(searchIndex);
+  return findWith(
+    layerLocalItemSearch(config),
+    layerSource({ initial: config }).pipe(Layer.provide(NodeFileSystem.layer)),
+    "quillon",
+  );
+};
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `the search port of each ItemSearch layer${skip}`,
+  () => {
+    it.effect.each([
+      ["Ready", { _tag: "Ready", updating: false }, READY],
+      ["Ready and updating", { _tag: "Ready", updating: true }, READY],
+      ["Idle", { _tag: "Idle" }, READY],
+      [
+        "Building",
+        { _tag: "Building", done: 3, total: 9 },
+        { _tag: "Building", done: 3, total: 9 },
+      ],
+    ] as const)(
+      "reads both indexes of the online library while the item index is %s",
+      ([, state, items]) =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const found = yield* findWith(
+            layerFullTextItemSearch({ slipTerms: 8 }),
+            connectionOf(index.db, state),
+            "quillon",
+          );
+          expect(summary(found)).toEqual({
+            hits: QUILLON,
+            indexes: [
+              ["items", items],
+              ["units", READY],
+            ],
+          });
+        }),
+    );
+
+    it.effect.each([
+      ["Incomplete", { _tag: "Incomplete", problem: "disk" }, UNAVAILABLE],
+      ["Unavailable", { _tag: "Unavailable", problem: "closed" }, UNAVAILABLE],
+      [
+        "without the Search Tokenizer",
+        { _tag: "ComponentMissing", component: "search-tokenizer" },
+        { _tag: "Unavailable", reason: "search-tokenizer" },
+      ],
+      [
+        "without the SQLite Engine",
+        { _tag: "ComponentMissing", component: "sqlite-engine" },
+        { _tag: "Unavailable", reason: "sqlite-engine" },
+      ],
+    ] as const)(
+      "answers that both indexes of the online library are unavailable while the item index is %s",
+      ([, state, unavailable]) =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const found = yield* findWith(
+            layerFullTextItemSearch({ slipTerms: 8 }),
+            connectionOf(index.db, state),
+            "quillon",
+          );
+          expect(summary(found)).toEqual({
+            hits: [],
+            indexes: [
+              ["items", unavailable],
+              ["units", unavailable],
+            ],
+          });
+        }),
+    );
+
+    it.effect(
+      "reads both indexes of a source with no item index state, and answers that both are unavailable when the connection fails",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const stateless = yield* findWith(
+            layerFullTextItemSearch({ slipTerms: 8 }),
+            connectionOf(index.db),
+            "quillon",
+          );
+          const failed = yield* findWith(
+            layerFullTextItemSearch({ slipTerms: 8 }),
+            connectionOf(
+              index.db,
+              { _tag: "Ready", updating: false },
+              Effect.fail(DbUnavailable.make({ message: "closed" })),
+            ),
+            "quillon",
+          );
+          expect({
+            stateless: summary(stateless),
+            failed: summary(failed),
+          }).toEqual({
+            stateless: {
+              hits: QUILLON,
+              indexes: [
+                ["items", READY],
+                ["units", READY],
+              ],
+            },
+            failed: {
+              hits: [],
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UNAVAILABLE],
+              ],
+            },
+          });
+        }),
+    );
+
+    it.effect(
+      "answers that both indexes are unavailable with no Search Tokenizer",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const absent = yield* findWith(
+            layerAbsentItemSearch,
+            connectionOf(index.db),
+            "quillon",
+          );
+          const local = yield* findLocal(null);
+          const missing = {
+            hits: [],
+            indexes: [
+              ["items", { _tag: "Unavailable", reason: "search-tokenizer" }],
+              ["units", { _tag: "Unavailable", reason: "search-tokenizer" }],
+            ],
+          };
+          expect({ absent: summary(absent), local: summary(local) }).toEqual({
+            absent: missing,
+            local: missing,
+          });
+        }),
+    );
+
+    it.effect(
+      "answers that both indexes of the local Zotero database are unavailable when its index fails to open",
+      () =>
+        Effect.map(findLocal("missing"), (found) =>
+          expect(summary(found)).toEqual({
+            hits: [],
+            indexes: [
+              ["items", UNAVAILABLE],
+              ["units", UNAVAILABLE],
+            ],
+          }),
+        ),
+    );
+
+    it.effect(
+      "answers that the item index of the local Zotero database builds, with the progress at the start of its first build",
+      () =>
+        Effect.map(findLocal("loaded"), (found) =>
+          expect(found.indexes[0]).toMatchObject({
+            index: "items",
+            state: { _tag: "Building", done: 0 },
+          }),
+        ),
+    );
+
+    it.effect("finds the hits of both indexes in the test fixture", () =>
+      Effect.gen(function* () {
+        const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
+        withSearchTokenizer(sqlite);
+        createFixtureSchema(sqlite);
+        sqlite.exec(SEED);
+        using _sqlite = { [Symbol.dispose]: () => sqlite.close() };
+        const found = yield* findWith(
+          layerFixtureItemSearch,
+          connectionOf(connectClient(sqlite)),
+          "quillon",
+        );
+        expect(summary(found)).toEqual({
+          hits: QUILLON,
+          indexes: [
+            ["items", READY],
+            ["units", READY],
+          ],
+        });
+      }),
     );
   },
 );

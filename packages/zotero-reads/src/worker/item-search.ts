@@ -11,14 +11,24 @@ import type { Rpc, RpcGroup } from "effect/rpc";
 
 import { getSearchHitItems } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
+import type {
+  FoundUnits,
+  SearchIndexState as IndexCoverageState,
+  SearchRequest,
+} from "@zotlit/item-query";
 
 import { Connection, read } from "./connection.ts";
 import type { FullTextHit, FullTextRequest, NewestPaths } from "./full-text.ts";
 import { fullTextSearch } from "./full-text.ts";
 import type { ReadWith } from "./item-scan.ts";
 import { withItemQueryScheduler } from "./item-scan.ts";
-import type { UnitSearchRequest } from "./unit-search.ts";
-import { searchUnits } from "./unit-search.ts";
+import type { ItemIndexRead, UnitSearchRequest } from "./unit-search.ts";
+import {
+  findUnits,
+  foundNothing,
+  indexFailed,
+  searchUnits,
+} from "./unit-search.ts";
 
 import {
   DbUnavailable,
@@ -48,6 +58,7 @@ export class ItemSearch extends Context.Service<
     readonly searchUnits: (
       request: UnitSearchRequest,
     ) => Effect.Effect<UnitSearchAnswer, DbUnavailable>;
+    readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
     readonly status: Effect.Effect<SearchIndexState>;
     readonly changes?: Stream.Stream<SearchIndexEvent>;
@@ -134,6 +145,23 @@ export const unitsUnanswered = (
   }
 };
 
+export const itemIndexCoverage = (
+  state: SearchIndexState,
+): ItemIndexRead | Extract<IndexCoverageState, { _tag: "Unavailable" }> => {
+  switch (state._tag) {
+    case "Idle":
+    case "Ready":
+      return { _tag: "Ready" };
+    case "Building":
+      return { _tag: "Building", done: state.done, total: state.total };
+    case "Incomplete":
+    case "Unavailable":
+      return { _tag: "Unavailable", reason: "index" };
+    case "ComponentMissing":
+      return { _tag: "Unavailable", reason: state.component };
+  }
+};
+
 export const unanswered = (state: SearchIndexState) => {
   switch (state._tag) {
     case "Building":
@@ -197,6 +225,22 @@ export const layerFullTextItemSearch = (
             ),
           ).pipe(withItemQueryScheduler);
         }),
+        find: Effect.fn("ItemSearch.fullText.find")(function* (
+          request: SearchRequest,
+        ) {
+          const now = yield* state;
+          const items = itemIndexCoverage(now);
+          if (items._tag === "Unavailable")
+            return foundNothing(request.kinds, items);
+          return yield* Effect.scoped(
+            Effect.flatMap(connection.borrow, (client) =>
+              findUnits((f) => read(client, f), request, {
+                items,
+                window: options.unitWindow,
+              }),
+            ),
+          ).pipe(Effect.catch(indexFailed(request.kinds)));
+        }),
         configure: Effect.fn("ItemSearch.fullText.configure")(function* () {}),
         status: state.pipe(Effect.withSpan("ItemSearch.fullText.status")),
         ...(index && {
@@ -219,6 +263,14 @@ export const layerAbsentItemSearch: Layer.Layer<ItemSearch> = Layer.succeed(
     }),
     searchUnits: Effect.fn("ItemSearch.absent.searchUnits")(() =>
       Effect.succeed(unitSearchUnavailable("search-tokenizer")),
+    ),
+    find: Effect.fn("ItemSearch.absent.find")((request: SearchRequest) =>
+      Effect.succeed(
+        foundNothing(request.kinds, {
+          _tag: "Unavailable",
+          reason: "search-tokenizer",
+        }),
+      ),
     ),
     configure: Effect.fn("ItemSearch.absent.configure")(function* () {}),
     status: Effect.succeed<SearchIndexState>({

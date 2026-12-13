@@ -18,7 +18,11 @@ import { Connection, read } from "#worker/connection.ts";
 import { fullTextSearch } from "#worker/full-text.ts";
 import { hitsWithItems, ItemSearch } from "#worker/item-search.ts";
 import type { ItemSearchRequest } from "#worker/item-search.ts";
-import { searchUnits } from "#worker/unit-search.ts";
+import {
+  findUnits,
+  indexFailed,
+  searchUnits,
+} from "#worker/unit-search.ts";
 
 const TOKENIZER_VERSION = 1;
 const SLIP_TERMS = 8;
@@ -88,6 +92,16 @@ export const layerFixtureItemSearch: Layer.Layer<
             ),
           ),
         ),
+      find: (request) =>
+        Effect.scoped(
+          Effect.flatMap(connection.borrow, (client) =>
+            Effect.flatMap(read(client, unitsIndexed), (index) =>
+              findUnits((f) => read(index, f), request, {
+                items: { _tag: "Ready" },
+              }),
+            ),
+          ),
+        ).pipe(Effect.catch(indexFailed(request.kinds))),
       configure: () => Effect.void,
       status: Effect.succeed({ _tag: "Ready", updating: false }),
     }),
