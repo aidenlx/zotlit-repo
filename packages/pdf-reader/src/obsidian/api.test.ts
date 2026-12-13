@@ -247,7 +247,7 @@ it.skipIf(!testElectron)(
       after: refused,
     });
     expect(resolvers.neverAnswers).toEqual(
-      tab("resolving", "Opening this PDF from Trial…"),
+      tab("resolving", "Opening this PDF…"),
     );
     expect(resolvers.unhandled).toEqual([]);
   },
