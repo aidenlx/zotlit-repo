@@ -31,9 +31,9 @@ Each line that it prints says what the hold found or left, and what it repaired.
          a network with a password, it first waits ${WIFI_SECONDS} s for the
          Wi-Fi. It puts back each build of a put that is not kept, and opens
          the tabs of begin again, so a tab that the hold opened does not come
-         back at the next start of Obsidian. When the page answered at begin and does not
-         answer now, it starts Obsidian again, as relaunch.mjs does, and then
-         does that.`,
+         back at the next start of Obsidian. When the page answered at begin
+         and does not answer now, it starts Obsidian again, as relaunch.mjs
+         does, and then does that.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
     1: "it failed or ran past its time limit; the next hold of the phone does its work at its begin",
