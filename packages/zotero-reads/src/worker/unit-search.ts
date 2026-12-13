@@ -7,9 +7,10 @@ import type {
 import { Array as Arr, Effect } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
-import type { SearchToken, UnitRow } from "@zotlit/db/search";
+import type { ItemWindowRow, SearchToken, UnitRow } from "@zotlit/db/search";
 import {
-  itemWindow,
+  itemWindowRanks,
+  itemWindowRows,
   readUnitIndexMeta,
   UNIT_RANKED_PER_HIT,
   UNIT_WINDOW,
@@ -195,12 +196,17 @@ export const findUnits = <E>(
       const query = unitQuery(request.terms, tokens);
       const found =
         query === null || libraryIDs.length === 0
-          ? { more: false, rows: [] }
+          ? { more: false, ranks: [] }
           : yield* turn((db) =>
-              itemWindow(db, { match: unitMatch(query), libraryIDs, window }),
+              itemWindowRanks(db, { match: unitMatch(query), window }),
             );
+      const rows: ItemWindowRow[] = [];
+      for (const ranks of Arr.chunksOf(found.ranks, rowsPerTurn))
+        rows.push(
+          ...(yield* turn((db) => itemWindowRows(db, { ranks, libraryIDs }))),
+        );
       return {
-        ranked: found.rows.map(({ itemID, libraryID, key, score }) => ({
+        ranked: rows.map(({ itemID, libraryID, key, score }) => ({
           hit: {
             kind: "item",
             key,

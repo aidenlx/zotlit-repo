@@ -266,7 +266,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "reads the units of the window in one turn for each rowsPerTurn units, and gives the same hits",
+      "joins the rows of each window in one turn for each rowsPerTurn rows, and gives the same hits",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
@@ -278,7 +278,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   reads++;
                   return read(index.db, f);
                 },
-                request("quillon", { kinds: ["annotation", "abstract"] }),
+                request("quillon"),
                 {
                   items: READY,
                   ...(rowsPerTurn !== undefined && { rowsPerTurn }),
@@ -288,9 +288,9 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             );
           };
           const whole = yield* counted();
-          expect(whole.hits).toEqual(["QCMNT222", "QTEXT222", "GAZZZZZ2"]);
+          expect(whole.hits).toEqual(QUILLON.map((hit) => hit.split(" ")[1]));
           const single = yield* counted(1);
-          expect(single).toEqual({ reads: whole.reads + 2, hits: whole.hits });
+          expect(single).toEqual({ reads: whole.reads + 5, hits: whole.hits });
         }),
     );
 
