@@ -7,7 +7,10 @@ import type {
   LibrarySourceView,
   OtherDataView,
 } from "#obsidian/library-source/service.ts";
-import type { OnlineLibraryStatus } from "#obsidian/library-source/status.ts";
+import type {
+  OnlineLibraryStatus,
+  SyncStop,
+} from "#obsidian/library-source/status.ts";
 import type { StoredReplicaFolder } from "#obsidian/library-source/stored-replica.ts";
 import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
 // @vitest-environment happy-dom
@@ -76,6 +79,7 @@ import {
   onlineLibraryDataRebuild,
   WEB_API_KEY_CONTROL,
 } from "#obsidian/library-source/settings-rows.ts";
+import { viewOf } from "#obsidian/library-source/status.ts";
 import { formatSyncTime } from "#obsidian/library-source/status.ts";
 import {
   PluginSettings,
@@ -503,6 +507,9 @@ const setupSource = Effect.fn("setupSource")(function* (
             ? Effect.fail(UserCancelled.make())
             : Effect.void;
         }),
+        stopSync: Effect.sync(() => {
+          calls.push("stopSync");
+        }),
         reload: Effect.sync(() => {
           calls.push("reload");
         }),
@@ -770,6 +777,50 @@ it.effect("reports no failure for a Sync now that the user stopped", () =>
     yield* ran(1);
     expect(runs.map((run) => run.exit._tag)).toEqual(["Success"]);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "offers Stop sync in place of Sync now while the download runs, and stops the sync on a press",
+  () =>
+    Effect.gen(function* () {
+      const { calls, render, show, ran, painted } =
+        yield* setupSource("web-api");
+      const downloading: OnlineLibraryStatus = {
+        kind: "running",
+        sync: ONLINE_SYNCING,
+        account: null,
+        serverSchemaVersion: null,
+      };
+      const actionsAfter = (stop: SyncStop | null) =>
+        viewOf({
+          selected: "web-api",
+          status: downloading,
+          replace: null,
+          removal: false,
+          stop,
+        }).actions;
+      const { setting, text } = yield* render("settings_online_status");
+      const button = () =>
+        setting.components.find(
+          (component) => component instanceof ButtonComponent,
+        ) as ButtonComponent;
+
+      yield* show(downloading, actionsAfter(null));
+      yield* painted(() =>
+        expect(text()).toBe(
+          m.settings_online_status_downloading({ done: 100, total: 2500 }),
+        ),
+      );
+      expect(button().text).toBe(m.notice_online_stop_action());
+      button().click();
+      yield* ran(1);
+      expect(calls).toEqual(["stopSync"]);
+
+      yield* show(downloading, actionsAfter({ syncId: 1, state: "requested" }));
+      yield* painted(() =>
+        expect(button().text).toBe(m.settings_online_sync_now()),
+      );
+    }).pipe(Effect.scoped),
 );
 
 it.effect(

@@ -14,7 +14,11 @@ import type {
   WebSyncStatus,
 } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import type { LibrarySourceView, OnlineLibraryStatus } from "./status.ts";
+import type {
+  LibrarySourceView,
+  OnlineLibraryStatus,
+  SyncStop,
+} from "./status.ts";
 import { formatSyncTime, statusText, viewOf } from "./status.ts";
 import type { SyncActionView } from "./sync-action.ts";
 import { syncActionOf, syncOnlineLibrary } from "./sync-action.ts";
@@ -168,6 +172,89 @@ describe("the sync action of the Library View", () => {
     expect(action(running(synced), true)).toEqual(
       expected(running(synced), { tap: null, running: false, problem: false }),
     );
+  });
+});
+
+describe("Stop sync in the sync action of the Library View", () => {
+  const download = syncing({ phase: "download", done: 50, total: 1200 });
+  const stopAt = (state: SyncStop["state"]): SyncStop => ({ syncId: 3, state });
+
+  it.each<{
+    name: string;
+    offered: boolean;
+    status: OnlineLibraryStatus;
+    stop?: SyncStop;
+  }>([
+    {
+      name: "a sync before the download counts",
+      offered: true,
+      status: syncing(null),
+    },
+    { name: "a download", offered: true, status: download },
+    {
+      name: "a download that has not counted every library",
+      offered: true,
+      status: syncing({ phase: "download", done: 50, total: null }),
+    },
+    {
+      name: "a wait for a rate limit",
+      offered: true,
+      status: syncing(
+        { phase: "download", done: 50, total: 1200 },
+        {
+          rateWaitUntil: toInstant(DateTime.makeUnsafe("2026-11-20T09:31:00Z")),
+        },
+      ),
+    },
+    {
+      name: "a download after a stop that failed",
+      offered: true,
+      status: download,
+      stop: stopAt("failed"),
+    },
+    {
+      name: "a download after the stop was asked",
+      offered: false,
+      status: download,
+      stop: stopAt("requested"),
+    },
+    {
+      name: "a download after the Worker confirmed the stop",
+      offered: false,
+      status: download,
+      stop: stopAt("confirmed"),
+    },
+    {
+      name: "a download after the Worker refused the stop",
+      offered: false,
+      status: download,
+      stop: stopAt("refused"),
+    },
+    {
+      name: "a wait for a running task",
+      offered: false,
+      status: syncing({ phase: "waiting" }),
+    },
+    {
+      name: "an update",
+      offered: false,
+      status: syncing({ phase: "apply", done: 300, total: 1200 }),
+    },
+    { name: "an idle library", offered: false, status: running(synced) },
+    {
+      name: "the start of the online library",
+      offered: false,
+      status: { kind: "starting" },
+    },
+  ])("$name: offered is $offered", ({ offered, status, stop = null }) => {
+    const view = viewOf({
+      selected: "web-api",
+      status,
+      replace: null,
+      removal: false,
+      stop,
+    });
+    expect(syncActionOf(view, time)).toMatchObject({ stop: offered });
   });
 });
 
