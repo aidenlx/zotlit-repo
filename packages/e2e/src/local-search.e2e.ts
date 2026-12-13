@@ -9,9 +9,20 @@ import { e2eFixture } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
 import { cli, obRun, obRunUntil } from "./obsidian-cli.ts";
+import {
+  heldSearchUntil,
+  holdSearch,
+  indexesReady,
+  readyIndexes,
+  searchRequest,
+  searchRow,
+} from "./query-search.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
-import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
+import {
+  writeCommentAsZoteroSaves,
+  writeTitleAsZoteroSaves,
+} from "./zotero-save-form.ts";
 import { turnZotlitOff } from "./zotlit-restart.ts";
 
 declare module "./page-helpers.ts" {
@@ -32,6 +43,10 @@ const COMMENTED_PDF = ATTACHMENTS.find(
   ({ itemID }) => itemID === COMMENTED.parentItemID,
 )!;
 const COMMENT_WORD = "Redraw";
+const COMMENTED_PAPER = ITEMS.find(
+  ({ itemID }) => itemID === COMMENTED_PDF.parentItemID,
+)!;
+const EDITED_COMMENT_WORD = "Recolour";
 
 const saveTitle = (saved: SavedTitle) =>
   writeTitleAsZoteroSaves(
@@ -180,6 +195,74 @@ describe("Search of the Zotero database file", () => {
       ],
     });
   });
+
+  it("answers a held ZotLit Query search by a word of an annotation comment with its paper, and answers again when Zotero saves a new comment", async () => {
+    const termOf = (text: string) => ({ text, quoted: false, excluded: false });
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.use(
+      await holdSearch(run.vaultId, "old word", searchRequest(COMMENT_WORD)),
+    );
+    cleanup.use(
+      await holdSearch(
+        run.vaultId,
+        "new word",
+        searchRequest(EDITED_COMMENT_WORD),
+      ),
+    );
+    expect(
+      await heldSearchUntil(run.vaultId, {
+        name: "old word",
+        ready: indexesReady,
+        what: "the held search of the comment word to answer from ready indexes",
+      }),
+    ).toEqual({
+      kind: "result",
+      rows: [searchRow(COMMENTED_PAPER)],
+      search: { terms: [termOf(COMMENT_WORD)], indexes: readyIndexes },
+    });
+    expect(
+      await heldSearchUntil(run.vaultId, {
+        name: "new word",
+        ready: indexesReady,
+        what: "the held search of the new word to answer from ready indexes",
+      }),
+    ).toMatchObject({ kind: "result", rows: [] });
+
+    const before = writeCommentAsZoteroSaves(
+      e2eFixture.databasePath,
+      COMMENTED,
+      COMMENTED.comment!.replace(COMMENT_WORD, EDITED_COMMENT_WORD),
+    );
+    cleanup.defer(async () => {
+      writeCommentAsZoteroSaves(e2eFixture.databasePath, COMMENTED, before);
+      await startDatabaseRefresh(run.vaultId);
+      await heldSearchUntil(run.vaultId, {
+        name: "old word",
+        ready: (answer) => answer?.kind === "result" && answer.rows.length > 0,
+        what: "the held search of the comment word to find the paper after the comment is restored",
+      });
+    });
+    await startDatabaseRefresh(run.vaultId);
+    expect(
+      await heldSearchUntil(run.vaultId, {
+        name: "new word",
+        ready: (answer) => answer?.kind === "result" && answer.rows.length > 0,
+        what: "the held search of the new word to find the paper after Zotero saves the comment",
+      }),
+    ).toEqual({
+      kind: "result",
+      rows: [searchRow(COMMENTED_PAPER)],
+      search: { terms: [termOf(EDITED_COMMENT_WORD)], indexes: readyIndexes },
+    });
+    expect(
+      await heldSearchUntil(run.vaultId, {
+        name: "old word",
+        ready: (answer) =>
+          answer?.kind === "result" && answer.rows.length === 0,
+        what: "the held search of the old word to lose the paper after Zotero saves the comment",
+      }),
+    ).toMatchObject({ kind: "result", rows: [] });
+  }, 180_000);
 
   it("finds a title edited in Zotero after the first build, with no Preparing search line", async () => {
     await using cleanup = new AsyncDisposableStack();
