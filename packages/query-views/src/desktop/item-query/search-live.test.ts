@@ -4,6 +4,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
 import type { FileSystem, Scope } from "effect";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,6 +28,7 @@ import {
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   ChangeEvent,
+  SearchIndexState,
   ZoteroReadsClient,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerLocalItemSearch } from "@zotlit/zotero-reads/desktop/local-search.ts";
@@ -42,8 +44,28 @@ import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
 import { makeQueryJobRunner } from "#worker/item-query/job.ts";
 
 const ACCOUNT = { userID: 42, username: "reader" } as const;
+const FENNEL_PAPERS = 300;
+const ABSTRACT_FIELD = 20;
+const KEY_CHARACTERS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
 const EDITED = "QCMNT222";
-const SEED = unitLibrarySeed();
+
+const fennelKey = (index: number) =>
+  `FN${Array.from({ length: 6 }, (_, place) => KEY_CHARACTERS[Math.floor(index / KEY_CHARACTERS.length ** place) % KEY_CHARACTERS.length]).join("")}`;
+
+const FENNEL = Array.from({ length: FENNEL_PAPERS }, (_, index) => ({
+  itemID: 1000 + index,
+  valueID: 20000 + index,
+  key: fennelKey(index),
+}));
+
+const SEED = `${unitLibrarySeed()}
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+    ${FENNEL.map(({ itemID, key }) => `(${itemID}, 1, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, '${key}')`).join(",\n    ")};
+  insert into itemDataValues (valueID, value) values
+    ${FENNEL.map(({ valueID }, index) => `(${valueID}, 'Notes on fennel ${index}')`).join(",\n    ")};
+  insert into itemData (itemID, fieldID, valueID) values
+    ${FENNEL.map(({ itemID, valueID }) => `(${itemID}, ${ABSTRACT_FIELD}, ${valueID})`).join(",\n    ")};
+`;
 
 const directory = mkdtempSync(join(tmpdir(), "zotlit-search-live-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
@@ -53,6 +75,10 @@ const skip =
     ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})`
     : "";
 
+interface SourceOptions {
+  readonly holdUnits?: Effect.Effect<void>;
+}
+
 interface OpenedSource {
   readonly itemSearch: Layer.Layer<ItemSearch, never, Connection>;
   readonly connection: Layer.Layer<Connection | FileSystem.FileSystem>;
@@ -61,7 +87,8 @@ interface OpenedSource {
 
 interface LiveSource {
   readonly name: string;
-  readonly open: () => OpenedSource;
+  readonly holdsUnitBuild: boolean;
+  readonly open: (options: SourceOptions) => OpenedSource;
 }
 
 function localFile() {
@@ -82,6 +109,15 @@ function localFile() {
   };
 }
 
+const replicaOptions = ({ holdUnits }: SourceOptions) =>
+  holdUnits === undefined
+    ? {}
+    : {
+        syncOnOpen: false,
+        slicing: { sliceMillis: 60_000 },
+        betweenSlices: holdUnits,
+      };
+
 const onlineEdit =
   (seeded: ReturnType<typeof seededApi>) => (comment: string) =>
     seeded.api
@@ -91,6 +127,7 @@ const onlineEdit =
 const SOURCES: readonly LiveSource[] = [
   {
     name: "the local Zotero database",
+    holdsUnitBuild: false,
     open: () => {
       const config = localFile();
       return {
@@ -116,7 +153,8 @@ const SOURCES: readonly LiveSource[] = [
   },
   {
     name: "the online library on node:sqlite",
-    open: () => {
+    holdsUnitBuild: true,
+    open: (options) => {
       const seeded = seededApi(SEED, ACCOUNT);
       return {
         itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
@@ -124,6 +162,7 @@ const SOURCES: readonly LiveSource[] = [
           nodeWebApiSource(seeded, {
             directory: mkdtempSync(join(directory, "node-")),
             searchTokenizer: { library: FIXTURE_LIBRARY!, version: 1 },
+            ...replicaOptions(options),
           }),
           layerAbsentFileSystem,
         ),
@@ -133,12 +172,13 @@ const SOURCES: readonly LiveSource[] = [
   },
   {
     name: "the online library on the SQLite Engine",
-    open: () => {
+    holdsUnitBuild: true,
+    open: (options) => {
       const seeded = seededApi(SEED, ACCOUNT);
       return {
         itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
         connection: Layer.merge(
-          mobileWebApiSource(seeded),
+          mobileWebApiSource(seeded, replicaOptions(options)),
           layerAbsentFileSystem,
         ),
         editComment: onlineEdit(seeded),
@@ -149,6 +189,7 @@ const SOURCES: readonly LiveSource[] = [
 
 const openReads = (
   source: LiveSource,
+  options: SourceOptions = {},
 ): Effect.Effect<
   {
     readonly reads: ZoteroReadsClient;
@@ -158,7 +199,7 @@ const openReads = (
   Scope.Scope
 > =>
   Effect.gen(function* () {
-    const { itemSearch, connection, editComment } = source.open();
+    const { itemSearch, connection, editComment } = source.open(options);
     const services = yield* Layer.build(connection);
     const reads = yield* makeInProcessClient({
       snapshotRevision,
@@ -200,6 +241,17 @@ const comments = (reads: ZoteroReadsClient, search: string) =>
     }),
   );
 
+const fennelPapers = (reads: ZoteroReadsClient) =>
+  Effect.map(
+    viewAnswer(reads, {
+      from: "items",
+      search: "fennel",
+      fields: ["title"],
+      limit: null,
+    }),
+    ({ rows, search }) => ({ papers: rows.length, search }),
+  );
+
 const subscribed = <A, E>(
   events: Stream.Stream<ChangeEvent, E>,
   consume: (events: Stream.Stream<ChangeEvent, E>) => Effect.Effect<A, E>,
@@ -211,6 +263,37 @@ const subscribed = <A, E>(
     ).pipe(Effect.forkChild({ startImmediately: true }));
     yield* Deferred.await(ready);
     return fiber;
+  });
+
+const updating = (state: SearchIndexState) =>
+  state._tag === "Ready" && state.updating;
+
+const unitBuildEnd = (reads: ZoteroReadsClient) =>
+  Effect.gen(function* () {
+    const seen: SearchIndexState[] = [];
+    const ended = yield* subscribed(reads.Changes(), (events) =>
+      events.pipe(
+        Stream.filter((event) => event._tag === "search-index"),
+        Stream.map((event) => event.state),
+        Stream.tap((state) => Effect.sync(() => seen.push(state))),
+        Stream.takeUntil(
+          (state) =>
+            state._tag === "Ready" && !state.updating && seen.some(updating),
+        ),
+        Stream.runDrain,
+      ),
+    );
+    return {
+      seen,
+      ended: Fiber.join(ended).pipe(
+        Effect.timeoutOrElse({
+          duration: "20 seconds",
+          orElse: () =>
+            cannotFail("A search-index event ends the unit build", seen),
+        }),
+        TestClock.withLive,
+      ),
+    };
   });
 
 const MARIGOLD: QuerySearch["terms"] = [
@@ -246,6 +329,66 @@ for (const source of SOURCES)
               after: {
                 comments: ["marigold notes"],
                 search: { terms: MARIGOLD, indexes },
+              },
+            });
+          }).pipe(Effect.scoped),
+        60_000,
+      );
+
+      it.effect(
+        "answers a search while the units build with the state of the build, and reports the end of the build, so that the job run again answers from every unit",
+        () =>
+          Effect.gen(function* () {
+            const held = yield* Deferred.make<void>();
+            const release = yield* Deferred.make<void>();
+            const { reads } = yield* openReads(
+              source,
+              source.holdsUnitBuild
+                ? {
+                    holdUnits: Effect.andThen(
+                      Deferred.succeed(held, undefined),
+                      Deferred.await(release),
+                    ),
+                  }
+                : {},
+            );
+            const build = yield* unitBuildEnd(reads);
+            if (source.holdsUnitBuild) {
+              yield* reads
+                .Refresh()
+                .pipe(Effect.forkChild({ startImmediately: true }));
+              yield* Deferred.await(held);
+            }
+            const building = yield* fennelPapers(reads);
+            const startedBefore = build.seen.some(updating);
+            yield* Deferred.succeed(release, undefined);
+            yield* build.ended;
+            const ready = yield* fennelPapers(reads);
+            const states = Object.fromEntries(
+              (building.search?.indexes ?? []).map(({ index, state }) => [
+                index,
+                state._tag,
+              ]),
+            );
+            if (source.holdsUnitBuild)
+              expect({
+                states,
+                startedBefore,
+                some: building.papers > 0 && building.papers < FENNEL_PAPERS,
+              }).toEqual({
+                states: { items: "Ready", units: "Building" },
+                startedBefore: true,
+                some: true,
+              });
+            else expect(states.items).toBe("Building");
+            expect(ready).toEqual({
+              papers: FENNEL_PAPERS,
+              search: {
+                terms: [{ text: "fennel", quoted: false, excluded: false }],
+                indexes: [
+                  { index: "items", state: READY, cut: false },
+                  { index: "units", state: READY, cut: false },
+                ],
               },
             });
           }).pipe(Effect.scoped),
