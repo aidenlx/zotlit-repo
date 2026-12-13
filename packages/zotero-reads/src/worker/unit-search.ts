@@ -25,11 +25,13 @@ import {
 } from "@zotlit/db/search";
 import type {
   FoundUnits,
+  MarksRequest,
   SearchHit,
   SearchIndexCoverage,
   SearchIndexState,
   SearchKind,
   SearchRequest,
+  UnitMarks,
 } from "@zotlit/item-query";
 import { SEARCH_KINDS } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
@@ -170,16 +172,28 @@ export const INDEX_UNAVAILABLE: SearchIndexState = {
   reason: "index",
 };
 
+const warnUnread = (error: unknown) =>
+  Effect.logWarning("The search index could not be read").pipe(
+    Effect.annotateLogs({
+      problem: error instanceof Error ? error.message : String(error),
+    }),
+    withLogCategory("zotero-reads", "search"),
+  );
+
 export const indexFailed =
   (kinds: readonly SearchKind[]) =>
   (error: unknown): Effect.Effect<FoundUnits> =>
-    Effect.logWarning("The search index could not be read").pipe(
-      Effect.annotateLogs({
-        problem: error instanceof Error ? error.message : String(error),
-      }),
-      withLogCategory("zotero-reads", "search"),
-      Effect.as(foundNothing(kinds, INDEX_UNAVAILABLE)),
-    );
+    Effect.as(warnUnread(error), foundNothing(kinds, INDEX_UNAVAILABLE));
+
+const NO_MARKS: UnitMarks = { pageLabel: null, fields: [] };
+
+export const noMarks = (request: MarksRequest): readonly UnitMarks[] =>
+  request.units.map(() => NO_MARKS);
+
+export const marksFailed =
+  (request: MarksRequest) =>
+  (error: unknown): Effect.Effect<readonly UnitMarks[]> =>
+    Effect.as(warnUnread(error), noMarks(request));
 
 const failedFor =
   (kinds: readonly SearchKind[]) =>
@@ -305,4 +319,23 @@ export const findUnits = <E>(
       indexes: found.flatMap(({ indexes }) => indexes),
     };
   }).pipe(Effect.catch(indexFailed(request.kinds)));
+};
+
+export const markUnits = <E>(
+  readWith: ReadWith<E>,
+  request: MarksRequest,
+): Effect.Effect<readonly UnitMarks[]> => {
+  const turn = turnOf(readWith);
+  return Effect.gen(function* () {
+    if (request.units.length === 0) return [];
+    const tokens = yield* turn((db) =>
+      unitTokens(db, request.terms.map(unitTermText)),
+    );
+    const query = unitQuery(request.terms, tokens);
+    if (query === null) return noMarks(request);
+    const marks: UnitMarks[] = [];
+    for (const units of Arr.chunksOf(request.units, TURN_UNITS))
+      marks.push(...(yield* turn((db) => unitMarks(db, units, query))));
+    return marks;
+  }).pipe(Effect.catch(marksFailed(request)));
 };

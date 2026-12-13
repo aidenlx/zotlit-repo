@@ -4,8 +4,9 @@ import type {
   SearchIndexState,
 } from "#contract/rpc.ts";
 import type { ReadCopy } from "#worker/connection.ts";
+import type { ReadWith } from "#worker/item-scan.ts";
 import type { ItemSearchRequest } from "#worker/item-search.ts";
-import type { UnitSearchRequest } from "#worker/unit-search.ts";
+import type { ItemIndexRead, UnitSearchRequest } from "#worker/unit-search.ts";
 import { Effect, Fiber, Layer, PubSub, Scope, Stream } from "effect";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -22,7 +23,7 @@ import {
   writeLocalSearchStep,
   writeLocalUnitStep,
 } from "@zotlit/db/search";
-import type { SearchRequest } from "@zotlit/item-query";
+import type { MarksRequest, SearchRequest } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
@@ -51,6 +52,9 @@ import {
   foundNothing,
   INDEX_UNAVAILABLE,
   indexFailed,
+  markUnits,
+  marksFailed,
+  noMarks,
   searchUnits,
 } from "#worker/unit-search.ts";
 
@@ -137,6 +141,19 @@ const MISSING: SearchIndexState = {
   _tag: "ComponentMissing",
   component: "search-tokenizer",
 };
+
+const NO_TOKENIZER = {
+  _tag: "Unavailable",
+  reason: "search-tokenizer",
+} as const;
+
+interface IndexAnswers<A> {
+  /** The answer with no Search Tokenizer. */
+  readonly missing: A;
+  /** The answer when the index fails to open. */
+  readonly failed: A;
+  readonly caught: (error: unknown) => Effect.Effect<A>;
+}
 
 export const layerLocalItemSearch = (
   initial: FileReadsConfig | null,
@@ -460,40 +477,6 @@ export const layerLocalItemSearch = (
           }),
         ).pipe(withItemQueryScheduler);
 
-      const findOnIndex = (
-        request: SearchRequest,
-        search: SearchIndexConfig,
-        databasePath: string,
-      ) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const ready = yield* onIndex(search, databasePath);
-            if (ready === STALE) return STALE;
-            if (ready === FAILED)
-              return foundNothing(request.kinds, INDEX_UNAVAILABLE);
-            const { copy, open, building } = ready;
-            return yield* findUnits(
-              (f) =>
-                Effect.try({
-                  try: () => f(attach(open, copy)),
-                  catch: toDbUnavailable,
-                }),
-              request,
-              {
-                items:
-                  building === null
-                    ? { _tag: "Ready" }
-                    : {
-                        _tag: "Building",
-                        done: building.done,
-                        total: building.total,
-                      },
-                window: unitWindow,
-              },
-            );
-          }),
-        );
-
       const current = <A, E>(attempt: Effect.Effect<A | typeof STALE, E>) =>
         Effect.gen(function* () {
           for (;;) {
@@ -518,6 +501,44 @@ export const layerLocalItemSearch = (
           });
         }),
       ).pipe(Effect.ignore);
+
+      const readOnIndex = <A>(
+        answers: IndexAnswers<A>,
+        use: (
+          readWith: ReadWith<DbUnavailable>,
+          items: ItemIndexRead,
+        ) => Effect.Effect<A>,
+      ) =>
+        Effect.suspend(() => {
+          const search = config?.searchIndex ?? null;
+          if (search === null || config === null)
+            return Effect.succeed(answers.missing);
+          const { databasePath } = config;
+          return current(
+            Effect.scoped(
+              Effect.gen(function* () {
+                const ready = yield* onIndex(search, databasePath);
+                if (ready === STALE) return STALE;
+                if (ready === FAILED) return answers.failed;
+                const { copy, open, building } = ready;
+                return yield* use(
+                  (f) =>
+                    Effect.try({
+                      try: () => f(attach(open, copy)),
+                      catch: toDbUnavailable,
+                    }),
+                  building === null
+                    ? { _tag: "Ready" }
+                    : {
+                        _tag: "Building",
+                        done: building.done,
+                        total: building.total,
+                      },
+                );
+              }),
+            ),
+          ).pipe(Effect.catch((error) => answers.caught(error)));
+        });
 
       yield* connection.changes.pipe(
         Stream.filter((event) => event._tag === "changed"),
@@ -547,19 +568,27 @@ export const layerLocalItemSearch = (
             return unitSearchUnavailable("search-tokenizer");
           return yield* current(units(request, search, config.databasePath));
         }),
-        find: Effect.fn("ItemSearch.local.find")(function* (
-          request: SearchRequest,
-        ) {
-          const search = config?.searchIndex ?? null;
-          if (search === null || config === null)
-            return foundNothing(request.kinds, {
-              _tag: "Unavailable",
-              reason: "search-tokenizer",
-            });
-          return yield* current(
-            findOnIndex(request, search, config.databasePath),
-          ).pipe(Effect.catch(indexFailed(request.kinds)));
-        }),
+        find: Effect.fn("ItemSearch.local.find")((request: SearchRequest) =>
+          readOnIndex(
+            {
+              missing: foundNothing(request.kinds, NO_TOKENIZER),
+              failed: foundNothing(request.kinds, INDEX_UNAVAILABLE),
+              caught: indexFailed(request.kinds),
+            },
+            (readWith, items) =>
+              findUnits(readWith, request, { items, window: unitWindow }),
+          ),
+        ),
+        marks: Effect.fn("ItemSearch.local.marks")((request: MarksRequest) =>
+          readOnIndex(
+            {
+              missing: noMarks(request),
+              failed: noMarks(request),
+              caught: marksFailed(request),
+            },
+            (readWith) => markUnits(readWith, request),
+          ),
+        ),
         configure: Effect.fn("ItemSearch.local.configure")(function* (
           next: ReadsConfig,
         ) {

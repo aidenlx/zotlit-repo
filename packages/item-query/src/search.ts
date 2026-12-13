@@ -64,6 +64,38 @@ export interface SearchRequest {
   readonly libraryIDs: readonly number[];
 }
 
+/** A text of a search unit: item: title, shortTitle, creators, venue, year; annotation: text, comment; abstract: abstract. */
+export type SearchField =
+  | "title"
+  | "shortTitle"
+  | "creators"
+  | "venue"
+  | "year"
+  | "text"
+  | "comment"
+  | "abstract";
+
+export type MatchRange = readonly [start: number, end: number];
+
+export interface FieldMarks {
+  readonly field: SearchField;
+  /** The whole stored text of the field. */
+  readonly text: string;
+  /** The UTF-16 offsets in the text of what the terms match, in order, with no overlap. */
+  readonly ranges: readonly MatchRange[];
+}
+
+export interface UnitMarks {
+  readonly pageLabel: string | null;
+  /** Each field of the unit that has text, with or without ranges. */
+  readonly fields: readonly FieldMarks[];
+}
+
+export interface MarksRequest {
+  readonly terms: readonly SearchTerm[];
+  readonly units: readonly Pick<SearchHit, "kind" | "itemID">[];
+}
+
 export interface SearchPort {
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
 }
