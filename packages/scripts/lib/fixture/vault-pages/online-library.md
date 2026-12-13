@@ -135,7 +135,7 @@ Do the following checks on a real iPhone and Android phone. Use the detailed cas
 - [ ] Open the generated phone vault on Wi-Fi (or through the HTTPS tunnel). The first build completes without manual configuration; the setup file is removed, the account is `fixture-reader`, and **Search index** is Ready.
 - [ ] Check the four Libraries, the Shared Reading title and the Citation Keys in **Sync the Fixture with the Mobile engine on desktop**. The same Items and Annotations resolve on the phone, including the ambiguous and unresolved Citation Key cases. Open the existing Literature Note for Ten Simple Rules for Better Figures and check that its Item resolves.
 - [ ] Follow **Change the served library while it runs**. After each change, check the library version in the desktop browser and sync the phone. New and edited Items, trash and restore, deletions, child Notes and Annotations, and Collection changes are visible as specified in the table. Record a short video of a change arriving on the phone if the check is for a recording.
-- [ ] Follow **Pause the Fixture Web API and change keys**. Backoff, 429 and 503 show the wait notice; held answers show progress. Release the answers to finish the sync. A revoked key leaves the last good data readable, and a second account offers **Replace data**.
+- [ ] Follow **Pause the Fixture Web API and change keys**. Backoff, 429 and 503 show the wait in **Online library**; held answers show progress. Release the answers to finish the sync. A revoked key leaves the last good data readable, and a second account offers **Replace data**.
 - [ ] Follow **The Library View and the quick switcher on a phone**. The view opens with the keyboard closed, a tapped row shows in the Reading Card, a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one, Open PDF shows its notice, and a row with more than three authors ends with "et al.".
 - [ ] Follow **Reset and stop the Mobile Fixture**. Reset and transfer the new setup file; the next start builds the original library again. Stop the server; the next sync reports a connection failure and the last good data stays readable.
 
@@ -190,8 +190,8 @@ Start the Mobile Fixture and connect the phone as above. Wait for **Online libra
 | Case | Action in the control page | Expected on the phone |
 | --- | --- | --- |
 | Backoff | Select **Backoff (next answer)**. | Zotero asked ZotLit to wait. The sync continues at the specified time, then shows "Up to date". |
-| Key rate limit | Select **429 (selected key)**. | The same pause notice appears. ZotLit retries after 30 seconds and finishes the sync. |
-| Address unavailable | Select **503 (any key)**. | The same pause notice appears. ZotLit retries after 30 seconds and finishes the sync. |
+| Key rate limit | Select **429 (selected key)**. | **Online library** shows the same wait. ZotLit retries after 30 seconds and finishes the sync. |
+| Address unavailable | Select **503 (any key)**. | **Online library** shows the same wait. ZotLit retries after 30 seconds and finishes the sync. |
 | Held answers | Select **Hold answers**, then select **Sync now**. Wait at least 2 seconds. | Sync progress shows while the server holds the answers. Searches use the last good data. |
 | Release answers | Select **Release answers**. | The waiting sync finishes; "Up to date" appears. |
 | Invalid control | Enter `0` seconds and select **Backoff (next answer)**. | The control page reports an error. The next sync has no new pause. |
@@ -265,7 +265,7 @@ Expected: "Up to date. Last sync: <date and time>."
 
 1. In Zotero, change the title of an item. In Obsidian, run **ZotLit: Sync Zotero online library**.
 
-Expected: the notice "Zotero online library synced." The search finds the item by its new title. A sync that runs longer than 2 seconds also shows the notice "Syncing Zotero online library…" with its progress, and no second notice with the same title.
+Expected: no notice shows while the sync runs, and the notice "Zotero online library synced." shows when it ends. The search finds the item by its new title.
 
 2. Change one more title in Zotero. Keep Obsidian in front and keep using it.
 
@@ -285,27 +285,27 @@ Use a large library for these cases, or hold the answers of a local fake Zotero 
 
 1. With an up-to-date library, change the title of one item in Zotero and select **Sync now**.
 
-Expected: the sync ends within 2 seconds, and no notice "Syncing Zotero online library…" shows.
+Expected: the sync ends within 2 seconds. No notice shows until "Zotero online library synced.".
 
 2. Select **Remove online library data**, select **Remove**, then select the secret with your key again.
 
-Expected: after 2 seconds a notice "Syncing Zotero online library…" shows with "Downloading items and collections: … so far…", a bar that moves on its own, and a **Stop sync** button. When each library has counted its items, the line becomes "Downloading items and collections: … of …" and the bar shows the part that is done; the total does not change after that. **Online library** shows the same line. The numbers grow until the download ends. During the download, a search in ZotLit (the search dialog, `[@` in the editor, the search box of the Library View) shows "Downloading your Zotero library: … of …. Search starts when the download is complete." where the results would be, with the same numbers as **Online library**, and **Search index** says "Waits for the download of your library.". Then the notice shows "Updating your library: … of …" and "Searches wait until the update is done.", with no button. The notice closes when the sync ends.
+Expected: no notice shows while the sync runs. **Online library** shows "Downloading items and collections: … so far…", and its button says **Stop sync**. When each library has counted its items, the line becomes "Downloading items and collections: … of …"; the total does not change after that. The numbers grow until the download ends. During the download, a search in ZotLit (the search dialog, `[@` in the editor, the search box of the Library View) shows "Downloading your Zotero library: … of …. Search starts when the download is complete." where the results would be, with the same numbers as **Online library**, and **Search index** says "Waits for the download of your library.". Then **Online library** shows "Updating your library: … of …" and "Searches wait until the update is done.", and its button says **Sync now** and is dimmed. The button is available again when the sync ends.
 
 3. Use a key that reads your personal library and a group. Change nothing in your personal library. In the group, add enough items for a sync longer than 2 seconds, then select **Sync now**.
 
-Expected: the notice shows "Downloading items and collections: … of …" with a bar that shows the part that is done as soon as the group download starts. The personal library counts as 0 and does not hold back the total.
+Expected: **Online library** shows "Downloading items and collections: … of …" as soon as the group download starts. The personal library counts as 0 and does not hold back the total.
 
-4. Start a search in ZotLit while the notice says "Updating your library".
+4. Start a search in ZotLit while **Online library** says "Updating your library".
 
 Expected: the search shows its results after the update ends, from the complete new library.
 
 5. Run a long task, for example **Update all literature notes**, then change a title in Zotero and select **Sync now**.
 
-Expected: when the download ends while the task runs, the notice says "Waiting for a running task to finish…". The update starts after the task ends.
+Expected: when the download ends while the task runs, **Online library** says "Waiting for a running task to finish…". The update starts after the task ends.
 
-6. Remove the online library data again, select the secret, and select **Stop sync** in the notice during the download.
+6. Remove the online library data again, select the secret, and select **Stop sync** in **Online library** during the download.
 
-Expected: the notice closes, and no failure notice shows. **Online library** says "You stopped the sync. ZotLit continues it at the next sync." in normal text. A search shows the same sentence with **Open settings**, which opens **Online library**.
+Expected: no notice shows. **Online library** says "You stopped the sync. ZotLit continues it at the next sync." in normal text. A search shows the same sentence with **Open settings**, which opens **Online library**.
 
 7. Select **Sync now**.
 
@@ -313,7 +313,11 @@ Expected: the download goes on from the items that came in before the stop, so i
 
 8. Remove the online library data again, select the secret, and select **Stop sync** at the moment the download ends.
 
-Expected: the update goes on. The notice shows again at once with no **Stop sync** button, then "Updating your library: … of …". No failure notice shows. The sync ends with "Up to date. Last sync: <date and time>." and search finds your items.
+Expected: the update goes on. The button says **Sync now** again and is dimmed, and **Online library** shows "Updating your library: … of …". No failure notice shows. The sync ends with "Up to date. Last sync: <date and time>." and search finds your items.
+
+9. Open the Library View, on desktop and on a phone. Change the title of an item in Zotero, hold the answers of the local fake Zotero API, and select the sync icon in the view's header.
+
+Expected: no notice covers the view's header. The icon turns, and the line under the heading shows the line of **Online library**. During the download, **More options** shows **Stop sync** with the same line under it. Select it: the line goes away, and **Online library** says "You stopped the sync. ZotLit continues it at the next sync.".
 
 ## Export a query
 
