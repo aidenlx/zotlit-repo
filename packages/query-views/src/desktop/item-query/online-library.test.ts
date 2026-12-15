@@ -23,6 +23,10 @@ import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matche
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+import {
+  onlineReadLimits,
+  workerMemoryBudgetBytes,
+} from "@zotlit/shared/worker-memory";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import type { ScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
@@ -44,15 +48,23 @@ import { nodeExportFiles } from "./export-files-node.ts";
 import { queryJobRunner } from "./job.ts";
 
 import { buildQueryService } from "#__fixtures__/item-query.ts";
+import { parseQueryFile } from "#core/query-view/query-file.ts";
 import { searchAnnotations } from "#desktop/annotation-suggest/annotation-search.ts";
 import { layerItemMatchQuery } from "#obsidian/item-query/item-matches.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
+import { readEveryRow } from "#obsidian/query-view/atoms.ts";
 import {
   readerFailureText,
   readerWarningText,
 } from "#obsidian/query-view/reader-failure.ts";
+import { ViewPlanner } from "#obsidian/query-view/view-plan/view-plan.ts";
 import { DIAGNOSTIC_HINTS } from "#worker/item-query/contract.ts";
 import { makeQueryJobRunner } from "#worker/item-query/job.ts";
+
+const withoutState = (outcome: QueryViewOutcome) =>
+  outcome.kind === "result"
+    ? { ...outcome, result: { ...outcome.result, libraryState: undefined } }
+    : outcome;
 
 const SHELL_FORM = /zotlit:|[a-z][\w-]*='|[a-z][\w-]*=<|\blibrary=/;
 
@@ -217,7 +229,7 @@ describe("ZotLit Query over the online library", () => {
       }),
     );
     expect(rowCount(outcomes.web)).toBeGreaterThan(1);
-    expect(outcomes.web).toEqual(outcomes.file);
+    expect(withoutState(outcomes.web)).toEqual(withoutState(outcomes.file));
   });
 
   it("passes the current search rows of the replica to the library page, which reads the activity index", async () => {
@@ -263,7 +275,9 @@ describe("ZotLit Query over the online library", () => {
       expect.arrayContaining(["recent-top-rows", "recent-row-count"]),
     );
     expect(readers).not.toContain("scan-page");
-    expect(outcome).toEqual(await run(sources.file, request));
+    expect(withoutState(outcome)).toEqual(
+      withoutState(await run(sources.file, request)),
+    );
   });
 
   it("gives the annotations dataset of the local Zotero database", async () => {
@@ -276,7 +290,7 @@ describe("ZotLit Query over the online library", () => {
       }),
     );
     expect(rowCount(outcomes.web)).toBeGreaterThan(1);
-    expect(outcomes.web).toEqual(outcomes.file);
+    expect(withoutState(outcomes.web)).toEqual(withoutState(outcomes.file));
   });
 
   it("finds the same annotations for the Annotation Suggester", async () => {
@@ -605,7 +619,7 @@ describe("ZotLit Query over the online library", () => {
       const outcomes = await both((fixture) =>
         run(fixture, request as QueryViewRequest),
       );
-      expect(outcomes.web).toEqual(outcomes.file);
+      expect(withoutState(outcomes.web)).toEqual(withoutState(outcomes.file));
       for (const outcome of [outcomes.file, outcomes.web]) {
         if (outcome.kind !== "failed") throw new Error(outcome.kind);
         expect(outcome.diagnostic.code).toBe(code);
@@ -1070,4 +1084,237 @@ describe("ZotLit Query over a large online library", () => {
         });
       }).pipe(Effect.scoped),
   );
+});
+
+const planned = (text: string) => {
+  const file = parseQueryFile(text);
+  return new ViewPlanner({
+    context: () => undefined,
+    host: () => null,
+    notes: { itemKeys: () => [], read: () => ({ note: false }) },
+  }).plan(file, file.views[0]!).request;
+};
+const keysOf = (outcome: QueryViewOutcome) => {
+  if (outcome.kind !== "result")
+    throw new Error(
+      outcome.kind === "failed" ? outcome.diagnostic.code : outcome.kind,
+    );
+  return (outcome.result.rows ?? []).map((row) => row.indexedKey);
+};
+
+describe("A Query Block over an online library of 9,237 papers", () => {
+  const PAPERS = 9237;
+  const PIXEL_7A_BUDGET = workerMemoryBudgetBytes(8 * 1024 ** 3);
+  const BLOCK = "views:\n  - type: table\n    name: Papers\n    from: items\n";
+  let library: QueryFixture;
+  let whole: QueryFixture;
+  let seeded: ScenarioApi;
+  let sync: () => Promise<void>;
+
+  beforeAll(async () => {
+    seeded = stack.use(openScenarioApi());
+    seedLibrary(seeded.api.user, { items: PAPERS });
+    const connection = {
+      api: seeded.api,
+      key: seeded.key,
+      fetch: fakeApiFetch(seeded.api),
+    };
+    const parts = stack.use(
+      webApiReadsService(connection, {
+        queryJobs: makeQueryJobRunner({ meter: {} }),
+        budgetBytes: PIXEL_7A_BUDGET,
+      }),
+    );
+    const complete = stack.use(
+      webApiReadsService(connection, {
+        queryJobs: makeQueryJobRunner({ meter: {} }),
+      }),
+    );
+    library = await build(parts.reads);
+    whole = await build(complete.reads);
+    sync = async () => {
+      await Effect.runPromise(parts.refresh);
+      await Effect.runPromise(complete.refresh);
+    };
+  });
+
+  it("reads every paper of the block in parts that each fit the Worker's allowance, in the order of a read with no allowance", async () => {
+    const request = planned(BLOCK);
+    const keys: string[] = [];
+    let parts = 0;
+    while (parts < 10) {
+      const part = await run(library, { ...request, rowsFrom: keys.length });
+      expect(
+        new TextEncoder().encode(JSON.stringify(part)).byteLength,
+      ).toBeLessThanOrEqual(onlineReadLimits.completeViewBytes);
+      keys.push(...keysOf(part));
+      parts++;
+      if (part.kind !== "result" || !part.result.overflowed) break;
+    }
+    expect(parts).toBeGreaterThan(1);
+    expect(keys).toEqual(keysOf(await run(whole, request)));
+  }, 30_000);
+
+  it("shows the first rows of a block with no limit and the count of every paper, in a reply within the Worker's allowance", async () => {
+    const request = planned(BLOCK);
+    const everything = await run(library, {
+      from: "items",
+      fields: [],
+      limit: 1,
+    });
+    if (everything.kind !== "result") throw new Error(everything.kind);
+    const papers = everything.result.matchedCount;
+    expect(papers).toBeGreaterThanOrEqual(PAPERS);
+
+    const outcome = await run(library, request);
+    expect(
+      outcome.kind === "failed" ? outcome.diagnostic.code : outcome.kind,
+    ).toBe("result");
+    if (outcome.kind !== "result") return;
+    const rows = outcome.result.rows ?? [];
+    const replyBytes = new TextEncoder().encode(
+      JSON.stringify(outcome),
+    ).byteLength;
+    expect(outcome.result).toMatchObject({
+      matchedCount: papers,
+      returnedCount: rows.length,
+      truncated: true,
+    });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(papers);
+    expect(replyBytes).toBeLessThanOrEqual(onlineReadLimits.completeViewBytes);
+
+    const page = await run(library, { ...request, limit: rows.length });
+    if (page.kind !== "result") throw new Error(page.kind);
+    expect(rows.map((row) => row.indexedKey)).toEqual(
+      (page.result.rows ?? []).map((row) => row.indexedKey),
+    );
+  });
+
+  const BY_TITLE = `${BLOCK}    sort:\n      - property: title\n        direction: ASC\n`;
+  const stateOf = (outcome: QueryViewOutcome) => {
+    if (outcome.kind !== "result") throw new Error(outcome.kind);
+    return outcome.result.libraryState;
+  };
+
+  it("answers a new state of the library after a sync that renames a paper and keeps the count", async () => {
+    const request = planned(BY_TITLE);
+    const before = stateOf(await run(library, request));
+    expect(before?.from).toEqual(expect.any(String));
+    expect(before?.to).toBe(before?.from);
+    expect(stateOf(await run(library, request))).toEqual(before);
+
+    const [first] = keysOf(await run(library, request));
+    seeded.api.user.updateItem(first!, { title: "zzzz renamed in Zotero" });
+    await sync();
+
+    expect(stateOf(await run(library, request))?.from).not.toBe(before?.from);
+  }, 60_000);
+
+  const exportWithSyncBefore = async (part: number, change: () => void) => {
+    const request = planned(BY_TITLE);
+    let reads = 0;
+    const service = Object.create(library.service) as typeof library.service;
+    service.run = (sent: QueryViewRequest) =>
+      reads++ === part
+        ? Effect.promise(async () => {
+            change();
+            await sync();
+          }).pipe(Effect.andThen(library.service.run(sent)))
+        : library.service.run(sent);
+    const every = await Effect.runPromise(
+      readEveryRow(request, null).pipe(
+        Effect.provideService(QueryService, service),
+      ),
+    );
+    return {
+      keys: every.map((row) => row.indexedKey),
+      after: keysOf(await run(whole, request)),
+      reads,
+    };
+  };
+
+  it("exports every paper of the library after a sync that moves a paper of the first part to the end between two parts", async () => {
+    const firstPart = keysOf(await run(library, planned(BY_TITLE)));
+    const moved = firstPart[10]!;
+    const { keys, after, reads } = await exportWithSyncBefore(1, () =>
+      seeded.api.user.updateItem(moved, { title: "zzzzz moved to the end" }),
+    );
+
+    expect(after.indexOf(moved)).toBeGreaterThanOrEqual(firstPart.length);
+    expect(keys).toEqual(after);
+    expect(reads).toBeGreaterThan(2);
+  }, 120_000);
+
+  it("exports every paper of the library after a sync that deletes one paper and adds another between two parts", async () => {
+    const gone = keysOf(await run(whole, planned(BY_TITLE)))[20]!;
+    const { keys, after } = await exportWithSyncBefore(1, () => {
+      seeded.api.user.deleteItem(gone);
+      seeded.api.user.putItem({
+        key: seedItemKey(PAPERS + 1),
+        itemType: "journalArticle",
+        title: "zzzzz added in Zotero",
+        creators: [],
+        tags: [],
+        collections: [],
+        relations: {},
+        dateAdded: "2026-01-01T10:00:00Z",
+        dateModified: "2026-01-09T10:00:00Z",
+      });
+    });
+
+    expect(after).not.toContain(gone);
+    expect(after).toContain(seedItemKey(PAPERS + 1));
+    expect(keys).toEqual(after);
+  }, 120_000);
+});
+
+describe("A Query Block whose first paper alone is larger than the Worker's allowance", () => {
+  let library: QueryFixture;
+
+  beforeAll(async () => {
+    const seeded = stack.use(openScenarioApi());
+    const paper = (at: number, title: string) => ({
+      key: seedItemKey(at),
+      itemType: "journalArticle",
+      title,
+      creators: [],
+      tags: [],
+      collections: [],
+      relations: {},
+      dateAdded: "2026-01-01T10:00:00Z",
+      dateModified: "2026-01-09T10:00:00Z",
+    });
+    seeded.api.user.putItem(paper(0, "x".repeat(2_200_000)));
+    seeded.api.user.putItem(paper(1, "A short title"));
+    const { reads } = stack.use(
+      webApiReadsService(
+        {
+          api: seeded.api,
+          key: seeded.key,
+          fetch: fakeApiFetch(seeded.api),
+        },
+        {
+          queryJobs: makeQueryJobRunner({ meter: {} }),
+          budgetBytes: workerMemoryBudgetBytes(8 * 1024 ** 3),
+        },
+      ),
+    );
+    library = await build(reads);
+  });
+
+  it("names the record that is too large, and shows no empty list of first rows", async () => {
+    const outcome = await run(
+      library,
+      planned("views:\n  - type: table\n    name: Papers\n    from: items\n"),
+    );
+
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      diagnostic: {
+        code: "online-record-too-large",
+        message: "One row of the result exceeds the available memory.",
+      },
+    });
+  });
 });

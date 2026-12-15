@@ -10,6 +10,7 @@ import type {
 } from "./results.ts";
 import {
   failedSnapshot,
+  firstRowsText,
   formulaIssuesFrom,
   formulaIssuesOf,
   resultCause,
@@ -61,6 +62,19 @@ describe("resultCountText", () => {
     expect(
       resultCountText("ready", { count: 2, matched: 12, truncated: true }),
     ).toBe("2 of 12 results");
+  });
+});
+
+describe("firstRowsText", () => {
+  it("says that a search looks only in the first rows of a view that shows its first rows", () => {
+    const results = { count: 7208, overflowed: true as const };
+    expect(firstRowsText(results, false)).toBe(
+      "Only the first 7,208 results fit in this view. Add a filter or a limit to this query.",
+    );
+    expect(firstRowsText(results, true)).toBe(
+      "Search looks only in the first 7,208 results. Add a filter to this query to search the rest.",
+    );
+    expect(firstRowsText({ count: 12 }, true)).toBeNull();
   });
 });
 

@@ -46,6 +46,8 @@ export interface HeaderClasses {
   readonly cell: string;
   readonly first: string;
   readonly later: string;
+  readonly title: string;
+  readonly other: string;
   readonly filler: string;
 }
 
@@ -440,7 +442,7 @@ export function TableHeader({
     });
   };
 
-  const { gutter, cell, first, later, filler } = classes;
+  const { gutter, cell, first, later, title, other, filler } = classes;
   return (
     <tr className="zt:text-start">
       <th className={gutter}>
@@ -475,6 +477,7 @@ export function TableHeader({
               "zt:group/column",
               cell,
               at === 0 ? first : later,
+              property.path === "title" ? title : other,
               SIZED,
               editable && MOVABLE,
             )}

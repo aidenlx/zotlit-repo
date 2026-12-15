@@ -34,6 +34,7 @@ export interface ResultSnapshot {
   matched: number;
   groups: readonly LayoutGroup[];
   truncated: boolean;
+  overflowed?: true;
   ranked: boolean;
   warnings: readonly QueryViewWarning[];
   formulaIssues: NameDictionary<FormulaIssue>;
@@ -63,8 +64,31 @@ export const NO_RESULTS: ResultSnapshot = {
   formulaIssues: nameDictionary(),
 };
 
+export function shownRows(
+  shown: Pick<LayoutRows, "rows">,
+  rows: readonly QueryViewRow[],
+): QueryViewRow[] {
+  const byKey = new Map(rows.map((row) => [row.indexedKey, row]));
+  return [...new Set(shown.rows.map((row) => row.annotationKey))].map((key) =>
+    byKey.get(key)!,
+  );
+}
+
+export function firstRowsText(
+  results: Pick<ResultSnapshot, "count" | "overflowed">,
+  searching: boolean,
+): string | null {
+  if (!results.overflowed) return null;
+  return searching
+    ? m.query_view_first_rows_search({ shown: results.count })
+    : m.query_view_first_rows({ shown: results.count });
+}
+
 export function readySnapshot(
-  result: Pick<QueryViewResult, "matchedCount" | "truncated" | "warnings">,
+  result: Pick<
+    QueryViewResult,
+    "matchedCount" | "truncated" | "overflowed" | "warnings"
+  >,
   shown: LayoutRows & { dropped: boolean },
   {
     rows,
@@ -74,9 +98,7 @@ export function readySnapshot(
 ): ResultSnapshot {
   const byKey = new Map(rows.map((row) => [row.indexedKey, row]));
   return {
-    rows: [...new Set(shown.rows.map((row) => row.annotationKey))].map((key) =>
-      byKey.get(key)!,
-    ),
+    rows: shownRows(shown, rows),
     count: shown.count,
     records: shown.rows.map(({ annotationKey, group }) => ({
       row: byKey.get(annotationKey)!,
@@ -85,6 +107,7 @@ export function readySnapshot(
     matched: result.matchedCount,
     groups: shown.groups.length > 0 ? shown.groups : NO_RESULTS.groups,
     truncated: result.truncated || shown.dropped,
+    ...(result.overflowed && { overflowed: true }),
     ranked,
     warnings:
       result.warnings.length > 0

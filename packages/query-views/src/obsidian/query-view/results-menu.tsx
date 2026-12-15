@@ -37,10 +37,30 @@ import {
   PopoverSection,
 } from "#obsidian/query-view/toolbar-popover.tsx";
 
+function everyRowTable(view: QueryView): Promise<ResultTable> {
+  const table = Promise.withResolvers<ResultTable>();
+  view.run(
+    view.everyRowTable().pipe(
+      Effect.match({ onSuccess: table.resolve, onFailure: table.reject }),
+      Effect.onInterrupt(() =>
+        Effect.sync(() => table.reject(new Error("The view closed"))),
+      ),
+    ),
+  );
+  return table.promise;
+}
+
 export async function copyResults(view: QueryView): Promise<void> {
-  const table = view.table();
+  const clipboard = (table: ResultTable) => ({
+    html: toHTML(table),
+    text: toTSV(table),
+  });
   try {
-    await writeClipboardRichText({ html: toHTML(table), text: toTSV(table) });
+    await writeClipboardRichText(
+      view.state.getState().results?.overflowed
+        ? everyRowTable(view).then(clipboard)
+        : clipboard(view.table()),
+    );
     new BaseNotice(m.query_view_copied());
   } catch (error) {
     Effect.runSyncWith(logServices)(
@@ -58,8 +78,9 @@ export const saveResults = (name: string, table: ResultTable) =>
 
 export function exportResults(view: QueryView): void {
   const name = view.state.getState().view?.name || m.query_view_results_menu();
-  view.runTask(saveResults(name, view.table()), () =>
-    m.query_view_export_failed(),
+  view.runTask(
+    Effect.flatMap(view.everyRowTable(), (table) => saveResults(name, table)),
+    () => m.query_view_export_failed(),
   );
 }
 
