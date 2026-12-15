@@ -53,7 +53,7 @@ function annotationConditions(
     .filter(Boolean)
     .map(
       (word) =>
-        `(${visibleText(field("text"))}.fold().contains(${quote(word)}) || ${visibleText(field("comment"))}.fold().contains(${quote(word)}))`,
+        `(${visibleText(field("text"))}.icontains(${quote(word)}) || ${visibleText(field("comment"))}.icontains(${quote(word)}))`,
     );
   for (const tag of terms.tag)
     conditions.push(`${field("tags")}.contains(${quote(tag)})`);
@@ -105,10 +105,10 @@ export async function searchAnnotations(
       from: "items",
       filter: and([
         `annotations.filter(${and(annotationConditions(terms, (name) => `value.${name}`)) ?? "true"}).length > 0`,
-        ...tokens.paper.map((paper) => {
-          const folded = quote(searchFold(paper));
-          return `(title.fold().contains(${folded}) || citationKey.fold() == ${folded})`;
-        }),
+        ...tokens.paper.map(
+          (paper) =>
+            `(title.icontains(${quote(paper)}) || citationKey.fold() == ${quote(searchFold(paper))})`,
+        ),
       ]),
       fields: [],
       sort: [{ field: "lastActivity", direction: "desc" }],

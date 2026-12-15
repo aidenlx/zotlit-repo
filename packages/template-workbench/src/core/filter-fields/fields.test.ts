@@ -84,7 +84,7 @@ describe("filterFields", () => {
     const field = fields.find((f) => f.path === "publicationTitle")!;
     const row = { ...freshFilterRow(field), value: "Nature" };
     const text = formatFilterRow(row, fields)!;
-    expect(text).toBe('publicationTitle.fold().contains("Nature".fold())');
+    expect(text).toBe('publicationTitle.icontains("Nature")');
     expect(parseFilterRow(text, fields)).toEqual(row);
   });
 
@@ -130,7 +130,7 @@ describe("formatFilterRow", () => {
         value: "todo",
         values: [],
       },
-      '!comment.fold().contains("todo".fold())',
+      '!comment.icontains("todo")',
     ],
     [
       { kind: "comment", operator: "is-empty", value: "", values: [] },
@@ -174,7 +174,7 @@ describe("formatFilterRow", () => {
         value: "Lovelace",
         values: [],
       },
-      'item.firstAuthor.fullName.fold().contains("Lovelace".fold())',
+      'item.firstAuthor.fullName.icontains("Lovelace")',
     ],
     [
       { kind: "library", operator: "is-not", value: "group:4815", values: [] },
@@ -307,23 +307,19 @@ describe("text containment rows", () => {
   };
   const fields = [...filterFields("items"), vault];
   const operators = [
-    ["contains", 'fold().contains("Nature".fold())', 'icontains("Nature")'],
-    [
-      "does-not-contain",
-      'fold().contains("Nature".fold())',
-      'icontains("Nature")',
-    ],
-    ["contains-match-case", 'contains("Nature")', 'contains("Nature")'],
-    ["does-not-contain-match-case", 'contains("Nature")', 'contains("Nature")'],
+    ["contains", 'icontains("Nature")'],
+    ["does-not-contain", 'icontains("Nature")'],
+    ["contains-match-case", 'contains("Nature")'],
+    ["does-not-contain-match-case", 'contains("Nature")'],
   ] as const;
 
   it.each(operators)(
-    "round trips %s on a title and a vault text field, whose notes can hold a list, which has no fold()",
-    (operator, titleCall, vaultCall) => {
-      for (const [field, call] of [
-        [fields.find((entry) => entry.path === "title")!, titleCall],
-        [vault, vaultCall],
-      ] as const) {
+    "round trips %s on a title and a vault text field",
+    (operator, call) => {
+      for (const field of [
+        fields.find((entry) => entry.path === "title")!,
+        vault,
+      ]) {
         const row = { ...freshFilterRow(field), operator, value: "Nature" };
         const text = `${operator.startsWith("does-not") ? "!" : ""}${field.path}.${call}`;
         expect(formatFilterRow(row, fields)).toBe(text);
@@ -333,27 +329,6 @@ describe("text containment rows", () => {
       }
     },
   );
-
-  it("writes a contains row so that it ignores accents as well as letter case, and keeps the typed text", () => {
-    const title = fields.find((entry) => entry.path === "title")!;
-    const row = { ...freshFilterRow(title), value: "Müller" };
-    const text = formatFilterRow(row, fields)!;
-    expect(text).toBe('title.fold().contains("Müller".fold())');
-    expect(parseFilterRow(text, fields)).toEqual(row);
-  });
-
-  it("reads a saved icontains expression as a contains row", () => {
-    const title = fields.find((entry) => entry.path === "title")!;
-    expect(parseFilterRow('title.icontains("Nature")', fields)).toEqual({
-      ...freshFilterRow(title),
-      value: "Nature",
-    });
-    expect(parseFilterRow('!title.icontains("Nature")', fields)).toEqual({
-      ...freshFilterRow(title),
-      operator: "does-not-contain",
-      value: "Nature",
-    });
-  });
 
   it("reads a saved contains expression as a match-case row", () => {
     expect(parseFilterRow('title.contains("x")', fields)).toEqual({
