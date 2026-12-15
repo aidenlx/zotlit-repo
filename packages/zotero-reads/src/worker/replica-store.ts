@@ -866,6 +866,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       const clock = yield* Clock.Clock;
       const elapsed = monotonicMillis(clock);
       let done: readonly AppliedLibrary[] | null = null;
+      let spent = false;
       const before = observer ? writesOf(writer) : null;
       const beganAt = clock.currentTimeMillisUnsafe();
       const began = elapsed();
@@ -883,6 +884,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           const next = steps.next();
           if (next.done) {
             done = next.value;
+            spent = elapsed() - start >= sliceMillis;
             return;
           }
           if (next.value === undefined) continue;
@@ -908,7 +910,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           }
         }),
       );
-      yield* betweenSlices;
+      yield* spent ? betweenSlices : Effect.yieldNow;
       yield* storage("The replica could not commit the apply", () => {
         if (markComplete)
           writer.run(
