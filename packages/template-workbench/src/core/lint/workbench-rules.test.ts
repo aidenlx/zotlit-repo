@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
@@ -143,6 +144,12 @@ tester.run("unit-order", unitOrder, {
         "obsidian/editor/host.tsx",
         'type Open = import("#desktop/view/open.ts").Open;',
       ),
+      errors: [{ messageId: "later" }],
+    },
+    {
+      ...at("obsidian/editor/host.tsx", 'import { x } from "../view/open.ts";'),
+      // A path of the system that runs the test: on Windows, it starts with a drive letter.
+      filename: join(import.meta.dirname, "../../obsidian/editor/host.tsx"),
       errors: [{ messageId: "later" }],
     },
     {
