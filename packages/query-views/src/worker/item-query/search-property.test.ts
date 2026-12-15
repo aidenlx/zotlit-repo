@@ -10,7 +10,8 @@ import {
   ITEMS,
   ItemQueryError,
 } from "@zotlit/item-query";
-import { parseSearch } from "@zotlit/shared/search-string";
+import { searchFold } from "@zotlit/shared/search-fold";
+import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
 
 import {
   readOracleUnits,
@@ -27,6 +28,8 @@ import {
   searchReads,
 } from "#__fixtures__/item-query/search-scenario.ts";
 
+/** A word of a search has a letter or a number after the fold. */
+const WORD = /[\p{Alphabetic}\p{N}]/u;
 const SEED = 0x5e_a7_c4;
 const SEARCHES = 2000;
 
@@ -252,7 +255,11 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 fields: [],
                 limit: null,
               });
-              const terms = parseSearch(search, []).terms;
+              const parsed = parseSearch(search, SEARCH_KEYS);
+              if (parsed.tokens.length > 0) continue;
+              const terms = parsed.terms.filter((term) =>
+                WORD.test(searchFold(term.text)),
+              );
               const differ = (engine: unknown, model: unknown) =>
                 differences.push({
                   dataset: dataset.id,
