@@ -119,8 +119,9 @@ function openIndex(config: SearchIndexConfig): LocalIndex {
 function detach(index: LocalIndex): void {
   index.attached = null;
   if (
+    index.sqlite.isOpen &&
     index.db.get("select 1 from pragma_database_list where name = 'zotero'") !==
-    undefined
+      undefined
   )
     index.sqlite.exec("detach database zotero");
 }
