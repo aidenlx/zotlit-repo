@@ -106,6 +106,25 @@ export function describeDriverConformance(
       });
     });
 
+    it("reads a text that starts with U+FEFF whole", () => {
+      using connection = driver.open(SETUP);
+      connection.db.run(
+        sql`update probe set label = char(65279) || 'Écrits' where id = 1`,
+      );
+      const row = connection.db.get<Record<string, unknown>>(
+        sql`select label, length(cast(label as blob)) as bytes from probe where id = 1`,
+      );
+      const read = connection.db
+        .select({ label: probe.label })
+        .from(probe)
+        .where(eq(probe.id, 1))
+        .get();
+      expect({ row, read }).toEqual({
+        row: { label: "\uFEFFÉcrits", bytes: 10 },
+        read: { label: "\uFEFFÉcrits" },
+      });
+    });
+
     it("binds number, string and null parameters", () => {
       using connection = driver.open(SETUP);
       const row = connection.db.get<Record<string, unknown>>(
