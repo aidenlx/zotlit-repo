@@ -21,7 +21,7 @@ export interface QueryViewRequest {
   readonly sort?: readonly SortSpec[];
   readonly group?: string;
   readonly limit?: number | null;
-  readonly overflow?: "first-rows";
+  readonly rowsFrom?: number;
   readonly libraries?: LibraryScope;
   readonly context?: QueryContext;
 }

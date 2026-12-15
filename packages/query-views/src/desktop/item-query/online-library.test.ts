@@ -1078,11 +1078,28 @@ describe("ZotLit Query over a large online library", () => {
   );
 });
 
+const planned = (text: string) => {
+  const file = parseQueryFile(text);
+  return new ViewPlanner({
+    context: () => undefined,
+    host: () => null,
+    notes: { itemKeys: () => [], read: () => ({ note: false }) },
+  }).plan(file, file.views[0]!).request;
+};
+const keysOf = (outcome: QueryViewOutcome) => {
+  if (outcome.kind !== "result")
+    throw new Error(
+      outcome.kind === "failed" ? outcome.diagnostic.code : outcome.kind,
+    );
+  return (outcome.result.rows ?? []).map((row) => row.indexedKey);
+};
+
 describe("A Query Block over an online library of 9,237 papers", () => {
   const PAPERS = 9237;
   const PIXEL_7A_BUDGET = workerMemoryBudgetBytes(8 * 1024 ** 3);
   const BLOCK = "views:\n  - type: table\n    name: Papers\n    from: items\n";
   let library: QueryFixture;
+  let whole: QueryFixture;
 
   beforeAll(async () => {
     const seeded = stack.use(openScenarioApi());
@@ -1101,15 +1118,39 @@ describe("A Query Block over an online library of 9,237 papers", () => {
       ),
     );
     library = await build(reads);
+    whole = await build(
+      stack.use(
+        webApiReadsService(
+          {
+            api: seeded.api,
+            key: seeded.key,
+            fetch: fakeApiFetch(seeded.api),
+          },
+          { queryJobs: makeQueryJobRunner({ meter: {} }) },
+        ),
+      ).reads,
+    );
+  });
+
+  it("reads every paper of the block in parts that each fit the Worker's allowance, in the order of a read with no allowance", async () => {
+    const request = planned(BLOCK);
+    const keys: string[] = [];
+    let parts = 0;
+    while (parts < 10) {
+      const part = await run(library, { ...request, rowsFrom: keys.length });
+      expect(
+        new TextEncoder().encode(JSON.stringify(part)).byteLength,
+      ).toBeLessThanOrEqual(onlineReadLimits.completeViewBytes);
+      keys.push(...keysOf(part));
+      parts++;
+      if (part.kind !== "result" || !part.result.overflowed) break;
+    }
+    expect(parts).toBeGreaterThan(1);
+    expect(keys).toEqual(keysOf(await run(whole, request)));
   });
 
   it("shows the first rows of a block with no limit and the count of every paper, in a reply within the Worker's allowance", async () => {
-    const file = parseQueryFile(BLOCK);
-    const { request } = new ViewPlanner({
-      context: () => undefined,
-      host: () => null,
-      notes: { itemKeys: () => [], read: () => ({ note: false }) },
-    }).plan(file, file.views[0]!);
+    const request = planned(BLOCK);
     const everything = await run(library, {
       from: "items",
       fields: [],
@@ -1142,5 +1183,55 @@ describe("A Query Block over an online library of 9,237 papers", () => {
     expect(rows.map((row) => row.indexedKey)).toEqual(
       (page.result.rows ?? []).map((row) => row.indexedKey),
     );
+  });
+});
+
+describe("A Query Block whose first paper alone is larger than the Worker's allowance", () => {
+  let library: QueryFixture;
+
+  beforeAll(async () => {
+    const seeded = stack.use(openScenarioApi());
+    const paper = (at: number, title: string) => ({
+      key: seedItemKey(at),
+      itemType: "journalArticle",
+      title,
+      creators: [],
+      tags: [],
+      collections: [],
+      relations: {},
+      dateAdded: "2026-01-01T10:00:00Z",
+      dateModified: "2026-01-09T10:00:00Z",
+    });
+    seeded.api.user.putItem(paper(0, "x".repeat(2_200_000)));
+    seeded.api.user.putItem(paper(1, "A short title"));
+    const { reads } = stack.use(
+      webApiReadsService(
+        {
+          api: seeded.api,
+          key: seeded.key,
+          fetch: fakeApiFetch(seeded.api),
+        },
+        {
+          queryJobs: makeQueryJobRunner({ meter: {} }),
+          budgetBytes: workerMemoryBudgetBytes(8 * 1024 ** 3),
+        },
+      ),
+    );
+    library = await build(reads);
+  });
+
+  it("names the record that is too large, and shows no empty list of first rows", async () => {
+    const outcome = await run(
+      library,
+      planned("views:\n  - type: table\n    name: Papers\n    from: items\n"),
+    );
+
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      diagnostic: {
+        code: "online-record-too-large",
+        message: "One row of the result exceeds the available memory.",
+      },
+    });
   });
 });

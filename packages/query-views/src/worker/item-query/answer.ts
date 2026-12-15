@@ -320,7 +320,7 @@ export function answerView(
         admitCollectedQuery(
           summary,
           (admitted) => collectView(admitted, libraries),
-          view.overflow ?? "fail",
+          view.rowsFrom,
         ),
     ).pipe(
       Effect.provideService(
@@ -570,9 +570,13 @@ function failureDiagnostic(
 ): Effect.Effect<Diagnostic> {
   if (failed._tag === "ItemQueryResultTooLarge")
     return Effect.succeed(
-      diagnostic("online-result-too-large", failed.message, {
-        parameter: "limit",
-      }),
+      failed.reason === "row"
+        ? diagnostic("online-record-too-large", failed.message, {
+            parameter: "fields",
+          })
+        : diagnostic("online-result-too-large", failed.message, {
+            parameter: "limit",
+          }),
     );
   if (failed._tag === "TargetLibrariesUnavailable")
     return Effect.succeed(targetLibrariesFailure(failed, parameter));
