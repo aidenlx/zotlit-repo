@@ -38,7 +38,8 @@ import { planPath } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
 import type { QueryContext } from "./request.ts";
 import { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
-import { isSearchColumn } from "./search-matches.ts";
+import type { SearchColumn } from "./search-matches.ts";
+import { isSearchColumn, SEARCH_COLUMN_VALUES } from "./search-matches.ts";
 
 interface DiagnosisContext extends ItemQueryErrorLocation {
   readonly dataset: QueryDataset;
@@ -708,8 +709,9 @@ function diagnoseRequestName(
       : fault.name;
   const suggestions =
     corrected === undefined ? nearby : [shellArgument(argument, corrected)];
-  const hint = isSearchColumnFault(fault)
-    ? searchColumnAction(fault.name)
+  const column = searchColumnOf(fault);
+  const hint = column
+    ? searchColumnAction(column)
     : corrected !== undefined
       ? `Try: ${suggestions[0]}`
       : nearby.length > 0
@@ -914,15 +916,17 @@ const unique = (names: readonly string[]): readonly string[] => [
   ...new Set(names),
 ];
 
-const isSearchColumnFault = ({
+const searchColumnOf = ({
   role,
   name,
-}: Extract<Fault, { readonly kind: "unknown" }>) =>
+}: Extract<Fault, { readonly kind: "unknown" }>): SearchColumn | null =>
   isSearchColumn(name) &&
-  (role === "field" || role === "sortable-field" || role === "projection-path");
+  (role === "field" || role === "sortable-field" || role === "projection-path")
+    ? name
+    : null;
 
-const searchColumnAction = (name: string) =>
-  `Remove ${name} here. To see where the search matched each row, give ${name} in fields.`;
+const searchColumnAction = (name: SearchColumn) =>
+  `Remove ${name} here. ${name} ${SEARCH_COLUMN_VALUES[name]}: give ${name} in fields.`;
 
 function unknownMessage(
   fault: Extract<Fault, { readonly kind: "unknown" }>,
@@ -931,7 +935,7 @@ function unknownMessage(
   const family = dataset.family;
   const { role, name, receiver } = fault;
   const quoted = JSON.stringify(name);
-  if (isSearchColumnFault(fault))
+  if (searchColumnOf(fault))
     return `${quoted} is valid only in fields, with a search.`;
   switch (role) {
     case "field": {
