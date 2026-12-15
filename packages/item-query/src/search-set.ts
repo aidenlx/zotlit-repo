@@ -24,7 +24,7 @@ export interface SearchSet {
   readonly request: SearchRequest;
   readonly search: DatasetSearch;
   readonly next: SearchCursor | null;
-  readonly ranks: number;
+  readonly nextRank: number;
 }
 
 const placed = (search: DatasetSearch, hits: readonly SearchHit[]) =>
@@ -60,7 +60,7 @@ export const readSearchSet = Effect.fnUntraced(function* (
       request,
       search,
       next: found.next,
-      ranks: found.hits.length,
+      nextRank: found.hits.length,
     };
   });
 });
@@ -93,7 +93,7 @@ export const readSearchBelow = Effect.fnUntraced(function* (set: SearchSet) {
         continue;
       }
       set.rows.set(row, {
-        rank: set.ranks + places[0]!.place,
+        rank: set.nextRank + places[0]!.place,
         libraryID: hits[0]!.libraryID,
         hits,
       });
@@ -104,7 +104,7 @@ export const readSearchBelow = Effect.fnUntraced(function* (set: SearchSet) {
         ...set,
         answer: { ...set.answer, indexes: deeper(set.answer, found) },
         next: found.next,
-        ranks: set.ranks + found.hits.length,
+        nextRank: set.nextRank + found.hits.length,
       } satisfies SearchSet,
       added,
     };
