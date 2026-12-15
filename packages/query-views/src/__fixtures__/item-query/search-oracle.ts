@@ -102,6 +102,7 @@ export function readOracleUnits(sqlite: DatabaseSync): OracleUnit[] {
 export const ORACLE_TERMS = 16;
 export const ORACLE_PHRASE_TOKENS = 16;
 export const ORACLE_PREFIX_CHARACTERS = 5;
+export const ORACLE_PREFIX_OR_TERMS = 3;
 
 interface Phrase {
   readonly tokens: readonly string[];
@@ -137,17 +138,19 @@ export function unitMatcher(
   if (read.length > ORACLE_TERMS || read.some((phrase) => phrase.tokens.length > ORACLE_PHRASE_TOKENS))
     return { cut: true };
   const last = read.findLast(({ term }) => !term.excluded);
-  const prefixed =
-    last !== undefined &&
-    last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
-    !last.term.quoted &&
-    Array.from(last.tokens.at(-1)!).length >= ORACLE_PREFIX_CHARACTERS;
-  const positive = [
+  const grouped = [
     ...Map.groupBy(
       read.filter(({ term }) => !term.excluded),
       ({ group }) => group,
     ).values(),
-  ].map((group) =>
+  ];
+  const prefixed =
+    grouped.flatMap((group) => (group.length > 1 ? group : [])).length <= ORACLE_PREFIX_OR_TERMS &&
+    last !== undefined &&
+    last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
+    !last.term.quoted &&
+    Array.from(last.tokens.at(-1)!).length >= ORACLE_PREFIX_CHARACTERS;
+  const positive = grouped.map((group) =>
     group.map((phrase): Phrase => ({ tokens: phrase.tokens, prefix: prefixed && phrase === last })),
   );
   const excluded = read

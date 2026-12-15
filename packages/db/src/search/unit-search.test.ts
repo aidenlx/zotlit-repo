@@ -6,6 +6,7 @@ import type { SearchToken } from "./statements.ts";
 import type { UnitKind, UnitTerm } from "./unit-search.ts";
 import {
   UNIT_PREFIX_CHARACTERS,
+  UNIT_PREFIX_OR_TERMS,
   UNIT_TERMS,
   unitMatch,
   unitQuery,
@@ -120,6 +121,48 @@ describe("the FTS5 expression of a unit search", () => {
       noToken: matchOf([or(term("kari"), term(PREFIX)), term("--")])?.prefix,
       cut: { prefix: cut?.prefix, cut: cut?.cut },
     }).toEqual({ noToken: false, cut: { prefix: false, cut: true } });
+  });
+
+  it(`matches no term as a prefix when the OR groups of the text have more than ${UNIT_PREFIX_OR_TERMS} terms together, and keeps the prefix of a text with no OR`, () => {
+    const words = (from: number, count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        term(`w${from + index}`, { quoted: true }),
+      );
+    const group = (terms: readonly UnitTerm[]): SearchGroup<UnitTerm> => [
+      terms[0]!,
+      ...terms.slice(1),
+    ];
+    const prefixOf = (terms: readonly (UnitTerm | SearchGroup<UnitTerm>)[]) =>
+      matchOf(terms)?.prefix;
+    expect({
+      inGroupAtLimit: prefixOf([
+        group([...words(0, UNIT_PREFIX_OR_TERMS - 1), term(PREFIX)]),
+      ]),
+      inGroupOverLimit: prefixOf([
+        group([...words(0, UNIT_PREFIX_OR_TERMS), term(PREFIX)]),
+      ]),
+      afterGroupAtLimit: prefixOf([
+        group(words(0, UNIT_PREFIX_OR_TERMS)),
+        term(PREFIX),
+      ]),
+      afterGroupOverLimit: prefixOf([
+        group(words(0, UNIT_PREFIX_OR_TERMS + 1)),
+        term(PREFIX),
+      ]),
+      afterGroupsOverLimit: prefixOf([
+        group(words(0, 2)),
+        group(words(2, UNIT_PREFIX_OR_TERMS - 1)),
+        term(PREFIX),
+      ]),
+      noOr: prefixOf([...words(0, UNIT_TERMS - 1), term(PREFIX)]),
+    }).toEqual({
+      inGroupAtLimit: true,
+      inGroupOverLimit: false,
+      afterGroupAtLimit: true,
+      afterGroupOverLimit: false,
+      afterGroupsOverLimit: false,
+      noOr: true,
+    });
   });
 
   it("counts the terms of all groups in the order of the text, so that a group keeps its first terms, and says that it cut the rest", () => {
