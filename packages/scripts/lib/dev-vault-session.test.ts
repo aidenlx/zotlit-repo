@@ -111,6 +111,16 @@ function fakeObsidian(specs: Record<string, VaultSpec>) {
     return true;
   }
 
+  const restricted = (id: string) =>
+    specs[id]!.restricted === true &&
+    storage.get(`enable-plugin-${id}`) !== "true";
+
+  function loadEnabled(id: string): void {
+    for (const plugin of specs[id]!.enabled ?? PLUGINS.map(({ id }) => id)) {
+      load(id, plugin);
+    }
+  }
+
   function start(id: string): void {
     const spec = specs[id]!;
     const installed = () =>
@@ -128,10 +138,7 @@ function fakeObsidian(specs: Record<string, VaultSpec>) {
     };
     windows.set(id, { app: { appId: id, plugins }, timeOrigin: ++pages });
     spec.open = true;
-    if (spec.restricted) return;
-    for (const plugin of spec.enabled ?? PLUGINS.map(({ id }) => id)) {
-      load(id, plugin);
-    }
+    if (!restricted(id)) loadEnabled(id);
   }
 
   for (const [id, spec] of Object.entries(specs)) if (spec.open) start(id);
@@ -164,6 +171,8 @@ function fakeObsidian(specs: Record<string, VaultSpec>) {
       indexedDB,
       localStorage,
       performance: { timeOrigin: window.timeOrigin },
+      location: { reload: () => start(target) },
+      setTimeout,
       require: () => electron,
     });
     const value: unknown = await runInContext(code, context);
@@ -179,12 +188,12 @@ function fakeObsidian(specs: Record<string, VaultSpec>) {
     if (command === "eval") {
       return await evaluate(target, rest[0]!.slice("code=".length));
     }
-    const spec = specs[target]!;
     if (command === "plugins:restrict") {
-      if (rest[0] !== "off") return spec.restricted ? "on" : "off";
-      spec.restricted = false;
-      start(target);
-      return "Restricted mode disabled. Reloading the window.";
+      if (rest[0] !== "off") return restricted(target) ? "on" : "off";
+      storage.set(`enable-plugin-${target}`, "true");
+      loadEnabled(target);
+      setTimeout(() => start(target), 10);
+      return "Restricted mode disabled. Reloading...";
     }
     if (command === "plugin:reload") {
       const plugin = rest[0]!.slice("id=".length);
@@ -219,7 +228,7 @@ function vaults(dev: Omit<VaultSpec, "path">): Record<string, VaultSpec> {
 const start = { host: HOST, vaultId: DEV, fixture: FIXTURE, retry: RETRY };
 
 describe("a new Development Vault leaving Restricted Mode", () => {
-  it("gives ZotLit the Fixture paths at its first start", async () => {
+  it("starts ZotLit only in the page after the reload, with the Fixture paths", async () => {
     const obsidian = fakeObsidian(vaults({ open: true, restricted: true }));
 
     await trustVault(obsidian.session, { ...start, plugins: PLUGINS });
