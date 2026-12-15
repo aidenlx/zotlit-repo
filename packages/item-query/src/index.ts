@@ -39,6 +39,17 @@ export {
   type ResolveAttachmentFile,
 } from "./dataset.ts";
 export { ITEMS } from "./query-items.ts";
+export { foundNothing, ItemQuerySearch, SEARCH_KINDS } from "./search.ts";
+export type {
+  FoundUnits,
+  SearchHit,
+  SearchIndexCoverage,
+  SearchIndexState,
+  SearchKind,
+  SearchPort,
+  SearchRequest,
+  QuerySearch,
+} from "./search.ts";
 export {
   planItemFilter,
   testItemSeed,

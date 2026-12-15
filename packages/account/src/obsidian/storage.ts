@@ -1,7 +1,8 @@
-import { Effect, Equal, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import type { SecretStorage } from "obsidian";
 
 import type { AllVaultsStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { readSecret } from "@zotlit/obsidian-kit/obsidian-secret-storage.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { Transaction } from "#core/oauth.ts";
@@ -104,29 +105,22 @@ export function pendingStore({
   });
 }
 
-const NO_RECORD = Redacted.make("");
-
 export function tokenStore(
   secrets: Pick<SecretStorage, "getSecret" | "setSecret">,
   id: string,
 ): TokenStore["Service"] {
-  const held = () => Redacted.make(secrets.getSecret(id) ?? "");
+  const held = () => readSecret(secrets, id);
   const set = (record: string) =>
     Effect.sync(() => {
       secrets.setSecret(id, record);
     });
   return TokenStore.of({
-    read: Effect.sync(() => {
-      const record = held();
-      return Equal.equals(record, NO_RECORD)
-        ? Option.none()
-        : Option.some(record);
-    }).pipe(Effect.withSpan("TokenStore.read")),
+    read: Effect.sync(held).pipe(Effect.withSpan("TokenStore.read")),
     write: Effect.fn("TokenStore.write")((record) =>
       set(Redacted.value(record)),
     ),
     clear: Effect.suspend(() =>
-      Equal.equals(held(), NO_RECORD) ? Effect.void : set(""),
+      Option.isNone(held()) ? Effect.void : set(""),
     ).pipe(Effect.withSpan("TokenStore.clear")),
   });
 }

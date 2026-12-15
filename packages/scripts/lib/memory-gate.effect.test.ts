@@ -386,3 +386,174 @@ it.effect("records a run with the gate off as 1 CPU slot, with no wait", () =>
     ),
   ),
 );
+
+const queueTicket = (seq: number, pid: number, width: number) => {
+  mkdirSync(join(dir, "memory-queue"), { recursive: true });
+  writeFileSync(join(dir, "memory-queue.seq"), "10");
+  const token = `ticket-${seq}`;
+  const path = join(dir, "memory-queue", `${seq}-${token}.json`);
+  writeFileSync(
+    path,
+    JSON.stringify({ token, pid, deadline: 3_600_000, width, queuedAt: 0 }),
+  );
+  return path;
+};
+
+it.effect(
+  "starts a later run that fits while the head waits for more CPU slots",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      slots(10);
+      recordAdmittedRun(dir, process.ppid, 4);
+      queueTicket(1, process.ppid, 8);
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({ dir, width: 2, deadline: 1000, log: () => {} }),
+        ),
+      );
+      yield* TestClock.adjust(1000);
+      const narrow = yield* Fiber.join(fiber);
+      expect(narrow).toEqual(Exit.succeed(true));
+    }),
+);
+
+it.effect("lets no later run pass a head that has waited 2 minutes", () =>
+  Effect.gen(function* () {
+    pressure(1);
+    slots(10);
+    recordAdmittedRun(dir, process.ppid, 4);
+    queueTicket(1, process.ppid, 8);
+    yield* TestClock.adjust(120_000);
+    const logs = yield* Queue.unbounded<string>();
+    const fiber = yield* Effect.forkChild(
+      Effect.exit(
+        passMemoryGate({
+          dir,
+          width: 2,
+          deadline: 121_000,
+          log: (message) => {
+            Queue.offerUnsafe(logs, message);
+          },
+        }),
+      ),
+    );
+    const waiting = yield* Queue.take(logs);
+    expect(waiting).toBe(
+      `Memory Gate: waiting: behind pid ${process.ppid}, which has waited 2 min, so no later run starts before it. The Admission Deadline is in 1 min.`,
+    );
+    yield* TestClock.adjust(1000);
+    const narrow = yield* Fiber.join(fiber);
+    expect(Exit.isFailure(narrow)).toBe(true);
+  }),
+);
+
+it.effect("keeps FIFO order among the runs that pass a wider head", () =>
+  Effect.gen(function* () {
+    pressure(1);
+    slots(10);
+    recordAdmittedRun(dir, process.ppid, 4);
+    queueTicket(1, process.ppid, 8);
+    const earlier = queueTicket(2, process.pid, 2);
+    const logs = yield* Queue.unbounded<string>();
+    const fiber = yield* Effect.forkChild(
+      passMemoryGate({
+        dir,
+        width: 2,
+        deadline: 1000,
+        log: (message) => {
+          Queue.offerUnsafe(logs, message);
+        },
+      }),
+    );
+    const waiting = yield* Queue.take(logs);
+    expect(waiting).toContain(`behind pid ${process.pid} `);
+    rmSync(earlier);
+    yield* TestClock.adjust(100);
+    const later = yield* Fiber.join(fiber);
+    expect(later).toBe(true);
+  }),
+);
+
+it.effect(
+  "starts a run wider than cpuSlots after its bound, when the narrow runs have ended",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      slots(10);
+      const logs = yield* Queue.unbounded<string>();
+      const wide = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({
+            dir,
+            width: 12,
+            log: (message) => {
+              Queue.offerUnsafe(logs, message);
+            },
+          }),
+        ),
+      );
+      yield* Queue.take(logs);
+      const early = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({ dir, width: 2, deadline: 100, log: () => {} }),
+        ),
+      );
+      yield* TestClock.adjust(100);
+      const earlyExit = yield* Fiber.join(early);
+      expect(earlyExit).toEqual(Exit.succeed(true));
+      yield* TestClock.adjust(120_000);
+      const late = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({ dir, width: 2, deadline: 120_600, log: () => {} }),
+        ),
+      );
+      yield* TestClock.adjust(500);
+      const lateExit = yield* Fiber.join(late);
+      expect(lateExit).toEqual(
+        Exit.fail(
+          new MemoryGateClosedError(
+            `behind pid ${process.pid}, which has waited 2 min, so no later run starts before it`,
+          ),
+        ),
+      );
+      rmSync(join(dir, "memory-running"), { recursive: true });
+      yield* TestClock.adjust(100);
+      const wideExit = yield* Fiber.join(wide);
+      expect(wideExit).toEqual(Exit.succeed(true));
+    }),
+);
+
+it.effect(
+  "reads the memory config again while it waits, and warns once about a problem",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      const config = (cpuSlots: number) =>
+        writeFileSync(
+          join(dir, "memory.json"),
+          JSON.stringify({ cpuSlots, unknownKey: 1 }),
+        );
+      config(10);
+      recordAdmittedRun(dir, process.ppid, 8);
+      const logs: string[] = [];
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({
+            dir,
+            width: 4,
+            deadline: 1000,
+            log: (message) => logs.push(message),
+          }),
+        ),
+      );
+      for (let poll = 0; poll < 3; poll++) yield* TestClock.adjust(100);
+      config(12);
+      yield* TestClock.adjust(100);
+      const admitted = yield* Fiber.join(fiber);
+      expect(admitted).toEqual(Exit.succeed(true));
+      expect(logs.filter((line) => line.includes("unknownKey"))).toHaveLength(
+        1,
+      );
+    }),
+);

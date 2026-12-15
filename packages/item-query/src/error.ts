@@ -14,6 +14,8 @@ export type ItemQueryErrorCode =
   | "unknown-path"
   | "unsortable-field"
   | "invalid-limit"
+  | "invalid-search"
+  | "relevance-without-search"
   | "invalid-filter"
   | "unfilterable-field"
   | "unknown-function"
@@ -33,6 +35,7 @@ export interface ItemQueryErrorLocation {
   readonly argument:
     | "libraries"
     | "filter"
+    | "search"
     | "fields"
     | "sort"
     | "limit"

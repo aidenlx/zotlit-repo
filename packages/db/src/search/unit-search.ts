@@ -147,6 +147,7 @@ export interface UnitRow {
   readonly kind: UnitKind;
   readonly key: string;
   readonly itemID: number;
+  readonly attachmentID: number | null;
   readonly parentItemID: number;
   readonly libraryID: number;
   readonly score: number;
@@ -183,6 +184,16 @@ type WindowRow =
       readonly more: number;
     });
 
+const VISIBLE_UNITS = sql`from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
+        left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
+        left join itemAttachments as a on a.itemID = n.parentItemID
+        cross join items as p on p.itemID = iif(s.kind = 'annotation', a.parentItemID, i.itemID)
+        cross join itemTypesCombined as t on t.itemTypeID = p.itemTypeID
+        where t.typeName not in (${childTypes})
+          and i.itemID not in (select itemID from deletedItems)
+          and p.itemID not in (select itemID from deletedItems)
+          and (s.kind = 'abstract' or a.itemID not in (select itemID from deletedItems))`;
+
 export function unitWindow(
   db: ZoteroDatabase,
   { match, libraryIDs, limit, window, take }: UnitWindowRequest,
@@ -202,21 +213,13 @@ export function unitWindow(
         cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
         order by r.rank, u.key, l.key limit ${window}
       )
-      select null as kind, null as key, null as itemID, null as parentItemID, null as libraryID,
+      select null as kind, null as key, null as itemID, null as attachmentID, null as parentItemID, null as libraryID,
         null as score, (select count(*) from w) as seen, (select count(*) from r) as ranked,
         (select count(*) from f) > ${window} as more
       union all
       select *, null, null, null from (
-        select s.kind, s.key, s.itemID, p.itemID, s.libraryID, -s.rank
-        from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
-        left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
-        left join itemAttachments as a on a.itemID = n.parentItemID
-        cross join items as p on p.itemID = iif(s.kind = 'annotation', a.parentItemID, i.itemID)
-        cross join itemTypesCombined as t on t.itemTypeID = p.itemTypeID
-        where t.typeName not in (${childTypes})
-          and i.itemID not in (select itemID from deletedItems)
-          and p.itemID not in (select itemID from deletedItems)
-          and (s.kind = 'abstract' or a.itemID not in (select itemID from deletedItems))
+        select s.kind, s.key, s.itemID, a.itemID, p.itemID, s.libraryID, -s.rank
+        ${VISIBLE_UNITS}
         limit ${limit})`,
   );
   const counts = rows.find((row) => row.kind === null)!;
@@ -232,6 +235,8 @@ export function unitWindow(
               kind: row.kind,
               key: row.key,
               itemID: Number(row.itemID),
+              attachmentID:
+                row.attachmentID === null ? null : Number(row.attachmentID),
               parentItemID: Number(row.parentItemID),
               libraryID: Number(row.libraryID),
               score: row.score,
@@ -239,6 +244,67 @@ export function unitWindow(
           ],
     ),
   };
+}
+
+export interface UnitRank {
+  readonly unitID: number;
+  readonly rank: number;
+}
+
+export interface UnitWindowRanks {
+  readonly more: boolean;
+  readonly ranks: readonly UnitRank[];
+}
+
+export function unitWindowRanks(
+  db: ZoteroDatabase,
+  { match, window }: Pick<UnitWindowRequest, "match" | "window">,
+): UnitWindowRanks {
+  const rows = db.all<{ unitID: number; rank: number }>(
+    sql`select rowid as unitID, ${BM25} as rank from unitIndex
+      where unitIndex match ${match} order by rowid desc limit ${window + 1}`,
+  );
+  return {
+    more: rows.length > window,
+    ranks: rows.slice(0, window).map(({ unitID, rank }) => ({
+      unitID: Number(unitID),
+      rank,
+    })),
+  };
+}
+
+export function unitWindowRows(
+  db: ZoteroDatabase,
+  {
+    ranks,
+    libraryIDs,
+  }: { readonly ranks: readonly UnitRank[] } & Pick<
+    UnitWindowRequest,
+    "libraryIDs"
+  >,
+): UnitRow[] {
+  const rankOf = new Map(ranks.map(({ unitID, rank }) => [unitID, rank]));
+  return db
+    .all<Omit<UnitRow, "score"> & { unitID: number }>(
+      sql`with s as materialized (
+          select u.unitID, u.kind, u.key, u.itemID, u.libraryID, r.key as place
+          from json_each(${JSON.stringify(ranks.map(({ unitID }) => unitID))}) as r
+          cross join unitIndexUnits as u on u.unitID = r.value
+          cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
+        )
+        select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID
+        ${VISIBLE_UNITS}
+        order by s.place`,
+    )
+    .map((row) => ({
+      kind: row.kind,
+      key: row.key,
+      itemID: Number(row.itemID),
+      attachmentID: row.attachmentID === null ? null : Number(row.attachmentID),
+      parentItemID: Number(row.parentItemID),
+      libraryID: Number(row.libraryID),
+      score: -rankOf.get(Number(row.unitID))!,
+    }));
 }
 
 export type UnitRange = [start: number, end: number];

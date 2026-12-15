@@ -39,6 +39,7 @@ export interface LifetimeReport {
   };
   readonly renderWait: { readonly answer: string };
   readonly records: readonly string[];
+  readonly reload: readonly string[];
   readonly disposal: {
     readonly loaded: number;
     readonly ready: readonly number[];
@@ -250,6 +251,41 @@ async function openAndClose(engine: PdfEngine): Promise<readonly string[]> {
   return records;
 }
 
+async function readAfterRelease(engine: PdfEngine): Promise<readonly string[]> {
+  const events: string[] = [];
+  const source = fixtureSource("pdf-reader/navigation.pdf", {
+    onRead: () => events.push("read"),
+  });
+  const closing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  using mounted = mountFixture(
+    {
+      load: async (...args) => {
+        const document = await engine.load(...args);
+        return {
+          ...document,
+          [Symbol.asyncDispose]: async () => {
+            closing.resolve();
+            await release.promise;
+            await document[Symbol.asyncDispose]();
+            events.push("released");
+          },
+        };
+      },
+      [Symbol.dispose]: () => {},
+    },
+    { source },
+  );
+  await within("first open", mounted.reader.whenReady());
+  source.change();
+  await within("closing the first document", closing.promise);
+  source.change();
+  await frame();
+  release.resolve();
+  await within("the latest reload", mounted.reader.whenReady());
+  return [...events];
+}
+
 async function disposalAfterReload(
   engine: PdfEngine,
 ): Promise<LifetimeReport["disposal"]> {
@@ -443,6 +479,7 @@ export async function run(): Promise<LifetimeReport> {
     load: await loadAfterReload(engine),
     renderWait: await renderWaitAfterReload(engine),
     records: await openAndClose(engine),
+    reload: await readAfterRelease(engine),
     disposal: await disposalAfterReload(engine),
     popup: await popupAfterReload(engine),
     menu: await menuAfterReload(engine),
