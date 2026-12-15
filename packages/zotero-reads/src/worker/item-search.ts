@@ -25,7 +25,7 @@ import type { FullTextHit, FullTextRequest, NewestPaths } from "./full-text.ts";
 import { fullTextSearch } from "./full-text.ts";
 import type { ReadWith } from "./item-scan.ts";
 import { withItemQueryScheduler } from "./item-scan.ts";
-import type { ItemIndexRead, UnitSearchRequest } from "./unit-search.ts";
+import type { UnitSearchRequest } from "./unit-search.ts";
 import {
   findUnits,
   indexFailed,
@@ -204,17 +204,20 @@ export const layerFullTextItemSearch = (
         unavailable: (items: IndexCoverageState) => A,
         use: (
           readWith: ReadWith<DbUnavailable>,
-          items: ItemIndexRead,
+          items: IndexCoverageState,
+          unitsUpdating: boolean,
         ) => Effect.Effect<A>,
         failed: (error: unknown) => Effect.Effect<A>,
       ) =>
         Effect.gen(function* () {
           const now = yield* state;
           const items = itemIndexCoverage(now);
-          if (items._tag === "Unavailable") return unavailable(items);
+          const incomplete = now._tag === "Incomplete";
+          if (items._tag === "Unavailable" && !incomplete)
+            return unavailable(items);
           return yield* Effect.scoped(
             Effect.flatMap(connection.borrow, (client) =>
-              use((f) => read(client, f), items),
+              use((f) => read(client, f), items, incomplete),
             ),
           );
         }).pipe(Effect.catch((error) => failed(error)));
@@ -252,10 +255,10 @@ export const layerFullTextItemSearch = (
         find: Effect.fn("ItemSearch.fullText.find")((request: SearchRequest) =>
           onIndex(
             (items) => foundNothing(request.kinds, items),
-            (readWith, items) =>
+            (readWith, items, unitsUpdating) =>
               findUnits(readWith, request, {
                 items,
-                unitsUpdating: false,
+                unitsUpdating,
                 window: options.unitWindow,
               }),
             indexFailed(request.kinds),

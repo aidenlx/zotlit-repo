@@ -908,9 +908,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             },
             marks: {
               pageLabel: null,
-              fields: [
-                { field: "comment", text: "basil 3000", ranges: [[0, 5]] },
-              ],
+              fields: [{ field: "comment", text: "thyme 3000", ranges: [] }],
             },
           });
         }).pipe(Effect.scoped),

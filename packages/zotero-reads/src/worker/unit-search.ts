@@ -153,13 +153,9 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
   return answer(hits, query.cut || found.more);
 });
 
-export type ItemIndexRead = Extract<
-  SearchIndexState,
-  { readonly _tag: "Ready" | "Building" }
->;
-
 export interface FindOptions {
-  readonly items: ItemIndexRead;
+  /** The state of the item index. A find does not read an Unavailable item index. */
+  readonly items: SearchIndexState;
   /** True while the source writes changes that the unit index lacks. */
   readonly unitsUpdating: boolean;
   readonly window?: number;
@@ -313,7 +309,16 @@ export const findUnits = <E>(
       unitTokens(db, request.terms.map(unitTermText)),
     );
     const found: Found[] = [
-      ...(request.kinds.includes("item") ? [yield* itemHits(tokens)] : []),
+      ...(request.kinds.includes("item")
+        ? [
+            items._tag === "Unavailable"
+              ? ({
+                  ranked: [],
+                  indexes: [{ index: "items", state: items, cut: false }],
+                } satisfies Found)
+              : yield* itemHits(tokens),
+          ]
+        : []),
       ...(unitKinds.length > 0 ? [yield* unitHits(tokens)] : []),
     ];
     const libraryPlace = new Map(libraryIDs.map((id, place) => [id, place]));
