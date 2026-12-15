@@ -6,7 +6,7 @@ import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
@@ -890,6 +890,28 @@ const erase = (keys: readonly string[]) =>
   `delete from items where key in (${keys.map((key) => `'${key}'`).join(", ")});
   update libraries set clientVersion = clientVersion + 1 where libraryID = 1`;
 
+function failingOnce(prefix: string): Disposable {
+  const run = Object.getOwnPropertyDescriptor(StatementSync.prototype, "run")!;
+  const original = run.value as (...params: unknown[]) => unknown;
+  let armed = true;
+  Object.defineProperty(StatementSync.prototype, "run", {
+    ...run,
+    value(this: StatementSync, ...params: unknown[]): unknown {
+      const result = Reflect.apply(original, this, params);
+      if (armed && this.sourceSQL.startsWith(prefix)) {
+        armed = false;
+        throw new Error(`The test fails the run of ${prefix} once`);
+      }
+      return result;
+    },
+  });
+  return {
+    [Symbol.dispose]: () => {
+      Object.defineProperty(StatementSync.prototype, "run", run);
+    },
+  };
+}
+
 const READY_NOW = { _tag: "Ready", updating: false } as const;
 const UPDATING = { _tag: "Ready", updating: true } as const;
 
@@ -1158,6 +1180,36 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             again: summary(again),
             cited: cited.map((hit) => hit.item.key),
           }).toEqual({ found: answer, again: answer, cited: ["PAPRHIGH"] });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "reads the index again after the attach of the Zotero copy fails once",
+      () =>
+        Effect.gen(function* () {
+          const { search } = yield* openLocal(localConfig("loaded"));
+          yield* search.find(request("quillon"));
+          yield* statusIs(search, isReady);
+          using _failure = failingOnce("attach database");
+          const failed = yield* search.find(request("quillon"));
+          const found = yield* search.find(request("quillon"));
+          expect({ failed: summary(failed), found: summary(found) }).toEqual({
+            failed: {
+              hits: [],
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UNAVAILABLE],
+              ],
+            },
+            found: {
+              hits: QUILLON,
+              indexes: [
+                ["items", READY_NOW],
+                ["units", READY_NOW],
+              ],
+            },
+          });
         }).pipe(Effect.scoped),
       60_000,
     );
