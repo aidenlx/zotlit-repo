@@ -61,6 +61,7 @@ const TABLE: Record<ViewFailureCode, ByRead> = {
   "invalid-search": "query-text",
   "relevance-without-search": "query-text",
   "matches-without-search": "query-text",
+  "match-without-search": "query-text",
   "invalid-filter": "query-text",
   "unfilterable-field": "query-text",
   "unknown-function": "query-text",
