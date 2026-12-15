@@ -55,7 +55,7 @@ export interface ItemQueryRequest {
    *
    * A row is in the answer when the row or a unit below it matched and the filter holds. On Items, these units are the item record, its abstract, and the annotations of its attachments. On Annotations, the unit is the annotation. On Attachments, the units are the annotations of the attachment. The rows are the rows of the dataset without a search: a match below an item in the trash gives no row.
    *
-   * A condition on the paper (author, year, type, collection) tests the row. With words, a color keeps or removes the annotation matches of that color, and a tag the matches whose unit or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
+   * A condition on the paper (author, year, type, collection) tests the paper of the row: the row itself on Items, and the paper of the attachment on Attachments and Annotations. With words, a color keeps or removes the annotation matches of that color, and a tag the matches whose unit or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
    *
    * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a word in the search.
    *
