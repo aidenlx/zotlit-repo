@@ -11,7 +11,8 @@ A researcher who types `cafe`, `muller`, `lodz` or `strasse` finds café, Mülle
 
 ## Enforcement
 
-| Rule                                                              | What enforces it                                                                                |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| A search in TypeScript compares folded text, not lower-cased text | the lint `zotlit-search/no-lowercase-match`                                                     |
-| The tokenizer and `searchFold` fold the same letters              | one table, `packages/search-tokenizer/src/letters.json`, which `build.rs` and `searchFold` read |
+| Rule                                                                                                                               | What enforces it                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| A search in TypeScript compares folded text, not lower-cased text                                                                  | the lint `zotlit-search/no-lowercase-match`                                                     |
+| The tokenizer and `searchFold` fold the same letters                                                                               | one table, `packages/search-tokenizer/src/letters.json`, which `build.rs` and `searchFold` read |
+| A design of a behaviour that Zotero or Obsidian has too reads it in `refs/` first and says what each does and where ZotLit differs | review                                                                                          |
