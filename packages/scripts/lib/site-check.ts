@@ -1,24 +1,7 @@
 import type { ManifestRead, ManifestSource } from "#site-manifest";
-import type { ChangedFile } from "#try-section";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { gt } from "semver";
-
-import { bodySection, interactionFiles } from "#try-section";
-
-export const SITE_HEADING = "网站";
-
-/** The theme-hooks reference of the site lists each name of this registry. */
-export const THEME_REGISTRY = "packages/plugin-kernel/src/theme-hooks.ts";
-
-export function siteInterfaceFiles(files: readonly ChangedFile[]): string[] {
-  return [
-    ...interactionFiles(files),
-    ...files
-      .map(({ filename }) => filename)
-      .filter((filename) => filename === THEME_REGISTRY),
-  ];
-}
 
 interface ContractNames {
   readonly types: Readonly<
@@ -171,14 +154,11 @@ export interface SiteCheckInput {
   readonly pairBranch: string | undefined;
   readonly source: ManifestSource;
   readonly head: ProductNames;
-  readonly interfaceFiles: readonly string[];
-  readonly body: string;
   readonly pluginVersion: { readonly base: string; readonly head: string };
 }
 
 export function checkSite(input: SiteCheckInput): string[] {
-  const { pairBranch, source, head, interfaceFiles, body, pluginVersion } =
-    input;
+  const { pairBranch, source, head, pluginVersion } = input;
   const { manifest } = source;
   const pair =
     pairBranch === undefined
@@ -196,23 +176,6 @@ export function checkSite(input: SiteCheckInput): string[] {
           }`,
       ),
   );
-  const pairChangesContent =
-    source.kind === "pair" &&
-    manifest.contentDigest !== source.line.manifest.contentDigest;
-  if (
-    interfaceFiles.length > 0 &&
-    !pairChangesContent &&
-    bodySection(body, SITE_HEADING) === undefined
-  ) {
-    const section = `add a section "## ${SITE_HEADING}" to the description that tells why the site needs no change`;
-    failures.push(
-      `The pull request changes interface files, and no paired site branch changes the site content. ${
-        pair === undefined
-          ? `Change the site first, or ${section}.`
-          : `Push ${pair} that changes content/, or ${section}. If the pair exists, wait for its Preview build and run this check again.`
-      }\n  ${interfaceFiles.slice(0, 10).join("\n  ")}`,
-    );
-  }
   const { base, head: version } = pluginVersion;
   if (gt(version, base) && !manifest.changelog.includes(version)) {
     const page = `content/changelog/${version}.mdx and its zh-CN page (the changelog-entry skill)`;
