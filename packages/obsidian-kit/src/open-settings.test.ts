@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import type {
   App,
   SettingDefinition,
@@ -12,9 +14,13 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import {
   openSettingsTab,
+  releaseRecentring,
   revealSetting,
   showsSettingsTab,
 } from "./open-settings.ts";
+
+setFlagsFromString("--expose-gc");
+const collectGarbage = runInNewContext("gc") as () => void;
 
 const TAB_ID = "zotlit";
 
@@ -335,6 +341,32 @@ describe("revealSetting while the settings window takes its size", () => {
 
     expect(rowOf(style.id).scrollIntoView).not.toHaveBeenCalled();
     expect(rowOf(logLevel.id).scrollIntoView).toHaveBeenCalledOnce();
+  });
+
+  it("stops centring the row when the plugin releases its settings", () => {
+    const { app, resize, rowOf } = createSettingsModal();
+
+    revealSetting(app, TAB_ID, style.id);
+    releaseRecentring();
+    resize();
+
+    expect(rowOf(style.id).scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("keeps no hold on the row after the person scrolls", async () => {
+    const row = ((): WeakRef<object> => {
+      const { app, input, rowOf } = createSettingsModal();
+      revealSetting(app, TAB_ID, style.id);
+      input("wheel");
+      return new WeakRef(rowOf(style.id).element);
+    })();
+
+    await expect
+      .poll(() => {
+        collectGarbage();
+        return row.deref() === undefined;
+      })
+      .toBe(true);
   });
 });
 

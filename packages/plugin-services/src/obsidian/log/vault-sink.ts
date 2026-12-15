@@ -40,7 +40,7 @@ const messageText = (message: readonly unknown[]): unknown => {
   return text;
 };
 
-export const jsonLine = (record: LogRecord): string =>
+const lineOf = (record: LogRecord): string =>
   `${JSON.stringify(
     {
       "@timestamp": DateTime.formatIso(DateTime.makeUnsafe(record.timestamp)),
@@ -51,6 +51,34 @@ export const jsonLine = (record: LogRecord): string =>
     },
     errorFields,
   )}\n`;
+
+const readable = (value: unknown): unknown => {
+  try {
+    JSON.stringify(value, errorFields);
+    return value;
+  } catch {
+    return "[unreadable]";
+  }
+};
+
+export const jsonLine = (record: LogRecord): string => {
+  try {
+    return lineOf(record);
+  } catch {
+    return lineOf({
+      ...record,
+      message: record.message.map((part, index) =>
+        index % 2 === 0 ? part : readable(part),
+      ),
+      properties: Object.fromEntries(
+        Object.entries(record.properties).map(([key, value]) => [
+          key,
+          readable(value),
+        ]),
+      ),
+    });
+  }
+};
 
 export const LOG_FILE_MAX_BYTES = 2 * 1024 * 1024;
 export const LOG_FILE_KEPT_BYTES = 1024 * 1024;

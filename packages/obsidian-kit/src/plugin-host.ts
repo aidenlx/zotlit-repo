@@ -10,6 +10,8 @@ import type {
   WorkspaceLeaf,
 } from "obsidian";
 
+import { releaseRecentring } from "#open-settings.ts";
+
 export interface PluginHostShape
   extends
     Pick<
@@ -96,7 +98,11 @@ export function makePluginHost(plugin: Plugin & CliHost): PluginHostShape {
           plugin.addSettingTab(tab);
           return tab;
         }),
-        (tab) => Effect.sync(() => plugin.app.setting.removeSettingTab(tab)),
+        (tab) =>
+          Effect.sync(() => {
+            releaseRecentring();
+            plugin.app.setting.removeSettingTab(tab);
+          }),
       ),
     ),
     closeSettings: Effect.sync(() => plugin.app.setting.close()),
