@@ -7,7 +7,13 @@ import type {
 import { Array as Arr, Effect } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
-import type { ItemWindowRow, SearchToken, UnitRow } from "@zotlit/db/search";
+import type {
+  ItemWindowRow,
+  MarkUnit,
+  SearchToken,
+  UnitQuery,
+  UnitRow,
+} from "@zotlit/db/search";
 import {
   itemWindowRanks,
   itemWindowRows,
@@ -15,23 +21,25 @@ import {
   UNIT_RANKED_PER_HIT,
   UNIT_WINDOW,
   unitBuildProgress,
+  unitMarks,
   unitMatch,
   unitQuery,
-  unitRanges,
   unitTermText,
+  unitTextLengths,
   unitTokens,
   unitWindow,
   unitWindowRanks,
   unitWindowRows,
-  unitWords,
 } from "@zotlit/db/search";
 import type {
   FoundUnits,
+  MarksRequest,
   SearchHit,
   SearchIndexCoverage,
   SearchIndexState,
   SearchKind,
   SearchRequest,
+  UnitMarks,
 } from "@zotlit/item-query";
 import { foundNothing, SEARCH_KINDS } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
@@ -48,7 +56,7 @@ export interface UnitSearchOptions {
   readonly window?: number;
 }
 
-const RANGE_HITS = 50;
+const TURN_TERM_CHARACTERS = 100_000;
 
 const WINDOW_UNITS_PER_TURN = 250;
 
@@ -71,6 +79,31 @@ const readUnitIndexState = Effect.fnUntraced(function* <E>(turn: ReadWith<E>) {
           )),
         };
   return { meta, state };
+});
+
+const marksInTurns = Effect.fnUntraced(function* <E>(
+  turn: ReadWith<E>,
+  units: readonly MarkUnit[],
+  query: UnitQuery,
+) {
+  const lengths = yield* turn((db) => unitTextLengths(db, units));
+  const groups: MarkUnit[][] = [];
+  let size = 0;
+  for (const [index, unit] of units.entries()) {
+    const unitSize = lengths[index]! * query.positive.length;
+    const last = groups.at(-1);
+    if (last !== undefined && size + unitSize <= TURN_TERM_CHARACTERS) {
+      last.push(unit);
+      size += unitSize;
+    } else {
+      groups.push([unit]);
+      size = unitSize;
+    }
+  }
+  const marks: UnitMarks[] = [];
+  for (const group of groups)
+    marks.push(...(yield* turn((db) => unitMarks(db, group, query))));
+  return marks;
 });
 
 export const searchUnits = Effect.fnUntraced(function* <E>(
@@ -108,18 +141,19 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
     first.rows.length < request.limit && first.ranked < first.seen
       ? yield* read(window)
       : first;
-  const words = unitWords(query);
-  const hits: UnitHit[] = [];
-  for (const rows of Arr.chunksOf(found.rows, RANGE_HITS)) {
-    const ranges = yield* turn((db) => unitRanges(db, rows, words));
-    hits.push(
-      ...rows.map((row, index) => ({ ...row, ranges: ranges[index]! })),
-    );
-  }
+  const marks = yield* marksInTurns(turn, found.rows, query);
+  const hits = found.rows.map((row, index): UnitHit => ({
+    ...row,
+    ranges: Object.fromEntries(
+      marks[index]!.fields.flatMap(({ field, ranges }) =>
+        ranges.length === 0 ? [] : [[field, ranges]],
+      ),
+    ),
+  }));
   return answer(hits, query.cut || found.more);
 });
 
-type ItemIndexRead = Extract<
+export type ItemIndexRead = Extract<
   SearchIndexState,
   { readonly _tag: "Ready" | "Building" }
 >;
@@ -145,16 +179,28 @@ export const INDEX_UNAVAILABLE: SearchIndexState = {
   reason: "index",
 };
 
+const warnUnread = (error: unknown) =>
+  Effect.logWarning("The search index could not be read").pipe(
+    Effect.annotateLogs({
+      problem: error instanceof Error ? error.message : String(error),
+    }),
+    withLogCategory("zotero-reads", "search"),
+  );
+
 export const indexFailed =
   (kinds: readonly SearchKind[]) =>
   (error: unknown): Effect.Effect<FoundUnits> =>
-    Effect.logWarning("The search index could not be read").pipe(
-      Effect.annotateLogs({
-        problem: error instanceof Error ? error.message : String(error),
-      }),
-      withLogCategory("zotero-reads", "search"),
-      Effect.as(foundNothing(kinds, INDEX_UNAVAILABLE)),
-    );
+    Effect.as(warnUnread(error), foundNothing(kinds, INDEX_UNAVAILABLE));
+
+const NO_MARKS: UnitMarks = { pageLabel: null, fields: [] };
+
+export const noMarks = (request: MarksRequest): readonly UnitMarks[] =>
+  request.units.map(() => NO_MARKS);
+
+export const marksFailed =
+  (request: MarksRequest) =>
+  (error: unknown): Effect.Effect<readonly UnitMarks[]> =>
+    Effect.as(warnUnread(error), noMarks(request));
 
 const failedFor =
   (kinds: readonly SearchKind[]) =>
@@ -272,4 +318,20 @@ export const findUnits = <E>(
       indexes: found.flatMap(({ indexes }) => indexes),
     };
   }).pipe(Effect.catch(indexFailed(request.kinds)));
+};
+
+export const markUnits = <E>(
+  readWith: ReadWith<E>,
+  request: MarksRequest,
+): Effect.Effect<readonly UnitMarks[]> => {
+  const turn = turnOf(readWith);
+  return Effect.gen(function* () {
+    if (request.units.length === 0) return [];
+    const tokens = yield* turn((db) =>
+      unitTokens(db, request.terms.map(unitTermText)),
+    );
+    const query = unitQuery(request.terms, tokens);
+    if (query === null) return noMarks(request);
+    return yield* marksInTurns(turn, request.units, query);
+  }).pipe(Effect.catch(marksFailed(request)));
 };

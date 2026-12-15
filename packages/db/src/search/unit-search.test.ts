@@ -8,7 +8,6 @@ import {
   unitMatch,
   unitQuery,
   unitTermText,
-  unitWords,
 } from "./unit-search.ts";
 
 const UTF8 = new TextEncoder();
@@ -46,7 +45,6 @@ function matchOf(
         match: unitMatch(query),
         cut: query.cut,
         prefix: query.prefix,
-        words: unitWords(query),
       };
 }
 
@@ -175,15 +173,5 @@ describe("the FTS5 expression of a unit search", () => {
         },
       )?.match,
     ).toBe('{abstract} : (("kari") NOT ("monri"))');
-  });
-
-  it("gives the highlight words of the positive terms, each run of a phrase joined by U+001F", () => {
-    expect(
-      matchOf([
-        term("kari\tmonri\x85tavi", { quoted: true }),
-        term("x", { excluded: true }),
-        term("ne"),
-      ])?.words,
-    ).toBe("kari\x1fmonri\x1ftavi ne");
   });
 });

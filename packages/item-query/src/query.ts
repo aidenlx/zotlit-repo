@@ -226,6 +226,9 @@ export function consumeQuery<A, E, R>(
         ...run,
         dataset: engine,
         search,
+        searchColumns: plan.columns.flatMap((column) =>
+          column.kind === "search" ? [column.field] : [],
+        ),
         sources,
         filter: plan.filter?.root,
         query,

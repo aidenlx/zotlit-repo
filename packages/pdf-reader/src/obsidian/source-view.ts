@@ -21,6 +21,7 @@ import {
   loadTrace,
   logSource,
   savedOfPhase,
+  shownPhase,
   sourceStatus,
   sourceStep,
   sourceTitle,
@@ -46,6 +47,7 @@ export abstract class PdfSourceView extends ItemView {
   #mounted: Mounted | null = null;
   #reads: WatchedReads | null = null;
   #resolving: AbortController | null = null;
+  #answered: AbortController | null = null;
   #waiting: (() => void) | null = null;
   #status: HTMLElement | null = null;
   #statusShape: string | null = null;
@@ -226,14 +228,7 @@ export abstract class PdfSourceView extends ItemView {
     this.#mounted = mounted;
     this.#reads = mounted && reads;
     this.#drawn = mounted && this.#whenDrawn(mounted.reader);
-    this.#setPhase(
-      mounted && {
-        kind: "shown",
-        source,
-        stall: null,
-        beforeFirstPage,
-      },
-    );
+    this.#setPhase(mounted && shownPhase(source, beforeFirstPage));
   }
 
   #whenDrawn(reader: PdfReader): () => void {
@@ -259,12 +254,13 @@ export abstract class PdfSourceView extends ItemView {
   ): void {
     const resolving = new AbortController();
     this.#resolving = resolving;
+    this.#answered = null;
     this.#setPhase(phase);
     void askResolver(resolver, phase.saved, {
       signal: resolving.signal,
       log: this.readerLayer().log,
       progress: (progress) => {
-        if (this.#resolving === resolving)
+        if (this.#resolving === resolving || this.#answered === resolving)
           this.#dispatch({ kind: "progress", progress });
       },
     }).then((answer) => {
@@ -276,6 +272,7 @@ export abstract class PdfSourceView extends ItemView {
       }
       this.#resolving = null;
       this.#dispatch({ kind: "answered", answer });
+      if (this.#phase?.kind === "shown") this.#answered = resolving;
     });
   }
 
@@ -384,6 +381,7 @@ export abstract class PdfSourceView extends ItemView {
   #release(): void {
     const mounted = this.#mounted;
     this.#mounted = null;
+    this.#answered = null;
     this.#reads = null;
     this.#drawn?.();
     this.#drawn = null;

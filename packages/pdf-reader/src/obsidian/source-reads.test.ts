@@ -88,7 +88,7 @@ describe("watchReads", () => {
     expect(events).toEqual(["failed", null]);
   });
 
-  it.each(["gone", "refused"] as const)(
+  it.each(["gone", "refused", "stalled"] as const)(
     "stalls a read that fails with %s and does not retry it",
     async (reason) => {
       const { source, calls } = scripted([{ reason }]);

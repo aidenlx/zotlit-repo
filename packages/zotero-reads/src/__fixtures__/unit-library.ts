@@ -97,6 +97,26 @@ export function unitLibrarySeed(): string {
 
 export const UNIT_LIBRARY_ITEMS = 28;
 
+export const MARKED_ANNOTATIONS = {
+  draw: 250,
+  colocated: 251,
+  repeated: 252,
+  twoFields: 253,
+} as const;
+
+/** Annotations of the PDF of paper 1 whose texts show the rules of the marks. */
+export const MARKED_ANNOTATIONS_SEED = `
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+    (${MARKED_ANNOTATIONS.draw}, ${ANNOTATION}, ${ADDED}, ${ADDED}, 1, 'DRAWANN2'),
+    (${MARKED_ANNOTATIONS.colocated}, ${ANNOTATION}, ${ADDED}, ${ADDED}, 1, 'SELFATT2'),
+    (${MARKED_ANNOTATIONS.repeated}, ${ANNOTATION}, ${ADDED}, ${ADDED}, 1, 'HISTANN2'),
+    (${MARKED_ANNOTATIONS.twoFields}, ${ANNOTATION}, ${ADDED}, ${ADDED}, 1, 'TIDEANN2');
+  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, pageLabel, sortIndex, position) values
+    (${MARKED_ANNOTATIONS.draw}, 101, ${HIGHLIGHT}, '', 'draw the drawn lines, drawing', '#ffd400', 'xii', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
+    (${MARKED_ANNOTATIONS.colocated}, 101, ${HIGHLIGHT}, 'self-attention heads', '', '#ffd400', null, '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
+    (${MARKED_ANNOTATIONS.repeated}, 101, ${HIGHLIGHT}, '', '歴史歴史', '#ffd400', null, '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
+    (${MARKED_ANNOTATIONS.twoFields}, 101, ${HIGHLIGHT}, 'harbour charts', 'tidal notes', '#ffd400', null, '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
+
 export interface UnitQuery {
   readonly libraryIDs?: readonly number[];
   readonly limit?: number;

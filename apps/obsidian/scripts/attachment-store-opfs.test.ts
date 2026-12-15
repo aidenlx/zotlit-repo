@@ -13,7 +13,7 @@ import { attachmentStoreRoot } from "./web-worker.ts";
 const SIZE = 8 * 1024 * 1024;
 
 it.skipIf(!testElectron)(
-  "reads ranges written out of order to OPFS back as the file after the store closes, evicts bytes that have no head and no owner, keeps a file that is open, reads a removed folder as empty, and gives the page the error a second Worker meets on an open file as the cause",
+  "reads ranges written out of order to OPFS back as the file after the store closes, evicts bytes that have no head and no owner, keeps a file that is open, reads a removed folder as empty, gives the page the error a second Worker meets on an open file as the cause, and answers a page read while it counts 500 files",
   async () => {
     const source = exported(
       await builtModule({
@@ -64,6 +64,7 @@ it.skipIf(!testElectron)(
       readRoundTripMs: anyNumber,
       many: { kept: 0, notKept: 500 * 1024 },
       usageOfManyMs: anyNumber,
+      readWhileCounting: { read: "Some", beforeCount: true },
     });
   },
   180_000,

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Effect, Fiber, Option, PubSub, Redacted, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import { afterEach, vi } from "vitest";
 
@@ -366,6 +367,73 @@ it.effect(
           download: { state: "failed", reason: "offline" },
         },
         after: { kept: true, download: { state: "done", files: 1 } },
+        whole: true,
+      });
+    }),
+);
+
+it.effect(
+  "stops a kept download when ZotLit Cloud sends no byte of a range for 30 seconds, with a notice that asks for Download again because no later minute while online starts it, keeps no part of that range, and Download again downloads the rest",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.stallAt = 1;
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+      const file = { md5: FILES[FIRST]!.md5, size: 40 };
+      const owner = { attachmentKey: FIRST, itemKey: ITEM, name: "A.pdf" };
+
+      yield* keep.keep(ITEM);
+      yield* r2.requested(2);
+      yield* TestClock.testClockWith((clock) =>
+        Effect.gen(function* () {
+          const at = clock.currentTimeMillisUnsafe() + 30_000;
+          while (
+            !clock.stateUnsafe().sleeps.some(([deadline]) => deadline === at)
+          )
+            yield* Effect.yieldNow;
+        }),
+      );
+      yield* TestClock.adjust("30 seconds");
+      yield* settled(keep);
+      yield* noticesShown(t, 2);
+      const stopped = yield* keep.status(ITEM);
+      const notice = titles(t.notifier).at(-1);
+      const held = yield* t.store.open(file, owner);
+      const stalled = r2.asked[1]!;
+      const [stalledStart = 0, stalledLast = 0] = stalled
+        .split("=")[1]!
+        .split("-")
+        .map(Number);
+      const stalledEnd = stalledLast + 1;
+      r2.stallAt = -1;
+      const asked = r2.asked.length;
+      yield* TestClock.adjust("10 minutes");
+      const later = {
+        asked: r2.asked.length - asked,
+        status: yield* keep.status(ITEM),
+      };
+      yield* keep.keep(ITEM);
+      yield* statusWhen(keep, isDone(1));
+
+      expect({
+        stopped,
+        notice,
+        later,
+        stalledRangeHeld: held.some(
+          ({ start, end }) => start < stalledEnd && end > stalledStart,
+        ),
+        again: r2.asked.slice(asked).includes(stalled),
+        whole: yield* isWhole(t.store, FIRST),
+      }).toEqual({
+        stopped: {
+          kept: true,
+          download: { state: "failed", reason: "stalled" },
+        },
+        notice: m.keep_stop_stalled(),
+        later: { asked: 0, status: stopped },
+        stalledRangeHeld: false,
+        again: true,
         whole: true,
       });
     }),

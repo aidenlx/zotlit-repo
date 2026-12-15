@@ -974,6 +974,11 @@ const REQUESTS: readonly ScenarioQuery[] = [
     matches: ["CHP2YEAR"],
   },
   {
+    name: "search with its matches and their count",
+    libraries: ["personal", "group"],
+    request: { search: "exact", fields: ["title", "matches", "matchCount"] },
+  },
+  {
     name: "search for relevance with no search",
     libraries: ["personal"],
     request: { sort: [{ field: "relevance", direction: "asc" }] },

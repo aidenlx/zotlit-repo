@@ -474,6 +474,7 @@ describe("conditions with no word", () => {
     let finds = 0;
     const model = searchModel(database.sqlite);
     const port: SearchPort = {
+      ...model,
       find: (request) => {
         finds++;
         return model.find(request);

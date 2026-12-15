@@ -1,9 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempDisposableSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,11 +8,9 @@ import ir from "./__fixtures__/site-manifest/ir.json" with { type: "json" };
 import vocabulary from "./__fixtures__/site-manifest/query.schema.json" with { type: "json" };
 import type { ProductNames, SiteCheckInput } from "./site-check.ts";
 import {
-  THEME_REGISTRY,
   checkSite,
   queryFunctionNames,
   readProductNames,
-  siteInterfaceFiles,
   templateFieldNames,
 } from "./site-check.ts";
 import type { ManifestSource, SiteManifest } from "./site-manifest.ts";
@@ -33,20 +26,11 @@ const provides = (names: SiteManifest): ProductNames => ({
   skills: new Set(names.skills),
 });
 
-const pair = (contentDigest: string): ManifestSource => ({
-  kind: "pair",
-  url: "https://feat-x-zotlit-docs-beta.aiden-lx.workers.dev/site-manifest.json",
-  manifest: { ...manifest, contentDigest },
-  line: { url: BETA_MANIFEST_URL, manifest },
-});
-
 const check = (overrides: Partial<SiteCheckInput> = {}) =>
   checkSite({
     pairBranch: "feat/x",
     source: line,
     head: provides(manifest),
-    interfaceFiles: [],
-    body: "## Why\n\nA reason.\n",
     pluginVersion: { base: "2.3.0-beta.0", head: "2.3.0-beta.0" },
     ...overrides,
   });
@@ -155,46 +139,13 @@ describe("checkSite", () => {
     },
   );
 
-  it("fails a change of interface files with no paired content change and no 网站 section", () => {
-    const failures = check({ interfaceFiles: ["messages/en.json"] });
-    expect(failures).toEqual([
-      expect.stringMatching(
-        /no paired site branch[\s\S]*wait for its Preview build[\s\S]*messages\/en\.json/,
-      ),
-    ]);
-    expect(
-      check({
-        interfaceFiles: ["messages/en.json"],
-        source: pair(manifest.contentDigest),
-      }),
-    ).toEqual(failures);
-    expect(
-      check({
-        interfaceFiles: ["messages/en.json"],
-        body: "## 网站\n\n<!-- Why the site needs no change. -->\n",
-      }),
-    ).toEqual(failures);
-  });
-
   it("gives no pair as a next step when the pull request cannot have one", () => {
     expect(
-      check({ interfaceFiles: ["messages/en.json"], pairBranch: undefined }),
+      check({
+        pairBranch: undefined,
+        pluginVersion: { base: "2.3.0-beta.1", head: "2.3.0-beta.2" },
+      }),
     ).toEqual([expect.not.stringContaining("Push a branch")]);
-  });
-
-  it("passes a change of interface files with a 网站 section or a pair that changes the content", () => {
-    expect(
-      check({
-        interfaceFiles: ["messages/en.json"],
-        body: "## 网站\n\nThe label is new, and no page names it.\n",
-      }),
-    ).toEqual([]);
-    expect(
-      check({
-        interfaceFiles: ["messages/en.json"],
-        source: pair("0".repeat(64)),
-      }),
-    ).toEqual([]);
   });
 
   it("fails a raised plugin version that has no changelog page", () => {
@@ -213,24 +164,5 @@ describe("checkSite", () => {
     ["lower", "2.3.0-beta.3", "2.3.0-beta.2"],
   ])("passes a plugin version that is %s", (_, base, head) => {
     expect(check({ pluginVersion: { base, head } })).toEqual([]);
-  });
-});
-
-describe("siteInterfaceFiles", () => {
-  it("counts a change of the theme registry, whose names the theme-hooks reference of the site lists", () => {
-    const files = siteInterfaceFiles([
-      { filename: THEME_REGISTRY },
-      { filename: "packages/plugin-kernel/src/brand.ts" },
-    ]);
-    expect(files).toEqual([THEME_REGISTRY]);
-    expect(check({ interfaceFiles: files })).toEqual([
-      expect.stringContaining(THEME_REGISTRY),
-    ]);
-  });
-
-  it("names the registry at its path in the repository", () => {
-    expect(
-      existsSync(join(import.meta.dirname, "../../..", THEME_REGISTRY)),
-    ).toBe(true);
   });
 });

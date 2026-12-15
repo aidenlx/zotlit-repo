@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Context, Effect, Schema } from "effect";
 
 import { Md5 } from "@zotlit/zotero-api";
 
@@ -20,8 +20,21 @@ export class SourceReadFailed extends Schema.TaggedError<
     "changed",
     "unreadable",
     "failed",
+    "stalled",
   ]),
   message: Schema.String,
+}) {}
+
+/**
+ * How many bytes of its range a read of a `RangedSource` holds now, counted
+ * from the range's start. A source that tells it keeps these bytes after a
+ * read fails, until the next read of the same range continues them, and tells
+ * 0 when it lets them go.
+ */
+export class BytesHeld extends Context.Reference<
+  (bytes: number) => Effect.Effect<void>
+>("zotlit/attachment-file/BytesHeld", {
+  defaultValue: () => () => Effect.void,
 }) {}
 
 export interface RangedSource extends FileIdentity {

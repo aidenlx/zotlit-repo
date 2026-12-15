@@ -196,7 +196,17 @@ describe("Search of the Zotero database file", () => {
     });
   });
 
-  it("answers a held ZotLit Query search by a word of an annotation comment with its paper, and answers again when Zotero saves a new comment", async () => {
+  it("answers a held ZotLit Query search by a word of an annotation comment with its paper and the comment as its match, and answers again when Zotero saves a new comment", async () => {
+    const edited = COMMENTED.comment!.replace(
+      COMMENT_WORD,
+      EDITED_COMMENT_WORD,
+    );
+    const hitOf = (comment: string, word: string) => ({
+      key: COMMENTED.key,
+      comment,
+      pageLabel: COMMENTED.pageLabel,
+      word,
+    });
     const termOf = (text: string) => ({ text, quoted: false, excluded: false });
     await using cleanup = new AsyncDisposableStack();
     cleanup.use(
@@ -217,7 +227,9 @@ describe("Search of the Zotero database file", () => {
       }),
     ).toEqual({
       kind: "result",
-      rows: [searchRow(COMMENTED_PAPER)],
+      rows: [
+        searchRow(COMMENTED_PAPER, hitOf(COMMENTED.comment!, COMMENT_WORD)),
+      ],
       search: { terms: [termOf(COMMENT_WORD)], indexes: readyIndexes },
     });
     expect(
@@ -231,7 +243,7 @@ describe("Search of the Zotero database file", () => {
     const before = writeCommentAsZoteroSaves(
       e2eFixture.databasePath,
       COMMENTED,
-      COMMENTED.comment!.replace(COMMENT_WORD, EDITED_COMMENT_WORD),
+      edited,
     );
     cleanup.defer(async () => {
       writeCommentAsZoteroSaves(e2eFixture.databasePath, COMMENTED, before);
@@ -251,7 +263,7 @@ describe("Search of the Zotero database file", () => {
       }),
     ).toEqual({
       kind: "result",
-      rows: [searchRow(COMMENTED_PAPER)],
+      rows: [searchRow(COMMENTED_PAPER, hitOf(edited, EDITED_COMMENT_WORD))],
       search: { terms: [termOf(EDITED_COMMENT_WORD)], indexes: readyIndexes },
     });
     expect(

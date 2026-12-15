@@ -18,9 +18,13 @@ import { Connection, read } from "#worker/connection.ts";
 import { fullTextSearch } from "#worker/full-text.ts";
 import { hitsWithItems, ItemSearch } from "#worker/item-search.ts";
 import type { ItemSearchRequest } from "#worker/item-search.ts";
+import type { ReadWith } from "#worker/item-scan.ts";
+import type { DbUnavailable } from "#contract/rpc.ts";
 import {
   findUnits,
   indexFailed,
+  markUnits,
+  marksFailed,
   searchUnits,
 } from "#worker/unit-search.ts";
 
@@ -69,8 +73,18 @@ export const layerFixtureItemSearch: Layer.Layer<
   never,
   Connection
 > = Layer.effect(ItemSearch)(
-  Effect.map(Effect.service(Connection), (connection) =>
-    ItemSearch.of({
+  Effect.map(Effect.service(Connection), (connection) => {
+    const onUnits = <A, E>(
+      use: (readWith: ReadWith<DbUnavailable>) => Effect.Effect<A, E>,
+    ) =>
+      Effect.scoped(
+        Effect.flatMap(connection.borrow, (client) =>
+          Effect.flatMap(read(client, unitsIndexed), (index) =>
+            use((f) => read(index, f)),
+          ),
+        ),
+      );
+    return ItemSearch.of({
       search: (request: ItemSearchRequest) =>
         Effect.scoped(
           Effect.flatMap(connection.borrow, (client) =>
@@ -85,25 +99,17 @@ export const layerFixtureItemSearch: Layer.Layer<
           ),
         ),
       searchUnits: (request) =>
-        Effect.scoped(
-          Effect.flatMap(connection.borrow, (client) =>
-            Effect.flatMap(read(client, unitsIndexed), (index) =>
-              searchUnits((f) => read(index, f), request),
-            ),
-          ),
-        ),
+        onUnits((readWith) => searchUnits(readWith, request)),
       find: (request) =>
-        Effect.scoped(
-          Effect.flatMap(connection.borrow, (client) =>
-            Effect.flatMap(read(client, unitsIndexed), (index) =>
-              findUnits((f) => read(index, f), request, {
-                items: { _tag: "Ready" },
-              }),
-            ),
-          ),
+        onUnits((readWith) =>
+          findUnits(readWith, request, { items: { _tag: "Ready" } }),
         ).pipe(Effect.catch(indexFailed(request.kinds))),
+      marks: (request) =>
+        onUnits((readWith) => markUnits(readWith, request)).pipe(
+          Effect.catch(marksFailed(request)),
+        ),
       configure: () => Effect.void,
       status: Effect.succeed({ _tag: "Ready", updating: false }),
-    }),
-  ),
+    });
+  }),
 );
