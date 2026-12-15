@@ -135,13 +135,23 @@ export interface ItemWindowRow extends SearchRow {
   readonly score: number;
 }
 
+/** The newest window of matches of the item index, below the rowid `below` when it is given. */
 export function itemWindowRanks(
   db: ZoteroDatabase,
-  { match, window }: { readonly match: string; readonly window: number },
+  {
+    match,
+    window,
+    below = Number.MAX_SAFE_INTEGER,
+  }: {
+    readonly match: string;
+    readonly window: number;
+    readonly below?: number | undefined;
+  },
 ): ItemWindowRanks {
   const rows = db.all<ItemRank>(
     sql`select rowid as itemID, ${BM25} as rank from itemIndex
-      where itemIndex match ${match} order by rowid desc limit ${window + 1}`,
+      where itemIndex match ${match} and rowid < ${below}
+      order by rowid desc limit ${window + 1}`,
   );
   return {
     more: rows.length > window,

@@ -41,6 +41,7 @@ import type {
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
 import { readRowSearches } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
+import { readSearchBelow } from "./search-set.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 
@@ -106,14 +107,18 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
     Effect.gen(function* () {
       const { libraries, query } = run;
       const { limit } = query;
-      const metadata: Omit<QueryMetadata, "returnedCount" | "truncated"> = {
+      let search = run.search;
+      const metadata = (): Omit<
+        QueryMetadata,
+        "returnedCount" | "truncated"
+      > => ({
         query,
         warnings: run.warnings,
         ...(run.formulaDiagnostics && {
           formulaDiagnostics: run.formulaDiagnostics,
         }),
-        ...(run.search && { search: run.search.answer }),
-      };
+        ...(search && { search: search.answer }),
+      });
       const tuning = yield* ItemQueryTuning;
       const scanPageSize = sizeWithin(tuning.scanPageSize, SCAN_PAGE_SIZE);
       const hydrateChunkSize = sizeWithin(
@@ -132,7 +137,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         const matching: Match<I["scan"]>[] = [];
         const grouped = new Map<GroupValue, Match<I["scan"]>[]>();
         for (const item of items) {
-          if (run.search && !run.search.rows.has(item.scan.itemID)) continue;
+          if (search && !search.rows.has(item.scan.itemID)) continue;
           if (!run.matches(item)) continue;
           const keys = run.keys(item);
           totalCount++;
@@ -220,9 +225,9 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             (index) => libraries[chunk[index]!.library]!,
           );
           const searches =
-            run.search && run.searchColumns.length > 0
+            search && run.searchColumns.length > 0
               ? yield* readRowSearches(
-                  run.search,
+                  search,
                   chunk.map((row) => row.scan.itemID),
                   run.searchColumns.includes("matches"),
                 )
@@ -250,7 +255,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       ) {
         const page = yield* readRecentPage(run, limit, scanPageSize);
         const consumer = yield* begin({
-          ...metadata,
+          ...metadata(),
           matchedCount: page.matchedCount,
           returnedCount: page.rows.length,
           truncated: page.truncated,
@@ -263,29 +268,57 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         return yield* consumer.end;
       }
 
+      const filterCandidates = new Map<
+        number,
+        Effect.Success<ReturnType<typeof runCandidatePass>>
+      >();
+      const filterCandidatesOf = (index: number) =>
+        Effect.gen(function* () {
+          if (filterCandidates.has(index)) return filterCandidates.get(index)!;
+          const candidates = yield* runCandidatePass({
+            dataset: run.dataset,
+            filter: run.filter,
+            sources: run.sources,
+            library: libraries[index]!,
+            tuning,
+          });
+          filterCandidates.set(index, candidates);
+          return candidates;
+        });
+      const takeSearchRows = (index: number, searchRows: readonly number[]) =>
+        Effect.gen(function* () {
+          const filtered =
+            run.filter === undefined || searchRows.length === 0
+              ? null
+              : yield* filterCandidatesOf(index);
+          const itemIDs = (
+            filtered
+              ? searchRows.filter((itemID) => filtered.has(itemID))
+              : [...searchRows]
+          ).sort((a, b) => a - b);
+          for (let start = 0; start < itemIDs.length; start += scanPageSize) {
+            yield* run
+              .readUniverseRows({
+                libraryID: libraries[index]!.libraryID,
+                itemIDs: itemIDs.slice(start, start + scanPageSize),
+              })
+              .pipe(Effect.flatMap((rows) => takePage(index, rows)));
+          }
+        });
+
       for (const [index, library] of libraries.entries()) {
         const { libraryID } = library;
-        const searchRows =
-          run.search && !tuning.forceScan
-            ? searchRowsOf(run.search, libraryID)
-            : null;
-        const filterCandidates =
-          searchRows !== null &&
-          (searchRows.length === 0 || run.filter === undefined)
-            ? null
-            : yield* runCandidatePass({
-                dataset: run.dataset,
-                filter: run.filter,
-                sources: run.sources,
-                library,
-                tuning,
-              });
-        const candidates =
-          searchRows === null
-            ? filterCandidates
-            : filterCandidates
-              ? searchRows.filter((itemID) => filterCandidates.has(itemID))
-              : searchRows;
+        if (search && !tuning.forceScan) {
+          yield* takeSearchRows(index, searchRowsOf(search, libraryID));
+          continue;
+        }
+        const candidates = yield* runCandidatePass({
+          dataset: run.dataset,
+          filter: run.filter,
+          sources: run.sources,
+          library,
+          tuning,
+        });
         if (candidates) {
           const itemIDs = [...candidates].sort((a, b) => a - b);
           for (let start = 0; start < itemIDs.length; start += scanPageSize) {
@@ -303,6 +336,27 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           while (afterItemID !== null);
         }
       }
+
+      for (
+        let turn = 0;
+        search?.next &&
+        turn < tuning.searchTurns &&
+        (limit === null || totalCount <= limit);
+        turn++
+      ) {
+        const below = yield* readSearchBelow(search);
+        const rows = below.set.rows;
+        const added = Map.groupBy(
+          below.added,
+          (itemID) => rows.get(itemID)!.libraryID,
+        );
+        search = below.set;
+        for (const [index, { libraryID }] of libraries.entries()) {
+          const itemIDs = added.get(libraryID);
+          if (itemIDs) yield* takeSearchRows(index, itemIDs);
+        }
+      }
+      filterCandidates.clear();
 
       if (disk) {
         const sorting = disk.sort();
@@ -338,7 +392,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           }
         }
         const consumer = yield* begin({
-          ...metadata,
+          ...metadata(),
           matchedCount: totalCount,
           returnedCount,
           truncated: false,
@@ -404,7 +458,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const returned = truncated ? ordered.slice(0, limit) : ordered;
 
       const consumer = yield* begin({
-        ...metadata,
+        ...metadata(),
         matchedCount: totalCount,
         returnedCount:
           query.group === undefined
