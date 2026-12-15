@@ -1,6 +1,6 @@
 import type { Replica } from "#__fixtures__/library-source.ts";
 import type { Settings } from "#core/settings/schema.ts";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import {
   Cause,
   Context,
@@ -23,6 +23,7 @@ import { regex } from "@zotlit/config/regex";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -175,6 +176,11 @@ it.effect(
       });
 
       yield* source.selectKeySecret("missing-secret");
+      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect(built.workers).toEqual([]);
+
+      built.secrets.set("blank-secret", "  ");
+      yield* source.selectKeySecret("blank-secret");
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
       expect(built.workers).toEqual([]);
 
@@ -342,6 +348,27 @@ it.effect(
           expect((yield* source.view).status.kind).toBe("running");
         }),
       );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "stops the Worker and logs the refusal when a sync cannot read the keychain",
+  () =>
+    Effect.gen(function* () {
+      using logs = captureLogRecords("warning");
+      const built = yield* setup({ source: "web-api", key: KEY });
+      const source = yield* serviceOf(built);
+      vi.spyOn(built.secrets, "get").mockImplementation(() => {
+        throw new Error("The keychain is locked");
+      });
+      yield* Effect.flip(source.syncNow);
+      expect(built.workers[0]!.stopped).toBe(true);
+      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect(logs.records.at(-1)).toMatchObject({
+        level: "warning",
+        text: "Obsidian's keychain refused to answer",
+        properties: { error: "Error: The keychain is locked" },
+      });
     }).pipe(Effect.scoped),
 );
 

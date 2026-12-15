@@ -4,7 +4,7 @@ import type { UnitKind } from "#contract/unit-search.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it, layer } from "@effect/vitest";
 import type { FileSystem } from "effect";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,28 +13,27 @@ import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { connectClient } from "@zotlit/db/client/node";
 import {
-  followLocalSearchIndex,
   UNIT_INDEX_VERSION,
   UNIT_PREFIX_CHARACTERS,
   unitQuery,
   unitTermText,
   unitTokens,
-  writeLocalSearchStep,
   writeLocalUnitStep,
 } from "@zotlit/db/search";
+import { SEARCH_KINDS } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { parseSearch } from "@zotlit/shared/search-string";
 
 import type { Connection } from "./connection.ts";
+import type { QueryJobRunner } from "./handlers.ts";
 import { makeInProcessClient } from "./in-process.ts";
 import type { ItemSearch } from "./item-search.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";
 import { layerAbsentFileSystem } from "./serve-web-api.ts";
 import { searchUnits } from "./unit-search.ts";
 
-import { searchSource } from "#__fixtures__/full-text-search.ts";
+import { indexedFile } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import {
   UNIT_LIBRARY_ITEMS,
@@ -49,7 +48,6 @@ import {
   seededApi,
 } from "#__fixtures__/web-api.ts";
 import { layerLocalItemSearch } from "#desktop/local-search.ts";
-import { loadSearchTokenizer } from "#desktop/search-tokenizer.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 import { layerSource } from "#desktop/source.ts";
 
@@ -133,11 +131,33 @@ class UnitReads extends Context.Service<UnitReads, ZoteroReadsClient>()(
   "zotlit/zotero-reads/UnitReads",
 ) {}
 
+const findJobs: QueryJobRunner = {
+  run: (job, { search }) =>
+    Effect.map(
+      search!.find({
+        terms: parseSearch(job.command, []).terms,
+        kinds: SEARCH_KINDS,
+        libraryIDs: [1, 2],
+      }),
+      ({ hits, indexes }) => ({
+        command: job.command,
+        hits: hits.map(({ kind, key, libraryID }) => [kind, key, libraryID]),
+        indexes,
+      }),
+    ),
+  answer: () => Stream.empty,
+  cancelled: (job) => ({ command: job.command }),
+};
+
 const unitReads = (source: UnitSource, unitWindow?: number) => {
   const { itemSearch, connection } = source.layers(unitWindow);
   return Layer.effect(UnitReads)(
     Effect.tap(
-      makeInProcessClient({ snapshotRevision, itemSearch }),
+      makeInProcessClient({
+        snapshotRevision,
+        itemSearch,
+        queryJobs: findJobs,
+      }),
       unitsBuilt,
     ),
   ).pipe(Layer.provide(connection));
@@ -333,6 +353,43 @@ for (const source of SOURCES)
         );
 
         it.effect(
+          "gives the query job a search port that finds the item records and the units in relevance order",
+          () =>
+            Effect.gen(function* () {
+              const reads = yield* Effect.service(UnitReads);
+              const harbour = yield* reads.ItemQuery({
+                job: { id: "harbour", command: "harbour" },
+              });
+              const quillon = yield* reads.ItemQuery({
+                job: { id: "quillon", command: "quillon" },
+              });
+              const ready = [
+                { index: "items", state: { _tag: "Ready" }, cut: false },
+                { index: "units", state: { _tag: "Ready" }, cut: false },
+              ];
+              expect({ harbour, quillon }).toEqual({
+                harbour: {
+                  command: "harbour",
+                  hits: [
+                    ["item", "GRPPAPR2", 2],
+                    ["abstract", "GAZZZZZ4", 1],
+                  ],
+                  indexes: ready,
+                },
+                quillon: {
+                  command: "quillon",
+                  hits: [
+                    ["annotation", "QCMNT222", 1],
+                    ["annotation", "QTEXT222", 1],
+                    ["abstract", "GAZZZZZ2", 1],
+                  ],
+                  indexes: ready,
+                },
+              });
+            }),
+        );
+
+        it.effect(
           "gives at most the requested number of hits, best first",
           () =>
             Effect.map(units("kel", { limit: 2 }), (answer) =>
@@ -444,18 +501,6 @@ function fuzzSearch(next: () => number) {
   };
 }
 
-function unitIndex(extra = "") {
-  const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
-  loadSearchTokenizer(sqlite, LIBRARY!);
-  createFixtureSchema(sqlite);
-  sqlite.exec(SEED + extra);
-  const db = connectClient(sqlite);
-  const follow = followLocalSearchIndex(db, searchSource(db));
-  while (writeLocalSearchStep(db, follow, 500) > 0);
-  while (writeLocalUnitStep(db) > 0);
-  return { sqlite, db, [Symbol.dispose]: () => sqlite.close() };
-}
-
 const GROUP_TWIN_OF_ZEPKEPT2 = `
   insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
     values (300, 4, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 2, 'ZEPKEPT2');
@@ -485,21 +530,35 @@ const unitsIn = (db: ZoteroDatabase, query: string, options?: UnitQuery) =>
 describe.skipIf(LIBRARY === null)(
   `the unit search of one index file${skip}`,
   () => {
-    it.effect("gives the live paper of an annotation as its parent", () =>
-      Effect.gen(function* () {
-        using index = unitIndex();
-        const answer = yield* unitsIn(index.db, "zephyr");
-        expect(
-          answer.hits.map(({ key, parentItemID }) => [key, parentItemID]),
-        ).toEqual([["ZEPKEPT2", 1]]);
-      }),
+    it.effect(
+      "gives the PDF of an annotation as its attachment and the live paper as its parent, and no attachment for an abstract",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const annotation = yield* unitsIn(index.db, "zephyr");
+          const abstract = yield* unitsIn(index.db, "quillon", {
+            kinds: ["abstract"],
+          });
+          expect(
+            [...annotation.hits, ...abstract.hits].map(
+              ({ key, attachmentID, parentItemID }) => [
+                key,
+                attachmentID,
+                parentItemID,
+              ],
+            ),
+          ).toEqual([
+            ["ZEPKEPT2", 101, 1],
+            ["GAZZZZZ2", null, 2],
+          ]);
+        }),
     );
 
     it.effect(
       "answers that the units build, with the items at or below the cursor, and hits from the units that exist",
       () =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           index.sqlite
             .exec(`delete from unitIndex where rowid in (select unitID from unitIndexUnits where itemID > 202);
         delete from unitIndexUnits where itemID > 202;
@@ -518,7 +577,7 @@ describe.skipIf(LIBRARY === null)(
       "finds a prefix in a unit index that the DDL of next at b17279f56 made",
       () =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           for (const { name } of index.db.all<{ name: string }>(
             "select name from sqlite_master where type = 'table' and name glob 'unitIndex*' and name not glob 'unitIndex_*'",
           ))
@@ -541,7 +600,7 @@ describe.skipIf(LIBRARY === null)(
       "orders units of the same key and score by the place of their library in the request",
       () =>
         Effect.gen(function* () {
-          using index = unitIndex(GROUP_TWIN_OF_ZEPKEPT2);
+          using index = indexedFile(SEED + GROUP_TWIN_OF_ZEPKEPT2);
           const hits = (libraryIDs: readonly number[]) =>
             Effect.map(
               unitsIn(index.db, '"zephyr kept"', { libraryIDs }),
@@ -570,7 +629,7 @@ describe.skipIf(LIBRARY === null)(
       "says that it cut the answer only when a match is older than the window",
       () =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           const kel = (window: number) =>
             searchUnits(
               (f) => Effect.sync(() => f(index.db)),
@@ -600,7 +659,7 @@ describe.skipIf(LIBRARY === null)(
       "answers that the units build, and searches nothing, for a unit index %s",
       ([, change]) =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           index.sqlite.exec(change);
           const answer = yield* unitsIn(index.db, "quillon");
           expect(answer).toEqual({
@@ -623,7 +682,7 @@ describe.skipIf(LIBRARY === null)(
       ],
     ] as const)("gives no hit for a unit whose item %s", ([, change]) =>
       Effect.gen(function* () {
-        using index = unitIndex();
+        using index = indexedFile(SEED);
         index.sqlite.exec(change);
         const answer = yield* unitsIn(index.db, "zephyr");
         expect(unitKeys(answer)).toEqual([]);
@@ -631,7 +690,7 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it("matches a last term of CJK characters as the exact phrase, because each CJK token has one character", () => {
-      using index = unitIndex();
+      using index = indexedFile(SEED);
       const { terms } = unitRequest("研究方法");
       const tokens = unitTokens(index.db, terms.map(unitTermText));
       expect(tokens[0]!.map(([token]) => token)).toEqual([
@@ -647,7 +706,7 @@ describe.skipIf(LIBRARY === null)(
       `answers ${FUZZ_SEARCHES} random search strings with no error`,
       () =>
         Effect.gen(function* () {
-          using index = unitIndex();
+          using index = indexedFile(SEED);
           const next = mulberry32(1244);
           let found = 0;
           for (let search = 0; search < FUZZ_SEARCHES; search++) {

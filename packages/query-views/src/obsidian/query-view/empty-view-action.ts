@@ -25,7 +25,15 @@ function isEmptyView(view: unknown): view is EmptyView {
   );
 }
 
-function anyEmptyView(app: App): EmptyView | null {
+interface EmptyTabHost extends Pick<App, "internalPlugins" | "hotkeyManager"> {
+  workspace: {
+    iterateAllLeaves(
+      callback: (leaf: { view: unknown; _empty?: unknown }) => void,
+    ): void;
+  };
+}
+
+function anyEmptyView(app: EmptyTabHost): EmptyView | null {
   let found: EmptyView | null = null;
   app.workspace.iterateAllLeaves((leaf) => {
     if (!found && isEmptyView(leaf._empty)) found = leaf._empty;
@@ -44,7 +52,7 @@ function actionOf(view: EmptyView): HTMLElement | null {
 
 // The native actions depend on the enabled core plugins and on whether the vault
 // is empty.
-function afterNewPills(app: App, list: HTMLElement): Element | null {
+function afterNewPills(app: EmptyTabHost, list: HTMLElement): Element | null {
   const newPills =
     1 +
     Number(Boolean(app.internalPlugins.getEnabledPluginById("bases"))) +
@@ -53,9 +61,9 @@ function afterNewPills(app: App, list: HTMLElement): Element | null {
 }
 
 function addAction(
-  app: App,
+  app: EmptyTabHost,
   view: EmptyView,
-  { commandId, run }: EmptyViewAction,
+  { commandId, run, signal }: EmptyViewAction & { signal: AbortSignal },
 ): void {
   if (actionOf(view)) return;
   const list = view.actionListEl;
@@ -80,26 +88,37 @@ function addAction(
     if (hotkey)
       button.createSpan({ cls: "empty-state-hotkey", text: ` ${hotkey}` });
   }
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    run(event);
-  });
-  button.addEventListener("keydown", (event) => {
-    if (composing(event) || event.defaultPrevented) return;
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    run(event);
-  });
+  button.addEventListener(
+    "click",
+    (event) => {
+      event.preventDefault();
+      run(event);
+    },
+    { signal },
+  );
+  button.addEventListener(
+    "keydown",
+    (event) => {
+      if (composing(event) || event.defaultPrevented) return;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      run(event);
+    },
+    { signal },
+  );
 }
 
-function eachOpenEmptyView(app: App, callback: (view: EmptyView) => void) {
+function eachOpenEmptyView(
+  app: EmptyTabHost,
+  callback: (view: EmptyView) => void,
+) {
   app.workspace.iterateAllLeaves((leaf) => {
     if (isEmptyView(leaf.view)) callback(leaf.view);
   });
 }
 
 export function installEmptyViewAction(
-  app: App,
+  app: EmptyTabHost,
   action: EmptyViewAction,
 ): Disposable {
   const anyInstance = anyEmptyView(app);
@@ -111,7 +130,11 @@ export function installEmptyViewAction(
     );
     return new DisposableStack();
   }
-  const add = (view: EmptyView) => addAction(app, view, action);
+  const installed = new AbortController();
+  const add = (view: EmptyView) => {
+    if (!installed.signal.aborted)
+      addAction(app, view, { ...action, signal: installed.signal });
+  };
   const uninstall = around(Object.getPrototypeOf(anyInstance) as EmptyView, {
     onOpen: (native) =>
       async function (this: EmptyView) {
@@ -121,7 +144,12 @@ export function installEmptyViewAction(
   });
   eachOpenEmptyView(app, add);
   return disposable(() => {
+    installed.abort();
     uninstall();
-    eachOpenEmptyView(app, (view) => actionOf(view)?.remove());
+    // A leaf that shows another view keeps its empty view, with the button.
+    app.workspace.iterateAllLeaves((leaf) => {
+      for (const view of [leaf.view, leaf._empty])
+        if (isEmptyView(view)) actionOf(view)?.remove();
+    });
   });
 }

@@ -442,6 +442,24 @@ describe("the page store", () => {
       openPageStore(rows, { chunkSize: 16 * 1024, level: 1 }),
     ).not.toThrow();
   });
+
+  it("keeps no staged row once a commit above the commit limit and below the spill limit ends, with no new open of the page store", async () => {
+    const rows = memoryRowStore();
+    const { engine } = await load(rows, {
+      spillBytes: 64 * 1024 * 1024,
+      commitBytes: 1024,
+    });
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `pragma journal_mode = truncate; create table notes (id integer primary key, body text not null); begin; ${fill(1, 3 * ROWS)}; commit`,
+    );
+    const staged = Array.from({ length: 2000 }, (_, segment) =>
+      rows.readStaged("/library.sqlite", segment),
+    ).filter((data) => data !== undefined);
+
+    expect(staged).toHaveLength(0);
+  });
 });
 
 describe("a memory file", () => {

@@ -89,7 +89,7 @@ const makeQueryClients = Effect.gen(function* () {
   const client = yield* Effect.acquireRelease(
     Effect.sync(() => {
       focusManager.setFocused(true);
-      return new QueryClient({
+      const client = new QueryClient({
         defaultOptions: {
           queries: {
             staleTime: Infinity,
@@ -100,6 +100,12 @@ const makeQueryClients = Effect.gen(function* () {
           },
         },
       });
+      // A fetch that outlives its query starts the gc timer again when it
+      // ends, which would hold the query, and this plugin, for the gc time.
+      client.getQueryCache().subscribe((event) => {
+        if (event.type === "removed") event.query.gcTime = 0;
+      });
+      return client;
     }),
     (client) =>
       Effect.sync(() => {

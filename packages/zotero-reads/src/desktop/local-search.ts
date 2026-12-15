@@ -22,6 +22,8 @@ import {
   writeLocalSearchStep,
   writeLocalUnitStep,
 } from "@zotlit/db/search";
+import { foundNothing } from "@zotlit/item-query";
+import type { SearchRequest } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
@@ -45,7 +47,12 @@ import {
   searchIndexEvent,
 } from "#worker/item-search.ts";
 import { SEARCH_BUDGET_MIB } from "#worker/replica-driver.ts";
-import { searchUnits } from "#worker/unit-search.ts";
+import {
+  findUnits,
+  INDEX_UNAVAILABLE,
+  indexFailed,
+  searchUnits,
+} from "#worker/unit-search.ts";
 
 type SearchIndexConfig = NonNullable<FileReadsConfig["searchIndex"]>;
 
@@ -453,6 +460,40 @@ export const layerLocalItemSearch = (
           }),
         ).pipe(withItemQueryScheduler);
 
+      const findOnIndex = (
+        request: SearchRequest,
+        search: SearchIndexConfig,
+        databasePath: string,
+      ) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const ready = yield* onIndex(search, databasePath);
+            if (ready === STALE) return STALE;
+            if (ready === FAILED)
+              return foundNothing(request.kinds, INDEX_UNAVAILABLE);
+            const { copy, open, building } = ready;
+            return yield* findUnits(
+              (f) =>
+                Effect.try({
+                  try: () => f(attach(open, copy)),
+                  catch: toDbUnavailable,
+                }),
+              request,
+              {
+                items:
+                  building === null
+                    ? { _tag: "Ready" }
+                    : {
+                        _tag: "Building",
+                        done: building.done,
+                        total: building.total,
+                      },
+                window: unitWindow,
+              },
+            );
+          }),
+        );
+
       const current = <A, E>(attempt: Effect.Effect<A | typeof STALE, E>) =>
         Effect.gen(function* () {
           for (;;) {
@@ -505,6 +546,19 @@ export const layerLocalItemSearch = (
           if (search === null || config === null)
             return unitSearchUnavailable("search-tokenizer");
           return yield* current(units(request, search, config.databasePath));
+        }),
+        find: Effect.fn("ItemSearch.local.find")(function* (
+          request: SearchRequest,
+        ) {
+          const search = config?.searchIndex ?? null;
+          if (search === null || config === null)
+            return foundNothing(request.kinds, {
+              _tag: "Unavailable",
+              reason: "search-tokenizer",
+            });
+          return yield* current(
+            findOnIndex(request, search, config.databasePath),
+          ).pipe(Effect.catch(indexFailed(request.kinds)));
         }),
         configure: Effect.fn("ItemSearch.local.configure")(function* (
           next: ReadsConfig,

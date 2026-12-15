@@ -1,0 +1,136 @@
+import type {
+  QueryViewRequest,
+  QueryViewResult,
+  QueryViewRow,
+} from "@zotlit/query-views/worker/item-query/query-view.ts";
+
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
+
+export type SearchAnswer =
+  | {
+      readonly kind: "result";
+      readonly rows: readonly Pick<QueryViewRow, "indexedKey" | "values">[];
+      readonly search: NonNullable<QueryViewResult["search"]> | null;
+    }
+  | { readonly kind: "failed"; readonly code: string; readonly message: string }
+  | { readonly kind: "cancelled" };
+
+interface HeldSearch {
+  answer: SearchAnswer | null;
+  stop(): void;
+}
+
+declare module "./page-helpers.ts" {
+  interface PageScratch {
+    heldSearches?: Record<string, HeldSearch>;
+  }
+}
+
+export const SEARCH_FIELDS = ["title"] as const;
+
+export const searchRequest = (search: string): QueryViewRequest => ({
+  from: "items",
+  search,
+  fields: SEARCH_FIELDS,
+});
+
+export const searchRow = (paper: {
+  readonly key: string;
+  readonly title: string;
+}): Pick<QueryViewRow, "indexedKey" | "values"> => ({
+  indexedKey: paper.key,
+  values: { title: paper.title },
+});
+
+export const readyIndexes = [
+  { index: "items", state: { _tag: "Ready" }, cut: false },
+  { index: "units", state: { _tag: "Ready" }, cut: false },
+] as const;
+
+export const indexesReady = (answer: SearchAnswer | null): boolean =>
+  answer?.kind === "result" &&
+  answer.search?.indexes.length === readyIndexes.length &&
+  answer.search.indexes.every(({ state }) => state._tag === "Ready");
+
+export async function holdSearch(
+  vaultId: string,
+  name: string,
+  request: QueryViewRequest,
+): Promise<AsyncDisposable> {
+  await obRun(
+    vaultId,
+    ({ page, zotlit }, { name, request }) => {
+      const s = zotlit.services;
+      const searches = (page.scratch.heldSearches ??= {});
+      searches[name]?.stop();
+      const controller = new AbortController();
+      const held: HeldSearch = { answer: null, stop: () => controller.abort() };
+      searches[name] = held;
+      let started = 0;
+      const rerun = async () => {
+        const run = ++started;
+        const outcome = await s.query.run(request, controller.signal);
+        if (run !== started || controller.signal.aborted) return;
+        held.answer =
+          outcome.kind === "result"
+            ? {
+                kind: "result",
+                rows: (outcome.result.rows ?? []).map(
+                  ({ indexedKey, values }) => ({ indexedKey, values }),
+                ),
+                search: outcome.result.search ?? null,
+              }
+            : outcome.kind === "failed"
+              ? {
+                  kind: "failed",
+                  code: outcome.diagnostic.code,
+                  message: outcome.diagnostic.message,
+                }
+              : { kind: "cancelled" };
+      };
+      const stopEvents = s.bridge.subscribe(
+        s.zoteroReads.events,
+        ({ _tag }) => {
+          if (_tag === "changed" || _tag === "search-index") void rerun();
+        },
+      );
+      held.stop = () => {
+        stopEvents();
+        controller.abort();
+      };
+      void rerun();
+    },
+    { name, request },
+  );
+  return {
+    [Symbol.asyncDispose]: () =>
+      obRun(
+        vaultId,
+        ({ page }, { name }) => {
+          page.scratch.heldSearches?.[name]?.stop();
+          delete page.scratch.heldSearches?.[name];
+        },
+        { name },
+      ),
+  };
+}
+
+export async function heldSearchUntil(
+  vaultId: string,
+  {
+    name,
+    ready,
+    what,
+  }: {
+    readonly name: string;
+    readonly ready: (answer: SearchAnswer | null) => boolean;
+    readonly what: string;
+  },
+): Promise<SearchAnswer | null> {
+  return await obRunUntil<{ name: string }, SearchAnswer | null>(
+    vaultId,
+    ({ page }, { name }) => page.scratch.heldSearches?.[name]?.answer ?? null,
+    { name },
+    { ready, what, tries: 120 },
+  );
+}

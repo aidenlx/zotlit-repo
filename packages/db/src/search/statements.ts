@@ -121,6 +121,63 @@ export function searchRankedWindow(
   return searchRows(rows);
 }
 
+export interface ItemRank {
+  readonly itemID: number;
+  readonly rank: number;
+}
+
+export interface ItemWindowRanks {
+  readonly more: boolean;
+  readonly ranks: readonly ItemRank[];
+}
+
+export interface ItemWindowRow extends SearchRow {
+  readonly score: number;
+}
+
+export function itemWindowRanks(
+  db: ZoteroDatabase,
+  { match, window }: { readonly match: string; readonly window: number },
+): ItemWindowRanks {
+  const rows = db.all<ItemRank>(
+    sql`select rowid as itemID, ${BM25} as rank from itemIndex
+      where itemIndex match ${match} order by rowid desc limit ${window + 1}`,
+  );
+  return {
+    more: rows.length > window,
+    ranks: rows.slice(0, window).map(({ itemID, rank }) => ({
+      itemID: Number(itemID),
+      rank,
+    })),
+  };
+}
+
+export function itemWindowRows(
+  db: ZoteroDatabase,
+  {
+    ranks,
+    libraryIDs,
+  }: {
+    readonly ranks: readonly ItemRank[];
+    readonly libraryIDs: readonly number[];
+  },
+): ItemWindowRow[] {
+  const rankOf = new Map(ranks.map(({ itemID, rank }) => [itemID, rank]));
+  return db
+    .all<SearchRow>(
+      sql`select d.itemID, d.libraryID, d.key
+        from json_each(${JSON.stringify(ranks.map(({ itemID }) => itemID))}) as r
+        cross join itemIndexItems as d on d.itemID = r.value
+        cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = d.libraryID`,
+    )
+    .map((row) => ({
+      itemID: Number(row.itemID),
+      libraryID: Number(row.libraryID),
+      key: row.key,
+      score: -rankOf.get(Number(row.itemID))!,
+    }));
+}
+
 export function searchNewest(
   db: ZoteroDatabase,
   match: string,
