@@ -147,8 +147,7 @@ export interface FilterPlan<Item = QueryItem, Needs = FieldNeeds> {
   readonly warnings: readonly Extract<Fault, { kind: "constant" }>[];
   readonly needs: readonly Needs[];
   readonly customFields: readonly FilterCustomFieldUse[];
-  /** The hit condition of the parts of the top-level && that read `match`, which the root holds as true. */
-  readonly match?: HitCondition;
+  readonly matchHit?: HitCondition;
 }
 
 interface FilterCustomFieldUse extends Span {
@@ -212,7 +211,6 @@ export interface FilterRegistry<Item, Needs = FieldNeeds> {
   };
   readonly prefix?: string;
   readonly equalityField?: (name: string, literal: string) => string;
-  /** The dataset's long form of each short form; a registry with none refuses the short forms. */
   readonly longForms?: LongForms;
 }
 
@@ -281,7 +279,7 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
       needs: [...new Set(needs)],
       customFields,
       warnings,
-      ...(hit && { match: hit }),
+      ...(hit && { matchHit: hit }),
     };
   } catch (thrown) {
     if (thrown instanceof Invalid) return thrown.problem;
@@ -1424,7 +1422,6 @@ class Validator<Item, Needs> {
   }
 }
 
-/** The node with each node in it at `span`, so a fault or a type at the call names the call. */
 function spanned(node: ExpressionNode, span: Span): ExpressionNode {
   const visit = (value: unknown): unknown =>
     Array.isArray(value)

@@ -67,7 +67,6 @@ function withGroups(terms: readonly string[], next: () => number): string {
     .map((part) => (part.includes(" OR ") && next() < 0.4 ? `(${part})` : part))
     .join(" ");
 }
-/** The parts of the filter of the answer: the operands of its top-level &&. A group stays one part. */
 function filterParts(text: string): string[] {
   const parts: string[] = [];
   const visit = (node: ExpressionNode): void => {
@@ -81,8 +80,7 @@ function filterParts(text: string): string[] {
   return parts;
 }
 
-/** A part with no row kind yet (design-b of S1-6c): "is one of" or "within one of" (an || in parentheses, with or without !), and the one entry of rule 7 (annotations.filter(...)). */
-function leftOut(part: string): boolean {
+function noRowKind(part: string): boolean {
   let { ast } = parseExpressionAst(part);
   if (ast?.type === "unary" && ast.operator === "!") ast = ast.operand;
   if (ast?.type === "group")
@@ -599,7 +597,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             roundTrips: 0,
             grouped: 0,
             parts: 0,
-            leftOut: 0,
+            noRowKind: 0,
           };
           for (const dataset of [ITEMS, ANNOTATIONS, ATTACHMENTS]) {
             const universes = new Map<
@@ -698,7 +696,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 ? []
                 : filterParts(told.filter)) {
                 if (parseFilterRow(part, rowFields) !== null) counts.parts++;
-                else if (leftOut(part)) counts.leftOut++;
+                else if (noRowKind(part)) counts.noRowKind++;
                 else differ({ part }, "a filter row");
               }
 
@@ -803,7 +801,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             matched: counts.matched > 250,
             roundTrips: counts.roundTrips > CONDITION_SEARCHES * 2,
             grouped: counts.grouped > CONDITION_SEARCHES / 2,
-            parts: counts.parts > counts.leftOut,
+            parts: counts.parts > counts.noRowKind,
           }).toEqual({
             rows: true,
             matched: true,

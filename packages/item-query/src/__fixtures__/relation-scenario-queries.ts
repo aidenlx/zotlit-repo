@@ -4,7 +4,6 @@ import { ATTACHMENTS } from "#query-attachments.ts";
 import { ITEMS } from "#query-items.ts";
 import type { ItemQueryRequest } from "#request.ts";
 
-/** Each short form with the Filter Expression that it stands for (ADR 0138, "The language"), written out. */
 export const SHORT_FORM_PAIRS: readonly (readonly [
   dataset: QueryDataset,
   short: string,

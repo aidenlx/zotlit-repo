@@ -334,13 +334,12 @@ function joinFilters<Item, Needs>(
   };
 }
 
-/** The search with one hit condition: of its own conditions and of each part of the filters that reads `match`. */
 function withHit(
   search: ResolvedSearch,
   plans: readonly (FilterPlan<never, unknown> | null)[],
 ): PlannedSearch {
   const hit = mergeHits(
-    plans.flatMap((plan) => (plan?.match ? [plan.match] : [])),
+    plans.flatMap((plan) => (plan?.matchHit ? [plan.matchHit] : [])),
   );
   return {
     ...search,
@@ -610,13 +609,13 @@ export function planRequest(
         sources.searchVocabulary(request.libraries),
       ));
     let conditions: FilterPlan<never, unknown> | null = null;
-    if (search?.row != null) {
-      const planned = dataset.planFilter(search.row, context, {
+    if (search?.filter != null) {
+      const planned = dataset.planFilter(search.filter, context, {
         match: "lift",
       });
       if ("kind" in planned)
         return yield* cannotFail(
-          `The conditions of the search ${JSON.stringify(search.text)} give a filter that does not plan: ${search.row}`,
+          `The conditions of the search ${JSON.stringify(search.text)} give a filter that does not plan: ${search.filter}`,
           planned,
         );
       conditions = planned;

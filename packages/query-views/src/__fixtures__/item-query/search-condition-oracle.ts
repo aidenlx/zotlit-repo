@@ -32,7 +32,6 @@ export interface ConditionFacts {
   readonly papers: ReadonlyMap<number, Paper>;
   readonly annotations: ReadonlyMap<number, Annotation>;
   readonly parents: ReadonlyMap<number, number | null>;
-  /** The tags of each attachment that is not in the trash. */
   readonly attachmentTags: ReadonlyMap<number, ReadonlySet<string>>;
   readonly tagNames: readonly string[];
   readonly collectionPaths: readonly string[];
@@ -236,7 +235,6 @@ interface Place {
   readonly row: "annotation" | "holder";
   readonly paper: (facts: ConditionFacts, itemID: number) => Paper | undefined;
   readonly owns: (annotation: Annotation, itemID: number) => boolean;
-  /** The attachments in the line of a row. */
   readonly attachments: (facts: ConditionFacts, itemID: number) => readonly number[];
 }
 
@@ -278,7 +276,6 @@ export function conditionModel(
   const place = PLACES[dataset];
   const attachmentHas = (attachmentID: number, value: string) =>
     sameTag(facts.attachmentTags.get(attachmentID) ?? new Set(), value);
-  /** The tag family: the annotation, its attachment or its paper has the tag. */
   const lineOfAnnotationHas = (annotation: Annotation, tag: OracleCondition) =>
     sameTag(annotation.tags, tag.value) ||
     attachmentHas(annotation.attachmentID, tag.value) ||
@@ -324,7 +321,6 @@ export function conditionModel(
       const paper = place.paper(facts, itemID);
       const own = [...facts.annotations.values()].filter((annotation) => place.owns(annotation, itemID));
       const attachments = place.attachments(facts, itemID);
-      /** The tag family of a row: the row, its paper, one of its attachments or one of its annotations. */
       const lineHas = (tag: OracleCondition) =>
         paperHolds(tag, paper) ||
         attachments.some((attachmentID) => attachmentHas(attachmentID, tag.value)) ||

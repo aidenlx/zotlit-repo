@@ -125,7 +125,7 @@ const TYPE_LABELS: Partial<
     "does-not-contain": m.workbench_filter_op_does_not_have_name,
     "contains-any": m.workbench_filter_op_has_any_name,
   },
-  line: {
+  "short-form": {
     contains: m.workbench_filter_op_has,
     "does-not-contain": m.workbench_filter_op_does_not_have,
     "contains-any": m.workbench_filter_op_has_any,
@@ -342,7 +342,7 @@ const FIELD_ICONS: Record<FilterField["type"], IconName> = {
   date: "calendar",
   boolean: "check-square",
   name: "user",
-  line: "tags",
+  "short-form": "tags",
 };
 
 const TAG_KINDS: ReadonlySet<FilterFieldKind> = new Set([
@@ -392,7 +392,6 @@ export function filterVocabulary(
     label?: (field: FilterField) => string | null | undefined;
     icon?: (field: FilterField) => ReactNode;
     extra?: readonly FilterField[];
-    /** The query has a search, so the conditions on its match are offered. */
     search?: boolean;
   },
 ): MatchVocabulary<FilterRow> {

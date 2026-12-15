@@ -91,7 +91,6 @@ const string = (name: string): FunctionParameter => ({ name, type: "string" });
 const number = (name: string): FunctionParameter => ({ name, type: "number" });
 const any = (name: string): FunctionParameter => ({ name, type: "any" });
 
-/** A function that the planner reads as its long form on each dataset (`LONG_FORMS` of `short-forms.ts`), so it never runs. */
 function shortForm(values: string, description: string): FunctionDefinition {
   return {
     description,
@@ -145,7 +144,6 @@ const NAME_PARTS = /[^\p{L}\p{M}\p{N}]+/u;
 const JOINED_NAME =
   /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]+$/u;
 
-/** The author rule of ADR 0138 (rule 4), for `author:` and `creators.named`. */
 export function isNamed(name: string, typed: string): boolean {
   const folded = searchFold(name);
   const value = searchFold(typed);

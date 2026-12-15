@@ -6,10 +6,8 @@ import type { PlainFault, Span } from "./fault.ts";
 import type { HitCondition } from "./search.ts";
 import { hexOf } from "./short-forms.ts";
 
-/** The root name of the unit that the search matched. */
 export const MATCH = "match";
 
-/** How a filter can read `match`: lifted into the hit of a search with a word, or refused because the query has none. With no use, `match` stands in no place, as in a Formula. */
 export type MatchUse = "lift" | "no-search";
 
 const FORMS =
@@ -56,7 +54,6 @@ export function matchFault(
 const opened = (node: ExpressionNode): ExpressionNode =>
   node.type === "group" ? opened(node.expression) : node;
 
-/** The operands of the top-level && of a filter, with each group opened. */
 export function conjuncts(node: ExpressionNode): ExpressionNode[] {
   const inner = opened(node);
   return inner.type === "binary" && inner.operator === "&&"
@@ -77,7 +74,6 @@ function firstName(
   return null;
 }
 
-/** The first read of `match` in the node, or null. */
 export const matchRead = (node: ExpressionNode): ExpressionNode | null =>
   firstName(node, (name) => name === MATCH);
 
@@ -95,7 +91,6 @@ const memberOfMatch = (node: ExpressionNode): string | null =>
     ? node.property
     : null;
 
-/** The stored colors that one test of a color names, or null for another node. */
 function colorsOf(
   node: ExpressionNode,
   operator: "==" | "!=",
@@ -136,7 +131,6 @@ function tagsOf(node: ExpressionNode): string[] | null {
   return values.length === names.length ? values : null;
 }
 
-/** The hit condition of one part of the top-level && that reads `match`. */
 export function matchPart(part: ExpressionNode): HitCondition | MatchFault {
   const node = opened(part);
   const colors = anyColor(node);
@@ -156,7 +150,6 @@ export function matchPart(part: ExpressionNode): HitCondition | MatchFault {
     : matchFault("place", { from: read.from, to: read.to });
 }
 
-/** One hit condition for all parts: the colors of each part meet, each other set joins. */
 export function mergeHits(parts: readonly HitCondition[]): HitCondition | null {
   if (parts.length === 0) return null;
   const unique = (values: readonly string[]) => [...new Set(values)];

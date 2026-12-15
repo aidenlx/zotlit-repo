@@ -493,7 +493,7 @@ describe("a group that OR joins", () => {
   });
 
   it("gives the search port one set of tag names for a tag group", async () => {
-    const { hit, row } = await planned(
+    const { hit, filter: row } = await planned(
       ITEMS,
       "exact tag:to-read OR tag:theorie",
     );
@@ -1051,14 +1051,14 @@ describe("the search of the answer", () => {
 
   it("writes a span of years in parentheses, so that each part of the top-level && is one row", async () => {
     expect(
-      (await planned(ITEMS, "exact year:2015..2019 author:lovelace")).row,
+      (await planned(ITEMS, "exact year:2015..2019 author:lovelace")).filter,
     ).toBe(
       '(date.year >= 2015 && date.year <= 2019) && creators.named("lovelace")',
     );
-    expect((await planned(ITEMS, "-year:2015..2019")).row).toBe(
+    expect((await planned(ITEMS, "-year:2015..2019")).filter).toBe(
       "!(date.year >= 2015 && date.year <= 2019)",
     );
-    expect((await planned(ATTACHMENTS, "year:2015..")).row).toBe(
+    expect((await planned(ATTACHMENTS, "year:2015..")).filter).toBe(
       "item.date.year >= 2015",
     );
   });
@@ -1232,7 +1232,7 @@ describe("the conditions on the row in the filter", () => {
   it.each(ROUND_TRIPS)(
     "give the rows of the request with the rest as search and the lowered text in the filter on %s: %j",
     async (dataset, search, filter) => {
-      const { rest, row } = await planned(dataset, search);
+      const { rest, filter: row } = await planned(dataset, search);
       const lowered = [filter, row].filter((part) => part != null);
 
       expect(
@@ -1255,7 +1255,7 @@ describe("the parts of a search for the search port", () => {
     );
 
     expect(search.rest).toBe('memory "self attention" -word');
-    expect(search.row).toBe(
+    expect(search.filter).toBe(
       '(match.colorName == "red" || match.colorName == "yellow") && !match.tags.containsAny("eclair", "Éclair") && match.tags.containsAny("To-Read", "to-read") && creators.named("lovelace")',
     );
     expect(search.hit).toEqual({

@@ -28,10 +28,8 @@ export type FilterValueType =
   | "number"
   | "date"
   | "boolean"
-  /** A list of names that `named` tests: `creators.named("Posner")`. */
   | "name"
-  /** A short form of the language, a global function that `path` names: `hasTag("x")`. */
-  | "line";
+  | "short-form";
 
 export type CustomFilterFieldKind = `custom:${string}`;
 
@@ -68,7 +66,6 @@ export interface FilterField {
   readonly type: FilterValueType;
   readonly label?: string;
   readonly searchTerms?: readonly string[];
-  /** The operators of the field, when they are fewer than those of its type. */
   readonly operators?: readonly FilterOperator[];
 }
 
@@ -152,7 +149,7 @@ export const FILTER_OPERATORS: Record<
   date: ["on-or-after", "after", "before", "on-or-before"],
   boolean: ["is-true", "is-false"],
   name: ["contains", "does-not-contain", "contains-any"],
-  line: [
+  "short-form": [
     "contains",
     "does-not-contain",
     "contains-any",
@@ -208,7 +205,6 @@ function otherFields(
 
 const fieldsOf = new Map<string, readonly FilterField[]>();
 
-/** The conditions of a dataset; with `search`, also the conditions on the unit that the search matched. */
 export function filterFields(
   dataset: FilterDataset,
   { search = false }: { readonly search?: boolean } = {},
@@ -230,9 +226,10 @@ export function filterFields(
   return fields;
 }
 
-/** On Annotations the row is the unit that matched, so its own fields test it. */
+const rowIsMatch = (dataset: FilterDataset) => dataset === "annotations";
+
 function matchFields(dataset: FilterDataset): FilterField[] {
-  return dataset === "annotations"
+  return rowIsMatch(dataset)
     ? []
     : [
         { kind: "match-color", path: "match.colorName", type: "choice" },
@@ -285,9 +282,13 @@ function commonFields(dataset: FilterDataset): FilterField[] {
   );
   if (dataset === "items")
     fields.push({ kind: "tags", path: "tags", type: "list" });
-  fields.push({ kind: "tag-line", path: "hasTag", type: "line" });
+  fields.push({ kind: "tag-line", path: "hasTag", type: "short-form" });
   if (dataset !== "annotations")
-    fields.push({ kind: "annotation-color", path: "hasColor", type: "line" });
+    fields.push({
+      kind: "annotation-color",
+      path: "hasColor",
+      type: "short-form",
+    });
   if (attachment !== null)
     fields.push(
       { kind: "attachment-title", path: `${attachment}title`, type: "text" },
@@ -296,7 +297,6 @@ function commonFields(dataset: FilterDataset): FilterField[] {
   return fields;
 }
 
-/** The choices of a select with the value that the row holds, so that the row shows a value that the list does not have, such as a hex color. */
 export function withHeldChoice(
   choices: readonly (readonly [value: string, label: string])[],
   held: string,
@@ -379,14 +379,13 @@ export function hasFilterValue(row: FilterRow): boolean {
   }
 }
 
-/** A test of the field with `args`, in the form that its type writes. */
 function callText(
   { path, type }: FilterField,
   method: string,
   args: readonly string[],
 ): string {
   const list = args.map((value) => JSON.stringify(value)).join(", ");
-  if (type === "line") return `${path}(${list})`;
+  if (type === "short-form") return `${path}(${list})`;
   return `${path}.${type === "name" ? "named" : method}(${list})`;
 }
 
@@ -403,7 +402,7 @@ export function formatFilterRow(
     case "not-between":
     case "not-on-or-after":
     case "not-on-or-before": {
-      const operator = [...NEGATIONS].find(
+      const operator = [...COMPLEMENTS].find(
         ([, not]) => not === row.operator,
       )![0];
       const test = formatFilterRow({ ...row, operator }, fields)!;
@@ -490,7 +489,7 @@ function callRow({
     filterOperators(field).includes(operator)
       ? { kind: field.kind, operator, value, values }
       : null;
-  if (field.type === "name" || field.type === "line") {
+  if (field.type === "name" || field.type === "short-form") {
     if ((field.type === "name" && method !== "named") || args.length === 0)
       return null;
     if (args.length > 1)
@@ -596,7 +595,7 @@ export function parseFilterRow(
     for (const target of fields)
       if (
         target.path === path &&
-        (target.type === "line") === (callee.type === "identifier")
+        (target.type === "short-form") === (callee.type === "identifier")
       ) {
         const row = callRow({ field: target, method, args, negated });
         if (row) return row;
@@ -605,7 +604,7 @@ export function parseFilterRow(
   }
   if (node.type === "binary" && negated) {
     const row = comparisonRow(node, fields);
-    const operator = row && NEGATIONS.get(row.operator);
+    const operator = row && COMPLEMENTS.get(row.operator);
     const target = row && fields.find((entry) => entry.kind === row.kind);
     return operator && target && filterOperators(target).includes(operator)
       ? { ...row, operator }
@@ -614,8 +613,7 @@ export function parseFilterRow(
   return node.type === "binary" ? comparisonRow(node, fields) : null;
 }
 
-/** The comparisons of a number that a row can test as their negation: `!(date.year >= 2022)` is the complement of the span, a paper with no year included. */
-const NEGATIONS: ReadonlyMap<FilterOperator, FilterOperator> = new Map([
+const COMPLEMENTS: ReadonlyMap<FilterOperator, FilterOperator> = new Map([
   ["between", "not-between"],
   ["on-or-after", "not-on-or-after"],
   ["on-or-before", "not-on-or-before"],

@@ -33,21 +33,17 @@ import type {
   SearchIndexCoverage,
   SearchKind,
 } from "./search.ts";
-import type { ShortForm } from "./short-forms.ts";
+import type { FieldPrefix, ShortForm } from "./short-forms.ts";
 import { anyOf, colorTest, hexOf, tagTest } from "./short-forms.ts";
 
 export interface ResolvedCondition extends SearchCondition {
   readonly quoted: boolean;
-  /** The test of one record, whose fields start with `at`: "", "item.", "value." or "match.". */
-  readonly test: (at: string) => string;
-  /** The values that a short form takes: the exact tag names, or the color names and hex values. */
+  readonly test: (at: FieldPrefix) => string;
   readonly values: readonly string[];
 }
 
 export interface LoweredSearch {
-  /** The Filter Expression of the conditions: one filter row for each group, joined with &&. */
-  readonly row: string | null;
-  /** The words of the search. */
+  readonly filter: string | null;
   readonly rest: string | null;
 }
 
@@ -57,9 +53,7 @@ export interface ResolvedSearch
 }
 
 export interface PlannedSearch extends ResolvedSearch {
-  /** The hit condition of the parts of the filters that read match. */
   readonly hit: HitCondition | null;
-  /** The kinds of unit that the hit condition lets a hit have. */
   readonly kinds: readonly SearchKind[];
 }
 
@@ -108,7 +102,8 @@ const valuesOf = (group: SearchGroup<ResolvedCondition>) => [
 ];
 
 const anyTest = (group: SearchGroup<ResolvedCondition>) => ({
-  test: (at: string) => anyOf(group.map((condition) => condition.test(at))),
+  test: (at: FieldPrefix) =>
+    anyOf(group.map((condition) => condition.test(at))),
   values: valuesOf(group),
 });
 
@@ -120,17 +115,18 @@ function lookedUp(found: ReadonlySet<string> | undefined, typed: string) {
 }
 
 const named = (values: readonly string[]) => ({
-  test: (at: string) => `${at}creators.named(${values.map(quote).join(", ")})`,
+  test: (at: FieldPrefix) =>
+    `${at}creators.named(${values.map(quote).join(", ")})`,
   values,
 });
 
 const tagged = (names: readonly string[]) => ({
-  test: (at: string) => tagTest(at, names),
+  test: (at: FieldPrefix) => tagTest(at, names),
   values: names,
 });
 
 const colored = (colors: readonly string[]) => ({
-  test: (at: string) => colorTest(at, colors),
+  test: (at: FieldPrefix) => colorTest(at, colors),
   values: colors,
 });
 
@@ -329,7 +325,6 @@ const oneCondition = (
     ? group[0]
     : { ...group[0], ...KEYS[group[0].key].anyOf(group) };
 
-/** The test that holds where the test does not: a comparison with == turns to !=, so that the part stays a filter row. */
 function negated(test: string): string {
   const { ast } = parseExpressionAst(test);
   if (ast?.type === "binary" && ast.operator === "==")
@@ -342,12 +337,10 @@ function negated(test: string): string {
 const call = (name: ShortForm, values: readonly string[]) =>
   `${name}(${values.map(quote).join(", ")})`;
 
-/** Where the fields of the paper, of the attachment of an annotation and of the annotation start, from the row and from an annotation of it. */
 interface Place {
   readonly paper: "" | "item.";
   readonly annotationsAt: "row" | "relation";
-  /** The attachment of the annotation `value` of the relation annotations. */
-  readonly attachmentOfValue: string;
+  readonly attachmentOfValue: FieldPrefix;
 }
 
 const PLACES: { readonly [Id in QueryDataset["id"]]: Place } = {
@@ -368,7 +361,6 @@ const PLACES: { readonly [Id in QueryDataset["id"]]: Place } = {
   },
 };
 
-/** The test of one condition group, which is one filter row. */
 function partOf(
   { paper, annotationsAt }: Place,
   words: boolean,
@@ -382,7 +374,6 @@ function partOf(
   return call(key === "tag" ? "hasTag" : "hasColor", values);
 }
 
-/** ADR 0138, rule 7: with no word on Items and Attachments, a positive color and a positive tag hold on one annotation, or the tag on its attachment or its paper. */
 function onOneAnnotation(
   { paper, attachmentOfValue }: Place,
   colors: ResolvedCondition,
@@ -398,7 +389,6 @@ function onOneAnnotation(
   return `annotations.filter(${[colors.test("value."), ...lines].join(" && ")}).length > 0`;
 }
 
-/** The filter of the conditions, one part for each group, in the order of the groups. */
 function filterParts(
   place: Place,
   words: boolean,
@@ -436,7 +426,7 @@ export function lowerSearch(
     conditions.map(oneCondition),
   );
   return {
-    row: parts.length === 0 ? null : parts.join(" && "),
+    filter: parts.length === 0 ? null : parts.join(" && "),
     rest: words ? terms.map(groupText).join(" ") : null,
   };
 }
@@ -549,7 +539,7 @@ export const resolveSearch = Effect.fnUntraced(function* (
 });
 
 export const searchAnswer = (
-  { terms, conditions, row, rest, hints }: ResolvedSearch,
+  { terms, conditions, filter, rest, hints }: ResolvedSearch,
   indexes: readonly SearchIndexCoverage[],
 ): QuerySearch => ({
   terms,
@@ -564,7 +554,7 @@ export const searchAnswer = (
       }),
     ),
   ),
-  filter: row,
+  filter,
   rest,
   hints,
   indexes,
