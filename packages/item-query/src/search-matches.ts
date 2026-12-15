@@ -25,7 +25,6 @@ export type SearchColumn = (typeof SEARCH_COLUMNS)[number];
 export const isSearchColumn = (text: string): text is SearchColumn =>
   (SEARCH_COLUMNS as readonly string[]).includes(text);
 
-/** What each search field gives, as the rest of a sentence that starts with its name. */
 export const SEARCH_COLUMN_VALUES: Readonly<Record<SearchColumn, string>> = {
   matches: "tells where the search matched each row",
   matchCount: "is the number of matches of each row",

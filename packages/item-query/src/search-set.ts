@@ -19,14 +19,11 @@ export interface SearchRow {
 }
 
 export interface SearchSet {
-  /** The row of each hit so far; a read below the window adds to it. */
   readonly rows: Map<number, SearchRow>;
   readonly answer: QuerySearch;
   readonly request: SearchRequest;
   readonly search: DatasetSearch;
-  /** Where the read of the next matches starts; null when the reads reached each match. */
   readonly next: SearchCursor | null;
-  /** The rank of the next new row. */
   readonly ranks: number;
 }
 
@@ -79,9 +76,6 @@ const deeper = (
       : { ...coverage, cut: read.cut };
   });
 
-/**
- * Reads the next matches below the cursor of the set. A hit of a known row joins that row, which keeps its rank; a new row ranks after each row before it. Gives the itemIDs of the new rows.
- */
 export const readSearchBelow = Effect.fnUntraced(function* (set: SearchSet) {
   const port = yield* ItemQuerySearch;
   if (port === null || set.next === null) return { set, added: [] };
