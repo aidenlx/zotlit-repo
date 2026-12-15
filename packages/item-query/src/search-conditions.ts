@@ -90,7 +90,7 @@ export interface SearchVocabulary {
 }
 
 type Level = "paper" | "annotation" | "paper-or-annotation";
-type Names = ReadonlyMap<string, readonly string[]>;
+type Names = ReadonlyMap<string, ReadonlySet<string>>;
 const NO_NAMES: Names = new Map();
 type Value = Pick<ResolvedCondition, "unknown" | "test" | "stored">;
 
@@ -117,9 +117,9 @@ const hasTag = (at: string, names: readonly string[]): string =>
     ? `${at}tags.contains(${quote(names[0]!)})`
     : `${at}tags.containsAny(${names.map(quote).join(", ")})`;
 
-function lookedUp(found: readonly string[] | undefined, typed: string) {
+function lookedUp(found: ReadonlySet<string> | undefined, typed: string) {
   return {
-    names: found ?? [typed],
+    names: found ? [...found] : [typed],
     ...(found === undefined && { unknown: true as const }),
   };
 }
@@ -142,7 +142,7 @@ const TYPES: Names = new Map(
     ({ key }) => key,
   )
     .entries()
-    .map(([key, types]) => [key, [...new Set(types.map(({ name }) => name))]]),
+    .map(([key, types]) => [key, new Set(types.map(({ name }) => name))]),
 );
 
 const KEYS: { readonly [K in SearchKey]: KeyRule } = {
@@ -281,10 +281,7 @@ const lookup = Effect.fnUntraced(function* (
           else found.set(key, new Set([name]));
         }
     });
-  const keyed: Names = new Map(
-    found.entries().map(([key, set]) => [key, [...set]]),
-  );
-  return keyed;
+  return found;
 });
 
 const WORD = /[\p{Alphabetic}\p{N}]/u;
