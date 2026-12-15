@@ -9,12 +9,15 @@ export const REQUEST_LIMIT_MS = 30_000;
 export const ALARM_WALL_MS = 15 * 60_000;
 /** `limits.cpuMs` of the engine Worker of ZotLit Cloud (`apps/replica/cloudflare.config.ts`): the most that the Durable Objects docs allow ("CPU per request: 30 seconds (default) / configurable to 5 minutes"). Each alarm is an invocation with this limit. A Worker cannot read its own CPU time. */
 export const INVOCATION_CPU_MS = 300_000;
-/** CPU of a first sync on Cloudflare against local workerd, measured in December 2026: 3.4 to 6.5 times. */
+/** CPU of a first sync on Cloudflare against local workerd, measured in December 2026: 3.4 to 6.5 times. A later sync took up to 9.2 times, and the last commit of a sync of a tag 5.5 to 7.9 times. */
 export const CLOUDFLARE_CPU_FACTOR = 6.5;
 /** Local CPU of a first sync for each request to Zotero at 226,000 items, the largest size measured: 486 s for 10,102 requests. */
 export const LOCAL_CPU_MS_PER_REQUEST = 48;
 /** Local CPU of a first sync for each row that the row store reads or writes: at most 65 µs in a slice of more than 100,000 rows, at 56,500 items. */
 export const LOCAL_CPU_MS_PER_ROW = 0.065;
+
+/** `getOutputGateTimeout` in `src/workerd/io/limit-enforcer.h` of workerd: the wall time that a write can hold the output gate of the object. The gate holds until a return to the event loop waits for the confirm of the write; when it holds longer, Cloudflare resets the object with "Durable Object storage operation exceeded timeout which caused object to be reset". On Cloudflare in December 2026, one run for each case: 40.3 s of wall time after a write reset the object, and 36.1 s with no write did not; `await ctx.storage.sync()` after each 3.5 s of work kept 31.6 s of work with writes from a reset, and `setImmediate`, the yield of Effect, did not. The wall time of a sync there was 1.15 to 1.55 times its CPU. */
+export const OUTPUT_GATE_TIMEOUT_MS = 30_000;
 
 const SLICE_SHARE_OF_CPU = 1 / 4;
 const SLICE_SHARE_OF_WALL = 1 / 3;

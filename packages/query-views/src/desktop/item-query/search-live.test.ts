@@ -300,7 +300,7 @@ const MARIGOLD: QuerySearch["terms"] = [
   { text: "marigold", quoted: false, excluded: false },
 ];
 
-const READY = { _tag: "Ready" } as const;
+const READY = { _tag: "Ready", updating: false } as const;
 
 for (const source of SOURCES)
   describe.skipIf(FIXTURE_LIBRARY === null)(

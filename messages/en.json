@@ -472,6 +472,7 @@
   "library_view_sync_action": "Sync now",
   "library_view_sync_add_key": "Add Zotero API key",
   "library_view_sync_check_key": "Check Zotero API key",
+  "library_view_sync_stop": "Stop sync",
   "library_view_account_sign_in": "Sign in",
   "library_view_account_signing_in": "Signing in…",
   "library_view_papers_view_name": "Papers",
@@ -506,6 +507,15 @@
   "library_view_tags_clear": "Deselect all",
   "library_view_tags_none": "No tags",
   "library_view_tags_no_match": "No tags match",
+  "library_view_tags_more": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Show {formatted} more"
+      }
+    }
+  ],
   "library_view_all_libraries": "Show all libraries",
   "library_view_scope_libraries": "Hide other libraries",
   "library_view_show_tree": "Show libraries and collections",
@@ -968,6 +978,7 @@
   "settings_online_key_accepted": "Zotero accepted this key for the account {username}.",
   "settings_online_status_name": "Online library",
   "settings_online_sync_now": "Sync now",
+  "settings_online_stop_sync": "Stop sync",
   "settings_online_status_no_key": "Select the secret with your Zotero API key to sync your library.",
   "settings_online_status_code_unreadable": "The online library did not start. Install ZotLit again.",
   "settings_online_status_pack_failed": "ZotLit could not read ZotLit Resource Pack. Restart Obsidian, then try again. If this continues, check the ZotLit log for details.",
@@ -1036,10 +1047,8 @@
   "online_library_read_queue_full": "The online library is busy. Try again when the current read finishes.",
   "online_library_read_too_large": "This online library result is too large. Select fewer items or narrow the query.",
   "command_sync_online_library_name": "Sync Zotero online library",
-  "notice_online_syncing": "Syncing Zotero online library…",
   "notice_online_synced": "Zotero online library synced.",
   "notice_online_sync_failed": "ZotLit could not sync the Zotero online library. Try again, or see the cause in Settings → Zotero → Library source.",
-  "notice_online_stop_action": "Stop sync",
   "settings_failed_online_sync": "Could not sync the online library",
   "settings_failed_online_remove": "Could not remove the online library data",
   "settings_failed_library_source": "Could not save the library source",
@@ -3083,7 +3092,6 @@
   "pdf_reader_source_waiting": "Waiting for the plugin that opened this PDF. If it is turned off, turn it on.",
   "pdf_reader_source_waiting_named": "Waiting for {plugin}. If it is turned off, turn it on.",
   "pdf_reader_source_resolving": "Opening this PDF…",
-  "pdf_reader_source_resolving_named": "Opening this PDF from {plugin}…",
   "pdf_reader_source_refused": "This PDF cannot be opened now.",
   "pdf_reader_source_retry": "Try again",
   "pdf_reader_source_loading": "Loading this PDF…",
@@ -3222,6 +3230,24 @@
       }
     }
   ],
+  "query_view_first_rows": [
+    {
+      "declarations": ["input shown", "local formatted = shown: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Only the first {formatted} results fit in this view. Add a filter or a limit to this query."
+      }
+    }
+  ],
+  "query_view_first_rows_search": [
+    {
+      "declarations": ["input shown", "local formatted = shown: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Search looks only in the first {formatted} results. Add a filter to this query to search the rest."
+      }
+    }
+  ],
   "query_view_results_menu": "Results",
   "query_view_limit": "Limit number of results",
   "query_view_limit_placeholder": "e.g. 10",
@@ -3299,6 +3325,8 @@
   "query_view_problem_group": "This view cannot group by \"{property}\".",
   "query_view_problem_no_view": "This file has no view named \"{name}\".",
   "query_view_problem_duplicate_view": "This file has more than one view named \"{name}\". Give each view a different name.",
+  "query_view_problem_unknown_key": "ZotLit ignores the key \"{key}\".",
+  "query_view_problem_unknown_key_near": "ZotLit ignores the key \"{key}\". Did you mean \"{suggestion}\"?",
   "query_view_toolbar_label": "View controls",
   "query_view_sort": "Sort",
   "query_view_sort_ranked": "Sort is off while search results show the best match first",

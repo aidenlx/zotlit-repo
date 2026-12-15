@@ -78,8 +78,12 @@ function targetOf(root: string, importer: string, specifier: string) {
   if (specifier.startsWith("@zotlit/template-workbench/"))
     return `${root}/src/${specifier.slice("@zotlit/template-workbench/".length)}`;
   if (specifier.startsWith("."))
-    return decodeURIComponent(
-      new URL(specifier, `file://${importer}`).pathname,
+    // The URL starts at the package folder: a drive letter at its start would change the path.
+    return (
+      root +
+      decodeURIComponent(
+        new URL(specifier, `file://${importer.slice(root.length)}`).pathname,
+      )
     );
   return null;
 }

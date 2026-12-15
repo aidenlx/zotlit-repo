@@ -33,7 +33,6 @@
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
-    "@zotlit/search-tokenizer": "workspace:*",
     "oxlint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

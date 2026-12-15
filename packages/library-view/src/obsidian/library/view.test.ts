@@ -272,6 +272,7 @@ it("opens on the Recent list, with no help action, where the host gives no Welco
                 groups: undefined,
                 formulaDiagnostics: undefined,
                 truncated: false,
+                overflowed: undefined,
                 matchedCount: 0,
                 returnedCount: 0,
                 warnings: [],
@@ -325,6 +326,7 @@ const LIST_ROWS = {
     groups: undefined,
     formulaDiagnostics: undefined,
     truncated: false,
+    overflowed: undefined,
     matchedCount: 2,
     returnedCount: 2,
     warnings: [],
@@ -392,6 +394,7 @@ const PAPERS = {
     groups: undefined,
     formulaDiagnostics: undefined,
     truncated: false,
+    overflowed: undefined,
     matchedCount: 2,
     returnedCount: 2,
     warnings: [],
@@ -702,6 +705,7 @@ const NO_ROWS_READ = Effect.succeed({
     groups: undefined,
     formulaDiagnostics: undefined,
     truncated: false,
+    overflowed: undefined,
     matchedCount: 0,
     returnedCount: 0,
     warnings: [],
@@ -721,12 +725,22 @@ const UP_TO_DATE: SyncActionView = {
   tap: "sync",
   running: false,
   problem: false,
+  stop: false,
 };
 
 async function openWithSync(
   shown: SyncActionView,
-  run: Effect.Effect<void> = Effect.void,
-  openKeySetting: () => void = () => {},
+  {
+    run = Effect.void,
+    stop = Effect.void,
+    openKeySetting = () => {},
+    later = Stream.never,
+  }: {
+    run?: Effect.Effect<void>;
+    stop?: Effect.Effect<void>;
+    openKeySetting?: () => void;
+    later?: Stream.Stream<SyncActionView>;
+  } = {},
 ) {
   const { view } = await openView(
     Layer.merge(
@@ -737,8 +751,9 @@ async function openWithSync(
       withWelcome: false,
       openKeySetting,
       sync: Option.some({
-        changes: Stream.concat(Stream.succeed(shown), Stream.never),
+        changes: Stream.concat(Stream.succeed(shown), later),
         run,
+        stop,
       }),
     },
   );
@@ -761,8 +776,8 @@ async function openWithSync(
     );
   });
   const menuEntry = () =>
-    paneMenu(view).items.find((item) => item.icon === "refresh-cw");
-  return { actions, action, menuEntry };
+    paneMenu(view).items.find((item) => item.section === "action");
+  return { view, actions, action, menuEntry };
 }
 
 it("adds the sync action before the others, so that it sits next to More options, with the verb and the status in its label", async () => {
@@ -778,15 +793,14 @@ it("adds the sync action before the others, so that it sits next to More options
 
 it("shows at once that a tap was taken, before the sync reports, and runs one sync for two taps", async () => {
   let runs = 0;
-  const { action, menuEntry } = await openWithSync(
-    UP_TO_DATE,
-    Effect.andThen(
+  const { action, menuEntry } = await openWithSync(UP_TO_DATE, {
+    run: Effect.andThen(
       Effect.sync(() => {
         runs += 1;
       }),
       Effect.never,
     ),
-  );
+  });
   action.click();
   expect(action.hasAttribute("data-running")).toBe(true);
   expect(action.getAttribute("aria-disabled")).toBe("true");
@@ -801,16 +815,81 @@ it("shows at once that a tap was taken, before the sync reports, and runs one sy
 it("runs nothing for a tap while the online library syncs", async () => {
   let runs = 0;
   const { action, menuEntry } = await openWithSync(
-    { ...UP_TO_DATE, status: "Downloading…", tap: null, running: true },
-    Effect.sync(() => {
-      runs += 1;
-    }),
+    { ...UP_TO_DATE, status: "Updating…", tap: null, running: true },
+    {
+      run: Effect.sync(() => {
+        runs += 1;
+      }),
+    },
   );
   expect(action.hasAttribute("data-running")).toBe(true);
   action.click();
   menuEntry()?.click();
   await Promise.resolve();
   expect(runs).toBe(0);
+});
+
+it("offers Stop sync in More options, with the progress under it, while the Worker accepts a stop, and keeps the sync action disabled", async () => {
+  let runs = 0;
+  let stops = 0;
+  const { action, menuEntry } = await openWithSync(
+    {
+      ...UP_TO_DATE,
+      status: "Downloading…",
+      tap: null,
+      running: true,
+      stop: true,
+    },
+    {
+      run: Effect.sync(() => {
+        runs += 1;
+      }),
+      stop: Effect.sync(() => {
+        stops += 1;
+      }),
+    },
+  );
+  const entry = menuEntry();
+  expect(entry).toMatchObject({ icon: "circle-stop", disabled: false });
+  expect(entry?.title).toContain("Stop sync");
+  expect(entry?.title).toContain("Downloading…");
+  entry?.click();
+  action.click();
+  await vi.waitFor(() => {
+    expect(stops).toBe(1);
+  });
+  expect(runs).toBe(0);
+  expect(action.getAttribute("aria-disabled")).toBe("true");
+});
+
+it("shows the progress of a running sync on the line under the heading, and takes it away when the sync ends", async () => {
+  const ended = Promise.withResolvers<void>();
+  const downloading = "Downloading items and collections: 0 of 3…";
+  const { view } = await openWithSync(
+    { ...UP_TO_DATE, status: downloading, tap: null, running: true },
+    {
+      later: Stream.concat(
+        Stream.fromEffect(
+          Effect.as(
+            Effect.promise(() => ended.promise),
+            UP_TO_DATE,
+          ),
+        ),
+        Stream.never,
+      ),
+    },
+  );
+  const progress = () =>
+    view.contentEl.querySelector(
+      "[data-library-heading] [data-library-sync-progress]",
+    )?.textContent ?? null;
+  await vi.waitFor(() => {
+    expect(progress()).toBe(downloading);
+  });
+  ended.resolve();
+  await vi.waitFor(() => {
+    expect(progress()).toBeNull();
+  });
 });
 
 it("opens the Zotero API key in the settings from the sync action where no key is set", async () => {
@@ -822,9 +901,9 @@ it("opens the Zotero API key in the settings from the sync action where no key i
       tap: "open-settings",
       running: false,
       problem: false,
+      stop: false,
     },
-    Effect.void,
-    openKeySetting,
+    { openKeySetting },
   );
   action.click();
   menuEntry()?.click();

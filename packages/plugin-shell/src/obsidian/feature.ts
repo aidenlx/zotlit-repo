@@ -171,7 +171,6 @@ export interface SettingTabContribution<out R = never> {
    * Changes of row membership, such as a new effective listener port, approved
    * folder or Library Scope: a rebuild renders every render row again. Normal
    * scalar setting edits follow Obsidian's render cycle, so that inputs keep focus.
-   * Drop the initial replay of each stream.
    */
   readonly rebuild?: readonly Effect.Effect<Stream.Stream<unknown>, never, R>[];
   readonly controls?: readonly ControlCodec[];

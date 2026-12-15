@@ -138,6 +138,20 @@ async function holdSync(
   return release;
 }
 
+async function holdConfirm(
+  object: string,
+  request: SyncRequest,
+): Promise<Release> {
+  await worker.call(object, "holdConfirms");
+  await worker.call(object, "sync", request);
+  await answered(
+    "the first wait for the confirm",
+    worker.call(object, "confirmHeld"),
+  );
+  return () =>
+    void worker.call(object, "releaseConfirms").catch(() => undefined);
+}
+
 async function syncReady(object: string, request: SyncRequest) {
   const status = await syncToEnd(worker, object, request);
   if (status.state !== "ready") throw new Error(JSON.stringify(status));
@@ -234,6 +248,25 @@ const START_STATES: readonly StartState[] = [
       });
       if (refused.state !== "refused") throw new Error(JSON.stringify(refused));
       return NO_HOLD;
+    },
+  },
+];
+
+const CONFIRM_STARTS: readonly StartState[] = [
+  {
+    name: "a first sync held at its first wait for the confirm",
+    setUp: async (object, request) => {
+      await worker.call(object, "writeEachCommit");
+      return holdConfirm(object, request);
+    },
+  },
+  {
+    name: "a later sync held at its first wait for the confirm",
+    setUp: async (object, request) => {
+      await syncReady(object, request);
+      await worker.call(object, "restart").catch(() => undefined);
+      await worker.call(object, "writeEachCommit");
+      return holdConfirm(object, request);
     },
   },
 ];
@@ -498,20 +531,21 @@ async function inPool<T>(
   return found;
 }
 
-const CASES = START_STATES.flatMap((start) =>
-  MODES.flatMap((mode) =>
-    SEQUENCES.map((sequence) => ({ start, mode, sequence })),
-  ),
+const CASES = MODES.flatMap((mode) =>
+  SEQUENCES.map((sequence) => ({ mode, sequence })),
 );
 
 describe("the lifecycle of the Replica under each order of calls", () => {
-  test(`each sequence of up to three calls from query, sync and erase, from each start state, in one turn and in turns of their own (${CASES.length} sequences)`, async () => {
-    expect(
-      await inPool(CASES, ({ start, mode, sequence }) =>
-        runSequence(start, mode, sequence),
-      ),
-    ).toEqual([]);
-  });
+  test.each(START_STATES)(
+    `each sequence of up to three calls from query, sync and erase, in one turn and in turns of their own (${CASES.length} sequences), from the start state: $name`,
+    async (start) => {
+      expect(
+        await inPool(CASES, ({ mode, sequence }) =>
+          runSequence(start, mode, sequence),
+        ),
+      ).toEqual([]);
+    },
+  );
 
   const STOPS: readonly {
     readonly start: string;
@@ -539,11 +573,23 @@ describe("the lifecycle of the Replica under each order of calls", () => {
       erase: false,
       effects: ["open-slice", "set-alarm"],
     },
+    {
+      start: "a first sync held at its first wait for the confirm",
+      erase: false,
+      effects: ["confirm"],
+    },
+    {
+      start: "a later sync held at its first wait for the confirm",
+      erase: false,
+      effects: ["confirm"],
+    },
   ];
   const STOP_CASES = STOPS.flatMap(({ start, erase, effects }) =>
     effects.flatMap((effect) =>
       (["before", "after"] as const).map((when) => ({
-        start: START_STATES.find(({ name }) => name === start)!,
+        start: [...START_STATES, ...CONFIRM_STARTS].find(
+          ({ name }) => name === start,
+        )!,
         erase,
         point: { effect, when },
       })),

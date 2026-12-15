@@ -73,7 +73,7 @@ it("reads a title text sweep without a scan page", async () => {
   using scenario = openScenarioDatabase(connectClient);
   const { exit, events } = await run(scenario, {
     libraries: [personal],
-    filter: 'title.icontains("exact")',
+    filter: 'title.contains("Exact")',
     fields: [],
     sort: [],
   });

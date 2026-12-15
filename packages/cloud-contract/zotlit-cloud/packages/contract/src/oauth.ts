@@ -33,9 +33,26 @@ export const WEBDAV_SCOPE = "webdav";
 // token, so it holds no refresh token that the vault sign-ins share.
 export const ZOTERO_SCOPES = [WEBDAV_SCOPE] as const;
 
+export const LIBRARY_READ_SCOPE = "library_read";
+
+export const MCP_SCOPES = [LIBRARY_READ_SCOPE, "offline_access"] as const;
+
+export const MCP_LOCAL_CLIENT_ID = "zotlit-mcp-local";
+
+export const MCP_LOCAL_CLIENT_NAME = "Local MCP client";
+
+// The provider takes any port for a loopback redirect address (RFC 8252,
+// section 7.3).
+export const MCP_LOCAL_REDIRECT_URIS = [
+  "http://localhost/callback",
+  "http://127.0.0.1/callback",
+  "http://localhost/oauth/callback",
+] as const;
+
 export type OAuthScope =
   | (typeof OAUTH_SCOPES)[number]
-  | (typeof ZOTERO_SCOPES)[number];
+  | (typeof ZOTERO_SCOPES)[number]
+  | (typeof MCP_SCOPES)[number];
 
 // Each OAuth client of ZotLit Cloud and the scopes that it may hold. The api
 // refuses a token of any other client, and reads from a token only the scopes

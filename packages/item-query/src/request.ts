@@ -32,7 +32,7 @@ import type { QueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type { PlannedSearch, SearchProblem } from "./search-conditions.ts";
 import { readSearch, resolveSearch } from "./search-conditions.ts";
-import { isSearchColumn } from "./search-matches.ts";
+import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 import type { QuerySearch } from "./search.ts";
 
 export interface TargetLibrary {
@@ -54,6 +54,8 @@ export interface ItemQueryRequest {
    * A condition on the paper (author, year, type, collection) tests the row. With words, a color keeps or removes the annotation matches of that color, and a tag the matches whose unit or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
    *
    * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a word in the search.
+   *
+   * A search reads the window of the newest matches of each index. A request with a limit reads the next window of each index with more matches while its rows do not pass the limit, a limited number of times. With a group, these are the rows of all groups together, so when an index says cut, a group can have fewer rows than the limit. A request with no limit reads one window. The answer says cut for each index whose answer is not complete: the index has more matches, or the search has more terms than the index reads.
    */
   readonly search?: string | undefined;
   /**
@@ -393,8 +395,8 @@ export function planRequest(
               kind: "plain",
               code: "matches-without-search",
               message: read
-                ? `${text} tells where the words of the search matched each row, and the search has only conditions.`
-                : `${text} tells where the search matched each row, and the request has no search.`,
+                ? `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the search has only conditions.`
+                : `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the request has no search.`,
               action: read
                 ? `Give a word in the search, or remove ${text} from the fields.`
                 : `Give a search, or remove ${text} from the fields.`,

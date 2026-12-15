@@ -574,7 +574,7 @@ describe("a read that the cloud refuses", () => {
   );
 
   it.effect(
-    "keeps the name and the plan of the last read while Check again loads, and beside the time of a 429 after it",
+    "keeps the last read while Check again loads with the loading line alone, and shows the name and the plan beside the time of a 429 after it",
     () =>
       Effect.gen(function* () {
         const { cloud, service, signedIn } = yield* vault;
@@ -608,9 +608,9 @@ describe("a read that the cloud refuses", () => {
           })),
           [
             {
-              desc: identityText(ME),
-              plan: planText(ME),
-              status: m.settings_account_loading_desc(),
+              desc: m.settings_account_loading_desc(),
+              plan: undefined,
+              status: undefined,
               warning: undefined,
             },
           ],

@@ -22,17 +22,16 @@ export function layerSettingTab(
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const host = yield* PluginHost;
+      const signals = yield* Effect.forEach(
+        features.flatMap((feature) => feature.settingTab.rebuild ?? []),
+        (signal) => signal,
+        { concurrency: 1 },
+      );
       let tab: ShellSettingTab | undefined;
       const service = yield* makeSettingTab(() => tab?.update());
       tab = yield* host.addSettingTab(
         (plugin) =>
           new ShellSettingTab(plugin, { tab: service }, { features, order }),
-      );
-
-      const signals = yield* Effect.forEach(
-        features.flatMap((feature) => feature.settingTab.rebuild ?? []),
-        (signal) => signal,
-        { concurrency: 1 },
       );
       if (signals.length === 0) return;
       yield* forkEach(

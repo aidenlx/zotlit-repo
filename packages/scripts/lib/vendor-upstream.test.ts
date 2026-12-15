@@ -130,6 +130,46 @@ describe("installVendoredTree", () => {
     });
   });
 
+  it("copies each file of renames to its other path, and records both paths", async () => {
+    const tree = await directory({
+      "data.txt": "new",
+      "core/machine.ts": "machine\n",
+    });
+    const dest = await directory({ "own/machine.ts": "old\n" });
+    await installVendoredTree({
+      source: {
+        repository: "owner/lib",
+        dest: "unused",
+        paths: ["data.txt"],
+        renames: { "core/machine.ts": "own/machine.ts" },
+        next: "",
+      },
+      tree,
+      dest,
+      commit: "b".repeat(40),
+    });
+    expect(await readFile(join(dest, "own/machine.ts"), "utf8")).toBe(
+      "machine\n",
+    );
+    expect((await readdir(dest)).toSorted()).toEqual([
+      "data.txt",
+      "own",
+      "provenance.json",
+    ]);
+    expect(
+      JSON.parse(await readFile(join(dest, "provenance.json"), "utf8")),
+    ).toEqual({
+      repository: "https://github.com/owner/lib",
+      commit: "b".repeat(40),
+      paths: ["data.txt"],
+      renames: { "core/machine.ts": "own/machine.ts" },
+      sha256: {
+        "data.txt": sha256("new"),
+        "own/machine.ts": sha256("machine\n"),
+      },
+    });
+  });
+
   it("changes nothing in the destination when an extract fails", async () => {
     const tree = await directory({
       "data.txt": "new",
@@ -282,7 +322,9 @@ describe("checkVendoredTrees", () => {
     repos = undefined;
   });
 
-  async function workspace(): Promise<{ cwd: string; dest: string }> {
+  async function workspace(
+    source: VendoredSource = sources.lib,
+  ): Promise<{ cwd: string; dest: string }> {
     repos = await makeGitRepos();
     const cwd = await repos.clone("workspace");
     const tree = await directory({
@@ -293,7 +335,7 @@ describe("checkVendoredTrees", () => {
     const dest = join(cwd, "packages/x/vendor");
     await mkdir(dest, { recursive: true });
     await installVendoredTree({
-      source: sources.lib,
+      source,
       tree,
       dest,
       commit: "c".repeat(40),
@@ -318,6 +360,33 @@ describe("checkVendoredTrees", () => {
     );
     await expect(failure).rejects.toThrow(
       /vendor-upstream.ts <source> <commit>/,
+    );
+  });
+
+  it("names each changed, added and missing file of renames at its path in the copy", async () => {
+    const renames = {
+      "lib/a.js": "own/a.js",
+      "lib/deep/b.js": "own/b.js",
+    };
+    const { cwd, dest } = await workspace({
+      ...sources.lib,
+      paths: ["LICENSE"],
+      renames,
+    });
+    await expect(checkVendoredTrees(cwd, sources)).resolves.toBeUndefined();
+    await writeFile(join(dest, "own/a.js"), "patched\n");
+    await rm(join(dest, "own/b.js"));
+    await writeFile(join(dest, "own/c.js"), "c\n");
+    const record = join(dest, "provenance.json");
+    await writeFile(
+      record,
+      JSON.stringify({
+        ...JSON.parse(await readFile(record, "utf8")),
+        renames: { ...renames, "lib/c.js": "own/c.js" },
+      }),
+    );
+    await expect(checkVendoredTrees(cwd, sources)).rejects.toThrow(
+      /differs from [^\n]*:\n {2}changed own\/a.js\n {2}missing own\/b.js\n {2}added {3}own\/c.js\n/,
     );
   });
 
@@ -543,6 +612,30 @@ describe("drift of a copy from a checkout", () => {
         "  new     contract/src/c.ts",
         "  port    contract/ir.ts into src/ir.ts (Local types.)",
         "Change the file of each port line by hand first.",
+        "The oldest change that the copy lacks is 79 hours old, more than the grace time of 72 hours.",
+      ]),
+    );
+  });
+
+  it("names each changed and gone file of renames by its source path, with the age of the source change", async () => {
+    const renamed: VendoredSource = {
+      ...source,
+      paths: ["contract/LICENSE"],
+      renames: {
+        "contract/src/a.ts": "own/a.ts",
+        "contract/src/b.ts": "own/b.ts",
+      },
+    };
+    const { root, cloud, commit } = await copied([renamed]);
+    expect(await check(root, { cloud: renamed })).toEqual([]);
+    await commitAt(cloud, "contract/src/a.ts", { hours: 1, text: "a2\n" });
+    const head = await commitAt(cloud, "contract/src/b.ts", { hours: 4 });
+    expect(
+      await failure(check(root, { cloud: renamed }, { nowMs: hour(80) })),
+    ).toBe(
+      report({ checkout: cloud, head, recorded: commit }, [
+        "  changed contract/src/a.ts",
+        "  gone    contract/src/b.ts",
         "The oldest change that the copy lacks is 79 hours old, more than the grace time of 72 hours.",
       ]),
     );

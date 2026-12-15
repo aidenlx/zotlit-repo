@@ -1,6 +1,8 @@
 import type { KeyboardEvent } from "react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
+import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold } from "@zotlit/shared/search-fold";
 import { unlessComposing, useUniqueId } from "@zotlit/ui";
@@ -9,16 +11,36 @@ import type { LibraryTree } from "./library-tree.tsx";
 import { useTreeState } from "./tree-model.ts";
 
 import { TAG_CHIP_CLASS } from "#core/library/chip.ts";
+import { TextAction } from "#obsidian/library/text-action.tsx";
+
+const TAG_PAGE = 50;
+
+export interface TagFacet {
+  readonly selected: readonly string[];
+  readonly filter: string;
+  readonly shown: boolean;
+  readonly limit: number;
+}
 
 export function shownTags(
   names: readonly string[],
-  selected: readonly string[],
-  filter: string,
-): string[] {
+  { selected, filter, shown, limit }: TagFacet,
+): { readonly tags: string[]; readonly more: number } | null {
+  if (!shown) return null;
   const needle = searchFold(filter.trim());
-  return names.filter(
-    (name) => selected.includes(name) || searchFold(name).includes(needle),
-  );
+  let room = limit;
+  let hidden = 0;
+  const tags = names.filter((name) => {
+    if (selected.includes(name)) return true;
+    if (!searchFold(name).includes(needle)) return false;
+    if (room === 0) {
+      hidden++;
+      return false;
+    }
+    room--;
+    return true;
+  });
+  return { tags, more: Math.min(hidden, TAG_PAGE) };
 }
 
 const STEPS: Readonly<Record<string, (at: number, last: number) => number>> = {
@@ -37,7 +59,24 @@ export function TagSelector({ tree }: { tree: LibraryTree }) {
   const headingId = useUniqueId();
   const filterLabel = useUniqueId();
   const [current, setCurrent] = useState<string | null>(null);
-  const shown = shownTags(names ?? selected, selected, filter);
+  const [limit, setLimit] = useState(TAG_PAGE);
+  const [onScreen, setOnScreen] = useState(false);
+  const head = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = head.current;
+    if (!el) return;
+    const measure = () => setOnScreen(el.clientWidth > 0);
+    measure();
+    const observing = observeResize(el, [el], () => flushSync(measure));
+    return () => observing[Symbol.dispose]();
+  }, []);
+  const chips = shownTags(names ?? selected, {
+    selected,
+    filter,
+    shown: onScreen,
+    limit,
+  });
+  const shown = chips?.tags ?? [];
   const stop = current !== null && shown.includes(current) ? current : shown[0];
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
@@ -63,7 +102,10 @@ export function TagSelector({ tree }: { tree: LibraryTree }) {
       data-library-tags=""
       className="zt:flex zt:flex-col zt:gap-(--size-2-2) zt:border-t-(length:--border-width) zt:border-(--background-modifier-border) zt:pt-(--size-4-2)"
     >
-      <div className="zt:flex zt:items-baseline zt:justify-between zt:gap-(--size-2-2) zt:px-(--size-4-2)">
+      <div
+        ref={head}
+        className="zt:flex zt:items-baseline zt:justify-between zt:gap-(--size-2-2) zt:px-(--size-4-2)"
+      >
         <div
           id={headingId}
           aria-hidden="true"
@@ -107,7 +149,16 @@ export function TagSelector({ tree }: { tree: LibraryTree }) {
             {name}
           </div>
         ))}
-        {names !== null && shown.length === 0 && (
+        {chips !== null && chips.more > 0 && (
+          <TextAction
+            data-library-tags-more=""
+            className="zt:px-(--size-2-2) zt:py-(--size-2-1) zt:text-(length:--font-ui-smaller) zt:group-data-mobile/root:min-h-(--touch-size-xs)"
+            onActivate={() => setLimit(limit + TAG_PAGE)}
+          >
+            {m.library_view_tags_more({ count: chips.more })}
+          </TextAction>
+        )}
+        {names !== null && chips !== null && shown.length === 0 && (
           <span
             data-library-tags-empty=""
             className="zt:text-(length:--font-ui-smaller) zt:text-muted-foreground"

@@ -152,11 +152,19 @@ function renderStatusRow(setting: Setting, ctx: SettingTabContext): () => void {
   const desc = createFragment();
   desc.append(text, acceptedBreak, accepted);
   let button: ButtonComponent | undefined;
+  let offersStop = false;
   setting.setDesc(desc).addButton((b) => {
     button = b
       .setButtonText(m.settings_online_sync_now())
       .setCta()
-      .onClick(() => void ctx.tab.run(syncOnlineLibrary));
+      .onClick(
+        () =>
+          void ctx.tab.run(
+            offersStop
+              ? Effect.flatMap(source, (service) => service.stopSync)
+              : syncOnlineLibrary,
+          ),
+      );
   });
   const paint = ({ status, actions }: LibrarySourceView) => {
     text.textContent = statusText(status, formatSyncTime);
@@ -167,7 +175,14 @@ function renderStatusRow(setting: Setting, ctx: SettingTabContext): () => void {
     acceptedBreak.classList.toggle(cx("zt:hidden"), !account);
     accepted.classList.toggle(cx("zt:hidden"), !account);
     text.classList.toggle("mod-warning", isProblem(status));
-    button?.setDisabled(!actions.syncNow);
+    offersStop = actions.stopSync;
+    button
+      ?.setButtonText(
+        offersStop
+          ? m.settings_online_stop_sync()
+          : m.settings_online_sync_now(),
+      )
+      .setDisabled(!(offersStop || actions.syncNow));
   };
   return ctx.tab.mount(
     Effect.flatMap(source, (service) => paintEach(service.viewChanges, paint)),

@@ -277,6 +277,31 @@ export function describeReplicaStore(
         }).pipe(Effect.scoped),
     );
 
+    it.effect("pauses after the last step of an apply, before its commit", () =>
+      Effect.gen(function* () {
+        let ended = false;
+        const atPauses: boolean[] = [];
+        const { store, read } = yield* openStore({
+          betweenSlices: Effect.sync(() => {
+            atPauses.push(ended);
+          }),
+        });
+        yield* store.apply({
+          steps: function* (db) {
+            db.run("insert into storeNotes (body) values ('step')");
+            yield { applied: 1, total: 1 };
+            db.run("insert into storeNotes (body) values ('end')");
+            ended = true;
+            return [];
+          },
+          visible: () => true,
+        });
+        const applied = yield* read(notes);
+        expect(atPauses.at(-1)).toBe(true);
+        expect(applied).toEqual(["step", "end"]);
+      }).pipe(Effect.scoped),
+    );
+
     it.effect(
       "revokes a yielding borrow after the hold-back and begins the apply once it is released, with new borrows held back",
       () =>
@@ -1545,12 +1570,12 @@ export function describeReplicaStore(
             }),
             { startImmediately: true },
           );
-          yield* TestClock.adjust("35 millis");
+          yield* TestClock.adjust("45 millis");
           yield* Fiber.join(applying);
           expect(store.report().lastApply).toMatchObject({
             sequence: 1,
-            applyMillis: 30,
-            closedMillis: 35,
+            applyMillis: 40,
+            closedMillis: 45,
           });
         }).pipe(Effect.scoped),
     );
@@ -1572,14 +1597,14 @@ export function describeReplicaStore(
               );
               yield* TestClock.adjust(held);
               yield* Scope.close(pin, Exit.void);
-              yield* TestClock.adjust("10 millis");
+              yield* TestClock.adjust("20 millis");
               yield* Fiber.join(applying);
               return store.report().lastApply!.closedMillis;
             });
           const pinnedApplyResult = yield* pinnedApply("15 millis");
-          expect(pinnedApplyResult).toBe(25);
+          expect(pinnedApplyResult).toBe(35);
           const longHoldClosed = yield* pinnedApply("35 millis");
-          expect(longHoldClosed).toBe(10);
+          expect(longHoldClosed).toBe(20);
         }).pipe(Effect.scoped),
     );
 

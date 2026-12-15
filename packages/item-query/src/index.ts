@@ -48,6 +48,7 @@ export type {
   MatchRange,
   SearchField,
   SearchHit,
+  SearchCursor,
   SearchIndexCoverage,
   SearchIndexState,
   SearchKind,

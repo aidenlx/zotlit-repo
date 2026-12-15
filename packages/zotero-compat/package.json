@@ -21,7 +21,6 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
-    "@zotlit/shared": "workspace:*",
     "oxlint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

@@ -10,6 +10,7 @@ export interface Tuning {
   readonly hydrateChunkSize: number;
   readonly mergeStepSize: number;
   readonly forceScan: boolean;
+  readonly searchReadsBelow: number;
 }
 
 export const PRODUCTION_TUNING: Tuning = {
@@ -20,6 +21,7 @@ export const PRODUCTION_TUNING: Tuning = {
   hydrateChunkSize: HYDRATE_CHUNK_SIZE,
   mergeStepSize: 500,
   forceScan: false,
+  searchReadsBelow: 25,
 };
 
 export const ItemQueryTuning = Context.Reference<Tuning>(
