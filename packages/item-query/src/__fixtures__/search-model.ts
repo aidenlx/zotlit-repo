@@ -257,7 +257,7 @@ export function searchModel(
             kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
         );
         const indexes = searchIndexes(kinds).map((index) => {
-          const state = states[index] ?? { _tag: "Ready" };
+          const state = states[index] ?? { _tag: "Ready", updating: false };
           const through = indexedThrough(sqlite, state);
           const found = units
             .filter(

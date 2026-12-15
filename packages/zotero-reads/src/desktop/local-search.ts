@@ -513,6 +513,7 @@ export const layerLocalItemSearch = (
         use: (
           readWith: ReadWith<DbUnavailable>,
           items: ItemIndexRead,
+          unitsUpdating: boolean,
         ) => Effect.Effect<A>,
       ) =>
         Effect.suspend(() => {
@@ -527,6 +528,7 @@ export const layerLocalItemSearch = (
                 if (ready === STALE) return STALE;
                 if (ready === FAILED) return answers.failed;
                 const { copy, open, building } = ready;
+                const updating = state._tag === "Updating";
                 return yield* use(
                   (f) =>
                     Effect.try({
@@ -534,12 +536,13 @@ export const layerLocalItemSearch = (
                       catch: toDbUnavailable,
                     }),
                   building === null
-                    ? { _tag: "Ready" }
+                    ? { _tag: "Ready", updating }
                     : {
                         _tag: "Building",
                         done: building.done,
                         total: building.total,
                       },
+                  updating,
                 );
               }),
             ),
@@ -581,8 +584,12 @@ export const layerLocalItemSearch = (
               failed: foundNothing(request.kinds, INDEX_UNAVAILABLE),
               caught: indexFailed(request.kinds),
             },
-            (readWith, items) =>
-              findUnits(readWith, request, { items, window: unitWindow }),
+            (readWith, items, unitsUpdating) =>
+              findUnits(readWith, request, {
+                items,
+                unitsUpdating,
+                window: unitWindow,
+              }),
           ),
         ),
         marks: Effect.fn("ItemSearch.local.marks")((request: MarksRequest) =>

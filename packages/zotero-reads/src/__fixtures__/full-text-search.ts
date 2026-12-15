@@ -102,7 +102,10 @@ export const layerFixtureItemSearch: Layer.Layer<
         onUnits((readWith) => searchUnits(readWith, request)),
       find: (request) =>
         onUnits((readWith) =>
-          findUnits(readWith, request, { items: { _tag: "Ready" } }),
+          findUnits(readWith, request, {
+            items: { _tag: "Ready", updating: false },
+            unitsUpdating: false,
+          }),
         ).pipe(Effect.catch(indexFailed(request.kinds))),
       marks: (request) =>
         onUnits((readWith) => markUnits(readWith, request)).pipe(

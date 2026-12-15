@@ -71,7 +71,7 @@ const SEED = `${unitLibrarySeed()}
 
 const SEED_ITEMS = 36;
 
-const READY = { _tag: "Ready" } as const;
+const READY = { _tag: "Ready", updating: false } as const;
 
 interface Find extends Partial<FindOptions> {
   readonly kinds?: readonly SearchKind[];
@@ -90,6 +90,7 @@ const request = (
 const find = (db: ZoteroDatabase, search: string, options: Find = {}) =>
   findUnits((f) => read(db, f), request(search, options), {
     items: options.items ?? READY,
+    unitsUpdating: false,
     ...(options.window !== undefined && { window: options.window }),
   });
 
@@ -300,6 +301,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 request("quillon"),
                 {
                   items: READY,
+                  unitsUpdating: false,
                   ...(rowsPerTurn !== undefined && { rowsPerTurn }),
                 },
               ),
@@ -455,7 +457,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const found = yield* findUnits(
             () => Effect.fail(DbUnavailable.make({ message: "no tokenizer" })),
             request("quillon"),
-            { items: READY },
+            { items: READY, unitsUpdating: false },
           );
           expect(found).toEqual({
             hits: [],

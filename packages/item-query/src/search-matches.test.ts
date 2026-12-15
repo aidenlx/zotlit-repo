@@ -124,8 +124,16 @@ function listedPort(
       Effect.succeed({
         hits,
         indexes: [
-          { index: "items", state: { _tag: "Ready" }, cut: false },
-          { index: "units", state: { _tag: "Ready" }, cut: false },
+          {
+            index: "items",
+            state: { _tag: "Ready", updating: false },
+            cut: false,
+          },
+          {
+            index: "units",
+            state: { _tag: "Ready", updating: false },
+            cut: false,
+          },
         ],
       }),
     marks: (request) =>

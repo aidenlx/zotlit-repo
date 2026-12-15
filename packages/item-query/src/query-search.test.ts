@@ -135,14 +135,14 @@ function fixedPort(
       Effect.succeed({
         hits,
         indexes: [
-          { index: "items", state: { _tag: "Ready" }, cut: false },
-          { index: "units", state: { _tag: "Ready" }, cut: false },
+          { index: "items", state: READY, cut: false },
+          { index: "units", state: READY, cut: false },
         ],
       }),
   };
 }
 
-const READY = { _tag: "Ready" } as const;
+const READY = { _tag: "Ready", updating: false } as const;
 const TERM = (text: string) => ({ text, quoted: false, excluded: false });
 
 describe("the search of a request", () => {

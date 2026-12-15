@@ -157,7 +157,7 @@ const itemIndexCoverage = (state: SearchIndexState): IndexCoverageState => {
   switch (state._tag) {
     case "Idle":
     case "Ready":
-      return { _tag: "Ready" };
+      return { _tag: "Ready", updating: false };
     case "Building":
       return { _tag: "Building", done: state.done, total: state.total };
     case "Incomplete":
@@ -255,6 +255,7 @@ export const layerFullTextItemSearch = (
             (readWith, items) =>
               findUnits(readWith, request, {
                 items,
+                unitsUpdating: false,
                 window: options.unitWindow,
               }),
             indexFailed(request.kinds),

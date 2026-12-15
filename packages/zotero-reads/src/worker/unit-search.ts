@@ -160,6 +160,8 @@ export type ItemIndexRead = Extract<
 
 export interface FindOptions {
   readonly items: ItemIndexRead;
+  /** True while the source writes changes that the unit index lacks. */
+  readonly unitsUpdating: boolean;
   readonly window?: number;
   readonly rowsPerTurn?: number;
 }
@@ -229,6 +231,7 @@ export const findUnits = <E>(
   request: SearchRequest,
   {
     items,
+    unitsUpdating,
     window = UNIT_WINDOW,
     rowsPerTurn = WINDOW_UNITS_PER_TURN,
   }: FindOptions,
@@ -293,7 +296,10 @@ export const findUnits = <E>(
         indexes: [
           {
             index: "units",
-            state,
+            state:
+              state._tag === "Ready"
+                ? { _tag: "Ready", updating: unitsUpdating }
+                : state,
             cut: (query?.cut ?? false) || ranked.more,
           },
         ],
@@ -301,7 +307,8 @@ export const findUnits = <E>(
     }).pipe(Effect.catch(failedFor(unitKinds)));
 
   return Effect.gen(function* () {
-    if (request.kinds.length === 0) return foundNothing([], READY);
+    if (request.kinds.length === 0)
+      return foundNothing([], { _tag: "Ready", updating: false });
     const tokens = yield* turn((db) =>
       unitTokens(db, request.terms.map(unitTermText)),
     );

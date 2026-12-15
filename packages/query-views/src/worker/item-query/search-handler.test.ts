@@ -59,7 +59,7 @@ const rowsOf = (
   request: Parameters<SearchReads["query"]>[1],
 ) => Effect.map(query(dataset, request), (answer) => answeredRows(answer));
 
-const READY = { _tag: "Ready" } as const;
+const READY = { _tag: "Ready", updating: false } as const;
 
 const indexesOf = (dataset: QueryDataset, state: unknown, cut = false) =>
   (dataset === ITEMS ? ["items", "units"] : ["units"]).map((index) => ({
