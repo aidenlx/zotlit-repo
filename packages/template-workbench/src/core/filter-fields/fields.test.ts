@@ -433,14 +433,14 @@ describe("the short forms of the search as rows", () => {
       "year",
       "between",
       ["2015", "2019"],
-      "date.year >= 2015 && date.year <= 2019",
+      "(date.year >= 2015 && date.year <= 2019)",
     ],
     [
       "annotations",
       "year",
       "between",
       ["2015", "2019"],
-      "item.date.year >= 2015 && item.date.year <= 2019",
+      "(item.date.year >= 2015 && item.date.year <= 2019)",
     ],
     ["annotations", "color", "is-not", "red", 'colorName != "red"'],
     ["items", "item-type", "is-not", "book", 'itemType != "book"'],
@@ -580,6 +580,23 @@ describe("the short forms of the search as rows", () => {
         filterFields("items"),
       ),
     ).toMatchObject({ kind: "creators", operator: "contains" });
+  });
+
+  it("reads a span of years with no parentheses as the between row, and writes it in parentheses", () => {
+    const fields = filterFields("items");
+    const row = parseFilterRow(
+      "date.year >= 2015 && date.year <= 2019",
+      fields,
+    );
+    expect(row).toEqual({
+      kind: "year",
+      operator: "between",
+      value: "",
+      values: ["2015", "2019"],
+    });
+    expect(formatFilterRow(row!, fields)).toBe(
+      "(date.year >= 2015 && date.year <= 2019)",
+    );
   });
 
   it("starts a between row from the value of the row before it, and goes back to it", () => {

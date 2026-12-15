@@ -27,7 +27,6 @@ import {
   filterFields,
   parseFilterRow,
 } from "@zotlit/template-workbench/core/filter-fields/index.ts";
-import type { FilterField } from "@zotlit/template-workbench/core/filter-fields/index.ts";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import {
@@ -70,28 +69,17 @@ function withGroups(terms: readonly string[], next: () => number): string {
     .map((part) => (part.includes(" OR ") && next() < 0.4 ? `(${part})` : part))
     .join(" ");
 }
-/** The parts of the filter of the answer: the operands of its top-level &&, where a >= part and a <= part of one field after it are one "between" row. */
-function filterParts(text: string, fields: readonly FilterField[]): string[] {
-  const operands: string[] = [];
+/** The parts of the filter of the answer: the operands of its top-level &&. A group stays one part. */
+function filterParts(text: string): string[] {
+  const parts: string[] = [];
   const visit = (node: ExpressionNode): void => {
     if (node.type === "binary" && node.operator === "&&") {
       visit(node.left);
       visit(node.right);
-    } else operands.push(text.slice(node.from, node.to));
+    } else parts.push(text.slice(node.from, node.to));
   };
   const { ast } = parseExpressionAst(text);
   if (ast) visit(ast);
-  const parts: string[] = [];
-  for (let at = 0; at < operands.length; at++) {
-    const pair =
-      at + 1 < operands.length
-        ? `${operands[at]} && ${operands[at + 1]}`
-        : null;
-    if (pair !== null && parseFilterRow(pair, fields)?.operator === "between") {
-      parts.push(pair);
-      at++;
-    } else parts.push(operands[at]!);
-  }
   return parts;
 }
 
@@ -711,7 +699,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               const rowFields = filterFields(dataset.id, { search: withWords });
               for (const part of told.filter === null
                 ? []
-                : filterParts(told.filter, rowFields)) {
+                : filterParts(told.filter)) {
                 if (parseFilterRow(part, rowFields) !== null) counts.parts++;
                 else if (leftOut(part)) counts.leftOut++;
                 else differ({ part }, "a filter row");

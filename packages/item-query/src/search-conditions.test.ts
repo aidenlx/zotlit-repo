@@ -1049,6 +1049,20 @@ describe("the search of the answer", () => {
     });
   });
 
+  it("writes a span of years in parentheses, so that each part of the top-level && is one row", async () => {
+    expect(
+      (await planned(ITEMS, "exact year:2015..2019 author:lovelace")).row,
+    ).toBe(
+      '(date.year >= 2015 && date.year <= 2019) && creators.named("lovelace")',
+    );
+    expect((await planned(ITEMS, "-year:2015..2019")).row).toBe(
+      "!(date.year >= 2015 && date.year <= 2019)",
+    );
+    expect((await planned(ATTACHMENTS, "year:2015..")).row).toBe(
+      "item.date.year >= 2015",
+    );
+  });
+
   it("marks a value that no Target Library has", async () => {
     const search = await roundTrip(ITEMS, "exact tag:nowhere -type:novel");
 

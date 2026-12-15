@@ -401,7 +401,7 @@ export function formatFilterRow(
       return `!${callText(field, "containsAny", row.values)}`;
     case "between": {
       const [from = "", to = ""] = row.values;
-      return `${path} >= ${literal(field, from)} && ${path} <= ${literal(field, to)}`;
+      return `(${path} >= ${literal(field, from)} && ${path} <= ${literal(field, to)})`;
     }
     case "within":
       return `${path}.within(${one})`;

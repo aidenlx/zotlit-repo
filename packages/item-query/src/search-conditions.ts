@@ -187,10 +187,11 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
         test: (at) =>
           from === to
             ? `${at}date.year == ${from}`
-            : [
-                ...(from === null ? [] : [`${at}date.year >= ${from}`]),
-                ...(to === null ? [] : [`${at}date.year <= ${to}`]),
-              ].join(" && "),
+            : from !== null && to !== null
+              ? `(${at}date.year >= ${from} && ${at}date.year <= ${to})`
+              : from === null
+                ? `${at}date.year <= ${to}`
+                : `${at}date.year >= ${from}`,
         values: [],
       };
     },
@@ -334,7 +335,9 @@ function negated(test: string): string {
   const { ast } = parseExpressionAst(test);
   if (ast?.type === "binary" && ast.operator === "==")
     return `${test.slice(0, ast.left.to)} != ${test.slice(ast.right.from)}`;
-  return ast?.type === "call" ? `!${test}` : `!(${test})`;
+  return ast?.type === "call" || ast?.type === "group"
+    ? `!${test}`
+    : `!(${test})`;
 }
 
 const call = (name: ShortForm, values: readonly string[]) =>
