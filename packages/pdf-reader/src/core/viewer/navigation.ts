@@ -241,10 +241,15 @@ export class Navigation {
     });
   }
 
-  fit(): void {
-    const { zoom } = this.#options.atoms.state.get();
-    if (!this.#held || typeof zoom === "number") return;
-    this.#motion.run("restore", () => this.#applyZoom(zoom));
+  resized(): void {
+    if (!this.#held) return;
+    const { atoms, viewer } = this.#options;
+    const { zoom } = atoms.state.get();
+    this.#motion.run("restore", () => {
+      if (typeof zoom !== "number") this.#applyZoom(zoom);
+      // pdf.js draws nothing for a scale that stays the same, also when more pages came into view.
+      viewer.pdfViewer.update();
+    });
   }
 
   scale(): number {

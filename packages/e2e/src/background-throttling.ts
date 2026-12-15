@@ -5,6 +5,7 @@ type RunWindow = Window &
 
 import { installMemoryClipboard } from "./memory-clipboard.ts";
 import { obRun } from "./obsidian-cli.ts";
+import { waitForVaultIndex } from "./vault-index.ts";
 
 export async function prepareRunWindow(vaultId: string): Promise<void> {
   await installMemoryClipboard(vaultId);
@@ -179,4 +180,5 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
       `background throttling or focus emulation failed in ${vaultId}: ${reply}`,
     );
   }
+  await waitForVaultIndex(vaultId);
 }

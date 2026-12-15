@@ -4,10 +4,11 @@ import {
   autocompletion,
   closeCompletion,
   completionKeymap,
+  completionStatus,
   selectedCompletionIndex,
 } from "@codemirror/autocomplete";
 import type { Extension } from "@codemirror/state";
-import { Facet, Prec } from "@codemirror/state";
+import { Facet, Prec, StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, keymap } from "@codemirror/view";
 
 import { composing } from "@zotlit/ui/ime.ts";
@@ -112,13 +113,24 @@ function close(view: EditorView): boolean {
   return standing(view)?.close(view) ?? false;
 }
 
-const completionList = Prec.high(
-  fieldPopup.of((view) =>
-    selectedCompletionIndex(view.state) === null
-      ? null
-      : { accept: acceptCompletion, close: closeCompletion },
+/** Whether the list is on the screen. A list that updates for the next character stays there, but it has no selected option until the update ends. */
+const listShown = StateField.define<boolean>({
+  create: (state) => selectedCompletionIndex(state) !== null,
+  update: (shown, { state }) =>
+    selectedCompletionIndex(state) !== null ||
+    (shown && completionStatus(state) === "pending"),
+});
+
+const completionList = [
+  listShown,
+  Prec.high(
+    fieldPopup.of((view) =>
+      view.state.field(listShown)
+        ? { accept: acceptCompletion, close: closeCompletion }
+        : null,
+    ),
   ),
-);
+];
 
 export type CompletionPresentation = Pick<
   NonNullable<Parameters<typeof autocompletion>[0]>,
