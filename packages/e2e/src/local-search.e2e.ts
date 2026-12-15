@@ -259,23 +259,21 @@ describe("Search of the Zotero database file", () => {
       expect(await answerOf(`year:${PAPER_YEAR} ${COMMENT_WORD}`)).toEqual({
         kind: "result",
         rows,
-        search: {
-          ...wordSearch(COMMENT_WORD),
-          conditions: [{ key: "year", value: PAPER_YEAR, excluded: false }],
+        search: wordSearch(COMMENT_WORD, {
+          conditions: [[{ key: "year", value: PAPER_YEAR, excluded: false }]],
           filter: `date.year == ${PAPER_YEAR}`,
-        },
+        }),
       });
       expect(
         await answerOf(`color:orange ${COMMENT_WORD}`, positiveColorIndexes),
       ).toEqual({
         kind: "result",
         rows,
-        search: {
-          ...wordSearch(COMMENT_WORD),
-          conditions: [{ key: "color", value: "orange", excluded: false }],
+        search: wordSearch(COMMENT_WORD, {
+          conditions: [[{ key: "color", value: "orange", excluded: false }]],
           rest: `${COMMENT_WORD} color:orange`,
           indexes: positiveColorIndexes,
-        },
+        }),
       });
       expect(
         await answerOf(`color:red ${COMMENT_WORD}`, positiveColorIndexes),

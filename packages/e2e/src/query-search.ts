@@ -70,13 +70,19 @@ export const readyIndexes = [
   { index: "units", state: { _tag: "Ready", updating: false }, cut: false },
 ] as const;
 
-export const wordSearch = (word: string) => ({
-  terms: [{ text: word, quoted: false, excluded: false }],
+type AnswerSearch = NonNullable<QueryViewResult["search"]>;
+
+export const wordSearch = (
+  word: string,
+  more: Partial<AnswerSearch> = {},
+): AnswerSearch => ({
+  terms: [[{ text: word, quoted: false, excluded: false }]],
   conditions: [],
   filter: null,
   rest: word,
   hints: [],
   indexes: readyIndexes,
+  ...more,
 });
 
 export const positiveColorIndexes = [readyIndexes[1]] as const;
