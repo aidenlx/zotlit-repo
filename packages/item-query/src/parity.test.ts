@@ -322,9 +322,11 @@ describe("parity of every plan with the forced scan", () => {
     });
 
     it.runIf(highest)("pins the matches of filters of the list only", () => {
-      expect(SCENARIO_QUERIES.filter((query) => query.matches)).toHaveLength(
-        PINNED_FILTERS.length,
-      );
+      expect(
+        SCENARIO_QUERIES.filter(
+          (query) => query.matches && query.request.search === undefined,
+        ),
+      ).toHaveLength(PINNED_FILTERS.length);
     });
   }
 

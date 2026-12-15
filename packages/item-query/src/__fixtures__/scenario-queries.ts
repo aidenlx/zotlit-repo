@@ -938,6 +938,42 @@ const REQUESTS: readonly ScenarioQuery[] = [
     request: { search: "methods", fields: ["title"], group: "itemType" },
   },
   {
+    name: "search conditions on tags, with no word",
+    libraries: ["personal", "group"],
+    request: { search: "tag:TO-READ -tag:methods" },
+    matches: ["ART2FULLg4815", "BK2MNTH2"],
+  },
+  {
+    name: "search conditions on a collection and a span of years",
+    libraries: ["personal", "group"],
+    request: { search: "collection:methods year:2018..2020", fields: ["title"] },
+    matches: ["ART2FULL", "BK2MNTH2", "CHP2YEAR"],
+  },
+  {
+    name: "search conditions on a list of types and an author, limit 2",
+    libraries: ["personal", "group"],
+    request: { search: "type:journalArticle,book author:lovelace", limit: 2 },
+    matches: ["ART2FULL", "ART2FULLg4815"],
+  },
+  {
+    name: "search conditions on an annotation color, with no word",
+    libraries: ["personal", "group"],
+    request: { search: "color:yellow", fields: ["title"] },
+    matches: ["ART2FULL"],
+  },
+  {
+    name: "search conditions with an excluded tag that no Library has",
+    libraries: ["personal", "group"],
+    request: { search: "-tag:nowhere type:report" },
+    matches: ["RPT2NDTE"],
+  },
+  {
+    name: "search with a word and an excluded type",
+    libraries: ["personal", "group"],
+    request: { search: "methods -type:book", fields: ["title"] },
+    matches: ["CHP2YEAR"],
+  },
+  {
     name: "search for relevance with no search",
     libraries: ["personal"],
     request: { sort: [{ field: "relevance", direction: "asc" }] },
