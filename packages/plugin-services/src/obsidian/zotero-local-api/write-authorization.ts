@@ -14,9 +14,7 @@ const RECORD_VERSION = 1;
 const recordSchema = Schema.Struct({
   version: Schema.Int,
   serverID: Schema.String,
-  key: Schema.optionalKey(
-    Schema.UndefinedOr(Schema.RedactedFromValue(Schema.String)),
-  ),
+  key: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   confirmed: Schema.optionalKey(Schema.UndefinedOr(Schema.Literal(true))),
 });
 

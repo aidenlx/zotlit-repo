@@ -2,11 +2,12 @@ import type {
   WebDavAccess,
   WebDavSetting,
 } from "#core/attachment-file/webdav.ts";
-import { Context, Effect, Equal, Layer, Redacted, Schema } from "effect";
+import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { readSecret } from "@zotlit/obsidian-kit/obsidian-secret-storage.ts";
 
 import { webDavAddressOf } from "#core/attachment-file/webdav.ts";
 
@@ -36,8 +37,6 @@ class KeychainUnreadable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("KeychainUnreadable", { cause: Schema.Defect() }) {}
 
-const NO_PASSWORD = Redacted.make("");
-
 export class WebDavAccount extends Context.Service<
   WebDavAccount,
   WebDavAccountShape
@@ -64,12 +63,9 @@ export const layerWebDavAccount = Layer.effect(
       name === ""
         ? Effect.succeed(null)
         : Effect.try({
-            try: () => Redacted.make(secretStorage.getSecret(name) ?? ""),
+            try: () => Option.getOrNull(readSecret(secretStorage, name)),
             catch: (cause) => KeychainUnreadable.make({ cause }),
           }).pipe(
-            Effect.map((secret) =>
-              Equal.equals(secret, NO_PASSWORD) ? null : secret,
-            ),
             Effect.catch(() =>
               Effect.as(
                 Effect.logWarning("Obsidian's keychain refused to answer"),
