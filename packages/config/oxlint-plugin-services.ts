@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { sep } from "node:path";
+import { isAbsolute, sep } from "node:path";
 
 import type {
   AstNode,
@@ -1617,9 +1617,7 @@ function isKeyType(
     return false;
   const imported = definition.node.imported?.name ?? typeName.name;
   const path = resolveSource(source, context.filename);
-  return (
-    path.startsWith("/") && isKeyAliasText(aliasText(path, String(imported)))
-  );
+  return isAbsolute(path) && isKeyAliasText(aliasText(path, String(imported)));
 }
 
 const isAtomModule = (source: string) => source === "effect/reactivity/Atom";
@@ -1926,7 +1924,7 @@ function isServiceTag(context: Context, tag: AstNode): boolean {
   if (!imported || imported.name === "*" || imported.name === "default")
     return false;
   const path = resolveSource(imported.source, context.filename);
-  return path.startsWith("/") && moduleDeclaresTag(path, imported.name);
+  return isAbsolute(path) && moduleDeclaresTag(path, imported.name);
 }
 
 type SpanTarget =
