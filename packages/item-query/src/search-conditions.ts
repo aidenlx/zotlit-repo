@@ -101,7 +101,7 @@ const hasTag = (at: string, names: readonly string[]): string =>
 
 function lookedUp(found: ReadonlySet<string> | undefined, typed: string) {
   return {
-    names: found ? [...found] : [typed],
+    names: found ? [...found].toSorted() : [typed],
     ...(found === undefined && { unknown: true as const }),
   };
 }

@@ -775,8 +775,8 @@ describe("the parts of a search for the search port", () => {
     expect(search.hit).toEqual({
       colors: ["#ff6666", "#ffd400"],
       notColors: [],
-      tags: [["to-read", "To-Read"]],
-      notTags: ["Éclair", "eclair"],
+      tags: [["To-Read", "to-read"]],
+      notTags: ["eclair", "Éclair"],
     });
     expect(search.kinds).toEqual(["annotation"]);
     expect(search.row).not.toBeNull();
