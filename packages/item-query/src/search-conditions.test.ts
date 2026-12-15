@@ -29,6 +29,7 @@ import { openQuerySources } from "./query-sources.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
 import type { PlannedSearch } from "./search-conditions.ts";
 import { readSearch, resolveSearch } from "./search-conditions.ts";
+import type { Tuning } from "./tuning.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 const LIBRARIES = [personal, group];
@@ -65,6 +66,19 @@ beforeAll(() => {
   database.sqlite.exec(
     "update itemAnnotations set color = '#ff6666' where itemID in (select itemID from items where key in ('ANN2HGHT', 'ANN2GRUP'))",
   );
+  for (const [name, key] of [
+    ["Gruppenarbeit", "GRP2BK22"],
+    ["Papierkorb", "TRS2SHED"],
+  ] as const) {
+    const tag = database.sqlite
+      .prepare("insert into tags (name) values (?) returning tagID")
+      .get(name) as { tagID: number };
+    database.sqlite
+      .prepare(
+        "insert into itemTags (itemID, tagID, type) values ((select itemID from items where key = ?), ?, 0)",
+      )
+      .run(key, tag.tagID);
+  }
   addAuthor("RPT2NDTE", "三", "张");
   addAuthor("ALS2CNFL", "Hans", "Müller");
   addAuthor("ALS2CNFL", "Antonín", "Dvořák");
@@ -75,12 +89,16 @@ afterAll(() => {
   database.close();
 });
 
-type Request = Omit<ItemQueryRequest, "libraries">;
+type Request = Omit<ItemQueryRequest, "libraries"> &
+  Partial<Pick<ItemQueryRequest, "libraries">>;
 
 async function outcome(
   dataset: QueryDataset,
   request: Request,
-  port: SearchPort = searchModel(database.sqlite),
+  {
+    port = searchModel(database.sqlite),
+    tuning,
+  }: { port?: SearchPort; tuning?: Partial<Tuning> } = {},
 ) {
   return runEffect(
     collectQuery(dataset, {
@@ -91,6 +109,7 @@ async function outcome(
     {
       client: database.db,
       scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
+      tuning,
     },
   );
 }
@@ -100,7 +119,7 @@ async function result(
   request: Request,
   port?: SearchPort,
 ): Promise<QueryResult> {
-  const { exit } = await outcome(dataset, request, port);
+  const { exit } = await outcome(dataset, request, { port });
   if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
   return exit.value;
 }
@@ -126,6 +145,7 @@ async function failure(request: Request) {
 async function planned(
   dataset: QueryDataset,
   search: string,
+  libraries = LIBRARIES,
 ): Promise<PlannedSearch> {
   const read = readSearch(search);
   if ("problem" in read) throw new Error(`the search ${search} is no search`);
@@ -135,7 +155,7 @@ async function planned(
       return yield* resolveSearch(
         dataset.id,
         read,
-        sources.searchVocabulary(LIBRARIES),
+        sources.searchVocabulary(libraries),
       );
     }),
     { client: database.db },
@@ -186,6 +206,33 @@ describe("the value of a condition", () => {
   ])("compares the whole folded tag name: %j", async (search, expected) => {
     expect(await keys(ITEMS, search)).toEqual(expected);
   });
+
+  it.each([
+    ["tag:THEORIE", ["CNF2TEXT"]],
+    ["tag:to-read", ["ART2FULL", "ART2FULLg4815", "BK2MNTH2"]],
+    ["tag:to", []],
+  ])(
+    "finds the same tags when it reads one tag name in each page: %j",
+    async (search, expected) => {
+      const { exit, events } = await outcome(
+        ITEMS,
+        { search },
+        { tuning: { scanPageSize: 1 } },
+      );
+
+      if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
+      expect(exit.value.rows!.map((row) => row.indexedKey).toSorted()).toEqual(
+        expected,
+      );
+      expect(
+        events.filter(
+          (event) =>
+            event.type === "statement" &&
+            event.statement.reader === "tag-names",
+        ).length,
+      ).toBeGreaterThan(1);
+    },
+  );
 
   it.each([
     [
@@ -330,6 +377,33 @@ describe("a value that does not exist", () => {
       ["collection", "old", true],
       ["collection", "methods", false],
     ]);
+  });
+
+  it("marks a tag that only another Library or only a paper in the trash has", async () => {
+    const marks = async (libraries: typeof LIBRARIES) =>
+      (
+        await planned(ITEMS, "tag:gruppenarbeit tag:PAPIERKORB", libraries)
+      ).conditions.map(({ value, unknown }) => [value, unknown ?? false]);
+
+    expect(await marks([personal])).toEqual([
+      ["gruppenarbeit", true],
+      ["PAPIERKORB", true],
+    ]);
+    expect(await marks(LIBRARIES)).toEqual([
+      ["gruppenarbeit", false],
+      ["PAPIERKORB", true],
+    ]);
+  });
+
+  it("gives no row for a tag that only another Library has, and removes none when it is excluded", async () => {
+    const inPersonal = async (search: string) =>
+      (await ordered(ITEMS, { search, libraries: [personal] })).toSorted();
+
+    expect(await inPersonal("tag:gruppenarbeit")).toEqual([]);
+    expect(await inPersonal("-tag:gruppenarbeit")).toEqual(
+      PAPERS.filter((key) => !key.endsWith("g4815")),
+    );
+    expect(await keys(ITEMS, "tag:gruppenarbeit")).toEqual(["GRP2BK22g4815"]);
   });
 });
 

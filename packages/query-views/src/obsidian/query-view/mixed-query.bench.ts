@@ -254,6 +254,8 @@ const SOURCES = new Set<ItemQueryReader>([
   "field-vocabulary",
   "collection-paths",
   "tag-values",
+  "tag-names",
+  "tag-use",
 ]);
 const CANDIDATES = new Set<ItemQueryReader>([
   "library-row-count",

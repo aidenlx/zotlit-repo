@@ -98,6 +98,8 @@ export const ITEM_QUERY_READERS = [
   "field-vocabulary",
   "collection-paths",
   "tag-values",
+  "tag-names",
+  "tag-use",
   "hydrate-chunk",
   "activity-signals",
   "recent-top-rows",

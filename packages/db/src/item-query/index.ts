@@ -91,6 +91,7 @@ export {
   type CandidateRelation,
 } from "./relation-candidates.ts";
 
+export { readUsedTagNames } from "./tag-names.ts";
 export { readTagValues } from "./tag-values.ts";
 
 export {

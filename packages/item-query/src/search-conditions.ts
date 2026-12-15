@@ -64,11 +64,13 @@ export type SearchProblem =
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
 
-/** The exact names of the Target Libraries. */
+/** The exact names of the Target Libraries that the folded typed values can find. A read can give more names than those. */
 export interface SearchVocabulary {
-  readonly tags: Read<readonly string[]>;
+  readonly tags: (folded: ReadonlySet<string>) => Read<readonly string[]>;
   /** Root-first paths with / between the names. */
-  readonly collections: Read<readonly string[]>;
+  readonly collections: (
+    folded: ReadonlySet<string>,
+  ) => Read<readonly string[]>;
 }
 
 type Level = "paper" | "annotation" | "paper-or-annotation";
@@ -491,7 +493,13 @@ export const resolveSearch = Effect.fnUntraced(function* (
   for (const { name } of tokens) {
     const from = KEYS[name].vocabulary;
     if (from === null || lookups.has(from.read)) continue;
-    const names = yield* vocabulary[from.read];
+    const names = yield* vocabulary[from.read](
+      new Set(
+        tokens
+          .filter((token) => KEYS[token.name].vocabulary?.read === from.read)
+          .map(({ text }) => searchFold(text)),
+      ),
+    );
     const found = yield* lookup(names, from.keys);
     lookups.set(from.read, found);
   }

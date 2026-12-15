@@ -51,5 +51,5 @@ ZotLit Query has two inputs that select rows. `filter` is a Filter Expression th
 ## Consequences
 
 - The Search View, `zotlit:query search=` and MCP send the text, and no client lowers it. The input of the Search View uses `parseSearch` and `SEARCH_KEYS` of `@zotlit/shared` for its highlight.
-- A `tag` or `collection` condition reads the names of each Target Library once for each request, in bounded turns.
+- A `tag` condition reads the tag names in pages of tag IDs, compares each with the folded values, and reads `itemTags` by its tag index only for a name that matches, to check that a Target Library uses it. A `collection` condition reads the collection paths of each Target Library once for each request.
 - A new key is one entry in the key table of `packages/item-query/src/search-conditions.ts`.
