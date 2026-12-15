@@ -264,7 +264,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "reads the marks in turns of at most 100,000 characters times the number of terms, and a longer text in a turn of its own",
+      "reads the marks in turns of at most 200 units and 100,000 characters times the number of terms, and a longer text in a turn of its own",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
@@ -285,17 +285,14 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             "annotation",
             itemID,
           ]);
+          const short = (length: number) =>
+            Array.from({ length }, (): Unit => ["annotation", twoFields]);
           expect({
-            short: yield* turnsFor(
-              "tidal",
-              Array.from({ length: 121 }, (): Unit => [
-                "annotation",
-                twoFields,
-              ]),
-            ),
+            short: yield* turnsFor("tidal", short(200)),
+            many: yield* turnsFor("tidal", short(201)),
             oneTerm: yield* turnsFor("tidal", long),
             twoTerms: yield* turnsFor("tidal notes", long),
-          }).toEqual({ short: 1, oneTerm: 2, twoTerms: 3 });
+          }).toEqual({ short: 1, many: 2, oneTerm: 2, twoTerms: 3 });
         }),
     );
 
