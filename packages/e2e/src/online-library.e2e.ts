@@ -81,9 +81,12 @@ import {
   heldSearchUntil,
   holdSearch,
   indexesReady,
+  indexesReadyOf,
   readyIndexes,
+  positiveColorIndexes,
   searchRequest,
   searchRow,
+  wordSearch,
 } from "./query-search.ts";
 import {
   keepRunPack,
@@ -122,6 +125,7 @@ const awayTitle = `${targetItem.title}, synced when focus returns`;
 const ONLINE_COMMENT_WORD = "holds";
 const EDITED_ONLINE_COMMENT = "A comment that Sync now overwrote online";
 const EDITED_ONLINE_COMMENT_WORD = "overwrote";
+const BLUE = "#2ea8e5";
 const CJK_ITEM = {
   key: "CHNSEG5A",
   title: "长江流域的城市化研究",
@@ -883,11 +887,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         pageLabel: commented.pageLabel,
         word,
       });
-      const termOf = (text: string) => ({
-        text,
-        quoted: false,
-        excluded: false,
-      });
       const syncComment = async (comment: string) => {
         await edit(api.main, annotationKeys[0]!, {
           annotationComment: comment,
@@ -922,8 +921,61 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         rows: [
           searchRow(paper, hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD)),
         ],
-        search: { terms: [termOf(ONLINE_COMMENT_WORD)], indexes: readyIndexes },
+        search: wordSearch(ONLINE_COMMENT_WORD),
       });
+      {
+        await using conditions = new AsyncDisposableStack();
+        const answerOf = async (
+          search: string,
+          indexes: readonly { readonly index: string }[] = readyIndexes,
+        ) => {
+          conditions.use(
+            await holdSearch(vaultId, search, searchRequest(search)),
+          );
+          return await heldSearchUntil(vaultId, {
+            name: search,
+            ready: indexesReadyOf(indexes),
+            what: `the held search "${search}" to answer from the ready indexes of the replica`,
+          });
+        };
+        const rows = [
+          searchRow(paper, hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD)),
+        ];
+        expect(commented.color).toBe(BLUE);
+        expect(
+          await answerOf(
+            `author:${ONLINE_ITEM.lastName} ${ONLINE_COMMENT_WORD}`,
+          ),
+        ).toEqual({
+          kind: "result",
+          rows,
+          search: {
+            ...wordSearch(ONLINE_COMMENT_WORD),
+            conditions: [
+              { key: "author", value: ONLINE_ITEM.lastName, excluded: false },
+            ],
+            filter: String.raw`creators.filter(value.fold().split(/[^\p{L}\p{M}\p{N}]+/u).containsAll("webwright")).length > 0`,
+          },
+        });
+        expect(
+          await answerOf(
+            `color:blue ${ONLINE_COMMENT_WORD}`,
+            positiveColorIndexes,
+          ),
+        ).toEqual({
+          kind: "result",
+          rows,
+          search: {
+            ...wordSearch(ONLINE_COMMENT_WORD),
+            conditions: [{ key: "color", value: "blue", excluded: false }],
+            rest: `${ONLINE_COMMENT_WORD} color:blue`,
+            indexes: positiveColorIndexes,
+          },
+        });
+        expect(
+          await answerOf(`author:Rougier ${ONLINE_COMMENT_WORD}`),
+        ).toMatchObject({ kind: "result", rows: [] });
+      }
       expect(
         await heldSearchUntil(vaultId, {
           name: "new word",
@@ -957,10 +1009,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             hitOf(EDITED_ONLINE_COMMENT, EDITED_ONLINE_COMMENT_WORD),
           ),
         ],
-        search: {
-          terms: [termOf(EDITED_ONLINE_COMMENT_WORD)],
-          indexes: readyIndexes,
-        },
+        search: wordSearch(EDITED_ONLINE_COMMENT_WORD),
       });
       expect(
         await heldSearchUntil(vaultId, {

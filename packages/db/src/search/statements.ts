@@ -2,6 +2,9 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
+import type { HitCondition } from "./hit-condition.ts";
+import { hitHolds } from "./hit-condition.ts";
+
 const SEARCH_FIELD_WEIGHTS = [2.5, 2.5, 2, 1.5, 1] as const;
 
 export interface SearchRow {
@@ -166,9 +169,11 @@ export function itemWindowRows(
   {
     ranks,
     libraryIDs,
+    hit,
   }: {
     readonly ranks: readonly ItemRank[];
     readonly libraryIDs: readonly number[];
+    readonly hit: HitCondition | null;
   },
 ): ItemWindowRow[] {
   const rankOf = new Map(ranks.map(({ itemID, rank }) => [itemID, rank]));
@@ -177,7 +182,8 @@ export function itemWindowRows(
       sql`select d.itemID, d.libraryID, d.key
         from json_each(${JSON.stringify(ranks.map(({ itemID }) => itemID))}) as r
         cross join itemIndexItems as d on d.itemID = r.value
-        cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = d.libraryID`,
+        cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = d.libraryID
+        where ${hitHolds(hit, { unit: sql`d.itemID`, paper: sql`d.itemID`, color: null })}`,
     )
     .map((row) => ({
       itemID: Number(row.itemID),

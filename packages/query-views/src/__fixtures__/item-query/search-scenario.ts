@@ -215,6 +215,7 @@ export const searchReads = Effect.fnUntraced(function* (
         const record = (units: FoundUnits) =>
           Effect.sync(() => found.push(units));
         const port = search && {
+          ...search,
           find: (request: Parameters<typeof search.find>[0]) =>
             Effect.tap(search.find(request), record),
           findNext: (...below: Parameters<typeof search.findNext>) =>

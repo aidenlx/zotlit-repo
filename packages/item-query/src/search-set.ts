@@ -1,7 +1,5 @@
 import { Effect } from "effect";
 
-import type { SearchTerm } from "@zotlit/shared/search-string";
-
 import type {
   DatasetSearch,
   FoundUnits,
@@ -21,7 +19,7 @@ export interface SearchRow {
 
 export interface SearchSet {
   readonly rows: Map<number, SearchRow>;
-  readonly answer: QuerySearch;
+  readonly indexes: QuerySearch["indexes"];
   readonly request: SearchRequest;
   readonly search: DatasetSearch;
   readonly next: SearchCursor | null;
@@ -36,11 +34,10 @@ const placed = (search: DatasetSearch, hits: readonly SearchHit[]) =>
 
 export const readSearchSet = Effect.fnUntraced(function* (
   search: DatasetSearch,
-  terms: readonly SearchTerm[],
-  libraryIDs: readonly number[],
+  read: Omit<SearchRequest, "kinds">,
 ) {
   const port = yield* ItemQuerySearch;
-  const request: SearchRequest = { terms, kinds: search.kinds, libraryIDs };
+  const request: SearchRequest = { ...read, kinds: search.kinds };
   const found = port
     ? yield* port.find(request)
     : foundNothing(search.kinds, { _tag: "Unavailable", reason: "index" });
@@ -57,7 +54,7 @@ export const readSearchSet = Effect.fnUntraced(function* (
       });
     return {
       rows,
-      answer: { terms, indexes: found.indexes },
+      indexes: found.indexes,
       request,
       search,
       next: found.next,
@@ -77,10 +74,10 @@ const merged = (
       : { _tag: "Ready", updating: first.updating || later.updating };
 
 const deeper = (
-  answer: QuerySearch,
+  indexes: QuerySearch["indexes"],
   found: FoundUnits,
 ): QuerySearch["indexes"] =>
-  answer.indexes.map((coverage) => {
+  indexes.map((coverage) => {
     const read = found.indexes.find(({ index }) => index === coverage.index);
     return read === undefined || read.state._tag === "Unavailable"
       ? coverage
@@ -132,7 +129,7 @@ export const readSearchBelow = Effect.fnUntraced(function* (set: SearchSet) {
     return {
       set: {
         ...set,
-        answer: { ...set.answer, indexes: deeper(set.answer, found) },
+        indexes: deeper(set.indexes, found),
         next: found.next,
         nextRank: set.nextRank + found.hits.length,
       } satisfies SearchSet,

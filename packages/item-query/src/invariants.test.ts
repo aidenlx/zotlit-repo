@@ -255,6 +255,8 @@ const LOOKUP_READERS: ReadonlySet<string> = new Set([
   "field-vocabulary",
   "collection-paths",
   "tag-values",
+  "tag-names",
+  "tag-use",
 ]);
 
 const PLAN_PATHS: readonly {

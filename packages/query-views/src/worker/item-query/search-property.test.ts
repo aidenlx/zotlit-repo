@@ -1,3 +1,4 @@
+import type { OracleCondition } from "#__fixtures__/item-query/search-condition-oracle.ts";
 import type { OracleUnit } from "#__fixtures__/item-query/search-oracle.ts";
 import type { SearchReads } from "#__fixtures__/item-query/search-scenario.ts";
 import { describe, expect, it } from "@effect/vitest";
@@ -10,8 +11,15 @@ import {
   ITEMS,
   ItemQueryError,
 } from "@zotlit/item-query";
-import { parseSearch } from "@zotlit/shared/search-string";
+import { searchFold } from "@zotlit/shared/search-fold";
+import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
+import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
+import {
+  conditionModel,
+  isUnknown,
+  readConditionFacts,
+} from "#__fixtures__/item-query/search-condition-oracle.ts";
 import {
   readOracleUnits,
   readTrashed,
@@ -27,6 +35,7 @@ import {
   searchReads,
 } from "#__fixtures__/item-query/search-scenario.ts";
 
+const WORD = /[\p{Alphabetic}\p{N}]/u;
 const SEED = 0x5e_a7_c4;
 const SEARCHES = 2000;
 
@@ -188,6 +197,151 @@ function searchStrings(
   });
 }
 
+const CONDITION_SEARCHES = 1000;
+
+const MARKED = `
+  update itemAnnotations set color = '#ff6666' where itemID in (select itemID from items where key = 'ANN2HGHT');
+  update itemAnnotations set color = '#ff6666' where itemID in (select itemID from items where key = 'ANN2GRUP');
+  update itemAnnotations set color = '#5fb236' where itemID in (select itemID from items where key = 'ANN2NOTE');
+  insert into tags (name) values ('theory');
+  insert into itemTags (itemID, tagID, type)
+    select itemID, (select tagID from tags where name = 'theory'), 0 from items where key in ('ANN2HGHT', 'BK2MNTH2', 'ANN2CJK2');`;
+
+const conditionValues = (): Readonly<
+  Record<OracleCondition["key"], readonly string[]>
+> => ({
+  tag: [
+    "to-read",
+    "TO-READ",
+    "methods",
+    "method",
+    "tie",
+    "Eclair",
+    "THEORY",
+    "group-only",
+    "attachment-method",
+    "nowhere",
+  ],
+  author: [
+    "lovelace",
+    "Ada Lovelace",
+    "Lovelace Ada",
+    "hopper",
+    "grace",
+    "World Health",
+    "turing",
+    "unal",
+    "zoe",
+    "same sam",
+    "lov",
+    "nobody",
+  ],
+  year: [
+    "2018",
+    "2019",
+    "2020",
+    "2021",
+    "2022",
+    "2024",
+    "2019..2021",
+    "2021..2019",
+    "2022..",
+    "..2019",
+    "1990",
+  ],
+  type: [
+    "journalArticle",
+    "book",
+    "JOURNAL-ARTICLE",
+    ...["bookSection", "report", "conferencePaper"].flatMap((name) => {
+      const type = ITEM_TYPES.find((entry) => entry.name === name)!;
+      return [name, ...Object.values(type.labels)];
+    }),
+    "novel",
+  ],
+  collection: [
+    "methods",
+    "Thesis/Methods",
+    "teaching/METHODS",
+    "thesis",
+    "Teaching",
+    "old",
+    "archive",
+    "nowhere",
+  ],
+  color: [
+    "yellow",
+    "red",
+    "green",
+    "#123456",
+    "#FFD400",
+    "#ff6666",
+    "blue",
+    "pink",
+  ],
+});
+
+const ONE_OF = new Set<OracleCondition["key"]>(["year", "type", "color"]);
+
+interface ConditionSearch {
+  readonly search: string;
+  readonly words: string;
+  readonly conditions: readonly OracleCondition[];
+  readonly draw: number;
+}
+
+function conditionSearches(
+  wordSearches: readonly string[],
+  annotationWords: readonly (readonly string[])[],
+  values: Readonly<Record<OracleCondition["key"], readonly string[]>>,
+): ConditionSearch[] {
+  const next = random(SEED + 1);
+  const pick = <A>(from: readonly A[]): A =>
+    from[Math.floor(next() * from.length)]!;
+  const keys = Object.keys(values) as OracleCondition["key"][];
+  return Array.from({ length: CONDITION_SEARCHES }, () => {
+    const conditions: OracleCondition[] = [];
+    const tokens: string[] = [];
+    const count = 1 + Math.floor(next() * next() * 3);
+    for (let index = 0; index < count; index++) {
+      const key = pick(keys);
+      const excluded = next() < 0.3;
+      const listed =
+        ONE_OF.has(key) && next() < 0.25
+          ? [pick(values[key]), pick(values[key])]
+          : [pick(values[key])];
+      for (const value of listed) conditions.push({ key, value, excluded });
+      const written = pick([
+        key,
+        key.toUpperCase(),
+        key[0]!.toUpperCase() + key.slice(1),
+      ]);
+      const joined = listed.join(pick([",", "，"]));
+      const text = /\s/u.test(joined) ? `"${joined}"` : joined;
+      tokens.push(
+        `${excluded ? "-" : ""}${written}${next() < 0.1 ? "：" : ":"}${text}`,
+      );
+    }
+    const onMatch = conditions.some(
+      ({ key }) => key === "color" || key === "tag",
+    );
+    const own = pick(annotationWords);
+    const words =
+      onMatch && own.length > 0 && next() < 0.6
+        ? [pick(own), ...(next() < 0.3 ? [pick(own)] : [])].join(" ")
+        : next() < 0.7
+          ? pick(wordSearches)
+          : "";
+    const parts = next() < 0.5 ? [words, ...tokens] : [...tokens, words];
+    return {
+      search: parts.filter((part) => part !== "").join(" "),
+      words,
+      conditions,
+      draw: next(),
+    };
+  });
+}
+
 interface Difference {
   readonly dataset: string;
   readonly search: string;
@@ -252,7 +406,11 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 fields: [],
                 limit: null,
               });
-              const terms = parseSearch(search, []).terms;
+              const parsed = parseSearch(search, SEARCH_KEYS);
+              if (parsed.tokens.length > 0) continue;
+              const terms = parsed.terms.filter((term) =>
+                WORD.test(searchFold(term.text)),
+              );
               const differ = (engine: unknown, model: unknown) =>
                 differences.push({
                   dataset: dataset.id,
@@ -306,6 +464,221 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           }
           expect(differences.slice(0, 5)).toEqual([]);
           expect(compared).toBeGreaterThan(SEARCHES);
+        }).pipe(Effect.scoped),
+      600_000,
+    );
+
+    it.effect(
+      "gives the rows and the matches of a plain model of ADR 0138 for 1,000 random searches with conditions on each dataset, and the same answer for the rest of the search with the filter of its conditions",
+      () =>
+        Effect.gen(function* () {
+          using database = openSearchDatabase();
+          database.sqlite.exec(MARKED);
+          const reads: SearchReads = yield* searchReads(database.db);
+          const tokens = tokenizer(database.sqlite);
+          const units = readOracleUnits(database.sqlite);
+          const trashed = readTrashed(database.sqlite);
+          const facts = readConditionFacts(database.sqlite);
+          const filters = yield* scenarioFilters;
+          const searches = conditionSearches(
+            searchStrings(units, tokens).map(({ search }) => search),
+            units
+              .filter(({ kind }) => kind === "annotation")
+              .map(({ fields }) =>
+                fields.flat().filter((token) => !/\p{sc=Han}/u.test(token)),
+              ),
+            conditionValues(),
+          );
+          const itemIDOf = new Map(
+            (
+              database.sqlite.prepare("select itemID from items").all() as {
+                itemID: number;
+              }[]
+            ).map(({ itemID }) => [
+              indexedKeyOf(database.sqlite, itemID),
+              itemID,
+            ]),
+          );
+          const differences: Difference[] = [];
+          const counts = { rows: 0, matched: 0, roundTrips: 0 };
+          for (const dataset of [ITEMS, ANNOTATIONS, ATTACHMENTS]) {
+            const universes = new Map<
+              FilterRequest | null,
+              ReadonlySet<string> | null
+            >();
+            const usable = filters.get(dataset)!;
+            const universe = Effect.fnUntraced(function* (
+              filter: FilterRequest | null,
+            ) {
+              if (!universes.has(filter)) {
+                const { exit } = yield* reads.query(dataset, {
+                  ...filter,
+                  fields: [],
+                  limit: null,
+                });
+                universes.set(
+                  filter,
+                  Exit.isSuccess(exit)
+                    ? new Set(exit.value.rows!.map((row) => row.indexedKey))
+                    : null,
+                );
+              }
+              return universes.get(filter)!;
+            });
+            for (const { search, words, conditions, draw } of searches) {
+              const filter =
+                draw < 0.3 ? null : usable[Math.floor(draw * usable.length)]!;
+              const rows = yield* universe(filter);
+              if (rows === null) continue;
+              const terms = parseSearch(words, []).terms.filter((term) =>
+                WORD.test(searchFold(term.text)),
+              );
+              const withWords = terms.length > 0;
+              const fields = withWords ? ["matchCount", "matches"] : [];
+              const answer = yield* reads.query(dataset, {
+                search,
+                ...filter,
+                fields,
+                limit: null,
+              });
+              const differ = (engine: unknown, model: unknown) =>
+                differences.push({
+                  dataset: dataset.id,
+                  search,
+                  filter,
+                  engine,
+                  model,
+                });
+              if (withWords && !terms.some((term) => !term.excluded)) {
+                const failure = Exit.isFailure(answer.exit)
+                  ? Cause.findErrorOption(answer.exit.cause)
+                  : null;
+                const code =
+                  failure !== null &&
+                  failure._tag === "Some" &&
+                  Schema.is(ItemQueryError)(failure.value)
+                    ? failure.value.code
+                    : "no invalid-search";
+                if (code !== "invalid-search") differ(code, "invalid-search");
+                continue;
+              }
+              if (Exit.isFailure(answer.exit)) {
+                differ(String(answer.exit.cause), "rows");
+                continue;
+              }
+              const result = answer.exit.value;
+              const told = result.search!;
+              const expected = conditions.map((condition) => ({
+                ...condition,
+                ...(isUnknown(facts, condition) && { unknown: true }),
+              }));
+              if (JSON.stringify(told.conditions) !== JSON.stringify(expected))
+                differ(
+                  { conditions: told.conditions },
+                  { conditions: expected },
+                );
+
+              const lowered = [filter?.filter, told.filter].filter(
+                (part) => part != null,
+              );
+              const again = yield* reads.query(dataset, {
+                ...filter,
+                ...(told.rest === null ? {} : { search: told.rest }),
+                ...(lowered.length > 0 && {
+                  filter: lowered.map((part) => `(${part})`).join(" && "),
+                }),
+                fields,
+                limit: null,
+              });
+              counts.roundTrips++;
+              const same =
+                Exit.isSuccess(again.exit) &&
+                JSON.stringify(again.exit.value.rows) ===
+                  JSON.stringify(result.rows);
+              if (!same)
+                differ(
+                  {
+                    roundTrip: Exit.isSuccess(again.exit)
+                      ? again.exit.value.rows
+                      : String(again.exit.cause),
+                  },
+                  { roundTrip: result.rows },
+                );
+
+              const model = conditionModel(facts, {
+                dataset: dataset.id,
+                conditions,
+                words: withWords,
+              });
+              if (!withWords) {
+                if (told.indexes.length > 0 || told.rest !== null)
+                  differ(
+                    { indexes: told.indexes, rest: told.rest },
+                    { indexes: [], rest: null },
+                  );
+                const engine = answeredRows(answer).toSorted();
+                const kept = [...rows]
+                  .filter((key) => model.row(itemIDOf.get(key)!))
+                  .toSorted();
+                counts.rows++;
+                if (JSON.stringify(engine) !== JSON.stringify(kept))
+                  differ(engine, kept);
+                continue;
+              }
+              const matcher = unitMatcher(terms, tokens);
+              const cut = told.indexes.some((index) => index.cut);
+              if (matcher.cut || cut) {
+                if (matcher.cut !== cut) differ({ cut }, { cut: matcher.cut });
+                continue;
+              }
+              const byRow = new Map<string, Set<string>>();
+              for (const unit of units) {
+                if (!matcher.matches(unit) || !model.unit(unit)) continue;
+                const row = rowOf(dataset.id, unit, trashed);
+                if (row === null || !model.row(row)) continue;
+                const key = indexedKeyOf(database.sqlite, row);
+                if (!rows.has(key)) continue;
+                byRow.set(
+                  key,
+                  (byRow.get(key) ?? new Set()).add(`${unit.kind} ${unit.key}`),
+                );
+              }
+              counts.rows++;
+              const engine = (result.rows ?? []).map((row) => ({
+                key: row.indexedKey,
+                count: row.values.matchCount,
+                matches: (
+                  row.values.matches as readonly { kind: string; key: string }[]
+                ).map(({ kind, key }) => `${kind} ${key}`),
+              }));
+              const keys = engine.map(({ key }) => key).toSorted();
+              if (
+                JSON.stringify(keys) !==
+                JSON.stringify([...byRow.keys()].toSorted())
+              ) {
+                differ(keys, [...byRow.keys()].toSorted());
+                continue;
+              }
+              for (const { key, count, matches } of engine) {
+                const own = byRow.get(key)!;
+                counts.matched++;
+                if (
+                  count !== own.size ||
+                  matches.some((match) => !own.has(match))
+                )
+                  differ(
+                    { key, count, matches },
+                    { count: own.size, units: [...own] },
+                  );
+              }
+            }
+          }
+          expect(differences.slice(0, 5)).toEqual([]);
+          expect({
+            rows: counts.rows > CONDITION_SEARCHES * 2,
+            matched: counts.matched > 250,
+            roundTrips: counts.roundTrips > CONDITION_SEARCHES * 2,
+          }).toEqual({ rows: true, matched: true, roundTrips: true });
         }).pipe(Effect.scoped),
       600_000,
     );

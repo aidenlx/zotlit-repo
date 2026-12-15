@@ -31,6 +31,7 @@ import type {
   TargetLibrary,
 } from "./request.ts";
 import { planRequest } from "./request.ts";
+import { searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
 
 export interface QuerySummary extends QueryMetadata {
@@ -245,17 +246,26 @@ export function consumeQuery<A, E, R>(
 > {
   return Effect.gen(function* () {
     const sources = yield* openQuerySources;
-    const formulaSourceCheck = yield* sources.formulaSourceCheck(request);
-    const plan = yield* planRequest(dataset, request, formulaSourceCheck);
+    const plan = yield* planRequest(dataset, request, sources);
     const { query, sorts } = plan;
     const clock = yield* readQueryClock;
     const engine = datasetEngine(dataset);
+    const words =
+      plan.search !== null && plan.search.terms.length > 0 ? plan.search : null;
     const search =
-      plan.search &&
+      words &&
       (yield* readSearchSet(
-        engine.search,
-        plan.search.terms,
-        request.libraries.map((library) => library.libraryID),
+        {
+          ...engine.search,
+          kinds: engine.search.kinds.filter((kind) =>
+            words.kinds.includes(kind),
+          ),
+        },
+        {
+          terms: words.terms,
+          hit: words.hit,
+          libraryIDs: request.libraries.map((library) => library.libraryID),
+        },
       ));
     const run = yield* engine.open(plan, request, { clock, sources });
     const rank = (item: { scan: { itemID: number } }) =>
@@ -265,6 +275,8 @@ export function consumeQuery<A, E, R>(
         ...run,
         dataset: engine,
         search,
+        searchAnswer:
+          plan.search && searchAnswer(plan.search, search?.indexes ?? []),
         searchColumns: plan.columns.flatMap((column) =>
           column.kind === "search" ? [column.field] : [],
         ),
@@ -274,8 +286,13 @@ export function consumeQuery<A, E, R>(
         warnings: [
           ...(yield* Effect.forEach(
             [
-              ...(plan.filter
-                ? [{ source: { text: query.filter! }, plan: plan.filter }]
+              ...(plan.requestFilter
+                ? [
+                    {
+                      source: { text: query.filter! },
+                      plan: plan.requestFilter,
+                    },
+                  ]
                 : []),
               ...plan.formulas.map((formula) => ({
                 source: { text: formula.text, formula: formula.name },

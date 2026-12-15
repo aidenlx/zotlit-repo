@@ -47,6 +47,14 @@ export const RELATION_SCENARIO_QUERIES: readonly {
       },
     },
     {
+      name: `${dataset.id} search with conditions on the match`,
+      dataset,
+      request: {
+        search: "excerpt -color:#123456 tag:method",
+        fields: ["indexedKey", "matchCount"],
+      },
+    },
+    {
       name: `${dataset.id} search with its matches, limit 2`,
       dataset,
       request: {
@@ -56,6 +64,18 @@ export const RELATION_SCENARIO_QUERIES: readonly {
       },
     },
   ]),
+  ...(
+    [
+      ["a color", "excerpt color:#123456"],
+      ["a list of excluded colors", "excerpt -color:#123456,red"],
+      ["a tag of an annotation", "excerpt tag:method"],
+      ["an excluded tag of an annotation", "excerpt -tag:method"],
+    ] as const
+  ).map(([condition, search]) => ({
+    name: `items search with ${condition} on the match`,
+    dataset: ITEMS,
+    request: { search, fields: ["indexedKey", "matches", "matchCount"] },
+  })),
   ...[ITEMS, ATTACHMENTS, ANNOTATIONS].map((dataset) => ({
     name: `${dataset.id} key projection and sort`,
     dataset,

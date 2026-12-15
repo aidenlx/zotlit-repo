@@ -1,7 +1,10 @@
 import type { Effect } from "effect";
 import { Context } from "effect";
 
-import type { SearchTerm } from "@zotlit/shared/search-string";
+import type { HitCondition } from "@zotlit/db/search";
+import type { SearchKey, SearchTerm } from "@zotlit/shared/search-string";
+
+export type { HitCondition };
 
 export const SEARCH_KINDS = ["item", "annotation", "abstract"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
@@ -56,8 +59,30 @@ export const foundNothing = (
   next: null,
 });
 
+export interface SearchCondition {
+  readonly key: SearchKey;
+  /** The value as the search text gives it. */
+  readonly value: string;
+  readonly excluded: boolean;
+  /** No Target Library has a tag, a collection, a type or a color of this name. */
+  readonly unknown?: true;
+}
+
+export interface SearchHint {
+  readonly kind: "operator";
+  readonly text: string;
+}
+
 export interface QuerySearch {
+  /** The words of the search, with or without - before them. */
   readonly terms: readonly SearchTerm[];
+  readonly conditions: readonly SearchCondition[];
+  /** The Filter Expression of the conditions on the row, or null. */
+  readonly filter: string | null;
+  /** The words and the conditions on the match, or null when the search has no word. The request with this search and with filter in its filter gives the same rows and matches. */
+  readonly rest: string | null;
+  readonly hints: readonly SearchHint[];
+  /** The coverage of each index that the search read: none for a search with no word. */
   readonly indexes: readonly SearchIndexCoverage[];
 }
 
@@ -82,6 +107,8 @@ export interface SearchRequest {
   readonly terms: readonly SearchTerm[];
   readonly kinds: readonly SearchKind[];
   readonly libraryIDs: readonly number[];
+  /** The port tests it on each hit after the ranked read of the index, never in that read. */
+  readonly hit: HitCondition | null;
 }
 
 /** A text of a search unit: item: title, shortTitle, creators, venue, year; annotation: text, comment; abstract: abstract. */

@@ -948,9 +948,73 @@ const REQUESTS: readonly ScenarioQuery[] = [
     request: { search: "methods", fields: ["title"], group: "itemType" },
   },
   {
+    name: "search conditions on tags, with no word",
+    libraries: ["personal", "group"],
+    request: { search: "tag:TO-READ -tag:methods" },
+    matches: ["ART2FULLg4815", "BK2MNTH2"],
+  },
+  {
+    name: "search conditions on a collection and a span of years",
+    libraries: ["personal", "group"],
+    request: { search: "collection:methods year:2018..2020", fields: ["title"] },
+    matches: ["ART2FULL", "BK2MNTH2", "CHP2YEAR"],
+  },
+  {
+    name: "search conditions on a list of types and an author, limit 2",
+    libraries: ["personal", "group"],
+    request: { search: "type:journalArticle,book author:lovelace", limit: 2 },
+    matches: ["ART2FULL", "ART2FULLg4815"],
+  },
+  {
+    name: "search conditions on an annotation color, with no word",
+    libraries: ["personal", "group"],
+    request: { search: "color:yellow", fields: ["title"] },
+    matches: ["ART2FULL"],
+  },
+  {
+    name: "search conditions with an excluded tag that no Library has",
+    libraries: ["personal", "group"],
+    request: { search: "-tag:nowhere type:report" },
+    matches: ["RPT2NDTE"],
+  },
+  {
+    name: "search with a word and an excluded type",
+    libraries: ["personal", "group"],
+    request: { search: "methods -type:book", fields: ["title"] },
+    matches: ["CHP2YEAR"],
+  },
+  {
     name: "search with its matches and their count",
     libraries: ["personal", "group"],
     request: { search: "exact", fields: ["title", "matches", "matchCount"] },
+  },
+  {
+    name: "search with a tag of the paper on the match",
+    libraries: ["personal", "group"],
+    request: { search: "methods tag:TO-READ", fields: ["title", "matchCount"] },
+    matches: ["BK2MNTH2"],
+  },
+  {
+    name: "search with an excluded tag of the paper on the match",
+    libraries: ["personal", "group"],
+    request: { search: "exact -tag:methods", fields: ["matchCount"] },
+    matches: ["ART2FULLg4815"],
+  },
+  {
+    name: "search with a list of colors on the match",
+    libraries: ["personal", "group"],
+    request: { search: "exact color:yellow,red" },
+    matches: ["ART2FULL"],
+  },
+  {
+    name: "search with an excluded tag name with a comma and conditions on the paper, limit 1",
+    libraries: ["personal", "group"],
+    request: {
+      search: "exact -tag:to-read,methods year:2020 type:journalArticle",
+      fields: ["title", "matches"],
+      limit: 1,
+    },
+    matches: ["ART2FULL"],
   },
   {
     name: "search for relevance with no search",

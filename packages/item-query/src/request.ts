@@ -1,7 +1,10 @@
 import { Effect, Result, Schema } from "effect";
 
-import { parseSearch } from "@zotlit/shared/search-string";
-import type { SearchTerm } from "@zotlit/shared/search-string";
+import type {
+  ItemQueryDatabase,
+  ItemQueryReaderError,
+} from "@zotlit/db/item-query";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { QueryDataset } from "./dataset.ts";
@@ -13,7 +16,6 @@ import type { FieldNeeds, QueryItem, SortKey } from "./fields.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import type {
   FormulaFaultPolicy,
-  FormulaSourceCheck,
   PlannedColumn,
   PlannedFormula,
 } from "./formulas.ts";
@@ -27,6 +29,13 @@ import {
   readPath,
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
+import type { QuerySources } from "./query-sources.ts";
+import type {
+  PlannedSearch,
+  SearchProblem,
+  SearchText,
+} from "./search-conditions.ts";
+import { readSearch, resolveSearch } from "./search-conditions.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 import type { QuerySearch } from "./search.ts";
 
@@ -40,13 +49,15 @@ export interface ItemQueryRequest {
   readonly libraries: readonly TargetLibrary[];
   readonly filter?: string | undefined;
   /**
-   * One search text: words, "quoted phrases", and words with - before them, which the search excludes.
+   * One search text: words, "quoted phrases", and words with - before them, which the search excludes, and conditions: tag:, author:, year:, type:, collection: and color:, with - before one to exclude it (ADR 0138).
    *
    * A search unit is the item record (title, short title, creators, venue and year), an annotation (its text and its comment), or an abstract. All words of the search match in one unit. Thus a creator name and a word of an annotation together find no row, because no unit holds the two. For that question, search for the word of the annotation and give the creator in the filter.
    *
    * A row is in the answer when the row or a unit below it matched and the filter holds. On Items, these units are the item record, its abstract, and the annotations of its attachments. On Annotations, the unit is the annotation. On Attachments, the units are the annotations of the attachment. The rows are the rows of the dataset without a search: a match below an item in the trash gives no row.
    *
-   * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a search.
+   * A condition on the paper (author, year, type, collection) tests the paper of the row: the row itself on Items, and the paper of the attachment on Attachments and Annotations. With words, a color keeps or removes the annotation matches of that color, and a tag the matches whose unit or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
+   *
+   * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a word in the search.
    *
    * A search reads the window of the newest matches of each index. A request with a limit reads the next window of each index with more matches while its rows do not pass the limit, a limited number of times. With a group, these are the rows of all groups together, so when an index says cut, a group can have fewer rows than the limit. A request with no limit reads one window. The answer says cut for each index whose answer is not complete: the index has more matches, or the search has more terms than the index reads.
    */
@@ -54,7 +65,7 @@ export interface ItemQueryRequest {
   /**
    * The Projection Paths and Formula paths of each row.
    *
-   * With a search, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds its best 3 matches, best first. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), abstract, else the first field with text. For each match: the kind of the unit (item, annotation or abstract), its Zotero key, that field, the page label of an annotation, one snippet of the stored text of the field around its first mark (200 characters at most, with … where it is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
+   * With a search that has a word, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds its best 3 matches, best first. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), abstract, else the first field with text. For each match: the kind of the unit (item, annotation or abstract), its Zotero key, that field, the page label of an annotation, one snippet of the stored text of the field around its first mark (200 characters at most, with … where it is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
    */
   readonly fields?: readonly string[] | undefined;
   readonly sort?: readonly SortSpec[] | undefined;
@@ -138,7 +149,7 @@ export interface QueryMetadata {
   >[];
   readonly formulaDiagnostics?: FormulaDiagnostics;
   readonly query: ItemQuery;
-  /** The terms that the engine read from the search text, and the state of each index that the search read. A cut index has more matches than it gave. */
+  /** The parts that the engine read from the search text, and the state of each index that the search read. A cut index has more matches than it gave. */
   readonly search?: QuerySearch;
   readonly returnedCount: number;
   readonly truncated: boolean;
@@ -147,7 +158,10 @@ export interface QueryMetadata {
 export interface ItemQueryPlan<Item = never, Needs = unknown> {
   readonly dataset: QueryDataset;
   readonly query: ItemQuery;
+  /** The filter of the request and the conditions of the search on the row, as one tree. */
   readonly filter: FilterPlan<Item, Needs> | null;
+  /** The filter of the request alone: its warnings point into its text. */
+  readonly requestFilter: FilterPlan<Item, Needs> | null;
   readonly search: PlannedSearch | null;
   readonly paths: readonly PlannedPath<Item, Needs>[];
   readonly formulas: readonly PlannedFormula<Item, Needs>[];
@@ -158,11 +172,6 @@ export interface ItemQueryPlan<Item = never, Needs = unknown> {
   readonly groupNeeds: readonly Needs[];
   readonly order: readonly SortSpec[];
   readonly sorts: readonly PlannedSort<Item, Needs>[];
-}
-
-export interface PlannedSearch {
-  readonly text: string;
-  readonly terms: readonly SearchTerm[];
 }
 
 export interface PlannedGroup<
@@ -212,11 +221,74 @@ const RELEVANCE_ORDER: readonly SortSpec[] = [
   { field: RELEVANCE, direction: "asc" },
 ];
 
+function searchFault(text: string, found: SearchProblem): ItemQueryFault {
+  const quoted = JSON.stringify(text);
+  switch (found.problem) {
+    case "no-word": {
+      const fault = (message: string, action: string): ItemQueryFault => ({
+        kind: "plain",
+        code: "invalid-search",
+        message,
+        action,
+      });
+      const findOne =
+        "Give a word, such as climate, or a condition, such as author:Posner, or omit the search.";
+      if (text.trim() === "") return fault("The search is empty.", findOne);
+      if (found.excluded && found.conditions)
+        return fault(
+          `The search ${quoted} has a - before each word. A word to exclude needs a word to find, and the conditions alone do not count.`,
+          'Give a word to find, such as climate -model, or exclude the word in a filter, such as !title.icontains("model").',
+        );
+      return found.excluded
+        ? fault(
+            `The search ${quoted} has a - before each word, so it only excludes words.`,
+            "Give at least one word without - before it, such as climate -model, or omit the search.",
+          )
+        : fault(
+            `The search ${quoted} has no word with a letter or a number, and no condition.`,
+            findOne,
+          );
+    }
+    case "year":
+      return {
+        kind: "plain",
+        code: "invalid-search",
+        message: `year:${found.value} is not a year or a span of years.`,
+        action: "Write the year as 2019, 2015..2019, 2015.. or ..1990.",
+      };
+  }
+}
+
+function joinFilters<Item, Needs>(
+  request: FilterPlan<Item, Needs> | null,
+  conditions: FilterPlan<Item, Needs> | null,
+): FilterPlan<Item, Needs> | null {
+  if (!request || !conditions) return request ?? conditions;
+  return {
+    root: {
+      kind: "binary",
+      operator: "&&",
+      left: request.root,
+      right: conditions.root,
+      valueType: "boolean",
+      from: request.root.from,
+      to: request.root.to,
+    },
+    warnings: request.warnings,
+    needs: [...new Set([...request.needs, ...conditions.needs])],
+    customFields: request.customFields,
+  };
+}
+
 export function planRequest(
   dataset: QueryDataset,
   request: ItemQueryRequest,
-  sourceCheck?: FormulaSourceCheck,
-): Effect.Effect<ItemQueryPlan, ItemQueryError> {
+  sources: Pick<QuerySources, "formulaSourceCheck" | "searchVocabulary">,
+): Effect.Effect<
+  ItemQueryPlan,
+  ItemQueryError | ItemQueryReaderError,
+  ItemQueryDatabase
+> {
   return Effect.gen(function* () {
     const libraryIDs = request.libraries.map((library) => library.libraryID);
     const repeated = libraryIDs.findIndex(
@@ -256,31 +328,22 @@ export function planRequest(
       context = { ...context, [member]: key };
     }
 
-    let search: PlannedSearch | null = null;
+    let read: SearchText | null = null;
     if (request.search !== undefined) {
-      const text = request.search;
-      const { terms } = parseSearch(text, []);
-      if (!terms.some((term) => !term.excluded)) {
+      const found = readSearch(request.search);
+      if ("problem" in found)
         return yield* ItemQueryError.make({
           dataset,
           location: { argument: "search" },
-          argumentText: text,
-          fault: {
-            kind: "plain",
-            code: "invalid-search",
-            message:
-              terms.length === 0
-                ? `The search ${JSON.stringify(text)} has no word to find.`
-                : `The search ${JSON.stringify(text)} has a - before each word, so it only excludes words.`,
-            action:
-              "Give at least one word without - before it, such as climate -model, or omit the search.",
-          },
+          argumentText: request.search,
+          fault: searchFault(request.search, found),
         });
-      }
-      search = { text, terms };
+      read = found;
     }
+    const words = read !== null && read.terms.length > 0;
 
     const fields = request.fields ?? dataset.defaultFields;
+    const sourceCheck = yield* sources.formulaSourceCheck(request);
     const formulas = planFormulas(dataset, {
       formulas: request.formulas,
       filter: request.filter,
@@ -329,7 +392,7 @@ export function planRequest(
         continue;
       }
       if (isSearchColumn(text)) {
-        if (!search) {
+        if (!words) {
           return yield* ItemQueryError.make({
             dataset,
             location: { argument: "fields", index, path: `fields[${index}]` },
@@ -337,8 +400,12 @@ export function planRequest(
             fault: {
               kind: "plain",
               code: "matches-without-search",
-              message: `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the request has no search.`,
-              action: `Give a search, or remove ${text} from the fields.`,
+              message: read
+                ? `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the search has only conditions.`
+                : `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the request has no search.`,
+              action: read
+                ? `Give a word in the search, or remove ${text} from the fields.`
+                : `Give a search, or remove ${text} from the fields.`,
             },
           });
         }
@@ -388,7 +455,7 @@ export function planRequest(
     }
 
     const sort =
-      request.sort ?? (search ? RELEVANCE_ORDER : dataset.defaultSort);
+      request.sort ?? (words ? RELEVANCE_ORDER : dataset.defaultSort);
     const sorts: PlannedSort<never, unknown>[] = [];
     for (const [index, { field, direction }] of sort.entries()) {
       const byFormula = formulaOrderFault("unsortable-field", field);
@@ -401,7 +468,7 @@ export function planRequest(
         });
       }
       if (field === RELEVANCE) {
-        if (!search) {
+        if (!words) {
           return yield* ItemQueryError.make({
             dataset,
             location: { argument: "sort", index, path: `sort[${index}].field` },
@@ -409,10 +476,12 @@ export function planRequest(
             fault: {
               kind: "plain",
               code: "relevance-without-search",
-              message:
-                "relevance puts the rows in the order of how well they match the search, and the request has no search.",
-              action:
-                "Give a search, or sort by another field, such as dateModified.",
+              message: read
+                ? "relevance puts the rows in the order of how well they match the words of the search, and the search has only conditions."
+                : "relevance puts the rows in the order of how well they match the search, and the request has no search.",
+              action: read
+                ? "Give a word in the search, or sort by another field, such as dateModified."
+                : "Give a search, or sort by another field, such as dateModified.",
             },
           });
         }
@@ -457,6 +526,24 @@ export function planRequest(
       });
     }
 
+    const search =
+      read &&
+      (yield* resolveSearch(
+        dataset.id,
+        read,
+        sources.searchVocabulary(request.libraries),
+      ));
+    let conditions: FilterPlan<never, unknown> | null = null;
+    if (search?.row != null) {
+      const planned = dataset.planFilter(search.row, context);
+      if ("kind" in planned)
+        return yield* cannotFail(
+          `The conditions of the search ${JSON.stringify(search.text)} give a filter that does not plan: ${search.row}`,
+          planned,
+        );
+      conditions = planned;
+    }
+
     const planned = formulas.finish();
     const normalized = sort.map(({ field, direction }) => ({
       field,
@@ -476,7 +563,8 @@ export function planRequest(
           ? {}
           : { formulas: { ...request.formulas } }),
       },
-      filter,
+      filter: joinFilters(filter, conditions),
+      requestFilter: filter,
       search,
       paths,
       formulas: planned.planned,
