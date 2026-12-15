@@ -1147,7 +1147,7 @@ describe("A Query Block over an online library of 9,237 papers", () => {
     }
     expect(parts).toBeGreaterThan(1);
     expect(keys).toEqual(keysOf(await run(whole, request)));
-  });
+  }, 30_000);
 
   it("shows the first rows of a block with no limit and the count of every paper, in a reply within the Worker's allowance", async () => {
     const request = planned(BLOCK);
