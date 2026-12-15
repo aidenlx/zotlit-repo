@@ -223,8 +223,7 @@ export class WebdavCredentialsGroup extends HttpApiGroup.make(
  * POST /file_addresses answers as GET /files/:id, with the key in the body: a
  * browser keys its CORS preflight cache by URL, so one URL for every file
  * costs one preflight instead of one for each file. A repeat writes nothing
- * and signs another address. GET /files/:id stays for the plugins that ask
- * with it, until the minimum client version passes them.
+ * and signs another address.
  */
 export class FilesGroup extends HttpApiGroup.make("files")
   .add(

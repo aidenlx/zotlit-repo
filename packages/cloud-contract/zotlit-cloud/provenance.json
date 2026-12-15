@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/aidenlx/zotlit-cloud",
-  "commit": "449d9e87034e98381fb54fa27367c0cafb6f5dff",
+  "commit": "a45dbd8712bbfb9eb89e266b075f79667f65ac0b",
   "paths": [
     "packages/contract/LICENSE",
     "packages/contract/src"
@@ -8,7 +8,7 @@
   "sha256": {
     "packages/contract/LICENSE": "4397698394bb40f27326c8a6df1dce6ee06aa5d40d6db6c15ed4b315585adfb3",
     "packages/contract/src/account.ts": "6b466fa3951e78a761acec4048beb2529a0af29d6199c5880e188eb482772971",
-    "packages/contract/src/api.ts": "d369262983ec5df29679b91944dcdc029afee264cc9f2f61b546237d5f73f58e",
+    "packages/contract/src/api.ts": "e93381c5f0e0cc16166aaee2c134b52f382e53b01ca7f95437c0165311e875b2",
     "packages/contract/src/conformance.ts": "5b5551da2d565b58e723869412791ceb0407cb6134b54e60a31bcd91f4d7ffdb",
     "packages/contract/src/conventions.ts": "6876c2f287879e8bad87ae0c3f445f1ff9c25d1764c6494497205d0a8f93dd85",
     "packages/contract/src/errors.ts": "edf01192f67ad7b516a7b74afcc675d62b0a9bc7edac46375e014cc058b23202",
