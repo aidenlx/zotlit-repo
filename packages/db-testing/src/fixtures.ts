@@ -53,7 +53,7 @@ const FIXTURE_DDL = `
     description text not null default '',
     version integer not null default 0
   );
-  create index groups_libraryID on groups(libraryID);
+  create unique index groups_libraryID on groups(libraryID);
   create table users (
     userID integer primary key,
     name text not null default ''
@@ -135,8 +135,8 @@ const FIXTURE_DDL = `
     creatorTypeID integer not null,
     orderIndex integer not null default 0
   );
-  create index itemCreators_creator on itemCreators(itemID, creatorID, creatorTypeID, orderIndex);
-  create index itemCreators_order on itemCreators(itemID, orderIndex);
+  create unique index itemCreators_creator on itemCreators(itemID, creatorID, creatorTypeID, orderIndex);
+  create unique index itemCreators_order on itemCreators(itemID, orderIndex);
   create index itemCreators_creatorTypeID on itemCreators(creatorTypeID);
   create table itemTypeCreatorTypes (
     itemTypeID integer not null,
@@ -189,7 +189,7 @@ const FIXTURE_DDL = `
     tagID integer primary key,
     name text not null
   );
-  create index tags_name on tags(name);
+  create unique index tags_name on tags(name);
   create table itemTags (
     itemID integer not null,
     tagID integer not null,
@@ -201,7 +201,7 @@ const FIXTURE_DDL = `
     predicateID integer primary key,
     predicate text
   );
-  create index relationPredicates_predicate on relationPredicates(predicate);
+  create unique index relationPredicates_predicate on relationPredicates(predicate);
   create table itemRelations (
     itemID integer not null,
     predicateID integer not null,
@@ -217,7 +217,7 @@ const FIXTURE_DDL = `
     libraryID integer not null,
     key text not null
   );
-  create index collections_key on collections(libraryID, key);
+  create unique index collections_key on collections(libraryID, key);
   create table deletedCollections (
     collectionID integer primary key,
     dateDeleted text not null default ''

@@ -21,14 +21,17 @@ it("creates the fixture schema of a new database file in one commit", () => {
   expect(readFileSync(path).readUInt32BE(FILE_CHANGE_COUNTER_OFFSET)).toBe(1);
 });
 
-const indexedColumns = (db: DatabaseSync, table: string): string[] =>
+const indexes = (db: DatabaseSync, table: string) =>
   db
     .prepare(
-      `select (select group_concat(ii.name, ',' order by ii.seqno) from pragma_index_info(il.name) as ii) as columns
+      `select il."unique" as isUnique, (select group_concat(ii.name, ',' order by ii.seqno) from pragma_index_info(il.name) as ii) as columns
         from pragma_index_list(?) as il`,
     )
     .all(table)
-    .map((row) => String(row.columns));
+    .map((row) => ({
+      columns: String(row.columns),
+      unique: Number(row.isUnique) === 1,
+    }));
 
 const tableColumns = (db: DatabaseSync, table: string) =>
   db
@@ -40,7 +43,7 @@ const tableColumns = (db: DatabaseSync, table: string) =>
         Number(row.pk) === 1 && String(row.type).toLowerCase() === "integer",
     }));
 
-it("has an index on the columns of each index of a database that Zotero made, so that a statement on the fixture reads by the indexes that it reads by on a Zotero file", () => {
+function compareIndexes() {
   using fixture = new DatabaseSync(":memory:");
   createFixtureSchema(fixture);
   using zotero = openPristineDatabase();
@@ -48,18 +51,45 @@ it("has an index on the columns of each index of a database that Zotero made, so
     .prepare("select name from sqlite_schema where type = 'table'")
     .all()
     .map((row) => String(row.name));
-  const missing = tables.flatMap((table) => {
+  return tables.flatMap((table) => {
     const columns = tableColumns(fixture, table);
     const rowid = columns.find((column) => column.rowid)?.name;
-    const kept = indexedColumns(fixture, table);
-    return indexedColumns(zotero, table)
-      .filter((names) =>
-        names
+    const kept = indexes(fixture, table);
+    return indexes(zotero, table)
+      .filter((index) => index.columns !== rowid)
+      .map((index) => ({
+        name: `${table} (${index.columns})`,
+        columnsKept: index.columns
           .split(",")
           .every((name) => columns.some((column) => column.name === name)),
-      )
-      .filter((names) => names !== rowid && !kept.includes(names))
-      .map((names) => `${table} (${names})`);
+        kept: kept.some((other) => other.columns === index.columns),
+        uniqueKept:
+          !index.unique ||
+          kept.some((other) => other.columns === index.columns && other.unique),
+      }));
   });
-  expect(missing).toEqual([]);
+}
+
+it("has an index on the columns of each index of a database that Zotero made on its tables, except collections (synced), a column that it does not have", () => {
+  const indexes = compareIndexes();
+
+  expect(
+    indexes.filter((index) => !index.columnsKept).map((index) => index.name),
+  ).toEqual(["collections (synced)"]);
+  expect(
+    indexes
+      .filter((index) => index.columnsKept && !index.kept)
+      .map((index) => index.name),
+  ).toEqual([]);
+});
+
+it("keeps each unique key of a database that Zotero made, except creators (lastName, firstName, fieldMode) and itemDataValues (value), because test seeds hold equal names and equal values", () => {
+  expect(
+    compareIndexes()
+      .filter((index) => index.kept && !index.uniqueKept)
+      .map((index) => index.name),
+  ).toEqual([
+    "itemDataValues (value)",
+    "creators (lastName,firstName,fieldMode)",
+  ]);
 });
