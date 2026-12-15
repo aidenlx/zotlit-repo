@@ -83,40 +83,33 @@ function noteCount(engine: SqliteWasm, file: string) {
   };
 }
 
-/**
- * Fails `method` once after `armed`, at its `at`-th call: `transaction` at its call, another method in a transaction of the row store, which only a commit opens.
- */
+function inCommit(): boolean {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = Infinity;
+  try {
+    return /\bChunkStore\.commit\b/u.test(new Error().stack ?? "");
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
+}
+
 function failingInCommit(
   memory: RowStore,
   method: "readChunks" | "readStaged" | "writeChunk" | "transaction",
   at = 1,
 ) {
-  const failing = { armed: false, inCommit: false };
+  const failing = { armed: false };
   let calls = 0;
-  const fail = () => {
-    if (++calls < at) return;
-    failing.armed = false;
-    throw new Error(`the test fails ${method}`);
-  };
-  const rows: RowStore = {
-    ...memory,
-    transaction: (body) => {
-      if (failing.armed && method === "transaction") fail();
-      failing.inCommit = true;
-      try {
-        return memory.transaction(body);
-      } finally {
-        failing.inCommit = false;
+  const rows: RowStore = { ...memory };
+  Object.assign(rows, {
+    [method]: (...args: never[]) => {
+      if (failing.armed && inCommit() && ++calls >= at) {
+        failing.armed = false;
+        throw new Error(`the test fails ${method}`);
       }
+      return Reflect.apply(memory[method], memory, args) as unknown;
     },
-  };
-  if (method !== "transaction")
-    Object.assign(rows, {
-      [method]: (...args: never[]) => {
-        if (failing.armed && failing.inCommit) fail();
-        return Reflect.apply(memory[method], memory, args) as unknown;
-      },
-    });
+  });
   return { rows, failing };
 }
 
@@ -449,6 +442,24 @@ describe("the page store", () => {
       openPageStore(rows, { chunkSize: 16 * 1024, level: 1 }),
     ).not.toThrow();
   });
+
+  it("keeps no staged row once a commit above the commit limit and below the spill limit ends, with no new open of the page store", async () => {
+    const rows = memoryRowStore();
+    const { engine } = await load(rows, {
+      spillBytes: 64 * 1024 * 1024,
+      commitBytes: 1024,
+    });
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `pragma journal_mode = truncate; create table notes (id integer primary key, body text not null); begin; ${fill(1, 3 * ROWS)}; commit`,
+    );
+    const staged = Array.from({ length: 2000 }, (_, segment) =>
+      rows.readStaged("/library.sqlite", segment),
+    ).filter((data) => data !== undefined);
+
+    expect(staged).toHaveLength(0);
+  });
 });
 
 describe("a memory file", () => {
@@ -537,6 +548,66 @@ describe("a transaction above the spill limit", () => {
       expect(stagedSegments(rows)).toBe(0);
     },
   );
+
+  it("writes each row inside a transaction of the row store, and reads no chunk or page and encodes no chunk inside one, for a commit above the spill limit and the commit limit", async () => {
+    const memory = memoryRowStore();
+    const work = { writesOutside: 0, readsInside: 0, encodedInside: 0 };
+    let depth = 0;
+    let counters: (() => { rawBytesPut: number }) | undefined;
+    const write =
+      <A extends unknown[]>(method: (...args: A) => void) =>
+      (...args: A) => {
+        if (depth === 0) work.writesOutside++;
+        method(...args);
+      };
+    const rows: RowStore = {
+      ...memory,
+      writeChunk: write((file, chunk) => memory.writeChunk(file, chunk)),
+      writeStaged: write((file, staged) => memory.writeStaged(file, staged)),
+      writeFile: write((file, facts) => memory.writeFile(file, facts)),
+      deleteChunks: write((file, from) => memory.deleteChunks(file, from)),
+      deleteStaged: write((file) => memory.deleteStaged(file)),
+      deleteFile: write((file) => memory.deleteFile(file)),
+      readChunks: (file, from, to) => {
+        if (depth > 0) work.readsInside++;
+        return memory.readChunks(file, from, to);
+      },
+      readStaged: (file, segment, range) => {
+        if (depth > 0 && range !== undefined) work.readsInside++;
+        return memory.readStaged(file, segment, range);
+      },
+      transaction: (body) => {
+        if (depth++ === 0) counters?.();
+        try {
+          return memory.transaction(body);
+        } finally {
+          if (--depth === 0)
+            work.encodedInside += counters?.().rawBytesPut ?? 0;
+        }
+      },
+    };
+    const { engine, pages } = await load(rows, {
+      spillBytes: SPILL,
+      commitBytes: SPILL / 4,
+    });
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${NOTES}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
+    );
+    counters = () => pages.takeCounters();
+    database.exec(`begin; ${CHANGE}; commit`);
+    const changed = bodiesOf(database);
+
+    expect(work).toEqual({
+      writesOutside: 0,
+      readsInside: 0,
+      encodedInside: 0,
+    });
+    using second = await reopen(memory);
+    expect(bodies(second)).toEqual(changed);
+    expect(stagedSegments(memory)).toBe(0);
+  });
 
   it("keeps the last commit when the engine stops before the commit, and deletes the staged chunks at the next start", async () => {
     const rows = memoryRowStore();
