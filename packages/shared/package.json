@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     "./__fixtures__/matchers": "./src/__fixtures__/matchers.ts",
+    "./__fixtures__/search-string-next": "./src/__fixtures__/search-string-next.ts",
     "./async": "./src/async.ts",
     "./cannot-fail": "./src/cannot-fail.ts",
     "./cloud-request": "./src/cloud-request.ts",

@@ -354,7 +354,35 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             many: yield* turnsFor("tidal", short(201)),
             oneTerm: yield* turnsFor("tidal", long),
             twoTerms: yield* turnsFor("tidal notes", long),
-          }).toEqual({ short: 1, many: 2, oneTerm: 2, twoTerms: 3 });
+            twoInAGroup: yield* turnsFor("tidal OR notes", long),
+          }).toEqual({
+            short: 1,
+            many: 2,
+            oneTerm: 2,
+            twoTerms: 3,
+            twoInAGroup: 3,
+          });
+        }),
+    );
+
+    it.effect(
+      "marks each word of a group that the unit has, in each field",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          expect({
+            both: yield* rangesIn(index.db, "tidal OR harbour", TIDAL),
+            one: yield* rangesIn(index.db, "zzqx OR tidal", TIDAL),
+            withAWord: yield* rangesIn(
+              index.db,
+              "charts (zzqx OR tidal)",
+              TIDAL,
+            ),
+          }).toEqual({
+            both: [{ text: [[0, 7]], comment: [[0, 5]] }],
+            one: [{ comment: [[0, 5]] }],
+            withAWord: [{ text: [[8, 14]], comment: [[0, 5]] }],
+          });
         }),
     );
 
