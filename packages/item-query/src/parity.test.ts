@@ -26,6 +26,7 @@ import {
   PINNED_FILTERS,
   SCENARIO_QUERIES,
 } from "./__fixtures__/scenario-queries.ts";
+import { searchModel } from "./__fixtures__/search-model.ts";
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { CandidatePlan } from "./candidate-plan.ts";
@@ -40,6 +41,7 @@ import {
   ATTACHMENTS,
   AttachmentFileResolver,
   collectQuery,
+  ItemQuerySearch,
   ITEMS,
 } from "./index.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
@@ -155,13 +157,16 @@ async function outcome(
     ...query.request,
     libraries: query.libraries.map((name) => SCENARIO_LIBRARIES[name]),
   };
-  const { exit } = await runEffect(collectQuery(ITEMS, request), {
-    client: database.db,
-    now: query.now,
-    timeZone: query.timeZone,
-    tuning,
-    scheduler,
-  });
+  const { exit } = await runEffect(
+    searched(collectQuery(ITEMS, request), request, database),
+    {
+      client: database.db,
+      now: query.now,
+      timeZone: query.timeZone,
+      tuning,
+      scheduler,
+    },
+  );
   if (Exit.isSuccess(exit)) return wire({ result: exit.value });
   const error = Cause.findErrorOption(exit.cause);
   if (error._tag === "None") throw new Error(String(exit.cause));
@@ -174,6 +179,18 @@ async function outcome(
 }
 
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
+function searched<A, E, R>(
+  query: Effect.Effect<A, E, R>,
+  request: ItemQueryRequest,
+  database: ScenarioDatabase<NodeDatabaseClient>,
+): Effect.Effect<A, E, Exclude<R, never>> {
+  return request.search === undefined
+    ? query
+    : query.pipe(
+        Effect.provideService(ItemQuerySearch, searchModel(database.sqlite)),
+      );
+}
 
 async function expectParity(query: ScenarioQuery): Promise<unknown> {
   const oracle = await outcome(query, FORCED_SCAN);
@@ -567,7 +584,11 @@ it.each(["review.length", "custom.review.length"])(
     async ({ dataset, request }) => {
       const source = annotatedScenario();
       for (const libraries of [Object.values(SCENARIO_LIBRARIES)]) {
-        const query = collectQuery(dataset, { ...request, libraries }).pipe(
+        const query = searched(
+          collectQuery(dataset, { ...request, libraries }),
+          { ...request, libraries },
+          source,
+        ).pipe(
           Effect.provideService(AttachmentFileResolver, (attachment) =>
             Effect.succeed({
               path: attachment.key === "PDF2LIVE" ? "/paper.pdf" : null,

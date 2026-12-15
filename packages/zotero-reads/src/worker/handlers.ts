@@ -67,6 +67,7 @@ import {
   resolveIndexedKeyLibrary,
 } from "@zotlit/db";
 import type { Attachment, Item, ZoteroDatabase } from "@zotlit/db";
+import type { SearchPort } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   onlineReadLimits,
@@ -106,6 +107,7 @@ interface QueryRead {
   readonly libraryRevision?: (libraryID: number) => object;
   readonly recentRows?: true;
   readonly identity: Effect.Effect<SourceIdentity, DbUnavailable>;
+  readonly search?: SearchPort;
 }
 
 export interface QueryJobRunner {
@@ -455,6 +457,7 @@ export function handlersLayer(options: HandlersOptions) {
           return {
             client,
             identity: connection.identity(client),
+            search: { find: itemSearch.find },
             budgetBytes: options.budgetBytes,
             ...(revision && {
               libraryRevision: (id: number) => revision(client, id),

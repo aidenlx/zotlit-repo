@@ -852,6 +852,96 @@ const REQUESTS: readonly ScenarioQuery[] = [
     },
     ...NEW_YORK,
   },
+  {
+    name: "search alone, defaults",
+    libraries: ["personal", "group"],
+    request: { search: "exact" },
+  },
+  {
+    name: "search with an excluded word and a phrase",
+    libraries: ["personal", "group"],
+    request: { search: '"exact match" -group', fields: ["title"] },
+  },
+  {
+    name: "search with the prefix of its last word",
+    libraries: ["personal", "group"],
+    request: { search: "match", fields: ["title"] },
+  },
+  {
+    name: "search with no match",
+    libraries: ["personal", "group"],
+    request: { search: "nowhere", fields: ["title"] },
+  },
+  {
+    name: "search with a Tag filter",
+    libraries: ["personal", "group"],
+    request: {
+      search: "methods",
+      filter: 'tags.contains("to-read")',
+      fields: ["title", "tags"],
+    },
+  },
+  {
+    name: "search with a key filter, limit 1",
+    libraries: ["personal", "group"],
+    request: {
+      search: "exact",
+      filter: 'key == "ART2FULL"',
+      fields: ["title"],
+      limit: 1,
+    },
+  },
+  {
+    name: "search with a filter that gives no candidate set",
+    libraries: ["personal", "group"],
+    request: {
+      search: "methods",
+      filter: 'title.icontains("o")',
+      fields: ["title"],
+    },
+  },
+  {
+    name: "search in relevance descending, limit 2",
+    libraries: ["group", "personal"],
+    request: {
+      search: "methods",
+      fields: ["title"],
+      sort: [{ field: "relevance", direction: "desc" }],
+      limit: 2,
+    },
+  },
+  {
+    name: "search by title, then relevance",
+    libraries: ["personal", "group"],
+    request: {
+      search: "exact",
+      fields: ["title"],
+      sort: [
+        { field: "title", direction: "asc" },
+        { field: "relevance", direction: "asc" },
+      ],
+    },
+  },
+  {
+    name: "search by date modified, limit all",
+    libraries: ["personal", "group"],
+    request: {
+      search: "methods",
+      fields: ["dateModified"],
+      sort: [{ field: "dateModified", direction: "desc" }],
+      limit: null,
+    },
+  },
+  {
+    name: "search grouped by item type",
+    libraries: ["personal", "group"],
+    request: { search: "methods", fields: ["title"], group: "itemType" },
+  },
+  {
+    name: "search for relevance with no search",
+    libraries: ["personal"],
+    request: { sort: [{ field: "relevance", direction: "asc" }] },
+  },
 ];
 
 const NAMED_CASES: readonly ScenarioQuery[] = [];

@@ -55,6 +55,36 @@ export function writeTitleAsZoteroSaves(
   return before;
 }
 
+export function writeCommentAsZoteroSaves(
+  databasePath: string,
+  annotation: ItemRef,
+  comment: string | null,
+): string | null {
+  using sqlite = new DatabaseSync(databasePath);
+  const ref = { libraryID: annotation.libraryID, key: annotation.key };
+  const before = sqlite
+    .prepare(
+      `select a.comment from itemAnnotations as a join items as i on i.itemID = a.itemID
+        where i.libraryID = :libraryID and i.key = :key`,
+    )
+    .get(ref) as { comment: string | null };
+  sqlite.exec("begin");
+  sqlite
+    .prepare(
+      `update itemAnnotations set comment = :comment
+        where itemID = (select itemID from items where libraryID = :libraryID and key = :key)`,
+    )
+    .run({ ...ref, comment });
+  sqlite
+    .prepare(
+      "update items set dateModified = datetime('now') where libraryID = :libraryID and key = :key",
+    )
+    .run(ref);
+  stampSave(sqlite, ref, null);
+  sqlite.exec("commit");
+  return before.comment;
+}
+
 export function writeLastReadAsZoteroSaves(
   databasePath: string,
   attachment: ItemRef,

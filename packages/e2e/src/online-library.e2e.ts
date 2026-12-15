@@ -77,6 +77,14 @@ import {
   WEB_API_URL_KEY,
 } from "./online-library.ts";
 import {
+  heldSearchUntil,
+  holdSearch,
+  indexesReady,
+  readyIndexes,
+  searchRequest,
+  searchRow,
+} from "./query-search.ts";
+import {
   keepRunPack,
   pressSettingRowAction,
   restartZotlit,
@@ -110,6 +118,9 @@ const ADDED_KEY = "ADDEDZL2";
 const commandTitle = `${targetItem.title}, synced by the command`;
 const focusedTitle = `${targetItem.title}, synced on the schedule`;
 const awayTitle = `${targetItem.title}, synced when focus returns`;
+const ONLINE_COMMENT_WORD = "holds";
+const EDITED_ONLINE_COMMENT = "A comment that Sync now overwrote online";
+const EDITED_ONLINE_COMMENT_WORD = "overwrote";
 const CJK_ITEM = {
   key: "CHNSEG5A",
   title: "长江流域的城市化研究",
@@ -859,6 +870,91 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       ).toContain(DATED_ITEM.title);
 
       expect(await stored.files()).not.toEqual([]);
+    }, 240_000);
+
+    it("answers a held ZotLit Query search by a word of an annotation comment with its paper, and answers again when Sync now brings a new comment", async () => {
+      await ensureOnline("main");
+      const paper = { key: annotationItem.key, title: ONLINE_ITEM.title };
+      const termOf = (text: string) => ({
+        text,
+        quoted: false,
+        excluded: false,
+      });
+      const syncComment = async (comment: string) => {
+        await edit(api.main, annotationKeys[0]!, {
+          annotationComment: comment,
+        });
+        await openZoteroPage();
+        await syncNow();
+      };
+      await using cleanup = new AsyncDisposableStack();
+      cleanup.use(
+        await holdSearch(
+          vaultId,
+          "old word",
+          searchRequest(ONLINE_COMMENT_WORD),
+        ),
+      );
+      cleanup.use(
+        await holdSearch(
+          vaultId,
+          "new word",
+          searchRequest(EDITED_ONLINE_COMMENT_WORD),
+        ),
+      );
+      expect(ONLINE_ITEM.comment).toContain(ONLINE_COMMENT_WORD);
+      expect(
+        await heldSearchUntil(vaultId, {
+          name: "old word",
+          ready: indexesReady,
+          what: "the held search of the comment word to answer from the ready indexes of the replica",
+        }),
+      ).toEqual({
+        kind: "result",
+        rows: [searchRow(paper)],
+        search: { terms: [termOf(ONLINE_COMMENT_WORD)], indexes: readyIndexes },
+      });
+      expect(
+        await heldSearchUntil(vaultId, {
+          name: "new word",
+          ready: indexesReady,
+          what: "the held search of the new word to answer from the ready indexes of the replica",
+        }),
+      ).toMatchObject({ kind: "result", rows: [] });
+
+      cleanup.defer(async () => {
+        await syncComment(ONLINE_ITEM.comment);
+        await heldSearchUntil(vaultId, {
+          name: "old word",
+          ready: (answer) =>
+            answer?.kind === "result" && answer.rows.length > 0,
+          what: "the held search of the comment word to find the paper after Sync now restores the comment",
+        });
+      });
+      await syncComment(EDITED_ONLINE_COMMENT);
+      expect(
+        await heldSearchUntil(vaultId, {
+          name: "new word",
+          ready: (answer) =>
+            answer?.kind === "result" && answer.rows.length > 0,
+          what: "the held search of the new word to find the paper after Sync now",
+        }),
+      ).toEqual({
+        kind: "result",
+        rows: [searchRow(paper)],
+        search: {
+          terms: [termOf(EDITED_ONLINE_COMMENT_WORD)],
+          indexes: readyIndexes,
+        },
+      });
+      expect(
+        await heldSearchUntil(vaultId, {
+          name: "old word",
+          ready: (answer) =>
+            answer?.kind === "result" && answer.rows.length === 0,
+          what: "the held search of the old word to lose the paper after Sync now",
+        }),
+      ).toMatchObject({ kind: "result", rows: [] });
     }, 240_000);
 
     it("keeps the md5, mtime and size of a PDF that Zotero storage holds, and answers them through the Worker", async () => {
