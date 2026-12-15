@@ -58,6 +58,20 @@ interface ColumnExports {
   sqlite3_column_int64(statement: number, index: number): bigint;
   sqlite3_column_double(statement: number, index: number): number;
   sqlite3_column_text(statement: number, index: number): number;
+  sqlite3_column_bytes(statement: number, index: number): number;
+}
+
+const UTF8 = new TextDecoder();
+
+/** Decodes a text by its byte length, so that a text that holds U+0000 is read whole. */
+function heapText(heap: Uint8Array, start: number, bytes: number): string {
+  const end = start + bytes;
+  return UTF8.decode(
+    typeof SharedArrayBuffer !== "undefined" &&
+      heap.buffer instanceof SharedArrayBuffer
+      ? heap.slice(start, end)
+      : heap.subarray(start, end),
+  );
 }
 
 function columnExports(exports: unknown): ColumnExports {
@@ -138,8 +152,14 @@ export class SqliteWasmSession<
         }
         case capi.SQLITE_FLOAT:
           return engine.sqlite3_column_double(pointer, index);
-        case capi.SQLITE_TEXT:
-          return wasm.cstrToJs(engine.sqlite3_column_text(pointer, index));
+        case capi.SQLITE_TEXT: {
+          const text = engine.sqlite3_column_text(pointer, index);
+          return heapText(
+            wasm.heap8u(),
+            text,
+            engine.sqlite3_column_bytes(pointer, index),
+          );
+        }
         default:
           return statement.get(index);
       }
