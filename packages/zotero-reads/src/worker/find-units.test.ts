@@ -11,6 +11,7 @@ import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { UNIT_TERMS } from "@zotlit/db/search";
 import type { FoundUnits, SearchKind, SearchRequest } from "@zotlit/item-query";
@@ -854,6 +855,41 @@ const QUILLON_EDIT = `begin;
     clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (8, 201);
   commit`;
 
+const typeOf = (name: string) =>
+  `(select itemTypeID from itemTypesCombined where typeName = '${name}')`;
+const itemOf = (key: string) =>
+  `(select itemID from items where key = '${key}')`;
+const valueOf = (value: string) =>
+  `(select valueID from itemDataValues where value = '${value}')`;
+const fieldOf = (name: string) =>
+  `(select fieldID from fieldsCombined where fieldName = '${name}')`;
+
+const HIGHLIGHTED_PDF = `
+  insert into items (itemTypeID, dateAdded, dateModified, clientDateModified, libraryID, key) values
+    (${typeOf("journalArticle")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'PAPRHIGH'),
+    (${typeOf("attachment")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'PDF2HIGH'),
+    (${typeOf("annotation")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'ANN2HIG1'),
+    (${typeOf("annotation")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'ANN2HIG2');
+  insert into itemDataValues (value) values ('Quintessence of harbour towns'), ('quint2024');
+  insert into itemData (itemID, fieldID, valueID) values
+    (${itemOf("PAPRHIGH")}, ${fieldOf("title")}, ${valueOf("Quintessence of harbour towns")}),
+    (${itemOf("PAPRHIGH")}, ${fieldOf("citationKey")}, ${valueOf("quint2024")});
+  insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path) values
+    (${itemOf("PDF2HIGH")}, ${itemOf("PAPRHIGH")}, 0, 'application/pdf', 'storage:harbour.pdf');
+  insert into itemAnnotations (itemID, parentItemID, type, text, color, sortIndex, position, isExternal) values
+    (${itemOf("ANN2HIG1")}, ${itemOf("PDF2HIGH")}, 1, 'quintessence of the ledgers', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 0),
+    (${itemOf("ANN2HIG2")}, ${itemOf("PDF2HIGH")}, 1, 'quintessence of the charts', '#ffd400', '00000|000001|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 0);`;
+
+const ERASED: readonly (readonly [label: string, keys: readonly string[]])[] = [
+  ["one highlight", ["ANN2HIG1"]],
+  ["two highlights", ["ANN2HIG1", "ANN2HIG2"]],
+  ["the PDF with its highlights", ["PDF2HIGH", "ANN2HIG1", "ANN2HIG2"]],
+];
+
+const erase = (keys: readonly string[]) =>
+  `delete from items where key in (${keys.map((key) => `'${key}'`).join(", ")});
+  update libraries set clientVersion = clientVersion + 1 where libraryID = 1`;
+
 const READY_NOW = { _tag: "Ready", updating: false } as const;
 const UPDATING = { _tag: "Ready", updating: true } as const;
 
@@ -1074,6 +1110,54 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               fields: [{ field: "comment", text: "thyme 3000", ranges: [] }],
             },
           });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect.each(ERASED)(
+      "finds the paper by its citation key and its other highlights in a Zotero file after Zotero erases %s",
+      ([, keys]) =>
+        Effect.gen(function* () {
+          const zotero = yield* Effect.acquireDisposable(
+            Effect.sync(() =>
+              openScenarioDatabase((sqlite) => sqlite, {
+                storage: "temp-directory",
+              }),
+            ),
+          );
+          zotero.sqlite.exec(`pragma foreign_keys = on; ${HIGHLIGHTED_PDF}`);
+          const { search, connection } = yield* openLocal({
+            ...fileConfig(zotero.path, null),
+            searchIndex: {
+              library: FIXTURE_LIBRARY!,
+              version: 1,
+              path: join(zotero.path, "..", "search.sqlite"),
+            },
+          });
+          yield* search.find(request("quintessence"));
+          yield* statusIs(search, isReady);
+          zotero.sqlite.exec(erase(keys));
+          yield* connection.refresh;
+          const found = yield* search.find(request("quintessence"));
+          const again = yield* search.find(request("quintessence"));
+          const cited = yield* search.search({
+            libraryIDs: [1],
+            query: "quint2024",
+            limit: 5,
+          });
+          const kept = keys.includes("ANN2HIG2") ? [] : ["annotation ANN2HIG2"];
+          const answer = {
+            hits: ["item PAPRHIGH", ...kept],
+            indexes: [
+              ["items", READY_NOW],
+              ["units", READY_NOW],
+            ],
+          };
+          expect({
+            found: summary(found),
+            again: summary(again),
+            cited: cited.map((hit) => hit.item.key),
+          }).toEqual({ found: answer, again: answer, cited: ["PAPRHIGH"] });
         }).pipe(Effect.scoped),
       60_000,
     );
