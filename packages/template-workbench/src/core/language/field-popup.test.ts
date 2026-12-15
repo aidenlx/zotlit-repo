@@ -52,6 +52,14 @@ function editor(doc: string, extension: Extension) {
       );
       vi.advanceTimersByTime(75);
     },
+    type(text: string) {
+      const { head } = view.state.selection.main;
+      view.dispatch({
+        changes: { from: head, insert: text },
+        selection: { anchor: head + text.length },
+        userEvent: "input.type",
+      });
+    },
     press(key: string, init: KeyboardEventInit = {}) {
       const event = new KeyboardEvent("keydown", {
         key,
@@ -116,6 +124,25 @@ describe("Expression Completion", () => {
     expect(field.press("Escape")).toBe(false);
   });
 
+  it("closes the list on Escape while it updates for the next character", async () => {
+    using field = editor(DOC, COMPLETION);
+    await field.open();
+    field.type("e");
+    expect(completionStatus(field.view.state)).toBe("pending");
+    expect(field.press("Tab")).toBe(false);
+    expect(field.press("Escape")).toBe(true);
+    expect(completionStatus(field.view.state)).toBeNull();
+    expect(field.press("Escape")).toBe(false);
+    expect(field.text()).toBe("title");
+  });
+
+  it("leaves Escape alone while the first list loads", () => {
+    using field = editor("", COMPLETION);
+    field.type("t");
+    expect(completionStatus(field.view.state)).toBe("pending");
+    expect(field.press("Escape")).toBe(false);
+  });
+
   it("leaves Shift-Tab to move focus while the list stands", async () => {
     using field = editor(DOC, COMPLETION);
     await field.open();
@@ -166,6 +193,17 @@ describe("a host that owns the keys", () => {
     expect(host.holds).toHaveLength(1);
     field[Symbol.dispose]();
     expect(host.holds[0]!.released).toBe(true);
+  });
+
+  it("keeps the keys while the list updates for the next character", async () => {
+    const host = fakeHost();
+    using field = editor(DOC, [COMPLETION, host.extension]);
+    await field.open();
+    field.type("e");
+    expect(host.holds).toHaveLength(1);
+    expect(host.standing()).toHaveLength(1);
+    expect(host.holds[0]!.keys.close()).toBe(true);
+    expect(host.standing()).toHaveLength(0);
   });
 
   it("hands the keys over again as the field takes focus, after the host let go of them on its own", async () => {
