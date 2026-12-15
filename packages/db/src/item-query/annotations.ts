@@ -489,7 +489,8 @@ export const readAnnotationCandidateSet = Effect.fnUntraced(function* ({
   } else {
     kind = leaf.kind;
     value = leaf.value;
-    if (kind === "color") list = annotationColorsForName(value);
+    if (kind === "color")
+      list = [value.toUpperCase(), ...annotationColorsForName(value)];
   }
   const params = {
     libraryID,

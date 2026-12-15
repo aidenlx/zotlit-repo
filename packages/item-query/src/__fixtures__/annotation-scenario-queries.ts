@@ -63,6 +63,8 @@ export const ANNOTATION_SCENARIO_QUERIES: readonly Omit<
     'color == "#ffd400"',
     'color == "orange"',
     'color == "#123456"',
+    'color.lower() == "#ffd400"',
+    '"#123456" == color.lower()',
     '"yellow" == color',
     'color != "yellow"',
     'colorName == "yellow"',

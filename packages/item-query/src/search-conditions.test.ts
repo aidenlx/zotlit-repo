@@ -345,6 +345,24 @@ describe("the value of a condition", () => {
       expect(await keys(ITEMS, search)).toEqual(expected);
     },
   );
+
+  it("reads the annotations of a hex value with the candidate set of the color, as the typed filter does", async () => {
+    const read = async (request: Request) => {
+      const { exit, events } = await outcome(ANNOTATIONS, request);
+      if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
+      return {
+        rows: exit.value.rows!.map((row) => row.indexedKey),
+        readers: events.flatMap((event) =>
+          event.type === "statement" ? [event.statement.reader] : [],
+        ),
+      };
+    };
+
+    const search = await read({ search: "color:#FF6666" });
+
+    expect(search).toEqual(await read({ filter: 'color == "#ff6666"' }));
+    expect(search.readers).toContain("annotation-candidate-set");
+  });
 });
 
 describe("a value that does not exist", () => {

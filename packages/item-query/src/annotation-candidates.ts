@@ -5,6 +5,27 @@ import { equality } from "./candidate-plan.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import { lowerIndexedKeySelection } from "./indexed-key-selection.ts";
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/u;
+
+function hexColorInAnyCase<Item>(node: FilterNode<Item>): string | null {
+  if (node.kind !== "binary" || node.operator !== "==") return null;
+  for (const [lowered, literal] of [
+    [node.left, node.right],
+    [node.right, node.left],
+  ] as const)
+    if (
+      lowered.kind === "method" &&
+      lowered.name === "lower" &&
+      lowered.subject.kind === "field" &&
+      lowered.subject.name === "color" &&
+      literal.kind === "literal" &&
+      typeof literal.value === "string" &&
+      HEX_COLOR.test(literal.value)
+    )
+      return literal.value;
+  return null;
+}
+
 export function lowerAnnotationCandidate<Item>(
   node: FilterNode<Item>,
   sources: CandidateSources,
@@ -22,6 +43,8 @@ export function lowerAnnotationCandidate<Item>(
       kind: equals.name === "type" ? "type" : "color",
       value: equals.value,
     };
+  const hex = hexColorInAnyCase(node);
+  if (hex !== null) return { kind: "color", value: hex };
   if (
     node.kind === "method" &&
     node.name === "contains" &&
