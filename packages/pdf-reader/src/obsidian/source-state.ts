@@ -29,6 +29,7 @@ export interface SourceProgress {
   readonly from: string | null;
   readonly received: number;
   readonly total: number | null;
+  readonly held?: number;
 }
 
 export interface SourceMount {
@@ -129,10 +130,12 @@ function countOf(value: unknown): number | null {
 
 export function progressOf(value: unknown): SourceProgress {
   const fields = fieldsOf(value);
+  const held = countOf(fields?.held);
   return {
     from: isText(fields?.from) ? bounded(fields.from) : null,
     received: countOf(fields?.received) ?? 0,
     total: countOf(fields?.total),
+    ...(held !== null && { held }),
   };
 }
 
@@ -460,17 +463,16 @@ export function sourceStep(
         return { kind: "mark", phase: { ...phase, progress: event.progress } };
       if (phase?.kind !== "shown") return STAY;
       const { beforeFirstPage } = phase;
+      const { held } = event.progress;
       return {
         kind: "mark",
         phase: {
           ...phase,
           from: event.progress.from ?? phase.from,
-          ...(beforeFirstPage && {
-            beforeFirstPage: {
-              ...beforeFirstPage,
-              reported: event.progress.received,
-            },
-          }),
+          ...(beforeFirstPage &&
+            held !== undefined && {
+              beforeFirstPage: { ...beforeFirstPage, reported: held },
+            }),
         },
       };
     }

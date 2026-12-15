@@ -390,8 +390,10 @@ describe("the line of a tab that loads a PDF", () => {
   });
 
   it("counts the bytes that the owner tells inside the reads of a ranged source, and names the place whose connection stopped, before and after page 1", () => {
-    const arrived = (received: number) =>
-      progress(received, undefined, "ZotLit Cloud");
+    const arrived = (held: number): SourceEvent => ({
+      kind: "progress",
+      progress: { from: "ZotLit Cloud", received: held, total: null, held },
+    });
     const stalled: SourceEvent = { kind: "stalled", stall: "stalled" };
     expect(
       tableOf([
@@ -464,7 +466,15 @@ describe("the line of a tab that loads a PDF", () => {
         tabLines([
           CLOUD,
           answered(SOURCE),
-          progress(received, undefined, "ZotLit Cloud"),
+          {
+            kind: "progress",
+            progress: {
+              from: "ZotLit Cloud",
+              received,
+              total: null,
+              held: received,
+            },
+          },
         ]).at(-1)!,
       );
 
@@ -682,7 +692,7 @@ describe("askResolver", () => {
       {
         owner: "cloud",
         resolve: async (_key, _signal, progress) => {
-          progress?.({ from: "Cloud", received: 10, total: 20 });
+          progress?.({ from: "Cloud", received: 10, total: 20, held: 4 });
           if (progress)
             Reflect.apply(progress, undefined, [{ received: -1, total: "x" }]);
           return SOURCE;
@@ -696,7 +706,7 @@ describe("askResolver", () => {
       },
     );
     expect(reported).toEqual([
-      { from: "Cloud", received: 10, total: 20 },
+      { from: "Cloud", received: 10, total: 20, held: 4 },
       { from: null, received: 0, total: null },
     ]);
   });
@@ -951,6 +961,42 @@ describe("sourceStep", () => {
       { kind: "stay" },
       { kind: "mark", phase: { ...shown(null), from: "Cloud" } },
     ]);
+  });
+
+  it("shows after the answer the bytes the owner holds when it tells them, and else its own count, as with a ZotLit before Reader API 1.10", () => {
+    const loading: SourcePhase = shownPhase(SOURCE, {
+      reads: "network",
+      from: "Cloud",
+      received: 0,
+    });
+    const told = (received: number, held?: number): SourceEvent => ({
+      kind: "progress",
+      progress: {
+        from: "Cloud",
+        received,
+        total: null,
+        ...(held !== undefined && { held }),
+      },
+    });
+    const steps: SourceEvent[] = [
+      { kind: "received", bytes: 4_130_000 },
+      told(131_072),
+      { kind: "received", bytes: 65_536 },
+      told(196_608, 4_260_000),
+    ];
+    const details: unknown[] = [];
+    let phase: SourcePhase = loading;
+    for (const event of steps) {
+      const step = sourceStep(phase, event, noResolver);
+      if (step.kind === "mark") phase = step.phase;
+      details.push(sourceStatus(phase)?.detail);
+    }
+    expect(details).toEqual(
+      ["4.13", "4.13", "4.20", "4.26"].map((megabytes) => ({
+        key: "pdf_reader_source_received",
+        vars: { received: `${megabytes}\u00A0MB` },
+      })),
+    );
   });
 
   it("counts the bytes a shown source loads until its first page is drawn, and then counts no more", () => {

@@ -3536,7 +3536,7 @@ it.effect(
           read: 8,
           reported: [
             { from: "ZotLit Cloud", received: 0 },
-            { from: "ZotLit Cloud", received: 8 },
+            { from: "ZotLit Cloud", received: 8, held: 8 },
           ],
           loading: {
             kind: "fetching",
@@ -3602,6 +3602,7 @@ function streamR2() {
   const r2 = {
     send: (_bytes: Uint8Array) => {},
     end: () => {},
+    fail: () => {},
     signals: [] as AbortSignal[],
   };
   vi.stubGlobal(
@@ -3619,6 +3620,7 @@ function streamR2() {
               body.close();
               body.byobRequest?.respond(0);
             };
+            r2.fail = () => body.error(new TypeError("network error"));
           },
         }),
         {
@@ -3688,7 +3690,7 @@ it.effect(
 
         expect({ midway, bytes, tab: reported.at(-1) }).toEqual({
           midway: {
-            tab: { from: "ZotLit Cloud", received: 3 },
+            tab: { from: "ZotLit Cloud", received: 3, held: 3 },
             row: {
               kind: "fetching",
               from: "zotlit-cloud",
@@ -3697,7 +3699,7 @@ it.effect(
             },
           },
           bytes: PDF.slice(0, 8),
-          tab: { from: "ZotLit Cloud", received: 8 },
+          tab: { from: "ZotLit Cloud", received: 8, held: 8 },
         });
       }).pipe(Effect.provide(t.layer));
     }),
@@ -3745,16 +3747,16 @@ it.effect(
 );
 
 it.effect(
-  "counts on the tab the bytes that the open holds: a range that stalls gives its bytes back, Try again counts them once, and the store's read of a range that the Reader stopped counts until it stalls",
+  "counts on the tab the bytes that the open holds: a range that stalls gives its bytes back, Try again counts them once, and the store's read of a range that the Reader stopped stays counted after it stalls",
   () =>
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
       const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
       return yield* Effect.gen(function* () {
-        const reported: { readonly received: number }[] = [];
+        const reported: { readonly held?: number }[] = [];
         const source = yield* openedTab(t, gate, reported);
-        const count = () => reported.at(-1)?.received;
+        const count = () => reported.at(-1)?.held;
         const read = Effect.fnUntraced(function* (
           [offset, length]: readonly [number, number],
           sent: number,
@@ -3780,7 +3782,8 @@ it.effect(
             yield* TestClock.adjust("1 second");
             const stopped = count();
             yield* TestClock.adjust("28 seconds");
-            yield* until(() => count() !== stopped);
+            yield* until(() => r2.signals.at(-1)!.aborted);
+            yield* TestClock.adjust("1 second");
             return [during, stopped, "stopped", count()];
           }
           if (end === "stall") yield* TestClock.adjust("29 seconds");
@@ -3802,9 +3805,61 @@ it.effect(
           quarter: [3, 0, "stalled"],
           most: [11, 0, "stalled"],
           rest: [6, 12, "read"],
-          stopped: [16, 16, "stopped", 12],
+          stopped: [16, 16, "stopped", 16],
         });
-        expect(Math.max(...reported.map(({ received }) => received))).toBe(16);
+        expect(Math.max(...reported.map(({ held }) => held ?? 0))).toBe(16);
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "keeps the count on the tab while the Reader reads again by itself a range whose body failed, until the new read passes it",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      return yield* Effect.gen(function* () {
+        const reported: { readonly held?: number }[] = [];
+        const source = yield* openedTab(t, gate, reported);
+        const attempt = Effect.fnUntraced(function* (
+          sent: number,
+          end: "fail" | "rest",
+        ) {
+          const asked = r2.signals.length;
+          const fiber = yield* Effect.forkChild(
+            readOf(source, 0, 12).pipe(
+              Effect.match({
+                onFailure: ({ reason }) => reason,
+                onSuccess: () => "read",
+              }),
+            ),
+          );
+          yield* until(() => r2.signals.length === asked + 1);
+          r2.send(PDF.slice(0, sent));
+          yield* stallArmed;
+          yield* TestClock.adjust("1 second");
+          if (end === "fail") r2.fail();
+          else {
+            r2.send(PDF.slice(sent, 12));
+            r2.end();
+          }
+          const outcome = yield* Fiber.join(fiber);
+          yield* TestClock.adjust("1 second");
+          return outcome;
+        });
+
+        const failed = yield* attempt(9, "fail");
+        const again = yield* attempt(4, "rest");
+        const counts = reported
+          .flatMap(({ held }) => (held === undefined ? [] : [held]))
+          .filter((held, at, all) => held !== all[at - 1]);
+
+        expect({ failed, again, counts }).toEqual({
+          failed: "failed",
+          again: "read",
+          counts: [9, 12],
+        });
       }).pipe(Effect.provide(t.layer));
     }),
 );

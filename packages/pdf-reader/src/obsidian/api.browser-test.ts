@@ -369,7 +369,7 @@ export async function run(): Promise<ApiReport> {
     await new Promise((resolve) => setTimeout(resolve, 20));
   const pendingReader = registration.readerOf(pendingLeaf.view);
   if (!pendingReader) throw new Error("openPending showed no reader");
-  report?.({ from: "Trial Cloud", received: 1_000 });
+  report?.({ from: "Trial Cloud", received: 1_000, held: 1_000 });
   const reported = sourceStatusOf(pendingHost);
   readable.resolve();
   await within("pending ready", pendingReader.whenReady());

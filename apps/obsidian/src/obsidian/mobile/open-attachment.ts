@@ -514,6 +514,7 @@ interface Track {
   ): Effect.Effect<void>;
   reading(from: FileSyncSourceId, offset: number): RangeRead;
   served(offset: number, length: number): Effect.Effect<void>;
+  stalled(): Effect.Effect<void>;
   range(read: {
     readonly offset: number;
     readonly bytes: number;
@@ -662,7 +663,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
                 withLogCategory("attachment-open"),
                 Effect.andThen(
                   error.reason === "stalled"
-                    ? end(entry, { kind: "failed", reason: "stalled" })
+                    ? Effect.andThen(
+                        track.stalled(),
+                        end(entry, { kind: "failed", reason: "stalled" }),
+                      )
                     : Effect.void,
                 ),
               ),
@@ -760,6 +764,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       let sourceNamed = false;
       let arrivedAny = false;
       let held = presenceOf([]);
+      let shown = 0;
       const arriving = new Set<{ readonly start: number; end: number }>();
       let named: FileSyncSourceId | null = null;
       let reportedAt = Number.NEGATIVE_INFINITY;
@@ -800,8 +805,15 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const holds = () =>
         Effect.suspend(() => {
           if (named === null) return Effect.void;
-          const bytes = presentBytes(presenceOf([...held, ...arriving]));
-          return tell({ from: SOURCE_NAMES[named](), received: bytes });
+          shown = Math.max(
+            shown,
+            presentBytes(presenceOf([...held, ...arriving])),
+          );
+          return tell({
+            from: SOURCE_NAMES[named](),
+            received: trace.networkBytes,
+            held: shown,
+          });
         });
       const network = (
         from: FileSyncSourceId,
@@ -927,6 +939,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         },
         served: (offset, length) =>
           keep({ start: offset, end: offset + length }),
+        stalled: () =>
+          Effect.suspend(() => {
+            shown = 0;
+            return holds();
+          }),
         range: ({ offset, bytes, ms, size }) =>
           Effect.suspend(() => {
             trace.networkReads++;
