@@ -3375,6 +3375,9 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
+      '@zotlit/shared':
+        specifier: workspace:*
+        version: link:../shared
       oxlint:
         specifier: 'catalog:'
         version: 1.97.0

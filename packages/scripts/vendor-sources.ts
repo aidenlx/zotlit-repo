@@ -1,6 +1,10 @@
 import type { VendoredSource } from "#vendor-upstream";
 
 import { driftSkip } from "#drift-skip";
+import {
+  NORMALIZE_FOR_SEARCH_FILE,
+  normalizeForSearch,
+} from "#normalize-for-search";
 import { daySuffixes } from "#vendor-upstream";
 
 const skipDrift = driftSkip(import.meta.dirname);
@@ -25,6 +29,10 @@ export const SOURCES: Readonly<Record<string, VendoredSource>> = {
         source:
           "the date.daySuffixes entry of chrome/locale/*/zotero/zotero.properties",
         build: daySuffixes,
+      },
+      "normalize-for-search.js": {
+        source: `the members of Zotero.Utilities.Internal in ${NORMALIZE_FOR_SEARCH_FILE} that normalizeForSearch reads`,
+        build: normalizeForSearch,
       },
     },
     next: "Finish the update with pnpm --filter @zotlit/zotero-compat update-client <commit>: it regenerates the client data, lists the ports to compare and runs the tests.",
