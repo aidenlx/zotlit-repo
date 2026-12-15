@@ -590,7 +590,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect.each([
-      ["Incomplete", { _tag: "Incomplete", problem: "disk" }, UNAVAILABLE],
       ["Unavailable", { _tag: "Unavailable", problem: "closed" }, UNAVAILABLE],
       [
         "without the Search Tokenizer",
@@ -617,6 +616,26 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             indexes: [
               ["items", unavailable],
               ["units", unavailable],
+            ],
+          });
+        }),
+    );
+
+    it.effect(
+      "reads the unit index of the online library while the item index is Incomplete, and says that the units are updating",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const found = yield* findWith(
+            layerFullTextItemSearch({ slipTerms: 8 }),
+            connectionOf(index.db, { _tag: "Incomplete", problem: "disk" }),
+            "quillon",
+          );
+          expect(summary(found)).toEqual({
+            hits: QUILLON.filter((hit) => !hit.startsWith("item ")),
+            indexes: [
+              ["items", UNAVAILABLE],
+              ["units", { _tag: "Ready", updating: true }],
             ],
           });
         }),
@@ -848,6 +867,49 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               indexes: [
                 ["items", READY_NOW],
                 ["units", READY_NOW],
+              ],
+            },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "reads the unit index and its marks when the update of the item index fails, and says that the units are updating",
+      () =>
+        Effect.gen(function* () {
+          const config = localConfig("loaded", BASIL_SEED);
+          const { search, connection } = yield* openLocal(config);
+          yield* search.find(request("basil"));
+          yield* statusIs(search, isReady);
+          {
+            using db = new DatabaseSync(config.databasePath);
+            db.exec(THYME_EDIT);
+          }
+          using writer = new DatabaseSync(config.searchIndex!.path);
+          writer.exec("begin immediate");
+          yield* connection.refresh;
+          yield* statusIs(search, (state) => state._tag === "Incomplete");
+          const found = yield* search.find(request("basil"));
+          const status = yield* search.status;
+          const [marks] = yield* search.marks({
+            terms: parseSearch("basil", []).terms,
+            units: [{ kind: "annotation", itemID: 3000, key: "BAS03000" }],
+          });
+          writer.exec("rollback");
+          expect({ status, found: coverage(found), marks }).toEqual({
+            status: { _tag: "Incomplete", problem: "database is locked" },
+            found: {
+              hits: BASIL,
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UPDATING],
+              ],
+            },
+            marks: {
+              pageLabel: null,
+              fields: [
+                { field: "comment", text: "basil 3000", ranges: [[0, 5]] },
               ],
             },
           });

@@ -422,7 +422,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             ),
           }).toEqual({
             ready: TIDAL_MARKS,
-            incomplete: NO_MARKS,
+            incomplete: TIDAL_MARKS,
             failed: NO_MARKS,
           });
         }),
