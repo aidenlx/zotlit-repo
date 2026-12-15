@@ -1185,20 +1185,23 @@ describe("A Query Block over an online library of 9,237 papers", () => {
   });
 
   const BY_TITLE = `${BLOCK}    sort:\n      - property: title\n        direction: ASC\n`;
-  const stateOf = (outcome: QueryViewOutcome) =>
-    outcome.kind === "result" ? outcome.result.libraryState : outcome.kind;
+  const stateOf = (outcome: QueryViewOutcome) => {
+    if (outcome.kind !== "result") throw new Error(outcome.kind);
+    return outcome.result.libraryState;
+  };
 
   it("answers a new state of the library after a sync that renames a paper and keeps the count", async () => {
     const request = planned(BY_TITLE);
     const before = stateOf(await run(library, request));
-    expect(before).toEqual(expect.any(String));
-    expect(stateOf(await run(library, request))).toBe(before);
+    expect(before?.from).toEqual(expect.any(String));
+    expect(before?.to).toBe(before?.from);
+    expect(stateOf(await run(library, request))).toEqual(before);
 
     const [first] = keysOf(await run(library, request));
     seeded.api.user.updateItem(first!, { title: "zzzz renamed in Zotero" });
     await sync();
 
-    expect(stateOf(await run(library, request))).not.toBe(before);
+    expect(stateOf(await run(library, request))?.from).not.toBe(before?.from);
   }, 60_000);
 
   const exportWithSyncBefore = async (part: number, change: () => void) => {

@@ -40,13 +40,15 @@ const listed = (
   return { ...list, ...change };
 };
 
-const sameState = (...reads: readonly QueryViewResult[]) => {
-  const state = reads[0]?.libraryState;
-  return state !== undefined &&
-    reads.every((read) => read.libraryState === state)
-    ? { libraryState: state }
+const across = (first: QueryViewResult, last: QueryViewResult) =>
+  first.libraryState && last.libraryState
+    ? {
+        libraryState: {
+          from: first.libraryState.from,
+          to: last.libraryState.to,
+        },
+      }
     : {};
-};
 
 export const readQueryView = Effect.fn("QueryView.read")(function* (
   request: QueryViewRequest,
@@ -74,7 +76,7 @@ export const readQueryView = Effect.fn("QueryView.read")(function* (
         matchedCount: kept.length,
         truncated: listedKeys.length < kept.length,
         rows: [],
-        ...sameState(keys.result),
+        ...across(keys.result, keys.result),
       }),
     };
   const read = yield* query.run({
@@ -99,7 +101,7 @@ export const readQueryView = Effect.fn("QueryView.read")(function* (
       truncated: from + rows.length < kept.length,
       rows,
       warnings: [...keys.result.warnings, ...read.result.warnings],
-      ...sameState(keys.result, read.result),
+      ...across(keys.result, read.result),
     }),
   };
 });
@@ -125,8 +127,9 @@ const readPartsOfOneState = Effect.fnUntraced(function* (
     if (outcome.kind !== "result")
       return yield* QueryRowsUnread.make({ reason: outcome.kind });
     const { result } = outcome;
-    state ??= result.libraryState;
-    if (result.libraryState === undefined || result.libraryState !== state)
+    const read = result.libraryState;
+    state ??= read?.from;
+    if (read === undefined || read.from !== state || read.to !== state)
       return null;
     rows.push(...(result.rows ?? []));
     if (!result.overflowed) return rows;

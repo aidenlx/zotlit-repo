@@ -332,7 +332,7 @@ export function answerView(
     const after = yield* readDatabaseState;
     return viewReply(command, {
       kind: "result",
-      result: before === after ? { ...result, libraryState: before } : result,
+      result: { ...result, libraryState: { from: before, to: after } },
     });
   }).pipe(
     Effect.catch((failed) =>

@@ -28,10 +28,14 @@ function row(indexedKey: string, title: string): QueryViewRow {
 
 function result(
   rows: readonly QueryViewRow[],
-  part?: { matched: number; more?: false; state?: string | null },
+  part?: {
+    matched: number;
+    more?: false;
+    state?: string | { from: string; to: string };
+  },
 ): QueryViewOutcome {
   const more = part !== undefined && part.more !== false;
-  const state = part?.state === undefined ? "1:1:0" : part.state;
+  const state = part?.state ?? "1:1:0";
   return {
     kind: "result",
     result: {
@@ -41,7 +45,8 @@ function result(
       matchedCount: part?.matched ?? rows.length,
       truncated: more,
       ...(more && { overflowed: true }),
-      ...(state !== null && { libraryState: state }),
+      libraryState:
+        typeof state === "string" ? { from: state, to: state } : state,
       warnings: [],
       rows,
     },
@@ -209,7 +214,12 @@ describe("a view of more rows than fit at once", () => {
           result(part, {
             matched: 4,
             ...(at === parts.length - 1 && { more: false }),
-            state: at === moved ? null : moved === null ? "1:1:11" : "1:1:10",
+            state:
+              at === moved
+                ? { from: "1:1:10", to: "1:1:11" }
+                : moved === null
+                  ? "1:1:11"
+                  : "1:1:10",
           }),
         );
       const { readEvery, run } = harness([
@@ -246,7 +256,7 @@ describe("a view of more rows than fit at once", () => {
     expect(run).toHaveBeenCalledTimes(2 * READS_OF_A_CHANGING_LIBRARY);
   });
 
-  it("answers no state for a row pass whose keys and rows were read from two states of the library", async () => {
+  it("names the states of a row pass from its read of the keys to its read of the rows", async () => {
     const { read } = harness([
       result(rows, { matched: 4, more: false, state: "1:1:10" }),
       result(rows.slice(0, 2), { matched: 4, more: false, state: "1:1:11" }),
@@ -256,9 +266,10 @@ describe("a view of more rows than fit at once", () => {
       { key: "every", keeps: () => true },
     );
 
-    expect(outcome.kind === "result" && outcome.result).not.toHaveProperty(
-      "libraryState",
-    );
+    expect(outcome).toMatchObject({
+      kind: "result",
+      result: { libraryState: { from: "1:1:10", to: "1:1:11" } },
+    });
   });
 
   it("counts the rows that a row pass got back when they did not all fit", async () => {
