@@ -1220,5 +1220,66 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         }).pipe(Effect.scoped),
       60_000,
     );
+
+    it.effect(
+      "answers a find that a change of the search settings closes between two of its turns",
+      () =>
+        Effect.gen(function* () {
+          const findWhileClosing = (turns: number) =>
+            Effect.gen(function* () {
+              const config = localConfig("loaded");
+              const { search } = yield* openLocal(config);
+              yield* search.find(request("quillon"));
+              yield* statusIs(search, isReady);
+              const [found] = yield* Effect.all(
+                [
+                  search.find(request("quillon")),
+                  Effect.andThen(
+                    Effect.replicateEffect(Effect.yieldNow, turns),
+                    search.configure({
+                      ...config,
+                      searchIndex: {
+                        ...config.searchIndex!,
+                        path: `${config.searchIndex!.path}.moved`,
+                      },
+                    }),
+                  ),
+                ],
+                { concurrency: "unbounded" },
+              );
+              return summary(found);
+            }).pipe(Effect.scoped);
+          const answers = new Map<string, ReturnType<typeof summary>>();
+          for (let turns = 0; turns < 20; turns++) {
+            const answer = yield* findWhileClosing(turns);
+            answers.set(JSON.stringify(answer), answer);
+            if (answer.hits.length === QUILLON.length) break;
+          }
+          expect([...answers.values()]).toEqual([
+            {
+              hits: [],
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UNAVAILABLE],
+              ],
+            },
+            {
+              hits: QUILLON.filter((hit) => hit.startsWith("item ")),
+              indexes: [
+                ["items", READY_NOW],
+                ["units", UNAVAILABLE],
+              ],
+            },
+            {
+              hits: QUILLON,
+              indexes: [
+                ["items", READY_NOW],
+                ["units", READY_NOW],
+              ],
+            },
+          ]);
+        }),
+      120_000,
+    );
   },
 );
