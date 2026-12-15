@@ -404,6 +404,28 @@ const sizeCases = (count: number) => {
         for (const query of queriesOf(papers))
           yield* itemQuery(ITEMS, { search: query, limit: 50 });
         withinBudget();
+        const conditioned = {
+          color: yield* itemQuery(ITEMS, {
+            search: "drabe color:yellow",
+            fields: ["title", "matches"],
+            limit: 50,
+          }),
+          excluded: yield* itemQuery(ITEMS, {
+            search: "drabe -color:yellow -tag:unread",
+            fields: ["title", "matches"],
+            limit: 50,
+          }),
+          tag: yield* itemQuery(ITEMS, {
+            search: "drabe tag:unread",
+            limit: 50,
+          }),
+        };
+        expect({
+          color: conditioned.color.returnedCount,
+          excluded: conditioned.excluded.returnedCount > 0,
+          tag: conditioned.tag.returnedCount,
+        }).toEqual({ color: 50, excluded: true, tag: 0 });
+        withinBudget();
         yield* revise;
         withinBudget();
         yield* revised;
