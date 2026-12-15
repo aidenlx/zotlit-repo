@@ -59,6 +59,17 @@ export const opfsFolder = Effect.fnUntraced(function* (
     );
   const folder: StoreFolder = {
     names: inDirectory((opened) => Array.fromAsync(opened.keys())),
+    entries: inDirectory(async (opened) =>
+      (await Array.fromAsync(opened.values()))
+        .filter((handle) => handle instanceof FileSystemFileHandle)
+        .map((handle) => ({
+          name: handle.name,
+          file: Effect.tryPromise({
+            try: () => handle.getFile(),
+            catch: storeFailed,
+          }),
+        })),
+    ),
     open: (name, mode) =>
       inDirectory((opened) => openFile(opened, name, mode === "create")),
     remove: (name) => inDirectory((opened) => removeEntry(opened, name)),

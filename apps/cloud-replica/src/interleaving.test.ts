@@ -38,14 +38,15 @@ const INVARIANT = {
     "each call answers within a bound; a read answers rows, or source-unavailable with a status that names no copy",
   eraseAnswers:
     "erase() is idempotent: each call answers with no error, on a new object, twice, and two at one time",
-  syncingHasWork: "the state syncing means that an alarm is set or a sync runs",
+  syncingHasWork:
+    "the state syncing means that an alarm is set or a sync runs, also between two slices of a sync",
   ends: "a sync that started ends in ready, refused or failed within a bound",
   erased:
     "when erase() answered, the storage holds no row of a copy, and status() says never-synced until the next sync",
   syncRuns:
     "a sync() asked for after the last erase runs, also when it is asked for during an erase: the object does not end never-synced",
   sourceCloses:
-    "the source closes at an erase and at the end of a sync: when erase() or the alarm of a sync answers, no source is open",
+    "the source closes at an erase and at the end of a sync: when erase() answers, or an alarm answers and no sync continues, no source is open",
   noErasedRows: "no read answers rows of a copy that an erase removed",
   stored:
     "what the object stores agrees with what it holds: after the next sync, a restart keeps status()",
@@ -201,6 +202,30 @@ const START_STATES: readonly StartState[] = [
     },
   },
   {
+    name: "a first sync between two slices",
+    setUp: async (object, request) => {
+      await worker.call(object, "sliceAt", {
+        requests: 2,
+        rows: Number.MAX_SAFE_INTEGER,
+        wallMs: 60_000,
+        slicesWithoutProgress: 3,
+      });
+      await worker.call(object, "holdAlarms");
+      await worker.call(object, "sync", request);
+      await answered(
+        "the alarm of the first slice",
+        worker.call(object, "alarmHeld"),
+      );
+      await worker.call(object, "passAlarm");
+      await answered(
+        "the alarm of the second slice",
+        worker.call(object, "alarmHeld"),
+      );
+      return () =>
+        void worker.call(object, "releaseAlarms").catch(() => undefined);
+    },
+  },
+  {
     name: "a first sync refused",
     setUp: async (object, request) => {
       const refused = await syncToEnd(worker, object, {
@@ -301,6 +326,21 @@ class Violations {
       );
     return ok;
   }
+}
+
+async function stoppedSince(
+  object: string,
+  incarnation: unknown,
+): Promise<boolean> {
+  const deadline = performance.now() + END_LIMIT_MS;
+  while (performance.now() < deadline) {
+    const now = await worker
+      .call(object, "incarnation")
+      .catch(() => incarnation);
+    if (now !== incarnation) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return false;
 }
 
 async function settledProbe(object: string): Promise<LifecycleProbe> {
@@ -494,6 +534,11 @@ describe("the lifecycle of the Replica under each order of calls", () => {
       erase: false,
       effects: ["save", "close-source"],
     },
+    {
+      start: "a first sync between two slices",
+      erase: false,
+      effects: ["open-slice", "set-alarm"],
+    },
   ];
   const STOP_CASES = STOPS.flatMap(({ start, erase, effects }) =>
     effects.flatMap((effect) =>
@@ -523,11 +568,11 @@ describe("the lifecycle of the Replica under each order of calls", () => {
             ANSWER_LIMIT_MS,
           );
         release();
-        const stopped = await waitForEnd(worker, object, END_LIMIT_MS);
         violations.hold(
           "the object stopped",
-          (await worker.call(object, "incarnation")) !== incarnation,
+          await stoppedSince(object, incarnation),
         );
+        const stopped = await waitForEnd(worker, object, END_LIMIT_MS);
         const read = JSON.parse(
           await worker.call<string>(object, "query", QUERY),
         ) as ReadAnswer;

@@ -36,6 +36,7 @@ import { searchUnits } from "./unit-search.ts";
 import { indexedFile } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import {
+  MARKED_ANNOTATIONS_SEED,
   UNIT_LIBRARY_ITEMS,
   unitKeys,
   unitLibrarySeed,
@@ -551,6 +552,26 @@ describe.skipIf(LIBRARY === null)(
             ["ZEPKEPT2", 101, 1],
             ["GAZZZZZ2", null, 2],
           ]);
+        }),
+    );
+
+    it.effect(
+      "gives the ranges of only the text that the match rule accepts: the exact word of a term of 4 letters, and the longer words of the prefix term",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED + MARKED_ANNOTATIONS_SEED);
+          const ranges = (query: string) =>
+            Effect.map(
+              unitsIn(index.db, query, { kinds: ["annotation"] }),
+              (answer) => answer.hits.map(({ key, ranges }) => [key, ranges]),
+            );
+          expect({
+            exact: yield* ranges("draw"),
+            prefix: yield* ranges("drawi"),
+          }).toEqual({
+            exact: [["DRAWANN2", { comment: [[0, 4]] }]],
+            prefix: [["DRAWANN2", { comment: [[22, 29]] }]],
+          });
         }),
     );
 

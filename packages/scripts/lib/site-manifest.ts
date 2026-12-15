@@ -1,7 +1,5 @@
 import { Result, Schema } from "effect";
 
-import { SITE_HEADING } from "#site-check";
-
 const MANIFEST_PATH = "/site-manifest.json";
 export const BETA_MANIFEST_URL = `https://beta.zotlit.com${MANIFEST_PATH}`;
 export const PRODUCTION_MANIFEST_URL = `https://zotlit.com${MANIFEST_PATH}`;
@@ -217,7 +215,7 @@ export async function chooseManifestSource(
   const pair = await read(address.url);
   if (pair === undefined)
     return onLine(
-      `No Preview at ${address.url}. If a pair exists, wait for its Preview build and run the check again; else push a pair or add a section ${SITE_HEADING}.`,
+      `No Preview at ${address.url}. If a pair exists, wait for its Preview build and run the check again.`,
       branch,
     );
   if (pair.manifest.site.branch !== branch)

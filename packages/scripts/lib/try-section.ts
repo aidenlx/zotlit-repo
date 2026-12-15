@@ -67,7 +67,7 @@ export async function readChangedFiles(
   return files;
 }
 
-export function bodySection(body: string, heading: string): string | undefined {
+function bodySection(body: string, heading: string): string | undefined {
   const lines = body.replaceAll(/<!--[\s\S]*?-->/g, "").split(/\r?\n/);
   const start = lines.findIndex((line) => {
     const text = line.trim();

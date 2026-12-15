@@ -94,6 +94,7 @@ export interface SchemaContextRecord {
 export interface ItemQuerySchema {
   readonly context: readonly SchemaContextRecord[];
   readonly projectionPathGrammar: typeof PROJECTION_PATH_GRAMMAR;
+  /** The fields of the dataset. The search fields matches and matchCount are not in this list: they are not fields of a record, and they are valid only in the fields of a request with a search (see ItemQueryRequest.fields). */
   readonly fields: readonly SchemaField[];
   readonly customFields: readonly SchemaCustomField[];
   readonly functions: readonly SchemaFunction[];

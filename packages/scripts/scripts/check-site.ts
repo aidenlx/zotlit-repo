@@ -4,11 +4,9 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import {
-  SITE_HEADING,
   checkSite,
   readJsonFile,
   readProductNames,
-  siteInterfaceFiles,
   sourceLines,
 } from "#site-check";
 import {
@@ -18,21 +16,15 @@ import {
   chooseManifestSource,
   fetchManifest,
 } from "#site-manifest";
-import { readChangedFiles } from "#try-section";
 
 const PLUGIN_PACKAGE = "apps/obsidian/package.json";
 
 const argv = await yargs(hideBin(process.argv))
   .usage(
-    `$0 --files <list> --base-dir <dir> --branch <name> --base <line> [--fork]\n\nFail when a pull request breaks the site: the site manifest lists a name that the merge result does not provide, the pull request changes interface files with no paired site change and no "## ${SITE_HEADING}" section in the description (the PR_BODY environment variable), or it raises the version of the Obsidian plugin and the site has no changelog page for it.`,
+    `$0 --base-dir <dir> --branch <name> --base <line> [--fork]\n\nFail when a pull request breaks the site: the site manifest lists a name that the merge result does not provide, or the pull request raises the version of the Obsidian plugin and the site has no changelog page for it.`,
   )
-  .option("files", {
-    describe: "file with the changed paths of the pull request, one per line",
-    type: "string",
-    demandOption: true,
-  })
   .option("base-dir", {
-    describe: `folder with ${PLUGIN_PACKAGE} and the changed Messages files of the base, at their repository paths`,
+    describe: `folder with ${PLUGIN_PACKAGE} of the base, at its repository path`,
     type: "string",
     demandOption: true,
   })
@@ -77,10 +69,6 @@ async function run(): Promise<boolean> {
     pairBranch: choice.pairBranch,
     source: choice.source,
     head: await readProductNames("."),
-    interfaceFiles: siteInterfaceFiles(
-      await readChangedFiles(argv.files, argv["base-dir"]),
-    ),
-    body: process.env.PR_BODY ?? "",
     pluginVersion: {
       base: await version(
         argv["base-dir"],

@@ -99,6 +99,9 @@ export const AttachmentFile = resource("file", AttachmentKey, {
 });
 export type AttachmentFile = typeof AttachmentFile.Type;
 
+export const FileLocate = Schema.Struct({ file: AttachmentKey });
+export type FileLocate = typeof FileLocate.Type;
+
 export const storedBaseName = (stored: string, attachmentKey: string) => {
   const last = stored.split(/[/\\]/u).at(-1) ?? "";
   return last === "" || last === "." || last === ".." ? attachmentKey : last;
@@ -216,6 +219,11 @@ export class WebdavCredentialsGroup extends HttpApiGroup.make(
 /**
  * The plugin reads a file only while the plan is active: the export month
  * after the plan is for Zotero and the export page.
+ *
+ * POST /file_addresses answers as GET /files/:id, with the key in the body: a
+ * browser keys its CORS preflight cache by URL, so one URL for every file
+ * costs one preflight instead of one for each file. A repeat writes nothing
+ * and signs another address.
  */
 export class FilesGroup extends HttpApiGroup.make("files")
   .add(
@@ -224,6 +232,15 @@ export class FilesGroup extends HttpApiGroup.make("files")
       success: AttachmentFile,
       error: [PlanRequired, ResourceMissing, FileNotReadable],
     }).annotate(RequiredScopes, ["profile"]),
+  )
+  .add(
+    HttpApiEndpoint.post("locate", "/file_addresses", {
+      payload: FileLocate,
+      success: AttachmentFile,
+      error: [PlanRequired, ResourceMissing, FileNotReadable],
+    })
+      .annotate(RequiredScopes, ["profile"])
+      .annotate(RetryClass, "natural"),
   )
   .middleware(BearerAuth) {}
 

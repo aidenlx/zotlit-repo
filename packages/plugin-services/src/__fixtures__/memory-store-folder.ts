@@ -142,6 +142,29 @@ export function memoryStoreFolder(): MemoryStoreFolder {
           catch: storeFailed,
         }),
       ),
+    entries: Effect.andThen(
+      Effect.yieldNow,
+      Effect.sync(() =>
+        Array.from(entries, ([name, listed]) => ({
+          name,
+          file: Effect.andThen(
+            Effect.yieldNow,
+            Effect.try({
+              try: () => {
+                const entry = entries.get(name);
+                if (entry !== listed)
+                  throw new DOMException(`No entry ${name}`, "NotFoundError");
+                return {
+                  size: entry.bytes.byteLength,
+                  arrayBuffer: () => Promise.resolve(entry.bytes.slice().buffer),
+                };
+              },
+              catch: storeFailed,
+            }),
+          ),
+        })),
+      ),
+    ),
     removals,
     contents: (name) => entries.get(name)?.bytes.slice(),
     bytes: total,

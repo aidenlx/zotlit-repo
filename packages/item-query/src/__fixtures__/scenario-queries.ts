@@ -940,6 +940,11 @@ const REQUESTS: readonly ScenarioQuery[] = [
     request: { search: "methods", fields: ["title"], group: "itemType" },
   },
   {
+    name: "search with its matches and their count",
+    libraries: ["personal", "group"],
+    request: { search: "exact", fields: ["title", "matches", "matchCount"] },
+  },
+  {
     name: "search for relevance with no search",
     libraries: ["personal"],
     request: { sort: [{ field: "relevance", direction: "asc" }] },

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 
 import { Md5 } from "./source.ts";
 import type { AttachmentStore } from "./store.ts";
@@ -230,6 +230,16 @@ export async function run(): Promise<unknown> {
       return { usage, ms: performance.now() - start };
     }),
   );
+  const readWhileCounting = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      const counting = yield* Effect.forkChild(store.usage([]));
+      yield* Effect.yieldNow;
+      const read = yield* store.read(manyFile(0), 0, 1024);
+      const beforeCount = counting.pollUnsafe() === undefined;
+      yield* Fiber.join(counting);
+      return { read: read._tag, beforeCount };
+    }),
+  );
   await removeFolder();
   const dead = await withStore('throw new Error("dead")', (store) =>
     Effect.flip(store.find(owner.attachmentKey)),
@@ -255,5 +265,6 @@ export async function run(): Promise<unknown> {
     readRoundTripMs: reopened.medianMs,
     many: many.usage,
     usageOfManyMs: many.ms,
+    readWhileCounting,
   };
 }

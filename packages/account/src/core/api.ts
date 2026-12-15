@@ -174,7 +174,7 @@ const accountOf = (response: HttpClientResponse.HttpClientResponse) =>
 
 const decodeFile = HttpApiClient.decodeResponse(ZotlitApi, {
   group: "files",
-  endpoint: "retrieve",
+  endpoint: "locate",
 });
 
 const fileOf = (response: HttpClientResponse.HttpClientResponse) =>
@@ -229,8 +229,8 @@ export const makeAccountApi = Effect.fnUntraced(function* <R>({
     ): Effect.Effect<AttachmentFile, AccountApiError, R> =>
       sealed(
         Effect.flatMap(
-          client.files.retrieve({
-            params: { id },
+          client.files.locate({
+            payload: { file: id },
             responseMode: "response-only",
           }),
           (response) => fileOf(response),

@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 9 } as const;
+export const READER_API = { major: 1, minor: 10 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -89,13 +89,15 @@ export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 /**
  * The `reason` of the error with which `RangedDocumentSource.read` rejects.
  * A rejection with another reason, or with none, counts as `failed`.
+ * `stalled`: the network stopped sending the bytes of the read (since 1.10).
  */
 export type SourceReadFailure =
   | "offline"
   | "failed"
   | "changed"
   | "gone"
-  | "refused";
+  | "refused"
+  | "stalled";
 
 /**
  * The error with which `SourceResolver.resolve` rejects when its owner has no
@@ -119,12 +121,15 @@ export interface PendingSource {
  * How far a resolver has come. `from` names the place the file comes from
  * as the researcher knows it, such as "ZotLit Cloud"; `total` is the size of
  * the whole download when the resolver knows it. A progress with no `from`
- * says that the first reads of the file are on the device.
+ * says that the first reads of the file are on the device. `held` counts the
+ * bytes of the file that the open holds, those of its reads in flight
+ * included (since 1.10).
  */
 export interface SourceProgress {
   readonly from?: string;
   readonly received: number;
   readonly total?: number;
+  readonly held?: number;
 }
 
 /**
@@ -132,6 +137,9 @@ export interface SourceProgress {
  * source view of a source with this `owner` comes back after a restart, after
  * Back or Forward, and when a read of it fails with `changed`. A resolver may
  * report its `progress`, which the view shows while it waits (since 1.9).
+ * After its answer and until the first page is drawn, the view shows the
+ * `held` of a progress in place of its own count of the reads that ended,
+ * and keeps its own count for a progress with no `held`.
  */
 export interface SourceResolver {
   readonly owner: string;
