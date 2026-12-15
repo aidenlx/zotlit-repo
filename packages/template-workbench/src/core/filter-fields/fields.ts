@@ -27,7 +27,11 @@ export type FilterValueType =
   | "choice"
   | "number"
   | "date"
-  | "boolean";
+  | "boolean"
+  /** A list of names that `named` tests: `creators.named("Posner")`. */
+  | "name"
+  /** A short form of the language, a global function that `path` names: `hasTag("x")`. */
+  | "line";
 
 export type CustomFilterFieldKind = `custom:${string}`;
 
@@ -51,7 +55,12 @@ export type FilterFieldKind =
   | "collection"
   | "library"
   | "attachment-title"
-  | "file-type";
+  | "file-type"
+  | "author"
+  | "tag-line"
+  | "annotation-color"
+  | "match-color"
+  | "match-tags";
 
 export interface FilterField {
   readonly kind: FilterFieldKind;
@@ -59,6 +68,8 @@ export interface FilterField {
   readonly type: FilterValueType;
   readonly label?: string;
   readonly searchTerms?: readonly string[];
+  /** The operators of the field, when they are fewer than those of its type. */
+  readonly operators?: readonly FilterOperator[];
 }
 
 export type FilterOperator =
@@ -67,6 +78,7 @@ export type FilterOperator =
   | "contains-match-case"
   | "does-not-contain-match-case"
   | "contains-any"
+  | "does-not-contain-any"
   | "contains-all"
   | "within"
   | "not-within"
@@ -79,7 +91,8 @@ export type FilterOperator =
   | "on-or-before"
   | "on-or-after"
   | "is-true"
-  | "is-false";
+  | "is-false"
+  | "between";
 
 export interface FilterRow {
   readonly kind: FilterFieldKind;
@@ -121,10 +134,29 @@ export const FILTER_OPERATORS: Record<
     "is-not-empty",
   ],
   choice: ["is", "is-not"],
-  number: ["is", "is-not", "before", "after", "on-or-before", "on-or-after"],
+  number: [
+    "is",
+    "is-not",
+    "before",
+    "after",
+    "on-or-before",
+    "on-or-after",
+    "between",
+  ],
   date: ["on-or-after", "after", "before", "on-or-before"],
   boolean: ["is-true", "is-false"],
+  name: ["contains", "does-not-contain", "contains-any"],
+  line: [
+    "contains",
+    "does-not-contain",
+    "contains-any",
+    "does-not-contain-any",
+  ],
 };
+
+export const filterOperators = (
+  field: Pick<FilterField, "type" | "operators">,
+): readonly FilterOperator[] => field.operators ?? FILTER_OPERATORS[field.type];
 
 const ENGINES: Record<FilterDataset, QueryDataset> = {
   annotations: ANNOTATIONS,
@@ -168,19 +200,54 @@ function otherFields(
   });
 }
 
-const fieldsOf = new Map<FilterDataset, readonly FilterField[]>();
+const fieldsOf = new Map<string, readonly FilterField[]>();
 
-export function filterFields(dataset: FilterDataset): readonly FilterField[] {
-  let fields = fieldsOf.get(dataset);
+/** The conditions of a dataset; with `search`, also the conditions on the unit that the search matched. */
+export function filterFields(
+  dataset: FilterDataset,
+  { search = false }: { readonly search?: boolean } = {},
+): readonly FilterField[] {
+  const key = `${dataset} ${search}`;
+  let fields = fieldsOf.get(key);
   if (!fields) {
     const common = commonFields(dataset);
-    fields = [...common, ...otherFields(dataset, common)].map((field) => ({
+    fields = [
+      ...common,
+      ...(search ? matchFields(dataset) : []),
+      ...otherFields(dataset, common),
+    ].map((field) => ({
       ...field,
       searchTerms: fieldSearchTerms(dataset, field.path),
     }));
-    fieldsOf.set(dataset, fields);
+    fieldsOf.set(key, fields);
   }
   return fields;
+}
+
+/** On Annotations the row is the unit that matched, so its own fields test it. */
+function matchFields(dataset: FilterDataset): FilterField[] {
+  return dataset === "annotations"
+    ? []
+    : [
+        { kind: "match-color", path: "match.colorName", type: "choice" },
+        {
+          kind: "match-tags",
+          path: "match.tags",
+          type: "list",
+          operators: [
+            "contains",
+            "does-not-contain",
+            "contains-any",
+            "does-not-contain-any",
+          ],
+        },
+        {
+          kind: "field:match.color",
+          path: "match.color",
+          type: "text",
+          operators: ["is", "is-not"],
+        },
+      ];
 }
 
 function commonFields(dataset: FilterDataset): FilterField[] {
@@ -198,6 +265,7 @@ function commonFields(dataset: FilterDataset): FilterField[] {
     );
   fields.push(
     { kind: "item-title", path: `${item}title`, type: "text" },
+    { kind: "author", path: `${item}creators`, type: "name" },
     { kind: "creators", path: `${item}creators`, type: "list" },
     {
       kind: "first-author",
@@ -211,6 +279,9 @@ function commonFields(dataset: FilterDataset): FilterField[] {
   );
   if (dataset === "items")
     fields.push({ kind: "tags", path: "tags", type: "list" });
+  fields.push({ kind: "tag-line", path: "hasTag", type: "line" });
+  if (dataset !== "annotations")
+    fields.push({ kind: "annotation-color", path: "hasColor", type: "line" });
   if (attachment !== null)
     fields.push(
       { kind: "attachment-title", path: `${attachment}title`, type: "text" },
@@ -220,7 +291,7 @@ function commonFields(dataset: FilterDataset): FilterField[] {
 }
 
 export function freshFilterRow(field: FilterField): FilterRow {
-  const operator = FILTER_OPERATORS[field.type][0]!;
+  const operator = filterOperators(field)[0]!;
   return { kind: field.kind, operator, value: "", values: [] };
 }
 
@@ -229,7 +300,10 @@ export function withOperator(
   operator: FilterOperator,
 ): FilterRow {
   const many = (op: FilterOperator) =>
-    op === "contains-any" || op === "contains-all";
+    op === "contains-any" ||
+    op === "does-not-contain-any" ||
+    op === "contains-all" ||
+    op === "between";
   if (many(operator) && !many(row.operator))
     return {
       ...row,
@@ -275,11 +349,27 @@ export function hasFilterValue(row: FilterRow): boolean {
     case "is-false":
       return true;
     case "contains-any":
+    case "does-not-contain-any":
     case "contains-all":
       return row.values.some((value) => value !== "");
+    case "between":
+      return (
+        row.values.length === 2 && row.values.every((value) => value !== "")
+      );
     default:
       return row.value !== "";
   }
+}
+
+/** A test of the field with `args`, in the form that its type writes. */
+function callText(
+  { path, type }: FilterField,
+  method: string,
+  args: readonly string[],
+): string {
+  const list = args.map((value) => JSON.stringify(value)).join(", ");
+  if (type === "line") return `${path}(${list})`;
+  return `${path}.${type === "name" ? "named" : method}(${list})`;
 }
 
 export function formatFilterRow(
@@ -290,20 +380,29 @@ export function formatFilterRow(
   const field = fieldOf(row.kind, fields);
   const { path } = field;
   const one = JSON.stringify(row.value);
+  const contains = field.type === "text" ? "icontains" : "contains";
   switch (row.operator) {
     case "contains":
-      return `${path}.${field.type === "text" ? "icontains" : "contains"}(${one})`;
+      return callText(field, contains, [row.value]);
     case "does-not-contain":
-      return `!${path}.${field.type === "text" ? "icontains" : "contains"}(${one})`;
+      return `!${callText(field, contains, [row.value])}`;
     case "contains-match-case":
       return `${path}.contains(${one})`;
     case "does-not-contain-match-case":
       return `!${path}.contains(${one})`;
     case "contains-any":
     case "contains-all":
-      return `${path}.${row.operator === "contains-any" ? "containsAny" : "containsAll"}(${row.values
-        .map((value) => JSON.stringify(value))
-        .join(", ")})`;
+      return callText(
+        field,
+        row.operator === "contains-any" ? "containsAny" : "containsAll",
+        row.values,
+      );
+    case "does-not-contain-any":
+      return `!${callText(field, "containsAny", row.values)}`;
+    case "between": {
+      const [from = "", to = ""] = row.values;
+      return `${path} >= ${literal(field, from)} && ${path} <= ${literal(field, to)}`;
+    }
     case "within":
       return `${path}.within(${one})`;
     case "not-within":
@@ -361,9 +460,16 @@ function callRow({
   negated: boolean;
 }): FilterRow | null {
   const row = (operator: FilterOperator, value = "", values: string[] = []) =>
-    FILTER_OPERATORS[field.type].includes(operator)
+    filterOperators(field).includes(operator)
       ? { kind: field.kind, operator, value, values }
       : null;
+  if (field.type === "name" || field.type === "line") {
+    if ((field.type === "name" && method !== "named") || args.length === 0)
+      return null;
+    if (args.length > 1)
+      return row(negated ? "does-not-contain-any" : "contains-any", "", args);
+    return row(negated ? "does-not-contain" : "contains", args[0]);
+  }
   switch (method) {
     case "icontains":
       return field.type === "text" && args.length === 1
@@ -386,14 +492,13 @@ function callRow({
         ? row(negated ? "is-not-empty" : "is-empty")
         : null;
     case "containsAny":
+      return args.length === 0
+        ? null
+        : row(negated ? "does-not-contain-any" : "contains-any", "", args);
     case "containsAll":
       return negated || args.length === 0
         ? null
-        : row(
-            method === "containsAny" ? "contains-any" : "contains-all",
-            "",
-            args,
-          );
+        : row("contains-all", "", args);
     default:
       return null;
   }
@@ -419,6 +524,25 @@ function comparedValue(
   return null;
 }
 
+function betweenRow(
+  node: Extract<ExpressionNode, { type: "binary" }>,
+  fields: readonly FilterField[],
+): FilterRow | null {
+  const low = unwrap(node.left);
+  const high = unwrap(node.right);
+  if (low.type !== "binary" || low.operator !== ">=") return null;
+  if (high.type !== "binary" || high.operator !== "<=") return null;
+  const path = pathOf(low.left);
+  if (path === null || pathOf(high.left) !== path) return null;
+  const target = fields.find((entry) => entry.path === path);
+  if (!target || !filterOperators(target).includes("between")) return null;
+  const from = comparedValue(target, low.right);
+  const to = comparedValue(target, high.right);
+  return from === null || to === null
+    ? null
+    : { kind: target.kind, operator: "between", value: "", values: [from, to] };
+}
+
 export function parseFilterRow(
   text: string,
   fields: readonly FilterField[],
@@ -433,17 +557,29 @@ export function parseFilterRow(
   }
   const field = (path: string | null) =>
     path === null ? undefined : fields.find((entry) => entry.path === path);
-  if (node.type === "call" && node.callee.type === "object-access") {
-    const target = field(pathOf(node.callee.object));
+  if (node.type === "call") {
+    const { callee } = node;
     const args = strings(node.args);
-    if (!target || !args) return null;
-    return callRow({
-      field: target,
-      method: node.callee.property,
-      args,
-      negated,
-    });
+    const path =
+      callee.type === "identifier"
+        ? callee.name
+        : callee.type === "object-access"
+          ? pathOf(callee.object)
+          : null;
+    if (!args || path === null) return null;
+    const method = callee.type === "object-access" ? callee.property : path;
+    for (const target of fields)
+      if (
+        target.path === path &&
+        (target.type === "line") === (callee.type === "identifier")
+      ) {
+        const row = callRow({ field: target, method, args, negated });
+        if (row) return row;
+      }
+    return null;
   }
+  if (node.type === "binary" && node.operator === "&&" && !negated)
+    return betweenRow(node, fields);
   if (node.type === "binary" && !negated) {
     const target = field(pathOf(node.left));
     if (target?.type === "boolean") {
@@ -461,7 +597,7 @@ export function parseFilterRow(
       (key) => COMPARISON[key] === node.operator,
     );
     if (!target || !operator) return null;
-    if (!FILTER_OPERATORS[target.type].includes(operator)) return null;
+    if (!filterOperators(target).includes(operator)) return null;
     const value = comparedValue(target, node.right);
     if (value === null) return null;
     return { kind: target.kind, operator, value, values: [] };
