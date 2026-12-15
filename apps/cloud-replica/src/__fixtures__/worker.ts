@@ -17,6 +17,7 @@ import type { LifecycleEffect } from "#lifecycle.ts";
 import {
   HELD_LIMIT_BYTES,
   REQUEST_LIMIT_MS,
+  ROWS_PER_CONFIRM,
   SLICES,
   SPILL_BYTES,
 } from "#limits.ts";
@@ -36,7 +37,7 @@ export type CallRecord =
   | { readonly call: Call; readonly error: string };
 
 export type StopPoint = {
-  readonly effect: LifecycleEffect<unknown>["type"];
+  readonly effect: LifecycleEffect<unknown>["type"] | "confirm";
   readonly when: "before" | "after";
 };
 
@@ -119,6 +120,11 @@ export class TestReplica extends Replica {
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
   readonly #storageWork = { depth: 0, writesOutside: 0, readsInside: 0 };
+  #rowsPerConfirm = ROWS_PER_CONFIRM;
+  #heldConfirms: PromiseWithResolvers<void> | undefined;
+  #confirmArrived = Promise.withResolvers<void>();
+  #stretchFrom: number | undefined;
+  readonly #stretches: number[] = [];
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
@@ -137,10 +143,12 @@ export class TestReplica extends Replica {
           <A extends unknown[]>(method: (...args: A) => void) =>
           (...args: A) => {
             if (work.depth === 0) work.writesOutside++;
+            this.#stretchFrom ??= this.#rowsDone();
             method(...args);
           };
         return {
           ...store,
+          writeSettings: write((settings) => store.writeSettings(settings)),
           transaction: (body) => {
             work.depth++;
             try {
@@ -161,12 +169,14 @@ export class TestReplica extends Replica {
             if (this.#failChunkWrites)
               throw new Error("SQLITE_IOERR: the test refuses this chunk write");
             if (work.depth === 0) work.writesOutside++;
+            this.#stretchFrom ??= this.#rowsDone();
             store.writeChunk(file, chunk);
           },
           writeStaged: (file, staged) => {
             if (this.#failStagedWrites)
               throw new Error("SQLITE_IOERR: the test refuses this staged write");
             if (work.depth === 0) work.writesOutside++;
+            this.#stretchFrom ??= this.#rowsDone();
             store.writeStaged(file, staged);
           },
           readChunks: (file, from, to) => {
@@ -195,6 +205,22 @@ export class TestReplica extends Replica {
       stopSync: (stop) =>
         this.#refuseStops ? Promise.resolve(false) : stop(),
       spillBytes: () => this.#spillBytes,
+      rowsPerConfirm: () => this.#rowsPerConfirm,
+      confirm: async (confirm) => {
+        this.#endStretch();
+        if (this.#heldConfirms !== undefined) {
+          this.#confirmArrived.resolve();
+          await this.#heldConfirms.promise;
+        }
+        const stop =
+          this.#stop?.effect === "confirm" ? this.#stop : undefined;
+        if (stop !== undefined) this.#stop = undefined;
+        if (stop?.when === "before")
+          this.ctx.abort("The test stops the object before a confirm");
+        await confirm();
+        if (stop?.when === "after")
+          this.ctx.abort("The test stops the object after a confirm");
+      },
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
@@ -208,6 +234,40 @@ export class TestReplica extends Replica {
     });
     this.#storeReadFailures = storeReadFailures.get(ctx.id.toString()) ?? 0;
     storeReadFailures.delete(ctx.id.toString());
+  }
+
+  #rowsDone(): number {
+    const { read, written } = this.rowCounts();
+    return read + written;
+  }
+
+  #endStretch(): void {
+    if (this.#stretchFrom !== undefined)
+      this.#stretches.push(this.#rowsDone() - this.#stretchFrom);
+    this.#stretchFrom = undefined;
+  }
+
+  confirmAt(rows: number): void {
+    this.#rowsPerConfirm = rows;
+  }
+
+  takeStretches(): number[] {
+    this.#endStretch();
+    return this.#stretches.splice(0);
+  }
+
+  holdConfirms(): void {
+    this.#heldConfirms = Promise.withResolvers();
+    this.#confirmArrived = Promise.withResolvers();
+  }
+
+  async confirmHeld(): Promise<void> {
+    await this.#confirmArrived.promise;
+  }
+
+  releaseConfirms(): void {
+    this.#heldConfirms?.resolve();
+    this.#heldConfirms = undefined;
   }
 
   storageWork(): StorageWork {
@@ -270,6 +330,7 @@ export class TestReplica extends Replica {
       }
       const before = this.rowCounts();
       await super.alarm();
+      this.#endStretch();
       const after = this.rowCounts();
       this.#alarmRows.push(
         after.read + after.written - before.read - before.written,

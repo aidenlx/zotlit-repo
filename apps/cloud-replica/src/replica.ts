@@ -53,6 +53,7 @@ import {
 import type { AnswerSource } from "./answer.ts";
 import { answerCli, noCopyAnswer } from "./answer.ts";
 import { BUILD } from "./build.ts";
+import { confirmsAfter } from "./confirms.ts";
 import type {
   CliAnswer,
   Copy,
@@ -77,6 +78,7 @@ import {
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
   REQUEST_LIMIT_MS,
+  ROWS_PER_CONFIRM,
   SLICES,
   SPILL_BYTES,
   SYNC_CACHE_BYTES,
@@ -238,6 +240,8 @@ export interface ReplicaHooks {
   readonly spillBytes: () => number;
   readonly slices: () => SlicePlan;
   readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
+  readonly rowsPerConfirm: () => number;
+  readonly confirm: (confirm: () => Promise<void>) => Promise<void>;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -253,6 +257,8 @@ const NO_HOOKS: ReplicaHooks = {
   spillBytes: () => SPILL_BYTES,
   slices: () => SLICES,
   stopSync: (stop) => stop(),
+  rowsPerConfirm: () => ROWS_PER_CONFIRM,
+  confirm: (confirm) => confirm(),
   perform: (_effect, perform) => perform(),
 };
 
@@ -484,8 +490,16 @@ export class Replica
     this.#copier ??= await this.#openCopier();
     const copier = this.#copier;
     const scope = Scope.makeUnsafe();
+    const confirmed = confirmsAfter(copier.held.rows, () =>
+      this.#hooks.confirm(() => this.ctx.storage.sync()),
+    );
+    const rowsPerConfirm = this.#hooks.rowsPerConfirm();
+    const limited = limitedFetch(this.#hooks.requestLimitMs);
     const slices = slicedFetch(
-      limitedFetch(this.#hooks.requestLimitMs),
+      async (input, init) => {
+        await confirmed(0);
+        return limited(input, init);
+      },
       this.#hooks.slices(),
       { rows: () => copier.held.rows.read + copier.held.rows.written },
     );
@@ -505,7 +519,10 @@ export class Replica
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
       slicing: { sliceMillis: 0 },
-      betweenSlices: Effect.promise(() => slices.pause()),
+      betweenSlices: Effect.promise(async () => {
+        await confirmed(rowsPerConfirm);
+        await slices.pause();
+      }),
     }).pipe(
       Layer.provide(
         FetchHttpClient.layer.pipe(
