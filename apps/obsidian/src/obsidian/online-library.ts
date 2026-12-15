@@ -6,7 +6,6 @@ import {
   layerCitationParse,
 } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { layerLibrarySourceActions } from "@zotlit/plugin-services/obsidian/library-source/actions.ts";
-import { layerOnlineSyncNotice } from "@zotlit/plugin-services/obsidian/library-source/notices.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import {
   keySecretControl,
@@ -73,7 +72,6 @@ export const onlineLibraryCapabilities = defineFeature({
   ],
   registrations: [
     registration("LibrarySourceActions", layerLibrarySourceActions),
-    registration("OnlineSyncNotice", layerOnlineSyncNotice),
   ],
   handles: ({ read }) => ({ librarySource: read(LibrarySource) }),
   settingTab: {

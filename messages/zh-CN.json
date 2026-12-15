@@ -549,6 +549,7 @@
   "library_view_sync_action": "立即同步",
   "library_view_sync_add_key": "添加 Zotero API 密钥",
   "library_view_sync_check_key": "检查 Zotero API 密钥",
+  "library_view_sync_stop": "停止同步",
   "library_view_account_sign_in": "登录",
   "library_view_account_signing_in": "正在登录…",
   "library_view_papers_view_name": "文献",
@@ -583,6 +584,15 @@
   "library_view_tags_clear": "取消全选",
   "library_view_tags_none": "无标签",
   "library_view_tags_no_match": "没有匹配的标签",
+  "library_view_tags_more": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "再显示 {formatted} 个"
+      }
+    }
+  ],
   "library_view_all_libraries": "显示所有文库",
   "library_view_scope_libraries": "隐藏其他文库",
   "library_view_show_tree": "显示文库和分类",
@@ -2175,6 +2185,7 @@
   "settings_online_key_accepted": "Zotero 已接受此密钥，账户为 {username}。",
   "settings_online_status_name": "在线文库",
   "settings_online_sync_now": "立即同步",
+  "settings_online_stop_sync": "停止同步",
   "settings_online_status_no_key": "选择保存您 Zotero API 密钥的机密以同步文库。",
   "settings_online_status_code_unreadable": "在线文库未能启动。请重新安装 ZotLit。",
   "settings_online_status_pack_failed": "ZotLit 无法读取 ZotLit Resource Pack。请重启 Obsidian 后重试。如果问题持续，请查看 ZotLit 日志了解详情。",
@@ -2243,10 +2254,8 @@
   "online_library_read_queue_full": "在线文库正忙。请在当前读取完成后重试。",
   "online_library_read_too_large": "在线文库的结果过大。请减少选择的条目或缩小查询范围。",
   "command_sync_online_library_name": "同步 Zotero 在线文库",
-  "notice_online_syncing": "正在同步 Zotero 在线文库…",
   "notice_online_synced": "Zotero 在线文库已同步。",
   "notice_online_sync_failed": "ZotLit 未能同步 Zotero 在线文库。请重试，或在“设置 → Zotero → 文库来源”中查看原因。",
-  "notice_online_stop_action": "停止同步",
   "settings_failed_online_sync": "无法同步在线文库",
   "settings_failed_online_remove": "无法移除在线文库数据",
   "settings_failed_library_source": "无法保存文库来源",
@@ -3008,7 +3017,6 @@
   "pdf_reader_source_waiting": "正在等待打开此 PDF 的插件。如果该插件已关闭，请开启它。",
   "pdf_reader_source_waiting_named": "正在等待 {plugin}。如果它已关闭，请开启它。",
   "pdf_reader_source_resolving": "正在打开此 PDF…",
-  "pdf_reader_source_resolving_named": "正在从 {plugin} 打开此 PDF…",
   "pdf_reader_source_refused": "现在无法打开此 PDF。",
   "pdf_reader_source_retry": "重试",
   "pdf_reader_source_loading": "正在加载此 PDF…",

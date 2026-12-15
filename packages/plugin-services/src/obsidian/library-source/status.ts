@@ -91,7 +91,7 @@ export function syncPhaseOf(sync: WebSyncStatus): SyncPhase | null {
   return { kind: "download", done: progress.done, total: progress.total };
 }
 
-export function syncPhaseLines(
+function syncPhaseLines(
   phase: SyncPhase,
   formatTime: (instant: Temporal.Instant) => string,
 ): string[] {
@@ -220,6 +220,7 @@ export function isProblem(status: OnlineLibraryStatus): boolean {
 
 export interface LibrarySourceActions {
   readonly syncNow: boolean;
+  readonly stopSync: boolean;
   readonly replace: number | null;
   readonly remove: boolean;
 }
@@ -244,6 +245,19 @@ export function runningSyncOf(status: OnlineLibraryStatus): number | null {
     : null;
 }
 
+function stopOffered(
+  status: OnlineLibraryStatus,
+  stop: SyncStop | null,
+): boolean {
+  const phase = status.kind === "running" ? syncPhaseOf(status.sync) : null;
+  return (
+    phase !== null &&
+    phase.kind !== "apply" &&
+    phase.kind !== "waiting" &&
+    (stop === null || stop.state === "failed")
+  );
+}
+
 export function viewOf(facts: {
   readonly selected: "file" | "web-api";
   readonly status: OnlineLibraryStatus;
@@ -251,14 +265,15 @@ export function viewOf(facts: {
   readonly removal: boolean;
   readonly stop?: SyncStop | null;
 }): LibrarySourceView {
-  const { status, removal, stop } = facts;
+  const { status, removal } = facts;
+  const stop =
+    facts.stop && facts.stop.syncId === runningSyncOf(status)
+      ? { syncId: facts.stop.syncId, state: facts.stop.state }
+      : null;
   return {
     selected: facts.selected,
     status,
-    stop:
-      stop && stop.syncId === runningSyncOf(status)
-        ? { syncId: stop.syncId, state: stop.state }
-        : null,
+    stop,
     actions: {
       syncNow: !(
         removal ||
@@ -267,6 +282,7 @@ export function viewOf(facts: {
         status.kind === "no-key" ||
         (status.kind === "running" && status.sync.syncing)
       ),
+      stopSync: stopOffered(status, stop),
       replace: removal ? null : facts.replace,
       remove: true,
     },

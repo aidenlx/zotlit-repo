@@ -14,7 +14,11 @@ import type {
   WebSyncStatus,
 } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import type { LibrarySourceView, OnlineLibraryStatus } from "./status.ts";
+import type {
+  LibrarySourceView,
+  OnlineLibraryStatus,
+  SyncStop,
+} from "./status.ts";
 import { formatSyncTime, statusText, viewOf } from "./status.ts";
 import type { SyncActionView } from "./sync-action.ts";
 import { syncActionOf, syncOnlineLibrary } from "./sync-action.ts";
@@ -88,52 +92,53 @@ describe("the sync action of the Library View", () => {
         tap: "open-settings",
         running: false,
         problem: false,
+        stop: false,
       },
     ],
     [
       "starting",
       { kind: "starting" },
-      { tap: null, running: true, problem: false },
+      { tap: null, running: true, problem: false, stop: false },
     ],
     [
       "stopped",
       { kind: "stopped" },
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "no Resource Pack",
       { kind: "pack", refusal: { kind: "pack-absent" } },
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "an unreadable Worker",
       { kind: "code-unreadable" },
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "a device record that did not save",
       { kind: "device-record", message: "The device record did not save." },
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "idle and up to date",
       running(synced),
-      { tap: "sync", running: false, problem: false },
+      { tap: "sync", running: false, problem: false, stop: false },
     ],
     [
       "idle and never synced",
       running(),
-      { tap: "sync", running: false, problem: false },
+      { tap: "sync", running: false, problem: false, stop: false },
     ],
     [
       "downloading",
       syncing({ phase: "download", done: 50, total: 1200 }),
-      { tap: null, running: true, problem: false },
+      { tap: null, running: true, problem: false, stop: true },
     ],
     [
       "applying",
       syncing({ phase: "apply", done: 300, total: 1200 }),
-      { tap: null, running: true, problem: false },
+      { tap: null, running: true, problem: false, stop: false },
     ],
     [
       "waiting out a rate limit",
@@ -143,12 +148,12 @@ describe("the sync action of the Library View", () => {
           rateWaitUntil: toInstant(DateTime.makeUnsafe("2026-11-20T09:31:00Z")),
         },
       ),
-      { tap: null, running: true, problem: false },
+      { tap: null, running: true, problem: false, stop: true },
     ],
     [
       "idle after a network problem",
       running({ ...synced, problem: { _tag: "network", message: "" } }),
-      { tap: "sync", running: false, problem: true },
+      { tap: "sync", running: false, problem: true, stop: false },
     ],
     [
       "idle after Zotero refused the key: the action opens the settings to check it",
@@ -158,6 +163,7 @@ describe("the sync action of the Library View", () => {
         tap: "open-settings",
         running: false,
         problem: true,
+        stop: false,
       },
     ],
   ])("%s", (_name, status, view) => {
@@ -166,8 +172,96 @@ describe("the sync action of the Library View", () => {
 
   it("is disabled while the removal of the data waits", () => {
     expect(action(running(synced), true)).toEqual(
-      expected(running(synced), { tap: null, running: false, problem: false }),
+      expected(running(synced), {
+        tap: null,
+        running: false,
+        problem: false,
+        stop: false,
+      }),
     );
+  });
+});
+
+describe("Stop sync in the sync action of the Library View", () => {
+  const download = syncing({ phase: "download", done: 50, total: 1200 });
+  const stopAt = (state: SyncStop["state"]): SyncStop => ({ syncId: 3, state });
+
+  it.each<{
+    name: string;
+    offered: boolean;
+    status: OnlineLibraryStatus;
+    stop?: SyncStop;
+  }>([
+    {
+      name: "a sync before the download counts",
+      offered: true,
+      status: syncing(null),
+    },
+    { name: "a download", offered: true, status: download },
+    {
+      name: "a download that has not counted every library",
+      offered: true,
+      status: syncing({ phase: "download", done: 50, total: null }),
+    },
+    {
+      name: "a wait for a rate limit",
+      offered: true,
+      status: syncing(
+        { phase: "download", done: 50, total: 1200 },
+        {
+          rateWaitUntil: toInstant(DateTime.makeUnsafe("2026-11-20T09:31:00Z")),
+        },
+      ),
+    },
+    {
+      name: "a download after a stop that failed",
+      offered: true,
+      status: download,
+      stop: stopAt("failed"),
+    },
+    {
+      name: "a download after the stop was asked",
+      offered: false,
+      status: download,
+      stop: stopAt("requested"),
+    },
+    {
+      name: "a download after the Worker confirmed the stop",
+      offered: false,
+      status: download,
+      stop: stopAt("confirmed"),
+    },
+    {
+      name: "a download after the Worker refused the stop",
+      offered: false,
+      status: download,
+      stop: stopAt("refused"),
+    },
+    {
+      name: "a wait for a running task",
+      offered: false,
+      status: syncing({ phase: "waiting" }),
+    },
+    {
+      name: "an update",
+      offered: false,
+      status: syncing({ phase: "apply", done: 300, total: 1200 }),
+    },
+    { name: "an idle library", offered: false, status: running(synced) },
+    {
+      name: "the start of the online library",
+      offered: false,
+      status: { kind: "starting" },
+    },
+  ])("$name: offered is $offered", ({ offered, status, stop = null }) => {
+    const view = viewOf({
+      selected: "web-api",
+      status,
+      replace: null,
+      removal: false,
+      stop,
+    });
+    expect(syncActionOf(view, time)).toMatchObject({ stop: offered });
   });
 });
 

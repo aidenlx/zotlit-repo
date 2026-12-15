@@ -725,12 +725,20 @@ const UP_TO_DATE: SyncActionView = {
   tap: "sync",
   running: false,
   problem: false,
+  stop: false,
 };
 
 async function openWithSync(
   shown: SyncActionView,
-  run: Effect.Effect<void> = Effect.void,
-  openKeySetting: () => void = () => {},
+  {
+    run = Effect.void,
+    stop = Effect.void,
+    openKeySetting = () => {},
+  }: {
+    run?: Effect.Effect<void>;
+    stop?: Effect.Effect<void>;
+    openKeySetting?: () => void;
+  } = {},
 ) {
   const { view } = await openView(
     Layer.merge(
@@ -743,6 +751,7 @@ async function openWithSync(
       sync: Option.some({
         changes: Stream.concat(Stream.succeed(shown), Stream.never),
         run,
+        stop,
       }),
     },
   );
@@ -765,7 +774,7 @@ async function openWithSync(
     );
   });
   const menuEntry = () =>
-    paneMenu(view).items.find((item) => item.icon === "refresh-cw");
+    paneMenu(view).items.find((item) => item.section === "action");
   return { actions, action, menuEntry };
 }
 
@@ -782,15 +791,14 @@ it("adds the sync action before the others, so that it sits next to More options
 
 it("shows at once that a tap was taken, before the sync reports, and runs one sync for two taps", async () => {
   let runs = 0;
-  const { action, menuEntry } = await openWithSync(
-    UP_TO_DATE,
-    Effect.andThen(
+  const { action, menuEntry } = await openWithSync(UP_TO_DATE, {
+    run: Effect.andThen(
       Effect.sync(() => {
         runs += 1;
       }),
       Effect.never,
     ),
-  );
+  });
   action.click();
   expect(action.hasAttribute("data-running")).toBe(true);
   expect(action.getAttribute("aria-disabled")).toBe("true");
@@ -805,16 +813,51 @@ it("shows at once that a tap was taken, before the sync reports, and runs one sy
 it("runs nothing for a tap while the online library syncs", async () => {
   let runs = 0;
   const { action, menuEntry } = await openWithSync(
-    { ...UP_TO_DATE, status: "Downloading…", tap: null, running: true },
-    Effect.sync(() => {
-      runs += 1;
-    }),
+    { ...UP_TO_DATE, status: "Updating…", tap: null, running: true },
+    {
+      run: Effect.sync(() => {
+        runs += 1;
+      }),
+    },
   );
   expect(action.hasAttribute("data-running")).toBe(true);
   action.click();
   menuEntry()?.click();
   await Promise.resolve();
   expect(runs).toBe(0);
+});
+
+it("offers Stop sync in More options, with the progress under it, while the Worker accepts a stop, and keeps the sync action disabled", async () => {
+  let runs = 0;
+  let stops = 0;
+  const { action, menuEntry } = await openWithSync(
+    {
+      ...UP_TO_DATE,
+      status: "Downloading…",
+      tap: null,
+      running: true,
+      stop: true,
+    },
+    {
+      run: Effect.sync(() => {
+        runs += 1;
+      }),
+      stop: Effect.sync(() => {
+        stops += 1;
+      }),
+    },
+  );
+  const entry = menuEntry();
+  expect(entry).toMatchObject({ icon: "circle-stop", disabled: false });
+  expect(entry?.title).toContain("Stop sync");
+  expect(entry?.title).toContain("Downloading…");
+  entry?.click();
+  action.click();
+  await vi.waitFor(() => {
+    expect(stops).toBe(1);
+  });
+  expect(runs).toBe(0);
+  expect(action.getAttribute("aria-disabled")).toBe("true");
 });
 
 it("opens the Zotero API key in the settings from the sync action where no key is set", async () => {
@@ -826,9 +869,9 @@ it("opens the Zotero API key in the settings from the sync action where no key i
       tap: "open-settings",
       running: false,
       problem: false,
+      stop: false,
     },
-    Effect.void,
-    openKeySetting,
+    { openKeySetting },
   );
   action.click();
   menuEntry()?.click();

@@ -19,6 +19,7 @@ export interface SyncActionView {
   readonly tap: "sync" | "open-settings" | null;
   readonly running: boolean;
   readonly problem: boolean;
+  readonly stop: boolean;
 }
 
 export function syncActionOf(
@@ -47,6 +48,7 @@ export function syncActionOf(
     tap,
     running: status.kind === "starting" || runningSyncOf(status) !== null,
     problem: isProblem(status),
+    stop: view.actions.stopSync,
   };
 }
 
@@ -81,6 +83,7 @@ export const syncOnlineLibrary: Effect.Effect<
 export interface LibrarySync {
   readonly changes: Stream.Stream<SyncActionView>;
   readonly run: Effect.Effect<void>;
+  readonly stop: Effect.Effect<void>;
 }
 
 /** The sync action of a host whose library source is the online library. */
@@ -97,5 +100,6 @@ export const librarySync: Effect.Effect<
       syncActionOf(view, formatSyncTime),
     ),
     run: Effect.provideContext(syncOnlineLibrary, context),
+    stop: source.stopSync,
   });
 });

@@ -1358,71 +1358,37 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       const releaseItems = api.main.hold(
         (request) => request.query.itemKey !== undefined,
       );
-      const stopLabel = m.notice_online_stop_action();
       try {
         await openZoteroPage();
+        await using recorded = await observeNotices(vaultId);
         await syncNow();
         await statusShows(
           downloadedWith.any,
           "Sync now to show the download that waits for the items",
         );
-        const shown = await obRunUntil(
-          vaultId,
-          (_, { label }) =>
-            [...document.querySelectorAll<HTMLElement>(".notice")].map(
-              (notice) => ({
-                text: notice.textContent ?? "",
-                stop: [...notice.querySelectorAll<HTMLElement>("*")].some(
-                  (el) => el.children.length === 0 && el.textContent === label,
-                ),
-              }),
-            ),
-          { label: stopLabel },
-          {
-            ready: (notices) =>
-              notices.some(
-                (notice) =>
-                  notice.text.startsWith(m.notice_online_syncing()) &&
-                  notice.stop,
-              ),
-            what: "a sync longer than 2 seconds to show its notice with Stop sync",
-            tries: 120,
-          },
-        );
-        expect(shown.find((notice) => notice.stop)?.text).toMatch(
-          downloadedWith.anyWithin,
-        );
-        await using recorded = await observeNotices(vaultId);
         await obRun(
           vaultId,
-          (_, { label }) => {
-            for (const notice of document.querySelectorAll<HTMLElement>(
-              ".notice",
-            ))
-              for (const el of notice.querySelectorAll<HTMLElement>("*"))
-                if (el.children.length === 0 && el.textContent === label)
-                  el.click();
+          async ({ page }) => {
+            await page.observeFor(
+              3_000,
+              "the sync waits on the held items, and a notice of its progress opened 2 s into a sync before the progress moved to the settings row and the Library View",
+            );
           },
-          { label: stopLabel },
+          undefined,
         );
+        const pressed = await pressSettingRowAction(vaultId, {
+          rowName: names.status,
+          actionLabel: m.settings_online_stop_sync(),
+        });
+        expect(pressed.buttons).toBe(1);
         await statusShows(
           startsWith(m.settings_online_problem_stopped()),
           "the status to name the sync that the user stopped",
         );
-        await obRunUntil(
-          vaultId,
-          () =>
-            [...document.querySelectorAll<HTMLElement>(".notice")].map(
-              (notice) => notice.textContent ?? "",
-            ),
-          undefined,
-          {
-            ready: (texts) =>
-              !texts.some((text) => text.startsWith(m.notice_online_syncing())),
-            what: "the sync notice to close",
-            tries: 60,
-          },
-        );
+        expect(
+          await recorded.read(),
+          "a sync that runs for more than 2 seconds opens no notice",
+        ).toEqual([]);
         releaseItems();
         await syncNow();
         await searchUntil(
