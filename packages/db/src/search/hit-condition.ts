@@ -6,15 +6,17 @@ export interface HitCondition {
   readonly colors: readonly string[] | null;
   /** The hit is no annotation of these colors (hex, lower case). */
   readonly notColors: readonly string[];
-  /** For each set: the hit or its paper has a tag of the set (exact names). */
+  /** For each set: the hit, its attachment or its paper has a tag of the set (exact names). */
   readonly tags: readonly (readonly string[])[];
-  /** Neither the hit nor its paper has one of these tags. */
+  /** Neither the hit, nor its attachment, nor its paper has one of these tags. */
   readonly notTags: readonly string[];
 }
 
 export interface HitColumns {
   /** The item ID of the hit. */
   readonly unit: SQL;
+  /** The item ID of the attachment of an annotation hit, null for any other hit; null when no hit of the statement has one. */
+  readonly attachment: SQL | null;
   /** The item ID of its paper. */
   readonly paper: SQL;
   /** The color of an annotation hit, null for any other hit; null when no hit of the statement is an annotation. */
@@ -24,9 +26,12 @@ export interface HitColumns {
 const listed = (values: readonly string[]) =>
   sql`(select value from json_each(${JSON.stringify(values)}))`;
 
-const tagged = (names: readonly string[], { unit, paper }: HitColumns) =>
+const tagged = (
+  names: readonly string[],
+  { unit, attachment, paper }: HitColumns,
+) =>
   sql`exists (select 1 from itemTags as ht cross join tags as hn on hn.tagID = ht.tagID
-    where ht.itemID in (${unit}, ${paper}) and hn.name in ${listed(names)})`;
+    where ht.itemID in (${sql.join(attachment === null ? [unit, paper] : [unit, attachment, paper], sql`, `)}) and hn.name in ${listed(names)})`;
 
 /** The test of the hit condition on one hit, for the statement that joins the window to its units. */
 export function hitHolds(hit: HitCondition | null, at: HitColumns): SQL {
