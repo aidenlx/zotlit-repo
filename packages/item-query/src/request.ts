@@ -30,7 +30,11 @@ import {
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
-import type { PlannedSearch, SearchProblem } from "./search-conditions.ts";
+import type {
+  PlannedSearch,
+  SearchProblem,
+  SearchText,
+} from "./search-conditions.ts";
 import { readSearch, resolveSearch } from "./search-conditions.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 import type { QuerySearch } from "./search.ts";
@@ -324,15 +328,17 @@ export function planRequest(
       context = { ...context, [member]: key };
     }
 
-    const read =
-      request.search === undefined ? null : readSearch(request.search);
-    if (read !== null && "problem" in read) {
-      return yield* ItemQueryError.make({
-        dataset,
-        location: { argument: "search" },
-        argumentText: request.search,
-        fault: searchFault(request.search!, read),
-      });
+    let read: SearchText | null = null;
+    if (request.search !== undefined) {
+      const found = readSearch(request.search);
+      if ("problem" in found)
+        return yield* ItemQueryError.make({
+          dataset,
+          location: { argument: "search" },
+          argumentText: request.search,
+          fault: searchFault(request.search, found),
+        });
+      read = found;
     }
     const words = read !== null && read.terms.length > 0;
 
