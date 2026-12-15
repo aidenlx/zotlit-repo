@@ -86,25 +86,20 @@ const nextChunk = <T>(read: () => Promise<T>) =>
 
 const SCRATCH_BYTES = 64 * 1024;
 
-/**
- * The bytes of a range that its reads hold, from the range's start, and the
- * ETag of the answer that they came in.
- */
 interface Part {
   readonly offset: number;
   readonly length: number;
   readonly bytes: Uint8Array<ArrayBuffer>;
-  at: number;
+  filled: number;
   etag: string | null;
 }
 
 /**
- * The chunks of a body, each read with `room` as its upper bound. A BYOB read
- * fills a small buffer that it gets back after each chunk, as a body that
- * fails keeps the buffer of its pending read (WHATWG Streams), so the bytes of
- * a part never go into the stream. WebKit before Safari 26.4 gives a fetch
- * body no byte stream (MDN browser-compat-data:
- * `api.Response.body.readable_byte_stream`), so it has no BYOB reader.
+ * A body that fails keeps the buffer of its pending BYOB read (WHATWG
+ * Streams), so reads go into a scratch buffer and never into the bytes of a
+ * part. WebKit before Safari 26.4 gives a fetch body no byte stream (MDN
+ * browser-compat-data: `api.Response.body.readable_byte_stream`), so it has
+ * no BYOB reader.
  */
 const chunksOf = (body: ReadableStream<Uint8Array>, room: () => number) => {
   let byob: ReadableStreamBYOBReader;
@@ -130,17 +125,17 @@ const bodyInto = Effect.fnUntraced(function* (
 ): Effect.fn.Return<void, SourceReadFailed> {
   const held = yield* BytesHeld;
   const { bytes } = part;
-  const next = chunksOf(body, () => bytes.byteLength - part.at);
+  const next = chunksOf(body, () => bytes.byteLength - part.filled);
   for (;;) {
     const { done, value } = yield* nextChunk(next);
     if (done) break;
-    if (part.at + value.byteLength > bytes.byteLength)
+    if (part.filled + value.byteLength > bytes.byteLength)
       return yield* otherLength;
-    bytes.set(value, part.at);
-    part.at += value.byteLength;
-    yield* held(part.at);
+    bytes.set(value, part.filled);
+    part.filled += value.byteLength;
+    yield* held(part.filled);
   }
-  if (part.at !== bytes.byteLength) return yield* otherLength;
+  if (part.filled !== bytes.byteLength) return yield* otherLength;
 });
 
 export const openCloudFile = Effect.fnUntraced(function* (
@@ -209,7 +204,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
     Scope.Scope
   > {
     const { offset, length } = part;
-    const from = offset + part.at;
+    const from = offset + part.filled;
     const response = yield* http
       .execute(
         HttpClientRequest.get(address.url).pipe(
@@ -237,8 +232,8 @@ export const openCloudFile = Effect.fnUntraced(function* (
         `R2 answered ${response.status} "${contentRange}" to bytes=${from}-${end}.`,
       );
     const etag = response.headers["etag"] ?? null;
-    if (part.at > 0 && etag !== part.etag) {
-      part.at = 0;
+    if (part.filled > 0 && etag !== part.etag) {
+      part.filled = 0;
       return yield* failed(
         "changed",
         "R2 answered the rest of a range from another object.",
@@ -255,9 +250,9 @@ export const openCloudFile = Effect.fnUntraced(function* (
 
   const keep = Effect.fnUntraced(function* (key: string, part: Part) {
     if (
-      part.at > 0 &&
+      part.filled > 0 &&
       part.etag !== null &&
-      (parts.get(key)?.at ?? 0) < part.at
+      (parts.get(key)?.filled ?? 0) < part.filled
     )
       parts.set(key, part);
     else yield* (yield* BytesHeld)(0);
@@ -274,7 +269,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
           offset,
           length,
           bytes: new Uint8Array(Math.max(0, Math.min(length, size - offset))),
-          at: 0,
+          filled: 0,
           etag: null,
         };
         parts.delete(key);
