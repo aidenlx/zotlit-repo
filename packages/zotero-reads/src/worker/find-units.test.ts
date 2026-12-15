@@ -1200,6 +1200,59 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       60_000,
     );
 
+    it.effect.each(HIT_CASES)(
+      "keeps the hits that pass it in each read below the window: %s",
+      ([, hit, expected]) =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          let found = yield* find(index.db, "quillon", { hit, window: 1 });
+          const reads = [found];
+          while (found.next !== null && reads.length < 10) {
+            found = yield* find(index.db, "quillon", {
+              hit,
+              window: 1,
+              cursor: found.next,
+            });
+            reads.push(found);
+          }
+          expect({
+            readsBelow: reads.length > 1,
+            hits: reads.flatMap((read) => summary(read).hits).toSorted(),
+          }).toEqual({ readsBelow: true, hits: expected.toSorted() });
+        }),
+    );
+
+    it.effect.each([HIT_CASES[2]!, HIT_CASES[6]!])(
+      "keeps the hits that pass it in the read above the top of the first window, after an update moved a unit there: %s",
+      ([, hit, expected]) =>
+        Effect.gen(function* () {
+          const config = localConfig("loaded");
+          const { search, connection } = yield* openLocal(config, {
+            unitWindow: 1,
+          });
+          yield* search.find(request("quillon"));
+          yield* statusIs(search, isReady);
+          let found = yield* search.find(request("quillon", { hit }));
+          const reads = [found];
+          {
+            using db = new DatabaseSync(config.databasePath);
+            db.exec(QUILLON_EDIT);
+          }
+          yield* connection.refresh;
+          while (found.next !== null && reads.length < 10) {
+            found = yield* search.findNext(
+              request("quillon", { hit }),
+              found.next,
+            );
+            reads.push(found);
+          }
+          expect(
+            reads.flatMap((read) => summary(read).hits).toSorted(),
+          ).toEqual(expected.toSorted());
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
     it.effect(
       "tests the hit condition in the turns that join the window to its units",
       () =>

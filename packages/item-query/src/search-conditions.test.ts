@@ -543,11 +543,16 @@ describe("a positive color with words", () => {
   });
 });
 
-async function matched(dataset: QueryDataset, search: string) {
-  const { rows } = await result(dataset, {
-    search,
-    fields: ["matchCount", "matches"],
-  });
+async function matched(
+  dataset: QueryDataset,
+  search: string,
+  { port, limit }: { port?: SearchPort; limit?: number } = {},
+) {
+  const { rows } = await result(
+    dataset,
+    { search, fields: ["matchCount", "matches"], limit },
+    port,
+  );
   return rows!
     .map((row): [string, number, string[]] => [
       row.indexedKey,
@@ -595,6 +600,27 @@ describe("the conditions on the match, with words", () => {
     ]);
     expect(await keys(ITEMS, "exact tag:method")).toEqual([]);
   });
+
+  it.each([
+    "excerpt color:red",
+    "exact -color:red",
+    "excerpt tag:method",
+    "excerpt -tag:method",
+  ])(
+    "give the same rows and match counts when the search reads below a window of one hit: %j",
+    async (search) => {
+      const counts = (rows: Awaited<ReturnType<typeof matched>>) =>
+        rows.map(([key, count]) => [key, count]);
+      expect(
+        counts(
+          await matched(ITEMS, search, {
+            port: searchModel(database.sqlite, { window: 1 }),
+            limit: 10,
+          }),
+        ),
+      ).toEqual(counts(await matched(ITEMS, search)));
+    },
+  );
 
   it("remove each match where the annotation or its paper has an excluded tag", async () => {
     expect(await matched(ITEMS, "exact -tag:methods")).toEqual([
