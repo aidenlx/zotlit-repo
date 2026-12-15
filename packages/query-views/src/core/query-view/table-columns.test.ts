@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  defaultColumnWidth,
   dropGap,
   gapMove,
   headerSort,
@@ -34,6 +35,27 @@ describe("headerSort", () => {
   it("clears the column's sort alone, and leaves no empty sort", () => {
     expect(headerSort(SORT, "date", null)).toEqual([SORT[1]]);
     expect(headerSort([SORT[0]], "date", null)).toBeUndefined();
+  });
+});
+
+describe("defaultColumnWidth", () => {
+  const widths = (order: readonly string[], phone: boolean) =>
+    order.map((path, at) => defaultColumnWidth(path, { at, phone }));
+
+  it("gives the first column the wide width on desktop, whichever it is, and each later one the whole narrow width", () => {
+    expect(widths(["itemType", "title", "vault.status"], false)).toEqual([
+      "wide",
+      "narrow",
+      "narrow",
+    ]);
+  });
+
+  it("gives Title the wide width on a phone, and caps every other column so Title shows beside it", () => {
+    expect(widths(["itemType", "title", "vault.status"], true)).toEqual([
+      "narrow-capped",
+      "wide",
+      "narrow-capped",
+    ]);
   });
 });
 

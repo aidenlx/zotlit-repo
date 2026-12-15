@@ -812,9 +812,13 @@ export async function verifyRecentUses(
   );
   await obRun(
     vaultId,
-    async ({ app, zotlit, page }, { targetpath }) => {
+    async ({ app, zotlit, page }, { targetpath, target }) => {
       const { until } = page;
       const s = zotlit.services;
+      const recorded = () =>
+        s.bridge.runSync(s.useLedger.current)[target]?.instant
+          .epochMilliseconds;
+      const before = recorded();
       app.workspace.protocolHandler.handlers.get("zotlit/open")!({
         action: "zotlit/open",
         item: "1",
@@ -825,8 +829,9 @@ export async function verifyRecentUses(
         () => app.workspace.getActiveFile()?.path === `${targetpath}`,
       );
       app.workspace.requestActiveLeafEvents.run();
+      await until("the open in the Use Ledger", () => recorded() !== before);
     },
-    { targetpath: targetPath },
+    { targetpath: targetPath, target },
   );
   const afterOpen = await timeline();
   expect(afterOpen[0]?.indexedKey).toBe(target);
