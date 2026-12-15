@@ -3228,6 +3228,15 @@
       }
     }
   ],
+  "query_view_first_rows_search": [
+    {
+      "declarations": ["input shown", "local formatted = shown: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Search looks only in the first {formatted} results. Add a filter to this query to search the rest."
+      }
+    }
+  ],
   "query_view_results_menu": "Results",
   "query_view_limit": "Limit number of results",
   "query_view_limit_placeholder": "e.g. 10",

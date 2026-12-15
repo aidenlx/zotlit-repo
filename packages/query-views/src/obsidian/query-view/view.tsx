@@ -8,6 +8,7 @@ import type {
   QueryFileView,
 } from "#core/query-view/query-file.ts";
 import type { QueryHandle } from "#obsidian/item-query/handle.ts";
+import type { ItemQueryError } from "#obsidian/item-query/service.ts";
 import type { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
 import type { ContextSource } from "#obsidian/query-view/context-hint.ts";
 import type { LibraryRead } from "#obsidian/query-view/reader-failure.ts";
@@ -72,7 +73,8 @@ import {
 } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { makeRunQueryCommand } from "./atoms.ts";
+import type { QueryRowsUnread } from "./atoms.ts";
+import { makeRunQueryCommand, readEveryRow } from "./atoms.ts";
 import { CardsLayout } from "./cards-layout.tsx";
 import type { QueryViewRevision } from "./datasets.ts";
 import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
@@ -112,10 +114,12 @@ import type {
 } from "./results.ts";
 import {
   failedSnapshot,
+  firstRowsText,
   formulaIssuesFrom,
   NO_RESULTS,
   readySnapshot,
   resultCause,
+  shownRows,
 } from "./results.ts";
 import type { LayoutRows } from "./rows.ts";
 import { layoutRows } from "./rows.ts";
@@ -335,6 +339,7 @@ interface ViewRun {
   key: string;
   binding: string;
   listChanges: number;
+  pass: QueryRowPass | null;
 }
 
 const FORMULA_READ_FAULTS: ReadonlySet<string> = new Set([
@@ -358,6 +363,11 @@ export class QueryView extends Component implements HistorySurface {
   readonly #tasks: ViewRunner;
   #cardsShown = false;
   #shownRequest: string | null = null;
+  #everyRow: Effect.Effect<
+    readonly QueryViewRow[],
+    QueryRowsUnread | ItemQueryError,
+    ViewServices
+  > | null = null;
   #runRequest: string | null = null;
   #runSearch: string | undefined;
   #shownViewName: string | null = null;
@@ -738,12 +748,27 @@ export class QueryView extends Component implements HistorySurface {
     this.#settled = this.#show(this.#shownRequest, cards ? rows : null);
   }
 
-  table(): ResultTable {
+  everyRowTable(): Effect.Effect<
+    ResultTable,
+    QueryRowsUnread | ItemQueryError,
+    ViewServices
+  > {
+    const every = this.state.getState().results?.overflowed
+      ? this.#everyRow
+      : null;
+    return every === null
+      ? Effect.sync(() => this.table())
+      : Effect.map(every, (rows) => this.table(rows));
+  }
+
+  table(
+    rows: readonly QueryViewRow[] = this.state.getState().results?.rows ?? [],
+  ): ResultTable {
     const { file, view } = this.state.getState();
     const notes = this.#deps.literatureNotes;
     const host = this.vaultHost();
     return resultTable(
-      this.state.getState().results?.rows ?? [],
+      rows,
       view
         ? viewProperties(file, view).visible.filter(
             ({ path }) => path !== LITERATURE_NOTE,
@@ -832,6 +857,7 @@ export class QueryView extends Component implements HistorySurface {
       key,
       binding,
       listChanges: this.#listChanges,
+      pass: this.#host.rowPass?.() ?? null,
     };
     if (plan.fault) {
       this.#fail(run, plan.fault.diagnostic, NO_RESULTS.formulaIssues);
@@ -852,7 +878,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#runSearch = plan.request.search;
     this.registry.set(this.#runCommand, {
       request: plan.request,
-      pass: this.#host.rowPass?.() ?? null,
+      pass: run.pass,
       land: (outcome) => this.#land(run, outcome, fromList),
       fail: () =>
         this.#fail(
@@ -892,8 +918,16 @@ export class QueryView extends Component implements HistorySurface {
         if (this.#layout.keepsBack(named, cause)) return;
         const rank = this.#host.rank?.() ?? null;
         const rows = ranked(result.rows ?? [], rank);
-        const shown =
+        const layout = (rows: readonly QueryViewRow[]) =>
           rank === null ? plan.layout(rows) : rankedLayout(rows, view);
+        const shown = layout(rows);
+        this.#everyRow = result.overflowed
+          ? readEveryRow(plan.request, run.pass).pipe(
+              Effect.map((every) =>
+                shownRows(layout(ranked(every, rank)), every),
+              ),
+            )
+          : null;
         this.state.setState({
           phase: "ready",
           results: readySnapshot(result, shown, {
@@ -1093,8 +1127,9 @@ function UnusedNote({ view }: { view: QueryView }) {
 function Warnings({ view }: { view: QueryView }) {
   const warnings = useQueryViewState(view, warningsOf);
   const textWarnings = useQueryViewState(view, (s) => s.textWarnings);
+  const searching = useAnnotStore((s) => s.filterQuery.trim() !== "");
   const firstRows = useQueryViewState(view, (s) =>
-    s.results?.overflowed ? s.results.count : null,
+    s.results ? firstRowsText(s.results, searching) : null,
   );
   if (warnings.length === 0 && textWarnings.length === 0 && firstRows === null)
     return null;
@@ -1118,7 +1153,7 @@ function Warnings({ view }: { view: QueryView }) {
           className="zt:mx-3 zt:mt-2 zt:mb-0"
           data-query-first-rows=""
         >
-          {m.query_view_first_rows({ shown: firstRows })}
+          {firstRows}
         </Notice>
       )}
       {warnings.map((warning) => (

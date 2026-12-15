@@ -3153,6 +3153,15 @@
       }
     }
   ],
+  "query_view_first_rows_search": [
+    {
+      "declarations": ["input shown", "local formatted = shown: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "搜索只查找前 {formatted} 条结果。请为此查询添加筛选条件，以搜索其余结果。"
+      }
+    }
+  ],
   "query_view_results_menu": "结果",
   "query_view_limit": "限制结果数量",
   "query_view_limit_placeholder": "例如 10",

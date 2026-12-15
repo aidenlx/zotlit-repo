@@ -64,6 +64,26 @@ export const NO_RESULTS: ResultSnapshot = {
   formulaIssues: nameDictionary(),
 };
 
+export function shownRows(
+  shown: Pick<LayoutRows, "rows">,
+  rows: readonly QueryViewRow[],
+): QueryViewRow[] {
+  const byKey = new Map(rows.map((row) => [row.indexedKey, row]));
+  return [...new Set(shown.rows.map((row) => row.annotationKey))].map((key) =>
+    byKey.get(key)!,
+  );
+}
+
+export function firstRowsText(
+  results: Pick<ResultSnapshot, "count" | "overflowed">,
+  searching: boolean,
+): string | null {
+  if (!results.overflowed) return null;
+  return searching
+    ? m.query_view_first_rows_search({ shown: results.count })
+    : m.query_view_first_rows({ shown: results.count });
+}
+
 export function readySnapshot(
   result: Pick<
     QueryViewResult,
@@ -78,9 +98,7 @@ export function readySnapshot(
 ): ResultSnapshot {
   const byKey = new Map(rows.map((row) => [row.indexedKey, row]));
   return {
-    rows: [...new Set(shown.rows.map((row) => row.annotationKey))].map((key) =>
-      byKey.get(key)!,
-    ),
+    rows: shownRows(shown, rows),
     count: shown.count,
     records: shown.rows.map(({ annotationKey, group }) => ({
       row: byKey.get(annotationKey)!,

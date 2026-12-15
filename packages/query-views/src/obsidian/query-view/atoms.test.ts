@@ -13,7 +13,7 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ResolvedLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { readFilterValues, readQueryView } from "./atoms.ts";
+import { readEveryRow, readFilterValues, readQueryView } from "./atoms.ts";
 
 import { QueryService } from "#obsidian/item-query/service.ts";
 
@@ -21,15 +21,20 @@ function row(indexedKey: string, title: string): QueryViewRow {
   return { indexedKey, values: { title } };
 }
 
-function result(rows: readonly QueryViewRow[]): QueryViewOutcome {
+function result(
+  rows: readonly QueryViewRow[],
+  part?: { matched: number; more?: false },
+): QueryViewOutcome {
+  const more = part !== undefined && part.more !== false;
   return {
     kind: "result",
     result: {
       libraries: [{ type: "personal" }],
       query: { filter: null, fields: [], sort: [], limit: null },
       returnedCount: rows.length,
-      matchedCount: rows.length,
-      truncated: false,
+      matchedCount: part?.matched ?? rows.length,
+      truncated: more,
+      ...(more && { overflowed: true }),
       warnings: [],
       rows,
     },
@@ -46,7 +51,14 @@ function harness(answers: QueryViewOutcome[]) {
     pass: { key: string; keeps(indexedKey: string): boolean } | null,
   ) =>
     Effect.runPromise(readQueryView(request, pass).pipe(Effect.provide(layer)));
-  return { read, run };
+  const readEvery = (
+    request: QueryViewRequest,
+    pass: { key: string; keeps(indexedKey: string): boolean } | null,
+  ) =>
+    Effect.runPromise(
+      Effect.result(readEveryRow(request, pass).pipe(Effect.provide(layer))),
+    );
+  return { read, readEvery, run };
 }
 
 describe("readQueryView", () => {
@@ -109,6 +121,81 @@ describe("readQueryView", () => {
 
     expect(await read(request, null)).toBe(answer);
     expect(run).toHaveBeenCalledExactlyOnceWith(request);
+  });
+});
+
+describe("a view of more rows than fit at once", () => {
+  const rows = ["ITEMAAAA", "ITEMBBBB", "ITEMCCCC", "ITEMDDDD"].map((key) =>
+    row(key, key),
+  );
+  const request = {
+    from: "items" as const,
+    fields: ["title"],
+    limit: null,
+    rowsFrom: 0,
+  };
+
+  it("reads every row in parts, each from the row after the last", async () => {
+    const { readEvery, run } = harness([
+      result(rows.slice(0, 3), { matched: 4 }),
+      result(rows.slice(3), { matched: 4, more: false }),
+    ]);
+    const every = await readEvery(request, null);
+
+    expect(run.mock.calls.map(([sent]) => sent.rowsFrom)).toEqual([0, 3]);
+    expect(every).toMatchObject({ _tag: "Success", success: rows });
+  });
+
+  it("stops when the count changes between two parts, instead of joining rows of two results", async () => {
+    const { readEvery } = harness([
+      result(rows.slice(0, 3), { matched: 4 }),
+      result(rows.slice(3, 4), { matched: 5 }),
+    ]);
+
+    expect(await readEvery(request, null)).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "QueryRowsUnread", reason: "changed" },
+    });
+  });
+
+  it("counts the rows that a row pass got back when they did not all fit", async () => {
+    const { read, run } = harness([
+      result(rows),
+      result(rows.slice(0, 2), { matched: 4 }),
+    ]);
+    const outcome = await read(request, {
+      key: "every",
+      keeps: () => true,
+    });
+
+    expect(run.mock.calls[0]![0]).not.toHaveProperty("rowsFrom");
+    expect(run.mock.calls[1]![0]).toMatchObject({ rowsFrom: 0 });
+    expect(outcome).toMatchObject({
+      kind: "result",
+      result: {
+        returnedCount: 2,
+        matchedCount: 4,
+        truncated: true,
+        overflowed: true,
+        rows: rows.slice(0, 2),
+      },
+    });
+  });
+
+  it("reads the rest of a row pass from the key after the last row", async () => {
+    const { read, run } = harness([result(rows), result(rows.slice(2))]);
+    const outcome = await read(
+      { ...request, rowsFrom: 2 },
+      { key: "every", keeps: () => true },
+    );
+
+    expect(run.mock.calls[1]![0].filter).toBe(
+      '["ITEMCCCC","ITEMDDDD"].contains(indexedKey)',
+    );
+    expect(outcome).toMatchObject({
+      kind: "result",
+      result: { returnedCount: 2, matchedCount: 4, truncated: false },
+    });
   });
 });
 
