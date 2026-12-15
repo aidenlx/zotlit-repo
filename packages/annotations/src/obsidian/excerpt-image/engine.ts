@@ -4,6 +4,7 @@ import type { ExcerptEngine } from "./renderer.ts";
 
 export const TESTED_READER_PDFJS_BUILDS: readonly string[] = [
   "4ef2758b9684618e14f847615235c29fe1ca16aa",
+  "e83baf789f328880e3b42c4b0fcd6977d18dbd3b",
 ];
 
 export function readerEngineId(pdfjsBuild: string): string {
