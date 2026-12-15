@@ -264,7 +264,10 @@ export const openCloudFile = Effect.fnUntraced(function* (
       (parts.get(key)?.filled ?? 0) < part.filled
     )
       parts.set(key, part);
-    else yield* (yield* BytesHeld)(0);
+    else {
+      const held = yield* BytesHeld;
+      yield* held(0);
+    }
   });
 
   const source: RangedSource = {
