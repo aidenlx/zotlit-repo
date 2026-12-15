@@ -89,7 +89,7 @@ export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 /**
  * The `reason` of the error with which `RangedDocumentSource.read` rejects.
  * A rejection with another reason, or with none, counts as `failed`.
- * `stalled`: the network stopped sending the bytes of the read (since 1.9).
+ * `stalled`: the network stopped sending the bytes of the read (since 1.10).
  */
 export type SourceReadFailure =
   | "offline"
