@@ -161,36 +161,39 @@ const chromePage = () =>
 const signInInChrome = () =>
   inChrome(
     async ({ document }, { email, password }) => {
+      const hydrated = (el: Element) =>
+        Object.keys(el).some((key) => key.startsWith("__reactProps"));
       const field = (label: string) => {
         const named = Array.from(document.querySelectorAll("label")).find(
           (candidate) => candidate.textContent.trim() === label,
         );
-        return named ? document.getElementById(named.htmlFor) : null;
+        const input = named ? document.getElementById(named.htmlFor) : null;
+        return input instanceof HTMLInputElement &&
+          !input.readOnly &&
+          hydrated(input)
+          ? input
+          : undefined;
       };
-      let hydrated = false;
-      for (let attempt = 0; attempt < 60 && !hydrated; attempt++) {
-        const email = field("Email");
-        hydrated =
-          email !== null &&
-          Object.keys(email).some((key) => key.startsWith("__reactProps"));
-        if (!hydrated) await new Promise((wait) => setTimeout(wait, 250));
-      }
-      if (!hydrated)
-        throw new Error("The sign-in page did not finish loading its form");
-      for (const [label, value] of [
-        ["Email", email],
-        ["Password", password],
-      ] as const) {
-        const input = field(label)!;
-        Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          "value",
-        )!.set!.call(input, value);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      Array.from(document.querySelectorAll("button"))
-        .find((button) => button.textContent.trim() === "Sign in")!
-        .click();
+      const button = (label: string) =>
+        Array.from(document.querySelectorAll("button")).find(
+          (candidate) =>
+            candidate.textContent.trim() === label &&
+            !candidate.disabled &&
+            hydrated(candidate),
+        );
+      const shown = async <T>(find: () => T | undefined, what: string) => {
+        for (let attempt = 0; attempt < 60; attempt++) {
+          const found = find();
+          if (found) return found;
+          await new Promise((wait) => setTimeout(wait, 250));
+        }
+        throw new Error(`The sign-in page shows no ${what}`);
+      };
+      (await shown(() => field("Email"), "Email field")).value = email;
+      (await shown(() => button("Continue"), "Continue")).click();
+      (await shown(() => button("Use a password"), "Use a password")).click();
+      (await shown(() => field("Password"), "Password field")).value = password;
+      (await shown(() => button("Sign in"), "Sign in")).click();
     },
     { email: EMAIL, password: PASSWORD },
   );
@@ -275,7 +278,7 @@ async function assertCloudRunning() {
 describe("Account on Android", () => {
   beforeAll(assertCloudRunning);
 
-  it("signs in from the settings row through the Sign-in dialog on the real sign-in page in the in-app browser, which returns to Obsidian by itself; signs out with the in-app browser closing by itself; then the next sign-in asks for the password, and a code sign-in in the dialog above the settings through Open sign-in page closes the code page by itself", async ({
+  it("signs in from the settings row through the Sign-in dialog on the real sign-in page in the in-app browser, which returns to Obsidian by itself; signs out with the in-app browser closing by itself; then the next sign-in asks for the account again, and a code sign-in in the dialog above the settings through Open sign-in page closes the code page by itself", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -421,10 +424,8 @@ describe("Account on Android", () => {
     await customTabOnTop("the next sign-in page to open in the in-app browser");
     const nextSignInPage = await chromePage();
     expect(nextSignInPage.heading).toBe("Sign in to ZotLit");
-    expect(nextSignInPage.fields).toEqual(
-      expect.arrayContaining(["Email", "Password"]),
-    );
-    await capture("next-sign-in-asks-for-password");
+    expect(nextSignInPage.fields).toContain("Email");
+    await capture("next-sign-in-asks-again");
     await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
     await waitForDevice(topActivity, {
       ready: (top) => top === OBSIDIAN,
@@ -466,9 +467,7 @@ describe("Account on Android", () => {
     expect(codePage.address).toBe(
       `${ACCOUNT_ORIGIN}/device?user_code=${shownCode.replace("-", "")}`,
     );
-    expect(codePage.fields).toEqual(
-      expect.arrayContaining(["Email", "Password"]),
-    );
+    expect(codePage.fields).toContain("Email");
     await signInInChrome();
     expect(
       await waitForDevice(
