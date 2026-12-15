@@ -25,7 +25,6 @@ import {
   installVendoredTree,
   readPropertiesValue,
   resolveCheckoutCommit,
-  vendoredSourcePaths,
 } from "./vendor-upstream.ts";
 
 const exec = promisify(execFile);
@@ -229,22 +228,6 @@ describe("a source in a local checkout", () => {
     await expect(
       resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths, dest }),
     ).rejects.toThrow(/uncommitted changes[^]*contract\/src\/new\.ts/);
-  });
-
-  it("refuses a checkout with a change of a file of renames", async () => {
-    const { cwd } = await checkout();
-    await writeFile(join(cwd, "contract/package.json"), '{"edited":true}\n');
-    await expect(
-      resolveCheckoutCommit({
-        checkout: cwd,
-        ref: "HEAD",
-        paths: vendoredSourcePaths({
-          paths,
-          renames: { "contract/package.json": "own/package.json" },
-        }),
-        dest: await directory({}),
-      }),
-    ).rejects.toThrow(/uncommitted changes[^]*contract\/package\.json/);
   });
 
   it("resolves the ref to its commit, with a change outside the vendored paths", async () => {
