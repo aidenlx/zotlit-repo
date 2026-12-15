@@ -68,16 +68,13 @@ export interface DatasetSearch {
 
 /** For each index that has matches that a read did not reach: where the next read of the index starts. */
 export interface SearchCursor {
-  /** The rowid below which the matches are. The rowid of an item is its itemID, so a changed item keeps its place. */
   readonly items?: number;
-  /** The rowid below which the matches are, and the highest rowid of the first read. The writer gives a changed unit a rowid above each old one. */
-  readonly units?: { readonly below: number; readonly above: number };
+  readonly units?: { readonly below: number; readonly top: number };
 }
 
 export interface FoundUnits {
   readonly hits: readonly SearchHit[];
   readonly indexes: readonly SearchIndexCoverage[];
-  /** Where the read of the next matches starts; null when the read reached each match. */
   readonly next: SearchCursor | null;
 }
 
@@ -125,8 +122,8 @@ export interface MarksRequest {
 export interface SearchPort {
   /** The hits of the newest window of matches of each index. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
-  /** The hits of the next window of matches of each index of the cursor, below its rowid, and the coverage of those indexes only. The read that reaches the last match of the unit index also reads the window above the first read, where a write after the first read puts a unit. */
-  readonly findBelow: (
+  /** The hits of the next window of matches of each index of the cursor, and the coverage of those indexes only. */
+  readonly findNext: (
     request: SearchRequest,
     cursor: SearchCursor,
   ) => Effect.Effect<FoundUnits>;

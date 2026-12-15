@@ -65,7 +65,7 @@ export class ItemSearch extends Context.Service<
       request: UnitSearchRequest,
     ) => Effect.Effect<UnitSearchAnswer, DbUnavailable>;
     readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
-    readonly findBelow: (
+    readonly findNext: (
       request: SearchRequest,
       cursor: SearchCursor,
     ) => Effect.Effect<FoundUnits>;
@@ -226,7 +226,7 @@ export const layerFullTextItemSearch = (
             ),
           );
         }).pipe(Effect.catch((error) => failed(error)));
-      const findFrom = (request: SearchRequest, below?: SearchCursor) =>
+      const findFrom = (request: SearchRequest, cursor?: SearchCursor) =>
         onIndex(
           (items) => foundNothing(request.kinds, items),
           (readWith, items, unitsUpdating) =>
@@ -234,7 +234,7 @@ export const layerFullTextItemSearch = (
               items,
               unitsUpdating,
               window: options.unitWindow,
-              ...(below !== undefined && { below }),
+              ...(cursor !== undefined && { cursor }),
             }),
           indexFailed(request.kinds),
         );
@@ -272,7 +272,7 @@ export const layerFullTextItemSearch = (
         find: Effect.fn("ItemSearch.fullText.find")((request: SearchRequest) =>
           findFrom(request),
         ),
-        findBelow: Effect.fn("ItemSearch.fullText.findBelow")(
+        findNext: Effect.fn("ItemSearch.fullText.findNext")(
           (request: SearchRequest, cursor: SearchCursor) =>
             findFrom(request, cursor),
         ),
@@ -314,7 +314,7 @@ export const layerAbsentItemSearch: Layer.Layer<ItemSearch> = Layer.succeed(
     find: Effect.fn("ItemSearch.absent.find")((request: SearchRequest) =>
       Effect.succeed(foundNothing(request.kinds, NO_TOKENIZER)),
     ),
-    findBelow: Effect.fn("ItemSearch.absent.findBelow")(
+    findNext: Effect.fn("ItemSearch.absent.findNext")(
       (request: SearchRequest) =>
         Effect.succeed(foundNothing(request.kinds, NO_TOKENIZER)),
     ),

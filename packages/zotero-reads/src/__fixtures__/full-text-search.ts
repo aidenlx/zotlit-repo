@@ -85,12 +85,12 @@ export const layerFixtureItemSearch: Layer.Layer<
           ),
         ),
       );
-    const findFrom = (request: SearchRequest, below?: SearchCursor) =>
+    const findFrom = (request: SearchRequest, cursor?: SearchCursor) =>
       onUnits((readWith) =>
         findUnits(readWith, request, {
           items: { _tag: "Ready", updating: false },
           unitsUpdating: false,
-          ...(below !== undefined && { below }),
+          ...(cursor !== undefined && { cursor }),
         }),
       ).pipe(Effect.catch(indexFailed(request.kinds)));
     return ItemSearch.of({
@@ -110,7 +110,7 @@ export const layerFixtureItemSearch: Layer.Layer<
       searchUnits: (request) =>
         onUnits((readWith) => searchUnits(readWith, request)),
       find: (request) => findFrom(request),
-      findBelow: (request, below) => findFrom(request, below),
+      findNext: (request, cursor) => findFrom(request, cursor),
       marks: (request) =>
         onUnits((readWith) => markUnits(readWith, request)).pipe(
           Effect.catch(marksFailed(request)),

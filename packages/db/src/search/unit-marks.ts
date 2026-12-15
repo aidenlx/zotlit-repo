@@ -23,7 +23,6 @@ type MarkField = (typeof MARK_FIELDS)[number];
 export interface MarkUnit {
   readonly kind: MarkKind;
   readonly itemID: number;
-  /** The Zotero key of the unit. A unit whose itemID now has another key or library gives no field. */
   readonly key: string;
   readonly libraryID: number;
 }

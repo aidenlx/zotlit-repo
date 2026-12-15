@@ -93,7 +93,7 @@ const find = (db: ZoteroDatabase, search: string, options: Find = {}) =>
     items: options.items ?? READY,
     unitsUpdating: false,
     ...(options.window !== undefined && { window: options.window }),
-    ...(options.below !== undefined && { below: options.below }),
+    ...(options.cursor !== undefined && { cursor: options.cursor }),
   });
 
 const hitsOf = (db: ZoteroDatabase, search: string, options?: Find) =>
@@ -390,7 +390,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           ) {
             found = yield* find(index.db, "quillon", {
               window: 1,
-              below: found.next!,
+              cursor: found.next!,
             });
             reads.push(found);
           }
@@ -688,7 +688,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const found = yield* Effect.flatMap(
             Effect.service(ItemSearch),
             (searching) =>
-              searching.findBelow(request("quillon"), { items: 11 }),
+              searching.findNext(request("quillon"), { items: 11 }),
           ).pipe(
             Effect.provide(
               Layer.provide(
@@ -962,7 +962,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           }
           yield* connection.refresh;
           while (found.next !== null && reads.length < 10) {
-            found = yield* search.findBelow(request("quillon"), found.next);
+            found = yield* search.findNext(request("quillon"), found.next);
             reads.push(found);
           }
           expect({

@@ -162,7 +162,6 @@ interface IndexAnswers<A> {
 
 export interface LocalItemSearchOptions {
   readonly unitWindow?: number;
-  /** Runs after each write step of a build or an update of the index. */
   readonly betweenSlices?: Effect.Effect<void>;
 }
 
@@ -571,7 +570,7 @@ export const layerLocalItemSearch = (
           ).pipe(Effect.catch((error) => answers.caught(error)));
         });
 
-      const findFrom = (request: SearchRequest, below?: SearchCursor) =>
+      const findFrom = (request: SearchRequest, cursor?: SearchCursor) =>
         readOnIndex(
           {
             missing: foundNothing(request.kinds, NO_TOKENIZER),
@@ -583,7 +582,7 @@ export const layerLocalItemSearch = (
               items,
               unitsUpdating,
               window: unitWindow,
-              ...(below !== undefined && { below }),
+              ...(cursor !== undefined && { cursor }),
             }),
         );
 
@@ -618,7 +617,7 @@ export const layerLocalItemSearch = (
         find: Effect.fn("ItemSearch.local.find")((request: SearchRequest) =>
           findFrom(request),
         ),
-        findBelow: Effect.fn("ItemSearch.local.findBelow")(
+        findNext: Effect.fn("ItemSearch.local.findNext")(
           (request: SearchRequest, cursor: SearchCursor) =>
             findFrom(request, cursor),
         ),

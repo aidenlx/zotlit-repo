@@ -192,7 +192,6 @@ type ItemIndexState = Effect.Success<
 export interface SearchReadsOptions {
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
-  /** Runs before each read below the window. */
   readonly beforeReadBelow?: Effect.Effect<void>;
 }
 
@@ -218,10 +217,10 @@ export const searchReads = Effect.fnUntraced(function* (
         const port = search && {
           find: (request: Parameters<typeof search.find>[0]) =>
             Effect.tap(search.find(request), record),
-          findBelow: (...below: Parameters<typeof search.findBelow>) =>
+          findNext: (...below: Parameters<typeof search.findNext>) =>
             Effect.andThen(
               options.beforeReadBelow ?? Effect.void,
-              Effect.tap(search.findBelow(...below), record),
+              Effect.tap(search.findNext(...below), record),
             ),
           marks: search.marks,
         };

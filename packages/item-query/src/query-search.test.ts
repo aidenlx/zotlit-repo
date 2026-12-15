@@ -143,7 +143,7 @@ function fixedPort(
         ],
         next: null,
       }),
-    findBelow: () => Effect.succeed({ hits: [], indexes: [], next: null }),
+    findNext: () => Effect.succeed({ hits: [], indexes: [], next: null }),
   };
 }
 
@@ -454,8 +454,8 @@ describe("the read below the window of a search", () => {
       {
         port: {
           ...model,
-          findBelow: (request, cursor) =>
-            Effect.map(model.findBelow(request, cursor), (found) => ({
+          findNext: (request, cursor) =>
+            Effect.map(model.findNext(request, cursor), (found) => ({
               ...found,
               indexes: found.indexes.map((coverage) => ({
                 ...coverage,

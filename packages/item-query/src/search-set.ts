@@ -106,7 +106,7 @@ const unread = (known: readonly SearchHit[], found: readonly SearchHit[]) => {
 export const readSearchBelow = Effect.fnUntraced(function* (set: SearchSet) {
   const port = yield* ItemQuerySearch;
   if (port === null || set.next === null) return { set, added: [] };
-  const found = yield* port.findBelow(set.request, set.next);
+  const found = yield* port.findNext(set.request, set.next);
   return yield* Effect.sync(() => {
     const added: number[] = [];
     for (const [row, places] of Map.groupBy(

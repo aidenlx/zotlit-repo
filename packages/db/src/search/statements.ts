@@ -135,7 +135,6 @@ export interface ItemWindowRow extends SearchRow {
   readonly score: number;
 }
 
-/** The newest window of matches of the item index, below the rowid `below` when it is given. */
 export function itemWindowRanks(
   db: ZoteroDatabase,
   {

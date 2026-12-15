@@ -247,7 +247,6 @@ export interface UnitWindowRanks {
   readonly ranks: readonly UnitRank[];
 }
 
-/** The newest window of matches of the unit index, below the rowid `below` and above the rowid `above` when they are given. */
 export function unitWindowRanks(
   db: ZoteroDatabase,
   {

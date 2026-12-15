@@ -459,7 +459,7 @@ export function handlersLayer(options: HandlersOptions) {
             identity: connection.identity(client),
             search: {
               find: itemSearch.find,
-              findBelow: itemSearch.findBelow,
+              findNext: itemSearch.findNext,
               marks: itemSearch.marks,
             },
             budgetBytes: options.budgetBytes,

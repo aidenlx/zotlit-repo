@@ -164,14 +164,11 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
 });
 
 export interface FindOptions {
-  /** The state of the item index. A find does not read an Unavailable item index. */
   readonly items: SearchIndexState;
-  /** True while the source writes changes that the unit index lacks. */
   readonly unitsUpdating: boolean;
   readonly window?: number;
   readonly rowsPerTurn?: number;
-  /** Reads only the indexes of the cursor, below their rowids. */
-  readonly below?: SearchCursor;
+  readonly cursor?: SearchCursor;
 }
 
 interface Ranked {
@@ -244,7 +241,7 @@ export const findUnits = <E>(
     unitsUpdating,
     window = UNIT_WINDOW,
     rowsPerTurn = WINDOW_UNITS_PER_TURN,
-    below,
+    cursor,
   }: FindOptions,
 ): Effect.Effect<FoundUnits> => {
   const turn = turnOf(readWith);
@@ -261,7 +258,7 @@ export const findUnits = <E>(
               itemWindowRanks(db, {
                 match: unitMatch(query),
                 window,
-                below: below?.items,
+                below: cursor?.items,
               }),
             );
       const rows: ItemWindowRow[] = [];
@@ -307,12 +304,12 @@ export const findUnits = <E>(
         match === null
           ? Effect.succeed(NO_RANKS)
           : turn((db) => unitWindowRanks(db, { match, window, ...range }));
-      const cursor = below?.units;
-      const ranked = yield* read({ below: cursor?.below });
+      const units = cursor?.units;
+      const ranked = yield* read({ below: units?.below });
       const moved =
-        cursor === undefined || ranked.more
+        units === undefined || ranked.more
           ? NO_RANKS
-          : yield* read({ above: cursor.above });
+          : yield* read({ above: units.top });
       const rows: UnitRow[] = [];
       for (const ranks of Arr.chunksOf(
         [...ranked.ranks, ...moved.ranks],
@@ -337,7 +334,7 @@ export const findUnits = <E>(
           ? {
               units: {
                 below: ranked.ranks.at(-1)!.unitID,
-                above: cursor?.above ?? ranked.ranks[0]!.unitID,
+                top: units?.top ?? ranked.ranks[0]!.unitID,
               },
             }
           : {},
@@ -351,7 +348,7 @@ export const findUnits = <E>(
       unitTokens(db, request.terms.map(unitTermText)),
     );
     const reads = (index: keyof SearchCursor) =>
-      below === undefined || below[index] !== undefined;
+      cursor === undefined || cursor[index] !== undefined;
     const found: Found[] = [
       ...(request.kinds.includes("item") && reads("items")
         ? [

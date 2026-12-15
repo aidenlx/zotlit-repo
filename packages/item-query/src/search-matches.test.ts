@@ -137,7 +137,7 @@ function listedPort(
         ],
         next: null,
       }),
-    findBelow: () => Effect.succeed({ hits: [], indexes: [], next: null }),
+    findNext: () => Effect.succeed({ hits: [], indexes: [], next: null }),
     marks: (request) =>
       Effect.suspend(() => {
         read.push(...request.units);

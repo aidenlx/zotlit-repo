@@ -253,7 +253,7 @@ export function searchModel(
 ): SearchPort {
   const read = (
     { terms, kinds, libraryIDs }: SearchRequest,
-    below?: SearchCursor,
+    cursor?: SearchCursor,
   ): FoundUnits => {
     const matches = matcher(terms);
     const trashed = new Set(
@@ -272,10 +272,10 @@ export function searchModel(
         kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
     );
     const indexes = searchIndexes(kinds)
-      .filter((index) => below === undefined || below[index] !== undefined)
+      .filter((index) => cursor === undefined || cursor[index] !== undefined)
       .map((index) => {
         const state = states[index] ?? { _tag: "Ready", updating: false };
-        const from = index === "items" ? below?.items : below?.units?.below;
+        const from = index === "items" ? cursor?.items : cursor?.units?.below;
         const through = Math.min(
           indexedThrough(sqlite, state),
           (from ?? Infinity) - 1,
@@ -298,7 +298,7 @@ export function searchModel(
               : {
                   units: {
                     below: read.at(-1)!.itemID,
-                    above: below?.units?.above ?? read[0]!.itemID,
+                    top: cursor?.units?.top ?? read[0]!.itemID,
                   },
                 };
         return {
@@ -330,7 +330,7 @@ export function searchModel(
   };
   return {
     find: (request) => Effect.sync(() => read(request)),
-    findBelow: (request, cursor) => Effect.sync(() => read(request, cursor)),
+    findNext: (request, cursor) => Effect.sync(() => read(request, cursor)),
     marks: ({ terms, units: requested }) =>
       Effect.sync(() => {
         const { positive } = phrasesOf(terms);
