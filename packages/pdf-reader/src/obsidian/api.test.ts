@@ -43,7 +43,7 @@ it.skipIf(!testElectron)(
     });
 
     expect(report.identity).toEqual({
-      api: { major: 1, minor: 9 },
+      api: { major: 1, minor: 10 },
       readerVersion: "9.9.9-trial",
       pdfjsBuild: provenance.commit,
       viewType: "trial-pdf",
@@ -79,8 +79,13 @@ it.skipIf(!testElectron)(
         phase: "resolving",
         lines: [
           "Loading this PDF from Trial Cloud…",
-          "2.5\u00A0MB of 13.0\u00A0MB",
+          "2.50\u00A0MB of 13.00\u00A0MB",
         ],
+        buttons: ["Stop"],
+      },
+      reported: {
+        phase: "shown",
+        lines: ["Loading this PDF from Trial Cloud…", "1\u00A0KB received"],
         buttons: ["Stop"],
       },
       ready: {

@@ -19,6 +19,7 @@ import { prepareRunWindow } from "./background-throttling.ts";
 import {
   annotationItem,
   annotationKeys,
+  attachmentAnnotations,
   e2eFixture,
   reachable,
   runVaultScript,
@@ -872,9 +873,16 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       expect(await stored.files()).not.toEqual([]);
     }, 240_000);
 
-    it("answers a held ZotLit Query search by a word of an annotation comment with its paper, and answers again when Sync now brings a new comment", async () => {
+    it("answers a held ZotLit Query search by a word of an annotation comment with its paper and the comment as its match, and answers again when Sync now brings a new comment", async () => {
       await ensureOnline("main");
       const paper = { key: annotationItem.key, title: ONLINE_ITEM.title };
+      const commented = attachmentAnnotations[0]!;
+      const hitOf = (comment: string, word: string) => ({
+        key: commented.key,
+        comment,
+        pageLabel: commented.pageLabel,
+        word,
+      });
       const termOf = (text: string) => ({
         text,
         quoted: false,
@@ -911,7 +919,9 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         }),
       ).toEqual({
         kind: "result",
-        rows: [searchRow(paper)],
+        rows: [
+          searchRow(paper, hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD)),
+        ],
         search: { terms: [termOf(ONLINE_COMMENT_WORD)], indexes: readyIndexes },
       });
       expect(
@@ -941,7 +951,12 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         }),
       ).toEqual({
         kind: "result",
-        rows: [searchRow(paper)],
+        rows: [
+          searchRow(
+            paper,
+            hitOf(EDITED_ONLINE_COMMENT, EDITED_ONLINE_COMMENT_WORD),
+          ),
+        ],
         search: {
           terms: [termOf(EDITED_ONLINE_COMMENT_WORD)],
           indexes: readyIndexes,
