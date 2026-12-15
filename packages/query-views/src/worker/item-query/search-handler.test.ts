@@ -4,11 +4,16 @@ import type {
   SearchReads,
   SearchReadsOptions,
 } from "#__fixtures__/item-query/search-scenario.ts";
-import { describe, expect, layer } from "@effect/vitest";
+import { describe, expect, it, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 
+import {
+  followLocalSearchIndex,
+  writeLocalSearchStep,
+} from "@zotlit/db/search";
 import type { QueryDataset, SortSpec } from "@zotlit/item-query";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
+import { searchSource } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
 import {
   layerAbsentItemSearch,
   layerFullTextItemSearch,
@@ -85,6 +90,38 @@ const hitRows = (
             : hit.attachmentID!,
       ),
     );
+
+const itemIDOf = (database: SearchDatabase, key: string, libraryID: number) =>
+  (
+    database.sqlite
+      .prepare("select itemID from items where key = ? and libraryID = ?")
+      .get(key, libraryID) as { itemID: number }
+  ).itemID;
+
+function reviseField(database: SearchDatabase, itemID: number, field: string) {
+  const fieldID = "(select fieldID from fieldsCombined where fieldName = ?)";
+  const { lastInsertRowid } = database.sqlite
+    .prepare(
+      `insert into itemDataValues (value) select v.value || ' (revised)' from itemData as d
+        cross join itemDataValues as v on v.valueID = d.valueID
+        where d.itemID = ? and d.fieldID = ${fieldID}`,
+    )
+    .run(itemID, field);
+  database.sqlite
+    .prepare(
+      `update itemData set valueID = ? where itemID = ? and fieldID = ${fieldID}`,
+    )
+    .run(lastInsertRowid, itemID, field);
+}
+
+function writeChanges(database: SearchDatabase, itemIDs: readonly number[]) {
+  database.sqlite.exec(`update libraries set clientVersion = clientVersion + 1;
+    update items set clientDateModified = '2030-01-01 00:00:00', synced = 0,
+      clientVersion = (select clientVersion from libraries as l where l.libraryID = items.libraryID)
+      where itemID in (${itemIDs.join(", ")})`);
+  const follow = followLocalSearchIndex(database.db, searchSource(database.db));
+  while (writeLocalSearchStep(database.db, follow, 500) > 0);
+}
 
 const skip =
   FIXTURE_LIBRARY === null
@@ -366,6 +403,75 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           }),
       );
     });
+
+    it.effect.each([
+      {
+        write: "a unit below the cursor and its paper",
+        change: (database: SearchDatabase) => {
+          const annotation = itemIDOf(database, "ANN2HGHT", 1);
+          database.sqlite
+            .prepare(
+              "update itemAnnotations set comment = comment || ' again' where itemID = ?",
+            )
+            .run(annotation);
+          const paper = itemIDOf(database, "ART2FULL", 1);
+          reviseField(database, paper, "title");
+          writeChanges(database, [annotation, paper]);
+        },
+      },
+      {
+        write: "a unit that the first read gave",
+        change: (database: SearchDatabase) => {
+          const book = itemIDOf(database, "GRP2BK22", 2);
+          reviseField(database, book, "abstractNote");
+          writeChanges(database, [book]);
+        },
+      },
+    ])(
+      "gives each match once when a write between two reads changes $write, and says that no index cut its answer",
+      ({ change }) =>
+        Effect.gen(function* () {
+          const database = yield* Effect.acquireDisposable(
+            Effect.sync(openSearchDatabase),
+          );
+          let written = false;
+          const reads = yield* searchReads(database.db, {
+            itemSearch: layerFullTextItemSearch({
+              slipTerms: 8,
+              unitWindow: 1,
+            }),
+            beforeReadBelow: Effect.sync(() => {
+              if (written) return;
+              written = true;
+              change(database);
+            }),
+          });
+          const answer = yield* reads.query(ITEMS, {
+            search: "exact",
+            fields: ["matchCount"],
+            limit: 50,
+          });
+          const result = answeredResult(answer);
+          expect({
+            written,
+            rows: result.rows!.map((row) => [
+              row.indexedKey,
+              row.values.matchCount,
+            ]),
+            indexes: result.search!.indexes,
+          }).toEqual({
+            written: true,
+            rows: [
+              ["ART2FULLg4815", 2],
+              ["GRP2BK22g4815", 1],
+              ["ART2FULL", 2],
+              ["TIE2AAAA", 1],
+            ],
+            indexes: indexesOf(ITEMS, READY),
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
 
     layer(scenario({ itemSearch: layerAbsentItemSearch }), { timeout: 60_000 })(
       (it) => {

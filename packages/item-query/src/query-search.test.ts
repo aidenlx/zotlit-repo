@@ -148,6 +148,7 @@ function fixedPort(
 }
 
 const READY = { _tag: "Ready", updating: false } as const;
+const UPDATING = { _tag: "Ready", updating: true } as const;
 const TERM = (text: string) => ({ text, quoted: false, excluded: false });
 
 describe("the search of a request", () => {
@@ -444,6 +445,31 @@ describe("the read below the window of a search", () => {
       truncated: true,
       indexes: indexes(true),
     });
+  });
+
+  it("says that an index updates when a read below the window says that it updates", async () => {
+    const model = searchModel(annotated.sqlite, { window: 2 });
+    const answer = await journal(
+      {},
+      {
+        port: {
+          ...model,
+          findBelow: (request, cursor) =>
+            Effect.map(model.findBelow(request, cursor), (found) => ({
+              ...found,
+              indexes: found.indexes.map((coverage) => ({
+                ...coverage,
+                state: UPDATING,
+              })),
+            })),
+        },
+      },
+    );
+
+    expect(answer.search!.indexes).toEqual([
+      { index: "items", state: UPDATING, cut: false },
+      { index: "units", state: READY, cut: false },
+    ]);
   });
 
   it("gives a known row the hits of a later turn, and keeps its rank", async () => {

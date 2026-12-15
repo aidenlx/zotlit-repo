@@ -1,4 +1,5 @@
 import type { SearchIndexState } from "#contract/rpc.ts";
+import type { LocalItemSearchOptions } from "#desktop/local-search.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
@@ -834,18 +835,25 @@ const THYME_EDIT = `begin;
     clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID >= 3000;
   commit`;
 
+const QUILLON_EDIT = `begin;
+  insert into itemDataValues (valueID, value) values (9200, 'Quillon twins of the long river towns, revised');
+  update itemData set valueID = 9200 where itemID = 8 and fieldID = ${TITLE_FIELD};
+  update itemAnnotations set comment = 'quillon notes kept again' where itemID = 201;
+  update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
+  update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
+    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (8, 201);
+  commit`;
+
 const READY_NOW = { _tag: "Ready", updating: false } as const;
 const UPDATING = { _tag: "Ready", updating: true } as const;
 
 const openLocal = (
   config: ReturnType<typeof localConfig>,
-  betweenSlices?: Effect.Effect<void>,
+  options?: LocalItemSearchOptions,
 ) =>
   Effect.map(
     Layer.build(
-      layerLocalItemSearch(config, {
-        ...(betweenSlices !== undefined && { betweenSlices }),
-      }).pipe(
+      layerLocalItemSearch(config, options).pipe(
         Layer.provideMerge(
           layerSource({ initial: config }).pipe(
             Layer.provide(NodeFileSystem.layer),
@@ -893,9 +901,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const held = yield* Deferred.make<void>();
           const release = yield* Deferred.make<void>();
           let holding = false;
-          const { search, connection } = yield* openLocal(
-            config,
-            Effect.suspend(() =>
+          const { search, connection } = yield* openLocal(config, {
+            betweenSlices: Effect.suspend(() =>
               holding
                 ? Effect.andThen(
                     Deferred.succeed(held, undefined),
@@ -903,7 +910,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   )
                 : Effect.yieldNow,
             ),
-          );
+          });
           yield* search.find(request("basil"));
           yield* statusIs(search, isReady);
           {
@@ -932,6 +939,46 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 ["units", READY_NOW],
               ],
             },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "gives a unit that an update moved above the first window between two reads, and an item that it changed in its place",
+      () =>
+        Effect.gen(function* () {
+          const config = localConfig("loaded");
+          const { search, connection } = yield* openLocal(config, {
+            unitWindow: 1,
+          });
+          yield* search.find(request("quillon"));
+          yield* statusIs(search, isReady);
+          let found = yield* search.find(request("quillon"));
+          const reads = [found];
+          {
+            using db = new DatabaseSync(config.databasePath);
+            db.exec(QUILLON_EDIT);
+          }
+          yield* connection.refresh;
+          while (found.next !== null && reads.length < 10) {
+            found = yield* search.findBelow(request("quillon"), found.next);
+            reads.push(found);
+          }
+          expect({
+            hits: reads
+              .flatMap(({ hits }) =>
+                hits.map(({ kind, key }) => `${kind} ${key}`),
+              )
+              .toSorted(),
+            last: Object.fromEntries(
+              reads.flatMap(({ indexes }) =>
+                indexes.map(({ index, cut }) => [index, cut]),
+              ),
+            ),
+          }).toEqual({
+            hits: QUILLON.toSorted(),
+            last: { items: false, units: false },
           });
         }).pipe(Effect.scoped),
       60_000,

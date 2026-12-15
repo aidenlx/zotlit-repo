@@ -192,6 +192,8 @@ type ItemIndexState = Effect.Success<
 export interface SearchReadsOptions {
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
+  /** Runs before each read below the window. */
+  readonly beforeReadBelow?: Effect.Effect<void>;
 }
 
 const ATTACHMENT_PATHS = { dataDir: "/zotero", baseAttachmentPath: null };
@@ -217,7 +219,10 @@ export const searchReads = Effect.fnUntraced(function* (
           find: (request: Parameters<typeof search.find>[0]) =>
             Effect.tap(search.find(request), record),
           findBelow: (...below: Parameters<typeof search.findBelow>) =>
-            Effect.tap(search.findBelow(...below), record),
+            Effect.andThen(
+              options.beforeReadBelow ?? Effect.void,
+              Effect.tap(search.findBelow(...below), record),
+            ),
           marks: search.marks,
         };
         const exit = yield* Effect.exit(
