@@ -61,9 +61,9 @@ interface ColumnExports {
   sqlite3_column_bytes(statement: number, index: number): number;
 }
 
-const UTF8 = new TextDecoder();
+const UTF8 = new TextDecoder("utf-8", { ignoreBOM: true });
 
-/** Decodes a text by its byte length, so that a text that holds U+0000 is read whole. */
+/** Decodes a text by its byte length, so that a text that holds U+0000 or starts with U+FEFF is read whole. */
 function heapText(heap: Uint8Array, start: number, bytes: number): string {
   const end = start + bytes;
   return UTF8.decode(
