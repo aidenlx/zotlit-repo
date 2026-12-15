@@ -531,20 +531,21 @@ async function inPool<T>(
   return found;
 }
 
-const CASES = START_STATES.flatMap((start) =>
-  MODES.flatMap((mode) =>
-    SEQUENCES.map((sequence) => ({ start, mode, sequence })),
-  ),
+const CASES = MODES.flatMap((mode) =>
+  SEQUENCES.map((sequence) => ({ mode, sequence })),
 );
 
 describe("the lifecycle of the Replica under each order of calls", () => {
-  test(`each sequence of up to three calls from query, sync and erase, from each start state, in one turn and in turns of their own (${CASES.length} sequences)`, async () => {
-    expect(
-      await inPool(CASES, ({ start, mode, sequence }) =>
-        runSequence(start, mode, sequence),
-      ),
-    ).toEqual([]);
-  });
+  test.each(START_STATES)(
+    `each sequence of up to three calls from query, sync and erase, in one turn and in turns of their own (${CASES.length} sequences), from the start state: $name`,
+    async (start) => {
+      expect(
+        await inPool(CASES, ({ mode, sequence }) =>
+          runSequence(start, mode, sequence),
+        ),
+      ).toEqual([]);
+    },
+  );
 
   const STOPS: readonly {
     readonly start: string;
