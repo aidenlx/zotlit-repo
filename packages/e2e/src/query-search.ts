@@ -80,10 +80,19 @@ export const wordSearch = (word: string) => ({
   indexes: readyIndexes,
 });
 
-export const indexesReady = (answer: SearchAnswer | null): boolean =>
-  answer?.kind === "result" &&
-  answer.search?.indexes.length === readyIndexes.length &&
-  answer.search.indexes.every(({ state }) => state._tag === "Ready");
+/** A search with a positive `color:` reads only the index of the units. */
+export const readyUnitsIndex = [readyIndexes[1]] as const;
+
+/** The answer comes from these indexes, and each is ready. */
+export const indexesReadyOf =
+  (indexes: readonly { readonly index: string }[]) =>
+  (answer: SearchAnswer | null): boolean =>
+    answer?.kind === "result" &&
+    answer.search?.indexes.map(({ index }) => index).join() ===
+      indexes.map(({ index }) => index).join() &&
+    answer.search.indexes.every(({ state }) => state._tag === "Ready");
+
+export const indexesReady = indexesReadyOf(readyIndexes);
 
 export async function holdSearch(
   vaultId: string,
