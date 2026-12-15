@@ -265,6 +265,27 @@ describe("the rows of a search", () => {
     },
   );
 
+  it("counts no hit of an annotation in the trash or below an attachment in the trash", async () => {
+    const { rows } = await result(
+      {
+        libraries: [personal],
+        search: "formatted",
+        fields: ["matchCount", "matches"],
+      },
+      { database: annotated },
+    );
+
+    expect(
+      rows!.map(({ indexedKey, values }) => [
+        indexedKey,
+        values.matchCount,
+        (values.matches as readonly { readonly key: string }[]).map(
+          ({ key }) => key,
+        ),
+      ]),
+    ).toEqual([["ART2FULL", 7, ["ANN2BAD2", "ANN2IMAG", "ANN2INK2"]]]);
+  });
+
   it("gives no row for a match below an Item in the trash", async () => {
     const port = fixedPort(annotated, [
       { kind: "annotation", key: "ANN2GONE", libraryID: personal.libraryID },
