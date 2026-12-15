@@ -1898,6 +1898,24 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
+    "fails a read as failed when R2 answers the range with no body",
+    () =>
+      Effect.gen(function* () {
+        const { source, forged } = yield* sourceOf;
+        forged.push(
+          new Response(null, {
+            status: 206,
+            headers: { "content-range": "bytes 10-109/4096" },
+          }),
+        );
+
+        const failure = yield* failureOf(source.read(10, 100));
+
+        assert.strictEqual(failure, "failed");
+      }),
+  );
+
+  it.effect(
     "tells the bytes of a read as they arrive from R2, before the read ends",
     () =>
       Effect.gen(function* () {
