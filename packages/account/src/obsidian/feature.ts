@@ -131,7 +131,15 @@ export function accountOn(
     settingTab: {
       entries: { account: (ctx) => [accountGroup(ctx)] },
       rebuild: [
-        Effect.map(Account, (account) => Stream.drop(account.changes, 1)),
+        Effect.flatMap(Account, (account) =>
+          Effect.map(account.state, (start) =>
+            Stream.make(start).pipe(
+              Stream.concat(account.changes),
+              Stream.changes,
+              Stream.drop(1),
+            ),
+          ),
+        ),
       ],
     },
   });
