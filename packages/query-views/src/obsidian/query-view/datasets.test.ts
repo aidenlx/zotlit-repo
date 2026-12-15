@@ -15,11 +15,52 @@ describe("usesAffectRows", () => {
 
 describe("revisionAffectsRows", () => {
   it.each([
-    ["database", "annotations", true],
-    ["library-scope", "annotations", true],
-    ["query-data", "items", true],
-    ["query-data", "annotations", false],
-  ] as const)("answers %s for %s as %s", (revision, dataset, affected) => {
-    expect(revisionAffectsRows(revision, dataset)).toBe(affected);
-  });
+    {
+      revision: "database",
+      dataset: "annotations",
+      search: undefined,
+      affected: true,
+    },
+    {
+      revision: "library-scope",
+      dataset: "annotations",
+      search: undefined,
+      affected: true,
+    },
+    {
+      revision: "query-data",
+      dataset: "items",
+      search: undefined,
+      affected: true,
+    },
+    {
+      revision: "query-data",
+      dataset: "annotations",
+      search: undefined,
+      affected: false,
+    },
+    {
+      revision: "search-index",
+      dataset: "items",
+      search: "fennel",
+      affected: true,
+    },
+    {
+      revision: "search-index",
+      dataset: "annotations",
+      search: "fennel",
+      affected: true,
+    },
+    {
+      revision: "search-index",
+      dataset: "items",
+      search: undefined,
+      affected: false,
+    },
+  ] as const)(
+    "answers $revision for $dataset with the search $search as $affected",
+    ({ revision, dataset, search, affected }) => {
+      expect(revisionAffectsRows(revision, dataset, search)).toBe(affected);
+    },
+  );
 });

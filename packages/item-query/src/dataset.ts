@@ -38,6 +38,7 @@ import type {
   QueryContext,
   SortSpec,
 } from "./request.ts";
+import type { DatasetSearch } from "./search.ts";
 
 export function fieldRoot(name: string): string {
   return name.split(".")[0]!.split("[")[0]!;
@@ -159,6 +160,7 @@ export interface QueryEngine<
   Needs = unknown,
   Leaf = ParentCandidateLeaf,
 > extends CandidateDataset<Leaf> {
+  readonly search: DatasetSearch;
   readonly readScanPage: (page: {
     libraryID: number;
     afterItemID: number;

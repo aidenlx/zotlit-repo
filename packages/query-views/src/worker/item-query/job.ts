@@ -3,8 +3,8 @@ import { Scheduler } from "effect";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
-import { ItemQueryScheduler } from "@zotlit/item-query";
-import type { ResolveAttachmentFile } from "@zotlit/item-query";
+import { ItemQueryScheduler, ItemQuerySearch } from "@zotlit/item-query";
+import type { ResolveAttachmentFile, SearchPort } from "@zotlit/item-query";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { scheduleWorkerTask } from "@zotlit/plugin-kernel/worker/scheduling.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
@@ -36,6 +36,7 @@ export interface QueryJobEnv {
   client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
   readonly recentRows?: true;
+  readonly search?: SearchPort;
   identity: Effect.Effect<QueryIdentity, DbUnavailable>;
   attachmentFiles: ResolveAttachmentFile;
   meter: QueryMeter;
@@ -51,6 +52,7 @@ export function runQueryJob(
     | "libraryRevision"
     | "recentRows"
     | "budgetBytes"
+    | "search"
   >,
 ): Effect.Effect<QueryAnswer> {
   return (
@@ -116,6 +118,7 @@ const onItemQueryDatabase =
     libraryRevision,
     recentRows,
     budgetBytes,
+    search,
   }: Pick<
     QueryJobEnv,
     | "client"
@@ -123,6 +126,7 @@ const onItemQueryDatabase =
     | "libraryRevision"
     | "recentRows"
     | "budgetBytes"
+    | "search"
   >) =>
   <A, E>(run: Effect.Effect<A, E, ItemQueryDatabase>): Effect.Effect<A, E> =>
     run.pipe(
@@ -132,6 +136,7 @@ const onItemQueryDatabase =
         budgetBytes,
         ...(recentRows && { recentRows }),
       }),
+      Effect.provideService(ItemQuerySearch, search ?? null),
       Effect.provideService(
         Scheduler.Scheduler,
         new ItemQueryScheduler(
@@ -208,20 +213,21 @@ export const makeQueryJobRunner = ({
   meter,
   yieldToForeground,
 }: QueryJobRoot): QueryJobRunner => ({
-  run: (job, { client, libraryRevision, recentRows, budgetBytes }) =>
+  run: (job, { client, libraryRevision, recentRows, budgetBytes, search }) =>
     Effect.gen(function* () {
       return yield* runQueryJob(job, {
         yieldToForeground,
         budgetBytes,
         client,
         libraryRevision,
+        search,
         ...(recentRows && { recentRows }),
         attachmentFiles: yield* makeAttachmentFileResolver(job.attachmentPaths),
       });
     }),
   answer: (
     job,
-    { client, identity, libraryRevision, recentRows, budgetBytes },
+    { client, identity, libraryRevision, recentRows, budgetBytes, search },
   ) =>
     Stream.unwrap(
       Effect.map(
@@ -232,6 +238,7 @@ export const makeQueryJobRunner = ({
             budgetBytes,
             client,
             libraryRevision,
+            search,
             ...(recentRows && { recentRows }),
             attachmentFiles,
             meter,

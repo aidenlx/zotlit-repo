@@ -57,13 +57,16 @@ const PIECES = [
   " ",
   "\u3000",
   "\t",
+  "－",
+  "\u0085",
+  "\u200B",
 ] as const;
 const MARKS = new Set(
-  Array.from(`"“”＂-:：${NAMES.join("")}${NAMES.join("").toUpperCase()}`),
+  Array.from(`"“”＂-－:：${NAMES.join("")}${NAMES.join("").toUpperCase()}`),
 );
 
 const visible = (text: string) =>
-  Array.from(text).filter((char) => char.trim());
+  Array.from(text).filter((char) => char.trim() !== "" && char !== "\u0085");
 
 describe("parseSearch", () => {
   it.each<[string, ParsedSearch<Name>]>([
@@ -95,6 +98,14 @@ describe("parseSearch", () => {
     ['a - b - "c d"', parsed([bare("a"), bare("b"), phrase("c d")])],
     ["pre-commit", parsed([bare("pre-commit")])],
     ["--x", parsed([not(bare("-x"))])],
+    ['"a"-"b"', parsed([phrase("a"), not(phrase("b"))])],
+    ['"a"－"b"', parsed([phrase("a"), not(phrase("b"))])],
+    ['"a"- b', parsed([phrase("a"), bare("b")])],
+    ["－survey", parsed([not(bare("survey"))])],
+    ['－"a b"', parsed([not(phrase("a b"))])],
+    ["－tag:method", parsed([], { tag: [not(bare("method"))] })],
+    ["a\u0085b\u0085", parsed([bare("a"), bare("b")])],
+    ["a\u200Bb", parsed([bare("a\u200Bb")])],
     [
       "tag:method TAG:Survey",
       parsed([], { tag: [bare("method"), bare("Survey")] }),
