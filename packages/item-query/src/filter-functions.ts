@@ -1,4 +1,5 @@
 import { regex } from "@zotlit/config/regex";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 import { compareStrings } from "./collation.ts";
 import type { DateValue } from "./filter-dates.ts";
@@ -369,6 +370,13 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         returns: "string",
         call: (subject) => (subject as string).toLowerCase(),
+      },
+      fold: {
+        description:
+          "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
+        parameters: NONE,
+        returns: "string",
+        call: (subject) => searchFold(subject as string),
       },
       startsWith: {
         description: "Whether the text starts with `prefix`.",

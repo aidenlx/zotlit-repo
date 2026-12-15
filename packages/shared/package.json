@@ -15,6 +15,7 @@
     "./log-formatter": "./src/log-formatter.ts",
     "./logging": "./src/logging.ts",
     "./platform": "./src/platform.ts",
+    "./search-fold": "./src/search-fold.ts",
     "./search-string": "./src/search-string.ts",
     "./worker-memory": "./src/worker-memory.ts",
     "./sorted-runs": "./src/sorted-runs.ts",
@@ -31,6 +32,7 @@
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/search-tokenizer": "workspace:*",
     "oxlint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

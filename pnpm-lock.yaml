@@ -3014,6 +3014,9 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
+      '@zotlit/search-tokenizer':
+        specifier: workspace:*
+        version: link:../search-tokenizer
       oxlint:
         specifier: 'catalog:'
         version: 1.97.0

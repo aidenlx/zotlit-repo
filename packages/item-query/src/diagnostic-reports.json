@@ -195,7 +195,7 @@
       "title.includes(\"x\")",
       "      ^^^^^^^^",
       "`title` is a string in a filter.",
-      "Use a method of a string: toString, isType, isTruthy, isEmpty, lower, startsWith, endsWith, contains, icontains, containsAny, containsAll, trim, title, repeat, reverse, slice, replace, split."
+      "Use a method of a string: toString, isType, isTruthy, isEmpty, lower, fold, startsWith, endsWith, contains, icontains, containsAny, containsAll, trim, title, repeat, reverse, slice, replace, split."
     ]
   },
   {
@@ -387,7 +387,7 @@
       "      ^^^^",
       "`title` is a string in a filter.",
       "`sort` is a method of a list.",
-      "Use a method of a string: toString, isType, isTruthy, isEmpty, lower, startsWith, endsWith, contains, icontains, containsAny, containsAll, trim, title, repeat, reverse, slice, replace, split."
+      "Use a method of a string: toString, isType, isTruthy, isEmpty, lower, fold, startsWith, endsWith, contains, icontains, containsAny, containsAll, trim, title, repeat, reverse, slice, replace, split."
     ]
   },
   {
@@ -457,7 +457,7 @@
       "      ^^^^^^^",
       "`title` is a string in a filter.",
       "`toFixed` is a method of a number.",
-      "Use a method of a string: toString, isType, isTruthy, isEmpty, lower, startsWith, endsWith, contains, icontains, containsAny, containsAll, trim, title, repeat, reverse, slice, replace, split."
+      "Use a method of a string: toString, isType, isTruthy, isEmpty, lower, fold, startsWith, endsWith, contains, icontains, containsAny, containsAll, trim, title, repeat, reverse, slice, replace, split."
     ]
   },
   {
