@@ -844,13 +844,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
   );
 });
 
-async function apiRead(cloud: Cloud, path: string, token?: string) {
-  const response = await fetch(`${cloud.apiOrigin}${path}`, {
-    headers: {
-      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-      [CLIENT_VERSION_HEADER]: "1.0.0",
-    },
-  });
+async function apiAnswer(response: Response) {
   return {
     status: response.status,
     retryAfter: response.headers.get("retry-after"),
@@ -859,6 +853,29 @@ async function apiRead(cloud: Cloud, path: string, token?: string) {
     contentType: response.headers.get("content-type"),
     body: (await response.json()) as Record<string, unknown>,
   };
+}
+
+async function apiRead(cloud: Cloud, path: string, token?: string) {
+  const response = await fetch(`${cloud.apiOrigin}${path}`, {
+    headers: {
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      [CLIENT_VERSION_HEADER]: "1.0.0",
+    },
+  });
+  return apiAnswer(response);
+}
+
+async function fileAddress(cloud: Cloud, token: string, key: string) {
+  const response = await fetch(`${cloud.apiOrigin}/v1/file_addresses`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      [CLIENT_VERSION_HEADER]: "1.0.0",
+    },
+    body: JSON.stringify({ file: key }),
+  });
+  return apiAnswer(response);
 }
 
 const meAnswer = (cloud: Cloud, token: string) =>
@@ -1269,7 +1286,7 @@ describe("the file route of the cloud stand-in", () => {
   });
 
   const located = (cloud: Cloud, token: string, key = KEY) =>
-    Effect.promise(() => apiRead(cloud, `/v1/files/${key}`, token));
+    Effect.promise(() => fileAddress(cloud, token, key));
 
   const readRange = (url: string, init: RequestInit = {}) =>
     Effect.promise(() => fileAnswer(url, init));
@@ -1314,7 +1331,7 @@ describe("the file route of the cloud stand-in", () => {
   );
 
   it.effect(
-    "answers the account, the address of a file and a refusal with Cache-Control: no-store",
+    "answers the account, the address of a file at both routes and a refusal with Cache-Control: no-store",
     () =>
       Effect.gen(function* () {
         const { cloud, accessToken } = yield* withFile;
@@ -1323,16 +1340,22 @@ describe("the file route of the cloud stand-in", () => {
           Promise.all([
             apiRead(cloud, "/v1/account", accessToken),
             apiRead(cloud, `/v1/files/${KEY}`, accessToken),
+            fileAddress(cloud, accessToken, KEY),
             apiRead(cloud, "/v1/account"),
           ]),
         );
 
         assert.deepStrictEqual(
-          answers.map(({ status, cacheControl }) => [status, cacheControl]),
+          answers.map(({ status, cacheControl, body }) => [
+            status,
+            cacheControl,
+            body.url === undefined ? undefined : body.id,
+          ]),
           [
-            [200, "no-store"],
-            [200, "no-store"],
-            [401, "no-store"],
+            [200, "no-store", undefined],
+            [200, "no-store", KEY],
+            [200, "no-store", KEY],
+            [401, "no-store", undefined],
           ],
         );
       }),
@@ -1435,12 +1458,12 @@ describe("the file route of the cloud stand-in", () => {
       Effect.gen(function* () {
         const { cloud, accessToken } = yield* withFile;
         const url = String((yield* located(cloud, accessToken)).body.url);
-        const preflight = (target: string, headers: string) =>
+        const preflight = (target: string, headers: string, method = "GET") =>
           readRange(target, {
             method: "OPTIONS",
             headers: {
               origin: OBSIDIAN,
-              "access-control-request-method": "GET",
+              "access-control-request-method": method,
               "access-control-request-headers": headers,
             },
           });
@@ -1449,12 +1472,26 @@ describe("the file route of the cloud stand-in", () => {
           `${cloud.apiOrigin}/v1/files/${KEY}`,
           "authorization",
         );
+        const addresses = yield* preflight(
+          `${cloud.apiOrigin}/v1/file_addresses`,
+          `authorization,content-type,${CLIENT_VERSION_HEADER}`,
+          "POST",
+        );
         const file = yield* preflight(url, "range");
         const read = yield* readRange(url, {
           headers: { origin: OBSIDIAN, range: "bytes=0-0" },
         });
 
         assert.strictEqual(route.status, 204);
+        assert.strictEqual(addresses.status, 204);
+        assert.strictEqual(
+          addresses.headers.get("access-control-allow-methods"),
+          "POST",
+        );
+        assert.strictEqual(
+          addresses.headers.get("access-control-max-age"),
+          "7200",
+        );
         assert.strictEqual(file.status, 204);
         assert.strictEqual(
           file.headers.get("access-control-allow-headers"),

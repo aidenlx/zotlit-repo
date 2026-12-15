@@ -197,6 +197,7 @@ const vaultOver = Effect.fnUntraced(function* (
   } = {},
 ) {
   const requests: {
+    readonly url: string;
     readonly path: string;
     readonly record: Option.Option<string>;
   }[] = [];
@@ -204,7 +205,7 @@ const vaultOver = Effect.fnUntraced(function* (
   const send: typeof fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const path = url.pathname;
-    requests.push({ path, record: store.held.record });
+    requests.push({ url: url.href, path, record: store.held.record });
     if (!accountReaches.now && url.origin === cloud.accountOrigin)
       return Promise.reject(accountReaches.failure);
     if (!revokesReach.now && path.endsWith("/oauth2/revoke"))
@@ -780,11 +781,14 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         const second = store.held.record;
         assert.isTrue(Option.isSome(first) && Option.isSome(second));
         assert.notDeepEqual(second, first);
-        assert.deepStrictEqual(restarted.requests, [
-          { path: DISCOVERY, record: first },
-          { path: "/api/auth/oauth2/token", record: first },
-          { path: "/v1/account", record: second },
-        ]);
+        assert.deepStrictEqual(
+          restarted.requests.map(({ path, record }) => ({ path, record })),
+          [
+            { path: DISCOVERY, record: first },
+            { path: "/api/auth/oauth2/token", record: first },
+            { path: "/v1/account", record: second },
+          ],
+        );
         const again = yield* vaultOver(cloud, store);
         const later = yield* again.settled;
         assert.deepStrictEqual(later, state);
@@ -1002,13 +1006,16 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         const second = here.store.held.record;
         assert.isTrue(Option.isSome(second));
         assert.notDeepEqual(second, first);
-        assert.deepStrictEqual(restarted.requests, [
-          { path: DISCOVERY, record: first },
-          { path: "/api/auth/oauth2/token", record: first },
-          { path: DISCOVERY, record: marked },
-          { path: "/api/auth/oauth2/token", record: marked },
-          { path: "/v1/account", record: second },
-        ]);
+        assert.deepStrictEqual(
+          restarted.requests.map(({ path, record }) => ({ path, record })),
+          [
+            { path: DISCOVERY, record: first },
+            { path: "/api/auth/oauth2/token", record: first },
+            { path: DISCOVERY, record: marked },
+            { path: "/api/auth/oauth2/token", record: marked },
+            { path: "/v1/account", record: second },
+          ],
+        );
         const other = yield* vaultOver(here.cloud, there.store);
         const state = yield* other.settled;
         assert.strictEqual(
@@ -1461,7 +1468,9 @@ describe("the files of an account in ZotLit Cloud", () => {
     yield* vault.signedIn;
     yield* vault.settled;
     const fileRequests = () =>
-      vault.requests.filter(({ path }) => path.startsWith("/v1/files/")).length;
+      vault.requests.filter(
+        ({ url }) => url === `${cloud.apiOrigin}/v1/file_addresses`,
+      ).length;
     return { cloud, account, stored, apiReaches, fileRequests, ...vault };
   });
 
@@ -1568,18 +1577,23 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         : Promise.reject(new TypeError("Failed to fetch"));
     };
     const answer = yield* openCloudFile(vault.service.api.files, KEY).pipe(
-      Effect.provide(
+      Effect.provide([
+        Layer.effectDiscard(Effect.void).pipe(
+          Layer.provide(transportOver(send)),
+        ),
         Layer.provide(
           layerFileHttpClient,
           Layer.succeed(FetchHttpClient.Fetch, send),
         ),
-      ),
+      ]),
     );
     assert.strictEqual(answer.kind, "file");
     if (answer.kind !== "file" || answer.source.kind !== "ranged")
       return assert.fail("ZotLit Cloud gave no ranged source");
     const locates = () =>
-      vault.requests.filter(({ path }) => path.startsWith("/v1/files/")).length;
+      vault.requests.filter(
+        ({ url }) => url === `${cloud.apiOrigin}/v1/file_addresses`,
+      ).length;
     return {
       cloud,
       account,
@@ -1705,6 +1719,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
             cookie: headers.cookie,
             credentials: init.credentials,
             redirect: init.redirect,
+            cache: init.cache,
           })),
           ["bytes=10-109", "bytes=10-109", "bytes=4000-4095"].map((range) => ({
             range,
@@ -1712,6 +1727,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
             cookie: undefined,
             credentials: "omit" as const,
             redirect: "error" as const,
+            cache: "no-store" as const,
           })),
         );
       }),
@@ -2416,7 +2432,9 @@ describe("a source that reads a file of ZotLit Cloud through the attachment stor
       return assert.fail("ZotLit Cloud does not hold the file");
     const file = { md5: located.file.md5, size: located.file.size };
     const locates = () =>
-      vault.requests.filter(({ path }) => path.startsWith("/v1/files/")).length;
+      vault.requests.filter(
+        ({ url }) => url === `${cloud.apiOrigin}/v1/file_addresses`,
+      ).length;
     return { cloud, account, store, file, network, ranges, locates };
   });
 
