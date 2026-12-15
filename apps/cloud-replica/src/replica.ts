@@ -71,15 +71,18 @@ import type {
   Outcome,
   Saved,
 } from "./lifecycle.ts";
-import { STOPPED, start, statusOf, step } from "./lifecycle.ts";
+import { noProgress, STOPPED, start, statusOf, step } from "./lifecycle.ts";
 import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
   REQUEST_LIMIT_MS,
+  SLICES,
   SPILL_BYTES,
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
+import type { SlicedFetch, SlicePlan } from "./slices.ts";
+import { slicedFetch } from "./slices.ts";
 
 const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
 const syncRequestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
@@ -138,8 +141,12 @@ interface Source {
   readonly scope: Scope.Closeable;
   readonly connection: Connection["Service"];
   readonly sync: WebLibrarySync["Service"];
+  readonly slices: SlicedFetch;
   readers: number;
   idle: PromiseWithResolvers<void> | undefined;
+  stalledSlices: number;
+  progress: string;
+  stoppedFor: string | undefined;
 }
 
 const STATE_TABLE =
@@ -216,7 +223,7 @@ const limitedFetch =
 
 const stopRunningSync = ({ sync }: Source) =>
   Effect.flatMap(sync.status, ({ syncId }) =>
-    syncId === null ? Effect.void : Effect.asVoid(sync.stopSync(syncId)),
+    syncId === null ? Effect.succeed(false) : sync.stopSync(syncId),
   );
 
 const sourceState = ({ sync }: Source) =>
@@ -229,6 +236,8 @@ export interface ReplicaHooks {
   readonly rowStore: (store: RowStore) => RowStore;
   readonly heldLimitBytes: () => number;
   readonly spillBytes: () => number;
+  readonly slices: () => SlicePlan;
+  readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -242,6 +251,8 @@ const NO_HOOKS: ReplicaHooks = {
   rowStore: (store) => store,
   heldLimitBytes: () => HELD_LIMIT_BYTES,
   spillBytes: () => SPILL_BYTES,
+  slices: () => SLICES,
+  stopSync: (stop) => stop(),
   perform: (_effect, perform) => perform(),
 };
 
@@ -306,6 +317,8 @@ export class Replica
         );
       case "start-sync":
         return this.#startSync(effect.request, effect.before);
+      case "open-slice":
+        return this.#openSlice();
       case "close-source":
       case "stop-sync":
         return this.#closeSource();
@@ -446,6 +459,7 @@ export class Replica
     const pages = openPageStore(held, {
       cacheBytes: CACHE_BYTES,
       spillBytes: this.#hooks.spillBytes(),
+      commitBytes: HELD_LIMIT_BYTES,
       onFailedCommit: () =>
         this.ctx.abort(
           "A commit of the copy failed: the object starts again from its last write",
@@ -470,6 +484,11 @@ export class Replica
     this.#copier ??= await this.#openCopier();
     const copier = this.#copier;
     const scope = Scope.makeUnsafe();
+    const slices = slicedFetch(
+      limitedFetch(this.#hooks.requestLimitMs),
+      this.#hooks.slices(),
+      { rows: () => copier.held.rows.read + copier.held.rows.written },
+    );
     const layer = layerWebApiSource({
       driver: Effect.succeed(copier.sharedDriver),
       initial: {
@@ -485,15 +504,12 @@ export class Replica
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
+      slicing: { sliceMillis: 0 },
+      betweenSlices: Effect.promise(() => slices.pause()),
     }).pipe(
       Layer.provide(
         FetchHttpClient.layer.pipe(
-          Layer.provide(
-            Layer.succeed(
-              FetchHttpClient.Fetch,
-              limitedFetch(this.#hooks.requestLimitMs),
-            ),
-          ),
+          Layer.provide(Layer.succeed(FetchHttpClient.Fetch, slices.fetch)),
         ),
       ),
     );
@@ -503,8 +519,12 @@ export class Replica
       scope,
       connection: Context.get(built, Connection),
       sync: Context.get(built, WebLibrarySync),
+      slices,
       readers: 0,
       idle: undefined,
+      stalledSlices: 0,
+      progress: "null",
+      stoppedFor: undefined,
     };
   }
 
@@ -512,6 +532,7 @@ export class Replica
     const source = this.#source;
     if (source === undefined) return;
     this.#source = undefined;
+    source.slices.close();
     await Effect.runPromise(stopRunningSync(source));
     while (source.readers > 0) {
       source.idle = Promise.withResolvers();
@@ -612,18 +633,63 @@ export class Replica
       (outcome) => this.#dispatch({ type: "synced", outcome }),
       (error: unknown) => this.#fail(error),
     );
+    this.#watchSlice(source);
   }
 
-  async #sync(
-    { connection, sync, copier }: Source,
-    before: Copy | null,
-  ): Promise<Outcome> {
+  #openSlice(): void {
+    const source = this.#source;
+    if (source === undefined) throw new Error("No sync runs for this slice");
+    this.#watchSlice(source);
+  }
+
+  #watchSlice(source: Source): void {
+    const plan = this.#hooks.slices();
+    source.slices
+      .open()
+      .then(async ({ answered, rows }) => {
+        const { progress } = await Effect.runPromise(source.sync.status);
+        if (this.#source !== source) return;
+        const moved =
+          answered > 0 ||
+          rows > 0 ||
+          JSON.stringify(progress) !== source.progress;
+        source.progress = JSON.stringify(progress);
+        source.stalledSlices = moved ? 0 : source.stalledSlices + 1;
+        if (source.stalledSlices >= plan.slicesWithoutProgress) {
+          source.stoppedFor = noProgress(source.stalledSlices * plan.wallMs);
+          if (
+            await this.#hooks.stopSync(() =>
+              Effect.runPromise(stopRunningSync(source)),
+            )
+          )
+            return;
+          source.stoppedFor = undefined;
+          if (source.stalledSlices >= 2 * plan.slicesWithoutProgress)
+            return this.ctx.abort(
+              noProgress(source.stalledSlices * plan.wallMs),
+            );
+        }
+        source.copier.held.flush();
+        this.#dispatch({ type: "sliced" });
+      })
+      .catch((error: unknown) => this.#fail(error));
+  }
+
+  async #sync(source: Source, before: Copy | null): Promise<Outcome> {
+    const { connection, sync, copier } = source;
     copier.pages.setCacheBytes(SYNC_CACHE_BYTES);
     try {
       const exit = await Effect.runPromiseExit(connection.refresh);
       const status = await Effect.runPromise(sync.status);
       copier.held.flush();
-      return outcomeOf(exit, status, { before, stamp: this.#stamp });
+      const outcome = outcomeOf(exit, status, { before, stamp: this.#stamp });
+      return source.stoppedFor === undefined || outcome.state === "ready"
+        ? outcome
+        : {
+            state: "failed",
+            reason: source.stoppedFor,
+            copy: readableCopy(status, before),
+          };
     } finally {
       copier.pages.setCacheBytes(CACHE_BYTES);
     }

@@ -39,6 +39,11 @@ const syncing: Life = {
   lastOutcome: READY,
   alarmWaiter: "alarm",
 };
+const between: Life = {
+  phase: "syncing",
+  lastOutcome: READY,
+  alarmWaiter: null,
+};
 const stopping: Life = {
   phase: "stopping",
   syncAfterErase: null,
@@ -54,6 +59,7 @@ const save = (outcome: Outcome | null, started: boolean) =>
   ({ type: "save", saved: { outcome, started } }) as const;
 const answer = (...waiters: string[]) => ({ type: "answer", waiters }) as const;
 const SET_ALARM = { type: "set-alarm" } as const;
+const OPEN_SLICE = { type: "open-slice" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
@@ -78,6 +84,7 @@ const sync: LifecycleEvent<string> = {
 const erase: LifecycleEvent<string> = { type: "erase", waiter: "later erase" };
 const alarm: LifecycleEvent<string> = { type: "alarm", waiter: "later alarm" };
 const synced: LifecycleEvent<string> = { type: "synced", outcome: REFUSED };
+const sliced: LifecycleEvent<string> = { type: "sliced" };
 const erased: LifecycleEvent<string> = { type: "erased" };
 
 interface Row {
@@ -214,6 +221,46 @@ describe("the lifecycle of a Replica", () => {
       ["syncing, alarm", syncing, alarm, syncing, [answer("later alarm")]],
       ["stopping, alarm", stopping, alarm, stopping, [answer("later alarm")]],
       ["erasing, alarm", erasing, alarm, erasing, [answer("later alarm")]],
+      [
+        "syncing between two slices, alarm: open the next slice",
+        between,
+        alarm,
+        { ...between, alarmWaiter: "later alarm" },
+        [OPEN_SLICE],
+      ],
+      [
+        "syncing, sliced: set the alarm of the next slice, then answer the alarm",
+        syncing,
+        sliced,
+        between,
+        [SET_ALARM, answer("alarm")],
+      ],
+      ["syncing between two slices, sliced", between, sliced, between, []],
+      ["idle, sliced", idle, sliced, idle, []],
+      ["waiting, sliced", waiting, sliced, waiting, []],
+      ["stopping, sliced", stopping, sliced, stopping, []],
+      ["erasing, sliced", erasing, sliced, erasing, []],
+      [
+        "syncing between two slices, sync: join",
+        between,
+        sync,
+        between,
+        [answer("later sync")],
+      ],
+      [
+        "syncing between two slices, erase: stop the sync",
+        between,
+        erase,
+        { phase: "stopping", syncAfterErase: null, waiters: ["later erase"] },
+        [STOP_SYNC],
+      ],
+      [
+        "syncing between two slices, synced: save the outcome and close the source of the sync",
+        between,
+        synced,
+        { phase: "idle", lastOutcome: REFUSED },
+        [save(REFUSED, false), CLOSE_SOURCE, answer()],
+      ],
       ["idle, synced", idle, synced, idle, []],
       ["waiting, synced", waiting, synced, waiting, []],
       [
@@ -418,6 +465,7 @@ describe("the lifecycle of a Replica", () => {
       { phase: "syncing", lastOutcome: null, alarmWaiter: "alarm" },
       { state: "syncing", progress: null, copy: null },
     ],
+    [between, { state: "syncing", progress: null, copy: COPY }],
     [stopping, { state: "never-synced" }],
     [erasing, { state: "never-synced" }],
   ])("status of %j", (life, status) => {
