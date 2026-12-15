@@ -309,7 +309,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       for (
         let turn = 0;
         search?.next &&
-        turn < tuning.searchTurns &&
+        turn < tuning.searchReadsBelow &&
         limit !== null &&
         totalCount <= limit;
         turn++

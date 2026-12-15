@@ -419,7 +419,11 @@ describe("the read below the window of a search", () => {
   it("ends the read at the cap of turns, and says that the index cut its answer", async () => {
     const answer = await journal(
       {},
-      { database: annotated, model: { window: 2 }, tuning: { searchTurns: 1 } },
+      {
+        database: annotated,
+        model: { window: 2 },
+        tuning: { searchReadsBelow: 1 },
+      },
     );
 
     expect({
