@@ -20,7 +20,7 @@ The contract extractor (`scripts/generate-contract.ts`) parses with ts-morph's v
 
 Test readers on the scenario database (`@zotlit/db-testing/scenario`, opened with `connectClient` from `src/desktop/node-client.ts`); `seedBulkLibrary` adds a Library of any size for a test that needs several pages.
 
-A Zotero database has no `sqlite_stat1`, so SQLite starts a join at `items.libraryID = ?` and reads every `items` row of the Library. In a statement that starts at a leaf, an ID list, or an Item ID scan cursor, write the Library term with `unindexed` (`src/item-query/database.ts`). A statement that must read the whole Library declares `startsAtLibrary` in `defineStatement`.
+A Zotero database has no `sqlite_stat1`, so SQLite starts a join at `items.libraryID = ?` and reads every `items` row of the Library. In each statement, write the Library term with `unindexed` (`src/item-query/database.ts`), and read the whole Library in windows of Item IDs, as `readTagValues` does.
 
 Resolve the Target Libraries from `readLibraries` (`src/item-query/libraries.ts`).
 

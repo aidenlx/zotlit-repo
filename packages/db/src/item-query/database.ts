@@ -137,7 +137,6 @@ interface Builder<TRow> {
 
 const readerStatements: {
   readonly reader: ItemQueryReader;
-  readonly startsAtLibrary: boolean;
   readonly sql: (client: ZoteroDatabase) => string;
 }[] = [];
 
@@ -155,7 +154,6 @@ export function readerStatementSQL(client: ZoteroDatabase): string[] {
  */
 export function readerStatementsOf(client: ZoteroDatabase): {
   readonly reader: ItemQueryReader;
-  readonly startsAtLibrary: boolean;
   readonly sql: string;
 }[] {
   return readerStatements.map((statement) => ({
@@ -189,18 +187,11 @@ type Build<TParams, TRow> = (
 
 export function defineStatement<TParams extends Record<string, unknown>>(
   reader: ItemQueryReader,
-  {
-    readsSearchRows = false,
-    startsAtLibrary = false,
-  }: {
-    readonly readsSearchRows?: boolean;
-    readonly startsAtLibrary?: boolean;
-  } = {},
+  { readsSearchRows = false }: { readonly readsSearchRows?: boolean } = {},
 ): <TRow>(build: Build<TParams, TRow>) => Statement<TParams, TRow> {
   return <TRow>(build: Build<TParams, TRow>) => {
     const statement = uncheckedStatement<TParams, TRow>(reader, build);
-    if (!readsSearchRows)
-      readerStatements.push({ reader, startsAtLibrary, sql: statement.sql });
+    if (!readsSearchRows) readerStatements.push({ reader, sql: statement.sql });
     return {
       all: (params) => Effect.andThen(checkLayout, statement.all(params)),
     };
