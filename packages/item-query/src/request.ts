@@ -27,7 +27,7 @@ import {
   readPath,
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
-import { isSearchColumn } from "./search-matches.ts";
+import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 import type { QuerySearch } from "./search.ts";
 
 export interface TargetLibrary {
@@ -47,6 +47,8 @@ export interface ItemQueryRequest {
    * A row is in the answer when the row or a unit below it matched and the filter holds. On Items, these units are the item record, its abstract, and the annotations of its attachments. On Annotations, the unit is the annotation. On Attachments, the units are the annotations of the attachment. The rows are the rows of the dataset without a search: a match below an item in the trash gives no row.
    *
    * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a search.
+   *
+   * A search reads the window of the newest matches of each index. A request with a limit reads the next window of each index with more matches while its rows do not pass the limit, a limited number of times. With a group, these are the rows of all groups together, so when an index says cut, a group can have fewer rows than the limit. A request with no limit reads one window. The answer says cut for each index whose answer is not complete: the index has more matches, or the search has more terms than the index reads.
    */
   readonly search?: string | undefined;
   /**
@@ -335,7 +337,7 @@ export function planRequest(
             fault: {
               kind: "plain",
               code: "matches-without-search",
-              message: `${text} tells where the search matched each row, and the request has no search.`,
+              message: `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the request has no search.`,
               action: `Give a search, or remove ${text} from the fields.`,
             },
           });

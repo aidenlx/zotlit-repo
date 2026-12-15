@@ -28,6 +28,7 @@ import {
   ITEMS,
 } from "./index.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
+import type { Tuning } from "./tuning.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
@@ -64,6 +65,7 @@ interface Setup {
   port?: SearchPort | null;
   model?: SearchModelOptions;
   budgetBytes?: number;
+  tuning?: Partial<Tuning>;
 }
 
 async function outcome(request: ItemQueryRequest, setup: Setup = {}) {
@@ -79,6 +81,7 @@ async function outcome(request: ItemQueryRequest, setup: Setup = {}) {
     {
       client: database.db,
       budgetBytes: setup.budgetBytes,
+      tuning: setup.tuning,
       scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
     },
   );
@@ -135,14 +138,17 @@ function fixedPort(
       Effect.succeed({
         hits,
         indexes: [
-          { index: "items", state: { _tag: "Ready" }, cut: false },
-          { index: "units", state: { _tag: "Ready" }, cut: false },
+          { index: "items", state: READY, cut: false },
+          { index: "units", state: READY, cut: false },
         ],
+        next: null,
       }),
+    findNext: () => Effect.succeed({ hits: [], indexes: [], next: null }),
   };
 }
 
-const READY = { _tag: "Ready" } as const;
+const READY = { _tag: "Ready", updating: false } as const;
+const UPDATING = { _tag: "Ready", updating: true } as const;
 const TERM = (text: string) => ({ text, quoted: false, excluded: false });
 
 describe("the search of a request", () => {
@@ -260,6 +266,27 @@ describe("the rows of a search", () => {
     },
   );
 
+  it("counts no hit of an annotation in the trash or below an attachment in the trash", async () => {
+    const { rows } = await result(
+      {
+        libraries: [personal],
+        search: "formatted",
+        fields: ["matchCount", "matches"],
+      },
+      { database: annotated },
+    );
+
+    expect(
+      rows!.map(({ indexedKey, values }) => [
+        indexedKey,
+        values.matchCount,
+        (values.matches as readonly { readonly key: string }[]).map(
+          ({ key }) => key,
+        ),
+      ]),
+    ).toEqual([["ART2FULL", 7, ["ANN2BAD2", "ANN2IMAG", "ANN2INK2"]]]);
+  });
+
   it("gives no row for a match below an Item in the trash", async () => {
     const port = fixedPort(annotated, [
       { kind: "annotation", key: "ANN2GONE", libraryID: personal.libraryID },
@@ -331,10 +358,6 @@ describe("the bound of a search", () => {
         { libraries: [personal], search: "same", fields: [], limit: null },
         { budgetBytes },
       );
-      const cut = await result(
-        { libraries: [personal], search: "same", fields: [], limit: null },
-        { budgetBytes, model: { window: 1 } },
-      );
 
       expect(wide.rows!.map((row) => row.indexedKey)).toEqual([
         "TIE2AAAA",
@@ -344,11 +367,192 @@ describe("the bound of a search", () => {
         { index: "items", state: READY, cut: false },
         { index: "units", state: READY, cut: false },
       ]);
-      expect(cut.rows!.map((row) => row.indexedKey)).toEqual(["TIE2BBBB"]);
-      expect(cut.search!.indexes).toEqual([
-        { index: "items", state: READY, cut: true },
-        { index: "units", state: READY, cut: false },
-      ]);
+    },
+  );
+});
+
+describe("the read below the window of a search", () => {
+  const JOURNAL = [
+    "ART2FULLg4815",
+    "TIE2CCCC",
+    "TIE2AAAA",
+    "TIE2BBBB",
+    "ART2FULL",
+  ];
+
+  const journal = (request: Partial<ItemQueryRequest>, setup: Setup = {}) =>
+    result(
+      {
+        libraries: [personal, group],
+        search: "journal",
+        fields: [],
+        limit: 10,
+        ...request,
+      },
+      { database: annotated, model: { window: 2 }, ...setup },
+    );
+
+  const indexes = (items: boolean) => [
+    { index: "items", state: READY, cut: items },
+    { index: "units", state: READY, cut: false },
+  ];
+
+  it("reads the matches below the window in turns while the rows do not pass the limit, puts the new rows after the ranked rows, and says no cut when it has read each match", async () => {
+    const answer = await journal({});
+
+    expect({
+      rows: answer.rows!.map((row) => row.indexedKey),
+      indexes: answer.search!.indexes,
+    }).toEqual({ rows: JOURNAL, indexes: indexes(false) });
+  });
+
+  it("keeps the hits of each new row that the filter takes", async () => {
+    const answer = await journal({
+      filter: 'library == "personal"',
+      fields: ["matchCount"],
+    });
+
+    expect(
+      answer.rows!.map((row) => [row.indexedKey, row.values.matchCount]),
+    ).toEqual(JOURNAL.slice(1).map((key) => [key, 1]));
+  });
+
+  it("ends the read at the cap of turns, and says that the index cut its answer", async () => {
+    const answer = await journal(
+      {},
+      {
+        database: annotated,
+        model: { window: 2 },
+        tuning: { searchReadsBelow: 1 },
+      },
+    );
+
+    expect({
+      rows: answer.rows!.map((row) => row.indexedKey),
+      indexes: answer.search!.indexes,
+    }).toEqual({ rows: JOURNAL.slice(0, 4), indexes: indexes(true) });
+  });
+
+  it("reads below the window until the rows fill the limit", async () => {
+    const answer = await journal({ limit: 3 });
+
+    expect({
+      rows: answer.rows!.map((row) => row.indexedKey),
+      truncated: answer.truncated,
+      indexes: answer.search!.indexes,
+    }).toEqual({
+      rows: JOURNAL.slice(0, 3),
+      truncated: true,
+      indexes: indexes(true),
+    });
+  });
+
+  it("says that an index updates when a read below the window says that it updates", async () => {
+    const model = searchModel(annotated.sqlite, { window: 2 });
+    const answer = await journal(
+      {},
+      {
+        port: {
+          ...model,
+          findNext: (request, cursor) =>
+            Effect.map(model.findNext(request, cursor), (found) => ({
+              ...found,
+              indexes: found.indexes.map((coverage) => ({
+                ...coverage,
+                state: UPDATING,
+              })),
+            })),
+        },
+      },
+    );
+
+    expect(answer.search!.indexes).toEqual([
+      { index: "items", state: UPDATING, cut: false },
+      { index: "units", state: READY, cut: false },
+    ]);
+  });
+
+  it("gives a known row the hits of a later turn, and keeps its rank", async () => {
+    const answer = await result(
+      {
+        libraries: [personal, group],
+        search: "exact",
+        fields: ["matchCount"],
+        limit: 10,
+      },
+      { database: annotated, model: { window: 1 } },
+    );
+
+    expect({
+      rows: answer.rows!.map((row) => [row.indexedKey, row.values.matchCount]),
+      indexes: answer.search!.indexes,
+    }).toEqual({
+      rows: [
+        ["ART2FULLg4815", 1],
+        ["ART2FULL", 2],
+      ],
+      indexes: indexes(false),
+    });
+  });
+
+  it.each([undefined, 1_000_000])(
+    "keeps the window with limit all and a budget of %s bytes, and says that the index cut its answer",
+    async (budgetBytes) => {
+      const answer = await journal({ limit: null }, { budgetBytes });
+
+      expect({
+        rows: answer.rows!.map((row) => row.indexedKey),
+        indexes: answer.search!.indexes,
+      }).toEqual({ rows: JOURNAL.slice(0, 2), indexes: indexes(true) });
+    },
+  );
+});
+
+describe("the filter of a search", () => {
+  it.each([
+    {
+      dataset: ITEMS,
+      search: "formatted",
+      filter: 'tags.contains("to-read")',
+    },
+    {
+      dataset: ANNOTATIONS,
+      search: "formatted",
+      filter: 'type == "highlight" || type == "underline"',
+    },
+  ])(
+    "reads no candidates of the filter $filter with a search, and tests the filter on the rows of the search",
+    async ({ dataset, search, filter }) => {
+      const libraries = [personal, group];
+      const searched = await outcome(
+        { libraries, search, filter, fields: [] },
+        { dataset, database: annotated },
+      );
+      const filtered = await outcome(
+        { libraries, filter, fields: [], limit: null },
+        { dataset, database: annotated },
+      );
+      const keys = (run: typeof searched) =>
+        Exit.isSuccess(run.exit)
+          ? run.exit.value.rows!.map((row) => row.indexedKey)
+          : String(run.exit.cause);
+      const searchedKeys = keys(searched);
+      const candidateReads = (run: typeof searched) =>
+        run.events.flatMap((event) =>
+          event.type === "statement" &&
+          /row-count|candidate/.test(event.statement.reader)
+            ? [event.statement.reader]
+            : [],
+        );
+
+      expect(candidateReads(filtered).length).toBeGreaterThan(0);
+      expect({
+        reads: candidateReads(searched),
+        some: searchedKeys.length > 0,
+        filtered: Array.isArray(searchedKeys)
+          ? searchedKeys.every((key) => keys(filtered).includes(key))
+          : searchedKeys,
+      }).toEqual({ reads: [], some: true, filtered: true });
     },
   );
 });

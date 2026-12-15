@@ -406,6 +406,12 @@ LIMIT
   limit is the most rows to return: a positive integer, or all for every
   match. The default is ${DEFAULT_CLI_LIMIT}. truncated is true when more rows match.
   Rows from all Target Libraries are sorted and limited together.
+  A search reads a window of the newest matches of each index. With a
+  positive limit, it reads more windows while the rows do not pass the
+  limit. With group, these are the rows of all groups together, so a group
+  can have fewer rows than the limit when an index says cut. With
+  limit=all, it reads one window, and search.indexes[].cut is true for an
+  index that has more matches.
     ${example({ sort: "title", limit: "all" })}`;
 
 const RESULTS_SECTION = `RESULTS AND DIAGNOSTICS
@@ -610,7 +616,8 @@ const GROUP_SECTION = `GROUP RESULTS
   the number of matched records. Element groups can overlap, so their counts
   can add up to more than totalCount. returnedCount is the number of row
   entries returned across all groups. truncated is true when any group was
-  cut. limit=all returns every match.
+  cut. limit=all returns every match, and with a search each match of its
+  window.
   The answer and output exports carry groups in place of rows.
   To count many groups, such as every Tag of a Library, use fields=[] for
   identity-only rows and limit=1: each count is exact before the limit.

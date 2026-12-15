@@ -6,13 +6,16 @@ import type { SearchTerm } from "@zotlit/shared/search-string";
 
 import type {
   FieldMarks,
+  FoundUnits,
   MatchRange,
+  SearchCursor,
   SearchField,
   SearchHit,
   SearchIndex,
   SearchIndexState,
   SearchKind,
   SearchPort,
+  SearchRequest,
   UnitMarks,
 } from "#search.ts";
 import { SEARCH_KINDS, searchIndexes } from "#search.ts";
@@ -92,12 +95,11 @@ function phrasesOf(terms: readonly SearchTerm[]) {
     const tokens = searchTokens(term.text);
     return tokens.length === 0 ? [] : [{ term, index, tokens }];
   });
-  const last = phrases.at(-1);
+  const last = phrases.findLast(({ term }) => !term.excluded);
   const prefixed =
     last !== undefined &&
-    last.index === terms.length - 1 &&
+    last.index === terms.findLastIndex((term) => !term.excluded) &&
     !last.term.quoted &&
-    !last.term.excluded &&
     Array.from(last.tokens.at(-1)!).length >= PREFIX_CHARACTERS;
   const positive = phrases
     .filter(({ term }) => !term.excluded)
@@ -249,53 +251,97 @@ export function searchModel(
   sqlite: DatabaseSync,
   { window = WINDOW, states = {} }: SearchModelOptions = {},
 ): SearchPort {
-  return {
-    find: ({ terms, kinds, libraryIDs }) =>
-      Effect.sync(() => {
-        const matches = matcher(terms);
-        const units = readSearchUnits(sqlite).filter(
-          (unit) =>
-            kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
+  const read = (
+    { terms, kinds, libraryIDs }: SearchRequest,
+    cursor?: SearchCursor,
+  ): FoundUnits => {
+    const matches = matcher(terms);
+    const trashed = new Set(
+      (
+        sqlite.prepare("select itemID from deletedItems").all() as {
+          itemID: number;
+        }[]
+      ).map(({ itemID }) => itemID),
+    );
+    const visible = (unit: SearchUnit) =>
+      [unit.itemID, unit.attachmentID, unit.parentItemID].every(
+        (itemID) => itemID === null || !trashed.has(itemID),
+      );
+    const units = readSearchUnits(sqlite).filter(
+      (unit) =>
+        kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
+    );
+    const indexes = searchIndexes(kinds)
+      .filter((index) => cursor === undefined || cursor[index] !== undefined)
+      .map((index) => {
+        const state = states[index] ?? { _tag: "Ready", updating: false };
+        const from = index === "items" ? cursor?.items : cursor?.units?.below;
+        const through = Math.min(
+          indexedThrough(sqlite, state),
+          (from ?? Infinity) - 1,
         );
-        const indexes = searchIndexes(kinds).map((index) => {
-          const state = states[index] ?? { _tag: "Ready" };
-          const through = indexedThrough(sqlite, state);
-          const found = units
-            .filter(
-              (unit) =>
-                (unit.kind === "item") === (index === "items") &&
-                unit.itemID <= through &&
-                matches(unit),
-            )
-            .sort((a, b) => b.itemID - a.itemID);
-          return {
-            coverage: { index, state, cut: found.length > window },
-            hits: found.slice(0, window),
-          };
-        });
-        const hits: SearchHit[] = indexes
-          .flatMap((index) => index.hits)
-          .sort((a, b) => {
-            if (a.kind !== b.kind) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
-            if (a.key !== b.key) return a.key < b.key ? -1 : 1;
-            return (
-              libraryIDs.indexOf(a.libraryID) - libraryIDs.indexOf(b.libraryID)
-            );
-          })
-          .map(({ fields: _fields, pageLabel: _pageLabel, ...hit }) => hit);
-        return { hits, indexes: indexes.map((index) => index.coverage) };
-      }),
+        const found = units
+          .filter(
+            (unit) =>
+              (unit.kind === "item") === (index === "items") &&
+              unit.itemID <= through &&
+              matches(unit),
+          )
+          .sort((a, b) => b.itemID - a.itemID);
+        const read = found.slice(0, window);
+        const more = found.length > window;
+        const next: SearchCursor =
+          !more
+            ? {}
+            : index === "items"
+              ? { items: read.at(-1)!.itemID }
+              : {
+                  units: {
+                    below: read.at(-1)!.itemID,
+                    top: cursor?.units?.top ?? read[0]!.itemID,
+                  },
+                };
+        return {
+          index,
+          coverage: { index, state, cut: more },
+          hits: read.filter(visible),
+          next,
+        };
+      });
+    const hits: SearchHit[] = indexes
+      .flatMap((index) => index.hits)
+      .sort((a, b) => {
+        if (a.kind !== b.kind) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
+        if (a.key !== b.key) return a.key < b.key ? -1 : 1;
+        return (
+          libraryIDs.indexOf(a.libraryID) - libraryIDs.indexOf(b.libraryID)
+        );
+      })
+      .map(({ fields: _fields, pageLabel: _pageLabel, ...hit }) => hit);
+    const next = indexes.reduce<SearchCursor>(
+      (cursor, index) => ({ ...cursor, ...index.next }),
+      {},
+    );
+    return {
+      hits,
+      indexes: indexes.map((index) => index.coverage),
+      next: Object.keys(next).length === 0 ? null : next,
+    };
+  };
+  return {
+    find: (request) => Effect.sync(() => read(request)),
+    findNext: (request, cursor) => Effect.sync(() => read(request, cursor)),
     marks: ({ terms, units: requested }) =>
       Effect.sync(() => {
         const { positive } = phrasesOf(terms);
         const units = new Map(
           readSearchUnits(sqlite).map((unit) => [
-            `${unit.kind} ${unit.itemID}`,
+            `${unit.kind} ${unit.itemID} ${unit.key} ${unit.libraryID}`,
             unit,
           ]),
         );
-        return requested.map(({ kind, itemID }): UnitMarks => {
-          const unit = units.get(`${kind} ${itemID}`);
+        return requested.map(({ kind, itemID, key, libraryID }): UnitMarks => {
+          const unit = units.get(`${kind} ${itemID} ${key} ${libraryID}`);
           return {
             pageLabel: unit?.pageLabel ?? null,
             fields: (unit?.fields ?? []).flatMap((field): FieldMarks[] =>

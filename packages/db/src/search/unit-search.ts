@@ -83,7 +83,7 @@ export function unitQuery(
   const kept = found.slice(0, UNIT_TERMS);
   const positive = kept.filter(({ term }) => !term.excluded);
   if (positive.length === 0) return null;
-  const last = kept.at(-1)!;
+  const last = positive.at(-1)!;
   const only = new Set(kinds);
   return {
     positive: positive.map(({ phrase }) => phrase),
@@ -91,9 +91,8 @@ export function unitQuery(
       .filter(({ term }) => term.excluded)
       .map(({ phrase }) => phrase),
     prefix:
-      last.index === terms.length - 1 &&
+      last.index === terms.findLastIndex((term) => !term.excluded) &&
       !last.term.quoted &&
-      !last.term.excluded &&
       Array.from(last.phrase.tokens.at(-1)![0]).length >=
         UNIT_PREFIX_CHARACTERS,
     columns: only.size === 1 ? KIND_COLUMNS[[...only][0]!] : null,
@@ -250,11 +249,20 @@ export interface UnitWindowRanks {
 
 export function unitWindowRanks(
   db: ZoteroDatabase,
-  { match, window }: Pick<UnitWindowRequest, "match" | "window">,
+  {
+    match,
+    window,
+    below = Number.MAX_SAFE_INTEGER,
+    above = 0,
+  }: Pick<UnitWindowRequest, "match" | "window"> & {
+    readonly below?: number | undefined;
+    readonly above?: number | undefined;
+  },
 ): UnitWindowRanks {
   const rows = db.all<{ unitID: number; rank: number }>(
     sql`select rowid as unitID, ${BM25} as rank from unitIndex
-      where unitIndex match ${match} order by rowid desc limit ${window + 1}`,
+      where unitIndex match ${match} and rowid < ${below} and rowid > ${above}
+      order by rowid desc limit ${window + 1}`,
   );
   return {
     more: rows.length > window,

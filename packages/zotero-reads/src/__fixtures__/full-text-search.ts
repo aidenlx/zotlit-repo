@@ -11,6 +11,7 @@ import {
   writeLocalSearchStep,
   writeLocalUnitStep,
 } from "@zotlit/db/search";
+import type { SearchCursor, SearchRequest } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { loadSearchTokenizer } from "#desktop/search-tokenizer.ts";
@@ -84,6 +85,14 @@ export const layerFixtureItemSearch: Layer.Layer<
           ),
         ),
       );
+    const findFrom = (request: SearchRequest, cursor?: SearchCursor) =>
+      onUnits((readWith) =>
+        findUnits(readWith, request, {
+          items: { _tag: "Ready", updating: false },
+          unitsUpdating: false,
+          ...(cursor !== undefined && { cursor }),
+        }),
+      ).pipe(Effect.catch(indexFailed(request.kinds)));
     return ItemSearch.of({
       search: (request: ItemSearchRequest) =>
         Effect.scoped(
@@ -100,10 +109,8 @@ export const layerFixtureItemSearch: Layer.Layer<
         ),
       searchUnits: (request) =>
         onUnits((readWith) => searchUnits(readWith, request)),
-      find: (request) =>
-        onUnits((readWith) =>
-          findUnits(readWith, request, { items: { _tag: "Ready" } }),
-        ).pipe(Effect.catch(indexFailed(request.kinds))),
+      find: (request) => findFrom(request),
+      findNext: (request, cursor) => findFrom(request, cursor),
       marks: (request) =>
         onUnits((readWith) => markUnits(readWith, request)).pipe(
           Effect.catch(marksFailed(request)),

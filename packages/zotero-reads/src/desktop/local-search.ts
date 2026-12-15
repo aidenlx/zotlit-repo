@@ -6,7 +6,7 @@ import type {
 import type { ReadCopy } from "#worker/connection.ts";
 import type { ReadWith } from "#worker/item-scan.ts";
 import type { ItemSearchRequest } from "#worker/item-search.ts";
-import type { ItemIndexRead, UnitSearchRequest } from "#worker/unit-search.ts";
+import type { UnitSearchRequest } from "#worker/unit-search.ts";
 import { Effect, Fiber, Layer, PubSub, Scope, Stream } from "effect";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -24,7 +24,12 @@ import {
   writeLocalUnitStep,
 } from "@zotlit/db/search";
 import { foundNothing } from "@zotlit/item-query";
-import type { MarksRequest, SearchRequest } from "@zotlit/item-query";
+import type {
+  MarksRequest,
+  SearchCursor,
+  SearchIndexCoverage,
+  SearchRequest,
+} from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
@@ -155,9 +160,14 @@ interface IndexAnswers<A> {
   readonly caught: (error: unknown) => Effect.Effect<A>;
 }
 
+export interface LocalItemSearchOptions {
+  readonly unitWindow?: number;
+  readonly betweenSlices?: Effect.Effect<void>;
+}
+
 export const layerLocalItemSearch = (
   initial: FileReadsConfig | null,
-  { unitWindow }: { readonly unitWindow?: number } = {},
+  { unitWindow, betweenSlices = Effect.yieldNow }: LocalItemSearchOptions = {},
 ): Layer.Layer<ItemSearch, never, Connection> =>
   Layer.effect(ItemSearch)(
     Effect.gen(function* () {
@@ -259,7 +269,7 @@ export const layerLocalItemSearch = (
               catch: toDbUnavailable,
             });
             if (written === 0) return;
-            yield* Effect.yieldNow;
+            yield* betweenSlices;
           }
         }).pipe(
           Effect.catch((error) =>
@@ -300,7 +310,7 @@ export const layerLocalItemSearch = (
                 state.done += written;
                 if (progressStep(state) !== step) yield* announce;
               }
-              yield* Effect.yieldNow;
+              yield* betweenSlices;
             }
             if (state._tag === "Building")
               yield* become({
@@ -416,14 +426,27 @@ export const layerLocalItemSearch = (
             });
           const open = opened(search, copy);
           yield* announce;
-          if (open === null) return FAILED;
+          if (open === null) {
+            const failed = index;
+            if (failed === null) return FAILED;
+            yield* detachAtEnd(failed);
+            return {
+              client,
+              copy,
+              open: failed,
+              building: null,
+              incomplete: true,
+            };
+          }
           yield* detachAtEnd(open);
           const building = yield* prepare(open, copy, {
             directory: dirname(databasePath),
             layout: readDatabaseLayout(client),
           });
-          if (building === STALE || building === FAILED) return building;
-          return { client, copy, open, building };
+          if (building === STALE) return STALE;
+          if (building === FAILED)
+            return { client, copy, open, building: null, incomplete: true };
+          return { client, copy, open, building, incomplete: false };
         });
 
       const fullText = (
@@ -435,7 +458,8 @@ export const layerLocalItemSearch = (
           Effect.gen(function* () {
             const ready = yield* onIndex(search, databasePath);
             if (ready === STALE) return STALE;
-            if (ready === FAILED) return yield* incomplete();
+            if (ready === FAILED || ready.incomplete)
+              return yield* incomplete();
             const { client, copy, open, building } = ready;
             if (building !== null) return yield* building;
             const index = yield* Effect.try({
@@ -463,7 +487,8 @@ export const layerLocalItemSearch = (
           Effect.gen(function* () {
             const ready = yield* onIndex(search, databasePath);
             if (ready === STALE) return STALE;
-            if (ready === FAILED) return unitSearchUnavailable("index");
+            if (ready === FAILED || ready.incomplete)
+              return unitSearchUnavailable("index");
             const { copy, open } = ready;
             return yield* searchUnits(
               (f) =>
@@ -506,7 +531,8 @@ export const layerLocalItemSearch = (
         answers: IndexAnswers<A>,
         use: (
           readWith: ReadWith<DbUnavailable>,
-          items: ItemIndexRead,
+          items: SearchIndexCoverage["state"],
+          unitsUpdating: boolean,
         ) => Effect.Effect<A>,
       ) =>
         Effect.suspend(() => {
@@ -520,25 +546,45 @@ export const layerLocalItemSearch = (
                 const ready = yield* onIndex(search, databasePath);
                 if (ready === STALE) return STALE;
                 if (ready === FAILED) return answers.failed;
-                const { copy, open, building } = ready;
+                const { copy, open, building, incomplete } = ready;
+                const updating = state._tag === "Updating";
                 return yield* use(
                   (f) =>
                     Effect.try({
                       try: () => f(attach(open, copy)),
                       catch: toDbUnavailable,
                     }),
-                  building === null
-                    ? { _tag: "Ready" }
-                    : {
-                        _tag: "Building",
-                        done: building.done,
-                        total: building.total,
-                      },
+                  incomplete
+                    ? INDEX_UNAVAILABLE
+                    : building === null
+                      ? { _tag: "Ready", updating }
+                      : {
+                          _tag: "Building",
+                          done: building.done,
+                          total: building.total,
+                        },
+                  incomplete || updating,
                 );
               }),
             ),
           ).pipe(Effect.catch((error) => answers.caught(error)));
         });
+
+      const findFrom = (request: SearchRequest, cursor?: SearchCursor) =>
+        readOnIndex(
+          {
+            missing: foundNothing(request.kinds, NO_TOKENIZER),
+            failed: foundNothing(request.kinds, INDEX_UNAVAILABLE),
+            caught: indexFailed(request.kinds),
+          },
+          (readWith, items, unitsUpdating) =>
+            findUnits(readWith, request, {
+              items,
+              unitsUpdating,
+              window: unitWindow,
+              ...(cursor !== undefined && { cursor }),
+            }),
+        );
 
       yield* connection.changes.pipe(
         Stream.filter((event) => event._tag === "changed"),
@@ -569,15 +615,11 @@ export const layerLocalItemSearch = (
           return yield* current(units(request, search, config.databasePath));
         }),
         find: Effect.fn("ItemSearch.local.find")((request: SearchRequest) =>
-          readOnIndex(
-            {
-              missing: foundNothing(request.kinds, NO_TOKENIZER),
-              failed: foundNothing(request.kinds, INDEX_UNAVAILABLE),
-              caught: indexFailed(request.kinds),
-            },
-            (readWith, items) =>
-              findUnits(readWith, request, { items, window: unitWindow }),
-          ),
+          findFrom(request),
+        ),
+        findNext: Effect.fn("ItemSearch.local.findNext")(
+          (request: SearchRequest, cursor: SearchCursor) =>
+            findFrom(request, cursor),
         ),
         marks: Effect.fn("ItemSearch.local.marks")((request: MarksRequest) =>
           readOnIndex(

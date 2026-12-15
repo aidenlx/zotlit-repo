@@ -126,13 +126,18 @@ describe("the FTS5 expression of a unit search", () => {
 
   it.each([
     ["a quoted last term", [term("kari"), term("monri", { quoted: true })]],
-    [
-      "an excluded last term",
-      [term("kari"), term("monri", { excluded: true })],
-    ],
     ["a last term with no token", [term("kari"), term("--")]],
   ])("gives no prefix for %s", (_, terms) => {
     expect(matchOf(terms)?.prefix).toBe(false);
+  });
+
+  it("matches the last word that is not excluded as a prefix, also when an excluded word follows it", () => {
+    expect(
+      matchOf([term("figure"), term("redraw", { excluded: true })]),
+    ).toMatchObject({
+      prefix: true,
+      match: '(("figure" OR "figure" *)) NOT ("redraw")',
+    });
   });
 
   it("removes the units of each excluded term", () => {
