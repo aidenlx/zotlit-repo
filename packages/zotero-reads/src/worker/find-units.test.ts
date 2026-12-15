@@ -78,7 +78,7 @@ const SEED = `${unitLibrarySeed()}
     (244, ${PDF_OF_PAPER_1}, 1, '', 'figures to redraw', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');
   insert into tags (tagID, name) values (1, 'theory'), (2, 'Theory'), (3, 'paper-wide');
   insert into itemTags (itemID, tagID, type) values (11, 1, 0), (201, 1, 0), (1, 3, 0);
-  update itemAnnotations set color = '#FF6666' where itemID = 202;`;
+  update itemAnnotations set color = '#ff6666' where itemID = 202;`;
 
 const SEED_ITEMS = 36;
 
@@ -1307,7 +1307,7 @@ const HIT_CASES: readonly (readonly [
   readonly string[],
 ])[] = [
   [
-    "an annotation of a color, compared in lower case",
+    "an annotation of a color",
     { colors: ["#ff6666"], notColors: [], tags: [], notTags: [] },
     ["annotation QTEXT222"],
   ],

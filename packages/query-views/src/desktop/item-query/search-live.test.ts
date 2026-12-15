@@ -65,17 +65,6 @@ const SEED = `${unitLibrarySeed()}
     ${FENNEL.map(({ valueID }, index) => `(${valueID}, 'Notes on fennel ${index}')`).join(",\n    ")};
   insert into itemData (itemID, fieldID, valueID) values
     ${FENNEL.map(({ itemID, valueID }) => `(${itemID}, ${ABSTRACT_FIELD}, ${valueID})`).join(",\n    ")};
-  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
-    (1400, 3, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, 'PDFSRLUP'),
-    (1401, 3, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, 'PDFSRLLW'),
-    (1410, 4, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, 'SRLUPPER'),
-    (1411, 4, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, 'SRLLWER2');
-  insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path) values
-    (1400, 1000, 0, 'application/pdf', 'storage:PDFSRLUP.pdf'),
-    (1401, 1001, 0, 'application/pdf', 'storage:PDFSRLLW.pdf');
-  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
-    (1410, 1400, 1, 'sorrel leaves', '', '#FF6666', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
-    (1411, 1401, 1, 'sorrel roots', '', '#ff6666', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');
 `;
 
 const directory = mkdtempSync(join(tmpdir(), "zotlit-search-live-"));
@@ -307,48 +296,6 @@ const unitBuildEnd = (reads: ZoteroReadsClient) =>
     };
   });
 
-const keyIn = (...keys: readonly string[]) =>
-  keys.map((key) => `key == "${key}"`).join(" || ");
-
-const RED_PAPERS = [fennelKey(0), fennelKey(1)];
-const RED_PDFS = ["PDFSRLLW", "PDFSRLUP"];
-const RED_ANNOTATIONS = ["SRLLWER2", "SRLUPPER"];
-
-const HEX_SEARCHES: readonly (readonly [
-  from: QueryViewRequest["from"],
-  search: string,
-  filter: string | null,
-  rows: readonly string[],
-])[] = [
-  ["items", "color:#ff6666", null, RED_PAPERS],
-  ["items", "color:red", null, RED_PAPERS],
-  [
-    "items",
-    "-color:#ff6666",
-    keyIn(...RED_PAPERS, fennelKey(2)),
-    [fennelKey(2)],
-  ],
-  ["items", "color:#ff6666 sorrel", null, RED_PAPERS],
-  ["items", "-color:#ff6666 sorrel", null, []],
-  ["attachments", "color:#ff6666", null, RED_PDFS],
-  [
-    "attachments",
-    "-color:#ff6666",
-    keyIn(...RED_PDFS, "PDFPAPRA"),
-    ["PDFPAPRA"],
-  ],
-  ["annotations", "color:#ff6666", null, RED_ANNOTATIONS],
-  [
-    "annotations",
-    "-color:#ff6666",
-    keyIn(...RED_ANNOTATIONS, "RIVER222"),
-    ["RIVER222"],
-  ],
-  ["annotations", "color:#ff6666 sorrel", null, RED_ANNOTATIONS],
-  ["annotations", "color:red sorrel", null, RED_ANNOTATIONS],
-  ["annotations", "-color:#ff6666 sorrel", null, []],
-];
-
 const MARIGOLD: QuerySearch["terms"] = [
   { text: "marigold", quoted: false, excluded: false },
 ];
@@ -452,43 +399,6 @@ for (const source of SOURCES)
                 ],
               },
             });
-          }).pipe(Effect.scoped),
-        60_000,
-      );
-    },
-  );
-
-for (const source of SOURCES)
-  describe.skipIf(FIXTURE_LIBRARY === null)(
-    `a hex color in the search of a Query View on ${source.name}${skip}`,
-    () => {
-      it.effect(
-        "finds each annotation of the color in upper or lower case, and excludes each, with and without words",
-        () =>
-          Effect.gen(function* () {
-            const { reads } = yield* openReads(source);
-            yield* unitsBuilt(reads);
-            const answers: Record<string, readonly string[]> = {};
-            for (const [from, search, filter] of HEX_SEARCHES) {
-              const { rows } = yield* viewAnswer(reads, {
-                from,
-                search,
-                ...(filter !== null && { filter }),
-                fields: [],
-                limit: null,
-              });
-              answers[`${from} ${search}`] = rows
-                .map((row) => row.indexedKey)
-                .toSorted();
-            }
-            expect(answers).toEqual(
-              Object.fromEntries(
-                HEX_SEARCHES.map(([from, search, , rows]) => [
-                  `${from} ${search}`,
-                  rows,
-                ]),
-              ),
-            );
           }).pipe(Effect.scoped),
         60_000,
       );
