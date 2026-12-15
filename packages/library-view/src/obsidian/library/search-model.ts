@@ -128,12 +128,12 @@ export function makeSearchModel() {
               read.mode === "all" ||
               read.libraries.some((library) => sameLibrary(library, selector)),
           ));
-    const asked = {
+    const asked: SearchFound = {
       text,
       ...(everywhere && {
         everywhere: (libraries ?? []).map(({ selector }) => selector),
       }),
-    } satisfies SearchFound;
+    };
     return Effect.gen(function* () {
       if (words === "" || !readable) return asked;
       const lookup = yield* ItemLookup;

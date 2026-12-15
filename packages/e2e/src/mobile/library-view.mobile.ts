@@ -977,9 +977,7 @@ describe("The Library View and the quick switcher on Android", () => {
             const layout = await read("workspace-mobile.json");
             return {
               search: (data["library.document"] as { search?: string }).search,
-              active:
-                leaf !== undefined &&
-                layout.active === (leaf as typeof leaf & { id: string }).id,
+              active: leaf !== undefined && layout.active === leaf.id,
             };
           },
           { type: LIBRARY_VIEW },
