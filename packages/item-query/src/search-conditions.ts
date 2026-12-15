@@ -408,15 +408,17 @@ function filterParts(
     groups.filter((condition) => condition.key === key && !condition.excluded);
   const [colors] = positive("color");
   const tags = positive("tag");
-  const together =
+  const joint =
     !words && place.annotationsAt === "relation" && colors && tags.length > 0
-      ? new Set([colors, ...tags])
-      : new Set<ResolvedCondition>();
+      ? {
+          test: onOneAnnotation(place, colors, tags),
+          parts: new Set([colors, ...tags]),
+        }
+      : null;
+  const first = joint && groups.find((group) => joint.parts.has(group));
   return groups.flatMap((condition) => {
-    if (together.has(condition))
-      return condition === groups.find((group) => together.has(group))
-        ? [onOneAnnotation(place, colors!, tags)]
-        : [];
+    if (joint?.parts.has(condition))
+      return condition === first ? [joint.test] : [];
     const test = partOf(place, words, condition);
     return [condition.excluded ? negated(test) : test];
   });
