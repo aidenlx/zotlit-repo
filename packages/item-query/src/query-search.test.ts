@@ -457,6 +457,55 @@ describe("the read below the window of a search", () => {
   );
 });
 
+describe("the filter of a search", () => {
+  it.each([
+    {
+      dataset: ITEMS,
+      search: "formatted",
+      filter: 'tags.contains("to-read")',
+    },
+    {
+      dataset: ANNOTATIONS,
+      search: "formatted",
+      filter: 'type == "highlight" || type == "underline"',
+    },
+  ])(
+    "reads no candidates of the filter $filter with a search, and tests the filter on the rows of the search",
+    async ({ dataset, search, filter }) => {
+      const libraries = [personal, group];
+      const searched = await outcome(
+        { libraries, search, filter, fields: [] },
+        { dataset, database: annotated },
+      );
+      const filtered = await outcome(
+        { libraries, filter, fields: [], limit: null },
+        { dataset, database: annotated },
+      );
+      const keys = (run: typeof searched) =>
+        Exit.isSuccess(run.exit)
+          ? run.exit.value.rows!.map((row) => row.indexedKey)
+          : String(run.exit.cause);
+      const searchedKeys = keys(searched);
+      const candidateReads = (run: typeof searched) =>
+        run.events.flatMap((event) =>
+          event.type === "statement" &&
+          /row-count|candidate/.test(event.statement.reader)
+            ? [event.statement.reader]
+            : [],
+        );
+
+      expect(candidateReads(filtered).length).toBeGreaterThan(0);
+      expect({
+        reads: candidateReads(searched),
+        some: searchedKeys.length > 0,
+        filtered: Array.isArray(searchedKeys)
+          ? searchedKeys.every((key) => keys(filtered).includes(key))
+          : searchedKeys,
+      }).toEqual({ reads: [], some: true, filtered: true });
+    },
+  );
+});
+
 describe("the state of the search indexes", () => {
   it("gives the terms and the indexes of the dataset", async () => {
     const { search } = await result(
