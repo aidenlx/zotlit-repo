@@ -2231,10 +2231,10 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
           const asked = setup.reads.length;
           const fiber = yield* Effect.forkChild(range.read);
           yield* until(() => setup.reads.length > asked);
-          const told = range.held.length;
+          const before = range.held.length;
           body.send(PDF.slice(10, 110));
           yield* until(
-            () => range.held.length > told || outcome(fiber) !== "waiting",
+            () => range.held.length > before || outcome(fiber) !== "waiting",
           );
           tail(body);
           yield* TestClock.adjust(STALL);
