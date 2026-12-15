@@ -42,6 +42,10 @@ export { ITEMS } from "./query-items.ts";
 export { foundNothing, ItemQuerySearch, SEARCH_KINDS } from "./search.ts";
 export type {
   FoundUnits,
+  FieldMarks,
+  MarksRequest,
+  MatchRange,
+  SearchField,
   SearchHit,
   SearchIndexCoverage,
   SearchIndexState,
@@ -49,6 +53,7 @@ export type {
   SearchPort,
   SearchRequest,
   QuerySearch,
+  UnitMarks,
 } from "./search.ts";
 export {
   planItemFilter,

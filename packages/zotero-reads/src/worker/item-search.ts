@@ -14,8 +14,10 @@ import type { ZoteroDatabase } from "@zotlit/db";
 import { foundNothing } from "@zotlit/item-query";
 import type {
   FoundUnits,
+  MarksRequest,
   SearchIndexState as IndexCoverageState,
   SearchRequest,
+  UnitMarks,
 } from "@zotlit/item-query";
 
 import { Connection, read } from "./connection.ts";
@@ -23,8 +25,15 @@ import type { FullTextHit, FullTextRequest, NewestPaths } from "./full-text.ts";
 import { fullTextSearch } from "./full-text.ts";
 import type { ReadWith } from "./item-scan.ts";
 import { withItemQueryScheduler } from "./item-scan.ts";
-import type { UnitSearchRequest } from "./unit-search.ts";
-import { findUnits, indexFailed, searchUnits } from "./unit-search.ts";
+import type { ItemIndexRead, UnitSearchRequest } from "./unit-search.ts";
+import {
+  findUnits,
+  indexFailed,
+  markUnits,
+  marksFailed,
+  noMarks,
+  searchUnits,
+} from "./unit-search.ts";
 
 import {
   DbUnavailable,
@@ -55,6 +64,9 @@ export class ItemSearch extends Context.Service<
       request: UnitSearchRequest,
     ) => Effect.Effect<UnitSearchAnswer, DbUnavailable>;
     readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
+    readonly marks: (
+      request: MarksRequest,
+    ) => Effect.Effect<readonly UnitMarks[]>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
     readonly status: Effect.Effect<SearchIndexState>;
     readonly changes?: Stream.Stream<SearchIndexEvent>;
@@ -188,6 +200,24 @@ export const layerFullTextItemSearch = (
       const connection = yield* Connection;
       const index = connection.searchIndex;
       const state = index?.state ?? Effect.succeed(READY);
+      const onIndex = <A>(
+        unavailable: (items: IndexCoverageState) => A,
+        use: (
+          readWith: ReadWith<DbUnavailable>,
+          items: ItemIndexRead,
+        ) => Effect.Effect<A>,
+        failed: (error: unknown) => Effect.Effect<A>,
+      ) =>
+        Effect.gen(function* () {
+          const now = yield* state;
+          const items = itemIndexCoverage(now);
+          if (items._tag === "Unavailable") return unavailable(items);
+          return yield* Effect.scoped(
+            Effect.flatMap(connection.borrow, (client) =>
+              use((f) => read(client, f), items),
+            ),
+          );
+        }).pipe(Effect.catch((error) => failed(error)));
       return ItemSearch.of({
         search: Effect.fn("ItemSearch.fullText.search")(function* (
           request: ItemSearchRequest,
@@ -219,22 +249,24 @@ export const layerFullTextItemSearch = (
             ),
           ).pipe(withItemQueryScheduler);
         }),
-        find: Effect.fn("ItemSearch.fullText.find")(function* (
-          request: SearchRequest,
-        ) {
-          const now = yield* state;
-          const items = itemIndexCoverage(now);
-          if (items._tag === "Unavailable")
-            return foundNothing(request.kinds, items);
-          return yield* Effect.scoped(
-            Effect.flatMap(connection.borrow, (client) =>
-              findUnits((f) => read(client, f), request, {
+        find: Effect.fn("ItemSearch.fullText.find")((request: SearchRequest) =>
+          onIndex(
+            (items) => foundNothing(request.kinds, items),
+            (readWith, items) =>
+              findUnits(readWith, request, {
                 items,
                 window: options.unitWindow,
               }),
-            ),
-          ).pipe(Effect.catch(indexFailed(request.kinds)));
-        }),
+            indexFailed(request.kinds),
+          ),
+        ),
+        marks: Effect.fn("ItemSearch.fullText.marks")((request: MarksRequest) =>
+          onIndex(
+            () => noMarks(request),
+            (readWith) => markUnits(readWith, request),
+            marksFailed(request),
+          ),
+        ),
         configure: Effect.fn("ItemSearch.fullText.configure")(function* () {}),
         status: state.pipe(Effect.withSpan("ItemSearch.fullText.status")),
         ...(index && {
@@ -265,6 +297,9 @@ export const layerAbsentItemSearch: Layer.Layer<ItemSearch> = Layer.succeed(
           reason: "search-tokenizer",
         }),
       ),
+    ),
+    marks: Effect.fn("ItemSearch.absent.marks")((request: MarksRequest) =>
+      Effect.succeed(noMarks(request)),
     ),
     configure: Effect.fn("ItemSearch.absent.configure")(function* () {}),
     status: Effect.succeed<SearchIndexState>({

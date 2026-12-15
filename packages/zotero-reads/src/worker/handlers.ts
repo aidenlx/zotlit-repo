@@ -457,7 +457,7 @@ export function handlersLayer(options: HandlersOptions) {
           return {
             client,
             identity: connection.identity(client),
-            search: { find: itemSearch.find },
+            search: { find: itemSearch.find, marks: itemSearch.marks },
             budgetBytes: options.budgetBytes,
             ...(revision && {
               libraryRevision: (id: number) => revision(client, id),

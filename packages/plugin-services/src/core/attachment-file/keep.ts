@@ -66,11 +66,6 @@ export function wholeKeptItemsOf(
   );
 }
 
-/**
- * Why a download stopped before the file was whole. `offline` and
- * `not-in-source` name ZotLit Cloud; Zotero storage and WebDAV have their
- * own.
- */
 export type KeepStop =
   | "signed-out"
   | "no-api-key"
@@ -78,6 +73,7 @@ export type KeepStop =
   | "no-file-access"
   | "rate-limited"
   | "offline"
+  | "stalled"
   | "zotero-storage-offline"
   | "not-in-source"
   | "not-in-zotero-storage"
@@ -199,6 +195,7 @@ export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
   changed: "failed",
   unreadable: "failed",
   failed: "failed",
+  stalled: "stalled",
 };
 
 export const storedPresence = (
