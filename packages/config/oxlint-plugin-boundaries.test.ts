@@ -21,7 +21,6 @@ tester.run("secret-at-source", rule, {
   valid: [
     'import { Redacted as R } from "effect"; R.make(env.API_KEY)',
     'import { Redacted } from "effect"; Redacted.make(process.env.ZOTERO_API_KEY)',
-    'import { Redacted } from "effect"; Redacted.make(env.API_KEY!)',
     "env.DEPLOY_LINE",
     'import { Redacted } from "effect"; send(({ user, token }) => mail(user, Redacted.make(token)))',
     'import { Redacted } from "effect"; (to: string, token: Redacted.Redacted<string>) => to',
@@ -75,6 +74,7 @@ tester.run("secret-at-source", rule, {
       'process.env.ZOTERO_API_KEY ?? ""',
       'env.API_KEY || ""',
       "ready && env.API_KEY",
+      "env.API_KEY!",
       "env.API_KEY.trim()",
       "secrets.getSecret(name)?.trim()",
       'secrets.getSecret(name) ?? ""',

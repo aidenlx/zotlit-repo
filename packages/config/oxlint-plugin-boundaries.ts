@@ -149,12 +149,7 @@ const secretAtSource: Rule = {
       effectName(context, node.parent.callee) === "Redacted.make";
     const insideMake = (node: AstNode) => {
       let outer = node;
-      while (
-        outer.parent &&
-        (outer.parent.type === "ChainExpression" ||
-          outer.parent.type === "TSNonNullExpression")
-      )
-        outer = outer.parent;
+      while (outer.parent?.type === "ChainExpression") outer = outer.parent;
       return wrapped(outer);
     };
     const parameters = (raw: unknown) => {
