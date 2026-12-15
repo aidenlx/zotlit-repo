@@ -1074,8 +1074,7 @@ describe("the search of the answer", () => {
     );
 
     expect({ filter: search.filter, rest: search.rest }).toEqual({
-      filter:
-        '(tags.contains("method") || item.tags.contains("method")) && !(colorName == "red")',
+      filter: 'hasTag("method") && colorName != "red"',
       rest: "formatted",
     });
   });
