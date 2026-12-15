@@ -47,6 +47,8 @@ export interface ItemQueryRequest {
    * A row is in the answer when the row or a unit below it matched and the filter holds. On Items, these units are the item record, its abstract, and the annotations of its attachments. On Annotations, the unit is the annotation. On Attachments, the units are the annotations of the attachment. The rows are the rows of the dataset without a search: a match below an item in the trash gives no row.
    *
    * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a search.
+   *
+   * A search reads the window of the newest matches of each index. A request with a limit reads the next window of each cut index while its rows do not pass the limit, at most 25 times (searchReadsBelow of ItemQueryTuning). A request with no limit reads one window. The answer says cut for each index that has more matches than it read.
    */
   readonly search?: string | undefined;
   /**
