@@ -117,15 +117,27 @@ describe.skipIf(!reachable)("Window reload", () => {
     ).toBe(true);
   });
 
-  it("releases each old plugin instance, class and runtime after a restart, with the console kept and the New Query button left on a hidden empty tab", async () => {
+  it("releases each old plugin instance, class and runtime after a restart, with the console kept, a warning logged with its error, and the New Query button left on a hidden empty tab", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(vaultId, async ({ app, page }) => {
+        delete page.scratch.oldZotlit;
+        if (!app.plugins.plugins.zotlit)
+          await app.plugins.enablePlugin("zotlit");
+      });
+    });
     const addedExitListeners = await obRun(
       vaultId,
       async ({ app, page, zotlit }, { restarts }) => {
+        await using cleanup = new AsyncDisposableStack();
         const exitListeners = process.listenerCount("exit");
-        const note =
-          app.vault.getFileByPath("Restart.md") ??
-          (await app.vault.create("Restart.md", "# Restart\n"));
-        const leaf = app.workspace.getLeaf("tab");
+        const note = cleanup.adopt(
+          await app.vault.create("Restart.md", "# Restart\n"),
+          (file) => app.vault.delete(file),
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
         await page.until(
           "the New Query button on the empty tab",
           () =>
@@ -137,6 +149,18 @@ describe.skipIf(!reachable)("Window reload", () => {
         await leaf.openFile(note);
         const old: WeakRef<object>[] = [];
         for (let i = 0; i < restarts; i++) {
+          const shown = new Set(document.querySelectorAll(".notice"));
+          app.workspace.protocolHandler.handlers.get("zotlit/show-in-library")!(
+            { action: "zotlit/show-in-library", "item-key": "not-a-key" },
+          );
+          await page.until(
+            "the notice of the invalid link, after its warning",
+            () =>
+              [...document.querySelectorAll(".notice")].some(
+                (notice) => !shown.has(notice),
+              ),
+            10000,
+          );
           const plugin = app.plugins.plugins.zotlit!;
           old.push(
             new WeakRef(plugin),
@@ -147,7 +171,6 @@ describe.skipIf(!reachable)("Window reload", () => {
           await app.plugins.enablePlugin("zotlit");
         }
         page.scratch.oldZotlit = old;
-        leaf.detach();
         return process.listenerCount("exit") - exitListeners;
       },
       { restarts: 3 },
@@ -270,13 +293,12 @@ describe.skipIf(!reachable)("Window reload", () => {
             "source-id": s.bridge.runSync(s.zoteroPref.current).sourceId!,
           }),
         );
-        const path = `${app.vault.configDir}/community-plugins.json`;
-        const text = await app.vault.adapter.read(path);
-        await app.vault.adapter.write(
-          path,
-          JSON.stringify([id, ...(JSON.parse(text) as string[])]),
-        );
-        return text;
+        const original = [...app.plugins.enabledPlugins];
+        app.plugins.enabledPlugins.clear();
+        for (const enabled of [id, ...original])
+          app.plugins.enabledPlugins.add(enabled);
+        await app.plugins.saveConfig();
+        return original;
       },
       { key: LAUNCH_LINK_KEY, id: LAUNCH_LINK_ID },
     );
@@ -310,15 +332,15 @@ describe.skipIf(!reachable)("Window reload", () => {
     } finally {
       await obRun(
         vaultId,
-        async ({ app }, { key, id, text }) => {
+        async ({ app }, { key, id, original }) => {
           window.localStorage.removeItem(key);
           if (app.plugins.plugins[id]) await app.plugins.disablePlugin(id);
-          await app.vault.adapter.write(
-            `${app.vault.configDir}/community-plugins.json`,
-            text,
-          );
+          app.plugins.enabledPlugins.clear();
+          for (const enabled of original)
+            app.plugins.enabledPlugins.add(enabled);
+          await app.plugins.saveConfig();
         },
-        { key: LAUNCH_LINK_KEY, id: LAUNCH_LINK_ID, text: original },
+        { key: LAUNCH_LINK_KEY, id: LAUNCH_LINK_ID, original },
       );
       await removeLaunchLinkPlugin(vaultPath);
     }
