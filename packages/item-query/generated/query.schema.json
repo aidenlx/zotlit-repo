@@ -7872,7 +7872,7 @@
     {
       "name": "icontains",
       "on": "string",
-      "description": "Whether `text` occurs in the text, ignoring letter case.",
+      "description": "Whether `text` occurs in the text, ignoring letter case and accents, so that muller finds Müller and lodz finds Łódź.",
       "parameters": [
         {
           "name": "text",
@@ -8030,7 +8030,7 @@
     {
       "name": "icontains",
       "on": "list",
-      "description": "Whether the list has a string element equal to `text`, ignoring letter case.",
+      "description": "Whether the list has a string element equal to `text`, ignoring letter case and accents.",
       "parameters": [
         {
           "name": "text",

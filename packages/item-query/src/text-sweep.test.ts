@@ -93,8 +93,8 @@ it.each(
         "I",
         "ı",
         [
-          ["I", UPPER, UPPER],
-          ["ı", LOWER, LOWER],
+          ["I", UPPER, BOTH],
+          ["ı", LOWER, BOTH],
         ],
       ],
       [
@@ -129,8 +129,8 @@ it.each(
         "SS",
         "ß",
         [
-          ["SS", UPPER, UPPER],
-          ["ß", LOWER, LOWER],
+          ["SS", UPPER, BOTH],
+          ["ß", LOWER, BOTH],
         ],
       ],
       [
@@ -138,8 +138,8 @@ it.each(
         "S",
         "ſ",
         [
-          ["S", UPPER, UPPER],
-          ["ſ", LOWER, LOWER],
+          ["S", UPPER, BOTH],
+          ["ſ", LOWER, BOTH],
         ],
       ],
       [
@@ -181,6 +181,24 @@ it.each(
           ["é", LOWER, BOTH],
         ],
       ],
+      [
+        "é",
+        "é",
+        "e",
+        [
+          ["é", UPPER, BOTH],
+          ["e", LOWER, BOTH],
+        ],
+      ],
+      [
+        "１",
+        "１",
+        "1",
+        [
+          ["１", UPPER, BOTH],
+          ["1", LOWER, BOTH],
+        ],
+      ],
       ["气", "气", "气", [["气", BOTH, BOTH]]],
       ["🧪", "🧪", "🧪", [["🧪", BOTH, BOTH]]],
       [
@@ -200,7 +218,7 @@ it.each(
     forms,
   })),
 )(
-  "keeps every evaluator match for $character in the real SQLite candidates",
+  "keeps every contains match for $character in the real SQLite candidates, and icontains finds the folded forms with no text sweep",
   async ({ upper, lower, forms }) => {
     using scenario = openScenarioDatabase(connectClient);
     title(scenario, "ART2FULL", `x${upper}z`);
@@ -224,7 +242,7 @@ it.each(
         const windows = statements(swept).filter(
           (s) => s.reader === "text-sweep-window",
         );
-        expect(windows).toHaveLength(1);
+        expect(windows).toHaveLength(method === "contains" ? 1 : 0);
         const candidateKeys = windows.flatMap((s) =>
           s.rows.map((row) => {
             const { itemID } = row as { itemID: number };
@@ -233,7 +251,9 @@ it.each(
               .get(itemID)!.key;
           }),
         );
-        for (const key of expected) expect(candidateKeys).toContain(key);
+        expect(candidateKeys).toEqual(
+          expect.arrayContaining(method === "contains" ? [...expected] : []),
+        );
       }
     }
   },
@@ -355,7 +375,7 @@ describe("seek branches before text sweeps", () => {
     using scenario = openScenarioDatabase(connectClient);
     const run = await query(
       scenario,
-      'title.contains("Exact") && title.icontains("literature")',
+      'title.contains("Exact") && title.contains("Literature")',
     );
     expect(result(run).rows!.map((row) => row.indexedKey)).toEqual([
       "ART2FULL",

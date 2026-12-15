@@ -35,7 +35,7 @@ export function lowerTextSweep(
   if (
     !vocabulary ||
     node.kind !== "method" ||
-    (node.name !== "contains" && node.name !== "icontains") ||
+    node.name !== "contains" ||
     node.subject.kind !== "field" ||
     !isStoredStringField(node.subject.name) ||
     node.subject.name === "abstractNote" ||
