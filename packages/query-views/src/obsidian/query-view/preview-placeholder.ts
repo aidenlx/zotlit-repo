@@ -13,6 +13,8 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { layoutOf } from "./layouts.ts";
 import { problemText } from "./view.tsx";
 
+import { PROBLEM_STOPS } from "#core/query-view/query-file.ts";
+
 const IN_PREVIEW = "[data-zotlit-draft]";
 
 export function inPreview(el: HTMLElement): boolean {
@@ -55,6 +57,7 @@ export interface PreviewPlaceholderModel {
     summary: string;
   }[];
   readonly problems: readonly string[];
+  readonly warnings: readonly string[];
 }
 
 export function previewPlaceholderModel({
@@ -72,16 +75,16 @@ export function previewPlaceholderModel({
       : viewName === null
         ? file.views
         : file.views.filter((view) => view.name === viewName);
-  const problems =
+  const found =
     file === null
       ? []
-      : [
-          ...file.problems.map(problemText),
-          ...views.flatMap((view) => view.problems.map(problemText)),
-          ...(viewName !== null && views.length === 0
-            ? [m.query_view_placeholder_no_view({ name: viewName })]
-            : []),
-        ];
+      : [...file.problems, ...views.flatMap((view) => view.problems)];
+  const problems = [
+    ...found.filter((problem) => PROBLEM_STOPS[problem.code]).map(problemText),
+    ...(file !== null && viewName !== null && views.length === 0
+      ? [m.query_view_placeholder_no_view({ name: viewName })]
+      : []),
+  ];
   return {
     name: name ?? m.query_view_placeholder(),
     description: m.query_view_placeholder_desc(),
@@ -91,6 +94,9 @@ export function previewPlaceholderModel({
       summary: viewSummary(file!, view),
     })),
     problems,
+    warnings: found
+      .filter((problem) => !PROBLEM_STOPS[problem.code])
+      .map(problemText),
   };
 }
 
@@ -152,5 +158,16 @@ export function renderPreviewPlaceholder(
       "alert-triangle",
     );
     row.createSpan({ text: problem });
+  }
+  for (const warning of placeholder.warnings) {
+    const row = box.createDiv({
+      cls: cn("zt:flex zt:items-start zt:gap-2 zt:text-(--text-warning)"),
+      attr: { "data-query-placeholder-warning": "" },
+    });
+    setIcon(
+      row.createSpan({ cls: cn("zt:flex zt:shrink-0 zt:pt-0.5") }),
+      "triangle-alert",
+    );
+    row.createSpan({ text: warning });
   }
 }

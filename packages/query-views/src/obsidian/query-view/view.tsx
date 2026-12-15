@@ -8,6 +8,7 @@ import type {
   QueryFileView,
 } from "#core/query-view/query-file.ts";
 import type { QueryHandle } from "#obsidian/item-query/handle.ts";
+import type { ItemQueryError } from "#obsidian/item-query/service.ts";
 import type { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
 import type { ContextSource } from "#obsidian/query-view/context-hint.ts";
 import type { LibraryRead } from "#obsidian/query-view/reader-failure.ts";
@@ -72,7 +73,8 @@ import {
 } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { makeRunQueryCommand } from "./atoms.ts";
+import type { QueryRowsUnread } from "./atoms.ts";
+import { makeRunQueryCommand, readEveryRow } from "./atoms.ts";
 import { CardsLayout } from "./cards-layout.tsx";
 import type { QueryViewRevision } from "./datasets.ts";
 import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
@@ -85,6 +87,7 @@ import {
   layoutOf,
 } from "./layouts.ts";
 import { ListLayout } from "./list-layout.tsx";
+import { withLoadingNotice } from "./loading-notice.ts";
 import {
   defaultsOf,
   groupsOf,
@@ -112,10 +115,12 @@ import type {
 } from "./results.ts";
 import {
   failedSnapshot,
+  firstRowsText,
   formulaIssuesFrom,
   NO_RESULTS,
   readySnapshot,
   resultCause,
+  shownRows,
 } from "./results.ts";
 import type { LayoutRows } from "./rows.ts";
 import { layoutRows } from "./rows.ts";
@@ -140,6 +145,7 @@ import {
 import { DrawLatch } from "#core/query-view/draw-latch.ts";
 import {
   LITERATURE_NOTE,
+  PROBLEM_STOPS,
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
@@ -241,6 +247,7 @@ export interface QueryViewState {
   file: QueryFile | null;
   view: QueryFileView | null;
   problems: readonly string[];
+  textWarnings: readonly string[];
   phase: "waiting" | "idle" | "loading" | "ready" | "failed";
   results: ResultSnapshot | null;
   failure: QueryViewFailure | null;
@@ -265,6 +272,13 @@ export function problemText(problem: QueryFileProblem): string {
       });
     case "duplicate-view-name":
       return m.query_view_problem_duplicate_view({ name: problem.name });
+    case "unknown-key":
+      return problem.suggestion === undefined
+        ? m.query_view_problem_unknown_key({ key: problem.key })
+        : m.query_view_problem_unknown_key_near({
+            key: problem.key,
+            suggestion: problem.suggestion,
+          });
     default:
       problem satisfies never;
       return "";
@@ -290,6 +304,26 @@ export function layoutProblems(view: QueryFileView): string[] {
   return problems;
 }
 
+export function textProblems(
+  file: QueryFile,
+  view: QueryFileView | null,
+  wanted: string | null,
+): Pick<QueryViewState, "problems" | "textWarnings"> {
+  const found = [...file.problems, ...(view?.problems ?? [])];
+  const problems = found
+    .filter((problem) => PROBLEM_STOPS[problem.code])
+    .map(problemText);
+  if (view) problems.push(...layoutProblems(view));
+  else if (wanted !== null && file.views.length > 0)
+    problems.push(m.query_view_problem_no_view({ name: wanted }));
+  return {
+    problems,
+    textWarnings: found
+      .filter((problem) => !PROBLEM_STOPS[problem.code])
+      .map(problemText),
+  };
+}
+
 export function canRunQueryView(
   state: Pick<QueryViewState, "file" | "view" | "problems">,
 ): boolean {
@@ -306,6 +340,7 @@ interface ViewRun {
   key: string;
   binding: string;
   listChanges: number;
+  pass: QueryRowPass | null;
 }
 
 const FORMULA_READ_FAULTS: ReadonlySet<string> = new Set([
@@ -329,6 +364,11 @@ export class QueryView extends Component implements HistorySurface {
   readonly #tasks: ViewRunner;
   #cardsShown = false;
   #shownRequest: string | null = null;
+  #everyRow: Effect.Effect<
+    readonly QueryViewRow[],
+    QueryRowsUnread | ItemQueryError,
+    ViewServices
+  > | null = null;
   #runRequest: string | null = null;
   #runSearch: string | undefined;
   #shownViewName: string | null = null;
@@ -684,13 +724,8 @@ export class QueryView extends Component implements HistorySurface {
     const { file, view, wanted } = this.#document;
     this.registry.set(this.model.wanted, this.#document.viewName);
     if (!file) return;
-    const problems = file.problems.map(problemText);
-    if (view) {
-      problems.push(...view.problems.map(problemText), ...layoutProblems(view));
-    } else if (wanted !== null && file.views.length > 0) {
-      problems.push(m.query_view_problem_no_view({ name: wanted }));
-    }
-    this.state.setState({ file, view, problems });
+    const { problems, textWarnings } = textProblems(file, view, wanted);
+    this.state.setState({ file, view, problems, textWarnings });
     if (
       view &&
       problems.length === 0 &&
@@ -714,12 +749,27 @@ export class QueryView extends Component implements HistorySurface {
     this.#settled = this.#show(this.#shownRequest, cards ? rows : null);
   }
 
-  table(): ResultTable {
+  everyRowTable(): Effect.Effect<
+    ResultTable,
+    QueryRowsUnread | ItemQueryError,
+    ViewServices
+  > {
+    const every = this.state.getState().results?.overflowed
+      ? this.#everyRow
+      : null;
+    return every === null
+      ? Effect.sync(() => this.table())
+      : Effect.map(withLoadingNotice(every), (rows) => this.table(rows));
+  }
+
+  table(
+    rows: readonly QueryViewRow[] = this.state.getState().results?.rows ?? [],
+  ): ResultTable {
     const { file, view } = this.state.getState();
     const notes = this.#deps.literatureNotes;
     const host = this.vaultHost();
     return resultTable(
-      this.state.getState().results?.rows ?? [],
+      rows,
       view
         ? viewProperties(file, view).visible.filter(
             ({ path }) => path !== LITERATURE_NOTE,
@@ -808,6 +858,7 @@ export class QueryView extends Component implements HistorySurface {
       key,
       binding,
       listChanges: this.#listChanges,
+      pass: this.#host.rowPass?.() ?? null,
     };
     if (plan.fault) {
       this.#fail(run, plan.fault.diagnostic, NO_RESULTS.formulaIssues);
@@ -828,7 +879,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#runSearch = plan.request.search;
     this.registry.set(this.#runCommand, {
       request: plan.request,
-      pass: this.#host.rowPass?.() ?? null,
+      pass: run.pass,
       land: (outcome) => this.#land(run, outcome, fromList),
       fail: () =>
         this.#fail(
@@ -868,8 +919,16 @@ export class QueryView extends Component implements HistorySurface {
         if (this.#layout.keepsBack(named, cause)) return;
         const rank = this.#host.rank?.() ?? null;
         const rows = ranked(result.rows ?? [], rank);
-        const shown =
+        const layout = (rows: readonly QueryViewRow[]) =>
           rank === null ? plan.layout(rows) : rankedLayout(rows, view);
+        const shown = layout(rows);
+        this.#everyRow = result.overflowed
+          ? readEveryRow(plan.request, run.pass).pipe(
+              Effect.map((every) =>
+                shownRows(layout(ranked(every, rank)), every),
+              ),
+            )
+          : null;
         this.state.setState({
           phase: "ready",
           results: readySnapshot(result, shown, {
@@ -1068,9 +1127,36 @@ function UnusedNote({ view }: { view: QueryView }) {
 
 function Warnings({ view }: { view: QueryView }) {
   const warnings = useQueryViewState(view, warningsOf);
-  if (warnings.length === 0) return null;
+  const textWarnings = useQueryViewState(view, (s) => s.textWarnings);
+  const searching = useAnnotStore((s) => s.filterQuery.trim() !== "");
+  const firstRows = useQueryViewState(view, (s) =>
+    s.results ? firstRowsText(s.results, searching) : null,
+  );
+  if (warnings.length === 0 && textWarnings.length === 0 && firstRows === null)
+    return null;
   return (
     <>
+      {textWarnings.map((warning) => (
+        <Notice
+          key={warning}
+          tone="warning"
+          announce="none"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
+          data-query-text-warning=""
+        >
+          {warning}
+        </Notice>
+      ))}
+      {firstRows !== null && (
+        <Notice
+          tone="info"
+          announce="none"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
+          data-query-first-rows=""
+        >
+          {firstRows}
+        </Notice>
+      )}
       {warnings.map((warning) => (
         <Notice
           key={warning.message}

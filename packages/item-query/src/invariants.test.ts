@@ -277,7 +277,7 @@ const PLAN_PATHS: readonly {
     category: "text-sweep",
     expectedFallback: null,
     request: {
-      filter: 'title.icontains("02599")',
+      filter: 'title.contains("02599")',
       fields: [],
       sort: [],
       limit: 10,
@@ -311,7 +311,7 @@ const PLAN_PATHS: readonly {
     expectedFallback: "candidate-cap-exceeded",
     sweep: true,
     request: {
-      filter: 'title.icontains("common")',
+      filter: 'title.contains("common")',
       fields: [],
       sort: [],
       limit: 10,
@@ -328,7 +328,7 @@ const PLAN_PATHS: readonly {
     expectedFallback: "sparse-library",
     libraries: [SCENARIO_LIBRARIES.personal],
     request: {
-      filter: 'title.icontains("exact")',
+      filter: 'title.contains("Exact")',
       fields: [],
       sort: [],
       limit: 10,

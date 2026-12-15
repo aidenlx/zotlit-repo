@@ -37,7 +37,12 @@ import type { DrawnEntry, WindowEntry } from "./items-window.tsx";
 import { ItemsWindow } from "./items-window.tsx";
 import type { QueryLayout } from "./layouts.ts";
 import { recordsOf, useQueryTask, useQueryViewState } from "./model.ts";
-import { CellContent, recordCells, searchFinds } from "./record-rows.tsx";
+import {
+  CellContent,
+  recordCells,
+  searchFinds,
+  searchNeedle,
+} from "./record-rows.tsx";
 import { TableHeader } from "./table-header.tsx";
 import type { LiteratureNotes, VaultHost } from "./table-notes.ts";
 import { cellText, isValueList } from "./value-text.ts";
@@ -475,14 +480,12 @@ const GUTTER = cn(CELL, "zt:w-0 zt:py-0 zt:ps-1 zt:pe-0");
 const FILLER = cn("zt:p-0");
 const CLIP = cn("zt:max-w-0 zt:overflow-hidden zt:text-ellipsis");
 const FIRST = cn("zt:ps-1", CLIP);
-const FIRST_HEADER = cn(
-  FIRST,
+const LATER = cn("zt:border-s-(length:--border-width)", CLIP);
+const TITLE_WIDTH = cn(
   "zt:[--zt-column-width:calc(var(--bases-table-column-max-width)*1px)]",
 );
-const LATER = cn("zt:border-s-(length:--border-width)", CLIP);
-const LATER_HEADER = cn(
-  LATER,
-  "zt:[--zt-column-width:calc(var(--bases-table-column-max-width)*2px/3)]",
+const OTHER_WIDTH = cn(
+  "zt:[--zt-column-width:min(calc(var(--bases-table-column-max-width)*2px/3),40cqi)]",
 );
 const LINE = cn("zt:block zt:w-0 zt:min-w-full zt:truncate");
 const VAULT = cn("zt:relative zt:p-0 zt:overflow-visible");
@@ -647,9 +650,7 @@ function ChildRow({
 export function TableLayout({ view }: { view: QueryView }) {
   const rows = useQueryViewState(view, recordsOf);
   useLayoutEffect(() => view.drewRecords(rows), [view, rows]);
-  const search = useAnnotStore((s) => s.filterQuery)
-    .trim()
-    .toLowerCase();
+  const search = searchNeedle(useAnnotStore((s) => s.filterQuery));
   const { literatureNotes, readers } = view.tableDeps;
   const { children: expanded, toggle } = useChildren(view);
   const properties = useViewProperties(view);
@@ -744,7 +745,7 @@ export function TableLayout({ view }: { view: QueryView }) {
       entries={entries}
       estimates={ESTIMATES}
       shape={JSON.stringify([columns.map(({ path }) => path), sizes ?? null])}
-      box={{ className: cn("zt-table-scroller zt:relative") }}
+      box={{ className: cn("zt-table-scroller zt:relative zt:@container") }}
       boxRef={setScroller}
       flow={{
         kind: "table",
@@ -767,8 +768,10 @@ const ESTIMATES = { row: 33, "heading-row": 66 };
 const HEADER_CLASSES = {
   gutter: cn(GUTTER, HEADER),
   cell: cn(CELL, HEADER),
-  first: FIRST_HEADER,
-  later: LATER_HEADER,
+  first: FIRST,
+  later: LATER,
+  title: TITLE_WIDTH,
+  other: OTHER_WIDTH,
   filler: FILLER,
 };
 

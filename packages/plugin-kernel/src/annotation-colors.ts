@@ -31,6 +31,7 @@ export function annotationColorLabel(hex: string): string {
 }
 
 export function isColor(stored: string | null, swatch: string): boolean {
+  // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a hex colour
   return stored !== null && stored.toLowerCase() === swatch.toLowerCase();
 }
 

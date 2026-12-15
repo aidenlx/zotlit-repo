@@ -11,6 +11,7 @@ import {
   logLevelEnabled,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { searchTokens } from "@zotlit/plugin-services/core/item-lookup/search-text.ts";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 import { visibleText } from "#core/item-query/visible-text.ts";
 
@@ -47,13 +48,12 @@ function annotationConditions(
   terms: { words: string; tag: readonly string[]; color: readonly string[] },
   field: (name: string) => string,
 ): string[] {
-  const conditions = terms.words
-    .toLowerCase()
+  const conditions = searchFold(terms.words)
     .split(" ")
     .filter(Boolean)
     .map(
       (word) =>
-        `(${visibleText(field("text"))}.lower().contains(${quote(word)}) || ${visibleText(field("comment"))}.lower().contains(${quote(word)}))`,
+        `(${visibleText(field("text"))}.icontains(${quote(word)}) || ${visibleText(field("comment"))}.icontains(${quote(word)}))`,
     );
   for (const tag of terms.tag)
     conditions.push(`${field("tags")}.contains(${quote(tag)})`);
@@ -105,10 +105,10 @@ export async function searchAnnotations(
       from: "items",
       filter: and([
         `annotations.filter(${and(annotationConditions(terms, (name) => `value.${name}`)) ?? "true"}).length > 0`,
-        ...tokens.paper.map((paper) => {
-          const lower = quote(paper.toLowerCase());
-          return `(title.lower().contains(${lower}) || citationKey.lower() == ${lower})`;
-        }),
+        ...tokens.paper.map(
+          (paper) =>
+            `(title.icontains(${quote(paper)}) || citationKey.fold() == ${quote(searchFold(paper))})`,
+        ),
       ]),
       fields: [],
       sort: [{ field: "lastActivity", direction: "desc" }],

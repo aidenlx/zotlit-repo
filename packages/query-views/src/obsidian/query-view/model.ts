@@ -21,6 +21,7 @@ export const INITIAL_QUERY_STATE: QueryViewState = {
   file: null,
   view: null,
   problems: [],
+  textWarnings: [],
   phase: "idle",
   results: null,
   failure: null,

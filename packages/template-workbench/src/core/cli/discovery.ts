@@ -11,6 +11,7 @@ import {
   serializeTemplatePath,
 } from "@zotlit/db/template-data";
 import type { TemplatePathSegment } from "@zotlit/db/template-data";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 const ir = irJson as ContractIR;
 export const DISCOVERY_LIMIT = 8;
@@ -223,7 +224,7 @@ export function discoverTemplateData(
       ),
       hint: DISCOVERY_HELP,
     };
-  const query = request.query.toLowerCase().trim();
+  const query = searchFold(request.query.trim());
   const words = query.split(" ").filter(Boolean);
   const candidates: {
     path: TemplatePathSegment[];
@@ -238,8 +239,9 @@ export function discoverTemplateData(
     const next = type.kind === "ref" ? new Set([...seen, type.name]) : seen;
     for (const definition of members(type)) {
       const path = [...parent, definition.name];
-      const searchable =
-        `${definition.name} ${definition.description ?? ""}`.toLowerCase();
+      const searchable = searchFold(
+        `${definition.name} ${definition.description ?? ""}`,
+      );
       if (words.every((word) => searchable.includes(word)))
         candidates.push({ path, definition });
       if (path.length < 6) {
@@ -250,12 +252,11 @@ export function discoverTemplateData(
     }
   };
   visit(rootType, [], new Set());
+  const named = (field: (typeof candidates)[number]) =>
+    Number(searchFold(field.definition.name) === query);
   candidates.sort((a, b) =>
-    Number(b.definition.name.toLowerCase() === query) -
-      Number(a.definition.name.toLowerCase() === query) !==
-    0
-      ? Number(b.definition.name.toLowerCase() === query) -
-        Number(a.definition.name.toLowerCase() === query)
+    named(b) - named(a) !== 0
+      ? named(b) - named(a)
       : a.path.length - b.path.length,
   );
   return {

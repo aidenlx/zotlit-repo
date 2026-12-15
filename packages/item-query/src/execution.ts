@@ -218,10 +218,19 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
 
       const deliver = (
         consumer: QueryConsumer<A, E, R>,
-        chunk: readonly Match<I["scan"]>[],
+        offered: readonly Match<I["scan"]>[],
         groupIndex?: number,
       ) =>
         Effect.gen(function* () {
+          const [from, to] = consumer.take?.(offered.length) ?? [
+            0,
+            offered.length,
+          ];
+          if (from >= to) return;
+          const chunk =
+            from === 0 && to === offered.length
+              ? offered
+              : offered.slice(from, to);
           const items = yield* run.projection.load(
             chunk.map((row) => row.scan),
             (index) => libraries[chunk[index]!.library]!,

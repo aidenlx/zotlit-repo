@@ -63,6 +63,41 @@ export const itemQueryClient = Effect.gen(function* () {
   return client as ZoteroDatabase;
 });
 
+const clientNumbers = new WeakMap<object, number>();
+let clientsSeen = 0;
+
+/**
+ * The state of the database that a read sees. It changes with a new client,
+ * with each write of this connection (`total_changes()`), and with each commit
+ * of another connection (`data_version`), so two reads that answer the same
+ * state read the same rows.
+ */
+export const readDatabaseState: Effect.Effect<
+  string,
+  ItemQueryDatabaseError,
+  ItemQueryDatabase
+> = Effect.gen(function* () {
+  const client = yield* itemQueryClient;
+  let number = clientNumbers.get(client);
+  if (number === undefined) {
+    number = ++clientsSeen;
+    clientNumbers.set(client, number);
+  }
+  const query =
+    "select (select data_version from pragma_data_version) as version, total_changes() as changes";
+  const state = yield* Effect.try({
+    try: () => {
+      const row = client.get<{ version: number; changes: number }>(
+        sql.raw(query),
+      );
+      if (!row) throw new Error("SQLite returned no state of the database");
+      return row;
+    },
+    catch: (cause) => ItemQueryDatabaseError.make({ query, params: [], cause }),
+  });
+  return `${number}:${state.version}:${state.changes}`;
+});
+
 export type ItemQueryReaderError =
   | ItemQueryLayoutError
   | ItemQueryDatabaseError;

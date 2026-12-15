@@ -21,6 +21,7 @@ export {
 export {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
+  readDatabaseState,
   sortOperation,
   ITEM_QUERY_READERS,
   type ItemQueryReader,

@@ -22,6 +22,7 @@ fn hangul(c: char) -> bool {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/letters.json");
     let mut out = BufWriter::new(
         File::create(Path::new(&env::var_os("OUT_DIR").unwrap()).join("unicode.rs")).unwrap(),
     );
@@ -67,4 +68,26 @@ fn main() {
     array(&mut out, "STARTS", "u16", &starts);
     array(&mut out, "PAIRS", "(u32, u32, u32)", &pairs);
     writeln!(out, "static FOLDED: &str = {table:?};").unwrap();
+    array(&mut out, "LETTERS", "(char, &str)", &letters());
+}
+
+fn letters() -> Vec<(char, String)> {
+    let text = std::fs::read_to_string("src/letters.json").unwrap();
+    assert!(
+        !text.contains('\\'),
+        "src/letters.json: write each letter and its folded text as they are, with no escape"
+    );
+    let strings: Vec<&str> = text.split('"').skip(1).step_by(2).collect();
+    strings
+        .chunks_exact(2)
+        .map(|pair| {
+            let mut chars = pair[0].chars();
+            let letter = chars.next().unwrap();
+            assert!(
+                chars.next().is_none(),
+                "src/letters.json: a key is one letter"
+            );
+            (letter, pair[1].to_string())
+        })
+        .collect()
 }

@@ -1032,6 +1032,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   function coreHeldPartialName(name: string): string | undefined {
     const folded = name.toLowerCase();
     return [...state.partialNames].find(
+      // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a partial name is a file name, which a file system on macOS and Windows compares without letter case and with accents
       (taken) => taken.toLowerCase() === folded,
     );
   }

@@ -3230,6 +3230,24 @@
       }
     }
   ],
+  "query_view_first_rows": [
+    {
+      "declarations": ["input shown", "local formatted = shown: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Only the first {formatted} results fit in this view. Add a filter or a limit to this query."
+      }
+    }
+  ],
+  "query_view_first_rows_search": [
+    {
+      "declarations": ["input shown", "local formatted = shown: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Search looks only in the first {formatted} results. Add a filter to this query to search the rest."
+      }
+    }
+  ],
   "query_view_results_menu": "Results",
   "query_view_limit": "Limit number of results",
   "query_view_limit_placeholder": "e.g. 10",
@@ -3307,6 +3325,8 @@
   "query_view_problem_group": "This view cannot group by \"{property}\".",
   "query_view_problem_no_view": "This file has no view named \"{name}\".",
   "query_view_problem_duplicate_view": "This file has more than one view named \"{name}\". Give each view a different name.",
+  "query_view_problem_unknown_key": "ZotLit ignores the key \"{key}\".",
+  "query_view_problem_unknown_key_near": "ZotLit ignores the key \"{key}\". Did you mean \"{suggestion}\"?",
   "query_view_toolbar_label": "View controls",
   "query_view_sort": "Sort",
   "query_view_sort_ranked": "Sort is off while search results show the best match first",

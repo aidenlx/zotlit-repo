@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { NO_RESULTS } from "./results.ts";
-import { bodyShows, canRunQueryView, layoutProblems } from "./view.tsx";
+import {
+  bodyShows,
+  canRunQueryView,
+  layoutProblems,
+  textProblems,
+} from "./view.tsx";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
 
@@ -18,6 +23,50 @@ describe("canRunQueryView", () => {
     expect(canRunQueryView({ file, view, problems: ["Wrong layout"] })).toBe(
       false,
     );
+  });
+});
+
+describe("textProblems", () => {
+  const shown = (text: string) => {
+    const file = parseQueryFile(text);
+    const view = file.views[0]!;
+    const found = textProblems(file, view, null);
+    return {
+      ...found,
+      runs: canRunQueryView({ file, view, problems: found.problems }),
+    };
+  };
+  const TABLE = "views:\n  - type: table\n    name: Papers\n    from: items\n";
+
+  it("runs the block of a mistyped key and names the key it means above the rows", () => {
+    expect(shown(`filter: title.contains("survey")\n${TABLE}`)).toEqual({
+      problems: [],
+      textWarnings: [
+        'ZotLit ignores the key "filter". Did you mean "filters"?',
+      ],
+      runs: true,
+    });
+  });
+
+  it("runs a view copied from a Bases file and names each key that ZotLit does not read", () => {
+    expect(
+      shown(`summaries:\n  title: Unique\n${TABLE}    rowHeight: tall\n`),
+    ).toEqual({
+      problems: [],
+      textWarnings: [
+        'ZotLit ignores the key "summaries".',
+        'ZotLit ignores the key "rowHeight".',
+      ],
+      runs: true,
+    });
+  });
+
+  it("stops a view whose known key has a wrong value", () => {
+    expect(shown(`${TABLE}    limit: -1\n`)).toEqual({
+      problems: ['This view has an invalid "limit": -1'],
+      textWarnings: [],
+      runs: false,
+    });
   });
 });
 

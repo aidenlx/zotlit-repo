@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { searchFold } from "@zotlit/shared/search-fold";
 import { unlessComposing, useUniqueId } from "@zotlit/ui";
 
 import type { LibraryTree } from "./library-tree.tsx";
@@ -26,12 +27,12 @@ export function shownTags(
   { selected, filter, shown, limit }: TagFacet,
 ): { readonly tags: string[]; readonly more: number } | null {
   if (!shown) return null;
-  const needle = filter.trim().toLocaleLowerCase();
+  const needle = searchFold(filter.trim());
   let room = limit;
   let hidden = 0;
   const tags = names.filter((name) => {
     if (selected.includes(name)) return true;
-    if (!name.toLocaleLowerCase().includes(needle)) return false;
+    if (!searchFold(name).includes(needle)) return false;
     if (room === 0) {
       hidden++;
       return false;

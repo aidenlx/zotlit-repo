@@ -3155,6 +3155,24 @@
       }
     }
   ],
+  "query_view_first_rows": [
+    {
+      "declarations": ["input shown", "local formatted = shown: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "此视图只能显示前 {formatted} 条结果。请为此查询添加筛选条件或数量上限。"
+      }
+    }
+  ],
+  "query_view_first_rows_search": [
+    {
+      "declarations": ["input shown", "local formatted = shown: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "搜索只查找前 {formatted} 条结果。请为此查询添加筛选条件，以搜索其余结果。"
+      }
+    }
+  ],
   "query_view_results_menu": "结果",
   "query_view_limit": "限制结果数量",
   "query_view_limit_placeholder": "例如 10",
@@ -3232,6 +3250,8 @@
   "query_view_problem_group": "此视图无法按 \"{property}\" 分组。",
   "query_view_problem_no_view": "此文件中没有名为 \"{name}\" 的视图。",
   "query_view_problem_duplicate_view": "此文件中有多个名为 \"{name}\" 的视图。请为每个视图使用不同的名称。",
+  "query_view_problem_unknown_key": "ZotLit 忽略了键 \"{key}\"。",
+  "query_view_problem_unknown_key_near": "ZotLit 忽略了键 \"{key}\"。是否应为 \"{suggestion}\"？",
   "query_view_toolbar_label": "视图控件",
   "query_view_sort": "排序",
   "query_view_sort_ranked": "搜索结果按最佳匹配排列时无法排序",

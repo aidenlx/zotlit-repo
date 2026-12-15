@@ -773,6 +773,16 @@ const baseConfig = defineConfig({
     },
     {
       files: ["**/*.{ts,tsx,mts}"],
+      excludeFiles: [
+        ...testSupportFiles,
+        "**/scripts/**",
+        "**/packages/e2e/**",
+      ],
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-search.ts")],
+      rules: { "zotlit-search/no-lowercase-match": "error" },
+    },
+    {
+      files: ["**/*.{ts,tsx,mts}"],
       excludeFiles: testSupportFiles,
       jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
       rules: { "zotlit-services/build-runtime-in-tests": "error" },
