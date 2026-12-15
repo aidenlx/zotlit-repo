@@ -17,6 +17,8 @@ import { TestClock } from "effect/testing";
 // @vitest-environment happy-dom
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import type {
   App,
   PaneType,
@@ -3598,19 +3600,24 @@ const readOf = (source: RangedDocumentSource, offset: number, length: number) =>
     catch: (error) => error as { readonly reason?: unknown },
   });
 
-function streamR2() {
+function streamR2(file: Uint8Array = PDF, md5: string = MD5) {
   const r2 = {
     send: (_bytes: Uint8Array) => {},
     end: () => {},
     fail: () => {},
     signals: [] as AbortSignal[],
+    asked: [] as string[],
+    etag: `"${md5}"`,
+    reachable: true,
   };
   vi.stubGlobal(
     "fetch",
     async (input: Request | string, init?: RequestInit) => {
       const range = new Request(input, init).headers.get("range") ?? "";
       const [start = 0, end = 0] = range.slice(6).split("-").map(Number);
+      r2.asked.push(range);
       if (init?.signal) r2.signals.push(init.signal);
+      if (!r2.reachable) throw new TypeError("Failed to fetch");
       return new Response(
         new ReadableStream({
           type: "bytes",
@@ -3626,7 +3633,8 @@ function streamR2() {
         {
           status: 206,
           headers: {
-            "content-range": `bytes ${start}-${end}/${PDF.byteLength}`,
+            "content-range": `bytes ${start}-${end}/${file.byteLength}`,
+            etag: r2.etag,
           },
         },
       );
@@ -3746,8 +3754,190 @@ it.effect(
     }),
 );
 
+const ARRIVAL_GAP_MS = 3_277;
+
+const slowRange = (
+  source: RangedDocumentSource,
+  r2: ReturnType<typeof streamR2>,
+  reported: readonly { readonly held?: number }[],
+) => {
+  const marks: (readonly [number, number])[] = [];
+  const mark = TestClock.testClockWith((clock) =>
+    Effect.sync(() => {
+      marks.push([clock.currentTimeMillisUnsafe(), reported.at(-1)?.held ?? 0]);
+    }),
+  );
+  const changes = () =>
+    marks.filter(([, held], at) => at === 0 || held !== marks[at - 1]![1]);
+  const attempt = Effect.fnUntraced(function* (
+    to: number,
+    end: "fail" | "stall" | "end" | "unreachable",
+  ) {
+    const asked = r2.asked.length;
+    r2.reachable = end !== "unreachable";
+    const read = yield* Effect.forkChild(
+      readOf(source, 0, 12).pipe(
+        Effect.match({
+          onFailure: ({ reason }) => reason,
+          onSuccess: (bytes) => bytes,
+        }),
+      ),
+    );
+    yield* until(() => r2.asked.length > asked);
+    const from = Number(r2.asked.at(-1)!.slice(6).split("-")[0]);
+    for (let at = from; at < to; at++) {
+      r2.send(PDF.slice(at, at + 1));
+      yield* stallArmed;
+      yield* TestClock.adjust(ARRIVAL_GAP_MS);
+      yield* mark;
+    }
+    if (end === "fail") r2.fail();
+    if (end === "end") r2.end();
+    if (end === "stall") {
+      if (to === from) yield* stallArmed;
+      yield* TestClock.adjust("30 seconds");
+    }
+    const outcome = yield* Fiber.join(read);
+    yield* TestClock.adjust("200 millis");
+    yield* mark;
+    return outcome;
+  });
+  return {
+    attempt,
+    counts: () => ({
+      asked: r2.asked.slice(),
+      falls: marks.filter(([, held], at) => at > 0 && held < marks[at - 1]![1])
+        .length,
+      longestStandMs: Math.max(
+        ...changes()
+          .slice(1)
+          .map(([ms], at) => ms - changes()[at]![0]),
+      ),
+      held: marks.at(-1)?.[1],
+    }),
+  };
+};
+
+type Attempt = Parameters<ReturnType<typeof slowRange>["attempt"]>;
+
+it.effect.each<
+  readonly [
+    string,
+    readonly Attempt[],
+    readonly unknown[],
+    readonly string[],
+    number,
+  ]
+>([
+  [
+    "a break at a quarter",
+    [
+      [3, "fail"],
+      [12, "end"],
+    ],
+    ["failed"],
+    ["bytes=0-11", "bytes=3-11"],
+    ARRIVAL_GAP_MS + 200,
+  ],
+  [
+    "a break at nine tenths",
+    [
+      [11, "fail"],
+      [12, "end"],
+    ],
+    ["failed"],
+    ["bytes=0-11", "bytes=11-11"],
+    ARRIVAL_GAP_MS + 200,
+  ],
+  [
+    "two breaks in one range",
+    [
+      [4, "fail"],
+      [8, "fail"],
+      [12, "end"],
+    ],
+    ["failed", "failed"],
+    ["bytes=0-11", "bytes=4-11", "bytes=8-11"],
+    ARRIVAL_GAP_MS + 200,
+  ],
+  [
+    "a break that the tab shows as failed, as the silent retry finds no network, then Try again",
+    [
+      [11, "fail"],
+      [11, "unreachable"],
+      [12, "end"],
+    ],
+    ["failed", "offline"],
+    ["bytes=0-11", "bytes=11-11", "bytes=11-11"],
+    ARRIVAL_GAP_MS + 400,
+  ],
+  [
+    "a stall, then Try again",
+    [
+      [9, "stall"],
+      [12, "end"],
+    ],
+    ["stalled"],
+    ["bytes=0-11", "bytes=9-11"],
+    30_000 + 200 + ARRIVAL_GAP_MS,
+  ],
+])(
+  "asks ZotLit Cloud at 50 KB/s only for the rest of a range after %s, gives the Reader the file's bytes, and the count on the tab never falls and moves with each byte",
+  ([, attempts, failures, asked, longestStandMs]) =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      return yield* Effect.gen(function* () {
+        const reported: { readonly held?: number }[] = [];
+        const source = yield* openedTab(t, gate, reported);
+        const range = slowRange(source, r2, reported);
+        const outcomes = yield* Effect.forEach(
+          attempts,
+          ([to, end]) => range.attempt(to, end),
+          { concurrency: 1 },
+        );
+
+        expect({ outcomes, ...range.counts() }).toEqual({
+          outcomes: [...failures, PDF.slice(0, 12)],
+          asked,
+          falls: 0,
+          longestStandMs,
+          held: 12,
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
 it.effect(
-  "counts on the tab the bytes that the open holds: a range that stalls gives its bytes back, Try again counts them once, and the store's read of a range that the Reader stopped stays counted after it stalls",
+  "fails the rest of a range as changed when ZotLit Cloud answers it from another file, and the count on the tab falls by the bytes that the open let go",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      return yield* Effect.gen(function* () {
+        const reported: { readonly held?: number }[] = [];
+        const source = yield* openedTab(t, gate, reported);
+        const range = slowRange(source, r2, reported);
+
+        const broke = yield* range.attempt(6, "fail");
+        r2.etag = '"another"';
+        const changed = yield* range.attempt(6, "fail");
+
+        expect({ outcomes: [broke, changed], ...range.counts() }).toEqual({
+          outcomes: ["failed", "changed"],
+          asked: ["bytes=0-11", "bytes=6-11"],
+          falls: 1,
+          longestStandMs: ARRIVAL_GAP_MS,
+          held: 0,
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "keeps on the tab the bytes of a range that the store went on reading after the Reader stopped its read and that then stalled, and asks only for the rest of that range next",
   () =>
     Effect.gen(function* () {
       const r2 = streamR2();
@@ -3757,111 +3947,208 @@ it.effect(
         const reported: { readonly held?: number }[] = [];
         const source = yield* openedTab(t, gate, reported);
         const count = () => reported.at(-1)?.held;
-        const read = Effect.fnUntraced(function* (
-          [offset, length]: readonly [number, number],
-          sent: number,
-          end: "stall" | "rest" | "stop",
-        ) {
-          const asked = r2.signals.length;
-          const fiber = yield* Effect.forkChild(
-            readOf(source, offset, length).pipe(
-              Effect.match({
-                onFailure: ({ reason }) => reason,
-                onSuccess: () => "read",
-              }),
-            ),
-          );
-          yield* until(() => r2.signals.length === asked + 1);
-          yield* TestClock.adjust("1 second");
-          r2.send(PDF.slice(offset, offset + sent));
-          yield* stallArmed;
-          yield* TestClock.adjust("1 second");
-          const during = count();
-          if (end === "stop") {
-            yield* Fiber.interrupt(fiber);
-            yield* TestClock.adjust("1 second");
-            const stopped = count();
-            yield* TestClock.adjust("28 seconds");
-            yield* until(() => r2.signals.at(-1)!.aborted);
-            yield* TestClock.adjust("1 second");
-            return [during, stopped, "stopped", count()];
-          }
-          if (end === "stall") yield* TestClock.adjust("29 seconds");
-          else {
-            r2.send(PDF.slice(offset + sent, offset + length));
-            r2.end();
-          }
-          const outcome = yield* Fiber.join(fiber);
-          yield* TestClock.adjust("1 second");
-          return [during, count(), outcome];
-        });
+        const first = yield* Effect.forkChild(readOf(source, 0, 12));
+        yield* until(() => r2.asked.length === 1);
+        r2.send(PDF.slice(0, 12));
+        r2.end();
+        yield* Fiber.join(first);
 
-        const quarter = yield* read([0, 12], 3, "stall");
-        const most = yield* read([0, 12], 11, "stall");
-        const rest = yield* read([0, 12], 6, "rest");
-        const stopped = yield* read([12, 9], 4, "stop");
+        const stopped = yield* Effect.forkChild(readOf(source, 12, 9));
+        yield* until(() => r2.asked.length === 2);
+        r2.send(PDF.slice(12, 16));
+        yield* stallArmed;
+        yield* Fiber.interrupt(stopped);
+        yield* TestClock.adjust("1 second");
+        const afterStop = count();
+        yield* TestClock.adjust("29 seconds");
+        yield* until(() => r2.signals.at(-1)!.aborted);
+        yield* TestClock.adjust("1 second");
+        const afterStall = count();
+        const again = yield* Effect.forkChild(readOf(source, 12, 9));
+        yield* until(() => r2.asked.length === 3);
+        r2.send(PDF.slice(16, 21));
+        r2.end();
 
-        expect({ quarter, most, rest, stopped }).toEqual({
-          quarter: [3, 0, "stalled"],
-          most: [11, 0, "stalled"],
-          rest: [6, 12, "read"],
-          stopped: [16, 16, "stopped", 16],
+        expect({
+          afterStop,
+          afterStall,
+          again: yield* Fiber.join(again),
+          asked: r2.asked,
+        }).toEqual({
+          afterStop: 16,
+          afterStall: 16,
+          again: PDF.slice(12, 21),
+          asked: ["bytes=0-11", "bytes=12-20", "bytes=16-20"],
         });
-        expect(Math.max(...reported.map(({ held }) => held ?? 0))).toBe(16);
       }).pipe(Effect.provide(t.layer));
     }),
 );
 
 it.effect(
-  "keeps the count on the tab while the Reader reads again by itself a range whose body failed, until the new read passes it",
+  "lets go of the bytes of a read that the Reader stopped when no store keeps the file: the count on the tab falls by them, and the next read asks for the whole range",
   () =>
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf({
+        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        store: failingFind(),
+      });
       return yield* Effect.gen(function* () {
         const reported: { readonly held?: number }[] = [];
         const source = yield* openedTab(t, gate, reported);
-        const attempt = Effect.fnUntraced(function* (
-          sent: number,
-          end: "fail" | "rest",
-        ) {
-          const asked = r2.signals.length;
-          const fiber = yield* Effect.forkChild(
-            readOf(source, 0, 12).pipe(
-              Effect.match({
-                onFailure: ({ reason }) => reason,
-                onSuccess: () => "read",
-              }),
-            ),
-          );
-          yield* until(() => r2.signals.length === asked + 1);
-          r2.send(PDF.slice(0, sent));
-          yield* stallArmed;
-          yield* TestClock.adjust("1 second");
-          if (end === "fail") r2.fail();
-          else {
-            r2.send(PDF.slice(sent, 12));
-            r2.end();
-          }
-          const outcome = yield* Fiber.join(fiber);
-          yield* TestClock.adjust("1 second");
-          return outcome;
-        });
+        const stopped = yield* Effect.forkChild(readOf(source, 0, 12));
+        yield* until(() => r2.asked.length === 1);
+        r2.send(PDF.slice(0, 5));
+        yield* stallArmed;
+        yield* TestClock.adjust("1 second");
+        const during = reported.at(-1)?.held;
+        yield* Fiber.interrupt(stopped);
+        yield* TestClock.adjust("1 second");
+        const afterStop = reported.at(-1)?.held;
+        const again = yield* Effect.forkChild(readOf(source, 0, 12));
+        yield* until(() => r2.asked.length === 2);
+        r2.send(PDF.slice(0, 12));
+        r2.end();
 
-        const failed = yield* attempt(9, "fail");
-        const again = yield* attempt(4, "rest");
-        const counts = reported
-          .flatMap(({ held }) => (held === undefined ? [] : [held]))
-          .filter((held, at, all) => held !== all[at - 1]);
-
-        expect({ failed, again, counts }).toEqual({
-          failed: "failed",
-          again: "read",
-          counts: [9, 12],
+        expect({
+          during,
+          afterStop,
+          again: yield* Fiber.join(again),
+          asked: r2.asked,
+        }).toEqual({
+          during: 5,
+          afterStop: 0,
+          again: PDF.slice(0, 12),
+          asked: ["bytes=0-11", "bytes=0-11"],
         });
       }).pipe(Effect.provide(t.layer));
     }),
+);
+
+it.effect(
+  "tells the tab the bytes from the network as received and the bytes that the open holds as held, for a file whose store holds part of it",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf({
+        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
+      });
+      return yield* Effect.gen(function* () {
+        const reported: unknown[] = [];
+        const source = yield* openedTab(t, gate, reported);
+        yield* readOf(source, 0, 8);
+        const read = yield* Effect.forkChild(readOf(source, 8, 13));
+        yield* until(() => r2.asked.length === 1);
+        r2.send(PDF.slice(8, 10));
+        yield* stallArmed;
+        yield* TestClock.adjust("100 millis");
+        const midway = reported.at(-1);
+        r2.send(PDF.slice(10, 21));
+        r2.end();
+        yield* Fiber.join(read);
+        yield* TestClock.adjust("100 millis");
+
+        expect({ midway, end: reported.at(-1), asked: r2.asked }).toEqual({
+          midway: { from: "ZotLit Cloud", received: 2, held: 10 },
+          end: { from: "ZotLit Cloud", received: 13, held: 21 },
+          asked: ["bytes=8-20"],
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+const MIB = 1024 * 1024;
+
+const arrayBuffersAfterGc = Effect.suspend(() => {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  return Effect.gen(function* () {
+    for (let round = 0; round < 3; round++) {
+      gc();
+      yield* TestClock.withLive(Effect.sleep("1 millis"));
+    }
+    return process.memoryUsage().arrayBuffers;
+  });
+});
+
+const brokenAt = Effect.fnUntraced(function* (
+  t: ReturnType<typeof standOf>,
+  gate: Deferred.Deferred<void>,
+  {
+    r2,
+    file,
+    sent,
+  }: {
+    readonly r2: ReturnType<typeof streamR2>;
+    readonly file: Uint8Array;
+    readonly sent: number;
+  },
+) {
+  const { opens } = yield* MobileOpens;
+  const source = yield* openedTab(t, gate);
+  const read = yield* Effect.forkChild(
+    readOf(source, 0, file.byteLength).pipe(
+      Effect.match({
+        onFailure: ({ reason }) => reason,
+        onSuccess: () => "read",
+      }),
+    ),
+  );
+  yield* until(() => r2.asked.length === 1);
+  for (let at = 0; at < sent; at += MIB) r2.send(file.subarray(at, at + MIB));
+  yield* until(() => {
+    const row = opens.itemState(ITEM_KEY);
+    return row?.kind === "fetching" && row.received >= sent;
+  });
+  r2.fail();
+  return yield* Fiber.join(read);
+});
+
+it.effect(
+  "holds the bytes of a range that broke until its tab closes, and lets them go then",
+  () => {
+    const big = new Uint8Array(32 * MIB);
+    const md5 = Schema.decodeSync(Md5)(
+      createHash("md5").update(big).digest("hex"),
+    );
+    return Effect.gen(function* () {
+      const r2 = streamR2(big, md5);
+      const gate = yield* Deferred.make<void>();
+      const t = standOf({
+        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        locate: () =>
+          Deferred.await(gate).pipe(
+            Effect.as<FileLocation>({
+              kind: "located",
+              file: { ...located.file, size: big.byteLength, md5 },
+            }),
+          ),
+        replicaFile: { md5, size: big.byteLength },
+      });
+      return yield* Effect.gen(function* () {
+        const before = yield* arrayBuffersAfterGc;
+        const broke = yield* brokenAt(t, gate, {
+          r2,
+          file: big,
+          sent: 30 * MIB,
+        });
+        yield* TestClock.adjust("100 millis");
+        const held = (yield* arrayBuffersAfterGc) - before;
+        t.tabs.leaves.at(-1)?.detach();
+        r2.signals.splice(0);
+        const closed = (yield* arrayBuffersAfterGc) - before;
+
+        expect({
+          broke,
+          held: held >= 30 * MIB,
+          closed: closed < 2 * MIB,
+        }).toEqual({ broke: "failed", held: true, closed: true });
+      }).pipe(Effect.provide(t.layer));
+    });
+  },
 );
 
 it.effect(

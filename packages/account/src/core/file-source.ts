@@ -1,5 +1,14 @@
 import type { Scope } from "effect";
-import { Clock, Duration, Effect, Layer, Option, Semaphore } from "effect";
+import {
+  Cause,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Semaphore,
+} from "effect";
 import type { HttpClientError } from "effect/http";
 import {
   FetchHttpClient,
@@ -14,7 +23,7 @@ import type {
   RangedSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
-  BytesArrived,
+  BytesHeld,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 
@@ -75,49 +84,63 @@ const nextChunk = <T>(read: () => Promise<T>) =>
     }),
   );
 
-/** WebKit before Safari 26.4 gives a fetch body no byte stream (MDN browser-compat-data: `api.Response.body.readable_byte_stream`), so it has no BYOB reader. */
-const byobReader = (body: ReadableStream<Uint8Array>) => {
+const SCRATCH_BYTES = 64 * 1024;
+
+/**
+ * The bytes of a range that its reads hold, from the range's start, and the
+ * ETag of the answer that they came in.
+ */
+interface Part {
+  readonly offset: number;
+  readonly length: number;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  at: number;
+  etag: string | null;
+}
+
+/**
+ * The chunks of a body, each read with `room` as its upper bound. A BYOB read
+ * fills a small buffer that it gets back after each chunk, as a body that
+ * fails keeps the buffer of its pending read (WHATWG Streams), so the bytes of
+ * a part never go into the stream. WebKit before Safari 26.4 gives a fetch
+ * body no byte stream (MDN browser-compat-data:
+ * `api.Response.body.readable_byte_stream`), so it has no BYOB reader.
+ */
+const chunksOf = (body: ReadableStream<Uint8Array>, room: () => number) => {
+  let byob: ReadableStreamBYOBReader;
   try {
-    return body.getReader({ mode: "byob" });
+    byob = body.getReader({ mode: "byob" });
   } catch {
-    return null;
+    const reader = body.getReader();
+    return () => reader.read();
   }
+  let scratch = new ArrayBuffer(SCRATCH_BYTES);
+  return async () => {
+    const chunk = await byob.read(
+      new Uint8Array(scratch, 0, Math.max(1, Math.min(SCRATCH_BYTES, room()))),
+    );
+    if (chunk.value !== undefined) scratch = chunk.value.buffer;
+    return chunk;
+  };
 };
 
-const bodyBytes = Effect.fnUntraced(function* (
+const bodyInto = Effect.fnUntraced(function* (
   body: ReadableStream<Uint8Array>,
-  length: number,
-): Effect.fn.Return<Uint8Array<ArrayBuffer>, SourceReadFailed> {
-  const arrived = yield* BytesArrived;
-  const byob = byobReader(body);
-  if (byob !== null) {
-    let buffer = new ArrayBuffer(length);
-    let at = 0;
-    while (at < length) {
-      const view = new Uint8Array(buffer, at, length - at);
-      const { done, value } = yield* nextChunk(() => byob.read(view));
-      if (done || value === undefined) return yield* otherLength;
-      buffer = value.buffer;
-      at += value.byteLength;
-      yield* arrived(value.byteLength);
-    }
-    const past = yield* nextChunk(() => byob.read(new Uint8Array(1)));
-    if (!past.done) return yield* otherLength;
-    return new Uint8Array(buffer);
-  }
-  const reader = body.getReader();
-  const bytes = new Uint8Array(length);
-  let at = 0;
+  part: Part,
+): Effect.fn.Return<void, SourceReadFailed> {
+  const held = yield* BytesHeld;
+  const { bytes } = part;
+  const next = chunksOf(body, () => bytes.byteLength - part.at);
   for (;;) {
-    const { done, value } = yield* nextChunk(() => reader.read());
+    const { done, value } = yield* nextChunk(next);
     if (done) break;
-    if (at + value.byteLength > length) return yield* otherLength;
-    bytes.set(value, at);
-    at += value.byteLength;
-    yield* arrived(value.byteLength);
+    if (part.at + value.byteLength > bytes.byteLength)
+      return yield* otherLength;
+    bytes.set(value, part.at);
+    part.at += value.byteLength;
+    yield* held(part.at);
   }
-  if (at !== length) return yield* otherLength;
-  return bytes;
+  if (part.at !== bytes.byteLength) return yield* otherLength;
 });
 
 export const openCloudFile = Effect.fnUntraced(function* (
@@ -175,21 +198,24 @@ export const openCloudFile = Effect.fnUntraced(function* (
     now < current.expiresAt ? Effect.succeed(current) : renew(current),
   );
 
+  const parts = new Map<string, Part>();
+
   const fetchRange = Effect.fnUntraced(function* (
     address: LocatedFile,
-    offset: number,
-    length: number,
+    part: Part,
   ): Effect.fn.Return<
     Uint8Array<ArrayBuffer> | typeof RENEW,
     SourceReadFailed,
     Scope.Scope
   > {
+    const { offset, length } = part;
+    const from = offset + part.at;
     const response = yield* http
       .execute(
         HttpClientRequest.get(address.url).pipe(
           HttpClientRequest.setHeader(
             "range",
-            `bytes=${offset}-${offset + length - 1}`,
+            `bytes=${from}-${offset + length - 1}`,
           ),
         ),
       )
@@ -203,33 +229,70 @@ export const openCloudFile = Effect.fnUntraced(function* (
     if (response.status === 403 || response.status === 404) return RENEW;
     if (response.status !== 206)
       return yield* failed("failed", `R2 answered ${response.status}.`);
-    const end = Math.min(offset + length, size) - 1;
+    const end = offset + part.bytes.byteLength - 1;
     const contentRange = response.headers["content-range"];
-    if (contentRange !== `bytes ${offset}-${end}/${size}`)
+    if (contentRange !== `bytes ${from}-${end}/${size}`)
       return yield* failed(
         "failed",
-        `R2 answered ${response.status} "${contentRange}" to bytes=${offset}-${end}.`,
+        `R2 answered ${response.status} "${contentRange}" to bytes=${from}-${end}.`,
       );
+    const etag = response.headers["etag"] ?? null;
+    if (part.at > 0 && etag !== part.etag) {
+      part.at = 0;
+      return yield* failed(
+        "changed",
+        "R2 answered the rest of a range from another object.",
+      );
+    }
+    part.etag = etag;
     const body = Option.getOrUndefined(
       HttpClientResponse.toWeb(response),
     )?.body;
     if (!body) return yield* failed("failed", "R2 answered no body.");
-    return yield* bodyBytes(body, end - offset + 1);
+    yield* bodyInto(body, part);
+    return part.bytes;
   }, Effect.scoped);
+
+  const keep = Effect.fnUntraced(function* (key: string, part: Part) {
+    if (
+      part.at > 0 &&
+      part.etag !== null &&
+      (parts.get(key)?.at ?? 0) < part.at
+    )
+      parts.set(key, part);
+    else yield* (yield* BytesHeld)(0);
+  });
 
   const source: RangedSource = {
     kind: "ranged",
     md5,
     size,
     read: (offset, length) =>
-      Effect.gen(function* () {
-        const address = yield* fresh;
-        const bytes = yield* fetchRange(address, offset, length);
-        if (bytes !== RENEW) return bytes;
-        const renewed = yield* renew(address);
-        const again = yield* fetchRange(renewed, offset, length);
-        if (again !== RENEW) return again;
-        return yield* failed("refused", "R2 refused a new address.");
+      Effect.suspend(() => {
+        const key = `${offset}+${length}`;
+        const part = parts.get(key) ?? {
+          offset,
+          length,
+          bytes: new Uint8Array(Math.max(0, Math.min(length, size - offset))),
+          at: 0,
+          etag: null,
+        };
+        parts.delete(key);
+        return Effect.gen(function* () {
+          const address = yield* fresh;
+          const bytes = yield* fetchRange(address, part);
+          if (bytes !== RENEW) return bytes;
+          const renewed = yield* renew(address);
+          const again = yield* fetchRange(renewed, part);
+          if (again !== RENEW) return again;
+          return yield* failed("refused", "R2 refused a new address.");
+        }).pipe(
+          Effect.onExit((exit) =>
+            Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
+              ? keep(key, part)
+              : Effect.void,
+          ),
+        );
       }),
   };
   return { kind: "file", source, name: location.file.name };

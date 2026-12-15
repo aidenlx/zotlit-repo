@@ -1,5 +1,6 @@
 import type { Duration } from "effect";
 import {
+  Cause,
   Clock,
   Context,
   Effect,
@@ -67,7 +68,7 @@ import type {
   WholeSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
-  BytesArrived,
+  BytesHeld,
   collectWhole,
   downloadOfBytes,
   SourceReadFailed,
@@ -512,9 +513,8 @@ interface Track {
     added: number,
     total: number | null,
   ): Effect.Effect<void>;
-  reading(from: FileSyncSourceId, offset: number): RangeRead;
+  reading(from: FileSyncSourceId, offset: number, length: number): RangeRead;
   served(offset: number, length: number): Effect.Effect<void>;
-  stalled(): Effect.Effect<void>;
   range(read: {
     readonly offset: number;
     readonly bytes: number;
@@ -543,9 +543,9 @@ const countedSource = <S extends AttachmentSource>(
         read: (offset: number, length: number) =>
           Effect.gen(function* () {
             const start = yield* Clock.currentTimeMillis;
-            const read = track.reading(from, offset);
+            const read = track.reading(from, offset, length);
             const bytes = yield* source.read(offset, length).pipe(
-              Effect.provideService(BytesArrived, read.arrived),
+              Effect.provideService(BytesHeld, read.arrived),
               Effect.onExit((exit) => read.ended(exit)),
             );
             const ms = (yield* Clock.currentTimeMillis) - start;
@@ -663,10 +663,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
                 withLogCategory("attachment-open"),
                 Effect.andThen(
                   error.reason === "stalled"
-                    ? Effect.andThen(
-                        track.stalled(),
-                        end(entry, { kind: "failed", reason: "stalled" }),
-                      )
+                    ? end(entry, { kind: "failed", reason: "stalled" })
                     : Effect.void,
                 ),
               ),
@@ -764,8 +761,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
       let sourceNamed = false;
       let arrivedAny = false;
       let held = presenceOf([]);
-      let shown = 0;
       const arriving = new Set<{ readonly start: number; end: number }>();
+      const kept = new Map<string, { readonly start: number; end: number }>();
       let named: FileSyncSourceId | null = null;
       let reportedAt = Number.NEGATIVE_INFINITY;
       let latest: Parameters<ReaderProgress>[0] | null = null;
@@ -805,14 +802,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const holds = () =>
         Effect.suspend(() => {
           if (named === null) return Effect.void;
-          shown = Math.max(
-            shown,
-            presentBytes(presenceOf([...held, ...arriving])),
-          );
           return tell({
             from: SOURCE_NAMES[named](),
             received: trace.networkBytes,
-            held: shown,
+            held: presentBytes(
+              presenceOf([...held, ...arriving, ...kept.values()]),
+            ),
           });
         });
       const network = (
@@ -913,20 +908,34 @@ export const layerMobileTargetOpener = Layer.effectContext(
             }
             return Effect.all(lines, { concurrency: 1, discard: true });
           }),
-        reading: (from, offset) => {
-          const part = { start: offset, end: offset };
+        reading: (from, offset, length) => {
+          const key = `${offset}+${length}`;
+          const part = kept.get(key) ?? { start: offset, end: offset };
+          kept.delete(key);
           arriving.add(part);
           return {
-            arrived: (added) =>
+            arrived: (bytes) =>
               Effect.suspend(() => {
-                part.end += added;
+                const added = offset + bytes - part.end;
+                if (added === 0) return Effect.void;
+                part.end = offset + bytes;
                 named = from;
-                return Effect.andThen(network(from, added, null), holds());
+                return Effect.andThen(
+                  added > 0 ? network(from, added, null) : Effect.void,
+                  holds(),
+                );
               }),
             ended: (exit) =>
               Effect.suspend(() => {
                 arriving.delete(part);
-                if (Exit.isFailure(exit)) return holds();
+                if (Exit.isFailure(exit)) {
+                  if (
+                    part.end > part.start &&
+                    !Cause.hasInterruptsOnly(exit.cause)
+                  )
+                    kept.set(key, part);
+                  return holds();
+                }
                 const bytes = exit.value;
                 const rest = bytes.byteLength - (part.end - part.start);
                 named = from;
@@ -939,11 +948,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
         },
         served: (offset, length) =>
           keep({ start: offset, end: offset + length }),
-        stalled: () =>
-          Effect.suspend(() => {
-            shown = 0;
-            return holds();
-          }),
         range: ({ offset, bytes, ms, size }) =>
           Effect.suspend(() => {
             trace.networkReads++;

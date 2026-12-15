@@ -16,6 +16,7 @@ import {
 } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+import { createHash } from "node:crypto";
 import { request } from "node:http";
 
 import {
@@ -34,7 +35,7 @@ import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-s
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { BytesArrived } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import { BytesHeld } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 
 import { Account, layerAccount } from "./account.ts";
 import { authCallbackAction, signedOutAction } from "./callback-action.ts";
@@ -1536,6 +1537,7 @@ describe("the files of an account in ZotLit Cloud", () => {
 describe("a ranged source over a file in ZotLit Cloud", () => {
   const KEY = "ABCD2345";
   const PDF = new Uint8Array(4096).map((_, index) => (index * 7) % 251);
+  const ETAG = `"${createHash("md5").update(PDF).digest("hex")}"`;
 
   const sourceOf = Effect.gen(function* () {
     const cloud = yield* cloudStandIn;
@@ -1612,10 +1614,12 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   const slowBody = (
     contentRange = "bytes 10-109/4096",
     kind: BodyKind = "byte stream",
+    etag: string | null = ETAG,
   ) => {
     let body!: {
       enqueue: (bytes: Uint8Array<ArrayBuffer>) => void;
       close: () => void;
+      error: (reason: unknown) => void;
       byobRequest?: { respond: (written: number) => void } | null;
     };
     const start = (controller: typeof body) => {
@@ -1625,7 +1629,13 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
       kind === "byte stream"
         ? new ReadableStream({ type: "bytes", start })
         : new ReadableStream<Uint8Array>({ start }),
-      { status: 206, headers: { "content-range": contentRange } },
+      {
+        status: 206,
+        headers: {
+          "content-range": contentRange,
+          ...(etag === null ? {} : { etag }),
+        },
+      },
     );
     return {
       response,
@@ -1634,6 +1644,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         body.close();
         body.byobRequest?.respond(0);
       },
+      fail: () => body.error(new TypeError("network error")),
     };
   };
 
@@ -1648,7 +1659,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
     const arrived: number[] = [];
     return {
       arrived,
-      tell: Effect.provideService(BytesArrived, (bytes) =>
+      tell: Effect.provideService(BytesHeld, (bytes) =>
         Effect.sync(() => {
           arrived.push(bytes);
         }),
@@ -1916,7 +1927,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
-    "tells the bytes of a read as they arrive from R2, before the read ends",
+    "tells how many bytes of its range a read holds as they arrive from R2, before the read ends",
     () =>
       Effect.gen(function* () {
         const { source, forged, reads } = yield* sourceOf;
@@ -1936,7 +1947,284 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
 
         assert.deepStrictEqual(
           { midway, arrived, bytes },
-          { midway: [40], arrived: [40, 60], bytes: PDF.slice(10, 110) },
+          { midway: [40], arrived: [40, 100], bytes: PDF.slice(10, 110) },
+        );
+      }),
+  );
+
+  const reading = (
+    { source, forged, reads }: Effect.Success<typeof sourceOf>,
+    offset = 10,
+  ) => {
+    const last = offset + 99;
+    const held: number[] = [];
+    const read = source.read(offset, 100).pipe(
+      Effect.provideService(BytesHeld, (bytes) =>
+        Effect.sync(() => {
+          held.push(bytes);
+        }),
+      ),
+    );
+    const broken = Effect.fnUntraced(function* (
+      [from, to]: readonly [number, number],
+      end: "fail" | "stall" | "stop" = "fail",
+      etag: string | null = ETAG,
+    ) {
+      const body = slowBody(`bytes ${from}-${last}/4096`, "byte stream", etag);
+      forged.push(body.response);
+      const asked = reads.length;
+      const told = held.length;
+      const fiber = yield* Effect.forkChild(read);
+      yield* until(() => reads.length > asked);
+      if (to > from) {
+        body.send(PDF.slice(from, to));
+        yield* until(() => held.length > told || outcome(fiber) !== "waiting");
+      }
+      if (end === "stop") yield* Fiber.interrupt(fiber);
+      else if (end === "fail") body.fail();
+      else if (outcome(fiber) === "waiting") {
+        yield* stallArmed;
+        yield* TestClock.adjust(STALL);
+      }
+      yield* until(() => outcome(fiber) !== "waiting");
+      return outcome(fiber);
+    });
+    return {
+      held,
+      read,
+      broken,
+      asked: () => reads.map(({ headers }) => headers.range),
+      rising: () =>
+        held.every((bytes, at) => at === 0 || bytes >= held[at - 1]!),
+    };
+  };
+
+  it.effect(
+    "asks R2 only for the rest of a range whose body broke at a quarter or at nine tenths, and gives the whole range",
+    () =>
+      Effect.gen(function* () {
+        const setup = yield* sourceOf;
+        const results: unknown[] = [];
+        for (const [offset, sent] of [
+          [10, 25],
+          [1000, 90],
+        ] as const) {
+          const range = reading(setup, offset);
+          const broke = yield* range.broken([offset, offset + sent]);
+          const bytes = yield* range.read;
+          results.push({
+            broke,
+            bytes,
+            held: range.held.at(-1),
+            rising: range.rising(),
+          });
+        }
+
+        assert.deepStrictEqual(
+          {
+            results,
+            asked: setup.reads.map(({ headers }) => headers.range),
+          },
+          {
+            results: [10, 1000].map((offset) => ({
+              broke: "failed",
+              bytes: PDF.slice(offset, offset + 100),
+              held: 100,
+              rising: true,
+            })),
+            asked: [
+              "bytes=10-109",
+              "bytes=35-109",
+              "bytes=1000-1099",
+              "bytes=1090-1099",
+            ],
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "asks R2 after each break only for the bytes that the range still lacks: after two breaks and after a stall",
+    () =>
+      Effect.gen(function* () {
+        const setup = yield* sourceOf;
+        const range = reading(setup);
+
+        const outcomes = [
+          yield* range.broken([10, 40]),
+          yield* range.broken([40, 70]),
+          yield* range.broken([70, 90], "stall"),
+        ];
+        const bytes = yield* range.read;
+
+        assert.deepStrictEqual(
+          {
+            outcomes,
+            asked: range.asked(),
+            bytes,
+            held: range.held.at(-1),
+            rising: range.rising(),
+          },
+          {
+            outcomes: ["failed", "failed", "stalled"],
+            asked: [
+              "bytes=10-109",
+              "bytes=40-109",
+              "bytes=70-109",
+              "bytes=90-109",
+            ],
+            bytes: PDF.slice(10, 110),
+            held: 100,
+            rising: true,
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "continues a broken range at a new address when R2 refuses the old one",
+    () =>
+      Effect.gen(function* () {
+        const setup = yield* sourceOf;
+        const range = reading(setup);
+
+        const broke = yield* range.broken([10, 60]);
+        setup.cloud.refuseNext("file", { status: 403 });
+        const bytes = yield* range.read;
+
+        assert.deepStrictEqual(
+          { broke, bytes, asked: range.asked(), locates: setup.locates() },
+          {
+            broke: "failed",
+            bytes: PDF.slice(10, 110),
+            asked: ["bytes=10-109", "bytes=60-109", "bytes=60-109"],
+            locates: 2,
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "fails the rest of a range as changed when its answer carries another ETag, lets the held bytes go, and reads the whole range the next time",
+    () =>
+      Effect.gen(function* () {
+        const setup = yield* sourceOf;
+        const range = reading(setup);
+
+        const outcomes = [
+          yield* range.broken([10, 50]),
+          yield* range.broken([50, 50], "fail", '"another"'),
+        ];
+        const bytes = yield* range.read;
+
+        assert.deepStrictEqual(
+          {
+            outcomes,
+            told: range.held.slice(0, 2),
+            asked: range.asked(),
+            bytes,
+          },
+          {
+            outcomes: ["failed", "changed"],
+            told: [40, 0],
+            asked: ["bytes=10-109", "bytes=50-109", "bytes=10-109"],
+            bytes: PDF.slice(10, 110),
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps the held bytes of a range when R2 answers its rest with another range, and asks for the rest again",
+    () =>
+      Effect.gen(function* () {
+        const setup = yield* sourceOf;
+        const range = reading(setup);
+
+        const broke = yield* range.broken([10, 50]);
+        setup.forged.push(
+          new Response(PDF.slice(10, 110), {
+            status: 206,
+            headers: { "content-range": "bytes 10-109/4096", etag: ETAG },
+          }),
+        );
+        const otherRange = yield* failureOf(range.read);
+        const bytes = yield* range.read;
+
+        assert.deepStrictEqual(
+          { broke, otherRange, asked: range.asked(), bytes },
+          {
+            broke: "failed",
+            otherRange: "failed",
+            asked: ["bytes=10-109", "bytes=50-109", "bytes=50-109"],
+            bytes: PDF.slice(10, 110),
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "holds nothing of a read that was stopped or of an answer with no ETag: the next read asks for the whole range",
+    () =>
+      Effect.gen(function* () {
+        const setup = yield* sourceOf;
+        const range = reading(setup);
+
+        const outcomes = [
+          yield* range.broken([10, 50], "fail", null),
+          yield* range.broken([10, 50], "stop"),
+          yield* range.broken([10, 30]),
+          yield* range.broken([30, 60], "stop"),
+        ];
+        const bytes = yield* range.read;
+
+        assert.deepStrictEqual(
+          { outcomes, asked: range.asked(), bytes },
+          {
+            outcomes: ["failed", "interrupted", "failed", "interrupted"],
+            asked: [
+              "bytes=10-109",
+              "bytes=10-109",
+              "bytes=10-109",
+              "bytes=30-109",
+              "bytes=10-109",
+            ],
+            bytes: PDF.slice(10, 110),
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "gives two reads of one range at once a request each, and after both break continues the one that holds more",
+    () =>
+      Effect.gen(function* () {
+        const setup = yield* sourceOf;
+        const range = reading(setup);
+        const bodies = [slowBody(), slowBody()] as const;
+        setup.forged.push(...bodies.map(({ response }) => response));
+
+        const reads = [
+          yield* Effect.forkChild(range.read),
+          yield* Effect.forkChild(range.read),
+        ];
+        yield* until(() => setup.reads.length === 2);
+        bodies[0].send(PDF.slice(10, 30));
+        bodies[1].send(PDF.slice(10, 70));
+        yield* until(() => range.held.length === 2);
+        bodies[1].fail();
+        yield* until(() => outcome(reads[1]!) !== "waiting");
+        bodies[0].fail();
+        yield* until(() => outcome(reads[0]!) !== "waiting");
+        const bytes = yield* range.read;
+
+        assert.deepStrictEqual(
+          { outcomes: reads.map(outcome), asked: range.asked(), bytes },
+          {
+            outcomes: ["failed", "failed"],
+            asked: ["bytes=10-109", "bytes=10-109", "bytes=70-109"],
+            bytes: PDF.slice(10, 110),
+          },
         );
       }),
   );
@@ -1948,14 +2236,15 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         const { source, forged, reads } = yield* sourceOf;
         const kinds: BodyKind[] = ["byte stream", "chunks"];
         const results: unknown[] = [];
-        for (const kind of kinds) {
-          const body = slowBody(undefined, kind);
+        for (const [index, kind] of kinds.entries()) {
+          const offset = 10 + index * 200;
+          const body = slowBody(`bytes ${offset}-${offset + 99}/4096`, kind);
           forged.push(body.response);
           const { arrived, tell } = told();
-          const read = yield* Effect.forkChild(tell(source.read(10, 100)));
+          const read = yield* Effect.forkChild(tell(source.read(offset, 100)));
           yield* until(() => reads.length === results.length + 1);
           yield* TestClock.adjust(Duration.seconds(10));
-          body.send(PDF.slice(10, 50));
+          body.send(PDF.slice(offset, offset + 40));
           yield* until(() => arrived.length === 1);
           yield* stallArmed;
           yield* TestClock.adjust(Duration.subtract(STALL, Duration.millis(1)));
