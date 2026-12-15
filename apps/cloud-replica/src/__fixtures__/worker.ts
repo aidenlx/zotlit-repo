@@ -111,6 +111,7 @@ export class TestReplica extends Replica {
   readonly #alarmRows: number[] = [];
   #slices: SlicePlan = SLICES;
   #refuseStops = false;
+  #refusedStops = 0;
   #heldAlarms: PromiseWithResolvers<void> | undefined;
   #alarmArrived = Promise.withResolvers<void>();
   readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
@@ -192,8 +193,11 @@ export class TestReplica extends Replica {
       },
       heldLimitBytes: () => this.#heldLimitBytes,
       slices: () => this.#slices,
-      stopSync: (stop) =>
-        this.#refuseStops ? Promise.resolve(false) : stop(),
+      stopSync: (stop) => {
+        if (!this.#refuseStops) return stop();
+        this.#refusedStops++;
+        return Promise.resolve(false);
+      },
       spillBytes: () => this.#spillBytes,
       perform: async (effect, perform) => {
         const stop =
@@ -239,6 +243,10 @@ export class TestReplica extends Replica {
 
   refuseStops(): void {
     this.#refuseStops = true;
+  }
+
+  refusedStops(): number {
+    return this.#refusedStops;
   }
 
   writeEachCommit(): void {

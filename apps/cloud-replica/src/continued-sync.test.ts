@@ -203,7 +203,7 @@ test("a sync that Zotero answers with an error for each request ends failed with
   );
 });
 
-test("a sync that makes no progress stops after the stated count of slices, with that reason, and sets no more alarms; the next sync starts again", async () => {
+test("a sync that makes no progress stops after exactly the stated count of slices, with that reason, and sets no more alarms; the next sync starts again", async () => {
   const request = ownKey();
   const stop = answerEach(request.apiKey, {
     status: 429,
@@ -224,7 +224,7 @@ test("a sync that makes no progress stops after the stated count of slices, with
     state: "failed",
     reason: noProgress(idle.slicesWithoutProgress * idle.wallMs),
   });
-  expect(alarms).toBeLessThanOrEqual(idle.slicesWithoutProgress + 1);
+  expect(alarms).toBe(idle.slicesWithoutProgress);
   expect(alarmAt).toBeNull();
   await worker.call("no-progress", "sliceAt", SLICE);
   expect((await syncToEnd(worker, "no-progress", request)).state).toBe("ready");
@@ -259,4 +259,41 @@ test("a sync that makes no progress and whose source refuses the stop ends faile
   expect((await syncToEnd(worker, "refused-stop", request)).state).toBe(
     "ready",
   );
+});
+
+test("a sync whose source refuses the stop, and which Zotero then refuses, ends with the reason of Zotero and not with the no-progress reason", async () => {
+  const request = ownKey();
+  let stop = answerEach(request.apiKey, {
+    status: 429,
+    headers: { "Retry-After": "0" },
+  });
+  const idle = {
+    requests: 1,
+    rows: Number.MAX_SAFE_INTEGER,
+    wallMs: 300,
+    slicesWithoutProgress: 2,
+  };
+  await worker.call("refused-then-403", "sliceAt", idle);
+  await worker.call("refused-then-403", "refuseStops");
+  await worker.call("refused-then-403", "holdAlarms");
+  await worker.call("refused-then-403", "sync", request);
+  for (let slice = 1; ; slice++) {
+    await answered(
+      `the alarm after slice ${slice}`,
+      worker.call("refused-then-403", "alarmHeld"),
+    );
+    if ((await worker.call<number>("refused-then-403", "refusedStops")) > 0)
+      break;
+    await worker.call("refused-then-403", "passAlarm");
+  }
+  stop();
+  stop = answerEach(request.apiKey, { status: 403 });
+  await worker.call("refused-then-403", "releaseAlarms");
+  const end = await waitForEnd(worker, "refused-then-403");
+  stop();
+
+  expect(end).not.toMatchObject({
+    reason: noProgress(idle.slicesWithoutProgress * idle.wallMs),
+  });
+  expect(end.state).toBe("refused");
 });
