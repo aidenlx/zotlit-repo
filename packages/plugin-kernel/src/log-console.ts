@@ -18,6 +18,8 @@ const RECORD_LIMIT = 16_000;
 const DEPTH_LIMIT = 5;
 const ENTRY_LIMIT = 20;
 const CREDENTIAL = /authorization|cookie|password|secret|token|api.?key/i;
+const ERROR_KEYS = new Set(["name", "message", "stack", "cause"]);
+const UNREADABLE = "[unreadable]";
 
 type Plain =
   | string
@@ -56,33 +58,44 @@ function plainCopy(): {
       copied["…"] = `${pairs.length - ENTRY_LIMIT} more`;
     return copied;
   };
-  const errorFields = (error: Error, depth: number): Record<string, Plain> => {
-    const { code } = error as { code?: unknown };
-    return {
-      name: text(error.name),
-      message: text(error.message),
-      ...((typeof code === "string" || typeof code === "number") && { code }),
-      ...(typeof error.stack === "string" && { stack: text(error.stack) }),
-      ...(error.cause !== undefined && { cause: copy(error.cause, depth + 1) }),
-    };
-  };
+  const ownFields = (value: object) =>
+    Object.entries(Object.getOwnPropertyDescriptors(value)).flatMap(
+      ([key, field]) =>
+        field.enumerable
+          ? [[key, "value" in field ? field.value : "[Getter]"] as const]
+          : [],
+    );
+  const errorFields = (error: Error, depth: number): Record<string, Plain> => ({
+    name: text(error.name),
+    message: text(error.message),
+    ...(typeof error.stack === "string" && { stack: text(error.stack) }),
+    ...(error.cause !== undefined && { cause: copy(error.cause, depth + 1) }),
+    ...entries(
+      ownFields(error).filter(([key]) => !ERROR_KEYS.has(key)),
+      depth,
+    ),
+  });
   const copy = (value: unknown, depth: number): Plain => {
     budget -= 1;
-    switch (typeof value) {
-      case "string":
-        return text(value);
-      case "number":
-      case "boolean":
-      case "undefined":
-        return value;
-      case "bigint":
-        return `${value}n`;
-      case "symbol":
-        return text(value.toString());
-      case "function":
-        return `[Function ${value.name || "anonymous"}]`;
-      case "object":
-        return value === null ? null : copyObject(value, depth);
+    try {
+      switch (typeof value) {
+        case "string":
+          return text(value);
+        case "number":
+        case "boolean":
+        case "undefined":
+          return value;
+        case "bigint":
+          return `${value}n`;
+        case "symbol":
+          return text(value.toString());
+        case "function":
+          return `[Function ${value.name || "anonymous"}]`;
+        case "object":
+          return value === null ? null : copyObject(value, depth);
+      }
+    } catch {
+      return UNREADABLE;
     }
   };
   const copyObject = (value: object, depth: number): Plain => {
@@ -108,12 +121,7 @@ function plainCopy(): {
       Object.getPrototypeOf(value) !== Object.prototype
     )
       return copy(toJSON.call(value), depth + 1);
-    return entries(
-      Object.entries(Object.getOwnPropertyDescriptors(value)).map(
-        ([key, field]) => [key, "value" in field ? field.value : "[Getter]"],
-      ),
-      depth,
-    );
+    return entries(ownFields(value), depth);
   };
   return {
     value: (value) => copy(value, 0),

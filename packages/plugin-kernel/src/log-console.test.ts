@@ -15,6 +15,19 @@ class LibraryUnavailable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("LibraryUnavailable", { message: Schema.String, code: Schema.String }) {}
 
+class ApiRefused extends Schema.TaggedError<
+  ApiRefused,
+  { readonly brand: unique symbol }
+>()("ApiRefused", {
+  message: Schema.String,
+  status: Schema.Finite,
+  details: Schema.Struct({
+    endpoint: Schema.String,
+    retryAfter: Schema.Finite,
+    token: Schema.String,
+  }),
+}) {}
+
 const unavailable = () =>
   LibraryUnavailable.make({
     message: "The Zotero database is locked",
@@ -180,6 +193,75 @@ describe("consoleLogSink", () => {
     expect(text.length).toBeLessThan(20_000);
     expect(text).not.toContain("abc.def");
     expect(text).not.toContain("tok_123");
+  });
+
+  it("writes the own fields of an error, with the values of credential fields left out at each depth", () => {
+    const refused = ApiRefused.make({
+      message: "Forbidden",
+      status: 403,
+      details: { endpoint: "/users/1/items", retryAfter: 30, token: "tok_123" },
+    });
+    const noAccess = Object.assign(new Error("No access to the library"), {
+      path: "/groups/2/items",
+      reason: "forbidden",
+      apiKey: "key_456",
+    });
+    const args = log(
+      Effect.logError(
+        "The Web API refused the request",
+        Cause.fail(refused),
+      ).pipe(Effect.annotateLogs({ noAccess })),
+    );
+
+    expect(pathsHoldingReferences(args, [refused, noAccess])).toEqual([]);
+    expect(args.at(-1)).toMatchObject({
+      error: {
+        name: "ApiRefused",
+        message: "Forbidden",
+        status: 403,
+        details: {
+          endpoint: "/users/1/items",
+          retryAfter: 30,
+          token: "[redacted]",
+        },
+      },
+      noAccess: {
+        message: "No access to the library",
+        path: "/groups/2/items",
+        reason: "forbidden",
+        apiKey: "[redacted]",
+      },
+    });
+    const text = JSON.stringify(args);
+    expect(text).not.toContain("tok_123");
+    expect(text).not.toContain("key_456");
+  });
+
+  it("writes a record with a value it cannot read, with a marker in its place", () => {
+    class Snapshot {
+      toJSON(): never {
+        throw new Error("The snapshot is gone");
+      }
+    }
+    const { proxy: watched, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const args = log(
+      Effect.logWarning("Saved {item} from {snapshot}").pipe(
+        Effect.annotateLogs({
+          item: "ABCD2345",
+          snapshot: new Snapshot(),
+          watched,
+        }),
+      ),
+    );
+
+    expect(written).toHaveLength(1);
+    expect(args).toContain("ABCD2345");
+    expect(args.at(-1)).toEqual({
+      item: "ABCD2345",
+      snapshot: "[unreadable]",
+      watched: "[unreadable]",
+    });
   });
 
   it("lets an error it wrote be collected while the console keeps its arguments", async () => {
