@@ -229,7 +229,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
       const hex = HEX.exec(folded)?.groups.hex;
       if (hex !== undefined)
         return {
-          test: (at) => `${at}color.lower() == ${quote(`#${hex}`)}`,
+          test: (at) => `${at}color == ${quote(`#${hex}`)}`,
           stored: [`#${hex}`],
         };
       const stored = annotationColorsForName(folded).map((color) =>
