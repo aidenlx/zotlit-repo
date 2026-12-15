@@ -3589,6 +3589,9 @@ const stallArmed = TestClock.testClockWith((clock) =>
   }),
 );
 
+const armedOrEnded = (read: Fiber.Fiber<unknown, unknown>) =>
+  Effect.raceFirst(stallArmed, Fiber.await(read));
+
 const until = (done: () => boolean) =>
   Effect.gen(function* () {
     while (!done()) yield* Effect.yieldNow;
@@ -3787,7 +3790,7 @@ const slowRange = (
     const from = Number(r2.asked.at(-1)!.slice(6).split("-")[0]);
     for (let at = from; at < to; at++) {
       r2.send(PDF.slice(at, at + 1));
-      yield* stallArmed;
+      yield* armedOrEnded(read);
       yield* TestClock.adjust(ARRIVAL_GAP_MS);
       yield* mark;
     }
@@ -4167,7 +4170,7 @@ it.effect(
         yield* until(() => r2.signals.length === 1);
         for (let at = 0; at < 20; at++) {
           r2.send(PDF.slice(at, at + 1));
-          yield* stallArmed;
+          yield* armedOrEnded(read);
           yield* TestClock.adjust("10 millis");
         }
         r2.end();

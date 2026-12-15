@@ -26,7 +26,7 @@ import { PluginSettings } from "#obsidian/settings/service.ts";
 const FILE_SOURCE_VIEW: LibrarySourceView = {
   selected: "file",
   status: { kind: "file-source" },
-  actions: { syncNow: false, replace: null, remove: true },
+  actions: { syncNow: false, stopSync: false, replace: null, remove: true },
 };
 
 export const unimplementedPlatformTabServices = Layer.mergeAll(

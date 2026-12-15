@@ -241,6 +241,7 @@ const hostOn = (
             stubService<LibrarySource["Service"]>("LibrarySource", {
               active: "web-api",
               viewChanges: Stream.never,
+              stopSync: Effect.void,
             }),
           ),
           testNotifier().layer,

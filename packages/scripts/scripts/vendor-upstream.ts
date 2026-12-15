@@ -17,12 +17,14 @@ import {
   extractCheckoutPaths,
   installVendoredTree,
   resolveCheckoutCommit,
+  vendoredSourcePaths,
 } from "#vendor-upstream";
 
 const COMMAND = "node packages/scripts/scripts/vendor-upstream.ts";
 const USAGE = `Usage: ${COMMAND} <${Object.keys(SOURCES).join("|")}> [ref] [--checkout <path>]
        ${COMMAND} --check`;
 const REFERENCE = `<source> [ref]  Copy the paths of <source> at ref (default HEAD) and write its provenance.json.
+                A file in the renames of <source> goes to the path that renames gives for it.
                 A source with a checkout is read from --checkout, else from the folder in its
                 variable, else from ../<checkout>.<branch with / as ->, else from ../<checkout>.
                 It refuses a commit of the checkout that is older than the copy.
@@ -98,7 +100,7 @@ if (source === undefined) {
 }
 
 const dest = join(workspaceRoot, source.dest);
-const sourcePaths = [...source.paths, ...Object.keys(source.follows ?? {})];
+const sourcePaths = vendoredSourcePaths(source);
 const checkout =
   source.checkout === undefined
     ? undefined
