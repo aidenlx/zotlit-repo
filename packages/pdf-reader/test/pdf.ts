@@ -78,6 +78,42 @@ export function bookPdf(pages: number, padding: number): Uint8Array {
   return buildPdf(objects);
 }
 
+export function nestedPagesPdf(
+  nodes: readonly number[],
+  padding: number,
+): Uint8Array {
+  const pages = nodes.reduce((sum, count) => sum + count, 0);
+  const firstNode = 3;
+  const firstPad = firstNode + nodes.length;
+  const ref = (object: number) => `${object} 0 R`;
+  const pageRef = (index: number) => ref(firstPad + index * 3 + 1);
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${nodes.map((_, node) => ref(firstNode + node)).join(" ")}] /Count ${pages} >>`,
+  ];
+  const parents: number[] = [];
+  let start = 0;
+  nodes.forEach((count, node) => {
+    const kids = Array.from({ length: count }, (_, index) =>
+      pageRef(start + index),
+    );
+    objects.push(
+      `<< /Type /Pages /Parent 2 0 R /Kids [${kids.join(" ")}] /Count ${count} >>`,
+    );
+    parents.push(...kids.map(() => firstNode + node));
+    start += count;
+  });
+  for (let index = 0; index < pages; index++) {
+    const content = `BT /F1 24 Tf 72 720 Td (Page ${index + 1}) Tj ET`;
+    objects.push(
+      `<< /Length ${padding} >>\nstream\n${"0".repeat(padding)}\nendstream`,
+      `<< /Type /Page /Parent ${ref(parents[index]!)} /MediaBox [0 0 612 792] /Contents ${ref(firstPad + index * 3 + 2)} /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>`,
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    );
+  }
+  return buildPdf(objects);
+}
+
 export function bytesSource(
   name: string,
   bytes: Uint8Array,

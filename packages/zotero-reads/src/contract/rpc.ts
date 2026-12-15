@@ -56,6 +56,7 @@ import {
 import { SearchIndexStateSchema } from "./search-index-state.ts";
 import type { ItemSnapshot } from "./snapshot/types.ts";
 import { SourceIdentitySchema } from "./source-identity.ts";
+import { UnitSearchAnswerSchema, UnitSearchPayload } from "./unit-search.ts";
 
 type Expect<T extends true> = T;
 type Equals<A, B> = [A, B] extends [B, A] ? true : false;
@@ -775,6 +776,11 @@ export class ZoteroReads extends RpcGroup.make(
       SearchIndexIncomplete,
       SearchComponentMissing,
     ]),
+  }),
+  Rpc.make("SearchUnits", {
+    payload: UnitSearchPayload,
+    success: UnitSearchAnswerSchema,
+    error: DbUnavailable,
   }),
   Rpc.make("DatabaseIdentity", {
     payload: snapshot,

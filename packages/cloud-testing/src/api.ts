@@ -58,6 +58,7 @@ export interface ApiSettings {
       }
     | undefined;
   readonly endedAt: (accountId: string) => number | undefined;
+  readonly familyEndedAt: (familyId: string) => number | undefined;
   readonly takeRefusal?: () => AccountRefusal | undefined;
   readonly accountReadGate?: () => Promise<void>;
 }
@@ -96,10 +97,18 @@ export function startApi(settings: ApiSettings) {
     });
     if (payload?.azp !== OAUTH_CLIENT_ID || typeof payload.sub !== "string")
       return [];
-    const endedAt = settings.endedAt(payload.sub);
+    const ends = [
+      settings.endedAt(payload.sub),
+      typeof payload.family === "string"
+        ? settings.familyEndedAt(payload.family)
+        : undefined,
+    ];
     if (
-      endedAt !== undefined &&
-      (typeof payload.iat !== "number" || payload.iat <= endedAt)
+      ends.some(
+        (endedAt) =>
+          endedAt !== undefined &&
+          (typeof payload.iat !== "number" || payload.iat <= endedAt),
+      )
     )
       return [];
     const entry = settings.find(payload.sub);

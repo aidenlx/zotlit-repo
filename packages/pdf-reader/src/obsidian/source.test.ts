@@ -48,7 +48,7 @@ function vault(file: { path: string }, adapter: object) {
   const app = {
     vault: {
       adapter,
-      readBinary: async () => BYTES.slice().buffer,
+      readBinary: vi.fn(async () => BYTES.slice().buffer),
       getResourcePath: (resource: { path: string }) =>
         `capacitor://localhost/_capacitor_file_/vault/${resource.path}?1`,
       on: (_event: "modify", listener: (changed: unknown) => void) => {
@@ -61,6 +61,7 @@ function vault(file: { path: string }, adapter: object) {
     },
   };
   return {
+    readBinary: app.vault.readBinary,
     app: app as never,
     file: file as never,
     reconciled,
@@ -276,6 +277,7 @@ describe("vaultSource on Obsidian Mobile", () => {
     if (!picked || picked.kind === "ranged")
       throw new Error("expected a whole source");
     expect(await picked.read(signal)).toEqual(BYTES);
+    expect(picked).toHaveProperty("releaseWorkerOnClose", false);
     expect(checks).toBe(0);
     expect(changes).toBe(1);
   });
@@ -295,14 +297,49 @@ describe("vaultSource on Obsidian Mobile", () => {
     expect(server.asked).toEqual(["bytes=1000000-1004095"]);
   });
 
-  it("reads a PDF below 400 MiB whole when Obsidian serves only whole files, as Obsidian's own PDF view does", async () => {
-    const { app, file } = await mobileVault(400 * MiB - 1);
+  it.each([200 * MiB, 400 * MiB - 1])(
+    "reads %i bytes whole without a warning and releases the idle worker when ranges are unavailable",
+    async (size) => {
+      const { app, file } = await mobileVault(size);
+      const picked = await vaultSource(app, file, noRanges).pick?.(signal, {
+        large: false,
+      });
+      if (!picked || picked.kind === "ranged")
+        throw new Error("expected a whole source");
+      expect(picked).toHaveProperty("releaseWorkerOnClose", true);
+      expect(await picked.read(signal)).toEqual(BYTES);
+    },
+  );
+
+  it("follows a rename of a large PDF that it reads whole", async () => {
+    const { app, file } = await mobileVault(200 * MiB);
     const picked = await vaultSource(app, file, noRanges).pick?.(signal, {
       large: false,
     });
+    Object.assign(file, { path: "renamed.pdf" });
+    expect(picked?.key).toBe("renamed.pdf");
+  });
+
+  it("finishes an interrupted whole read before reading the file again", async () => {
+    const { app, file, readBinary } = await mobileVault(400 * MiB);
+    const source = vaultSource(app, file, noRanges);
+    const picked = await source.pick?.(signal, { large: true });
     if (!picked || picked.kind === "ranged")
       throw new Error("expected a whole source");
-    expect(await picked.read(signal)).toEqual(BYTES);
+    const gate = Promise.withResolvers<ArrayBuffer>();
+    readBinary.mockReturnValueOnce(gate.promise);
+    const first = new AbortController();
+    const reading = picked.read(first.signal);
+    first.abort();
+    const next = await source.pick?.(signal, { large: true });
+    if (!next || next.kind === "ranged")
+      throw new Error("expected a whole source");
+    const reload = next.read(signal);
+    const started = readBinary.mock.calls.length;
+    gate.resolve(BYTES.slice().buffer);
+    await Promise.all([reading, reload]);
+    expect(started).toBe(1);
+    expect(readBinary).toHaveBeenCalledTimes(2);
   });
 
   it("refuses a PDF of 400 MiB as too-large when Obsidian serves only whole files, and reads it whole once the reader asks", async () => {
@@ -318,6 +355,7 @@ describe("vaultSource on Obsidian Mobile", () => {
     const picked = await source.pick?.(signal, { large: true });
     if (!picked || picked.kind === "ranged")
       throw new Error("expected a whole source");
+    expect(picked).toHaveProperty("releaseWorkerOnClose", true);
     expect(await picked.read(signal)).toEqual(BYTES);
   });
 
@@ -404,6 +442,39 @@ describe("vaultSource on Obsidian Mobile", () => {
     expect(changes).toBe(1);
   });
 
+  it("loads the file again once for a change that several reads find, and once more for a change after the reload", async () => {
+    const server = localServer(400 * MiB);
+    const { app, file, disk } = await mobileVault(400 * MiB);
+    const source = vaultSource(app, file, async () => true);
+    let changes = 0;
+    source.watch?.(() => changes++);
+    const failures = async (picked: Awaited<ReturnType<typeof rangedOf>>) =>
+      Promise.all(
+        Array.from({ length: 8 }, (_, index) =>
+          picked.read(index * 1024, 1024, signal).then(
+            () => null,
+            (error: unknown) => error,
+          ),
+        ),
+      );
+
+    const opened = await rangedOf(source);
+    server.total = 400 * MiB + 1;
+    disk.size = 400 * MiB + 1;
+    expect(await failures(opened)).toMatchObject(
+      Array.from({ length: 8 }, () => ({ reason: "changed" })),
+    );
+    expect(changes).toBe(1);
+
+    const reloaded = await rangedOf(source);
+    server.total = 400 * MiB + 2;
+    disk.size = 400 * MiB + 2;
+    expect(await failures(reloaded)).toMatchObject(
+      Array.from({ length: 8 }, () => ({ reason: "changed" })),
+    );
+    expect(changes).toBe(2);
+  });
+
   it.each([
     ["the server reports another size", "range", true],
     ["the server answers with the whole file", "whole", false],
@@ -427,4 +498,178 @@ describe("vaultSource on Obsidian Mobile", () => {
       expect(changes).toBe(0);
     },
   );
+});
+
+function bytesOf(start: number, length: number): Uint8Array {
+  return Uint8Array.from({ length }, (_, index) => (start + index) % 251);
+}
+
+type Wait = number | "never";
+
+function pacedServer(
+  pace: (call: number) => { readonly headers: Wait; readonly body: Wait },
+): {
+  calls: number;
+  ended: number;
+  readonly reached: (calls: number) => Promise<void>;
+} {
+  const waiting = new Map<number, () => void>();
+  const server = {
+    calls: 0,
+    ended: 0,
+    reached: (calls: number) =>
+      server.calls >= calls
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => waiting.set(calls, resolve)),
+  };
+  const after = (wait: Wait, step: () => void) => {
+    if (wait === 0) step();
+    else if (wait !== "never") setTimeout(step, wait);
+  };
+  vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+    const { headers, body } = pace(++server.calls);
+    waiting.get(server.calls)?.();
+    const signal = init.signal ?? new AbortController().signal;
+    const [start = 0, last = 0] = (new Headers(init.headers).get("Range") ?? "")
+      .slice("bytes=".length)
+      .split("-")
+      .map(Number);
+    let at = start;
+    let answered = false;
+    return new Promise<Response>((resolve, reject) => {
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (!answered) server.ended++;
+          reject(signal.reason as Error);
+        },
+        { once: true },
+      );
+      after(headers, () => {
+        answered = true;
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            start: (controller) => {
+              signal.addEventListener(
+                "abort",
+                () => {
+                  controller.error(signal.reason as Error);
+                },
+                { once: true },
+              );
+            },
+            pull: (controller) =>
+              new Promise<void>((pulled) => {
+                after(body, () => {
+                  const length = Math.min(1024, last + 1 - at);
+                  if (length <= 0) controller.close();
+                  else controller.enqueue(bytesOf(at, length));
+                  at += length;
+                  pulled();
+                });
+              }),
+            cancel: () => {
+              server.ended++;
+            },
+          },
+          { highWaterMark: 0 },
+        );
+        resolve(
+          new Response(stream, {
+            status: 206,
+            headers: { "Content-Range": `bytes ${start}-${last}/${400 * MiB}` },
+          }),
+        );
+      });
+    });
+  });
+  return server;
+}
+
+function outcomesOf(reads: readonly Promise<Uint8Array>[]): unknown[] {
+  const outcomes: unknown[] = reads.map(() => "pending");
+  for (const [index, read] of reads.entries()) {
+    read.then(
+      (bytes) => {
+        outcomes[index] = bytes;
+      },
+      (error: unknown) => {
+        outcomes[index] = error;
+      },
+    );
+  }
+  return outcomes;
+}
+
+describe("vaultSource on Obsidian Mobile, a range read that gets no bytes", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setImmediate", "clearImmediate"],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each(["headers", "body"] as const)(
+    "fails a range read after 30 s with no byte of its %s, as other failed reads fail, and frees its permit for a waiting read",
+    async (stops) => {
+      const server = pacedServer((call) =>
+        call > 4
+          ? { headers: 0, body: 0 }
+          : stops === "headers"
+            ? { headers: "never", body: 0 }
+            : { headers: 0, body: "never" },
+      );
+      const { app, file } = await mobileVault(400 * MiB);
+      const source = vaultSource(app, file, async () => true);
+      let changes = 0;
+      source.watch?.(() => changes++);
+      const picked = await rangedOf(source);
+
+      const outcomes = outcomesOf(
+        Array.from({ length: 5 }, (_, index) =>
+          picked.read(index * 1024, 1024, signal),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(30_000 - 1);
+      expect(server.calls).toBe(4);
+      expect(outcomes).toEqual(Array.from({ length: 5 }, () => "pending"));
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(outcomes.slice(0, 4)).toMatchObject(
+        Array.from({ length: 4 }, () => ({ reason: "failed" })),
+      );
+      await vi.runAllTimersAsync();
+      expect(outcomes[4]).toEqual(bytesOf(4 * 1024, 1024));
+      expect(server.ended).toBe(5);
+      expect(changes).toBe(0);
+    },
+  );
+
+  it("goes on with a slow range read while each part comes within 30 s", async () => {
+    pacedServer(() => ({ headers: 20_000, body: 20_000 }));
+    const { app, file } = await mobileVault(400 * MiB);
+    const picked = await rangedOf(vaultSource(app, file, async () => true));
+
+    const outcomes = outcomesOf([picked.read(1_000_000, 4096, signal)]);
+    await vi.advanceTimersByTimeAsync(5 * 20_000);
+    expect(outcomes).toEqual([bytesOf(1_000_000, 4096)]);
+  });
+
+  it("ends a range read that gets no bytes when the caller aborts it, as an abort and not as a failure", async () => {
+    const server = pacedServer(() => ({ headers: 0, body: "never" }));
+    const { app, file } = await mobileVault(400 * MiB);
+    const picked = await rangedOf(vaultSource(app, file, async () => true));
+    const caller = new AbortController();
+
+    const outcomes = outcomesOf([picked.read(0, 1024, caller.signal)]);
+    await server.reached(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    caller.abort();
+    await vi.runAllTimersAsync();
+    expect(outcomes).toMatchObject([{ name: "AbortError" }]);
+    expect(outcomes[0]).not.toHaveProperty("reason");
+  });
 });

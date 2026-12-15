@@ -13,6 +13,7 @@ Decided on 2026-12-12. A `pkill` by an agent caused the crash at 05:22 UTC, not 
 | `gatePressureLevel`         | `"warning"` | On macOS, a new run waits while the pressure level is at or above it (`"warning"` or `"critical"`).                          |
 | `gateCompressorPercent`     | `null`      | A number: on macOS, a new run also waits while the compressor holds at least this percent of physical memory.                |
 | `loneRunWaits`              | `false`     | `true`: on macOS, a run waits under pressure also when no other admitted run runs.                                           |
+| `cpuSlots`                  | `null`      | A whole number: a run waits while the CPU slots of the admitted runs and its own would be more than this. See CPU slots.     |
 | `maxCommitRatio`            | `1.25`      | Linux and Windows: the limit of committed memory over physical memory.                                                       |
 | `maxCgroupUsagePercent`     | `90`        | Linux: the limit of the use of a cgroup, as a percent of its limit.                                                          |
 | `guardLogPressureLevel`     | `"warning"` | The guard logs each reading at or above this level.                                                                          |
@@ -25,6 +26,27 @@ Decided on 2026-12-12. A `pkill` by an agent caused the crash at 05:22 UTC, not 
 | `strayEmulatorGraceSeconds` | `60`        | The age of a stray emulator before it gets SIGTERM.                                                                          |
 
 A key with a wrong type, or an unknown key, keeps its default. The probe and the guard print the key and the file; the gate prints one warning line. `node packages/config/memory-guard.ts --init-config` writes the file with each default when it does not exist.
+
+## CPU slots
+
+Added on 2026-12-13. On the shared 12-CPU Mac, the gate admitted 5 runs at the median and 11 at most at one time (2026-12-12, 15:37 to 16:23 UTC), with 18 to 55 Vitest processes and a mean load of 53. Tests that take less than 1 s alone timed out at 5 s. Memory was not the limit, so a memory rule cannot stop this.
+
+- Each admission states a width in CPU slots. The gate writes the width in `memory-running/<pid>`. An empty or unreadable marker counts as 1 slot, so a run of an older gate still counts.
+- With `cpuSlots` set, the run at the head of the queue starts when the widths of the live admitted runs plus its own width are at most `cpuSlots`. A run wider than `cpuSlots` starts when no other admitted run is live. The memory rule and the FIFO queue do not change. The wait text names the slots, such as "8 of 10 CPU slots in use, and this run needs 4".
+- `null` (the default) keeps the rule before this change. The operator sets 10 on the development Mac.
+- A run with `ZOTLIT_MEMORY_GATE=off` does not wait and counts as 1 slot.
+- `memory-gate.ts --probe --width <n>` (default 4) also checks the slots: it prints "CPU slots in use: N of M" and reports closed, with exit 75, when a run of that width would wait. The advice of exit 75 names `--probe --width` with the width of the run.
+
+| Admission                               | Width                                                                                         |
+| --------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Vitest global setup                     | The `maxWorkers` of the run, else 4 (`testDefaults` of `vitest.base.ts`)                      |
+| `pnpm verify`                           | Turbo test concurrency times 4: 8 locally, 4 in CI. One admission holds every step of the run |
+| `memory-gate.ts -- <command>`           | `--width`, default 4. `pnpm test:all` gives 8                                                 |
+| Run Container (`pnpm e2e`)              | `RUN_CONTAINER_CPUS` (4). A performance run also measures alone                               |
+| Desktop Slot                            | 2: one Vitest worker (`fileParallelism: false`) and the one desktop app that it drives        |
+| Emulator Slot, `recordAdmittedRun` call | 1                                                                                             |
+
+Playwright runs and builds stay outside the gate.
 
 ## The kernel source of each signal
 
