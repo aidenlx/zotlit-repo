@@ -39,7 +39,7 @@ import type { QueryClock } from "./query-clock.ts";
 import type { QueryContext } from "./request.ts";
 import { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
 import type { SearchColumn } from "./search-matches.ts";
-import { isSearchColumn, SEARCH_COLUMN_VALUES } from "./search-matches.ts";
+import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 
 interface DiagnosisContext extends ItemQueryErrorLocation {
   readonly dataset: QueryDataset;
@@ -942,7 +942,7 @@ const searchColumnBelow = ({
 };
 
 const searchColumnAction = (name: SearchColumn, at: string = name) =>
-  `Remove ${at} here. ${name} ${SEARCH_COLUMN_VALUES[name]}: give ${name} in fields.`;
+  `Remove ${at} here. ${name} ${SEARCH_COLUMN_PREDICATES[name]}: give ${name} in fields.`;
 
 function unknownMessage(
   fault: Extract<Fault, { readonly kind: "unknown" }>,

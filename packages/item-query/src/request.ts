@@ -27,7 +27,7 @@ import {
   readPath,
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
-import { isSearchColumn, SEARCH_COLUMN_VALUES } from "./search-matches.ts";
+import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 import type { QuerySearch } from "./search.ts";
 
 export interface TargetLibrary {
@@ -335,7 +335,7 @@ export function planRequest(
             fault: {
               kind: "plain",
               code: "matches-without-search",
-              message: `${text} ${SEARCH_COLUMN_VALUES[text]}, and the request has no search.`,
+              message: `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the request has no search.`,
               action: `Give a search, or remove ${text} from the fields.`,
             },
           });

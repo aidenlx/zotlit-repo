@@ -25,10 +25,11 @@ export type SearchColumn = (typeof SEARCH_COLUMNS)[number];
 export const isSearchColumn = (text: string): text is SearchColumn =>
   (SEARCH_COLUMNS as readonly string[]).includes(text);
 
-export const SEARCH_COLUMN_VALUES: Readonly<Record<SearchColumn, string>> = {
-  matches: "tells where the search matched each row",
-  matchCount: "is the number of matches of each row",
-};
+export const SEARCH_COLUMN_PREDICATES: Readonly<Record<SearchColumn, string>> =
+  {
+    matches: "tells where the search matched each row",
+    matchCount: "is the number of matches of each row",
+  };
 
 type RowMatch = {
   readonly kind: SearchKind;
