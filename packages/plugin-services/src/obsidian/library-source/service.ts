@@ -1,4 +1,5 @@
 import type {} from "#core/database/settings.ts";
+import type { Redacted } from "effect";
 import {
   Cause,
   Context,
@@ -10,7 +11,6 @@ import {
   Option,
   PubSub,
   Queue,
-  Redacted,
   Ref,
   Schema,
   Scope,
@@ -22,6 +22,7 @@ import { Socket } from "effect/socket";
 import type { SecretStorage } from "obsidian";
 
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { readSecret } from "@zotlit/obsidian-kit/obsidian-secret-storage.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
@@ -156,8 +157,6 @@ interface Running {
 }
 
 const keyOf = (now: Running) => now.config.apiKey;
-
-const NO_KEY = Redacted.make("");
 
 const replaceTargetOf = (now: Running | null): number | null => {
   const problem = now?.checked?.sync.problem;
@@ -370,10 +369,10 @@ const makeLibrarySource = (
       const name = yield* keySecret;
       if (!name) return null;
       return yield* Effect.try({
-        try: () => Redacted.make(ports.secrets.getSecret(name)?.trim() ?? ""),
+        try: () =>
+          Option.getOrNull(readSecret(ports.secrets, name, { trim: true })),
         catch: (cause) => KeychainUnreadable.make({ cause }),
       }).pipe(
-        Effect.map((key) => (Equal.equals(key, NO_KEY) ? null : key)),
         Effect.catch((error) =>
           Effect.as(
             Effect.logWarning("Obsidian's keychain refused to answer").pipe(

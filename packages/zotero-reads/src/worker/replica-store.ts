@@ -462,6 +462,12 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       sameSearchIndexState(before, next) ? before : next,
     );
   const searchClosed = setSearch({ _tag: "Idle" });
+  const unitsUpdating = (updating: boolean) =>
+    SubscriptionRef.update(searchIndex, (before): SearchIndexState =>
+      before._tag === "Ready" && before.updating !== updating
+        ? { _tag: "Ready", updating }
+        : before,
+    );
 
   const move = (next: Partial<StoreState>) => {
     state = { ...state, ...next };
@@ -806,6 +812,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         () => stage(writeUnitStep),
       );
       if (written === 0) break;
+      if (ranges === 0) yield* unitsUpdating(true);
       ranges++;
       yield* betweenSlices;
     }
@@ -813,7 +820,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     if (ranges === 0) return;
     handle.releaseStatements();
     yield* checkpointOf(handle, "a unit build");
-  });
+  }).pipe(Effect.ensuring(unitsUpdating(false)));
 
   const checkpointOf = (writer: ReplicaHandle, after: string) =>
     storage(`The replica could not checkpoint its file after ${after}`, () =>

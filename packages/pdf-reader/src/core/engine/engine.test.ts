@@ -65,6 +65,7 @@ it.skipIf(!testElectron)(
       workersForQuickLoads: 1,
       stoppedWhileOpen: 0,
       stoppedWhenIdle: 1,
+      stoppedOnClose: 1,
       workersAfterIdle: 2,
       loadAfterIdle: "loaded",
     });

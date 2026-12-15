@@ -19,6 +19,8 @@ export type AttachmentStoreClient = RpcClient.FromGroup<
 
 export const ATTACHMENT_STORE_WORKER = "zotlit-attachment-store";
 
+const CALLS_IN_FLIGHT = 1024;
+
 const failed = (error: StoreFailed | RpcClientError.RpcClientError) =>
   error._tag === "StoreFailed"
     ? error
@@ -111,7 +113,10 @@ const spawnClient = Effect.fnUntraced(function* (
     }),
   );
   const protocol = yield* Layer.build(
-    RpcClient.layerProtocolWorker({ size: 1 }).pipe(
+    RpcClient.layerProtocolWorker({
+      size: 1,
+      concurrency: CALLS_IN_FLIGHT,
+    }).pipe(
       Layer.provide(
         BrowserWorker.layer(() => {
           const worker = new Worker(url, { name: ATTACHMENT_STORE_WORKER });

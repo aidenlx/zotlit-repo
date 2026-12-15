@@ -39,7 +39,10 @@ export type LoadRequest<Needs> = Pick<ItemQueryPlan, "dataset" | "query"> & {
     readonly needs: Needs;
     readonly customField: string | null;
   }[];
-  readonly sorts: readonly { readonly needs: Needs }[];
+  readonly sorts: readonly (
+    | { readonly kind: "field"; readonly needs: Needs }
+    | { readonly kind: "relevance" }
+  )[];
   readonly formulas?: readonly {
     readonly name: string;
     readonly text: string;
@@ -129,7 +132,9 @@ export const openRecordLoader = Effect.fnUntraced(function* <
       descriptor,
       [
         ...(request.filter?.needs ?? []),
-        ...request.sorts.map((sort) => sort.needs),
+        ...request.sorts.flatMap((sort) =>
+          sort.kind === "field" ? [sort.needs] : [],
+        ),
         ...request.groupNeeds,
       ],
       context,

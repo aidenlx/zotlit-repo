@@ -1,8 +1,10 @@
-import type { DatabaseSync } from "node:sqlite";
 import { Effect, Layer } from "effect";
+import { DatabaseSync } from "node:sqlite";
 
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import { readDatabaseLayout } from "@zotlit/db";
+import { createFixtureSchema } from "@zotlit/db-testing";
+import { connectClient } from "@zotlit/db/client/node";
 import type { LocalSearchSource } from "@zotlit/db/search";
 import {
   followLocalSearchIndex,
@@ -16,7 +18,11 @@ import { Connection, read } from "#worker/connection.ts";
 import { fullTextSearch } from "#worker/full-text.ts";
 import { hitsWithItems, ItemSearch } from "#worker/item-search.ts";
 import type { ItemSearchRequest } from "#worker/item-search.ts";
-import { searchUnits } from "#worker/unit-search.ts";
+import {
+  findUnits,
+  indexFailed,
+  searchUnits,
+} from "#worker/unit-search.ts";
 
 const TOKENIZER_VERSION = 1;
 const SLIP_TERMS = 8;
@@ -48,6 +54,16 @@ function unitsIndexed(client: ZoteroDatabase): ZoteroDatabase {
   return db;
 }
 
+export function indexedFile(seed: string) {
+  const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
+  withSearchTokenizer(sqlite);
+  createFixtureSchema(sqlite);
+  sqlite.exec(seed);
+  const db = connectClient(sqlite);
+  unitsIndexed(db);
+  return { sqlite, db, [Symbol.dispose]: () => sqlite.close() };
+}
+
 export const layerFixtureItemSearch: Layer.Layer<
   ItemSearch,
   never,
@@ -76,6 +92,16 @@ export const layerFixtureItemSearch: Layer.Layer<
             ),
           ),
         ),
+      find: (request) =>
+        Effect.scoped(
+          Effect.flatMap(connection.borrow, (client) =>
+            Effect.flatMap(read(client, unitsIndexed), (index) =>
+              findUnits((f) => read(index, f), request, {
+                items: { _tag: "Ready" },
+              }),
+            ),
+          ),
+        ).pipe(Effect.catch(indexFailed(request.kinds))),
       configure: () => Effect.void,
       status: Effect.succeed({ _tag: "Ready", updating: false }),
     }),
