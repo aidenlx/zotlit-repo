@@ -463,6 +463,7 @@ describe("the reads of the search fields", () => {
         kind: "item",
         itemID,
         key: ["ART2FULL", "BK2MNTH2"][place],
+        libraryID: personal.libraryID,
       })),
     );
   });

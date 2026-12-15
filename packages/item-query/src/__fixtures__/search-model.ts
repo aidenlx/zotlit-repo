@@ -313,12 +313,12 @@ export function searchModel(
         const { positive } = phrasesOf(terms);
         const units = new Map(
           readSearchUnits(sqlite).map((unit) => [
-            `${unit.kind} ${unit.itemID}`,
+            `${unit.kind} ${unit.itemID} ${unit.key} ${unit.libraryID}`,
             unit,
           ]),
         );
-        return requested.map(({ kind, itemID }): UnitMarks => {
-          const unit = units.get(`${kind} ${itemID}`);
+        return requested.map(({ kind, itemID, key, libraryID }): UnitMarks => {
+          const unit = units.get(`${kind} ${itemID} ${key} ${libraryID}`);
           return {
             pageLabel: unit?.pageLabel ?? null,
             fields: (unit?.fields ?? []).flatMap((field): FieldMarks[] =>

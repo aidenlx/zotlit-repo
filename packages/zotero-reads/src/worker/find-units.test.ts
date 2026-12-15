@@ -957,7 +957,14 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const status = yield* search.status;
           const [marks] = yield* search.marks({
             terms: parseSearch("basil", []).terms,
-            units: [{ kind: "annotation", itemID: 3000, key: "BAS03000" }],
+            units: [
+              {
+                kind: "annotation",
+                itemID: 3000,
+                key: "BAS03000",
+                libraryID: 1,
+              },
+            ],
           });
           writer.exec("rollback");
           expect({ status, found: coverage(found), marks }).toEqual({

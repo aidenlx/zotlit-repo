@@ -23,8 +23,9 @@ type MarkField = (typeof MARK_FIELDS)[number];
 export interface MarkUnit {
   readonly kind: MarkKind;
   readonly itemID: number;
-  /** The Zotero key of the unit. A unit whose itemID now has another key gives no field. */
+  /** The Zotero key of the unit. A unit whose itemID now has another key or library gives no field. */
   readonly key: string;
+  readonly libraryID: number;
 }
 
 interface MarkedField {
@@ -63,8 +64,8 @@ const abstractField = sql`(select fieldID from fieldsCombined where fieldName = 
 const unitTexts = (units: readonly MarkUnit[]) =>
   sql`with u as materialized (
       select j.key as unit, j.value ->> 0 as kind, i.itemID
-      from json_each(${JSON.stringify(units.map(({ kind, itemID, key }) => [kind, itemID, key]))}) as j
-      cross join items as i on i.itemID = j.value ->> 1 and i.key = j.value ->> 2
+      from json_each(${JSON.stringify(units.map(({ kind, itemID, key, libraryID }) => [kind, itemID, key, libraryID]))}) as j
+      cross join items as i on i.itemID = j.value ->> 1 and i.key = j.value ->> 2 and i.libraryID = j.value ->> 3
     ), f as materialized (
       select u.unit, e.key as field, e.value as text
         from u cross join itemIndex as s on s.rowid = u.itemID

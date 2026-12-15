@@ -54,15 +54,21 @@ const LONG_SEED = `
 
 const SEED = unitLibrarySeed() + MARKED_ANNOTATIONS_SEED + LONG_SEED;
 
-const KEYS: ReadonlyMap<number, string> = (() => {
+const KEYS: ReadonlyMap<
+  number,
+  { readonly key: string; readonly libraryID: number }
+> = (() => {
   using db = new DatabaseSync(":memory:");
   createFixtureSchema(db);
   db.exec(SEED);
   return new Map(
     db
-      .prepare("select itemID, key from items")
+      .prepare("select itemID, key, libraryID from items")
       .all()
-      .map(({ itemID, key }) => [Number(itemID), String(key)]),
+      .map(({ itemID, key, libraryID }) => [
+        Number(itemID),
+        { key: String(key), libraryID: Number(libraryID) },
+      ]),
   );
 })();
 
@@ -79,7 +85,7 @@ const request = (search: string, units: readonly Unit[]): MarksRequest => ({
   units: units.map(([kind, itemID]) => ({
     kind,
     itemID,
-    key: KEYS.get(itemID)!,
+    ...KEYS.get(itemID)!,
   })),
 });
 
@@ -254,8 +260,18 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const marks = yield* markUnits((f) => read(index.db, f), {
             terms: parseSearch("tidal", []).terms,
             units: [
-              { kind: "annotation", itemID: twoFields, key: "DRAWANN2" },
-              { kind: "annotation", itemID: twoFields, key: "TIDEANN2" },
+              {
+                kind: "annotation",
+                itemID: twoFields,
+                key: "DRAWANN2",
+                libraryID: 1,
+              },
+              {
+                kind: "annotation",
+                itemID: twoFields,
+                key: "TIDEANN2",
+                libraryID: 1,
+              },
             ],
           });
           expect(ranged(marks)).toEqual([{}, { comment: [[0, 5]] }]);

@@ -122,7 +122,12 @@ export const readRowSearches = Effect.fnUntraced(function* (
       ? []
       : yield* port.marks({
           terms: search.answer.terms,
-          units: units.map(({ kind, itemID, key }) => ({ kind, itemID, key })),
+          units: units.map(({ kind, itemID, key, libraryID }) => ({
+            kind,
+            itemID,
+            key,
+            libraryID,
+          })),
         });
   return yield* Effect.sync(() => {
     let place = 0;
