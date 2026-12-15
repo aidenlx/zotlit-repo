@@ -53,6 +53,13 @@ function matchOf(
 const PREFIX = "learning".slice(0, UNIT_PREFIX_CHARACTERS);
 
 describe("the FTS5 expression of a unit search", () => {
+  it("keeps a last word of 4 letters exact", () => {
+    expect(matchOf([term("draw")])).toMatchObject({
+      match: '"draw"',
+      prefix: false,
+    });
+  });
+
   it("quotes each term as a phrase, doubles its quotes, and joins the terms with AND", () => {
     expect(
       matchOf([

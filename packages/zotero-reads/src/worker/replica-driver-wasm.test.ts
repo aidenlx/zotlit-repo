@@ -10,6 +10,7 @@ import { readDatabaseLayout } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openWasmClient } from "@zotlit/db/client/wasm";
 import type { WasmDatabaseClient } from "@zotlit/db/client/wasm";
+import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import type { LocalSearchFollow, LocalSearchSource } from "@zotlit/db/search";
 import {
   followLocalSearchIndex,
@@ -18,6 +19,14 @@ import {
   writeLocalSearchStep,
 } from "@zotlit/db/search";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import type { ItemQueryRequest, QueryDataset } from "@zotlit/item-query";
+import {
+  ANNOTATIONS,
+  collectQuery,
+  consumeQuery,
+  ItemQuerySearch,
+  ITEMS,
+} from "@zotlit/item-query";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import { parseSearch } from "@zotlit/shared/search-string";
 
@@ -329,6 +338,63 @@ const sizeCases = (count: number) => {
           });
         expect((yield* unitSearch("drabe")).hits).toHaveLength(50);
         for (const query of queriesOf(papers)) yield* unitSearch(query);
+        withinBudget();
+        const withSearch = <A, E>(
+          run: Effect.Effect<A, E, ItemQueryDatabase>,
+        ) =>
+          Effect.scoped(
+            Effect.flatMap(connection.borrow, (client) =>
+              run.pipe(
+                Effect.provideService(ItemQueryDatabase, {
+                  client,
+                  budgetBytes: WORKER_BUDGET,
+                }),
+                Effect.provideService(ItemQuerySearch, { find: search.find }),
+              ),
+            ),
+          );
+        const libraries = [{ libraryID: 1, groupID: null }];
+        const itemQuery = (
+          dataset: QueryDataset,
+          request: Omit<ItemQueryRequest, "libraries">,
+        ) => withSearch(collectQuery(dataset, { libraries, ...request }));
+        const searched = {
+          items: yield* itemQuery(ITEMS, { search: "drabe", limit: 50 }),
+          annotations: yield* itemQuery(ANNOTATIONS, {
+            search: "drabe",
+            limit: 50,
+          }),
+        };
+        let allRows = 0;
+        const allStates = yield* withSearch(
+          consumeQuery(
+            ITEMS,
+            { libraries, search: "drabe", limit: null },
+            (summary) =>
+              Effect.succeed({
+                write: (chunk: readonly unknown[]) =>
+                  Effect.sync(() => {
+                    allRows += chunk.length;
+                  }),
+                end: Effect.succeed(
+                  summary.search?.indexes.map(({ state }) => state._tag),
+                ),
+              }),
+          ),
+        );
+        expect({
+          items: searched.items.returnedCount,
+          annotations: searched.annotations.returnedCount,
+          all: allRows > 50,
+          states: allStates,
+        }).toEqual({
+          items: 50,
+          annotations: 50,
+          all: true,
+          states: ["Ready", "Ready"],
+        });
+        for (const query of queriesOf(papers))
+          yield* itemQuery(ITEMS, { search: query, limit: 50 });
         withinBudget();
         yield* revise;
         withinBudget();

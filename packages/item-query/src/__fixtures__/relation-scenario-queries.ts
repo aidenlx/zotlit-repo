@@ -9,6 +9,44 @@ export const RELATION_SCENARIO_QUERIES: readonly {
   readonly dataset: QueryDataset;
   readonly request: Omit<ItemQueryRequest, "libraries">;
 }[] = [
+  ...(
+    [
+      [ITEMS, 'tags.contains("to-read")'],
+      [ATTACHMENTS, 'fileType == "pdf"'],
+      [ANNOTATIONS, 'type == "highlight" || type == "underline"'],
+    ] as const
+  ).flatMap(([dataset, filter]) => [
+    {
+      name: `${dataset.id} search alone`,
+      dataset,
+      request: { search: "formatted" },
+    },
+    {
+      name: `${dataset.id} search with a filter`,
+      dataset,
+      request: { search: "excerpt", filter, fields: ["indexedKey"] },
+    },
+    {
+      name: `${dataset.id} search in relevance descending, limit 3`,
+      dataset,
+      request: {
+        search: "excerpt",
+        fields: ["indexedKey"],
+        sort: [{ field: "relevance", direction: "desc" as const }],
+        limit: 3,
+      },
+    },
+    {
+      name: `${dataset.id} search by key, limit all`,
+      dataset,
+      request: {
+        search: "excerpt -linked",
+        fields: ["indexedKey"],
+        sort: [{ field: "indexedKey", direction: "desc" as const }],
+        limit: null,
+      },
+    },
+  ]),
   ...[ITEMS, ATTACHMENTS, ANNOTATIONS].map((dataset) => ({
     name: `${dataset.id} key projection and sort`,
     dataset,

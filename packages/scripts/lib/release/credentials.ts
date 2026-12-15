@@ -5,10 +5,11 @@ export type Credential = Redacted.Redacted<string>;
 export type CommandEnv = Readonly<Record<string, string | Credential>>;
 
 export function takeReleaseRepoToken(): Credential | undefined {
-  const token = Redacted.make(process.env.RELEASE_REPO_TOKEN ?? "");
+  const stored = Redacted.make(process.env.RELEASE_REPO_TOKEN);
   // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- removes the variable, so that no child process inherits it
   delete process.env.RELEASE_REPO_TOKEN;
-  return Redacted.value(token) === "" ? undefined : token;
+  const token = Redacted.value(stored);
+  return token ? Redacted.make(token) : undefined;
 }
 
 export function githubTokenConfig(

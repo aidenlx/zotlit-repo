@@ -3,6 +3,7 @@ import type {
   GroupValue,
   ItemQuery,
   QueryContext,
+  QuerySearch,
   QuerySummary,
   SortSpec,
 } from "@zotlit/item-query";
@@ -13,6 +14,7 @@ import type { QueryDatasetId } from "./worker-protocol.ts";
 
 export interface QueryViewRequest {
   readonly from: QueryDatasetId;
+  readonly search?: string;
   readonly filter?: string;
   readonly fields?: readonly string[];
   readonly formulas?: Readonly<Record<string, string>>;
@@ -51,6 +53,7 @@ export type QueryViewResult = {
   readonly matchedCount: number;
   readonly truncated: boolean;
   readonly warnings: QuerySummary["warnings"];
+  readonly search?: QuerySearch;
   readonly formulaDiagnostics?: FormulaDiagnostics;
 } & (
   | {

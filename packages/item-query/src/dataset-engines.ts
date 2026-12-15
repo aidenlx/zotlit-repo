@@ -71,6 +71,10 @@ export const ITEM_ENGINE: QueryEngine = queryEngine<
   readCandidate: readCandidateSet,
   readRowCount: readLibraryRowCount,
   candidateParents: [],
+  search: {
+    kinds: ["item", "annotation", "abstract"],
+    row: (hit) => hit.parentItemID,
+  },
   candidateRelations: {
     attachments: {
       dataset: () => ATTACHMENT_ENGINE,
@@ -117,6 +121,7 @@ export const ATTACHMENT_ENGINE: QueryEngine = queryEngine<
   readCandidate: readAttachmentCandidateSet,
   readRowCount: readAttachmentRowCount,
   candidateParents: ATTACHMENT_PARENTS,
+  search: { kinds: ["annotation"], row: (hit) => hit.attachmentID },
   candidateRelations: {
     item: {
       dataset: () => ITEM_ENGINE,
@@ -169,6 +174,7 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
   readCandidate: readAnnotationCandidateSet,
   readRowCount: readAnnotationRowCount,
   candidateParents: ANNOTATION_PARENTS,
+  search: { kinds: ["annotation"], row: (hit) => hit.itemID },
   candidateRelations: {
     item: {
       dataset: () => ITEM_ENGINE,

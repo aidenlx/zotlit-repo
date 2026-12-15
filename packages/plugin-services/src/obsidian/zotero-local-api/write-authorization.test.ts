@@ -1,6 +1,8 @@
 import { Redacted } from "effect";
 import { expect, it } from "vitest";
 
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+
 import type { SecretStore } from "./write-authorization.ts";
 import { SecretWriteAuthorizationStore } from "./write-authorization.ts";
 
@@ -113,6 +115,16 @@ it("invalidates by overwriting the record without a key", async () => {
   });
   expect(await store.read(SERVER_ID)).toBeNull();
   expect(await store.has()).toBe(false);
+});
+
+it("reads an invalidated record as no key, with no warning that it cannot be read", async () => {
+  using logs = captureLogRecords("warning");
+  const { store } = setup({ version: 1, serverID: SERVER_ID });
+
+  expect(await store.read(SERVER_ID)).toBeNull();
+  expect(await store.has()).toBe(false);
+  expect(await store.holdsUnconfirmed(SERVER_ID)).toBe(false);
+  expect(logs.records).toEqual([]);
 });
 
 it("writes nothing when there is nothing to invalidate", async () => {

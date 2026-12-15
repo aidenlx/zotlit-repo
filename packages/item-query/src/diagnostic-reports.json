@@ -1081,5 +1081,30 @@
       "               ^",
       "Call value.icontains(text)."
     ]
+  },
+  {
+    "name": "search with excluded words only",
+    "request": {
+      "search": "-climate"
+    },
+    "report": [
+      "The search \"-climate\" has a - before each word, so it only excludes words.",
+      "Give at least one word without - before it, such as climate -model, or omit the search."
+    ]
+  },
+  {
+    "name": "relevance without search",
+    "request": {
+      "sort": [
+        {
+          "field": "relevance",
+          "direction": "asc"
+        }
+      ]
+    },
+    "report": [
+      "relevance puts the rows in the order of how well they match the search, and the request has no search.",
+      "Give a search, or sort by another field, such as dateModified."
+    ]
   }
 ]

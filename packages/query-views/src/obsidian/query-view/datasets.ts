@@ -225,11 +225,17 @@ export function usesAffectRows(dataset: QueryFileDataset | undefined): boolean {
   return datasetSpec(dataset).readsUseLedger;
 }
 
-export type QueryViewRevision = "query-data" | "database" | "library-scope";
+export type QueryViewRevision =
+  | "query-data"
+  | "database"
+  | "library-scope"
+  | "search-index";
 
 export function revisionAffectsRows(
   revision: QueryViewRevision,
   dataset: QueryFileDataset | undefined,
+  search: string | undefined,
 ): boolean {
+  if (revision === "search-index") return search !== undefined;
   return revision === "query-data" ? usesAffectRows(dataset) : true;
 }
