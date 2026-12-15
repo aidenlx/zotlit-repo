@@ -328,11 +328,11 @@ const termText = (term: SearchTerm): string => {
   const { text, quoted, excluded } = term;
   const plain = `${excluded ? "-" : ""}${quoted ? `"${text}"` : text}`;
   const read = parseSearch(plain, SEARCH_KEYS);
-  const [only] = read.terms.length === 1 ? read.terms[0]! : [];
+  const [only, ...more] = read.terms.flat();
   const same =
     read.tokens.length === 0 &&
     read.skipped.length === 0 &&
-    read.terms[0]?.length === 1 &&
+    more.length === 0 &&
     only?.text === text &&
     only.quoted === quoted &&
     only.excluded === excluded;
