@@ -34,7 +34,7 @@ export function searchRanges(text: string, query: string): TextRange[] {
   const needle = searchFold(query);
   if (needle === "") return [];
   const folded = searchFold(text);
-  const sources = foldSources(text);
+  const sources = sourceOfEachFoldedLetter(text);
   const ranges: [number, number][] = [];
   for (
     let at = folded.indexOf(needle);
@@ -50,8 +50,7 @@ export function searchRanges(text: string, query: string): TextRange[] {
   return ranges;
 }
 
-/** For each letter of `searchFold(text)`, the part of `text` that it comes from. Characters that give other letters when they fold together than when they fold apart, such as a Hangul consonant and its vowel, are in one part. */
-function foldSources(text: string): TextRange[] {
+function sourceOfEachFoldedLetter(text: string): TextRange[] {
   const sources: TextRange[] = [];
   const close = (part: TextRange) => {
     const letters = searchFold(text.slice(...part)).length;
