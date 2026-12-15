@@ -210,22 +210,31 @@ const RELEVANCE_ORDER: readonly SortSpec[] = [
 function searchFault(text: string, found: SearchProblem): ItemQueryFault {
   const quoted = JSON.stringify(text);
   switch (found.problem) {
-    case "no-word":
+    case "no-word": {
+      const fault = (message: string, action: string): ItemQueryFault => ({
+        kind: "plain",
+        code: "invalid-search",
+        message,
+        action,
+      });
+      const findOne =
+        "Give a word, such as climate, or a condition, such as author:Posner, or omit the search.";
+      if (text.trim() === "") return fault("The search is empty.", findOne);
+      if (found.excluded && found.conditions)
+        return fault(
+          `The search ${quoted} has a - before each word. A word to exclude needs a word to find, and the conditions alone do not count.`,
+          'Give a word to find, such as climate -model, or exclude the word in a filter, such as !title.icontains("model").',
+        );
       return found.excluded
-        ? {
-            kind: "plain",
-            code: "invalid-search",
-            message: `The search ${quoted} has a - before each word, so it only excludes words.`,
-            action:
-              "Give at least one word without - before it, such as climate -model, or omit the search.",
-          }
-        : {
-            kind: "plain",
-            code: "invalid-search",
-            message: `The search ${quoted} has no word with a letter or a number, and no condition.`,
-            action:
-              "Give a word, such as climate, or a condition, such as author:Posner, or omit the search.",
-          };
+        ? fault(
+            `The search ${quoted} has a - before each word, so it only excludes words.`,
+            "Give at least one word without - before it, such as climate -model, or omit the search.",
+          )
+        : fault(
+            `The search ${quoted} has no word with a letter or a number, and no condition.`,
+            findOne,
+          );
+    }
     case "year":
       return {
         kind: "plain",

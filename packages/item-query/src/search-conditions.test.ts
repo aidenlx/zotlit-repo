@@ -501,7 +501,33 @@ describe("conditions with no word", () => {
     });
   });
 
-  it.each(["", "|", "( )", "- --", '""'])(
+  it.each([
+    ["", "The search is empty."],
+    ["   ", "The search is empty."],
+  ])(
+    "give the search %j a text that fits a search with nothing in it",
+    async (search, message) => {
+      const error = await failure({ search });
+
+      expect(error).toMatchObject({ code: "invalid-search" });
+      expect(error.message).toContain(message);
+    },
+  );
+
+  it("refuse a word to exclude with conditions and no word to find, and name the filter", async () => {
+    const error = await failure({ search: "-memory author:Posner" });
+
+    expect(error).toMatchObject({
+      code: "invalid-search",
+      location: { argument: "search" },
+    });
+    expect(error.message).toContain(
+      "A word to exclude needs a word to find, and the conditions alone do not count.",
+    );
+    expect(error.hint).toContain("!title.icontains");
+  });
+
+  it.each(["|", "( )", "- --", '""'])(
     "and no word make the search %j a request error that says so",
     async (search) => {
       const error = await failure({ search });

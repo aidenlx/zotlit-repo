@@ -74,7 +74,11 @@ export interface PlannedSearch
 }
 
 export type SearchProblem =
-  | { readonly problem: "no-word"; readonly excluded: boolean }
+  | {
+      readonly problem: "no-word";
+      readonly excluded: boolean;
+      readonly conditions: boolean;
+    }
   | { readonly problem: "year"; readonly value: string };
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
@@ -482,7 +486,11 @@ export function readSearch(text: string): SearchText | SearchProblem {
     !terms.some((term) => !term.excluded) &&
     (terms.length > 0 || tokens.length === 0)
   )
-    return { problem: "no-word", excluded: terms.length > 0 };
+    return {
+      problem: "no-word",
+      excluded: terms.length > 0,
+      conditions: tokens.length > 0,
+    };
   const invalid = tokens.find(
     ({ name, text }) =>
       KEYS[name].vocabulary === null &&
