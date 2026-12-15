@@ -56,8 +56,7 @@ export interface UnitSearchOptions {
   readonly window?: number;
 }
 
-/** The most characters of text, times the number of terms, that one turn of marks reads. One longer text takes a turn of its own. */
-const TURN_CHARACTERS = 100_000;
+const TURN_TERM_CHARACTERS = 100_000;
 
 const WINDOW_UNITS_PER_TURN = 250;
 
@@ -88,21 +87,21 @@ const marksInTurns = Effect.fnUntraced(function* <E>(
   query: UnitQuery,
 ) {
   const lengths = yield* turn((db) => unitTextLengths(db, units));
-  const turns: MarkUnit[][] = [];
-  let read = 0;
+  const groups: MarkUnit[][] = [];
+  let size = 0;
   for (const [index, unit] of units.entries()) {
-    const cost = lengths[index]! * query.positive.length;
-    const last = turns.at(-1);
-    if (last !== undefined && read + cost <= TURN_CHARACTERS) {
+    const unitSize = lengths[index]! * query.positive.length;
+    const last = groups.at(-1);
+    if (last !== undefined && size + unitSize <= TURN_TERM_CHARACTERS) {
       last.push(unit);
-      read += cost;
+      size += unitSize;
     } else {
-      turns.push([unit]);
-      read = cost;
+      groups.push([unit]);
+      size = unitSize;
     }
   }
   const marks: UnitMarks[] = [];
-  for (const group of turns)
+  for (const group of groups)
     marks.push(...(yield* turn((db) => unitMarks(db, group, query))));
   return marks;
 });

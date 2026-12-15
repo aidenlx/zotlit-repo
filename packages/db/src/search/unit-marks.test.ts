@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { exactRanges, mergedRanges, pieces } from "./unit-marks.ts";
+import { exactRanges, mergedRanges, tokenSpans } from "./unit-marks.ts";
 
 describe("the part of a range that an exact term accepts", () => {
   it("keeps a range whose tokens, joined, are the tokens of the term, joined", () => {
@@ -68,17 +68,17 @@ describe("the ranges of a field", () => {
   });
 });
 
-describe("the pieces of a text that a term marks again", () => {
+describe("the spans of a text around its ranges, at token boundaries", () => {
   it("cuts at a space and before a Han letter, and keeps a hyphenated word and a tag with a space whole", () => {
     const tagged = 'x <span class="nocase">Lévi</span>-Strauss y';
     expect({
-      hyphen: pieces("the self-attention heads", [[9, 18]]),
-      twoInOneWord: pieces("the self-attention heads", [
+      hyphen: tokenSpans("the self-attention heads", [[9, 18]]),
+      twoInOneWord: tokenSpans("the self-attention heads", [
         [4, 8],
         [9, 18],
       ]),
-      tag: pieces(tagged, [[tagged.indexOf("Strauss"), tagged.length - 2]]),
-      han: pieces("研究方法の歴史", [[5, 7]]),
+      tag: tokenSpans(tagged, [[tagged.indexOf("Strauss"), tagged.length - 2]]),
+      han: tokenSpans("研究方法の歴史", [[5, 7]]),
     }).toEqual({
       hyphen: [[4, 18]],
       twoInOneWord: [[4, 18]],

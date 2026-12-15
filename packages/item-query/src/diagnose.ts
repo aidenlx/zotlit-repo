@@ -914,7 +914,6 @@ const unique = (names: readonly string[]): readonly string[] => [
   ...new Set(names),
 ];
 
-/** A search field (matches, matchCount) outside fields: a sort, a group, a filter or a formula reads only the fields of the dataset. */
 const isSearchColumnFault = ({
   role,
   name,

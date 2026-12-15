@@ -41,13 +41,19 @@ export interface UnitMarks {
   readonly fields: MarkedField[];
 }
 
-interface FieldRow {
-  readonly unit: number;
-  readonly field: MarkField | "pageLabel";
-  readonly text: string;
-  /** The ranges of all terms together, as JSON; null for the page label. */
-  readonly ranges: string | null;
-}
+type FieldRow =
+  | {
+      readonly unit: number;
+      readonly field: "pageLabel";
+      readonly text: string;
+      readonly ranges: null;
+    }
+  | {
+      readonly unit: number;
+      readonly field: MarkField;
+      readonly text: string;
+      readonly ranges: string;
+    };
 
 const WHITESPACE = /[\s\x85]/gu;
 const RUN_JOINER = "\x1f";
@@ -107,17 +113,17 @@ function readFields(
 
 function readTermRanges(
   db: ZoteroDatabase,
-  pieces: readonly string[],
+  spans: readonly string[],
   words: readonly string[],
 ): {
-  readonly piece: number;
+  readonly span: number;
   readonly term: number;
   readonly ranges: string;
 }[] {
   return db.all(
-    sql`select piece, term, ranges from (
-        select p.key as piece, t.key as term, zot_highlight(p.value, t.value) as ranges
-        from json_each(${JSON.stringify(pieces)}) as p cross join json_each(${JSON.stringify(words)}) as t)
+    sql`select span, term, ranges from (
+        select s.key as span, t.key as term, zot_highlight(s.value, t.value) as ranges
+        from json_each(${JSON.stringify(spans)}) as s cross join json_each(${JSON.stringify(words)}) as t)
       where ranges <> '[]'`,
   );
 }
@@ -187,34 +193,35 @@ export function mergedRanges(ranges: readonly UnitRange[]): UnitRange[] {
 
 const SPACE = /[\s\x85]/u;
 
-/** A space inside one of the two tags with a space that the Search Tokenizer skips (`<span style=…>`, `<span class=…>`). */
-const inTag = (text: string, at: number) => text.startsWith("<span", at - 5);
+const TAGS_WITH_A_SPACE = [
+  '<span style="font-variant:small-caps;">',
+  '<span class="nocase">',
+] as const;
 
-const separates = (text: string, at: number) =>
-  SPACE.test(text[at]!) && !inTag(text, at);
+const inTagWithASpace = (text: string, at: number) =>
+  TAGS_WITH_A_SPACE.some((tag) => {
+    const space = tag.indexOf(" ");
+    return at >= space && text.startsWith(tag, at - space);
+  });
 
-/** A Han, kana or Hangul syllable letter, which joins no letter before it. */
-const standsAlone = (code: number) =>
+const isSpaceOutsideTags = (text: string, at: number) =>
+  SPACE.test(text[at]!) && !inTagWithASpace(text, at);
+
+const isHanKanaOrHangulSyllable = (code: number) =>
   (code >= 0x3400 && code <= 0x4dbf) ||
   (code >= 0x4e00 && code <= 0x9fff) ||
   (code >= 0x3041 && code <= 0x3096) ||
   (code >= 0x30a1 && code <= 0x30fa) ||
   (code >= 0xac00 && code <= 0xd7a3);
 
-/**
- * A place where the Search Tokenizer gives the same tokens on each side whether the text goes on or ends there: at a space, or before a letter of a script with no spaces.
- */
-const cuts = (text: string, at: number) =>
+const isTokenBoundary = (text: string, at: number) =>
   at === 0 ||
   at === text.length ||
-  separates(text, at - 1) ||
-  separates(text, at) ||
-  standsAlone(text.charCodeAt(at));
+  isSpaceOutsideTags(text, at - 1) ||
+  isSpaceOutsideTags(text, at) ||
+  isHanKanaOrHangulSyllable(text.charCodeAt(at));
 
-/**
- * The pieces of a text that hold its ranges, each one from a cut to a cut (see {@link cuts}), in order and with no overlap. A term marks the same ranges in a piece as in the whole text, so a piece is all that the marks of one term read.
- */
-export function pieces(
+export function tokenSpans(
   text: string,
   ranges: readonly UnitRange[],
 ): UnitRange[] {
@@ -223,9 +230,9 @@ export function pieces(
     const last = found.at(-1);
     const floor = last?.[1] ?? 0;
     let from = start;
-    while (from > floor && !cuts(text, from)) from--;
+    while (from > floor && !isTokenBoundary(text, from)) from--;
     let to = Math.max(end, floor);
-    while (to < text.length && !cuts(text, to)) to++;
+    while (to < text.length && !isTokenBoundary(text, to)) to++;
     if (last !== undefined && from <= last[1]) last[1] = to;
     else found.push([from, to]);
   }
@@ -239,9 +246,7 @@ interface TermRange {
 }
 
 /**
- * The stored text of each field of each unit, and the ranges of the positive terms of the query in it. One zot_highlight call marks all terms in each text. With more than one term, zot_highlight marks each term again in the pieces of the text around the ranges only (see {@link pieces}), so that each range has its term. The last token of each word of a term is a prefix there, so a range of a term that is not the prefix term of the query stays only where its tokens are those of the term (see {@link exactRanges}). The prefix term keeps the ranges of zot_highlight.
- *
- * Runs three statements at most for any number of units: the texts with the ranges of all terms, the ranges of each term in the pieces, and the tokens of the ranges to check.
+ * The stored text of each field of each unit, and the ranges of the positive terms of the query in it.
  */
 export function unitMarks(
   db: ZoteroDatabase,
@@ -258,7 +263,7 @@ export function unitMarks(
   const place = (unit: number, field: MarkField) => `${unit} ${field}`;
   const texts = new Map<string, string>();
   const pageLabels = new Map<number, string>();
-  const marked: { readonly at: string; readonly ranges: UnitRange[] }[] = [];
+  const marked: MarkedText[] = [];
   for (const row of rows) {
     if (row.field === "pageLabel") {
       pageLabels.set(row.unit, row.text);
@@ -266,26 +271,10 @@ export function unitMarks(
     }
     const at = place(row.unit, row.field);
     texts.set(at, row.text);
-    const ranges = JSON.parse(row.ranges!) as UnitRange[];
-    if (ranges.length > 0) marked.push({ at, ranges });
+    const ranges = JSON.parse(row.ranges) as UnitRange[];
+    if (ranges.length > 0) marked.push({ at, text: row.text, ranges });
   }
-  const found: TermRange[] =
-    words.length === 1
-      ? marked.flatMap(({ at, ranges }) =>
-          ranges.map((range) => ({ at, term: 0, range })),
-        )
-      : termRanges(
-          db,
-          words,
-          marked.flatMap(({ at, ranges }) => {
-            const text = texts.get(at)!;
-            return pieces(text, ranges).map(([start, end]) => ({
-              at,
-              start,
-              text: text.slice(start, end),
-            }));
-          }),
-        );
+  const found = termRanges(db, words, marked);
   const markedText = ({ at, range: [start, end] }: TermRange) =>
     texts.get(at)!.slice(start, end);
   const checked = found.filter(({ term }) => term !== prefixTerm);
@@ -314,29 +303,39 @@ export function unitMarks(
   }));
 }
 
-interface Piece {
+interface MarkedText {
   readonly at: string;
-  /** The offset of the piece in its text. */
-  readonly start: number;
   readonly text: string;
+  readonly ranges: readonly UnitRange[];
 }
 
 function termRanges(
   db: ZoteroDatabase,
   words: readonly string[],
-  found: readonly Piece[],
+  marked: readonly MarkedText[],
 ): TermRange[] {
+  if (words.length === 1)
+    return marked.flatMap(({ at, ranges }) =>
+      ranges.map((range) => ({ at, term: 0, range })),
+    );
+  const spans = marked.flatMap(({ at, text, ranges }) =>
+    tokenSpans(text, ranges).map(([offset, end]) => ({
+      at,
+      offset,
+      text: text.slice(offset, end),
+    })),
+  );
   return readTermRanges(
     db,
-    found.map(({ text }) => text),
+    spans.map(({ text }) => text),
     words,
-  ).flatMap(({ piece, term, ranges }) => {
-    const { at, start: shift } = found[piece]!;
+  ).flatMap(({ span, term, ranges }) => {
+    const { at, offset } = spans[span]!;
     return (JSON.parse(ranges) as UnitRange[]).map(
       ([start, end]): TermRange => ({
         at,
         term,
-        range: [start + shift, end + shift],
+        range: [start + offset, end + offset],
       }),
     );
   });
