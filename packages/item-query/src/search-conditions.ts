@@ -20,17 +20,15 @@ import type {
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type { QueryDataset } from "./dataset.ts";
-import type { HitCondition, SearchKind } from "./search.ts";
+import type {
+  HitCondition,
+  QuerySearch,
+  SearchCondition,
+  SearchHint,
+  SearchIndexCoverage,
+  SearchKind,
+} from "./search.ts";
 import { SEARCH_KINDS } from "./search.ts";
-
-export interface SearchCondition {
-  readonly key: SearchKey;
-  /** The value as the search text gives it. */
-  readonly value: string;
-  readonly excluded: boolean;
-  /** No Target Library has a tag, a collection, a type or a color of this name. */
-  readonly unknown?: true;
-}
 
 /** A condition with its value looked up: remove one from a list and lower the list again for the query without it. */
 export interface ResolvedCondition extends SearchCondition {
@@ -39,11 +37,6 @@ export interface ResolvedCondition extends SearchCondition {
   readonly test: (at: string) => string;
   /** The exact stored values that a hit is tested on: tag names or color hex values. */
   readonly stored: readonly string[];
-}
-
-export interface SearchHint {
-  readonly kind: "operator";
-  readonly text: string;
 }
 
 export interface LoweredSearch {
@@ -519,4 +512,24 @@ export const resolveSearch = Effect.fnUntraced(function* (
     hints,
     ...lowerSearch(dataset, terms, conditions),
   };
+});
+
+/** The search of the answer: the parts of the search text and the coverage of each index that it read. */
+export const searchAnswer = (
+  { terms, conditions, row, rest, hints }: PlannedSearch,
+  indexes: readonly SearchIndexCoverage[],
+): QuerySearch => ({
+  terms,
+  conditions: conditions.map(
+    ({ key, value, excluded, unknown }): SearchCondition => ({
+      key,
+      value,
+      excluded,
+      ...(unknown && { unknown }),
+    }),
+  ),
+  filter: row,
+  rest,
+  hints,
+  indexes,
 });

@@ -70,6 +70,16 @@ export const readyIndexes = [
   { index: "units", state: { _tag: "Ready" }, cut: false },
 ] as const;
 
+/** The search of the answer for one word, from ready indexes. */
+export const wordSearch = (word: string) => ({
+  terms: [{ text: word, quoted: false, excluded: false }],
+  conditions: [],
+  filter: null,
+  rest: word,
+  hints: [],
+  indexes: readyIndexes,
+});
+
 export const indexesReady = (answer: SearchAnswer | null): boolean =>
   answer?.kind === "result" &&
   answer.search?.indexes.length === readyIndexes.length &&

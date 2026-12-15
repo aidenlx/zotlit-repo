@@ -2,7 +2,7 @@ import { Effect } from "effect";
 
 import type {
   DatasetSearch,
-  QuerySearch,
+  FoundUnits,
   SearchHit,
   SearchRequest,
 } from "./search.ts";
@@ -16,7 +16,8 @@ export interface SearchRow {
 
 export interface SearchSet {
   readonly rows: ReadonlyMap<number, SearchRow>;
-  readonly answer: QuerySearch;
+  readonly terms: SearchRequest["terms"];
+  readonly indexes: FoundUnits["indexes"];
 }
 
 export const readSearchSet = Effect.fnUntraced(function* (
@@ -39,6 +40,6 @@ export const readSearchSet = Effect.fnUntraced(function* (
         libraryID: places[0]!.hit.libraryID,
         hits: places.map((place) => place.hit),
       });
-    return { rows, answer: { terms: request.terms, indexes: found.indexes } };
+    return { rows, terms: request.terms, indexes: found.indexes };
   });
 });

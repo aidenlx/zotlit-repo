@@ -532,6 +532,84 @@ describe("the conditions on the match, with words", () => {
   });
 });
 
+describe("the search of the answer", () => {
+  const roundTrip = async (dataset: QueryDataset, search: string) => {
+    const answer = await result(dataset, { search });
+    const { filter, rest } = answer.search!;
+    const again = await result(dataset, {
+      ...(rest === null ? {} : { search: rest }),
+      ...(filter === null ? {} : { filter }),
+    });
+    expect(again.rows).toEqual(answer.rows);
+    return answer.search!;
+  };
+
+  it("gives the words, the rest and the coverage of each index for a search with only words", async () => {
+    const search = await roundTrip(ITEMS, "exact");
+
+    expect(search).toEqual({
+      terms: [expect.objectContaining({ text: "exact", excluded: false })],
+      conditions: [],
+      filter: null,
+      rest: "exact",
+      hints: [],
+      indexes: [
+        { index: "items", state: { _tag: "Ready" }, cut: false },
+        { index: "units", state: { _tag: "Ready" }, cut: false },
+      ],
+    });
+  });
+
+  it("gives the conditions and their filter, no rest and no index for a search with only conditions", async () => {
+    const search = await roundTrip(ITEMS, "tag:to-read -type:book");
+
+    expect(search).toMatchObject({
+      terms: [],
+      conditions: [
+        { key: "tag", value: "to-read", excluded: false },
+        { key: "type", value: "book", excluded: true },
+      ],
+      rest: null,
+      hints: [],
+      indexes: [],
+    });
+    expect(search.filter).toContain('"To-Read"');
+  });
+
+  it("splits a search with words and conditions into the filter on the row and the rest", async () => {
+    const search = await roundTrip(
+      ITEMS,
+      "exact color:red,yellow author:lovelace",
+    );
+
+    expect(search).toMatchObject({
+      conditions: [
+        { key: "color", value: "red", excluded: false },
+        { key: "color", value: "yellow", excluded: false },
+        { key: "author", value: "lovelace", excluded: false },
+      ],
+      rest: "exact color:red color:yellow",
+      indexes: [{ index: "units", state: { _tag: "Ready" }, cut: false }],
+    });
+    expect(search.filter).toContain('"lovelace"');
+  });
+
+  it("marks a value that no Target Library has", async () => {
+    const search = await roundTrip(ITEMS, "exact tag:nowhere -type:novel");
+
+    expect(search.conditions).toEqual([
+      { key: "tag", value: "nowhere", excluded: false, unknown: true },
+      { key: "type", value: "novel", excluded: true, unknown: true },
+    ]);
+  });
+
+  it("gives the operator hint", async () => {
+    const search = await roundTrip(ITEMS, "exact OR literature");
+
+    expect(search.hints).toEqual([{ kind: "operator", text: "OR" }]);
+  });
+});
+
 describe("conditions with no word", () => {
   it("read no index and give the rows of the filter in the default order of the dataset", async () => {
     let finds = 0;

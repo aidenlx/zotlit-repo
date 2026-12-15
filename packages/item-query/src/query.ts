@@ -31,6 +31,7 @@ import type {
   TargetLibrary,
 } from "./request.ts";
 import { planRequest } from "./request.ts";
+import { searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
 
 export interface QuerySummary extends QueryMetadata {
@@ -229,6 +230,8 @@ export function consumeQuery<A, E, R>(
         ...run,
         dataset: engine,
         search,
+        searchAnswer:
+          plan.search && searchAnswer(plan.search, search?.indexes ?? []),
         searchColumns: plan.columns.flatMap((column) =>
           column.kind === "search" ? [column.field] : [],
         ),

@@ -366,6 +366,10 @@ describe("the state of the search indexes", () => {
         { text: "match", quoted: true, excluded: false },
         { text: "lab", quoted: false, excluded: true },
       ],
+      conditions: [],
+      filter: null,
+      rest: 'exact "match" -lab',
+      hints: [],
       indexes: [{ index: "units", state: READY, cut: false }],
     });
   });
@@ -439,6 +443,10 @@ describe("the state of the search indexes", () => {
       expect(answer.rows).toEqual([]);
       expect(answer.search).toEqual({
         terms: [TERM("exact")],
+        conditions: [],
+        filter: null,
+        rest: "exact",
+        hints: [],
         indexes: indexes.map((index) => ({
           index,
           state: { _tag: "Unavailable", reason: "index" },

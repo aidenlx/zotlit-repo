@@ -81,9 +81,9 @@ import {
   heldSearchUntil,
   holdSearch,
   indexesReady,
-  readyIndexes,
   searchRequest,
   searchRow,
+  wordSearch,
 } from "./query-search.ts";
 import {
   keepRunPack,
@@ -883,11 +883,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         pageLabel: commented.pageLabel,
         word,
       });
-      const termOf = (text: string) => ({
-        text,
-        quoted: false,
-        excluded: false,
-      });
       const syncComment = async (comment: string) => {
         await edit(api.main, annotationKeys[0]!, {
           annotationComment: comment,
@@ -922,7 +917,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         rows: [
           searchRow(paper, hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD)),
         ],
-        search: { terms: [termOf(ONLINE_COMMENT_WORD)], indexes: readyIndexes },
+        search: wordSearch(ONLINE_COMMENT_WORD),
       });
       expect(
         await heldSearchUntil(vaultId, {
@@ -957,10 +952,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             hitOf(EDITED_ONLINE_COMMENT, EDITED_ONLINE_COMMENT_WORD),
           ),
         ],
-        search: {
-          terms: [termOf(EDITED_ONLINE_COMMENT_WORD)],
-          indexes: readyIndexes,
-        },
+        search: wordSearch(EDITED_ONLINE_COMMENT_WORD),
       });
       expect(
         await heldSearchUntil(vaultId, {

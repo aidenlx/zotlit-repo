@@ -13,9 +13,9 @@ import {
   heldSearchUntil,
   holdSearch,
   indexesReady,
-  readyIndexes,
   searchRequest,
   searchRow,
+  wordSearch,
 } from "./query-search.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
@@ -207,7 +207,6 @@ describe("Search of the Zotero database file", () => {
       pageLabel: COMMENTED.pageLabel,
       word,
     });
-    const termOf = (text: string) => ({ text, quoted: false, excluded: false });
     await using cleanup = new AsyncDisposableStack();
     cleanup.use(
       await holdSearch(run.vaultId, "old word", searchRequest(COMMENT_WORD)),
@@ -230,7 +229,7 @@ describe("Search of the Zotero database file", () => {
       rows: [
         searchRow(COMMENTED_PAPER, hitOf(COMMENTED.comment!, COMMENT_WORD)),
       ],
-      search: { terms: [termOf(COMMENT_WORD)], indexes: readyIndexes },
+      search: wordSearch(COMMENT_WORD),
     });
     expect(
       await heldSearchUntil(run.vaultId, {
@@ -264,7 +263,7 @@ describe("Search of the Zotero database file", () => {
     ).toEqual({
       kind: "result",
       rows: [searchRow(COMMENTED_PAPER, hitOf(edited, EDITED_COMMENT_WORD))],
-      search: { terms: [termOf(EDITED_COMMENT_WORD)], indexes: readyIndexes },
+      search: wordSearch(EDITED_COMMENT_WORD),
     });
     expect(
       await heldSearchUntil(run.vaultId, {
