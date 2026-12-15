@@ -290,6 +290,16 @@ function commonFields(dataset: FilterDataset): FilterField[] {
   return fields;
 }
 
+/** The choices of a select with the value that the row holds, so that the row shows a value that the list does not have, such as a hex color. */
+export function withHeldChoice(
+  choices: readonly (readonly [value: string, label: string])[],
+  held: string,
+): readonly (readonly [value: string, label: string])[] {
+  return held === "" || choices.some(([value]) => value === held)
+    ? choices
+    : [...choices, [held, held]];
+}
+
 export function freshFilterRow(field: FilterField): FilterRow {
   const operator = filterOperators(field)[0]!;
   return { kind: field.kind, operator, value: "", values: [] };

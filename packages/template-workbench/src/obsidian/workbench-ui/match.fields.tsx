@@ -33,6 +33,7 @@ import {
   formatFilterRow,
   freshFilterRow,
   parseFilterRow,
+  withHeldChoice,
   withOperator,
 } from "#core/filter-fields/fields.ts";
 
@@ -248,10 +249,10 @@ function RowValue({
       />
     );
   if (field.type === "choice" || colored) {
-    const options = choices(field.kind, {
-      values,
-      locale: runtime.getLocale(),
-    });
+    const options = withHeldChoice(
+      choices(field.kind, { values, locale: runtime.getLocale() }),
+      condition.value,
+    );
     return (
       <MatchSelect
         searchable={field.kind === "item-type" || field.kind === "library"}

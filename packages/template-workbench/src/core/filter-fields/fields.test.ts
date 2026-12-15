@@ -7,6 +7,7 @@ import {
   formatFilterRow,
   freshFilterRow,
   parseFilterRow,
+  withHeldChoice,
   withOperator,
 } from "./fields.ts";
 
@@ -580,6 +581,19 @@ describe("the short forms of the search as rows", () => {
         filterFields("items"),
       ),
     ).toMatchObject({ kind: "creators", operator: "contains" });
+  });
+
+  it("offers the value that a row holds as a choice when the list does not have it, such as a hex color", () => {
+    const colors = [
+      ["red", "Red"],
+      ["yellow", "Yellow"],
+    ] as const;
+    expect(withHeldChoice(colors, "#ff6666")).toEqual([
+      ...colors,
+      ["#ff6666", "#ff6666"],
+    ]);
+    expect(withHeldChoice(colors, "red")).toEqual(colors);
+    expect(withHeldChoice(colors, "")).toEqual(colors);
   });
 
   it("reads a span of years with no parentheses as the between row, and writes it in parentheses", () => {
