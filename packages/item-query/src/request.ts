@@ -52,7 +52,7 @@ export interface ItemQueryRequest {
   /**
    * The Projection Paths and Formula paths of each row.
    *
-   * With a search, two more fields are valid. matchCount is the number of matches of the row. matches holds its best 3 matches, best first: for each, the kind of the unit (item, annotation or abstract), its Zotero key, the field that matched, the page label of an annotation, a snippet of the stored text of the field (200 characters at most, with … where it is cut), and the ranges of the matched words in the snippet.
+   * With a search, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds its best 3 matches, best first. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), abstract, else the first field with text. For each match: the kind of the unit (item, annotation or abstract), its Zotero key, that field, the page label of an annotation, one snippet of the stored text of the field around its first mark (200 characters at most, with … where it is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
    */
   readonly fields?: readonly string[] | undefined;
   readonly sort?: readonly SortSpec[] | undefined;

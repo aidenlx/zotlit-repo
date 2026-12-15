@@ -156,6 +156,36 @@ describe("the search fields of a row", () => {
     },
   );
 
+  it.each([
+    ["a sort", { sort: [{ field: "matchCount", direction: "desc" }] }],
+    ["a group", { group: "matches" }],
+    ["a filter", { filter: "matchCount > 1" }],
+    [
+      "a formula",
+      { fields: ["title", "formula.n"], formulas: { n: "matchCount + 1" } },
+    ],
+  ] as const)(
+    "tells that a search field is valid only in fields when %s reads it",
+    async (_, part) => {
+      const { exit } = await outcome({
+        libraries: [personal],
+        search: "kahneman",
+        fields: ["title"],
+        ...part,
+      });
+      if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
+      const error = Cause.findErrorOption(exit.cause);
+      if (error._tag !== "Some" || error.value._tag !== "ItemQueryError")
+        throw new Error("the query has no ItemQueryError.");
+
+      expect(error.value.code).toBe("unknown-field");
+      expect(error.value.message).toMatch(
+        /"match(?:es|Count)" is valid only in fields, with a search\.$/,
+      );
+      expect(error.value.hint).toMatch(/give match(?:es|Count) in fields\.$/);
+    },
+  );
+
   it("keeps the order of the fields", async () => {
     const values = await valuesOf({
       search: "lovelace",
