@@ -26,7 +26,7 @@ declare module "./page-helpers.ts" {
   }
 }
 
-export const SEARCH_FIELDS = ["title"] as const;
+export const SEARCH_FIELDS = ["title", "matches"] as const;
 
 export const searchRequest = (search: string): QueryViewRequest => ({
   from: "items",
@@ -34,13 +34,36 @@ export const searchRequest = (search: string): QueryViewRequest => ({
   fields: SEARCH_FIELDS,
 });
 
-export const searchRow = (paper: {
+export interface CommentHit {
   readonly key: string;
-  readonly title: string;
-}): Pick<QueryViewRow, "indexedKey" | "values"> => ({
-  indexedKey: paper.key,
-  values: { title: paper.title },
-});
+  readonly comment: string;
+  readonly pageLabel: string;
+  readonly word: string;
+}
+
+export const searchRow = (
+  paper: { readonly key: string; readonly title: string },
+  { key, comment, pageLabel, word }: CommentHit,
+): Pick<QueryViewRow, "indexedKey" | "values"> => {
+  const start = comment.indexOf(word);
+  if (start < 0) throw new Error(`The comment "${comment}" has no "${word}"`);
+  return {
+    indexedKey: paper.key,
+    values: {
+      title: paper.title,
+      matches: [
+        {
+          kind: "annotation",
+          key,
+          field: "comment",
+          ...(pageLabel ? { pageLabel } : {}),
+          snippet: comment,
+          ranges: [[start, start + word.length]],
+        },
+      ],
+    },
+  };
+};
 
 export const readyIndexes = [
   { index: "items", state: { _tag: "Ready" }, cut: false },

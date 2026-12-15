@@ -349,7 +349,10 @@ const sizeCases = (count: number) => {
                   client,
                   budgetBytes: WORKER_BUDGET,
                 }),
-                Effect.provideService(ItemQuerySearch, { find: search.find }),
+                Effect.provideService(ItemQuerySearch, {
+                  find: search.find,
+                  marks: search.marks,
+                }),
               ),
             ),
           );
@@ -359,9 +362,14 @@ const sizeCases = (count: number) => {
           request: Omit<ItemQueryRequest, "libraries">,
         ) => withSearch(collectQuery(dataset, { libraries, ...request }));
         const searched = {
-          items: yield* itemQuery(ITEMS, { search: "drabe", limit: 50 }),
+          items: yield* itemQuery(ITEMS, {
+            search: "drabe",
+            fields: ["title", "matches"],
+            limit: 50,
+          }),
           annotations: yield* itemQuery(ANNOTATIONS, {
             search: "drabe",
+            fields: ["matches"],
             limit: 50,
           }),
         };
@@ -369,7 +377,7 @@ const sizeCases = (count: number) => {
         const allStates = yield* withSearch(
           consumeQuery(
             ITEMS,
-            { libraries, search: "drabe", limit: null },
+            { libraries, search: "drabe", fields: ["matches"], limit: null },
             (summary) =>
               Effect.succeed({
                 write: (chunk: readonly unknown[]) =>

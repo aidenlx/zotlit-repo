@@ -46,6 +46,15 @@ export const RELATION_SCENARIO_QUERIES: readonly {
         limit: null,
       },
     },
+    {
+      name: `${dataset.id} search with its matches, limit 2`,
+      dataset,
+      request: {
+        search: "excerpt",
+        fields: ["indexedKey", "matches", "matchCount"],
+        limit: 2,
+      },
+    },
   ]),
   ...[ITEMS, ATTACHMENTS, ANNOTATIONS].map((dataset) => ({
     name: `${dataset.id} key projection and sort`,
