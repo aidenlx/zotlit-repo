@@ -89,11 +89,16 @@ export class WebLibrarySync extends Context.Service<
   }
 >()("zotlit/zotero-reads/WebLibrarySync") {}
 
+/** A source with no Zotero API key: it reads the copy that the store holds, and it refuses each sync before a request. */
+type KeylessReadsConfig = Omit<WebApiReadsConfig, "apiKey"> & {
+  readonly apiKey: null;
+};
+
 export interface WebApiSourceOptions {
   readonly budgetBytes?: number;
   readonly objectsPerRequest?: number;
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
-  readonly initial: WebApiReadsConfig;
+  readonly initial: WebApiReadsConfig | KeylessReadsConfig;
   readonly holdBack?: Duration.Input;
   readonly slicing?: Partial<ApplySlicing>;
   readonly betweenSlices?: Effect.Effect<void>;
@@ -174,7 +179,10 @@ function failedLibraries(report: DownloadReport): WebSyncProblem | null {
   };
 }
 
-function sameRemote(a: WebApiReadsConfig, b: WebApiReadsConfig): boolean {
+function sameRemote(
+  a: WebApiReadsConfig | KeylessReadsConfig,
+  b: WebApiReadsConfig,
+): boolean {
   return a.baseUrl === b.baseUrl && Equal.equals(a.apiKey, b.apiKey);
 }
 
@@ -374,6 +382,10 @@ export function layerWebApiSource(
 
       const syncOnce = Effect.gen(function* () {
         const settings = config;
+        if (settings.apiKey === null)
+          return yield* DbUnavailable.make({
+            message: "The source has no Zotero API key, so it cannot sync",
+          });
         const zoteroLocale = settings.zoteroLocale ?? "en-US";
         const opened = yield* Effect.result(store.open);
         if (opened._tag === "Failure")
