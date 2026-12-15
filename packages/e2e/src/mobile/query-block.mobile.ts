@@ -26,6 +26,7 @@ const ZOTERO = { userID: 7_700_103, username: "e2e-query-block" } as const;
 const ZOTERO_KEY = "e2e0000000000000000000q6";
 const PAPERS = 9237;
 const NOTE = "Query Block on a phone.md";
+const EXPORT = "Papers.csv";
 const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 const block = (lines: readonly string[]) =>
   ["```zotquery", ...lines, "```", ""].join("\n");
@@ -149,15 +150,17 @@ describe("A Query Block on Android", () => {
   afterAll(async () => {
     await adb(["shell", "wm", "size", "reset"]);
     await inObsidian(
-      async ({ app }, { note, marker, theme }) => {
+      async ({ app }, { note, marker, theme, exported }) => {
         app.changeTheme(theme);
         app.workspace.detachLeavesOfType("markdown");
-        const created = app.vault.getFileByPath(note);
-        if (created) await app.vault.delete(created);
+        for (const path of [note, exported]) {
+          const created = app.vault.getFileByPath(path);
+          if (created) await app.vault.delete(created);
+        }
         if (await app.vault.adapter.exists(marker))
           await app.vault.adapter.remove(marker);
       },
-      { note: NOTE, marker: SETUP_MARKER, theme },
+      { note: NOTE, marker: SETUP_MARKER, theme, exported: EXPORT },
     );
     await zotero?.close();
   });
@@ -230,6 +233,43 @@ describe("A Query Block on Android", () => {
     expect(state.matched).toBe(String(PAPERS));
     expect(state.rows).toBeGreaterThan(0);
     expect(state.firstRows[0]).toContain("Add a filter or a limit");
+  }, 300_000);
+
+  it("exports every paper of the block over the whole library as CSV, not only the first rows", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(failed("export"));
+    await showNote(WHOLE_LIBRARY);
+    await waitForDevice(blockState, {
+      ready: ({ rows, firstRows }) => rows > 0 && firstRows.length > 0,
+      what: "the block over the whole library to show its first rows",
+      timeoutMs: 120_000,
+    });
+    await inObsidian(async () => {
+      const results = document.querySelector<HTMLElement>(
+        "[data-query-results]",
+      );
+      results?.click();
+      await new Promise((opened) => requestAnimationFrame(opened));
+      document.querySelector<HTMLElement>("[data-query-export]")?.click();
+    }, undefined);
+    const lines = await waitForDevice(
+      () =>
+        inObsidian(
+          async ({ app }, { path }) => {
+            if (!(await app.vault.adapter.exists(path))) return null;
+            const text = await app.vault.adapter.read(path);
+            return text.split("\r\n").filter((line) => line !== "").length;
+          },
+          { path: EXPORT },
+        ),
+      {
+        ready: (lines) => lines !== null,
+        what: "the CSV export of the whole library in the vault",
+        timeoutMs: 120_000,
+      },
+    );
+    expect(lines, "a header line and one line for each paper").toBe(PAPERS + 1);
   }, 300_000);
 
   it("shows the rows of a block with a mistyped key, and names the key it means above them", async ({
