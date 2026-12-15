@@ -10,6 +10,7 @@ import type { Menu } from "obsidian";
 
 import { annotationColorsForName, annotationColorToName } from "@zotlit/db";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { searchFold } from "@zotlit/shared/search-fold";
 import type { MatchTree } from "@zotlit/templates/facade";
 
 import { visibleText } from "#core/item-query/visible-text.ts";
@@ -156,12 +157,12 @@ function colorCondition(color: string): string {
 }
 
 function searchCondition(query: string): string {
-  const needle = JSON.stringify(query.toLowerCase());
+  const needle = JSON.stringify(searchFold(query));
   return [
-    `${visibleText("text")}.lower().contains(${needle})`,
-    `${visibleText("comment")}.lower().contains(${needle})`,
-    `!tags.filter(value.lower().contains(${needle})).isEmpty()`,
-    `pageLabel.lower().contains(${needle})`,
+    `${visibleText("text")}.fold().contains(${needle})`,
+    `${visibleText("comment")}.fold().contains(${needle})`,
+    `!tags.filter(value.fold().contains(${needle})).isEmpty()`,
+    `pageLabel.fold().contains(${needle})`,
   ].join(" || ");
 }
 

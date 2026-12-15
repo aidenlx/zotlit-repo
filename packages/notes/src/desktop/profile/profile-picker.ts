@@ -3,7 +3,7 @@ import type {
   ProfilePreview,
 } from "#desktop/note-feature/index.ts";
 import type { App } from "obsidian";
-import { Scope, SuggestModal } from "obsidian";
+import { Scope, SuggestModal, prepareSimpleSearch } from "obsidian";
 
 import { citationStyleLabel } from "@zotlit/citations/core/pandoc/citation-style.ts";
 import type { InstalledCslStyle } from "@zotlit/citations/core/pandoc/csl-style.ts";
@@ -132,11 +132,10 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
   }
 
   override getSuggestions(query: string): ProfilePickerRow[] {
-    const normalized = query.trim().toLocaleLowerCase();
-    const profiles = normalized
-      ? this.#choices.filter(({ label }) =>
-          label.toLocaleLowerCase().includes(normalized),
-        )
+    const trimmed = query.trim();
+    const search = prepareSimpleSearch(trimmed);
+    const profiles = trimmed
+      ? this.#choices.filter(({ label }) => search(label) !== null)
       : this.#choices;
     return [...profiles, { action: "new", label: m.modal_profile_new() }];
   }

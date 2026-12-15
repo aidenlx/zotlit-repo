@@ -1,13 +1,15 @@
+import { searchFold } from "@zotlit/shared/search-fold";
+
 export function nearMatches(
   name: string,
   candidates: readonly string[],
 ): readonly string[] {
-  const needle = name.toLowerCase();
+  const needle = searchFold(name);
   const threshold = Math.max(1, Math.floor(name.length / 3));
   return candidates
     .flatMap((candidate, index) => {
       if (candidate === name) return [];
-      const value = candidate.toLowerCase();
+      const value = searchFold(candidate);
       const distance = editDistance(needle, value);
       const rank =
         value === needle
@@ -58,11 +60,11 @@ export function nearCollectionMatches(
   name: string,
   candidates: readonly string[],
 ): readonly string[] {
-  const needle = name.toLowerCase();
+  const needle = searchFold(name);
   const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
   return candidates
     .map((candidate, index) => {
-      const value = candidate.toLowerCase();
+      const value = searchFold(candidate);
       const whole = editDistance(needle, value);
       return {
         candidate,

@@ -1,3 +1,4 @@
+import { searchFold } from "@zotlit/shared/search-fold";
 import { FIELD_ALIASES } from "@zotlit/zotero-types";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 
@@ -466,9 +467,9 @@ const WORD_BREAK = /[\s\-_/]+/;
 const HAN = /\p{Script=Han}/u;
 
 export function matchesSearchTerm(term: string, query: string): boolean {
-  const typed = query.trim().toLowerCase();
+  const typed = searchFold(query.trim());
   if (typed === "") return false;
-  const text = term.toLowerCase();
+  const text = searchFold(term);
   return (
     text.startsWith(typed) ||
     text.split(WORD_BREAK).some((word) => word.startsWith(typed)) ||

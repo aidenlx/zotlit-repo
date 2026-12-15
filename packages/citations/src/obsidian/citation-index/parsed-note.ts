@@ -49,6 +49,7 @@ export class ParsedNote {
     const source = this.source.split("");
     let prefix = "ZotLitParsedCitation";
     const lowerSource = this.source.toLowerCase();
+    // oxlint-disable-next-line zotlit-search/no-lowercase-match -- the marker is a name that the export writes, kept out of the note in any letter case
     while (lowerSource.includes(prefix.toLowerCase())) prefix += "X";
     const literalKeys = new Map<string, string>();
     for (const range of this.record.ranges) {

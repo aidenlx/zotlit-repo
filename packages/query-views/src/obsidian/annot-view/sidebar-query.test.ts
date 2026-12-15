@@ -145,9 +145,17 @@ views:
         "comment != null",
         { or: ['colorName == "yellow"', 'colorName == "blue"'] },
         'tags.containsAny("figure", "method")',
-        'text.replace(/<\\/?(?:b|i|sub|sup)>/gi, "").lower().contains("fig \\"2\\"") || comment.replace(/<\\/?(?:b|i|sub|sup)>/gi, "").lower().contains("fig \\"2\\"") || !tags.filter(value.lower().contains("fig \\"2\\"")).isEmpty() || pageLabel.lower().contains("fig \\"2\\"")',
+        'text.replace(/<\\/?(?:b|i|sub|sup)>/gi, "").fold().contains("fig \\"2\\"") || comment.replace(/<\\/?(?:b|i|sub|sup)>/gi, "").fold().contains("fig \\"2\\"") || !tags.filter(value.fold().contains("fig \\"2\\"")).isEmpty() || pageLabel.fold().contains("fig \\"2\\"")',
       ],
     });
+  });
+
+  it("saves the search folded, so that a saved search for Müller finds Muller and Müller", () => {
+    const text = saved({ filter: { ...NO_FILTER, query: "Müller" } });
+    expect(text).toContain(
+      'text.replace(/<\\/?(?:b|i|sub|sup)>/gi, "").fold().contains("muller")',
+    );
+    expect(text).not.toContain("lower()");
   });
 
   it("saves one colour as one condition, and a colour without one name by its hex code", () => {

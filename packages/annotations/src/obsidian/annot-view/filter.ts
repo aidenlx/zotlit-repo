@@ -1,6 +1,8 @@
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 
 import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
+import type { FoldedText } from "@zotlit/shared/search-fold";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 export interface AnnotFilter {
   query: string;
@@ -18,14 +20,15 @@ function stripHtml(html: string): string {
   return html.replaceAll(HTML_TAG, " ");
 }
 
-function matchesQuery(annot: AnnotationRecord, query: string): boolean {
-  const needle = query.toLowerCase();
-  if (annot.text?.toLowerCase().includes(needle)) return true;
-  if (annot.comment && stripHtml(annot.comment).toLowerCase().includes(needle))
-    return true;
-  if (annot.tags.some((tag) => tag.toLowerCase().includes(needle))) return true;
-  if (annot.pageLabel?.toLowerCase().includes(needle)) return true;
-  return false;
+function matchesQuery(annot: AnnotationRecord, needle: FoldedText): boolean {
+  const has = (text: string | null) =>
+    text !== null && searchFold(text).includes(needle);
+  return (
+    has(annot.text) ||
+    (annot.comment !== null && has(stripHtml(annot.comment))) ||
+    annot.tags.some(has) ||
+    has(annot.pageLabel)
+  );
 }
 
 function matchesColors(
@@ -53,9 +56,10 @@ export function filterAnnotations(
   annots: readonly AnnotationRecord[],
   filter: AnnotFilter,
 ): AnnotationRecord[] {
+  const needle = searchFold(filter.query);
   return annots.filter(
     (annot) =>
-      (filter.query === "" || matchesQuery(annot, filter.query)) &&
+      (needle === "" || matchesQuery(annot, needle)) &&
       matchesColors(annot, filter.colors) &&
       (filter.tags.length === 0 || matchesTags(annot, filter.tags)),
   );
@@ -128,13 +132,13 @@ export function deriveTagChips(
   filter: AnnotFilter,
 ): TagChip[] {
   const availableFilter: AnnotFilter = { ...filter, tags: [] };
+  const needle = searchFold(availableFilter.query);
   const seen = new Set<string>();
   const hitCounts = new Map<string, number>();
   for (const annot of annots) {
     const passesColorAndQuery =
       matchesColors(annot, availableFilter.colors) &&
-      (availableFilter.query === "" ||
-        matchesQuery(annot, availableFilter.query));
+      (needle === "" || matchesQuery(annot, needle));
     for (const tag of annot.tags) {
       seen.add(tag);
       if (passesColorAndQuery) {

@@ -19,11 +19,14 @@ export function resolveZoteroLocale(requested: string): string {
     (locale) => locale.slice(0, 2) === language,
   );
   if (candidates.length === 0) return "en-US";
+  const regionIsLanguage = (locale: string) =>
+    // oxlint-disable-next-line zotlit-search/no-lowercase-match -- the language and region codes of a locale, which are ASCII
+    locale.slice(0, 2) === locale.slice(3, 5).toLowerCase();
   candidates.sort((a, b) => {
     if (a === "en-US") return -1;
     if (b === "en-US") return 1;
-    if (a.slice(0, 2) === a.slice(3, 5).toLowerCase()) return -1;
-    if (b.slice(0, 2) === b.slice(3, 5).toLowerCase()) return 1;
+    if (regionIsLanguage(a)) return -1;
+    if (regionIsLanguage(b)) return 1;
     return a.slice(3, 5).localeCompare(b.slice(3, 5));
   });
   return candidates[0]!;

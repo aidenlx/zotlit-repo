@@ -1,4 +1,5 @@
 import { regex } from "@zotlit/config/regex";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 import { compareStrings } from "./collation.ts";
 import type { DateValue } from "./filter-dates.ts";
@@ -370,6 +371,13 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "string",
         call: (subject) => (subject as string).toLowerCase(),
       },
+      fold: {
+        description:
+          "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
+        parameters: NONE,
+        returns: "string",
+        call: (subject) => searchFold(subject as string),
+      },
       startsWith: {
         description: "Whether the text starts with `prefix`.",
         parameters: [string("prefix")],
@@ -395,6 +403,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: [string("text")],
         returns: "boolean",
         call: (subject, [text]) =>
+          // oxlint-disable-next-line zotlit-search/no-lowercase-match -- icontains ignores letter case only, as its description says; fold() is the form that ignores accents
           (subject as string)
             .toLowerCase()
             .includes((text as string).toLowerCase()),
@@ -534,6 +543,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           const needle = (text as string).toLowerCase();
           return (subject as readonly FilterValue[]).some(
             (value) =>
+              // oxlint-disable-next-line zotlit-search/no-lowercase-match -- icontains ignores letter case only, as its description says
               typeof value === "string" && value.toLowerCase() === needle,
           );
         },

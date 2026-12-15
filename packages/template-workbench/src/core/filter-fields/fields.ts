@@ -282,6 +282,16 @@ export function hasFilterValue(row: FilterRow): boolean {
   }
 }
 
+const mayHoldList = (field: FilterField): boolean =>
+  field.kind.startsWith("custom:");
+
+function containsCall(field: FilterField, one: string): string {
+  if (field.type !== "text") return `${field.path}.contains(${one})`;
+  return mayHoldList(field)
+    ? `${field.path}.icontains(${one})`
+    : `${field.path}.fold().contains(${one}.fold())`;
+}
+
 export function formatFilterRow(
   row: FilterRow,
   fields: readonly FilterField[],
@@ -292,9 +302,9 @@ export function formatFilterRow(
   const one = JSON.stringify(row.value);
   switch (row.operator) {
     case "contains":
-      return `${path}.${field.type === "text" ? "icontains" : "contains"}(${one})`;
+      return containsCall(field, one);
     case "does-not-contain":
-      return `!${path}.${field.type === "text" ? "icontains" : "contains"}(${one})`;
+      return `!${containsCall(field, one)}`;
     case "contains-match-case":
       return `${path}.contains(${one})`;
     case "does-not-contain-match-case":
@@ -419,6 +429,36 @@ function comparedValue(
   return null;
 }
 
+type CallNode = Extract<ExpressionNode, { type: "call" }>;
+
+function foldOf(node: ExpressionNode): ExpressionNode | null {
+  const call = unwrap(node);
+  return call.type === "call" &&
+    call.args.length === 0 &&
+    call.callee.type === "object-access" &&
+    call.callee.property === "fold"
+    ? call.callee.object
+    : null;
+}
+
+function foldedContains(
+  node: CallNode,
+): { path: string | null; text: string } | null {
+  const [arg] = node.args;
+  if (
+    node.callee.type !== "object-access" ||
+    node.callee.property !== "contains" ||
+    node.args.length !== 1 ||
+    arg === undefined
+  )
+    return null;
+  const subject = foldOf(node.callee.object);
+  const text = foldOf(arg);
+  return subject && text?.type === "string"
+    ? { path: pathOf(subject), text: text.value }
+    : null;
+}
+
 export function parseFilterRow(
   text: string,
   fields: readonly FilterField[],
@@ -433,6 +473,18 @@ export function parseFilterRow(
   }
   const field = (path: string | null) =>
     path === null ? undefined : fields.find((entry) => entry.path === path);
+  const folded = node.type === "call" ? foldedContains(node) : null;
+  if (folded) {
+    const target = field(folded.path);
+    return target?.type === "text"
+      ? callRow({
+          field: target,
+          method: "icontains",
+          args: [folded.text],
+          negated,
+        })
+      : null;
+  }
   if (node.type === "call" && node.callee.type === "object-access") {
     const target = field(pathOf(node.callee.object));
     const args = strings(node.args);

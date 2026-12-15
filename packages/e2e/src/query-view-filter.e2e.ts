@@ -90,7 +90,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         pageHelpers.input.insertText(el.doc, "Nature");
         const saved = await until("the file saves", async () => {
           const text = await app.vault.read(file);
-          return text.includes('publicationTitle.icontains("Nature")') && text;
+          return (
+            text.includes(
+              'publicationTitle.fold().contains("Nature".fold())',
+            ) && text
+          );
         });
         return { offered, saved, savedRow };
       },
@@ -108,7 +112,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     expect(result.offered).toContain("field:journalAbbreviation");
     expect(result.offered).not.toContain("item-title");
-    expect(result.saved).toContain('publicationTitle.icontains("Nature")');
+    expect(result.saved).toContain(
+      'publicationTitle.fold().contains("Nature".fold())',
+    );
     expect(result.saved).not.toMatch(/journal\b/);
   });
 

@@ -2,6 +2,7 @@ import type { KeyboardEvent } from "react";
 import { useState } from "react";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { searchFold } from "@zotlit/shared/search-fold";
 import { unlessComposing, useUniqueId } from "@zotlit/ui";
 
 import type { LibraryTree } from "./library-tree.tsx";
@@ -14,10 +15,9 @@ export function shownTags(
   selected: readonly string[],
   filter: string,
 ): string[] {
-  const needle = filter.trim().toLocaleLowerCase();
+  const needle = searchFold(filter.trim());
   return names.filter(
-    (name) =>
-      selected.includes(name) || name.toLocaleLowerCase().includes(needle),
+    (name) => selected.includes(name) || searchFold(name).includes(needle),
   );
 }
 

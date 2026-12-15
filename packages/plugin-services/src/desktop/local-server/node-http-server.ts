@@ -43,6 +43,7 @@ function requestUrl(
       !parsed ||
       (!simpleHost &&
         parsed.hostname.length !== host.length &&
+        // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a host name of an HTTP request
         parsed.hostname !== host.replace(/:\d+$/, "").toLowerCase())
     )
       return undefined;

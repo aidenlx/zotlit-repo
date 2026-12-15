@@ -37,7 +37,12 @@ import type { DrawnEntry, WindowEntry } from "./items-window.tsx";
 import { ItemsWindow } from "./items-window.tsx";
 import type { QueryLayout } from "./layouts.ts";
 import { recordsOf, useQueryTask, useQueryViewState } from "./model.ts";
-import { CellContent, recordCells, searchFinds } from "./record-rows.tsx";
+import {
+  CellContent,
+  recordCells,
+  searchFinds,
+  searchNeedle,
+} from "./record-rows.tsx";
 import { TableHeader } from "./table-header.tsx";
 import type { LiteratureNotes, VaultHost } from "./table-notes.ts";
 import { cellText, isValueList } from "./value-text.ts";
@@ -647,9 +652,7 @@ function ChildRow({
 export function TableLayout({ view }: { view: QueryView }) {
   const rows = useQueryViewState(view, recordsOf);
   useLayoutEffect(() => view.drewRecords(rows), [view, rows]);
-  const search = useAnnotStore((s) => s.filterQuery)
-    .trim()
-    .toLowerCase();
+  const search = searchNeedle(useAnnotStore((s) => s.filterQuery));
   const { literatureNotes, readers } = view.tableDeps;
   const { children: expanded, toggle } = useChildren(view);
   const properties = useViewProperties(view);

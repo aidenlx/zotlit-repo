@@ -1,6 +1,6 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
 import type { App, PaneType } from "obsidian";
-import { Keymap, Menu, SuggestModal } from "obsidian";
+import { Keymap, Menu, SuggestModal, prepareSimpleSearch } from "obsidian";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import {
@@ -157,9 +157,9 @@ class AttachmentPickerModal<T extends OpenableRow> extends SuggestModal<T> {
   }
 
   override getSuggestions(query: string): T[] {
-    const needle = query.toLowerCase();
-    return this.#attachments.filter((attachment) =>
-      attachment.label.toLowerCase().includes(needle),
+    const search = prepareSimpleSearch(query);
+    return this.#attachments.filter(
+      (attachment) => search(attachment.label) !== null,
     );
   }
 

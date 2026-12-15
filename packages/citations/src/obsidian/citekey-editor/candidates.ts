@@ -4,7 +4,7 @@ import type {
 } from "#obsidian/citation-index/ambiguity.ts";
 import { Effect, Layer } from "effect";
 import type { App } from "obsidian";
-import { SuggestModal } from "obsidian";
+import { SuggestModal, prepareSimpleSearch } from "obsidian";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
@@ -22,12 +22,14 @@ import { CitekeyEditor } from "./service.ts";
 
 import { candidateRow } from "#obsidian/citation-index/ambiguity.ts";
 
-export function candidateMatches(row: CandidateRow, query: string): boolean {
-  const trimmed = query.trim().toLowerCase();
-  if (trimmed.length === 0) return true;
-  return [row.summary, row.library ?? "", row.key].some((field) =>
-    field.toLowerCase().includes(trimmed),
-  );
+export function candidateFilter(query: string): (row: CandidateRow) => boolean {
+  const trimmed = query.trim();
+  if (trimmed.length === 0) return () => true;
+  const search = prepareSimpleSearch(trimmed);
+  return (row) =>
+    [row.summary, row.library ?? "", row.key].some(
+      (field) => search(field) !== null,
+    );
 }
 
 class AmbiguousCitekeyModal extends SuggestModal<AmbiguousCandidate> {
@@ -53,8 +55,9 @@ class AmbiguousCitekeyModal extends SuggestModal<AmbiguousCandidate> {
   }
 
   override getSuggestions(query: string): AmbiguousCandidate[] {
+    const matches = candidateFilter(query);
     return this.#ambiguous.candidates.filter((candidate) =>
-      candidateMatches(candidateRow(candidate), query),
+      matches(candidateRow(candidate)),
     );
   }
 

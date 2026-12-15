@@ -29,42 +29,48 @@ import {
   stringify as stringifyYamlSource,
 } from "yaml";
 
+import { searchFold, searchRanges } from "@zotlit/shared/search-fold";
+
+/** Obsidian (1.15.1) ignores letter case and accents in both searches, so `muller` finds Müller. */
 export function prepareSimpleSearch(
   query: string,
 ): (text: string) => SearchResult | null {
-  const terms = query.toLowerCase().split(/\s+/u).filter(Boolean);
+  const terms = searchFold(query).split(/\s+/u).filter(Boolean);
   return (text) => {
-    const haystack = text.toLowerCase();
     const matches: SearchMatchPart[] = [];
     for (const term of terms) {
-      const at = haystack.indexOf(term);
-      if (at === -1) return null;
-      matches.push([at, at + term.length]);
+      const [range] = searchRanges(text, term);
+      if (range === undefined) return null;
+      matches.push([...range]);
     }
     return { score: -matches.length, matches };
   };
 }
 
+const GRAPHEMES = new Intl.Segmenter("und", { granularity: "grapheme" });
+
 export function prepareFuzzySearch(
   query: string,
 ): (text: string) => SearchResult | null {
-  const needle = query.toLowerCase();
+  const needle = searchFold(query);
   return (text) => {
-    const haystack = text.toLowerCase();
-    const at = haystack.indexOf(needle);
-    if (at !== -1)
-      return { score: -at / 100, matches: [[at, at + needle.length]] };
+    const [range] = searchRanges(text, needle);
+    if (range !== undefined)
+      return { score: -range[0] / 100, matches: [[...range]] };
+    const letters = Array.from(needle);
     const matches: SearchMatchPart[] = [];
-    let from = 0;
-    for (const char of needle) {
-      const found = haystack.indexOf(char, from);
-      if (found === -1) return null;
+    let next = 0;
+    for (const { segment, index } of GRAPHEMES.segment(text)) {
+      const before = next;
+      for (const letter of searchFold(segment))
+        if (letters[next] === letter) next++;
+      if (next === before) continue;
       const last = matches.at(-1);
-      if (last && last[1] === found) last[1] = found + 1;
-      else matches.push([found, found + 1]);
-      from = found + 1;
+      if (last && last[1] === index) last[1] = index + segment.length;
+      else matches.push([index, index + segment.length]);
+      if (next === letters.length) break;
     }
-    return { score: -matches.length, matches };
+    return next === letters.length ? { score: -matches.length, matches } : null;
   };
 }
 
