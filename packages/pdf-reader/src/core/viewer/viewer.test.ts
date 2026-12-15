@@ -30,6 +30,8 @@ it.skipIf(!testElectron)(
     expect(report.rotated).toEqual(
       Array.from({ length: 10 }, () => ({ settled: 1, zoomed: 1 })),
     );
+    const painted = { settled: "settled", painted: 4 };
+    expect(report.grown).toEqual({ width: painted, fixed: painted });
     expect(report.layers.draws).toBeGreaterThanOrEqual(2);
     expect(report.layers.draws).toBe(report.layers.renders);
     expect(report.layers).toMatchObject({

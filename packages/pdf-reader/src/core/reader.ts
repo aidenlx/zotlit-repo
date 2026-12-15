@@ -634,7 +634,7 @@ class Reader<H> {
     this.#resize?.disconnect();
     const Observer = this.#root.ownerDocument.defaultView?.ResizeObserver;
     if (!Observer) return;
-    this.#resize = new Observer(() => this.#navigation.fit());
+    this.#resize = new Observer(() => this.#navigation.resized());
     this.#resize.observe(this.#chrome.scroller);
   }
 

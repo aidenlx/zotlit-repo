@@ -1,10 +1,16 @@
-import type { PageChangeCause, PdfEngine, ReaderPage } from "#/core/index.ts";
+import type {
+  PageChangeCause,
+  PdfEngine,
+  ReaderPage,
+  ReaderZoom,
+} from "#/core/index.ts";
 
 import { mountReader } from "#/core/index.ts";
 import { testHost } from "#test/host.ts";
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
   addStyle,
+  answered,
   fixtureSource,
   installStyles,
   mountFixture,
@@ -39,6 +45,12 @@ export interface ViewerReport {
     readonly settled: number;
     readonly zoomed: number;
   }[];
+  readonly grown: Readonly<
+    Record<
+      "width" | "fixed",
+      { readonly settled: string; readonly painted: number }
+    >
+  >;
   readonly rendered: {
     readonly events: number;
     readonly allJoined: boolean;
@@ -197,6 +209,39 @@ async function rotated(engine: PdfEngine): Promise<ViewerReport["rotated"]> {
     trials.push({ settled, zoomed: reader.state.get().pageIndex });
   }
   return trials;
+}
+
+function frames(count: number): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const next = (left: number) => {
+    if (left === 0) resolve();
+    else requestAnimationFrame(() => next(left - 1));
+  };
+  next(count);
+  return promise;
+}
+
+async function grown(engine: PdfEngine): Promise<ViewerReport["grown"]> {
+  const grow = async (zoom: ReaderZoom) => {
+    using mounted = mountFixture(engine, {
+      source: bytesSource("grown.pdf", pagesPdf(4)),
+    });
+    const { reader, element } = mounted;
+    addStyle(element, "height: 200px;");
+    await within("grown ready", reader.whenReady());
+    reader.set({ zoom });
+    await within("grown settled", reader.settled());
+    // pdf.js draws one page ahead of the visible one, then it stops.
+    await within("page ahead", reader.whenRendered(1));
+    // At the top, a taller reader moves no scroll position, so pdf.js gets no scroll event.
+    reader.container.scrollTop = 0;
+    await observeFor(200, "pdf.js updates again 100 ms after a scroll");
+    addStyle(element, "height: 4200px;");
+    await within("grown resize", frames(4));
+    const settled = await answered(reader.settled(), () => "settled");
+    return { settled, painted: reader.renderedPages().length };
+  };
+  return { width: await grow("page-width"), fixed: await grow(0.5) };
 }
 
 async function rendered(engine: PdfEngine): Promise<ViewerReport["rendered"]> {
@@ -587,6 +632,7 @@ export async function run(): Promise<ViewerReport> {
     textLayer: await textLayer(engine),
     layers: await layers(engine),
     rotated: await rotated(engine),
+    grown: await grown(engine),
     rendered: await rendered(engine),
     causes: await causes(engine),
     reload: await reload(engine),
