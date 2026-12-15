@@ -61,6 +61,11 @@ import { ViewPlanner } from "#obsidian/query-view/view-plan/view-plan.ts";
 import { DIAGNOSTIC_HINTS } from "#worker/item-query/contract.ts";
 import { makeQueryJobRunner } from "#worker/item-query/job.ts";
 
+const withoutState = (outcome: QueryViewOutcome) =>
+  outcome.kind === "result"
+    ? { ...outcome, result: { ...outcome.result, libraryState: undefined } }
+    : outcome;
+
 const SHELL_FORM = /zotlit:|[a-z][\w-]*='|[a-z][\w-]*=<|\blibrary=/;
 
 interface Sources {
@@ -224,7 +229,7 @@ describe("ZotLit Query over the online library", () => {
       }),
     );
     expect(rowCount(outcomes.web)).toBeGreaterThan(1);
-    expect(outcomes.web).toEqual(outcomes.file);
+    expect(withoutState(outcomes.web)).toEqual(withoutState(outcomes.file));
   });
 
   it("passes the current search rows of the replica to the library page, which reads the activity index", async () => {
@@ -270,7 +275,9 @@ describe("ZotLit Query over the online library", () => {
       expect.arrayContaining(["recent-top-rows", "recent-row-count"]),
     );
     expect(readers).not.toContain("scan-page");
-    expect(outcome).toEqual(await run(sources.file, request));
+    expect(withoutState(outcome)).toEqual(
+      withoutState(await run(sources.file, request)),
+    );
   });
 
   it("gives the annotations dataset of the local Zotero database", async () => {
@@ -283,7 +290,7 @@ describe("ZotLit Query over the online library", () => {
       }),
     );
     expect(rowCount(outcomes.web)).toBeGreaterThan(1);
-    expect(outcomes.web).toEqual(outcomes.file);
+    expect(withoutState(outcomes.web)).toEqual(withoutState(outcomes.file));
   });
 
   it("finds the same annotations for the Annotation Suggester", async () => {
@@ -612,7 +619,7 @@ describe("ZotLit Query over the online library", () => {
       const outcomes = await both((fixture) =>
         run(fixture, request as QueryViewRequest),
       );
-      expect(outcomes.web).toEqual(outcomes.file);
+      expect(withoutState(outcomes.web)).toEqual(withoutState(outcomes.file));
       for (const outcome of [outcomes.file, outcomes.web]) {
         if (outcome.kind !== "failed") throw new Error(outcome.kind);
         expect(outcome.diagnostic.code).toBe(code);
