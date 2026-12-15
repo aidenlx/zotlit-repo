@@ -87,6 +87,25 @@ export function describeDriverConformance(
       expect(row).toEqual({ id: 1, unmapped: 1n, mapped: 1, score: 0.5 });
     });
 
+    it("reads a text that holds U+0000 whole, as the text of an annotation from pdf.js can", () => {
+      using connection = driver.open(SETUP);
+      connection.db.run(
+        sql`update probe set label = 'Écrits' || char(0) || ' 論文' where id = 1`,
+      );
+      const row = connection.db.get<Record<string, unknown>>(
+        sql`select label, length(cast(label as blob)) as bytes from probe where id = 1`,
+      );
+      const read = connection.db
+        .select({ label: probe.label })
+        .from(probe)
+        .where(eq(probe.id, 1))
+        .get();
+      expect({ row, read }).toEqual({
+        row: { label: "Écrits\u0000 論文", bytes: 15 },
+        read: { label: "Écrits\u0000 論文" },
+      });
+    });
+
     it("binds number, string and null parameters", () => {
       using connection = driver.open(SETUP);
       const row = connection.db.get<Record<string, unknown>>(
