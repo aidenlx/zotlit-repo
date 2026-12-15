@@ -2212,6 +2212,63 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
+    "gives a range once every byte of it arrived, whether its answer then breaks, stalls or runs on, and keeps nothing of an answer that runs past its range",
+    () =>
+      Effect.gen(function* () {
+        const setup = yield* sourceOf;
+        const range = reading(setup);
+        const tails = {
+          breaks: (body: ReturnType<typeof slowBody>) => body.fail(),
+          stalls: () => {},
+          "runs on": (body: ReturnType<typeof slowBody>) =>
+            body.send(PDF.slice(110, 120)),
+        };
+
+        const outcomes: Record<string, string> = {};
+        for (const [name, tail] of Object.entries(tails)) {
+          const body = slowBody();
+          setup.forged.push(body.response);
+          const asked = setup.reads.length;
+          const fiber = yield* Effect.forkChild(range.read);
+          yield* until(() => setup.reads.length > asked);
+          const told = range.held.length;
+          body.send(PDF.slice(10, 110));
+          yield* until(
+            () => range.held.length > told || outcome(fiber) !== "waiting",
+          );
+          tail(body);
+          yield* TestClock.adjust(STALL);
+          yield* until(() => outcome(fiber) !== "waiting");
+          outcomes[name] = outcome(fiber);
+        }
+        const longer = slowBody("bytes 10-109/4096", "chunks");
+        setup.forged.push(longer.response);
+        const runsPast = yield* Effect.forkChild(range.read);
+        yield* until(() => setup.reads.length === 4);
+        longer.send(PDF.slice(10, 50));
+        longer.send(PDF.slice(50, 120));
+        yield* until(() => outcome(runsPast) !== "waiting");
+        outcomes["runs past"] = outcome(runsPast);
+        const bytes = yield* range.read;
+
+        assert.deepStrictEqual(
+          { outcomes, told: range.held.at(-1), asked: range.asked(), bytes },
+          {
+            outcomes: {
+              breaks: "read",
+              stalls: "read",
+              "runs on": "read",
+              "runs past": "failed",
+            },
+            told: 100,
+            asked: Array.from({ length: 5 }, () => "bytes=10-109"),
+            bytes: PDF.slice(10, 110),
+          },
+        );
+      }),
+  );
+
+  it.effect(
     "gives two reads of one range at once a request each, and after both break continues the one that holds more",
     () =>
       Effect.gen(function* () {
