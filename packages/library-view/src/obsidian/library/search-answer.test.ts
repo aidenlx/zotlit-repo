@@ -13,9 +13,21 @@ import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
-import { layerTestItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__.ts";
+import {
+  DOWNLOADED_COPY,
+  layerTestItemLookup,
+  onlineStatus,
+} from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__.ts";
 import { searchStateAtom } from "@zotlit/plugin-services/obsidian/item-lookup/atoms.ts";
+import { searchGuidance } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
+import type { SearchComponentMissing } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import { layerLibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import type {
+  LibrarySourceView,
+  OnlineLibraryStatus,
+} from "@zotlit/plugin-services/obsidian/library-source/status.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { layerTestQueryService } from "@zotlit/query-views/__fixtures__/item-query.ts";
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
@@ -36,14 +48,19 @@ import { overridingClient } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import type { TestReads } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { webApiReadsService } from "@zotlit/zotero-reads/__fixtures__/web-api-reads.ts";
 import { FAKE_API_URL } from "@zotlit/zotero-reads/__fixtures__/web-api.ts";
+import { zoteroRevisionAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import { noWorker } from "@zotlit/zotero-reads/client/settle-on-stop.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type {
   ChangeEvent,
   SearchIndexState,
+  ZoteroReadsClient,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import {
   READY,
   SearchIndexBuilding,
+  SearchIndexIncomplete,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import {
@@ -132,7 +149,15 @@ const SOURCES = {
 
 async function openLibraryView(
   reads: TestReads,
-  { search = "", listed = Promise.resolve() } = {},
+  {
+    search = "",
+    listed = Promise.resolve(),
+    lookup = {},
+  }: {
+    search?: string;
+    listed?: Promise<void>;
+    lookup?: Parameters<typeof layerTestItemLookup>[2];
+  } = {},
 ) {
   cleanup.defer(() => reads[Symbol.asyncDispose]());
   const app = stubService<App>("App", {
@@ -182,7 +207,7 @@ async function openLibraryView(
         Layer.succeed(PluginSettings, settings),
         readsLayer,
         scope,
-        layerTestItemLookup(readsLayer, scope),
+        layerTestItemLookup(readsLayer, scope, lookup),
         layerTestQueryService({
           reads: reads.reads,
           source: {
@@ -248,8 +273,14 @@ async function openLibraryView(
       view.contentEl.querySelector("[data-library-header]")?.textContent ??
       null,
     headings,
+    count: () =>
+      view.contentEl.querySelector("[data-library-header-count]")
+        ?.textContent ?? null,
     empty: () =>
       view.contentEl.querySelector("[data-library-empty]")?.textContent ?? null,
+    action: () =>
+      view.contentEl.querySelector("[data-library-empty-action]")
+        ?.textContent ?? null,
     listed: () =>
       (view.query.state.getState().results?.records ?? []).map(({ row }) =>
         row.indexedKey.split(":").at(-1),
@@ -387,4 +418,229 @@ it("answers the open search again when a sync adds a match, keeping the list, th
   expect(new Set(listed())).toEqual(new Set([DUNES.key, SHORELINE.key]));
   expect(view.selected).toEqual({ key: dunes!.row.indexedKey });
   expect(shownLists.every((records) => records.length > 0)).toBe(true);
+});
+
+it("lists the paper when the list of libraries arrives after the search index is ready, as on a phone", async () => {
+  const listed = Promise.withResolvers<void>();
+  cleanup.defer(() => listed.resolve());
+  const {
+    host,
+    heading,
+    headings,
+    listed: rows,
+    answered,
+  } = await openLibraryView(localReads([DUNES, GLACIER]), {
+    search: QUERY,
+    listed: listed.promise,
+  });
+  await untilAtom(
+    host.registry,
+    searchStateAtom,
+    (state) => state._tag === "Ready",
+  );
+  await untilAtom(
+    host.registry,
+    zoteroRevisionAtom,
+    (revision) => revision > 0,
+  );
+  await answered();
+  expect(heading()).toBe(m.query_view_loading());
+
+  listed.resolve();
+  await answered();
+  await vi.waitFor(() => {
+    expect(heading()).toBe(matches(1));
+  });
+  expect(rows()).toEqual([DUNES.key]);
+  expect(headings).not.toContain(matches(0));
+});
+
+function searchIndexAt(initial: SearchIndexState) {
+  const index = { state: initial };
+  const announce = testEvent<ChangeEvent>();
+  const reads = localReads([DUNES, GLACIER], (client) =>
+    overridingClient(client, {
+      SearchIndexStatus: () => Effect.sync(() => index.state),
+      SearchItems: (...args: Parameters<typeof client.SearchItems>) =>
+        Effect.suspend(() => {
+          switch (index.state._tag) {
+            case "Incomplete":
+              return Effect.fail(
+                SearchIndexIncomplete.make({ message: index.state.problem }),
+              );
+            case "Unavailable":
+              return Effect.fail(
+                DbUnavailable.make({ message: index.state.problem }),
+              );
+            default:
+              return client.SearchItems(...args);
+          }
+        }),
+      Changes: () => Stream.merge(client.Changes(), announce.stream),
+    }),
+  );
+  return {
+    reads,
+    become: (state: SearchIndexState) => {
+      index.state = state;
+      announce.emit({ _tag: "search-index", state });
+    },
+  };
+}
+
+type Opened = Awaited<ReturnType<typeof openLibraryView>>;
+
+async function expectCannotRun(opened: Opened) {
+  await untilAtom(opened.host.registry, searchStateAtom, (state) =>
+    Boolean(searchGuidance(state)?.action),
+  );
+  const guidance = searchGuidance(opened.host.registry.get(searchStateAtom))!;
+  await opened.answered();
+  await vi.waitFor(() => {
+    expect({
+      heading: opened.heading(),
+      count: opened.count(),
+      list: opened.empty(),
+      action: opened.action(),
+    }).toEqual({
+      heading: opened.view.tree.name,
+      count: "",
+      list: guidance.text,
+      action: guidance.action!.label,
+    });
+  });
+}
+
+async function expectAnswerWithoutTyping(opened: Opened) {
+  await opened.answered();
+  await vi.waitFor(() => {
+    expect(opened.heading()).toBe(matches(1));
+  });
+  expect(opened.listed()).toEqual([DUNES.key]);
+  expect(opened.view.search.state.text).toBe(QUERY);
+}
+
+it.each([
+  ["incomplete", { _tag: "Incomplete", problem: "disk full" }],
+  ["unreadable", { _tag: "Unavailable", problem: "database locked" }],
+] as const)(
+  "names no count and no loading while the search index is %s, shows the reason and its action in the list, and lists the match once the index is ready",
+  async (_, state) => {
+    const index = searchIndexAt(state);
+    const opened = await openLibraryView(index.reads, { search: QUERY });
+    await expectCannotRun(opened);
+
+    index.become(READY);
+    await expectAnswerWithoutTyping(opened);
+  },
+);
+
+it("names no count and no loading while the search component is missing, and lists the match once the component arrives", async () => {
+  let missing: SearchComponentMissing | null = {
+    component: "search-tokenizer",
+    cause: { kind: "pack-absent" },
+  };
+  const arrived = testEvent<void>();
+  const opened = await openLibraryView(localReads([DUNES, GLACIER]), {
+    search: QUERY,
+    lookup: {
+      component: Layer.succeed(
+        SearchComponent,
+        SearchComponent.of({
+          missing: Effect.sync(() => missing),
+          changes: arrived.stream,
+        }),
+      ),
+    },
+  });
+  await expectCannotRun(opened);
+  expect(opened.empty()).toBe(m.item_search_component_missing());
+
+  missing = null;
+  arrived.emit();
+  await expectAnswerWithoutTyping(opened);
+});
+
+it("names no count and no loading while the online library is not synced yet, says Loading while its first download runs, and lists the match once the download ends", async () => {
+  const viewOf = (status: OnlineLibraryStatus): LibrarySourceView => ({
+    selected: "web-api",
+    status,
+    actions: { syncNow: true, stopSync: false, replace: null, remove: true },
+    stop: null,
+  });
+  const sync = testEvent<LibrarySourceView>();
+  const opened = await openLibraryView(localReads([DUNES, GLACIER]), {
+    search: QUERY,
+    lookup: {
+      source: Layer.mock(LibrarySource, {
+        active: "web-api",
+        kinds: ["file", "web-api"],
+        reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
+        viewChanges: Stream.concat(
+          Stream.make(viewOf(onlineStatus())),
+          sync.stream,
+        ),
+      }),
+    },
+  });
+  await expectCannotRun(opened);
+  expect(opened.empty()).toBe(m.settings_online_status_never_synced());
+
+  sync.emit(viewOf(onlineStatus({ syncing: true, syncId: 1 })));
+  await untilAtom(
+    opened.host.registry,
+    searchStateAtom,
+    (state) => state._tag === "AwaitingCopy" && state.syncing,
+  );
+  await vi.waitFor(() => {
+    expect({ heading: opened.heading(), action: opened.action() }).toEqual({
+      heading: m.query_view_loading(),
+      action: null,
+    });
+  });
+
+  sync.emit(viewOf(onlineStatus(DOWNLOADED_COPY)));
+  await expectAnswerWithoutTyping(opened);
+});
+
+it("says the search failed and where to look when it ends with an error, with no count, and lists the match when the library changes", async () => {
+  let failing = true;
+  const announce = testEvent<ChangeEvent>();
+  const opened = await openLibraryView(
+    localReads([DUNES, GLACIER], (client) =>
+      overridingClient(client, {
+        SearchItems: (...args: Parameters<typeof client.SearchItems>) =>
+          Effect.suspend(() =>
+            failing
+              ? Effect.fail(
+                  noWorker(
+                    DbUnavailable.make({
+                      message: "the search worker stopped",
+                    }),
+                  ),
+                )
+              : client.SearchItems(...args),
+          ),
+        Changes: () => Stream.merge(client.Changes(), announce.stream),
+      }),
+    ),
+    { search: QUERY },
+  );
+  await opened.answered();
+  await vi.waitFor(() => {
+    expect({
+      heading: opened.heading(),
+      count: opened.count(),
+      list: opened.empty(),
+    }).toEqual({
+      heading: opened.view.tree.name,
+      count: "",
+      list: m.query_view_failed() + m.query_view_failure_internal(),
+    });
+  });
+  expect(opened.headings).not.toContain(matches(0));
+
+  failing = false;
+  announce.emit({ _tag: "changed" });
+  await expectAnswerWithoutTyping(opened);
 });

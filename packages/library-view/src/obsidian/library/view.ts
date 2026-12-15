@@ -329,7 +329,8 @@ export class LibraryView extends ItemView {
         const use = deps.registry.get(useLedgerAtom)[row.indexedKey];
         return recentReason(row.values, use);
       },
-      empty: ({ fallback }) => this.search.empty(this.tree.model, fallback),
+      empty: ({ fallback }) =>
+        this.search.empty(this.tree.model, this.query.state, fallback),
       save: () => this.#storage.save(),
       saveAs: () => void this.#saveAs(),
       toolbar: "host",
