@@ -26,9 +26,9 @@ import {
   ITEMS,
 } from "./index.ts";
 import { openQuerySources } from "./query-sources.ts";
+import { planRequest } from "./request.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
 import type { PlannedSearch } from "./search-conditions.ts";
-import { readSearch, resolveSearch } from "./search-conditions.ts";
 import type { Tuning } from "./tuning.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
@@ -147,16 +147,11 @@ async function planned(
   search: string,
   libraries = LIBRARIES,
 ): Promise<PlannedSearch> {
-  const read = readSearch(search);
-  if ("problem" in read) throw new Error(`the search ${search} is no search`);
   const { exit } = await runEffect(
     Effect.gen(function* () {
       const sources = yield* openQuerySources;
-      return yield* resolveSearch(
-        dataset.id,
-        read,
-        sources.searchVocabulary(libraries),
-      );
+      const plan = yield* planRequest(dataset, { search, libraries }, sources);
+      return plan.search!;
     }),
     { client: database.db },
   );
@@ -498,8 +493,12 @@ describe("a group that OR joins", () => {
   });
 
   it("gives the search port one set of tag names for a tag group", async () => {
-    const { hit } = await planned(ITEMS, "exact tag:to-read OR tag:theorie");
+    const { hit, row } = await planned(
+      ITEMS,
+      "exact tag:to-read OR tag:theorie",
+    );
 
+    expect(row).toBe('match.tags.containsAny("To-Read", "to-read", "Théorie")');
     expect(hit?.tags).toEqual([["To-Read", "to-read", "Théorie"]]);
   });
 
@@ -515,6 +514,7 @@ describe("a group that OR joins", () => {
         .search!;
       expect({
         conditions: answer.conditions,
+        filter: answer.filter,
         rest: answer.rest,
       }).toEqual({
         conditions: [
@@ -523,7 +523,8 @@ describe("a group that OR joins", () => {
             { key: "color", value: "yellow", excluded: false },
           ],
         ],
-        rest: "exact color:red OR color:yellow",
+        filter: '(match.colorName == "red" || match.colorName == "yellow")',
+        rest: "exact",
       });
     },
   );
@@ -821,6 +822,57 @@ async function matchedBy(dataset: QueryDataset, request: Request) {
     .toSorted(([a], [b]) => a.localeCompare(b));
 }
 
+describe("the tag family", () => {
+  it.each([
+    [ITEMS, "tag:attachment-method", ["ART2FULL"]],
+    [ATTACHMENTS, "tag:attachment-method", ["PDF2LINK"]],
+    [
+      ANNOTATIONS,
+      "tag:attachment-method",
+      ["ANL2IMAG", "ANL2INK2", "ANL2TEXT", "ANL2UNDR", "ANN2BAD2", "ANN2LINK"],
+    ],
+    [ITEMS, "-tag:attachment-method", without("ART2FULL")],
+  ] as const)(
+    "finds on %s for %j each row whose line has the tag on an attachment",
+    async (dataset, search, expected) => {
+      expect(await keys(dataset, search)).toEqual(expected);
+    },
+  );
+
+  it("keeps with words each match whose attachment has the tag", async () => {
+    const onLinkedPdf = [
+      "ANL2IMAG",
+      "ANL2INK2",
+      "ANL2TEXT",
+      "ANL2UNDR",
+      "ANN2BAD2",
+      "ANN2LINK",
+    ];
+    const [found, ...more] = await matched(
+      ITEMS,
+      "excerpt tag:attachment-method",
+    );
+    expect({ more, key: found![0], count: found![1] }).toEqual({
+      more: [],
+      key: "ART2FULL",
+      count: onLinkedPdf.length,
+    });
+    expect(onLinkedPdf).toEqual(expect.arrayContaining(found![2]));
+  });
+
+  it.each([
+    [ITEMS, "color:#123456 tag:attachment-method", ["ART2FULL"]],
+    [ATTACHMENTS, "color:#123456 tag:attachment-method", ["PDF2LINK"]],
+    [ITEMS, "color:#123456 tag:method", []],
+    [ATTACHMENTS, "color:#123456 tag:method", []],
+  ] as const)(
+    "holds a positive color and a positive tag on one annotation with no word, the tag also on its attachment or paper: %s %j",
+    async (dataset, search, expected) => {
+      expect(await keys(dataset, search)).toEqual(expected);
+    },
+  );
+});
+
 describe("a condition on match in the filter", () => {
   it.each([
     ["excerpt", 'match.colorName == "red"', "excerpt color:red"],
@@ -984,7 +1036,9 @@ describe("the search of the answer", () => {
         ],
         [{ key: "author", value: "lovelace", excluded: false }],
       ],
-      rest: "exact color:red OR color:yellow",
+      filter:
+        '(match.colorName == "red" || match.colorName == "yellow") && creators.named("lovelace")',
+      rest: "exact",
       indexes: [
         {
           index: "units",
@@ -993,7 +1047,6 @@ describe("the search of the answer", () => {
         },
       ],
     });
-    expect(search.filter).toContain('"lovelace"');
   });
 
   it("marks a value that no Target Library has", async () => {
@@ -1181,14 +1234,15 @@ describe("the conditions on the row in the filter", () => {
 });
 
 describe("the parts of a search for the search port", () => {
-  it("keep the words and the conditions on the match in the rest, and give the hit condition", async () => {
+  it("keep the words in the rest, write each condition on the match as a part of the filter, and give the hit condition", async () => {
     const search = await planned(
       ITEMS,
       'memory color:red,yellow "self attention" -tag:eclair tag:to-read author:lovelace -word',
     );
 
-    expect(search.rest).toBe(
-      'memory "self attention" -word color:red OR color:yellow -tag:eclair tag:to-read',
+    expect(search.rest).toBe('memory "self attention" -word');
+    expect(search.row).toBe(
+      '(match.colorName == "red" || match.colorName == "yellow") && !match.tags.containsAny("eclair", "Éclair") && match.tags.containsAny("To-Read", "to-read") && creators.named("lovelace")',
     );
     expect(search.hit).toEqual({
       colors: ["#ff6666", "#ffd400"],
@@ -1197,7 +1251,6 @@ describe("the parts of a search for the search port", () => {
       notTags: ["eclair", "Éclair"],
     });
     expect(search.kinds).toEqual(["annotation"]);
-    expect(search.row).not.toBeNull();
   });
 
   it("give an operator hint for || and && between words, which stay out of the words", async () => {

@@ -34,6 +34,7 @@ import type { QueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type {
   PlannedSearch,
+  ResolvedSearch,
   SearchProblem,
   SearchText,
 } from "./search-conditions.ts";
@@ -335,13 +336,12 @@ function joinFilters<Item, Needs>(
 
 /** The search with one hit condition: of its own conditions and of each part of the filters that reads `match`. */
 function withHit(
-  search: PlannedSearch,
+  search: ResolvedSearch,
   plans: readonly (FilterPlan<never, unknown> | null)[],
 ): PlannedSearch {
-  const hit = mergeHits([
-    ...(search.hit ? [search.hit] : []),
-    ...plans.flatMap((plan) => (plan?.match ? [plan.match] : [])),
-  ]);
+  const hit = mergeHits(
+    plans.flatMap((plan) => (plan?.match ? [plan.match] : [])),
+  );
   return {
     ...search,
     hit,

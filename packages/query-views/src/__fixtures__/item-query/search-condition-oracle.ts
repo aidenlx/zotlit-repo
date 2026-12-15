@@ -32,6 +32,8 @@ export interface ConditionFacts {
   readonly papers: ReadonlyMap<number, Paper>;
   readonly annotations: ReadonlyMap<number, Annotation>;
   readonly parents: ReadonlyMap<number, number | null>;
+  /** The tags of each attachment that is not in the trash. */
+  readonly attachmentTags: ReadonlyMap<number, ReadonlySet<string>>;
   readonly tagNames: readonly string[];
   readonly collectionPaths: readonly string[];
 }
@@ -119,6 +121,11 @@ export function readConditionFacts(sqlite: DatabaseSync): ConditionFacts {
       ({ itemID, parentItemID }) => [itemID, parentItemID],
     ),
   );
+  const attachmentTags = new Map(
+    [...parents.keys()]
+      .filter((itemID) => !trashed.has(itemID))
+      .map((itemID) => [itemID, tagSet(itemID)]),
+  );
   const annotations = new Map<number, Annotation>();
   for (const { itemID, attachmentID, color } of all<{
     itemID: number;
@@ -137,6 +144,7 @@ export function readConditionFacts(sqlite: DatabaseSync): ConditionFacts {
     papers,
     annotations,
     parents,
+    attachmentTags,
     tagNames: [...new Set(all<{ name: string }>("select name from tags").map(({ name }) => name))],
     collectionPaths: [...new Set([...livePaths.values()].flat())],
   };
@@ -229,6 +237,8 @@ interface Place {
   readonly row: "annotation" | "holder";
   readonly paper: (facts: ConditionFacts, itemID: number) => Paper | undefined;
   readonly owns: (annotation: Annotation, itemID: number) => boolean;
+  /** The attachments in the line of a row. */
+  readonly attachments: (facts: ConditionFacts, itemID: number) => readonly number[];
 }
 
 const PLACES: Readonly<Record<OracleDataset, Place>> = {
@@ -236,16 +246,23 @@ const PLACES: Readonly<Record<OracleDataset, Place>> = {
     row: "holder",
     paper: (facts, itemID) => facts.papers.get(itemID),
     owns: (annotation, itemID) => annotation.paperID === itemID,
+    attachments: (facts, itemID) =>
+      [...facts.attachmentTags.keys()].filter((attachmentID) => facts.parents.get(attachmentID) === itemID),
   },
   attachments: {
     row: "holder",
     paper: (facts, itemID) => facts.papers.get(facts.parents.get(itemID) ?? -1),
     owns: (annotation, itemID) => annotation.attachmentID === itemID,
+    attachments: (_, itemID) => [itemID],
   },
   annotations: {
     row: "annotation",
     paper: (facts, itemID) => facts.papers.get(facts.annotations.get(itemID)?.paperID ?? -1),
     owns: (_, itemID) => itemID === -1,
+    attachments: (facts, itemID) => {
+      const annotation = facts.annotations.get(itemID);
+      return annotation ? [annotation.attachmentID] : [];
+    },
   },
 };
 
@@ -260,11 +277,18 @@ export function conditionModel(
   { dataset, conditions, words }: ModelSearch,
 ): ConditionModel {
   const place = PLACES[dataset];
+  const attachmentHas = (attachmentID: number, value: string) =>
+    sameTag(facts.attachmentTags.get(attachmentID) ?? new Set(), value);
+  /** The tag family: the annotation, its attachment or its paper has the tag. */
+  const lineOfAnnotationHas = (annotation: Annotation, tag: OracleCondition) =>
+    sameTag(annotation.tags, tag.value) ||
+    attachmentHas(annotation.attachmentID, tag.value) ||
+    paperHolds(tag, facts.papers.get(annotation.paperID));
   const annotationHolds = (annotation: Annotation) => (condition: OracleCondition) =>
     condition.key === "color"
       ? colorHolds(condition.value, annotation.color)
       : condition.key === "tag"
-        ? sameTag(annotation.tags, condition.value) || paperHolds(condition, facts.papers.get(annotation.paperID))
+        ? lineOfAnnotationHas(annotation, condition)
         : paperHolds(condition, facts.papers.get(annotation.paperID));
   if (place.row === "annotation")
     return {
@@ -289,8 +313,9 @@ export function conditionModel(
         return allHold(onAnnotation, (condition) =>
           condition.key === "color"
             ? colorHolds(condition.value, annotation?.color ?? null)
-            : (annotation !== undefined && sameTag(annotation.tags, condition.value)) ||
-              paperHolds(condition, paper),
+            : annotation !== undefined
+              ? lineOfAnnotationHas(annotation, condition)
+              : paperHolds(condition, paper),
         );
       },
     };
@@ -299,27 +324,31 @@ export function conditionModel(
       if (!paperRow(itemID)) return false;
       const paper = place.paper(facts, itemID);
       const own = [...facts.annotations.values()].filter((annotation) => place.owns(annotation, itemID));
+      const attachments = place.attachments(facts, itemID);
+      /** The tag family of a row: the row, its paper, one of its attachments or one of its annotations. */
+      const lineHas = (tag: OracleCondition) =>
+        paperHolds(tag, paper) ||
+        attachments.some((attachmentID) => attachmentHas(attachmentID, tag.value)) ||
+        own.some((annotation) => sameTag(annotation.tags, tag.value));
+      const anyColor = (colors: readonly OracleCondition[]) =>
+        own.some((annotation) => colors.some((color) => colorHolds(color.value, annotation.color)));
       const positive = onAnnotation.filter((group) => !isExcluded(group));
-      const one = (wanted: readonly OracleGroup[]) => {
-        const colors = wanted.filter((group) => keyOf(group) === "color").flat();
-        const tags = wanted.filter((group) => keyOf(group) === "tag");
-        const onOne = own.some(
-          (annotation) =>
-            (colors.length === 0 || colors.some((color) => colorHolds(color.value, annotation.color))) &&
-            tags.every((group) =>
-              group.some((tag) => sameTag(annotation.tags, tag.value) || paperHolds(tag, paper)),
-            ),
-        );
-        return colors.length === 0
-          ? tags.every((group) => group.some((tag) => paperHolds(tag, paper))) || onOne
-          : onOne;
-      };
+      const colors = positive.filter((group) => keyOf(group) === "color").flat();
+      const tags = positive.filter((group) => keyOf(group) === "tag");
+      const together =
+        colors.length > 0 && tags.length > 0
+          ? own.some(
+              (annotation) =>
+                colors.some((color) => colorHolds(color.value, annotation.color)) &&
+                tags.every((group) => group.some((tag) => lineOfAnnotationHas(annotation, tag))),
+            )
+          : (colors.length === 0 || anyColor(colors)) && tags.every((group) => group.some(lineHas));
       return (
-        (positive.length === 0 || one(positive)) &&
+        together &&
         onAnnotation
           .filter(isExcluded)
           .flat()
-          .every((condition) => !one([[{ ...condition, excluded: false }]]))
+          .every((condition) => (condition.key === "color" ? !anyColor([condition]) : !lineHas(condition)))
       );
     },
     unit: () => true,

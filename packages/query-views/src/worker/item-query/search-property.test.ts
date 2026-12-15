@@ -536,7 +536,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "gives the rows, the matches and the groups of a plain model of ADR 0138 for 1,000 random searches with conditions and OR groups on each dataset, and the same answer for the rest of the search with the filter of its conditions",
+      "gives the rows, the matches and the groups of a plain model of ADR 0138 for 1,000 random searches with conditions and OR groups on each dataset, a rest with words only, and the same answer for the rest of the search with the filter of its conditions",
       () =>
         Effect.gen(function* () {
           using database = openSearchDatabase();
@@ -655,6 +655,11 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 );
               if (conditions.some((group) => group.length > 1))
                 counts.grouped++;
+              if (
+                told.rest !== null &&
+                parseSearch(told.rest, SEARCH_KEYS).tokens.length > 0
+              )
+                differ({ rest: told.rest }, "a rest with words only");
 
               const lowered = [filter?.filter, told.filter].filter(
                 (part) => part != null,
