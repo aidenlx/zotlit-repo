@@ -147,6 +147,25 @@ describe("parseSearch", () => {
     expect(parseSearch(input, NAMES)).toEqual(expected);
   });
 
+  it.each<[string, ParsedSearch<Name>]>([
+    [
+      "(memory OR tag:theory)",
+      parsed([bare("(memory"), bare("OR"), bare(")")], [tag(bare("theory"))]),
+    ],
+    ["-tag:theory))", parsed([bare("))")], [tag(not(bare("theory")))])],
+    ['tag:"a)"', parsed([], [tag(phrase("a)"))])],
+    ["tag:f(x)", parsed([], [tag(bare("f(x)"))])],
+    ["tag:(x)", parsed([], [tag(bare("(x)"))])],
+    ["tag:a)b)", parsed([bare(")")], [tag(bare("a)b"))])],
+    ["tag:)", parsed([], [tag(bare(")"))])],
+    ["memory)", parsed([bare("memory)")])],
+  ])(
+    "keeps a closing parenthesis out of a value with no opening one: %j",
+    (input, expected) => {
+      expect(parseSearch(input, NAMES)).toEqual(expected);
+    },
+  );
+
   it("matches a token name to a caller name without case", () => {
     expect(parseSearch("PAPER:x", ["Paper"])).toEqual({
       terms: [],

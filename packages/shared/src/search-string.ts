@@ -44,6 +44,7 @@ const LONE_MINUS = /^[-－]$/u;
 const QUOTE = /["“”＂]/u;
 const CLOSE = /["“”＂]$/u;
 const COLON = /[:：]/u;
+const CLOSING = regex("^(?<inner>[^(]+?)(?<closing>\\)+)$", "u");
 
 function lex(text: string): Piece[] {
   return Array.from(text.matchAll(PIECE), ([piece]): Piece => {
@@ -93,7 +94,10 @@ export function parseSearch<const Name extends string>(
       colon === -1 ? undefined : byName.get(word.slice(0, colon).toLowerCase());
     const value = word.slice(colon + 1);
     if (name !== undefined && WORD.test(value)) {
-      tokens.push({ name, text: value, quoted: false, excluded });
+      const { inner = value, closing } = CLOSING.exec(value)?.groups ?? {};
+      tokens.push({ name, text: inner, quoted: false, excluded });
+      if (closing !== undefined)
+        terms.push({ text: closing, quoted: false, excluded: false });
       continue;
     }
     if (
