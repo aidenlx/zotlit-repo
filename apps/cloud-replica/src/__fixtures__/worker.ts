@@ -16,8 +16,8 @@ import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
 import {
   HELD_LIMIT_BYTES,
+  OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
-  ROWS_PER_CONFIRM,
   SLICES,
   SPILL_BYTES,
 } from "#limits.ts";
@@ -47,6 +47,11 @@ export interface LifecycleProbe {
   readonly alarmRuns: number;
   readonly alarms: number;
   readonly answersWithSourceOpen: readonly ("erase" | "alarm")[];
+}
+
+export interface Stretches {
+  readonly rows: readonly number[];
+  readonly waitsWithNoWrite: number;
 }
 
 export interface StorageWork {
@@ -121,11 +126,13 @@ export class TestReplica extends Replica {
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
   readonly #storageWork = { depth: 0, writesOutside: 0, readsInside: 0 };
-  #rowsPerConfirm = ROWS_PER_CONFIRM;
+  #confirmLimitMs = OUTPUT_GATE_TIMEOUT_MS;
+  #refuseConfirms = false;
   #heldConfirms: PromiseWithResolvers<void> | undefined;
   #confirmArrived = Promise.withResolvers<void>();
   #stretchFrom: number | undefined;
   readonly #stretches: number[] = [];
+  #waitsWithNoWrite = 0;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
@@ -209,13 +216,15 @@ export class TestReplica extends Replica {
         return Promise.resolve(false);
       },
       spillBytes: () => this.#spillBytes,
-      rowsPerConfirm: () => this.#rowsPerConfirm,
       confirm: async (confirm) => {
+        if (this.#stretchFrom === undefined) this.#waitsWithNoWrite++;
         this.#endStretch();
         if (this.#heldConfirms !== undefined) {
           this.#confirmArrived.resolve();
           await this.#heldConfirms.promise;
         }
+        if (this.#refuseConfirms)
+          throw new Error("The test refuses the confirm of a write");
         const stop =
           this.#stop?.effect === "confirm" ? this.#stop : undefined;
         if (stop !== undefined) this.#stop = undefined;
@@ -225,6 +234,7 @@ export class TestReplica extends Replica {
         if (stop?.when === "after")
           this.ctx.abort("The test stops the object after a confirm");
       },
+      confirmLimitMs: () => this.#confirmLimitMs,
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
@@ -251,13 +261,19 @@ export class TestReplica extends Replica {
     this.#stretchFrom = undefined;
   }
 
-  confirmAt(rows: number): void {
-    this.#rowsPerConfirm = rows;
+  confirmWithin(limitMs: number): void {
+    this.#confirmLimitMs = limitMs;
   }
 
-  takeStretches(): number[] {
+  refuseConfirms(): void {
+    this.#refuseConfirms = true;
+  }
+
+  takeStretches(): Stretches {
     this.#endStretch();
-    return this.#stretches.splice(0);
+    const waitsWithNoWrite = this.#waitsWithNoWrite;
+    this.#waitsWithNoWrite = 0;
+    return { rows: this.#stretches.splice(0), waitsWithNoWrite };
   }
 
   holdConfirms(): void {
@@ -267,6 +283,12 @@ export class TestReplica extends Replica {
 
   async confirmHeld(): Promise<void> {
     await this.#confirmArrived.promise;
+  }
+
+  passConfirm(): void {
+    const passed = this.#heldConfirms;
+    this.holdConfirms();
+    passed?.resolve();
   }
 
   releaseConfirms(): void {
@@ -338,7 +360,6 @@ export class TestReplica extends Replica {
       }
       const before = this.rowCounts();
       await super.alarm();
-      this.#endStretch();
       const after = this.rowCounts();
       this.#alarmRows.push(
         after.read + after.written - before.read - before.written,

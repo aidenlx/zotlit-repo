@@ -908,7 +908,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           }
         }),
       );
-      yield* Effect.yieldNow;
+      yield* betweenSlices;
       yield* storage("The replica could not commit the apply", () => {
         if (markComplete)
           writer.run(

@@ -257,16 +257,15 @@ const CONFIRM_STARTS: readonly StartState[] = [
     name: "a first sync held at its first wait for the confirm",
     setUp: async (object, request) => {
       await worker.call(object, "writeEachCommit");
-      await worker.call(object, "confirmAt", 0);
       return holdConfirm(object, request);
     },
   },
   {
     name: "a later sync held at its first wait for the confirm",
     setUp: async (object, request) => {
-      await worker.call(object, "writeEachCommit");
-      await worker.call(object, "confirmAt", 0);
       await syncReady(object, request);
+      await worker.call(object, "restart").catch(() => undefined);
+      await worker.call(object, "writeEachCommit");
       return holdConfirm(object, request);
     },
   },
