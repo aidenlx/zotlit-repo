@@ -22,6 +22,7 @@ export interface UnitTerm {
 export const UNIT_TERMS = 16;
 export const UNIT_PHRASE_TOKENS = 16;
 export const UNIT_PREFIX_CHARACTERS = 5;
+export const UNIT_PREFIX_OR_TERMS = 12;
 export const UNIT_WINDOW = 2000;
 export const UNIT_RANKED_PER_HIT = 4;
 
@@ -51,7 +52,7 @@ export interface UnitQuery {
   /** A unit matches when it has one phrase of each group. */
   readonly positive: readonly (readonly UnitPhrase[])[];
   readonly excluded: readonly UnitPhrase[];
-  /** The last phrase of the last group also matches as a prefix. */
+  /** The last phrase of the last group also matches as a prefix, when the groups of more than one phrase have no more than `UNIT_PREFIX_OR_TERMS` phrases together. */
   readonly prefix: boolean;
   readonly columns: string | null;
   readonly cut: boolean;
@@ -96,16 +97,19 @@ export function unitQuery(
   const positive = kept.filter(({ term }) => !term.excluded);
   if (positive.length === 0) return null;
   const last = positive.at(-1)!;
+  const grouped = Map.groupBy(positive, ({ group }) => group)
+    .values()
+    .map((phrases) => phrases.map(({ phrase }) => phrase))
+    .toArray();
+  const orTerms = grouped.flatMap((group) => (group.length > 1 ? group : []));
   const only = new Set(kinds);
   return {
-    positive: Map.groupBy(positive, ({ group }) => group)
-      .values()
-      .map((phrases) => phrases.map(({ phrase }) => phrase))
-      .toArray(),
+    positive: grouped,
     excluded: kept
       .filter(({ term }) => term.excluded)
       .map(({ phrase }) => phrase),
     prefix:
+      orTerms.length <= UNIT_PREFIX_OR_TERMS &&
       last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
       !last.term.quoted &&
       Array.from(last.phrase.tokens.at(-1)![0]).length >=

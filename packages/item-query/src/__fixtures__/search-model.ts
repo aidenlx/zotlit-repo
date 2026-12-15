@@ -46,6 +46,7 @@ export interface SearchModelOptions {
 const TOKEN =
   /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|[[\p{L}\p{N}\p{M}]--[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]]+/gv;
 const PREFIX_CHARACTERS = 5;
+const PREFIX_OR_TERMS = 12;
 const WINDOW = 2000;
 const CHILD_TYPES = "'attachment', 'note', 'annotation'";
 
@@ -100,23 +101,25 @@ function phrasesOf(groups: readonly SearchGroup[]) {
     return tokens.length === 0 ? [] : [{ term, group, index, tokens }];
   });
   const last = phrases.findLast(({ term }) => !term.excluded);
-  const prefixed =
-    last !== undefined &&
-    last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
-    !last.term.quoted &&
-    Array.from(last.tokens.at(-1)!).length >= PREFIX_CHARACTERS;
-  const positive = Map.groupBy(
+  const grouped = Map.groupBy(
     phrases.filter(({ term }) => !term.excluded),
     ({ group }) => group,
   )
     .values()
-    .map((group) =>
-      group.map((phrase) => ({
-        tokens: phrase.tokens,
-        prefix: prefixed && phrase === last,
-      })),
-    )
     .toArray();
+  const prefixed =
+    grouped.flatMap((group) => (group.length > 1 ? group : [])).length <=
+      PREFIX_OR_TERMS &&
+    last !== undefined &&
+    last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
+    !last.term.quoted &&
+    Array.from(last.tokens.at(-1)!).length >= PREFIX_CHARACTERS;
+  const positive = grouped.map((group) =>
+    group.map((phrase) => ({
+      tokens: phrase.tokens,
+      prefix: prefixed && phrase === last,
+    })),
+  );
   const excluded = phrases
     .filter(({ term }) => term.excluded)
     .map(({ tokens }) => ({ tokens, prefix: false }));
