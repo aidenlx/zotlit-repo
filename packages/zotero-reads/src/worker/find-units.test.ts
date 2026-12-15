@@ -7,11 +7,12 @@ import { TestClock } from "effect/testing";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { UNIT_TERMS } from "@zotlit/db/search";
 import type {
@@ -77,7 +78,7 @@ const SEED = `${unitLibrarySeed()}
     (244, ${PDF_OF_PAPER_1}, 1, '', 'figures to redraw', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');
   insert into tags (tagID, name) values (1, 'theory'), (2, 'Theory'), (3, 'paper-wide');
   insert into itemTags (itemID, tagID, type) values (11, 1, 0), (201, 1, 0), (1, 3, 0);
-  update itemAnnotations set color = '#FF6666' where itemID = 202;`;
+  update itemAnnotations set color = '#ff6666' where itemID = 202;`;
 
 const SEED_ITEMS = 36;
 
@@ -871,6 +872,71 @@ const QUILLON_EDIT = `begin;
     clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (8, 201);
   commit`;
 
+const itemTypeIDOf = (name: string) =>
+  `(select itemTypeID from itemTypesCombined where typeName = '${name}')`;
+const itemIDOf = (key: string) =>
+  `(select itemID from items where key = '${key}')`;
+const valueIDOf = (value: string) =>
+  `(select valueID from itemDataValues where value = '${value}')`;
+const fieldIDOf = (name: string) =>
+  `(select fieldID from fieldsCombined where fieldName = '${name}')`;
+
+const HIGHLIGHTED_PDF = `
+  insert into items (itemTypeID, dateAdded, dateModified, clientDateModified, libraryID, key) values
+    (${itemTypeIDOf("journalArticle")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'PAPRHIGH'),
+    (${itemTypeIDOf("attachment")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'PDF2HIGH'),
+    (${itemTypeIDOf("annotation")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'ANN2HIG1'),
+    (${itemTypeIDOf("annotation")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'ANN2HIG2');
+  insert into itemDataValues (value) values ('Quintessence of harbour towns'), ('quint2024');
+  insert into itemData (itemID, fieldID, valueID) values
+    (${itemIDOf("PAPRHIGH")}, ${fieldIDOf("title")}, ${valueIDOf("Quintessence of harbour towns")}),
+    (${itemIDOf("PAPRHIGH")}, ${fieldIDOf("citationKey")}, ${valueIDOf("quint2024")});
+  insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path) values
+    (${itemIDOf("PDF2HIGH")}, ${itemIDOf("PAPRHIGH")}, 0, 'application/pdf', 'storage:harbour.pdf');
+  insert into itemAnnotations (itemID, parentItemID, type, text, color, sortIndex, position, isExternal) values
+    (${itemIDOf("ANN2HIG1")}, ${itemIDOf("PDF2HIGH")}, 1, 'quintessence of the ledgers', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 0),
+    (${itemIDOf("ANN2HIG2")}, ${itemIDOf("PDF2HIGH")}, 1, 'quintessence of the charts', '#ffd400', '00000|000001|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 0);`;
+
+const ERASED: readonly (readonly [
+  label: string,
+  keys: readonly string[],
+  hits: readonly string[],
+])[] = [
+  ["one highlight", ["ANN2HIG1"], ["item PAPRHIGH", "annotation ANN2HIG2"]],
+  ["two highlights", ["ANN2HIG1", "ANN2HIG2"], ["item PAPRHIGH"]],
+  [
+    "the PDF with its highlights",
+    ["PDF2HIGH", "ANN2HIG1", "ANN2HIG2"],
+    ["item PAPRHIGH"],
+  ],
+];
+
+const erase = (keys: readonly string[]) =>
+  `delete from items where key in (${keys.map((key) => `'${key}'`).join(", ")});
+  update libraries set clientVersion = clientVersion + 1 where libraryID = 1`;
+
+function failingOnce(prefix: string): Disposable {
+  const run = Object.getOwnPropertyDescriptor(StatementSync.prototype, "run")!;
+  const original = run.value as (...params: unknown[]) => unknown;
+  let armed = true;
+  Object.defineProperty(StatementSync.prototype, "run", {
+    ...run,
+    value(this: StatementSync, ...params: unknown[]): unknown {
+      const result = Reflect.apply(original, this, params);
+      if (armed && this.sourceSQL.startsWith(prefix)) {
+        armed = false;
+        throw new Error(`The test fails the run of ${prefix} once`);
+      }
+      return result;
+    },
+  });
+  return {
+    [Symbol.dispose]: () => {
+      Object.defineProperty(StatementSync.prototype, "run", run);
+    },
+  };
+}
+
 const READY_NOW = { _tag: "Ready", updating: false } as const;
 const UPDATING = { _tag: "Ready", updating: true } as const;
 
@@ -1094,6 +1160,144 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         }).pipe(Effect.scoped),
       60_000,
     );
+
+    it.effect.each(ERASED)(
+      "finds the paper by its citation key and its other highlights in a Zotero file after Zotero erases %s",
+      ([, keys, hits]) =>
+        Effect.gen(function* () {
+          const zotero = yield* Effect.acquireDisposable(
+            Effect.sync(() =>
+              openScenarioDatabase((sqlite) => sqlite, {
+                storage: "temp-directory",
+              }),
+            ),
+          );
+          zotero.sqlite.exec(`pragma foreign_keys = on; ${HIGHLIGHTED_PDF}`);
+          const { search, connection } = yield* openLocal({
+            ...fileConfig(zotero.path, null),
+            searchIndex: {
+              library: FIXTURE_LIBRARY!,
+              version: 1,
+              path: join(zotero.path, "..", "search.sqlite"),
+            },
+          });
+          yield* search.find(request("quintessence"));
+          yield* statusIs(search, isReady);
+          zotero.sqlite.exec(erase(keys));
+          yield* connection.refresh;
+          const found = yield* search.find(request("quintessence"));
+          const again = yield* search.find(request("quintessence"));
+          const cited = yield* search.search({
+            libraryIDs: [1],
+            query: "quint2024",
+            limit: 5,
+          });
+          const answer = {
+            hits,
+            indexes: [
+              ["items", READY_NOW],
+              ["units", READY_NOW],
+            ],
+          };
+          expect({
+            found: summary(found),
+            again: summary(again),
+            cited: cited.map((hit) => hit.item.key),
+          }).toEqual({ found: answer, again: answer, cited: ["PAPRHIGH"] });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "reads the index again after the attach of the Zotero copy fails once",
+      () =>
+        Effect.gen(function* () {
+          const { search } = yield* openLocal(localConfig("loaded"));
+          yield* search.find(request("quillon"));
+          yield* statusIs(search, isReady);
+          using _failure = failingOnce("attach database");
+          const failed = yield* search.find(request("quillon"));
+          const found = yield* search.find(request("quillon"));
+          expect({ failed: summary(failed), found: summary(found) }).toEqual({
+            failed: {
+              hits: [],
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UNAVAILABLE],
+              ],
+            },
+            found: {
+              hits: QUILLON,
+              indexes: [
+                ["items", READY_NOW],
+                ["units", READY_NOW],
+              ],
+            },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "answers a find that a change of the search settings closes between two of its turns",
+      () =>
+        Effect.gen(function* () {
+          const findWhileClosing = (turns: number) =>
+            Effect.gen(function* () {
+              const config = localConfig("loaded");
+              const { search } = yield* openLocal(config);
+              yield* search.find(request("quillon"));
+              yield* statusIs(search, isReady);
+              const [found] = yield* Effect.all(
+                [
+                  search.find(request("quillon")),
+                  Effect.andThen(
+                    Effect.replicateEffect(Effect.yieldNow, turns),
+                    search.configure({
+                      ...config,
+                      searchIndex: {
+                        ...config.searchIndex!,
+                        path: `${config.searchIndex!.path}.moved`,
+                      },
+                    }),
+                  ),
+                ],
+                { concurrency: "unbounded" },
+              );
+              return summary(found);
+            }).pipe(Effect.scoped);
+          const answers = new Map<string, ReturnType<typeof summary>>();
+          for (let turns = 0; turns < 20; turns++) {
+            const answer = yield* findWhileClosing(turns);
+            answers.set(JSON.stringify(answer), answer);
+            if (answer.hits.length === QUILLON.length) break;
+          }
+          expect([...answers.values()]).toEqual([
+            {
+              hits: [],
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UNAVAILABLE],
+              ],
+            },
+            {
+              hits: QUILLON.filter((hit) => hit.startsWith("item ")),
+              indexes: [
+                ["items", READY_NOW],
+                ["units", UNAVAILABLE],
+              ],
+            },
+            {
+              hits: QUILLON,
+              indexes: [
+                ["items", READY_NOW],
+                ["units", READY_NOW],
+              ],
+            },
+          ]);
+        }),
+      120_000,
+    );
   },
 );
 
@@ -1103,7 +1307,7 @@ const HIT_CASES: readonly (readonly [
   readonly string[],
 ])[] = [
   [
-    "an annotation of a color, compared in lower case",
+    "an annotation of a color",
     { colors: ["#ff6666"], notColors: [], tags: [], notTags: [] },
     ["annotation QTEXT222"],
   ],

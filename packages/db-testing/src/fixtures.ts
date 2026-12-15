@@ -53,6 +53,7 @@ const FIXTURE_DDL = `
     description text not null default '',
     version integer not null default 0
   );
+  create unique index groups_libraryID on groups(libraryID);
   create table users (
     userID integer primary key,
     name text not null default ''
@@ -83,10 +84,12 @@ const FIXTURE_DDL = `
     synced integer not null default 0,
     unique (libraryID, key)
   );
+  create index items_synced on items(synced);
   create table deletedItems (
     itemID integer primary key,
     dateDeleted text not null default ''
   );
+  create index deletedItems_dateDeleted on deletedItems(dateDeleted);
   create table fieldsCombined (
     fieldID integer primary key,
     fieldName text not null,
@@ -100,22 +103,28 @@ const FIXTURE_DDL = `
     fieldID integer not null,
     primary key (itemTypeID, baseFieldID, fieldID)
   );
+  create index baseFieldMappingsCombined_baseFieldID on baseFieldMappingsCombined(baseFieldID);
+  create index baseFieldMappingsCombined_fieldID on baseFieldMappingsCombined(fieldID);
   create table itemData (
     itemID integer,
     fieldID integer,
     valueID integer,
     primary key (itemID, fieldID)
   );
+  create index itemData_fieldID on itemData(fieldID);
+  create index itemData_valueID on itemData(valueID);
   create table itemDataValues (
     valueID integer primary key,
     value text
   );
+  create index itemDataValues_value on itemDataValues(value);
   create table creators (
     creatorID integer primary key,
     firstName text,
     lastName text,
     fieldMode integer
   );
+  create index creators_name on creators(lastName, firstName, fieldMode);
   create table creatorTypes (
     creatorTypeID integer primary key,
     creatorType text
@@ -126,12 +135,16 @@ const FIXTURE_DDL = `
     creatorTypeID integer not null,
     orderIndex integer not null default 0
   );
+  create unique index itemCreators_creator on itemCreators(itemID, creatorID, creatorTypeID, orderIndex);
+  create unique index itemCreators_order on itemCreators(itemID, orderIndex);
+  create index itemCreators_creatorTypeID on itemCreators(creatorTypeID);
   create table itemTypeCreatorTypes (
     itemTypeID integer not null,
     creatorTypeID integer not null,
     primaryField integer,
     primary key (itemTypeID, creatorTypeID)
   );
+  create index itemTypeCreatorTypes_creatorTypeID on itemTypeCreatorTypes(creatorTypeID);
   create table itemAttachments (
     itemID integer primary key,
     parentItemID integer,
@@ -145,6 +158,12 @@ const FIXTURE_DDL = `
     lastProcessedModificationTime integer,
     lastRead integer
   );
+  create index itemAttachments_parentItemID on itemAttachments(parentItemID);
+  create index itemAttachments_charsetID on itemAttachments(charsetID);
+  create index itemAttachments_contentType on itemAttachments(contentType);
+  create index itemAttachments_syncState on itemAttachments(syncState);
+  create index itemAttachments_lastProcessedModificationTime on itemAttachments(lastProcessedModificationTime);
+  create index itemAttachments_lastRead on itemAttachments(lastRead);
   create table itemAnnotations (
     itemID integer primary key,
     parentItemID integer not null,
@@ -158,32 +177,39 @@ const FIXTURE_DDL = `
     position text not null default '',
     isExternal integer not null default 0
   );
+  create index itemAnnotations_parentItemID on itemAnnotations(parentItemID);
   create table itemNotes (
     itemID integer primary key,
     parentItemID integer,
     note text,
     title text
   );
+  create index itemNotes_parentItemID on itemNotes(parentItemID);
   create table tags (
     tagID integer primary key,
     name text not null
   );
+  create unique index tags_name on tags(name);
   create table itemTags (
     itemID integer not null,
     tagID integer not null,
     type integer not null default 0,
     primary key (itemID, tagID)
   );
+  create index itemTags_tagID on itemTags(tagID);
   create table relationPredicates (
     predicateID integer primary key,
     predicate text
   );
+  create unique index relationPredicates_predicate on relationPredicates(predicate);
   create table itemRelations (
     itemID integer not null,
     predicateID integer not null,
     object text not null,
     primary key (itemID, predicateID, object)
   );
+  create index itemRelations_predicateID on itemRelations(predicateID);
+  create index itemRelations_object on itemRelations(object);
   create table collections (
     collectionID integer primary key,
     collectionName text not null,
@@ -191,16 +217,19 @@ const FIXTURE_DDL = `
     libraryID integer not null,
     key text not null
   );
+  create unique index collections_key on collections(libraryID, key);
   create table deletedCollections (
     collectionID integer primary key,
     dateDeleted text not null default ''
   );
+  create index deletedCollections_dateDeleted on deletedCollections(dateDeleted);
   create table collectionItems (
     collectionID integer not null,
     itemID integer not null,
     orderIndex integer not null default 0,
     primary key (collectionID, itemID)
   );
+  create index collectionItems_itemID on collectionItems(itemID);
   create table settings (
     setting text,
     key text,

@@ -101,7 +101,10 @@ const FAILED = Symbol("failed");
 
 function openIndex(config: SearchIndexConfig): LocalIndex {
   mkdirSync(dirname(config.path), { recursive: true });
-  const sqlite = new DatabaseSync(config.path, { allowExtension: true });
+  const sqlite = new DatabaseSync(config.path, {
+    allowExtension: true,
+    readBigInts: true,
+  });
   try {
     loadSearchTokenizer(sqlite, config.library);
     sqlite.exec(PRAGMAS.index);
@@ -114,9 +117,13 @@ function openIndex(config: SearchIndexConfig): LocalIndex {
 }
 
 function detach(index: LocalIndex): void {
-  if (index.attached === null) return;
   index.attached = null;
-  index.sqlite.exec("detach database zotero");
+  if (
+    index.sqlite.isOpen &&
+    index.db.get("select 1 from pragma_database_list where name = 'zotero'") !==
+      undefined
+  )
+    index.sqlite.exec("detach database zotero");
 }
 
 function attach(index: LocalIndex, copy: ReadCopy): ZoteroWriteDatabase {

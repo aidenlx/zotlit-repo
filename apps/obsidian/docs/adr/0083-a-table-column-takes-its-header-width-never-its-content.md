@@ -4,6 +4,8 @@ Every property column of a Query View Table is as wide as its header cell says: 
 
 A long Table mounts only the rows near the screen (PR [#2023](https://github.com/aidenlx/zotlit/issues/2023)). A column that sized itself to its content took the width of the rows mounted at the moment, so it changed width while the researcher scrolled: one column went from 317 px to 222 px on a 1,000-row Table, and the header cells and resize handles moved under the pointer (issue [#2024](https://github.com/aidenlx/zotlit/issues/2024)). A default that depends on nothing but the column's place is the only rule whose widths do not follow the scroll position or its history, and the browser does the least layout work for it.
 
+On a phone, the 300 px default belongs to the Title column, wherever it stands, and every other column takes at most 40 % of the Table's width. A Query Block without an order starts with Item Type, and at the desktop default that column filled a 360 px screen and left no Title to read (PR [#1257](https://github.com/aidenlx/zotlit-repo/pull/1257)). The rule follows the phone and not the width of the Table: a desktop sidebar can be as narrow as a phone, and there the cap cut the header "reading-status (note)". A phone width still depends on nothing but the column and the screen, so it does not follow the scroll position either.
+
 ## Consequences
 
 - An empty filler column after the last takes the room the columns leave in a wide pane, so the row lines reach the pane's edge. Without it, the browser spreads that room over every column, the gutter included, and no column shows the width it was given. It is `aria-hidden`, and the cells that span the columns span it too.
