@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import type { ParsedSearch, SearchTerm, YearSpan } from "./search-string.ts";
+import { parseSearch as parseSearchOfNext } from "./__fixtures__/search-string-next.ts";
+import type {
+  ParsedSearch,
+  SearchGroup,
+  SearchPart,
+  SearchTerm,
+  SearchToken,
+  UnsupportedSearchForm,
+  UnsupportedSearchPart,
+  YearSpan,
+} from "./search-string.ts";
 import { parseSearch, parseYearSpan } from "./search-string.ts";
 
 const NAMES = ["tag", "color"] as const;
@@ -21,12 +31,39 @@ const not = (term: SearchTerm): SearchTerm => ({ ...term, excluded: true });
 const tag = (term: SearchTerm) => ({ ...term, name: "tag" as const });
 const color = (term: SearchTerm) => ({ ...term, name: "color" as const });
 
+type Token = SearchToken<Name>;
+
+const or = <Term extends SearchTerm>(...terms: [Term, Term, ...Term[]]) =>
+  terms;
+
+const groups = <Term extends SearchTerm>(
+  terms: readonly (Term | SearchGroup<Term>)[],
+): SearchGroup<Term>[] => terms.map((term) => ("text" in term ? [term] : term));
+
 function parsed(
-  terms: SearchTerm[],
-  tokens: ParsedSearch<Name>["tokens"] = [],
+  terms: readonly (SearchTerm | SearchGroup)[],
+  tokens: readonly (Token | SearchGroup<Token>)[] = [],
+  skipped: readonly SearchPart[] = [],
 ): ParsedSearch<Name> {
-  return { terms, tokens };
+  return {
+    terms: groups(terms),
+    tokens: groups(tokens),
+    skipped,
+    unsupported: [],
+  };
 }
+
+const unread = (
+  kind: UnsupportedSearchForm,
+  text: string,
+  from: number,
+): UnsupportedSearchPart => ({ kind, text, from, to: from + text.length });
+
+const at = (text: string, from: number, to: number): SearchPart => ({
+  text,
+  from,
+  to,
+});
 
 function random(seed: number): () => number {
   let state = seed;
@@ -148,16 +185,12 @@ describe("parseSearch", () => {
   });
 
   it.each<[string, ParsedSearch<Name>]>([
-    [
-      "(memory OR tag:theory)",
-      parsed([bare("(memory"), bare("OR"), bare(")")], [tag(bare("theory"))]),
-    ],
     ["-tag:theory))", parsed([bare("))")], [tag(not(bare("theory")))])],
     ['tag:"a)"', parsed([], [tag(phrase("a)"))])],
     ["tag:f(x)", parsed([], [tag(bare("f(x)"))])],
     ["tag:(x)", parsed([], [tag(bare("(x)"))])],
     ["tag:a)b)", parsed([bare(")")], [tag(bare("a)b"))])],
-    ["tag:)", parsed([], [tag(bare(")"))])],
+    ["tag:)", parsed([bare("tag:)")])],
     ["memory)", parsed([bare("memory)")])],
   ])(
     "keeps a closing parenthesis out of a value with no opening one: %j",
@@ -166,10 +199,28 @@ describe("parseSearch", () => {
     },
   );
 
+  it.each<[string, ParsedSearch<Name>]>([
+    [
+      "color:, -tag:. tag:))",
+      parsed([bare("color:,"), not(bare("tag:.")), bare("tag:))")]),
+    ],
+    ["TAG：-", parsed([bare("TAG：-")])],
+    ["tag:⭐ tag:+", parsed([], [tag(bare("⭐")), tag(bare("+"))])],
+    ['tag:")" color:","', parsed([], [tag(phrase(")")), color(phrase(","))])],
+    ["tag:a, color:red,", parsed([], [tag(bare("a,")), color(bare("red,"))])],
+  ])(
+    "reads a key with an unquoted value made only of punctuation as text: %j",
+    (input, expected) => {
+      expect(parseSearch(input, NAMES)).toEqual(expected);
+    },
+  );
+
   it("matches a token name to a caller name without case", () => {
     expect(parseSearch("PAPER:x", ["Paper"])).toEqual({
       terms: [],
-      tokens: [{ ...bare("x"), name: "Paper" }],
+      tokens: [[{ ...bare("x"), name: "Paper" }]],
+      skipped: [],
+      unsupported: [],
     });
   });
 
@@ -182,7 +233,7 @@ describe("parseSearch", () => {
       ).join("");
       const { terms, tokens } = parseSearch(input, NAMES);
       const left = visible(input);
-      for (const term of [...terms, ...tokens]) {
+      for (const term of [...terms.flat(), ...tokens.flat()]) {
         const where = `${JSON.stringify(input)} gives ${JSON.stringify(term)}`;
         expect(input, where).toContain(term.text);
         expect(visible(term.text), where).not.toEqual([]);
@@ -196,6 +247,241 @@ describe("parseSearch", () => {
         left.filter((char) => !MARKS.has(char)),
         JSON.stringify(input),
       ).toEqual([]);
+    }
+  });
+});
+
+const TITLES = [
+  "Attention (a review of methods)",
+  "Deep learning (LeCun et al., 2015)",
+  "10.1016/S0140-6736(20)30183-5",
+  "f(x) models",
+  "1) memory",
+  "(tag:x)",
+  "Memory（短期）",
+] as const;
+
+describe("OR and parentheses", () => {
+  it.each<[string, ParsedSearch<Name>]>([
+    ["a OR b OR c", parsed([or(bare("a"), bare("b"), bare("c"))])],
+    [
+      '"river towns" OR estuary',
+      parsed([or(phrase("river towns"), bare("estuary"))]),
+    ],
+    ["(a OR b)", parsed([or(bare("a"), bare("b"))])],
+    ["(a) OR b", parsed([or(bare("a"), bare("b"))])],
+    ["a OR (b)", parsed([or(bare("a"), bare("b"))])],
+    ["(a OR b) OR c", parsed([or(bare("a"), bare("b"), bare("c"))])],
+    ["(a) OR (b)", parsed([or(bare("a"), bare("b"))])],
+    ["（a OR b）", parsed([or(bare("a"), bare("b"))])],
+    [
+      "(a OR b) (c OR d) e",
+      parsed([or(bare("a"), bare("b")), or(bare("c"), bare("d")), bare("e")]),
+    ],
+    [
+      "tag:x (attention OR vigilance)",
+      parsed([or(bare("attention"), bare("vigilance"))], [tag(bare("x"))]),
+    ],
+    [
+      '("river towns" OR -) x',
+      parsed([phrase("river towns"), bare("x")], [], [at("OR", 15, 17)]),
+    ],
+    ['a OR "b c"', parsed([or(bare("a"), phrase("b c"))])],
+    ["tag:a OR tag:b", parsed([], [or(tag(bare("a")), tag(bare("b")))])],
+    ["(tag:a OR TAG:b)", parsed([], [or(tag(bare("a")), tag(bare("b")))])],
+    [
+      'color:red OR color:"深 红"',
+      parsed([], [or(color(bare("red")), color(phrase("深 红")))]),
+    ],
+    ["or a Or b", parsed([bare("or"), bare("a"), bare("Or"), bare("b")])],
+    ['"OR" a', parsed([phrase("OR"), bare("a")])],
+    ['a OR"b"', parsed([bare("a"), bare("OR"), phrase("b")])],
+    ["aOR b ORb", parsed([bare("aOR"), bare("b"), bare("ORb")])],
+    [
+      "a AND b NOT c | d",
+      parsed(["a", "AND", "b", "NOT", "c", "|", "d"].map(bare)),
+    ],
+    ["OR a", parsed([bare("a")], [], [at("OR", 0, 2)])],
+    ["a OR", parsed([bare("a")], [], [at("OR", 2, 4)])],
+    [
+      "a OR OR b",
+      parsed([bare("a"), bare("b")], [], [at("OR", 2, 4), at("OR", 5, 7)]),
+    ],
+    ["(a) OR", parsed([bare("a")], [], [at("OR", 4, 6)])],
+    ["( OR a)", parsed([bare("a")], [], [at("OR", 2, 4)])],
+    ["(attention OR vig", parsed([or(bare("(attention"), bare("vig"))])],
+    ["a OR b)", parsed([or(bare("a"), bare("b)"))])],
+    ["(a OR b))", parsed([or(bare("a"), bare("b")), bare(")")])],
+    ["-tag:x OR", parsed([], [tag(not(bare("x")))], [at("OR", 7, 9)])],
+    ["f(x) OR g(y)", parsed([or(bare("f(x)"), bare("g(y)"))])],
+    [
+      "(a b) c OR d",
+      parsed([bare("(a"), bare("b)"), or(bare("c"), bare("d"))]),
+    ],
+  ])("reads %j", (input, expected) => {
+    expect(parseSearch(input, NAMES)).toEqual(expected);
+  });
+
+  it.each<[string, ParsedSearch<Name>]>([
+    [
+      "Attention (a review of methods)",
+      parsed(["Attention", "(a", "review", "of", "methods)"].map(bare)),
+    ],
+    [
+      "Deep learning (LeCun et al., 2015)",
+      parsed(["Deep", "learning", "(LeCun", "et", "al.,", "2015)"].map(bare)),
+    ],
+    [
+      "10.1016/S0140-6736(20)30183-5",
+      parsed([bare("10.1016/S0140-6736(20)30183-5")]),
+    ],
+    ["f(x) models", parsed([bare("f(x)"), bare("models")])],
+    ["1) memory", parsed([bare("1)"), bare("memory")])],
+    ["(tag:x)", parsed([bare("(tag:x)")])],
+    ["tag:x)", parsed([bare(")")], [tag(bare("x"))])],
+    ["S0140-6736 a-b", parsed([bare("S0140-6736"), bare("a-b")])],
+    ["((a b)) (c", parsed([bare("((a"), bare("b))"), bare("(c")])],
+  ])(
+    "reads a parenthesis with no OR inside or beside it as text: %j",
+    (input, expected) => {
+      expect(parseSearch(input, NAMES)).toEqual(expected);
+    },
+  );
+
+  it.each<[string, UnsupportedSearchPart]>([
+    ["memory OR tag:x", unread("word-or-condition", "memory OR tag:x", 0)],
+    ["a OR b OR tag:x c", unread("word-or-condition", "a OR b OR tag:x", 0)],
+    ["tag:x OR color:red", unread("two-keys", "tag:x OR color:red", 0)],
+    ["a OR -b", unread("excluded-in-or", "a OR -b", 0)],
+    ["-tag:a OR tag:b", unread("excluded-in-or", "-tag:a OR tag:b", 0)],
+    ['x -"a b" OR c', unread("excluded-in-or", '-"a b" OR c', 2)],
+    ["(a OR b c)", unread("more-in-parentheses", "(a OR b c)", 0)],
+    ["x (a b) OR c", unread("more-in-parentheses", "(a b)", 2)],
+    [
+      "Attention (a review of methods) OR memory",
+      unread("more-in-parentheses", "(a review of methods)", 10),
+    ],
+    ["((a OR b))", unread("nested-parentheses", "((a OR b))", 0)],
+    ["(a OR (b OR c))", unread("nested-parentheses", "(a OR (b OR c))", 0)],
+    ["x -(a b)", unread("excluded-parentheses", "-(a b)", 2)],
+    ["-(a)", unread("excluded-parentheses", "-(a)", 0)],
+    ["-(a OR b)", unread("excluded-parentheses", "-(a OR b)", 0)],
+    ["－（a）", unread("excluded-parentheses", "－（a）", 0)],
+    ["😀 OR tag:x", unread("word-or-condition", "😀 OR tag:x", 0)],
+    ["注意力 tag:x OR 方法", unread("word-or-condition", "tag:x OR 方法", 4)],
+  ])("does not read %j", (input, part) => {
+    expect(parseSearch(input, NAMES).unsupported[0]).toEqual(part);
+  });
+
+  it("lists each part that it does not read, in the order of the text, and keeps each OR that it can join", () => {
+    const { terms, tokens, unsupported } = parseSearch(
+      "a OR tag:x OR tag:y -(b) c OR d",
+      NAMES,
+    );
+    expect({ terms, tokens, unsupported }).toEqual({
+      terms: [[bare("a")], [not(bare("(b)"))], or(bare("c"), bare("d"))],
+      tokens: [or(tag(bare("x")), tag(bare("y")))],
+      unsupported: [
+        { kind: "word-or-condition", text: "a OR tag:x", from: 0, to: 10 },
+        { kind: "excluded-parentheses", text: "-(b)", from: 20, to: 24 },
+      ],
+    });
+  });
+
+  it("gives the terms and tokens of the parser of next for 5,000 random texts with no OR, no - before a pair of parentheses and no key with a value made only of punctuation", () => {
+    const next = random(GENERATED_SEED + 1);
+    const pieces = [
+      ...PIECES,
+      ...TITLES,
+      "(",
+      ")",
+      "（",
+      "）",
+      "((",
+      "))",
+      ")(",
+      "or",
+      "Or",
+      "xOR",
+      '"OR"',
+      "tag:",
+      "color:",
+      "red",
+      "a",
+      "b",
+      ",",
+    ];
+    const HAS_OR = /(?:^|[\s\x85])OR(?=[\s\x85]|$)/u;
+    const MINUS_PAIR = /(?:^|[\s\x85])[-－][(（]/u;
+    const PUNCTUATION_VALUE =
+      /(?:^|[\s\x85])[-－]?(?:tag|color)[:：]\p{P}+(?=[\s\x85"“”＂]|$)/iu;
+    let compared = 0;
+    let paired = 0;
+    while (compared < 5000) {
+      const input = Array.from(
+        { length: 1 + Math.floor(next() * 10) },
+        () => pieces[Math.floor(next() * pieces.length)],
+      ).join(next() < 0.7 ? " " : "");
+      if (
+        HAS_OR.test(input) ||
+        MINUS_PAIR.test(input) ||
+        PUNCTUATION_VALUE.test(input)
+      )
+        continue;
+      compared++;
+      if (/[(（].*[)）]/u.test(input)) paired++;
+      const oracle = parseSearchOfNext(input, NAMES);
+      expect(parseSearch(input, NAMES), JSON.stringify(input)).toEqual({
+        terms: oracle.terms.map((term) => [term]),
+        tokens: oracle.tokens.map((token) => [token]),
+        skipped: [],
+        unsupported: [],
+      });
+    }
+    expect(paired).toBeGreaterThan(1000);
+  });
+
+  it("joins no excluded term, joins tokens of one name only, and gives parts that are the text at their offsets, for 5,000 random texts with OR", () => {
+    const next = random(GENERATED_SEED + 2);
+    const pieces = [
+      "OR",
+      "OR",
+      "a",
+      "b",
+      '"c d"',
+      "-e",
+      "tag:x",
+      "-tag:y",
+      "color:red",
+      "(",
+      ")",
+      "(f",
+      "g)",
+      "-(",
+      "（",
+      "）",
+      "注意力",
+      "😀",
+    ];
+    for (let index = 0; index < 5000; index++) {
+      const input = Array.from(
+        { length: 1 + Math.floor(next() * 9) },
+        () => pieces[Math.floor(next() * pieces.length)],
+      ).join(next() < 0.8 ? " " : "");
+      const read = parseSearch(input, NAMES);
+      const where = JSON.stringify(input);
+      for (const group of [...read.terms, ...read.tokens].filter(
+        (joined) => joined.length > 1,
+      ))
+        expect(
+          group.some((term) => term.excluded),
+          where,
+        ).toBe(false);
+      for (const group of read.tokens)
+        expect(new Set(group.map(({ name }) => name)).size, where).toBe(1);
+      for (const part of [...read.skipped, ...read.unsupported])
+        expect(input.slice(part.from, part.to), where).toBe(part.text);
+      for (const part of read.skipped) expect(part.text, where).toBe("OR");
     }
   });
 });
