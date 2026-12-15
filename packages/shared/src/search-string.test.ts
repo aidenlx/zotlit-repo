@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ParsedSearch, SearchTerm } from "./search-string.ts";
-import { parseSearch } from "./search-string.ts";
+import type { ParsedSearch, SearchTerm, YearSpan } from "./search-string.ts";
+import { parseSearch, parseYearSpan } from "./search-string.ts";
 
 const NAMES = ["tag", "color"] as const;
 type Name = (typeof NAMES)[number];
@@ -18,11 +18,14 @@ const phrase = (text: string): SearchTerm => ({
 });
 const not = (term: SearchTerm): SearchTerm => ({ ...term, excluded: true });
 
+const tag = (term: SearchTerm) => ({ ...term, name: "tag" as const });
+const color = (term: SearchTerm) => ({ ...term, name: "color" as const });
+
 function parsed(
   terms: SearchTerm[],
-  tokens: Partial<Record<Name, SearchTerm[]>> = {},
+  tokens: ParsedSearch<Name>["tokens"] = [],
 ): ParsedSearch<Name> {
-  return { terms, tokens: { tag: [], color: [], ...tokens } };
+  return { terms, tokens };
 }
 
 function random(seed: number): () => number {
@@ -103,32 +106,42 @@ describe("parseSearch", () => {
     ['"a"- b', parsed([phrase("a"), bare("b")])],
     ["－survey", parsed([not(bare("survey"))])],
     ['－"a b"', parsed([not(phrase("a b"))])],
-    ["－tag:method", parsed([], { tag: [not(bare("method"))] })],
+    ["－tag:method", parsed([], [tag(not(bare("method")))])],
     ["a\u0085b\u0085", parsed([bare("a"), bare("b")])],
     ["a\u200Bb", parsed([bare("a\u200Bb")])],
     [
       "tag:method TAG:Survey",
-      parsed([], { tag: [bare("method"), bare("Survey")] }),
+      parsed([], [tag(bare("method")), tag(bare("Survey"))]),
     ],
-    ['tag:"to read"', parsed([], { tag: [phrase("to read")] })],
+    ['tag:"to read"', parsed([], [tag(phrase("to read"))])],
     [
-      "tag：方法 color：“深 红”",
-      parsed([], { tag: [bare("方法")], color: [phrase("深 红")] }),
+      "tag：方法 color：“深 红” TAG:x",
+      parsed([], [tag(bare("方法")), color(phrase("深 红")), tag(bare("x"))]),
     ],
     [
       '-tag:method -tag:"to read"',
-      parsed([], { tag: [not(bare("method")), not(phrase("to read"))] }),
+      parsed([], [tag(not(bare("method"))), tag(not(phrase("to read")))]),
     ],
-    ["tag:a:b", parsed([], { tag: [bare("a:b")] })],
-    ['tag:a"b c"', parsed([phrase("b c")], { tag: [bare("a")] })],
+    ["tag:a:b", parsed([], [tag(bare("a:b"))])],
+    ['tag:a"b c"', parsed([phrase("b c")], [tag(bare("a"))])],
     ['"a"tag:b', parsed([phrase("a"), bare("tag:b")])],
     ["note:x -paper:y", parsed([bare("note:x"), not(bare("paper:y"))])],
-    ['tag: fig tag:"" -tag: tag:', parsed([bare("fig")])],
+    [
+      'tag: fig tag:"" -tag: tag:"  "',
+      parsed([
+        bare("tag:"),
+        bare("fig"),
+        bare("tag:"),
+        not(bare("tag:")),
+        bare("tag:"),
+      ]),
+    ],
     [
       'tag：方法 "self attention" -survey 注意力',
-      parsed([phrase("self attention"), not(bare("survey")), bare("注意力")], {
-        tag: [bare("方法")],
-      }),
+      parsed(
+        [phrase("self attention"), not(bare("survey")), bare("注意力")],
+        [tag(bare("方法"))],
+      ),
     ],
   ])("parses %j", (input, expected) => {
     expect(parseSearch(input, NAMES)).toEqual(expected);
@@ -137,7 +150,7 @@ describe("parseSearch", () => {
   it("matches a token name to a caller name without case", () => {
     expect(parseSearch("PAPER:x", ["Paper"])).toEqual({
       terms: [],
-      tokens: { Paper: [bare("x")] },
+      tokens: [{ ...bare("x"), name: "Paper" }],
     });
   });
 
@@ -150,7 +163,7 @@ describe("parseSearch", () => {
       ).join("");
       const { terms, tokens } = parseSearch(input, NAMES);
       const left = visible(input);
-      for (const term of [...terms, ...Object.values(tokens).flat()]) {
+      for (const term of [...terms, ...tokens]) {
         const where = `${JSON.stringify(input)} gives ${JSON.stringify(term)}`;
         expect(input, where).toContain(term.text);
         expect(visible(term.text), where).not.toEqual([]);
@@ -165,5 +178,25 @@ describe("parseSearch", () => {
         JSON.stringify(input),
       ).toEqual([]);
     }
+  });
+});
+
+describe("parseYearSpan", () => {
+  it.each<[string, YearSpan | null]>([
+    ["2019", { from: 2019, to: 2019 }],
+    ["2015..2019", { from: 2015, to: 2019 }],
+    ["2019..2015", { from: 2015, to: 2019 }],
+    ["2015..", { from: 2015, to: null }],
+    ["..1990", { from: null, to: 1990 }],
+    ["800", { from: 800, to: 800 }],
+    ["..", null],
+    ["", null],
+    ["2015-2019", null],
+    ["2015...2019", null],
+    ["20192020", null],
+    ["12345", null],
+    ["MMXIX", null],
+  ])("reads %j", (text, span) => {
+    expect(parseYearSpan(text)).toEqual(span);
   });
 });

@@ -1,12 +1,35 @@
+import { regex } from "@zotlit/config/regex";
+
+export const SEARCH_KEYS = [
+  "tag",
+  "author",
+  "year",
+  "type",
+  "collection",
+  "color",
+] as const;
+
+export type SearchKey = (typeof SEARCH_KEYS)[number];
+
 export interface SearchTerm {
   readonly text: string;
   readonly quoted: boolean;
   readonly excluded: boolean;
 }
 
+export interface SearchToken<Name extends string> extends SearchTerm {
+  readonly name: Name;
+}
+
 export interface ParsedSearch<Name extends string> {
   readonly terms: readonly SearchTerm[];
-  readonly tokens: { readonly [K in Name]: readonly SearchTerm[] };
+  /** The values after a name and a colon, in the order of the text. */
+  readonly tokens: readonly SearchToken<Name>[];
+}
+
+export interface YearSpan {
+  readonly from: number | null;
+  readonly to: number | null;
 }
 
 type Piece =
@@ -32,7 +55,7 @@ function lex(text: string): Piece[] {
   });
 }
 
-function add(list: SearchTerm[], term: SearchTerm): void {
+function add<Term extends SearchTerm>(list: Term[], term: Term): void {
   if (WORD.test(term.text)) list.push(term);
 }
 
@@ -42,9 +65,7 @@ export function parseSearch<const Name extends string>(
 ): ParsedSearch<Name> {
   const byName = new Map(names.map((name) => [name.toLowerCase(), name]));
   const terms: SearchTerm[] = [];
-  const tokens = Object.fromEntries(
-    names.map((name) => [name, [] as SearchTerm[]]),
-  ) as Record<Name, SearchTerm[]>;
+  const tokens: SearchToken<Name>[] = [];
   const pieces = lex(text);
   for (let index = 0; index < pieces.length; index++) {
     const piece = pieces[index];
@@ -70,14 +91,41 @@ export function parseSearch<const Name extends string>(
     const colon = word.search(COLON);
     const name =
       colon === -1 ? undefined : byName.get(word.slice(0, colon).toLowerCase());
-    const value = name === undefined ? word : word.slice(colon + 1);
-    const list = name === undefined ? terms : tokens[name];
-    if (value === "" && next?.kind === "text" && next.quoted) {
-      add(list, { text: next.text, quoted: true, excluded });
-      index++;
-    } else {
-      add(list, { text: value, quoted: false, excluded });
+    const value = word.slice(colon + 1);
+    if (name !== undefined && WORD.test(value)) {
+      tokens.push({ name, text: value, quoted: false, excluded });
+      continue;
     }
+    if (
+      name !== undefined &&
+      value === "" &&
+      next?.kind === "text" &&
+      next.quoted
+    ) {
+      index++;
+      if (WORD.test(next.text)) {
+        tokens.push({ name, text: next.text, quoted: true, excluded });
+        continue;
+      }
+    }
+    add(terms, { text: word, quoted: false, excluded });
   }
   return { terms, tokens };
+}
+
+const YEAR_SPAN = regex(
+  "^(?:(?<year>\\d{1,4})|(?<from>\\d{1,4})?\\.\\.(?<to>\\d{1,4})?)$",
+  "u",
+);
+
+/** A year (2019) or a span of years (2015..2019, 2015.., ..1990), with its ends in order; null for other text. */
+export function parseYearSpan(text: string): YearSpan | null {
+  const { year, from, to } = YEAR_SPAN.exec(text)?.groups ?? {};
+  if (year !== undefined) return { from: Number(year), to: Number(year) };
+  if (from === undefined && to === undefined) return null;
+  const low = from === undefined ? null : Number(from);
+  const high = to === undefined ? null : Number(to);
+  return low !== null && high !== null && low > high
+    ? { from: high, to: low }
+    : { from: low, to: high };
 }
