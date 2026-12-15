@@ -373,7 +373,7 @@ it.effect(
 );
 
 it.effect(
-  "stops a kept download with the notice of a lost connection when ZotLit Cloud sends no byte of a range for 30 seconds, keeps no part of that range, and Keep again downloads the rest",
+  "stops a kept download when ZotLit Cloud sends no byte of a range for 30 seconds, with a notice that asks for Download again because no later minute while online starts it, keeps no part of that range, and Download again downloads the rest",
   () =>
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
@@ -408,12 +408,18 @@ it.effect(
       const stalledEnd = stalledLast + 1;
       r2.stallAt = -1;
       const asked = r2.asked.length;
+      yield* TestClock.adjust("10 minutes");
+      const later = {
+        asked: r2.asked.length - asked,
+        status: yield* keep.status(ITEM),
+      };
       yield* keep.keep(ITEM);
       yield* statusWhen(keep, isDone(1));
 
       expect({
         stopped,
         notice,
+        later,
         stalledRangeHeld: held.some(
           ({ start, end }) => start < stalledEnd && end > stalledStart,
         ),
@@ -422,9 +428,10 @@ it.effect(
       }).toEqual({
         stopped: {
           kept: true,
-          download: { state: "failed", reason: "offline" },
+          download: { state: "failed", reason: "stalled" },
         },
-        notice: m.keep_stop_offline(),
+        notice: m.keep_stop_stalled(),
+        later: { asked: 0, status: stopped },
         stalledRangeHeld: false,
         again: true,
         whole: true,

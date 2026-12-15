@@ -1262,6 +1262,7 @@
   "keep_stop_signed_out": "登录 ZotLit，即可将此条目保留在此设备上。",
   "keep_stop_plan_required": "将文件保留在此设备上需要 ZotLit Cloud Sync 方案。",
   "keep_stop_offline": "无法连接 ZotLit Cloud。此设备联网后将继续下载。",
+  "keep_stop_stalled": "ZotLit Cloud 已停止传输此 PDF。选择“重新下载”即可继续。",
   "keep_stop_not_in_cloud": "ZotLit Cloud 中没有此条目的某个 PDF。要添加该文件，请在 ZotLit 账户页面设置 Zotero 文件同步，然后同步 Zotero。",
   "keep_stop_several_files": "此条目的某个 PDF 与其他文件（如网页快照）一起存放在同一个 ZIP 文件中，因此 ZotLit 无法将其保留在此设备上。",
   "keep_stop_store_failed": "ZotLit 无法在此设备上保存文件。",

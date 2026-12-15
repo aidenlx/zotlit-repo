@@ -129,6 +129,8 @@ export function stopNotice(
       };
     case "offline":
       return { title: m.keep_stop_offline() };
+    case "stalled":
+      return { title: m.keep_stop_stalled() };
     case "zotero-storage-offline":
       return { title: m.keep_stop_zotero_storage_offline() };
     case "not-in-source":
@@ -263,8 +265,9 @@ function wholeStop(
 ): KeepStop {
   switch (reason) {
     case "offline":
-    case "stalled":
       return keepStopOf(source, { kind: "offline" });
+    case "stalled":
+      return "stalled";
     case "gone":
       return keepStopOf(source, { kind: "not-in-source" });
     case "changed":
