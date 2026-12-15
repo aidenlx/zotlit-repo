@@ -610,6 +610,21 @@ describe("the search of the answer", () => {
   });
 });
 
+describe("matches with a search that has only conditions", () => {
+  it.each(["matches", "matchCount"])(
+    "make %s a request error that says the search has only conditions",
+    async (field) => {
+      const error = await failure({ search: "tag:methods", fields: [field] });
+
+      expect(error).toMatchObject({
+        code: "matches-without-search",
+        location: { argument: "fields", index: 0 },
+      });
+      expect(error.message).toContain("the search has only conditions");
+    },
+  );
+});
+
 describe("conditions with no word", () => {
   it("read no index and give the rows of the filter in the default order of the dataset", async () => {
     let finds = 0;

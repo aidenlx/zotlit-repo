@@ -57,7 +57,7 @@ export interface ItemQueryRequest {
   /**
    * The Projection Paths and Formula paths of each row.
    *
-   * With a search, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds its best 3 matches, best first. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), abstract, else the first field with text. For each match: the kind of the unit (item, annotation or abstract), its Zotero key, that field, the page label of an annotation, one snippet of the stored text of the field around its first mark (200 characters at most, with … where it is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
+   * With a search that has a word, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds its best 3 matches, best first. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), abstract, else the first field with text. For each match: the kind of the unit (item, annotation or abstract), its Zotero key, that field, the page label of an annotation, one snippet of the stored text of the field around its first mark (200 characters at most, with … where it is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
    */
   readonly fields?: readonly string[] | undefined;
   readonly sort?: readonly SortSpec[] | undefined;
@@ -382,7 +382,7 @@ export function planRequest(
         continue;
       }
       if (isSearchColumn(text)) {
-        if (read === null) {
+        if (!words) {
           return yield* ItemQueryError.make({
             dataset,
             location: { argument: "fields", index, path: `fields[${index}]` },
@@ -390,8 +390,12 @@ export function planRequest(
             fault: {
               kind: "plain",
               code: "matches-without-search",
-              message: `${text} tells where the search matched each row, and the request has no search.`,
-              action: `Give a search, or remove ${text} from the fields.`,
+              message: read
+                ? `${text} tells where the words of the search matched each row, and the search has only conditions.`
+                : `${text} tells where the search matched each row, and the request has no search.`,
+              action: read
+                ? `Give a word in the search, or remove ${text} from the fields.`
+                : `Give a search, or remove ${text} from the fields.`,
             },
           });
         }
