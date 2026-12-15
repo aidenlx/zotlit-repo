@@ -261,6 +261,40 @@ describe("the search fields of a row", () => {
   });
 });
 
+describe("a path below a search field", () => {
+  const MATCHES = "matches tells where the search matched each row";
+  const MATCH_COUNT = "matchCount is the number of matches of each row";
+
+  it.each([
+    ["matches.snippet", "matches", MATCHES],
+    ["matches[0].ranges", "matches", MATCHES],
+    ["matchCount.value", "matchCount", MATCH_COUNT],
+  ])(
+    "fails %s in fields with the hint of the search field %s",
+    async (path, field, gives) => {
+      const { exit } = await outcome({
+        libraries: [personal],
+        search: "kahneman",
+        fields: ["title", path],
+      });
+      if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
+      const error = Cause.findErrorOption(exit.cause);
+      if (error._tag !== "Some" || error.value._tag !== "ItemQueryError")
+        throw new Error("the query has no ItemQueryError.");
+
+      expect({
+        code: error.value.code,
+        message: error.value.message,
+        hint: error.value.hint,
+      }).toEqual({
+        code: "unknown-field",
+        message: `"${path}" is a path below the search field ${field}: fields take ${field} only as a whole.`,
+        hint: `Remove ${path} here. ${gives}: give ${field} in fields.`,
+      });
+    },
+  );
+});
+
 describe("the field of a match", () => {
   it("takes the first field of the item record that has a range: the title before the creators", async () => {
     const values = await valuesOf({
