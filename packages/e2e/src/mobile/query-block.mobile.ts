@@ -246,12 +246,13 @@ describe("A Query Block on Android", () => {
       timeoutMs: 120_000,
     });
     await inObsidian(async () => {
-      const results = document.querySelector<HTMLElement>(
-        "[data-query-results]",
-      );
-      results?.click();
+      const shown = (selector: string) =>
+        Array.from(document.querySelectorAll<HTMLElement>(selector)).find(
+          (el) => el.offsetParent !== null,
+        );
+      shown("[data-query-results]")?.click();
       await new Promise((opened) => requestAnimationFrame(opened));
-      document.querySelector<HTMLElement>("[data-query-export]")?.click();
+      shown("[data-query-export]")?.click();
     }, undefined);
     const lines = await waitForDevice(
       () =>
@@ -259,7 +260,7 @@ describe("A Query Block on Android", () => {
           async ({ app }, { path }) => {
             if (!(await app.vault.adapter.exists(path))) return null;
             const text = await app.vault.adapter.read(path);
-            return text.split("\r\n").filter((line) => line !== "").length;
+            return text.split(/\r?\n/).filter((line) => line !== "").length;
           },
           { path: EXPORT },
         ),
