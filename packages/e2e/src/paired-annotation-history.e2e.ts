@@ -1128,6 +1128,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                     "annotationKey" in outcome
                       ? outcome.annotationKey
                       : undefined,
+                  failure:
+                    "failure" in outcome ? outcome.failure.kind : undefined,
                 };
               },
               { attachmentKey: attachment.key, draft },
@@ -1168,7 +1170,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
           it("takes back a create, and redoes it under a new key", async () => {
             const created = await createDraft();
-            expect(created.kind).toBe("created");
+            expect(created.kind, `failure: ${created.failure}`).toBe("created");
             const madeKey = created.annotationKey!;
 
             expect(await undoKey()).toEqual({ handled: true });
@@ -1342,7 +1344,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
           it("puts a deleted Annotation back under a new key, and redoes the delete", async () => {
             const created = await createDraft();
-            expect(created.kind).toBe("created");
+            expect(created.kind, `failure: ${created.failure}`).toBe("created");
             const madeKey = created.annotationKey!;
             const before = await storedAnnotation(api, serverID, madeKey);
 
