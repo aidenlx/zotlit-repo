@@ -82,7 +82,7 @@ export interface QuerySearch {
   readonly terms: readonly SearchGroup[];
   /** The groups of conditions. The positive conditions of year, type or color are one group. */
   readonly conditions: readonly SearchGroup<SearchCondition>[];
-  /** The Filter Expression of the conditions, one filter row for each group joined with &&, or null. A condition on the match is a part that reads match. */
+  /** The Filter Expression of the conditions, its parts joined with &&, or null. A condition on the match is a part that reads match. */
   readonly filter: string | null;
   /** The words, or null when the search has no word. The request with this search and with filter in its filter gives the same rows and matches. */
   readonly rest: string | null;
