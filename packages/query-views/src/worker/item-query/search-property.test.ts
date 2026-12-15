@@ -269,7 +269,16 @@ const conditionValues = (): Readonly<
     "archive",
     "nowhere",
   ],
-  color: ["yellow", "red", "green", "#123456", "#FFD400", "blue", "pink"],
+  color: [
+    "yellow",
+    "red",
+    "green",
+    "#123456",
+    "#FFD400",
+    "#ff6666",
+    "blue",
+    "pink",
+  ],
 });
 
 const ONE_OF = new Set<OracleCondition["key"]>(["year", "type", "color"]);
