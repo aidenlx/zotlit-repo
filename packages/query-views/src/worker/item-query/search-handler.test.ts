@@ -271,6 +271,29 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         timeout: 60_000,
       },
     )((it) => {
+      it.effect.each([ITEMS, ANNOTATIONS, ATTACHMENTS])(
+        "gives each row of the bounded set with limit all on %s, and says that the index cut its answer",
+        (dataset) =>
+          Effect.map(query(dataset, { search: "研究方法" }), (answer) => {
+            const result = answeredResult(answer);
+            expect({
+              rows: result.rows!.length,
+              hits: answer.found.flatMap(({ hits }) => hits).length,
+              indexes: result.search!.indexes,
+            }).toEqual({
+              rows: 1,
+              hits: 1,
+              indexes: [{ index: "units", state: READY, cut: true }]
+                .map((units) =>
+                  dataset === ITEMS
+                    ? [{ index: "items", state: READY, cut: false }, units]
+                    : [units],
+                )
+                .flat(),
+            });
+          }),
+      );
+
       it.effect.each([
         {
           dataset: ITEMS,
@@ -284,16 +307,19 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         },
         { dataset: ATTACHMENTS, rows: ["PDF2GRUPg4815", "PDF2LINK"], hits: 3 },
       ])(
-        "reads the matches below a window of one match in turns with limit all on $dataset.id, gives each row, and says that no index cut its answer",
+        "reads the matches below a window of one match in turns while the rows are fewer than the limit on $dataset.id, gives each row, and says that no index cut its answer",
         ({ dataset, rows, hits }) =>
-          Effect.map(query(dataset, { search: "研究方法" }), (answer) => {
-            const result = answeredResult(answer);
-            expect({
-              rows: result.rows!.map((row) => row.indexedKey).toSorted(),
-              hits: answer.found.flatMap(({ hits }) => hits).length,
-              indexes: result.search!.indexes,
-            }).toEqual({ rows, hits, indexes: indexesOf(dataset, READY) });
-          }),
+          Effect.map(
+            query(dataset, { search: "研究方法", limit: 50 }),
+            (answer) => {
+              const result = answeredResult(answer);
+              expect({
+                rows: result.rows!.map((row) => row.indexedKey).toSorted(),
+                hits: answer.found.flatMap(({ hits }) => hits).length,
+                indexes: result.search!.indexes,
+              }).toEqual({ rows, hits, indexes: indexesOf(dataset, READY) });
+            },
+          ),
       );
     });
 

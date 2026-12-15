@@ -364,7 +364,7 @@ describe("the read below the window of a search", () => {
         libraries: [personal, group],
         search: "journal",
         fields: [],
-        limit: null,
+        limit: 10,
         ...request,
       },
       { database: annotated, model: { window: 2 }, ...setup },
@@ -375,17 +375,14 @@ describe("the read below the window of a search", () => {
     { index: "units", state: READY, cut: false },
   ];
 
-  it.each([undefined, 1_000_000])(
-    "reads the matches below the window in turns with limit all and a budget of %s bytes, puts the new rows after the ranked rows, and says no cut when it has read each match",
-    async (budgetBytes) => {
-      const answer = await journal({}, { budgetBytes });
+  it("reads the matches below the window in turns while the rows are fewer than the limit, puts the new rows after the ranked rows, and says no cut when it has read each match", async () => {
+    const answer = await journal({});
 
-      expect({
-        rows: answer.rows!.map((row) => row.indexedKey),
-        indexes: answer.search!.indexes,
-      }).toEqual({ rows: JOURNAL, indexes: indexes(false) });
-    },
-  );
+    expect({
+      rows: answer.rows!.map((row) => row.indexedKey),
+      indexes: answer.search!.indexes,
+    }).toEqual({ rows: JOURNAL, indexes: indexes(false) });
+  });
 
   it("ends the read at the cap of turns, and says that the index cut its answer", async () => {
     const answer = await journal(
@@ -419,7 +416,7 @@ describe("the read below the window of a search", () => {
         libraries: [personal, group],
         search: "exact",
         fields: ["matchCount"],
-        limit: null,
+        limit: 10,
       },
       { database: annotated, model: { window: 1 } },
     );
@@ -435,6 +432,18 @@ describe("the read below the window of a search", () => {
       indexes: indexes(false),
     });
   });
+
+  it.each([undefined, 1_000_000])(
+    "keeps the window with limit all and a budget of %s bytes, and says that the index cut its answer",
+    async (budgetBytes) => {
+      const answer = await journal({ limit: null }, { budgetBytes });
+
+      expect({
+        rows: answer.rows!.map((row) => row.indexedKey),
+        indexes: answer.search!.indexes,
+      }).toEqual({ rows: JOURNAL.slice(0, 2), indexes: indexes(true) });
+    },
+  );
 });
 
 describe("the state of the search indexes", () => {
