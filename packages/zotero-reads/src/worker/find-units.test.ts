@@ -54,16 +54,22 @@ const SEED = `${unitLibrarySeed()}
     (9, 1, ${ADDED}, ${ADDED}, 2, 'TWINKEY2'),
     (10, 1, ${ADDED}, ${ADDED}, 1, 'ZQUILL22'),
     (11, 1, ${ADDED}, ${ADDED}, 1, 'TWINKEY1'),
-    (240, 4, ${ADDED}, ${ADDED}, 1, 'ZWSPANN2');
+    (240, 4, ${ADDED}, ${ADDED}, 1, 'ZWSPANN2'),
+    (242, 1, ${ADDED}, ${ADDED}, 1, 'FIGURES2'),
+    (243, 4, ${ADDED}, ${ADDED}, 1, 'FIGMARG2'),
+    (244, 4, ${ADDED}, ${ADDED}, 1, 'FIGDRAW2');
   insert into itemDataValues (valueID, value) values
-    (9100, 'Quillon twins of the long river towns'), (9101, 'Quillon');
+    (9100, 'Quillon twins of the long river towns'), (9101, 'Quillon'),
+    (9102, 'Figures of speech');
   insert into itemData (itemID, fieldID, valueID) values
     (8, ${TITLE_FIELD}, 9100), (9, ${TITLE_FIELD}, 9100), (10, ${TITLE_FIELD}, 9101),
-    (11, ${TITLE_FIELD}, 9100);
+    (11, ${TITLE_FIELD}, 9100), (242, ${TITLE_FIELD}, 9102);
   insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
-    (240, ${PDF_OF_PAPER_1}, 1, '', 'tessel${ZWSP}work', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
+    (240, ${PDF_OF_PAPER_1}, 1, '', 'tessel${ZWSP}work', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
+    (243, ${PDF_OF_PAPER_1}, 1, '', 'figures in the margin', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
+    (244, ${PDF_OF_PAPER_1}, 1, '', 'figures to redraw', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
 
-const SEED_ITEMS = 33;
+const SEED_ITEMS = 36;
 
 const READY = { _tag: "Ready" } as const;
 
@@ -144,6 +150,19 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             quoted: yield* keys(index.db, '"tropi"'),
             notLast: yield* keys(index.db, "tropi lévi"),
           }).toEqual({ five: ["GAZZZZZ4"], four: [], quoted: [], notLast: [] });
+        }),
+    );
+
+    it.effect(
+      "matches the last word that is not excluded as a prefix on both indexes, so figure -redraw finds figures",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const hits = yield* hitsOf(index.db, "figure -redraw");
+          expect(hits).toEqual([
+            ["item", "FIGURES2", 1],
+            ["annotation", "FIGMARG2", 1],
+          ]);
         }),
     );
 
