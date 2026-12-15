@@ -244,7 +244,7 @@ interface TermRange {
 }
 
 /**
- * The stored text of each field of each unit, and the ranges of the positive terms of the query in it.
+ * The stored text of each field of each unit, and the ranges of the positive terms of each group of the query in it.
  */
 export function unitMarks(
   db: ZoteroDatabase,
@@ -252,9 +252,10 @@ export function unitMarks(
   query: UnitQuery,
 ): UnitMarks[] {
   if (units.length === 0) return [];
-  const terms = query.positive.map(({ tokens }) => joined(tokens));
+  const phrases = query.positive.flat();
+  const terms = phrases.map(({ tokens }) => joined(tokens));
   const prefixTerm = query.prefix ? terms.length - 1 : -1;
-  const words = query.positive.map(({ text }) =>
+  const words = phrases.map(({ text }) =>
     text.replaceAll(WHITESPACE, RUN_JOINER),
   );
   const rows = readFields(db, units, words.join(" "));
