@@ -10,7 +10,7 @@ const PYMOBILEDEVICE3 = "pymobiledevice3==11.54.0";
 
 const device = (args: readonly string[], timeout?: number) =>
   new Promise<{ readonly status: number | null; readonly stdout: string }>(
-    (resolve) => {
+    (resolve, reject) => {
       const child = spawn(
         "uv",
         ["run", "--no-project", "--with", PYMOBILEDEVICE3, "python", ...args],
@@ -20,6 +20,14 @@ const device = (args: readonly string[], timeout?: number) =>
       child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
         stdout += chunk;
       });
+      child.on("error", (cause) =>
+        reject(
+          new Error(
+            `Could not run uv (${cause.message}). Install uv, or put it on PATH`,
+            { cause },
+          ),
+        ),
+      );
       child.on("close", (status) =>
         resolve({ status: child.killed ? null : status, stdout }),
       );
