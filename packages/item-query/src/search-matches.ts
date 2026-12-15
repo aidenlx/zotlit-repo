@@ -25,6 +25,12 @@ export type SearchColumn = (typeof SEARCH_COLUMNS)[number];
 export const isSearchColumn = (text: string): text is SearchColumn =>
   (SEARCH_COLUMNS as readonly string[]).includes(text);
 
+export const SEARCH_COLUMN_PREDICATES: Readonly<Record<SearchColumn, string>> =
+  {
+    matches: "tells where the search matched each row",
+    matchCount: "is the number of matches of each row",
+  };
+
 type RowMatch = {
   readonly kind: SearchKind;
   /** The Zotero key of the matched item or annotation. */
@@ -121,8 +127,13 @@ export const readRowSearches = Effect.fnUntraced(function* (
     port === null || units.length === 0
       ? []
       : yield* port.marks({
-          terms: search.terms,
-          units: units.map(({ kind, itemID, key }) => ({ kind, itemID, key })),
+          terms: search.request.terms,
+          units: units.map(({ kind, itemID, key, libraryID }) => ({
+            kind,
+            itemID,
+            key,
+            libraryID,
+          })),
         });
   return yield* Effect.sync(() => {
     let place = 0;

@@ -124,10 +124,20 @@ function listedPort(
       Effect.succeed({
         hits,
         indexes: [
-          { index: "items", state: { _tag: "Ready" }, cut: false },
-          { index: "units", state: { _tag: "Ready" }, cut: false },
+          {
+            index: "items",
+            state: { _tag: "Ready", updating: false },
+            cut: false,
+          },
+          {
+            index: "units",
+            state: { _tag: "Ready", updating: false },
+            cut: false,
+          },
         ],
+        next: null,
       }),
+    findNext: () => Effect.succeed({ hits: [], indexes: [], next: null }),
     marks: (request) =>
       Effect.suspend(() => {
         read.push(...request.units);
@@ -137,9 +147,12 @@ function listedPort(
 }
 
 describe("the search fields of a row", () => {
-  it.each(["matches", "matchCount"])(
-    "fails the field %s with no search before it reads the database",
-    async (field) => {
+  it.each([
+    ["matches", "matches tells where the search matched each row"],
+    ["matchCount", "matchCount is the number of matches of each row"],
+  ])(
+    "fails the field %s with no search before it reads the database, and tells what the field gives",
+    async (field, gives) => {
       const { exit, events } = await outcome({
         libraries: [personal],
         fields: ["title", field],
@@ -152,6 +165,7 @@ describe("the search fields of a row", () => {
         _tag: "ItemQueryError",
         code: "matches-without-search",
         location: { argument: "fields", index: 1, path: "fields[1]" },
+        message: `${gives}, and the request has no search.`,
       });
     },
   );
@@ -245,6 +259,40 @@ describe("the search fields of a row", () => {
       count: ART2FULL!.matchCount,
     }).toEqual({ keys: ["ART2FULL", "ANN2HGHT", "ANN2UNDR"], count: 5 });
   });
+});
+
+describe("a path below a search field", () => {
+  const MATCHES = "matches tells where the search matched each row";
+  const MATCH_COUNT = "matchCount is the number of matches of each row";
+
+  it.each([
+    ["matches.snippet", "matches", MATCHES],
+    ["matches[0].ranges", "matches", MATCHES],
+    ["matchCount.value", "matchCount", MATCH_COUNT],
+  ])(
+    "fails %s in fields with the hint of the search field %s",
+    async (path, field, gives) => {
+      const { exit } = await outcome({
+        libraries: [personal],
+        search: "kahneman",
+        fields: ["title", path],
+      });
+      if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
+      const error = Cause.findErrorOption(exit.cause);
+      if (error._tag !== "Some" || error.value._tag !== "ItemQueryError")
+        throw new Error("the query has no ItemQueryError.");
+
+      expect({
+        code: error.value.code,
+        message: error.value.message,
+        hint: error.value.hint,
+      }).toEqual({
+        code: "unknown-field",
+        message: `"${path}" is a path below the search field ${field}: fields take ${field} only as a whole.`,
+        hint: `Remove ${path} here. ${gives}: give ${field} in fields.`,
+      });
+    },
+  );
 });
 
 describe("the field of a match", () => {
@@ -453,6 +501,7 @@ describe("the reads of the search fields", () => {
         kind: "item",
         itemID,
         key: ["ART2FULL", "BK2MNTH2"][place],
+        libraryID: personal.libraryID,
       })),
     );
   });

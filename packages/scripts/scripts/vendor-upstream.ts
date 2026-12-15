@@ -17,12 +17,14 @@ import {
   extractCheckoutPaths,
   installVendoredTree,
   resolveCheckoutCommit,
+  vendoredSourcePaths,
 } from "#vendor-upstream";
 
 const COMMAND = "node packages/scripts/scripts/vendor-upstream.ts";
 const USAGE = `Usage: ${COMMAND} <${Object.keys(SOURCES).join("|")}> [ref] [--checkout <path>]
        ${COMMAND} --check`;
 const REFERENCE = `<source> [ref]  Copy the paths of <source> at ref (default HEAD) and write its provenance.json.
+                A file in the renames of <source> goes to the path that renames gives for it.
                 A source with a checkout is read from --checkout, else from the folder in its
                 variable, else from ../<checkout>.<branch with / as ->, else from ../<checkout>.
                 It refuses a commit of the checkout that is older than the copy.
@@ -43,12 +45,13 @@ const REFERENCE = `<source> [ref]  Copy the paths of <source> at ref (default HE
                 repository has no token to clone a private source, so a local run beside a
                 checkout of the source is the check there.
                 With the variable set to a folder that does not exist, fail.
-                A copy follows the next branch of its source. A stable line sets skipDrift on
-                the source, because its copies come from a promotion of next: the drift step
-                then prints the reason and passes, and the copy check still runs.
+                A copy follows the next branch of its source. skipDrift on a source turns the
+                drift step off: it prints the reason and passes, and the copy check still runs.
+                A stable line sets it, because its copies come from a promotion of next. A
+                source of lint and repository tooling sets it too, and has no grace time.
                 A pull request that changes a copied file lands in its source alone. Each
                 target repository then brings all the waiting changes in one refresh pull
-                request, with the code fixes that a new rule needs, within the grace time.
+                request, with the code fixes that a new rule needs.
 
 Sources:
 ${Object.entries(SOURCES)
@@ -97,7 +100,7 @@ if (source === undefined) {
 }
 
 const dest = join(workspaceRoot, source.dest);
-const sourcePaths = [...source.paths, ...Object.keys(source.follows ?? {})];
+const sourcePaths = vendoredSourcePaths(source);
 const checkout =
   source.checkout === undefined
     ? undefined

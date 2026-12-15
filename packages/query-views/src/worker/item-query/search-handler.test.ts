@@ -4,11 +4,16 @@ import type {
   SearchReads,
   SearchReadsOptions,
 } from "#__fixtures__/item-query/search-scenario.ts";
-import { describe, expect, layer } from "@effect/vitest";
+import { describe, expect, it, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 
+import {
+  followLocalSearchIndex,
+  writeLocalSearchStep,
+} from "@zotlit/db/search";
 import type { QueryDataset, SortSpec } from "@zotlit/item-query";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
+import { searchSource } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
 import {
   layerAbsentItemSearch,
   layerFullTextItemSearch,
@@ -59,7 +64,7 @@ const rowsOf = (
   request: Parameters<SearchReads["query"]>[1],
 ) => Effect.map(query(dataset, request), (answer) => answeredRows(answer));
 
-const READY = { _tag: "Ready" } as const;
+const READY = { _tag: "Ready", updating: false } as const;
 
 const indexesOf = (dataset: QueryDataset, state: unknown, cut = false) =>
   (dataset === ITEMS ? ["items", "units"] : ["units"]).map((index) => ({
@@ -85,6 +90,38 @@ const hitRows = (
             : hit.attachmentID!,
       ),
     );
+
+const itemIDOf = (database: SearchDatabase, key: string, libraryID: number) =>
+  (
+    database.sqlite
+      .prepare("select itemID from items where key = ? and libraryID = ?")
+      .get(key, libraryID) as { itemID: number }
+  ).itemID;
+
+function reviseField(database: SearchDatabase, itemID: number, field: string) {
+  const fieldID = "(select fieldID from fieldsCombined where fieldName = ?)";
+  const { lastInsertRowid } = database.sqlite
+    .prepare(
+      `insert into itemDataValues (value) select v.value || ' (revised)' from itemData as d
+        cross join itemDataValues as v on v.valueID = d.valueID
+        where d.itemID = ? and d.fieldID = ${fieldID}`,
+    )
+    .run(itemID, field);
+  database.sqlite
+    .prepare(
+      `update itemData set valueID = ? where itemID = ? and fieldID = ${fieldID}`,
+    )
+    .run(lastInsertRowid, itemID, field);
+}
+
+function writeChanges(database: SearchDatabase, itemIDs: readonly number[]) {
+  database.sqlite.exec(`update libraries set clientVersion = clientVersion + 1;
+    update items set clientDateModified = '2030-01-01 00:00:00', synced = 0,
+      clientVersion = (select clientVersion from libraries as l where l.libraryID = items.libraryID)
+      where itemID in (${itemIDs.join(", ")})`);
+  const follow = followLocalSearchIndex(database.db, searchSource(database.db));
+  while (writeLocalSearchStep(database.db, follow, 500) > 0);
+}
 
 const skip =
   FIXTURE_LIBRARY === null
@@ -297,6 +334,34 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             });
           }),
       );
+
+      it.effect.each([
+        {
+          dataset: ITEMS,
+          rows: ["ART2FULL", "ART2FULLg4815", "RPT2NDTE"],
+          hits: 4,
+        },
+        {
+          dataset: ANNOTATIONS,
+          rows: ["ANL2TEXT", "ANL2UNDR", "ANN2CJK2g4815"],
+          hits: 3,
+        },
+        { dataset: ATTACHMENTS, rows: ["PDF2GRUPg4815", "PDF2LINK"], hits: 3 },
+      ])(
+        "reads the matches below a window of one match in turns while the rows do not pass the limit on $dataset.id, gives each row, and says that no index cut its answer",
+        ({ dataset, rows, hits }) =>
+          Effect.map(
+            query(dataset, { search: "研究方法", limit: 50 }),
+            (answer) => {
+              const result = answeredResult(answer);
+              expect({
+                rows: result.rows!.map((row) => row.indexedKey).toSorted(),
+                hits: answer.found.flatMap(({ hits }) => hits).length,
+                indexes: result.search!.indexes,
+              }).toEqual({ rows, hits, indexes: indexesOf(dataset, READY) });
+            },
+          ),
+      );
     });
 
     const BUILDING_ITEMS = { _tag: "Building", done: 3, total: 9 } as const;
@@ -342,6 +407,75 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           }),
       );
     });
+
+    it.effect.each([
+      {
+        write: "a unit below the cursor and its paper",
+        change: (database: SearchDatabase) => {
+          const annotation = itemIDOf(database, "ANN2HGHT", 1);
+          database.sqlite
+            .prepare(
+              "update itemAnnotations set comment = comment || ' again' where itemID = ?",
+            )
+            .run(annotation);
+          const paper = itemIDOf(database, "ART2FULL", 1);
+          reviseField(database, paper, "title");
+          writeChanges(database, [annotation, paper]);
+        },
+      },
+      {
+        write: "a unit that the first read gave",
+        change: (database: SearchDatabase) => {
+          const book = itemIDOf(database, "GRP2BK22", 2);
+          reviseField(database, book, "abstractNote");
+          writeChanges(database, [book]);
+        },
+      },
+    ])(
+      "gives each match once when a write between two reads changes $write, and says that no index cut its answer",
+      ({ change }) =>
+        Effect.gen(function* () {
+          const database = yield* Effect.acquireDisposable(
+            Effect.sync(openSearchDatabase),
+          );
+          let written = false;
+          const reads = yield* searchReads(database.db, {
+            itemSearch: layerFullTextItemSearch({
+              slipTerms: 8,
+              unitWindow: 1,
+            }),
+            beforeReadBelow: Effect.sync(() => {
+              if (written) return;
+              written = true;
+              change(database);
+            }),
+          });
+          const answer = yield* reads.query(ITEMS, {
+            search: "exact",
+            fields: ["matchCount"],
+            limit: 50,
+          });
+          const result = answeredResult(answer);
+          expect({
+            written,
+            rows: result.rows!.map((row) => [
+              row.indexedKey,
+              row.values.matchCount,
+            ]),
+            indexes: result.search!.indexes,
+          }).toEqual({
+            written: true,
+            rows: [
+              ["ART2FULLg4815", 2],
+              ["GRP2BK22g4815", 1],
+              ["ART2FULL", 2],
+              ["TIE2AAAA", 1],
+            ],
+            indexes: indexesOf(ITEMS, READY),
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
 
     layer(scenario({ itemSearch: layerAbsentItemSearch }), { timeout: 60_000 })(
       (it) => {

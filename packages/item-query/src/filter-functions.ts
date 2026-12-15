@@ -399,14 +399,12 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, [text]) => (subject as string).includes(text as string),
       },
       icontains: {
-        description: "Whether `text` occurs in the text, ignoring letter case.",
+        description:
+          "Whether `text` occurs in the text, ignoring letter case and accents, so that muller finds Müller and lodz finds Łódź.",
         parameters: [string("text")],
         returns: "boolean",
         call: (subject, [text]) =>
-          // oxlint-disable-next-line zotlit-search/no-lowercase-match -- icontains ignores letter case only, as its description says; fold() is the form that ignores accents
-          (subject as string)
-            .toLowerCase()
-            .includes((text as string).toLowerCase()),
+          searchFold(subject as string).includes(searchFold(text as string)),
       },
       containsAny: {
         description: "Whether the text contains at least one of `texts`.",
@@ -536,15 +534,14 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
       },
       icontains: {
         description:
-          "Whether the list has a string element equal to `text`, ignoring letter case.",
+          "Whether the list has a string element equal to `text`, ignoring letter case and accents.",
         parameters: [string("text")],
         returns: "boolean",
         call: (subject, [text]) => {
-          const needle = (text as string).toLowerCase();
+          const needle = searchFold(text as string);
           return (subject as readonly FilterValue[]).some(
             (value) =>
-              // oxlint-disable-next-line zotlit-search/no-lowercase-match -- icontains ignores letter case only, as its description says
-              typeof value === "string" && value.toLowerCase() === needle,
+              typeof value === "string" && searchFold(value) === needle,
           );
         },
       },

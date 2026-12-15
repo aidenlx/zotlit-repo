@@ -1,12 +1,13 @@
 import {
-  chmodSync,
+  copyFileSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import { watched } from "./hang.ts";
@@ -154,23 +155,46 @@ describe("the hang guard of the phone pass", () => {
   });
 });
 
+/** A folder on PATH whose `uv` is Node with `script` preloaded: Windows starts an .exe, not a shell script. */
+function fakeUv(dir: string, script: string): void {
+  const preload = join(dir, "uv.mjs");
+  writeFileSync(preload, script);
+  copyFileSync(
+    process.execPath,
+    join(dir, process.platform === "win32" ? "uv.exe" : "uv"),
+  );
+  vi.stubEnv("NODE_OPTIONS", `--import=${pathToFileURL(preload).href}`);
+  vi.stubEnv("PATH", `${dir}${delimiter}${process.env.PATH}`);
+}
+
 describe("the record of a hang on the iPhone", () => {
   it("keeps a process list that is not JSON as text", async () => {
     using stack = new DisposableStack();
     const dir = mkdtempSync(join(tmpdir(), "zotlit-hang-record-"));
     stack.defer(() => rmSync(dir, { recursive: true, force: true }));
     stack.defer(() => vi.unstubAllEnvs());
-    const uv = join(dir, "uv");
-    writeFileSync(
-      uv,
-      '#!/bin/sh\ncase "$*" in *"processes ps"*) echo "ERROR: device lost";; *) exit 1;; esac\n',
+    fakeUv(
+      dir,
+      `import { writeSync } from "node:fs";
+      if (!process.argv.join(" ").includes("processes ps")) process.exit(1);
+      writeSync(1, "ERROR: device lost\\n");
+      process.exit(0);`,
     );
-    chmodSync(uv, 0o755);
-    vi.stubEnv("PATH", `${dir}:${process.env.PATH}`);
     const path = await hangRecord(dir, "no answer for 120 s");
     expect(path).toBe(join(dir, "hang.md"));
     const record = readFileSync(path, "utf8");
     expect(record).toContain("ERROR: device lost");
     expect(record).toContain("Screenshot: exited 1");
+  });
+
+  it("fails, and names uv, when uv is not on PATH", async () => {
+    using stack = new DisposableStack();
+    const dir = mkdtempSync(join(tmpdir(), "zotlit-hang-record-"));
+    stack.defer(() => rmSync(dir, { recursive: true, force: true }));
+    stack.defer(() => vi.unstubAllEnvs());
+    vi.stubEnv("PATH", dir);
+    await expect(hangRecord(dir, "no answer for 120 s")).rejects.toThrow(
+      /spawn uv ENOENT.*Install uv/,
+    );
   });
 });

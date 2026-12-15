@@ -148,22 +148,25 @@ export async function trustVault(
 ): Promise<void> {
   const { call, evaluate, waitFor } = session;
   if (fixture) await seedFixturePaths(session, { host, vaultId: id, fixture });
+  let restricted = "";
   const answered = await waitFor(async () => {
-    const state = await call([`vault=${id}`, "plugins:restrict"]);
-    return state === "on" || state === "off";
+    restricted = await call([`vault=${id}`, "plugins:restrict"]);
+    return restricted === "on" || restricted === "off";
   });
   if (!answered) {
     throw new Error(`vault ${id} opened but never answered plugins:restrict`);
   }
 
-  const trustedPage = await evaluate("String(performance.timeOrigin)", id);
-  const trusted = await call([`vault=${id}`, "plugins:restrict", "off"]);
-  if (!/disabled|^off$/i.test(trusted)) {
-    throw new Error(`could not leave Restricted Mode in ${id}: ${trusted}`);
-  }
-  const reloads = /reloading/i.test(trusted);
+  // Obsidian's own `plugins:restrict off` starts the plugins and then reloads the window. The reload can cut off the first settings save and leave an empty data.json. This script starts them only in the page after the reload.
+  const restrictedPage =
+    restricted === "on"
+      ? await evaluate(
+          "(()=>{localStorage.setItem('enable-plugin-'+app.appId,'true');setTimeout(()=>location.reload(),10);return String(performance.timeOrigin)})()",
+          id,
+        )
+      : undefined;
 
-  let reloaded = !reloads;
+  let reloaded = restrictedPage === undefined;
   const ids = JSON.stringify(plugins.map((plugin) => plugin.id));
   const loaded = await waitFor(async () => {
     const answer = await evaluate(
@@ -172,7 +175,7 @@ export async function trustVault(
     ).catch(rethrowUnreachable);
     if (!answer) return false;
     const [page, present] = JSON.parse(answer) as [string, boolean];
-    reloaded ||= page !== trustedPage;
+    reloaded ||= page !== restrictedPage;
     return reloaded && present;
   });
   if (!reloaded) {

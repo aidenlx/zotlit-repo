@@ -2,6 +2,7 @@ import type {
   QueryViewOutcome,
   QueryViewRequest,
   QueryViewResult,
+  QueryViewRow,
 } from "#worker/item-query/query-view.ts";
 import { Cause, Effect, Schema } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -24,15 +25,30 @@ const listed = (
   result: QueryViewResult,
   change: Pick<
     QueryViewResult,
-    "returnedCount" | "matchedCount" | "truncated"
+    "returnedCount" | "matchedCount" | "truncated" | "libraryState"
   > & {
     rows: NonNullable<QueryViewResult["rows"]>;
     warnings?: QueryViewResult["warnings"];
   },
 ): QueryViewResult => {
-  const { groups: _groups, totalCount: _totalCount, ...list } = result;
+  const {
+    groups: _groups,
+    totalCount: _totalCount,
+    libraryState: _libraryState,
+    ...list
+  } = result;
   return { ...list, ...change };
 };
+
+const across = (first: QueryViewResult, last: QueryViewResult) =>
+  first.libraryState && last.libraryState
+    ? {
+        libraryState: {
+          from: first.libraryState.from,
+          to: last.libraryState.to,
+        },
+      }
+    : {};
 
 export const readQueryView = Effect.fn("QueryView.read")(function* (
   request: QueryViewRequest,
@@ -40,22 +56,29 @@ export const readQueryView = Effect.fn("QueryView.read")(function* (
 ) {
   const query = yield* QueryService;
   if (!pass) return yield* query.run(request);
-  const keys = yield* query.run({ ...request, fields: [], limit: null });
+  const { rowsFrom, ...whole } = request;
+  const keys = yield* query.run({ ...whole, fields: [], limit: null });
   if (keys.kind !== "result") return keys;
   const kept = (keys.result.rows ?? [])
     .map((row) => row.indexedKey)
     .filter((key) => pass.keeps(key));
-  const page =
+  const listedKeys =
     request.limit === null || request.limit === undefined
       ? kept
       : kept.slice(0, request.limit);
-  const counts = {
-    returnedCount: page.length,
-    matchedCount: kept.length,
-    truncated: page.length < kept.length,
-  };
+  const from = rowsFrom ?? 0;
+  const page = listedKeys.slice(from);
   if (page.length === 0)
-    return { ...keys, result: listed(keys.result, { ...counts, rows: [] }) };
+    return {
+      ...keys,
+      result: listed(keys.result, {
+        returnedCount: 0,
+        matchedCount: kept.length,
+        truncated: listedKeys.length < kept.length,
+        rows: [],
+        ...across(keys.result, keys.result),
+      }),
+    };
   const read = yield* query.run({
     ...request,
     filter: [
@@ -63,19 +86,67 @@ export const readQueryView = Effect.fn("QueryView.read")(function* (
       ...(request.filter === undefined ? [] : [`(${request.filter})`]),
     ].join(" && "),
     limit: null,
+    ...(rowsFrom !== undefined && { rowsFrom: 0 }),
   });
   if (read.kind !== "result") return read;
   const byKey = new Map(
     (read.result.rows ?? []).map((row) => [row.indexedKey, row]),
   );
+  const rows = page.flatMap((key) => byKey.get(key) ?? []);
   return {
     ...read,
     result: listed(read.result, {
-      ...counts,
-      rows: page.flatMap((key) => byKey.get(key) ?? []),
+      returnedCount: rows.length,
+      matchedCount: kept.length,
+      truncated: from + rows.length < kept.length,
+      rows,
       warnings: [...keys.result.warnings, ...read.result.warnings],
+      ...across(keys.result, read.result),
     }),
   };
+});
+
+export class QueryRowsUnread extends Schema.TaggedError<
+  QueryRowsUnread,
+  { readonly brand: unique symbol }
+>()("QueryRowsUnread", {
+  reason: Schema.Literals(["failed", "cancelled", "changed"]),
+}) {}
+
+const readPartsOfOneState = Effect.fnUntraced(function* (
+  request: QueryViewRequest,
+  pass: QueryRowPass | null,
+) {
+  const rows: QueryViewRow[] = [];
+  let state: string | undefined;
+  for (;;) {
+    const outcome = yield* readQueryView(
+      { ...request, rowsFrom: rows.length },
+      pass,
+    );
+    if (outcome.kind !== "result")
+      return yield* QueryRowsUnread.make({ reason: outcome.kind });
+    const { result } = outcome;
+    const read = result.libraryState;
+    state ??= read?.from;
+    if (read === undefined || read.from !== state || read.to !== state)
+      return null;
+    rows.push(...(result.rows ?? []));
+    if (!result.overflowed) return rows;
+  }
+});
+
+export const READS_OF_A_CHANGING_LIBRARY = 3;
+
+export const readEveryRow = Effect.fn("QueryView.readEveryRow")(function* (
+  request: QueryViewRequest,
+  pass: QueryRowPass | null,
+) {
+  for (let read = 0; read < READS_OF_A_CHANGING_LIBRARY; read++) {
+    const rows = yield* readPartsOfOneState(request, pass);
+    if (rows !== null) return rows;
+  }
+  return yield* QueryRowsUnread.make({ reason: "changed" });
 });
 
 class QueryOutcomeLandFailed extends Schema.TaggedError<

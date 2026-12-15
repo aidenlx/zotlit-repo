@@ -66,11 +66,10 @@ export const searchRow = (
 };
 
 export const readyIndexes = [
-  { index: "items", state: { _tag: "Ready" }, cut: false },
-  { index: "units", state: { _tag: "Ready" }, cut: false },
+  { index: "items", state: { _tag: "Ready", updating: false }, cut: false },
+  { index: "units", state: { _tag: "Ready", updating: false }, cut: false },
 ] as const;
 
-/** The search of the answer for one word, from ready indexes. */
 export const wordSearch = (word: string) => ({
   terms: [{ text: word, quoted: false, excluded: false }],
   conditions: [],
@@ -80,17 +79,17 @@ export const wordSearch = (word: string) => ({
   indexes: readyIndexes,
 });
 
-/** A search with a positive `color:` reads only the index of the units. */
-export const readyUnitsIndex = [readyIndexes[1]] as const;
+export const positiveColorIndexes = [readyIndexes[1]] as const;
 
-/** The answer comes from these indexes, and each is ready. */
 export const indexesReadyOf =
   (indexes: readonly { readonly index: string }[]) =>
   (answer: SearchAnswer | null): boolean =>
     answer?.kind === "result" &&
     answer.search?.indexes.map(({ index }) => index).join() ===
       indexes.map(({ index }) => index).join() &&
-    answer.search.indexes.every(({ state }) => state._tag === "Ready");
+    answer.search.indexes.every(
+      ({ state }) => state._tag === "Ready" && !state.updating,
+    );
 
 export const indexesReady = indexesReadyOf(readyIndexes);
 

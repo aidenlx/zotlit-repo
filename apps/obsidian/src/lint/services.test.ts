@@ -814,6 +814,14 @@ tester.run("family-key", familyKey, {
     `${atomImport}type Path = string;\nAtom.family((path: Path) => Atom.make(path));`,
     `${atomImport}import type { Brand } from "effect";\ntype Path = string & Brand.Brand<"Path">;\nAtom.family((path: Path) => Atom.make(path));`,
     `${atomImport}import type { Brand } from "effect";\nAtom.family((path: Brand.Branded<string, "Path">) => Atom.make(path));`,
+    {
+      // An alias in another file.
+      filename: join(
+        import.meta.dirname,
+        "../../../../packages/citations/src/core/pandoc/formats.ts",
+      ),
+      code: `${atomImport}import type { Format } from "./ast.ts";\nAtom.family((format: Format) => Atom.make(format));`,
+    },
   ],
   invalid: [
     {

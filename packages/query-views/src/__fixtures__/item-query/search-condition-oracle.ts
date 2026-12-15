@@ -7,7 +7,6 @@ import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type { OracleDataset, OracleUnit } from "./search-oracle.ts";
 
-/** A condition of a search string with one value, as ADR 0138 writes it. */
 export interface OracleCondition {
   readonly key: "tag" | "author" | "year" | "type" | "collection" | "color";
   readonly value: string;
@@ -24,8 +23,7 @@ interface Paper {
 
 interface Annotation {
   readonly attachmentID: number;
-  /** The top-level item of the annotation: the parent of its attachment, or the attachment. */
-  readonly itemID: number;
+  readonly paperID: number;
   readonly color: string | null;
   readonly tags: ReadonlySet<string>;
 }
@@ -130,7 +128,7 @@ export function readConditionFacts(sqlite: DatabaseSync): ConditionFacts {
     if ([itemID, attachmentID].some((id) => trashed.has(id))) continue;
     annotations.set(itemID, {
       attachmentID,
-      itemID: parents.get(attachmentID) ?? attachmentID,
+      paperID: parents.get(attachmentID) ?? attachmentID,
       color: color?.toLowerCase() ?? null,
       tags: tagSet(itemID),
     });
@@ -196,8 +194,9 @@ function colorHolds(value: string, color: string | null): boolean {
   return hex === undefined ? annotationColorToName(color) === fold(value) : color === `#${hex}`;
 }
 
-/** ADR 0138 point 6: year, type and color mean one of them; tag, author and collection all of them; each excluded value is excluded. */
-function together(
+const MEANS_ONE_OF = new Set<OracleCondition["key"]>(["year", "type", "color"]);
+
+function allHold(
   conditions: readonly OracleCondition[],
   holds: (condition: OracleCondition) => boolean,
 ): boolean {
@@ -206,23 +205,19 @@ function together(
     ({ key }) => key,
   );
   return (
-    [...positive].every(([key, group]) =>
-      key === "year" || key === "type" || key === "color" ? group.some(holds) : group.every(holds),
-    ) && conditions.filter(({ excluded }) => excluded).every((condition) => !holds(condition))
+    [...positive].every(([key, group]) => (MEANS_ONE_OF.has(key) ? group.some(holds) : group.every(holds))) &&
+    conditions.filter(({ excluded }) => excluded).every((condition) => !holds(condition))
   );
 }
 
 const ON_ANNOTATION = new Set<OracleCondition["key"]>(["color", "tag"]);
 
 export interface ConditionModel {
-  /** The row passes the conditions on the row. */
   readonly row: (itemID: number) => boolean;
-  /** A unit that matched the words passes the conditions on the match. */
   readonly unit: (unit: OracleUnit) => boolean;
 }
 
 interface Place {
-  /** The row is the annotation, or the paper or attachment that holds annotations. */
   readonly row: "annotation" | "holder";
   readonly paper: (facts: ConditionFacts, itemID: number) => Paper | undefined;
   readonly owns: (annotation: Annotation, itemID: number) => boolean;
@@ -232,7 +227,7 @@ const PLACES: Readonly<Record<OracleDataset, Place>> = {
   items: {
     row: "holder",
     paper: (facts, itemID) => facts.papers.get(itemID),
-    owns: (annotation, itemID) => annotation.itemID === itemID,
+    owns: (annotation, itemID) => annotation.paperID === itemID,
   },
   attachments: {
     row: "holder",
@@ -241,7 +236,7 @@ const PLACES: Readonly<Record<OracleDataset, Place>> = {
   },
   annotations: {
     row: "annotation",
-    paper: (facts, itemID) => facts.papers.get(facts.annotations.get(itemID)?.itemID ?? -1),
+    paper: (facts, itemID) => facts.papers.get(facts.annotations.get(itemID)?.paperID ?? -1),
     owns: (_, itemID) => itemID === -1,
   },
 };
@@ -252,7 +247,6 @@ export interface ModelSearch {
   readonly words: boolean;
 }
 
-/** ADR 0138 point 7, by its text. */
 export function conditionModel(
   facts: ConditionFacts,
   { dataset, conditions, words }: ModelSearch,
@@ -262,13 +256,13 @@ export function conditionModel(
     condition.key === "color"
       ? colorHolds(condition.value, annotation.color)
       : condition.key === "tag"
-        ? sameTag(annotation.tags, condition.value) || paperHolds(condition, facts.papers.get(annotation.itemID))
-        : paperHolds(condition, facts.papers.get(annotation.itemID));
+        ? sameTag(annotation.tags, condition.value) || paperHolds(condition, facts.papers.get(annotation.paperID))
+        : paperHolds(condition, facts.papers.get(annotation.paperID));
   if (place.row === "annotation")
     return {
       row: (itemID) => {
         const annotation = facts.annotations.get(itemID);
-        return annotation !== undefined && together(conditions, annotationHolds(annotation));
+        return annotation !== undefined && allHold(conditions, annotationHolds(annotation));
       },
       unit: () => true,
     };
@@ -276,7 +270,7 @@ export function conditionModel(
   const onAnnotation = conditions.filter(({ key }) => ON_ANNOTATION.has(key));
   const paperRow = (itemID: number) => {
     const paper = place.paper(facts, itemID);
-    return together(onPaper, (condition) => paperHolds(condition, paper));
+    return allHold(onPaper, (condition) => paperHolds(condition, paper));
   };
   if (words)
     return {
@@ -284,7 +278,7 @@ export function conditionModel(
       unit: (unit) => {
         const annotation = unit.kind === "annotation" ? facts.annotations.get(unit.itemID) : undefined;
         const paper = facts.papers.get(unit.paperID ?? -1);
-        return together(onAnnotation, (condition) =>
+        return allHold(onAnnotation, (condition) =>
           condition.key === "color"
             ? colorHolds(condition.value, annotation?.color ?? null)
             : (annotation !== undefined && sameTag(annotation.tags, condition.value)) ||
@@ -319,7 +313,6 @@ export function conditionModel(
   };
 }
 
-/** ADR 0138 point 5: a tag, a collection, a type or a color name that no Target Library has. */
 export function isUnknown(facts: ConditionFacts, { key, value }: OracleCondition): boolean {
   const folded = fold(value);
   switch (key) {

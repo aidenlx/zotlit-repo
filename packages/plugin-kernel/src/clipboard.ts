@@ -14,16 +14,26 @@ export interface RichClipboardPayload {
  * Returns the representation that was written, so that the caller can tell the
  * user whether the formatting reached the clipboard.
  */
-export async function writeClipboardRichText({
-  html,
-  text,
-}: RichClipboardPayload): Promise<ClipboardRepresentation> {
+export async function writeClipboardRichText(
+  payload: RichClipboardPayload | Promise<RichClipboardPayload>,
+): Promise<ClipboardRepresentation> {
+  const blob = (type: "text/html" | "text/plain", content: string) =>
+    new Blob([content], { type });
   try {
     await navigator.clipboard.write([
-      new ClipboardItem({
-        "text/html": new Blob([html], { type: "text/html" }),
-        "text/plain": new Blob([text], { type: "text/plain" }),
-      }),
+      new ClipboardItem(
+        payload instanceof Promise
+          ? {
+              "text/html": payload.then(({ html }) => blob("text/html", html)),
+              "text/plain": payload.then(({ text }) =>
+                blob("text/plain", text),
+              ),
+            }
+          : {
+              "text/html": blob("text/html", payload.html),
+              "text/plain": blob("text/plain", payload.text),
+            },
+      ),
     ]);
     return "rich";
   } catch (error) {
@@ -37,7 +47,7 @@ export async function writeClipboardRichText({
         withLogCategory("clipboard"),
       ),
     );
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText((await payload).text);
     return "text";
   }
 }

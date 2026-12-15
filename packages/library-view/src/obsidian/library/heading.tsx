@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import type * as Atom from "effect/reactivity/Atom";
 import type { IconName } from "obsidian";
 import type { KeyboardEvent, ReactNode } from "react";
 import { Fragment, useSyncExternalStore } from "react";
@@ -35,6 +37,7 @@ export interface LibraryHeadingHost {
   query: QueryView;
   search: HeaderSearch;
   clearFilters: () => void;
+  syncProgress: Atom.Atom<string | null> | null;
 }
 
 export function renderHeading(el: HTMLElement, host: LibraryHeadingHost): Root {
@@ -156,6 +159,7 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
             {counts.length > 0 && (
               <span className="zt:tabular-nums">{counts.join(" · ")}</span>
             )}
+            {host.syncProgress && <SyncProgress atom={host.syncProgress} />}
             {search.action}
           </div>
         </div>
@@ -184,6 +188,17 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
         {status ?? ""}
       </div>
     </div>
+  );
+}
+
+function SyncProgress({ atom }: { atom: Atom.Atom<string | null> }) {
+  const progress = useAtomValue(atom);
+  return (
+    progress !== null && (
+      <span data-library-sync-progress="" className="zt:tabular-nums">
+        {progress}
+      </span>
+    )
   );
 }
 

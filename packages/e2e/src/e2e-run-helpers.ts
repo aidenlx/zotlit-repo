@@ -92,7 +92,10 @@ export async function changeNativeAnnotationCallout(
           [],
       ).find((element) => element.textContent.includes("[!note]"))?.cmTile?.root
         ?.view;
-      return !!editor?.state.doc.toString().includes("[!note]");
+      return (
+        editor?.state.readOnly === false &&
+        editor.state.doc.toString().includes("[!note]")
+      );
     },
     { view },
     { what: "annotation callout editor" },

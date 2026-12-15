@@ -15,7 +15,7 @@ import {
   indexesReady,
   indexesReadyOf,
   readyIndexes,
-  readyUnitsIndex,
+  positiveColorIndexes,
   searchRequest,
   searchRow,
   wordSearch,
@@ -266,7 +266,7 @@ describe("Search of the Zotero database file", () => {
         },
       });
       expect(
-        await answerOf(`color:orange ${COMMENT_WORD}`, readyUnitsIndex),
+        await answerOf(`color:orange ${COMMENT_WORD}`, positiveColorIndexes),
       ).toEqual({
         kind: "result",
         rows,
@@ -274,11 +274,11 @@ describe("Search of the Zotero database file", () => {
           ...wordSearch(COMMENT_WORD),
           conditions: [{ key: "color", value: "orange", excluded: false }],
           rest: `${COMMENT_WORD} color:orange`,
-          indexes: readyUnitsIndex,
+          indexes: positiveColorIndexes,
         },
       });
       expect(
-        await answerOf(`color:red ${COMMENT_WORD}`, readyUnitsIndex),
+        await answerOf(`color:red ${COMMENT_WORD}`, positiveColorIndexes),
       ).toMatchObject({ kind: "result", rows: [] });
     }
     expect(

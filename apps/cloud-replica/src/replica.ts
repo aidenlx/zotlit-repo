@@ -76,6 +76,7 @@ import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
   SPILL_BYTES,
@@ -238,6 +239,8 @@ export interface ReplicaHooks {
   readonly spillBytes: () => number;
   readonly slices: () => SlicePlan;
   readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
+  readonly confirm: (confirm: () => Promise<void>) => Promise<void>;
+  readonly confirmLimitMs: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -253,6 +256,8 @@ const NO_HOOKS: ReplicaHooks = {
   spillBytes: () => SPILL_BYTES,
   slices: () => SLICES,
   stopSync: (stop) => stop(),
+  confirm: (confirm) => confirm(),
+  confirmLimitMs: () => OUTPUT_GATE_TIMEOUT_MS,
   perform: (_effect, perform) => perform(),
 };
 
@@ -269,6 +274,8 @@ export class Replica
   #effects: Promise<unknown> = Promise.resolve();
   #copier: Copier | undefined;
   #source: Source | undefined;
+  #unconfirmed = false;
+  #confirming: Promise<void> = Promise.resolve();
   readonly #hooks: ReplicaHooks;
   readonly #fullText: FullTextIndex;
   readonly #stamp: number;
@@ -304,7 +311,43 @@ export class Replica
     } catch {
       return stop();
     }
-    return stopOnFailedWrite(this.#hooks.rowStore(rows), stop);
+    const store = stopOnFailedWrite(this.#hooks.rowStore(rows), stop);
+    const marked =
+      <A extends unknown[]>(write: (...args: A) => void) =>
+      (...args: A) => {
+        this.#unconfirmed = true;
+        write(...args);
+      };
+    return {
+      ...store,
+      writeSettings: marked((settings) => store.writeSettings(settings)),
+      writeFile: marked((file, facts) => store.writeFile(file, facts)),
+      deleteFile: marked((file) => store.deleteFile(file)),
+      writeChunk: marked((file, chunk) => store.writeChunk(file, chunk)),
+      deleteChunks: marked((file, from) => store.deleteChunks(file, from)),
+      writeStaged: marked((file, staged) => store.writeStaged(file, staged)),
+      deleteStaged: marked((file) => store.deleteStaged(file)),
+    };
+  }
+
+  #confirmed(): Promise<void> {
+    if (this.#unconfirmed) {
+      this.#unconfirmed = false;
+      this.#confirming = this.#confirm();
+    }
+    return this.#confirming;
+  }
+
+  async #confirm(): Promise<void> {
+    const confirmed = await Effect.runPromiseExit(
+      Effect.promise(() =>
+        this.#hooks.confirm(() => this.ctx.storage.sync()),
+      ).pipe(Effect.timeout(this.#hooks.confirmLimitMs())),
+    );
+    if (Exit.isFailure(confirmed))
+      this.ctx.abort(
+        `A write of the copy got no confirm: the object starts again from its last write. ${messageOf(Cause.squash(confirmed.cause))}`,
+      );
   }
 
   async #perform(effect: LifecycleEffect<Waiter>): Promise<void> {
@@ -484,8 +527,12 @@ export class Replica
     this.#copier ??= await this.#openCopier();
     const copier = this.#copier;
     const scope = Scope.makeUnsafe();
+    const limited = limitedFetch(this.#hooks.requestLimitMs);
     const slices = slicedFetch(
-      limitedFetch(this.#hooks.requestLimitMs),
+      async (input, init) => {
+        await this.#confirmed();
+        return limited(input, init);
+      },
       this.#hooks.slices(),
       { rows: () => copier.held.rows.read + copier.held.rows.written },
     );
@@ -493,19 +540,26 @@ export class Replica
       driver: Effect.succeed(copier.sharedDriver),
       initial: {
         source: "web-api",
-        apiKey: Redacted.make(request?.apiKey ?? ""),
         poolDirectory: "/replica",
         ...(this.env.ZOTERO_API_BASE_URL !== undefined && {
           baseUrl: this.env.ZOTERO_API_BASE_URL,
         }),
-        ...(request && { consentedUserID: request.userID }),
+        ...(request === undefined
+          ? { apiKey: null }
+          : {
+              apiKey: Redacted.make(request.apiKey),
+              consentedUserID: request.userID,
+            }),
         logLevel: null,
       },
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
       slicing: { sliceMillis: 0 },
-      betweenSlices: Effect.promise(() => slices.pause()),
+      betweenSlices: Effect.promise(async () => {
+        await this.#confirmed();
+        await slices.pause();
+      }),
     }).pipe(
       Layer.provide(
         FetchHttpClient.layer.pipe(
@@ -682,6 +736,7 @@ export class Replica
       const exit = await Effect.runPromiseExit(connection.refresh);
       const status = await Effect.runPromise(sync.status);
       copier.held.flush();
+      await this.#confirmed();
       const outcome = outcomeOf(exit, status, { before, stamp: this.#stamp });
       return source.stoppedFor === undefined || outcome.state === "ready"
         ? outcome

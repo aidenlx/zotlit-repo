@@ -52,17 +52,34 @@ const LONG_SEED = `
   insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
     ${LONG_COMMENTS.map((itemID) => `(${itemID}, 101, 1, '', '${"tidal notes ".repeat(3500)}', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}')`).join(", ")};`;
 
-const SEED = unitLibrarySeed() + MARKED_ANNOTATIONS_SEED + LONG_SEED;
+const SMALL_CAPS = 270;
+const SMALL_CAPS_TEXT =
+  'mythologiques of <span style="font-variant:small-caps;">Lévi</span>-Strauss';
 
-const KEYS: ReadonlyMap<number, string> = (() => {
+const SMALL_CAPS_SEED = `
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+    (${SMALL_CAPS}, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'SMCAPS22');
+  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
+    (${SMALL_CAPS}, 101, 1, '', '${SMALL_CAPS_TEXT}', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
+
+const SEED =
+  unitLibrarySeed() + MARKED_ANNOTATIONS_SEED + LONG_SEED + SMALL_CAPS_SEED;
+
+const KEYS: ReadonlyMap<
+  number,
+  { readonly key: string; readonly libraryID: number }
+> = (() => {
   using db = new DatabaseSync(":memory:");
   createFixtureSchema(db);
   db.exec(SEED);
   return new Map(
     db
-      .prepare("select itemID, key from items")
+      .prepare("select itemID, key, libraryID from items")
       .all()
-      .map(({ itemID, key }) => [Number(itemID), String(key)]),
+      .map(({ itemID, key, libraryID }) => [
+        Number(itemID),
+        { key: String(key), libraryID: Number(libraryID) },
+      ]),
   );
 })();
 
@@ -79,7 +96,7 @@ const request = (search: string, units: readonly Unit[]): MarksRequest => ({
   units: units.map(([kind, itemID]) => ({
     kind,
     itemID,
-    key: KEYS.get(itemID)!,
+    ...KEYS.get(itemID)!,
   })),
 });
 
@@ -231,6 +248,21 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
+      "marks no word inside the small-caps tag for a search of two terms, also where a span around a match reaches the tag",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const marks = yield* rangesIn(index.db, "caps strauss", [
+            ["annotation", SMALL_CAPS],
+          ]);
+          const strauss = SMALL_CAPS_TEXT.indexOf("Strauss");
+          expect(marks).toEqual([
+            { comment: [[strauss, strauss + "Strauss".length]] },
+          ]);
+        }),
+    );
+
+    it.effect(
       "gives the page label of an annotation, and no field for a unit with no stored text",
       () =>
         Effect.gen(function* () {
@@ -254,8 +286,18 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const marks = yield* markUnits((f) => read(index.db, f), {
             terms: parseSearch("tidal", []).terms,
             units: [
-              { kind: "annotation", itemID: twoFields, key: "DRAWANN2" },
-              { kind: "annotation", itemID: twoFields, key: "TIDEANN2" },
+              {
+                kind: "annotation",
+                itemID: twoFields,
+                key: "DRAWANN2",
+                libraryID: 1,
+              },
+              {
+                kind: "annotation",
+                itemID: twoFields,
+                key: "TIDEANN2",
+                libraryID: 1,
+              },
             ],
           });
           expect(ranged(marks)).toEqual([{}, { comment: [[0, 5]] }]);
@@ -264,7 +306,27 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "reads the marks in turns of at most 100,000 characters times the number of terms, and a longer text in a turn of its own",
+      "gives no field for a unit whose itemID and key now belong to an item of another library",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const units = [2, 1].map((libraryID) => ({
+            kind: "annotation" as const,
+            itemID: twoFields,
+            key: "TIDEANN2",
+            libraryID,
+          }));
+          const marks = yield* markUnits((f) => read(index.db, f), {
+            terms: parseSearch("tidal", []).terms,
+            units,
+          });
+          expect(ranged(marks)).toEqual([{}, { comment: [[0, 5]] }]);
+          expect(marks[0]).toEqual({ pageLabel: null, fields: [] });
+        }),
+    );
+
+    it.effect(
+      "reads the marks in turns of at most 200 units and 100,000 characters times the number of terms, and a longer text in a turn of its own",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
@@ -285,17 +347,14 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             "annotation",
             itemID,
           ]);
+          const short = (length: number) =>
+            Array.from({ length }, (): Unit => ["annotation", twoFields]);
           expect({
-            short: yield* turnsFor(
-              "tidal",
-              Array.from({ length: 121 }, (): Unit => [
-                "annotation",
-                twoFields,
-              ]),
-            ),
+            short: yield* turnsFor("tidal", short(200)),
+            many: yield* turnsFor("tidal", short(201)),
             oneTerm: yield* turnsFor("tidal", long),
             twoTerms: yield* turnsFor("tidal notes", long),
-          }).toEqual({ short: 1, oneTerm: 2, twoTerms: 3 });
+          }).toEqual({ short: 1, many: 2, oneTerm: 2, twoTerms: 3 });
         }),
     );
 
@@ -422,7 +481,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             ),
           }).toEqual({
             ready: TIDAL_MARKS,
-            incomplete: NO_MARKS,
+            incomplete: TIDAL_MARKS,
             failed: NO_MARKS,
           });
         }),

@@ -19,10 +19,6 @@ Each function takes the value of one field of a Web API record and the context t
 
 The replica has other differences that no function of this package computes (local numeric IDs, columns of local history); the database guide (`packages/db/AGENTS.md`) holds them with the parity tests.
 
-## The search fold
-
-`searchFold` of `@zotlit/shared/search-fold` is the fold of the Search Tokenizer, which each search of ZotLit uses. `src/search-fold.test.ts` runs `normalizeForSearch` of the client (`zotero-client/normalize-for-search.js`, an extract of `chrome/content/zotero/xpcom/utilities_internal.js` that `vendor-upstream.ts` writes) on each code point and holds each difference in `DIFFERENCES`, with its reason. When an update changes the function, that test fails: change `searchFold` and the Search Tokenizer together (a new tokenizer `VERSION` rebuilds each index), or add a row with the maintainer's acceptance.
-
 ## Third-party dependencies
 
 | Package    | Reason                                                                             | Size in the Worker bundle                                                                                                         |

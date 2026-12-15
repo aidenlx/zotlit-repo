@@ -3,7 +3,11 @@ import { parse, stringify } from "yaml";
 
 import { readFilterTree } from "@zotlit/filter-expression";
 import type { FilterTree } from "@zotlit/filter-expression";
-import { FORMULA_SEGMENT, nameDictionary } from "@zotlit/item-query";
+import {
+  FORMULA_SEGMENT,
+  nameDictionary,
+  nearMatches,
+} from "@zotlit/item-query";
 import type { NameDictionary } from "@zotlit/item-query";
 import { VAULT_SEGMENT } from "@zotlit/template-workbench/core/language/index.ts";
 import type { PlacedFault } from "@zotlit/template-workbench/core/language/index.ts";
@@ -63,7 +67,22 @@ export type QueryFileProblem =
       readonly key: string;
       readonly value: unknown;
     }
-  | { readonly code: "duplicate-view-name"; readonly name: string };
+  | { readonly code: "duplicate-view-name"; readonly name: string }
+  | {
+      readonly code: "unknown-key";
+      readonly key: string;
+      readonly suggestion?: string;
+    };
+
+export const PROBLEM_STOPS = {
+  "invalid-yaml": true,
+  "not-a-map": true,
+  "no-views": true,
+  "missing-key": true,
+  "invalid-value": true,
+  "duplicate-view-name": true,
+  "unknown-key": false,
+} as const satisfies Record<QueryFileProblem["code"], boolean>;
 
 export type ColumnSizes = Readonly<Record<string, number>>;
 
@@ -92,6 +111,44 @@ export interface QueryFile {
 }
 
 type Entries = Record<string, unknown>;
+
+const FILE_KEYS = ["filters", "formulas", "properties", "views"];
+
+const VIEW_KEYS = [
+  "type",
+  "name",
+  "from",
+  "filters",
+  "sort",
+  "groupBy",
+  "groupOrder",
+  "limit",
+  "order",
+  "columnSize",
+  "cardWidth",
+  "showComment",
+  "showTags",
+  "showPage",
+  "markers",
+  "indentProperties",
+  "separator",
+  "cardSize",
+];
+
+function unknownKeys(
+  source: Entries,
+  known: readonly string[],
+): QueryFileProblem[] {
+  return Object.keys(source).flatMap((key): QueryFileProblem[] => {
+    if (known.includes(key)) return [];
+    const [suggestion] = nearMatches(key, known);
+    return [
+      suggestion === undefined
+        ? { code: "unknown-key", key }
+        : { code: "unknown-key", key, suggestion },
+    ];
+  });
+}
 
 function isMap(value: unknown): value is Entries {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -193,6 +250,7 @@ function readView(value: unknown): QueryFileView {
   }
   const columnSize = readColumnSize(source.columnSize);
   if (columnSize) view.columnSize = columnSize;
+  problems.push(...unknownKeys(source, VIEW_KEYS));
   return view;
 }
 
@@ -270,6 +328,7 @@ export function parseQueryFile(text: string): QueryFile {
     if (name) (names.has(name) ? duplicates : names).add(name);
   for (const name of duplicates)
     problems.push({ code: "duplicate-view-name", name });
+  problems.push(...unknownKeys(value, FILE_KEYS));
   return file;
 }
 

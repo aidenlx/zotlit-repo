@@ -67,6 +67,7 @@ const expressionWarnings = Effect.fnUntraced(function* (
 });
 
 export interface QueryConsumer<A, E = never, R = never> {
+  take?(count: number): readonly [from: number, to: number];
   write(
     rows: readonly QueryRow[],
     groupIndex?: number,
@@ -77,22 +78,28 @@ export interface QueryConsumer<A, E = never, R = never> {
 export class ItemQueryResultTooLarge extends Schema.TaggedError<
   ItemQueryResultTooLarge,
   { readonly brand: unique symbol }
->()("ItemQueryResultTooLarge", {}) {
+>()("ItemQueryResultTooLarge", { reason: Schema.Literals(["result", "row"]) }) {
   override get message() {
-    return "The complete result exceeds the available memory.";
+    return this.reason === "row"
+      ? "One row of the result exceeds the available memory."
+      : "The complete result exceeds the available memory.";
   }
 }
 
 export function admitCollectedQuery<
   A,
   S extends Pick<QuerySummary, "returnedCount" | "groups">,
->(summary: S, collect: (admitted: S) => QueryConsumer<A>) {
+>(
+  summary: S,
+  collect: (admitted: S & { readonly overflowed?: true }) => QueryConsumer<A>,
+  from?: number,
+) {
   return Effect.gen(function* () {
     const { budgetBytes } = yield* ItemQueryDatabase;
     if (budgetBytes === undefined) return collect(summary);
     let remaining = onlineReadLimits.completeViewBytes;
-    if (summary.returnedCount * 96 > remaining)
-      return yield* ItemQueryResultTooLarge.make();
+    if (from === undefined && summary.returnedCount * 96 > remaining)
+      return yield* ItemQueryResultTooLarge.make({ reason: "result" });
     let admitted = summary;
     if (summary.groups) {
       const groups: Omit<QueryGroup, "rows">[] = [];
@@ -112,15 +119,26 @@ export function admitCollectedQuery<
           }
         });
       }
-      if (remaining < 0) return yield* ItemQueryResultTooLarge.make();
+      if (remaining < 0)
+        return yield* ItemQueryResultTooLarge.make({ reason: "result" });
       admitted = { ...summary, groups };
     }
     const pages: { rows: readonly QueryRow[]; groupIndex?: number }[] = [];
+    let skip = from ?? 0;
+    let kept = 0;
+    let overflowed = false;
     return {
+      take: (count: number) => {
+        if (overflowed) return [count, count] as const;
+        const from = Math.min(skip, count);
+        skip -= from;
+        return [from, count] as const;
+      },
       write: (rows: readonly QueryRow[], groupIndex?: number) =>
         Effect.suspend(() => {
           let bytes = 64;
-          for (const row of rows) {
+          let fit = rows.length;
+          for (const [at, row] of rows.entries()) {
             bytes +=
               96 +
               2 *
@@ -128,16 +146,43 @@ export function admitCollectedQuery<
                   (row.itemIndexedKey?.length ?? 0) +
                   (row.attachmentIndexedKey?.length ?? 0));
             bytes += payloadMemoryBytes(row.values, remaining - bytes);
-            if (bytes > remaining) break;
+            if (bytes > remaining) {
+              fit = at;
+              break;
+            }
           }
-          if (bytes > remaining)
-            return Effect.fail(ItemQueryResultTooLarge.make());
+          if (fit < rows.length) {
+            if (from === undefined)
+              return Effect.fail(
+                ItemQueryResultTooLarge.make({ reason: "result" }),
+              );
+            if (kept + fit === 0)
+              return Effect.fail(
+                ItemQueryResultTooLarge.make({ reason: "row" }),
+              );
+            overflowed = true;
+            if (fit > 0) pages.push({ rows: rows.slice(0, fit), groupIndex });
+            kept += fit;
+            return Effect.void;
+          }
           remaining -= bytes;
           pages.push({ rows, groupIndex });
+          kept += rows.length;
           return Effect.void;
         }),
       end: Effect.gen(function* () {
-        const sink = collect(admitted);
+        const sink = collect(
+          overflowed
+            ? {
+                ...admitted,
+                returnedCount: kept,
+                truncated: true,
+                overflowed: true,
+              }
+            : from !== undefined && from > 0
+              ? { ...admitted, returnedCount: kept }
+              : admitted,
+        );
         for (const page of pages) yield* sink.write(page.rows, page.groupIndex);
         return yield* sink.end;
       }),

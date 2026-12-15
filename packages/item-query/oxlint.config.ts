@@ -99,11 +99,6 @@ export default defineConfig({
     // diagnostics quote a key or argument as JSON text, and the text sweep keys its cache by a JSON array of strings and numbers
     jsonWireText(["src/request.ts", "src/text-sweep.ts"]),
     {
-      // diagnose.ts compares the names of fields that a query wrote, which are identifiers, in any letter case
-      files: ["src/diagnose.ts"],
-      rules: { "zotlit-search/no-lowercase-match": "off" },
-    },
-    {
       // thrown and caught inside this file, never an Effect failure
       files: ["src/filter-plan.ts"],
       rules: { "effecttsgo/extends-native-error": "off" },

@@ -2,7 +2,7 @@ import { Cause, Effect, Schema } from "effect";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
 import { ItemQuerySortRecordTooLarge } from "@zotlit/db/item-query";
-import { readLibraries } from "@zotlit/db/item-query";
+import { readDatabaseState, readLibraries } from "@zotlit/db/item-query";
 import type {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
@@ -293,6 +293,7 @@ export function answerView(
       ? null
       : { scope: view.libraries, parameter: "library" as const };
   return Effect.gen(function* () {
+    const before = yield* readDatabaseState;
     const available = yield* targetLibraries(named, job.scope);
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
@@ -317,8 +318,10 @@ export function answerView(
       CLI_DATASETS[view.from].dataset,
       request,
       (summary) =>
-        admitCollectedQuery(summary, (admitted) =>
-          collectView(admitted, libraries),
+        admitCollectedQuery(
+          summary,
+          (admitted) => collectView(admitted, libraries),
+          view.rowsFrom,
         ),
     ).pipe(
       Effect.provideService(
@@ -326,7 +329,11 @@ export function answerView(
         env.attachmentFiles ?? null,
       ),
     );
-    return viewReply(command, { kind: "result", result });
+    const after = yield* readDatabaseState;
+    return viewReply(command, {
+      kind: "result",
+      result: { ...result, libraryState: { from: before, to: after } },
+    });
   }).pipe(
     Effect.catch((failed) =>
       Effect.map(failureDiagnostic(failed, named?.parameter), (diagnostic) =>
@@ -352,7 +359,10 @@ const viewReply = (
   view,
 });
 
-function collectView(summary: QuerySummary, libraries: readonly LibraryWire[]) {
+function collectView(
+  summary: QuerySummary & { readonly overflowed?: true },
+  libraries: readonly LibraryWire[],
+) {
   const { groups: summaries, totalCount, ...metadata } = summary;
   const rows: QueryViewRow[] = [];
   const groups =
@@ -565,9 +575,13 @@ function failureDiagnostic(
 ): Effect.Effect<Diagnostic> {
   if (failed._tag === "ItemQueryResultTooLarge")
     return Effect.succeed(
-      diagnostic("online-result-too-large", failed.message, {
-        parameter: "limit",
-      }),
+      failed.reason === "row"
+        ? diagnostic("online-record-too-large", failed.message, {
+            parameter: "fields",
+          })
+        : diagnostic("online-result-too-large", failed.message, {
+            parameter: "limit",
+          }),
     );
   if (failed._tag === "TargetLibrariesUnavailable")
     return Effect.succeed(targetLibrariesFailure(failed, parameter));

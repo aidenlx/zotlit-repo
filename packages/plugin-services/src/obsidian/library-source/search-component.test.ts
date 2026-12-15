@@ -45,7 +45,12 @@ describe("the search component of the online library", () => {
         const view: LibrarySourceView = {
           selected: "web-api",
           status: { kind: "pack", refusal },
-          actions: { syncNow: false, replace: null, remove: false },
+          actions: {
+            syncNow: false,
+            stopSync: false,
+            replace: null,
+            remove: false,
+          },
         };
         const layerZoteroReadsResult = layerZoteroReads(
           Effect.succeed(facade.client),

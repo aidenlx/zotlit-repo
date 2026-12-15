@@ -1,6 +1,6 @@
 import type { RowTap } from "#core/library/row-tap.ts";
 import type { LibrarySelection } from "#obsidian/library/model.ts";
-import { Effect, Option } from "effect";
+import { Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Component, Menu, Modifier, WorkspaceLeaf } from "obsidian";
@@ -15,6 +15,7 @@ import {
   workspaceTrigger,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import {
@@ -123,6 +124,7 @@ import {
 export const LIBRARY_VIEW_TYPE = "zotlit-library";
 
 const SYNC_ICON = "refresh-cw";
+const STOP_SYNC_ICON = "circle-stop";
 
 export interface LibraryViewDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
@@ -485,7 +487,7 @@ export class LibraryView extends ItemView {
     const shown = this.#syncShown;
     if (!sync || !shown) return;
     const title = createFragment();
-    title.append(shown.title);
+    title.append(shown.stop ? m.library_view_sync_stop() : shown.title);
     title.createDiv({
       text: shown.status,
       cls: cn("zt:text-(length:--font-ui-smaller) zt:text-(--text-muted)"),
@@ -493,10 +495,12 @@ export class LibraryView extends ItemView {
     menu.addItem((item) =>
       item
         .setSection(MENU_SECTION.action)
-        .setIcon(SYNC_ICON)
+        .setIcon(shown.stop ? STOP_SYNC_ICON : SYNC_ICON)
         .setTitle(title)
-        .setDisabled(this.#syncTap() === null)
-        .onClick(() => this.#tapSync(sync)),
+        .setDisabled(!shown.stop && this.#syncTap() === null)
+        .onClick(() =>
+          shown.stop ? this.#runner.run(sync.stop) : this.#tapSync(sync),
+        ),
     );
   }
 
@@ -720,6 +724,16 @@ export class LibraryView extends ItemView {
       query: this.query,
       search: this.search.header(this.query.state),
       clearFilters: () => this.#clearFilters(),
+      syncProgress: Option.match(this.#deps.sync, {
+        onNone: () => null,
+        onSome: ({ changes }) =>
+          held(
+            Stream.map(changes, ({ running, status }) =>
+              running ? status : null,
+            ),
+            null,
+          ),
+      }),
     });
     this.query.register(() => heading.unmount());
     this.search.load();

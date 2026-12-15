@@ -1,7 +1,6 @@
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
-/** The conditions that a search hit passes. */
 export interface HitCondition {
   /** The hit is an annotation of one of these colors (hex, lower case); null when no condition names a color. */
   readonly colors: readonly string[] | null;

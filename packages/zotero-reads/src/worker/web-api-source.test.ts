@@ -307,6 +307,41 @@ describe("the Web API source", () => {
   );
 
   it.effect(
+    "reads an existing replica with no key, and refuses a refresh with no request while the reads stay ready",
+    () =>
+      Effect.gen(function* () {
+        const api = seeded();
+        const memoryEngine = yield* Effect.promise(() => loadMemoryEngine());
+        const engine = Effect.succeed(keptEngine(memoryEngine).engine);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { connection } = yield* source(api, { engine });
+            yield* connection.refresh;
+          }),
+        );
+        const before = api.api.requests.length;
+        const { connection, sync } = yield* source(api, {
+          engine,
+          initial: { ...webApiConfig(api.key), apiKey: null },
+          syncOnOpen: false,
+        });
+        const opened = yield* read(connection, (client) => titleOf(client));
+        expect(opened).toBe("Main Study");
+        const refused = yield* Effect.flip(connection.refresh);
+        expect(refused).toBeInstanceOf(DbUnavailable);
+        expect(refused.message).toContain("no Zotero API key");
+        const status = yield* sync.status;
+        expect(status).toMatchObject({ state: "ready", problem: null });
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
+        expect(api.api.requests.length).toBe(before);
+        yield* connection.configure(webApiConfig(api.key));
+        yield* connection.refresh;
+        expect(api.api.requests.length).toBeGreaterThan(before);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "reports refreshing during a sync, and a refresh during a sync joins it",
     () =>
       Effect.gen(function* () {

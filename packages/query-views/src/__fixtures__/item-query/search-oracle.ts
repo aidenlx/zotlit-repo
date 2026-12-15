@@ -135,12 +135,11 @@ export function unitMatcher(
   });
   if (read.length > ORACLE_TERMS || read.some((phrase) => phrase.tokens.length > ORACLE_PHRASE_TOKENS))
     return { cut: true };
-  const last = read.at(-1);
+  const last = read.findLast(({ term }) => !term.excluded);
   const prefixed =
     last !== undefined &&
-    last.index === terms.length - 1 &&
+    last.index === terms.findLastIndex((term) => !term.excluded) &&
     !last.term.quoted &&
-    !last.term.excluded &&
     Array.from(last.tokens.at(-1)!).length >= ORACLE_PREFIX_CHARACTERS;
   const positive = read
     .filter(({ term }) => !term.excluded)
