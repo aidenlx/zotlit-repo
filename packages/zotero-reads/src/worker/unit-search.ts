@@ -59,6 +59,8 @@ export interface UnitSearchOptions {
 
 const TURN_TERM_CHARACTERS = 100_000;
 
+const TURN_UNITS = 200;
+
 const WINDOW_UNITS_PER_TURN = 250;
 
 const READY: UnitIndexState = { _tag: "Ready" };
@@ -93,7 +95,11 @@ const marksInTurns = Effect.fnUntraced(function* <E>(
   for (const [index, unit] of units.entries()) {
     const unitSize = lengths[index]! * query.positive.length;
     const last = groups.at(-1);
-    if (last !== undefined && size + unitSize <= TURN_TERM_CHARACTERS) {
+    if (
+      last !== undefined &&
+      last.length < TURN_UNITS &&
+      size + unitSize <= TURN_TERM_CHARACTERS
+    ) {
       last.push(unit);
       size += unitSize;
     } else {
