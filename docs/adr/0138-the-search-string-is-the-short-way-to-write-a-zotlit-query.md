@@ -30,7 +30,7 @@ ZotLit Query has two inputs that select rows. `filter` is a Filter Expression th
 
 ## The language
 
-`author` needs two things from the Filter Expression language: text folded as the search folds words, and the parts of a name in the other order. The second exists, `value.split(" ").reverse().join("")`. The first is the text method `fold()`, which calls `searchFold` of `@zotlit/shared`: the one fold of ZotLit, equal to the fold of the Search Tokenizer and to `normalizeForSearch` of Zotero (fix/search-fold). Every value lookup of the search string uses the same function. Thus `author:Posner` lowers to a test of `value.fold()` on each element of `creators`, and the answer shows that text in `filter`.
+`author` needs two things from the Filter Expression language: text folded as the search folds words, and the parts of a name in the other order. The second exists, `value.split(" ").reverse().join("")`. The first is the text method `fold()`, which calls `searchFold` of `@zotlit/shared`, the one fold of ZotLit (#1271). Every value lookup of the search string uses the same function. Thus `author:Posner` lowers to a test of `value.fold()` on each element of `creators`, and the answer shows that text in `filter`.
 
 ## Out of scope
 
