@@ -147,11 +147,8 @@ const secretAtSource: Rule = {
       node.parent?.type === "CallExpression" &&
       node.parent.arguments?.[0] === node &&
       effectName(context, node.parent.callee) === "Redacted.make";
-    const insideMake = (node: AstNode) => {
-      let outer = node;
-      while (outer.parent?.type === "ChainExpression") outer = outer.parent;
-      return wrapped(outer);
-    };
+    const insideMake = (node: AstNode) =>
+      wrapped(node.parent?.type === "ChainExpression" ? node.parent : node);
     const parameters = (raw: unknown) => {
       const fn = raw as AstNode & { params: AstNode[] };
       const variables = context.sourceCode.scopeManager.getDeclaredVariables(
