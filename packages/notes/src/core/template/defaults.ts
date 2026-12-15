@@ -142,6 +142,7 @@ export function partialNameRefusal(
   if (!isPartialNameShape(name)) return "characters";
   if (RESERVED_PARTIAL_NAMES.has(name)) return "reserved";
   const folded = name.toLowerCase();
+  // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a partial name is a file name, which a file system on macOS and Windows compares without letter case and with accents
   return [...taken].some((used) => used.toLowerCase() === folded)
     ? "duplicate"
     : null;

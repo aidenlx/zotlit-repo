@@ -1,9 +1,12 @@
-import type { AmbiguousCandidate } from "#obsidian/citation-index/ambiguity.ts";
+import type {
+  AmbiguousCandidate,
+  CandidateRow,
+} from "#obsidian/citation-index/ambiguity.ts";
 import { describe, expect, it } from "vitest";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { candidateMatches } from "./candidates.ts";
+import { candidateFilter } from "./candidates.ts";
 
 import { candidateRow } from "#obsidian/citation-index/ambiguity.ts";
 
@@ -49,7 +52,7 @@ describe("candidateRow", () => {
   });
 });
 
-describe("candidateMatches", () => {
+describe("candidateFilter", () => {
   const row = candidateRow(
     candidate({
       library: {
@@ -60,14 +63,28 @@ describe("candidateMatches", () => {
     }),
   );
 
+  const matches = (row: CandidateRow, query: string) =>
+    candidateFilter(query)(row);
+
   it("keeps every candidate while the filter is empty", () => {
-    expect(candidateMatches(row, "  ")).toBe(true);
+    expect(matches(row, "  ")).toBe(true);
   });
 
   it("matches the summary, the Library name, and the bare Zotero item key", () => {
-    expect(candidateMatches(row, "study")).toBe(true);
-    expect(candidateMatches(row, "shared")).toBe(true);
-    expect(candidateMatches(row, "doe2024")).toBe(true);
-    expect(candidateMatches(row, "roe")).toBe(false);
+    expect(matches(row, "study")).toBe(true);
+    expect(matches(row, "shared")).toBe(true);
+    expect(matches(row, "doe2024")).toBe(true);
+    expect(matches(row, "roe")).toBe(false);
+  });
+
+  it("matches a query that ignores accents, in either direction", () => {
+    const accented = candidateRow(
+      candidate({ summary: "Müller (2024): Łódź and the Straße" }),
+    );
+    const plain = candidateRow(candidate({ summary: "Muller (2024)" }));
+    expect(matches(accented, "muller")).toBe(true);
+    expect(matches(accented, "lodz")).toBe(true);
+    expect(matches(accented, "strasse")).toBe(true);
+    expect(matches(plain, "Müller")).toBe(true);
   });
 });

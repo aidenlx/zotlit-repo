@@ -109,6 +109,7 @@ function strToDate(
     for (const [i, { part }] of parts.entries()) {
       const found = locale.monthRe.exec(String(part));
       if (found) {
+        // oxlint-disable-next-line zotlit-search/no-lowercase-match -- Zotero's strToDate looks the month name up by its lower case, and this port keeps its result
         date.month = locale.months.indexOf(found[2]!.toLowerCase()) % 12;
         parts.splice(i, 1, { part: found[1] }, { part: found[3] });
         break;

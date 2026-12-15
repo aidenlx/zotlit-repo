@@ -3001,6 +3001,9 @@ importers:
 
   packages/shared:
     dependencies:
+      '@zotlit/search-tokenizer':
+        specifier: workspace:*
+        version: link:../search-tokenizer
       effect:
         specifier: 'catalog:'
         version: 4.2.0

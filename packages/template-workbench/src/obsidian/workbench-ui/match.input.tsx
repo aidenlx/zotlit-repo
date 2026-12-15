@@ -1,9 +1,27 @@
+import { prepareSimpleSearch } from "obsidian";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { useUniqueId } from "@zotlit/ui";
 
 import { useWorkbenchHost } from "./host.tsx";
+
+export function inputSuggestionOptions(
+  suggestions: readonly string[],
+  hint: ((value: string) => string | null) | undefined,
+  query: string,
+): { id: string; label: string; hint: string | undefined }[] {
+  const search = prepareSimpleSearch(query);
+  return suggestions
+    .map((value) => ({
+      id: value,
+      label: value,
+      hint: hint?.(value) ?? undefined,
+    }))
+    .filter(
+      (option) => search(`${option.label} ${option.hint ?? ""}`) !== null,
+    );
+}
 
 export function useInputSuggestions(
   inputRef: RefObject<HTMLInputElement | null>,
@@ -29,18 +47,8 @@ export function useInputSuggestions(
     const popup = host.inputSuggestions({
       input,
       getSuggestions(query) {
-        const search = query.toLocaleLowerCase();
-        return latest.current.suggestions
-          .map((value) => ({
-            id: value,
-            label: value,
-            hint: latest.current.hint?.(value) ?? undefined,
-          }))
-          .filter((option) =>
-            `${option.label} ${option.hint ?? ""}`
-              .toLocaleLowerCase()
-              .includes(search),
-          );
+        const { suggestions, hint } = latest.current;
+        return inputSuggestionOptions(suggestions, hint, query);
       },
       onSelect(value) {
         latest.current.onSelect(value);

@@ -32,6 +32,7 @@ function vaultRelativePath(
   const foldedPath = folds ? normalizedPath.toLowerCase() : normalizedPath;
   const foldedBase = folds ? normalizedBase.toLowerCase() : normalizedBase;
   const prefix = `${foldedBase}/`;
+  // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a path compares as the file system does, which ignores letter case and keeps accents
   if (!foldedPath.startsWith(prefix)) return null;
   return normalizedPath.slice(prefix.length);
 }

@@ -16,6 +16,7 @@ Judgment calls that no check enforces. A review of a diff that touches these pat
 - [Package and workspace roots](policies/package-roots.md)
 - [Provided capabilities](policies/provided-capabilities.md)
 - [Resource disposal](policies/resource-disposal.md)
+- [Search text](policies/search-text.md)
 - [Tautological tests](policies/tautological-tests.md)
 - [Test timing](policies/test-timing.md)
 - [Testing strategy](policies/testing-strategy.md)

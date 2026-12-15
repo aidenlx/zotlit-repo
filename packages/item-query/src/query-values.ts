@@ -6,6 +6,7 @@ import type {
   ItemQueryReaderError,
 } from "@zotlit/db/item-query";
 import { readCollectionPaths, readTagValues } from "@zotlit/db/item-query";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 import { compareStrings } from "./collation.ts";
 
@@ -45,11 +46,9 @@ export const listQueryValues = Effect.fnUntraced(function* (
               ? compareStrings(a.name, b.name)
               : compareStrings(a.type, b.type),
           );
-  const match = request.match?.toLowerCase() ?? "";
+  const match = searchFold(request.match ?? "");
   const matching = values.filter((value) =>
-    (typeof value === "string" ? value : value.name)
-      .toLowerCase()
-      .includes(match),
+    searchFold(typeof value === "string" ? value : value.name).includes(match),
   );
   const selected =
     request.limit === null ? matching : matching.slice(0, request.limit);

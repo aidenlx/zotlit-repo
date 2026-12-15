@@ -69,4 +69,14 @@ describe("shownTags — the tags the Tag Selector offers to render", () => {
       more: 0,
     });
   });
+
+  it("offers the tags whose name holds the filter, ignoring letter case and accents", () => {
+    const names = ["Müller", "Łódź", "Straße", "Muller", "methods"];
+    const tags = (filter: string) =>
+      shownTags(names, { ...OPEN, filter })?.tags;
+    expect(tags("muller")).toEqual(["Müller", "Muller"]);
+    expect(tags("Müller")).toEqual(["Müller", "Muller"]);
+    expect(tags("lodz")).toEqual(["Łódź"]);
+    expect(tags("strasse")).toEqual(["Straße"]);
+  });
 });

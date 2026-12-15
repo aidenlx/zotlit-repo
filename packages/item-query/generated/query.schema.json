@@ -7819,6 +7819,15 @@
       "returns": "string"
     },
     {
+      "name": "fold",
+      "on": "string",
+      "description": "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
+      "parameters": [],
+      "optional": [],
+      "rest": null,
+      "returns": "string"
+    },
+    {
       "name": "startsWith",
       "on": "string",
       "description": "Whether the text starts with `prefix`.",
@@ -7863,7 +7872,7 @@
     {
       "name": "icontains",
       "on": "string",
-      "description": "Whether `text` occurs in the text, ignoring letter case.",
+      "description": "Whether `text` occurs in the text, ignoring letter case and accents, so that muller finds Müller and lodz finds Łódź.",
       "parameters": [
         {
           "name": "text",
@@ -8021,7 +8030,7 @@
     {
       "name": "icontains",
       "on": "list",
-      "description": "Whether the list has a string element equal to `text`, ignoring letter case.",
+      "description": "Whether the list has a string element equal to `text`, ignoring letter case and accents.",
       "parameters": [
         {
           "name": "text",

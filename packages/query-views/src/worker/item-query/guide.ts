@@ -152,8 +152,12 @@ FIELDS
 
 TEXT
   ==, !=, contains, startsWith, and endsWith match exactly: case and accents
-  count. Use icontains() for a match that ignores case:
+  count. icontains() ignores letter case and accents, as each search of
+  ZotLit does, so muller finds Müller and lodz finds Łódź:
     ${filter('title.icontains("climate")')}
+  fold() gives the text as icontains() compares it, in lower case and with
+  no accents. Fold both sides for another comparison:
+    ${filter('title.fold().startsWith("École".fold())')}
   Values of different types are never equal: 1 == "1" is false.
 
 TEXT HELPERS
@@ -641,10 +645,11 @@ const VALUES_SECTION = `COLLECTION AND TAG VALUES
 
   Each Library stays separate. library takes personal, group:<groupID>, or
   all for every Library of the source. Omit it to use Library scope, as for
-  zotlit:query. match keeps names containing the text, ignoring letter case.
-  Values use the query string order. limit defaults to ${DEFAULT_CLI_LIMIT} per
-  Library; limit=all returns every matching value. Each Library reports its
-  selector, name, values, totalCount before limit, returnedCount, and truncated.
+  zotlit:query. match keeps names containing the text, ignoring letter case
+  and accents. Values use the query string order. limit defaults to
+  ${DEFAULT_CLI_LIMIT} per Library; limit=all returns every matching value.
+  Each Library reports its selector, name, values, totalCount before limit,
+  returnedCount, and truncated.
   The envelope also reports identity, libraries, request, returnedCount, and
   truncated. Check identity and Libraries before using a returned name.
   If the inline response is too large, narrow match or reduce limit.

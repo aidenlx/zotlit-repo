@@ -11,6 +11,8 @@ import {
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import type { FoldedText } from "@zotlit/shared/search-fold";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 import { recordsOf, useQueryViewState } from "./model.ts";
 import type { LiteratureNotes, VaultHost, VaultValue } from "./table-notes.ts";
@@ -94,9 +96,16 @@ export function recordCells(
   return { cells, vault };
 }
 
-export function searchFinds(cells: readonly string[], query: string): boolean {
+export function searchNeedle(query: string): FoldedText {
+  return searchFold(query.trim());
+}
+
+export function searchFinds(
+  cells: readonly string[],
+  needle: FoldedText,
+): boolean {
   return (
-    query === "" || cells.some((text) => text.toLowerCase().includes(query))
+    needle === "" || cells.some((text) => searchFold(text).includes(needle))
   );
 }
 
@@ -107,9 +116,7 @@ export function useRecordGroups(view: QueryView): {
   const columns = useViewProperties(view)?.visible;
   const records = useQueryViewState(view, recordsOf);
   useLayoutEffect(() => view.drewRecords(records), [view, records]);
-  const query = useAnnotStore((s) => s.filterQuery)
-    .trim()
-    .toLowerCase();
+  const query = searchNeedle(useAnnotStore((s) => s.filterQuery));
   const collapsed = useAnnotStore((s) => s.collapsedGroups);
   const { literatureNotes: notes } = view.tableDeps;
   const vaultVersion = useVaultVersion(notes);

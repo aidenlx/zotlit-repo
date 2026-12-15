@@ -87,7 +87,8 @@ export const queryValuesFlags = {
   },
   match: {
     value: "<text>",
-    description: "Keep values that contain this text, ignoring letter case",
+    description:
+      "Keep values that contain this text, ignoring letter case and accents",
   },
   limit: {
     value: "<n|all>",

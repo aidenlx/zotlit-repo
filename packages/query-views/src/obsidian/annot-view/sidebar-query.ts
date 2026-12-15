@@ -156,12 +156,12 @@ function colorCondition(color: string): string {
 }
 
 function searchCondition(query: string): string {
-  const needle = JSON.stringify(query.toLowerCase());
+  const needle = JSON.stringify(query);
   return [
-    `${visibleText("text")}.lower().contains(${needle})`,
-    `${visibleText("comment")}.lower().contains(${needle})`,
-    `!tags.filter(value.lower().contains(${needle})).isEmpty()`,
-    `pageLabel.lower().contains(${needle})`,
+    `${visibleText("text")}.icontains(${needle})`,
+    `${visibleText("comment")}.icontains(${needle})`,
+    `!tags.filter(value.icontains(${needle})).isEmpty()`,
+    `pageLabel.icontains(${needle})`,
   ].join(" || ");
 }
 

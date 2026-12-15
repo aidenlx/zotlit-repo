@@ -1,4 +1,5 @@
 import { regex } from "@zotlit/config/regex";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 import { compareStrings } from "./collation.ts";
 import type { DateValue } from "./filter-dates.ts";
@@ -370,6 +371,13 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "string",
         call: (subject) => (subject as string).toLowerCase(),
       },
+      fold: {
+        description:
+          "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
+        parameters: NONE,
+        returns: "string",
+        call: (subject) => searchFold(subject as string),
+      },
       startsWith: {
         description: "Whether the text starts with `prefix`.",
         parameters: [string("prefix")],
@@ -391,13 +399,12 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, [text]) => (subject as string).includes(text as string),
       },
       icontains: {
-        description: "Whether `text` occurs in the text, ignoring letter case.",
+        description:
+          "Whether `text` occurs in the text, ignoring letter case and accents, so that muller finds Müller and lodz finds Łódź.",
         parameters: [string("text")],
         returns: "boolean",
         call: (subject, [text]) =>
-          (subject as string)
-            .toLowerCase()
-            .includes((text as string).toLowerCase()),
+          searchFold(subject as string).includes(searchFold(text as string)),
       },
       containsAny: {
         description: "Whether the text contains at least one of `texts`.",
@@ -527,14 +534,14 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
       },
       icontains: {
         description:
-          "Whether the list has a string element equal to `text`, ignoring letter case.",
+          "Whether the list has a string element equal to `text`, ignoring letter case and accents.",
         parameters: [string("text")],
         returns: "boolean",
         call: (subject, [text]) => {
-          const needle = (text as string).toLowerCase();
+          const needle = searchFold(text as string);
           return (subject as readonly FilterValue[]).some(
             (value) =>
-              typeof value === "string" && value.toLowerCase() === needle,
+              typeof value === "string" && searchFold(value) === needle,
           );
         },
       },
