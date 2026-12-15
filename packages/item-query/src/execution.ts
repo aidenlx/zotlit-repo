@@ -133,12 +133,14 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const matches = retain();
       const groups = new Map<GroupValue, GroupMatches<I["scan"]>>();
       let totalCount = 0;
+      let matchedBelow: Set<number> | null = null;
       const addChunk = function* (library: number, items: readonly I[]) {
         const matching: Match<I["scan"]>[] = [];
         const grouped = new Map<GroupValue, Match<I["scan"]>[]>();
         for (const item of items) {
           if (search && !search.rows.has(item.scan.itemID)) continue;
           if (!run.matches(item)) continue;
+          matchedBelow?.add(item.scan.itemID);
           const keys = run.keys(item);
           totalCount++;
           if (disk) {
@@ -352,10 +354,15 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           (itemID) => rows.get(itemID)!.libraryID,
         );
         search = below.set;
+        const matched = new Set<number>();
+        matchedBelow = matched;
         for (const [index, { libraryID }] of libraries.entries()) {
           const itemIDs = added.get(libraryID);
           if (itemIDs) yield* takeSearchRows(index, itemIDs);
         }
+        matchedBelow = null;
+        for (const itemID of below.added)
+          if (!matched.has(itemID)) rows.delete(itemID);
       }
       filterCandidates.clear();
 

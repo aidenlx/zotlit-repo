@@ -384,6 +384,17 @@ describe("the read below the window of a search", () => {
     }).toEqual({ rows: JOURNAL, indexes: indexes(false) });
   });
 
+  it("keeps the hits of each new row that the filter takes", async () => {
+    const answer = await journal({
+      filter: 'library == "personal"',
+      fields: ["matchCount"],
+    });
+
+    expect(
+      answer.rows!.map((row) => [row.indexedKey, row.values.matchCount]),
+    ).toEqual(JOURNAL.slice(1).map((key) => [key, 1]));
+  });
+
   it("ends the read at the cap of turns, and says that the index cut its answer", async () => {
     const answer = await journal(
       {},
