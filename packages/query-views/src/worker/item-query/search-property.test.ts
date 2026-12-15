@@ -202,7 +202,8 @@ const CONDITION_SEARCHES = 1000;
 
 /** Colors and tags on annotations beside those of the scenario, so that each rule on the match has units to keep and to remove. */
 const MARKED = `
-  update itemAnnotations set color = '#ff6666' where itemID in (select itemID from items where key in ('ANN2HGHT', 'ANN2GRUP'));
+  update itemAnnotations set color = '#FF6666' where itemID in (select itemID from items where key = 'ANN2HGHT');
+  update itemAnnotations set color = '#ff6666' where itemID in (select itemID from items where key = 'ANN2GRUP');
   update itemAnnotations set color = '#5FB236' where itemID in (select itemID from items where key = 'ANN2NOTE');
   insert into tags (name) values ('theory');
   insert into itemTags (itemID, tagID, type)
@@ -285,6 +286,7 @@ interface ConditionSearch {
 /** Search strings with conditions of each key, excluded ones, comma lists, with and without words. */
 function conditionSearches(
   wordSearches: readonly string[],
+  annotationWords: readonly (readonly string[])[],
   values: Readonly<Record<OracleCondition["key"], readonly string[]>>,
 ): ConditionSearch[] {
   const next = random(SEED + 1);
@@ -292,7 +294,6 @@ function conditionSearches(
     from[Math.floor(next() * from.length)]!;
   const keys = Object.keys(values) as OracleCondition["key"][];
   return Array.from({ length: CONDITION_SEARCHES }, () => {
-    const words = next() < 0.7 ? pick(wordSearches) : "";
     const conditions: OracleCondition[] = [];
     const tokens: string[] = [];
     const count = 1 + Math.floor(next() * next() * 3);
@@ -315,6 +316,16 @@ function conditionSearches(
         `${excluded ? "-" : ""}${written}${next() < 0.1 ? "：" : ":"}${text}`,
       );
     }
+    const onMatch = conditions.some(
+      ({ key }) => key === "color" || key === "tag",
+    );
+    const own = pick(annotationWords);
+    const words =
+      onMatch && own.length > 0 && next() < 0.6
+        ? [pick(own), ...(next() < 0.3 ? [pick(own)] : [])].join(" ")
+        : next() < 0.7
+          ? pick(wordSearches)
+          : "";
     const parts = next() < 0.5 ? [words, ...tokens] : [...tokens, words];
     return {
       search: parts.filter((part) => part !== "").join(" "),
@@ -465,6 +476,11 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const filters = yield* scenarioFilters;
           const searches = conditionSearches(
             searchStrings(units, tokens).map(({ search }) => search),
+            units
+              .filter(({ kind }) => kind === "annotation")
+              .map(({ fields }) =>
+                fields.flat().filter((token) => !/\p{sc=Han}/u.test(token)),
+              ),
             conditionValues(),
           );
           const itemIDOf = new Map(
