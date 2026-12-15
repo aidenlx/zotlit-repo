@@ -21,7 +21,6 @@ export interface SearchToken<Name extends string> extends SearchTerm {
   readonly name: Name;
 }
 
-/** One term, or two or more terms that OR joins. A term of a group of two or more is never excluded, and the tokens of a group have one name. */
 export type SearchGroup<
   Term extends { readonly excluded: boolean } = SearchTerm,
 > = readonly [Term, ...Term[]];
@@ -38,14 +37,12 @@ export const mapSearchGroup = <
   to: (term: Term) => To,
 ): SearchGroup<To> => [to(first), ...rest.map(to)];
 
-/** A part of the search text, with its UTF-16 offsets. */
 export interface SearchPart {
   readonly text: string;
   readonly from: number;
   readonly to: number;
 }
 
-/** A form that the search does not read (ADR 0138, rule 2). */
 export type UnsupportedSearchForm =
   | "word-or-condition"
   | "two-keys"
@@ -59,13 +56,9 @@ export interface UnsupportedSearchPart extends SearchPart {
 }
 
 export interface ParsedSearch<Name extends string> {
-  /** The groups of words, in the order of the text. */
   readonly terms: readonly SearchGroup[];
-  /** The groups of values after a name and a colon, in the order of the text. */
   readonly tokens: readonly SearchGroup<SearchToken<Name>>[];
-  /** Each OR with no term on one side, which the search reads as nothing. */
-  readonly skipped: readonly SearchPart[];
-  /** Each form that the search does not read, in the order of the text. */
+  readonly loneOrs: readonly SearchPart[];
   readonly unsupported: readonly UnsupportedSearchPart[];
 }
 
@@ -110,8 +103,7 @@ interface Paren {
   readonly kind: "paren";
   readonly open: boolean;
   readonly at: number;
-  /** The offset of the - before an opening parenthesis. */
-  readonly minus: number | null;
+  readonly minusAt: number | null;
 }
 
 type Mark = { readonly kind: "text" } | { readonly kind: "or" } | Paren;
@@ -119,9 +111,8 @@ type Mark = { readonly kind: "text" } | { readonly kind: "or" } | Paren;
 interface Pair {
   readonly open: number;
   readonly close: number;
-  readonly minus: number | null;
-  /** An OR is inside the pair or beside it. */
-  readonly meant: boolean;
+  readonly minusAt: number | null;
+  readonly nearOr: boolean;
 }
 
 const PIECE = /[\s\x85]+|["“”＂][^"“”＂]*["“”＂]?|[^\s\x85"“”＂]+/gu;
@@ -169,7 +160,6 @@ const isOr = (pieces: readonly Piece[], index: number) => {
   );
 };
 
-/** The ORs, the parentheses that can pair, and the other parts of the text, in its order. */
 function marksOf(pieces: readonly Piece[]): Mark[] {
   return pieces.flatMap((piece, index): Mark[] => {
     if (piece.kind !== "text") return [];
@@ -182,7 +172,7 @@ function marksOf(pieces: readonly Piece[]): Mark[] {
       kind: "paren",
       open: OPENING.test(body[offset]!),
       at: piece.from + minus + offset,
-      minus: offset === 0 && minus === 1 ? piece.from : null,
+      minusAt: offset === 0 && minus === 1 ? piece.from : null,
     });
     const offsets = (from: number, count: number) =>
       Array.from({ length: count }, (_, place) => paren(from + place));
@@ -200,7 +190,6 @@ function marksOf(pieces: readonly Piece[]): Mark[] {
   });
 }
 
-/** The pairs of parentheses, in the order of their closing parenthesis. */
 function pairsOf(marks: readonly Mark[]): Pair[] {
   const ors: number[] = [];
   let count = 0;
@@ -222,8 +211,8 @@ function pairsOf(marks: readonly Mark[]): Pair[] {
     pairs.push({
       open: paren.at,
       close: mark.at,
-      minus: paren.minus,
-      meant:
+      minusAt: paren.minusAt,
+      nearOr:
         ors[index]! > ors[start]! ||
         marks[start - 1]?.kind === "or" ||
         marks[index + 1]?.kind === "or",
@@ -362,7 +351,7 @@ export function parseSearch<const Name extends string>(
     from,
     to,
   });
-  const skipped: SearchPart[] = [];
+  const loneOrs: SearchPart[] = [];
   const unsupported: UnsupportedSearchPart[] = [];
   const unread = (kind: UnsupportedSearchForm, span: Span) =>
     unsupported.push({ kind, ...part(span) });
@@ -374,25 +363,28 @@ export function parseSearch<const Name extends string>(
     ),
   );
   const pairs = pairsOf(marksOf(pieces));
-  const meant = pairs.filter((pair) => pair.meant);
+  const withOr = pairs.filter((pair) => pair.nearOr);
   for (const pair of pairs)
-    if (pair.minus !== null)
-      unread("excluded-parentheses", { from: pair.minus, to: pair.close + 1 });
-  for (const pair of meant)
+    if (pair.minusAt !== null)
+      unread("excluded-parentheses", {
+        from: pair.minusAt,
+        to: pair.close + 1,
+      });
+  for (const pair of withOr)
     if (
-      meant.some((inner) => inner.open > pair.open && inner.close < pair.close)
+      withOr.some((inner) => inner.open > pair.open && inner.close < pair.close)
     )
       unread("nested-parentheses", { from: pair.open, to: pair.close + 1 });
 
-  const read = meant.reduce(
+  const read = withOr.reduce(
     (masked, { open, close }) =>
       `${masked.slice(0, open)} ${masked.slice(open + 1, close)} ${masked.slice(close + 1)}`,
     text,
   );
   const items = itemsOf(lex(read), ors, byName);
   const bounds = [
-    ...meant.map(({ open }) => ({ kind: "open" as const, at: open })),
-    ...meant.map(({ close }) => ({ kind: "close" as const, at: close })),
+    ...withOr.map(({ open }) => ({ kind: "open" as const, at: open })),
+    ...withOr.map(({ close }) => ({ kind: "close" as const, at: close })),
   ];
   const sequence = [
     ...items.map((item) => ({ at: item.from, item })),
@@ -406,7 +398,7 @@ export function parseSearch<const Name extends string>(
       if (entry.kind === "or") {
         const right = entries[index + 1];
         if (entries[index - 1]?.kind !== "atom" || right?.kind !== "atom") {
-          skipped.push(part(entry));
+          loneOrs.push(part(entry));
           continue;
         }
         const left = groups.at(-1)!;
@@ -457,7 +449,7 @@ export function parseSearch<const Name extends string>(
     tokens: groups.flatMap((group) =>
       "tokens" in group ? [group.tokens] : [],
     ),
-    skipped,
+    loneOrs,
     unsupported: unsupported.toSorted((a, b) => a.from - b.from),
   };
 }

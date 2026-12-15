@@ -204,7 +204,6 @@ function colorHolds(value: string, color: string | null): boolean {
 
 const MEANS_ONE_OF = new Set<OracleCondition["key"]>(["year", "type", "color"]);
 
-/** One condition, or the conditions of one key that OR joins. */
 export type OracleGroup = readonly OracleCondition[];
 
 const keyOf = ([first]: OracleGroup) => first!.key;

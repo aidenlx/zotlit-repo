@@ -53,7 +53,6 @@ export interface LoweredSearch {
 
 export interface ResolvedSearch
   extends LoweredSearch, Omit<SearchText, "tokens"> {
-  /** The groups of the answer: the positive conditions of a key with oneOf are one group. */
   readonly conditions: readonly SearchGroup<ResolvedCondition>[];
 }
 
@@ -92,7 +91,6 @@ type Value = Pick<ResolvedCondition, "unknown" | "test" | "values">;
 interface KeyRule {
   readonly level: Level;
   readonly oneOf: boolean;
-  /** The test of a group of two or more values. */
   readonly anyOf: (
     group: SearchGroup<ResolvedCondition>,
   ) => Pick<ResolvedCondition, "test" | "values">;
@@ -282,7 +280,7 @@ const LIST = /[,，]/u;
 const isOperator = (text: string): text is (typeof OPERATORS)[number] =>
   (OPERATORS as readonly string[]).includes(text);
 
-function hintsOf({ terms, skipped }: ParsedSearch<SearchKey>): SearchHint[] {
+function hintsOf({ terms, loneOrs }: ParsedSearch<SearchKey>): SearchHint[] {
   const operators = new Set(
     terms
       .flat()
@@ -292,7 +290,7 @@ function hintsOf({ terms, skipped }: ParsedSearch<SearchKey>): SearchHint[] {
   );
   return [
     ...[...operators].map((text): SearchHint => ({ kind: "operator", text })),
-    ...(skipped.length > 0
+    ...(loneOrs.length > 0
       ? [{ kind: "skipped", text: "OR" } satisfies SearchHint]
       : []),
   ];
@@ -310,11 +308,11 @@ const termText = (term: SearchTerm): string => {
   const { text, quoted, excluded } = term;
   const plain = `${excluded ? "-" : ""}${quoted ? `"${text}"` : text}`;
   const read = parseSearch(plain, SEARCH_KEYS);
-  const [only] = read.terms.length === 1 ? read.terms[0]! : [];
+  const [only, ...more] = read.terms.flat();
   const same =
     read.tokens.length === 0 &&
-    read.skipped.length === 0 &&
-    read.terms[0]?.length === 1 &&
+    read.loneOrs.length === 0 &&
+    more.length === 0 &&
     only?.text === text &&
     only.quoted === quoted &&
     only.excluded === excluded;
@@ -324,8 +322,9 @@ const termText = (term: SearchTerm): string => {
 const groupText = (group: SearchGroup): string =>
   group.map(termText).join(" OR ");
 
-/** One condition for a group: a group of a key with oneOf is all its positive conditions, so each part of the filter is one group. */
-const joined = (group: SearchGroup<ResolvedCondition>): ResolvedCondition =>
+const oneCondition = (
+  group: SearchGroup<ResolvedCondition>,
+): ResolvedCondition =>
   group.length === 1
     ? group[0]
     : { ...group[0], ...KEYS[group[0].key].anyOf(group) };
@@ -429,7 +428,11 @@ export function lowerSearch(
   conditions: readonly SearchGroup<ResolvedCondition>[],
 ): LoweredSearch {
   const words = terms.length > 0;
-  const parts = filterParts(PLACES[dataset], words, conditions.map(joined));
+  const parts = filterParts(
+    PLACES[dataset],
+    words,
+    conditions.map(oneCondition),
+  );
   return {
     row: parts.length === 0 ? null : parts.join(" && "),
     rest: words ? terms.map(groupText).join(" ") : null,
@@ -438,7 +441,6 @@ export function lowerSearch(
 
 export interface SearchText {
   readonly text: string;
-  /** The groups of words of the search, with or without - before them. */
   readonly terms: readonly SearchGroup[];
   readonly tokens: readonly SearchGroup<SearchToken<SearchKey>>[];
   readonly hints: readonly SearchHint[];

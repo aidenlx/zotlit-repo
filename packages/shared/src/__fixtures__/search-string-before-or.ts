@@ -1,4 +1,3 @@
-/** The parser of the search string at b49fc7512, before OR and parentheses: the oracle of the text that has no OR. */
 import { regex } from "@zotlit/config/regex";
 
 export const SEARCH_KEYS = [
@@ -24,7 +23,6 @@ export interface SearchToken<Name extends string> extends SearchTerm {
 
 export interface ParsedSearch<Name extends string> {
   readonly terms: readonly SearchTerm[];
-  /** The values after a name and a colon, in the order of the text. */
   readonly tokens: readonly SearchToken<Name>[];
 }
 
@@ -123,7 +121,6 @@ const YEAR_SPAN = regex(
   "u",
 );
 
-/** A year (2019) or a span of years (2015..2019, 2015.., ..1990), with its ends in order; null for other text. */
 export function parseYearSpan(text: string): YearSpan | null {
   const { year, from, to } = YEAR_SPAN.exec(text)?.groups ?? {};
   if (year !== undefined) return { from: Number(year), to: Number(year) };

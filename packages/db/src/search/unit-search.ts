@@ -49,10 +49,8 @@ interface UnitPhrase {
 }
 
 export interface UnitQuery {
-  /** A unit matches when it has one phrase of each group. */
   readonly positive: readonly (readonly UnitPhrase[])[];
   readonly excluded: readonly UnitPhrase[];
-  /** The last phrase of the last group also matches as a prefix, when the groups of more than one phrase have no more than `UNIT_PREFIX_OR_TERMS` phrases together. */
   readonly prefix: boolean;
   readonly columns: string | null;
   readonly cut: boolean;
@@ -75,9 +73,6 @@ const bounded = (text: string, tokens: readonly SearchToken[]): UnitPhrase =>
         tokens: tokens.slice(0, UNIT_PHRASE_TOKENS),
       };
 
-/**
- * @param tokens - the tokens of each term of the groups, in the order of the text
- */
 export function unitQuery(
   groups: readonly SearchGroup<UnitTerm>[],
   tokens: readonly (readonly SearchToken[])[],
