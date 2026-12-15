@@ -68,12 +68,9 @@ export interface LoweredSearch {
   readonly kinds: readonly SearchKind[];
 }
 
-export interface PlannedSearch extends LoweredSearch {
-  readonly text: string;
-  /** The words of the search, with or without - before them. */
-  readonly terms: readonly SearchTerm[];
+export interface PlannedSearch
+  extends LoweredSearch, Omit<SearchText, "tokens"> {
   readonly conditions: readonly ResolvedCondition[];
-  readonly hints: readonly SearchHint[];
 }
 
 export type SearchProblem =
