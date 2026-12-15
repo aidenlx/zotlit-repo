@@ -59,7 +59,7 @@ import {
   SLOT_HOST,
 } from "./desktop-slot.ts";
 
-import { isErrnoException } from "#errno";
+import { killGroup } from "#process-group";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -1270,14 +1270,6 @@ describe.skipIf(process.env.GITHUB_ACTIONS === "true")(
       return dir;
     }
 
-    function endGroup(pgid: number): void {
-      try {
-        process.kill(-pgid, "SIGKILL");
-      } catch (error) {
-        if (!isErrnoException(error, "ESRCH")) throw error;
-      }
-    }
-
     function start(
       stack: AsyncDisposableStack,
       dir: string,
@@ -1294,7 +1286,7 @@ describe.skipIf(process.env.GITHUB_ACTIONS === "true")(
         stdio: ["pipe", "pipe", "pipe"],
         detached: true,
       });
-      stack.defer(() => endGroup(child.pid!));
+      stack.defer(() => killGroup(child.pid!));
       let output = "";
       const streams = [child.stdout, child.stderr];
       for (const stream of streams) {
@@ -1452,7 +1444,7 @@ held.release();`,
       ]);
       const closed = once(run.child, "close");
       const group = Number(await run.seen(/^\d+$/m));
-      stack.defer(() => endGroup(group));
+      stack.defer(() => killGroup(group));
 
       using slot = await acquireDesktopSlot({
         admission: TEST_ADMISSION,
