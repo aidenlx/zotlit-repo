@@ -376,12 +376,15 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         }),
     );
 
-    it.effect(
-      "reads the matches below the cursor of each index, one window of each index in a read, and gives the cursor of the next read",
-      () =>
+    it.effect.each([
+      { window: 1, reads: 4, most: 2 },
+      { window: 2, reads: 2, most: 4 },
+    ])(
+      "reads the matches below the cursor of each index, one window of $window matches of each index in a read, and gives the cursor of the next read",
+      ({ window, reads: count, most }) =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
-          let found = yield* find(index.db, "quillon", { window: 1 });
+          let found = yield* find(index.db, "quillon", { window });
           const reads = [found];
           for (
             let turn = 0;
@@ -389,7 +392,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             turn++
           ) {
             found = yield* find(index.db, "quillon", {
-              window: 1,
+              window,
               cursor: found.next!,
             });
             reads.push(found);
@@ -402,12 +405,19 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 hits.map(({ kind, key }) => `${kind} ${key}`),
               )
               .toSorted(),
-            last: found.indexes,
+            last: Object.fromEntries(
+              reads.flatMap(({ indexes }) =>
+                indexes.map((coverage) => [coverage.index, coverage]),
+              ),
+            ),
           }).toEqual({
-            reads: 4,
-            most: 2,
+            reads: count,
+            most,
             hits: QUILLON.toSorted(),
-            last: [{ index: "items", state: READY, cut: false }],
+            last: {
+              items: { index: "items", state: READY, cut: false },
+              units: { index: "units", state: READY, cut: false },
+            },
           });
         }),
     );
@@ -979,6 +989,42 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           }).toEqual({
             hits: QUILLON.toSorted(),
             last: { items: false, units: false },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "reads the unit index when the first update step of a find fails, and says that the units are updating",
+      () =>
+        Effect.gen(function* () {
+          const config = localConfig("loaded");
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { search } = yield* openLocal(config);
+              yield* search.find(request("quillon"));
+              yield* statusIs(search, isReady);
+            }),
+          );
+          {
+            using db = new DatabaseSync(config.databasePath);
+            db.exec(QUILLON_EDIT);
+          }
+          using writer = new DatabaseSync(config.searchIndex!.path);
+          writer.exec("begin immediate");
+          const { search } = yield* openLocal(config);
+          const found = yield* search.find(request("quillon"));
+          const status = yield* search.status;
+          writer.exec("rollback");
+          expect({ status, found: summary(found) }).toEqual({
+            status: { _tag: "Incomplete", problem: "database is locked" },
+            found: {
+              hits: QUILLON.filter((hit) => !hit.startsWith("item ")),
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UPDATING],
+              ],
+            },
           });
         }).pipe(Effect.scoped),
       60_000,
