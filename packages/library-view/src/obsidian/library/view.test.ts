@@ -730,10 +730,12 @@ async function openWithSync(
     run = Effect.void,
     stop = Effect.void,
     openKeySetting = () => {},
+    later = Stream.never,
   }: {
     run?: Effect.Effect<void>;
     stop?: Effect.Effect<void>;
     openKeySetting?: () => void;
+    later?: Stream.Stream<SyncActionView>;
   } = {},
 ) {
   const { view } = await openView(
@@ -745,7 +747,7 @@ async function openWithSync(
       withWelcome: false,
       openKeySetting,
       sync: Option.some({
-        changes: Stream.concat(Stream.succeed(shown), Stream.never),
+        changes: Stream.concat(Stream.succeed(shown), later),
         run,
         stop,
       }),
@@ -771,7 +773,7 @@ async function openWithSync(
   });
   const menuEntry = () =>
     paneMenu(view).items.find((item) => item.section === "action");
-  return { actions, action, menuEntry };
+  return { view, actions, action, menuEntry };
 }
 
 it("adds the sync action before the others, so that it sits next to More options, with the verb and the status in its label", async () => {
@@ -854,6 +856,36 @@ it("offers Stop sync in More options, with the progress under it, while the Work
   });
   expect(runs).toBe(0);
   expect(action.getAttribute("aria-disabled")).toBe("true");
+});
+
+it("shows the progress of a running sync on the line under the heading, and takes it away when the sync ends", async () => {
+  const ended = Promise.withResolvers<void>();
+  const downloading = "Downloading items and collections: 0 of 3…";
+  const { view } = await openWithSync(
+    { ...UP_TO_DATE, status: downloading, tap: null, running: true },
+    {
+      later: Stream.concat(
+        Stream.fromEffect(
+          Effect.as(
+            Effect.promise(() => ended.promise),
+            UP_TO_DATE,
+          ),
+        ),
+        Stream.never,
+      ),
+    },
+  );
+  const progress = () =>
+    view.contentEl.querySelector(
+      "[data-library-heading] [data-library-sync-progress]",
+    )?.textContent ?? null;
+  await vi.waitFor(() => {
+    expect(progress()).toBe(downloading);
+  });
+  ended.resolve();
+  await vi.waitFor(() => {
+    expect(progress()).toBeNull();
+  });
 });
 
 it("opens the Zotero API key in the settings from the sync action where no key is set", async () => {
