@@ -222,3 +222,547 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
   }
 }"
 `;
+
+exports[`zotlit:query search= on the indexed scenario database > answers a search on annotations with the request, the search and the matches of each row > answer 1`] = `
+"{
+  "contractVersion": 4,
+  "command": "zotlit:query",
+  "ok": true,
+  "identity": {
+    "vault": {
+      "name": "Research",
+      "path": "/vaults/research"
+    },
+    "source": {
+      "kind": "file",
+      "id": null,
+      "databasePath": null
+    }
+  },
+  "libraries": [
+    {
+      "type": "personal"
+    },
+    {
+      "type": "group",
+      "groupID": 4815,
+      "name": "Methods Reading Group"
+    }
+  ],
+  "request": {
+    "from": "annotations",
+    "library": [
+      "personal",
+      "group:4815"
+    ],
+    "filter": null,
+    "search": "sampling OR methodical",
+    "fields": [
+      "comment",
+      "matches",
+      "matchCount"
+    ],
+    "sort": [
+      {
+        "field": "relevance",
+        "direction": "asc"
+      }
+    ],
+    "limit": 100
+  },
+  "returnedCount": 2,
+  "truncated": false,
+  "warnings": [],
+  "search": {
+    "terms": [
+      [
+        {
+          "text": "sampling",
+          "quoted": false,
+          "excluded": false
+        },
+        {
+          "text": "methodical",
+          "quoted": false,
+          "excluded": false
+        }
+      ]
+    ],
+    "conditions": [],
+    "filter": null,
+    "rest": "sampling OR methodical",
+    "hints": [],
+    "indexes": [
+      {
+        "index": "units",
+        "state": {
+          "_tag": "Ready",
+          "updating": false
+        },
+        "cut": false
+      }
+    ]
+  },
+  "rows": [
+    {
+      "indexedKey": "ANN2UNDR",
+      "attachmentIndexedKey": "PDF2LIVE",
+      "itemIndexedKey": "ART2FULL",
+      "values": {
+        "comment": "methodical reading",
+        "matches": [
+          {
+            "kind": "annotation",
+            "key": "ANN2UNDR",
+            "field": "comment",
+            "pageLabel": "iv",
+            "snippet": "methodical reading",
+            "ranges": [
+              [
+                0,
+                10
+              ]
+            ]
+          }
+        ],
+        "matchCount": 1
+      }
+    },
+    {
+      "indexedKey": "ANN2HGHT",
+      "attachmentIndexedKey": "PDF2LIVE",
+      "itemIndexedKey": "ART2FULL",
+      "values": {
+        "comment": "sampling bias in the review",
+        "matches": [
+          {
+            "kind": "annotation",
+            "key": "ANN2HGHT",
+            "field": "comment",
+            "snippet": "sampling bias in the review",
+            "ranges": [
+              [
+                0,
+                8
+              ]
+            ]
+          }
+        ],
+        "matchCount": 1
+      }
+    }
+  ]
+}"
+`;
+
+exports[`zotlit:query search= on the indexed scenario database > answers a search on attachments with the request, the search and the matches of each row > answer 1`] = `
+"{
+  "contractVersion": 4,
+  "command": "zotlit:query",
+  "ok": true,
+  "identity": {
+    "vault": {
+      "name": "Research",
+      "path": "/vaults/research"
+    },
+    "source": {
+      "kind": "file",
+      "id": null,
+      "databasePath": null
+    }
+  },
+  "libraries": [
+    {
+      "type": "personal"
+    },
+    {
+      "type": "group",
+      "groupID": 4815,
+      "name": "Methods Reading Group"
+    }
+  ],
+  "request": {
+    "from": "attachments",
+    "library": [
+      "personal",
+      "group:4815"
+    ],
+    "filter": null,
+    "search": "研究方法",
+    "fields": [
+      "title",
+      "matches",
+      "matchCount"
+    ],
+    "sort": [
+      {
+        "field": "relevance",
+        "direction": "asc"
+      }
+    ],
+    "limit": 100
+  },
+  "returnedCount": 2,
+  "truncated": false,
+  "warnings": [],
+  "search": {
+    "terms": [
+      [
+        {
+          "text": "研究方法",
+          "quoted": false,
+          "excluded": false
+        }
+      ]
+    ],
+    "conditions": [],
+    "filter": null,
+    "rest": "研究方法",
+    "hints": [],
+    "indexes": [
+      {
+        "index": "units",
+        "state": {
+          "_tag": "Ready",
+          "updating": false
+        },
+        "cut": false
+      }
+    ]
+  },
+  "rows": [
+    {
+      "indexedKey": "PDF2LINK",
+      "itemIndexedKey": "ART2FULL",
+      "values": {
+        "title": "linkedAttachment",
+        "matches": [
+          {
+            "kind": "annotation",
+            "key": "ANL2TEXT",
+            "field": "comment",
+            "snippet": "研究方法的笔记",
+            "ranges": [
+              [
+                0,
+                4
+              ]
+            ]
+          },
+          {
+            "kind": "annotation",
+            "key": "ANL2UNDR",
+            "field": "text",
+            "snippet": "数据的研究方法",
+            "ranges": [
+              [
+                3,
+                7
+              ]
+            ]
+          }
+        ],
+        "matchCount": 2
+      }
+    },
+    {
+      "indexedKey": "PDF2GRUPg4815",
+      "itemIndexedKey": "ART2FULLg4815",
+      "values": {
+        "title": "groupAttachment",
+        "matches": [
+          {
+            "kind": "annotation",
+            "key": "ANN2CJK2",
+            "field": "text",
+            "pageLabel": "iv",
+            "snippet": "研究方法综述",
+            "ranges": [
+              [
+                0,
+                4
+              ]
+            ]
+          }
+        ],
+        "matchCount": 1
+      }
+    }
+  ]
+}"
+`;
+
+exports[`zotlit:query search= on the indexed scenario database > answers a search on items with the request, the search and the matches of each row > answer 1`] = `
+"{
+  "contractVersion": 4,
+  "command": "zotlit:query",
+  "ok": true,
+  "identity": {
+    "vault": {
+      "name": "Research",
+      "path": "/vaults/research"
+    },
+    "source": {
+      "kind": "file",
+      "id": null,
+      "databasePath": null
+    }
+  },
+  "libraries": [
+    {
+      "type": "personal"
+    },
+    {
+      "type": "group",
+      "groupID": 4815,
+      "name": "Methods Reading Group"
+    }
+  ],
+  "request": {
+    "from": "items",
+    "library": [
+      "personal",
+      "group:4815"
+    ],
+    "filter": null,
+    "search": "author:Lovelace exact",
+    "fields": [
+      "title",
+      "matches",
+      "matchCount"
+    ],
+    "sort": [
+      {
+        "field": "relevance",
+        "direction": "asc"
+      }
+    ],
+    "limit": 100
+  },
+  "returnedCount": 2,
+  "truncated": false,
+  "warnings": [],
+  "search": {
+    "terms": [
+      [
+        {
+          "text": "exact",
+          "quoted": false,
+          "excluded": false
+        }
+      ]
+    ],
+    "conditions": [
+      [
+        {
+          "key": "author",
+          "value": "Lovelace",
+          "excluded": false
+        }
+      ]
+    ],
+    "filter": "creators.named(\\"Lovelace\\")",
+    "rest": "exact",
+    "hints": [],
+    "indexes": [
+      {
+        "index": "items",
+        "state": {
+          "_tag": "Ready",
+          "updating": false
+        },
+        "cut": false
+      },
+      {
+        "index": "units",
+        "state": {
+          "_tag": "Ready",
+          "updating": false
+        },
+        "cut": false
+      }
+    ]
+  },
+  "rows": [
+    {
+      "indexedKey": "ART2FULLg4815",
+      "values": {
+        "title": "Group Copy of Exact Matching",
+        "matches": [
+          {
+            "kind": "item",
+            "key": "ART2FULL",
+            "field": "title",
+            "snippet": "Group Copy of Exact Matching",
+            "ranges": [
+              [
+                14,
+                19
+              ]
+            ]
+          },
+          {
+            "kind": "annotation",
+            "key": "ANN2GRUP",
+            "field": "comment",
+            "pageLabel": "iv",
+            "snippet": "see the literature review, an exact quote",
+            "ranges": [
+              [
+                30,
+                35
+              ]
+            ]
+          }
+        ],
+        "matchCount": 2
+      }
+    },
+    {
+      "indexedKey": "ART2FULL",
+      "values": {
+        "title": "Exact Matching in Literature Review",
+        "matches": [
+          {
+            "kind": "item",
+            "key": "ART2FULL",
+            "field": "title",
+            "snippet": "Exact Matching in Literature Review",
+            "ranges": [
+              [
+                0,
+                5
+              ]
+            ]
+          },
+          {
+            "kind": "annotation",
+            "key": "ANN2HGHT",
+            "field": "text",
+            "snippet": "an exact match",
+            "ranges": [
+              [
+                3,
+                8
+              ]
+            ]
+          }
+        ],
+        "matchCount": 2
+      }
+    }
+  ]
+}"
+`;
+
+exports[`zotlit:query search= on the indexed scenario database > fails an OR between a word and a condition with the diagnostic of the engine > failure 1`] = `
+"{
+  "contractVersion": 4,
+  "command": "zotlit:query",
+  "ok": false,
+  "diagnostic": {
+    "code": "invalid-search",
+    "message": "The part \\"memory OR tag:x\\" of the search joins a word and a condition with OR.",
+    "hint": "Join words, such as memory OR attention, or conditions of one key, such as tag:a OR tag:b. Write another or in the filter.",
+    "location": {
+      "argument": "search",
+      "span": {
+        "from": 0,
+        "to": 15
+      }
+    },
+    "severity": "error",
+    "report": [
+      "The part \\"memory OR tag:x\\" of the search joins a word and a condition with OR.",
+      "memory OR tag:x",
+      "^^^^^^^^^^^^^^^",
+      "Join words, such as memory OR attention, or conditions of one key, such as tag:a OR tag:b. Write another or in the filter."
+    ],
+    "excerpt": {
+      "before": "",
+      "at": "memory OR tag:x",
+      "after": ""
+    },
+    "found": "",
+    "expected": [],
+    "suggestions": [],
+    "form": "word-or-condition"
+  }
+}"
+`;
+
+exports[`zotlit:query search= on the indexed scenario database > fails an empty search with the diagnostic of the engine > failure 1`] = `
+"{
+  "contractVersion": 4,
+  "command": "zotlit:query",
+  "ok": false,
+  "diagnostic": {
+    "code": "invalid-search",
+    "message": "The search is empty.",
+    "hint": "Give a word, such as climate, or a condition, such as author:Posner, or omit the search.",
+    "location": {
+      "argument": "search"
+    },
+    "severity": "error",
+    "report": [
+      "The search is empty.",
+      "Give a word, such as climate, or a condition, such as author:Posner, or omit the search."
+    ],
+    "found": "",
+    "expected": [],
+    "suggestions": []
+  }
+}"
+`;
+
+exports[`zotlit:query search= on the indexed scenario database > fails matches with a search of conditions only with the diagnostic of the engine > failure 1`] = `
+"{
+  "contractVersion": 4,
+  "command": "zotlit:query",
+  "ok": false,
+  "diagnostic": {
+    "code": "matches-without-search",
+    "message": "matches tells where the search matched each row, and the search has only conditions.",
+    "hint": "Give a word in the search, or remove matches from the fields.",
+    "location": {
+      "argument": "fields",
+      "index": 1,
+      "path": "fields[1]"
+    },
+    "severity": "error",
+    "report": [
+      "matches tells where the search matched each row, and the search has only conditions.",
+      "Give a word in the search, or remove matches from the fields."
+    ],
+    "found": "",
+    "expected": [],
+    "suggestions": []
+  }
+}"
+`;
+
+exports[`zotlit:query search= on the indexed scenario database > fails relevance with no search with the diagnostic of the engine > failure 1`] = `
+"{
+  "contractVersion": 4,
+  "command": "zotlit:query",
+  "ok": false,
+  "diagnostic": {
+    "code": "relevance-without-search",
+    "message": "relevance puts the rows in the order of how well they match the search, and the request has no search.",
+    "hint": "Give a search, or sort by another field, such as dateModified.",
+    "location": {
+      "argument": "sort",
+      "index": 0,
+      "path": "sort[0].field"
+    },
+    "severity": "error",
+    "report": [
+      "relevance puts the rows in the order of how well they match the search, and the request has no search.",
+      "Give a search, or sort by another field, such as dateModified."
+    ],
+    "found": "",
+    "expected": [],
+    "suggestions": []
+  }
+}"
+`;

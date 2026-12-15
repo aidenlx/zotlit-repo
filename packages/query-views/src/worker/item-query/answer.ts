@@ -226,6 +226,7 @@ function runQuery<A, E, R>(
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
       filter: decoded.filter,
+      search: decoded.search,
       group: decoded.group,
       fields: decoded.fields,
       formulas: decoded.formulas,
@@ -524,6 +525,7 @@ function answerSummary(result: QuerySummary, context: DocumentContext) {
       ? {}
       : { totalCount: result.totalCount }),
     warnings: result.warnings,
+    ...(result.search && { search: result.search }),
   };
 }
 

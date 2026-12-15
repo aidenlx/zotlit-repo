@@ -1,6 +1,11 @@
+import type {
+  SearchCli,
+  SearchCliOptions,
+} from "#__fixtures__/item-query/search-cli.ts";
+import type { SearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
-import { it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Scheduler } from "effect";
+import { it, layer } from "@effect/vitest";
+import { Context, Deferred, Effect, Fiber, Layer, Scheduler } from "effect";
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { CliData } from "obsidian";
@@ -29,6 +34,11 @@ import {
 } from "./cli.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
+import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
+import {
+  FIXTURE_LIBRARY,
+  openSearchDatabase,
+} from "#__fixtures__/item-query/search-scenario.ts";
 import {
   DIAGNOSTIC_HINTS,
   RESULT_TOO_LARGE_HINTS,
@@ -268,6 +278,89 @@ describe("zotlit:query formula answer text", () => {
     }),
   );
 });
+
+class SearchCliScenario extends Context.Service<
+  SearchCliScenario,
+  { readonly database: SearchDatabase; readonly run: SearchCli }
+>()("zotlit/query-views/SearchCliScenario") {}
+
+const searchScenario = (
+  options?: SearchCliOptions,
+  prepare?: (database: SearchDatabase) => void,
+) =>
+  Layer.effect(SearchCliScenario)(
+    Effect.gen(function* () {
+      const database = yield* Effect.acquireDisposable(
+        Effect.sync(() => {
+          const opened = openSearchDatabase();
+          prepare?.(opened);
+          return opened;
+        }),
+      );
+      return { database, run: yield* searchCli(database.db, options) };
+    }),
+  );
+
+const searchAnswer = (params: CliData) =>
+  Effect.flatMap(Effect.service(SearchCliScenario), ({ run }) => run(params));
+
+const indexSkip =
+  FIXTURE_LIBRARY === null
+    ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})`
+    : "";
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `zotlit:query search= on the indexed scenario database${indexSkip}`,
+  () => {
+    layer(searchScenario(), { timeout: 60_000 })((it) => {
+      it.effect.each<[string, CliData]>([
+        [
+          "items",
+          {
+            search: "author:Lovelace exact",
+            fields: "title,matches,matchCount",
+          },
+        ],
+        [
+          "annotations",
+          {
+            from: "annotations",
+            search: "sampling OR methodical",
+            fields: "comment,matches,matchCount",
+          },
+        ],
+        [
+          "attachments",
+          {
+            from: "attachments",
+            search: "研究方法",
+            fields: "title,matches,matchCount",
+          },
+        ],
+      ])(
+        "answers a search on %s with the request, the search and the matches of each row",
+        ([, params]) =>
+          Effect.map(searchAnswer(params), (text) =>
+            expect(text).toMatchSnapshot("answer"),
+          ),
+      );
+
+      it.effect.each<[string, CliData]>([
+        ["an OR between a word and a condition", { search: "memory OR tag:x" }],
+        ["an empty search", { search: "" }],
+        [
+          "matches with a search of conditions only",
+          { search: "tag:x", fields: "title,matches" },
+        ],
+        ["relevance with no search", { sort: "relevance" }],
+      ])("fails %s with the diagnostic of the engine", ([, params]) =>
+        Effect.map(searchAnswer(params), (text) =>
+          expect(text).toMatchSnapshot("failure"),
+        ),
+      );
+    });
+  },
+);
 
 describe("zotlit:query-guide", () => {
   it.effect("decodes the guide topic, or null for the quickstart", () =>

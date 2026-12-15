@@ -2,6 +2,7 @@ import type {
   DecodeFault,
   Diagnostic as QueryDiagnostic,
   ItemQueryError,
+  QuerySearch,
   QuerySummary,
   QueryGroup,
   SchemaCustomField,
@@ -162,6 +163,7 @@ export type EnvelopeTail =
       groups?: readonly QueryGroup[];
       truncated: boolean;
       warnings: QuerySummary["warnings"];
+      search?: QuerySearch;
       rows?: readonly { indexedKey: string; values: object }[];
       file?: { path: string; bytes: number; format: QueryOutputFormat };
     }
