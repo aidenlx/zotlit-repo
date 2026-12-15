@@ -89,6 +89,7 @@ it.skipIf(!testElectron)(
       "debug Opened a PDF",
       "debug Closed a PDF",
     ]);
+    expect(report.reload).toEqual(["read", "released", "read"]);
     expect(report.disposal).toEqual({ loaded: 2, ready: [1], closed: [1, 2] });
     expect(report.popup).toEqual({ shown: true, linked: 0, reports: [] });
     expect(report.menu).toEqual({ before: 1, after: 1, reports: [] });
