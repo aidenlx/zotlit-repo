@@ -216,8 +216,6 @@ const isHanKanaOrHangulSyllable = (code: number) =>
   (code >= 0xac00 && code <= 0xd7a3);
 
 const isTokenBoundary = (text: string, at: number) =>
-  at === 0 ||
-  at === text.length ||
   isSpaceOutsideTags(text, at - 1) ||
   isSpaceOutsideTags(text, at) ||
   isHanKanaOrHangulSyllable(text.charCodeAt(at));
