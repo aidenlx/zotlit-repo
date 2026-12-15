@@ -13,6 +13,7 @@ import type {
   SearchToken,
   UnitQuery,
   UnitRow,
+  UnitWindowRanks,
 } from "@zotlit/db/search";
 import {
   itemWindowRanks,
@@ -64,6 +65,8 @@ const TURN_UNITS = 200;
 const WINDOW_UNITS_PER_TURN = 250;
 
 const READY: UnitIndexState = { _tag: "Ready" };
+
+const NO_RANKS: UnitWindowRanks = { more: false, ranks: [] };
 
 const turnOf =
   <E>(readWith: ReadWith<E>): ReadWith<E> =>
@@ -293,18 +296,28 @@ export const findUnits = <E>(
     Effect.gen(function* () {
       const { meta, state } = yield* readUnitIndexState(turn);
       const query = unitQuery(request.terms, tokens, unitKinds);
-      const ranked =
+      const match =
         meta._tag === "outdated" || query === null || libraryIDs.length === 0
-          ? { more: false, ranks: [] }
-          : yield* turn((db) =>
-              unitWindowRanks(db, {
-                match: unitMatch(query),
-                window,
-                below: below?.units,
-              }),
-            );
+          ? null
+          : unitMatch(query);
+      const read = (range: {
+        readonly below?: number | undefined;
+        readonly above?: number;
+      }) =>
+        match === null
+          ? Effect.succeed(NO_RANKS)
+          : turn((db) => unitWindowRanks(db, { match, window, ...range }));
+      const cursor = below?.units;
+      const ranked = yield* read({ below: cursor?.below });
+      const moved =
+        cursor === undefined || ranked.more
+          ? NO_RANKS
+          : yield* read({ above: cursor.above });
       const rows: UnitRow[] = [];
-      for (const ranks of Arr.chunksOf(ranked.ranks, rowsPerTurn))
+      for (const ranks of Arr.chunksOf(
+        [...ranked.ranks, ...moved.ranks],
+        rowsPerTurn,
+      ))
         rows.push(
           ...(yield* turn((db) => unitWindowRows(db, { ranks, libraryIDs }))),
         );
@@ -317,10 +330,17 @@ export const findUnits = <E>(
               state._tag === "Ready"
                 ? { _tag: "Ready", updating: unitsUpdating }
                 : state,
-            cut: (query?.cut ?? false) || ranked.more,
+            cut: (query?.cut ?? false) || ranked.more || moved.more,
           },
         ],
-        next: ranked.more ? { units: ranked.ranks.at(-1)!.unitID } : {},
+        next: ranked.more
+          ? {
+              units: {
+                below: ranked.ranks.at(-1)!.unitID,
+                above: cursor?.above ?? ranked.ranks[0]!.unitID,
+              },
+            }
+          : {},
       } satisfies Found;
     }).pipe(Effect.catch(failedFor(unitKinds)));
 

@@ -275,9 +275,10 @@ export function searchModel(
       .filter((index) => below === undefined || below[index] !== undefined)
       .map((index) => {
         const state = states[index] ?? { _tag: "Ready", updating: false };
+        const from = index === "items" ? below?.items : below?.units?.below;
         const through = Math.min(
           indexedThrough(sqlite, state),
-          (below?.[index] ?? Infinity) - 1,
+          (from ?? Infinity) - 1,
         );
         const found = units
           .filter(
@@ -288,11 +289,23 @@ export function searchModel(
           )
           .sort((a, b) => b.itemID - a.itemID);
         const read = found.slice(0, window);
+        const more = found.length > window;
+        const next: SearchCursor =
+          !more
+            ? {}
+            : index === "items"
+              ? { items: read.at(-1)!.itemID }
+              : {
+                  units: {
+                    below: read.at(-1)!.itemID,
+                    above: below?.units?.above ?? read[0]!.itemID,
+                  },
+                };
         return {
           index,
-          coverage: { index, state, cut: found.length > window },
+          coverage: { index, state, cut: more },
           hits: read.filter(visible),
-          next: found.length > window ? read.at(-1)!.itemID : undefined,
+          next,
         };
       });
     const hits: SearchHit[] = indexes
@@ -305,10 +318,9 @@ export function searchModel(
         );
       })
       .map(({ fields: _fields, pageLabel: _pageLabel, ...hit }) => hit);
-    const next = Object.fromEntries(
-      indexes.flatMap(({ index, next }) =>
-        next === undefined ? [] : [[index, next]],
-      ),
+    const next = indexes.reduce<SearchCursor>(
+      (cursor, index) => ({ ...cursor, ...index.next }),
+      {},
     );
     return {
       hits,

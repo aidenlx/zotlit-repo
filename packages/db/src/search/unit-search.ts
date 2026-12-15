@@ -247,20 +247,22 @@ export interface UnitWindowRanks {
   readonly ranks: readonly UnitRank[];
 }
 
-/** The newest window of matches of the unit index, below the rowid `below` when it is given. */
+/** The newest window of matches of the unit index, below the rowid `below` and above the rowid `above` when they are given. */
 export function unitWindowRanks(
   db: ZoteroDatabase,
   {
     match,
     window,
     below = Number.MAX_SAFE_INTEGER,
+    above = 0,
   }: Pick<UnitWindowRequest, "match" | "window"> & {
     readonly below?: number | undefined;
+    readonly above?: number | undefined;
   },
 ): UnitWindowRanks {
   const rows = db.all<{ unitID: number; rank: number }>(
     sql`select rowid as unitID, ${BM25} as rank from unitIndex
-      where unitIndex match ${match} and rowid < ${below}
+      where unitIndex match ${match} and rowid < ${below} and rowid > ${above}
       order by rowid desc limit ${window + 1}`,
   );
   return {

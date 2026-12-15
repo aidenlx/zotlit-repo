@@ -91,6 +91,18 @@ const deeper = (
         };
   });
 
+const unitOf = (hit: SearchHit) => `${hit.kind} ${hit.itemID}`;
+
+const unread = (known: readonly SearchHit[], found: readonly SearchHit[]) => {
+  const seen = new Set(known.map(unitOf));
+  return found.filter((hit) => {
+    const unit = unitOf(hit);
+    if (seen.has(unit)) return false;
+    seen.add(unit);
+    return true;
+  });
+};
+
 export const readSearchBelow = Effect.fnUntraced(function* (set: SearchSet) {
   const port = yield* ItemQuerySearch;
   if (port === null || set.next === null) return { set, added: [] };
@@ -101,8 +113,11 @@ export const readSearchBelow = Effect.fnUntraced(function* (set: SearchSet) {
       placed(set.search, found.hits),
       (place) => place.row,
     )) {
-      const hits = places.map((place) => place.hit);
       const known = set.rows.get(row);
+      const hits = unread(
+        known?.hits ?? [],
+        places.map((place) => place.hit),
+      );
       if (known) {
         set.rows.set(row, { ...known, hits: [...known.hits, ...hits] });
         continue;
