@@ -58,6 +58,16 @@ export function resizedWidth({
   );
 }
 
+export type DefaultColumnWidth = "wide" | "narrow" | "narrow-capped";
+
+export function defaultColumnWidth(
+  path: string,
+  { at, phone }: { at: number; phone: boolean },
+): DefaultColumnWidth {
+  if (phone) return path === "title" ? "wide" : "narrow-capped";
+  return at === 0 ? "wide" : "narrow";
+}
+
 export function withColumnWidth(
   sizes: ColumnSizes | undefined,
   property: string,
