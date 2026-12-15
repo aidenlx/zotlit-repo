@@ -40,16 +40,10 @@ export function hitHolds(hit: HitCondition | null, at: HitColumns): SQL {
   const tests: SQL[] = [
     ...(hit.colors === null
       ? []
-      : [
-          color === null
-            ? sql`0`
-            : sql`lower(${color}) in ${listed(hit.colors)}`,
-        ]),
+      : [color === null ? sql`0` : sql`${color} in ${listed(hit.colors)}`]),
     ...(hit.notColors.length === 0 || color === null
       ? []
-      : [
-          sql`(${color} is null or lower(${color}) not in ${listed(hit.notColors)})`,
-        ]),
+      : [sql`(${color} is null or ${color} not in ${listed(hit.notColors)})`]),
     ...hit.tags.map((names) => tagged(names, at)),
     ...(hit.notTags.length === 0 ? [] : [sql`not ${tagged(hit.notTags, at)}`]),
   ];

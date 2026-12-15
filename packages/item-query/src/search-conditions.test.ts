@@ -83,6 +83,7 @@ beforeAll(() => {
   addAuthor("ALS2CNFL", "Hans", "Müller");
   addAuthor("ALS2CNFL", "Antonín", "Dvořák");
   addAuthor("TIE2CCCC", "Michael I.", "Posner");
+  addAuthor("TIE2CCCC", "Nicolas P.", "Rougier");
 });
 
 afterAll(() => {
@@ -250,6 +251,8 @@ describe("the value of a condition", () => {
     ["author:muller", ["ALS2CNFL"]],
     ["author:dvorak", ["ALS2CNFL"]],
     ['author:"Posner Michael"', ["TIE2CCCC"]],
+    ['author:"Nicolas Rougier"', ["TIE2CCCC"]],
+    ['author:"Michael Rougier"', []],
     ["author:pos", []],
     ["author:张三", ["RPT2NDTE"]],
     ['author:"三 张"', ["RPT2NDTE"]],
@@ -291,6 +294,7 @@ describe("the value of a condition", () => {
     ],
     ["year:2022..", ["GRP2BK22g4815", "UNI2CDE2"]],
     ["year:..2018", ["CHP2YEAR"]],
+    ["year:２０１９", ["BK2MNTH2"]],
   ])("reads the year forms: %j", async (search, expected) => {
     expect(await keys(ITEMS, search)).toEqual(expected);
   });
@@ -1061,6 +1065,19 @@ describe("the search of the answer", () => {
     expect((await planned(ATTACHMENTS, "year:2015..")).filter).toBe(
       "item.date.year >= 2015",
     );
+  });
+
+  it("puts each condition on Annotations with words in the filter, and only the words in the rest", async () => {
+    const search = await roundTrip(
+      ANNOTATIONS,
+      "formatted tag:method -color:red",
+    );
+
+    expect({ filter: search.filter, rest: search.rest }).toEqual({
+      filter:
+        '(tags.contains("method") || item.tags.contains("method")) && !(colorName == "red")',
+      rest: "formatted",
+    });
   });
 
   it("marks a value that no Target Library has", async () => {

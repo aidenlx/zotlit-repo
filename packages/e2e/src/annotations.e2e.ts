@@ -1206,10 +1206,29 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           });
           page.input.insertText(document, text);
         };
+        const focusMoves: string[] = [];
+        const recordFocus = new AbortController();
+        cleanup.defer(() => recordFocus.abort());
+        for (const move of ["focus", "blur"])
+          window.addEventListener(
+            move,
+            ({ target }) =>
+              focusMoves.push(
+                `${move} ${target === window ? "window" : target === content ? "field" : "other"}`,
+              ),
+            { capture: true, signal: recordFocus.signal },
+          );
         type("te");
-        await until("list opens", () =>
+        const shown = await until("list opens", () =>
           document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
         );
+        const beforeEscape = {
+          selected: shown.querySelector("[aria-selected]") !== null,
+          updating: shown.matches(".cm-tooltip-autocomplete-disabled"),
+          fieldFocus: document.activeElement === content,
+          windowFocus: document.hasFocus(),
+          focusMoves: [...focusMoves],
+        };
         await key("Escape");
         await until(
           "Escape closes the list",
@@ -1218,7 +1237,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             null,
         );
         const list = { dialog: modal() != null };
-        if (modal() == null) return { list };
+        if (modal() == null)
+          return { list: { ...list, beforeEscape, focusMoves } };
         type("text.slice(1, ");
         await until("Signature Hint", () =>
           document.querySelector<HTMLElement>(".zt-signature-hint")!,

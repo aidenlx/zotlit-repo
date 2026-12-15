@@ -252,9 +252,9 @@ function searchStrings(
 const CONDITION_SEARCHES = 1000;
 
 const MARKED = `
-  update itemAnnotations set color = '#FF6666' where itemID in (select itemID from items where key = 'ANN2HGHT');
+  update itemAnnotations set color = '#ff6666' where itemID in (select itemID from items where key = 'ANN2HGHT');
   update itemAnnotations set color = '#ff6666' where itemID in (select itemID from items where key = 'ANN2GRUP');
-  update itemAnnotations set color = '#5FB236' where itemID in (select itemID from items where key = 'ANN2NOTE');
+  update itemAnnotations set color = '#5fb236' where itemID in (select itemID from items where key = 'ANN2NOTE');
   insert into tags (name) values ('theory');
   insert into itemTags (itemID, tagID, type)
     select itemID, (select tagID from tags where name = 'theory'), 0 from items where key in ('ANN2HGHT', 'BK2MNTH2', 'ANN2CJK2');`;
@@ -321,7 +321,16 @@ const conditionValues = (): Readonly<
     "archive",
     "nowhere",
   ],
-  color: ["yellow", "red", "green", "#123456", "#FFD400", "blue", "pink"],
+  color: [
+    "yellow",
+    "red",
+    "green",
+    "#123456",
+    "#FFD400",
+    "#ff6666",
+    "blue",
+    "pink",
+  ],
 });
 
 const ONE_OF = new Set<OracleCondition["key"]>(["year", "type", "color"]);

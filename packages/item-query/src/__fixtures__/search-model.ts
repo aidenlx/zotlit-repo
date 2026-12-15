@@ -266,7 +266,7 @@ function hitTest(
       sqlite
         .prepare("select itemID, color from itemAnnotations")
         .all() as { itemID: number; color: string | null }[]
-    ).map(({ itemID, color }) => [itemID, color?.toLowerCase() ?? null]),
+    ).map(({ itemID, color }) => [itemID, color]),
   );
   const tags = Map.groupBy(
     sqlite

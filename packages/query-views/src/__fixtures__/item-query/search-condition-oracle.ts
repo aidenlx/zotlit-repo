@@ -135,7 +135,7 @@ export function readConditionFacts(sqlite: DatabaseSync): ConditionFacts {
     annotations.set(itemID, {
       attachmentID,
       paperID: parents.get(attachmentID) ?? attachmentID,
-      color: color?.toLowerCase() ?? null,
+      color,
       tags: tagSet(itemID),
     });
   }

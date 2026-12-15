@@ -481,12 +481,17 @@ const FILLER = cn("zt:p-0");
 const CLIP = cn("zt:max-w-0 zt:overflow-hidden zt:text-ellipsis");
 const FIRST = cn("zt:ps-1", CLIP);
 const LATER = cn("zt:border-s-(length:--border-width)", CLIP);
-const TITLE_WIDTH = cn(
-  "zt:[--zt-column-width:calc(var(--bases-table-column-max-width)*1px)]",
-);
-const OTHER_WIDTH = cn(
-  "zt:[--zt-column-width:min(calc(var(--bases-table-column-max-width)*2px/3),40cqi)]",
-);
+const DEFAULT_WIDTH = {
+  wide: cn(
+    "zt:[--zt-column-width:calc(var(--bases-table-column-max-width)*1px)]",
+  ),
+  narrow: cn(
+    "zt:[--zt-column-width:calc(var(--bases-table-column-max-width)*2px/3)]",
+  ),
+  "narrow-capped": cn(
+    "zt:[--zt-column-width:min(calc(var(--bases-table-column-max-width)*2px/3),40cqi)]",
+  ),
+};
 const LINE = cn("zt:block zt:w-0 zt:min-w-full zt:truncate");
 const VAULT = cn("zt:relative zt:p-0 zt:overflow-visible");
 const SPANNING = cn(CELL, CLIP);
@@ -770,8 +775,7 @@ const HEADER_CLASSES = {
   cell: cn(CELL, HEADER),
   first: FIRST,
   later: LATER,
-  title: TITLE_WIDTH,
-  other: OTHER_WIDTH,
+  width: DEFAULT_WIDTH,
   filler: FILLER,
 };
 

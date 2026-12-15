@@ -5,6 +5,9 @@ export interface RenameListener {
 }
 export type PageApp = Omit<App, "loadLocalStorage"> & {
   loadLocalStorage(key: string): unknown;
+  metadataCache: App["metadataCache"] & {
+    onCleanCache(listener: () => void): void;
+  };
   commands: App["commands"] & {
     commands: Record<string, import("obsidian").Command>;
   };

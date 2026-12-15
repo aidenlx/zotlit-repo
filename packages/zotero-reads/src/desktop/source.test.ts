@@ -218,18 +218,17 @@ function breakNotNull(path: string): void {
 function breakIndexKeepQuick(path: string): void {
   const index = (() => {
     using sqlite = new DatabaseSync(path, { defensive: false });
-    sqlite.exec(`
-      insert into groups (groupID, libraryID, name) values (5, 1, 'g'), (7, 3, 'h');
-      create index groupsByLibrary on groups (libraryID);
-    `);
+    sqlite.exec(
+      "insert into groups (groupID, libraryID, name) values (5, 1, 'g'), (7, 3, 'h')",
+    );
     const entry = sqlite
       .prepare(
-        "select rootpage, sql from sqlite_schema where name = 'groupsByLibrary'",
+        "select rootpage, sql from sqlite_schema where name = 'groups_libraryID'",
       )
       .get() as { rootpage: number; sql: string };
     sqlite.exec(`
       pragma writable_schema = on;
-      delete from sqlite_schema where name = 'groupsByLibrary';
+      delete from sqlite_schema where name = 'groups_libraryID';
     `);
     return entry;
   })();
@@ -241,7 +240,7 @@ function breakIndexKeepQuick(path: string): void {
   `);
   sqlite
     .prepare(
-      "insert into sqlite_schema values ('index', 'groupsByLibrary', 'groups', ?, ?)",
+      "insert into sqlite_schema values ('index', 'groups_libraryID', 'groups', ?, ?)",
     )
     .run(index.rootpage, index.sql);
 }
