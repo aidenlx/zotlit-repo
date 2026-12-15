@@ -341,7 +341,8 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         let turn = 0;
         search?.next &&
         turn < tuning.searchTurns &&
-        (limit === null || totalCount <= limit);
+        limit !== null &&
+        totalCount <= limit;
         turn++
       ) {
         const below = yield* readSearchBelow(search);

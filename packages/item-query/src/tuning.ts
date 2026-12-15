@@ -10,7 +10,7 @@ export interface Tuning {
   readonly hydrateChunkSize: number;
   readonly mergeStepSize: number;
   readonly forceScan: boolean;
-  /** The most reads of a search below its window, for each query. */
+  /** The most reads of a search below its window, for each query with a limit. */
   readonly searchTurns: number;
 }
 
