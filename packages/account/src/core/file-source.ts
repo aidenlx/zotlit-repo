@@ -11,14 +11,22 @@ import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file
 
 import type { AccountFiles, CloudFileReason, LocatedFile } from "./files.ts";
 
-export const layerFileHttpClient = Layer.provide(FetchHttpClient.layer, [
-  Layer.succeed(FetchHttpClient.RequestInit, {
-    redirect: "error",
-    credentials: "omit",
-    cache: "no-store",
-  }),
-  Layer.succeed(HttpClient.TracerPropagationEnabled, false),
-]);
+export const layerFileHttpClient = Layer.effect(
+  HttpClient.HttpClient,
+  Effect.map(HttpClient.HttpClient, (client) =>
+    HttpClient.transformResponse(
+      client,
+      Effect.provideService(FetchHttpClient.RequestInit, {
+        redirect: "error",
+        credentials: "omit",
+        cache: "no-store",
+      }),
+    ),
+  ),
+).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
+);
 
 const failed = (reason: SourceReadFailed["reason"], message: string) =>
   Effect.fail(SourceReadFailed.make({ reason, message }));

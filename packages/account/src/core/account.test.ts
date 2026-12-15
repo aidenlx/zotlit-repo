@@ -1571,12 +1571,15 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         : Promise.reject(new TypeError("Failed to fetch"));
     };
     const answer = yield* openCloudFile(vault.service.api.files, KEY).pipe(
-      Effect.provide(
+      Effect.provide([
+        Layer.effectDiscard(Effect.void).pipe(
+          Layer.provide(transportOver(send)),
+        ),
         Layer.provide(
           layerFileHttpClient,
           Layer.succeed(FetchHttpClient.Fetch, send),
         ),
-      ),
+      ]),
     );
     assert.strictEqual(answer.kind, "file");
     if (answer.kind !== "file" || answer.source.kind !== "ranged")
@@ -1627,6 +1630,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
             cookie: headers.cookie,
             credentials: init.credentials,
             redirect: init.redirect,
+            cache: init.cache,
           })),
           ["bytes=10-109", "bytes=10-109", "bytes=4000-4095"].map((range) => ({
             range,
@@ -1634,6 +1638,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
             cookie: undefined,
             credentials: "omit" as const,
             redirect: "error" as const,
+            cache: "no-store" as const,
           })),
         );
       }),
