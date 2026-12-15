@@ -425,10 +425,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         "New Zotero query table",
       );
       await until(
-        "Query File opens",
+        "the title of the new Query File takes the focus",
         () =>
           leaf.view.getViewType() === "zotlit-query-file" &&
-          (leaf.view as QueryFileView).file,
+          (leaf.view as QueryFileView).file &&
+          (leaf.view as QueryFileView).titleEl.doc.activeElement ===
+            (leaf.view as QueryFileView).titleEl,
         10000,
       );
       const view = leaf.view as QueryFileView;
