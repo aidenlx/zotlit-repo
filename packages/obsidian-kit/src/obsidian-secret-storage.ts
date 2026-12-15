@@ -1,10 +1,7 @@
 import { Option, Redacted } from "effect";
 import type { SecretStorage } from "obsidian";
 
-/**
- * Obsidian's secret storage has no delete, so a cleared secret stays as an empty
- * one. A missing and an empty secret both read as none.
- */
+/** Obsidian's typed `SecretStorage` has no delete, so ZotLit clears a secret with an empty text. */
 export function readSecret(
   secrets: Pick<SecretStorage, "getSecret">,
   id: string,
