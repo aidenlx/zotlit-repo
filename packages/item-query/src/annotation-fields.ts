@@ -188,7 +188,7 @@ const attachmentParent = liftParentRecord({
   needs: (attachment: readonly AttachmentNeeds[]): AnnotationNeeds => ({
     attachment,
   }),
-  candidates: ["indexedKey", "key"],
+  candidates: ["indexedKey", "key", "tags"],
   sortable: [
     "indexedKey",
     "key",
