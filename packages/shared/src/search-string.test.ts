@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseSearch as parseSearchOfNext } from "./__fixtures__/search-string-next.ts";
+import { parseSearch as parseSearchBeforeOr } from "./__fixtures__/search-string-before-or.ts";
 import type {
   ParsedSearch,
   SearchGroup,
@@ -43,12 +43,12 @@ const groups = <Term extends SearchTerm>(
 function parsed(
   terms: readonly (SearchTerm | SearchGroup)[],
   tokens: readonly (Token | SearchGroup<Token>)[] = [],
-  skipped: readonly SearchPart[] = [],
+  loneOrs: readonly SearchPart[] = [],
 ): ParsedSearch<Name> {
   return {
     terms: groups(terms),
     tokens: groups(tokens),
-    skipped,
+    loneOrs,
     unsupported: [],
   };
 }
@@ -219,7 +219,7 @@ describe("parseSearch", () => {
     expect(parseSearch("PAPER:x", ["Paper"])).toEqual({
       terms: [],
       tokens: [[{ ...bare("x"), name: "Paper" }]],
-      skipped: [],
+      loneOrs: [],
       unsupported: [],
     });
   });
@@ -430,11 +430,11 @@ describe("OR and parentheses", () => {
         continue;
       compared++;
       if (/[(（].*[)）]/u.test(input)) paired++;
-      const oracle = parseSearchOfNext(input, NAMES);
+      const oracle = parseSearchBeforeOr(input, NAMES);
       expect(parseSearch(input, NAMES), JSON.stringify(input)).toEqual({
         terms: oracle.terms.map((term) => [term]),
         tokens: oracle.tokens.map((token) => [token]),
-        skipped: [],
+        loneOrs: [],
         unsupported: [],
       });
     }
@@ -479,9 +479,9 @@ describe("OR and parentheses", () => {
         ).toBe(false);
       for (const group of read.tokens)
         expect(new Set(group.map(({ name }) => name)).size, where).toBe(1);
-      for (const part of [...read.skipped, ...read.unsupported])
+      for (const part of [...read.loneOrs, ...read.unsupported])
         expect(input.slice(part.from, part.to), where).toBe(part.text);
-      for (const part of read.skipped) expect(part.text, where).toBe("OR");
+      for (const part of read.loneOrs) expect(part.text, where).toBe("OR");
     }
   });
 });

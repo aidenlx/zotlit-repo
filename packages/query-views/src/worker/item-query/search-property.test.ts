@@ -45,14 +45,12 @@ import {
 
 const WORD = /[\p{Alphabetic}\p{N}]/u;
 
-/** The groups of words that the engine reads: each term with a letter or a number, and each group with a term left. */
 const wordGroups = (groups: readonly SearchGroup[]): SearchGroup[] =>
   groups.flatMap((group) => {
     const kept = group.filter((term) => WORD.test(searchFold(term.text)));
     return isSearchGroup(kept) ? [kept] : [];
   });
 
-/** Joins some neighbours with OR, and puts some groups in parentheses. */
 function withGroups(terms: readonly string[], next: () => number): string {
   const parts: string[] = [];
   for (const term of terms)
@@ -308,7 +306,6 @@ interface ConditionSearch {
   readonly draw: number;
 }
 
-/** The groups of the answer (ADR 0138, rule 10): the positive conditions of year, type or color are one group, at the place of the first. */
 function answerGroups(groups: readonly OracleGroup[]): OracleGroup[] {
   const merged: OracleCondition[][] = [];
   const ofKey = new Map<OracleCondition["key"], OracleCondition[]>();

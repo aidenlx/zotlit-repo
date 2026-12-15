@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
-import { parseSearch as parseSearchOfNext } from "@zotlit/shared/__fixtures__/search-string-next";
+import { parseSearch as parseSearchBeforeOr } from "@zotlit/shared/__fixtures__/search-string-before-or";
 import { parseSearch } from "@zotlit/shared/search-string";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 import {
@@ -116,7 +116,6 @@ const SEED_SQL = `${unitLibrarySeed()}
 
 type Kind = "words" | "title";
 
-/** A search with OR groups, phrases, exclusions, prefixes and parentheses, or a part of a title with parentheses and no OR. */
 function searchOf(): { readonly text: string; readonly kind: Kind } {
   if (next() < 0.2) {
     const title = pick(TITLES).split(" ");
@@ -163,7 +162,7 @@ const groupsOf = ({
   readonly kind: Kind;
 }) =>
   kind === "title"
-    ? parseSearchOfNext(text, []).terms.map((term): SearchGroup => [term])
+    ? parseSearchBeforeOr(text, []).terms.map((term): SearchGroup => [term])
     : parseSearch(text, []).terms;
 
 const directory = mkdtempSync(join(tmpdir(), "zotlit-search-groups-"));
