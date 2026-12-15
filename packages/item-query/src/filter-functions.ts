@@ -91,6 +91,19 @@ const string = (name: string): FunctionParameter => ({ name, type: "string" });
 const number = (name: string): FunctionParameter => ({ name, type: "number" });
 const any = (name: string): FunctionParameter => ({ name, type: "any" });
 
+/** A function that the planner reads as its long form on each dataset (`LONG_FORMS` of `short-forms.ts`), so it never runs. */
+function shortForm(values: string, description: string): FunctionDefinition {
+  return {
+    description,
+    parameters: NONE,
+    rest: string(values),
+    returns: "boolean",
+    call: () => {
+      throw new Error("The planner reads a short form as its long form.");
+    },
+  };
+}
+
 export function finite(value: number, operation: string): number | ErrorValue {
   return Number.isFinite(value)
     ? value
@@ -127,6 +140,25 @@ const MAX_REPEAT = 10_000;
 const MAX_PRECISION = 100;
 
 const MAX_SPLIT_LIMIT = 0xff_ff_ff_ff;
+
+const NAME_PARTS = /[^\p{L}\p{M}\p{N}]+/u;
+const JOINED_NAME =
+  /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]+$/u;
+
+/** The author rule of ADR 0138 (rule 4), for `author:` and `creators.named`. */
+export function isNamed(name: string, typed: string): boolean {
+  const folded = searchFold(name);
+  const value = searchFold(typed);
+  const words = value.split(NAME_PARTS).filter((word) => word !== "");
+  const parts = folded.split(NAME_PARTS);
+  if (
+    (words.length > 0 ? words : [value]).every((word) => parts.includes(word))
+  )
+    return true;
+  if (!JOINED_NAME.test(value)) return false;
+  const spaced = folded.split(" ");
+  return spaced.toReversed().join("") === value || spaced.join("") === value;
+}
 
 function isCount(value: FilterValue | undefined, max: number): value is number {
   return (
@@ -239,6 +271,14 @@ export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions({
     call: (_subject, [value = null]) =>
       value === null ? [] : isList(value) ? value : [value],
   },
+  hasTag: shortForm(
+    "names",
+    'Whether the row or a record in its line has one of the tags, by the exact name, such as hasTag("to-read"): on Items the Item, one of its Attachments or one of its Annotations; on Attachments the Attachment, its Item or one of its Annotations; on Annotations the Annotation, its Attachment or its Item.',
+  ),
+  hasColor: shortForm(
+    "colors",
+    'Whether an Annotation has one of the colors, a color name such as "red" or a hex value such as "#ff6666": on Items and Attachments one of its Annotations, on Annotations the Annotation.',
+  ),
 });
 
 export const IF_FUNCTION = {
@@ -654,6 +694,19 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         scope: ["value", "index", "acc"],
         after: [any("initial")],
       }),
+      named: {
+        description:
+          'Whether the list has a name with each word of one of `names`, in any order and with no letter case and no accents as the search compares words, such as `creators.named("Posner")`; a value in Chinese, Japanese or Korean script also finds the name with no space, family part first or given part first.',
+        parameters: NONE,
+        rest: string("names"),
+        returns: "boolean",
+        call: (subject, names) =>
+          (subject as readonly FilterValue[]).some(
+            (element) =>
+              typeof element === "string" &&
+              names.some((name) => isNamed(element, name as string)),
+          ),
+      },
       within: {
         description:
           "Whether the list of Collection paths holds the Collection at `path` or a Collection below it.",

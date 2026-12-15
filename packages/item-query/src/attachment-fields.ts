@@ -25,6 +25,7 @@ import { definitionFilter, recordField } from "./record-field.ts";
 import { annotationVocabulary } from "./record-vocabularies.ts";
 import { itemVocabulary } from "./record-vocabularies.ts";
 import type { ProjectionValue } from "./request.ts";
+import { LONG_FORMS } from "./short-forms.ts";
 
 type FieldDefinition = ItemFieldDefinition<QueryAttachment, AttachmentNeeds>;
 
@@ -254,6 +255,7 @@ export const attachmentFilterRegistry: FilterRegistry<
   AttachmentNeeds
 > = {
   prefix: itemParent.name,
+  longForms: LONG_FORMS.attachments,
   field(name) {
     return (
       definitionFilter(ATTACHMENT_FIELDS.get(name)) ??

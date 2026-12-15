@@ -47,6 +47,8 @@ import { isQueryRecord } from "./filter-values.ts";
 import { FORMULA_SEGMENT } from "./formulas.ts";
 import type { FilterNavigation } from "./record-field.ts";
 import type { QueryContext } from "./request.ts";
+import type { LongForms, ShortForm } from "./short-forms.ts";
+import { isShortForm } from "./short-forms.ts";
 
 export type StaticType = FilterValueType | "unknown";
 
@@ -198,6 +200,8 @@ export interface FilterRegistry<Item, Needs = FieldNeeds> {
   };
   readonly prefix?: string;
   readonly equalityField?: (name: string, literal: string) => string;
+  /** The dataset's long form of each short form; a registry with none refuses the short forms. */
+  readonly longForms?: LongForms;
 }
 
 const anyItemRegistry: FilterRegistry<never, unknown> = itemFilterRegistry;
@@ -1183,6 +1187,8 @@ class Validator<Item, Needs> {
             : this.#mergeNavigation(trueNavigation, falseNavigation),
       );
     }
+    if (isShortForm(name))
+      return this.#shortForm({ name, nameSpan, args }, span);
     const global = definition as FunctionDefinition;
     return {
       ...span,
@@ -1192,6 +1198,39 @@ class Validator<Item, Needs> {
       args,
       valueType: global.returns ?? "unknown",
     };
+  }
+
+  #shortForm(
+    {
+      name,
+      nameSpan,
+      args,
+    }: {
+      name: ShortForm;
+      nameSpan: Span;
+      args: readonly FilterNode<Item>[];
+    },
+    span: Span,
+  ): FilterNode<Item> {
+    const forms = this.registry.longForms;
+    if (!forms) return fail(unknown({ role: "global", name, at: nameSpan }));
+    const values = args.flatMap((arg) =>
+      arg.kind === "literal" && typeof arg.value === "string"
+        ? [arg.value]
+        : [],
+    );
+    if (values.length === 0 || values.length < args.length)
+      return fail({
+        kind: "plain",
+        code: "invalid-filter",
+        at: span,
+        message: `${name} takes one or more values in quotes.`,
+        action: `Write each value as text in quotes, such as ${name}(${quote(name === "hasTag" ? "to-read" : "red")}).`,
+      });
+    const parsed = parseExpressionAst(forms[name](values));
+    if (parsed.ast === null)
+      throw new Error(`The long form of ${name} does not parse.`);
+    return this.node(spanned(parsed.ast, span));
   }
 
   #candidates(
@@ -1331,6 +1370,26 @@ class Validator<Item, Needs> {
     };
     return { name, receiver };
   }
+}
+
+/** The node with each node in it at `span`, so a fault or a type at the call names the call. */
+function spanned(node: ExpressionNode, span: Span): ExpressionNode {
+  const visit = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(visit)
+      : typeof value === "object" && value !== null
+        ? Object.fromEntries(
+            Object.entries(value).map(([key, field]) => [
+              key,
+              key === "from"
+                ? span.from
+                : key === "to"
+                  ? span.to
+                  : visit(field),
+            ]),
+          )
+        : value;
+  return visit(node) as ExpressionNode;
 }
 
 function literal(

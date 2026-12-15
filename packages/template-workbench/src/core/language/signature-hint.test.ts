@@ -79,6 +79,17 @@ it("keeps the rest parameter marked for every further argument", () => {
   });
 });
 
+it("names the short forms of the search with their rest parameter", () => {
+  expect(marked('hasTag("to-read", |')).toEqual({
+    callee: "hasTag",
+    marked: ["global:names"],
+  });
+  expect(marked("hasColor(|")).toEqual({
+    callee: "hasColor",
+    marked: ["global:colors"],
+  });
+});
+
 it("marks no parameter past the last one a call takes", () => {
   expect(marked("date('x', |)")).toEqual({
     callee: "date",

@@ -57,6 +57,12 @@ describe("Search Terms", () => {
     expect(result?.options[0]?.insert).toBe("publicationTitle");
   });
 
+  it("offers the short forms of the search as global functions", () => {
+    expect(labels("has|", items)).toEqual(
+      expect.arrayContaining(["hasTag", "hasColor"]),
+    );
+  });
+
   it("offers a member by a word for it after a dot", () => {
     const vocabulary = datasetVocabulary(ANNOTATIONS, {
       label: () => undefined,

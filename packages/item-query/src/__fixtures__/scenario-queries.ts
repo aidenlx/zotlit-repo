@@ -377,6 +377,13 @@ export const FILTERS: readonly string[] = [
   'formula.status == "done"',
   'attachments.filter(value.contentType == "application/pdf" && formula.year > 2000).length > 0',
   "formula.noSuchFormula > 0",
+  'creators.named("lovelace")',
+  'creators.named("Hopper Grace", "unal")',
+  'creators.named("Ada Hopper")',
+  'hasTag("attachment-method")',
+  'hasTag("to-read", "methods")',
+  '!hasTag("to-read", "methods")',
+  'hasColor("yellow", "#ffd400")',
 ];
 
 const PERSONAL = [
@@ -397,6 +404,23 @@ const except = (...keys: string[]) =>
   EVERY_ITEM.filter((key) => !keys.includes(key));
 
 const FILTER_MATCHES: Readonly<Record<string, readonly string[]>> = {
+  'creators.named("lovelace")': ["ART2FULL", "CNF2TEXT", "ART2FULLg4815"],
+  'creators.named("Hopper Grace", "unal")': ["BK2MNTH2", "CHP2YEAR", "UNI2CDE2"],
+  'creators.named("Ada Hopper")': [],
+  'hasTag("attachment-method")': [],
+  'hasColor("yellow", "#ffd400")': ["ART2FULL"],
+  'hasTag("to-read", "methods")': [
+    "ART2FULL",
+    "BK2MNTH2",
+    "ALS2CNFL",
+    "ART2FULLg4815",
+  ],
+  '!hasTag("to-read", "methods")': except(
+    "ART2FULL",
+    "BK2MNTH2",
+    "ALS2CNFL",
+    "ART2FULLg4815",
+  ),
   'title.contains("Exact")': ["ART2FULL", "ART2FULLg4815"],
   'title.icontains("literature")': ["ART2FULL"],
   'publicationTitle.contains("Handbook")': ["CHP2YEAR"],
