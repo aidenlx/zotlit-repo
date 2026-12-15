@@ -8,6 +8,7 @@ import type {
   QuerySearch,
   SearchCursor,
   SearchHit,
+  SearchIndexState,
   SearchRequest,
 } from "./search.ts";
 import { foundNothing, ItemQuerySearch } from "./search.ts";
@@ -65,6 +66,16 @@ export const readSearchSet = Effect.fnUntraced(function* (
   });
 });
 
+const merged = (
+  first: SearchIndexState,
+  later: SearchIndexState,
+): SearchIndexState =>
+  first._tag !== "Ready"
+    ? first
+    : later._tag !== "Ready"
+      ? later
+      : { _tag: "Ready", updating: first.updating || later.updating };
+
 const deeper = (
   answer: QuerySearch,
   found: FoundUnits,
@@ -73,7 +84,11 @@ const deeper = (
     const read = found.indexes.find(({ index }) => index === coverage.index);
     return read === undefined || read.state._tag === "Unavailable"
       ? coverage
-      : { ...coverage, cut: read.cut };
+      : {
+          ...coverage,
+          state: merged(coverage.state, read.state),
+          cut: read.cut,
+        };
   });
 
 export const readSearchBelow = Effect.fnUntraced(function* (set: SearchSet) {
