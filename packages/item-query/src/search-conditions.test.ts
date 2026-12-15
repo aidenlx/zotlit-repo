@@ -1,0 +1,616 @@
+import { Cause, Effect, Exit, Schema } from "effect";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  openScenarioDatabase,
+  SCENARIO_LIBRARIES,
+} from "@zotlit/db-testing/scenario";
+import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
+import { connectClient } from "@zotlit/db/client/node";
+import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+
+import { searchModel } from "./__fixtures__/search-model.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
+import type {
+  ItemQueryRequest,
+  QueryDataset,
+  QueryResult,
+  SearchPort,
+} from "./index.ts";
+import {
+  ANNOTATIONS,
+  ATTACHMENTS,
+  collectQuery,
+  ItemQueryError,
+  ItemQuerySearch,
+  ITEMS,
+} from "./index.ts";
+import { openQuerySources } from "./query-sources.ts";
+import { ItemQueryScheduler } from "./scheduler.ts";
+import type { PlannedSearch } from "./search-conditions.ts";
+import { readSearch, resolveSearch } from "./search-conditions.ts";
+
+const { personal, group } = SCENARIO_LIBRARIES;
+const LIBRARIES = [personal, group];
+
+let database: ScenarioDatabase<NodeDatabaseClient>;
+
+function addAuthor(key: string, firstName: string, lastName: string) {
+  const { sqlite } = database;
+  const { creatorID } = sqlite
+    .prepare(
+      "insert into creators (firstName, lastName, fieldMode) values (?, ?, 0) returning creatorID",
+    )
+    .get(firstName, lastName) as { creatorID: number };
+  sqlite
+    .prepare(
+      `insert into itemCreators (itemID, creatorID, creatorTypeID, orderIndex) values (
+        (select itemID from items where key = ?1 and libraryID = 1), ?2,
+        (select creatorTypeID from creatorTypes where creatorType = 'author'),
+        (select count(*) from itemCreators where itemID = (select itemID from items where key = ?1 and libraryID = 1)))`,
+    )
+    .run(key, creatorID);
+}
+
+beforeAll(() => {
+  database = openScenarioDatabase(connectClient, { annotations: true });
+  const { tagID } = database.sqlite
+    .prepare("insert into tags (name) values ('Théorie') returning tagID")
+    .get() as { tagID: number };
+  database.sqlite
+    .prepare(
+      "insert into itemTags (itemID, tagID, type) values ((select itemID from items where key = 'CNF2TEXT'), ?, 0)",
+    )
+    .run(tagID);
+  database.sqlite.exec(
+    "update itemAnnotations set color = '#ff6666' where itemID in (select itemID from items where key in ('ANN2HGHT', 'ANN2GRUP'))",
+  );
+  addAuthor("RPT2NDTE", "三", "张");
+  addAuthor("ALS2CNFL", "Hans", "Müller");
+  addAuthor("ALS2CNFL", "Antonín", "Dvořák");
+  addAuthor("TIE2CCCC", "Michael I.", "Posner");
+});
+
+afterAll(() => {
+  database.close();
+});
+
+type Request = Omit<ItemQueryRequest, "libraries">;
+
+async function outcome(
+  dataset: QueryDataset,
+  request: Request,
+  port: SearchPort = searchModel(database.sqlite),
+) {
+  return runEffect(
+    collectQuery(dataset, {
+      libraries: LIBRARIES,
+      fields: [],
+      ...request,
+    }).pipe(Effect.provideService(ItemQuerySearch, port)),
+    {
+      client: database.db,
+      scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
+    },
+  );
+}
+
+async function result(
+  dataset: QueryDataset,
+  request: Request,
+  port?: SearchPort,
+): Promise<QueryResult> {
+  const { exit } = await outcome(dataset, request, port);
+  if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
+  return exit.value;
+}
+
+async function ordered(dataset: QueryDataset, request: Request) {
+  return (await result(dataset, request)).rows!.map((row) => row.indexedKey);
+}
+
+async function keys(dataset: QueryDataset, search: string) {
+  return (await ordered(dataset, { search })).toSorted();
+}
+
+async function failure(request: Request) {
+  const { exit, events } = await outcome(ITEMS, request);
+  if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
+  const error = Cause.findErrorOption(exit.cause);
+  if (error._tag === "None" || !Schema.is(ItemQueryError)(error.value))
+    throw new Error(String(exit.cause));
+  expect(events.filter((event) => event.type === "statement")).toEqual([]);
+  return error.value;
+}
+
+async function planned(
+  dataset: QueryDataset,
+  search: string,
+): Promise<PlannedSearch> {
+  const read = readSearch(search);
+  if ("problem" in read) throw new Error(`the search ${search} is no search`);
+  const { exit } = await runEffect(
+    Effect.gen(function* () {
+      const sources = yield* openQuerySources;
+      return yield* resolveSearch(
+        dataset.id,
+        read,
+        sources.searchVocabulary(LIBRARIES),
+      );
+    }),
+    { client: database.db },
+  );
+  if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
+  return exit.value;
+}
+
+const PAPERS = [
+  "ALS2CNFL",
+  "ART2FULL",
+  "ART2FULLg4815",
+  "BK2MNTH2",
+  "CHP2YEAR",
+  "CNF2TEXT",
+  "GRP2BK22g4815",
+  "RPT2NDTE",
+  "TIE2AAAA",
+  "TIE2BBBB",
+  "TIE2CCCC",
+  "UNI2CDE2",
+];
+const without = (...removed: string[]) =>
+  PAPERS.filter((key) => !removed.includes(key));
+
+describe("the keys of a condition", () => {
+  it.each([
+    ["tag:methods", ["ALS2CNFL", "ART2FULL"]],
+    ["TAG:methods", ["ALS2CNFL", "ART2FULL"]],
+    ["Tag：methods", ["ALS2CNFL", "ART2FULL"]],
+    ["-tag:methods", without("ALS2CNFL", "ART2FULL")],
+    ['collection:"teaching/METHODS"', ["BK2MNTH2"]],
+  ])(
+    "reads %j in any letter case, with - to exclude and ： as :",
+    async (search, expected) => {
+      expect(await keys(ITEMS, search)).toEqual(expected);
+    },
+  );
+});
+
+describe("the value of a condition", () => {
+  it.each([
+    ["tag:to-read", ["ART2FULL", "ART2FULLg4815", "BK2MNTH2"]],
+    ["tag:ECLAIR", ["UNI2CDE2"]],
+    ["tag:THEORIE", ["CNF2TEXT"]],
+    ['tag:"100%_raw\\path"', ["UNI2CDE2"]],
+    ["tag:to", []],
+  ])("compares the whole folded tag name: %j", async (search, expected) => {
+    expect(await keys(ITEMS, search)).toEqual(expected);
+  });
+
+  it.each([
+    [
+      "collection:methods",
+      ["ART2FULL", "BK2MNTH2", "CHP2YEAR", "GRP2BK22g4815"],
+    ],
+    ["collection:Thesis", ["ART2FULL", "CHP2YEAR"]],
+    ["collection:thesis/methods", ["ART2FULL", "CHP2YEAR"]],
+    ["collection:esis/methods", []],
+    ["collection:old", []],
+  ])(
+    "finds a collection whose path ends with the value at a /, with its subcollections: %j",
+    async (search, expected) => {
+      expect(await keys(ITEMS, search)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["author:lovelace", ["ART2FULL", "ART2FULLg4815", "CNF2TEXT"]],
+    ["author:muller", ["ALS2CNFL"]],
+    ["author:dvorak", ["ALS2CNFL"]],
+    ['author:"Posner Michael"', ["TIE2CCCC"]],
+    ["author:pos", []],
+    ["author:张三", ["RPT2NDTE"]],
+    ['author:"三 张"', ["RPT2NDTE"]],
+    ["author:张", ["RPT2NDTE"]],
+    ["author:三张", ["RPT2NDTE"]],
+    ["author:张四", []],
+  ])(
+    "finds a creator with each word of the value, in any order, and a CJK name without its space: %j",
+    async (search, expected) => {
+      expect(await keys(ITEMS, search)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["year:2020", ["ART2FULL", "ART2FULLg4815"]],
+    [
+      "year:2019..2021",
+      [
+        "ALS2CNFL",
+        "ART2FULL",
+        "ART2FULLg4815",
+        "BK2MNTH2",
+        "TIE2AAAA",
+        "TIE2BBBB",
+        "TIE2CCCC",
+      ],
+    ],
+    [
+      "year:2021..2019",
+      [
+        "ALS2CNFL",
+        "ART2FULL",
+        "ART2FULLg4815",
+        "BK2MNTH2",
+        "TIE2AAAA",
+        "TIE2BBBB",
+        "TIE2CCCC",
+      ],
+    ],
+    ["year:2022..", ["GRP2BK22g4815", "UNI2CDE2"]],
+    ["year:..2018", ["CHP2YEAR"]],
+  ])("reads the year forms: %j", async (search, expected) => {
+    expect(await keys(ITEMS, search)).toEqual(expected);
+  });
+
+  it("fails a year that is no year form before it reads the database, and gives the forms", async () => {
+    const error = await failure({ search: "attention year:recent" });
+
+    expect(error).toMatchObject({
+      _tag: "ItemQueryError",
+      code: "invalid-search",
+      location: { argument: "search" },
+    });
+    expect(error.hint).toContain("2019, 2015..2019, 2015.. or ..1990");
+  });
+
+  it.each([
+    ["type:book", ["BK2MNTH2", "GRP2BK22g4815"]],
+    ['type:"Book Section"', ["ALS2CNFL", "CHP2YEAR"]],
+    ["type:图书章节", ["ALS2CNFL", "CHP2YEAR"]],
+    [
+      "type:JOURNAL-ARTICLE",
+      [
+        "ART2FULL",
+        "ART2FULLg4815",
+        "TIE2AAAA",
+        "TIE2BBBB",
+        "TIE2CCCC",
+        "UNI2CDE2",
+      ],
+    ],
+    ["type:novel", []],
+  ])(
+    "reads a type from its id or its English or Chinese label, with no case, space or -: %j",
+    async (search, expected) => {
+      expect(await keys(ITEMS, search)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["color:RED", ["ART2FULL", "ART2FULLg4815"]],
+    ["color:#123456", ["ART2FULL"]],
+    ["color:#FF6666", ["ART2FULL", "ART2FULLg4815"]],
+    ["color:pink", []],
+  ])(
+    "reads a color from its palette name or a hex value: %j",
+    async (search, expected) => {
+      expect(await keys(ITEMS, search)).toEqual(expected);
+    },
+  );
+});
+
+describe("a value that does not exist", () => {
+  it.each(["tag:to", "type:novel", "color:pink", "collection:old"])(
+    "removes no row when %j is excluded",
+    async (search) => {
+      expect(await keys(ITEMS, `-${search}`)).toEqual(PAPERS);
+    },
+  );
+
+  it("marks a tag, a collection, a type and a color name that no Target Library has, and no author or hex value", async () => {
+    const { conditions } = await planned(
+      ITEMS,
+      "tag:to tag:TO-READ type:novel color:pink color:#abcdef author:nobody collection:old collection:methods",
+    );
+
+    expect(
+      conditions.map(({ key, value, unknown }) => [
+        key,
+        value,
+        unknown ?? false,
+      ]),
+    ).toEqual([
+      ["tag", "to", true],
+      ["tag", "TO-READ", false],
+      ["type", "novel", true],
+      ["color", "pink", true],
+      ["color", "#abcdef", false],
+      ["author", "nobody", false],
+      ["collection", "old", true],
+      ["collection", "methods", false],
+    ]);
+  });
+});
+
+describe("the same key more than one time", () => {
+  it.each([
+    ["year:2018 year:2022", ["CHP2YEAR", "GRP2BK22g4815"]],
+    ["year:2018,2022", ["CHP2YEAR", "GRP2BK22g4815"]],
+    ["type:book type:report", ["BK2MNTH2", "GRP2BK22g4815", "RPT2NDTE"]],
+    ["type:book，report", ["BK2MNTH2", "GRP2BK22g4815", "RPT2NDTE"]],
+    ["color:#123456,red", ["ART2FULL", "ART2FULLg4815"]],
+  ])(
+    "means one of them for a year, a type and a color: %j",
+    async (search, expected) => {
+      expect(await keys(ITEMS, search)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["tag:to-read tag:methods", ["ART2FULL"]],
+    ["author:muller author:dvorak", ["ALS2CNFL"]],
+    ["author:muller author:posner", []],
+    ["collection:methods collection:thesis", ["ART2FULL", "CHP2YEAR"]],
+  ])(
+    "means all of them for a tag, an author and a collection: %j",
+    async (search, expected) => {
+      expect(await keys(ITEMS, search)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      "-year:2020 -year:2021",
+      without(
+        "ALS2CNFL",
+        "ART2FULL",
+        "ART2FULLg4815",
+        "TIE2AAAA",
+        "TIE2BBBB",
+        "TIE2CCCC",
+      ),
+    ],
+    ["-type:book,report", without("BK2MNTH2", "GRP2BK22g4815", "RPT2NDTE")],
+  ])("excludes each excluded value: %j", async (search, expected) => {
+    expect(await keys(ITEMS, search)).toEqual(expected);
+  });
+});
+
+describe("the unit of a condition with no word", () => {
+  it.each([
+    ["color:red", ["ART2FULL", "ART2FULLg4815"]],
+    ["-color:red", without("ART2FULL", "ART2FULLg4815")],
+    ["color:red -color:yellow", ["ART2FULLg4815"]],
+    ["color:red tag:method", ["ART2FULLg4815"]],
+    ["color:#123456 tag:method", []],
+    ["color:#123456 tag:methods", ["ART2FULL"]],
+    ["color:red tag:to-read", ["ART2FULL", "ART2FULLg4815"]],
+    ["tag:method", ["ART2FULL", "ART2FULLg4815"]],
+    ["-tag:method", without("ART2FULL", "ART2FULLg4815")],
+  ])(
+    "is the row of Items: positive annotation conditions hold on one annotation, and an excluded one is the complement: %j",
+    async (search, expected) => {
+      expect(await keys(ITEMS, search)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["color:red", ["PDF2GRUPg4815", "PDF2LIVE"]],
+    ["color:red tag:method", ["PDF2GRUPg4815"]],
+    ["color:#123456", ["PDF2LINK"]],
+    [
+      "tag:to-read",
+      ["PDF2GRUPg4815", "PDF2LINK", "PDF2LIVE", "URL2LIVE", "WEB2LIVE"],
+    ],
+    ["tag:to-read type:book", []],
+  ])(
+    "is the row of Attachments, with the paper as item: %j",
+    async (search, expected) => {
+      expect(await keys(ATTACHMENTS, search)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["color:red", ["ANN2GRUPg4815", "ANN2HGHT"]],
+    [
+      "-color:yellow",
+      [
+        "ANL2IMAG",
+        "ANL2INK2",
+        "ANL2TEXT",
+        "ANL2UNDR",
+        "ANN2GRUPg4815",
+        "ANN2HGHT",
+      ],
+    ],
+    ["color:red tag:method", ["ANN2GRUPg4815"]],
+    ["color:red tag:to-read", ["ANN2GRUPg4815", "ANN2HGHT"]],
+    [
+      "type:journalArticle color:yellow",
+      [
+        "ANN2BAD2",
+        "ANN2IMAG",
+        "ANN2INK2",
+        "ANN2LINK",
+        "ANN2NOTE",
+        "ANN2TEXT",
+        "ANN2UNDR",
+      ],
+    ],
+  ])("is the annotation on Annotations: %j", async (search, expected) => {
+    expect(await keys(ANNOTATIONS, search)).toEqual(expected);
+  });
+});
+
+describe("words and conditions on the paper", () => {
+  it.each([
+    [ITEMS, "methods type:book", ["BK2MNTH2", "GRP2BK22g4815"]],
+    [ITEMS, "methods -type:book", ["CHP2YEAR"]],
+    [ITEMS, "exact year:2020 author:lovelace", ["ART2FULL", "ART2FULLg4815"]],
+    [ANNOTATIONS, "formatted color:yellow -tag:method", []],
+    [
+      ANNOTATIONS,
+      "excerpt color:#123456",
+      ["ANL2IMAG", "ANL2INK2", "ANL2TEXT", "ANL2UNDR"],
+    ],
+  ])(
+    "keep the matched rows that the conditions keep: %j",
+    async (dataset, search, expected) => {
+      expect(await keys(dataset, search)).toEqual(expected);
+    },
+  );
+});
+
+describe("conditions with no word", () => {
+  it("read no index and give the rows of the filter in the default order of the dataset", async () => {
+    let finds = 0;
+    const model = searchModel(database.sqlite);
+    const port: SearchPort = {
+      find: (request) => {
+        finds++;
+        return model.find(request);
+      },
+    };
+
+    const answer = await result(ITEMS, { search: "type:journalArticle" }, port);
+
+    expect(finds).toBe(0);
+    expect(answer.query.sort).toEqual(ITEMS.defaultSort);
+    expect(answer.rows!.map((row) => row.indexedKey)).toEqual(
+      await ordered(ITEMS, { filter: 'itemType == "journalArticle"' }),
+    );
+  });
+
+  it("fail the sort field relevance before they read the database", async () => {
+    const error = await failure({
+      search: "tag:methods",
+      sort: [{ field: "relevance", direction: "asc" }],
+    });
+
+    expect(error).toMatchObject({
+      code: "relevance-without-search",
+      location: { argument: "sort", index: 0 },
+    });
+  });
+
+  it.each(["", "|", "( )", "- --", '""'])(
+    "and no word make the search %j a request error that says so",
+    async (search) => {
+      const error = await failure({ search });
+
+      expect(error).toMatchObject({
+        code: "invalid-search",
+        location: { argument: "search" },
+      });
+      expect(error.message).toContain(
+        "has no word with a letter or a number, and no condition",
+      );
+    },
+  );
+});
+
+describe("the conditions on the row in the filter", () => {
+  it("join the filter of the request, which the answer keeps as it was given", async () => {
+    const filter = 'itemType == "book"';
+    const answer = await result(ITEMS, { search: "tag:to-read", filter });
+
+    expect(answer.rows!.map((row) => row.indexedKey)).toEqual(["BK2MNTH2"]);
+    expect(answer.query.filter).toBe(filter);
+  });
+
+  it("give no warning of their own, and the warnings of the request filter point into its text", async () => {
+    const filter = 'title.contains("x") || collections.within("Nowhere")';
+    const answer = await result(ITEMS, {
+      search: "collection:nowhere",
+      filter,
+    });
+
+    expect(answer.rows).toEqual([]);
+    expect(answer.warnings).toMatchObject([
+      {
+        code: "unknown-collection",
+        location: {
+          argument: "filter",
+          span: {
+            from: filter.indexOf('"Nowhere"'),
+            to: filter.indexOf('"Nowhere"') + '"Nowhere"'.length,
+          },
+        },
+      },
+    ]);
+    expect(answer.warnings).toHaveLength(1);
+  });
+
+  const ROUND_TRIPS: readonly [QueryDataset, string, string?][] = [
+    [ITEMS, "tag:to-read -color:yellow"],
+    [ITEMS, "color:red tag:method year:2015.."],
+    [ITEMS, "author:三张 -type:book"],
+    [ITEMS, "methods collection:methods -year:2019"],
+    [ITEMS, "exact color:yellow author:lovelace", 'library == "personal"'],
+    [ATTACHMENTS, "-color:red tag:to-read"],
+    [ATTACHMENTS, "formatted type:journalArticle"],
+    [ANNOTATIONS, "formatted -color:yellow,red tag:method"],
+    [ANNOTATIONS, "color:#123456,red author:lovelace", "pageIndex >= 0"],
+  ];
+
+  it.each(ROUND_TRIPS)(
+    "give the rows of the request with the rest as search and the lowered text in the filter on %s: %j",
+    async (dataset, search, filter) => {
+      const { rest, row } = await planned(dataset, search);
+      const lowered = [filter, row].filter((part) => part != null);
+
+      expect(
+        await ordered(dataset, {
+          ...(rest === null ? {} : { search: rest }),
+          ...(lowered.length > 0 && {
+            filter: lowered.map((part) => `(${part})`).join(" && "),
+          }),
+        }),
+      ).toEqual(await ordered(dataset, { search, ...(filter && { filter }) }));
+    },
+  );
+});
+
+describe("the parts of a search for the search port", () => {
+  it("keep the words and the conditions on the match in the rest, and give the hit condition", async () => {
+    const search = await planned(
+      ITEMS,
+      'memory color:red,yellow "self attention" -tag:eclair tag:to-read author:lovelace -word',
+    );
+
+    expect(search.rest).toBe(
+      'memory "self attention" -word color:red color:yellow -tag:eclair tag:to-read',
+    );
+    expect(search.hit).toEqual({
+      colors: ["#ff6666", "#ffd400"],
+      notColors: [],
+      tags: [["to-read", "To-Read"]],
+      notTags: ["Éclair", "eclair"],
+    });
+    expect(search.kinds).toEqual(["annotation"]);
+    expect(search.row).not.toBeNull();
+  });
+
+  it("give an operator hint for OR, AND, NOT, | and a parenthesis between words", async () => {
+    const { hints, terms } = await planned(
+      ITEMS,
+      "(memory OR attention) | NOT tag:theory) and",
+    );
+
+    expect(hints.map((hint) => hint.text)).toEqual([
+      "(",
+      "OR",
+      ")",
+      "|",
+      "NOT",
+    ]);
+    expect(terms.map((term) => term.text)).toEqual([
+      "(memory",
+      "OR",
+      "attention)",
+      "NOT",
+      "and",
+    ]);
+  });
+});

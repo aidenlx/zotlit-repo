@@ -1,7 +1,10 @@
 import { Effect, Result, Schema } from "effect";
 
-import { parseSearch } from "@zotlit/shared/search-string";
-import type { SearchTerm } from "@zotlit/shared/search-string";
+import type {
+  ItemQueryDatabase,
+  ItemQueryReaderError,
+} from "@zotlit/db/item-query";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { QueryDataset } from "./dataset.ts";
@@ -13,7 +16,6 @@ import type { FieldNeeds, QueryItem, SortKey } from "./fields.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import type {
   FormulaFaultPolicy,
-  FormulaSourceCheck,
   PlannedColumn,
   PlannedFormula,
 } from "./formulas.ts";
@@ -27,6 +29,9 @@ import {
   readPath,
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
+import type { QuerySources } from "./query-sources.ts";
+import type { PlannedSearch, SearchProblem } from "./search-conditions.ts";
+import { readSearch, resolveSearch } from "./search-conditions.ts";
 import type { QuerySearch } from "./search.ts";
 
 export interface TargetLibrary {
@@ -139,7 +144,10 @@ export interface QueryMetadata {
 export interface ItemQueryPlan<Item = never, Needs = unknown> {
   readonly dataset: QueryDataset;
   readonly query: ItemQuery;
+  /** The filter of the request and the conditions of the search on the row, as one tree. */
   readonly filter: FilterPlan<Item, Needs> | null;
+  /** The filter of the request alone: its warnings point into its text. */
+  readonly requestFilter: FilterPlan<Item, Needs> | null;
   readonly search: PlannedSearch | null;
   readonly paths: readonly PlannedPath<Item, Needs>[];
   readonly formulas: readonly PlannedFormula<Item, Needs>[];
@@ -150,11 +158,6 @@ export interface ItemQueryPlan<Item = never, Needs = unknown> {
   readonly groupNeeds: readonly Needs[];
   readonly order: readonly SortSpec[];
   readonly sorts: readonly PlannedSort<Item, Needs>[];
-}
-
-export interface PlannedSearch {
-  readonly text: string;
-  readonly terms: readonly SearchTerm[];
 }
 
 export interface PlannedGroup<
@@ -204,11 +207,65 @@ const RELEVANCE_ORDER: readonly SortSpec[] = [
   { field: RELEVANCE, direction: "asc" },
 ];
 
+function searchFault(text: string, found: SearchProblem): ItemQueryFault {
+  const quoted = JSON.stringify(text);
+  switch (found.problem) {
+    case "no-word":
+      return found.excluded
+        ? {
+            kind: "plain",
+            code: "invalid-search",
+            message: `The search ${quoted} has a - before each word, so it only excludes words.`,
+            action:
+              "Give at least one word without - before it, such as climate -model, or omit the search.",
+          }
+        : {
+            kind: "plain",
+            code: "invalid-search",
+            message: `The search ${quoted} has no word with a letter or a number, and no condition.`,
+            action:
+              "Give a word, such as climate, or a condition, such as author:Posner, or omit the search.",
+          };
+    case "year":
+      return {
+        kind: "plain",
+        code: "invalid-search",
+        message: `year:${found.value} is not a year or a span of years.`,
+        action: "Write the year as 2019, 2015..2019, 2015.. or ..1990.",
+      };
+  }
+}
+
+function joinFilters<Item, Needs>(
+  request: FilterPlan<Item, Needs> | null,
+  conditions: FilterPlan<Item, Needs> | null,
+): FilterPlan<Item, Needs> | null {
+  if (!request || !conditions) return request ?? conditions;
+  return {
+    root: {
+      kind: "binary",
+      operator: "&&",
+      left: request.root,
+      right: conditions.root,
+      valueType: "boolean",
+      from: request.root.from,
+      to: request.root.to,
+    },
+    warnings: request.warnings,
+    needs: [...new Set([...request.needs, ...conditions.needs])],
+    customFields: request.customFields,
+  };
+}
+
 export function planRequest(
   dataset: QueryDataset,
   request: ItemQueryRequest,
-  sourceCheck?: FormulaSourceCheck,
-): Effect.Effect<ItemQueryPlan, ItemQueryError> {
+  sources: Pick<QuerySources, "formulaSourceCheck" | "searchVocabulary">,
+): Effect.Effect<
+  ItemQueryPlan,
+  ItemQueryError | ItemQueryReaderError,
+  ItemQueryDatabase
+> {
   return Effect.gen(function* () {
     const libraryIDs = request.libraries.map((library) => library.libraryID);
     const repeated = libraryIDs.findIndex(
@@ -248,31 +305,20 @@ export function planRequest(
       context = { ...context, [member]: key };
     }
 
-    let search: PlannedSearch | null = null;
-    if (request.search !== undefined) {
-      const text = request.search;
-      const { terms } = parseSearch(text, []);
-      if (!terms.some((term) => !term.excluded)) {
-        return yield* ItemQueryError.make({
-          dataset,
-          location: { argument: "search" },
-          argumentText: text,
-          fault: {
-            kind: "plain",
-            code: "invalid-search",
-            message:
-              terms.length === 0
-                ? `The search ${JSON.stringify(text)} has no word to find.`
-                : `The search ${JSON.stringify(text)} has a - before each word, so it only excludes words.`,
-            action:
-              "Give at least one word without - before it, such as climate -model, or omit the search.",
-          },
-        });
-      }
-      search = { text, terms };
+    const read =
+      request.search === undefined ? null : readSearch(request.search);
+    if (read !== null && "problem" in read) {
+      return yield* ItemQueryError.make({
+        dataset,
+        location: { argument: "search" },
+        argumentText: request.search,
+        fault: searchFault(request.search!, read),
+      });
     }
+    const words = read !== null && read.terms.length > 0;
 
     const fields = request.fields ?? dataset.defaultFields;
+    const sourceCheck = yield* sources.formulaSourceCheck(request);
     const formulas = planFormulas(dataset, {
       formulas: request.formulas,
       filter: request.filter,
@@ -363,7 +409,7 @@ export function planRequest(
     }
 
     const sort =
-      request.sort ?? (search ? RELEVANCE_ORDER : dataset.defaultSort);
+      request.sort ?? (words ? RELEVANCE_ORDER : dataset.defaultSort);
     const sorts: PlannedSort<never, unknown>[] = [];
     for (const [index, { field, direction }] of sort.entries()) {
       const byFormula = formulaOrderFault("unsortable-field", field);
@@ -376,7 +422,7 @@ export function planRequest(
         });
       }
       if (field === RELEVANCE) {
-        if (!search) {
+        if (!words) {
           return yield* ItemQueryError.make({
             dataset,
             location: { argument: "sort", index, path: `sort[${index}].field` },
@@ -384,10 +430,12 @@ export function planRequest(
             fault: {
               kind: "plain",
               code: "relevance-without-search",
-              message:
-                "relevance puts the rows in the order of how well they match the search, and the request has no search.",
-              action:
-                "Give a search, or sort by another field, such as dateModified.",
+              message: read
+                ? "relevance puts the rows in the order of how well they match the words of the search, and the search has only conditions."
+                : "relevance puts the rows in the order of how well they match the search, and the request has no search.",
+              action: read
+                ? "Give a word in the search, or sort by another field, such as dateModified."
+                : "Give a search, or sort by another field, such as dateModified.",
             },
           });
         }
@@ -432,6 +480,24 @@ export function planRequest(
       });
     }
 
+    const search =
+      read &&
+      (yield* resolveSearch(
+        dataset.id,
+        read,
+        sources.searchVocabulary(request.libraries),
+      ));
+    let conditions: FilterPlan<never, unknown> | null = null;
+    if (search?.row != null) {
+      const planned = dataset.planFilter(search.row, context);
+      if ("kind" in planned)
+        return yield* cannotFail(
+          `The conditions of the search ${JSON.stringify(search.text)} give a filter that does not plan: ${search.row}`,
+          planned,
+        );
+      conditions = planned;
+    }
+
     const planned = formulas.finish();
     const normalized = sort.map(({ field, direction }) => ({
       field,
@@ -451,7 +517,8 @@ export function planRequest(
           ? {}
           : { formulas: { ...request.formulas } }),
       },
-      filter,
+      filter: joinFilters(filter, conditions),
+      requestFilter: filter,
       search,
       paths,
       formulas: planned.planned,

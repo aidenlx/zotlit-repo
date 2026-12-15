@@ -200,16 +200,22 @@ export function consumeQuery<A, E, R>(
 > {
   return Effect.gen(function* () {
     const sources = yield* openQuerySources;
-    const formulaSourceCheck = yield* sources.formulaSourceCheck(request);
-    const plan = yield* planRequest(dataset, request, formulaSourceCheck);
+    const plan = yield* planRequest(dataset, request, sources);
     const { query, sorts } = plan;
     const clock = yield* readQueryClock;
     const engine = datasetEngine(dataset);
+    const words =
+      plan.search !== null && plan.search.terms.length > 0 ? plan.search : null;
     const search =
-      plan.search &&
+      words &&
       (yield* readSearchSet(
-        engine.search,
-        plan.search.terms,
+        {
+          ...engine.search,
+          kinds: engine.search.kinds.filter((kind) =>
+            words.kinds.includes(kind),
+          ),
+        },
+        words.terms,
         request.libraries.map((library) => library.libraryID),
       ));
     const run = yield* engine.open(plan, request, { clock, sources });
@@ -226,8 +232,13 @@ export function consumeQuery<A, E, R>(
         warnings: [
           ...(yield* Effect.forEach(
             [
-              ...(plan.filter
-                ? [{ source: { text: query.filter! }, plan: plan.filter }]
+              ...(plan.requestFilter
+                ? [
+                    {
+                      source: { text: query.filter! },
+                      plan: plan.requestFilter,
+                    },
+                  ]
                 : []),
               ...plan.formulas.map((formula) => ({
                 source: { text: formula.text, formula: formula.name },

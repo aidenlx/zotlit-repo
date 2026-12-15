@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import {
   readCollectionPaths,
   readFieldVocabulary,
+  readTagValues,
 } from "@zotlit/db/item-query";
 import type { CollectionPaths, FieldVocabulary } from "@zotlit/db/item-query";
 
@@ -20,6 +21,7 @@ import { ItemQueryError } from "./error.ts";
 import type { FormulaSourceCheck } from "./formulas.ts";
 import type { LoadRequest } from "./record-loader.ts";
 import type { ItemQueryRequest, TargetLibrary } from "./request.ts";
+import type { SearchVocabulary } from "./search-conditions.ts";
 
 export const openQuerySources = Effect.sync(() => {
   let fields: FieldVocabulary | undefined;
@@ -122,9 +124,27 @@ export const openQuerySources = Effect.sync(() => {
       missingCustomField(plan, customFieldNames);
     return check;
   });
+  const searchVocabulary = (
+    libraries: readonly TargetLibrary[],
+  ): SearchVocabulary => ({
+    tags: Effect.gen(function* () {
+      const names = new Set<string>();
+      for (const library of libraries)
+        for (const { name } of yield* readTagValues(library)) names.add(name);
+      return [...names];
+    }),
+    collections: Effect.gen(function* () {
+      const texts = new Set<string>();
+      for (const library of libraries)
+        for (const path of (yield* collectionPaths(library)).values())
+          texts.add(path.join("/"));
+      return [...texts];
+    }),
+  });
   const sources = {
     vocabulary: readVocabulary,
     collectionPaths,
+    searchVocabulary,
     checkCustomFields,
     formulaSourceCheck,
     candidateContext: (library: TargetLibrary): CandidateSources => ({

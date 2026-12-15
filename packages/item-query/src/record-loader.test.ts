@@ -40,13 +40,12 @@ async function open(
   let seen = 0;
   const { exit, events } = await runEffect(
     Effect.gen(function* () {
-      const plan = yield* planRequest(ITEMS, {
-        fields: [],
-        sort: [],
-        ...rest,
-        libraries,
-      });
       const sources = yield* openQuerySources;
+      const plan = yield* planRequest(
+        ITEMS,
+        { fields: [], sort: [], ...rest, libraries },
+        sources,
+      );
       const hydration = yield* openRecordLoader(
         ITEM_LOADING,
         plan as ItemQueryPlan<QueryItem, FieldNeeds>,
@@ -101,17 +100,16 @@ async function failure(
 ) {
   const { exit } = await runEffect(
     Effect.gen(function* () {
-      const plan = yield* planRequest(ITEMS, {
-        ...request,
-        libraries: [personal],
-      });
+      const sources = yield* openQuerySources;
+      const plan = yield* planRequest(
+        ITEMS,
+        { ...request, libraries: [personal] },
+        sources,
+      );
       return yield* openRecordLoader(
         ITEM_LOADING,
         plan as ItemQueryPlan<QueryItem, FieldNeeds>,
-        {
-          libraries: [personal],
-          sources: yield* openQuerySources,
-        },
+        { libraries: [personal], sources },
       );
     }),
     { client: scenario.db },

@@ -151,13 +151,17 @@ it("checks Collection warnings directly through Query Sources", async () => {
   using scenario = openScenarioDatabase(connectClient);
   const { exit, events } = await runEffect(
     Effect.gen(function* () {
-      const plan = yield* planRequest(ANNOTATIONS, {
-        libraries: [personal],
-        filter: 'attachment.item.collections.within("Thesis/Methods")',
-        fields: [],
-        sort: [],
-      });
       const sources = yield* openQuerySources;
+      const plan = yield* planRequest(
+        ANNOTATIONS,
+        {
+          libraries: [personal],
+          filter: 'attachment.item.collections.within("Thesis/Methods")',
+          fields: [],
+          sort: [],
+        },
+        sources,
+      );
       const collectionWarningsResult = yield* collectionWarnings(
         plan.filter!.root,
         [personal],
