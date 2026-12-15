@@ -46,7 +46,7 @@ export interface SearchModelOptions {
 const TOKEN =
   /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|[[\p{L}\p{N}\p{M}]--[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]]+/gv;
 const PREFIX_CHARACTERS = 5;
-const PREFIX_OR_TERMS = 3;
+const PREFIX_OR_TERMS = 12;
 const WINDOW = 2000;
 const CHILD_TYPES = "'attachment', 'note', 'annotation'";
 
