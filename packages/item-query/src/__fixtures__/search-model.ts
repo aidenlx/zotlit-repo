@@ -256,6 +256,17 @@ export function searchModel(
     below?: SearchCursor,
   ): FoundUnits => {
     const matches = matcher(terms);
+    const trashed = new Set(
+      (
+        sqlite.prepare("select itemID from deletedItems").all() as {
+          itemID: number;
+        }[]
+      ).map(({ itemID }) => itemID),
+    );
+    const visible = (unit: SearchUnit) =>
+      [unit.itemID, unit.attachmentID, unit.parentItemID].every(
+        (itemID) => itemID === null || !trashed.has(itemID),
+      );
     const units = readSearchUnits(sqlite).filter(
       (unit) =>
         kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
@@ -276,12 +287,12 @@ export function searchModel(
               matches(unit),
           )
           .sort((a, b) => b.itemID - a.itemID);
-        const hits = found.slice(0, window);
+        const read = found.slice(0, window);
         return {
           index,
           coverage: { index, state, cut: found.length > window },
-          hits,
-          next: found.length > window ? hits.at(-1)!.itemID : undefined,
+          hits: read.filter(visible),
+          next: found.length > window ? read.at(-1)!.itemID : undefined,
         };
       });
     const hits: SearchHit[] = indexes
