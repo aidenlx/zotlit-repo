@@ -43,6 +43,7 @@ export { foundNothing, ItemQuerySearch, SEARCH_KINDS } from "./search.ts";
 export type {
   FoundUnits,
   FieldMarks,
+  HitCondition,
   MarksRequest,
   MatchRange,
   SearchField,

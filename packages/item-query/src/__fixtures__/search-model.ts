@@ -6,6 +6,7 @@ import type { SearchTerm } from "@zotlit/shared/search-string";
 
 import type {
   FieldMarks,
+  HitCondition,
   MatchRange,
   SearchField,
   SearchHit,
@@ -241,6 +242,46 @@ function indexedThrough(
   return row?.itemID ?? Infinity;
 }
 
+/** The hit condition by its rule in ADR 0138: the color of an annotation hit, and the tags of the hit and of its paper. */
+function hitTest(
+  sqlite: DatabaseSync,
+  hit: HitCondition | null,
+): (unit: SearchHit) => boolean {
+  if (hit === null) return () => true;
+  const colors = new Map(
+    (
+      sqlite
+        .prepare("select itemID, color from itemAnnotations")
+        .all() as { itemID: number; color: string | null }[]
+    ).map(({ itemID, color }) => [itemID, color?.toLowerCase() ?? null]),
+  );
+  const tags = Map.groupBy(
+    sqlite
+      .prepare(
+        "select it.itemID, t.name from itemTags as it join tags as t on t.tagID = it.tagID",
+      )
+      .all() as { itemID: number; name: string }[],
+    ({ itemID }) => itemID,
+  );
+  const has = (itemID: number, name: string) =>
+    tags.get(itemID)?.some((tag) => tag.name === name) ?? false;
+  const tagged = (unit: SearchHit, names: readonly string[]) =>
+    names.some(
+      (name) => has(unit.itemID, name) || has(unit.parentItemID, name),
+    );
+  return (unit) => {
+    const color =
+      unit.kind === "annotation" ? (colors.get(unit.itemID) ?? null) : null;
+    return (
+      (hit.colors === null ||
+        (color !== null && hit.colors.includes(color))) &&
+      !(color !== null && hit.notColors.includes(color)) &&
+      hit.tags.every((names) => tagged(unit, names)) &&
+      !tagged(unit, hit.notTags)
+    );
+  };
+}
+
 const KIND_ORDER: Readonly<Record<SearchKind, number>> = Object.fromEntries(
   SEARCH_KINDS.map((kind, index) => [kind, index]),
 ) as Record<SearchKind, number>;
@@ -250,9 +291,10 @@ export function searchModel(
   { window = WINDOW, states = {} }: SearchModelOptions = {},
 ): SearchPort {
   return {
-    find: ({ terms, kinds, libraryIDs }) =>
+    find: ({ terms, kinds, libraryIDs, hit }) =>
       Effect.sync(() => {
         const matches = matcher(terms);
+        const passes = hitTest(sqlite, hit);
         const units = readSearchUnits(sqlite).filter(
           (unit) =>
             kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
@@ -270,7 +312,7 @@ export function searchModel(
             .sort((a, b) => b.itemID - a.itemID);
           return {
             coverage: { index, state, cut: found.length > window },
-            hits: found.slice(0, window),
+            hits: found.slice(0, window).filter(passes),
           };
         });
         const hits: SearchHit[] = indexes

@@ -469,6 +469,69 @@ describe("a positive color with words", () => {
   });
 });
 
+async function matched(dataset: QueryDataset, search: string) {
+  const { rows } = await result(dataset, {
+    search,
+    fields: ["matchCount", "matches"],
+  });
+  return rows!
+    .map((row): [string, number, string[]] => [
+      row.indexedKey,
+      row.values.matchCount as number,
+      (row.values.matches as readonly { key: string }[]).map(({ key }) => key),
+    ])
+    .toSorted(([a], [b]) => a.localeCompare(b));
+}
+
+describe("the conditions on the match, with words", () => {
+  it("keep the annotation matches of a positive color, and not a paper with the color in one place and the word in another", async () => {
+    expect(await matched(ITEMS, "excerpt color:red")).toEqual([
+      ["ART2FULLg4815", 1, ["ANN2GRUP"]],
+    ]);
+    expect(await keys(ATTACHMENTS, "excerpt color:red")).toEqual([
+      "PDF2GRUPg4815",
+    ]);
+  });
+
+  it("remove the annotation matches of an excluded color and keep the other matches", async () => {
+    expect(await matched(ITEMS, "exact")).toEqual([
+      ["ART2FULL", 2, ["ART2FULL", "ANN2HGHT"]],
+      ["ART2FULLg4815", 1, ["ART2FULL"]],
+    ]);
+    expect(await matched(ITEMS, "exact -color:red")).toEqual([
+      ["ART2FULL", 1, ["ART2FULL"]],
+      ["ART2FULLg4815", 1, ["ART2FULL"]],
+    ]);
+    expect(await keys(ITEMS, "excerpt -color:red")).toEqual(["ART2FULL"]);
+  });
+
+  it("keep each match of a paper that has the tag", async () => {
+    expect(await matched(ITEMS, "exact tag:methods")).toEqual([
+      ["ART2FULL", 2, ["ART2FULL", "ANN2HGHT"]],
+    ]);
+  });
+
+  it("keep an annotation that has the tag, and no match whose annotation and paper lack it", async () => {
+    const [, every] = (await matched(ITEMS, "excerpt"))[0]!;
+    const linked = ["ANL2IMAG", "ANL2INK2", "ANL2TEXT", "ANL2UNDR"];
+
+    expect(await matched(ITEMS, "excerpt tag:method")).toEqual([
+      ["ART2FULL", every - linked.length, expect.not.arrayContaining(linked)],
+      ["ART2FULLg4815", 1, ["ANN2GRUP"]],
+    ]);
+    expect(await keys(ITEMS, "exact tag:method")).toEqual([]);
+  });
+
+  it("remove each match where the annotation or its paper has an excluded tag", async () => {
+    expect(await matched(ITEMS, "exact -tag:methods")).toEqual([
+      ["ART2FULLg4815", 1, ["ART2FULL"]],
+    ]);
+    expect(await matched(ITEMS, "excerpt -tag:method")).toEqual([
+      ["ART2FULL", 4, ["ANL2IMAG", "ANL2INK2", "ANL2TEXT"]],
+    ]);
+  });
+});
+
 describe("conditions with no word", () => {
   it("read no index and give the rows of the filter in the default order of the dataset", async () => {
     let finds = 0;

@@ -1,7 +1,10 @@
 import type { Effect } from "effect";
 import { Context } from "effect";
 
+import type { HitCondition } from "@zotlit/db/search";
 import type { SearchTerm } from "@zotlit/shared/search-string";
+
+export type { HitCondition };
 
 export const SEARCH_KINDS = ["item", "annotation", "abstract"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
@@ -70,6 +73,8 @@ export interface SearchRequest {
   readonly terms: readonly SearchTerm[];
   readonly kinds: readonly SearchKind[];
   readonly libraryIDs: readonly number[];
+  /** The port tests it on each hit after the ranked read of the index, never in that read. */
+  readonly hit: HitCondition | null;
 }
 
 /** A text of a search unit: item: title, shortTitle, creators, venue, year; annotation: text, comment; abstract: abstract. */

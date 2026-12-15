@@ -249,7 +249,9 @@ export const findUnits = <E>(
       const rows: ItemWindowRow[] = [];
       for (const ranks of Arr.chunksOf(found.ranks, rowsPerTurn))
         rows.push(
-          ...(yield* turn((db) => itemWindowRows(db, { ranks, libraryIDs }))),
+          ...(yield* turn((db) =>
+            itemWindowRows(db, { ranks, libraryIDs, hit: request.hit }),
+          )),
         );
       return {
         ranked: rows.map(({ itemID, libraryID, key, score }) => ({
@@ -286,7 +288,9 @@ export const findUnits = <E>(
       const rows: UnitRow[] = [];
       for (const ranks of Arr.chunksOf(ranked.ranks, rowsPerTurn))
         rows.push(
-          ...(yield* turn((db) => unitWindowRows(db, { ranks, libraryIDs }))),
+          ...(yield* turn((db) =>
+            unitWindowRows(db, { ranks, libraryIDs, hit: request.hit }),
+          )),
         );
       return {
         ranked: rows.map(({ score, ...hit }) => ({ hit, score })),

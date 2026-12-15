@@ -215,8 +215,11 @@ export function consumeQuery<A, E, R>(
             words.kinds.includes(kind),
           ),
         },
-        words.terms,
-        request.libraries.map((library) => library.libraryID),
+        {
+          terms: words.terms,
+          hit: words.hit,
+          libraryIDs: request.libraries.map((library) => library.libraryID),
+        },
       ));
     const run = yield* engine.open(plan, request, { clock, sources });
     const rank = (item: { scan: { itemID: number } }) =>

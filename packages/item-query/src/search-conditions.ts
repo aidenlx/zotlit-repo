@@ -20,7 +20,7 @@ import type {
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type { QueryDataset } from "./dataset.ts";
-import type { SearchKind } from "./search.ts";
+import type { HitCondition, SearchKind } from "./search.ts";
 import { SEARCH_KINDS } from "./search.ts";
 
 export interface SearchCondition {
@@ -44,18 +44,6 @@ export interface ResolvedCondition extends SearchCondition {
 export interface SearchHint {
   readonly kind: "operator";
   readonly text: string;
-}
-
-/** The conditions that a search hit passes, tested by the search port on each hit. */
-export interface HitCondition {
-  /** The hit is an annotation of one of these colors (hex); null when no condition names a color. */
-  readonly colors: readonly string[] | null;
-  /** The hit is no annotation of these colors (hex). */
-  readonly notColors: readonly string[];
-  /** For each set: the hit or its paper has a tag of the set (exact names). */
-  readonly tags: readonly (readonly string[])[];
-  /** Neither the hit nor its paper has one of these tags. */
-  readonly notTags: readonly string[];
 }
 
 export interface LoweredSearch {

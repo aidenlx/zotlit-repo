@@ -2,6 +2,7 @@ import type { SearchIndexState } from "#contract/rpc.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,12 @@ import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { connectClient } from "@zotlit/db/client/node";
 import { UNIT_TERMS } from "@zotlit/db/search";
-import type { FoundUnits, SearchKind, SearchRequest } from "@zotlit/item-query";
+import type {
+  FoundUnits,
+  HitCondition,
+  SearchKind,
+  SearchRequest,
+} from "@zotlit/item-query";
 import { SEARCH_KINDS } from "@zotlit/item-query";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { parseSearch } from "@zotlit/shared/search-string";
@@ -61,7 +67,10 @@ const SEED = `${unitLibrarySeed()}
     (8, ${TITLE_FIELD}, 9100), (9, ${TITLE_FIELD}, 9100), (10, ${TITLE_FIELD}, 9101),
     (11, ${TITLE_FIELD}, 9100);
   insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
-    (240, ${PDF_OF_PAPER_1}, 1, '', 'tessel${ZWSP}work', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
+    (240, ${PDF_OF_PAPER_1}, 1, '', 'tessel${ZWSP}work', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');
+  insert into tags (tagID, name) values (1, 'theory'), (2, 'Theory'), (3, 'paper-wide');
+  insert into itemTags (itemID, tagID, type) values (11, 1, 0), (201, 1, 0), (1, 3, 0);
+  update itemAnnotations set color = '#FF6666' where itemID = 202;`;
 
 const SEED_ITEMS = 33;
 
@@ -70,15 +79,17 @@ const READY = { _tag: "Ready" } as const;
 interface Find extends Partial<FindOptions> {
   readonly kinds?: readonly SearchKind[];
   readonly libraryIDs?: readonly number[];
+  readonly hit?: HitCondition;
 }
 
 const request = (
   search: string,
-  { kinds = SEARCH_KINDS, libraryIDs = [1] }: Find = {},
+  { kinds = SEARCH_KINDS, libraryIDs = [1], hit }: Find = {},
 ): SearchRequest => ({
   terms: parseSearch(search, []).terms,
   kinds,
   libraryIDs,
+  hit: hit ?? null,
 });
 
 const find = (db: ZoteroDatabase, search: string, options: Find = {}) =>
@@ -527,6 +538,12 @@ function localConfig(searchIndex: "loaded" | "missing" | null) {
   };
 }
 
+const localLayer = (config: ReturnType<typeof localConfig>) =>
+  Layer.provide(
+    layerLocalItemSearch(config),
+    layerSource({ initial: config }).pipe(Layer.provide(NodeFileSystem.layer)),
+  );
+
 const findLocal = (searchIndex: "loaded" | "missing" | null) => {
   const config = localConfig(searchIndex);
   return findWith(
@@ -712,6 +729,132 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           ],
         });
       }),
+    );
+  },
+);
+
+const HIT_CASES: readonly (readonly [
+  string,
+  HitCondition,
+  readonly string[],
+])[] = [
+  [
+    "an annotation of a color, compared in lower case",
+    { colors: ["#ff6666"], notColors: [], tags: [], notTags: [] },
+    ["annotation QTEXT222"],
+  ],
+  [
+    "no annotation of a color",
+    { colors: null, notColors: ["#ff6666"], tags: [], notTags: [] },
+    QUILLON.filter((hit) => hit !== "annotation QTEXT222"),
+  ],
+  [
+    "a tag of the hit",
+    { colors: null, notColors: [], tags: [["theory"]], notTags: [] },
+    ["item TWINKEY1", "annotation QCMNT222"],
+  ],
+  [
+    "a tag of the paper",
+    { colors: null, notColors: [], tags: [["paper-wide"]], notTags: [] },
+    ["annotation QCMNT222", "annotation QTEXT222"],
+  ],
+  [
+    "a tag of each set, by its exact name",
+    {
+      colors: null,
+      notColors: [],
+      tags: [["Theory", "theory"], ["paper-wide"]],
+      notTags: [],
+    },
+    ["annotation QCMNT222"],
+  ],
+  [
+    "no exact name of a tag",
+    { colors: null, notColors: [], tags: [["Theory"]], notTags: [] },
+    [],
+  ],
+  [
+    "no excluded tag on the hit or its paper",
+    {
+      colors: null,
+      notColors: [],
+      tags: [],
+      notTags: ["theory", "paper-wide"],
+    },
+    ["item ZQUILL22", "item TWINKEY2", "abstract GAZZZZZ2"],
+  ],
+  [
+    "a color and a tag of the paper on one annotation",
+    {
+      colors: ["#ff6666"],
+      notColors: [],
+      tags: [["paper-wide"]],
+      notTags: [],
+    },
+    ["annotation QTEXT222"],
+  ],
+];
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `the hit condition of a search${skip}`,
+  () => {
+    it.effect.each(HIT_CASES)(
+      "keeps the hits of both indexes in one index file that pass it: %s",
+      ([, hit, expected]) =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const found = yield* find(index.db, "quillon", { hit });
+          expect(summary(found).hits).toEqual(expected);
+        }),
+    );
+
+    it.effect(
+      "keeps the same hits on the index of the local Zotero database, which reads the tags and the colors of the attached copy",
+      () =>
+        Effect.gen(function* () {
+          const local = yield* ItemSearch;
+          const ready = (hit: HitCondition) =>
+            Effect.gen(function* () {
+              for (;;) {
+                const found = yield* local.find(request("quillon", { hit }));
+                if (found.indexes.every(({ state }) => state._tag === "Ready"))
+                  return summary(found).hits;
+                yield* TestClock.withLive(Effect.sleep("5 millis"));
+              }
+            });
+          const answers: [string, readonly string[]][] = [];
+          for (const [name, hit] of HIT_CASES)
+            answers.push([name, yield* ready(hit)]);
+          expect(answers).toEqual(
+            HIT_CASES.map(([name, , expected]) => [name, expected]),
+          );
+        }).pipe(Effect.provide(localLayer(localConfig("loaded")))),
+      60_000,
+    );
+
+    it.effect(
+      "tests the hit condition in the turns that join the window to its units",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const reads = (hit: HitCondition | undefined) => {
+            let count = 0;
+            return Effect.map(
+              findUnits(
+                (f) => {
+                  count++;
+                  return read(index.db, f);
+                },
+                request("quillon", { ...(hit && { hit }) }),
+                { items: READY, rowsPerTurn: 1 },
+              ),
+              () => count,
+            );
+          };
+          const plain = yield* reads(undefined);
+          const tested = yield* reads(HIT_CASES[2]![1]);
+          expect(tested).toBe(plain);
+        }),
     );
   },
 );

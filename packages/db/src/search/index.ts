@@ -50,6 +50,11 @@ export {
   type UnitWindowRequest,
 } from "./unit-search.ts";
 export {
+  hitHolds,
+  type HitColumns,
+  type HitCondition,
+} from "./hit-condition.ts";
+export {
   unitMarks,
   unitTextLengths,
   type MarkUnit,

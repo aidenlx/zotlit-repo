@@ -1,8 +1,11 @@
 import { Effect } from "effect";
 
-import type { SearchTerm } from "@zotlit/shared/search-string";
-
-import type { DatasetSearch, QuerySearch, SearchHit } from "./search.ts";
+import type {
+  DatasetSearch,
+  QuerySearch,
+  SearchHit,
+  SearchRequest,
+} from "./search.ts";
 import { foundNothing, ItemQuerySearch } from "./search.ts";
 
 export interface SearchRow {
@@ -18,12 +21,11 @@ export interface SearchSet {
 
 export const readSearchSet = Effect.fnUntraced(function* (
   search: DatasetSearch,
-  terms: readonly SearchTerm[],
-  libraryIDs: readonly number[],
+  request: Omit<SearchRequest, "kinds">,
 ) {
   const port = yield* ItemQuerySearch;
   const found = port
-    ? yield* port.find({ terms, kinds: search.kinds, libraryIDs })
+    ? yield* port.find({ ...request, kinds: search.kinds })
     : foundNothing(search.kinds, { _tag: "Unavailable", reason: "index" });
   return yield* Effect.sync((): SearchSet => {
     const placed = found.hits.flatMap((hit, rank) => {
@@ -37,6 +39,6 @@ export const readSearchSet = Effect.fnUntraced(function* (
         libraryID: places[0]!.hit.libraryID,
         hits: places.map((place) => place.hit),
       });
-    return { rows, answer: { terms, indexes: found.indexes } };
+    return { rows, answer: { terms: request.terms, indexes: found.indexes } };
   });
 });
