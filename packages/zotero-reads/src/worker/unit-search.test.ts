@@ -365,8 +365,16 @@ for (const source of SOURCES)
                 job: { id: "quillon", command: "quillon" },
               });
               const ready = [
-                { index: "items", state: { _tag: "Ready" }, cut: false },
-                { index: "units", state: { _tag: "Ready" }, cut: false },
+                {
+                  index: "items",
+                  state: { _tag: "Ready", updating: false },
+                  cut: false,
+                },
+                {
+                  index: "units",
+                  state: { _tag: "Ready", updating: false },
+                  cut: false,
+                },
               ];
               expect({ harbour, quillon }).toEqual({
                 harbour: {

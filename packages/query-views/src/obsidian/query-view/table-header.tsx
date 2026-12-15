@@ -2,6 +2,7 @@ import type {
   ColumnSizes,
   QueryFileDataset,
 } from "#core/query-view/query-file.ts";
+import type { DefaultColumnWidth } from "#core/query-view/table-columns.ts";
 import { Menu, Platform } from "obsidian";
 import type { CSSProperties, DragEvent, MouseEvent, PointerEvent } from "react";
 import { useEffect, useRef } from "react";
@@ -31,6 +32,7 @@ import type { QueryView } from "./view.tsx";
 import "./table-header.css";
 
 import {
+  defaultColumnWidth,
   dropGap,
   gapMove,
   headerSort,
@@ -46,8 +48,7 @@ export interface HeaderClasses {
   readonly cell: string;
   readonly first: string;
   readonly later: string;
-  readonly title: string;
-  readonly other: string;
+  readonly width: Readonly<Record<DefaultColumnWidth, string>>;
   readonly filler: string;
 }
 
@@ -442,7 +443,7 @@ export function TableHeader({
     });
   };
 
-  const { gutter, cell, first, later, title, other, filler } = classes;
+  const { gutter, cell, first, later, width: defaults, filler } = classes;
   return (
     <tr className="zt:text-start">
       <th className={gutter}>
@@ -477,7 +478,12 @@ export function TableHeader({
               "zt:group/column",
               cell,
               at === 0 ? first : later,
-              property.path === "title" ? title : other,
+              defaults[
+                defaultColumnWidth(property.path, {
+                  at,
+                  phone: Platform.isPhone,
+                })
+              ],
               SIZED,
               editable && MOVABLE,
             )}

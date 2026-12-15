@@ -13,6 +13,7 @@ import type {
   SearchToken,
   UnitQuery,
   UnitRow,
+  UnitWindowRanks,
 } from "@zotlit/db/search";
 import {
   itemWindowRanks,
@@ -35,6 +36,7 @@ import type {
   FoundUnits,
   MarksRequest,
   SearchHit,
+  SearchCursor,
   SearchIndexCoverage,
   SearchIndexState,
   SearchKind,
@@ -58,9 +60,13 @@ export interface UnitSearchOptions {
 
 const TURN_TERM_CHARACTERS = 100_000;
 
+const TURN_UNITS = 200;
+
 const WINDOW_UNITS_PER_TURN = 250;
 
 const READY: UnitIndexState = { _tag: "Ready" };
+
+const NO_RANKS: UnitWindowRanks = { more: false, ranks: [] };
 
 const turnOf =
   <E>(readWith: ReadWith<E>): ReadWith<E> =>
@@ -92,7 +98,11 @@ const marksInTurns = Effect.fnUntraced(function* <E>(
   for (const [index, unit] of units.entries()) {
     const unitSize = lengths[index]! * query.positive.length;
     const last = groups.at(-1);
-    if (last !== undefined && size + unitSize <= TURN_TERM_CHARACTERS) {
+    if (
+      last !== undefined &&
+      last.length < TURN_UNITS &&
+      size + unitSize <= TURN_TERM_CHARACTERS
+    ) {
       last.push(unit);
       size += unitSize;
     } else {
@@ -153,15 +163,12 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
   return answer(hits, query.cut || found.more);
 });
 
-export type ItemIndexRead = Extract<
-  SearchIndexState,
-  { readonly _tag: "Ready" | "Building" }
->;
-
 export interface FindOptions {
-  readonly items: ItemIndexRead;
+  readonly items: SearchIndexState;
+  readonly unitsUpdating: boolean;
   readonly window?: number;
   readonly rowsPerTurn?: number;
+  readonly cursor?: SearchCursor;
 }
 
 interface Ranked {
@@ -172,6 +179,7 @@ interface Ranked {
 interface Found {
   readonly ranked: readonly Ranked[];
   readonly indexes: readonly SearchIndexCoverage[];
+  readonly next: SearchCursor;
 }
 
 export const INDEX_UNAVAILABLE: SearchIndexState = {
@@ -208,6 +216,7 @@ const failedFor =
     Effect.map(indexFailed(kinds)(error), ({ indexes }) => ({
       ranked: [],
       indexes,
+      next: {},
     }));
 
 const relevance =
@@ -229,8 +238,10 @@ export const findUnits = <E>(
   request: SearchRequest,
   {
     items,
+    unitsUpdating,
     window = UNIT_WINDOW,
     rowsPerTurn = WINDOW_UNITS_PER_TURN,
+    cursor,
   }: FindOptions,
 ): Effect.Effect<FoundUnits> => {
   const turn = turnOf(readWith);
@@ -244,7 +255,11 @@ export const findUnits = <E>(
         query === null || libraryIDs.length === 0
           ? { more: false, ranks: [] }
           : yield* turn((db) =>
-              itemWindowRanks(db, { match: unitMatch(query), window }),
+              itemWindowRanks(db, {
+                match: unitMatch(query),
+                window,
+                below: cursor?.items,
+              }),
             );
       const rows: ItemWindowRow[] = [];
       for (const ranks of Arr.chunksOf(found.ranks, rowsPerTurn))
@@ -270,6 +285,7 @@ export const findUnits = <E>(
             cut: (query?.cut ?? false) || found.more,
           },
         ],
+        next: found.more ? { items: found.ranks.at(-1)!.itemID } : {},
       } satisfies Found;
     }).pipe(Effect.catch(failedFor(["item"])));
 
@@ -277,14 +293,28 @@ export const findUnits = <E>(
     Effect.gen(function* () {
       const { meta, state } = yield* readUnitIndexState(turn);
       const query = unitQuery(request.terms, tokens, unitKinds);
-      const ranked =
+      const match =
         meta._tag === "outdated" || query === null || libraryIDs.length === 0
-          ? { more: false, ranks: [] }
-          : yield* turn((db) =>
-              unitWindowRanks(db, { match: unitMatch(query), window }),
-            );
+          ? null
+          : unitMatch(query);
+      const read = (range: {
+        readonly below?: number | undefined;
+        readonly above?: number;
+      }) =>
+        match === null
+          ? Effect.succeed(NO_RANKS)
+          : turn((db) => unitWindowRanks(db, { match, window, ...range }));
+      const units = cursor?.units;
+      const ranked = yield* read({ below: units?.below });
+      const moved =
+        units === undefined || ranked.more
+          ? NO_RANKS
+          : yield* read({ above: units.top });
       const rows: UnitRow[] = [];
-      for (const ranks of Arr.chunksOf(ranked.ranks, rowsPerTurn))
+      for (const ranks of Arr.chunksOf(
+        [...ranked.ranks, ...moved.ranks],
+        rowsPerTurn,
+      ))
         rows.push(
           ...(yield* turn((db) => unitWindowRows(db, { ranks, libraryIDs }))),
         );
@@ -293,29 +323,60 @@ export const findUnits = <E>(
         indexes: [
           {
             index: "units",
-            state,
-            cut: (query?.cut ?? false) || ranked.more,
+            state:
+              state._tag === "Ready"
+                ? { _tag: "Ready", updating: unitsUpdating }
+                : state,
+            cut: (query?.cut ?? false) || ranked.more || moved.more,
           },
         ],
+        next: ranked.more
+          ? {
+              units: {
+                below: ranked.ranks.at(-1)!.unitID,
+                top: units?.top ?? ranked.ranks[0]!.unitID,
+              },
+            }
+          : {},
       } satisfies Found;
     }).pipe(Effect.catch(failedFor(unitKinds)));
 
   return Effect.gen(function* () {
-    if (request.kinds.length === 0) return foundNothing([], READY);
+    if (request.kinds.length === 0)
+      return foundNothing([], { _tag: "Ready", updating: false });
     const tokens = yield* turn((db) =>
       unitTokens(db, request.terms.map(unitTermText)),
     );
+    const reads = (index: keyof SearchCursor) =>
+      cursor === undefined || cursor[index] !== undefined;
     const found: Found[] = [
-      ...(request.kinds.includes("item") ? [yield* itemHits(tokens)] : []),
-      ...(unitKinds.length > 0 ? [yield* unitHits(tokens)] : []),
+      ...(request.kinds.includes("item") && reads("items")
+        ? [
+            items._tag === "Unavailable"
+              ? ({
+                  ranked: [],
+                  indexes: [{ index: "items", state: items, cut: false }],
+                  next: {},
+                } satisfies Found)
+              : yield* itemHits(tokens),
+          ]
+        : []),
+      ...(unitKinds.length > 0 && reads("units")
+        ? [yield* unitHits(tokens)]
+        : []),
     ];
     const libraryPlace = new Map(libraryIDs.map((id, place) => [id, place]));
+    const next = found.reduce<SearchCursor>(
+      (cursor, read) => ({ ...cursor, ...read.next }),
+      {},
+    );
     return {
       hits: found
         .flatMap(({ ranked }) => ranked)
         .toSorted(relevance(libraryPlace))
         .map(({ hit }) => hit),
       indexes: found.flatMap(({ indexes }) => indexes),
+      next: Object.keys(next).length === 0 ? null : next,
     };
   }).pipe(Effect.catch(indexFailed(request.kinds)));
 };

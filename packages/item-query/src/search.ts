@@ -16,7 +16,11 @@ export interface SearchHit {
 }
 
 export type SearchIndexState =
-  | { readonly _tag: "Ready" }
+  | {
+      readonly _tag: "Ready";
+      /** True: this index can lack changes of its source, because the source writes them now or because the last update of the index failed. A later read can find more. */
+      readonly updating: boolean;
+    }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
   | {
       readonly _tag: "Unavailable";
@@ -49,6 +53,7 @@ export const foundNothing = (
 ): FoundUnits => ({
   hits: [],
   indexes: searchIndexes(kinds).map((index) => ({ index, state, cut: false })),
+  next: null,
 });
 
 export interface QuerySearch {
@@ -61,9 +66,16 @@ export interface DatasetSearch {
   readonly row: (hit: SearchHit) => number | null;
 }
 
+/** For each index that has matches that a read did not reach: where the next read of the index starts. */
+export interface SearchCursor {
+  readonly items?: number;
+  readonly units?: { readonly below: number; readonly top: number };
+}
+
 export interface FoundUnits {
   readonly hits: readonly SearchHit[];
   readonly indexes: readonly SearchIndexCoverage[];
+  readonly next: SearchCursor | null;
 }
 
 export interface SearchRequest {
@@ -101,11 +113,20 @@ export interface UnitMarks {
 
 export interface MarksRequest {
   readonly terms: readonly SearchTerm[];
-  readonly units: readonly Pick<SearchHit, "kind" | "itemID" | "key">[];
+  readonly units: readonly Pick<
+    SearchHit,
+    "kind" | "itemID" | "key" | "libraryID"
+  >[];
 }
 
 export interface SearchPort {
+  /** The hits of the newest window of matches of each index. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
+  /** The hits of the next window of matches of each index of the cursor, and the coverage of those indexes only. */
+  readonly findNext: (
+    request: SearchRequest,
+    cursor: SearchCursor,
+  ) => Effect.Effect<FoundUnits>;
   /** The marks of each unit of the request, in its order. A unit that the port cannot read gives no field. */
   readonly marks: (
     request: MarksRequest,

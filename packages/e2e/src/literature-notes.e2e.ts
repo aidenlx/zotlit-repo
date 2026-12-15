@@ -2069,21 +2069,25 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { booksNotePath: run.booksNotePath, appendedContent: `\n${exterior}\n` },
     );
     await openProfilesSettings(run.vaultId, "settings_page_profiles");
-    const profileNoteCount = await obRun(
+    const profileNoteCount = (await obRunUntil(
       run.vaultId,
       async ({ app }, { profileLabelPrefix }) => {
-        return app.vault
+        const caches = app.vault
           .getMarkdownFiles()
-          .filter((file) =>
-            String(
-              app.metadataCache.getFileCache(file)?.frontmatter?.[
-                "zotlit-profile"
-              ] ?? "",
-            ).startsWith(profileLabelPrefix),
-          ).length;
+          .map((file) => app.metadataCache.getFileCache(file));
+        if (caches.includes(null)) return null;
+        return caches.filter((cache) =>
+          String(cache?.frontmatter?.["zotlit-profile"] ?? "").startsWith(
+            profileLabelPrefix,
+          ),
+        ).length;
       },
       { profileLabelPrefix: `${booksProfile.label} (` },
-    );
+      {
+        ready: (count) => count !== null,
+        what: "Obsidian to index every note after the append",
+      },
+    ))!;
     expect(profileNoteCount).toBeGreaterThan(0);
     const beforeMove = await readFile(
       join(e2eVaultPath, run.booksNotePath),

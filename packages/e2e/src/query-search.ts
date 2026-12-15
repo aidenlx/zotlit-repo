@@ -66,14 +66,16 @@ export const searchRow = (
 };
 
 export const readyIndexes = [
-  { index: "items", state: { _tag: "Ready" }, cut: false },
-  { index: "units", state: { _tag: "Ready" }, cut: false },
+  { index: "items", state: { _tag: "Ready", updating: false }, cut: false },
+  { index: "units", state: { _tag: "Ready", updating: false }, cut: false },
 ] as const;
 
 export const indexesReady = (answer: SearchAnswer | null): boolean =>
   answer?.kind === "result" &&
   answer.search?.indexes.length === readyIndexes.length &&
-  answer.search.indexes.every(({ state }) => state._tag === "Ready");
+  answer.search.indexes.every(
+    ({ state }) => state._tag === "Ready" && !state.updating,
+  );
 
 export async function holdSearch(
   vaultId: string,

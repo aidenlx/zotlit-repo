@@ -1416,10 +1416,13 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         row: number;
         shown: number;
       };
-      const loaded = await state(`the first ${kind}'s rows`, ({ shown }) => {
-        const [first] = shown;
-        return first!.shown > 0;
-      });
+      const loaded = await state(
+        `the first ${kind}'s rows and the room held for the folded one`,
+        ({ shown }) => {
+          const [first, second] = shown;
+          return first!.shown > 0 && second!.reserve === "500px";
+        },
+      );
       const [top, folded] = loaded.shown;
       expect(top!.listed).toBeGreaterThan(LISTED);
       expect(top).toMatchObject({ waiting: false, reserve: "0px" });
@@ -1455,7 +1458,11 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         `the folded ${kind}'s rows in view once the callout unfolds`,
         ({ shown }) => {
           const [, unfolded] = shown;
-          return !unfolded!.folded && unfolded!.shown > 0;
+          return (
+            !unfolded!.folded &&
+            unfolded!.shown > 0 &&
+            unfolded!.mounted <= mountBound(unfolded!)
+          );
         },
       );
       const [, unfolded] = open.shown;

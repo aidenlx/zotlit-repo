@@ -1,15 +1,17 @@
 import type { SearchIndexState } from "#contract/rpc.ts";
+import type { LocalItemSearchOptions } from "#desktop/local-search.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { UNIT_TERMS } from "@zotlit/db/search";
 import type { FoundUnits, SearchKind, SearchRequest } from "@zotlit/item-query";
@@ -54,18 +56,24 @@ const SEED = `${unitLibrarySeed()}
     (9, 1, ${ADDED}, ${ADDED}, 2, 'TWINKEY2'),
     (10, 1, ${ADDED}, ${ADDED}, 1, 'ZQUILL22'),
     (11, 1, ${ADDED}, ${ADDED}, 1, 'TWINKEY1'),
-    (240, 4, ${ADDED}, ${ADDED}, 1, 'ZWSPANN2');
+    (240, 4, ${ADDED}, ${ADDED}, 1, 'ZWSPANN2'),
+    (242, 1, ${ADDED}, ${ADDED}, 1, 'FIGURES2'),
+    (243, 4, ${ADDED}, ${ADDED}, 1, 'FIGMARG2'),
+    (244, 4, ${ADDED}, ${ADDED}, 1, 'FIGDRAW2');
   insert into itemDataValues (valueID, value) values
-    (9100, 'Quillon twins of the long river towns'), (9101, 'Quillon');
+    (9100, 'Quillon twins of the long river towns'), (9101, 'Quillon'),
+    (9102, 'Figures of speech');
   insert into itemData (itemID, fieldID, valueID) values
     (8, ${TITLE_FIELD}, 9100), (9, ${TITLE_FIELD}, 9100), (10, ${TITLE_FIELD}, 9101),
-    (11, ${TITLE_FIELD}, 9100);
+    (11, ${TITLE_FIELD}, 9100), (242, ${TITLE_FIELD}, 9102);
   insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
-    (240, ${PDF_OF_PAPER_1}, 1, '', 'tessel${ZWSP}work', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
+    (240, ${PDF_OF_PAPER_1}, 1, '', 'tessel${ZWSP}work', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
+    (243, ${PDF_OF_PAPER_1}, 1, '', 'figures in the margin', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
+    (244, ${PDF_OF_PAPER_1}, 1, '', 'figures to redraw', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
 
-const SEED_ITEMS = 33;
+const SEED_ITEMS = 36;
 
-const READY = { _tag: "Ready" } as const;
+const READY = { _tag: "Ready", updating: false } as const;
 
 interface Find extends Partial<FindOptions> {
   readonly kinds?: readonly SearchKind[];
@@ -84,7 +92,9 @@ const request = (
 const find = (db: ZoteroDatabase, search: string, options: Find = {}) =>
   findUnits((f) => read(db, f), request(search, options), {
     items: options.items ?? READY,
+    unitsUpdating: false,
     ...(options.window !== undefined && { window: options.window }),
+    ...(options.cursor !== undefined && { cursor: options.cursor }),
   });
 
 const hitsOf = (db: ZoteroDatabase, search: string, options?: Find) =>
@@ -144,6 +154,19 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             quoted: yield* keys(index.db, '"tropi"'),
             notLast: yield* keys(index.db, "tropi lévi"),
           }).toEqual({ five: ["GAZZZZZ4"], four: [], quoted: [], notLast: [] });
+        }),
+    );
+
+    it.effect(
+      "matches the last word that is not excluded as a prefix on both indexes, so figure -redraw finds figures",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const hits = yield* hitsOf(index.db, "figure -redraw");
+          expect(hits).toEqual([
+            ["item", "FIGURES2", 1],
+            ["annotation", "FIGMARG2", 1],
+          ]);
         }),
     );
 
@@ -281,6 +304,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 request("quillon"),
                 {
                   items: READY,
+                  unitsUpdating: false,
                   ...(rowsPerTurn !== undefined && { rowsPerTurn }),
                 },
               ),
@@ -349,6 +373,52 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               { index: "items", state: READY, cut: true },
               { index: "units", state: READY, cut: true },
             ],
+          });
+        }),
+    );
+
+    it.effect.each([
+      { window: 1, reads: 4, most: 2 },
+      { window: 2, reads: 2, most: 4 },
+    ])(
+      "reads the matches below the cursor of each index, one window of $window matches of each index in a read, and gives the cursor of the next read",
+      ({ window, reads: count, most }) =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          let found = yield* find(index.db, "quillon", { window });
+          const reads = [found];
+          for (
+            let turn = 0;
+            (found.next ?? null) !== null && turn < 10;
+            turn++
+          ) {
+            found = yield* find(index.db, "quillon", {
+              window,
+              cursor: found.next!,
+            });
+            reads.push(found);
+          }
+          expect({
+            reads: reads.length,
+            most: Math.max(...reads.map(({ hits }) => hits.length)),
+            hits: reads
+              .flatMap(({ hits }) =>
+                hits.map(({ kind, key }) => `${kind} ${key}`),
+              )
+              .toSorted(),
+            last: Object.fromEntries(
+              reads.flatMap(({ indexes }) =>
+                indexes.map((coverage) => [coverage.index, coverage]),
+              ),
+            ),
+          }).toEqual({
+            reads: count,
+            most,
+            hits: QUILLON.toSorted(),
+            last: {
+              items: { index: "items", state: READY, cut: false },
+              units: { index: "units", state: READY, cut: false },
+            },
           });
         }),
     );
@@ -436,7 +506,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const found = yield* findUnits(
             () => Effect.fail(DbUnavailable.make({ message: "no tokenizer" })),
             request("quillon"),
-            { items: READY },
+            { items: READY, unitsUpdating: false },
           );
           expect(found).toEqual({
             hits: [],
@@ -452,6 +522,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 cut: false,
               },
             ],
+            next: null,
           });
         }),
     );
@@ -501,7 +572,7 @@ const QUILLON = [
 const directory = mkdtempSync(join(tmpdir(), "zotlit-find-units-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
-function localConfig(searchIndex: "loaded" | "missing" | null) {
+function localConfig(searchIndex: "loaded" | "missing" | null, more = "") {
   const databasePath = join(
     mkdtempSync(join(directory, "zotero-")),
     "zotero.sqlite",
@@ -509,7 +580,7 @@ function localConfig(searchIndex: "loaded" | "missing" | null) {
   {
     using db = new DatabaseSync(databasePath);
     createFixtureSchema(db);
-    db.exec(SEED);
+    db.exec(SEED + more);
   }
   return {
     ...fileConfig(databasePath, null),
@@ -569,7 +640,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect.each([
-      ["Incomplete", { _tag: "Incomplete", problem: "disk" }, UNAVAILABLE],
       ["Unavailable", { _tag: "Unavailable", problem: "closed" }, UNAVAILABLE],
       [
         "without the Search Tokenizer",
@@ -597,6 +667,51 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               ["items", unavailable],
               ["units", unavailable],
             ],
+          });
+        }),
+    );
+
+    it.effect(
+      "reads the unit index of the online library while the item index is Incomplete, and says that the units are updating",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const found = yield* findWith(
+            layerFullTextItemSearch({ slipTerms: 8 }),
+            connectionOf(index.db, { _tag: "Incomplete", problem: "disk" }),
+            "quillon",
+          );
+          expect(summary(found)).toEqual({
+            hits: QUILLON.filter((hit) => !hit.startsWith("item ")),
+            indexes: [
+              ["items", UNAVAILABLE],
+              ["units", { _tag: "Ready", updating: true }],
+            ],
+          });
+        }),
+    );
+
+    it.effect(
+      "reads the item index of the online library below a cursor that names it alone",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const found = yield* Effect.flatMap(
+            Effect.service(ItemSearch),
+            (searching) =>
+              searching.findNext(request("quillon"), { items: 11 }),
+          ).pipe(
+            Effect.provide(
+              Layer.provide(
+                layerFullTextItemSearch({ slipTerms: 8 }),
+                connectionOf(index.db, READY_NOW),
+              ),
+            ),
+          );
+          expect({ ...summary(found), next: found.next }).toEqual({
+            hits: ["item ZQUILL22", "item TWINKEY2"],
+            indexes: [["items", READY]],
+            next: null,
           });
         }),
     );
@@ -712,6 +827,459 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           ],
         });
       }),
+    );
+  },
+);
+
+const BASIL = 400;
+const BASIL_IDS = Array.from({ length: BASIL }, (_, place) => 3000 + place);
+const BASIL_SEED = `
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+    ${BASIL_IDS.map((itemID) => `(${itemID}, 4, ${ADDED}, ${ADDED}, 1, 'BAS${String(itemID).padStart(5, "0")}')`).join(", ")};
+  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
+    ${BASIL_IDS.map((itemID) => `(${itemID}, ${PDF_OF_PAPER_1}, 1, '', 'basil ${itemID}', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}')`).join(", ")};`;
+
+const THYME_EDIT = `begin;
+  update itemAnnotations set comment = 'thyme ' || itemID where itemID >= 3000;
+  update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
+  update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
+    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID >= 3000;
+  commit`;
+
+const QUILLON_EDIT = `begin;
+  insert into itemDataValues (valueID, value) values (9200, 'Quillon twins of the long river towns, revised');
+  update itemData set valueID = 9200 where itemID = 8 and fieldID = ${TITLE_FIELD};
+  update itemAnnotations set comment = 'quillon notes kept again' where itemID = 201;
+  update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
+  update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
+    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (8, 201);
+  commit`;
+
+const itemTypeIDOf = (name: string) =>
+  `(select itemTypeID from itemTypesCombined where typeName = '${name}')`;
+const itemIDOf = (key: string) =>
+  `(select itemID from items where key = '${key}')`;
+const valueIDOf = (value: string) =>
+  `(select valueID from itemDataValues where value = '${value}')`;
+const fieldIDOf = (name: string) =>
+  `(select fieldID from fieldsCombined where fieldName = '${name}')`;
+
+const HIGHLIGHTED_PDF = `
+  insert into items (itemTypeID, dateAdded, dateModified, clientDateModified, libraryID, key) values
+    (${itemTypeIDOf("journalArticle")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'PAPRHIGH'),
+    (${itemTypeIDOf("attachment")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'PDF2HIGH'),
+    (${itemTypeIDOf("annotation")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'ANN2HIG1'),
+    (${itemTypeIDOf("annotation")}, ${ADDED}, ${ADDED}, ${ADDED}, 1, 'ANN2HIG2');
+  insert into itemDataValues (value) values ('Quintessence of harbour towns'), ('quint2024');
+  insert into itemData (itemID, fieldID, valueID) values
+    (${itemIDOf("PAPRHIGH")}, ${fieldIDOf("title")}, ${valueIDOf("Quintessence of harbour towns")}),
+    (${itemIDOf("PAPRHIGH")}, ${fieldIDOf("citationKey")}, ${valueIDOf("quint2024")});
+  insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path) values
+    (${itemIDOf("PDF2HIGH")}, ${itemIDOf("PAPRHIGH")}, 0, 'application/pdf', 'storage:harbour.pdf');
+  insert into itemAnnotations (itemID, parentItemID, type, text, color, sortIndex, position, isExternal) values
+    (${itemIDOf("ANN2HIG1")}, ${itemIDOf("PDF2HIGH")}, 1, 'quintessence of the ledgers', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 0),
+    (${itemIDOf("ANN2HIG2")}, ${itemIDOf("PDF2HIGH")}, 1, 'quintessence of the charts', '#ffd400', '00000|000001|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 0);`;
+
+const ERASED: readonly (readonly [
+  label: string,
+  keys: readonly string[],
+  hits: readonly string[],
+])[] = [
+  ["one highlight", ["ANN2HIG1"], ["item PAPRHIGH", "annotation ANN2HIG2"]],
+  ["two highlights", ["ANN2HIG1", "ANN2HIG2"], ["item PAPRHIGH"]],
+  [
+    "the PDF with its highlights",
+    ["PDF2HIGH", "ANN2HIG1", "ANN2HIG2"],
+    ["item PAPRHIGH"],
+  ],
+];
+
+const erase = (keys: readonly string[]) =>
+  `delete from items where key in (${keys.map((key) => `'${key}'`).join(", ")});
+  update libraries set clientVersion = clientVersion + 1 where libraryID = 1`;
+
+function failingOnce(prefix: string): Disposable {
+  const run = Object.getOwnPropertyDescriptor(StatementSync.prototype, "run")!;
+  const original = run.value as (...params: unknown[]) => unknown;
+  let armed = true;
+  Object.defineProperty(StatementSync.prototype, "run", {
+    ...run,
+    value(this: StatementSync, ...params: unknown[]): unknown {
+      const result = Reflect.apply(original, this, params);
+      if (armed && this.sourceSQL.startsWith(prefix)) {
+        armed = false;
+        throw new Error(`The test fails the run of ${prefix} once`);
+      }
+      return result;
+    },
+  });
+  return {
+    [Symbol.dispose]: () => {
+      Object.defineProperty(StatementSync.prototype, "run", run);
+    },
+  };
+}
+
+const READY_NOW = { _tag: "Ready", updating: false } as const;
+const UPDATING = { _tag: "Ready", updating: true } as const;
+
+const openLocal = (
+  config: ReturnType<typeof localConfig>,
+  options?: LocalItemSearchOptions,
+) =>
+  Effect.map(
+    Layer.build(
+      layerLocalItemSearch(config, options).pipe(
+        Layer.provideMerge(
+          layerSource({ initial: config }).pipe(
+            Layer.provide(NodeFileSystem.layer),
+          ),
+        ),
+      ),
+    ),
+    (context) => ({
+      search: Context.get(context, ItemSearch),
+      connection: Context.get(context, Connection),
+    }),
+  );
+
+const statusIs = (
+  search: ItemSearch["Service"],
+  wanted: (state: SearchIndexState) => boolean,
+) =>
+  Effect.gen(function* () {
+    const reached = yield* search.changes!.pipe(
+      Stream.filter((event) => wanted(event.state)),
+      Stream.runHead,
+      Effect.forkChild({ startImmediately: true }),
+    );
+    const now = yield* search.status;
+    if (wanted(now)) return yield* Fiber.interrupt(reached);
+    yield* Fiber.join(reached);
+  });
+
+const isReady = (state: SearchIndexState) =>
+  state._tag === "Ready" && !state.updating;
+
+const coverage = ({ hits, indexes }: FoundUnits) => ({
+  hits: hits.length,
+  indexes: indexes.map(({ index, state }) => [index, state]),
+});
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `the search port of the local Zotero database while its index changes${skip}`,
+  () => {
+    it.effect(
+      "answers that both indexes are updating while it writes the changed records, and that they are ready after it",
+      () =>
+        Effect.gen(function* () {
+          const config = localConfig("loaded", BASIL_SEED);
+          const held = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          let holding = false;
+          const { search, connection } = yield* openLocal(config, {
+            betweenSlices: Effect.suspend(() =>
+              holding
+                ? Effect.andThen(
+                    Deferred.succeed(held, undefined),
+                    Deferred.await(release),
+                  )
+                : Effect.yieldNow,
+            ),
+          });
+          yield* search.find(request("basil"));
+          yield* statusIs(search, isReady);
+          {
+            using db = new DatabaseSync(config.databasePath);
+            db.exec(THYME_EDIT);
+          }
+          holding = true;
+          yield* connection.refresh;
+          yield* Deferred.await(held);
+          const during = yield* search.find(request("thyme"));
+          yield* Deferred.succeed(release, undefined);
+          yield* statusIs(search, isReady);
+          const after = yield* search.find(request("thyme"));
+          expect({
+            during: coverage(during).indexes,
+            after: coverage(after),
+          }).toEqual({
+            during: [
+              ["items", UPDATING],
+              ["units", UPDATING],
+            ],
+            after: {
+              hits: BASIL,
+              indexes: [
+                ["items", READY_NOW],
+                ["units", READY_NOW],
+              ],
+            },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "gives a unit that an update moved above the first window between two reads, and an item that it changed in its place",
+      () =>
+        Effect.gen(function* () {
+          const config = localConfig("loaded");
+          const { search, connection } = yield* openLocal(config, {
+            unitWindow: 1,
+          });
+          yield* search.find(request("quillon"));
+          yield* statusIs(search, isReady);
+          let found = yield* search.find(request("quillon"));
+          const reads = [found];
+          {
+            using db = new DatabaseSync(config.databasePath);
+            db.exec(QUILLON_EDIT);
+          }
+          yield* connection.refresh;
+          while (found.next !== null && reads.length < 10) {
+            found = yield* search.findNext(request("quillon"), found.next);
+            reads.push(found);
+          }
+          expect({
+            hits: reads
+              .flatMap(({ hits }) =>
+                hits.map(({ kind, key }) => `${kind} ${key}`),
+              )
+              .toSorted(),
+            last: Object.fromEntries(
+              reads.flatMap(({ indexes }) =>
+                indexes.map(({ index, cut }) => [index, cut]),
+              ),
+            ),
+          }).toEqual({
+            hits: QUILLON.toSorted(),
+            last: { items: false, units: false },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "reads the unit index when the first update step of a find fails, and says that the units are updating",
+      () =>
+        Effect.gen(function* () {
+          const config = localConfig("loaded");
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { search } = yield* openLocal(config);
+              yield* search.find(request("quillon"));
+              yield* statusIs(search, isReady);
+            }),
+          );
+          {
+            using db = new DatabaseSync(config.databasePath);
+            db.exec(QUILLON_EDIT);
+          }
+          using writer = new DatabaseSync(config.searchIndex!.path);
+          writer.exec("begin immediate");
+          const { search } = yield* openLocal(config);
+          const found = yield* search.find(request("quillon"));
+          const status = yield* search.status;
+          writer.exec("rollback");
+          expect({ status, found: summary(found) }).toEqual({
+            status: { _tag: "Incomplete", problem: "database is locked" },
+            found: {
+              hits: QUILLON.filter((hit) => !hit.startsWith("item ")),
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UPDATING],
+              ],
+            },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "reads the unit index and its marks when the update of the item index fails, and says that the units are updating",
+      () =>
+        Effect.gen(function* () {
+          const config = localConfig("loaded", BASIL_SEED);
+          const { search, connection } = yield* openLocal(config);
+          yield* search.find(request("basil"));
+          yield* statusIs(search, isReady);
+          {
+            using db = new DatabaseSync(config.databasePath);
+            db.exec(THYME_EDIT);
+          }
+          using writer = new DatabaseSync(config.searchIndex!.path);
+          writer.exec("begin immediate");
+          yield* connection.refresh;
+          yield* statusIs(search, (state) => state._tag === "Incomplete");
+          const found = yield* search.find(request("basil"));
+          const status = yield* search.status;
+          const [marks] = yield* search.marks({
+            terms: parseSearch("basil", []).terms,
+            units: [
+              {
+                kind: "annotation",
+                itemID: 3000,
+                key: "BAS03000",
+                libraryID: 1,
+              },
+            ],
+          });
+          writer.exec("rollback");
+          expect({ status, found: coverage(found), marks }).toEqual({
+            status: { _tag: "Incomplete", problem: "database is locked" },
+            found: {
+              hits: BASIL,
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UPDATING],
+              ],
+            },
+            marks: {
+              pageLabel: null,
+              fields: [{ field: "comment", text: "thyme 3000", ranges: [] }],
+            },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect.each(ERASED)(
+      "finds the paper by its citation key and its other highlights in a Zotero file after Zotero erases %s",
+      ([, keys, hits]) =>
+        Effect.gen(function* () {
+          const zotero = yield* Effect.acquireDisposable(
+            Effect.sync(() =>
+              openScenarioDatabase((sqlite) => sqlite, {
+                storage: "temp-directory",
+              }),
+            ),
+          );
+          zotero.sqlite.exec(`pragma foreign_keys = on; ${HIGHLIGHTED_PDF}`);
+          const { search, connection } = yield* openLocal({
+            ...fileConfig(zotero.path, null),
+            searchIndex: {
+              library: FIXTURE_LIBRARY!,
+              version: 1,
+              path: join(zotero.path, "..", "search.sqlite"),
+            },
+          });
+          yield* search.find(request("quintessence"));
+          yield* statusIs(search, isReady);
+          zotero.sqlite.exec(erase(keys));
+          yield* connection.refresh;
+          const found = yield* search.find(request("quintessence"));
+          const again = yield* search.find(request("quintessence"));
+          const cited = yield* search.search({
+            libraryIDs: [1],
+            query: "quint2024",
+            limit: 5,
+          });
+          const answer = {
+            hits,
+            indexes: [
+              ["items", READY_NOW],
+              ["units", READY_NOW],
+            ],
+          };
+          expect({
+            found: summary(found),
+            again: summary(again),
+            cited: cited.map((hit) => hit.item.key),
+          }).toEqual({ found: answer, again: answer, cited: ["PAPRHIGH"] });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "reads the index again after the attach of the Zotero copy fails once",
+      () =>
+        Effect.gen(function* () {
+          const { search } = yield* openLocal(localConfig("loaded"));
+          yield* search.find(request("quillon"));
+          yield* statusIs(search, isReady);
+          using _failure = failingOnce("attach database");
+          const failed = yield* search.find(request("quillon"));
+          const found = yield* search.find(request("quillon"));
+          expect({ failed: summary(failed), found: summary(found) }).toEqual({
+            failed: {
+              hits: [],
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UNAVAILABLE],
+              ],
+            },
+            found: {
+              hits: QUILLON,
+              indexes: [
+                ["items", READY_NOW],
+                ["units", READY_NOW],
+              ],
+            },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+
+    it.effect(
+      "answers a find that a change of the search settings closes between two of its turns",
+      () =>
+        Effect.gen(function* () {
+          const findWhileClosing = (turns: number) =>
+            Effect.gen(function* () {
+              const config = localConfig("loaded");
+              const { search } = yield* openLocal(config);
+              yield* search.find(request("quillon"));
+              yield* statusIs(search, isReady);
+              const [found] = yield* Effect.all(
+                [
+                  search.find(request("quillon")),
+                  Effect.andThen(
+                    Effect.replicateEffect(Effect.yieldNow, turns),
+                    search.configure({
+                      ...config,
+                      searchIndex: {
+                        ...config.searchIndex!,
+                        path: `${config.searchIndex!.path}.moved`,
+                      },
+                    }),
+                  ),
+                ],
+                { concurrency: "unbounded" },
+              );
+              return summary(found);
+            }).pipe(Effect.scoped);
+          const answers = new Map<string, ReturnType<typeof summary>>();
+          for (let turns = 0; turns < 20; turns++) {
+            const answer = yield* findWhileClosing(turns);
+            answers.set(JSON.stringify(answer), answer);
+            if (answer.hits.length === QUILLON.length) break;
+          }
+          expect([...answers.values()]).toEqual([
+            {
+              hits: [],
+              indexes: [
+                ["items", UNAVAILABLE],
+                ["units", UNAVAILABLE],
+              ],
+            },
+            {
+              hits: QUILLON.filter((hit) => hit.startsWith("item ")),
+              indexes: [
+                ["items", READY_NOW],
+                ["units", UNAVAILABLE],
+              ],
+            },
+            {
+              hits: QUILLON,
+              indexes: [
+                ["items", READY_NOW],
+                ["units", READY_NOW],
+              ],
+            },
+          ]);
+        }),
+      120_000,
     );
   },
 );

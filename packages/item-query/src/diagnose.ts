@@ -38,7 +38,8 @@ import { planPath } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
 import type { QueryContext } from "./request.ts";
 import { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
-import { isSearchColumn } from "./search-matches.ts";
+import type { SearchColumn } from "./search-matches.ts";
+import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 
 interface DiagnosisContext extends ItemQueryErrorLocation {
   readonly dataset: QueryDataset;
@@ -710,13 +711,17 @@ function diagnoseRequestName(
       : fault.name;
   const suggestions =
     corrected === undefined ? nearby : [shellArgument(argument, corrected)];
-  const hint = isSearchColumnFault(fault)
-    ? searchColumnAction(fault.name)
-    : corrected !== undefined
-      ? `Try: ${suggestions[0]}`
-      : nearby.length > 0
-        ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.join(", ")}.`
-        : recoveryAction(fault.role, candidates, { dataset });
+  const column = searchColumnOf(fault);
+  const below = searchColumnBelow(fault);
+  const hint = column
+    ? searchColumnAction(column)
+    : below
+      ? searchColumnAction(below, fault.name)
+      : corrected !== undefined
+        ? `Try: ${suggestions[0]}`
+        : nearby.length > 0
+          ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.join(", ")}.`
+          : recoveryAction(fault.role, candidates, { dataset });
   const diagnostic = renderDiagnostic(
     {
       code: codeOfFault(fault, dataset),
@@ -916,15 +921,30 @@ const unique = (names: readonly string[]): readonly string[] => [
   ...new Set(names),
 ];
 
-const isSearchColumnFault = ({
+const searchColumnOf = ({
   role,
   name,
-}: Extract<Fault, { readonly kind: "unknown" }>) =>
+}: Extract<Fault, { readonly kind: "unknown" }>): SearchColumn | null =>
   isSearchColumn(name) &&
-  (role === "field" || role === "sortable-field" || role === "projection-path");
+  (role === "field" || role === "sortable-field" || role === "projection-path")
+    ? name
+    : null;
 
-const searchColumnAction = (name: string) =>
-  `Remove ${name} here. To see where the search matched each row, give ${name} in fields.`;
+const searchColumnBelow = ({
+  role,
+  name,
+}: Extract<Fault, { readonly kind: "unknown" }>): SearchColumn | null => {
+  const root = /^[^.[]+/u.exec(name)?.[0];
+  return role === "projection-path" &&
+    root !== undefined &&
+    root !== name &&
+    isSearchColumn(root)
+    ? root
+    : null;
+};
+
+const searchColumnAction = (name: SearchColumn, at: string = name) =>
+  `Remove ${at} here. ${name} ${SEARCH_COLUMN_PREDICATES[name]}: give ${name} in fields.`;
 
 function unknownMessage(
   fault: Extract<Fault, { readonly kind: "unknown" }>,
@@ -933,8 +953,11 @@ function unknownMessage(
   const family = dataset.family;
   const { role, name, receiver } = fault;
   const quoted = JSON.stringify(name);
-  if (isSearchColumnFault(fault))
+  if (searchColumnOf(fault))
     return `${quoted} is valid only in fields, with a search.`;
+  const below = searchColumnBelow(fault);
+  if (below)
+    return `${quoted} is a path below the search field ${below}: fields take ${below} only as a whole.`;
   switch (role) {
     case "field": {
       if (name === "if" || GLOBAL_FUNCTIONS.has(name))

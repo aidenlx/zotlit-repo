@@ -540,12 +540,16 @@ export class Replica
       driver: Effect.succeed(copier.sharedDriver),
       initial: {
         source: "web-api",
-        apiKey: Redacted.make(request?.apiKey ?? ""),
         poolDirectory: "/replica",
         ...(this.env.ZOTERO_API_BASE_URL !== undefined && {
           baseUrl: this.env.ZOTERO_API_BASE_URL,
         }),
-        ...(request && { consentedUserID: request.userID }),
+        ...(request === undefined
+          ? { apiKey: null }
+          : {
+              apiKey: Redacted.make(request.apiKey),
+              consentedUserID: request.userID,
+            }),
         logLevel: null,
       },
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
