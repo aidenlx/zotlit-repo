@@ -52,7 +52,18 @@ const LONG_SEED = `
   insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
     ${LONG_COMMENTS.map((itemID) => `(${itemID}, 101, 1, '', '${"tidal notes ".repeat(3500)}', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}')`).join(", ")};`;
 
-const SEED = unitLibrarySeed() + MARKED_ANNOTATIONS_SEED + LONG_SEED;
+const SMALL_CAPS = 270;
+const SMALL_CAPS_TEXT =
+  'mythologiques of <span style="font-variant:small-caps;">Lévi</span>-Strauss';
+
+const SMALL_CAPS_SEED = `
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+    (${SMALL_CAPS}, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'SMCAPS22');
+  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
+    (${SMALL_CAPS}, 101, 1, '', '${SMALL_CAPS_TEXT}', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
+
+const SEED =
+  unitLibrarySeed() + MARKED_ANNOTATIONS_SEED + LONG_SEED + SMALL_CAPS_SEED;
 
 const KEYS: ReadonlyMap<
   number,
@@ -233,6 +244,21 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               ],
             },
           });
+        }),
+    );
+
+    it.effect(
+      "marks no word inside the small-caps tag for a search of two terms, also where a span around a match reaches the tag",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const marks = yield* rangesIn(index.db, "caps strauss", [
+            ["annotation", SMALL_CAPS],
+          ]);
+          const strauss = SMALL_CAPS_TEXT.indexOf("Strauss");
+          expect(marks).toEqual([
+            { comment: [[strauss, strauss + "Strauss".length]] },
+          ]);
         }),
     );
 
