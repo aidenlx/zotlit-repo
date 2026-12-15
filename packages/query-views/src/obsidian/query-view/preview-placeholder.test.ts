@@ -64,7 +64,7 @@ describe("previewPlaceholderModel", () => {
     });
   });
 
-  it("names a key that the query does not know, and the key it most likely means", () => {
+  it("warns of a key that the query does not know, and names the key it most likely means", () => {
     expect(
       previewPlaceholderModel({
         name: "Reading",
@@ -75,10 +75,31 @@ views:
     from: annotations
     rowHeight: tall
 `),
-      }).problems,
-    ).toEqual([
-      'ZotLit ignores the key "filter". Did you mean "filters"?',
-      'ZotLit ignores the key "rowHeight".',
-    ]);
+      }),
+    ).toMatchObject({
+      problems: [],
+      warnings: [
+        'ZotLit ignores the key "filter". Did you mean "filters"?',
+        'ZotLit ignores the key "rowHeight".',
+      ],
+    });
+  });
+
+  it("keeps a wrong value a problem beside the warning of an unknown key", () => {
+    expect(
+      previewPlaceholderModel({
+        name: "Reading",
+        file: parseQueryFile(`views:
+  - type: table
+    name: Papers
+    from: items
+    limit: -1
+    rowHeight: tall
+`),
+      }),
+    ).toMatchObject({
+      problems: [expect.stringContaining("limit")],
+      warnings: ['ZotLit ignores the key "rowHeight".'],
+    });
   });
 });
