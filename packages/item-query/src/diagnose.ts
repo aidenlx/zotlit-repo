@@ -710,13 +710,16 @@ function diagnoseRequestName(
   const suggestions =
     corrected === undefined ? nearby : [shellArgument(argument, corrected)];
   const column = searchColumnOf(fault);
+  const below = searchColumnBelow(fault);
   const hint = column
     ? searchColumnAction(column)
-    : corrected !== undefined
-      ? `Try: ${suggestions[0]}`
-      : nearby.length > 0
-        ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.join(", ")}.`
-        : recoveryAction(fault.role, candidates, { dataset });
+    : below
+      ? searchColumnAction(below, fault.name)
+      : corrected !== undefined
+        ? `Try: ${suggestions[0]}`
+        : nearby.length > 0
+          ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.join(", ")}.`
+          : recoveryAction(fault.role, candidates, { dataset });
   const diagnostic = renderDiagnostic(
     {
       code: codeOfFault(fault, dataset),
@@ -925,8 +928,21 @@ const searchColumnOf = ({
     ? name
     : null;
 
-const searchColumnAction = (name: SearchColumn) =>
-  `Remove ${name} here. ${name} ${SEARCH_COLUMN_VALUES[name]}: give ${name} in fields.`;
+const searchColumnBelow = ({
+  role,
+  name,
+}: Extract<Fault, { readonly kind: "unknown" }>): SearchColumn | null => {
+  const root = /^[^.[]+/u.exec(name)?.[0];
+  return role === "projection-path" &&
+    root !== undefined &&
+    root !== name &&
+    isSearchColumn(root)
+    ? root
+    : null;
+};
+
+const searchColumnAction = (name: SearchColumn, at: string = name) =>
+  `Remove ${at} here. ${name} ${SEARCH_COLUMN_VALUES[name]}: give ${name} in fields.`;
 
 function unknownMessage(
   fault: Extract<Fault, { readonly kind: "unknown" }>,
@@ -937,6 +953,9 @@ function unknownMessage(
   const quoted = JSON.stringify(name);
   if (searchColumnOf(fault))
     return `${quoted} is valid only in fields, with a search.`;
+  const below = searchColumnBelow(fault);
+  if (below)
+    return `${quoted} is a path below the search field ${below}: fields take ${below} only as a whole.`;
   switch (role) {
     case "field": {
       if (name === "if" || GLOBAL_FUNCTIONS.has(name))
