@@ -229,3 +229,34 @@ test("a sync that makes no progress stops after the stated count of slices, with
   await worker.call("no-progress", "sliceAt", SLICE);
   expect((await syncToEnd(worker, "no-progress", request)).state).toBe("ready");
 });
+
+test("a sync that makes no progress and whose source refuses the stop ends failed with the stop reason, because the object stops itself after two times the stated count, and sets no more alarms; the next sync starts again", async () => {
+  const request = ownKey();
+  const stop = answerEach(request.apiKey, {
+    status: 429,
+    headers: { "Retry-After": "600" },
+  });
+  const idle = {
+    requests: 4,
+    rows: Number.MAX_SAFE_INTEGER,
+    wallMs: 300,
+    slicesWithoutProgress: 2,
+  };
+  await worker.call("refused-stop", "sliceAt", idle);
+  await worker.call("refused-stop", "refuseStops");
+  const incarnation = await worker.call<number>("refused-stop", "incarnation");
+  const failed = await syncToEnd(worker, "refused-stop", request);
+  const { alarmAt, alarmRuns } = await settled("refused-stop");
+  stop();
+
+  expect(failed).toMatchObject({ state: "failed", reason: STOPPED });
+  expect(await worker.call<number>("refused-stop", "incarnation")).not.toBe(
+    incarnation,
+  );
+  expect(alarmAt).toBeNull();
+  expect(alarmRuns).toBe(0);
+  await worker.call("refused-stop", "sliceAt", SLICE);
+  expect((await syncToEnd(worker, "refused-stop", request)).state).toBe(
+    "ready",
+  );
+});

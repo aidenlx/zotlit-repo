@@ -237,6 +237,7 @@ export interface ReplicaHooks {
   readonly heldLimitBytes: () => number;
   readonly spillBytes: () => number;
   readonly slices: () => SlicePlan;
+  readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -251,6 +252,7 @@ const NO_HOOKS: ReplicaHooks = {
   heldLimitBytes: () => HELD_LIMIT_BYTES,
   spillBytes: () => SPILL_BYTES,
   slices: () => SLICES,
+  stopSync: (stop) => stop(),
   perform: (_effect, perform) => perform(),
 };
 
@@ -655,7 +657,12 @@ export class Replica
         source.stalledSlices = moved ? 0 : source.stalledSlices + 1;
         if (source.stalledSlices >= plan.slicesWithoutProgress) {
           source.stoppedFor = noProgress(source.stalledSlices * plan.wallMs);
-          if (await Effect.runPromise(stopRunningSync(source))) return;
+          if (
+            await this.#hooks.stopSync(() =>
+              Effect.runPromise(stopRunningSync(source)),
+            )
+          )
+            return;
           source.stoppedFor = undefined;
           if (source.stalledSlices >= 2 * plan.slicesWithoutProgress)
             return this.ctx.abort(
