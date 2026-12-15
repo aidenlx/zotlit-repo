@@ -270,9 +270,9 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         return yield* consumer.end;
       }
 
-      const takeSearchRows = (index: number, searchRows: readonly number[]) =>
+      const takeRows = (index: number, rows: Iterable<number>) =>
         Effect.gen(function* () {
-          const itemIDs = [...searchRows].sort((a, b) => a - b);
+          const itemIDs = [...rows].sort((a, b) => a - b);
           for (let start = 0; start < itemIDs.length; start += scanPageSize) {
             yield* run
               .readUniverseRows({
@@ -286,7 +286,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       for (const [index, library] of libraries.entries()) {
         const { libraryID } = library;
         if (search && !tuning.forceScan) {
-          yield* takeSearchRows(index, searchRowsOf(search, libraryID));
+          yield* takeRows(index, searchRowsOf(search, libraryID));
           continue;
         }
         const candidates = yield* runCandidatePass({
@@ -297,15 +297,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           tuning,
         });
         if (candidates) {
-          const itemIDs = [...candidates].sort((a, b) => a - b);
-          for (let start = 0; start < itemIDs.length; start += scanPageSize) {
-            yield* run
-              .readUniverseRows({
-                libraryID,
-                itemIDs: itemIDs.slice(start, start + scanPageSize),
-              })
-              .pipe(Effect.flatMap((rows) => takePage(index, rows)));
-          }
+          yield* takeRows(index, candidates);
         } else {
           const maxItemID = yield* readMaxItemID;
           let afterItemID: number | null = 0;
@@ -333,7 +325,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         matchedBelow = matched;
         for (const [index, { libraryID }] of libraries.entries()) {
           const itemIDs = added.get(libraryID);
-          if (itemIDs) yield* takeSearchRows(index, itemIDs);
+          if (itemIDs) yield* takeRows(index, itemIDs);
         }
         matchedBelow = null;
         for (const itemID of below.added)
