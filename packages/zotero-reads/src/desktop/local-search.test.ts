@@ -2170,6 +2170,85 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
     expect(indexState(index).records).toEqual(storedRecords(scenario.path));
   });
 
+  it("follows an edit of a library of 3,000 papers in a Zotero file with no sqlite_stat1, and reads no library through the index of its keys", () => {
+    using scenario = openScenarioDatabase((sqlite) => sqlite, {
+      storage: "temp-directory",
+    });
+    const zotero: Zotero = {
+      db: scenario.sqlite,
+      path: scenario.path,
+      counters: true,
+    };
+    zotero.db.exec("begin");
+    for (let i = 0; i < 3000; i++) addItem(zotero, 1, `Tidal study ${i}`);
+    zotero.db.exec("commit");
+    using index = new DatabaseSync(join(scenario.path, "..", "search.sqlite"), {
+      allowExtension: true,
+    });
+    loadSearchTokenizer(index, LIBRARY!);
+    const follow = () => {
+      index
+        .prepare("attach database ? as zotero")
+        .run(`file:${scenario.path}?mode=ro`);
+      const db = connectClient(index);
+      return {
+        db,
+        next: followLocalSearchIndex(db, {
+          tokenizerVersion: 1,
+          directory: "zotero",
+          layout: layoutOf(scenario.path),
+        }),
+      };
+    };
+    const built = follow();
+    while (writeLocalSearchStep(built.db, built.next, 320) > 0);
+    index.exec("detach database zotero");
+    const [edited] = articles(zotero, 1);
+    setField(zotero, edited!, ["title", "Tidal currents"]);
+    save(zotero, [edited!]);
+    const ran: { readonly source: string; readonly args: unknown[] }[] = [];
+    const prepare = index.prepare.bind(index);
+    index.prepare = (source: string) => {
+      const statement = prepare(source);
+      for (const method of ["all", "get", "run"] as const) {
+        const call = statement[method].bind(statement) as (
+          ...args: unknown[]
+        ) => never;
+        statement[method] = (...args: unknown[]) => {
+          ran.push({ source, args });
+          return call(...args);
+        };
+      }
+      return statement;
+    };
+    const { next } = follow();
+    index.prepare = prepare;
+    const plans = ran
+      .filter(({ source }) =>
+        /^\s*(?:select|insert|update|delete|with)\b/iu.test(source),
+      )
+      .flatMap(({ source, args }) =>
+        index
+          .prepare(`explain query plan ${source}`)
+          .all(...(args as never[]))
+          .map((row) => String(row.detail)),
+      );
+    index.exec("detach database zotero");
+
+    expect(
+      one<{ n: number }>(
+        zotero.db,
+        "select count(*) as n from sqlite_schema where name = 'sqlite_stat1'",
+      ).n,
+    ).toBe(0);
+    expect(next).toMatchObject({ _tag: "update", changes: 1 });
+    expect(
+      plans.filter((detail) =>
+        /INDEX sqlite_autoindex_items_1 \(libraryID=\?\)/u.test(detail),
+      ),
+    ).toEqual([]);
+  });
+
   it("rebuilds once an Item Index that a next build stamped with version 2, and keeps none of its records", () => {
     using scenario = openScenarioDatabase((sqlite) => sqlite, {
       storage: "temp-directory",

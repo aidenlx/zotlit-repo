@@ -68,8 +68,8 @@ const libraryCounters: MarkForm<CounterMark> = {
       moved.map(([libraryID]) => [libraryID, seen.get(libraryID) ?? -1]),
     );
     return {
-      source: sql`json_each(${since}) as m cross join items as i on i.libraryID = m.value ->> 0`,
-      filter: sql`i.clientVersion > m.value ->> 1`,
+      source: sql`items as i cross join (select value ->> 0 as libraryID, value ->> 1 as since from json_each(${since}) limit -1) as m on m.libraryID = +i.libraryID`,
+      filter: sql`i.clientVersion > m.since`,
     };
   },
 };

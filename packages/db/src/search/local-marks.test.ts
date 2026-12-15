@@ -36,7 +36,7 @@ describe("compareChangeMarks", () => {
     expect(JSON.parse(String(many.params[0]))).toHaveLength(32);
   });
 
-  it("reads the moved libraries in the outer loop and searches items by library", () => {
+  it("reads items in one pass and finds the moved library of each row by an index of the moved list", () => {
     const sqlite = new DatabaseSync(":memory:");
     sqlite.exec(
       "create table items (itemID integer primary key, libraryID int not null, key text not null, clientVersion int not null default 0, unique (libraryID, key))",
@@ -51,10 +51,11 @@ describe("compareChangeMarks", () => {
       .map((row) => row.detail);
     sqlite.close();
 
-    expect(plan).toHaveLength(2);
-    expect(plan[0]).toMatch(/^SCAN m VIRTUAL TABLE/);
-    expect(plan[1]).toMatch(
-      /^SEARCH i USING (?:COVERING )?INDEX sqlite_autoindex_items_1 \(libraryID=\?/,
+    expect(
+      plan.filter((detail) => /^(?:SCAN|SEARCH) i\b/.test(detail)),
+    ).toEqual(["SCAN i"]);
+    expect(plan).toContain(
+      "SEARCH m USING AUTOMATIC COVERING INDEX (libraryID=?)",
     );
   });
 });
