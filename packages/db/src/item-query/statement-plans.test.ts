@@ -53,22 +53,12 @@ function readPlans() {
 }
 
 describe("the plan of a reader statement on a Zotero database without sqlite_stat1", () => {
-  it("reads no items row by the Library alone, unless the statement declares startsAtLibrary", () => {
+  it("reads no items row by the Library alone", () => {
     const plans = readPlans();
     expect(plans.length).toBeGreaterThan(0);
     expect(
-      plans.filter(
-        (plan) => !plan.startsAtLibrary && plan.libraryStarts.length > 0,
-      ),
-      "Write the Library term with unindexed(items.libraryID). Declare startsAtLibrary only for a statement that reads the whole Library.",
+      plans.filter((plan) => plan.libraryStarts.length > 0),
+      "Write the Library term with unindexed(items.libraryID), and read a Library in windows of Item IDs.",
     ).toEqual([]);
-  });
-
-  it("reads items by the Library in each statement that declares startsAtLibrary", () => {
-    const declared = readPlans().filter((plan) => plan.startsAtLibrary);
-    expect(declared.length).toBeGreaterThan(0);
-    expect(declared.filter((plan) => plan.libraryStarts.length === 0)).toEqual(
-      [],
-    );
   });
 });

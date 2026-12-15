@@ -46,11 +46,16 @@ export async function openProfilesSettings(
 ) {
   await obRun(
     vaultId,
-    async ({ app }, { pageId }) => {
+    async ({ app, page }, { pageId }) => {
       app.vault.setConfig("settingsPopoutWindow", false);
       app.setting.open();
       const tab = app.setting.openTabById("zotlit")!;
       app.setting.navigateToSearchResult({ tab, pagePath: [pageId] });
+      // Obsidian (1.15.1) slides the page in for 150 ms, then detaches the main page of the tab. A tab that opens again before that end loses its content.
+      await page.until(
+        "the settings page to finish its transition",
+        () => !tab.containerEl.isConnected,
+      );
     },
     { pageId },
   );

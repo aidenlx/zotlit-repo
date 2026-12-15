@@ -70,12 +70,28 @@ export const readyIndexes = [
   { index: "units", state: { _tag: "Ready", updating: false }, cut: false },
 ] as const;
 
-export const indexesReady = (answer: SearchAnswer | null): boolean =>
-  answer?.kind === "result" &&
-  answer.search?.indexes.length === readyIndexes.length &&
-  answer.search.indexes.every(
-    ({ state }) => state._tag === "Ready" && !state.updating,
-  );
+export const wordSearch = (word: string) => ({
+  terms: [{ text: word, quoted: false, excluded: false }],
+  conditions: [],
+  filter: null,
+  rest: word,
+  hints: [],
+  indexes: readyIndexes,
+});
+
+export const positiveColorIndexes = [readyIndexes[1]] as const;
+
+export const indexesReadyOf =
+  (indexes: readonly { readonly index: string }[]) =>
+  (answer: SearchAnswer | null): boolean =>
+    answer?.kind === "result" &&
+    answer.search?.indexes.map(({ index }) => index).join() ===
+      indexes.map(({ index }) => index).join() &&
+    answer.search.indexes.every(
+      ({ state }) => state._tag === "Ready" && !state.updating,
+    );
+
+export const indexesReady = indexesReadyOf(readyIndexes);
 
 export async function holdSearch(
   vaultId: string,

@@ -323,13 +323,17 @@ for (const source of SOURCES)
             yield* reads.Refresh();
             yield* Fiber.join(changed);
             const after = yield* comments(reads, "marigold");
-            const indexes = [{ index: "units", state: READY, cut: false }];
+            const search = {
+              terms: MARIGOLD,
+              conditions: [],
+              filter: null,
+              rest: "marigold",
+              hints: [],
+              indexes: [{ index: "units", state: READY, cut: false }],
+            };
             expect({ before, after }).toEqual({
-              before: { comments: [], search: { terms: MARIGOLD, indexes } },
-              after: {
-                comments: ["marigold notes"],
-                search: { terms: MARIGOLD, indexes },
-              },
+              before: { comments: [], search },
+              after: { comments: ["marigold notes"], search },
             });
           }).pipe(Effect.scoped),
         60_000,
@@ -385,6 +389,10 @@ for (const source of SOURCES)
               papers: FENNEL_PAPERS,
               search: {
                 terms: [{ text: "fennel", quoted: false, excluded: false }],
+                conditions: [],
+                filter: null,
+                rest: "fennel",
+                hints: [],
                 indexes: [
                   { index: "items", state: READY, cut: false },
                   { index: "units", state: READY, cut: false },

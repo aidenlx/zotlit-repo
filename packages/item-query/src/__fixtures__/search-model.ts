@@ -7,6 +7,7 @@ import type { SearchTerm } from "@zotlit/shared/search-string";
 import type {
   FieldMarks,
   FoundUnits,
+  HitCondition,
   MatchRange,
   SearchCursor,
   SearchField,
@@ -243,6 +244,45 @@ function indexedThrough(
   return row?.itemID ?? Infinity;
 }
 
+function hitTest(
+  sqlite: DatabaseSync,
+  hit: HitCondition | null,
+): (unit: SearchHit) => boolean {
+  if (hit === null) return () => true;
+  const colors = new Map(
+    (
+      sqlite
+        .prepare("select itemID, color from itemAnnotations")
+        .all() as { itemID: number; color: string | null }[]
+    ).map(({ itemID, color }) => [itemID, color]),
+  );
+  const tags = Map.groupBy(
+    sqlite
+      .prepare(
+        "select it.itemID, t.name from itemTags as it join tags as t on t.tagID = it.tagID",
+      )
+      .all() as { itemID: number; name: string }[],
+    ({ itemID }) => itemID,
+  );
+  const has = (itemID: number, name: string) =>
+    tags.get(itemID)?.some((tag) => tag.name === name) ?? false;
+  const tagged = (unit: SearchHit, names: readonly string[]) =>
+    names.some(
+      (name) => has(unit.itemID, name) || has(unit.parentItemID, name),
+    );
+  return (unit) => {
+    const color =
+      unit.kind === "annotation" ? (colors.get(unit.itemID) ?? null) : null;
+    return (
+      (hit.colors === null ||
+        (color !== null && hit.colors.includes(color))) &&
+      !(color !== null && hit.notColors.includes(color)) &&
+      hit.tags.every((names) => tagged(unit, names)) &&
+      !tagged(unit, hit.notTags)
+    );
+  };
+}
+
 const KIND_ORDER: Readonly<Record<SearchKind, number>> = Object.fromEntries(
   SEARCH_KINDS.map((kind, index) => [kind, index]),
 ) as Record<SearchKind, number>;
@@ -252,10 +292,11 @@ export function searchModel(
   { window = WINDOW, states = {} }: SearchModelOptions = {},
 ): SearchPort {
   const read = (
-    { terms, kinds, libraryIDs }: SearchRequest,
+    { terms, kinds, libraryIDs, hit }: SearchRequest,
     cursor?: SearchCursor,
   ): FoundUnits => {
     const matches = matcher(terms);
+    const passes = hitTest(sqlite, hit);
     const trashed = new Set(
       (
         sqlite.prepare("select itemID from deletedItems").all() as {
@@ -304,7 +345,7 @@ export function searchModel(
         return {
           index,
           coverage: { index, state, cut: more },
-          hits: read.filter(visible),
+          hits: read.filter((unit) => visible(unit) && passes(unit)),
           next,
         };
       });

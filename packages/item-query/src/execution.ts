@@ -42,6 +42,7 @@ import type { RowSearch, SearchColumn } from "./search-matches.ts";
 import { readRowSearches } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import { readSearchBelow } from "./search-set.ts";
+import type { QuerySearch } from "./search.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 
@@ -78,6 +79,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly sources: QuerySources;
   readonly filter: FilterNode<never> | undefined;
   readonly search: SearchSet | null;
+  readonly searchAnswer: QuerySearch | null;
   readonly searchColumns: readonly SearchColumn[];
   readonly query: ItemQuery;
   readonly warnings: QuerySummary["warnings"];
@@ -117,7 +119,11 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         ...(run.formulaDiagnostics && {
           formulaDiagnostics: run.formulaDiagnostics,
         }),
-        ...(search && { search: search.answer }),
+        ...(run.searchAnswer && {
+          search: search
+            ? { ...run.searchAnswer, indexes: search.indexes }
+            : run.searchAnswer,
+        }),
       });
       const tuning = yield* ItemQueryTuning;
       const scanPageSize = sizeWithin(tuning.scanPageSize, SCAN_PAGE_SIZE);

@@ -13,9 +13,12 @@ import {
   heldSearchUntil,
   holdSearch,
   indexesReady,
+  indexesReadyOf,
   readyIndexes,
+  positiveColorIndexes,
   searchRequest,
   searchRow,
+  wordSearch,
 } from "./query-search.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
@@ -47,6 +50,8 @@ const COMMENTED_PAPER = ITEMS.find(
   ({ itemID }) => itemID === COMMENTED_PDF.parentItemID,
 )!;
 const EDITED_COMMENT_WORD = "Recolour";
+const PAPER_YEAR = "2014";
+const ORANGE = "#f19837";
 
 const saveTitle = (saved: SavedTitle) =>
   writeTitleAsZoteroSaves(
@@ -207,7 +212,6 @@ describe("Search of the Zotero database file", () => {
       pageLabel: COMMENTED.pageLabel,
       word,
     });
-    const termOf = (text: string) => ({ text, quoted: false, excluded: false });
     await using cleanup = new AsyncDisposableStack();
     cleanup.use(
       await holdSearch(run.vaultId, "old word", searchRequest(COMMENT_WORD)),
@@ -230,8 +234,53 @@ describe("Search of the Zotero database file", () => {
       rows: [
         searchRow(COMMENTED_PAPER, hitOf(COMMENTED.comment!, COMMENT_WORD)),
       ],
-      search: { terms: [termOf(COMMENT_WORD)], indexes: readyIndexes },
+      search: wordSearch(COMMENT_WORD),
     });
+    {
+      await using conditions = new AsyncDisposableStack();
+      const answerOf = async (
+        search: string,
+        indexes: readonly { readonly index: string }[] = readyIndexes,
+      ) => {
+        conditions.use(
+          await holdSearch(run.vaultId, search, searchRequest(search)),
+        );
+        return await heldSearchUntil(run.vaultId, {
+          name: search,
+          ready: indexesReadyOf(indexes),
+          what: `the held search "${search}" to answer from ready indexes`,
+        });
+      };
+      const rows = [
+        searchRow(COMMENTED_PAPER, hitOf(COMMENTED.comment!, COMMENT_WORD)),
+      ];
+      expect(COMMENTED_PAPER.date).toBe(PAPER_YEAR);
+      expect(COMMENTED.color).toBe(ORANGE);
+      expect(await answerOf(`year:${PAPER_YEAR} ${COMMENT_WORD}`)).toEqual({
+        kind: "result",
+        rows,
+        search: {
+          ...wordSearch(COMMENT_WORD),
+          conditions: [{ key: "year", value: PAPER_YEAR, excluded: false }],
+          filter: `date.year == ${PAPER_YEAR}`,
+        },
+      });
+      expect(
+        await answerOf(`color:orange ${COMMENT_WORD}`, positiveColorIndexes),
+      ).toEqual({
+        kind: "result",
+        rows,
+        search: {
+          ...wordSearch(COMMENT_WORD),
+          conditions: [{ key: "color", value: "orange", excluded: false }],
+          rest: `${COMMENT_WORD} color:orange`,
+          indexes: positiveColorIndexes,
+        },
+      });
+      expect(
+        await answerOf(`color:red ${COMMENT_WORD}`, positiveColorIndexes),
+      ).toMatchObject({ kind: "result", rows: [] });
+    }
     expect(
       await heldSearchUntil(run.vaultId, {
         name: "new word",
@@ -264,7 +313,7 @@ describe("Search of the Zotero database file", () => {
     ).toEqual({
       kind: "result",
       rows: [searchRow(COMMENTED_PAPER, hitOf(edited, EDITED_COMMENT_WORD))],
-      search: { terms: [termOf(EDITED_COMMENT_WORD)], indexes: readyIndexes },
+      search: wordSearch(EDITED_COMMENT_WORD),
     });
     expect(
       await heldSearchUntil(run.vaultId, {

@@ -1,6 +1,7 @@
 import type {
   HeadlessDocument,
   PdfEngine,
+  PdfReader,
   RangedDocumentSource,
   ReaderLogRecord,
   ReaderState,
@@ -14,7 +15,7 @@ import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { testFetchData } from "#test/data.ts";
 import { testHost } from "#test/host.ts";
 import { bookPdf } from "#test/pdf.ts";
-import { mountFixture, observeFor, stateWhere, within } from "#test/reader.ts";
+import { mountFixture, observeFor, within } from "#test/reader.ts";
 
 const isPdfLoadError = Schema.is(PdfLoadError);
 
@@ -247,6 +248,25 @@ async function watched() {
   return { before, after: await pages() };
 }
 
+function errorOverlay(reader: PdfReader): Element | null {
+  return reader.root.querySelector("[data-zpr-part='error']");
+}
+
+/** The chrome subscribes to the reader's state in an effect, which Preact runs after a frame or 35 ms. A reader that fails before that shows its error after its state says `failed`. */
+async function errorShown(reader: PdfReader): Promise<void> {
+  if (errorOverlay(reader)) return;
+  const shown = Promise.withResolvers<void>();
+  const observer = new MutationObserver(() => {
+    if (errorOverlay(reader)) shown.resolve();
+  });
+  observer.observe(reader.root, { childList: true, subtree: true });
+  try {
+    await shown.promise;
+  } finally {
+    observer.disconnect();
+  }
+}
+
 /** A read fails after the document is open, as when the file loses its read permission or its disk goes away; the reader then goes to a page that it has not read. */
 async function lateRead(
   bytes: Uint8Array,
@@ -297,7 +317,7 @@ async function lateRead(
   if (shows === "error")
     await within(
       "the error after the failed read",
-      stateWhere(reader, ({ status }) => status === "failed"),
+      errorShown(reader),
       5000,
     ).catch(() => undefined);
   else
@@ -310,10 +330,7 @@ async function lateRead(
     warnings,
     failedReads: failed,
     painted: reader.pageAt(PAGES - 1)?.rendered ?? null,
-    overlay:
-      reader.root
-        .querySelector("[data-zpr-part='error']")
-        ?.getAttribute("data-reason") ?? null,
+    overlay: errorOverlay(reader)?.getAttribute("data-reason") ?? null,
   };
 }
 
@@ -359,15 +376,12 @@ async function earlyRead(bytes: Uint8Array): Promise<EarlyRead> {
   await within("the failed read", failedRead.promise);
   await within(
     "the error after the failed read",
-    stateWhere(reader, ({ status }) => status === "failed"),
+    errorShown(reader),
     5000,
   ).catch(() => undefined);
   return {
     outcome: outcomeOf(reader.state.get()),
-    overlay:
-      reader.root
-        .querySelector("[data-zpr-part='error']")
-        ?.getAttribute("data-reason") ?? null,
+    overlay: errorOverlay(reader)?.getAttribute("data-reason") ?? null,
   };
 }
 

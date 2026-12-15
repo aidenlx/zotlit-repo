@@ -139,6 +139,7 @@ const findJobs: QueryJobRunner = {
         terms: parseSearch(job.command, []).terms,
         kinds: SEARCH_KINDS,
         libraryIDs: [1, 2],
+        hit: null,
       }),
       ({ hits, indexes }) => ({
         command: job.command,

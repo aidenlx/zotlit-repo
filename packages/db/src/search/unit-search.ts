@@ -1,6 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 
+import type { HitCondition } from "./hit-condition.ts";
+import { hitHolds } from "./hit-condition.ts";
 import { childTypes } from "./records.ts";
 import type { SearchToken } from "./statements.ts";
 import { UNIT_INDEX_VERSION } from "./units.ts";
@@ -278,10 +280,11 @@ export function unitWindowRows(
   {
     ranks,
     libraryIDs,
-  }: { readonly ranks: readonly UnitRank[] } & Pick<
-    UnitWindowRequest,
-    "libraryIDs"
-  >,
+    hit,
+  }: {
+    readonly ranks: readonly UnitRank[];
+    readonly hit: HitCondition | null;
+  } & Pick<UnitWindowRequest, "libraryIDs">,
 ): UnitRow[] {
   const rankOf = new Map(ranks.map(({ unitID, rank }) => [unitID, rank]));
   return db
@@ -294,6 +297,7 @@ export function unitWindowRows(
         )
         select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID
         ${VISIBLE_UNITS}
+          and ${hitHolds(hit, { unit: sql`s.itemID`, paper: sql`p.itemID`, color: sql`n.color` })}
         order by s.place`,
     )
     .map((row) => ({

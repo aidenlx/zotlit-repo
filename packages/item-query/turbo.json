@@ -8,7 +8,8 @@
         "@zotlit/filter-expression#generate:parser",
         "@zotlit/zotero-types#generate:csl",
         "@zotlit/zotero-types#generate:field-labels",
-        "@zotlit/zotero-types#generate:fields"
+        "@zotlit/zotero-types#generate:fields",
+        "@zotlit/zotero-types#generate:item-types"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
