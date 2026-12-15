@@ -7,6 +7,7 @@ import { createContext, useContext } from "react";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { searchTerms } from "@zotlit/plugin-services/core/item-lookup/search-text.ts";
 import { searchRerunAtom } from "@zotlit/plugin-services/obsidian/item-lookup/atoms.ts";
+import { searchGuidance } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import {
   libraryScopeStateAtom,
@@ -40,6 +41,11 @@ export const patchSearch =
       ? state
       : { ...state, ...patch };
 
+const listedLibrariesAtom = Atom.map(
+  libraryScopeStateAtom,
+  (state) => state.all,
+);
+
 export function makeSearchModel() {
   const session = Atom.make<SearchSession>({
     text: "",
@@ -55,6 +61,7 @@ export function makeSearchModel() {
     if (everywhere || request.node.kind === "recent")
       get(resolvedLibraryScopeAtom);
     if (words !== "") {
+      get(listedLibrariesAtom);
       get(zoteroRevisionAtom);
       get(searchRerunAtom);
     }
@@ -74,31 +81,35 @@ export function makeSearchModel() {
           : libraryScope.effective
         : request.scope,
     );
-    const libraries = everywhere
-      ? (libraryScope.current?.available ?? [])
-      : (libraryScope.all?.available ?? []).filter(
-          ({ selector }) =>
-            read.mode === "all" ||
-            read.libraries.some((library) => sameLibrary(library, selector)),
-        );
+    const listed = everywhere ? libraryScope.current : libraryScope.all;
+    const libraries =
+      listed &&
+      (everywhere
+        ? listed.available
+        : listed.available.filter(
+            ({ selector }) =>
+              read.mode === "all" ||
+              read.libraries.some((library) => sameLibrary(library, selector)),
+          ));
     return Effect.gen(function* () {
-      const lookup =
-        words === "" || !readable
-          ? null
-          : yield* (yield* ItemLookup).openSession;
-      const hits = lookup
-        ? yield* lookup.search(words, {
+      const asked = {
+        text,
+        ...(everywhere && {
+          everywhere: (libraries ?? []).map(({ selector }) => selector),
+        }),
+      } satisfies SearchFound;
+      if (words === "" || !readable) return asked;
+      const lookup = yield* ItemLookup;
+      const hits = libraries
+        ? yield* (yield* lookup.openSession).search(words, {
             limit: LIBRARY_SEARCH_LIMIT,
             libraries,
           })
-        : null;
-      return {
-        text,
-        ...(hits && { keys: hits.map(({ item }) => item.indexedKey) }),
-        ...(everywhere && {
-          everywhere: libraries.map(({ selector }) => selector),
-        }),
-      } satisfies SearchFound;
+        : [];
+      const state = yield* lookup.state;
+      return libraries && searchGuidance(state) === null
+        ? { ...asked, keys: hits.map(({ item }) => item.indexedKey) }
+        : ({ ...asked, keys: [], pending: true } satisfies SearchFound);
     }).pipe(Effect.scoped);
   });
   const found = Atom.map(loaded, (result) =>

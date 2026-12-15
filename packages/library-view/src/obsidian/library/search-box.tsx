@@ -49,6 +49,7 @@ export interface SearchFound {
   readonly text: string;
   readonly keys?: readonly string[];
   readonly everywhere?: readonly LibrarySelector[];
+  readonly pending?: true;
 }
 
 export interface LibrarySearchHost {
@@ -66,6 +67,7 @@ export class LibrarySearch extends Component {
   #release: (() => void) | null;
   #active = false;
   #lastFound: SearchFound | null = null;
+  #shownFound: SearchFound | null = null;
   #input: HTMLInputElement | null = null;
   #roots: Root[] = [];
 
@@ -183,7 +185,17 @@ export class LibrarySearch extends Component {
     this.#roots.push(root);
   }
 
+  #followShownFound(query: QueryView["state"]): () => void {
+    let landed = query.getState().results;
+    return query.subscribe(({ phase, results }) => {
+      if (phase !== "ready" || results === landed) return;
+      landed = results;
+      this.#shownFound = this.#lastFound;
+    });
+  }
+
   header(query: QueryView["state"]): HeaderSearch {
+    this.register(this.#followShownFound(query));
     const subscribe = (listener: () => void) => {
       const offText = this.registry.subscribe(this.model.session, listener);
       const offQuery = query.subscribe(listener);
@@ -196,6 +208,7 @@ export class LibrarySearch extends Component {
       subscribe,
       summary: (selection) => {
         const shown = this.#shown(query);
+        if (shown?.loading) return m.query_view_loading();
         if (!shown || shown.matched === null) return null;
         if (shown.everywhere && !this.onRecent)
           return m.library_view_search_matches_everywhere({
@@ -208,6 +221,7 @@ export class LibrarySearch extends Component {
       },
       title: () => {
         const shown = this.#shown(query);
+        if (shown?.loading) return m.query_view_loading();
         if (!shown || shown.matched === null) return null;
         return m.library_view_heading_search({
           count: shown.matched,
@@ -237,14 +251,21 @@ export class LibrarySearch extends Component {
     return header;
   }
 
-  #shown(
-    query: QueryView["state"],
-  ): { everywhere: boolean; matched: number | null } | null {
+  #shown(query: QueryView["state"]): {
+    everywhere: boolean;
+    loading: boolean;
+    matched: number | null;
+  } | null {
     const { text, everywhere } = this.state;
     if (text.trim() === "") return null;
+    const { phase, results } = query.getState();
+    const matched = this.#shownFound?.pending
+      ? null
+      : (results?.matched ?? null);
     return {
       everywhere,
-      matched: query.getState().results?.matched ?? null,
+      loading: matched === null && phase !== "failed",
+      matched,
     };
   }
 
@@ -304,6 +325,10 @@ function EmptyList({
   const text = useSearchState((s) => s.text.trim());
   const everywhere = useSearchState((s) => s.everywhere);
   const filters = useTreeState((s) => s.facets.length + s.tags.length);
+  const pending = useAtomValue(
+    search.model.found,
+    (found) => found?.pending === true,
+  );
   const guidance = useAtomValue(searchStateAtom, (state) =>
     searchGuidance(state),
   );
@@ -338,6 +363,12 @@ function EmptyList({
       </div>
     );
   }
+  if (pending)
+    return (
+      <p className="zt:m-0" role="status" data-library-empty="">
+        {m.query_view_loading()}
+      </p>
+    );
   const widen = !everywhere && !search.onRecent;
   return (
     <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
