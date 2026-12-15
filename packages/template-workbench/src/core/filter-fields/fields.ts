@@ -92,7 +92,10 @@ export type FilterOperator =
   | "on-or-after"
   | "is-true"
   | "is-false"
-  | "between";
+  | "between"
+  | "not-between"
+  | "not-on-or-after"
+  | "not-on-or-before";
 
 export interface FilterRow {
   readonly kind: FilterFieldKind;
@@ -142,6 +145,9 @@ export const FILTER_OPERATORS: Record<
     "on-or-before",
     "on-or-after",
     "between",
+    "not-between",
+    "not-on-or-after",
+    "not-on-or-before",
   ],
   date: ["on-or-after", "after", "before", "on-or-before"],
   boolean: ["is-true", "is-false"],
@@ -313,7 +319,8 @@ export function withOperator(
     op === "contains-any" ||
     op === "does-not-contain-any" ||
     op === "contains-all" ||
-    op === "between";
+    op === "between" ||
+    op === "not-between";
   if (many(operator) && !many(row.operator))
     return {
       ...row,
@@ -363,6 +370,7 @@ export function hasFilterValue(row: FilterRow): boolean {
     case "contains-all":
       return row.values.some((value) => value !== "");
     case "between":
+    case "not-between":
       return (
         row.values.length === 2 && row.values.every((value) => value !== "")
       );
@@ -392,6 +400,15 @@ export function formatFilterRow(
   const one = JSON.stringify(row.value);
   const contains = field.type === "text" ? "icontains" : "contains";
   switch (row.operator) {
+    case "not-between":
+    case "not-on-or-after":
+    case "not-on-or-before": {
+      const operator = [...NEGATIONS].find(
+        ([, not]) => not === row.operator,
+      )![0];
+      const test = formatFilterRow({ ...row, operator }, fields)!;
+      return test.startsWith("(") ? `!${test}` : `!(${test})`;
+    }
     case "contains":
       return callText(field, contains, [row.value]);
     case "does-not-contain":
@@ -565,8 +582,6 @@ export function parseFilterRow(
     negated = true;
     node = unwrap(node.operand);
   }
-  const field = (path: string | null) =>
-    path === null ? undefined : fields.find((entry) => entry.path === path);
   if (node.type === "call") {
     const { callee } = node;
     const args = strings(node.args);
@@ -588,29 +603,49 @@ export function parseFilterRow(
       }
     return null;
   }
-  if (node.type === "binary" && node.operator === "&&" && !negated)
-    return betweenRow(node, fields);
-  if (node.type === "binary" && !negated) {
-    const target = field(pathOf(node.left));
-    if (target?.type === "boolean") {
-      const value = unwrap(node.right);
-      return node.operator === "==" && value.type === "boolean"
-        ? {
-            kind: target.kind,
-            operator: value.value ? "is-true" : "is-false",
-            value: "",
-            values: [],
-          }
-        : null;
-    }
-    const operator = (Object.keys(COMPARISON) as FilterOperator[]).find(
-      (key) => COMPARISON[key] === node.operator,
-    );
-    if (!target || !operator) return null;
-    if (!filterOperators(target).includes(operator)) return null;
-    const value = comparedValue(target, node.right);
-    if (value === null) return null;
-    return { kind: target.kind, operator, value, values: [] };
+  if (node.type === "binary" && negated) {
+    const row = comparisonRow(node, fields);
+    const operator = row && NEGATIONS.get(row.operator);
+    const target = row && fields.find((entry) => entry.kind === row.kind);
+    return operator && target && filterOperators(target).includes(operator)
+      ? { ...row, operator }
+      : null;
   }
-  return null;
+  return node.type === "binary" ? comparisonRow(node, fields) : null;
+}
+
+/** The comparisons of a number that a row can test as their negation: `!(date.year >= 2022)` is the complement of the span, a paper with no year included. */
+const NEGATIONS: ReadonlyMap<FilterOperator, FilterOperator> = new Map([
+  ["between", "not-between"],
+  ["on-or-after", "not-on-or-after"],
+  ["on-or-before", "not-on-or-before"],
+]);
+
+function comparisonRow(
+  node: Extract<ExpressionNode, { type: "binary" }>,
+  fields: readonly FilterField[],
+): FilterRow | null {
+  const field = (path: string | null) =>
+    path === null ? undefined : fields.find((entry) => entry.path === path);
+  if (node.operator === "&&") return betweenRow(node, fields);
+  const target = field(pathOf(node.left));
+  if (target?.type === "boolean") {
+    const value = unwrap(node.right);
+    return node.operator === "==" && value.type === "boolean"
+      ? {
+          kind: target.kind,
+          operator: value.value ? "is-true" : "is-false",
+          value: "",
+          values: [],
+        }
+      : null;
+  }
+  const operator = (Object.keys(COMPARISON) as FilterOperator[]).find(
+    (key) => COMPARISON[key] === node.operator,
+  );
+  if (!target || !operator) return null;
+  if (!filterOperators(target).includes(operator)) return null;
+  const value = comparedValue(target, node.right);
+  if (value === null) return null;
+  return { kind: target.kind, operator, value, values: [] };
 }

@@ -103,6 +103,9 @@ const OPERATOR_LABELS: Record<FilterOperator, Label> = {
   "is-true": m.workbench_filter_op_is_true,
   "is-false": m.workbench_filter_op_is_false,
   between: m.workbench_filter_op_between,
+  "not-between": m.workbench_filter_op_not_between,
+  "not-on-or-after": m.workbench_filter_op_not_on_or_after,
+  "not-on-or-before": m.workbench_filter_op_not_on_or_before,
   "does-not-contain-any": m.workbench_filter_op_does_not_contain_any,
 };
 
@@ -266,7 +269,7 @@ function RowValue({
       />
     );
   }
-  if (operator === "between") {
+  if (operator === "between" || operator === "not-between") {
     const [from = "", to = ""] = condition.values;
     const bound = (value: string, at: 0 | 1) => (
       <input

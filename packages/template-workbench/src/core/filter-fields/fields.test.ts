@@ -443,6 +443,21 @@ describe("the short forms of the search as rows", () => {
       ["2015", "2019"],
       "(item.date.year >= 2015 && item.date.year <= 2019)",
     ],
+    [
+      "items",
+      "year",
+      "not-between",
+      ["2019", "2021"],
+      "!(date.year >= 2019 && date.year <= 2021)",
+    ],
+    ["items", "year", "not-on-or-after", "2022", "!(date.year >= 2022)"],
+    [
+      "attachments",
+      "year",
+      "not-on-or-before",
+      "1990",
+      "!(item.date.year <= 1990)",
+    ],
     ["annotations", "color", "is-not", "red", 'colorName != "red"'],
     ["items", "item-type", "is-not", "book", 'itemType != "book"'],
     ["items", "match-color", "is", "red", 'match.colorName == "red"'],
@@ -518,7 +533,7 @@ describe("the short forms of the search as rows", () => {
       ))
         for (const operator of filterOperators(field)) {
           const values =
-            operator === "between"
+            operator === "between" || operator === "not-between"
               ? ["1990", "2000"]
               : operator === "contains-any" ||
                   operator === "does-not-contain-any"
