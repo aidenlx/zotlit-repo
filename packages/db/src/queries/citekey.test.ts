@@ -194,7 +194,6 @@ describe("getCitekeyWindow", () => {
     );
   });
   it("range-scans the itemData primary key without an ORDER BY sort", () => {
-    sqlite.exec("create index itemData_fieldID on itemData(fieldID)");
     const queries: { sql: string; params: unknown[] }[] = [];
     db = drizzle({
       client: sqlite,
