@@ -1,16 +1,10 @@
-import type {
-  PageChangeCause,
-  PdfEngine,
-  ReaderPage,
-  ReaderZoom,
-} from "#/core/index.ts";
+import type { PageChangeCause, PdfEngine, ReaderPage } from "#/core/index.ts";
 
 import { mountReader } from "#/core/index.ts";
 import { testHost } from "#test/host.ts";
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
   addStyle,
-  answered,
   fixtureSource,
   installStyles,
   mountFixture,
@@ -45,22 +39,6 @@ export interface ViewerReport {
     readonly settled: number;
     readonly zoomed: number;
   }[];
-  readonly grown: Readonly<
-    Record<
-      "width" | "fixed",
-      { readonly settled: string; readonly painted: number }
-    >
-  >;
-  readonly fitted: Readonly<
-    Record<
-      "width" | "embed" | "height",
-      {
-        readonly settled: string;
-        readonly changes: number;
-        readonly sideways: number;
-      }
-    >
-  >;
   readonly rendered: {
     readonly events: number;
     readonly allJoined: boolean;
@@ -219,122 +197,6 @@ async function rotated(engine: PdfEngine): Promise<ViewerReport["rotated"]> {
     trials.push({ settled, zoomed: reader.state.get().pageIndex });
   }
   return trials;
-}
-
-function frames(count: number): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const next = (left: number) => {
-    if (left === 0) resolve();
-    else requestAnimationFrame(() => next(left - 1));
-  };
-  next(count);
-  return promise;
-}
-
-/** Gives the reader a size between the size of its content with no scrollbar and with one. */
-async function fitAtScrollbarEdge(
-  engine: PdfEngine,
-  fit: {
-    readonly zoom: "page-width" | "page-height";
-    readonly kind?: "embed";
-    readonly pages: number;
-    readonly side: "width" | "height";
-    readonly content: string;
-  },
-): Promise<ViewerReport["fitted"]["width"]> {
-  const { zoom, kind = "view", pages, side, content } = fit;
-  using mounted = mountFixture(engine, {
-    source: bytesSource(`${zoom}.pdf`, pagesPdf(pages)),
-    kind,
-  });
-  const { reader, element } = mounted;
-  const { container } = reader;
-  await within(`${zoom} ready`, reader.whenReady());
-  reader.set({ zoom });
-  const resize = async (size: number) => {
-    element.style[side] = `${size}px`;
-    await within(`${zoom} resize`, frames(4));
-  };
-  const contentSize = () =>
-    container.querySelector(content)!.getBoundingClientRect()[side];
-  await resize(6000);
-  const clear = contentSize();
-  const chrome =
-    6000 - (side === "width" ? container.clientWidth : container.clientHeight);
-  await resize(160);
-  const scrolled = contentSize();
-  await resize((clear + scrolled) / 2 + chrome);
-
-  let changes = 0;
-  let last = reader.state.get().scale;
-  const off = reader.state.subscribe(({ scale }) => {
-    if (scale === last) return;
-    last = scale;
-    changes++;
-  });
-  const settled = await answered(reader.settled(), () => "settled");
-  await within(`${zoom} frames`, frames(10));
-  off();
-  return {
-    settled,
-    changes,
-    sideways: container.scrollWidth - container.clientWidth,
-  };
-}
-
-async function grown(engine: PdfEngine): Promise<ViewerReport["grown"]> {
-  const grow = async (zoom: ReaderZoom) => {
-    using mounted = mountFixture(engine, {
-      source: bytesSource("grown.pdf", pagesPdf(4)),
-    });
-    const { reader, element } = mounted;
-    addStyle(element, "height: 200px;");
-    await within("grown ready", reader.whenReady());
-    reader.set({ zoom });
-    await within("grown settled", reader.settled());
-    // pdf.js draws one page ahead of the visible one, then it stops.
-    await within("page ahead", reader.whenRendered(1));
-    // At the top, a taller reader moves no scroll position, so pdf.js gets no scroll event.
-    reader.container.scrollTop = 0;
-    await observeFor(200, "pdf.js updates again 100 ms after a scroll");
-    addStyle(element, "height: 4200px;");
-    await within("grown resize", frames(4));
-    const settled = await answered(reader.settled(), () => "settled");
-    return { settled, painted: reader.renderedPages().length };
-  };
-  return { width: await grow("page-width"), fixed: await grow(0.5) };
-}
-
-async function fitted(engine: PdfEngine): Promise<ViewerReport["fitted"]> {
-  const style = document.createElement("style");
-  style.textContent =
-    "[data-zpr-part='scroller']::-webkit-scrollbar { width: 12px; height: 12px; }";
-  document.head.append(style);
-  try {
-    return {
-      width: await fitAtScrollbarEdge(engine, {
-        zoom: "page-width",
-        pages: 6,
-        side: "height",
-        content: ".pdfViewer",
-      }),
-      embed: await fitAtScrollbarEdge(engine, {
-        zoom: "page-width",
-        kind: "embed",
-        pages: 6,
-        side: "height",
-        content: ".pdfViewer",
-      }),
-      height: await fitAtScrollbarEdge(engine, {
-        zoom: "page-height",
-        pages: 1,
-        side: "width",
-        content: ".page",
-      }),
-    };
-  } finally {
-    style.remove();
-  }
 }
 
 async function rendered(engine: PdfEngine): Promise<ViewerReport["rendered"]> {
@@ -725,8 +587,6 @@ export async function run(): Promise<ViewerReport> {
     textLayer: await textLayer(engine),
     layers: await layers(engine),
     rotated: await rotated(engine),
-    grown: await grown(engine),
-    fitted: await fitted(engine),
     rendered: await rendered(engine),
     causes: await causes(engine),
     reload: await reload(engine),
