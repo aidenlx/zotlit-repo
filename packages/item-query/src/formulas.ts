@@ -27,6 +27,7 @@ import type {
   ProjectionValue,
   QueryContext,
 } from "./request.ts";
+import type { RowSearch, SearchColumn } from "./search-matches.ts";
 
 export const FORMULA_SEGMENT = "formula";
 
@@ -488,21 +489,34 @@ export function formulaOrderFault(
 
 export type PlannedColumn<Item = never, Needs = unknown> =
   | { readonly kind: "path"; readonly path: PlannedPath<Item, Needs> }
-  | { readonly kind: "formula"; readonly formula: PlannedFormula<Item, Needs> };
+  | { readonly kind: "formula"; readonly formula: PlannedFormula<Item, Needs> }
+  | { readonly kind: "search"; readonly field: SearchColumn };
+
+export interface ProjectedRow {
+  readonly clock: QueryClock;
+  readonly search: RowSearch | null;
+}
 
 export function projectColumns<Item>(
   columns: readonly PlannedColumn<Item, unknown>[],
   item: Item,
-  clock: QueryClock,
+  { clock, search }: ProjectedRow,
 ): Record<string, ProjectionValue> {
   const values: Record<string, ProjectionValue> = {};
   for (const column of columns) {
-    if (column.kind === "path")
-      values[column.path.text] = readPath(column.path, item);
-    else
-      values[`${FORMULA_SEGMENT}.${column.formula.name}`] = formulaValue(
-        evaluateFormula(column.formula.plan.root, item, clock),
-      );
+    switch (column.kind) {
+      case "path":
+        values[column.path.text] = readPath(column.path, item);
+        break;
+      case "formula":
+        values[`${FORMULA_SEGMENT}.${column.formula.name}`] = formulaValue(
+          evaluateFormula(column.formula.plan.root, item, clock),
+        );
+        break;
+      case "search":
+        values[column.field] = search![column.field];
+        break;
+    }
   }
   return values;
 }

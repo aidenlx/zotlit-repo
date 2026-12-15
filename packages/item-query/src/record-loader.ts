@@ -52,7 +52,7 @@ export type LoadRequest<Needs> = Pick<ItemQueryPlan, "dataset" | "query"> & {
     };
   }[];
   readonly columns?: readonly (
-    | { readonly kind: "path" }
+    | { readonly kind: "path" | "search" }
     | {
         readonly kind: "formula";
         readonly formula: {

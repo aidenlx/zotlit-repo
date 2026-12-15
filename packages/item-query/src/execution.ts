@@ -38,6 +38,8 @@ import type {
   TargetLibrary,
   SortSpec,
 } from "./request.ts";
+import type { RowSearch, SearchColumn } from "./search-matches.ts";
+import { readRowSearches } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
@@ -57,15 +59,17 @@ interface Match<S> {
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
 
+export interface RowPlace<S> {
+  readonly library: TargetLibrary;
+  readonly scan: S;
+  readonly search: RowSearch | null;
+}
+
 export interface DatasetRun<I extends { scan: ScanRow }> {
   readonly scan: Loader<I["scan"], I>;
   readonly projection: Loader<I["scan"], I>;
   readonly matches: (item: I) => boolean;
-  readonly project: (
-    item: I,
-    library: TargetLibrary,
-    scan: I["scan"],
-  ) => QueryRow;
+  readonly project: (item: I, place: RowPlace<I["scan"]>) => QueryRow;
 }
 
 export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
@@ -73,6 +77,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly sources: QuerySources;
   readonly filter: FilterNode<never> | undefined;
   readonly search: SearchSet | null;
+  readonly searchColumns: readonly SearchColumn[];
   readonly query: ItemQuery;
   readonly warnings: QuerySummary["warnings"];
   readonly formulaDiagnostics: QuerySummary["formulaDiagnostics"];
@@ -223,11 +228,25 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             chunk.map((row) => row.scan),
             (index) => libraries[chunk[index]!.library]!,
           );
+          const searches =
+            run.search && run.searchColumns.length > 0
+              ? yield* readRowSearches(
+                  run.search,
+                  chunk.map((row) => row.scan.itemID),
+                  run.searchColumns.includes("matches"),
+                )
+              : null;
           const rows = yield* Effect.sync(() => {
             const rows: QueryRow[] = [];
             for (const [index, { library, scan }] of chunk.entries()) {
               const item = items[index]!;
-              rows.push(run.project(item, libraries[library]!, scan));
+              rows.push(
+                run.project(item, {
+                  library: libraries[library]!,
+                  scan,
+                  search: searches?.[index] ?? null,
+                }),
+              );
             }
             return rows;
           });

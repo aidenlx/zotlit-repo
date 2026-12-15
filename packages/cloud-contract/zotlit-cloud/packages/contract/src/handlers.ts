@@ -2,7 +2,7 @@ import { Redacted, Context, DateTime, Effect } from "effect";
 import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import type { LibraryStatus, ZoteroAccess } from "./api.ts";
+import type { AttachmentKey, LibraryStatus, ZoteroAccess } from "./api.ts";
 import {
   Account,
   AttachmentFile,
@@ -232,25 +232,26 @@ export const webdavCredentialHandlers = (pricingUrl: string) =>
   );
 
 export const fileHandlers = (pricingUrl: string) =>
-  HttpApiBuilder.group(ZotlitApi, "files", (handlers) =>
-    handlers.handle("retrieve", ({ params: { id } }) =>
-      Effect.gen(function* () {
-        const { accountId } = yield* CurrentAccount;
-        const files = yield* AttachmentFiles;
-        const located = yield* files.locate({ accountId, key: id });
-        if (typeof located === "string")
-          return yield* fileRefusals(pricingUrl)[located]();
-        return AttachmentFile.make({
-          id,
-          url: located.url,
-          expires_at: DateTime.toDateUtc(located.expiresAt),
-          size: located.size,
-          md5: located.md5,
-          name: located.name,
-        });
-      }),
-    ),
-  );
+  HttpApiBuilder.group(ZotlitApi, "files", (handlers) => {
+    const fileOf = Effect.fnUntraced(function* (id: AttachmentKey) {
+      const { accountId } = yield* CurrentAccount;
+      const files = yield* AttachmentFiles;
+      const located = yield* files.locate({ accountId, key: id });
+      if (typeof located === "string")
+        return yield* fileRefusals(pricingUrl)[located]();
+      return AttachmentFile.make({
+        id,
+        url: located.url,
+        expires_at: DateTime.toDateUtc(located.expiresAt),
+        size: located.size,
+        md5: located.md5,
+        name: located.name,
+      });
+    });
+    return handlers
+      .handle("retrieve", ({ params: { id } }) => fileOf(id))
+      .handle("locate", ({ payload: { file } }) => fileOf(file));
+  });
 
 const retryAfter = (seconds: number) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>

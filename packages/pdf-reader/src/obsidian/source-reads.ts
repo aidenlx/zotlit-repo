@@ -26,7 +26,12 @@ type Outcome =
   | { readonly ok: true; readonly bytes: Uint8Array }
   | { readonly ok: false; readonly reason: string; readonly cause: unknown };
 
-const NO_RETRY: ReadonlySet<string> = new Set(["changed", "gone", "refused"]);
+const NO_RETRY: ReadonlySet<string> = new Set([
+  "changed",
+  "gone",
+  "refused",
+  "stalled",
+]);
 
 function reasonOf(cause: unknown): string {
   const reason =
@@ -89,7 +94,9 @@ export function watchReads(
       if (outcome.reason === "changed") events.changed();
       else
         events.stalled(
-          outcome.reason === "gone" || outcome.reason === "refused"
+          outcome.reason === "gone" ||
+            outcome.reason === "refused" ||
+            outcome.reason === "stalled"
             ? outcome.reason
             : "failed",
         );

@@ -43,12 +43,13 @@ const REFERENCE = `<source> [ref]  Copy the paths of <source> at ref (default HE
                 repository has no token to clone a private source, so a local run beside a
                 checkout of the source is the check there.
                 With the variable set to a folder that does not exist, fail.
-                A copy follows the next branch of its source. A stable line sets skipDrift on
-                the source, because its copies come from a promotion of next: the drift step
-                then prints the reason and passes, and the copy check still runs.
+                A copy follows the next branch of its source. skipDrift on a source turns the
+                drift step off: it prints the reason and passes, and the copy check still runs.
+                A stable line sets it, because its copies come from a promotion of next. A
+                source of lint and repository tooling sets it too, and has no grace time.
                 A pull request that changes a copied file lands in its source alone. Each
                 target repository then brings all the waiting changes in one refresh pull
-                request, with the code fixes that a new rule needs, within the grace time.
+                request, with the code fixes that a new rule needs.
 
 Sources:
 ${Object.entries(SOURCES)
