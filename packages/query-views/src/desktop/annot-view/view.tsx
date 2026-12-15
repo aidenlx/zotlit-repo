@@ -700,7 +700,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
     if (staging) {
       this.#loadDisposables?.[Symbol.dispose]();
       this.#loadDisposables = null;
-      this.#layout.cancelReads();
+      this.#query.abandonRun();
     }
     this.#targetRead?.[Symbol.dispose]();
     const read = observeRead(

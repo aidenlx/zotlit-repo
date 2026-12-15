@@ -1,11 +1,18 @@
+import type { QueryViewOutcome } from "#worker/item-query/query-view.ts";
 // @vitest-environment happy-dom
 import { Effect, Layer, Stream } from "effect";
 import type { App, WorkspaceLeaf } from "obsidian";
 import { Scope, debounce } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { ANNOT_PATHS } from "@zotlit/annotations/__fixtures__/annot-view/host.ts";
+import {
+  record,
+  repository,
+} from "@zotlit/annotations/__fixtures__/annot-view/layout.ts";
 import { patchCards } from "@zotlit/annotations/obsidian/annot-view/model.ts";
 import type { AnnotState } from "@zotlit/annotations/obsidian/annot-view/state.ts";
+import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { AnnotViewAttachment } from "@zotlit/db";
 import {
   resetMockPlatform,
@@ -15,6 +22,7 @@ import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
@@ -49,6 +57,29 @@ const ATTACHMENTS: Record<string, AnnotViewAttachment[]> = {
   [ITEM_B]: [attachment("PDFBBBB1")],
 };
 
+function oneCardOf(attachmentKey: string): QueryViewOutcome {
+  return {
+    kind: "result",
+    result: {
+      libraries: [{ type: "personal" }],
+      query: { filter: null, fields: [], sort: [], limit: null },
+      returnedCount: 1,
+      matchedCount: 1,
+      truncated: false,
+      warnings: [],
+      rows: [
+        {
+          indexedKey: cardOf(attachmentKey),
+          attachmentIndexedKey: attachmentKey,
+          values: {},
+        },
+      ],
+    },
+  };
+}
+
+const cardOf = (attachmentKey: string) => `CARD${attachmentKey.slice(-4)}`;
+
 class OpenedAnnotationView extends AnnotationView {
   override containerEl = document.createElement("div");
 
@@ -57,12 +88,34 @@ class OpenedAnnotationView extends AnnotationView {
   }
 }
 
+function layerCards(cardsRead: (attachmentKey: string) => Promise<void>) {
+  return Layer.mergeAll(
+    Layer.mock(ZoteroPref, {
+      current: Effect.succeed(ANNOT_PATHS),
+      changes: Stream.succeed(ANNOT_PATHS),
+    }),
+    Layer.mock(AnnotationRepository, {
+      ...repository().api,
+      read: (attachmentKey) =>
+        Effect.promise(async () => {
+          await cardsRead(attachmentKey);
+          return {
+            source: { kind: "zotero-local-api", serverID: "SERVER00000A" },
+            annotations: [record(cardOf(attachmentKey), attachmentKey, "text")],
+          };
+        }),
+    }),
+  );
+}
+
 async function openView({
   attachments = ATTACHMENTS,
   reading = {},
+  cardsRead,
 }: {
   attachments?: Record<string, AnnotViewAttachment[]>;
   reading?: Record<string, Promise<void>>;
+  cardsRead?: (attachmentKey: string) => Promise<void>;
 } = {}) {
   setMockPlatform({ isMacOS: false });
   const zotero = testEvent<ZoteroReadsEvent>();
@@ -72,8 +125,14 @@ async function openView({
       Layer.mergeAll(
         layerUnreadViewServices,
         Layer.mock(QueryService, {
-          run: () => Effect.succeed({ kind: "cancelled" }),
+          run: ({ context }) =>
+            Effect.succeed(
+              cardsRead && context?.attachment
+                ? oneCardOf(context.attachment)
+                : { kind: "cancelled" },
+            ),
         }),
+        ...(cardsRead ? [layerCards(cardsRead)] : []),
         Layer.mock(ZoteroReads, {
           changes: Stream.make({
             state: "ready" as const,
@@ -241,4 +300,48 @@ it("shows the choices of the next Item when Zotero changes while the view moves 
     view.snapshot.selectedColors,
     "Item B does not show the color chosen for Item A",
   ).toEqual([]);
+});
+
+const shownCards = (view: AnnotationView) =>
+  view.snapshot.annotations?.map(({ key }) => key) ?? null;
+
+it("shows the cards of an Item when the view loads it again while it reads them", async () => {
+  const asked = Promise.withResolvers<void>();
+  const slow = Promise.withResolvers<void>();
+  let reads = 0;
+  const { view } = await openView({
+    cardsRead: async () => {
+      reads += 1;
+      if (reads > 1) return;
+      asked.resolve();
+      await slow.promise;
+    },
+  });
+  view.pinItem(ITEM_B);
+  await asked.promise;
+  await view.setState(view.getState(), { history: false });
+  await view.read;
+  slow.resolve();
+  expect(shownCards(view)).toEqual([cardOf("PDFBBBB1")]);
+});
+
+it("shows the cards of an Item again when the view returns to it before the next Item loads", async () => {
+  const slow = Promise.withResolvers<void>();
+  const { view } = await openView({
+    reading: { [ITEM_A]: slow.promise },
+    cardsRead: () => Promise.resolve(),
+  });
+  view.pinItem(ITEM_B);
+  await view.read;
+  expect(shownCards(view), "Item B shows its cards").toEqual([
+    cardOf("PDFBBBB1"),
+  ]);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  view.pinItem(ITEM_A);
+  view.pinItem(ITEM_B);
+  await vi.runOnlyPendingTimersAsync();
+  vi.useRealTimers();
+  await view.read;
+  slow.resolve();
+  expect(shownCards(view)).toEqual([cardOf("PDFBBBB1")]);
 });
