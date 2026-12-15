@@ -654,8 +654,16 @@ describe("the search of the answer", () => {
       rest: "exact",
       hints: [],
       indexes: [
-        { index: "items", state: { _tag: "Ready" }, cut: false },
-        { index: "units", state: { _tag: "Ready" }, cut: false },
+        {
+          index: "items",
+          state: { _tag: "Ready", updating: false },
+          cut: false,
+        },
+        {
+          index: "units",
+          state: { _tag: "Ready", updating: false },
+          cut: false,
+        },
       ],
     });
   });
@@ -689,7 +697,13 @@ describe("the search of the answer", () => {
         { key: "author", value: "lovelace", excluded: false },
       ],
       rest: "exact color:red color:yellow",
-      indexes: [{ index: "units", state: { _tag: "Ready" }, cut: false }],
+      indexes: [
+        {
+          index: "units",
+          state: { _tag: "Ready", updating: false },
+          cut: false,
+        },
+      ],
     });
     expect(search.filter).toContain('"lovelace"');
   });
