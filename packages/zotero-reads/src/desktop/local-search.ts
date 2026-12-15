@@ -101,7 +101,10 @@ const FAILED = Symbol("failed");
 
 function openIndex(config: SearchIndexConfig): LocalIndex {
   mkdirSync(dirname(config.path), { recursive: true });
-  const sqlite = new DatabaseSync(config.path, { allowExtension: true });
+  const sqlite = new DatabaseSync(config.path, {
+    allowExtension: true,
+    readBigInts: true,
+  });
   try {
     loadSearchTokenizer(sqlite, config.library);
     sqlite.exec(PRAGMAS.index);
