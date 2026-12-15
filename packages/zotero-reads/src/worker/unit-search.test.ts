@@ -722,7 +722,7 @@ describe.skipIf(LIBRARY === null)(
     it("matches a last term of CJK characters as the exact phrase, because each CJK token has one character", () => {
       using index = indexedFile(SEED);
       const { terms } = unitRequest("研究方法");
-      const tokens = unitTokens(index.db, terms.map(unitTermText));
+      const tokens = unitTokens(index.db, terms.flat().map(unitTermText));
       expect(tokens[0]!.map(([token]) => token)).toEqual([
         "研",
         "究",

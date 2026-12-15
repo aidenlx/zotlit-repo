@@ -96,7 +96,7 @@ const marksInTurns = Effect.fnUntraced(function* <E>(
   const groups: MarkUnit[][] = [];
   let size = 0;
   for (const [index, unit] of units.entries()) {
-    const unitSize = lengths[index]! * query.positive.length;
+    const unitSize = lengths[index]! * query.positive.flat().length;
     const last = groups.at(-1);
     if (
       last !== undefined &&
@@ -135,7 +135,7 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
   if (meta._tag === "outdated" || request.limit <= 0 || libraryIDs.length === 0)
     return answer([], false);
   const tokens = yield* turn((db) =>
-    unitTokens(db, request.terms.map(unitTermText)),
+    unitTokens(db, request.terms.flat().map(unitTermText)),
   );
   const query = unitQuery(request.terms, tokens, request.kinds);
   if (query === null) return answer([], false);
@@ -349,7 +349,7 @@ export const findUnits = <E>(
     if (request.kinds.length === 0)
       return foundNothing([], { _tag: "Ready", updating: false });
     const tokens = yield* turn((db) =>
-      unitTokens(db, request.terms.map(unitTermText)),
+      unitTokens(db, request.terms.flat().map(unitTermText)),
     );
     const reads = (index: keyof SearchCursor) =>
       cursor === undefined || cursor[index] !== undefined;
@@ -393,7 +393,7 @@ export const markUnits = <E>(
   return Effect.gen(function* () {
     if (request.units.length === 0) return [];
     const tokens = yield* turn((db) =>
-      unitTokens(db, request.terms.map(unitTermText)),
+      unitTokens(db, request.terms.flat().map(unitTermText)),
     );
     const query = unitQuery(request.terms, tokens);
     if (query === null) return noMarks(request);

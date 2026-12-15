@@ -5,13 +5,14 @@ import type {
   ItemQueryReaderError,
 } from "@zotlit/db/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { QueryDataset } from "./dataset.ts";
 import type { Diagnostic } from "./diagnose.ts";
 import type { ItemQueryErrorCode } from "./error.ts";
 import { isItemQueryError, ItemQueryError } from "./error.ts";
-import type { ItemQueryFault } from "./fault.ts";
+import type { ItemQueryFault, PlainFault } from "./fault.ts";
 import type { FieldNeeds, QueryItem, SortKey } from "./fields.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import type {
@@ -50,6 +51,8 @@ export interface ItemQueryRequest {
   readonly filter?: string | undefined;
   /**
    * One search text: words, "quoted phrases", and words with - before them, which the search excludes, and conditions: tag:, author:, year:, type:, collection: and color:, with - before one to exclude it (ADR 0138).
+   *
+   * OR in capitals, as a word of its own, joins the two words or the two conditions of one key beside it: author:Posner memory OR attention. Parentheses with an OR inside them or beside them hold one such group: (memory OR attention). Each other parenthesis is a part of its word. An OR with no term on one side is read as nothing. An OR between a word and a condition, between conditions of two keys or next to a term with -, parentheses that hold more than one group or that are in other parentheses with an OR, and - before parentheses are request errors.
    *
    * A search unit is the item record (title, short title, creators, venue and year), an annotation (its text and its comment), or an abstract. All words of the search match in one unit. Thus a creator name and a word of an annotation together find no row, because no unit holds the two. For that question, search for the word of the annotation and give the creator in the filter.
    *
@@ -221,11 +224,47 @@ const RELEVANCE_ORDER: readonly SortSpec[] = [
   { field: RELEVANCE, direction: "asc" },
 ];
 
-function searchFault(text: string, found: SearchProblem): ItemQueryFault {
+const SEARCH_FORMS: Readonly<
+  Record<
+    UnsupportedSearchForm,
+    { readonly says: string; readonly action: string }
+  >
+> = {
+  "word-or-condition": {
+    says: "joins a word and a condition with OR",
+    action:
+      "Join words, such as memory OR attention, or conditions of one key, such as tag:a OR tag:b. Write another or in the filter.",
+  },
+  "two-keys": {
+    says: "joins conditions of two keys with OR",
+    action:
+      "Join conditions of one key, such as tag:a OR tag:b. Write an or of two keys in the filter.",
+  },
+  "excluded-in-or": {
+    says: "has a - in an OR",
+    action:
+      "Remove the -, or exclude the term apart from the OR, such as memory OR attention -survey.",
+  },
+  "more-in-parentheses": {
+    says: "has parentheses with an OR, and the parentheses hold more than the terms of that OR",
+    action:
+      "Put in parentheses only the words or the conditions that OR joins, such as (memory OR attention) author:Posner.",
+  },
+  "nested-parentheses": {
+    says: "has parentheses with an OR in other parentheses with an OR",
+    action: "Write one level of parentheses, such as (a OR b OR c).",
+  },
+  "excluded-parentheses": {
+    says: "has a - before a parenthesis",
+    action: "Put a - before each word to exclude, such as -memory -attention.",
+  },
+};
+
+function searchFault(text: string, found: SearchProblem): PlainFault {
   const quoted = JSON.stringify(text);
   switch (found.problem) {
     case "no-word": {
-      const fault = (message: string, action: string): ItemQueryFault => ({
+      const fault = (message: string, action: string): PlainFault => ({
         kind: "plain",
         code: "invalid-search",
         message,
@@ -256,6 +295,18 @@ function searchFault(text: string, found: SearchProblem): ItemQueryFault {
         message: `year:${found.value} is not a year or a span of years.`,
         action: "Write the year as 2019, 2015..2019, 2015.. or ..1990.",
       };
+    case "form": {
+      const { kind, text: part, from, to } = found.part;
+      const { says, action } = SEARCH_FORMS[kind];
+      return {
+        kind: "plain",
+        code: "invalid-search",
+        at: { from, to },
+        form: kind,
+        message: `The part ${JSON.stringify(part)} of the search ${says}.`,
+        action,
+      };
+    }
   }
 }
 
@@ -331,13 +382,18 @@ export function planRequest(
     let read: SearchText | null = null;
     if (request.search !== undefined) {
       const found = readSearch(request.search);
-      if ("problem" in found)
+      if ("problem" in found) {
+        const fault = searchFault(request.search, found);
         return yield* ItemQueryError.make({
           dataset,
-          location: { argument: "search" },
+          location: {
+            argument: "search",
+            ...(fault.at && { span: fault.at }),
+          },
           argumentText: request.search,
-          fault: searchFault(request.search, found),
+          fault,
         });
+      }
       read = found;
     }
     const words = read !== null && read.terms.length > 0;

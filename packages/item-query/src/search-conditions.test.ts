@@ -362,11 +362,9 @@ describe("a value that does not exist", () => {
     );
 
     expect(
-      conditions.map(({ key, value, unknown }) => [
-        key,
-        value,
-        unknown ?? false,
-      ]),
+      conditions
+        .flat()
+        .map(({ key, value, unknown }) => [key, value, unknown ?? false]),
     ).toEqual([
       ["tag", "to", true],
       ["tag", "TO-READ", false],
@@ -383,7 +381,9 @@ describe("a value that does not exist", () => {
     const marks = async (libraries: typeof LIBRARIES) =>
       (
         await planned(ITEMS, "tag:gruppenarbeit tag:PAPIERKORB", libraries)
-      ).conditions.map(({ value, unknown }) => [value, unknown ?? false]);
+      ).conditions
+        .flat()
+        .map(({ value, unknown }) => [value, unknown ?? false]);
 
     expect(await marks([personal])).toEqual([
       ["gruppenarbeit", true],
@@ -648,7 +648,7 @@ describe("the search of the answer", () => {
     const search = await roundTrip(ITEMS, "exact");
 
     expect(search).toEqual({
-      terms: [expect.objectContaining({ text: "exact", excluded: false })],
+      terms: [[expect.objectContaining({ text: "exact", excluded: false })]],
       conditions: [],
       filter: null,
       rest: "exact",
@@ -674,8 +674,8 @@ describe("the search of the answer", () => {
     expect(search).toMatchObject({
       terms: [],
       conditions: [
-        { key: "tag", value: "to-read", excluded: false },
-        { key: "type", value: "book", excluded: true },
+        [{ key: "tag", value: "to-read", excluded: false }],
+        [{ key: "type", value: "book", excluded: true }],
       ],
       rest: null,
       hints: [],
@@ -692,11 +692,13 @@ describe("the search of the answer", () => {
 
     expect(search).toMatchObject({
       conditions: [
-        { key: "color", value: "red", excluded: false },
-        { key: "color", value: "yellow", excluded: false },
-        { key: "author", value: "lovelace", excluded: false },
+        [
+          { key: "color", value: "red", excluded: false },
+          { key: "color", value: "yellow", excluded: false },
+        ],
+        [{ key: "author", value: "lovelace", excluded: false }],
       ],
-      rest: "exact color:red color:yellow",
+      rest: "exact color:red OR color:yellow",
       indexes: [
         {
           index: "units",
@@ -712,15 +714,15 @@ describe("the search of the answer", () => {
     const search = await roundTrip(ITEMS, "exact tag:nowhere -type:novel");
 
     expect(search.conditions).toEqual([
-      { key: "tag", value: "nowhere", excluded: false, unknown: true },
-      { key: "type", value: "novel", excluded: true, unknown: true },
+      [{ key: "tag", value: "nowhere", excluded: false, unknown: true }],
+      [{ key: "type", value: "novel", excluded: true, unknown: true }],
     ]);
   });
 
   it("gives the operator hint", async () => {
-    const search = await roundTrip(ITEMS, "exact OR literature");
+    const search = await roundTrip(ITEMS, "exact AND literature");
 
-    expect(search.hints).toEqual([{ kind: "operator", text: "OR" }]);
+    expect(search.hints).toEqual([{ kind: "operator", text: "AND" }]);
   });
 });
 
@@ -884,7 +886,7 @@ describe("the parts of a search for the search port", () => {
     );
 
     expect(search.rest).toBe(
-      'memory "self attention" -word color:red color:yellow -tag:eclair tag:to-read',
+      'memory "self attention" -word color:red OR color:yellow -tag:eclair tag:to-read',
     );
     expect(search.hit).toEqual({
       colors: ["#ff6666", "#ffd400"],
@@ -896,22 +898,18 @@ describe("the parts of a search for the search port", () => {
     expect(search.row).not.toBeNull();
   });
 
-  it("give an operator hint for OR, AND, NOT, | and a parenthesis between words", async () => {
+  it("give an operator hint for AND, NOT and | between words, and no hint for a parenthesis", async () => {
     const { hints, terms } = await planned(
       ITEMS,
-      "(memory OR attention) | NOT tag:theory) and",
+      "(memory attention) | NOT tag:theory) and",
     );
 
-    expect(hints.map((hint) => hint.text)).toEqual([
-      "(",
-      "OR",
-      ")",
-      "|",
-      "NOT",
+    expect(hints).toEqual([
+      { kind: "operator", text: "|" },
+      { kind: "operator", text: "NOT" },
     ]);
-    expect(terms.map((term) => term.text)).toEqual([
+    expect(terms.flat().map((term) => term.text)).toEqual([
       "(memory",
-      "OR",
       "attention)",
       "NOT",
       "and",

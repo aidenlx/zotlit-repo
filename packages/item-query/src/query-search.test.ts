@@ -566,9 +566,9 @@ describe("the state of the search indexes", () => {
 
     expect(search).toEqual({
       terms: [
-        TERM("exact"),
-        { text: "match", quoted: true, excluded: false },
-        { text: "lab", quoted: false, excluded: true },
+        [TERM("exact")],
+        [{ text: "match", quoted: true, excluded: false }],
+        [{ text: "lab", quoted: false, excluded: true }],
       ],
       conditions: [],
       filter: null,
@@ -646,7 +646,7 @@ describe("the state of the search indexes", () => {
 
       expect(answer.rows).toEqual([]);
       expect(answer.search).toEqual({
-        terms: [TERM("exact")],
+        terms: [[TERM("exact")]],
         conditions: [],
         filter: null,
         rest: "exact",

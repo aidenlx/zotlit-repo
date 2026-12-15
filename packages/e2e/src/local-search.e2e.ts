@@ -167,7 +167,7 @@ describe("Search of the Zotero database file", () => {
         const services = zotlit.services;
         const { hits, state } = await services.bridge.runPromise(
           services.zoteroReads.reads.SearchUnits({
-            terms: [{ text: word, quoted: false, excluded: false }],
+            terms: [[{ text: word, quoted: false, excluded: false }]],
             libraryIDs: [libraryID],
             limit: 10,
           }),

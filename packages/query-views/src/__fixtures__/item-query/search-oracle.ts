@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { SearchTerm } from "@zotlit/shared/search-string";
+import type { SearchGroup } from "@zotlit/shared/search-string";
 
 export function tokenizer(sqlite: DatabaseSync): (text: string) => readonly string[] {
   const statement = sqlite.prepare("select zot_tokens(?) as tokens");
@@ -126,24 +126,30 @@ function holds(field: readonly string[], { tokens, prefix }: Phrase): boolean {
 }
 
 export function unitMatcher(
-  terms: readonly SearchTerm[],
+  groups: readonly SearchGroup[],
   tokens: (text: string) => readonly string[],
 ): UnitMatcher {
-  const read = terms.flatMap((term, index) => {
+  const terms = groups.flatMap((group, place) => group.map((term) => ({ term, group: place })));
+  const read = terms.flatMap(({ term, group }, index) => {
     const own = tokens(term.text);
-    return own.length === 0 ? [] : [{ term, index, tokens: own }];
+    return own.length === 0 ? [] : [{ term, group, index, tokens: own }];
   });
   if (read.length > ORACLE_TERMS || read.some((phrase) => phrase.tokens.length > ORACLE_PHRASE_TOKENS))
     return { cut: true };
   const last = read.findLast(({ term }) => !term.excluded);
   const prefixed =
     last !== undefined &&
-    last.index === terms.findLastIndex((term) => !term.excluded) &&
+    last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
     !last.term.quoted &&
     Array.from(last.tokens.at(-1)!).length >= ORACLE_PREFIX_CHARACTERS;
-  const positive = read
-    .filter(({ term }) => !term.excluded)
-    .map((phrase): Phrase => ({ tokens: phrase.tokens, prefix: prefixed && phrase === last }));
+  const positive = [
+    ...Map.groupBy(
+      read.filter(({ term }) => !term.excluded),
+      ({ group }) => group,
+    ).values(),
+  ].map((group) =>
+    group.map((phrase): Phrase => ({ tokens: phrase.tokens, prefix: prefixed && phrase === last })),
+  );
   const excluded = read
     .filter(({ term }) => term.excluded)
     .map((phrase): Phrase => ({ tokens: phrase.tokens, prefix: false }));
@@ -151,7 +157,9 @@ export function unitMatcher(
     cut: false,
     matches: (unit) =>
       positive.length > 0 &&
-      positive.every((phrase) => unit.fields.some((field) => holds(field, phrase))) &&
+      positive.every((group) =>
+        group.some((phrase) => unit.fields.some((field) => holds(field, phrase))),
+      ) &&
       !excluded.some((phrase) => unit.fields.some((field) => holds(field, phrase))),
   };
 }

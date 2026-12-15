@@ -196,17 +196,25 @@ function colorHolds(value: string, color: string | null): boolean {
 
 const MEANS_ONE_OF = new Set<OracleCondition["key"]>(["year", "type", "color"]);
 
-function allHold(
-  conditions: readonly OracleCondition[],
-  holds: (condition: OracleCondition) => boolean,
-): boolean {
+/** One condition, or the conditions of one key that OR joins. */
+export type OracleGroup = readonly OracleCondition[];
+
+const keyOf = ([first]: OracleGroup) => first!.key;
+const isExcluded = ([first]: OracleGroup) => first!.excluded;
+
+function allHold(groups: readonly OracleGroup[], holds: (condition: OracleCondition) => boolean): boolean {
   const positive = Map.groupBy(
-    conditions.filter(({ excluded }) => !excluded),
-    ({ key }) => key,
+    groups.filter((group) => !isExcluded(group)),
+    keyOf,
   );
   return (
-    [...positive].every(([key, group]) => (MEANS_ONE_OF.has(key) ? group.some(holds) : group.every(holds))) &&
-    conditions.filter(({ excluded }) => excluded).every((condition) => !holds(condition))
+    [...positive].every(([key, together]) =>
+      MEANS_ONE_OF.has(key) ? together.flat().some(holds) : together.every((group) => group.some(holds)),
+    ) &&
+    groups
+      .filter(isExcluded)
+      .flat()
+      .every((condition) => !holds(condition))
   );
 }
 
@@ -243,7 +251,7 @@ const PLACES: Readonly<Record<OracleDataset, Place>> = {
 
 export interface ModelSearch {
   readonly dataset: OracleDataset;
-  readonly conditions: readonly OracleCondition[];
+  readonly conditions: readonly OracleGroup[];
   readonly words: boolean;
 }
 
@@ -266,8 +274,8 @@ export function conditionModel(
       },
       unit: () => true,
     };
-  const onPaper = conditions.filter(({ key }) => !ON_ANNOTATION.has(key));
-  const onAnnotation = conditions.filter(({ key }) => ON_ANNOTATION.has(key));
+  const onPaper = conditions.filter((group) => !ON_ANNOTATION.has(keyOf(group)));
+  const onAnnotation = conditions.filter((group) => ON_ANNOTATION.has(keyOf(group)));
   const paperRow = (itemID: number) => {
     const paper = place.paper(facts, itemID);
     return allHold(onPaper, (condition) => paperHolds(condition, paper));
@@ -291,22 +299,27 @@ export function conditionModel(
       if (!paperRow(itemID)) return false;
       const paper = place.paper(facts, itemID);
       const own = [...facts.annotations.values()].filter((annotation) => place.owns(annotation, itemID));
-      const positive = onAnnotation.filter(({ excluded }) => !excluded);
-      const one = (wanted: readonly OracleCondition[]) => {
-        const colors = wanted.filter(({ key }) => key === "color");
-        const tags = wanted.filter(({ key }) => key === "tag");
+      const positive = onAnnotation.filter((group) => !isExcluded(group));
+      const one = (wanted: readonly OracleGroup[]) => {
+        const colors = wanted.filter((group) => keyOf(group) === "color").flat();
+        const tags = wanted.filter((group) => keyOf(group) === "tag");
         const onOne = own.some(
           (annotation) =>
             (colors.length === 0 || colors.some((color) => colorHolds(color.value, annotation.color))) &&
-            tags.every((tag) => sameTag(annotation.tags, tag.value) || paperHolds(tag, paper)),
+            tags.every((group) =>
+              group.some((tag) => sameTag(annotation.tags, tag.value) || paperHolds(tag, paper)),
+            ),
         );
-        return colors.length === 0 ? tags.every((tag) => paperHolds(tag, paper)) || onOne : onOne;
+        return colors.length === 0
+          ? tags.every((group) => group.some((tag) => paperHolds(tag, paper))) || onOne
+          : onOne;
       };
       return (
         (positive.length === 0 || one(positive)) &&
         onAnnotation
-          .filter(({ excluded }) => excluded)
-          .every((condition) => !one([{ ...condition, excluded: false }]))
+          .filter(isExcluded)
+          .flat()
+          .every((condition) => !one([[{ ...condition, excluded: false }]]))
       );
     },
     unit: () => true,

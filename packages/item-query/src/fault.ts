@@ -2,6 +2,7 @@ import type {
   BinaryOperator,
   ExpressionSyntaxError,
 } from "@zotlit/filter-expression";
+import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 
 import type { ItemQueryErrorCode } from "./error.ts";
 import type { ValueShape } from "./fields.ts";
@@ -95,6 +96,8 @@ export type Fault =
       readonly at?: Span;
       readonly message: string;
       readonly action: string;
+      /** The form of the search text that the engine does not read, with the code invalid-search. */
+      readonly form?: UnsupportedSearchForm;
     }
   | {
       readonly kind: "constant";

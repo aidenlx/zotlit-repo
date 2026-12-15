@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
-import type { SearchTerm } from "@zotlit/shared/search-string";
+import type { SearchGroup } from "@zotlit/shared/search-string";
 
 import type {
   FieldMarks,
@@ -91,35 +91,44 @@ function places(
 const holds = (field: UnitField, phrase: Phrase): boolean =>
   places(field, phrase).length > 0;
 
-function phrasesOf(terms: readonly SearchTerm[]) {
-  const phrases = terms.flatMap((term, index) => {
+function phrasesOf(groups: readonly SearchGroup[]) {
+  const terms = groups.flatMap((group, place) =>
+    group.map((term) => ({ term, group: place })),
+  );
+  const phrases = terms.flatMap(({ term, group }, index) => {
     const tokens = searchTokens(term.text);
-    return tokens.length === 0 ? [] : [{ term, index, tokens }];
+    return tokens.length === 0 ? [] : [{ term, group, index, tokens }];
   });
   const last = phrases.findLast(({ term }) => !term.excluded);
   const prefixed =
     last !== undefined &&
-    last.index === terms.findLastIndex((term) => !term.excluded) &&
+    last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
     !last.term.quoted &&
     Array.from(last.tokens.at(-1)!).length >= PREFIX_CHARACTERS;
-  const positive = phrases
-    .filter(({ term }) => !term.excluded)
-    .map((phrase) => ({
-      tokens: phrase.tokens,
-      prefix: prefixed && phrase === last,
-    }));
+  const positive = Map.groupBy(
+    phrases.filter(({ term }) => !term.excluded),
+    ({ group }) => group,
+  )
+    .values()
+    .map((group) =>
+      group.map((phrase) => ({
+        tokens: phrase.tokens,
+        prefix: prefixed && phrase === last,
+      })),
+    )
+    .toArray();
   const excluded = phrases
     .filter(({ term }) => term.excluded)
     .map(({ tokens }) => ({ tokens, prefix: false }));
   return { positive, excluded };
 }
 
-function matcher(terms: readonly SearchTerm[]) {
-  const { positive, excluded } = phrasesOf(terms);
+function matcher(groups: readonly SearchGroup[]) {
+  const { positive, excluded } = phrasesOf(groups);
   return (unit: SearchUnit): boolean =>
     positive.length > 0 &&
-    positive.every((phrase) =>
-      unit.fields.some((field) => holds(field, phrase)),
+    positive.every((group) =>
+      group.some((phrase) => unit.fields.some((field) => holds(field, phrase))),
     ) &&
     !excluded.some((phrase) =>
       unit.fields.some((field) => holds(field, phrase)),
@@ -393,7 +402,9 @@ export function searchModel(
                       field: field.field,
                       text: field.text,
                       ranges: joined(
-                        positive.flatMap((phrase) => places(field, phrase)),
+                        positive
+                          .flat()
+                          .flatMap((phrase) => places(field, phrase)),
                       ),
                     },
                   ],
