@@ -30,7 +30,6 @@ import type {
 } from "./search.ts";
 import { SEARCH_KINDS } from "./search.ts";
 
-/** A condition with its value looked up: remove one from a list and lower the list again for the query without it. */
 export interface ResolvedCondition extends SearchCondition {
   readonly quoted: boolean;
   /** The test of one record, whose fields start with `at`: "", "item." or "value.". */
@@ -80,14 +79,11 @@ type Value = Pick<ResolvedCondition, "unknown" | "test" | "stored">;
 
 interface KeyRule {
   readonly level: Level;
-  /** A closed set: a paper has one year and one type, and an annotation one color. The key more than one time, or a comma list, means one of them. */
   readonly oneOf: boolean;
   readonly vocabulary: {
     readonly read: keyof SearchVocabulary;
-    /** The folded texts that find one stored name. */
     readonly keys: (name: string) => readonly string[];
   } | null;
-  /** Null when the text is no value of the key. */
   readonly value: (typed: string, names: Names) => Value | null;
 }
 
@@ -284,7 +280,6 @@ function hintsOf(terms: readonly SearchTerm[]): SearchHint[] {
   return [...new Set(texts)].map((text) => ({ kind: "operator", text }));
 }
 
-/** Each value of a comma list of a closed set is a condition of its own. */
 function listed(token: SearchToken<SearchKey>): SearchToken<SearchKey>[] {
   if (!KEYS[token.name].oneOf) return [token];
   const values = token.text.split(LIST).filter((value) => value !== "");
@@ -320,7 +315,6 @@ const levelOf = (condition: ResolvedCondition): Level =>
 const ofKey = (condition: ResolvedCondition): unknown =>
   KEYS[condition.key].oneOf ? condition.key : condition;
 
-/** The conditions in the order of the text, each excluded one alone and negated, the others in the groups that `group` gives. */
 function rowText(
   conditions: readonly ResolvedCondition[],
   group: (condition: ResolvedCondition) => unknown,
@@ -342,9 +336,8 @@ const onRecord = (
   at: (condition: ResolvedCondition) => string,
 ): string => anyOf(together.map((condition) => condition.test(at(condition))));
 
-/** One annotation holds the color and tag conditions together. A tag is on the annotation or on its paper; with no color, the paper alone can hold the tags. */
-function annotationRow(
-  paper: string,
+function onOneAnnotation(
+  paper: PaperFields,
   conditions: readonly ResolvedCondition[],
 ): string {
   const colors = conditions.filter(({ key }) => key === "color");
@@ -363,25 +356,25 @@ function annotationRow(
 
 const ANNOTATION = Symbol("annotation");
 
+type PaperFields = "" | "item.";
+
 interface Place {
-  /** The start of the fields of the paper from the row. */
-  readonly paper: string;
-  /** row: the row is the annotation, so each condition tests the row. relation: the row has its annotations in `annotations`. */
-  readonly annotations: "row" | "relation";
+  readonly paper: PaperFields;
+  readonly annotationsAt: "row" | "relation";
 }
 
 const PLACES: { readonly [Id in QueryDataset["id"]]: Place } = {
-  items: { paper: "", annotations: "relation" },
-  attachments: { paper: "item.", annotations: "relation" },
-  annotations: { paper: "item.", annotations: "row" },
+  items: { paper: "", annotationsAt: "relation" },
+  attachments: { paper: "item.", annotationsAt: "relation" },
+  annotations: { paper: "item.", annotationsAt: "row" },
 };
 
 function lowerRow(
-  { paper, annotations }: Place,
+  { paper, annotationsAt }: Place,
   conditions: readonly ResolvedCondition[],
   words: boolean,
 ): string | null {
-  if (annotations === "row")
+  if (annotationsAt === "row")
     return rowText(conditions, ofKey, (together) =>
       anyOf(
         together.map((condition) => {
@@ -405,7 +398,7 @@ function lowerRow(
     (together) =>
       levelOf(together[0]!) === "paper"
         ? onRecord(together, () => paper)
-        : annotationRow(paper, together),
+        : onOneAnnotation(paper, together),
   );
 }
 
@@ -426,7 +419,6 @@ function hitOf(on: readonly ResolvedCondition[]): HitCondition | null {
   };
 }
 
-/** The Filter Expression on the row, the search text that stays and the condition on the match, from the words and the conditions alone. */
 export function lowerSearch(
   dataset: QueryDataset["id"],
   terms: readonly SearchTerm[],
@@ -435,7 +427,7 @@ export function lowerSearch(
   const place = PLACES[dataset];
   const words = terms.length > 0;
   const onMatch =
-    words && place.annotations === "relation"
+    words && place.annotationsAt === "relation"
       ? conditions.filter((condition) => levelOf(condition) !== "paper")
       : [];
   const hit = hitOf(onMatch);
@@ -460,7 +452,6 @@ export interface SearchText {
   readonly hints: readonly SearchHint[];
 }
 
-/** The words, the conditions and the hints of a search text, or the reason that it is no search. */
 export function readSearch(text: string): SearchText | SearchProblem {
   const parsed = parseSearch(text, SEARCH_KEYS);
   const terms = parsed.terms.filter((term) => WORD.test(searchFold(term.text)));
@@ -483,7 +474,6 @@ export function readSearch(text: string): SearchText | SearchProblem {
   return { text, terms, tokens, hints: hintsOf(parsed.terms) };
 }
 
-/** Looks the values up in the names of the Target Libraries, and lowers the conditions. */
 export const resolveSearch = Effect.fnUntraced(function* (
   dataset: QueryDataset["id"],
   { text, terms, tokens, hints }: SearchText,
@@ -522,7 +512,6 @@ export const resolveSearch = Effect.fnUntraced(function* (
   };
 });
 
-/** The search of the answer: the parts of the search text and the coverage of each index that it read. */
 export const searchAnswer = (
   { terms, conditions, row, rest, hints }: PlannedSearch,
   indexes: readonly SearchIndexCoverage[],

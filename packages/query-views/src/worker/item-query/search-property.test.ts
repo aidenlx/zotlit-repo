@@ -35,7 +35,6 @@ import {
   searchReads,
 } from "#__fixtures__/item-query/search-scenario.ts";
 
-/** A word of a search has a letter or a number after the fold. */
 const WORD = /[\p{Alphabetic}\p{N}]/u;
 const SEED = 0x5e_a7_c4;
 const SEARCHES = 2000;
@@ -200,7 +199,6 @@ function searchStrings(
 
 const CONDITION_SEARCHES = 1000;
 
-/** Colors and tags on annotations beside those of the scenario, so that each rule on the match has units to keep and to remove. */
 const MARKED = `
   update itemAnnotations set color = '#FF6666' where itemID in (select itemID from items where key = 'ANN2HGHT');
   update itemAnnotations set color = '#ff6666' where itemID in (select itemID from items where key = 'ANN2GRUP');
@@ -283,7 +281,6 @@ interface ConditionSearch {
   readonly draw: number;
 }
 
-/** Search strings with conditions of each key, excluded ones, comma lists, with and without words. */
 function conditionSearches(
   wordSearches: readonly string[],
   annotationWords: readonly (readonly string[])[],

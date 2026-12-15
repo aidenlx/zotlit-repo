@@ -44,7 +44,7 @@ const tagValuesStatement = defineStatement<{
     .limit(placeholder("limit")),
 );
 
-/** Each tag name and type of the Library once, read in windows of item IDs and pages of rows, so that no statement reads many rows. */
+/** Each tag name and type of the Library once. */
 export const readTagValues = Effect.fnUntraced(function* (library: {
   libraryID: number;
 }) {

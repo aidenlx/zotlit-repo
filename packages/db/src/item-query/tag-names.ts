@@ -41,7 +41,7 @@ const tagUseStatement = defineStatement<{
     .limit(1),
 );
 
-/** The tag names that `matches` keeps and that an item of one of the Libraries has. The names are read in pages of tag IDs; only a kept name reads `itemTags`, by its index on the tag. */
+/** The tag names that `matches` keeps and that an item of one of the Libraries has. The names are read in pages of `pageSize` tag IDs. */
 export function readUsedTagNames(
   libraries: readonly { libraryID: number }[],
   matches: (name: string) => boolean,

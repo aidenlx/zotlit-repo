@@ -244,7 +244,6 @@ function indexedThrough(
   return row?.itemID ?? Infinity;
 }
 
-/** The hit condition by its rule in ADR 0138: the color of an annotation hit, and the tags of the hit and of its paper. */
 function hitTest(
   sqlite: DatabaseSync,
   hit: HitCondition | null,

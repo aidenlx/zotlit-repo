@@ -83,7 +83,7 @@ import {
   indexesReady,
   indexesReadyOf,
   readyIndexes,
-  readyUnitsIndex,
+  positiveColorIndexes,
   searchRequest,
   searchRow,
   wordSearch,
@@ -958,7 +958,10 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           },
         });
         expect(
-          await answerOf(`color:blue ${ONLINE_COMMENT_WORD}`, readyUnitsIndex),
+          await answerOf(
+            `color:blue ${ONLINE_COMMENT_WORD}`,
+            positiveColorIndexes,
+          ),
         ).toEqual({
           kind: "result",
           rows,
@@ -966,7 +969,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             ...wordSearch(ONLINE_COMMENT_WORD),
             conditions: [{ key: "color", value: "blue", excluded: false }],
             rest: `${ONLINE_COMMENT_WORD} color:blue`,
-            indexes: readyUnitsIndex,
+            indexes: positiveColorIndexes,
           },
         });
         expect(
