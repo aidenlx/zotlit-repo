@@ -7,8 +7,7 @@ import type { ByteRange, StoreFailed } from "./store.ts";
 /**
  * The attachment file store of a vault is one folder of the origin private
  * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
- * It holds five kinds of entry, each named by the key it describes, and
- * the two entries of its count:
+ * It holds five kinds of entry, each named by the key it describes:
  *
  * - `<md5>`: the file's bytes at their own offsets. A range that was never
  *   written is a hole, so the file is only as long as its last written byte.
@@ -26,19 +25,6 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  *   sees them: the commit of the download moves the entry to `<md5>` once
  *   its md5 is checked, and every other end of the download removes it, as
  *   the next start of the store removes one that a crash left.
- * - `index`: what the store counted when it last counted its files: the
- *   bytes written and the time of the last open of each md5, and each owner
- *   record. A header gives the length and a checksum of the rest, so a torn
- *   index reads as absent.
- * - `journal`: the md5s and attachment keys whose entries the store changed
- *   since it wrote the index, one per line, each line added before the
- *   change.
- *
- * A store that starts takes the index in place of each head, presence log
- * and owner record, and reads again only the entries that the journal names.
- * A name that the folder lists and the index lacks, or the reverse, must be
- * in the journal, or the store counts every file again: so does a store with
- * no index, a torn one, or a journal that fails to open or to decode.
  *
  * A half-written state reads as less, never as wrong bytes. A write lands its
  * bytes before its range record, so a lost or torn record leaves the range
@@ -70,17 +56,10 @@ export type StoreEntry =
   | { readonly kind: "ranges"; readonly md5: Md5 }
   | { readonly kind: "head"; readonly md5: Md5 }
   | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey }
-  | { readonly kind: "part"; readonly id: PartId }
-  | { readonly kind: "index" }
-  | { readonly kind: "journal" };
+  | { readonly kind: "part"; readonly id: PartId };
 
 export interface FileHead {
   readonly size: number;
-  readonly openedAt: number;
-}
-
-export interface FileRecord {
-  readonly bytes: number;
   readonly openedAt: number;
 }
 
@@ -109,8 +88,20 @@ export interface StoreFile {
   close(): void;
 }
 
+export type EntryFile = Pick<Blob, "size" | "arrayBuffer">;
+
+export interface ListedEntry {
+  readonly name: string;
+  /**
+   * Takes no access handle, so a handle that the store holds on the entry
+   * does not refuse it.
+   */
+  readonly file: Effect.Effect<EntryFile, StoreFailed>;
+}
+
 export interface StoreFolder {
   readonly names: Effect.Effect<readonly string[], StoreFailed>;
+  readonly entries: Effect.Effect<readonly ListedEntry[], StoreFailed>;
   open(
     name: string,
     mode: "existing" | "create",
@@ -142,9 +133,6 @@ export function entryName(entry: StoreEntry): string {
       return `${entry.attachmentKey}.owner`;
     case "part":
       return `${entry.id}.part`;
-    case "index":
-    case "journal":
-      return entry.kind;
   }
 }
 
@@ -153,7 +141,6 @@ const isZoteroKey = Schema.is(ZoteroKey);
 const isPartId = Schema.is(PartId);
 
 export function parseEntryName(name: string): StoreEntry | null {
-  if (name === "index" || name === "journal") return { kind: name };
   const dot = name.indexOf(".");
   const stem = dot === -1 ? name : name.slice(0, dot);
   const suffix = dot === -1 ? "" : name.slice(dot);
@@ -238,137 +225,4 @@ export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
   return isMd5(md5) && isZoteroKey(itemKey)
     ? { md5, itemKey, name, newerInPart: line === md5 ? null : line }
     : null;
-}
-
-export interface StoreIndex {
-  readonly owners: ReadonlyMap<ZoteroKey, OwnerRecord>;
-  readonly files: ReadonlyMap<Md5, FileRecord>;
-}
-
-const INDEX_HEADER = "zotlit-store-index 1";
-const encoder = new TextEncoder();
-
-function checksum(bytes: Uint8Array): string {
-  let hash = 0x811c9dc5;
-  for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193);
-  return (hash >>> 0).toString(16);
-}
-
-export function encodeIndex(index: StoreIndex): Uint8Array {
-  const body = encoder.encode(
-    JSON.stringify({
-      owners: Array.from(index.owners, ([key, owner]) => [
-        key,
-        owner.md5,
-        owner.itemKey,
-        owner.name,
-        owner.newerInPart,
-      ]),
-      files: Array.from(index.files, ([md5, file]) => [
-        md5,
-        file.bytes,
-        Number.isFinite(file.openedAt) ? file.openedAt : null,
-      ]),
-    }),
-  );
-  const header = encoder.encode(
-    `${INDEX_HEADER} ${body.byteLength} ${checksum(body)}\n`,
-  );
-  const bytes = new Uint8Array(header.byteLength + body.byteLength);
-  bytes.set(header);
-  bytes.set(body, header.byteLength);
-  return bytes;
-}
-
-const ownerOf = (row: unknown): [ZoteroKey, OwnerRecord] | null => {
-  if (!Array.isArray(row) || row.length !== 5) return null;
-  const values: readonly unknown[] = row;
-  const [key, md5, itemKey, name, newerInPart] = values;
-  return isZoteroKey(key) &&
-    isMd5(md5) &&
-    isZoteroKey(itemKey) &&
-    typeof name === "string" &&
-    (newerInPart === null || isMd5(newerInPart))
-    ? [key, { md5, itemKey, name, newerInPart }]
-    : null;
-};
-
-const fileOf = (row: unknown): [Md5, FileRecord] | null => {
-  if (!Array.isArray(row) || row.length !== 3) return null;
-  const values: readonly unknown[] = row;
-  const [md5, bytes, openedAt] = values;
-  return isMd5(md5) &&
-    typeof bytes === "number" &&
-    isOffset(bytes) &&
-    (openedAt === null ||
-      (typeof openedAt === "number" && Number.isFinite(openedAt)))
-    ? [md5, { bytes, openedAt: openedAt ?? Number.NEGATIVE_INFINITY }]
-    : null;
-};
-
-const rowsOf = <A>(rows: unknown, row: (value: unknown) => A | null) => {
-  if (!Array.isArray(rows)) return null;
-  const decoded: A[] = [];
-  for (const value of rows) {
-    const one = row(value);
-    if (one === null) return null;
-    decoded.push(one);
-  }
-  return decoded;
-};
-
-export function decodeIndex(bytes: Uint8Array): StoreIndex | null {
-  const end = bytes.indexOf(NEWLINE);
-  if (end === -1) return null;
-  const [name, version, length, sum, ...rest] = new TextDecoder()
-    .decode(bytes.subarray(0, end))
-    .split(" ");
-  if (`${name} ${version}` !== INDEX_HEADER || rest.length > 0) return null;
-  const body = bytes.subarray(end + 1, end + 1 + Number(length));
-  if (body.byteLength !== Number(length) || checksum(body) !== sum) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(utf8.decode(body));
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== "object" || parsed === null) return null;
-  const { owners, files } = parsed as Record<string, unknown>;
-  const ownerRows = rowsOf(owners, ownerOf);
-  const fileRows = rowsOf(files, fileOf);
-  return ownerRows === null || fileRows === null
-    ? null
-    : { owners: new Map(ownerRows), files: new Map(fileRows) };
-}
-
-export type JournalLine =
-  | { readonly md5: Md5 }
-  | { readonly attachmentKey: ZoteroKey };
-
-export function encodeJournalLine(line: JournalLine): Uint8Array {
-  return encoder.encode(`${"md5" in line ? line.md5 : line.attachmentKey}\n`);
-}
-
-export interface Journal {
-  readonly md5s: Set<Md5>;
-  readonly owners: Set<ZoteroKey>;
-  readonly completeBytes: number;
-}
-
-export function decodeJournal(bytes: Uint8Array): Journal | null {
-  const completeBytes = bytes.lastIndexOf(NEWLINE) + 1;
-  let text: string;
-  try {
-    text = utf8.decode(bytes.subarray(0, completeBytes));
-  } catch {
-    return null;
-  }
-  const md5s = new Set<Md5>();
-  const owners = new Set<ZoteroKey>();
-  for (const line of text.split("\n").slice(0, -1)) {
-    if (isMd5(line)) md5s.add(line);
-    else if (isZoteroKey(line)) owners.add(line);
-    else return null;
-  }
-  return { md5s, owners, completeBytes };
 }

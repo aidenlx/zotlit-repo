@@ -2,24 +2,20 @@ import type { Scope } from "effect";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 
 import type {
-  FileRecord,
+  FileHead,
+  ListedEntry,
   OwnerRecord,
   PartId as PartIdType,
   StoreEntry,
   StoreFile,
   StoreFolder,
-  JournalLine,
   ZoteroKey as ZoteroKeyType,
 } from "./layout.ts";
 import {
   decodeHead,
-  decodeIndex,
-  decodeJournal,
   decodeOwner,
   decodeRanges,
   encodeHead,
-  encodeIndex,
-  encodeJournalLine,
   encodeOwner,
   encodeRange,
   entryName,
@@ -87,6 +83,11 @@ const readAll = (file: StoreFile) => {
   return bytes;
 };
 
+interface FileRecord {
+  readonly bytes: number;
+  readonly openedAt: number;
+}
+
 interface StoredFile extends FileRecord {
   readonly md5: Md5;
   readonly owners: readonly { attachmentKey: ZoteroKeyType; itemKey: string }[];
@@ -110,6 +111,42 @@ interface Index {
   readonly files: Map<Md5, FileRecord | null>;
 }
 
+interface Count {
+  readonly owners: ReadonlyMap<ZoteroKeyType, OwnerRecord | null>;
+  readonly files: ReadonlyMap<Md5, FileRecord | null>;
+}
+
+const COUNT_READS = 64;
+
+const presentIn = (log: Uint8Array, length: number) =>
+  presenceOf(
+    decodeRanges(log).map((range) => ({
+      start: range.start,
+      end: Math.min(range.end, length),
+    })),
+  );
+
+const fileRecord = (
+  present: PresenceMap,
+  length: number,
+  head: FileHead | null,
+): FileRecord => ({
+  bytes: present.length > 0 ? presentBytes(present) : length,
+  openedAt: head?.openedAt ?? Number.NEGATIVE_INFINITY,
+});
+
+const EMPTY = new Uint8Array(0);
+
+const readBytes = (listed: ListedEntry | undefined) =>
+  listed === undefined
+    ? Effect.succeed(EMPTY)
+    : Effect.flatMap(listed.file, (file) =>
+        Effect.tryPromise({
+          try: async () => new Uint8Array(await file.arrayBuffer()),
+          catch: storeFailed,
+        }),
+      );
+
 const usageOf = (
   files: readonly StoredFile[],
   isKept: (file: StoredFile) => boolean,
@@ -127,18 +164,6 @@ const supersededThenOldest = (a: StoredFile, b: StoredFile) =>
     ? a.openedAt - b.openedAt
     : Number(b.superseded) - Number(a.superseded);
 
-const INDEX: StoreEntry = { kind: "index" };
-const JOURNAL: StoreEntry = { kind: "journal" };
-
-const sameOwner = (a: OwnerRecord | null, b: OwnerRecord | undefined) =>
-  a === null
-    ? b === undefined
-    : b !== undefined &&
-      a.md5 === b.md5 &&
-      a.itemKey === b.itemKey &&
-      a.name === b.name &&
-      a.newerInPart === b.newerInPart;
-
 const keptBy = (keptItems: readonly string[]) => {
   const kept = new Set(keptItems);
   return (file: StoredFile) =>
@@ -149,6 +174,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   folder: StoreFolder,
 ): Effect.fn.Return<AttachmentStore["Service"], never, Scope.Scope> {
   const serial = (yield* Semaphore.make(1)).withPermits(1);
+  const oneCount = (yield* Semaphore.make(1)).withPermits(1);
   const inUse = new Map<Md5, InUse>();
   const parts = new Map<PartIdType, Part>();
   const upgrades = new Map<Md5, Set<ZoteroKeyType>>();
@@ -165,12 +191,14 @@ export const makeFileStore = Effect.fnUntraced(function* (
       parts.clear();
     }),
   );
-  const listed = yield* Effect.option(folder.names);
-  let startNames = Option.getOrNull(listed);
-  yield* Effect.forEach(
-    (startNames ?? []).filter((name) => parseEntryName(name)?.kind === "part"),
-    (name) => Effect.ignore(folder.remove(name)),
-    { concurrency: 1, discard: true },
+  yield* Effect.ignore(
+    Effect.flatMap(folder.names, (names) =>
+      Effect.forEach(
+        names.filter((name) => parseEntryName(name)?.kind === "part"),
+        (name) => Effect.ignore(folder.remove(name)),
+        { concurrency: 1, discard: true },
+      ),
+    ),
   );
   const started = yield* Clock.currentTimeMillis;
   let begun = 0;
@@ -324,15 +352,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     );
     if (Option.isNone(length)) return { present: presenceOf([]), length: 0 };
     const log = yield* contents({ kind: "ranges", md5 });
-    return {
-      present: presenceOf(
-        decodeRanges(log).map((range) => ({
-          start: range.start,
-          end: Math.min(range.end, length.value),
-        })),
-      ),
-      length: length.value,
-    };
+    return { present: presentIn(log, length.value), length: length.value };
   });
 
   const presence = (md5: Md5) =>
@@ -350,157 +370,123 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return head !== null && (yield* holdsWhole({ md5, size: head.size }));
   });
 
-  let index: Index | null = null;
-  let journalOff = false;
-  let journalDamaged = false;
-  let saved = false;
-  const journaled = {
-    md5s: new Set<Md5>(),
-    owners: new Set<ZoteroKeyType>(),
-  };
-
-  const stopJournal = Effect.suspend(() => {
-    journalOff = true;
-    return Effect.ignore(remove(INDEX));
-  });
-
-  let journalRead = false;
-  const readJournal = Effect.gen(function* () {
-    if (journalRead) return;
-    journalRead = true;
-    const read = yield* Effect.option(
-      withEntry(JOURNAL, "existing", (file) =>
-        attempt(() => {
-          const journal = decodeJournal(readAll(file));
-          if (journal !== null && journal.completeBytes < file.getSize())
-            file.truncate(journal.completeBytes);
-          return journal;
-        }),
-      ),
-    );
-    const lines = Option.isSome(read)
-      ? Option.getOrUndefined(read.value)
-      : null;
-    if (lines === null) {
-      journalDamaged = true;
-      return;
-    }
-    for (const md5 of lines?.md5s ?? []) journaled.md5s.add(md5);
-    for (const key of lines?.owners ?? []) journaled.owners.add(key);
-  });
-
-  const noted = (line: JournalLine) =>
-    "md5" in line
-      ? journaled.md5s.has(line.md5)
-      : journaled.owners.has(line.attachmentKey);
-
-  const note = Effect.fnUntraced(function* (line: JournalLine) {
-    if (journalOff || noted(line)) return;
-    yield* readJournal;
-    if (noted(line)) return;
-    const written = yield* Effect.option(
-      writeEntry(JOURNAL, (file) =>
-        file.write(encodeJournalLine(line), { at: file.getSize() }),
-      ),
-    );
-    if (Option.isNone(written)) return yield* stopJournal;
-    if ("md5" in line) journaled.md5s.add(line.md5);
-    else journaled.owners.add(line.attachmentKey);
-  });
+  let index: Index = { owners: new Map(), files: new Map() };
+  let changedBeforeCount: Set<string> | null = new Set();
 
   const touch = (md5: Md5) =>
-    Effect.andThen(
-      note({ md5 }),
-      Effect.sync(() => {
-        index?.files.set(md5, null);
-      }),
-    );
+    Effect.sync(() => {
+      index.files.set(md5, null);
+      changedBeforeCount?.add(md5);
+    });
 
-  const readIndex = Effect.gen(function* () {
-    const owners = new Map<ZoteroKeyType, OwnerRecord>();
+  const count = Effect.gen(function* () {
+    const owners = new Map<ZoteroKeyType, OwnerRecord | null>();
     const files = new Map<Md5, FileRecord | null>();
-    for (const name of yield* folder.names) {
-      const entry = parseEntryName(name);
-      if (entry === null) continue;
+    const entriesOf = new Map<
+      Md5,
+      Partial<Record<"data" | "ranges" | "head", ListedEntry>>
+    >();
+    const reads: Effect.Effect<void>[] = [];
+    for (const listed of yield* folder.entries) {
+      const entry = parseEntryName(listed.name);
+      if (entry === null || entry.kind === "part") continue;
       if (entry.kind === "owner") {
-        const record = yield* decoded(entry, decodeOwner);
-        if (record) owners.set(entry.attachmentKey, record);
-      } else if (
-        entry.kind === "data" ||
-        entry.kind === "ranges" ||
-        entry.kind === "head"
-      )
+        const { attachmentKey } = entry;
+        owners.set(attachmentKey, null);
+        reads.push(
+          Effect.ignore(
+            Effect.map(readBytes(listed), (bytes) => {
+              const record = decodeOwner(bytes);
+              if (record) owners.set(attachmentKey, record);
+              else owners.delete(attachmentKey);
+            }),
+          ),
+        );
+      } else {
         files.set(entry.md5, null);
+        entriesOf.set(entry.md5, {
+          ...entriesOf.get(entry.md5),
+          [entry.kind]: listed,
+        });
+      }
     }
-    saved = false;
-    return { owners, files };
+    for (const [md5, { data, ranges, head }] of entriesOf)
+      reads.push(
+        Effect.ignore(
+          Effect.map(
+            Effect.all(
+              {
+                length: data
+                  ? Effect.map(data.file, (file) => file.size)
+                  : Effect.succeed(0),
+                log: readBytes(ranges),
+                opened: readBytes(head),
+              },
+              { concurrency: 1 },
+            ),
+            ({ length, log, opened }) => {
+              files.set(
+                md5,
+                fileRecord(presentIn(log, length), length, decodeHead(opened)),
+              );
+            },
+          ),
+        ),
+      );
+    yield* Effect.all(reads, { concurrency: COUNT_READS, discard: true });
+    return { owners, files } satisfies Count;
   });
 
-  const savedIndex = Effect.gen(function* () {
-    yield* readJournal;
-    const names = startNames;
-    startNames = null;
-    if (journalOff || journalDamaged || names === null) return null;
-    const bytes = yield* contents(INDEX);
-    const stored = decodeIndex(bytes);
-    if (stored === null) return null;
-    const files = new Set<Md5>();
-    const owners = new Set<ZoteroKeyType>();
-    for (const name of names) {
-      const entry = parseEntryName(name);
-      if (entry?.kind === "owner") owners.add(entry.attachmentKey);
-      else if (
-        entry?.kind === "data" ||
-        entry?.kind === "ranges" ||
-        entry?.kind === "head"
-      )
-        files.add(entry.md5);
+  const merge = Effect.fnUntraced(function* (counted: Count) {
+    const changed = changedBeforeCount;
+    if (changed === null) return;
+    const owners = new Map<ZoteroKeyType, OwnerRecord>();
+    for (const [attachmentKey, read] of counted.owners) {
+      const record = changed.has(attachmentKey)
+        ? index.owners.get(attachmentKey)
+        : (read ??
+          (yield* decoded({ kind: "owner", attachmentKey }, decodeOwner)));
+      if (record) owners.set(attachmentKey, record);
     }
-    const explained = <K>(
-      listed: ReadonlySet<K>,
-      counted: ReadonlyMap<K, unknown>,
-      changed: ReadonlySet<K>,
-    ) =>
-      [...listed].every((key) => counted.has(key) || changed.has(key)) &&
-      [...counted.keys()].every((key) => listed.has(key) || changed.has(key));
-    if (
-      !explained(files, stored.files, journaled.md5s) ||
-      !explained(owners, stored.owners, journaled.owners)
-    )
-      return null;
-    const current: Index = { owners: new Map(), files: new Map() };
-    for (const attachmentKey of owners) {
-      const record = journaled.owners.has(attachmentKey)
-        ? yield* decoded({ kind: "owner", attachmentKey }, decodeOwner)
-        : (stored.owners.get(attachmentKey) ?? null);
-      if (record) current.owners.set(attachmentKey, record);
+    for (const [attachmentKey, record] of index.owners)
+      if (!counted.owners.has(attachmentKey)) owners.set(attachmentKey, record);
+    const files = new Map<Md5, FileRecord | null>();
+    for (const [md5, read] of counted.files) {
+      const record = changed.has(md5) ? index.files.get(md5) : read;
+      if (record !== undefined) files.set(md5, record);
     }
-    for (const md5 of files)
-      current.files.set(
-        md5,
-        journaled.md5s.has(md5) ? null : (stored.files.get(md5) ?? null),
-      );
-    saved = true;
-    return current;
+    for (const [md5, record] of index.files)
+      if (!counted.files.has(md5)) files.set(md5, record);
+    index = { owners, files };
+    changedBeforeCount = null;
   });
+
+  const countedIndex = Effect.gen(function* () {
+    if (changedBeforeCount !== null)
+      yield* Effect.flatMap(count, (counted) => merge(counted));
+    return index;
+  });
+
+  const afterCount = <A, E>(effect: Effect.Effect<A, E>) =>
+    Effect.andThen(
+      oneCount(
+        Effect.suspend(() =>
+          changedBeforeCount === null
+            ? Effect.void
+            : Effect.flatMap(count, (counted) => serial(merge(counted))),
+        ),
+      ),
+      serial(effect),
+    );
 
   const recordOf = Effect.fnUntraced(function* (md5: Md5) {
     const { present, length } = yield* stored(md5);
     const head = yield* decoded({ kind: "head", md5 }, decodeHead);
-    return {
-      bytes: present.length > 0 ? presentBytes(present) : length,
-      openedAt: head?.openedAt ?? Number.NEGATIVE_INFINITY,
-    };
-  });
-
-  const loadedIndex = Effect.gen(function* () {
-    const current = index ?? (yield* savedIndex) ?? (yield* readIndex);
-    index = current;
-    return current;
+    return fileRecord(present, length, head);
   });
 
   const inventory = Effect.gen(function* () {
-    const current = yield* loadedIndex;
+    const current = yield* countedIndex;
     const versions = Array.from(current.owners, ([attachmentKey, record]) =>
       [record.md5, record.newerInPart].flatMap((md5) =>
         md5 === null ? [] : [{ md5, attachmentKey, itemKey: record.itemKey }],
@@ -529,60 +515,17 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return files;
   });
 
-  const saveIndex = Effect.gen(function* () {
-    if (
-      journalOff ||
-      (saved && journaled.md5s.size === 0 && journaled.owners.size === 0)
-    )
-      return;
-    yield* inventory;
-    const current = yield* loadedIndex;
-    const files = new Map<Md5, FileRecord>();
-    for (const [md5, record] of current.files)
-      if (record) files.set(md5, record);
-    const bytes = encodeIndex({ owners: current.owners, files });
-    yield* writeEntry(INDEX, (entry) => {
-      entry.write(bytes, { at: 0 });
-      entry.truncate(bytes.byteLength);
-      entry.flush();
-    });
-    yield* writeEntry(JOURNAL, (file) => {
-      file.truncate(0);
-      file.flush();
-    });
-    journaled.md5s.clear();
-    journaled.owners.clear();
-    journalDamaged = false;
-    saved = true;
-  }).pipe(Effect.ignore);
-
-  const ownersHold = Effect.fnUntraced(function* (file: StoredFile) {
-    let held = true;
-    for (const { attachmentKey } of file.owners) {
-      const record = yield* decoded(
-        { kind: "owner", attachmentKey },
-        decodeOwner,
-      );
-      if (sameOwner(record, index?.owners.get(attachmentKey))) continue;
-      held = false;
-      saved = false;
-      if (record) index?.owners.set(attachmentKey, record);
-      else index?.owners.delete(attachmentKey);
-    }
-    return held;
-  });
-
   const writeOwner = Effect.fnUntraced(function* (
     attachmentKey: ZoteroKeyType,
     record: OwnerRecord,
   ) {
     const bytes = encodeOwner(record);
-    yield* note({ attachmentKey });
     yield* writeEntry({ kind: "owner", attachmentKey }, (file) => {
       file.write(bytes, { at: 0 });
       file.truncate(bytes.byteLength);
     });
-    index?.owners.set(attachmentKey, record);
+    index.owners.set(attachmentKey, record);
+    changedBeforeCount?.add(attachmentKey);
   });
 
   const removeEntries = Effect.fnUntraced(function* (md5: Md5) {
@@ -590,7 +533,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     yield* remove({ kind: "ranges", md5 });
     yield* remove({ kind: "data", md5 });
     yield* remove({ kind: "head", md5 });
-    index?.files.delete(md5);
+    index.files.delete(md5);
     upgrades.delete(md5);
   });
 
@@ -598,7 +541,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     md5: Md5,
     leaving: ZoteroKeyType | null = null,
   ) {
-    const current = yield* loadedIndex;
+    const current = yield* countedIndex;
     for (const [attachmentKey, record] of current.owners)
       if (
         attachmentKey !== leaving &&
@@ -658,13 +601,12 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const removeFile = Effect.fnUntraced(function* (file: StoredFile) {
     yield* removeEntries(file.md5);
     for (const { attachmentKey } of file.owners) {
-      const record = index?.owners.get(attachmentKey);
+      const record = index.owners.get(attachmentKey);
       const left =
         record?.md5 === file.md5 ? record.newerInPart : (record?.md5 ?? null);
       if (record === undefined || left === null) {
-        yield* note({ attachmentKey });
         yield* remove({ kind: "owner", attachmentKey });
-        index?.owners.delete(attachmentKey);
+        index.owners.delete(attachmentKey);
       } else
         yield* writeOwner(attachmentKey, {
           ...record,
@@ -807,28 +749,23 @@ export const makeFileStore = Effect.fnUntraced(function* (
         .sort(supersededThenOldest);
       for (const file of oldestFirst) {
         if (goal.kind === "fit" && notKept <= goal.limit) break;
-        if (!(yield* ownersHold(file))) continue;
         yield* removeFile(file);
         notKept -= file.bytes;
         freed += file.bytes;
         removed += 1;
       }
-      yield* saveIndex;
       return { freed, files: removed, usage: { kept: usage.kept, notKept } };
-    }, serial),
+    }, afterCount),
     drop: Effect.fn("AttachmentStore.drop")(function* (file: FileIdentity) {
       const stored = (yield* inventory).find(({ md5 }) => md5 === file.md5);
       if (stored) yield* removeFile(stored);
-      yield* saveIndex;
-    }, serial),
+    }, afterCount),
     usage: Effect.fn("AttachmentStore.usage")(function* (
       keptItems: readonly string[],
     ) {
       const files = yield* inventory;
-      const usage = usageOf([...files, ...partFiles()], keptBy(keptItems));
-      yield* saveIndex;
-      return usage;
-    }, serial),
+      return usageOf([...files, ...partFiles()], keptBy(keptItems));
+    }, afterCount),
     begin: Effect.fn("AttachmentStore.begin")(function* (file, owner) {
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);
