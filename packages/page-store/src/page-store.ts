@@ -41,6 +41,7 @@ export interface PageStoreOptions {
    * the commit writes them as chunks.
    */
   readonly spillBytes?: number;
+  readonly commitBytes?: number;
   /**
    * Called when a commit fails, after the page store drops the bytes of that commit from its cache.
    * SQLite rolls back a commit that fails at the end of its journal, but keeps the pages of a commit that fails at `SQLITE_FCNTL_COMMIT_PHASETWO` (`journal_mode = memory` or `off`) and writes them with the next commit, so the caller ends the engine or the process.
@@ -91,6 +92,7 @@ export function openPageStore(
     level = 1,
     cacheBytes = 32 * 1024 * 1024,
     spillBytes = 8 * 1024 * 1024,
+    commitBytes = spillBytes,
     onFailedCommit = () => undefined,
   }: PageStoreOptions = {},
 ): PageStore {
@@ -111,6 +113,7 @@ export function openPageStore(
   const chunks = new ChunkStore(rows, settings, {
     cacheBytes,
     spillBytes,
+    commitBytes,
     onFailedCommit,
   });
   return {

@@ -40,9 +40,18 @@ export interface VendoredSource {
   readonly skipDrift?: string;
   readonly dest: string;
   readonly paths: readonly string[];
+  readonly renames?: Readonly<Record<string, string>>;
   readonly follows?: Readonly<Record<string, VendoredFollow>>;
   readonly extracts?: Readonly<Record<string, VendoredExtract>>;
   readonly next: string;
+}
+
+export function vendoredSourcePaths({
+  paths,
+  renames = {},
+  follows = {},
+}: Pick<VendoredSource, "paths" | "renames" | "follows">): string[] {
+  return [...paths, ...Object.keys(renames), ...Object.keys(follows)];
 }
 
 export async function installVendoredTree({
@@ -74,11 +83,15 @@ export async function installVendoredTree({
     await rm(join(dest, path), { recursive: true, force: true });
     await cp(join(tree, path), join(dest, path), { recursive: true });
   }
+  for (const [path, file] of Object.entries(source.renames ?? {})) {
+    await cp(join(tree, path), join(dest, file));
+  }
   for (const [file, content] of extracts) {
     await writeFile(join(dest, file), content);
   }
   const sha256 = await hashVendoredFiles(dest, [
     ...source.paths,
+    ...Object.values(source.renames ?? {}),
     ...extracts.map(([file]) => file),
   ]);
   await writeFile(
@@ -88,6 +101,7 @@ export async function installVendoredTree({
         repository: `https://github.com/${source.repository}`,
         commit,
         paths: source.paths,
+        ...(source.renames && { renames: source.renames }),
         ...(source.extracts && {
           extracts: Object.fromEntries(
             Object.entries(source.extracts).map(([file, extract]) => [
@@ -150,6 +164,7 @@ interface VendoredProvenance {
   readonly repository?: string;
   readonly commit: string;
   readonly paths: readonly string[];
+  readonly renames?: Readonly<Record<string, string>>;
   readonly extracts?: Readonly<Record<string, string>>;
   readonly follows?: Readonly<
     Record<string, VendoredFollow & { readonly sha256: string }>
@@ -198,6 +213,7 @@ export async function checkVendoredTrees(
     }
     const actual = await hashVendoredFiles(join(root, dest), [
       ...provenance.paths,
+      ...Object.values(provenance.renames ?? {}),
       ...Object.keys(provenance.extracts ?? {}),
     ]);
     const recorded = provenance.sha256;
@@ -254,13 +270,24 @@ async function driftOf(
 ): Promise<Drift[]> {
   const extracts = provenance.extracts ?? {};
   const follows = provenance.follows ?? {};
-  const recorded = provenance.sha256 ?? {};
-  const current = await hashCommittedFiles(checkout, "HEAD", [
-    ...provenance.paths,
-    ...Object.keys(follows),
-  ]);
+  const sourceOf = new Map(
+    Object.entries(provenance.renames ?? {}).map(([path, file]) => [
+      file,
+      path,
+    ]),
+  );
+  const recorded = Object.fromEntries(
+    Object.entries(provenance.sha256 ?? {})
+      .filter(([file]) => !Object.hasOwn(extracts, file))
+      .map(([file, sha256]) => [sourceOf.get(file) ?? file, sha256]),
+  );
+  const current = await hashCommittedFiles(
+    checkout,
+    "HEAD",
+    vendoredSourcePaths(provenance),
+  );
   const copied = new Set([
-    ...Object.keys(recorded).filter((path) => !Object.hasOwn(extracts, path)),
+    ...Object.keys(recorded),
     ...Object.keys(current).filter((path) => !Object.hasOwn(follows, path)),
   ]);
   const changed = [...copied].toSorted().flatMap((path): Drift[] => {

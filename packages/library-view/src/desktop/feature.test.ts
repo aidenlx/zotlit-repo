@@ -51,6 +51,7 @@ const hostOn = (
             LibrarySource,
             stubService<LibrarySource["Service"]>("LibrarySource", {
               active,
+              stopSync: Effect.void,
               viewChanges: Stream.concat(
                 Stream.succeed(
                   viewOf({

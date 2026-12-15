@@ -71,15 +71,19 @@ import type {
   Outcome,
   Saved,
 } from "./lifecycle.ts";
-import { STOPPED, start, statusOf, step } from "./lifecycle.ts";
+import { noProgress, STOPPED, start, statusOf, step } from "./lifecycle.ts";
 import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
+  SLICES,
   SPILL_BYTES,
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
+import type { SlicedFetch, SlicePlan } from "./slices.ts";
+import { slicedFetch } from "./slices.ts";
 
 const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
 const syncRequestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
@@ -138,8 +142,12 @@ interface Source {
   readonly scope: Scope.Closeable;
   readonly connection: Connection["Service"];
   readonly sync: WebLibrarySync["Service"];
+  readonly slices: SlicedFetch;
   readers: number;
   idle: PromiseWithResolvers<void> | undefined;
+  stalledSlices: number;
+  progress: string;
+  stoppedFor: string | undefined;
 }
 
 const STATE_TABLE =
@@ -216,7 +224,7 @@ const limitedFetch =
 
 const stopRunningSync = ({ sync }: Source) =>
   Effect.flatMap(sync.status, ({ syncId }) =>
-    syncId === null ? Effect.void : Effect.asVoid(sync.stopSync(syncId)),
+    syncId === null ? Effect.succeed(false) : sync.stopSync(syncId),
   );
 
 const sourceState = ({ sync }: Source) =>
@@ -229,6 +237,10 @@ export interface ReplicaHooks {
   readonly rowStore: (store: RowStore) => RowStore;
   readonly heldLimitBytes: () => number;
   readonly spillBytes: () => number;
+  readonly slices: () => SlicePlan;
+  readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
+  readonly confirm: (confirm: () => Promise<void>) => Promise<void>;
+  readonly confirmLimitMs: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -242,6 +254,10 @@ const NO_HOOKS: ReplicaHooks = {
   rowStore: (store) => store,
   heldLimitBytes: () => HELD_LIMIT_BYTES,
   spillBytes: () => SPILL_BYTES,
+  slices: () => SLICES,
+  stopSync: (stop) => stop(),
+  confirm: (confirm) => confirm(),
+  confirmLimitMs: () => OUTPUT_GATE_TIMEOUT_MS,
   perform: (_effect, perform) => perform(),
 };
 
@@ -258,6 +274,8 @@ export class Replica
   #effects: Promise<unknown> = Promise.resolve();
   #copier: Copier | undefined;
   #source: Source | undefined;
+  #unconfirmed = false;
+  #confirming: Promise<void> = Promise.resolve();
   readonly #hooks: ReplicaHooks;
   readonly #fullText: FullTextIndex;
   readonly #stamp: number;
@@ -293,7 +311,43 @@ export class Replica
     } catch {
       return stop();
     }
-    return stopOnFailedWrite(this.#hooks.rowStore(rows), stop);
+    const store = stopOnFailedWrite(this.#hooks.rowStore(rows), stop);
+    const marked =
+      <A extends unknown[]>(write: (...args: A) => void) =>
+      (...args: A) => {
+        this.#unconfirmed = true;
+        write(...args);
+      };
+    return {
+      ...store,
+      writeSettings: marked((settings) => store.writeSettings(settings)),
+      writeFile: marked((file, facts) => store.writeFile(file, facts)),
+      deleteFile: marked((file) => store.deleteFile(file)),
+      writeChunk: marked((file, chunk) => store.writeChunk(file, chunk)),
+      deleteChunks: marked((file, from) => store.deleteChunks(file, from)),
+      writeStaged: marked((file, staged) => store.writeStaged(file, staged)),
+      deleteStaged: marked((file) => store.deleteStaged(file)),
+    };
+  }
+
+  #confirmed(): Promise<void> {
+    if (this.#unconfirmed) {
+      this.#unconfirmed = false;
+      this.#confirming = this.#confirm();
+    }
+    return this.#confirming;
+  }
+
+  async #confirm(): Promise<void> {
+    const confirmed = await Effect.runPromiseExit(
+      Effect.promise(() =>
+        this.#hooks.confirm(() => this.ctx.storage.sync()),
+      ).pipe(Effect.timeout(this.#hooks.confirmLimitMs())),
+    );
+    if (Exit.isFailure(confirmed))
+      this.ctx.abort(
+        `A write of the copy got no confirm: the object starts again from its last write. ${messageOf(Cause.squash(confirmed.cause))}`,
+      );
   }
 
   async #perform(effect: LifecycleEffect<Waiter>): Promise<void> {
@@ -306,6 +360,8 @@ export class Replica
         );
       case "start-sync":
         return this.#startSync(effect.request, effect.before);
+      case "open-slice":
+        return this.#openSlice();
       case "close-source":
       case "stop-sync":
         return this.#closeSource();
@@ -446,6 +502,7 @@ export class Replica
     const pages = openPageStore(held, {
       cacheBytes: CACHE_BYTES,
       spillBytes: this.#hooks.spillBytes(),
+      commitBytes: HELD_LIMIT_BYTES,
       onFailedCommit: () =>
         this.ctx.abort(
           "A commit of the copy failed: the object starts again from its last write",
@@ -470,6 +527,15 @@ export class Replica
     this.#copier ??= await this.#openCopier();
     const copier = this.#copier;
     const scope = Scope.makeUnsafe();
+    const limited = limitedFetch(this.#hooks.requestLimitMs);
+    const slices = slicedFetch(
+      async (input, init) => {
+        await this.#confirmed();
+        return limited(input, init);
+      },
+      this.#hooks.slices(),
+      { rows: () => copier.held.rows.read + copier.held.rows.written },
+    );
     const layer = layerWebApiSource({
       driver: Effect.succeed(copier.sharedDriver),
       initial: {
@@ -485,15 +551,15 @@ export class Replica
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
       budgetBytes: BUDGET_BYTES,
       syncOnOpen: false,
+      slicing: { sliceMillis: 0 },
+      betweenSlices: Effect.promise(async () => {
+        await this.#confirmed();
+        await slices.pause();
+      }),
     }).pipe(
       Layer.provide(
         FetchHttpClient.layer.pipe(
-          Layer.provide(
-            Layer.succeed(
-              FetchHttpClient.Fetch,
-              limitedFetch(this.#hooks.requestLimitMs),
-            ),
-          ),
+          Layer.provide(Layer.succeed(FetchHttpClient.Fetch, slices.fetch)),
         ),
       ),
     );
@@ -503,8 +569,12 @@ export class Replica
       scope,
       connection: Context.get(built, Connection),
       sync: Context.get(built, WebLibrarySync),
+      slices,
       readers: 0,
       idle: undefined,
+      stalledSlices: 0,
+      progress: "null",
+      stoppedFor: undefined,
     };
   }
 
@@ -512,6 +582,7 @@ export class Replica
     const source = this.#source;
     if (source === undefined) return;
     this.#source = undefined;
+    source.slices.close();
     await Effect.runPromise(stopRunningSync(source));
     while (source.readers > 0) {
       source.idle = Promise.withResolvers();
@@ -612,18 +683,64 @@ export class Replica
       (outcome) => this.#dispatch({ type: "synced", outcome }),
       (error: unknown) => this.#fail(error),
     );
+    this.#watchSlice(source);
   }
 
-  async #sync(
-    { connection, sync, copier }: Source,
-    before: Copy | null,
-  ): Promise<Outcome> {
+  #openSlice(): void {
+    const source = this.#source;
+    if (source === undefined) throw new Error("No sync runs for this slice");
+    this.#watchSlice(source);
+  }
+
+  #watchSlice(source: Source): void {
+    const plan = this.#hooks.slices();
+    source.slices
+      .open()
+      .then(async ({ answered, rows }) => {
+        const { progress } = await Effect.runPromise(source.sync.status);
+        if (this.#source !== source) return;
+        const moved =
+          answered > 0 ||
+          rows > 0 ||
+          JSON.stringify(progress) !== source.progress;
+        source.progress = JSON.stringify(progress);
+        source.stalledSlices = moved ? 0 : source.stalledSlices + 1;
+        if (source.stalledSlices >= plan.slicesWithoutProgress) {
+          source.stoppedFor = noProgress(source.stalledSlices * plan.wallMs);
+          if (
+            await this.#hooks.stopSync(() =>
+              Effect.runPromise(stopRunningSync(source)),
+            )
+          )
+            return;
+          source.stoppedFor = undefined;
+          if (source.stalledSlices >= 2 * plan.slicesWithoutProgress)
+            return this.ctx.abort(
+              noProgress(source.stalledSlices * plan.wallMs),
+            );
+        }
+        source.copier.held.flush();
+        this.#dispatch({ type: "sliced" });
+      })
+      .catch((error: unknown) => this.#fail(error));
+  }
+
+  async #sync(source: Source, before: Copy | null): Promise<Outcome> {
+    const { connection, sync, copier } = source;
     copier.pages.setCacheBytes(SYNC_CACHE_BYTES);
     try {
       const exit = await Effect.runPromiseExit(connection.refresh);
       const status = await Effect.runPromise(sync.status);
       copier.held.flush();
-      return outcomeOf(exit, status, { before, stamp: this.#stamp });
+      await this.#confirmed();
+      const outcome = outcomeOf(exit, status, { before, stamp: this.#stamp });
+      return source.stoppedFor === undefined || outcome.state === "ready"
+        ? outcome
+        : {
+            state: "failed",
+            reason: source.stoppedFor,
+            copy: readableCopy(status, before),
+          };
     } finally {
       copier.pages.setCacheBytes(CACHE_BYTES);
     }

@@ -33,6 +33,10 @@ export interface ReplicaWorker extends AsyncDisposable {
     readonly held: Promise<void>;
     readonly release: () => void;
   };
+  answerKey(
+    apiKey: string,
+    answer: { readonly status: number; readonly headers?: Record<string, string> },
+  ): () => void;
 }
 
 export async function startReplicaWorker({
@@ -68,6 +72,10 @@ export async function startReplicaWorker({
       readonly reached: PromiseWithResolvers<void>;
       readonly gate: PromiseWithResolvers<void>;
     }
+  >();
+  const keyAnswers = new Map<
+    string,
+    { readonly status: number; readonly headers?: Record<string, string> }
   >();
   const stalled = async (response: Response, gate: Promise<void>) => {
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -117,6 +125,14 @@ export async function startReplicaWorker({
                   hold.reached.resolve();
                   await hold.gate.promise;
                 }
+                const fixed = keyAnswers.get(
+                  request.headers.get("zotero-api-key") ?? "",
+                );
+                if (fixed !== undefined)
+                  return new Response("", {
+                    status: fixed.status,
+                    headers: { "Zotero-API-Version": "3", ...fixed.headers },
+                  });
                 const url = new URL(request.url);
                 if (url.origin !== allowed)
                   return new Response(
@@ -199,6 +215,10 @@ export async function startReplicaWorker({
           stall.gate.resolve();
         },
       };
+    },
+    answerKey(apiKey, answer) {
+      keyAnswers.set(apiKey, answer);
+      return () => keyAnswers.delete(apiKey);
     },
     productionStatus: async () =>
       (await miniflare.dispatchFetch("http://replica/production")).status,

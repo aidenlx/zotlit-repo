@@ -76,7 +76,12 @@ describe("ItemLookup", () => {
         const viewOf = (status: OnlineLibraryStatus): LibrarySourceView => ({
           selected: "web-api",
           status,
-          actions: { syncNow: false, replace: null, remove: true },
+          actions: {
+            syncNow: false,
+            stopSync: false,
+            replace: null,
+            remove: true,
+          },
           stop: null,
         });
         const view = yield* SubscriptionRef.make(
