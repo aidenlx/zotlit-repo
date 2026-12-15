@@ -122,12 +122,3 @@ minimumReleaseAgeIgnoreMissingTime: true
 minimumReleaseAgeExclude:
   - hono
   - eslint-plugin-obsidianmd
-  # The operator's exception of 2026-12-12: @effect/tsgo 0.77.1 and its platform packages (published 2026-12-12 06:35 to 06:41 UTC) are the first versions that patch tsrs 7.1.0-rc.3. Remove these entries after 2026-12-13 06:42 UTC.
-  - "@effect/tsgo@0.77.1"
-  - "@effect/tsgo-darwin-arm64@0.77.1"
-  - "@effect/tsgo-darwin-x64@0.77.1"
-  - "@effect/tsgo-linux-arm@0.77.1"
-  - "@effect/tsgo-linux-arm64@0.77.1"
-  - "@effect/tsgo-linux-x64@0.77.1"
-  - "@effect/tsgo-win32-arm64@0.77.1"
-  - "@effect/tsgo-win32-x64@0.77.1"
