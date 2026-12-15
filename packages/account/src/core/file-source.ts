@@ -1,13 +1,31 @@
-import { Clock, Effect, Layer, Semaphore } from "effect";
+import type { Scope } from "effect";
+import {
+  Cause,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Semaphore,
+} from "effect";
 import type { HttpClientError } from "effect/http";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {
   AttachmentFileAnswer,
   RangedSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  BytesHeld,
+  SourceReadFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 
 import type { AccountFiles, CloudFileReason, LocatedFile } from "./files.ts";
 
@@ -33,6 +51,14 @@ const failed = (reason: SourceReadFailed["reason"], message: string) =>
 
 const RENEW = "renew";
 
+const STALL_AFTER = Duration.seconds(30);
+
+const stalled = () =>
+  SourceReadFailed.make({
+    reason: "stalled",
+    message: `R2 sent no byte for ${Duration.format(STALL_AFTER)}.`,
+  });
+
 const RENEWAL_REFUSED: Record<
   CloudFileReason["kind"],
   SourceReadFailed["reason"]
@@ -43,11 +69,82 @@ const RENEWAL_REFUSED: Record<
   "plan-required": "refused",
 };
 
+const otherLength = failed("failed", "R2 answered another number of bytes.");
+
 const readFailure = ({ reason }: HttpClientError.HttpClientError) =>
   SourceReadFailed.make({
     reason: reason._tag === "TransportError" ? "offline" : "failed",
     message: `The read of R2 failed: ${reason._tag}`,
   });
+
+const nextChunk = <T>(read: () => Promise<T>) =>
+  Effect.tryPromise({
+    try: read,
+    catch: () =>
+      SourceReadFailed.make({
+        reason: "failed",
+        message: "The body of an answer of R2 failed.",
+      }),
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: STALL_AFTER,
+      orElse: () => Effect.fail(stalled()),
+    }),
+  );
+
+const SCRATCH_BYTES = 64 * 1024;
+
+interface Part {
+  readonly offset: number;
+  readonly length: number;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  filled: number;
+  etag: string | null;
+}
+
+/**
+ * A body that fails keeps the buffer of its pending BYOB read (WHATWG
+ * Streams), so reads go into a scratch buffer and never into the bytes of a
+ * part. WebKit before Safari 26.4 gives a fetch body no byte stream (MDN
+ * browser-compat-data: `api.Response.body.readable_byte_stream`), so it has
+ * no BYOB reader.
+ */
+const chunksOf = (body: ReadableStream<Uint8Array>, room: () => number) => {
+  let byob: ReadableStreamBYOBReader;
+  try {
+    byob = body.getReader({ mode: "byob" });
+  } catch {
+    const reader = body.getReader();
+    return () => reader.read();
+  }
+  let scratch = new ArrayBuffer(SCRATCH_BYTES);
+  return async () => {
+    const chunk = await byob.read(
+      new Uint8Array(scratch, 0, Math.max(1, Math.min(SCRATCH_BYTES, room()))),
+    );
+    if (chunk.value !== undefined) scratch = chunk.value.buffer;
+    return chunk;
+  };
+};
+
+const bodyInto = Effect.fnUntraced(function* (
+  body: ReadableStream<Uint8Array>,
+  part: Part,
+): Effect.fn.Return<void, SourceReadFailed> {
+  const held = yield* BytesHeld;
+  const { bytes } = part;
+  const next = chunksOf(body, () => bytes.byteLength - part.filled);
+  for (;;) {
+    const { done, value } = yield* nextChunk(next);
+    if (done) break;
+    if (part.filled + value.byteLength > bytes.byteLength)
+      return yield* otherLength;
+    bytes.set(value, part.filled);
+    part.filled += value.byteLength;
+    yield* held(part.filled);
+  }
+  if (part.filled !== bytes.byteLength) return yield* otherLength;
+});
 
 export const openCloudFile = Effect.fnUntraced(function* (
   files: AccountFiles,
@@ -57,7 +154,8 @@ export const openCloudFile = Effect.fnUntraced(function* (
   Effect.Error<ReturnType<AccountFiles["locate"]>>,
   HttpClient.HttpClient
 > {
-  const http = yield* HttpClient.HttpClient;
+  const client = yield* HttpClient.HttpClient;
+  const http = HttpClient.withScope(client);
   const location = yield* files.locate(key);
   if (location.kind === "unavailable") return location;
   const { md5, size } = location.file;
@@ -103,40 +201,69 @@ export const openCloudFile = Effect.fnUntraced(function* (
     now < current.expiresAt ? Effect.succeed(current) : renew(current),
   );
 
+  const parts = new Map<string, Part>();
+
   const fetchRange = Effect.fnUntraced(function* (
     address: LocatedFile,
-    offset: number,
-    length: number,
+    part: Part,
   ): Effect.fn.Return<
     Uint8Array<ArrayBuffer> | typeof RENEW,
-    SourceReadFailed
+    SourceReadFailed,
+    Scope.Scope
   > {
+    const { offset, length } = part;
+    const from = offset + part.filled;
     const response = yield* http
       .execute(
         HttpClientRequest.get(address.url).pipe(
           HttpClientRequest.setHeader(
             "range",
-            `bytes=${offset}-${offset + length - 1}`,
+            `bytes=${from}-${offset + length - 1}`,
           ),
         ),
       )
-      .pipe(Effect.mapError((error) => readFailure(error)));
+      .pipe(
+        Effect.mapError((error) => readFailure(error)),
+        Effect.timeoutOrElse({
+          duration: STALL_AFTER,
+          orElse: () => Effect.fail(stalled()),
+        }),
+      );
     if (response.status === 403 || response.status === 404) return RENEW;
     if (response.status !== 206)
       return yield* failed("failed", `R2 answered ${response.status}.`);
-    const end = Math.min(offset + length, size) - 1;
+    const end = offset + part.bytes.byteLength - 1;
     const contentRange = response.headers["content-range"];
-    if (contentRange !== `bytes ${offset}-${end}/${size}`)
+    if (contentRange !== `bytes ${from}-${end}/${size}`)
       return yield* failed(
         "failed",
-        `R2 answered ${response.status} "${contentRange}" to bytes=${offset}-${end}.`,
+        `R2 answered ${response.status} "${contentRange}" to bytes=${from}-${end}.`,
       );
-    const buffer = yield* response.arrayBuffer.pipe(
-      Effect.mapError((error) => readFailure(error)),
-    );
-    if (buffer.byteLength !== end - offset + 1)
-      return yield* failed("failed", "R2 answered another number of bytes.");
-    return new Uint8Array(buffer);
+    const etag = response.headers["etag"] ?? null;
+    if (part.filled > 0 && etag !== part.etag) {
+      part.filled = 0;
+      return yield* failed(
+        "changed",
+        "R2 answered the rest of a range from another object.",
+      );
+    }
+    part.etag = etag;
+    const body = Option.getOrUndefined(
+      HttpClientResponse.toWeb(response),
+    )?.body;
+    if (!body) return yield* failed("failed", "R2 answered no body.");
+    yield* bodyInto(body, part);
+    return part.bytes;
+  }, Effect.scoped);
+
+  const keep = Effect.fnUntraced(function* (key: string, part: Part) {
+    if (
+      part.filled > 0 &&
+      part.etag !== null &&
+      (parts.get(key)?.filled ?? 0) < part.filled
+    )
+      parts.set(key, part);
+    else yield* (yield* BytesHeld)(0);
   });
 
   const source: RangedSource = {
@@ -144,14 +271,31 @@ export const openCloudFile = Effect.fnUntraced(function* (
     md5,
     size,
     read: (offset, length) =>
-      Effect.gen(function* () {
-        const address = yield* fresh;
-        const bytes = yield* fetchRange(address, offset, length);
-        if (bytes !== RENEW) return bytes;
-        const renewed = yield* renew(address);
-        const again = yield* fetchRange(renewed, offset, length);
-        if (again !== RENEW) return again;
-        return yield* failed("refused", "R2 refused a new address.");
+      Effect.suspend(() => {
+        const key = `${offset}+${length}`;
+        const part = parts.get(key) ?? {
+          offset,
+          length,
+          bytes: new Uint8Array(Math.max(0, Math.min(length, size - offset))),
+          filled: 0,
+          etag: null,
+        };
+        parts.delete(key);
+        return Effect.gen(function* () {
+          const address = yield* fresh;
+          const bytes = yield* fetchRange(address, part);
+          if (bytes !== RENEW) return bytes;
+          const renewed = yield* renew(address);
+          const again = yield* fetchRange(renewed, part);
+          if (again !== RENEW) return again;
+          return yield* failed("refused", "R2 refused a new address.");
+        }).pipe(
+          Effect.onExit((exit) =>
+            Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
+              ? keep(key, part)
+              : Effect.void,
+          ),
+        );
       }),
   };
   return { kind: "file", source, name: location.file.name };

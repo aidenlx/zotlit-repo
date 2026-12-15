@@ -5,7 +5,11 @@ import type { App, ItemView, PluginManifest, TFile } from "obsidian";
 import { TFile as StandInFile } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import type { ReaderExtension, ReaderHostContext } from "@zotlit/reader-api";
+import type {
+  ReaderExtension,
+  ReaderHostContext,
+  SourceProgress,
+} from "@zotlit/reader-api";
 
 import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
@@ -65,6 +69,7 @@ export interface ApiReport {
   readonly pending: {
     readonly opened: boolean;
     readonly waiting: SourceStatusShot | null;
+    readonly reported: SourceStatusShot | null;
     readonly ready: SourceStatusShot | null;
     readonly title: string | null;
     readonly pages: number | null;
@@ -324,9 +329,12 @@ export async function run(): Promise<ApiReport> {
   const pendingLeaf = trialLeaf(app, plugin, pendingHost);
   Object.assign(app.workspace, { getLeaf: () => pendingLeaf });
   const arrived = Promise.withResolvers<void>();
+  const readable = Promise.withResolvers<void>();
+  let report: ((progress: SourceProgress) => void) | undefined;
   api.addSourceResolver({
     owner: "slow",
     resolve: async (key, _signal, progress) => {
+      report = progress;
       progress?.({
         from: "Trial Cloud",
         received: 2_500_000,
@@ -338,8 +346,10 @@ export async function run(): Promise<ApiReport> {
         key,
         name: "navigation.pdf",
         size: NAVIGATION.length,
-        read: async (offset, length) =>
-          NAVIGATION.slice(offset, offset + length),
+        read: async (offset, length) => {
+          await readable.promise;
+          return NAVIGATION.slice(offset, offset + length);
+        },
       };
     },
   });
@@ -359,10 +369,14 @@ export async function run(): Promise<ApiReport> {
     await new Promise((resolve) => setTimeout(resolve, 20));
   const pendingReader = registration.readerOf(pendingLeaf.view);
   if (!pendingReader) throw new Error("openPending showed no reader");
+  report?.({ from: "Trial Cloud", received: 1_000, held: 1_000 });
+  const reported = sourceStatusOf(pendingHost);
+  readable.resolve();
   await within("pending ready", pendingReader.whenReady());
   const pending = {
     opened: pendingOpened,
     waiting: pendingWaiting,
+    reported,
     ready: sourceStatusOf(pendingHost),
     title: pendingLeaf.view.getDisplayText(),
     pages: pendingReader?.document.get()?.proxy.numPages ?? null,

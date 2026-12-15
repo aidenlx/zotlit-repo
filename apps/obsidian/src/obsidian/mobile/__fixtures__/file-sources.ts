@@ -38,6 +38,7 @@ export function serveR2(
     inFlight: 0,
     most: 0,
     holdFrom: Number.POSITIVE_INFINITY,
+    stallAt: -1,
     removedFrom: Number.POSITIVE_INFINITY,
     removed: new Set<string>(),
     offline: false,
@@ -73,7 +74,15 @@ export function serveR2(
           return new Response(null, { status: 403 });
         const { bytes } = fileOf(key);
         const [start = 0, end = 0] = range.slice(6).split("-").map(Number);
-        return new Response(bytes.slice(start, end + 1), {
+        const half = bytes.slice(start, start + Math.ceil((end + 1 - start) / 2));
+        return new Response(
+          index === r2.stallAt
+            ? new ReadableStream({
+                type: "bytes",
+                start: (body) => body.enqueue(half),
+              })
+            : bytes.slice(start, end + 1),
+          {
           status: 206,
           headers: {
             "content-range": `bytes ${start}-${end}/${bytes.byteLength}`,

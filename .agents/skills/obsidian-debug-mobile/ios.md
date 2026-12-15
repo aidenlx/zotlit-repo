@@ -8,6 +8,12 @@ The Mac drives the iPhone's Obsidian WebView through Web Inspector with `pymobil
 
 Before you design or debug against a platform fact (an API, the vault ID, storage, memory), read [ios-platform.md](ios-platform.md): the iOS WebView differs from the desktop renderer in ways that the desktop tests do not show.
 
+## Start each job on a fresh page
+
+Make `relaunch.mjs` the first command of the job's first hold, and go on when the new page answers and ZotLit is loaded (`app.plugins.plugins.zotlit` in the page). Relaunch again after a series of puts or plugin reloads, before a measurement. Each put, put-back and plugin reload evaluates ZotLit's `main.js` again in the same WebContent process, and WebKit keeps the code of the old evaluations: on the iPhone SE (3 GB, iOS 18.6, 2026-12-13), each evaluation of the 23.65 MB development build kept about 58 MiB, three reloads on a fresh page added 181 MiB, and a put also sends the whole file through the base64 bridge; the page's [limit](#memory) is 1,536 MB.
+
+Android has no such measurement: Chromium on the desktop stayed flat over ten reloads once the console held no logged objects, so an Android job relaunches when a measurement needs a fresh process.
+
 ## Attach
 
 1. **Connect.** The owner connects the iPhone over USB, keeps it unlocked with Obsidian in the foreground, and enables Web Inspector under Settings → Apps → Safari → Advanced (iOS 18 and later; Settings → Safari before).
@@ -85,7 +91,7 @@ The page has no memory API. Read memory from the Mac:
 
 - **Limit.** The page and its Workers are one `com.apple.WebKit.WebContent` process with a per-process limit set by the device (1,536 MB on a 3 GB iPhone). Above it, iOS kills the process and the page reloads.
 - **Baseline.** [Start a fresh process](#start-a-fresh-process) before each sample. A process that has done earlier runs keeps their memory: one started a run at 1,093 MB and was killed, and the same run passed from a fresh 355 MB.
-- **Puts and reloads.** On the iPhone, put few builds per job, and start Obsidian again (`relaunch.mjs`) before a series of measurements and after a put, when the page memory is above about 1 GB. A put, the put-back at the end of a hold and a clear of the plugin's files each load ZotLit again in the same WebContent process, and most of the memory of the old load stays. On the iPhone SE (3 GB, iOS 18.6, 2026-12-12), one put took the process from 973 MB to 1,291 MB, and another from 627 MB to 937 MB. In one job of three PDF opens, each after a clear of the stored files, it went from 687 MB to 1,212 MB. At 20:52Z a put got no answer, and the page came back with a new `timeOrigin`. From 23:08Z the page answered no evaluation; its process held 1,002 MB, and `relaunch.mjs` gave a new page that answered.
+- **Puts and reloads.** A job starts on a fresh page and relaunches after a series of puts or reloads, as [Start each job on a fresh page](#start-each-job-on-a-fresh-page) says. Earlier jobs on the iPhone SE (3 GB, iOS 18.6, 2026-12-12) show the cost: one put took the process from 973 MB to 1,291 MB, and another from 627 MB to 937 MB; three PDF opens, each after a clear of the stored files, took it from 687 MB to 1,212 MB; a page that held 1,002 MB answered no evaluation until `relaunch.mjs` gave a new page.
 - **Footprint during a run.** Stream every WebContent process and keep the timestamps; a device can hold a second, idle WebContent process, so match footprint and CPU to your run instead of trusting the newest PID. A 500 ms interval gives a lower bound on the peak.
 
   ```sh

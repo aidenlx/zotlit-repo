@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { releaseKeyDescription } from "@zotlit/plugin-shell/core/release-key.ts";
+import {
+  listObsidianWindows,
+  openCdpSession,
+  selectWindow,
+} from "@zotlit/scripts/obsidian-cdp";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { reachable, runVaultScript, workspaceRoot } from "./e2e-run-fixture.ts";
@@ -10,12 +15,18 @@ import {
   LAUNCH_LINK_KEY,
   removeLaunchLinkPlugin,
 } from "./launch-link.ts";
-import { obRun } from "./obsidian-cli.ts";
+import { obRun, waitFor } from "./obsidian-cli.ts";
 import type { ObsidianContext } from "./page-context.ts";
 import type { RenameListener } from "./page-host.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import { clearVault, e2eVaultDir } from "./vault-script.ts";
 import { reloadWindow } from "./window-reload.ts";
+
+declare module "./page-helpers.ts" {
+  interface PageScratch {
+    oldZotlit?: WeakRef<object>[];
+  }
+}
 
 const recordRename = async (
   { app, page }: ObsidianContext,
@@ -106,40 +117,84 @@ describe.skipIf(!reachable)("Window reload", () => {
     ).toBe(true);
   });
 
-  it("releases each old plugin instance after a restart", async () => {
-    const proof = await obRun(
+  it("releases each old plugin instance, class and runtime after a restart, with the console kept, a warning logged with its error, and the New Query button left on a hidden empty tab", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(vaultId, async ({ app, page }) => {
+        delete page.scratch.oldZotlit;
+        if (!app.plugins.plugins.zotlit)
+          await app.plugins.enablePlugin("zotlit");
+      });
+    });
+    const addedExitListeners = await obRun(
       vaultId,
-      async ({ app, page, require }, { restarts }) => {
-        require("v8").setFlagsFromString("--expose-gc");
-        const gc = require("vm").runInNewContext("gc") as () => void;
+      async ({ app, page, zotlit }, { restarts }) => {
+        await using cleanup = new AsyncDisposableStack();
         const exitListeners = process.listenerCount("exit");
+        const note = cleanup.adopt(
+          await app.vault.create("Restart.md", "# Restart\n"),
+          (file) => app.vault.delete(file),
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
+        await page.until(
+          "the New Query button on the empty tab",
+          () =>
+            leaf._empty?.actionListEl.querySelector(
+              ".zt-empty-state-new-query",
+            ) != null,
+          10000,
+        );
+        await leaf.openFile(note);
         const old: WeakRef<object>[] = [];
         for (let i = 0; i < restarts; i++) {
-          old.push(new WeakRef(app.plugins.plugins.zotlit!));
+          const shown = new Set(document.querySelectorAll(".notice"));
+          app.workspace.protocolHandler.handlers.get("zotlit/show-in-library")!(
+            { action: "zotlit/show-in-library", "item-key": "not-a-key" },
+          );
+          await page.until(
+            "the notice of the invalid link, after its warning",
+            () =>
+              [...document.querySelectorAll(".notice")].some(
+                (notice) => !shown.has(notice),
+              ),
+            10000,
+          );
+          const plugin = app.plugins.plugins.zotlit!;
+          old.push(
+            new WeakRef(plugin),
+            new WeakRef(plugin.constructor),
+            new WeakRef(zotlit.services.runtime),
+          );
           await app.plugins.disablePlugin("zotlit");
           await app.plugins.enablePlugin("zotlit");
         }
-        console.clear();
-        const reachable = () => old.filter((ref) => ref.deref()).length;
-        await page
-          .until(
-            "old plugin instances collected",
-            () => {
-              gc();
-              return reachable() === 0;
-            },
-            10000,
-          )
-          .catch(() => undefined);
-        return {
-          reachable: reachable(),
-          addedExitListeners: process.listenerCount("exit") - exitListeners,
-        };
+        page.scratch.oldZotlit = old;
+        return process.listenerCount("exit") - exitListeners;
       },
       { restarts: 3 },
       { timeoutMs: 60000 },
     );
-    expect(proof).toEqual({ reachable: 0, addedExitListeners: 0 });
+    const target = selectWindow(await listObsidianWindows(), {
+      vault: vaultId,
+    });
+    using cdp = await openCdpSession(target.webSocketDebuggerUrl);
+    let alive: number | null = null;
+    await waitFor(async () => {
+      await cdp.send("HeapProfiler.collectGarbage");
+      alive = await obRun(
+        vaultId,
+        ({ page }) =>
+          page.scratch.oldZotlit?.filter((ref) => ref.deref() !== undefined)
+            .length ?? null,
+      );
+      return alive === 0;
+    });
+    expect({ alive, addedExitListeners }).toEqual({
+      alive: 0,
+      addedExitListeners: 0,
+    });
   }, 90000);
 
   it("reloads when ZotLit is disabled only in memory", async () => {
@@ -238,13 +293,12 @@ describe.skipIf(!reachable)("Window reload", () => {
             "source-id": s.bridge.runSync(s.zoteroPref.current).sourceId!,
           }),
         );
-        const path = `${app.vault.configDir}/community-plugins.json`;
-        const text = await app.vault.adapter.read(path);
-        await app.vault.adapter.write(
-          path,
-          JSON.stringify([id, ...(JSON.parse(text) as string[])]),
-        );
-        return text;
+        const original = [...app.plugins.enabledPlugins];
+        app.plugins.enabledPlugins.clear();
+        for (const enabled of [id, ...original])
+          app.plugins.enabledPlugins.add(enabled);
+        await app.plugins.saveConfig();
+        return original;
       },
       { key: LAUNCH_LINK_KEY, id: LAUNCH_LINK_ID },
     );
@@ -278,15 +332,15 @@ describe.skipIf(!reachable)("Window reload", () => {
     } finally {
       await obRun(
         vaultId,
-        async ({ app }, { key, id, text }) => {
+        async ({ app }, { key, id, original }) => {
           window.localStorage.removeItem(key);
           if (app.plugins.plugins[id]) await app.plugins.disablePlugin(id);
-          await app.vault.adapter.write(
-            `${app.vault.configDir}/community-plugins.json`,
-            text,
-          );
+          app.plugins.enabledPlugins.clear();
+          for (const enabled of original)
+            app.plugins.enabledPlugins.add(enabled);
+          await app.plugins.saveConfig();
         },
-        { key: LAUNCH_LINK_KEY, id: LAUNCH_LINK_ID, text: original },
+        { key: LAUNCH_LINK_KEY, id: LAUNCH_LINK_ID, original },
       );
       await removeLaunchLinkPlugin(vaultPath);
     }
