@@ -49,18 +49,10 @@ the site manifest of beta.zotlit.com. A pull request into `stable` has no
 pair: the check reads the site manifest of zotlit.com. A promotion (a branch
 `promote/…`) is the exception: its pair is the promotion of `zotlit-site`, so
 the check reads the site manifest of beta.zotlit.com. The check uses the merge result of the
-pull request, and it fails in three cases:
+pull request, and it fails in two cases:
 
 - The merge result does not have a name that the manifest lists. Keep the
   name, or change the pair so that the site does not use the name.
-- The pull request changes an interface file, and no pair changes the site
-  content. An interface file is a Messages file with a changed key that does
-  not start with `docs_`, a `.tsx` or `.css` file of the shipped code
-  ([`interactionFiles`](packages/scripts/lib/try-section.ts)), or the
-  theme-hook registry, whose names the theme-hooks reference of the site
-  lists ([`siteInterfaceFiles`](packages/scripts/lib/site-check.ts)). Change the
-  content in the pair. If the site needs no change, add a section `## 网站`
-  to the description and give the reason.
 - The pull request raises the version of the Obsidian plugin, and the site has
   no changelog page for that version. Add the page in the pair.
 
@@ -161,22 +153,15 @@ binary with the same interface keeps it.
 `zotlit-site` checkout as `pnpm release` does, or takes `--site-cwd`. When a
 check fails in one repo, it pushes to neither. To start the check of a repo
 after a commit, give `--since <commit>` for this repo and
-`--site-since <commit>` for `zotlit-site`. When `zotlit-site` has
-no promotion, or its promotion changes no file in `content/`, the description
-of the promotion of this repo gets a section `## 网站` that tells why the site
-needs no change, so the site check passes.
+`--site-since <commit>` for `zotlit-site`.
 
 ### Forward-port stable to next
 
 A forward port brings a commit of `stable` to `next`, so that the next
-promotion keeps it. For each push to `stable` with new commits,
-`forward-port.yml` opens an issue with the label `forward-port`. The issue
-lists each commit of the push that is not a merge and that `next` does not
-contain, with its full SHA and title. The list compares SHAs: a commit that
-`next` holds under another SHA, such as a cherry-pick, is listed too and gets
-an answer. After a force push, or when the commit before the push is unknown,
-the issue lists the commits since the last promotion, so it can repeat
-commits of earlier issues. Answer each listed commit in one of two ways:
+promotion keeps it. `pnpm promote --dry-run` lists each commit of `stable`
+since the last promotion with its status, and MISSING marks a commit that
+`next` lacks. `pnpm promote` stops while one is missing. Handle each such
+commit in one of two ways:
 
 - **Port it.** In a worktree from `origin/next`, pick the commit with
   `git cherry-pick -x <sha>`, or write the change by hand and put the
@@ -187,24 +172,15 @@ commits of earlier issues. Answer each listed commit in one of two ways:
   the `version` of an app's `package.json`, and the `version` and
   `minAppVersion` of `manifest.json`. Port everything else, including the
   entry that a release commit adds to a `versions.json` file. The port is a
-  normal pull request with base `next`: CI runs, a verifier posts PASS or
-  FAIL, and the owner merges it. Its body links the issue and the stable pull
+  normal pull request with base `next`. Its body links the stable pull
   request, and copies the 试用 section of the stable pull request when it has
   one. The commits of one push can share one pull request, with one commit
   for each stable commit in the order of `stable`. Port a fix and its revert
   both, in one pull request.
-- **Answer it.** When the commit needs no port, write the reason in a
-  comment on the issue: it changes only the version lines above and no
-  `versions.json` entry, `next` already holds the change, or `next`
-  replaces it on purpose. For a commit that `next` replaces on purpose, the
-  next promotion starts its check after it with `--since` (`--site-since`
-  for a commit of `zotlit-site`).
-
-Close the issue when each listed commit is ported or answered.
-`pnpm promote --dry-run` is the check: it lists each commit of `stable`
-since the last promotion with its status, and MISSING marks a commit that
-`next` lacks. When a run of `forward-port.yml` fails and opens no issue,
-use `pnpm promote --dry-run` to find the commits to port.
+- **Skip it.** For a commit that `next` replaces on purpose, start the check
+  of the next promotion after it with `--since` (`--site-since` for a commit
+  of `zotlit-site`). A commit that changes only the version lines above, or a
+  change that `next` already holds, needs no port.
 
 ### Stable hotfix
 

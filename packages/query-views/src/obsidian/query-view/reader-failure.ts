@@ -97,6 +97,8 @@ export function readerFailure(
     case "unknown-path":
     case "unsortable-field":
     case "invalid-limit":
+    case "invalid-search":
+    case "relevance-without-search":
     case "invalid-filter":
     case "unfilterable-field":
     case "unknown-function":

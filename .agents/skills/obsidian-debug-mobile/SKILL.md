@@ -10,12 +10,12 @@ description: |
 
 # Obsidian on a phone
 
-Each common job has one script in [`scripts/`](scripts/). Each script works on both phones, finds the held phone by itself, and prints its contract and exit codes with `--help`. Read the `--help` of a script before you use it the first time.
+Each common job has one script in [`scripts/`](scripts/). Each script works on both phones, finds the held phone by itself, and prints its contract and exit codes with `--help`: read it before the first use of a script.
 
 ## Steps
 
-1. **See who uses the phones.** Run `pnpm device-slot status`. Done when the phone you need is reachable. When it is not, its line names the cause and who repairs it: run `pnpm device-slot repair` when the line names it, and otherwise report the cause to the owner and wait.
-2. **Hold the phone** for the whole job, from the first write to the last read. Put the job in one command, a shell script in `.scratch/` or `sh -c '…'`, and run it as `pnpm device-slot run --device pixel|iphone|emulator --wait 10m -- <command>`. The scripts find the phone only inside that command and the processes that it starts. A run without `--measure` has a cap that `pnpm device-slot --help` names; give a measurement `--measure`.
+1. **See who uses the phones.** Run `pnpm device-slot status`. Done when the phone you need is reachable. When it is not, its line names the cause and the repair: run `pnpm device-slot repair` when it names that, else report the cause to the owner and wait.
+2. **Hold the phone** for the whole job, from the first write to the last read. Put the job in one command, a shell script in `.scratch/` or `sh -c '…'`, and run it as `pnpm device-slot run --device pixel|iphone|emulator --wait 10m -- <command>`. The scripts find the phone only inside that command and the processes that it starts. A run without `--measure` has a cap that `pnpm device-slot --help` names; give a measurement `--measure`. An iPhone job starts on a fresh page ([ios.md](ios.md#start-each-job-on-a-fresh-page)).
 3. **Do each job with its script**, from the repo root: `node .agents/skills/obsidian-debug-mobile/scripts/<script> …`.
 
    | Job | Script |

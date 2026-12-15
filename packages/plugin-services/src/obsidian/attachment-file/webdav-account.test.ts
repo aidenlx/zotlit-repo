@@ -4,6 +4,7 @@ import type { App } from "obsidian";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import {
@@ -14,7 +15,7 @@ import {
 
 const accountOf = (
   device: Map<string, unknown>,
-  secrets: ReadonlyMap<string, string>,
+  secrets: Pick<ReadonlyMap<string, string>, "get">,
 ) =>
   layerWebDavAccount.pipe(
     Layer.provide([
@@ -112,6 +113,38 @@ describe("WebDavAccount", () => {
           gone: missing,
           empty: missing,
         });
+      }),
+  );
+
+  it.effect(
+    "keeps the spaces of a password, and names the password as missing with a warning when the keychain cannot be read",
+    () =>
+      Effect.gen(function* () {
+        using logs = captureLogRecords();
+        const device = new Map<string, unknown>([
+          [WEBDAV_KEYS.address, "https://dav.example.org/dav"],
+          [WEBDAV_KEYS.user, "reader"],
+          [WEBDAV_KEYS.password, "dav-password"],
+        ]);
+        const readiness = (secrets: Pick<ReadonlyMap<string, string>, "get">) =>
+          Effect.flatMap(WebDavAccount, ({ readiness: r }) => r).pipe(
+            Effect.provide(accountOf(device, secrets)),
+          );
+        const spaces = yield* readiness(new Map([["dav-password", "  "]]));
+        const locked = yield* readiness({
+          get: () => {
+            throw new Error("The keychain is locked");
+          },
+        });
+        expect(
+          spaces.kind === "ready" && Redacted.value(spaces.access.password),
+        ).toBe("  ");
+        expect(locked).toEqual({ kind: "setup", missing: ["password"] });
+        expect(
+          logs.records.map(({ level, text }) => ({ level, text })),
+        ).toEqual([
+          { level: "warning", text: "Obsidian's keychain refused to answer" },
+        ]);
       }),
   );
 });

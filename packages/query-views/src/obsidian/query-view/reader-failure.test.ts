@@ -58,6 +58,8 @@ const TABLE: Record<ViewFailureCode, ByRead> = {
   "unknown-path": "query-text",
   "unsortable-field": "query-text",
   "invalid-limit": "query-text",
+  "invalid-search": "query-text",
+  "relevance-without-search": "query-text",
   "invalid-filter": "query-text",
   "unfilterable-field": "query-text",
   "unknown-function": "query-text",

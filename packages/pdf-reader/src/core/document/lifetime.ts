@@ -22,7 +22,7 @@ import type { ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import type * as Fiber from "effect/Fiber";
+import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 
@@ -125,6 +125,7 @@ export class DocumentLifetime<K> {
   #readyWaiter: Deferred.Deferred<ReaderDocument | null> | null = null;
   #settleWaiter: Deferred.Deferred<void, DOMException> | null = null;
   #session: Fiber.Fiber<void> | null = null;
+  #closing: Fiber.Fiber<void> | null = null;
   #current: Held | null = null;
   #password: Redacted.Redacted<string> | undefined = undefined;
   #large = false;
@@ -368,6 +369,11 @@ export class DocumentLifetime<K> {
       );
     });
     const show = Effect.gen({ self: this }, function* () {
+      // A second reload can interrupt this wait. It must still wait for the same pdf.js destroy.
+      if (this.#closing) {
+        yield* Fiber.join(this.#closing);
+        this.#closing = null;
+      }
       const held = yield* adopt.pipe(
         Effect.catch((error: PdfLoadError) =>
           Effect.sync(() => {
@@ -521,7 +527,9 @@ export class DocumentLifetime<K> {
       Deferred.doneUnsafe(waiter, Exit.succeed(null));
     }
     if (held) {
-      Effect.runForkWith(readerServices)(Scope.close(held.scope, Exit.void));
+      this.#closing = Effect.runForkWith(readerServices)(
+        Scope.close(held.scope, Exit.void),
+      );
     }
   }
 

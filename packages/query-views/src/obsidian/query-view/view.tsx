@@ -65,6 +65,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { libraryAvailabilityRevisionAtom } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
 import { useUniqueId } from "@zotlit/ui";
 import {
+  searchIndexRevisionAtom,
   zoteroRevisionAtom,
   zoteroQueryUnavailableRevisionAtom,
   zoteroStateAtom,
@@ -358,6 +359,7 @@ export class QueryView extends Component implements HistorySurface {
   #cardsShown = false;
   #shownRequest: string | null = null;
   #runRequest: string | null = null;
+  #runSearch: string | undefined;
   #shownViewName: string | null = null;
   #shownDataset: QueryFileDataset | null = null;
   #shownBinding: string | null = null;
@@ -506,7 +508,13 @@ export class QueryView extends Component implements HistorySurface {
     this.#releaseCommand ??= this.registry.mount(this.#runCommand);
     subscriptions.defer(this.registry.mount(queryRevisionAtom));
     const onRevision = (revision: QueryViewRevision) => () => {
-      if (revisionAffectsRows(revision, this.state.getState().view?.from))
+      if (
+        revisionAffectsRows(
+          revision,
+          this.state.getState().view?.from,
+          this.#runSearch,
+        )
+      )
         rerun();
     };
     subscriptions.defer(
@@ -517,6 +525,7 @@ export class QueryView extends Component implements HistorySurface {
       [zoteroRevisionAtom, "database"],
       [zoteroQueryUnavailableRevisionAtom, "database"],
       [libraryAvailabilityRevisionAtom, "library-scope"],
+      [searchIndexRevisionAtom, "search-index"],
     ] as const) {
       subscriptions.defer(this.registry.mount(atom));
       subscriptions.defer(this.registry.subscribe(atom, onRevision(revision)));
@@ -840,6 +849,7 @@ export class QueryView extends Component implements HistorySurface {
     const completion = Promise.withResolvers<void>();
     this.#settled = completion.promise;
     this.#finishRun = () => completion.resolve();
+    this.#runSearch = plan.request.search;
     this.registry.set(this.#runCommand, {
       request: plan.request,
       pass: this.#host.rowPass?.() ?? null,

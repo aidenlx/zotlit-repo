@@ -107,21 +107,45 @@ async function logFileLines(
     .filter((line) => !line.includes('"message":"probe"'));
 }
 
-it("reports a record the log file cannot hold as a fatal record on the console", async () => {
+it("writes a record with a value it cannot read to the console and the log file, with a marker in its place", async () => {
+  using consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
   using consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   const loop: Record<string, unknown> = { name: "loop" };
   loop["self"] = loop;
+  class Snapshot {
+    toJSON(): never {
+      throw new Error("The snapshot is gone");
+    }
+  }
+  const { proxy: watched, revoke } = Proxy.revocable({}, {});
+  revoke();
 
   const lines = await logFileLines([
-    Effect.logInfo("Looped").pipe(Effect.annotateLogs({ loop })),
+    Effect.logWarning("Saved {item} from {snapshot}").pipe(
+      Effect.annotateLogs({
+        item: "ABCD2345",
+        loop,
+        snapshot: new Snapshot(),
+        watched,
+      }),
+    ),
   ]);
 
-  expect(lines).toEqual([]);
-  expect(consoleError.mock.calls).toContainEqual(
-    expect.arrayContaining([
-      expect.stringMatching(/FTL.*Failed to write a log record to a sink: /),
-    ]),
+  expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
+    expect.objectContaining({
+      message: 'Saved "ABCD2345" from "[unreadable]"',
+      properties: {
+        item: "ABCD2345",
+        loop: "[unreadable]",
+        snapshot: "[unreadable]",
+        watched: "[unreadable]",
+      },
+    }),
+  ]);
+  expect(consoleWarn.mock.calls).toContainEqual(
+    expect.arrayContaining([expect.stringMatching(/WRN.*Saved %o from %o/)]),
   );
+  expect(consoleError).not.toHaveBeenCalled();
 });
 
 it("writes the same JSON lines as LogTape 2.1.0's JSON-lines formatter", async () => {

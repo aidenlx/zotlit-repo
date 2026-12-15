@@ -296,6 +296,7 @@ export function answerView(
     const available = yield* targetLibraries(named, job.scope);
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
+      search: view.search,
       filter: view.filter,
       group: view.group,
       fields: view.fields,
