@@ -10,7 +10,7 @@ declare const folded: unique symbol;
 export type FoldedText = string & { readonly [folded]: true };
 
 /**
- * The fold of the Search Tokenizer (`zot_fold`, `packages/search-tokenizer/src/unicode.rs`), which is the rule of Zotero's `normalizeForSearch` with ħ from Obsidian's search: compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź` and `strasse` finds `Straße`. Fold the text and the typed query, then compare.
+ * The fold of the Search Tokenizer (`zot_fold`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź` and `strasse` finds `Straße`. Fold the text and the typed query, then compare.
  */
 export function searchFold(text: string): FoldedText {
   if (ASCII.test(text)) return text.toLowerCase() as FoldedText;
