@@ -462,6 +462,13 @@ describe("words and conditions on the paper", () => {
   );
 });
 
+describe("a positive color with words", () => {
+  it("reads the annotation hits only", async () => {
+    expect(await keys(ITEMS, "exact")).toEqual(["ART2FULL", "ART2FULLg4815"]);
+    expect(await keys(ITEMS, "exact color:red")).toEqual(["ART2FULL"]);
+  });
+});
+
 describe("conditions with no word", () => {
   it("read no index and give the rows of the filter in the default order of the dataset", async () => {
     let finds = 0;
