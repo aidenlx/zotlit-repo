@@ -344,7 +344,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         },
         { dataset: ATTACHMENTS, rows: ["PDF2GRUPg4815", "PDF2LINK"], hits: 3 },
       ])(
-        "reads the matches below a window of one match in turns while the rows are fewer than the limit on $dataset.id, gives each row, and says that no index cut its answer",
+        "reads the matches below a window of one match in turns while the rows do not pass the limit on $dataset.id, gives each row, and says that no index cut its answer",
         ({ dataset, rows, hits }) =>
           Effect.map(
             query(dataset, { search: "研究方法", limit: 50 }),

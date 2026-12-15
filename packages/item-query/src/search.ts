@@ -18,7 +18,7 @@ export interface SearchHit {
 export type SearchIndexState =
   | {
       readonly _tag: "Ready";
-      /** True: this index lacks changes that its source writes now, so a later read can find more. */
+      /** True: this index can lack changes of its source, because the source writes them now or because the last update of the index failed. A later read can find more. */
       readonly updating: boolean;
     }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }

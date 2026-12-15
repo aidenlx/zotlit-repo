@@ -397,7 +397,7 @@ describe("the read below the window of a search", () => {
     { index: "units", state: READY, cut: false },
   ];
 
-  it("reads the matches below the window in turns while the rows are fewer than the limit, puts the new rows after the ranked rows, and says no cut when it has read each match", async () => {
+  it("reads the matches below the window in turns while the rows do not pass the limit, puts the new rows after the ranked rows, and says no cut when it has read each match", async () => {
     const answer = await journal({});
 
     expect({

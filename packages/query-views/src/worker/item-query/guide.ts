@@ -404,8 +404,10 @@ LIMIT
   Rows from all Target Libraries are sorted and limited together.
   A search reads a window of the newest matches of each index. With a
   positive limit, it reads more windows while the rows do not pass the
-  limit. With limit=all, it reads one window, and search.indexes[].cut is
-  true for an index that has more matches.
+  limit. With group, these are the rows of all groups together, so a group
+  can have fewer rows than the limit when an index says cut. With
+  limit=all, it reads one window, and search.indexes[].cut is true for an
+  index that has more matches.
     ${example({ sort: "title", limit: "all" })}`;
 
 const RESULTS_SECTION = `RESULTS AND DIAGNOSTICS
