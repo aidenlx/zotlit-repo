@@ -120,7 +120,7 @@ const chunksOf = (body: ReadableStream<Uint8Array>, room: () => number) => {
   let scratch = new ArrayBuffer(SCRATCH_BYTES);
   return async () => {
     const chunk = await byob.read(
-      new Uint8Array(scratch, 0, Math.max(1, Math.min(SCRATCH_BYTES, room()))),
+      new Uint8Array(scratch, 0, Math.min(SCRATCH_BYTES, room())),
     );
     if (chunk.value !== undefined) scratch = chunk.value.buffer;
     return chunk;
@@ -134,16 +134,17 @@ const bodyInto = Effect.fnUntraced(function* (
   const held = yield* BytesHeld;
   const { bytes } = part;
   const next = chunksOf(body, () => bytes.byteLength - part.filled);
-  for (;;) {
+  while (part.filled < bytes.byteLength) {
     const { done, value } = yield* nextChunk(next);
-    if (done) break;
-    if (part.filled + value.byteLength > bytes.byteLength)
+    if (done) return yield* otherLength;
+    if (part.filled + value.byteLength > bytes.byteLength) {
+      part.filled = 0;
       return yield* otherLength;
+    }
     bytes.set(value, part.filled);
     part.filled += value.byteLength;
     yield* held(part.filled);
   }
-  if (part.filled !== bytes.byteLength) return yield* otherLength;
 });
 
 export const openCloudFile = Effect.fnUntraced(function* (

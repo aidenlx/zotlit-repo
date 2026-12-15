@@ -1565,6 +1565,40 @@ describe("the count of the file store", () => {
       }),
   );
 
+  it.effect(
+    "counts 300 stored files with at most 64 reads of the folder at once",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        yield* inStore(folder, (store) => storeEach(store, stored));
+        let reading = 0;
+        let most = 0;
+        const base = slowed(folder);
+        const counted: StoreFolder = {
+          ...base,
+          entries: Effect.map(base.entries, (listed) =>
+            listed.map((entry) => ({
+              ...entry,
+              file: Effect.suspend(() => {
+                most = Math.max(most, ++reading);
+                return Effect.ensuring(
+                  entry.file,
+                  Effect.sync(() => reading--),
+                );
+              }),
+            })),
+          ),
+        };
+        const { value } = yield* inMilliseconds(
+          inStore(counted, (store) => store.usage([])),
+        );
+        expect({ value, most }).toEqual({
+          value: { kept: 0, notKept: FILES * 16 },
+          most: 64,
+        });
+      }),
+  );
+
   it.effect("serves a read of a stored page and an open while it counts", () =>
     Effect.gen(function* () {
       const folder = memoryStoreFolder();
@@ -1672,6 +1706,58 @@ describe("the count of the file store", () => {
             usage: { kept: SIZE + 32, notKept: 0 },
           },
           data: [fileA.md5, fileC.md5, fileD.md5],
+        });
+      }),
+  );
+
+  it.effect(
+    "serves an open that arrives while an eviction decides after the eviction's removals, so a file that a kept item opens meanwhile is never named as held and then removed",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const gate = Deferred.makeUnsafe<void>();
+        const reached = Deferred.makeUnsafe<void>();
+        let armed = false;
+        const held: StoreFolder = {
+          ...folder,
+          open: (name, mode) =>
+            armed && name === `${fileA.md5}.ranges`
+              ? Effect.andThen(
+                  Effect.suspend(() => {
+                    armed = false;
+                    Deferred.doneUnsafe(reached, Exit.void);
+                    return Deferred.await(gate);
+                  }),
+                  folder.open(name, mode),
+                )
+              : folder.open(name, mode),
+        };
+        const seen = yield* inStore(held, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.close(fileA);
+            armed = true;
+            const clearing = yield* Effect.forkChild(
+              store.evict(
+                { kind: "clear" },
+                { keptItems: [ownerB.itemKey], open: [] },
+              ),
+            );
+            yield* Deferred.await(reached);
+            const opening = yield* Effect.forkChild(store.open(fileA, ownerB));
+            yield* Effect.yieldNow;
+            yield* Deferred.succeed(gate, undefined);
+            const eviction = yield* Fiber.join(clearing);
+            const presence = yield* Fiber.join(opening);
+            const read = yield* store.read(fileA, 0, 16);
+            return { eviction: eviction.files, presence, read };
+          }),
+        );
+        expect(seen).toEqual({
+          eviction: 1,
+          presence: [],
+          read: Option.none(),
         });
       }),
   );
