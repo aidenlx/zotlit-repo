@@ -635,7 +635,8 @@ class Reader<H> {
     const Observer = this.#root.ownerDocument.defaultView?.ResizeObserver;
     if (!Observer) return;
     this.#resize = new Observer(() => this.#navigation.resized());
-    this.#resize.observe(this.#chrome.scroller);
+    // The fit itself can show or hide a scrollbar, which changes the content box: the border box changes only when the pane does.
+    this.#resize.observe(this.#chrome.scroller, { box: "border-box" });
   }
 
   #show(held: Held, kept: ReaderPlace | null): Promise<void> {
