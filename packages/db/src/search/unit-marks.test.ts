@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { exactRanges, mergedRanges } from "./unit-marks.ts";
+import { exactRanges, mergedRanges, pieces } from "./unit-marks.ts";
 
 describe("the part of a range that an exact term accepts", () => {
   it("keeps a range whose tokens, joined, are the tokens of the term, joined", () => {
@@ -56,7 +56,7 @@ describe("the part of a range that an exact term accepts", () => {
 });
 
 describe("the ranges of a field", () => {
-  it("puts the ranges in order and joins two that overlap, and keeps two that touch apart", () => {
+  it("puts the ranges in order and joins two that overlap or touch", () => {
     expect(
       mergedRanges([
         [8, 13],
@@ -64,9 +64,26 @@ describe("the ranges of a field", () => {
         [5, 9],
         [13, 15],
       ]),
-    ).toEqual([
-      [0, 13],
-      [13, 15],
-    ]);
+    ).toEqual([[0, 15]]);
+  });
+});
+
+describe("the pieces of a text that a term marks again", () => {
+  it("cuts at a space and before a Han letter, and keeps a hyphenated word and a tag with a space whole", () => {
+    const tagged = 'x <span class="nocase">Lévi</span>-Strauss y';
+    expect({
+      hyphen: pieces("the self-attention heads", [[9, 18]]),
+      twoInOneWord: pieces("the self-attention heads", [
+        [4, 8],
+        [9, 18],
+      ]),
+      tag: pieces(tagged, [[tagged.indexOf("Strauss"), tagged.length - 2]]),
+      han: pieces("研究方法の歴史", [[5, 7]]),
+    }).toEqual({
+      hyphen: [[4, 18]],
+      twoInOneWord: [[4, 18]],
+      tag: [[2, tagged.length - 2]],
+      han: [[5, 7]],
+    });
   });
 });

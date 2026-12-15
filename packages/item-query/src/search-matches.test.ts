@@ -419,9 +419,10 @@ describe("the reads of the search fields", () => {
       "BK2MNTH2",
     ]);
     expect(read).toEqual(
-      itemIDs(["ART2FULL", "BK2MNTH2"]).map((itemID) => ({
+      itemIDs(["ART2FULL", "BK2MNTH2"]).map((itemID, place) => ({
         kind: "item",
         itemID,
+        key: ["ART2FULL", "BK2MNTH2"][place],
       })),
     );
   });

@@ -44,7 +44,27 @@ const skip =
     ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})`
     : "";
 
-const SEED = unitLibrarySeed() + MARKED_ANNOTATIONS_SEED;
+const LONG_COMMENTS = [260, 261, 262] as const;
+
+const LONG_SEED = `
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+    ${LONG_COMMENTS.map((itemID) => `(${itemID}, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'LONG${itemID}')`).join(", ")};
+  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
+    ${LONG_COMMENTS.map((itemID) => `(${itemID}, 101, 1, '', '${"tidal notes ".repeat(3500)}', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}')`).join(", ")};`;
+
+const SEED = unitLibrarySeed() + MARKED_ANNOTATIONS_SEED + LONG_SEED;
+
+const KEYS: ReadonlyMap<number, string> = (() => {
+  using db = new DatabaseSync(":memory:");
+  createFixtureSchema(db);
+  db.exec(SEED);
+  return new Map(
+    db
+      .prepare("select itemID, key from items")
+      .all()
+      .map(({ itemID, key }) => [Number(itemID), String(key)]),
+  );
+})();
 
 const PROSPECT_THEORY = 2;
 const RESEARCH_METHODS = 3;
@@ -56,7 +76,11 @@ type Unit = readonly [kind: SearchKind, itemID: number];
 
 const request = (search: string, units: readonly Unit[]): MarksRequest => ({
   terms: parseSearch(search, []).terms,
-  units: units.map(([kind, itemID]) => ({ kind, itemID })),
+  units: units.map(([kind, itemID]) => ({
+    kind,
+    itemID,
+    key: KEYS.get(itemID)!,
+  })),
 });
 
 const marksIn = (db: ZoteroDatabase, search: string, units: readonly Unit[]) =>
@@ -146,7 +170,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "marks a CJK term, and each place of a CJK term that stands twice in a row",
+      "marks a CJK term, and a CJK term that stands twice in a row as one range",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
@@ -159,14 +183,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             ]),
           }).toEqual({
             abstract: [{ abstract: [[0, 4]] }],
-            twice: [
-              {
-                comment: [
-                  [0, 2],
-                  [2, 4],
-                ],
-              },
-            ],
+            twice: [{ comment: [[0, 4]] }],
           });
         }),
     );
@@ -226,6 +243,59 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             pageLabel: "xii",
             missing: { pageLabel: null, fields: [] },
           });
+        }),
+    );
+
+    it.effect(
+      "gives no field for a unit whose itemID now belongs to an item with another key",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const marks = yield* markUnits((f) => read(index.db, f), {
+            terms: parseSearch("tidal", []).terms,
+            units: [
+              { kind: "annotation", itemID: twoFields, key: "DRAWANN2" },
+              { kind: "annotation", itemID: twoFields, key: "TIDEANN2" },
+            ],
+          });
+          expect(ranged(marks)).toEqual([{}, { comment: [[0, 5]] }]);
+          expect(marks[0]).toEqual({ pageLabel: null, fields: [] });
+        }),
+    );
+
+    it.effect(
+      "reads the marks in turns of at most 100,000 characters times the number of terms, and a longer text in a turn of its own",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const turnsFor = (search: string, units: readonly Unit[]) => {
+            let reads = 0;
+            return Effect.map(
+              markUnits(
+                (f) => {
+                  reads++;
+                  return read(index.db, f);
+                },
+                request(search, units),
+              ),
+              () => reads - 2,
+            );
+          };
+          const long = LONG_COMMENTS.map((itemID): Unit => [
+            "annotation",
+            itemID,
+          ]);
+          expect({
+            short: yield* turnsFor(
+              "tidal",
+              Array.from({ length: 121 }, (): Unit => [
+                "annotation",
+                twoFields,
+              ]),
+            ),
+            oneTerm: yield* turnsFor("tidal", long),
+            twoTerms: yield* turnsFor("tidal notes", long),
+          }).toEqual({ short: 1, oneTerm: 2, twoTerms: 3 });
         }),
     );
 
@@ -371,6 +441,23 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             missing: NO_MARKS,
             absent: NO_MARKS,
           });
+        }),
+    );
+
+    it.effect(
+      "gives no marks when the local Zotero database cannot be read",
+      () =>
+        Effect.gen(function* () {
+          const marks = yield* marksWith(
+            layerLocalItemSearch(localConfig("loaded")),
+            Layer.succeed(Connection)(
+              stubService<Connection["Service"]>("Connection", {
+                borrow: Effect.fail(DbUnavailable.make({ message: "closed" })),
+                changes: Stream.empty,
+              }),
+            ),
+          );
+          expect(marks).toEqual(NO_MARKS);
         }),
     );
 

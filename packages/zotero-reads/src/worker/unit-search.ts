@@ -7,7 +7,13 @@ import type {
 import { Array as Arr, Effect } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
-import type { ItemWindowRow, SearchToken, UnitRow } from "@zotlit/db/search";
+import type {
+  ItemWindowRow,
+  MarkUnit,
+  SearchToken,
+  UnitQuery,
+  UnitRow,
+} from "@zotlit/db/search";
 import {
   itemWindowRanks,
   itemWindowRows,
@@ -19,6 +25,7 @@ import {
   unitMatch,
   unitQuery,
   unitTermText,
+  unitTextLengths,
   unitTokens,
   unitWindow,
   unitWindowRanks,
@@ -49,7 +56,8 @@ export interface UnitSearchOptions {
   readonly window?: number;
 }
 
-const TURN_UNITS = 50;
+/** The most characters of text, times the number of terms, that one turn of marks reads. One longer text takes a turn of its own. */
+const TURN_CHARACTERS = 100_000;
 
 const WINDOW_UNITS_PER_TURN = 250;
 
@@ -72,6 +80,31 @@ const readUnitIndexState = Effect.fnUntraced(function* <E>(turn: ReadWith<E>) {
           )),
         };
   return { meta, state };
+});
+
+const marksInTurns = Effect.fnUntraced(function* <E>(
+  turn: ReadWith<E>,
+  units: readonly MarkUnit[],
+  query: UnitQuery,
+) {
+  const lengths = yield* turn((db) => unitTextLengths(db, units));
+  const turns: MarkUnit[][] = [];
+  let read = 0;
+  for (const [index, unit] of units.entries()) {
+    const cost = lengths[index]! * query.positive.length;
+    const last = turns.at(-1);
+    if (last !== undefined && read + cost <= TURN_CHARACTERS) {
+      last.push(unit);
+      read += cost;
+    } else {
+      turns.push([unit]);
+      read = cost;
+    }
+  }
+  const marks: UnitMarks[] = [];
+  for (const group of turns)
+    marks.push(...(yield* turn((db) => unitMarks(db, group, query))));
+  return marks;
 });
 
 export const searchUnits = Effect.fnUntraced(function* <E>(
@@ -109,20 +142,15 @@ export const searchUnits = Effect.fnUntraced(function* <E>(
     first.rows.length < request.limit && first.ranked < first.seen
       ? yield* read(window)
       : first;
-  const hits: UnitHit[] = [];
-  for (const rows of Arr.chunksOf(found.rows, TURN_UNITS)) {
-    const marks = yield* turn((db) => unitMarks(db, rows, query));
-    hits.push(
-      ...rows.map((row, index) => ({
-        ...row,
-        ranges: Object.fromEntries(
-          marks[index]!.fields.flatMap(({ field, ranges }) =>
-            ranges.length === 0 ? [] : [[field, ranges]],
-          ),
-        ),
-      })),
-    );
-  }
+  const marks = yield* marksInTurns(turn, found.rows, query);
+  const hits = found.rows.map((row, index): UnitHit => ({
+    ...row,
+    ranges: Object.fromEntries(
+      marks[index]!.fields.flatMap(({ field, ranges }) =>
+        ranges.length === 0 ? [] : [[field, ranges]],
+      ),
+    ),
+  }));
   return answer(hits, query.cut || found.more);
 });
 
@@ -305,9 +333,6 @@ export const markUnits = <E>(
     );
     const query = unitQuery(request.terms, tokens);
     if (query === null) return noMarks(request);
-    const marks: UnitMarks[] = [];
-    for (const units of Arr.chunksOf(request.units, TURN_UNITS))
-      marks.push(...(yield* turn((db) => unitMarks(db, units, query))));
-    return marks;
+    return yield* marksInTurns(turn, request.units, query);
   }).pipe(Effect.catch(marksFailed(request)));
 };

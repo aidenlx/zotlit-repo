@@ -49,7 +49,12 @@ export {
   type UnitWindowRanks,
   type UnitWindowRequest,
 } from "./unit-search.ts";
-export { unitMarks, type MarkUnit, type UnitMarks } from "./unit-marks.ts";
+export {
+  unitMarks,
+  unitTextLengths,
+  type MarkUnit,
+  type UnitMarks,
+} from "./unit-marks.ts";
 export {
   countPendingSearchRecords,
   hasSearchRecords,

@@ -101,7 +101,7 @@ export interface UnitMarks {
 
 export interface MarksRequest {
   readonly terms: readonly SearchTerm[];
-  readonly units: readonly Pick<SearchHit, "kind" | "itemID">[];
+  readonly units: readonly Pick<SearchHit, "kind" | "itemID" | "key">[];
 }
 
 export interface SearchPort {
