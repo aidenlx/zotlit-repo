@@ -147,9 +147,12 @@ function listedPort(
 }
 
 describe("the search fields of a row", () => {
-  it.each(["matches", "matchCount"])(
-    "fails the field %s with no search before it reads the database",
-    async (field) => {
+  it.each([
+    ["matches", "matches tells where the search matched each row"],
+    ["matchCount", "matchCount is the number of matches of each row"],
+  ])(
+    "fails the field %s with no search before it reads the database, and tells what the field gives",
+    async (field, gives) => {
       const { exit, events } = await outcome({
         libraries: [personal],
         fields: ["title", field],
@@ -162,6 +165,7 @@ describe("the search fields of a row", () => {
         _tag: "ItemQueryError",
         code: "matches-without-search",
         location: { argument: "fields", index: 1, path: "fields[1]" },
+        message: `${gives}, and the request has no search.`,
       });
     },
   );
