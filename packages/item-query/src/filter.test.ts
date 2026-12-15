@@ -2010,6 +2010,8 @@ describe("names", () => {
     ["if", false],
     ["min", false],
     ["list", false],
+    ["hasTag", false],
+    ["match", false],
     ["null", false],
     ["true", false],
     ["false", false],

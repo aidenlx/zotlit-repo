@@ -37,8 +37,12 @@ export const ANNOTATIONS: QueryDataset = {
   sortableFields: ANNOTATION_SORT_FIELDS,
   definition: annotationFieldDefinition,
   filterField: (name) => annotationFilterRegistry.field(name),
-  planFilter: (text, context, formula) =>
-    planFilter(text, { registry: annotationFilterRegistry, context, formula }),
+  planFilter: (text, context, options) =>
+    planFilter(text, {
+      registry: annotationFilterRegistry,
+      context,
+      ...options,
+    }),
   sortable: annotationSortableField,
   resolvePath: parentPathResolver(
     annotationFieldDefinition,

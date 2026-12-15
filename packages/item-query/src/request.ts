@@ -21,6 +21,7 @@ import type {
   PlannedFormula,
 } from "./formulas.ts";
 import { formulaOrderFault, planFormulas } from "./formulas.ts";
+import { mergeHits } from "./match-condition.ts";
 import type { NameDictionary } from "./name-dictionary.ts";
 import type { PlannedPath } from "./projection.ts";
 import {
@@ -39,6 +40,7 @@ import type {
 import { readSearch, resolveSearch } from "./search-conditions.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 import type { QuerySearch } from "./search.ts";
+import { SEARCH_KINDS } from "./search.ts";
 
 export interface TargetLibrary {
   readonly libraryID: number;
@@ -331,6 +333,25 @@ function joinFilters<Item, Needs>(
   };
 }
 
+/** The search with one hit condition: of its own conditions and of each part of the filters that reads `match`. */
+function withHit(
+  search: PlannedSearch,
+  plans: readonly (FilterPlan<never, unknown> | null)[],
+): PlannedSearch {
+  const hit = mergeHits([
+    ...(search.hit ? [search.hit] : []),
+    ...plans.flatMap((plan) => (plan?.match ? [plan.match] : [])),
+  ]);
+  return {
+    ...search,
+    hit,
+    kinds:
+      hit?.colors == null
+        ? SEARCH_KINDS
+        : SEARCH_KINDS.filter((kind) => kind === "annotation"),
+  };
+}
+
 export function planRequest(
   dataset: QueryDataset,
   request: ItemQueryRequest,
@@ -412,11 +433,10 @@ export function planRequest(
 
     let filter: FilterPlan<never, unknown> | null = null;
     if (request.filter !== undefined) {
-      const planned = dataset.planFilter(
-        request.filter,
-        context,
-        formulas.resolve,
-      );
+      const planned = dataset.planFilter(request.filter, context, {
+        formula: formulas.resolve,
+        match: words ? "lift" : "no-search",
+      });
       if ("kind" in planned) {
         if (planned.kind === "reads-faulted-formula")
           return yield* formulas.filterFailure(planned);
@@ -591,7 +611,9 @@ export function planRequest(
       ));
     let conditions: FilterPlan<never, unknown> | null = null;
     if (search?.row != null) {
-      const planned = dataset.planFilter(search.row, context);
+      const planned = dataset.planFilter(search.row, context, {
+        match: "lift",
+      });
       if ("kind" in planned)
         return yield* cannotFail(
           `The conditions of the search ${JSON.stringify(search.text)} give a filter that does not plan: ${search.row}`,
@@ -621,7 +643,7 @@ export function planRequest(
       },
       filter: joinFilters(filter, conditions),
       requestFilter: filter,
-      search,
+      search: search && withHit(search, [filter, conditions]),
       paths,
       formulas: planned.planned,
       unusedFormulas: planned.unused,

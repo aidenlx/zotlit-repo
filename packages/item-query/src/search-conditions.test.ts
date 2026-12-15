@@ -807,6 +807,117 @@ describe("the conditions on the match, with words", () => {
   });
 });
 
+async function matchedBy(dataset: QueryDataset, request: Request) {
+  const { rows } = await result(dataset, {
+    ...request,
+    fields: ["matchCount", "matches"],
+  });
+  return rows!
+    .map((row): [string, number, string[]] => [
+      row.indexedKey,
+      row.values.matchCount as number,
+      (row.values.matches as readonly { key: string }[]).map(({ key }) => key),
+    ])
+    .toSorted(([a], [b]) => a.localeCompare(b));
+}
+
+describe("a condition on match in the filter", () => {
+  it.each([
+    ["excerpt", 'match.colorName == "red"', "excerpt color:red"],
+    ["exact", 'match.colorName != "red"', "exact -color:red"],
+    ["excerpt", 'match.color == "#FF6666"', "excerpt color:#ff6666"],
+    [
+      "excerpt",
+      '(match.colorName == "red" || match.color == "#ffd400")',
+      "excerpt color:red,yellow",
+    ],
+    ["excerpt", 'match.tags.contains("method")', "excerpt tag:method"],
+    ["excerpt", '!match.tags.contains("method")', "excerpt -tag:method"],
+    [
+      "exact",
+      'match.tags.containsAny("method", "methods")',
+      "exact (tag:method OR tag:methods)",
+    ],
+    [
+      "excerpt",
+      '(key != "NONE" && match.colorName == "red") && match.tags.contains("method")',
+      "excerpt color:red tag:method",
+    ],
+    [
+      "excerpt tag:method",
+      'match.colorName == "red"',
+      "excerpt tag:method color:red",
+    ],
+  ])(
+    "gives with the search %j and the filter %s the rows and matches of %j",
+    async (search, filter, written) => {
+      const expected = await matchedBy(ITEMS, { search: written });
+      expect(expected).not.toEqual([]);
+      expect(await matchedBy(ITEMS, { search, filter })).toEqual(expected);
+    },
+  );
+
+  it("meets the colors of the search and of the filter", async () => {
+    expect(
+      await matchedBy(ITEMS, {
+        search: "excerpt color:red,yellow",
+        filter: 'match.colorName == "red"',
+      }),
+    ).toEqual(await matchedBy(ITEMS, { search: "excerpt color:red" }));
+    expect(
+      await matchedBy(ITEMS, {
+        search: "excerpt color:red",
+        filter: 'match.colorName == "yellow"',
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [{ filter: 'match.colorName == "red"' }, "match-without-search", [0, 5]],
+    [
+      { search: "tag:method", filter: 'match.tags.contains("x")' },
+      "match-without-search",
+      [0, 5],
+    ],
+    [
+      {
+        search: "excerpt",
+        filter: 'title.contains("a") || match.colorName == "red"',
+      },
+      "invalid-filter",
+      [23, 28],
+    ],
+    [
+      { search: "excerpt", filter: '!(match.colorName == "red")' },
+      "invalid-filter",
+      [0, 27],
+    ],
+    [
+      { search: "excerpt", filter: 'match.color == "red"' },
+      "invalid-filter",
+      [0, 20],
+    ],
+    [
+      {
+        search: "excerpt",
+        filter: 'formula.matched == "red"',
+        formulas: { matched: "match.colorName" },
+      },
+      "invalid-filter",
+      [0, 5],
+    ],
+  ] as const)(
+    "refuses %j with %s before it reads the database",
+    async (request, code, [from, to]) => {
+      const error = await failure(request);
+      expect({ code: error.code, span: error.location.span }).toEqual({
+        code,
+        span: { from, to },
+      });
+    },
+  );
+});
+
 describe("the search of the answer", () => {
   const roundTrip = async (dataset: QueryDataset, search: string) => {
     const answer = await result(dataset, { search });

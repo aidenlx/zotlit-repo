@@ -30,8 +30,8 @@ export const ITEMS: QueryDataset = {
   sortableFields: BUILT_IN_NAMES.filter((name) => sortable(name)),
   definition: fieldDefinition,
   filterField,
-  planFilter: (text, context, formula) =>
-    planFilter(text, { context, formula }),
+  planFilter: (text, context, options) =>
+    planFilter(text, { context, ...options }),
   sortable,
   resolvePath: resolveItemPath,
   rootName: fieldRoot,

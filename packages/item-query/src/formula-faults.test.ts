@@ -116,7 +116,7 @@ function ownFaults(
           at,
           formulas: Object.keys(defined),
         };
-  const plan = ITEMS.planFilter(text, undefined, stub);
+  const plan = ITEMS.planFilter(text, undefined, { formula: stub });
   if ("kind" in plan) {
     if (plan.kind === "reads-faulted-formula")
       throw new Error("A stubbed read has no mistake.");

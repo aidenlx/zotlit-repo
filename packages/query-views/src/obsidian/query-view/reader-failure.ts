@@ -100,6 +100,7 @@ export function readerFailure(
     case "invalid-search":
     case "relevance-without-search":
     case "matches-without-search":
+    case "match-without-search":
     case "invalid-filter":
     case "unfilterable-field":
     case "unknown-function":

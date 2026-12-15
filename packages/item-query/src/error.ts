@@ -17,6 +17,7 @@ export type ItemQueryErrorCode =
   | "invalid-search"
   | "relevance-without-search"
   | "matches-without-search"
+  | "match-without-search"
   | "invalid-filter"
   | "unfilterable-field"
   | "unknown-function"

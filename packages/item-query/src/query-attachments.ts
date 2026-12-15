@@ -33,8 +33,12 @@ export const ATTACHMENTS: QueryDataset = {
   sortableFields: ATTACHMENT_SORT_FIELDS,
   definition: attachmentFieldDefinition,
   filterField: (name) => attachmentFilterRegistry.field(name),
-  planFilter: (text, context, formula) =>
-    planFilter(text, { registry: attachmentFilterRegistry, context, formula }),
+  planFilter: (text, context, options) =>
+    planFilter(text, {
+      registry: attachmentFilterRegistry,
+      context,
+      ...options,
+    }),
   sortable: attachmentSortableField,
   resolvePath: parentPathResolver(
     attachmentFieldDefinition,
