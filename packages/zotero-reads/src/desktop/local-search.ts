@@ -155,9 +155,15 @@ interface IndexAnswers<A> {
   readonly caught: (error: unknown) => Effect.Effect<A>;
 }
 
+export interface LocalItemSearchOptions {
+  readonly unitWindow?: number;
+  /** Runs after each write step of a build or an update of the index. */
+  readonly betweenSlices?: Effect.Effect<void>;
+}
+
 export const layerLocalItemSearch = (
   initial: FileReadsConfig | null,
-  { unitWindow }: { readonly unitWindow?: number } = {},
+  { unitWindow, betweenSlices = Effect.yieldNow }: LocalItemSearchOptions = {},
 ): Layer.Layer<ItemSearch, never, Connection> =>
   Layer.effect(ItemSearch)(
     Effect.gen(function* () {
@@ -259,7 +265,7 @@ export const layerLocalItemSearch = (
               catch: toDbUnavailable,
             });
             if (written === 0) return;
-            yield* Effect.yieldNow;
+            yield* betweenSlices;
           }
         }).pipe(
           Effect.catch((error) =>
@@ -300,7 +306,7 @@ export const layerLocalItemSearch = (
                 state.done += written;
                 if (progressStep(state) !== step) yield* announce;
               }
-              yield* Effect.yieldNow;
+              yield* betweenSlices;
             }
             if (state._tag === "Building")
               yield* become({
