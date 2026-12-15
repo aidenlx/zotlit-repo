@@ -16,13 +16,13 @@ Sync commit: `2f22a7480` on `next`. At this commit the models describe the code 
 
 | Model | File | What the model describes |
 | --- | --- | --- |
-| Tokens | `core/tokens.ts` | machine `Tokens.session`, `RESEND_WINDOW_MS` |
-| Tokens | `core/session.ts` | `unsettle`, `refresh`, `notSent`, `forcedRefresh`, `access`, `readMe`, `windowOpen`, `holdMark` |
+| Tokens | `core/tokens.ts` | machine `Tokens.session` |
+| Tokens | `core/session.ts` | `unsettle`, `refresh`, `notSent`, `forcedRefresh`, `access`, `readMe`, `restore` |
 | Tokens, PluginAttempt | `core/state.ts` | machine `Account.row` |
 | Tokens | `core/page-model.ts` | the row text and its buttons |
 | Tokens | `core/read-failure.ts` | `failedRead`: the warning of each refused read |
 | Tokens | `core/transport.ts` | `REQUEST_DEADLINE` (the 15 s time-out) |
-| Tokens | `core/oauth.ts` | the token request: `invalidGrant`, `refusal` and the transport failure that choose the branch of a refresh; `reachable`, the request with no token that `notSent` sends first while no mark is set |
+| Tokens | `core/oauth.ts` | the token request: `invalidGrant`, `refusal` and the transport failure that choose the branch of a refresh; `reachable`, the request with no token that `notSent` sends before each refresh |
 | Tokens, PluginAttempt | `core/account.ts` | `reload`, `readFor` and `load` with the retry wait, the `ended` hook of `makeSession`, `signOut`, the shared token lock |
 | PluginAttempt | `core/sign-in-attempt.ts` | `signIn`, `startCode`, `signInWithCode`, `cancel`, `finishSignIn`, `pollCode`, `receiveCallback` (`callbackDecision`, `arrivalDecision`, the consume), `restore` |
 | PluginAttempt | `core/ended.ts` | machine `Authorize.endedKnown`: the ended and withdrawn attempts |
@@ -50,7 +50,7 @@ Read each run folder with the pstack `/statechart` skill: it gives each broken r
 2. Change the model from the code, before you run it. One indivisible step in the code stays one action in the model. Change a rule only for a promise that changed on purpose. Never weaken a rule or a model to make a run pass.
 3. Update `MANIFEST.md` for each config whose role or expected verdict changes, and run `mise run models`.
 4. When the check passes, break the new code the way the rule guards against, and confirm that the matching config breaks the rule. Then drop the break.
-5. A constant that the model fixes by construction, such as `RESEND_WINDOW_MS`, has no value in the model, so a change of it passes the check. When such a constant changes, check the order that the model assumes (5 s before the 10 s window of the cloud) by hand. If the order changes, model it: add the order as a constant and a config for each order.
+5. A time that the model has no value for, such as `REQUEST_DEADLINE` or the hour of an access token, passes the check when it changes. When one changes, check by hand the order that the model assumes: an access token never expires inside one read.
 6. Move the sync commit to a commit on `next` only after you confirmed that the models describe the code there, and update the table above.
 
 ## A failed check: a defect or a wrong model
@@ -65,6 +65,6 @@ A config that expects `breaks` and now holds has lost its ability to fail: find 
 
 ## Scope
 
-[scope.md](scope.md) gives the bounds of each check and what the models leave out or assume: read it before you trust a pass. The main gaps: the 5 s drop with a refresh in flight, a restart in Tokens, the order of the two windows (`RESEND_WINDOW_MS`), and the sign-out guard `queuesToken`.
+[scope.md](scope.md) gives the bounds of each check and what the models leave out or assume: read it before you trust a pass. The main gaps: a kill while a refresh is in flight, a refusal of the token endpoint, and the sign-out guard `queuesToken`.
 
 For drift that built up over many commits, run the pstack `/maintain-formal-verification-skill` with this skill as its input.

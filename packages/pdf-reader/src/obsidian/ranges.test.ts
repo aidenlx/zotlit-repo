@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { servesRanges } from "#/obsidian/ranges.ts";
 
@@ -128,5 +128,52 @@ describe("servesRanges", () => {
     serve(([start, end]) => partial([start, end - 1]));
 
     expect(await servesRanges(URL_OF_FILE)).toBe(false);
+  });
+});
+
+describe("servesRanges, when the server sends nothing", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setImmediate", "clearImmediate"],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("fails after 30 s with no answer, and ends the request", async () => {
+    let ended = 0;
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          const { signal } = init;
+          signal?.addEventListener(
+            "abort",
+            () => {
+              ended++;
+              reject(signal.reason as Error);
+            },
+            { once: true },
+          );
+        }),
+    );
+    let outcome: unknown = "pending";
+    void servesRanges(URL_OF_FILE).then(
+      (served) => {
+        outcome = served;
+      },
+      (error: unknown) => {
+        outcome = error;
+      },
+    );
+
+    await vi.advanceTimersByTimeAsync(30_000 - 1);
+    expect(outcome).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.runAllTimersAsync();
+    expect(outcome).toMatchObject({ reason: "failed" });
+    expect(ended).toBe(1);
   });
 });

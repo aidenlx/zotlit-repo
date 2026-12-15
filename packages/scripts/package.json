@@ -5,6 +5,7 @@
   "type": "module",
   "imports": {
     "#errno": "./lib/errno.ts",
+    "#process-group": "./lib/process-group.ts",
     "#format-versions": "./lib/format-versions.ts",
     "#affected-base": "./lib/affected-base.ts",
     "#ci-log": "./lib/ci-log.ts",

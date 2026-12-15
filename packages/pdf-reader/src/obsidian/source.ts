@@ -1,14 +1,11 @@
-import type {
-  RangedDocumentSource,
-  WatchedSource,
-  WholeDocumentSource,
-} from "#/core/index.ts";
+import type { ReleasingSource } from "#/core/engine/engine.ts";
+import type { RangedDocumentSource, WatchedSource } from "#/core/index.ts";
 import type { NodeVaultAdapter } from "#/obsidian/private.ts";
 import { Cause, Effect, Exit, Semaphore } from "effect";
 import type { App, DataAdapter, TFile } from "obsidian";
 
 import { PdfLoadError } from "#/core/engine/error.ts";
-import { bodyBytes } from "#/obsidian/ranges.ts";
+import { bodyBytes, fetchRange } from "#/obsidian/ranges.ts";
 
 /**
  * On Obsidian Mobile, a PDF this large is read by range when the app's local
@@ -48,8 +45,8 @@ function changed(file: TFile): Error {
  */
 const READS_AT_ONCE = 4;
 
-function limited(): <T>(task: () => Promise<T>) => Promise<T> {
-  const permits = Semaphore.makeUnsafe(READS_AT_ONCE);
+function limited(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
+  const permits = Semaphore.makeUnsafe(limit);
   return async (task) => {
     const exit = await Effect.runPromiseExit(
       permits.withPermits(1)(Effect.promise(task)),
@@ -65,12 +62,14 @@ interface OnDisk {
   readonly mtime: number;
 }
 
-/**
- * Reads ranges of the file from its resource URL. A read that gets no range
- * of the file looks at the file on disk: when it changed, the reader loads it
- * again (`changedOnDisk`) and the read fails as `changed`; else the read
- * fails, and the reader shows the error.
- */
+function once(run: () => void): () => void {
+  let ran = false;
+  return () => {
+    if (!ran) run();
+    ran = true;
+  };
+}
+
 function fetchedRanges(
   app: App,
   file: TFile,
@@ -80,11 +79,12 @@ function fetchedRanges(
   }: { readonly opened: OnDisk; readonly changedOnDisk: () => void },
 ): RangedDocumentSource {
   const { size } = opened;
-  const run = limited();
+  const run = limited(READS_AT_ONCE);
+  const reloadOnce = once(changedOnDisk);
   const refusal = async (status: number): Promise<Error> => {
     const now = await app.vault.adapter.stat(file.path).catch(() => null);
     if (now?.size !== size || now.mtime !== opened.mtime) {
-      changedOnDisk();
+      reloadOnce();
       return changed(file);
     }
     return Object.assign(
@@ -101,9 +101,9 @@ function fetchedRanges(
     size,
     read: (offset, length, signal) =>
       run(async () => {
-        const response = await fetch(app.vault.getResourcePath(file), {
-          headers: { Range: `bytes=${offset}-${offset + length - 1}` },
-          cache: "no-store",
+        const response = await fetchRange(app.vault.getResourcePath(file), {
+          offset,
+          length,
           signal,
         });
         const range = response.headers.get("Content-Range");
@@ -148,15 +148,24 @@ export function vaultSource(
     const changedOnDisk = () => {
       for (const onChange of watchers) onChange();
     };
-    const whole: WholeDocumentSource = {
+    // Obsidian's readBinary keeps reading even after a reload aborts its caller.
+    const run = limited(1);
+    const wholeSource = (releaseWorkerOnClose: boolean): ReleasingSource => ({
       get key() {
         return file.path;
       },
       get name() {
         return file.name;
       },
-      read: async () => new Uint8Array(await app.vault.readBinary(file)),
-    };
+      read: (signal) =>
+        run(async () => {
+          signal.throwIfAborted();
+          return new Uint8Array(await app.vault.readBinary(file));
+        }),
+      releaseWorkerOnClose,
+    });
+    const whole = wholeSource(false);
+    const releasing = wholeSource(true);
     return {
       get key() {
         return file.path;
@@ -188,8 +197,10 @@ export function vaultSource(
             changedOnDisk,
           });
         }
-        if (large || file.stat.size < WHOLE_READ_LIMIT) return whole;
-        throw PdfLoadError.make({ reason: "too-large" });
+        if (!large && file.stat.size >= WHOLE_READ_LIMIT)
+          throw PdfLoadError.make({ reason: "too-large" });
+        // Even below the warning limit, an idle worker can keep the old bytes through the next whole read.
+        return releasing;
       },
     };
   }

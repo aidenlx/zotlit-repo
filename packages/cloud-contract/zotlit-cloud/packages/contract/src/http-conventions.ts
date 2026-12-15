@@ -108,10 +108,9 @@ const finish = (
   requestId: string,
   retryAfterSeconds: number,
 ) => {
-  const identified = HttpServerResponse.setHeader(
+  const identified = HttpServerResponse.setHeaders(
     withRequestId(response, requestId),
-    REQUEST_ID_HEADER,
-    requestId,
+    { [REQUEST_ID_HEADER]: requestId, "cache-control": "no-store" },
   );
   return RETRY_AFTER_STATUSES.has(response.status) &&
     response.headers["retry-after"] === undefined

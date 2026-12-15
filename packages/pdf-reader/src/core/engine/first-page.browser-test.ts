@@ -3,6 +3,7 @@ import type { FixturePdf } from "#test/fixtures.ts";
 import { createPdfEngine } from "#/core/index.ts";
 import { inlineBytes, testFetchData } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
+import { nestedPagesPdf } from "#test/pdf.ts";
 
 declare const ZPR_FIRST_PAGE: {
   readonly files: readonly { readonly name: string; readonly base64: string }[];
@@ -113,6 +114,9 @@ export async function run(): Promise<readonly FirstPage[]> {
     results.push(await firstPage(name, fixturePdf(name)));
   for (const [path, file] of Object.entries(papers))
     results.push(await firstPage(path.split("/").at(-1)!, inlineBytes(file)));
+  results.push(
+    await firstPage("nested-pages.pdf", nestedPagesPdf([5, 9], 128 * 1024)),
+  );
   for (const { name, base64 } of ZPR_FIRST_PAGE.files)
     results.push(await firstPage(name, inlineBytes(`data:;base64,${base64}`)));
   return results;

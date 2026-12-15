@@ -38,6 +38,7 @@ import {
   SLOT_HOST,
 } from "#desktop-slot";
 import { isErrnoException } from "#errno";
+import { killGroup } from "#process-group";
 
 export const DEVICE_SLOT_ENV = "ZOTLIT_DEVICE_SLOT";
 export const DEVICE_DIR_ENV = "ZOTLIT_DEVICE_DIR";
@@ -120,12 +121,7 @@ async function handOver(
     });
     let timedOut = false;
     const endGroup = () => {
-      if (child.pid === undefined) return;
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch (error) {
-        if (!isErrnoException(error, "ESRCH")) throw error;
-      }
+      if (child.pid !== undefined) killGroup(child.pid);
     };
     const timer = setTimeout(() => {
       timedOut = true;

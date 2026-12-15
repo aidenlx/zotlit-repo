@@ -42,7 +42,7 @@ const LATER_PLAN_UNTIL = DateTime.makeUnsafe("2100-06-15T12:00:00Z");
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row and when the settings open again, shows in the storage row how much of the plan's storage is used, at once with a loading line of the same height before the first read ends, near and over the quota, after a failed read, in the month after the plan and with no plan, with Manage files opening the files page, shows the account again after a plugin reload, keeps the sign-in with the connection line past 5 s at a start while the account host refuses each connection and shows the account at Check again once the host answers, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
+  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row and when the settings open again, shows in the storage row how much of the plan's storage is used, at once with a loading line of the same height before the first read ends, near and over the quota, after a failed read, in the month after the plan and with no plan, with Manage files opening the files page, shows the account again after a plugin reload, keeps the sign-in with the connection line past 5 s at a start while the account host refuses each connection and shows the account at Check again once the host answers, keeps it with the unsettled mark past 5 s when the refresh of a start left and got no answer before the host closed, and shows the account when the settings open again once the host answers, with no sign-in, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     const researcher = await cloud.createAccount({
@@ -391,7 +391,11 @@ describe.skipIf(!reachable)("Account", () => {
             typeof secret === "string"
               ? (app.secretStorage.getSecret(secret) ?? "")
               : "";
-          return { held: record !== "", ofCloud: record.includes(origin) };
+          return {
+            held: record !== "",
+            ofCloud: record.includes(origin),
+            unsettled: record.includes('"unsettled"'),
+          };
         },
         { key: SESSION_SECRET_KEY, origin: cloud.accountOrigin },
       );
@@ -838,7 +842,11 @@ describe.skipIf(!reachable)("Account", () => {
           m.settings_account_signed_out_by_server(),
           "the account row in the settings window to say that ZotLit signed the vault out after the cloud ended the sign-ins",
         );
-        expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
+        expect(await sessionRecord()).toEqual({
+          held: false,
+          ofCloud: false,
+          unsettled: false,
+        });
         await screenshotSettingsWindow("settings-window-signed-out-by-server");
         await expect
           .poll(
@@ -1290,7 +1298,11 @@ describe.skipIf(!reachable)("Account", () => {
       );
       await storageShots("no-plan");
       expect(await signInKeys()).toEqual([]);
-      expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
+      expect(await sessionRecord()).toEqual({
+        held: true,
+        ofCloud: true,
+        unsettled: false,
+      });
       sessionId = await obRun(
         run.vaultId,
         ({ app }, { key }) => String(app.loadLocalStorage(key)),
@@ -1323,7 +1335,7 @@ describe.skipIf(!reachable)("Account", () => {
         ({ page }) =>
           page.observeFor(
             6000,
-            "the 5 s resend window of a refresh passes with no drop of the sign-in",
+            "5 s pass after the failed start with no drop of the sign-in",
           ),
         undefined,
       );
@@ -1333,7 +1345,11 @@ describe.skipIf(!reachable)("Account", () => {
         m.settings_account_load_failed_connection(),
         "the Account group to keep the sign-in with the connection line 6 s after the failed start",
       );
-      expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
+      expect(await sessionRecord()).toEqual({
+        held: true,
+        ofCloud: true,
+        unsettled: false,
+      });
       await cloud.openAccountHost();
       await pressAt(
         {
@@ -1348,6 +1364,52 @@ describe.skipIf(!reachable)("Account", () => {
         signedInAs,
         "the Account group to show the account at Check again once the account host answers",
       );
+
+      await obRun(run.vaultId, ({ app }) => app.setting.close(), undefined);
+      cloud.closeAccountHostAt("request");
+      await reloadPlugin();
+      await expect
+        .poll(() => sessionRecord(), { timeout: 15_000 })
+        .toEqual({ held: true, ofCloud: true, unsettled: true });
+      await openSettingsHome();
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_load_failed_connection(),
+        "the Account group to keep the sign-in with the connection line after the refresh of a start left and got no answer, while the account host refuses each connection",
+      );
+      await obRun(
+        run.vaultId,
+        ({ page }) =>
+          page.observeFor(
+            6000,
+            "5 s pass after the lost refresh with no drop of the sign-in",
+          ),
+        undefined,
+      );
+      await screenshot("refresh-answer-lost");
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_load_failed_connection(),
+        "the Account group to keep the sign-in with the connection line 6 s after the lost refresh",
+      );
+      expect(await sessionRecord()).toEqual({
+        held: true,
+        ofCloud: true,
+        unsettled: true,
+      });
+      await cloud.openAccountHost();
+      await obRun(run.vaultId, ({ app }) => app.setting.close(), undefined);
+      await openSettingsHome();
+      await rowShows(
+        m.settings_account_name(),
+        signedInAs,
+        "the Account group to show the account when the settings open again once the account host answers, with no Check again and no sign-in",
+      );
+      expect(await sessionRecord()).toEqual({
+        held: true,
+        ofCloud: true,
+        unsettled: false,
+      });
 
       cleanup.defer(goOnline);
       await obRun(
@@ -1417,7 +1479,11 @@ describe.skipIf(!reachable)("Account", () => {
         },
       );
       expect(revocations).toEqual([200]);
-      expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
+      expect(await sessionRecord()).toEqual({
+        held: false,
+        ofCloud: false,
+        unsettled: false,
+      });
       await obRunUntil(
         run.vaultId,
         ({ page }, { rowName }) =>
@@ -1565,7 +1631,11 @@ describe.skipIf(!reachable)("Account", () => {
         "the account row of the Library Tree to name the account after the code was allowed",
       );
       await screenshot("signed-in-with-code");
-      expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
+      expect(await sessionRecord()).toEqual({
+        held: true,
+        ofCloud: true,
+        unsettled: false,
+      });
       codeSessionId = await obRun(
         run.vaultId,
         ({ app }, { key }) => String(app.loadLocalStorage(key)),
@@ -1609,7 +1679,11 @@ describe.skipIf(!reachable)("Account", () => {
           },
         ),
       ).toEqual([200, 200]);
-      expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
+      expect(await sessionRecord()).toEqual({
+        held: false,
+        ofCloud: false,
+        unsettled: false,
+      });
     }
 
     expect(

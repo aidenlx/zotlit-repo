@@ -6,11 +6,13 @@
 - **Api server.** It accepts the access tokens of the account server: each request verifies the bearer token against the account server's key set with the rules of the api Worker (EdDSA, issuer, audience, `at+jwt`, the client id in `azp`), and the token's subject selects the account.
 - **Cross-origin answers.** `src/cors.ts` follows the rule of the two Workers.
 - **File server.** It answers as R2 answers a presigned GET address (measured on the beta bucket, `.scratch/attachment-loading/c12-probe` of the workspace), and its CORS rule is the bucket's.
+- **Refresh-token families.** As in the account Worker since zotlit-cloud#134, a code or device-code sign-in starts a family, a refresh keeps it, and each access token names it in the claim `family`. A resend of a retired refresh token after the replay window, or a revocation of a rotated one, ends only that family: its refresh tokens go and the api refuses its access tokens. `endSignIns` ends every sign-in of the account.
 - **Revocation.** The root `patches/` holds the cloud's patch of `@better-auth/oauth-provider`, so that a second revocation of a refresh token answers 200 and keeps the other sign-ins of the account.
 
 ## Use
 
 - A test derives two strings from the origins. The issuer is `${cloud.accountOrigin}/api/auth`: the `iss` of the callback and of each token. The api audience is `${cloud.apiOrigin}/`, with the final slash: the `resource` of the authorize and token requests.
+- `closeAccountHostAt("request")` closes the account host when the next token request arrives, before the account server reads it; `closeAccountHostAt("answer")` closes it after the account server answered, so the refresh rotates and its answer is lost. A Chromium client sends a request again when a reused connection closes before the answer; the closed host refuses that resend, so the loss also holds for Obsidian. `openAccountHost` opens it again.
 - The api refuses an access token issued in or before the second that `endSignIns` returns, so a sign-in that must succeed after it waits until the clock is past that second.
 - The device routes allow 5 reviews, approvals and denials of a code in 600 s for each stand-in, because all its requests share one address.
 - **Node tests.** Start a stand-in per case or per file, and stop it in the release step.

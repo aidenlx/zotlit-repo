@@ -829,7 +829,6 @@
   "settings_account_sign_in_cancelled": "Sign-in cancelled.",
   "settings_account_sign_in_failed": "Sign-in failed. Try again.",
   "settings_account_signed_out_by_server": "ZotLit signed you out of this vault. Sign in again.",
-  "settings_account_connection_lost": "ZotLit lost the connection and could not keep you signed in. Sign in again.",
   "settings_account_sign_out_pending": "ZotLit will finish the sign-out on the server when you are online.",
   "settings_account_sign_in_action": "Sign in",
   "settings_account_in_progress_desc": "Finish the sign-in in your browser.",

@@ -3371,27 +3371,12 @@ const sentTokens = (cloud: ReturnType<typeof scriptedCloud>) =>
   cloud
     .tokenRequests()
     .map(({ body }) => new URLSearchParams(body).get("refresh_token"));
-const CONNECTION_LOST = AccountState.SignedOut({
-  notice: "connectionLost",
-  revocationPending: false,
+const NO_CONNECTION = AccountState.SignedIn({
+  account: AccountRead.Unread({ warning: Warning.Connection() }),
 });
-
-const clockAhead = (ahead: Duration.Duration) =>
-  Clock.clockWith((base) => {
-    const millis = Duration.toMillis(ahead);
-    const now = () => base.currentTimeMillisUnsafe() + millis;
-    const nanos = () =>
-      base.currentTimeNanosUnsafe() + Duration.toNanosUnsafe(ahead);
-    return Effect.succeed<Clock.Clock>({
-      currentTimeMillisUnsafe: now,
-      currentTimeMillis: Effect.sync(now),
-      currentTimeNanosUnsafe: nanos,
-      currentTimeNanos: Effect.sync(nanos),
-      monotonicTimeNanosUnsafe: () => base.monotonicTimeNanosUnsafe(),
-      monotonicTimeNanos: base.monotonicTimeNanos,
-      sleep: (duration) => base.sleep(duration),
-    });
-  });
+const READ_NO_CONNECTION = AccountState.SignedIn({
+  account: AccountRead.Read({ me: ME, warning: Warning.Connection() }),
+});
 
 describe("a refresh whose answer is lost", () => {
   const lostRefresh = Effect.gen(function* () {
@@ -3420,12 +3405,15 @@ describe("a refresh whose answer is lost", () => {
       }),
   );
 
-  it.effect(
-    "Tokens-design: sends the same refresh token again within 5 s of the first send and stays signed in with the new tokens",
-    () =>
+  it.effect.each([
+    ["4 s", Duration.seconds(4)],
+    ["10 minutes", Duration.minutes(10)],
+  ] as const)(
+    "Tokens-design: sends the same refresh token again at the next read %s after the first send and stays signed in with the new tokens",
+    ([, later]) =>
       Effect.gen(function* () {
         const { cloud, service, store } = yield* lostRefresh;
-        yield* TestClock.adjust(Duration.seconds(4));
+        yield* TestClock.adjust(later);
         cloud.script.token = answers.json(200, ROTATED);
 
         yield* service.reload;
@@ -3446,99 +3434,57 @@ describe("a refresh whose answer is lost", () => {
           Option.some(recordOf("RotatedMarker")),
         );
         yield* TestClock.adjust(Duration.seconds(5));
-        const later = yield* service.state;
-        assert.deepStrictEqual(later, state);
+        const after = yield* service.state;
+        assert.deepStrictEqual(after, state);
       }),
   );
-
   it.effect(
-    "Tokens-design: drops the tokens 5 s after the first send, shows the lost connection, and sends the old refresh token never again",
+    "Tokens-design: keeps the sign-in, the tokens and the mark for an hour after the lost answer, and sends nothing by itself",
     () =>
       Effect.gen(function* () {
-        const { cloud, service, store, revoking } = yield* lostRefresh;
-        cloud.script.token = answers.json(200, ROTATED);
-        cloud.script.revoke = answers.json(200, {});
+        const { cloud, service, store, sentAt } = yield* lostRefresh;
         const sent = cloud.requests.length;
 
-        yield* TestClock.adjust(Duration.seconds(5));
-        const state = yield* service.state;
-        yield* service.reload;
-        const error = yield* Effect.flip(service.api.me);
-        yield* service.signOut;
+        yield* TestClock.adjust(Duration.hours(1));
 
-        assert.deepStrictEqual(state, CONNECTION_LOST);
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SignedIn");
         assert.deepStrictEqual(
-          accountRows(state)[0]?.warning,
-          m.settings_account_connection_lost(),
+          store.held.record,
+          Option.some(markedRecordOf(SECRETS.refresh, sentAt)),
         );
-        assert.deepStrictEqual(store.held.record, Option.none());
-        assert.strictEqual(error._tag, "AccountSignedOut");
         assert.lengthOf(cloud.requests, sent);
-        assert.deepStrictEqual(revoking.held.record, Option.none());
       }),
   );
-
   it.effect(
-    "Tokens-design: a Check again after 5 s, before the timer of the window runs, sends no refresh token and drops the tokens with the lost connection",
+    "Tokens-design: keeps the tokens and the time of the first send when the resend 10 minutes later gets no answer either",
     () =>
       Effect.gen(function* () {
-        const { cloud, service, store } = yield* lostRefresh;
-        cloud.script.token = answers.json(200, ROTATED);
-        const sent = cloud.tokenRequests().length;
-        const timerHeld = yield* clockAhead(Duration.seconds(5));
+        const { cloud, service, store, sentAt } = yield* lostRefresh;
+        yield* TestClock.adjust(Duration.minutes(10));
 
-        yield* service.reload.pipe(
-          Effect.provideService(Clock.Clock, timerHeld),
-        );
+        yield* service.reload;
+
         const state = yield* service.state;
-        yield* TestClock.adjust(Duration.seconds(5));
-        const later = yield* service.state;
-
-        assert.lengthOf(cloud.tokenRequests(), sent);
-        assert.deepStrictEqual(state, CONNECTION_LOST);
+        assert.deepStrictEqual(state, READ_NO_CONNECTION);
         assert.deepStrictEqual(
-          accountRows(state)[0]?.warning,
-          m.settings_account_connection_lost(),
+          store.held.record,
+          Option.some(markedRecordOf(SECRETS.refresh, sentAt)),
         );
-        assert.deepStrictEqual(store.held.record, Option.none());
-        assert.deepStrictEqual(later, state);
-      }),
-  );
-
-  it.effect(
-    "Tokens-design: drops the tokens when the resend that left within 5 s gets no answer after them",
-    () =>
-      Effect.gen(function* () {
-        const { cloud, service, store } = yield* lostRefresh;
-        yield* TestClock.adjust(Duration.seconds(4));
-        const { reached, release, held } = yield* gate();
-        cloud.script.token = Effect.andThen(held, answers.transport);
-
-        const reload = yield* Effect.forkChild(service.reload);
-        yield* reached;
-        yield* TestClock.adjust(Duration.seconds(1));
-        const during = yield* service.state;
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(reload);
-
-        assert.strictEqual(during._tag, "SignedIn");
-        const now1 = yield* service.state;
-        assert.deepStrictEqual(now1, CONNECTION_LOST);
-        assert.deepStrictEqual(store.held.record, Option.none());
         assert.deepStrictEqual(sentTokens(cloud).slice(-2), [
           SECRETS.refresh,
           SECRETS.refresh,
         ]);
       }),
   );
-
   it.effect(
-    "Tokens-design: drops the tokens at once when the first send gets no answer after 5 s",
+    "Tokens-design: keeps the tokens with the mark when the first send gets no answer before the 15 s deadline",
     () =>
       Effect.gen(function* () {
         const { cloud, service, store, signedIn } = yield* vault;
         yield* signedIn;
         yield* accessExpires;
+        const sentAt = yield* Clock.currentTimeMillis;
         cloud.script.token = Effect.andThen(
           Effect.sleep(Duration.seconds(15)),
           answers.transport,
@@ -3548,29 +3494,28 @@ describe("a refresh whose answer is lost", () => {
         yield* TestClock.adjust(Duration.seconds(15));
         const error = yield* Fiber.join(read);
 
-        assert.strictEqual(error._tag, "AccountSignedOut");
-        const now2 = yield* service.state;
-        assert.deepStrictEqual(now2, CONNECTION_LOST);
-        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.strictEqual(error._tag, "AccountRefreshUnsettled");
+        assert.strictEqual((yield* service.state)._tag, "SignedIn");
+        assert.deepStrictEqual(
+          store.held.record,
+          Option.some(markedRecordOf(SECRETS.refresh, sentAt)),
+        );
       }),
   );
-
   it.effect(
-    "Tokens-residual-autoDrop-slow: accepted: a resend that left within 5 s and gets invalid_grant ends the vault with the neutral text",
+    "Tokens-neg-resendRefusedKeeps: a resend that gets invalid_grant ends the vault with the neutral text, removes the record, and sends that refresh token never again",
     () =>
       Effect.gen(function* () {
         const { cloud, service, store } = yield* lostRefresh;
-        yield* TestClock.adjust(Duration.seconds(4));
-        const { reached, release, held } = yield* gate();
-        cloud.script.token = Effect.andThen(held, rejected);
+        yield* TestClock.adjust(Duration.minutes(10));
+        cloud.script.token = rejected;
 
-        const reload = yield* Effect.forkChild(service.reload);
-        yield* reached;
-        yield* TestClock.adjust(Duration.seconds(6));
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(reload);
-
+        yield* service.reload;
         const ended = yield* service.state;
+        const sent = cloud.tokenRequests().length;
+        yield* service.reload;
+        const error = yield* Effect.flip(service.api.me);
+
         assert.deepStrictEqual(
           ended,
           AccountState.SignedOut({
@@ -3578,19 +3523,24 @@ describe("a refresh whose answer is lost", () => {
             revocationPending: false,
           }),
         );
+        assert.strictEqual(
+          accountRows(ended)[0]?.warning,
+          m.settings_account_signed_out_by_server(),
+        );
         assert.deepStrictEqual(store.held.record, Option.none());
+        assert.strictEqual(error._tag, "AccountSignedOut");
+        assert.lengthOf(cloud.tokenRequests(), sent);
       }),
   );
-
   it.effect(
-    "a sign-out within 5 s of the lost answer sends no revocation",
+    "a sign-out while the unsettled mark is set sends no revocation",
     () =>
       Effect.gen(function* () {
         const { cloud, service, store, revoking } = yield* lostRefresh;
         cloud.script.revoke = answers.json(200, {});
+        yield* TestClock.adjust(Duration.minutes(10));
 
         yield* service.signOut;
-        yield* TestClock.adjust(Duration.seconds(5));
 
         const state = yield* service.state;
         assert.deepStrictEqual(
@@ -3604,25 +3554,12 @@ describe("a refresh whose answer is lost", () => {
   );
 });
 
-describe("the order of the window check, the host check and the send", () => {
-  const MARKS = [
-    "no mark",
-    "a mark inside the window",
-    "a mark past the window",
-  ] as const;
+describe("the host check before a refresh", () => {
+  const MARKS = ["no mark", "a mark"] as const;
   const PROBE_SECONDS = [0, 2, 4.5, 5.5, 14];
   const READ = AccountState.SignedIn({
     account: AccountRead.Read({ me: ME, warning: Warning.None() }),
   });
-  const ON_NEXT = {
-    "no mark": { state: READ, refreshes: 1, probes: 1 },
-    "a mark inside the window": { state: READ, refreshes: 1, probes: 0 },
-    "a mark past the window": {
-      state: CONNECTION_LOST,
-      refreshes: 0,
-      probes: 0,
-    },
-  };
   const probesOf = (cloud: ReturnType<typeof scriptedCloud>) =>
     cloud.requests.filter(({ url }) =>
       url.endsWith("/.well-known/openid-configuration"),
@@ -3635,7 +3572,7 @@ describe("the order of the window check, the host check and the send", () => {
     const { cloud, service, signedIn } = yield* vault;
     yield* signedIn;
     yield* accessExpires;
-    if (mark !== "no mark") {
+    if (mark === "a mark") {
       cloud.script.token = answers.transport;
       yield* Effect.flip(service.api.me);
       yield* TestClock.adjust(Duration.millis(300));
@@ -3647,13 +3584,8 @@ describe("the order of the window check, the host check and the send", () => {
       answers.json(200, { issuer: SCRIPTED_CLOUD.issuer }),
     );
     cloud.script.token = answers.json(200, ROTATED);
-    const clock = yield* clockAhead(
-      Duration.seconds(mark === "a mark past the window" ? 5 : 0),
-    );
 
-    const reading = yield* Effect.forkChild(
-      service.reload.pipe(Effect.provideService(Clock.Clock, clock)),
-    );
+    const reading = yield* Effect.forkChild(service.reload);
     yield* TestClock.adjust(Duration.seconds(seconds));
     yield* Fiber.join(reading);
     yield* TestClock.adjust(Duration.seconds(10));
@@ -3666,7 +3598,7 @@ describe("the order of the window check, the host check and the send", () => {
   });
 
   it.effect(
-    "Tokens-design: a host check of 0, 2, 4.5, 5.5 or 14 s ends each read as on next, with no mark, with a mark inside the window and with a mark past it, and runs only with no mark",
+    "Tokens-design: a host check of 0, 2, 4.5, 5.5 or 14 s goes before each refresh, with no mark and with a mark, and the read ends with the account",
     () =>
       Effect.gen(function* () {
         const outcomes = [];
@@ -3684,20 +3616,51 @@ describe("the order of the window check, the host check and the send", () => {
             PROBE_SECONDS.map((seconds) => ({
               mark,
               seconds,
-              ...ON_NEXT[mark],
+              state: READ,
+              refreshes: 1,
+              probes: 1,
             })),
           ),
+        );
+      }),
+  );
+
+  it.effect(
+    "sends no refresh token while the mark is set and the account host does not answer, and keeps the mark",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* accessExpires;
+        cloud.script.token = answers.transport;
+        const sentAt = yield* Clock.currentTimeMillis;
+        yield* Effect.flip(service.api.me);
+        const refreshes = cloud.tokenRequests().length;
+        cloud.script.discovery = answers.transport;
+        yield* TestClock.adjust(Duration.minutes(10));
+
+        yield* service.reload;
+
+        const now = yield* service.state;
+        assert.deepStrictEqual(now, READ_NO_CONNECTION);
+        assert.lengthOf(cloud.tokenRequests(), refreshes);
+        assert.deepStrictEqual(
+          store.held.record,
+          Option.some(markedRecordOf(SECRETS.refresh, sentAt)),
         );
       }),
   );
 });
 
 describe("a restart with the unsettled mark in the session record", () => {
-  it.effect(
-    "sends the same refresh token again at the start within 5 s of the first send and clears the unsettled mark",
-    () =>
+  it.effect.each([
+    ["3 s", Duration.seconds(3)],
+    ["a day", Duration.days(1)],
+  ] as const)(
+    "sends the same refresh token again at a start %s after the first send and clears the unsettled mark",
+    ([, later]) =>
       Effect.gen(function* () {
-        yield* TestClock.adjust(Duration.seconds(3));
+        yield* TestClock.adjust(later);
         const { cloud, store, settled } = yield* restartedVault({
           record: markedRecordOf(SECRETS.refresh, 0),
           token: answers.json(200, ROTATED),
@@ -3718,26 +3681,8 @@ describe("a restart with the unsettled mark in the session record", () => {
         );
       }),
   );
-
   it.effect(
-    "drops the tokens at the start after 5 s, with no request, and shows the lost connection",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.adjust(Duration.seconds(10));
-        const { cloud, service, store } = yield* restartedVault({
-          record: markedRecordOf(SECRETS.refresh, 0),
-        });
-
-        const state = yield* service.state;
-
-        assert.deepStrictEqual(state, CONNECTION_LOST);
-        assert.deepStrictEqual(store.held.record, Option.none());
-        assert.lengthOf(cloud.requests, 0);
-      }),
-  );
-
-  it.effect(
-    "drops the tokens 5 s after the first send when the resend at the start gets no answer",
+    "keeps the tokens and the mark for a day when the resend at the start gets no answer",
     () =>
       Effect.gen(function* () {
         yield* TestClock.adjust(Duration.seconds(2));
@@ -3747,21 +3692,18 @@ describe("a restart with the unsettled mark in the session record", () => {
         });
 
         const offline = yield* settled;
-        yield* TestClock.adjust(Duration.seconds(3));
+        yield* TestClock.adjust(Duration.days(1));
 
+        assert.deepStrictEqual(offline, NO_CONNECTION);
+        const now = yield* service.state;
+        assert.deepStrictEqual(now, NO_CONNECTION);
         assert.deepStrictEqual(
-          offline,
-          AccountState.SignedIn({
-            account: AccountRead.Unread({ warning: Warning.Connection() }),
-          }),
+          store.held.record,
+          Option.some(markedRecordOf(SECRETS.refresh, 0)),
         );
-        const now3 = yield* service.state;
-        assert.deepStrictEqual(now3, CONNECTION_LOST);
-        assert.deepStrictEqual(store.held.record, Option.none());
         assert.deepStrictEqual(sentTokens(cloud), [SECRETS.refresh]);
       }),
   );
-
   it.effect.each(["on the desktop", "on mobile"])(
     "%s: a sign-out after a restart with the unsettled mark sends no revocation of that refresh token, and sends the revocation that an earlier sign-out queued",
     () =>
@@ -3857,7 +3799,7 @@ describe("a refresh whose caller stops while it waits for the answer", () => {
   );
 
   it.effect(
-    "ends the refresh at the deadline of the transport and sends the old refresh token never again",
+    "ends the refresh at the deadline of the transport, keeps the tokens with the mark, and sends the same refresh token at the next read",
     () =>
       Effect.gen(function* () {
         const cloud = fetchCloud();
@@ -3902,14 +3844,21 @@ describe("a refresh whose caller stops while it waits for the answer", () => {
         cloud.script.token = () => Response.json(TOKENS);
         yield* TestClock.adjust(REQUEST_DEADLINE);
         yield* Fiber.join(stop);
-        const requests = cloud.requests.length;
-        const error = yield* Effect.flip(service.api.me);
+        const marked = store.held.record;
+        const next = yield* service.api.me;
 
-        const state = yield* service.state;
-        assert.strictEqual(error._tag, "AccountSignedOut");
-        assert.deepStrictEqual(state, CONNECTION_LOST);
-        assert.deepStrictEqual(store.held.record, Option.none());
-        assert.lengthOf(cloud.requests, requests);
+        const refreshTokens = cloud.requests
+          .filter(({ url }) => url.endsWith("/oauth2/token"))
+          .map(({ body }) => new URLSearchParams(body).get("refresh_token"));
+        assert.include(
+          Option.getOrThrow(marked),
+          '"unsettled":{"firstSentAt":',
+        );
+        assert.deepStrictEqual(next, ME);
+        assert.deepStrictEqual(refreshTokens.slice(-2), [
+          SECRETS.refresh,
+          SECRETS.refresh,
+        ]);
       }),
   );
 });
@@ -3959,7 +3908,7 @@ describe("a refresh that never leaves the device", () => {
   );
 
   it.effect(
-    "drops the tokens 5 s after a connection failure while the device is online",
+    "keeps the tokens with the mark past 5 s after a connection failure while the device is online",
     () =>
       Effect.gen(function* () {
         const { service, store, settled } = yield* restartedVault({
@@ -3967,20 +3916,18 @@ describe("a refresh that never leaves the device", () => {
           token: answers.transport,
         });
 
-        yield* settled;
-        const marked = store.held.record;
-        yield* TestClock.adjust(Duration.seconds(5));
-        const state = yield* service.state;
+        const offline = yield* settled;
+        yield* TestClock.adjust(Duration.seconds(6));
 
+        assert.deepStrictEqual(offline, NO_CONNECTION);
+        const now = yield* service.state;
+        assert.deepStrictEqual(now, NO_CONNECTION);
         assert.deepStrictEqual(
-          marked,
+          store.held.record,
           Option.some(markedRecordOf(SECRETS.refresh, 0)),
         );
-        assert.deepStrictEqual(state, CONNECTION_LOST);
-        assert.deepStrictEqual(store.held.record, Option.none());
       }),
   );
-
   it.effect(
     "keeps the session past 5 s with the connection line and sends no refresh token at a start while the account host does not answer and the device says it is online, and refreshes when the host answers again",
     () =>
