@@ -382,6 +382,7 @@ function diagnoseUnknown(
     context,
   });
   const guidance = crossRoleGuidance(fault);
+  // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a field name is an identifier: a near name that differs in letter case only gets the case correction
   const caseCorrection = nearby[0]?.toLowerCase() === fault.name.toLowerCase();
   const hint = receiverSwap
     ? `Try: ${receiverSwap}`
@@ -666,6 +667,7 @@ function diagnoseRequestName(
         });
   const root = dataset.rootName(fault.name);
   const exact = candidates.filter(
+    // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a field name is an identifier: a candidate that differs in letter case only is the name that the query meant
     (name) => name.toLowerCase() === fault.name.toLowerCase(),
   );
   const elementPath =
