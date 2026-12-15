@@ -88,8 +88,20 @@ export interface StoreFile {
   close(): void;
 }
 
+export type EntryFile = Pick<Blob, "size" | "arrayBuffer">;
+
+export interface ListedEntry {
+  readonly name: string;
+  /**
+   * Takes no access handle, so a handle that the store holds on the entry
+   * does not refuse it.
+   */
+  readonly file: Effect.Effect<EntryFile, StoreFailed>;
+}
+
 export interface StoreFolder {
   readonly names: Effect.Effect<readonly string[], StoreFailed>;
+  readonly entries: Effect.Effect<readonly ListedEntry[], StoreFailed>;
   open(
     name: string,
     mode: "existing" | "create",
