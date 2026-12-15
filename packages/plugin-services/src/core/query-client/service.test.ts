@@ -1,10 +1,15 @@
 import { it } from "@effect/vitest";
 import type { QueryKey } from "@tanstack/query-core";
 import { Effect } from "effect";
-import { describe, expect, vi } from "vitest";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it as plainIt, vi } from "vitest";
 
-import { queryClientsOf } from "./__fixtures__.ts";
+import { queryClientsFixture, queryClientsOf } from "./__fixtures__.ts";
 import type { Held } from "./service.ts";
+
+setFlagsFromString("--expose-gc");
+const collectGarbage = runInNewContext("gc") as () => void;
 
 const KEY: QueryKey = ["read", "a"];
 const PREFIX: QueryKey = ["read"];
@@ -282,6 +287,58 @@ describe("QueryClients", () => {
           expect(queries.bridge.runSync(queries.peek(KEY))).toBeNull();
         });
       }),
+  );
+
+  plainIt(
+    "lets go of a read whose query is removed while it is in flight",
+    async () => {
+      await using queries = queryClientsFixture();
+      const gate = Promise.withResolvers<string>();
+      let reading: Promise<string | null> | undefined;
+      const reader = ((): WeakRef<object> => {
+        const read = () => gate.promise;
+        reading = queries.bridge.runPromise(queries.read(KEY, read));
+        return new WeakRef(read);
+      })();
+
+      queries.client.removeQueries({ queryKey: KEY });
+      gate.resolve("after the removal");
+
+      expect(await reading).toBeNull();
+
+      await expect
+        .poll(() => {
+          collectGarbage();
+          return reader.deref() === undefined;
+        })
+        .toBe(true);
+    },
+  );
+
+  plainIt(
+    "lets go of a read that was in flight when the queries were released",
+    async () => {
+      const queries = queryClientsFixture();
+      const gate = Promise.withResolvers<string>();
+      let reading: Promise<string | null> | undefined;
+      const reader = ((): WeakRef<object> => {
+        const read = () => gate.promise;
+        reading = queries.bridge.runPromise(queries.read(KEY, read));
+        return new WeakRef(read);
+      })();
+
+      await queries[Symbol.asyncDispose]();
+      gate.resolve("after the release");
+
+      await expect(reading).rejects.toMatchObject({ name: "AbortError" });
+
+      await expect
+        .poll(() => {
+          collectGarbage();
+          return reader.deref() === undefined;
+        })
+        .toBe(true);
+    },
   );
 
   it.effect(

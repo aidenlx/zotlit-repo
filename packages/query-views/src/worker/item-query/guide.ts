@@ -154,6 +154,9 @@ TEXT
   ==, !=, contains, startsWith, and endsWith match exactly: case and accents
   count. Use icontains() for a match that ignores case:
     ${filter('title.icontains("climate")')}
+  fold() gives the text as the search compares it, with no case and no
+  accents, so Müller gives muller and Łódź gives lodz. Fold both sides:
+    ${filter('creators.map(value.fold()).filter(value.contains("Müller".fold())).length > 0')}
   Values of different types are never equal: 1 == "1" is false.
 
 TEXT HELPERS

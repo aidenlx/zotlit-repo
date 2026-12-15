@@ -509,6 +509,11 @@ describe("string methods", () => {
     ['title.containsAll("Ecology", "zzz")', false],
     ["title.containsAll()", true],
     ["title.lower()", "ecology of éclairs"],
+    ["title.fold()", "ecology of eclairs"],
+    ['title.fold().contains("eclairs")', true],
+    ['title.fold().contains("ÉCLAIRS".fold())', true],
+    ['title.contains("eclairs".fold())', false],
+    ["publisher.fold()", null],
     ["title.isEmpty()", false],
     ["shortTitle.isEmpty()", true],
     ['"".isEmpty()', true],
@@ -539,6 +544,10 @@ describe("string methods", () => {
     ["50 off", 'title.contains("%")', false],
     ["a 🧪 b", 'title.contains("🧪")', true],
     ["a 🧪 b", "title.length", 6],
+    ["Łódź", 'title.fold() == "lodz"', true],
+    ["Straße", 'title.fold() == "strasse"', true],
+    ["Hans Müller", 'title.fold().contains("muller")', true],
+    ["Hans Muller", 'title.fold().contains("Müller".fold())', true],
   ])("on the title %j, %s gives %j", (title, expression, expected) => {
     expect(valueOf(expression, item({ fields: { title } }))).toEqual(expected);
   });

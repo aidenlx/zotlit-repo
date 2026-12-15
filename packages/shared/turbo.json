@@ -1,0 +1,16 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/search-tokenizer#libraries"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
+      ]
+    }
+  }
+}

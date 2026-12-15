@@ -7819,6 +7819,15 @@
       "returns": "string"
     },
     {
+      "name": "fold",
+      "on": "string",
+      "description": "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
+      "parameters": [],
+      "optional": [],
+      "rest": null,
+      "returns": "string"
+    },
+    {
       "name": "startsWith",
       "on": "string",
       "description": "Whether the text starts with `prefix`.",
