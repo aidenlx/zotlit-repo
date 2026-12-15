@@ -1,7 +1,7 @@
 import type { SearchIndexState } from "#contract/rpc.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -520,7 +520,7 @@ const QUILLON = [
 const directory = mkdtempSync(join(tmpdir(), "zotlit-find-units-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
-function localConfig(searchIndex: "loaded" | "missing" | null) {
+function localConfig(searchIndex: "loaded" | "missing" | null, more = "") {
   const databasePath = join(
     mkdtempSync(join(directory, "zotero-")),
     "zotero.sqlite",
@@ -528,7 +528,7 @@ function localConfig(searchIndex: "loaded" | "missing" | null) {
   {
     using db = new DatabaseSync(databasePath);
     createFixtureSchema(db);
-    db.exec(SEED);
+    db.exec(SEED + more);
   }
   return {
     ...fileConfig(databasePath, null),
@@ -731,6 +731,126 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           ],
         });
       }),
+    );
+  },
+);
+
+const BASIL = 400;
+const BASIL_IDS = Array.from({ length: BASIL }, (_, place) => 3000 + place);
+const BASIL_SEED = `
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+    ${BASIL_IDS.map((itemID) => `(${itemID}, 4, ${ADDED}, ${ADDED}, 1, 'BAS${String(itemID).padStart(5, "0")}')`).join(", ")};
+  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
+    ${BASIL_IDS.map((itemID) => `(${itemID}, ${PDF_OF_PAPER_1}, 1, '', 'basil ${itemID}', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}')`).join(", ")};`;
+
+const THYME_EDIT = `begin;
+  update itemAnnotations set comment = 'thyme ' || itemID where itemID >= 3000;
+  update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
+  update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
+    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID >= 3000;
+  commit`;
+
+const READY_NOW = { _tag: "Ready", updating: false } as const;
+const UPDATING = { _tag: "Ready", updating: true } as const;
+
+const openLocal = (
+  config: ReturnType<typeof localConfig>,
+  betweenSlices?: Effect.Effect<void>,
+) =>
+  Effect.map(
+    Layer.build(
+      layerLocalItemSearch(config, {
+        ...(betweenSlices !== undefined && { betweenSlices }),
+      }).pipe(
+        Layer.provideMerge(
+          layerSource({ initial: config }).pipe(
+            Layer.provide(NodeFileSystem.layer),
+          ),
+        ),
+      ),
+    ),
+    (context) => ({
+      search: Context.get(context, ItemSearch),
+      connection: Context.get(context, Connection),
+    }),
+  );
+
+const statusIs = (
+  search: ItemSearch["Service"],
+  wanted: (state: SearchIndexState) => boolean,
+) =>
+  Effect.gen(function* () {
+    const reached = yield* search.changes!.pipe(
+      Stream.filter((event) => wanted(event.state)),
+      Stream.runHead,
+      Effect.forkChild({ startImmediately: true }),
+    );
+    const now = yield* search.status;
+    if (wanted(now)) return yield* Fiber.interrupt(reached);
+    yield* Fiber.join(reached);
+  });
+
+const isReady = (state: SearchIndexState) =>
+  state._tag === "Ready" && !state.updating;
+
+const coverage = ({ hits, indexes }: FoundUnits) => ({
+  hits: hits.length,
+  indexes: indexes.map(({ index, state }) => [index, state]),
+});
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `the search port of the local Zotero database while its index changes${skip}`,
+  () => {
+    it.effect(
+      "answers that both indexes are updating while it writes the changed records, and that they are ready after it",
+      () =>
+        Effect.gen(function* () {
+          const config = localConfig("loaded", BASIL_SEED);
+          const held = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          let holding = false;
+          const { search, connection } = yield* openLocal(
+            config,
+            Effect.suspend(() =>
+              holding
+                ? Effect.andThen(
+                    Deferred.succeed(held, undefined),
+                    Deferred.await(release),
+                  )
+                : Effect.yieldNow,
+            ),
+          );
+          yield* search.find(request("basil"));
+          yield* statusIs(search, isReady);
+          {
+            using db = new DatabaseSync(config.databasePath);
+            db.exec(THYME_EDIT);
+          }
+          holding = true;
+          yield* connection.refresh;
+          yield* Deferred.await(held);
+          const during = yield* search.find(request("thyme"));
+          yield* Deferred.succeed(release, undefined);
+          yield* statusIs(search, isReady);
+          const after = yield* search.find(request("thyme"));
+          expect({
+            during: coverage(during).indexes,
+            after: coverage(after),
+          }).toEqual({
+            during: [
+              ["items", UPDATING],
+              ["units", UPDATING],
+            ],
+            after: {
+              hits: BASIL,
+              indexes: [
+                ["items", READY_NOW],
+                ["units", READY_NOW],
+              ],
+            },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
     );
   },
 );
