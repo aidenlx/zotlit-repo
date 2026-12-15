@@ -13,6 +13,7 @@ import {
   SuggestModal,
   TextComponent,
   ToggleComponent,
+  prepareSimpleSearch,
 } from "obsidian";
 
 import { citationStyleLabel } from "@zotlit/citations/core/pandoc/citation-style.ts";
@@ -68,11 +69,8 @@ export class ImportSourceModal extends SuggestModal<ImportSource> {
   }
   getSuggestions(query: string): ImportSource[] {
     const sources: ImportSource[] = ["clipboard", "file"];
-    return sources.filter((source) =>
-      this.#label(source)
-        .toLocaleLowerCase()
-        .includes(query.toLocaleLowerCase()),
-    );
+    const search = prepareSimpleSearch(query);
+    return sources.filter((source) => search(this.#label(source)) !== null);
   }
   renderSuggestion(source: ImportSource, el: HTMLElement): void {
     el.setText(this.#label(source));

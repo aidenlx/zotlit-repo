@@ -46,6 +46,7 @@ export function historyVerbOf(
 ): HistoryVerb | null {
   const chord = historyChords(isMacOS).find(
     ({ modifiers, key }) =>
+      // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a key of the keyboard, which no person searches
       key.toLowerCase() === event.key.toLowerCase() &&
       MODIFIERS.every(
         (name) => modifiers.includes(name) === MODIFIER_HELD[name](event),

@@ -1,3 +1,6 @@
+import type { FoldedText } from "@zotlit/shared/search-fold";
+import { searchFold } from "@zotlit/shared/search-fold";
+
 import type { Suggestion, SuggestionConfig } from "./suggestions.ts";
 
 export function rankSuggestions(
@@ -7,6 +10,7 @@ export function rankSuggestions(
 ): Suggestion[] {
   const fields = config.fields ?? [];
   const pinned = options.filter((option) => option.pinned);
+  const needle = searchFold(query);
   return options
     .filter((option) => !option.pinned)
     .map((option, index) => {
@@ -15,7 +19,7 @@ export function rankSuggestions(
       const score = query
         ? Math.min(
             ...[option.label, displayLabel, option.path ?? ""].map((text) =>
-              matchScore(text, query),
+              matchScore(text, needle),
             ),
           )
         : 0;
@@ -33,13 +37,12 @@ export function rankSuggestions(
     .concat(pinned);
 }
 
-export function matchScore(value: string, search: string): number {
-  const text = value.toLowerCase();
-  const query = search.toLowerCase();
-  if (text === query) return 0;
-  if (text.startsWith(query)) return 1;
+export function matchScore(value: string, needle: FoldedText): number {
+  const text = searchFold(value);
+  if (text === needle) return 0;
+  if (text.startsWith(needle)) return 1;
   let offset = 0;
-  for (const char of query) {
+  for (const char of needle) {
     const found = text.indexOf(char, offset);
     if (found < 0) return Infinity;
     offset = found + 1;

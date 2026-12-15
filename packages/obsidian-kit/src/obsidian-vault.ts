@@ -162,6 +162,7 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     const name = basename(path).toLowerCase();
     return (
       heldParent(path)?.children.find(
+        // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a path compares as the file system does, which ignores letter case and keeps accents
         (child) => basename(child.path).toLowerCase() === name,
       ) ?? null
     );

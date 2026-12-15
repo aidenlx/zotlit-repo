@@ -5,6 +5,7 @@
   "description": "The Search Tokenizer: the Rust source and C shim of the SQLite full-text tokenizer, the builds of its desktop libraries and of the SQLite Engine, and the Tokenizer Build of a tree",
   "type": "module",
   "exports": {
+    "./letters.json": "./src/letters.json",
     "./libraries.ts": "./scripts/libraries.ts",
     "./pack-pins.ts": "./scripts/pack-pins.ts",
     "./smoke.ts": "./scripts/smoke.ts",

@@ -160,6 +160,7 @@ function rawTextEnd(html: string, from: number, name: string): number {
   ) {
     const after = html[close + 2 + name.length];
     if (
+      // oxlint-disable-next-line zotlit-search/no-lowercase-match -- an HTML tag name, which is ASCII and ignores letter case
       html.slice(close + 2, close + 2 + name.length).toLowerCase() === name &&
       (after === undefined || after === "/" || after === ">" || isSpace(after))
     ) {

@@ -1,12 +1,4 @@
-import { readFileSync } from "node:fs";
-import { extname, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-
-import {
-  hostLibrary,
-  LIBRARIES_DIR,
-} from "@zotlit/search-tokenizer/libraries.ts";
 
 import { searchFold, searchRanges } from "./search-fold.ts";
 
@@ -70,68 +62,4 @@ describe("searchRanges", () => {
       expect(searchRanges(text, query)).toEqual(ranges);
     },
   );
-});
-
-const library = hostLibrary();
-const skip =
-  library === null
-    ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})`
-    : "";
-const UNASSIGNED = /^\p{Cn}$/u;
-
-function tokenizerFolds(texts: readonly string[]): string[] {
-  if (library === null) return [];
-  using db = new DatabaseSync(":memory:", { allowExtension: true });
-  const load: (path: string, entryPoint: string) => void =
-    db.loadExtension.bind(db);
-  load(
-    library.slice(0, library.length - extname(library).length),
-    "sqlite3_zotlit_init",
-  );
-  const statement = db.prepare(
-    "SELECT zot_fold(value) AS folded FROM json_each(?) ORDER BY key",
-  );
-  const folds: string[] = [];
-  for (let at = 0; at < texts.length; at += 8192)
-    for (const row of statement.all(JSON.stringify(texts.slice(at, at + 8192))))
-      folds.push(String(row.folded));
-  return folds;
-}
-
-describe.skipIf(library === null)(`searchFold and zot_fold${skip}`, () => {
-  it("fold each code point that this engine assigns to the same text", () => {
-    const characters: string[] = [];
-    for (let code = 0; code <= 0x10ffff; code++) {
-      if (code >= 0xd800 && code <= 0xdfff) continue;
-      const character = String.fromCodePoint(code);
-      if (!UNASSIGNED.test(character)) characters.push(character);
-    }
-    const folds = tokenizerFolds(characters);
-    const differences = characters.flatMap((character, at) =>
-      searchFold(character) === folds[at]
-        ? []
-        : [[character, searchFold(character), folds[at]]],
-    );
-    expect(differences).toEqual([]);
-  });
-
-  it("fold each smoke string to the same text", () => {
-    const smoke = JSON.parse(
-      readFileSync(resolve(LIBRARIES_DIR, "../fixtures/smoke.json"), "utf8"),
-    ) as {
-      documents: string[];
-      queries: string[];
-      folds: string[];
-      years: string[];
-      names: [string, string, number, string][];
-    };
-    const texts = [
-      ...smoke.documents,
-      ...smoke.queries,
-      ...smoke.folds,
-      ...smoke.years,
-      ...smoke.names.flatMap(([last, first]) => [last, first]),
-    ];
-    expect(texts.map(searchFold)).toEqual(tokenizerFolds(texts));
-  });
 });

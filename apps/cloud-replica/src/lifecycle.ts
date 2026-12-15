@@ -20,7 +20,7 @@ export type Lifecycle<Waiter> =
   | {
       readonly phase: "syncing";
       readonly lastOutcome: Outcome | null;
-      readonly alarmWaiter: Waiter;
+      readonly alarmWaiter: Waiter | null;
     }
   | {
       readonly phase: "stopping";
@@ -41,6 +41,7 @@ export type LifecycleEvent<Waiter> =
     }
   | { readonly type: "erase"; readonly waiter: Waiter }
   | { readonly type: "alarm"; readonly waiter: Waiter }
+  | { readonly type: "sliced" }
   | { readonly type: "synced"; readonly outcome: Outcome }
   | { readonly type: "erased" }
   | { readonly type: "copy-lost" };
@@ -53,6 +54,7 @@ export type LifecycleEffect<Waiter> =
       readonly request: SyncRequest;
       readonly before: Copy | null;
     }
+  | { readonly type: "open-slice" }
   | { readonly type: "close-source" }
   | { readonly type: "stop-sync" }
   | { readonly type: "delete-all" }
@@ -74,6 +76,11 @@ export const OUTDATED = {
   copy: null,
 } as const satisfies Outcome;
 
+export const noProgress = (ms: number) => {
+  const minutes = Math.ceil(ms / 60_000);
+  return `The sync stopped: in ${minutes} ${minutes === 1 ? "minute" : "minutes"}, Zotero answered no request with data and the sync did not move. Call sync again later: it continues from the last write.`;
+};
+
 export const COPY_LOST =
   "The store of the object holds no copy of the library. Call sync: it downloads the library again.";
 
@@ -90,7 +97,10 @@ const answer = <Waiter>(
   type: "answer",
   waiters,
 });
+const waitersOf = <Waiter>(waiter: Waiter | null): Waiter[] =>
+  waiter === null ? [] : [waiter];
 const SET_ALARM = { type: "set-alarm" } as const;
+const OPEN_SLICE = { type: "open-slice" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
@@ -129,6 +139,8 @@ export function step<Waiter>(
       return onErase(life, event.waiter);
     case "alarm":
       return onAlarm(life, event.waiter);
+    case "sliced":
+      return onSliced(life);
     case "synced":
       return onSynced(life, event.outcome);
     case "erased":
@@ -181,7 +193,7 @@ function onErase<Waiter>(
         life: {
           phase: "stopping",
           syncAfterErase: null,
-          waiters: [life.alarmWaiter, waiter],
+          waiters: [...waitersOf(life.alarmWaiter), waiter],
         },
         effects: [STOP_SYNC],
       };
@@ -202,6 +214,8 @@ function onAlarm<Waiter>(
   life: Lifecycle<Waiter>,
   waiter: Waiter,
 ): Step<Waiter> {
+  if (life.phase === "syncing" && life.alarmWaiter === null)
+    return { life: { ...life, alarmWaiter: waiter }, effects: [OPEN_SLICE] };
   if (life.phase !== "waiting") return { life, effects: [answer(waiter)] };
   return {
     life: {
@@ -219,6 +233,15 @@ function onAlarm<Waiter>(
   };
 }
 
+function onSliced<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
+  if (life.phase !== "syncing" || life.alarmWaiter === null)
+    return { life, effects: [] };
+  return {
+    life: { ...life, alarmWaiter: null },
+    effects: [SET_ALARM, answer(life.alarmWaiter)],
+  };
+}
+
 function onSynced<Waiter>(
   life: Lifecycle<Waiter>,
   outcome: Outcome,
@@ -227,7 +250,11 @@ function onSynced<Waiter>(
     case "syncing":
       return {
         life: { phase: "idle", lastOutcome: outcome },
-        effects: [save(outcome, false), CLOSE_SOURCE, answer(life.alarmWaiter)],
+        effects: [
+          save(outcome, false),
+          CLOSE_SOURCE,
+          answer(...waitersOf(life.alarmWaiter)),
+        ],
       };
     case "stopping":
       return { life: { ...life, phase: "erasing" }, effects: [DELETE_ALL] };

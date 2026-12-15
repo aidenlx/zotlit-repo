@@ -6,6 +6,8 @@ import type {
   FunctionDefinition,
   QueryDataset,
 } from "@zotlit/item-query";
+import type { FoldedText } from "@zotlit/shared/search-fold";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 import { matchScore } from "./matching.ts";
 import type { Span } from "./span.ts";
@@ -120,9 +122,13 @@ export const optionTexts = (option: ExpressionOption): readonly string[] =>
     ? [option.label, option.note]
     : [option.label];
 
-function searchTermScore(option: ExpressionOption, query: string): number {
+function searchTermScore(
+  option: ExpressionOption,
+  query: string,
+  needle: FoldedText,
+): number {
   const terms = option.searchTerms ?? [];
-  if (terms.includes(query.toLowerCase())) return 0.5;
+  if (terms.some((term) => searchFold(term) === needle)) return 0.5;
   return terms.some((term) => matchesSearchTerm(term, query)) ? 1.5 : Infinity;
 }
 
@@ -145,8 +151,9 @@ export function ranked<T>(
   query: string,
   texts: (item: T) => readonly string[],
 ): T[] {
+  const needle = searchFold(query);
   return rankedBy(items, query, (item) =>
-    Math.min(...texts(item).map((text) => matchScore(text, query))),
+    Math.min(...texts(item).map((text) => matchScore(text, needle))),
   );
 }
 
@@ -154,10 +161,11 @@ export function rankedOptions(
   options: readonly ExpressionOption[],
   query: string,
 ): ExpressionOption[] {
+  const needle = searchFold(query);
   return rankedBy(options, query, (option) =>
     Math.min(
-      searchTermScore(option, query),
-      ...optionTexts(option).map((text) => matchScore(text, query)),
+      searchTermScore(option, query, needle),
+      ...optionTexts(option).map((text) => matchScore(text, needle)),
     ),
   );
 }

@@ -6,3 +6,4 @@ Item search had two engines, an in-memory MiniSearch index with the Chinese Segm
 
 - Search needs the Resource Pack on every source: on desktop the tokenizer is a SQLite extension of the pack, and on Mobile it is part of the SQLite Engine of the pack.
 - A change of the tokenizer version builds the index again on the first start after the update.
+- A search outside the index, in TypeScript, folds with `searchFold` of `@zotlit/shared/search-fold`, the fold of the tokenizer: both read the letter table `packages/search-tokenizer/src/letters.json`. [Search text](../../policies/search-text.md) says which function each place uses.

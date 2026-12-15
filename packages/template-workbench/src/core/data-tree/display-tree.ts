@@ -2,6 +2,8 @@ import { formatAccessorPath, memberAccessor } from "@zotlit/db/template-data";
 import type { TemplatePathSegment } from "@zotlit/db/template-data";
 import { inertPlaceholderReason } from "@zotlit/db/template-data";
 import { coerceToString } from "@zotlit/db/template-data";
+import type { FoldedText } from "@zotlit/shared/search-fold";
+import { searchFold } from "@zotlit/shared/search-fold";
 
 import {
   evaluateHelper,
@@ -364,9 +366,11 @@ export interface SearchedField {
   readonly values?: readonly (string | null)[];
 }
 
-export function fieldMatches(query: string, field: SearchedField): boolean {
-  const needle = query.toLowerCase();
-  const has = (text: string) => text.toLowerCase().includes(needle);
+export function fieldMatches(
+  needle: FoldedText,
+  field: SearchedField,
+): boolean {
+  const has = (text: string) => searchFold(text).includes(needle);
   return (
     [field.label, field.alias ?? "", ...(field.values ?? [])].some(
       (text) => text !== null && has(text),
@@ -391,7 +395,7 @@ export function buildFilteredDisplayTree(
   matchedKeys: ReadonlySet<string>;
 } {
   const ctx: FilterContext = {
-    query,
+    needle: searchFold(query),
     matchedKeys: new Set(),
     activeContainers: new WeakSet(),
     collapsed: options?.collapsed ?? new Set(),
@@ -403,7 +407,7 @@ export function buildFilteredDisplayTree(
 }
 
 interface FilterContext {
-  readonly query: string;
+  readonly needle: FoldedText;
   readonly matchedKeys: Set<string>;
   readonly activeContainers: WeakSet<object>;
   readonly collapsed: ReadonlySet<string>;
@@ -439,7 +443,7 @@ function filterNode(
   const alias = ctx.aliases.get(key);
   const field: SearchedField =
     alias === undefined ? { label, path } : { label, alias, path };
-  const labelMatches = fieldMatches(ctx.query, field);
+  const labelMatches = fieldMatches(ctx.needle, field);
   const nodeBase = { path, key, label };
 
   if (entry.isGetter && labelMatches) {
@@ -467,7 +471,7 @@ function filterNode(
   const valueType = valueTypeOf(value);
 
   if (valueType !== "array" && valueType !== "object") {
-    const valueMatches = fieldMatches(ctx.query, {
+    const valueMatches = fieldMatches(ctx.needle, {
       ...field,
       values: [stringifyPrimitive(value)],
     });
@@ -503,7 +507,7 @@ function filterNode(
   const itemsMatch =
     reading !== null &&
     reading.properties.length === 0 &&
-    fieldMatches(ctx.query, { ...field, values: reading.lines });
+    fieldMatches(ctx.needle, { ...field, values: reading.lines });
   if (!labelMatches && !itemsMatch && children.length === 0) return null;
   if (labelMatches || itemsMatch) ctx.matchedKeys.add(key);
 
@@ -529,7 +533,7 @@ function filterListProperties(
 ): ListPropertyNode[] {
   return listProperties(list, listPath).filter((node) => {
     const alias = ctx.aliases.get(node.key);
-    const matches = fieldMatches(ctx.query, {
+    const matches = fieldMatches(ctx.needle, {
       label: node.label,
       ...(alias !== undefined && { alias }),
       path: node.path,

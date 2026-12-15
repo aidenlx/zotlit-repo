@@ -403,6 +403,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: [string("text")],
         returns: "boolean",
         call: (subject, [text]) =>
+          // oxlint-disable-next-line zotlit-search/no-lowercase-match -- icontains ignores letter case only, as its description says; fold() is the form that ignores accents
           (subject as string)
             .toLowerCase()
             .includes((text as string).toLowerCase()),
@@ -542,6 +543,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           const needle = (text as string).toLowerCase();
           return (subject as readonly FilterValue[]).some(
             (value) =>
+              // oxlint-disable-next-line zotlit-search/no-lowercase-match -- icontains ignores letter case only, as its description says
               typeof value === "string" && value.toLowerCase() === needle,
           );
         },

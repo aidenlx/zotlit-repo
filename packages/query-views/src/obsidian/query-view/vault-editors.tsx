@@ -34,6 +34,7 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { searchFold, searchRanges } from "@zotlit/shared/search-fold";
 import { composing } from "@zotlit/ui";
 
 import type { VaultPropertyType } from "./table-notes.ts";
@@ -255,16 +256,11 @@ export function asksForMenu(event: KeyboardEvent): boolean {
 }
 
 function valueMatch(query: string): (value: string) => SearchResult | null {
-  const needle = query.toLowerCase();
+  const needle = searchFold(query);
   return (value) => {
-    const text = value.toLowerCase();
-    const matches: SearchMatchPart[] = [];
-    for (
-      let at = text.indexOf(needle);
-      at !== -1;
-      at = text.indexOf(needle, at + needle.length + 1)
-    )
-      matches.push([at, at + needle.length]);
+    const matches = searchRanges(value, needle).map(
+      ([start, end]): SearchMatchPart => [start, end],
+    );
     const first = matches[0]?.[0];
     const end = matches.at(-1)?.[1];
     if (first === undefined || end === undefined) return null;
@@ -272,17 +268,16 @@ function valueMatch(query: string): (value: string) => SearchResult | null {
       -(matches.length - 1) -
       (end - first + 1 - needle.length) / 100 -
       first / 1000 -
-      text.length / 10_000;
+      value.length / 10_000;
     return { score, matches };
   };
 }
 
 function tagMatch(query: string): (tag: string) => SearchResult | null {
-  const search = prepareFuzzySearch(query.toLowerCase());
-  return (tag) => search(tag.toLowerCase());
+  return prepareFuzzySearch(query);
 }
 
-const matchFor = (query: string, tags: boolean) =>
+export const matchFor = (query: string, tags: boolean) =>
   tags ? tagMatch(query) : valueMatch(query);
 
 export function suggestionsFor(

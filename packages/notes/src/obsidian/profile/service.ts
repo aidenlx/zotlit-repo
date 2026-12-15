@@ -656,6 +656,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
         while (
           (yield* Ref.get(registry)).profiles.some(
             (entry) =>
+              // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a duplicate check of Profile names, where Études and Etudes are two names
               entry.label.toLocaleLowerCase() === copyLabel.toLocaleLowerCase(),
           )
         )
@@ -773,6 +774,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
       slug === DEFAULT_PROFILE ||
       (yield* Ref.get(registry)).profiles.some(
         (profile) =>
+          // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a duplicate check of Profile names, where Études and Etudes are two names
           profile.label.toLocaleLowerCase() === label.toLocaleLowerCase(),
       )
     )

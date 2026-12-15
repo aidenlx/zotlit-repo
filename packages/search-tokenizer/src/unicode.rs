@@ -2,20 +2,6 @@ use alloc::{string::String, vec, vec::Vec};
 
 include!(concat!(env!("OUT_DIR"), "/unicode.rs"));
 
-const LETTERS: &[(char, &str)] = &[
-    ('ø', "o"),
-    ('œ', "oe"),
-    ('æ', "ae"),
-    ('ł', "l"),
-    ('đ', "d"),
-    ('ð', "d"),
-    ('þ', "th"),
-    ('ß', "ss"),
-    ('ı', "i"),
-    ('⁄', "/"),
-    ('ħ', "h"),
-];
-
 fn properties(c: char) -> u32 {
     let end = PROPERTIES.partition_point(|&entry| entry >> 9 <= u32::from(c));
     PROPERTIES[end - 1] & 0x1ff

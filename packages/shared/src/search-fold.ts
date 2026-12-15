@@ -1,31 +1,25 @@
+import letters from "@zotlit/search-tokenizer/letters.json" with { type: "json" };
+
 const ASCII = /^\p{ASCII}*$/u;
 const MARKS = /[\u{300}-\u{36f}]/gu;
-const LETTER = /[øœæłđðþßı⁄ħ]/gu;
-const LETTERS: Readonly<Record<string, string>> = {
-  ø: "o",
-  œ: "oe",
-  æ: "ae",
-  ł: "l",
-  đ: "d",
-  ð: "d",
-  þ: "th",
-  ß: "ss",
-  ı: "i",
-  "⁄": "/",
-  ħ: "h",
-};
+const NOT_ASCII = /\P{ASCII}/gu;
+const LETTERS: Readonly<Record<string, string | undefined>> = letters;
+
+declare const folded: unique symbol;
+/** A text that `searchFold` gave: compare it only with another `FoldedText`. */
+export type FoldedText = string & { readonly [folded]: true };
 
 /**
- * The fold of the Search Tokenizer (`zot_fold`, `packages/search-tokenizer/src/unicode.rs`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `LETTERS`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź` and `strasse` finds `Straße`. Fold the text and the typed query, then compare.
+ * The fold of the Search Tokenizer (`zot_fold`, `packages/search-tokenizer/src/unicode.rs`), which is the rule of Zotero's `normalizeForSearch` with ħ from Obsidian's search: compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź` and `strasse` finds `Straße`. Fold the text and the typed query, then compare.
  */
-export function searchFold(text: string): string {
-  if (ASCII.test(text)) return text.toLowerCase();
+export function searchFold(text: string): FoldedText {
+  if (ASCII.test(text)) return text.toLowerCase() as FoldedText;
   return text
     .normalize("NFKD")
     .replaceAll(MARKS, "")
     .toLowerCase()
-    .replaceAll(LETTER, (letter) => LETTERS[letter] ?? letter)
-    .normalize("NFC");
+    .replaceAll(NOT_ASCII, (letter) => LETTERS[letter] ?? letter)
+    .normalize("NFC") as FoldedText;
 }
 
 /** A part of a text, from `start` up to, not including, `end`, in UTF-16 code units of the text. */

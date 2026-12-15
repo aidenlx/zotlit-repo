@@ -1,6 +1,6 @@
 import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 
-import type { ChunkSettings, RowStore } from "./row-store.ts";
+import type { ChunkSettings, RowStore, StoredChunk } from "./row-store.ts";
 import type { StoredFile } from "./stored-file.ts";
 
 export const PAGE = 4096;
@@ -28,6 +28,11 @@ export interface ChunkCommit {
   readonly size: number | undefined;
 }
 
+interface ReadyChunks {
+  readonly segment: number;
+  readonly places: readonly (StagedAt & { readonly index: number })[];
+}
+
 const key = (file: string, index: number) => `${index}:${file}`;
 const slotKey = (file: string, { segment, start }: StagedAt) =>
   `g${segment}.${start}:${file}`;
@@ -41,6 +46,7 @@ export class ChunkStore {
   readonly #cache = new Map<string, Uint8Array>();
   readonly #spillBytes: number;
   readonly #spillTargetBytes: number;
+  readonly #commitBytes: number;
   readonly #dirtyFiles = new Map<StoredFile, number>();
   #nextSegment = 0;
   #lastSegment:
@@ -69,10 +75,12 @@ export class ChunkStore {
     {
       cacheBytes,
       spillBytes,
+      commitBytes = spillBytes,
       onFailedCommit = () => undefined,
     }: {
       cacheBytes: number;
       spillBytes: number;
+      commitBytes?: number;
       onFailedCommit?: (error: unknown) => void;
     },
   ) {
@@ -86,6 +94,7 @@ export class ChunkStore {
     this.#cacheLimit = cacheBytes;
     this.#spillBytes = spillBytes;
     this.#spillTargetBytes = (spillBytes * 7) / 8;
+    this.#commitBytes = commitBytes;
     this.#onFailedCommit = onFailedCommit;
     this.#rowsRead = rows.rows.read;
     this.#rowsWritten = rows.rows.written;
@@ -112,20 +121,10 @@ export class ChunkStore {
   }
 
   stage(file: string, slots: readonly Uint8Array[]): StagedAt[] {
-    const segment = this.#nextSegment++;
-    const encoded = slots.map((bytes) => this.#encode(bytes));
-    const data = new Uint8Array(
-      encoded.reduce((sum, slot) => sum + slot.length, 0),
+    return this.#writeSegment(
+      file,
+      slots.map((bytes) => this.#encode(bytes)),
     );
-    const places: StagedAt[] = [];
-    let start = 0;
-    for (const slot of encoded) {
-      data.set(slot, start);
-      places.push({ segment, start, length: slot.length });
-      start += slot.length;
-    }
-    this.#rows.writeStaged(file, { segment, data });
-    return places;
   }
 
   commit(
@@ -134,25 +133,100 @@ export class ChunkStore {
   ): void {
     if (deleteFrom !== undefined) this.forget(file, deleteFrom);
     const written = new Set<number>();
+    const ready: ReadyChunks[] = [];
+    let encoded: StoredChunk[] = [];
+    let encodedBytes = 0;
     this.#committing = true;
     try {
+      for (const { index, bytes } of chunks) {
+        written.add(index);
+        const data = this.#encode(bytes);
+        this.#remember(key(file, index), bytes);
+        encoded.push({ index, data });
+        encodedBytes += data.length;
+        if (encodedBytes <= this.#commitBytes) continue;
+        ready.push(...this.#stageReady(file, encoded));
+        encoded = [];
+        encodedBytes = 0;
+      }
+      const ends =
+        ready.length > 0 ? [file, ...endsSegmentsOf] : endsSegmentsOf;
       this.#rows.transaction(() => {
         if (deleteFrom !== undefined) this.#rows.deleteChunks(file, deleteFrom);
-        for (const { index, bytes } of chunks) {
-          written.add(index);
-          this.#rows.writeChunk(file, { index, data: this.#encode(bytes) });
-          this.#remember(key(file, index), bytes);
+        for (const { segment, places } of ready) {
+          const data = this.#rows.readStaged(file, segment);
+          if (!data)
+            throw new Error(
+              `the staged segment ${segment} of ${file} is missing`,
+            );
+          for (const { index, start, length } of places)
+            this.#rows.writeChunk(file, {
+              index,
+              data: data.slice(start, start + length),
+            });
         }
+        for (const chunk of encoded) this.#rows.writeChunk(file, chunk);
         if (size !== undefined) this.#rows.writeFile(file, { size });
-        for (const ended of endsSegmentsOf) this.#rows.deleteStaged(ended);
+        for (const ended of new Set(ends)) this.#rows.deleteStaged(ended);
       });
     } catch (error) {
       for (const index of written) this.#drop(key(file, index));
+      if (ready.length > 0) this.#dropReady(file);
       this.#onFailedCommit(error);
       throw error;
     } finally {
       this.#committing = false;
       for (const ended of endsSegmentsOf) this.#forgetSegments(ended);
+    }
+  }
+
+  #stageReady(file: string, chunks: readonly StoredChunk[]): ReadyChunks[] {
+    const segments: ReadyChunks[] = [];
+    for (let from = 0; from < chunks.length;) {
+      let to = from + 1;
+      let bytes = chunks[from]!.data.length;
+      while (
+        to < chunks.length &&
+        bytes + chunks[to]!.data.length <= SEGMENT_BYTES
+      )
+        bytes += chunks[to++]!.data.length;
+      const group = chunks.slice(from, to);
+      const places = this.#writeSegment(
+        file,
+        group.map(({ data }) => data),
+      );
+      segments.push({
+        segment: places[0]!.segment,
+        places: group.map(({ index }, slot) => ({ index, ...places[slot]! })),
+      });
+      from = to;
+    }
+    return segments;
+  }
+
+  #writeSegment(file: string, slots: readonly Uint8Array[]): StagedAt[] {
+    const segment = this.#nextSegment++;
+    const data = new Uint8Array(
+      slots.reduce((sum, slot) => sum + slot.length, 0),
+    );
+    const places: StagedAt[] = [];
+    let start = 0;
+    for (const slot of slots) {
+      data.set(slot, start);
+      places.push({ segment, start, length: slot.length });
+      start += slot.length;
+    }
+    this.#rows.transaction(() =>
+      this.#rows.writeStaged(file, { segment, data }),
+    );
+    return places;
+  }
+
+  #dropReady(file: string): void {
+    try {
+      this.#rows.transaction(() => this.#rows.deleteStaged(file));
+    } catch {
+      return;
     }
   }
 
