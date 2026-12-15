@@ -270,34 +270,9 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         return yield* consumer.end;
       }
 
-      const filterCandidates = new Map<
-        number,
-        Effect.Success<ReturnType<typeof runCandidatePass>>
-      >();
-      const filterCandidatesOf = (index: number) =>
-        Effect.gen(function* () {
-          if (filterCandidates.has(index)) return filterCandidates.get(index)!;
-          const candidates = yield* runCandidatePass({
-            dataset: run.dataset,
-            filter: run.filter,
-            sources: run.sources,
-            library: libraries[index]!,
-            tuning,
-          });
-          filterCandidates.set(index, candidates);
-          return candidates;
-        });
       const takeSearchRows = (index: number, searchRows: readonly number[]) =>
         Effect.gen(function* () {
-          const filtered =
-            run.filter === undefined || searchRows.length === 0
-              ? null
-              : yield* filterCandidatesOf(index);
-          const itemIDs = (
-            filtered
-              ? searchRows.filter((itemID) => filtered.has(itemID))
-              : [...searchRows]
-          ).sort((a, b) => a - b);
+          const itemIDs = [...searchRows].sort((a, b) => a - b);
           for (let start = 0; start < itemIDs.length; start += scanPageSize) {
             yield* run
               .readUniverseRows({
@@ -364,7 +339,6 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         for (const itemID of below.added)
           if (!matched.has(itemID)) rows.delete(itemID);
       }
-      filterCandidates.clear();
 
       if (disk) {
         const sorting = disk.sort();

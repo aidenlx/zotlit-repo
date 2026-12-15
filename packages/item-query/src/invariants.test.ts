@@ -824,7 +824,7 @@ const PLAN_PATHS: readonly {
     },
   },
   {
-    name: "a search with the candidate set of a filter",
+    name: "a search with a filter, which the rows of the search answer",
     request: {
       search: "bulk",
       filter: `tags.contains("${BULK_FIFTH_TAG}")`,
@@ -833,9 +833,8 @@ const PLAN_PATHS: readonly {
     },
     result: { returnedCount: 10, truncated: true },
     reads: {
-      "candidate-set": [520],
-      "universe-rows": [400],
-      "hydrate-chunk": [250, 150, 10],
+      "universe-rows": [500, 500, 500, 500],
+      "hydrate-chunk": [250, 250, 250, 250, 250, 250, 250, 250, 10],
     },
   },
   {
