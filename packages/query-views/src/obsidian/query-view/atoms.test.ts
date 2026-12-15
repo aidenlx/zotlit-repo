@@ -13,7 +13,12 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ResolvedLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { readEveryRow, readFilterValues, readQueryView } from "./atoms.ts";
+import {
+  READS_OF_A_CHANGING_LIBRARY,
+  readEveryRow,
+  readFilterValues,
+  readQueryView,
+} from "./atoms.ts";
 
 import { QueryService } from "#obsidian/item-query/service.ts";
 
@@ -23,9 +28,10 @@ function row(indexedKey: string, title: string): QueryViewRow {
 
 function result(
   rows: readonly QueryViewRow[],
-  part?: { matched: number; more?: false },
+  part?: { matched: number; more?: false; state?: string | null },
 ): QueryViewOutcome {
   const more = part !== undefined && part.more !== false;
+  const state = part?.state === undefined ? "1:1:0" : part.state;
   return {
     kind: "result",
     result: {
@@ -35,6 +41,7 @@ function result(
       matchedCount: part?.matched ?? rows.length,
       truncated: more,
       ...(more && { overflowed: true }),
+      ...(state !== null && { libraryState: state }),
       warnings: [],
       rows,
     },
@@ -146,16 +153,112 @@ describe("a view of more rows than fit at once", () => {
     expect(every).toMatchObject({ _tag: "Success", success: rows });
   });
 
-  it("stops when the count changes between two parts, instead of joining rows of two results", async () => {
-    const { readEvery } = harness([
-      result(rows.slice(0, 3), { matched: 4 }),
-      result(rows.slice(3, 4), { matched: 5 }),
+  it("reads each part once when the library does not change", async () => {
+    const { readEvery, run } = harness([
+      result(rows.slice(0, 1), { matched: 4 }),
+      result(rows.slice(1, 3), { matched: 4 }),
+      result(rows.slice(3), { matched: 4, more: false }),
     ]);
+
+    expect(await readEvery(request, null)).toMatchObject({
+      _tag: "Success",
+      success: rows,
+    });
+    expect(run.mock.calls.map(([sent]) => sent.rowsFrom)).toEqual([0, 1, 3]);
+  });
+
+  const renamed = [rows[0]!, rows[2]!, rows[3]!, rows[1]!];
+
+  it("reads again from the first part when a sync renames a paper between two parts, though the count stays the same", async () => {
+    const { readEvery, run } = harness([
+      result(rows.slice(0, 3), { matched: 4, state: "1:1:10" }),
+      result(rows.slice(1, 2), { matched: 4, more: false, state: "1:1:11" }),
+      result(renamed.slice(0, 3), { matched: 4, state: "1:1:11" }),
+      result(renamed.slice(3), { matched: 4, more: false, state: "1:1:11" }),
+    ]);
+
+    expect(await readEvery(request, null)).toMatchObject({
+      _tag: "Success",
+      success: renamed,
+    });
+    expect(run.mock.calls.map(([sent]) => sent.rowsFrom)).toEqual([0, 3, 0, 3]);
+  });
+
+  it("reads again from the first part when a sync deletes one paper and adds another between two parts", async () => {
+    const added = row("ITEMEEEE", "Added in Zotero");
+    const after = [rows[0]!, rows[2]!, rows[3]!, added];
+    const { readEvery } = harness([
+      result(rows.slice(0, 3), { matched: 4, state: "1:1:10" }),
+      result([added], { matched: 4, more: false, state: "1:1:12" }),
+      result(after.slice(0, 3), { matched: 4, state: "1:1:12" }),
+      result(after.slice(3), { matched: 4, more: false, state: "1:1:12" }),
+    ]);
+
+    expect(await readEvery(request, null)).toMatchObject({
+      _tag: "Success",
+      success: after,
+    });
+  });
+
+  it.each([0, 1, 2])(
+    "reads again from the first part when the library changes during part %i of three",
+    async (during) => {
+      const parts = [rows.slice(0, 2), rows.slice(2, 3), rows.slice(3)];
+      const read = (moved: number | null) =>
+        parts.map((part, at) =>
+          result(part, {
+            matched: 4,
+            ...(at === parts.length - 1 && { more: false }),
+            state: at === moved ? null : moved === null ? "1:1:11" : "1:1:10",
+          }),
+        );
+      const { readEvery, run } = harness([
+        ...read(during).slice(0, during + 1),
+        ...read(null),
+      ]);
+
+      expect(await readEvery(request, null)).toMatchObject({
+        _tag: "Success",
+        success: rows,
+      });
+      expect(run).toHaveBeenCalledTimes(during + 1 + parts.length);
+    },
+  );
+
+  it("tells that it could not read every row when the library changes at each try, and stops trying", async () => {
+    const tries = Array.from(
+      { length: READS_OF_A_CHANGING_LIBRARY },
+      (_, at) => [
+        result(rows.slice(0, 3), { matched: 4, state: `1:1:${2 * at}` }),
+        result(rows.slice(3), {
+          matched: 4,
+          more: false,
+          state: `1:1:${2 * at + 1}`,
+        }),
+      ],
+    ).flat();
+    const { readEvery, run } = harness([...tries, result(rows)]);
 
     expect(await readEvery(request, null)).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "QueryRowsUnread", reason: "changed" },
     });
+    expect(run).toHaveBeenCalledTimes(2 * READS_OF_A_CHANGING_LIBRARY);
+  });
+
+  it("answers no state for a row pass whose keys and rows were read from two states of the library", async () => {
+    const { read } = harness([
+      result(rows, { matched: 4, more: false, state: "1:1:10" }),
+      result(rows.slice(0, 2), { matched: 4, more: false, state: "1:1:11" }),
+    ]);
+    const outcome = await read(
+      { ...request, rowsFrom: 0 },
+      { key: "every", keeps: () => true },
+    );
+
+    expect(outcome.kind === "result" && outcome.result).not.toHaveProperty(
+      "libraryState",
+    );
   });
 
   it("counts the rows that a row pass got back when they did not all fit", async () => {

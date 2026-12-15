@@ -25,14 +25,27 @@ const listed = (
   result: QueryViewResult,
   change: Pick<
     QueryViewResult,
-    "returnedCount" | "matchedCount" | "truncated"
+    "returnedCount" | "matchedCount" | "truncated" | "libraryState"
   > & {
     rows: NonNullable<QueryViewResult["rows"]>;
     warnings?: QueryViewResult["warnings"];
   },
 ): QueryViewResult => {
-  const { groups: _groups, totalCount: _totalCount, ...list } = result;
+  const {
+    groups: _groups,
+    totalCount: _totalCount,
+    libraryState: _libraryState,
+    ...list
+  } = result;
   return { ...list, ...change };
+};
+
+const sameState = (...reads: readonly QueryViewResult[]) => {
+  const state = reads[0]?.libraryState;
+  return state !== undefined &&
+    reads.every((read) => read.libraryState === state)
+    ? { libraryState: state }
+    : {};
 };
 
 export const readQueryView = Effect.fn("QueryView.read")(function* (
@@ -61,6 +74,7 @@ export const readQueryView = Effect.fn("QueryView.read")(function* (
         matchedCount: kept.length,
         truncated: listedKeys.length < kept.length,
         rows: [],
+        ...sameState(keys.result),
       }),
     };
   const read = yield* query.run({
@@ -85,6 +99,7 @@ export const readQueryView = Effect.fn("QueryView.read")(function* (
       truncated: from + rows.length < kept.length,
       rows,
       warnings: [...keys.result.warnings, ...read.result.warnings],
+      ...sameState(keys.result, read.result),
     }),
   };
 });
@@ -96,12 +111,12 @@ export class QueryRowsUnread extends Schema.TaggedError<
   reason: Schema.Literals(["failed", "cancelled", "changed"]),
 }) {}
 
-export const readEveryRow = Effect.fn("QueryView.readEveryRow")(function* (
+const readPartsOfOneState = Effect.fnUntraced(function* (
   request: QueryViewRequest,
   pass: QueryRowPass | null,
 ) {
   const rows: QueryViewRow[] = [];
-  let matched: number | null = null;
+  let state: string | undefined;
   for (;;) {
     const outcome = yield* readQueryView(
       { ...request, rowsFrom: rows.length },
@@ -110,12 +125,25 @@ export const readEveryRow = Effect.fn("QueryView.readEveryRow")(function* (
     if (outcome.kind !== "result")
       return yield* QueryRowsUnread.make({ reason: outcome.kind });
     const { result } = outcome;
-    if (matched !== null && result.matchedCount !== matched)
-      return yield* QueryRowsUnread.make({ reason: "changed" });
-    matched = result.matchedCount;
+    state ??= result.libraryState;
+    if (result.libraryState === undefined || result.libraryState !== state)
+      return null;
     rows.push(...(result.rows ?? []));
     if (!result.overflowed) return rows;
   }
+});
+
+export const READS_OF_A_CHANGING_LIBRARY = 3;
+
+export const readEveryRow = Effect.fn("QueryView.readEveryRow")(function* (
+  request: QueryViewRequest,
+  pass: QueryRowPass | null,
+) {
+  for (let read = 0; read < READS_OF_A_CHANGING_LIBRARY; read++) {
+    const rows = yield* readPartsOfOneState(request, pass);
+    if (rows !== null) return rows;
+  }
+  return yield* QueryRowsUnread.make({ reason: "changed" });
 });
 
 class QueryOutcomeLandFailed extends Schema.TaggedError<

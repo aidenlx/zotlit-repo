@@ -2,7 +2,7 @@ import { Cause, Effect, Schema } from "effect";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
 import { ItemQuerySortRecordTooLarge } from "@zotlit/db/item-query";
-import { readLibraries } from "@zotlit/db/item-query";
+import { readDatabaseState, readLibraries } from "@zotlit/db/item-query";
 import type {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
@@ -293,6 +293,7 @@ export function answerView(
       ? null
       : { scope: view.libraries, parameter: "library" as const };
   return Effect.gen(function* () {
+    const before = yield* readDatabaseState;
     const available = yield* targetLibraries(named, job.scope);
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
@@ -328,7 +329,11 @@ export function answerView(
         env.attachmentFiles ?? null,
       ),
     );
-    return viewReply(command, { kind: "result", result });
+    const after = yield* readDatabaseState;
+    return viewReply(command, {
+      kind: "result",
+      result: before === after ? { ...result, libraryState: before } : result,
+    });
   }).pipe(
     Effect.catch((failed) =>
       Effect.map(failureDiagnostic(failed, named?.parameter), (diagnostic) =>

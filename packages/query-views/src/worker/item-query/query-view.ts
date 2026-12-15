@@ -54,6 +54,8 @@ export type QueryViewResult = {
   readonly matchedCount: number;
   readonly truncated: boolean;
   readonly overflowed?: true;
+  /** The state of the library that every row was read from; absent when the library changed during the read. */
+  readonly libraryState?: string;
   readonly warnings: QuerySummary["warnings"];
   readonly search?: QuerySearch;
   readonly formulaDiagnostics?: FormulaDiagnostics;

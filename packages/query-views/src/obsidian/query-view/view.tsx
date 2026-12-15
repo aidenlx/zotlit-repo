@@ -87,6 +87,7 @@ import {
   layoutOf,
 } from "./layouts.ts";
 import { ListLayout } from "./list-layout.tsx";
+import { withLoadingNotice } from "./loading-notice.ts";
 import {
   defaultsOf,
   groupsOf,
@@ -758,7 +759,7 @@ export class QueryView extends Component implements HistorySurface {
       : null;
     return every === null
       ? Effect.sync(() => this.table())
-      : Effect.map(every, (rows) => this.table(rows));
+      : Effect.map(withLoadingNotice(every), (rows) => this.table(rows));
   }
 
   table(
