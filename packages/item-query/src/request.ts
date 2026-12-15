@@ -45,13 +45,15 @@ export interface ItemQueryRequest {
   readonly libraries: readonly TargetLibrary[];
   readonly filter?: string | undefined;
   /**
-   * One search text: words, "quoted phrases", and words with - before them, which the search excludes.
+   * One search text: words, "quoted phrases", and words with - before them, which the search excludes, and conditions: tag:, author:, year:, type:, collection: and color:, with - before one to exclude it (ADR 0138).
    *
    * A search unit is the item record (title, short title, creators, venue and year), an annotation (its text and its comment), or an abstract. All words of the search match in one unit. Thus a creator name and a word of an annotation together find no row, because no unit holds the two. For that question, search for the word of the annotation and give the creator in the filter.
    *
    * A row is in the answer when the row or a unit below it matched and the filter holds. On Items, these units are the item record, its abstract, and the annotations of its attachments. On Annotations, the unit is the annotation. On Attachments, the units are the annotations of the attachment. The rows are the rows of the dataset without a search: a match below an item in the trash gives no row.
    *
-   * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a search.
+   * A condition on the paper (author, year, type, collection) tests the row. With words, a color keeps or removes the annotation matches of that color, and a tag the matches whose unit or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
+   *
+   * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a word in the search.
    */
   readonly search?: string | undefined;
   /**
