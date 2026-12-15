@@ -264,6 +264,26 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
+      "gives no field for a unit whose itemID and key now belong to an item of another library",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const units = [2, 1].map((libraryID) => ({
+            kind: "annotation" as const,
+            itemID: twoFields,
+            key: "TIDEANN2",
+            libraryID,
+          }));
+          const marks = yield* markUnits((f) => read(index.db, f), {
+            terms: parseSearch("tidal", []).terms,
+            units,
+          });
+          expect(ranged(marks)).toEqual([{}, { comment: [[0, 5]] }]);
+          expect(marks[0]).toEqual({ pageLabel: null, fields: [] });
+        }),
+    );
+
+    it.effect(
       "reads the marks in turns of at most 200 units and 100,000 characters times the number of terms, and a longer text in a turn of its own",
       () =>
         Effect.gen(function* () {
