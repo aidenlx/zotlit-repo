@@ -135,7 +135,9 @@ function listedPort(
             cut: false,
           },
         ],
+        next: null,
       }),
+    findBelow: () => Effect.succeed({ hits: [], indexes: [], next: null }),
     marks: (request) =>
       Effect.suspend(() => {
         read.push(...request.units);

@@ -211,11 +211,14 @@ export const searchReads = Effect.fnUntraced(function* (
         const entry = pending.get(job.id)!;
         const found: FoundUnits[] = [];
         const search = read.search;
+        const record = (units: FoundUnits) =>
+          Effect.sync(() => found.push(units));
         const port = search && {
           find: (request: Parameters<typeof search.find>[0]) =>
-            Effect.tap(search.find(request), (units) =>
-              Effect.sync(() => found.push(units)),
-            ),
+            Effect.tap(search.find(request), record),
+          findBelow: (...below: Parameters<typeof search.findBelow>) =>
+            Effect.tap(search.findBelow(...below), record),
+          marks: search.marks,
         };
         const exit = yield* Effect.exit(
           collectQuery(entry.dataset, {

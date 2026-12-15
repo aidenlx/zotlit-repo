@@ -92,6 +92,7 @@ const find = (db: ZoteroDatabase, search: string, options: Find = {}) =>
     items: options.items ?? READY,
     unitsUpdating: false,
     ...(options.window !== undefined && { window: options.window }),
+    ...(options.below !== undefined && { below: options.below }),
   });
 
 const hitsOf = (db: ZoteroDatabase, search: string, options?: Find) =>
@@ -375,6 +376,42 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
+      "reads the matches below the cursor of each index, one window of each index in a read, and gives the cursor of the next read",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          let found = yield* find(index.db, "quillon", { window: 1 });
+          const reads = [found];
+          for (
+            let turn = 0;
+            (found.next ?? null) !== null && turn < 10;
+            turn++
+          ) {
+            found = yield* find(index.db, "quillon", {
+              window: 1,
+              below: found.next!,
+            });
+            reads.push(found);
+          }
+          expect({
+            reads: reads.length,
+            most: Math.max(...reads.map(({ hits }) => hits.length)),
+            hits: reads
+              .flatMap(({ hits }) =>
+                hits.map(({ kind, key }) => `${kind} ${key}`),
+              )
+              .toSorted(),
+            last: found.indexes,
+          }).toEqual({
+            reads: 4,
+            most: 2,
+            hits: QUILLON.toSorted(),
+            last: [{ index: "items", state: READY, cut: false }],
+          });
+        }),
+    );
+
+    it.effect(
       "says that each index cut the answer when the search has more terms than it reads",
       () =>
         Effect.gen(function* () {
@@ -473,6 +510,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 cut: false,
               },
             ],
+            next: null,
           });
         }),
     );
@@ -637,6 +675,31 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               ["items", UNAVAILABLE],
               ["units", { _tag: "Ready", updating: true }],
             ],
+          });
+        }),
+    );
+
+    it.effect(
+      "reads the item index of the online library below a cursor that names it alone",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const found = yield* Effect.flatMap(
+            Effect.service(ItemSearch),
+            (searching) =>
+              searching.findBelow(request("quillon"), { items: 11 }),
+          ).pipe(
+            Effect.provide(
+              Layer.provide(
+                layerFullTextItemSearch({ slipTerms: 8 }),
+                connectionOf(index.db, READY_NOW),
+              ),
+            ),
+          );
+          expect({ ...summary(found), next: found.next }).toEqual({
+            hits: ["item ZQUILL22", "item TWINKEY2"],
+            indexes: [["items", READY]],
+            next: null,
           });
         }),
     );

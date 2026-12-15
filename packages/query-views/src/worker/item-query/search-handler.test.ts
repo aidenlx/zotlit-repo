@@ -271,26 +271,28 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         timeout: 60_000,
       },
     )((it) => {
-      it.effect.each([ITEMS, ANNOTATIONS, ATTACHMENTS])(
-        "gives each row of the bounded set with limit all on %s, and says that the index cut its answer",
-        (dataset) =>
+      it.effect.each([
+        {
+          dataset: ITEMS,
+          rows: ["ART2FULL", "ART2FULLg4815", "RPT2NDTE"],
+          hits: 4,
+        },
+        {
+          dataset: ANNOTATIONS,
+          rows: ["ANL2TEXT", "ANL2UNDR", "ANN2CJK2g4815"],
+          hits: 3,
+        },
+        { dataset: ATTACHMENTS, rows: ["PDF2GRUPg4815", "PDF2LINK"], hits: 3 },
+      ])(
+        "reads the matches below a window of one match in turns with limit all on $dataset.id, gives each row, and says that no index cut its answer",
+        ({ dataset, rows, hits }) =>
           Effect.map(query(dataset, { search: "研究方法" }), (answer) => {
             const result = answeredResult(answer);
             expect({
-              rows: result.rows!.length,
+              rows: result.rows!.map((row) => row.indexedKey).toSorted(),
               hits: answer.found.flatMap(({ hits }) => hits).length,
               indexes: result.search!.indexes,
-            }).toEqual({
-              rows: 1,
-              hits: 1,
-              indexes: [{ index: "units", state: READY, cut: true }]
-                .map((units) =>
-                  dataset === ITEMS
-                    ? [{ index: "items", state: READY, cut: false }, units]
-                    : [units],
-                )
-                .flat(),
-            });
+            }).toEqual({ rows, hits, indexes: indexesOf(dataset, READY) });
           }),
       );
     });

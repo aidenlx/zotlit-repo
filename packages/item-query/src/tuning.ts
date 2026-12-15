@@ -10,6 +10,8 @@ export interface Tuning {
   readonly hydrateChunkSize: number;
   readonly mergeStepSize: number;
   readonly forceScan: boolean;
+  /** The most reads of a search below its window, for each query. */
+  readonly searchTurns: number;
 }
 
 export const PRODUCTION_TUNING: Tuning = {
@@ -20,6 +22,7 @@ export const PRODUCTION_TUNING: Tuning = {
   hydrateChunkSize: HYDRATE_CHUNK_SIZE,
   mergeStepSize: 500,
   forceScan: false,
+  searchTurns: 25,
 };
 
 export const ItemQueryTuning = Context.Reference<Tuning>(

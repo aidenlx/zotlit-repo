@@ -35,6 +35,7 @@ import type {
   FoundUnits,
   MarksRequest,
   SearchHit,
+  SearchCursor,
   SearchIndexCoverage,
   SearchIndexState,
   SearchKind,
@@ -160,6 +161,8 @@ export interface FindOptions {
   readonly unitsUpdating: boolean;
   readonly window?: number;
   readonly rowsPerTurn?: number;
+  /** Reads only the indexes of the cursor, below their rowids. */
+  readonly below?: SearchCursor;
 }
 
 interface Ranked {
@@ -328,6 +331,7 @@ export const findUnits = <E>(
         .toSorted(relevance(libraryPlace))
         .map(({ hit }) => hit),
       indexes: found.flatMap(({ indexes }) => indexes),
+      next: null,
     };
   }).pipe(Effect.catch(indexFailed(request.kinds)));
 };

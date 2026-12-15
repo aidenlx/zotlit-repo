@@ -6,13 +6,16 @@ import type { SearchTerm } from "@zotlit/shared/search-string";
 
 import type {
   FieldMarks,
+  FoundUnits,
   MatchRange,
+  SearchCursor,
   SearchField,
   SearchHit,
   SearchIndex,
   SearchIndexState,
   SearchKind,
   SearchPort,
+  SearchRequest,
   UnitMarks,
 } from "#search.ts";
 import { SEARCH_KINDS, searchIndexes } from "#search.ts";
@@ -248,42 +251,63 @@ export function searchModel(
   sqlite: DatabaseSync,
   { window = WINDOW, states = {} }: SearchModelOptions = {},
 ): SearchPort {
-  return {
-    find: ({ terms, kinds, libraryIDs }) =>
-      Effect.sync(() => {
-        const matches = matcher(terms);
-        const units = readSearchUnits(sqlite).filter(
-          (unit) =>
-            kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
+  const read = (
+    { terms, kinds, libraryIDs }: SearchRequest,
+    below?: SearchCursor,
+  ): FoundUnits => {
+    const matches = matcher(terms);
+    const units = readSearchUnits(sqlite).filter(
+      (unit) =>
+        kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
+    );
+    const indexes = searchIndexes(kinds)
+      .filter((index) => below === undefined || below[index] !== undefined)
+      .map((index) => {
+        const state = states[index] ?? { _tag: "Ready", updating: false };
+        const through = Math.min(
+          indexedThrough(sqlite, state),
+          (below?.[index] ?? Infinity) - 1,
         );
-        const indexes = searchIndexes(kinds).map((index) => {
-          const state = states[index] ?? { _tag: "Ready", updating: false };
-          const through = indexedThrough(sqlite, state);
-          const found = units
-            .filter(
-              (unit) =>
-                (unit.kind === "item") === (index === "items") &&
-                unit.itemID <= through &&
-                matches(unit),
-            )
-            .sort((a, b) => b.itemID - a.itemID);
-          return {
-            coverage: { index, state, cut: found.length > window },
-            hits: found.slice(0, window),
-          };
-        });
-        const hits: SearchHit[] = indexes
-          .flatMap((index) => index.hits)
-          .sort((a, b) => {
-            if (a.kind !== b.kind) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
-            if (a.key !== b.key) return a.key < b.key ? -1 : 1;
-            return (
-              libraryIDs.indexOf(a.libraryID) - libraryIDs.indexOf(b.libraryID)
-            );
-          })
-          .map(({ fields: _fields, pageLabel: _pageLabel, ...hit }) => hit);
-        return { hits, indexes: indexes.map((index) => index.coverage) };
-      }),
+        const found = units
+          .filter(
+            (unit) =>
+              (unit.kind === "item") === (index === "items") &&
+              unit.itemID <= through &&
+              matches(unit),
+          )
+          .sort((a, b) => b.itemID - a.itemID);
+        const hits = found.slice(0, window);
+        return {
+          index,
+          coverage: { index, state, cut: found.length > window },
+          hits,
+          next: found.length > window ? hits.at(-1)!.itemID : undefined,
+        };
+      });
+    const hits: SearchHit[] = indexes
+      .flatMap((index) => index.hits)
+      .sort((a, b) => {
+        if (a.kind !== b.kind) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
+        if (a.key !== b.key) return a.key < b.key ? -1 : 1;
+        return (
+          libraryIDs.indexOf(a.libraryID) - libraryIDs.indexOf(b.libraryID)
+        );
+      })
+      .map(({ fields: _fields, pageLabel: _pageLabel, ...hit }) => hit);
+    const next = Object.fromEntries(
+      indexes.flatMap(({ index, next }) =>
+        next === undefined ? [] : [[index, next]],
+      ),
+    );
+    return {
+      hits,
+      indexes: indexes.map((index) => index.coverage),
+      next: Object.keys(next).length === 0 ? null : next,
+    };
+  };
+  return {
+    find: (request) => Effect.sync(() => read(request)),
+    findBelow: (request, cursor) => Effect.sync(() => read(request, cursor)),
     marks: ({ terms, units: requested }) =>
       Effect.sync(() => {
         const { positive } = phrasesOf(terms);

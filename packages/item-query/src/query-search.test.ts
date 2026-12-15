@@ -28,6 +28,7 @@ import {
   ITEMS,
 } from "./index.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
+import type { Tuning } from "./tuning.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
@@ -64,6 +65,7 @@ interface Setup {
   port?: SearchPort | null;
   model?: SearchModelOptions;
   budgetBytes?: number;
+  tuning?: Partial<Tuning>;
 }
 
 async function outcome(request: ItemQueryRequest, setup: Setup = {}) {
@@ -79,6 +81,7 @@ async function outcome(request: ItemQueryRequest, setup: Setup = {}) {
     {
       client: database.db,
       budgetBytes: setup.budgetBytes,
+      tuning: setup.tuning,
       scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
     },
   );
@@ -138,7 +141,9 @@ function fixedPort(
           { index: "items", state: READY, cut: false },
           { index: "units", state: READY, cut: false },
         ],
+        next: null,
       }),
+    findBelow: () => Effect.succeed({ hits: [], indexes: [], next: null }),
   };
 }
 
@@ -331,10 +336,6 @@ describe("the bound of a search", () => {
         { libraries: [personal], search: "same", fields: [], limit: null },
         { budgetBytes },
       );
-      const cut = await result(
-        { libraries: [personal], search: "same", fields: [], limit: null },
-        { budgetBytes, model: { window: 1 } },
-      );
 
       expect(wide.rows!.map((row) => row.indexedKey)).toEqual([
         "TIE2AAAA",
@@ -344,13 +345,96 @@ describe("the bound of a search", () => {
         { index: "items", state: READY, cut: false },
         { index: "units", state: READY, cut: false },
       ]);
-      expect(cut.rows!.map((row) => row.indexedKey)).toEqual(["TIE2BBBB"]);
-      expect(cut.search!.indexes).toEqual([
-        { index: "items", state: READY, cut: true },
-        { index: "units", state: READY, cut: false },
-      ]);
     },
   );
+});
+
+describe("the read below the window of a search", () => {
+  const JOURNAL = [
+    "ART2FULLg4815",
+    "TIE2CCCC",
+    "TIE2AAAA",
+    "TIE2BBBB",
+    "ART2FULL",
+  ];
+
+  const journal = (request: Partial<ItemQueryRequest>, setup: Setup = {}) =>
+    result(
+      {
+        libraries: [personal, group],
+        search: "journal",
+        fields: [],
+        limit: null,
+        ...request,
+      },
+      { database: annotated, model: { window: 2 }, ...setup },
+    );
+
+  const indexes = (items: boolean) => [
+    { index: "items", state: READY, cut: items },
+    { index: "units", state: READY, cut: false },
+  ];
+
+  it.each([undefined, 1_000_000])(
+    "reads the matches below the window in turns with limit all and a budget of %s bytes, puts the new rows after the ranked rows, and says no cut when it has read each match",
+    async (budgetBytes) => {
+      const answer = await journal({}, { budgetBytes });
+
+      expect({
+        rows: answer.rows!.map((row) => row.indexedKey),
+        indexes: answer.search!.indexes,
+      }).toEqual({ rows: JOURNAL, indexes: indexes(false) });
+    },
+  );
+
+  it("ends the read at the cap of turns, and says that the index cut its answer", async () => {
+    const answer = await journal(
+      {},
+      { database: annotated, model: { window: 2 }, tuning: { searchTurns: 1 } },
+    );
+
+    expect({
+      rows: answer.rows!.map((row) => row.indexedKey),
+      indexes: answer.search!.indexes,
+    }).toEqual({ rows: JOURNAL.slice(0, 4), indexes: indexes(true) });
+  });
+
+  it("reads below the window until the rows fill the limit", async () => {
+    const answer = await journal({ limit: 3 });
+
+    expect({
+      rows: answer.rows!.map((row) => row.indexedKey),
+      truncated: answer.truncated,
+      indexes: answer.search!.indexes,
+    }).toEqual({
+      rows: JOURNAL.slice(0, 3),
+      truncated: true,
+      indexes: indexes(true),
+    });
+  });
+
+  it("gives a known row the hits of a later turn, and keeps its rank", async () => {
+    const answer = await result(
+      {
+        libraries: [personal, group],
+        search: "exact",
+        fields: ["matchCount"],
+        limit: null,
+      },
+      { database: annotated, model: { window: 1 } },
+    );
+
+    expect({
+      rows: answer.rows!.map((row) => [row.indexedKey, row.values.matchCount]),
+      indexes: answer.search!.indexes,
+    }).toEqual({
+      rows: [
+        ["ART2FULLg4815", 1],
+        ["ART2FULL", 2],
+      ],
+      indexes: indexes(false),
+    });
+  });
 });
 
 describe("the state of the search indexes", () => {

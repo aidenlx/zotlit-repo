@@ -26,6 +26,7 @@ import {
 import { foundNothing } from "@zotlit/item-query";
 import type {
   MarksRequest,
+  SearchCursor,
   SearchIndexCoverage,
   SearchRequest,
 } from "@zotlit/item-query";
@@ -570,6 +571,22 @@ export const layerLocalItemSearch = (
           ).pipe(Effect.catch((error) => answers.caught(error)));
         });
 
+      const findFrom = (request: SearchRequest, below?: SearchCursor) =>
+        readOnIndex(
+          {
+            missing: foundNothing(request.kinds, NO_TOKENIZER),
+            failed: foundNothing(request.kinds, INDEX_UNAVAILABLE),
+            caught: indexFailed(request.kinds),
+          },
+          (readWith, items, unitsUpdating) =>
+            findUnits(readWith, request, {
+              items,
+              unitsUpdating,
+              window: unitWindow,
+              ...(below !== undefined && { below }),
+            }),
+        );
+
       yield* connection.changes.pipe(
         Stream.filter((event) => event._tag === "changed"),
         Stream.runForEach(() => followChange),
@@ -599,19 +616,11 @@ export const layerLocalItemSearch = (
           return yield* current(units(request, search, config.databasePath));
         }),
         find: Effect.fn("ItemSearch.local.find")((request: SearchRequest) =>
-          readOnIndex(
-            {
-              missing: foundNothing(request.kinds, NO_TOKENIZER),
-              failed: foundNothing(request.kinds, INDEX_UNAVAILABLE),
-              caught: indexFailed(request.kinds),
-            },
-            (readWith, items, unitsUpdating) =>
-              findUnits(readWith, request, {
-                items,
-                unitsUpdating,
-                window: unitWindow,
-              }),
-          ),
+          findFrom(request),
+        ),
+        findBelow: Effect.fn("ItemSearch.local.findBelow")(
+          (request: SearchRequest, cursor: SearchCursor) =>
+            findFrom(request, cursor),
         ),
         marks: Effect.fn("ItemSearch.local.marks")((request: MarksRequest) =>
           readOnIndex(

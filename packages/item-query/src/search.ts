@@ -53,6 +53,7 @@ export const foundNothing = (
 ): FoundUnits => ({
   hits: [],
   indexes: searchIndexes(kinds).map((index) => ({ index, state, cut: false })),
+  next: null,
 });
 
 export interface QuerySearch {
@@ -65,9 +66,14 @@ export interface DatasetSearch {
   readonly row: (hit: SearchHit) => number | null;
 }
 
+/** For each index that has matches that a read did not reach: the rowid below which they are. */
+export type SearchCursor = Readonly<Partial<Record<SearchIndex, number>>>;
+
 export interface FoundUnits {
   readonly hits: readonly SearchHit[];
   readonly indexes: readonly SearchIndexCoverage[];
+  /** Where the read of the next matches starts; null when the read reached each match. */
+  readonly next: SearchCursor | null;
 }
 
 export interface SearchRequest {
@@ -109,7 +115,13 @@ export interface MarksRequest {
 }
 
 export interface SearchPort {
+  /** The hits of the newest window of matches of each index. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
+  /** The hits of the next window of matches of each index of the cursor, below its rowid, and the coverage of those indexes only. */
+  readonly findBelow: (
+    request: SearchRequest,
+    cursor: SearchCursor,
+  ) => Effect.Effect<FoundUnits>;
   /** The marks of each unit of the request, in its order. A unit that the port cannot read gives no field. */
   readonly marks: (
     request: MarksRequest,
