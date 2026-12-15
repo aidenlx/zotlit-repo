@@ -92,12 +92,11 @@ function phrasesOf(terms: readonly SearchTerm[]) {
     const tokens = searchTokens(term.text);
     return tokens.length === 0 ? [] : [{ term, index, tokens }];
   });
-  const last = phrases.at(-1);
+  const last = phrases.findLast(({ term }) => !term.excluded);
   const prefixed =
     last !== undefined &&
-    last.index === terms.length - 1 &&
+    last.index === terms.findLastIndex((term) => !term.excluded) &&
     !last.term.quoted &&
-    !last.term.excluded &&
     Array.from(last.tokens.at(-1)!).length >= PREFIX_CHARACTERS;
   const positive = phrases
     .filter(({ term }) => !term.excluded)
