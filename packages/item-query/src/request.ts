@@ -48,7 +48,7 @@ export interface ItemQueryRequest {
    *
    * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a search.
    *
-   * A search reads the window of the newest matches of each index. A request with a limit reads the next window of each cut index while its rows do not pass the limit, at most 25 times (searchReadsBelow of ItemQueryTuning). With a group, these are the rows of all groups together, so when an index says cut, a group can have fewer rows than the limit. A request with no limit reads one window. The answer says cut for each index that has more matches than it read.
+   * A search reads the window of the newest matches of each index. A request with a limit reads the next window of each index with more matches while its rows do not pass the limit, a limited number of times. With a group, these are the rows of all groups together, so when an index says cut, a group can have fewer rows than the limit. A request with no limit reads one window. The answer says cut for each index whose answer is not complete: the index has more matches, or the search has more terms than the index reads.
    */
   readonly search?: string | undefined;
   /**
