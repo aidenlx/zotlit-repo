@@ -5212,6 +5212,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       undefined,
     );
+    const shownOrder = `    groupOrder:\n${shown.map((colour) => `      - ${colour}`).join("\n")}`;
     let text = "";
     await waitFor(async () => {
       text = await obRun(
@@ -5221,14 +5222,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { path },
       );
-      return text.includes("groupOrder");
+      return text.includes(shownOrder);
     }, 30);
     expect(text).toContain(
       "    groupBy:\n      property: colorName\n      direction: ASC\n",
     );
-    expect(text).toContain(
-      `    groupOrder:\n${shown.map((colour) => `      - ${colour}`).join("\n")}`,
-    );
+    expect(text).toContain(shownOrder);
     await obRun(
       run.vaultId,
       async ({ app }, { path }) => {
