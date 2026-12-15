@@ -72,6 +72,22 @@ describe("a release credential", () => {
     }
   });
 
+  it("is missing when the variable is absent or empty", () => {
+    try {
+      vi.stubEnv("RELEASE_REPO_TOKEN", undefined);
+      const absent = takeReleaseRepoToken();
+      vi.stubEnv("RELEASE_REPO_TOKEN", "");
+      const empty = takeReleaseRepoToken();
+
+      expect({ absent, empty }).toEqual({
+        absent: undefined,
+        empty: undefined,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("is <redacted> in the arguments of a command", async () => {
     const { stdout } = await $({ quiet: true })`echo ${token}`;
     expect(stdout.trim()).toBe("<redacted>");

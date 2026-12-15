@@ -20,7 +20,7 @@ const error = (messageId: string) => [{ messageId }];
 tester.run("secret-at-source", rule, {
   valid: [
     'import { Redacted as R } from "effect"; R.make(env.API_KEY)',
-    'import { Redacted } from "effect"; Redacted.make(process.env.ZOTERO_API_KEY ?? "")',
+    'import { Redacted } from "effect"; Redacted.make(process.env.ZOTERO_API_KEY)',
     "env.DEPLOY_LINE",
     'import { Redacted } from "effect"; send(({ user, token }) => mail(user, Redacted.make(token)))',
     'import { Redacted } from "effect"; (to: string, token: Redacted.Redacted<string>) => to',
@@ -30,7 +30,7 @@ tester.run("secret-at-source", rule, {
     "send(({ cacheKey }) => cacheKey); (key: string) => key",
     'import { Effect } from "effect"; const { secret } = Effect.runSync(settings)',
     'import { Redacted } from "effect"; Redacted.make(app.secretStorage.getSecret(name))',
-    'import { Redacted } from "effect"; Redacted.make(secrets.getSecret(name)?.trim() ?? "")',
+    'import { Redacted } from "effect"; Redacted.make(app?.secretStorage.getSecret(name))',
     'import { Redacted } from "effect"; interface Config { readonly apiKey: Redacted.Redacted<string>; readonly keySecretName: string }',
     'import { Schema } from "effect"; settingsSlice({ "zotero.language": Schema.String }, {})',
     {
@@ -70,6 +70,19 @@ tester.run("secret-at-source", rule, {
       code: "const key = ports.secrets.getSecret(name)?.trim() || null",
       errors: error("wrap"),
     },
+    ...[
+      'process.env.ZOTERO_API_KEY ?? ""',
+      'env.API_KEY || ""',
+      "ready && env.API_KEY",
+      "env.API_KEY!",
+      "env.API_KEY.trim()",
+      "secrets.getSecret(name)?.trim()",
+      'secrets.getSecret(name) ?? ""',
+      'secrets.getSecret(name)?.trim() ?? ""',
+    ].map((read) => ({
+      code: `import { Redacted } from "effect"; Redacted.make(${read})`,
+      errors: error("wrap"),
+    })),
     {
       code: "interface WebConfig { readonly apiKey: string }",
       errors: error("type"),
@@ -86,6 +99,15 @@ tester.run("secret-at-source", rule, {
       code: 'import { Schema as S } from "effect"; S.Struct({ token: S.optionalKey(S.String) })',
       errors: error("decode"),
     },
+    ...["NullOr", "UndefinedOr"].flatMap((wrapper) =>
+      [
+        `Schema.${wrapper}(Schema.RedactedFromValue(Schema.String))`,
+        `Schema.optionalKey(Schema.${wrapper}(Schema.RedactedFromValue(Schema.String)))`,
+      ].map((field) => ({
+        code: `import { Schema } from "effect"; Schema.Struct({ token: ${field} })`,
+        errors: error("decode"),
+      })),
+    ),
     {
       code: 'import { Schema } from "effect"; Schema.Struct({ code_verifier: Schema.String })',
       errors: error("decode"),

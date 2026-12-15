@@ -128,12 +128,13 @@ const secretAtSource: Rule = {
     type: "problem",
     docs: {
       description:
-        "Keep a secret in Redacted from its read to the adapter that consumes it.",
+        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit.",
     },
     schema: options("use"),
     messages: {
-      wrap: "Wrap this secret binding at the read with Redacted.make.",
-      decode: "Decode this secret field with Schema.RedactedFromValue.",
+      wrap: "Wrap the read itself with Redacted.make, then handle a missing secret as an explicit case.",
+      decode:
+        "Decode this secret field with Schema.RedactedFromValue, inside Schema.optionalKey when it can be missing.",
       unwrap: "Unwrap Redacted only in the adapter that consumes the value.",
       type: "Type this secret field as Redacted.Redacted<string>.",
       setting:
@@ -146,21 +147,8 @@ const secretAtSource: Rule = {
       node.parent?.type === "CallExpression" &&
       node.parent.arguments?.[0] === node &&
       effectName(context, node.parent.callee) === "Redacted.make";
-    const insideMake = (node: AstNode) => {
-      let outer = node;
-      while (
-        outer.parent &&
-        (outer.parent.type === "ChainExpression" ||
-          outer.parent.type === "TSNonNullExpression" ||
-          outer.parent.type === "LogicalExpression" ||
-          (outer.parent.type === "MemberExpression" &&
-            outer.parent.object === outer) ||
-          (outer.parent.type === "CallExpression" &&
-            outer.parent.callee === outer))
-      )
-        outer = outer.parent;
-      return wrapped(outer);
-    };
+    const insideMake = (node: AstNode) =>
+      wrapped(node.parent?.type === "ChainExpression" ? node.parent : node);
     const parameters = (raw: unknown) => {
       const fn = raw as AstNode & { params: AstNode[] };
       const variables = context.sourceCode.scopeManager.getDeclaredVariables(
@@ -205,9 +193,7 @@ const secretAtSource: Rule = {
         : "";
     const redactedSchema = (node?: AstNode): boolean =>
       /^Schema\.Redacted(?:FromValue)?$/u.test(schemaName(node)) ||
-      (/^Schema\.(?:optional(?:Key)?|NullOr|UndefinedOr)$/u.test(
-        schemaName(node),
-      ) &&
+      (/^Schema\.optional(?:Key)?$/u.test(schemaName(node)) &&
         redactedSchema(node?.arguments?.[0]));
     const secretFields = (shape?: AstNode) =>
       shape?.type === "ObjectExpression"

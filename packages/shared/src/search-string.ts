@@ -13,8 +13,11 @@ type Piece =
   | { readonly kind: "space" }
   | { readonly kind: "text"; readonly text: string; readonly quoted: boolean };
 
-const PIECE = /\s+|["“”＂][^"“”＂]*["“”＂]?|[^\s"“”＂]+/gu;
-const SPACE = /^\s/u;
+const PIECE = /[\s\x85]+|["“”＂][^"“”＂]*["“”＂]?|[^\s\x85"“”＂]+/gu;
+const SPACE = /^[\s\x85]/u;
+const WORD = /[^\s\x85]/u;
+const MINUS = /^[-－]/u;
+const LONE_MINUS = /^[-－]$/u;
 const QUOTE = /["“”＂]/u;
 const CLOSE = /["“”＂]$/u;
 const COLON = /[:：]/u;
@@ -30,7 +33,7 @@ function lex(text: string): Piece[] {
 }
 
 function add(list: SearchTerm[], term: SearchTerm): void {
-  if (term.text.trim() !== "") list.push(term);
+  if (WORD.test(term.text)) list.push(term);
 }
 
 export function parseSearch<const Name extends string>(
@@ -46,6 +49,14 @@ export function parseSearch<const Name extends string>(
   for (let index = 0; index < pieces.length; index++) {
     const piece = pieces[index];
     if (piece?.kind !== "text") continue;
+    const next = pieces[index + 1];
+    if (!piece.quoted && LONE_MINUS.test(piece.text)) {
+      if (next?.kind === "text" && next.quoted) {
+        add(terms, { text: next.text, quoted: true, excluded: true });
+        index++;
+      }
+      continue;
+    }
     if (piece.quoted || (pieces[index - 1]?.kind ?? "space") !== "space") {
       add(terms, {
         text: piece.text,
@@ -54,14 +65,13 @@ export function parseSearch<const Name extends string>(
       });
       continue;
     }
-    const excluded = piece.text.startsWith("-");
+    const excluded = MINUS.test(piece.text);
     const word = excluded ? piece.text.slice(1) : piece.text;
     const colon = word.search(COLON);
     const name =
       colon === -1 ? undefined : byName.get(word.slice(0, colon).toLowerCase());
     const value = name === undefined ? word : word.slice(colon + 1);
     const list = name === undefined ? terms : tokens[name];
-    const next = pieces[index + 1];
     if (value === "" && next?.kind === "text" && next.quoted) {
       add(list, { text: next.text, quoted: true, excluded });
       index++;

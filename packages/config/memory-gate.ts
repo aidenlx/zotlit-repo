@@ -48,6 +48,8 @@ export const DESKTOP_WAIT_ENV = "ZOTLIT_DESKTOP_WAIT";
 export const ADMISSION_DEADLINE_MS = 9 * 60_000;
 
 const STALE_LOCK_MS = 10_000;
+/** How long a run at the head of the queue lets later runs that fit in the free CPU slots start before it. After this, each later run waits until it starts. */
+export const BACKFILL_BOUND_MS = 2 * 60_000;
 const LAST_START = "last-start";
 const MEMORY_QUEUE = "memory-queue";
 
@@ -55,6 +57,10 @@ interface MemoryWaiter {
   token: string;
   pid: number;
   deadline: number;
+  /** The CPU slots of the run. A ticket of an older gate has no width and keeps strict FIFO. */
+  width?: number;
+  /** When the ticket entered the queue. */
+  queuedAt?: number;
   path?: string;
 }
 
@@ -343,7 +349,34 @@ function otherAdmittedWidths(dir: string): number[] {
   return widths;
 }
 
-function queueVerdict(dir: string, waiter: MemoryWaiter, now: number) {
+interface QueueCheck {
+  readonly now: number;
+  readonly cpuSlots: number | null;
+}
+
+/** A later run passes a ticket only while the ticket waits for CPU slots and is still in its bound. */
+function passVerdict(
+  ticket: MemoryWaiter,
+  { now, cpuSlots }: QueueCheck,
+  inUse: () => number,
+): string | undefined {
+  const behind = `behind pid ${ticket.pid}`;
+  const { width, queuedAt } = ticket;
+  if (
+    cpuSlots === null ||
+    typeof width !== "number" ||
+    typeof queuedAt !== "number"
+  )
+    return `waiting ${behind} at the Memory Gate`;
+  if (now - queuedAt >= BACKFILL_BOUND_MS)
+    return `${behind}, which has waited ${Math.floor((now - queuedAt) / 60_000)} min, so no later run starts before it`;
+  return slotsVerdict(inUse(), width, cpuSlots)
+    ? undefined
+    : `waiting ${behind} at the Memory Gate`;
+}
+
+function queueVerdict(dir: string, waiter: MemoryWaiter, check: QueueCheck) {
+  const { now } = check;
   const queue = join(dir, MEMORY_QUEUE);
   mkdirSync(queue, { recursive: true });
   if (!waiter.path) {
@@ -356,10 +389,13 @@ function queueVerdict(dir: string, waiter: MemoryWaiter, now: number) {
     writeFileSync(`${sequence}.tmp`, String(seq));
     renameSync(`${sequence}.tmp`, sequence);
     waiter.path = join(queue, `${seq}-${waiter.token}.json`);
+    waiter.queuedAt = now;
     const draft = `${waiter.path}.tmp`;
     writeFileSync(draft, JSON.stringify(waiter));
     renameSync(draft, waiter.path);
   }
+  let slotsInUse: number | undefined;
+  const inUse = () => (slotsInUse ??= cpuSlotsInUse(dir));
   const tickets = readdirSync(queue)
     .filter((name) => name.endsWith(".json"))
     .toSorted((a, b) => Number(a.split("-")[0]) - Number(b.split("-")[0]));
@@ -378,7 +414,8 @@ function queueVerdict(dir: string, waiter: MemoryWaiter, now: number) {
       rmSync(path, { force: true });
       continue;
     }
-    return `waiting behind pid ${ticket.pid} at the Memory Gate`;
+    const wait = passVerdict(ticket, check, inUse);
+    if (wait) return wait;
   }
   return undefined;
 }
@@ -452,7 +489,7 @@ const tryStart = Effect.fnUntraced(function* (
         if (running) return { wait: `${running}, and this run measures alone` };
       }
       const queued = yield* io("read memory queue", () =>
-        queueVerdict(dir, waiter, now),
+        queueVerdict(dir, waiter, { now, cpuSlots: config.cpuSlots }),
       );
       if (queued) return { wait: queued };
       const { cpuSlots } = config;
@@ -548,9 +585,6 @@ export const passMemoryGate = Effect.fnUntraced(function* (
     );
     return false;
   }
-  const reading = yield* io("read the memory config", () => readMemoryConfig());
-  if (reading.problems.length > 0)
-    log(`Memory Gate: warning: ${reading.problems.join("; ")}.`);
   const waitText = yield* Config.String(DESKTOP_WAIT_ENV).pipe(
     Config.withDefault(""),
   );
@@ -565,6 +599,7 @@ export const passMemoryGate = Effect.fnUntraced(function* (
         token: randomUUID(),
         pid: process.pid,
         deadline,
+        width: options.width ?? 1,
       };
       const leave = () => {
         if (waiter.path) rmSync(waiter.path, { force: true });
@@ -575,11 +610,18 @@ export const passMemoryGate = Effect.fnUntraced(function* (
     Effect.fnUntraced(function* ({ waiter }) {
       let reported: string | undefined;
       let wait: string | undefined;
+      let problems = "";
       for (;;) {
         if ((yield* Clock.currentTimeMillis) >= deadline)
           return yield* Effect.fail(
             new MemoryGateClosedError(wait ?? "Admission Deadline passed"),
           );
+        const reading = yield* io("read the memory config", () =>
+          readMemoryConfig(),
+        );
+        const found = reading.problems.join("; ");
+        if (found && found !== problems) log(`Memory Gate: warning: ${found}.`);
+        problems = found;
         const verdict = yield* tryStart(dir, waiter, {
           alone: options.alone ?? false,
           width: options.width ?? 1,

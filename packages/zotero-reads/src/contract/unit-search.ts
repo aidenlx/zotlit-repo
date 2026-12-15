@@ -31,6 +31,7 @@ export const UnitHitSchema = Schema.Struct({
   kind: UnitKindSchema,
   key: Schema.String,
   itemID: Schema.Int,
+  attachmentID: Schema.NullOr(Schema.Int),
   parentItemID: Schema.Int,
   libraryID: Schema.Int,
   score: Schema.Finite,
