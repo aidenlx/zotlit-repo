@@ -7,10 +7,9 @@ import type {
   QuerySearch,
   SearchKind,
 } from "@zotlit/item-query";
-import { SEARCH_KINDS } from "@zotlit/item-query";
+import { SEARCH_KINDS, searchIndexes } from "@zotlit/item-query";
 
 import type { HitKind, SearchSort } from "./tables.ts";
-import { INDEX_OF_KIND } from "./tables.ts";
 
 import { searchFault } from "#core/search-input/fault.ts";
 
@@ -116,7 +115,9 @@ export const sameAsk = (a: Ask, b: Ask) =>
 const updating = (search: QuerySearch | null, kind: SearchKind) =>
   search?.indexes.some(
     ({ index, state }) =>
-      index === INDEX_OF_KIND[kind] && state._tag === "Ready" && state.updating,
+      searchIndexes([kind]).includes(index) &&
+      state._tag === "Ready" &&
+      state.updating,
   ) ?? false;
 
 function withKept(last: Shown | null, next: Shown): Shown {

@@ -109,10 +109,14 @@ describe("papersRequest", () => {
     ]);
   });
 
-  it("narrows the kinds that the search reads to the pressed chips, only when the search has a word", () => {
+  it("reads the kinds that the view shows, narrowed to the pressed chips, only when the search has a word", () => {
     const pressed: Ask = { ...ask("attention"), kinds: ["annotation"] };
     expect(papersRequest(pressed).searchKinds).toEqual(["annotation"]);
-    expect(papersRequest(ask("attention"))).not.toHaveProperty("searchKinds");
+    expect(papersRequest(ask("attention")).searchKinds).toEqual([
+      "item",
+      "annotation",
+      "abstract",
+    ]);
     expect(
       papersRequest({ ...pressed, text: "tag:method" }),
     ).not.toHaveProperty("searchKinds");

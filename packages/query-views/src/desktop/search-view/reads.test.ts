@@ -21,6 +21,7 @@ import {
   readAnswer,
   withMoreHits,
 } from "#core/search-view/answer.ts";
+import { listShown } from "#core/search-view/presentation.ts";
 import { queryJobRunner } from "#desktop/item-query/job.ts";
 
 async function setup() {
@@ -158,6 +159,33 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       const shown = await h.answer("type:book");
       expect(shown.papers.length).toBeGreaterThan(0);
       expect(shown.papers.every(({ hits }) => hits.length === 0)).toBe(true);
+    });
+
+    it("reads no note, which the view does not show yet: a word that only a note has finds no paper and counts no kind", async () => {
+      await using h = await setup();
+      const everyKind = await h.run({
+        from: "items",
+        search: "close",
+        fields: ["matches"],
+        limit: 30,
+      });
+      expect(
+        everyKind.rows?.flatMap(({ values }) =>
+          (values.matches as readonly { readonly kind: string }[]).map(
+            ({ kind }) => kind,
+          ),
+        ),
+      ).toEqual(["note"]);
+      const shown = await h.answer("close");
+      expect(shown.papers).toEqual([]);
+      expect(shown.search?.found).toEqual({
+        item: { count: 0, atLeast: false },
+        annotation: { count: 0, atLeast: false },
+        abstract: { count: 0, atLeast: false },
+      });
+      expect(listShown({ _tag: "Answered", ask: shown.ask, shown })._tag).toBe(
+        "NothingFound",
+      );
     });
   },
 );

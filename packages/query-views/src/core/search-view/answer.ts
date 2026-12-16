@@ -15,7 +15,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
-import { searchSort } from "./tables.ts";
+import { searchSort, SHOWN_KINDS } from "./tables.ts";
 
 export const PAPERS_PAGE = 30;
 export const MORE_HITS = 20;
@@ -108,7 +108,9 @@ export function papersRequest(
     from: "items",
     search: ask.text,
     fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
-    ...(words && ask.kinds.length > 0 && { searchKinds: ask.kinds }),
+    ...(words && {
+      searchKinds: ask.kinds.length > 0 ? ask.kinds : SHOWN_KINDS,
+    }),
     ...(spec.length > 0 && { sort: spec }),
     limit: PAPERS_PAGE * (page + pages),
     ...(page > 0 && { rowsFrom: PAPERS_PAGE * page }),
@@ -216,6 +218,8 @@ function paperOf(
         return [];
       case "abstract":
         return [{ kind: "abstract", key, text: match.marked }];
+      // The view asks for no note (SHOWN_KINDS), so a note match comes only from an engine that does not narrow its kinds; it shows as a match, as a kind that the view does not know.
+      case "note":
       case "other":
         return [{ kind: "match", key, text: match.marked }];
       case "annotation": {

@@ -4,14 +4,18 @@ import type { Diagnostic } from "#worker/item-query/contract.ts";
 import type { SearchCut } from "#worker/item-query/search-cut.ts";
 
 import type { SearchIndexCoverage, SearchIndexState } from "@zotlit/item-query";
-import { SEARCH_KINDS, searchHasWords } from "@zotlit/item-query";
+import {
+  SEARCH_KINDS,
+  searchHasWords,
+  searchIndexes,
+} from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MORE_HITS } from "./answer.ts";
 import type { Paper, SearchViewState, Shown } from "./model.ts";
 import { countsOf, shownOf } from "./model.ts";
 import type { HitKind } from "./tables.ts";
-import { HIT_KINDS, INDEX_OF_KIND } from "./tables.ts";
+import { HIT_KINDS } from "./tables.ts";
 
 import { searchCut } from "#worker/item-query/search-cut.ts";
 
@@ -131,7 +135,8 @@ function matchTotal(shown: Shown): { count: number; atLeast: boolean } {
   const found = Object.values(counts);
   const counted = shownIndexes(shown).every(({ index }) =>
     SEARCH_KINDS.some(
-      (kind) => INDEX_OF_KIND[kind] === index && counts[kind] !== undefined,
+      (kind) =>
+        searchIndexes([kind]).includes(index) && counts[kind] !== undefined,
     ),
   );
   if (found.length === 0 || !counted)
