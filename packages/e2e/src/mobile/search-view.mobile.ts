@@ -173,42 +173,46 @@ const searchView = () =>
     { type: SEARCH_VIEW, clear: m.search_input_clear() },
   );
 
-async function tapOn(selector: string) {
-  const { x, y } = await inObsidian(
-    (_context, { selector }) => {
+const pointOn = (selector: string, edge: number | null) =>
+  inObsidian(
+    (_context, { selector, edge }) => {
       const target = Array.from(
         document.querySelectorAll<HTMLElement>(selector),
       ).find((candidate) => candidate.offsetParent !== null);
       if (!target) throw new Error(`No ${selector} shows`);
       target.scrollIntoView({ block: "center" });
       const box = target.getBoundingClientRect();
+      const x =
+        box.left +
+        (edge === null ? box.width / 2 : Math.min(box.width / 2, edge));
+      const y = box.top + box.height / 2;
+      const hit = document.elementFromPoint(x, y);
       return {
-        x: Math.round((box.left + box.width / 2) * devicePixelRatio),
-        y: Math.round((box.top + box.height / 2) * devicePixelRatio),
+        x: Math.round(x * devicePixelRatio),
+        y: Math.round(y * devicePixelRatio),
+        cover:
+          hit !== null && target.contains(hit)
+            ? null
+            : (hit?.outerHTML.slice(0, 120) ?? "no element"),
       };
     },
-    { selector },
+    { selector, edge },
   );
+
+const uncovered = (selector: string, edge: number | null) =>
+  waitForDevice(() => pointOn(selector, edge), {
+    ready: ({ cover }) => cover === null,
+    what: `${selector} to show with no element over it`,
+  });
+
+async function tapOn(selector: string) {
+  const { x, y } = await uncovered(selector, null);
   await adb(["shell", "input", "tap", String(x), String(y)]);
   return { x, y };
 }
 
 const longPressOn = async (selector: string) => {
-  const { x, y } = await inObsidian(
-    (_context, { selector }) => {
-      const target = document.querySelector<HTMLElement>(selector);
-      if (!target) throw new Error(`No ${selector} shows`);
-      target.scrollIntoView({ block: "center" });
-      const box = target.getBoundingClientRect();
-      return {
-        x: Math.round(
-          (box.left + Math.min(box.width / 2, 40)) * devicePixelRatio,
-        ),
-        y: Math.round((box.top + box.height / 2) * devicePixelRatio),
-      };
-    },
-    { selector },
-  );
+  const { x, y } = await uncovered(selector, 40);
   await adb([
     "shell",
     "input",
@@ -361,16 +365,6 @@ describe("The Search View on Android", () => {
       "each part that a finger taps in view is 40 px high or more",
     ).toEqual([]);
 
-    await traceOpens();
-    const before = await opens();
-    await tapOn(
-      `[data-search-paper="${NOTED.item}"] [data-search-hit="annotation"]`,
-    );
-    await waitForDevice(opens, {
-      ready: (count) => count > before,
-      what: "a tap on the annotation hit to start the open of its PDF",
-    });
-
     await longPressOn(
       `[data-search-paper="${NOTED.item}"] [data-search-title]`,
     );
@@ -404,5 +398,16 @@ describe("The Search View on Android", () => {
       }),
     ).toBe(BARE.title);
     await capture("no-note");
+
+    await runCommand("zotlit:open-search-view");
+    await traceOpens();
+    const before = await opens();
+    await tapOn(
+      `[data-search-paper="${NOTED.item}"] [data-search-hit="annotation"]`,
+    );
+    await waitForDevice(opens, {
+      ready: (count) => count > before,
+      what: "a tap on the annotation hit to start the open of its PDF",
+    });
   });
 });
