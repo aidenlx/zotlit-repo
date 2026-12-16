@@ -125,6 +125,12 @@ const tagged = (names: readonly string[]) => ({
   values: names,
 });
 
+const within = (paths: readonly string[]) => ({
+  test: (at: FieldPrefix) =>
+    anyOf(paths.map((path) => `${at}collections.within(${quote(path)})`)),
+  values: paths,
+});
+
 const colored = (colors: readonly string[]) => ({
   test: (at: FieldPrefix) => colorTest(at, colors),
   values: colors,
@@ -211,7 +217,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   collection: {
     level: "paper",
     oneOf: false,
-    anyOf: anyTest,
+    anyOf: (group) => within(valuesOf(group)),
     vocabulary: {
       read: "collections",
       keys: (path) => {
@@ -224,12 +230,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
         names.get(searchFold(typed)),
         typed,
       );
-      return {
-        ...mark,
-        test: (at) =>
-          anyOf(paths.map((path) => `${at}collections.within(${quote(path)})`)),
-        values: [],
-      };
+      return { ...mark, ...within(paths) };
     },
   },
   color: {
