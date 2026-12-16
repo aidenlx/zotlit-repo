@@ -4,7 +4,15 @@ import type { DbUnavailable, SearchIndexState } from "#contract/rpc.ts";
 import type { ReplicaDriver, ReplicaHandle } from "#worker/replica-driver.ts";
 import type { WebApiSourceOptions } from "#worker/web-api-source.ts";
 import { it } from "@effect/vitest";
-import { Context, DateTime, Deferred, Effect, Fiber, Layer } from "effect";
+import {
+  Context,
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Stream,
+} from "effect";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -875,6 +883,113 @@ describe.skipIf(LIBRARY === null)(
               expect(allResultsResult).toEqual(freshResultsResult);
             }),
           );
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "finishes a first sync that began under another tokenizer version with no Ready while the item index holds the tokens of that version, then builds the index again in place",
+      () =>
+        Effect.gen(function* () {
+          const typographic = {
+            ...papers(1)[0]!,
+            key: keyOf(1100),
+            title: "Why we don‘t trust self–report scales",
+            citationKey: "typographic",
+          } satisfies MatchRulePaper;
+          const seeded = seededApi(
+            matchRuleSeed([...papers(12), typographic]),
+            ACCOUNT,
+          );
+          const directory = mkdtempSync(join(replicas, "other-tokenizer-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(
+                seeded,
+                recordedDriver(directory, { refusedKey: keyOf(1003) }).driver,
+              ),
+              (replica) => Effect.flip(replica.connection.refresh),
+            ),
+          );
+          readFile(directory, (rows) =>
+            rows(`create table oldTokens as select rowid as id, title, shortTitle, creators, venue, year from itemIndex;
+              drop table itemIndex;
+              create virtual table itemIndex using fts5(title, shortTitle, creators, venue, year, tokenize = 'unicode61', prefix = '1 2');
+              insert into itemIndex (rowid, title, shortTitle, creators, venue, year) select * from oldTokens;
+              drop table oldTokens`),
+          );
+          const atApply: { status: string; tokenizer: number }[] = [];
+          const states: string[] = [];
+          const services = yield* Effect.context();
+          let status: Effect.Effect<SearchIndexState> | undefined;
+          const finished = yield* Effect.scoped(
+            Effect.gen(function* () {
+              let served: ReplicaHandle | undefined;
+              const { driver } = recordedDriver(directory, { version: 2 });
+              const replica = yield* openReplica(
+                seeded,
+                {
+                  ...driver,
+                  open: (file) => {
+                    served = driver.open(file);
+                    return served;
+                  },
+                },
+                {
+                  syncOnOpen: false,
+                  observer: {
+                    staged: () => undefined,
+                    applied: () =>
+                      void atApply.push({
+                        status: Effect.runSyncWith(services)(status!)._tag,
+                        tokenizer: Number(
+                          served!.db.get<{ value: number }>(
+                            "select value from itemIndexMeta where key = 'tokenizer'",
+                          )!.value,
+                        ),
+                      }),
+                  },
+                },
+              );
+              status = replica.status;
+              const index = replica.connection.searchIndex!;
+              yield* Effect.forkChild(
+                Stream.runForEach(index.changes, (state) =>
+                  Effect.sync(() => void states.push(state._tag)),
+                ),
+                { startImmediately: true },
+              );
+              yield* replica.connection.refresh;
+              return {
+                status: yield* replica.status,
+                dont: yield* replica.keys("dont"),
+                selfreport: yield* replica.keys("selfreport"),
+              };
+            }),
+          );
+          const fresh = mkdtempSync(join(replicas, "other-tokenizer-fresh-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(fresh, { version: 2 }).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          const terms = (at: string) =>
+            readFile(at, (rows) =>
+              rows("select term, doc, cnt from itemIndexTerms order by term"),
+            );
+          expect(atApply.length).toBeGreaterThan(0);
+          expect(atApply).toEqual(
+            atApply.map(() => ({ status: "Idle", tokenizer: 1 })),
+          );
+          expect(
+            states.filter((state, at) => state !== states[at - 1]),
+          ).toEqual(["Building", "Ready"]);
+          expect(finished).toEqual({
+            status: { _tag: "Ready", updating: false },
+            dont: [typographic.key],
+            selfreport: [typographic.key],
+          });
+          expect(terms(directory)).toEqual(terms(fresh));
         }).pipe(Effect.scoped),
     );
 

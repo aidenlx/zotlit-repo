@@ -34,6 +34,7 @@ import {
   isUnitIndexCurrent,
   queueReplicaSearchRange,
   replicaSearchProgress,
+  storedReplicaItemIndex,
   writePendingItemRecords,
   writeUnitStep,
 } from "@zotlit/db/search";
@@ -474,13 +475,17 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       sameSearchIndexState(before, next) ? before : next,
     );
   const searchClosed = setSearch({ _tag: "Idle" });
-  const readyUnlessQueued = SubscriptionRef.update(
-    searchIndex,
-    (before): SearchIndexState =>
-      before._tag === "Building" || before._tag === "Incomplete"
-        ? before
-        : READY,
-  );
+  const readyWhenCurrent = (writer: ReplicaHandle, tokenizerVersion: number) =>
+    Effect.gen(function* () {
+      const before = yield* SubscriptionRef.get(searchIndex);
+      if (before._tag === "Building" || before._tag === "Incomplete") return;
+      const current =
+        before._tag === "Ready" ||
+        (yield* storage("The replica could not read its item index", () =>
+          storedReplicaItemIndex(writer.db, tokenizerVersion),
+        ).pipe(Effect.orElseSucceed(() => "stale"))) === "current";
+      if (current) yield* setSearch(READY);
+    });
   const unitsUpdating = (updating: boolean) =>
     SubscriptionRef.update(searchIndex, (before): SearchIndexState =>
       before._tag === "Ready" && before.updating !== updating
@@ -1102,7 +1107,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
               return yield* Effect.failCause(exit.cause);
             }
             if (driver?.fullText && request.complete !== false)
-              yield* readyUnlessQueued;
+              yield* readyWhenCurrent(writer, driver.fullText.tokenizerVersion);
             transitions.committed(writer);
             const { applied, times, writes } = exit.value;
             const changed = request.visible(applied);

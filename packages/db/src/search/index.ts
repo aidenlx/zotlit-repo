@@ -3,6 +3,7 @@ export {
   createSearchIndex,
   searchIndexPending,
   searchSizes,
+  storedReplicaItemIndex,
   type SearchSizes,
 } from "./index-tables.ts";
 export {

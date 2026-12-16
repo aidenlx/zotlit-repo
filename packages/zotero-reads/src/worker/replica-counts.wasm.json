@@ -1,7 +1,7 @@
 {
   "seed 1000 / first sync": {
     "compiled": 204,
-    "statements": 1030,
+    "statements": 1031,
     "misses": 0,
     "writes": 889,
     "changes": 31023,
@@ -258,7 +258,7 @@
   },
   "seed 2000 / first sync": {
     "compiled": 204,
-    "statements": 1195,
+    "statements": 1196,
     "misses": 0,
     "writes": 1726,
     "changes": 59013,
@@ -409,7 +409,7 @@
   },
   "long notes and CJK 1000 / first sync": {
     "compiled": 202,
-    "statements": 1084,
+    "statements": 1085,
     "misses": 3372,
     "writes": 5009,
     "changes": 37498,
