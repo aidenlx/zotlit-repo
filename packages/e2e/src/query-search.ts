@@ -72,6 +72,7 @@ export const readyIndexes = [
 
 type AnswerSearch = NonNullable<QueryViewResult["search"]>;
 
+/** The search of the answer for a word that one annotation comment of the library has. */
 export const wordSearch = (
   word: string,
   more: Partial<AnswerSearch> = {},
@@ -82,6 +83,7 @@ export const wordSearch = (
   rest: word,
   hints: [],
   indexes: readyIndexes,
+  found: { item: 0, annotation: 1, abstract: 0 },
   ...more,
 });
 

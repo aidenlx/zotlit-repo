@@ -273,6 +273,7 @@ describe("Search of the Zotero database file", () => {
           conditions: [[{ key: "color", value: "orange", excluded: false }]],
           filter: 'match.colorName == "orange"',
           indexes: positiveColorIndexes,
+          found: { annotation: 1 },
         }),
       });
       expect(

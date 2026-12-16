@@ -968,6 +968,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             conditions: [[{ key: "color", value: "blue", excluded: false }]],
             filter: 'match.colorName == "blue"',
             indexes: positiveColorIndexes,
+            found: { annotation: 1 },
           }),
         });
         expect(

@@ -1079,7 +1079,7 @@ describe("the search of the answer", () => {
     return answer.search!;
   };
 
-  it("gives the words, the rest and the coverage of each index for a search with only words", async () => {
+  it("gives the words, the rest, the coverage of each index and the number of matches of each kind for a search with only words", async () => {
     const search = await roundTrip(ITEMS, "exact");
 
     expect(search).toEqual({
@@ -1100,6 +1100,7 @@ describe("the search of the answer", () => {
           cut: false,
         },
       ],
+      found: { item: 2, annotation: 1, abstract: 0 },
     });
   });
 

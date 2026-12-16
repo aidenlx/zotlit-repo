@@ -9,15 +9,24 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { SearchModelOptions } from "./__fixtures__/search-model.ts";
-import { readSearchUnits, searchModel } from "./__fixtures__/search-model.ts";
+import type {
+  SearchModelOptions,
+  SearchUnit,
+} from "./__fixtures__/search-model.ts";
+import {
+  readSearchUnits,
+  searchModel,
+  searchTokens,
+} from "./__fixtures__/search-model.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type {
   ItemQueryRequest,
   QueryDataset,
   QueryResult,
   SearchHit,
+  SearchKind,
   SearchPort,
 } from "./index.ts";
 import {
@@ -87,8 +96,8 @@ async function outcome(request: ItemQueryRequest, setup: Setup = {}) {
   );
 }
 
-async function failure(request: ItemQueryRequest) {
-  const { exit, events } = await outcome(request);
+async function failure(request: ItemQueryRequest, setup?: Setup) {
+  const { exit, events } = await outcome(request, setup);
   if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
   const error = Cause.findErrorOption(exit.cause);
   if (error._tag === "None") throw new Error(String(exit.cause));
@@ -575,6 +584,7 @@ describe("the state of the search indexes", () => {
       rest: 'exact "match" -lab',
       hints: [],
       indexes: [{ index: "units", state: READY, cut: false }],
+      found: { annotation: 1 },
     });
   });
 
@@ -634,11 +644,19 @@ describe("the state of the search indexes", () => {
   });
 
   it.each([
-    { dataset: ITEMS, indexes: ["items", "units"] as const },
-    { dataset: ATTACHMENTS, indexes: ["units"] as const },
+    {
+      dataset: ITEMS,
+      indexes: ["items", "units"] as const,
+      found: { item: 0, annotation: 0, abstract: 0 },
+    },
+    {
+      dataset: ATTACHMENTS,
+      indexes: ["units"] as const,
+      found: { annotation: 0 },
+    },
   ])(
     "says that each index of $dataset.id is unavailable when no search port is provided",
-    async ({ dataset, indexes }) => {
+    async ({ dataset, indexes, found }) => {
       const answer = await result(
         { libraries: [personal], search: "exact", fields: [] },
         { dataset, database: annotated, port: null },
@@ -656,6 +674,348 @@ describe("the state of the search indexes", () => {
           state: { _tag: "Unavailable", reason: "index" },
           cut: false,
         })),
+        found,
+      });
+    },
+  );
+});
+
+describe("the kinds of a search", () => {
+  const WORDS = ["excerpt", "exact", "wetland"];
+  const SEARCH = WORDS.join(" OR ");
+  const ALL: readonly SearchKind[] = ["item", "annotation", "abstract"];
+
+  /** The units of the scenario with a word of WORDS, not in the trash, below a paper that the test keeps, by the Indexed Key of that paper. */
+  function scenarioMatches(
+    kinds: readonly SearchKind[],
+    keeps: (paper: SearchUnit) => boolean = () => true,
+  ) {
+    const units = readSearchUnits(annotated.sqlite);
+    const trashed = new Set(
+      (
+        annotated.sqlite.prepare("select itemID from deletedItems").all() as {
+          itemID: number;
+        }[]
+      ).map(({ itemID }) => itemID),
+    );
+    const papers = new Map(
+      units
+        .filter(
+          (unit) =>
+            unit.kind === "item" && !trashed.has(unit.itemID) && keeps(unit),
+        )
+        .map((paper) => [paper.itemID, paper]),
+    );
+    const matched = units.filter(
+      (unit) =>
+        kinds.includes(unit.kind) &&
+        papers.has(unit.parentItemID) &&
+        [unit.itemID, unit.attachmentID].every(
+          (itemID) => itemID === null || !trashed.has(itemID),
+        ) &&
+        unit.fields.some((field) =>
+          searchTokens(field.text).some((token) => WORDS.includes(token)),
+        ),
+    );
+    const indexedKey = (itemID: number) => {
+      const { key, libraryID } = papers.get(itemID)!;
+      const { groupID } = [personal, group].find(
+        (library) => library.libraryID === libraryID,
+      )!;
+      return formatIndexedKey(key, groupID);
+    };
+    return {
+      matchCounts: Object.fromEntries(
+        Map.groupBy(matched, (unit) => indexedKey(unit.parentItemID))
+          .entries()
+          .map(([key, units]) => [key, units.length]),
+      ),
+      found: Object.fromEntries(
+        kinds.map((kind) => [
+          kind,
+          matched.filter((unit) => unit.kind === kind).length,
+        ]),
+      ),
+    };
+  }
+
+  async function searched(request: Partial<ItemQueryRequest>) {
+    const answer = await result(
+      {
+        libraries: [personal, group],
+        search: SEARCH,
+        fields: ["matchCount", "matches"],
+        limit: null,
+        ...request,
+      },
+      { database: annotated },
+    );
+    return {
+      matchCounts: Object.fromEntries(
+        answer.rows!.map(({ indexedKey, values }) => [
+          indexedKey,
+          values.matchCount,
+        ]),
+      ),
+      found: answer.search!.found,
+      shownKinds: [
+        ...new Set(
+          answer.rows!.flatMap(({ values }) =>
+            (values.matches as readonly { readonly kind: SearchKind }[]).map(
+              ({ kind }) => kind,
+            ),
+          ),
+        ),
+      ],
+    };
+  }
+
+  it.each<{
+    readonly searchKinds: readonly SearchKind[] | undefined;
+    readonly kinds: readonly SearchKind[];
+  }>([
+    { searchKinds: undefined, kinds: ALL },
+    { searchKinds: ["item"], kinds: ["item"] },
+    { searchKinds: ["annotation"], kinds: ["annotation"] },
+    { searchKinds: ["abstract"], kinds: ["abstract"] },
+    { searchKinds: ["abstract", "item"], kinds: ["item", "abstract"] },
+    { searchKinds: ["abstract", "annotation", "item"], kinds: ALL },
+  ])(
+    "gives the rows, the matches and the number of matches of each kind of the search with searchKinds $searchKinds",
+    async ({ searchKinds, kinds }) => {
+      const answer = await searched(
+        searchKinds === undefined ? {} : { searchKinds },
+      );
+
+      expect({
+        ...answer,
+        shownKinds: answer.shownKinds.filter((kind) => !kinds.includes(kind)),
+      }).toEqual({ ...scenarioMatches(kinds), shownKinds: [] });
+    },
+  );
+
+  it.each([
+    {
+      keeps: "the filter",
+      request: { filter: 'library == "personal"' },
+      paper: (paper: SearchUnit) => paper.libraryID === personal.libraryID,
+    },
+    {
+      keeps: "a condition of the search",
+      request: { search: `(${SEARCH}) year:2020` },
+      paper: (paper: SearchUnit) =>
+        paper.fields.some(
+          ({ field, text }) => field === "year" && text === "2020",
+        ),
+    },
+  ])(
+    "counts the matches on the rows that $keeps keeps",
+    async ({ request, paper }) => {
+      expect(
+        await searched({ ...request, searchKinds: ["abstract", "annotation"] }),
+      ).toMatchObject(scenarioMatches(["annotation", "abstract"], paper));
+    },
+  );
+
+  it("gives no number of matches for a search with no word", async () => {
+    const answer = await result(
+      { libraries: [personal, group], search: "tag:TO-READ", fields: [] },
+      { database: annotated },
+    );
+
+    expect(answer.search).not.toHaveProperty("found");
+  });
+
+  it("counts the matches of each row that the search found, also of the rows past the limit", async () => {
+    const answer = await result(
+      { libraries: [personal, group], search: SEARCH, fields: [], limit: 1 },
+      { database: annotated },
+    );
+
+    expect({
+      returnedCount: answer.returnedCount,
+      truncated: answer.truncated,
+      found: answer.search!.found,
+    }).toEqual({
+      returnedCount: 1,
+      truncated: true,
+      found: scenarioMatches(ALL).found,
+    });
+  });
+
+  it("counts the matches of the windows that the search read, and the index of their kind says cut", async () => {
+    const answer = await result(
+      { libraries: [personal, group], search: "journal", fields: [], limit: 3 },
+      { database: annotated, model: { window: 2 } },
+    );
+
+    expect(answer.search).toMatchObject({
+      found: { item: 4, annotation: 0, abstract: 0 },
+      indexes: [
+        { index: "items", cut: true },
+        { index: "units", cut: false },
+      ],
+    });
+  });
+
+  it("counts the matches that a later window gives a known row", async () => {
+    const answer = await result(
+      {
+        libraries: [personal, group],
+        search: "exact",
+        fields: ["matchCount"],
+        limit: 10,
+      },
+      { database: annotated, model: { window: 1 } },
+    );
+
+    expect({
+      matchCount: answer.rows!.reduce(
+        (sum, row) => sum + (row.values.matchCount as number),
+        0,
+      ),
+      found: answer.search!.found,
+    }).toEqual({
+      matchCount: 3,
+      found: { item: 2, annotation: 1, abstract: 0 },
+    });
+  });
+
+  it.each([
+    {
+      searchKinds: undefined,
+      papers: ["ART2FULL", "ART2FULLg4815"],
+      found: { annotation: 9 },
+    },
+    {
+      searchKinds: ["item", "annotation"],
+      papers: ["ART2FULL", "ART2FULLg4815"],
+      found: { annotation: 9 },
+    },
+    { searchKinds: ["abstract"], papers: [], found: {} },
+  ] as const)(
+    "reads the annotations alone for a color, with searchKinds $searchKinds",
+    async ({ searchKinds, papers, found }) => {
+      const answer = await result(
+        {
+          libraries: [personal, group],
+          search: "exact OR excerpt color:yellow",
+          fields: [],
+          ...(searchKinds && { searchKinds }),
+        },
+        { database: annotated },
+      );
+
+      expect({
+        papers: answer.rows!.map((row) => row.indexedKey),
+        found: answer.search!.found,
+      }).toEqual({ papers, found });
+    },
+  );
+
+  it.each([
+    { searchKinds: undefined, asked: ["item", "annotation", "abstract"] },
+    { searchKinds: ["item"], asked: ["item"] },
+    {
+      searchKinds: ["abstract", "annotation"],
+      asked: ["annotation", "abstract"],
+    },
+  ] as const)(
+    "asks the search port for the units of the kinds $asked with searchKinds $searchKinds",
+    async ({ searchKinds, asked }) => {
+      const model = searchModel(annotated.sqlite);
+      const kinds: (readonly SearchKind[])[] = [];
+
+      await result(
+        {
+          libraries: [personal, group],
+          search: SEARCH,
+          fields: [],
+          ...(searchKinds && { searchKinds }),
+        },
+        {
+          database: annotated,
+          port: {
+            ...model,
+            find: (request) => {
+              kinds.push(request.kinds);
+              return model.find(request);
+            },
+          },
+        },
+      );
+
+      expect(kinds).toEqual([asked]);
+    },
+  );
+
+  it.each([ANNOTATIONS, ATTACHMENTS])(
+    "gives the same answer on $id with searchKinds annotation as with no searchKinds",
+    async (dataset) => {
+      const request = {
+        libraries: [personal, group],
+        search: "formatted",
+        fields: ["matchCount"],
+      };
+      const all = await result(request, { dataset, database: annotated });
+      const annotations = await result(
+        { ...request, searchKinds: ["annotation"] },
+        { dataset, database: annotated },
+      );
+
+      expect(all.search!.found).toEqual({
+        annotation: all.rows!.reduce(
+          (sum, row) => sum + (row.values.matchCount as number),
+          0,
+        ),
+      });
+      expect(annotations).toEqual(all);
+    },
+  );
+
+  it.each([
+    {
+      fault: "an empty list",
+      dataset: ITEMS,
+      request: { search: "exact", searchKinds: [] },
+      location: { argument: "searchKinds" },
+    },
+    {
+      fault: "a kind that Annotations does not search",
+      dataset: ANNOTATIONS,
+      request: { search: "exact", searchKinds: ["annotation", "abstract"] },
+      location: { argument: "searchKinds", index: 1, path: "searchKinds[1]" },
+    },
+    {
+      fault: "a kind that Attachments does not search",
+      dataset: ATTACHMENTS,
+      request: { search: "exact", searchKinds: ["item"] },
+      location: { argument: "searchKinds", index: 0, path: "searchKinds[0]" },
+    },
+    {
+      fault: "a request with no search",
+      dataset: ITEMS,
+      request: { searchKinds: ["item"] },
+      location: { argument: "searchKinds" },
+    },
+    {
+      fault: "a search with only conditions",
+      dataset: ITEMS,
+      request: { search: "tag:TO-READ", searchKinds: ["annotation"] },
+      location: { argument: "searchKinds" },
+    },
+  ] as const)(
+    "fails searchKinds with $fault before it reads the database",
+    async ({ dataset, request, location }) => {
+      const error = await failure(
+        { libraries: [personal], ...request },
+        { dataset },
+      );
+
+      expect(error).toMatchObject({
+        _tag: "ItemQueryError",
+        code: "invalid-search",
+        location,
       });
     },
   );

@@ -323,17 +323,18 @@ for (const source of SOURCES)
             yield* reads.Refresh();
             yield* Fiber.join(changed);
             const after = yield* comments(reads, "marigold");
-            const search = {
+            const search = (annotation: number) => ({
               terms: MARIGOLD,
               conditions: [],
               filter: null,
               rest: "marigold",
               hints: [],
               indexes: [{ index: "units", state: READY, cut: false }],
-            };
+              found: { annotation },
+            });
             expect({ before, after }).toEqual({
-              before: { comments: [], search },
-              after: { comments: ["marigold notes"], search },
+              before: { comments: [], search: search(0) },
+              after: { comments: ["marigold notes"], search: search(1) },
             });
           }).pipe(Effect.scoped),
         60_000,
@@ -397,6 +398,7 @@ for (const source of SOURCES)
                   { index: "items", state: READY, cut: false },
                   { index: "units", state: READY, cut: false },
                 ],
+                found: { item: 0, annotation: 0, abstract: FENNEL_PAPERS },
               },
             });
           }).pipe(Effect.scoped),

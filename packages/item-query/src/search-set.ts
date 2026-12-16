@@ -7,6 +7,7 @@ import type {
   SearchCursor,
   SearchHit,
   SearchIndexState,
+  SearchKind,
   SearchRequest,
 } from "./search.ts";
 import { foundNothing, ItemQuerySearch } from "./search.ts";
@@ -61,6 +62,20 @@ export const readSearchSet = Effect.fnUntraced(function* (
     };
   });
 });
+
+/** The number of the hits of each kind that the set read on the rows of itemIDs. */
+export function hitsByKind(
+  set: SearchSet,
+  itemIDs: Iterable<number>,
+): Partial<Record<SearchKind, number>> {
+  const found: Partial<Record<SearchKind, number>> = Object.fromEntries(
+    set.request.kinds.map((kind) => [kind, 0]),
+  );
+  for (const itemID of itemIDs)
+    for (const { kind } of set.rows.get(itemID)!.hits)
+      found[kind] = (found[kind] ?? 0) + 1;
+  return found;
+}
 
 const merged = (
   first: SearchIndexState,

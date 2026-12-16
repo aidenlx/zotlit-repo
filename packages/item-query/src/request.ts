@@ -69,6 +69,10 @@ export interface ItemQueryRequest {
    */
   readonly search?: string | undefined;
   /**
+   * The kinds of the search units that the words of the search match: item, annotation or abstract. With no searchKinds, the search reads each kind of the dataset: item, annotation and abstract on Items, and annotation on Attachments and Annotations. A color condition reads annotation alone, so with searchKinds abstract it finds no row. matches and matchCount give only the matches of these kinds. An empty list, a kind that the dataset does not search, and searchKinds with no word in the search are request errors.
+   */
+  readonly searchKinds?: readonly SearchKind[] | undefined;
+  /**
    * The Projection Paths and Formula paths of each row.
    *
    * With a search that has a word, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds its best 3 matches, best first. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), abstract, else the first field with text. For each match: the kind of the unit (item, annotation or abstract), its Zotero key, that field, the page label of an annotation, one snippet of the stored text of the field around its first mark (200 characters at most, with … where it is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
@@ -332,6 +336,50 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
   }
 }
 
+function searchKindsFault(
+  dataset: QueryDataset,
+  kinds: readonly SearchKind[],
+  read: SearchText | null,
+): { readonly fault: PlainFault; readonly index?: number } | null {
+  const fault = (message: string, action: string): PlainFault => ({
+    kind: "plain",
+    code: "invalid-search",
+    message,
+    action,
+  });
+  const known = dataset.searchKinds;
+  const listed = (joint: "and" | "or") =>
+    known.length === 1
+      ? known[0]!
+      : `${known.slice(0, -1).join(", ")} ${joint} ${known.at(-1)}`;
+  if (read === null || read.terms.length === 0)
+    return {
+      fault: fault(
+        `searchKinds names the kinds of units that the words of a search match, and ${read ? "the search has only conditions" : "the request has no search"}.`,
+        read
+          ? "Give a word in the search, or omit searchKinds."
+          : "Give a search with a word, or omit searchKinds.",
+      ),
+    };
+  if (kinds.length === 0)
+    return {
+      fault: fault(
+        "searchKinds is empty, so the search reads no unit.",
+        `Name ${listed("or")} in searchKinds, or omit searchKinds to read each kind.`,
+      ),
+    };
+  const index = kinds.findIndex((kind) => !known.includes(kind));
+  return index === -1
+    ? null
+    : {
+        index,
+        fault: fault(
+          `${dataset.family} searches ${listed("and")} units, and searchKinds[${index}] is ${JSON.stringify(kinds[index])}.`,
+          `Name only ${listed("or")} in searchKinds, or omit searchKinds.`,
+        ),
+      };
+}
+
 function joinFilters<Item, Needs>(
   request: FilterPlan<Item, Needs> | null,
   conditions: FilterPlan<Item, Needs> | null,
@@ -437,6 +485,22 @@ export function planRequest(
       read = found;
     }
     const words = read !== null && read.terms.length > 0;
+    if (request.searchKinds !== undefined) {
+      const found = searchKindsFault(dataset, request.searchKinds, read);
+      if (found)
+        return yield* ItemQueryError.make({
+          dataset,
+          location: {
+            argument: "searchKinds",
+            ...(found.index !== undefined && {
+              index: found.index,
+              path: `searchKinds[${found.index}]`,
+            }),
+          },
+          argumentText: JSON.stringify(request.searchKinds),
+          fault: found.fault,
+        });
+    }
 
     const fields = request.fields ?? dataset.defaultFields;
     const sourceCheck = yield* sources.formulaSourceCheck(request);
@@ -663,7 +727,14 @@ export function planRequest(
       filter: joinFilters(filter, conditions),
       requestFilter: filter,
       search:
-        search && withHit(search, [filter, conditions], dataset.searchKinds),
+        search &&
+        withHit(
+          search,
+          [filter, conditions],
+          dataset.searchKinds.filter(
+            (kind) => request.searchKinds?.includes(kind) ?? true,
+          ),
+        ),
       paths,
       formulas: planned.planned,
       unusedFormulas: planned.unused,
