@@ -64,6 +64,8 @@ export function localSearchPragmas(cacheKiB: number): {
 export interface LocalSearchSource {
   readonly tokenizerVersion: number;
   readonly directory: string;
+  /** Names the Zotero database file, so that a file put in its place builds the index again. */
+  readonly file: string;
   readonly layout: Pick<DatabaseLayout, "has">;
 }
 
@@ -146,7 +148,7 @@ function rebuild(
     );
     tx.run(
       sql`insert into itemIndexSource (key, value)
-        values ('directory', ${source.directory}), ('changes', ${mark})`,
+        values ('directory', ${source.directory}), ('file', ${source.file}), ('changes', ${mark})`,
     );
     tx.run(
       sql`insert into itemIndexPending (itemID) select i.itemID from items as i where ${inScope}`,
@@ -181,7 +183,8 @@ export function followLocalSearchIndex(
   const stale =
     changes === undefined ||
     !isSearchIndexCurrent(db, source.tokenizerVersion) ||
-    stored.get("directory") !== source.directory;
+    stored.get("directory") !== source.directory ||
+    stored.get("file") !== source.file;
   const before = stale ? null : (JSON.parse(changes) as LocalSearchMark);
   const rowMark = readRowMark(db, before);
   const now: LocalSearchMark = {

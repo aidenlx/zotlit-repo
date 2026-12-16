@@ -480,9 +480,11 @@ export function layerSource(
                   () => Scope.close(readScope, Exit.void),
                 );
                 copies += 1;
+                const { main } = opened.fingerprint;
                 readCopies.set(opened.client, {
                   uri: opened.uri,
                   sequence: copies,
+                  inode: main.exists ? String(main.ino) : "",
                 });
                 yield* clients.swap(opened);
                 yield* Ref.set(servedClone, opened.clonePath);

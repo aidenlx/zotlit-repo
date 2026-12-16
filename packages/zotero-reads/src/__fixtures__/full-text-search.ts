@@ -42,6 +42,7 @@ export function withSearchTokenizer(sqlite: DatabaseSync): void {
 export const searchSource = (db: ZoteroDatabase): LocalSearchSource => ({
   tokenizerVersion: TOKENIZER_VERSION,
   directory: "fixture",
+  file: "fixture",
   layout: readDatabaseLayout(db),
 });
 

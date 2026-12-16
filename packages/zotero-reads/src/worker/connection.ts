@@ -75,6 +75,7 @@ export class Connection extends Context.Service<
 export interface ReadCopy {
   readonly uri: string;
   readonly sequence: number;
+  readonly inode: string;
 }
 
 export function makeDatabaseGenerations() {

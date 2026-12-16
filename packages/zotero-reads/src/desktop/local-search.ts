@@ -349,7 +349,7 @@ export const layerLocalItemSearch = (
       const prepare = Effect.fnUntraced(function* (
         open: LocalIndex,
         copy: ReadCopy,
-        clone: Omit<LocalSearchSource, "tokenizerVersion">,
+        clone: Omit<LocalSearchSource, "tokenizerVersion" | "file">,
       ) {
         if (state._tag !== "Idle") {
           if (copy.sequence < state.sequence) return STALE;
@@ -368,6 +368,7 @@ export const layerLocalItemSearch = (
             const db = attach(open, copy);
             const next = followLocalSearchIndex(db, {
               tokenizerVersion: open.config.version,
+              file: copy.inode,
               ...clone,
             });
             if (next._tag === "update" && next.changes <= SIZES.batchRows)

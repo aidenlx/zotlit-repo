@@ -121,6 +121,7 @@ function storedIndex(path: string) {
   followLocalSearchIndex(db, {
     tokenizerVersion: 1,
     directory: "zotero",
+    file: "zotero",
     layout: layoutOf(path),
   });
   while (db.transaction((tx) => writePendingSearchRecords(tx, 7)) > 0);
@@ -2136,6 +2137,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           next: followLocalSearchIndex(db, {
             tokenizerVersion: 1,
             directory: "zotero",
+            file: "zotero",
             layout: layoutOf(scenario.path),
           }),
         };
@@ -2206,6 +2208,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           next: followLocalSearchIndex(db, {
             tokenizerVersion: 1,
             directory: "zotero",
+            file: "zotero",
             layout: layoutOf(scenario.path),
           }),
         };
@@ -2278,6 +2281,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           next: followLocalSearchIndex(db, {
             tokenizerVersion: 1,
             directory: "zotero",
+            file: "zotero",
             layout: layoutOf(scenario.path),
           }),
         };
@@ -2356,6 +2360,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
         next: followLocalSearchIndex(db, {
           tokenizerVersion: 1,
           directory: "zotero",
+          file: "zotero",
           layout: layoutOf(scenario.path),
         }),
       };
@@ -2421,6 +2426,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
       const next = followLocalSearchIndex(db, {
         tokenizerVersion: 1,
         directory: "zotero",
+        file: "zotero",
         layout: layoutOf(scenario.path),
       });
       while (writeLocalSearchStep(db, next, 320) > 0);
@@ -2491,6 +2497,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
       const next = followLocalSearchIndex(db, {
         tokenizerVersion: 1,
         directory: "zotero",
+        file: "zotero",
         layout: layoutOf(scenario.path),
       });
       while (writeLocalSearchStep(db, next, 320) > 0);
@@ -2545,6 +2552,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
         const next = followLocalSearchIndex(db, {
           tokenizerVersion: 1,
           directory: "zotero",
+          file: "zotero",
           layout: layoutOf(scenario.path),
         });
         while (writeLocalSearchStep(db, next, 320) > 0);
@@ -2657,6 +2665,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
         {
           tokenizerVersion: 1,
           directory: "zotero",
+          file: "zotero",
           layout: layoutOf(scenario.path),
         },
         toInstant(DateTime.makeUnsafe(now)),
