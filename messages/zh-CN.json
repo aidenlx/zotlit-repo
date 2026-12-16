@@ -2127,6 +2127,10 @@
     }
   ],
   "settings_account_update_required": "请更新 ZotLit 以使用你的账户。",
+  "account_zotero_not_connected": "请在 ZotLit 账户页面将 Zotero 连接到你的 ZotLit 账户。",
+  "account_zotero_key_refused": "Zotero 不再接受你 ZotLit 账户的连接。请在 ZotLit 账户页面重新连接 Zotero。",
+  "account_zotero_unavailable": "Zotero 没有回应 ZotLit Cloud。请稍后重试。",
+  "account_zotero_read_failed": "ZotLit 无法读取你账户的 Zotero 连接。请稍后重试。",
   "settings_account_refresh_action": "重新检查",
   "settings_account_sign_out_action": "退出登录",
   "settings_account_session_desc": "已登录 ZotLit Cloud。你在网站上所做的更改可能需要稍等才会显示在这里。",

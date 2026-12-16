@@ -15,5 +15,6 @@
 - `closeAccountHostAt("request")` closes the account host when the next token request arrives, before the account server reads it; `closeAccountHostAt("answer")` closes it after the account server answered, so the refresh rotates and its answer is lost. A Chromium client sends a request again when a reused connection closes before the answer; the closed host refuses that resend, so the loss also holds for Obsidian. `openAccountHost` opens it again.
 - The api refuses an access token issued in or before the second that `endSignIns` returns, so a sign-in that must succeed after it waits until the clock is past that second.
 - The device routes allow 5 reviews, approvals and denials of a code in 600 s for each stand-in, because all its requests share one address.
+- `setZotero` gives an account a Zotero connection (`FakeZoteroConnection` of the contract's fake); its `status` and `keyCheck` set the answers of the connection and of a key check.
 - **Node tests.** Start a stand-in per case or per file, and stop it in the release step.
 - **Journeys.** Vitest and Obsidian run in one Run Container, so a journey calls `startCloud` in its own process and Obsidian reaches the two origins on loopback. The plugin under test must take its account and api origins from the stand-in.

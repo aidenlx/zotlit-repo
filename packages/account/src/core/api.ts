@@ -17,6 +17,8 @@ import type {
   AttachmentFile,
   AttachmentKey,
   ErrorCode,
+  ZoteroConnection,
+  ZoteroKeyCheck,
 } from "@zotlit/cloud-contract";
 
 import type { AccountFiles } from "./files.ts";
@@ -49,6 +51,10 @@ export type AccountApiError =
 export interface AccountApi {
   readonly me: Effect.Effect<CloudAccount, AccountApiError>;
   readonly files: AccountFiles;
+  readonly zotero: {
+    readonly connection: Effect.Effect<ZoteroConnection, AccountApiError>;
+    readonly checkKey: Effect.Effect<ZoteroKeyCheck, AccountApiError>;
+  };
 }
 
 const ProblemBody = Schema.Struct({
@@ -180,6 +186,16 @@ const decodeFile = HttpApiClient.decodeResponse(ZotlitApi, {
 const fileOf = (response: HttpClientResponse.HttpClientResponse) =>
   decodeFile(response).pipe(Effect.catch(() => failedResponse(response)));
 
+const decodeZoteroConnection = HttpApiClient.decodeResponse(ZotlitApi, {
+  group: "zoteroConnection",
+  endpoint: "retrieve",
+});
+
+const decodeZoteroKeyCheck = HttpApiClient.decodeResponse(ZotlitApi, {
+  group: "zoteroConnection",
+  endpoint: "check",
+});
+
 interface AccountApiOptions<R> {
   readonly http: HttpClient.HttpClient;
   readonly clientVersion: string;
@@ -236,5 +252,23 @@ export const makeAccountApi = Effect.fnUntraced(function* <R>({
           (response) => fileOf(response),
         ),
       ),
+    zoteroConnection: sealed(
+      Effect.flatMap(
+        client.zoteroConnection.retrieve({ responseMode: "response-only" }),
+        (response) =>
+          decodeZoteroConnection(response).pipe(
+            Effect.catch(() => failedResponse(response)),
+          ),
+      ),
+    ),
+    zoteroKeyCheck: sealed(
+      Effect.flatMap(
+        client.zoteroConnection.check({ responseMode: "response-only" }),
+        (response) =>
+          decodeZoteroKeyCheck(response).pipe(
+            Effect.catch(() => failedResponse(response)),
+          ),
+      ),
+    ),
   };
 });
