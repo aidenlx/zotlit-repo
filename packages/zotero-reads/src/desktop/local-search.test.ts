@@ -306,7 +306,8 @@ function herbDatabase(herb: string, prefix: string): string {
   using db = new DatabaseSync(path);
   createFixtureSchema(db);
   db.exec(unitLibrarySeed());
-  db.exec(`with recursive n(i) as (select 1 union all select i + 1 from n where i < ${HERB_ITEMS})
+  db.exec(`insert into settings (setting, key, value) values ('account', 'localUserKey', '${prefix}LOCAL1');
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < ${HERB_ITEMS})
     insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
       select 1000 + i, 1, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, printf('${prefix}P%03d', i) from n
       union all select 1100 + i, 4, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, printf('${prefix}A%03d', i) from n;
@@ -419,6 +420,24 @@ interface Replacing {
 
 const followed = (reads: ZoteroReadsClient, query: string) =>
   Effect.andThen(reads.Refresh(), Effect.result(keysOf(reads, query, [1])));
+
+const renamedOver = (from: string, path: string) => {
+  copyFileSync(from, `${path}.new`);
+  renameSync(`${path}.new`, path);
+};
+
+const copiedOver = (from: string, path: string) => copyFileSync(from, path);
+
+const anotherDatabase = ({ gate }: Replacing) =>
+  Effect.gen(function* () {
+    const other = herbDatabase("sage", "SG");
+    {
+      using db = new DatabaseSync(other);
+      db.exec("update libraries set clientVersion = clientVersion + 7");
+    }
+    yield* gate.close;
+    return other;
+  });
 
 const OWN_CLONES = `${ZOTERO_DB_READ_TEMP_PREFIX}${process.pid}-`;
 
@@ -707,6 +726,26 @@ describe.skipIf(LIBRARY === null)(
         },
       ],
       [
+        "another Zotero database copied over the file while ZotLit is closed",
+        (path: string, databasePath: string) => {
+          const other = seededDatabase();
+          {
+            using db = new DatabaseSync(other);
+            db.exec(
+              "insert into settings (setting, key, value) values ('account', 'localUserKey', 'OTHERDB1')",
+            );
+          }
+          copyFileSync(other, databasePath);
+          return {
+            config: localConfig(databasePath, {
+              library: LIBRARY!,
+              version: 1,
+              path,
+            }),
+          };
+        },
+      ],
+      [
         "a missing index file",
         (path: string, databasePath: string) => {
           rmSync(path, { force: true });
@@ -751,6 +790,8 @@ describe.skipIf(LIBRARY === null)(
     it.effect.each([
       [
         "a backup that the update in work had not reached",
+        "a rename",
+        renamedOver,
         ({ reads, path, gate }: Replacing) =>
           Effect.gen(function* () {
             copyFileSync(path, `${path}.bak`);
@@ -763,6 +804,8 @@ describe.skipIf(LIBRARY === null)(
       ],
       [
         "a backup older than the change the index followed",
+        "a rename",
+        renamedOver,
         ({ reads, path, gate, drained }: Replacing) =>
           Effect.gen(function* () {
             copyFileSync(path, `${path}.bak`);
@@ -775,20 +818,19 @@ describe.skipIf(LIBRARY === null)(
       ],
       [
         "another Zotero database with newer change marks",
-        ({ gate }: Replacing) =>
-          Effect.gen(function* () {
-            const other = herbDatabase("sage", "SG");
-            {
-              using db = new DatabaseSync(other);
-              db.exec("update libraries set clientVersion = clientVersion + 7");
-            }
-            yield* gate.close;
-            return other;
-          }),
+        "a rename",
+        renamedOver,
+        anotherDatabase,
+      ],
+      [
+        "another Zotero database with newer change marks",
+        "a copy in place",
+        copiedOver,
+        anotherDatabase,
       ],
     ] as const)(
-      "builds the index again when %s replaces the Zotero database file, and answers from the new file",
-      ([, before]) =>
+      "builds the index again when %s replaces the Zotero database file by %s, and answers from the new file",
+      ([, , put, before]) =>
         Effect.gen(function* () {
           const path = herbDatabase("basil", "BA");
           const gate = yield* sliceGate;
@@ -806,8 +848,7 @@ describe.skipIf(LIBRARY === null)(
           yield* drained;
           const replacement = yield* before({ reads, path, gate, drained });
 
-          copyFileSync(replacement, `${path}.new`);
-          renameSync(`${path}.new`, path);
+          put(replacement, path);
           yield* followed(reads, "basil");
           const replaced = yield* reads.SearchIndexStatus();
           const truth = herbsIn(path);
