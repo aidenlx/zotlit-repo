@@ -31,6 +31,7 @@ export {
   type PropertyDefinition,
 } from "./filter-functions.ts";
 export type { FilterValueType } from "./filter-values.ts";
+export { PROGRAM_LIMIT as REGEXP_PROGRAM_LIMIT } from "./linear-regexp.ts";
 export { cellProperties } from "./cell-properties.ts";
 export { fieldSearchTerms, matchesSearchTerm } from "./field-search-terms.ts";
 export {

@@ -234,7 +234,7 @@
       "The regular expression /(unclosed/ is invalid: Invalid regular expression: /(unclosed/: Unterminated group",
       "title.matches(/(unclosed/)",
       "              ^^^^^^^^^^^",
-      "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, v, and y at most once each."
+      "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
     ]
   },
   {
@@ -347,7 +347,7 @@
       "The regular expression /(/ is invalid: Invalid regular expression: /(/: Unterminated group",
       "/(/.matches(title)",
       "^^^",
-      "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, v, and y at most once each."
+      "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
     ]
   },
   {
@@ -359,7 +359,19 @@
       "The regular expression /a/gg is invalid: Invalid flags supplied to RegExp constructor 'gg'",
       "/a/gg.matches(title)",
       "^^^^^",
-      "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, v, and y at most once each."
+      "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
+    ]
+  },
+  {
+    "name": "/(a+)\\1/.matches(title)",
+    "request": {
+      "filter": "/(a+)\\1/.matches(title)"
+    },
+    "report": [
+      "ZotLit Query does not run the regular expression /(a+)\\1/: it holds a backreference (\\1).",
+      "/(a+)\\1/.matches(title)",
+      "^^^^^^^^^",
+      "Write the pattern without that part, or test the text with contains, startsWith, or endsWith."
     ]
   },
   {
