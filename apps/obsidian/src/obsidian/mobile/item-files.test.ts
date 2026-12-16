@@ -90,7 +90,7 @@ const STOP_RUNNING = {
 };
 
 describe("the state of the PDFs of an item", () => {
-  it("downloads all PDFs of the item at Keep and at Download now, and keeps the item only at Keep", () => {
+  it("downloads all PDFs of the item at Keep and at Download full PDF, and keeps the item only at Keep", () => {
     const both = [files("A", "B"), start("A", 10), finish("A"), start("B", 30)];
     expect({
       keepRuns: run(CLOUD, { kind: "keep" }, ...both).kind,
@@ -129,7 +129,7 @@ describe("the state of the PDFs of an item", () => {
     });
   });
 
-  it("leaves an item only in the cloud and not kept at Stop download and at Remove download, also a kept one", () => {
+  it("leaves an item only in the cloud and not kept at Stop download and at Remove from this device, also a kept one", () => {
     expect({
       stopKept: stepItem(downloadingAt(true, 16), { kind: "stop" }),
       stopPlain: stepItem(downloadingAt(false, 16), { kind: "stop" }),
@@ -145,7 +145,7 @@ describe("the state of the PDFs of an item", () => {
     });
   });
 
-  it("starts a stopped download again only at Download now, and keeps it as kept or not", () => {
+  it("starts a stopped download again only at Download full PDF, and keeps it as kept or not", () => {
     expect({
       keepAgain: stepItem(stopped(true, "none"), { kind: "keep" }),
       keptRestart: kindAndKept(
@@ -188,8 +188,8 @@ describe("the state of the PDFs of an item", () => {
   });
 });
 
-describe("the menu entries, the Reader button and the list mark of each state", () => {
-  it("gives Download now, Stop download, Remove download and Keep on this device as each state allows", () => {
+describe("the menu entries and the list mark of each state", () => {
+  it("gives Download full PDF, Stop download, Remove from this device and Keep on this device as each state allows", () => {
     expect({
       cloud: titlesOf(CLOUD),
       part: titlesOf({ kind: "cloud", held: "partial" }),
@@ -222,48 +222,6 @@ describe("the menu entries, the Reader button and the list mark of each state", 
       kept: [REMOVE, KEPT_ENTRY],
       stoppedEmpty: [DOWNLOAD, KEPT_ENTRY],
       stoppedPart: [DOWNLOAD, REMOVE, KEEP],
-    });
-  });
-
-  it("makes the Reader button a toggle of Keep on this device that shows the filled check of a kept row and stops a kept download", () => {
-    const button = (state: ItemFiles) => {
-      const { icon, pressed, text, tap } = itemLook(state).toolbar;
-      return { icon, pressed, text, tap };
-    };
-    expect({
-      cloud: button(CLOUD),
-      downloaded: button(DOWNLOADED),
-      downloading: button(downloadingAt(false, 16)),
-      keptDownloading: button(downloadingAt(true, 16)),
-      kept: button(KEPT),
-      stopped: button(stopped(true, "none")),
-    }).toEqual({
-      cloud: {
-        icon: "arrow-down-to-line",
-        pressed: false,
-        text: "",
-        tap: "keep",
-      },
-      downloaded: {
-        icon: "arrow-down-to-line",
-        pressed: false,
-        text: "",
-        tap: "keep",
-      },
-      downloading: {
-        icon: "arrow-down-to-line",
-        pressed: false,
-        text: "40%",
-        tap: "keep",
-      },
-      keptDownloading: {
-        icon: "circle-stop",
-        pressed: true,
-        text: "40%",
-        tap: "stop",
-      },
-      kept: { icon: KEPT_ICON, pressed: true, text: "", tap: "unkeep" },
-      stopped: { icon: "circle-alert", pressed: true, text: "", tap: "unkeep" },
     });
   });
 

@@ -14,7 +14,7 @@ In Obsidian for Android, the user taps the PDF mark of a paper in the Zotero lib
 
 - Run "ZotLit: Open Zotero library" and tap the PDF mark in the row of a paper.
 - Tap a paper, then "Open PDF" on its card.
-- Long-press the row of a paper, or tap ⋮ of its PDF tab, then "Download now", "Keep on this device" or "Remove download".
+- Long-press the row of a paper, or tap ⋮ of its PDF tab, then "Download full PDF", "Keep on this device" or "Remove from this device".
 
 ## Driving it with mise run walk
 

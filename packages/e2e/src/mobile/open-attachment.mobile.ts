@@ -891,7 +891,7 @@ describe("Open an attachment on Android", () => {
     await markBecomes(
       TO_DOWNLOAD.item,
       "downloaded",
-      "Download now to download the PDF and mark its row as downloaded",
+      "Download full PDF to download the PDF and mark its row as downloaded",
     );
     expect(await rowMenu(TO_KEEP.item)).toEqual([download, keep]);
     await chooseInMenu(keep.title);
@@ -911,7 +911,7 @@ describe("Open an attachment on Android", () => {
     await markBecomes(
       TO_DOWNLOAD.item,
       null,
-      "Remove download to remove the PDF of an item that is not kept",
+      "Remove from this device to remove the PDF of an item that is not kept",
     );
 
     await openPdfFromMark(TO_KEEP.item);
@@ -945,14 +945,14 @@ describe("Open an attachment on Android", () => {
     await markBecomes(
       TO_KEEP.item,
       "downloaded",
-      "Remove download with the tab open to stop keeping the item and leave its PDF",
+      "Remove from this device with the tab open to stop keeping the item and leave its PDF",
     );
     expect(await rowMenu(TO_KEEP.item)).toEqual([remove, keep]);
     await chooseInMenu(remove.title);
     await markBecomes(
       TO_KEEP.item,
       null,
-      "Remove download after the tab closed to remove the PDF",
+      "Remove from this device after the tab closed to remove the PDF",
     );
     await savedTrace();
   });
