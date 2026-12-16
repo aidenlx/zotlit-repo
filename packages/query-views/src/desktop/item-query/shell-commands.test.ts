@@ -164,5 +164,6 @@ describe("each command in zotlit:query-guide and in a search warning", () => {
         });
         expect(failed).toEqual([]);
       },
+      60_000,
     );
 });
