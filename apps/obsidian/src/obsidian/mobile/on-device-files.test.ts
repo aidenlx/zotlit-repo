@@ -1,40 +1,39 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Queue, Stream, SubscriptionRef } from "effect";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 
-import type { KeepOnDeviceShape, KeepStatus } from "./keep-on-device.ts";
+import type { ItemFiles } from "./item-files.ts";
+import { CLOUD, itemLook, KEPT } from "./item-files.ts";
+import type { KeepOnDeviceShape } from "./keep-on-device.ts";
 import { onDeviceFiles } from "./on-device-files.ts";
 import { makeOpens } from "./open-progress.ts";
 
-const NOT_KEPT: KeepStatus = { kept: false };
-
 const keepOf = Effect.fnUntraced(function* () {
-  const state = yield* SubscriptionRef.make<ReadonlyMap<string, KeepStatus>>(
+  const state = yield* SubscriptionRef.make<ReadonlyMap<string, ItemFiles>>(
     new Map(),
   );
-  const set = (itemKey: string, status: KeepStatus) =>
+  const set = (itemKey: string, files: ItemFiles) =>
     SubscriptionRef.update(state, (current) =>
-      new Map(current).set(itemKey, status),
+      new Map(current).set(itemKey, files),
     );
   const keep: KeepOnDeviceShape = {
-    status: (itemKey) =>
+    watch: (itemKey) =>
       Effect.map(
         SubscriptionRef.get(state),
-        (current) => current.get(itemKey) ?? NOT_KEPT,
+        (current) => current.get(itemKey) ?? CLOUD,
       ),
-    keep: (itemKey) => set(itemKey, { kept: true, download: null }),
-    release: (itemKey) => set(itemKey, NOT_KEPT),
+    send: () => Effect.void,
     fill: Effect.void,
     changes: SubscriptionRef.changes(state).pipe(Stream.as(undefined)),
   };
   return { keep, set };
 });
 
-const running = (done: number, total: number): KeepStatus => ({
+const running = (done: number, total: number): ItemFiles => ({
+  kind: "downloading",
   kept: true,
-  download: { state: "running", done, total },
+  files: new Map([["ATTA2345", { state: "running", done, total }]]),
 });
 
 const wakes = Effect.fnUntraced(function* (
@@ -54,42 +53,31 @@ const wakes = Effect.fnUntraced(function* (
   };
 });
 
-it.effect(
-  "tells the state of an item's files on the device in the words of its Keep notice",
-  () =>
-    Effect.gen(function* () {
-      const { keep, set } = yield* keepOf();
-      const files = yield* onDeviceFiles(
-        keep,
-        makeOpens(() => 0),
-      );
-      const states = [];
-      for (const status of [
-        NOT_KEPT,
-        running(0, 40),
-        running(16, 40),
-        { kept: true, download: null },
-        { kept: true, download: { state: "done", files: 1 } },
-        { kept: true, download: { state: "cancelled" } },
-        { kept: true, download: { state: "failed", reason: "signed-out" } },
-      ] satisfies KeepStatus[]) {
-        yield* set("PRNT2345", status);
-        states.push(files.get("PRNT2345"));
-      }
-      expect(states).toEqual([
-        null,
-        { kind: "fetching", percent: null },
-        { kind: "fetching", percent: 40 },
-        { kind: "kept" },
-        { kind: "kept" },
-        { kind: "kept" },
-        { kind: "failed", reason: m.keep_stop_signed_out() },
-      ]);
-      expect(files.get("not a key")).toBeNull();
-    }),
+it.effect("gives each row the mark of its item's state", () =>
+  Effect.gen(function* () {
+    const { keep, set } = yield* keepOf();
+    const files = yield* onDeviceFiles(
+      keep,
+      makeOpens(() => 0),
+    );
+    const states: ItemFiles[] = [
+      CLOUD,
+      running(16, 40),
+      { kind: "downloaded" },
+      KEPT,
+      { kind: "stopped", kept: true, reason: "signed-out", held: "none" },
+    ];
+    const marks = [];
+    for (const state of states) {
+      yield* set("PRNT2345", state);
+      marks.push(files.get("PRNT2345"));
+    }
+    expect(marks).toEqual(states.map((state) => itemLook(state).mark));
+    expect(files.get("not a key")).toBeNull();
+  }),
 );
 
-it.effect("wakes the rows of an item whose state changed, and no other", () =>
+it.effect("wakes the rows of an item whose mark changed, and no other", () =>
   Effect.gen(function* () {
     const { keep, set } = yield* keepOf();
     const files = yield* onDeviceFiles(
@@ -102,21 +90,21 @@ it.effect("wakes the rows of an item whose state changed, and no other", () =>
 
     yield* set("PRNT2345", running(160, 400));
     yield* Queue.take(first.woken);
-    const fetching = files.get("PRNT2345");
+    const downloading = files.get("PRNT2345");
     yield* set("PRNT2345", running(161, 400));
-    yield* set("SCND2345g118", { kept: true, download: null });
+    yield* set("SCND2345g118", KEPT);
     yield* Queue.take(second.woken);
 
     expect({
-      fetching,
-      same: files.get("PRNT2345") === fetching,
-      kept: files.get("SCND2345g118"),
+      downloading: downloading?.kind,
+      same: files.get("PRNT2345") === downloading,
+      kept: files.get("SCND2345g118")?.kind,
       before,
       wakes: [first.count(), second.count()],
     }).toEqual({
-      fetching: { kind: "fetching", percent: 40 },
+      downloading: "downloading",
       same: true,
-      kept: { kind: "kept" },
+      kept: "kept",
       before: null,
       wakes: [1, 1],
     });
@@ -136,14 +124,14 @@ it.effect(
       const other = yield* wakes(files, "SCND2345");
       left.leave();
 
-      yield* set("PRNT2345", { kept: true, download: null });
-      yield* set("SCND2345", { kept: true, download: null });
+      yield* set("PRNT2345", KEPT);
+      yield* set("SCND2345", KEPT);
       yield* Queue.take(other.woken);
 
       expect({
         wakes: left.count(),
-        state: files.get("PRNT2345"),
-      }).toEqual({ wakes: 0, state: { kind: "kept" } });
+        state: files.get("PRNT2345")?.kind,
+      }).toEqual({ wakes: 0, state: "kept" });
     }),
 );
 
@@ -154,7 +142,7 @@ it.effect(
       const { keep, set } = yield* keepOf();
       const opens = makeOpens(() => 0);
       const files = yield* onDeviceFiles(keep, opens);
-      yield* set("PRNT2345", { kept: true, download: null });
+      yield* set("PRNT2345", KEPT);
       yield* wakes(files, "PRNT2345");
       yield* wakes(files, "SCND2345");
       const kept = opens.begin(
@@ -170,14 +158,14 @@ it.effect(
       const asked = files.get("SCND2345");
       opens.step(cached, { kind: "on-device" });
       expect({
-        atTap,
-        reading: files.get("PRNT2345"),
-        asked,
+        atTap: atTap?.kind,
+        reading: files.get("PRNT2345")?.kind,
+        asked: asked?.kind,
         fromDevice: files.get("SCND2345"),
       }).toEqual({
-        atTap: { kind: "kept" },
-        reading: { kind: "kept" },
-        asked: { kind: "opening", received: 0, total: null },
+        atTap: "kept",
+        reading: "kept",
+        asked: "opening",
         fromDevice: null,
       });
     }),

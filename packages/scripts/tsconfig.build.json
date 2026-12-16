@@ -1,0 +1,28 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": ".",
+    "declaration": false,
+    "rewriteRelativeImportExtensions": true,
+    "allowJs": false
+  },
+  "include": [],
+  "files": [
+    "./lib/agent-guide-size.ts",
+    "./lib/ai-attribution.ts",
+    "./lib/commit-tree.ts",
+    "./lib/package-exports.ts",
+    "./lib/package-roots.ts",
+    "./lib/prepare.ts",
+    "./lib/read-config.ts",
+    "./lib/test-gates.ts",
+    "./lib/vendor-upstream.ts",
+    "./scripts/ai-attribution.ts",
+    "./scripts/commit-tree.ts",
+    "./scripts/design-warnings.ts",
+    "./scripts/prepare.ts",
+    "./scripts/vendor-upstream.ts"
+  ]
+}
