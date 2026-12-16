@@ -1149,7 +1149,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ]);
     const message = `No Target Library has a creator named "${missing}", so author:${missing} holds for no row.`;
     const hint =
-      "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group=creators[].fullName fields=[] limit=1.";
+      "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group='creators[].fullName' fields='[]' limit=1.";
     expect(unknown.warnings).toEqual([
       {
         code: "unknown-search-value",
