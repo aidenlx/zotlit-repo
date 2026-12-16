@@ -20,6 +20,12 @@ const ByteRangeSchema = Schema.Struct({ start: Offset, end: Offset });
 
 const StoreUsageSchema = Schema.Struct({ kept: Offset, notKept: Offset });
 
+const HoldingSchema = Schema.Struct({
+  attachmentKey: Schema.String,
+  itemKey: Schema.String,
+  whole: Schema.Boolean,
+});
+
 export const AttachmentStoreInit = Schema.Struct({
   folder: Schema.Array(Schema.String),
 });
@@ -64,6 +70,7 @@ export class AttachmentStoreRpc extends RpcGroup.make(
       goal: Schema.Union([
         Schema.Struct({ kind: Schema.Literal("fit"), limit: Offset }),
         Schema.Struct({ kind: Schema.Literal("clear") }),
+        Schema.Struct({ kind: Schema.Literal("item"), itemKey: Schema.String }),
       ]),
       keptItems: Schema.Array(Schema.String),
       open: Schema.Array(Schema.String),
@@ -78,6 +85,10 @@ export class AttachmentStoreRpc extends RpcGroup.make(
   Rpc.make("Usage", {
     payload: { keptItems: Schema.Array(Schema.String) },
     success: StoreUsageSchema,
+    error: StoreFailed,
+  }),
+  Rpc.make("Holdings", {
+    success: Schema.Array(HoldingSchema),
     error: StoreFailed,
   }),
   Rpc.make("Begin", {

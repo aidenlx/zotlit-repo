@@ -11,7 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { buildFiles, commitDigest, copyDigest } from "./source.ts";
+import {
+  buildFiles,
+  commitDigest,
+  copyDigest,
+  worktreeCopyDigest,
+} from "./source.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -85,6 +90,16 @@ describe("the digest of the copied files", () => {
     expect(await copyOf({ "a.md": "a\n", "probe.txt": "x" })).not.toBe(
       commitDigest(repo, "HEAD"),
     );
+  });
+
+  it("hashes the files of the worktree, including unstaged edits and untracked files, as the container copy does", async () => {
+    expect(copyDigest(repo)).toBe(commitDigest(repo, "HEAD"));
+    await writeFile(join(repo, "a.md"), "edited\n");
+    await writeFile(join(repo, "probe.txt"), "x");
+    expect(worktreeCopyDigest(repo)).toBe(
+      await copyOf({ "a.md": "edited\n", "probe.txt": "x" }),
+    );
+    expect(worktreeCopyDigest(repo)).not.toBe(commitDigest(repo, "HEAD"));
   });
 });
 
