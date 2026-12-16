@@ -7,7 +7,7 @@ This folder is the maintained source for verifying the user-facing behaviour of 
 The heading "Driving it with …" of a recipe names its tool. For `mise run walk`:
 
 - A walk session is open: `mise run walk start` printed `Walk session ready`, and the Doctor checks of [SKILL.md](../SKILL.md) pass. A recipe that reads or changes Zotero says that it needs a paired walk.
-- The vault is the Fixture vault `e2e-fixture-vault-worktree` with the Fixture Zotero library.
+- The vault is the Fixture vault `e2e-fixture-vault-worktree`, or `e2e-paired-vault-worktree` in a paired walk, with the Fixture Zotero library.
 - Each session starts from a new vault. A recipe that changes settings or files needs no restore inside the same session, unless a later recipe in that session depends on the old value.
 
 ## Driving conventions

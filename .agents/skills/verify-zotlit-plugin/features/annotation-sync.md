@@ -15,7 +15,7 @@ With Zotero running, the user reads a paper's PDF in Obsidian and edits its anno
 
 Preconditions:
 
-- The session is a paired walk (`mise run walk start --paired`). `zotero '<js>'` below stands for the `Paired Zotero:` command that it printed.
+- The session is a paired walk (`mise run walk start --paired`). Make a shell function of the `Paired Zotero:` command that it printed, with its container and port: `zotero() { docker exec <container> node packages/scripts/scripts/zotero-rdp.ts --port <port> "$1"; }`.
 - The annotation has no tag yet: `zotero 'JSON.stringify(Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID, "Q8ZR4TDH").getTags())'` prints `[]`.
 
 - **Open.** Run `mise run walk open attachments/rougier-2014.pdf`, then `mise run walk command zotlit:open-annot-view`. The view lists the annotations of the PDF.
@@ -26,6 +26,7 @@ Preconditions:
 
 ## Gotchas
 
+- The card shows a new tag before Zotero has it, and takes it back when the save fails. Only the read in Zotero proves the save.
 - This recipe edits a tag in Obsidian and a comment in Zotero. It does not prove a color or a comment that the user edits in Obsidian.
 - Text of a card is not a control, so `sees` needs `"any": true` to find it.
 - The walk starts with the permission to edit, so this recipe does not show Zotero's permission window. The cases "Allow leaves ZotLit read-only" and "a dismissed Zotero dialog" of `paired-annotation-sync.e2e.ts` cover it.

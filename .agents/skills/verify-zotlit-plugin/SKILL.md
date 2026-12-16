@@ -26,8 +26,8 @@ The sections below are for the walk and the paired walk.
 ## Launch
 
 1. Start Docker. Run `mise run walk start`, or `mise run walk start --paired`. It copies the worktree, including uncommitted edits, into a new Run Container, builds the plugin there, starts Obsidian on the Fixture vault, and opens a walk session. A paired walk also starts Zotero on the same library, gives ZotLit the permission to edit, and prints the `Paired Zotero:` command.
-2. Ready means the line `Walk session ready on vault <id>. Evidence: <folder>`. A start takes about one minute when the Run Container image is built; the first build of a new image adds a few minutes.
-3. A code change needs a new session: `mise run walk stop`, then `mise run walk start`.
+2. Ready means the line `Walk session ready on vault <id>. Evidence: <folder>`. A start takes about one minute when the Run Container image is built; the first build of a new image adds a few minutes. When other runs use the Mac, the start waits for its turn; the log that `start` names then shows `Memory Gate: waiting`.
+3. A code change needs a new session: `mise run walk stop`, then the same `start` command again.
 4. A start that prints `Report this as blocked by the Disk Gate` (exit 75) did not run: the Run Container needs 15 GB of free disk. Free disk space or wait, then start again. Report it as blocked, not as a failure.
 
 ## Doctor
