@@ -7,6 +7,7 @@ import { DATASETS } from "./datasets.ts";
 import {
   fieldLabel,
   isVaultPropertyName,
+  ordersByRelevance,
   unusedNoteText,
   viewProperties,
 } from "./view-properties.ts";
@@ -53,6 +54,128 @@ describe("viewProperties labels", () => {
     expect(entryOf("formula.year")?.label).toBe("Year of source");
     expect(entryOf("date")?.label).toBe("Date");
     expect(entryOf("formula.pages")?.label).toBe("formula.pages");
+  });
+});
+
+describe("ordersByRelevance", () => {
+  const view = (search: string, sort = "") =>
+    parseQueryFile(`views:
+  - type: table
+    name: Items
+    from: items
+    search: ${JSON.stringify(search)}
+${sort}`).views[0]!;
+
+  it("is true for a view with a word in its search and no sort that its dataset uses", () => {
+    expect(ordersByRelevance(view("memory"))).toBe(true);
+    expect(ordersByRelevance(view("tag:review memory OR attention"))).toBe(
+      true,
+    );
+    expect(
+      ordersByRelevance(
+        view(
+          "memory",
+          `    sort:
+      - property: sortIndex
+`,
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("is false for a search with no word to find, and for a view with a sort", () => {
+    expect(ordersByRelevance(view("tag:review"))).toBe(false);
+    expect(ordersByRelevance(view("-memory tag:review"))).toBe(false);
+    expect(ordersByRelevance(view("- ()"))).toBe(false);
+    expect(
+      ordersByRelevance(
+        view(
+          "memory",
+          `    sort:
+      - property: date
+`,
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      ordersByRelevance(
+        view(
+          "memory",
+          `    sort:
+      - property: vault.status
+`,
+        ),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("viewProperties search columns", () => {
+  const view = (search: string) =>
+    parseQueryFile(`views:
+  - type: table
+    name: Items
+    from: items
+    search: ${JSON.stringify(search)}
+    order:
+      - title
+      - matches
+      - matchCount
+`).views[0]!;
+  const paths = (entries: readonly { readonly path: string }[]) =>
+    entries.map(({ path }) => path);
+
+  it("offers, shows and asks for the matches and their count when the search has a word", () => {
+    const properties = viewProperties(null, view("memory tag:review"));
+    expect(paths(properties.visible)).toEqual([
+      "title",
+      "matches",
+      "matchCount",
+    ]);
+    expect(paths(properties.queried)).toEqual([
+      "title",
+      "matches",
+      "matchCount",
+    ]);
+    expect(properties.entry("matches").label).toBe("Matches");
+    expect(properties.entry("matchCount").label).toBe("Match count");
+
+    const offered = viewProperties(null, { ...view("memory"), order: [] });
+    expect(paths(offered.entries)).toEqual(
+      expect.arrayContaining(["matches", "matchCount"]),
+    );
+  });
+
+  it("leaves the match count out of a list, whose properties show no label, and keeps it in the order", () => {
+    const list = viewProperties(null, { ...view("memory"), type: "list" });
+    expect(paths(list.visible)).toEqual(["title", "matches"]);
+    expect(paths(list.queried)).toEqual(["title", "matches"]);
+    expect(paths(list.entries)).toContain("matches");
+    expect(paths(list.entries)).not.toContain("matchCount");
+    expect(list.withShown("date", true)).toEqual([
+      "title",
+      "matches",
+      "date",
+      "matchCount",
+    ]);
+    const cards = viewProperties(null, { ...view("memory"), type: "cards" });
+    expect(paths(cards.visible)).toEqual(["title", "matches", "matchCount"]);
+  });
+
+  it("neither offers, shows nor asks for them when the search has no word, and keeps them in the order", () => {
+    for (const search of ["tag:review", "", "-memory tag:review"]) {
+      const properties = viewProperties(null, view(search));
+      expect(paths(properties.visible), search).toEqual(["title"]);
+      expect(paths(properties.queried), search).toEqual(["title"]);
+      expect(paths(properties.entries), search).not.toContain("matches");
+      expect(properties.unused.order, search).toEqual([]);
+      expect(properties.withShown("date", true), search).toEqual([
+        "title",
+        "date",
+        "matches",
+        "matchCount",
+      ]);
+    }
   });
 });
 

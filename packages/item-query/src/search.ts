@@ -106,7 +106,7 @@ export interface QuerySearch {
   /** The coverage of each index that the search read: none for a search with no word. */
   readonly indexes: readonly SearchIndexCoverage[];
   /**
-   * For each kind of unit that the search read, the count of its matches on the rows of the search for which the filter holds, as matchCount counts them, also on the rows past the limit, in the windows of the index that the search read. The count is exact (atLeast false) only when the index of the kind is Ready, not updating and not cut, and a lower bound (atLeast true) only when the index is Building or has more matches than the search read, with no dropped term and no long phrase; in each other state the kind has no count. None for a search with no word.
+   * For each kind of unit that the search read, the count of its matches on the rows of the search for which the filter holds, as matchCount counts them, also on the rows past the limit, in the windows of the index that the search read. The kind has a count only when its index is Ready and not updating: exact (atLeast false) when the index is not cut, and a lower bound (atLeast true) when the index has more matches than the search read, with no dropped term and no long phrase; in each other state, Building included, the kind has no count. None for a search with no word.
    */
   readonly found?: Partial<Record<SearchKind, FoundCount>>;
 }

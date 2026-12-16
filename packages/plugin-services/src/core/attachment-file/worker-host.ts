@@ -77,6 +77,9 @@ export function storeOverClient(
     usage: Effect.fn("AttachmentStore.usage")(function* (keptItems) {
       return yield* call((rpc) => rpc.Usage({ keptItems }));
     }),
+    holdings: call((rpc) => rpc.Holdings()).pipe(
+      Effect.withSpan("AttachmentStore.holdings"),
+    ),
     begin: Effect.fn("AttachmentStore.begin")(function* (file, owner) {
       return yield* call((rpc) => rpc.Begin({ file, owner }));
     }),

@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { MarkdownView } from "obsidian";
+import type { FileView, MarkdownView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
@@ -32,6 +32,7 @@ declare module "./page-helpers.ts" {
   interface PageScratch {
     localSearchPreparing?: { seen: boolean; stop(): Promise<void> };
     matchNote?: { stop(): Promise<void> };
+    searchCoverage?: { seen(): string[]; stop(): void };
   }
 }
 
@@ -288,6 +289,93 @@ describe("Search of the Zotero database file", () => {
       }),
     ).toMatchObject({ kind: "result", rows: [] });
 
+    const queryFile = "Search of the new comment word.zotquery";
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app, page }, { path }) => {
+          page.scratch.searchCoverage?.stop();
+          delete page.scratch.searchCoverage;
+          for (const leaf of app.workspace.getLeavesOfType("zotlit-query-file"))
+            if ((leaf.view as FileView).file?.path === path) leaf.detach();
+          const file = app.vault.getFileByPath(path);
+          if (file) await app.vault.delete(file);
+        },
+        { path: queryFile },
+      ),
+    );
+    await obRun(
+      run.vaultId,
+      async ({ app, page }, { path, word }) => {
+        const file = await app.vault.create(
+          path,
+          `views:\n  - type: table\n    name: New word\n    from: items\n    search: ${word}\n    order:\n      - title\n      - matches\n`,
+        );
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(file);
+        const seen = new Set<string>();
+        const observer = new MutationObserver(() => {
+          for (const line of leaf.view.containerEl.querySelectorAll(
+            "[data-query-search-coverage]",
+          ))
+            seen.add(line.getAttribute("data-query-search-coverage")!);
+        });
+        observer.observe(leaf.view.containerEl, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+        });
+        page.scratch.searchCoverage = {
+          seen: () => [...seen],
+          stop: () => observer.disconnect(),
+        };
+      },
+      { path: queryFile, word: EDITED_COMMENT_WORD },
+    );
+    const shownRows = (ready: (rows: ShownRow[]) => boolean, what: string) =>
+      obRunUntil(
+        run.vaultId,
+        async ({ app, page }, { path }) => {
+          const leaf = app.workspace
+            .getLeavesOfType("zotlit-query-file")
+            .find(
+              (candidate) => (candidate.view as FileView).file?.path === path,
+            );
+          if (!leaf) return null;
+          const el = leaf.view.containerEl;
+          if (!el.querySelector("[data-query-count]")) return null;
+          return {
+            rows: [
+              ...el.querySelectorAll('tr[data-query-table-row="item"]'),
+            ].map((row) => ({
+              key: row.getAttribute("data-query-key")!,
+              marks: [...row.querySelectorAll("[data-query-matches] mark")].map(
+                (mark) => mark.textContent,
+              ),
+            })),
+            coverage: page.scratch.searchCoverage?.seen() ?? [],
+          };
+        },
+        { path: queryFile },
+        {
+          ready: (shown) => shown !== null && ready(shown.rows),
+          what,
+          tries: 120,
+        },
+      );
+    interface ShownRow {
+      readonly key: string;
+      readonly marks: string[];
+    }
+    expect(
+      (
+        await shownRows(
+          (rows) => rows.length === 0,
+          "the query file of the new word to show no row before the edit",
+        )
+      )?.rows,
+    ).toEqual([]);
+
     const before = writeCommentAsZoteroSaves(
       e2eFixture.databasePath,
       COMMENTED,
@@ -322,6 +410,16 @@ describe("Search of the Zotero database file", () => {
         what: "the held search of the old word to lose the paper after Zotero saves the comment",
       }),
     ).toMatchObject({ kind: "result", rows: [] });
+    const updated = await shownRows(
+      (rows) => rows.length > 0,
+      "the query file of the new word to show the paper by itself after Zotero saves the comment",
+    );
+    expect(updated?.rows).toEqual([
+      { key: COMMENTED_PAPER.key, marks: [EDITED_COMMENT_WORD] },
+    ]);
+    console.log(
+      `search coverage lines seen while the index took in the edit: ${JSON.stringify(updated?.coverage)}`,
+    );
   }, 180_000);
 
   it("finds a title edited in Zotero after the first build, with no Preparing search line", async () => {

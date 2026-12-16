@@ -57,6 +57,7 @@ import { fieldLabel, useViewProperties } from "./view-properties.ts";
 import type { QueryView } from "./view.tsx";
 
 import { allViewsDataset, vaultProperty } from "#core/query-view/query-file.ts";
+import { searchHasWord } from "#core/query-view/view-search.ts";
 import {
   PopoverHeader,
   PopoverSection,
@@ -113,11 +114,14 @@ function samePath(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((value, at) => value === b[at]);
 }
 
-const filterRow = matchRowLayout({ look: "filter" });
+const filterRow = cn(
+  matchRowLayout({ look: "filter" }),
+  "zt:@max-sm/filter:grid-cols-[auto_2.5rem_minmax(0,1fr)]",
+);
 const filterLook: MatchLook = {
   button: ghostButton({ variant: "toolbar" }),
   fieldset: cn(
-    "zt:m-0 zt:flex zt:min-w-0 zt:flex-col zt:border-0 zt:p-0 zt:text-sm",
+    "zt:@container/filter zt:m-0 zt:flex zt:min-w-0 zt:flex-col zt:border-0 zt:p-0 zt:text-sm",
     "zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
   ),
   group: cn(
@@ -148,7 +152,7 @@ const filterLook: MatchLook = {
   ),
   predicate: cn(
     matchPredicate,
-    "zt:[&>[role=combobox]~[data-part=wrapper]]:border-s-(length:--border-width)",
+    "zt:[&>[role=combobox]~[data-part=wrapper]]:border-s-(length:--border-width) zt:[&>[role=combobox]~[data-part=wrapper]]:border-t-(length:--border-width)",
     "zt:[&>[role=combobox]:first-of-type]:max-w-[14em]",
   ),
   "kind-icon": cn(
@@ -172,6 +176,7 @@ export interface FilterEditorProps {
   vaultFields?: readonly FilterField[];
   vaultType?: (name: string) => VaultPropertyType;
   expressions?: (dataset: QueryFileDataset) => ExpressionVocabulary;
+  searchWords?: boolean;
   onChange: (section: FilterSection, next: MatchTree | undefined) => boolean;
 }
 
@@ -188,6 +193,7 @@ export function FilterEditor({
   vaultFields = [],
   vaultType,
   expressions = (of) => expressionVocabulary({ dataset: of, properties }),
+  searchWords = false,
   onChange,
 }: FilterEditorProps) {
   const app = useObsidianApp();
@@ -232,6 +238,7 @@ export function FilterEditor({
         />
       ),
       extra: DATASETS[of].literatureNotes ? vaultFields : [],
+      search: section === "view" && searchWords,
     });
     return { ...conditions, expression: expressions(of) };
   };
@@ -386,6 +393,7 @@ export function FilterButton({ view }: { view: QueryView }) {
         vaultFields={vaultFields}
         vaultType={(name) => literatureNotes.propertyType(name)}
         expressions={expressions}
+        searchWords={searchHasWord(shown.search)}
         onChange={(section, next) => view.document.setFilters(section, next)}
       />
     </ToolbarPopover>

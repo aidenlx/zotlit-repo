@@ -11,11 +11,14 @@ import {
   Scope,
   Stream,
 } from "effect";
+import type { View } from "obsidian";
 import { afterEach, vi } from "vitest";
 
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import type { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { KEPT_ITEMS_KEY } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
@@ -33,15 +36,16 @@ import {
   keepWith,
   until,
   someKeep,
-  statusWhen,
+  stateWhen,
   settled,
-  isDone,
+  isKeptItem,
   keepToEnd,
   noticeShown,
   rowsOf,
+  DOWNLOAD_ROW,
+  REMOVE_ROW,
   KEEP_ROW,
   KEPT_ROW,
-  RETRY_ROW,
   stopRow,
 } from "./__fixtures__/keep-stand.ts";
 import { layerKeepControl } from "./keep-control.ts";
@@ -62,6 +66,7 @@ type SourceContext = Parameters<
 interface SourceTab {
   readonly key: string;
   readonly owner: string | null;
+  readonly view: View;
   readonly slot: HTMLElement;
   readonly attached: Map<ControlExtension, Disposable | void>;
 }
@@ -75,6 +80,7 @@ const controlWith = Effect.fnUntraced(function* (
   t: {
     readonly keep: Option.Option<KeepOnDeviceShape>;
     readonly events: PubSub.PubSub<ZoteroReadsEvent>;
+    readonly workspace: MemoryWorkspace;
   },
   stand: ControlStand = {},
   scope?: Scope.Scope,
@@ -91,7 +97,7 @@ const controlWith = Effect.fnUntraced(function* (
       host: {
         kind: "view",
         source: { key: tab.key, name: `${tab.key}.pdf`, owner: tab.owner },
-        view: null,
+        view: tab.view,
         restored: false,
         unloading: () => false,
       },
@@ -120,6 +126,7 @@ const controlWith = Effect.fnUntraced(function* (
   const layer = layerKeepControl.pipe(
     Layer.provide([
       Layer.succeed(KeepOnDevice, KeepOnDevice.of(t.keep)),
+      layerWorkspaceFrom(t.workspace),
       Layer.succeed(
         LibrarySource,
         stubService<LibrarySource["Service"]>("LibrarySource", {
@@ -154,6 +161,7 @@ const controlWith = Effect.fnUntraced(function* (
     const tab: SourceTab = {
       key,
       owner,
+      view: stubService<View>("View", {}),
       slot: createDiv(),
       attached: new Map(),
     };
@@ -161,6 +169,7 @@ const controlWith = Effect.fnUntraced(function* (
     for (const extension of extensions) attach(tab, extension);
     return {
       slot: tab.slot,
+      view: tab.view,
       close: () => {
         for (const extension of extensions) detach(tab, extension);
         tabs.delete(tab);
@@ -250,6 +259,10 @@ it.effect(
       tap(tab.slot);
       yield* noticeShown(t, m.keep_notice_cancelled());
       yield* shows(tab.slot, NOT_KEPT);
+      yield* stateWhen(
+        keep,
+        (state) => state.kind === "cloud" && state.held === "partial",
+      );
       const stoppedMenu = yield* rowsOf(keep);
       r2.holdFrom = Number.POSITIVE_INFINITY;
       r2.release();
@@ -263,13 +276,13 @@ it.effect(
         unkeptMenu,
         runningMenu,
         stoppedMenu,
-        kept: (yield* keep.status(ITEM)).kept,
+        state: (yield* keep.watch(ITEM)).kind,
         device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
       }).toEqual({
-        unkeptMenu: [KEEP_ROW],
-        runningMenu: [stopRow(40)],
-        stoppedMenu: [KEEP_ROW],
-        kept: false,
+        unkeptMenu: [DOWNLOAD_ROW, KEEP_ROW],
+        runningMenu: [stopRow(40), REMOVE_ROW, KEPT_ROW],
+        stoppedMenu: [DOWNLOAD_ROW, REMOVE_ROW, KEEP_ROW],
+        state: "downloaded",
         device: null,
       });
     }),
@@ -299,7 +312,7 @@ it.effect(
       yield* settled(keep);
       yield* shows(tab.slot, KEPT);
 
-      expect(menu).toEqual([stopRow(null)]);
+      expect(menu).toEqual([stopRow(null), KEPT_ROW]);
     }),
 );
 
@@ -332,10 +345,7 @@ it.effect(
         const tab = (yield* controlWith(t)).open(FIRST);
         yield* shows(tab.slot, NOT_KEPT);
         tap(tab.slot);
-        yield* statusWhen(
-          keep,
-          (status) => status.kept && status.download?.state === "failed",
-        );
+        yield* stateWhen(keep, (state) => state.kind === "stopped");
         yield* shows(tab.slot, stoppedLook(reason));
         const menu = yield* rowsOf(keep);
         looks.push({ control: controlOf(tab.slot), menu });
@@ -344,11 +354,11 @@ it.effect(
       expect(looks).toEqual([
         {
           control: stoppedLook(m.keep_stop_signed_out()),
-          menu: [KEPT_ROW, RETRY_ROW],
+          menu: [DOWNLOAD_ROW, KEPT_ROW],
         },
         {
           control: stoppedLook(m.keep_stop_plan_required()),
-          menu: [KEPT_ROW, RETRY_ROW],
+          menu: [DOWNLOAD_ROW, KEPT_ROW],
         },
       ]);
     }),
@@ -366,7 +376,7 @@ it.effect(
       yield* shows(first.slot, NOT_KEPT);
       yield* shows(later.slot, NOT_KEPT);
       tap(first.slot);
-      yield* statusWhen(someKeep(t.keep), isDone(1));
+      yield* stateWhen(someKeep(t.keep), isKeptItem);
       yield* shows(first.slot, KEPT);
       yield* shows(later.slot, KEPT);
 
@@ -407,7 +417,7 @@ it.effect(
         other: 0,
         unowned: 0,
         group: NOT_KEPT,
-        groupMenu: [KEEP_ROW],
+        groupMenu: [DOWNLOAD_ROW, KEEP_ROW],
         vault: [["zotlit-keep-on-device", false]],
       });
     }),
@@ -524,6 +534,73 @@ it.effect(
         afterUnload: 0,
         removed: 1,
         labels: [m.keep_menu_keep(), m.keep_menu_keep()],
+      });
+    }),
+);
+
+const titlesOf = (menu: Menu) =>
+  menu.items.map(({ title, checked }) => ({ title, checked }));
+
+const entriesIn = Effect.fnUntraced(function* (
+  t: Effect.Success<ReturnType<typeof keepWith>>,
+  view: View,
+) {
+  const pane = new Menu();
+  t.workspace.trigger("leaf-menu", pane, { view });
+  const row = new Menu();
+  t.workspace.trigger("zotlit:item-menu", row, {
+    source: "library-view",
+    indexedKey: ITEM,
+  });
+  const file = new Menu();
+  keepFileMenu(t.keep, { runSync: Effect.runSync, runAndForget: () => {} })(
+    file as never,
+    stubService<FileMenuContext>("FileMenuContext", { itemKey: ITEM }),
+  );
+  return {
+    pane: titlesOf(pane),
+    row: titlesOf(row),
+    file: titlesOf(file),
+    table: (yield* rowsOf(someKeep(t.keep))).map(({ title, checked }) => ({
+      title,
+      checked,
+    })),
+  };
+});
+
+it.effect(
+  "gives the pane menu of a PDF of ZotLit, the row menu of the Library View and the file menu of a literature note the same entries, and the pane menu of another PDF none",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith();
+      const c = yield* controlWith(t);
+      const tab = c.open(FIRST);
+      const other = c.open(FIRST, "other-plugin");
+      yield* shows(tab.slot, NOT_KEPT);
+      const cloud = yield* entriesIn(t, tab.view);
+      yield* keepToEnd(t);
+      yield* shows(tab.slot, KEPT);
+      const kept = yield* entriesIn(t, tab.view);
+      const otherPane = new Menu();
+      t.workspace.trigger("leaf-menu", otherPane, { view: other.view });
+
+      const same = (menu: unknown) => ({
+        pane: menu,
+        row: menu,
+        file: menu,
+        table: menu,
+      });
+      expect({ cloud, kept, other: otherPane.items.length }).toEqual({
+        cloud: same([
+          { title: m.keep_menu_download(), checked: null },
+          { title: m.keep_menu_keep(), checked: false },
+        ]),
+        kept: same([
+          { title: m.keep_menu_remove(), checked: null },
+          { title: m.keep_menu_keep(), checked: true },
+        ]),
+        other: 0,
       });
     }),
 );

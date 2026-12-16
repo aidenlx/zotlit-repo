@@ -73,6 +73,13 @@ export interface AttachmentSpaceShape {
    * read.
    */
   readonly clear: Effect.Effect<Eviction, StoreFailed | KeptItemsUnreadable>;
+  /**
+   * Removes each file of the item that is not kept and not in use: the
+   * `itemKey` that the owner records of the store name.
+   */
+  remove(
+    itemKey: string,
+  ): Effect.Effect<Eviction, StoreFailed | KeptItemsUnreadable>;
 }
 
 /** The storage of attachment files; `None` in a build with no ZotLit Cloud. */
@@ -198,6 +205,10 @@ export const layerAttachmentSpace = <R>(
           clear: evictTo({ kind: "clear" }).pipe(
             Effect.withSpan("AttachmentSpace.clear"),
           ),
+          remove: (itemKey) =>
+            evictTo({ kind: "item", itemKey }).pipe(
+              Effect.withSpan("AttachmentSpace.remove"),
+            ),
         }),
       );
     }),

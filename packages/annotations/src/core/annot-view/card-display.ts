@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { createContext } from "react";
 
 export interface CardDisplay {
@@ -11,3 +12,7 @@ export const CardDisplayContext = createContext<CardDisplay>({
   tags: true,
   page: true,
 });
+
+export const CardFooterContext = createContext<
+  (annotationKey: string) => ReactNode
+>(() => null);

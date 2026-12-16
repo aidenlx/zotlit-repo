@@ -246,7 +246,7 @@
       "contains takes 1 argument, not 0.",
       "title.contains()",
       "^^^^^^^^^^^^^^^^",
-      "Call value.contains(text)."
+      "Call title.contains(text)."
     ]
   },
   {
@@ -272,7 +272,7 @@
       "now > 3",
       "^^^",
       "`now` is a function; call it as `now()`.",
-      "Call it as `now()`."
+      "Call it as `now()`. For a custom field with the name now, write `custom.now`."
     ]
   },
   {
@@ -311,7 +311,7 @@
       "startsWith takes 1 argument, not 0.",
       "title.startsWith()",
       "^^^^^^^^^^^^^^^^^^",
-      "Call value.startsWith(prefix)."
+      "Call title.startsWith(prefix)."
     ]
   },
   {
@@ -335,7 +335,7 @@
       "Argument 1 of isType is \"strng\"; isType takes one of \"any\", \"null\", \"boolean\", \"record\", \"number\", \"string\", \"list\", \"date\", \"duration\", \"regexp\", \"error\" there.",
       "title.isType(\"strng\")",
       "             ^^^^^^^^^",
-      "Call value.isType(type)."
+      "Call title.isType(type)."
     ]
   },
   {
@@ -469,7 +469,7 @@
       "Argument 1 of startsWith is a number; startsWith takes a string there.",
       "title.startsWith(1)",
       "                 ^",
-      "Call value.startsWith(prefix)."
+      "Call title.startsWith(prefix)."
     ]
   },
   {
@@ -1067,7 +1067,7 @@
       "Argument 1 of icontains is a number; icontains takes a string there.",
       "title.icontains(1)",
       "                ^",
-      "Call value.icontains(text)."
+      "Call title.icontains(text)."
     ]
   },
   {
@@ -1079,7 +1079,7 @@
       "Argument 1 of icontains is a number; icontains takes a string there.",
       "tags.icontains(1)",
       "               ^",
-      "Call value.icontains(text)."
+      "Call tags.icontains(text)."
     ]
   },
   {
@@ -1105,6 +1105,70 @@
     "report": [
       "relevance puts the rows in the order of how well they match the search, and the request has no search.",
       "Give a search, or sort by another field, such as dateModified."
+    ]
+  },
+  {
+    "name": "custom field named hasTag",
+    "customFieldName": "hasTag",
+    "request": {
+      "filter": "hasTag == \"x\""
+    },
+    "report": [
+      "\"hasTag\" is a function, not a field.",
+      "hasTag == \"x\"",
+      "^^^^^^",
+      "`hasTag` is a function; call it as `hasTag(...names)`.",
+      "Call it as `hasTag(...names)`. For a custom field with the name hasTag, write `custom.hasTag`."
+    ]
+  },
+  {
+    "name": "custom field named match",
+    "customFieldName": "match",
+    "request": {
+      "filter": "match == \"x\""
+    },
+    "report": [
+      "match is the unit that the search matched, and this query has no search with a word.",
+      "match == \"x\"",
+      "^^^^^",
+      "Add a word to the search, or remove the condition on match from the filter. For a custom field with the name match, write custom.match."
+    ]
+  },
+  {
+    "name": "match with a value not in quotes",
+    "request": {
+      "search": "review",
+      "filter": "match.tags.contains(title)"
+    },
+    "report": [
+      "A condition on match needs a value in quotes.",
+      "match.tags.contains(title)",
+      "                    ^^^^^",
+      "Write the value in quotes, such as match.tags.contains(\"x\")."
+    ]
+  },
+  {
+    "name": "named without names",
+    "request": {
+      "filter": "creators.named()"
+    },
+    "report": [
+      "creators.named takes one or more names.",
+      "creators.named()",
+      "^^^^^^^^^^^^^^^^",
+      "Write each name in quotes, such as creators.named(\"Posner\")."
+    ]
+  },
+  {
+    "name": "named with a number",
+    "request": {
+      "filter": "creators.named(1)"
+    },
+    "report": [
+      "Argument 1 of named is a number; named takes a string there.",
+      "creators.named(1)",
+      "               ^",
+      "Call creators.named(...names)."
     ]
   }
 ]

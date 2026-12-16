@@ -75,6 +75,16 @@ const TEXTS: readonly {
 
 const HERBS = Array.from({ length: 400 }, (_, place) => 3000 + place);
 
+const HERB_PAPERS = Array.from({ length: 400 }, (_, place) => 2000 + place);
+
+/** Papers after the herb papers, so that the build of the item index has more to write when it has written the herb papers. */
+const LATER_PAPERS = Array.from({ length: 320 }, (_, place) => 2400 + place);
+
+const PAPERS = [
+  ...HERB_PAPERS.map((itemID) => ({ itemID, title: `basil ${itemID}` })),
+  ...LATER_PAPERS.map((itemID) => ({ itemID, title: `fallow ${itemID}` })),
+];
+
 const KEY_CHARACTERS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
 const keyOf = (prefix: string, index: number) =>
   `${prefix}${Array.from({ length: 8 - prefix.length }, (_, place) => KEY_CHARACTERS[Math.floor(index / KEY_CHARACTERS.length ** place) % KEY_CHARACTERS.length]).join("")}`;
@@ -100,18 +110,21 @@ const UNITS = SEARCH_KINDS.flatMap((kind) =>
 const SEED = `${unitLibrarySeed()}
   insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
     ${UNITS.map(({ kind, itemID, key }) => `(${itemID}, ${kind === "annotation" ? ANNOTATION : 1}, ${ADDED}, ${ADDED}, 1, '${key}')`).join(",\n    ")},
-    ${HERBS.map((itemID) => `(${itemID}, ${ANNOTATION}, ${ADDED}, ${ADDED}, 1, '${keyOf("HB", itemID)}')`).join(",\n    ")};
+    ${HERBS.map((itemID) => `(${itemID}, ${ANNOTATION}, ${ADDED}, ${ADDED}, 1, '${keyOf("HB", itemID)}')`).join(",\n    ")},
+    ${PAPERS.map(({ itemID }) => `(${itemID}, 1, ${ADDED}, ${ADDED}, 1, '${keyOf("PP", itemID)}')`).join(",\n    ")};
   insert into itemDataValues (valueID, value) values
     ${UNITS.filter(({ kind }) => kind !== "annotation")
       .map(({ itemID, text }) => `(${itemID + 20000}, '${text}')`)
-      .join(",\n    ")};
+      .join(",\n    ")},
+    ${PAPERS.map(({ itemID, title }) => `(${itemID + 20000}, '${title}')`).join(",\n    ")};
   insert into itemData (itemID, fieldID, valueID) values
     ${UNITS.filter(({ kind }) => kind !== "annotation")
       .map(
         ({ kind, itemID }) =>
           `(${itemID}, ${kind === "item" ? TITLE_FIELD : ABSTRACT_FIELD}, ${itemID + 20000})`,
       )
-      .join(",\n    ")};
+      .join(",\n    ")},
+    ${PAPERS.map(({ itemID }) => `(${itemID}, ${TITLE_FIELD}, ${itemID + 20000})`).join(",\n    ")};
   insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
     ${UNITS.filter(({ kind }) => kind === "annotation")
       .map(
@@ -121,15 +134,35 @@ const SEED = `${unitLibrarySeed()}
       .join(",\n    ")},
     ${HERBS.map((itemID) => `(${itemID}, ${PDF_OF_PAPER_1}, 1, '', 'basil ${itemID}', '#ffd400', ${RECTS})`).join(",\n    ")};`;
 
-const THYME_EDIT = `begin;
-  update itemAnnotations set comment = 'thyme ' || itemID where itemID >= ${HERBS[0]};
+/** What Zotero writes in one transaction when a person makes the change to the items. */
+const zoteroEdit = (change: string, itemIDs: readonly number[]) => `begin;
+  ${change};
   update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
   update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
-    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID >= ${HERBS[0]};
+    clientVersion = (select clientVersion from libraries where libraryID = 1)
+    where itemID between ${itemIDs[0]} and ${itemIDs.at(-1)};
   commit`;
 
+const THYME_COMMENTS = zoteroEdit(
+  `update itemAnnotations set comment = 'thyme ' || itemID where itemID >= ${HERBS[0]}`,
+  HERBS,
+);
+
+const THYME_TITLES = zoteroEdit(
+  `insert into itemDataValues (valueID, value) values
+    ${HERB_PAPERS.map((itemID) => `(${itemID + 30000}, 'thyme ${itemID}')`).join(",\n    ")};
+  update itemData set valueID = itemID + 30000
+    where fieldID = ${TITLE_FIELD} and itemID between ${HERB_PAPERS[0]} and ${HERB_PAPERS.at(-1)}`,
+  HERB_PAPERS,
+);
+
+/** The word of the herbs of each kind: the comments of the herb annotations and the titles of the herb papers. */
+type Herbs = Readonly<Record<"annotation" | "item", "basil" | "thyme">>;
+
+const BASIL: Herbs = { annotation: "basil", item: "basil" };
+
 /** The number of units of the kind that hold the search, from the words of the seed, with no limit of the index. */
-function truth(search: string, kind: SearchKind, herb: "basil" | "thyme") {
+function truth(search: string, kind: SearchKind, herbs: Herbs) {
   const terms = parseSearch(search, []).terms.flat();
   const last = terms.findLastIndex((term) => !term.excluded);
   const holds = (words: readonly string[], text: string, prefix: boolean) => {
@@ -146,7 +179,13 @@ function truth(search: string, kind: SearchKind, herb: "basil" | "thyme") {
   const units = [
     ...UNITS.filter((unit) => unit.kind === kind).map(({ words }) => words),
     ...(kind === "annotation"
-      ? HERBS.map((itemID) => [herb, String(itemID)])
+      ? HERBS.map((itemID) => [herbs.annotation, String(itemID)])
+      : []),
+    ...(kind === "item"
+      ? [
+          ...HERB_PAPERS.map((itemID) => [herbs.item, String(itemID)]),
+          ...LATER_PAPERS.map((itemID) => ["fallow", String(itemID)]),
+        ]
       : []),
   ];
   return units.filter((words) =>
@@ -226,8 +265,8 @@ const isReady = (state: SearchIndexState) =>
 
 interface Hold {
   on: boolean;
-  readonly held: Deferred.Deferred<void>;
-  readonly release: Deferred.Deferred<void>;
+  held: Deferred.Deferred<void>;
+  release: Deferred.Deferred<void>;
 }
 
 const makeHold = Effect.gen(function* () {
@@ -253,6 +292,25 @@ const released = (hold: Hold) =>
   Effect.suspend(() => {
     hold.on = false;
     return Deferred.succeed(hold.release, undefined);
+  });
+
+/** Holds the index at its next slice; a slice that it holds now stays held. */
+const rearmed = (hold: Hold) =>
+  Effect.gen(function* () {
+    hold.held = yield* Deferred.make<void>();
+    hold.release = yield* Deferred.make<void>();
+  });
+
+/** Lets the index write slice after slice, and keeps it held at the first slice after which it has reached the state. */
+const heldWhen = <E>(hold: Hold, reached: Effect.Effect<boolean, E>) =>
+  Effect.gen(function* () {
+    yield* Deferred.await(hold.held);
+    while (!(yield* reached)) {
+      const release = hold.release;
+      yield* rearmed(hold);
+      yield* Deferred.succeed(release, undefined);
+      yield* Deferred.await(hold.held);
+    }
   });
 
 const opened = (
@@ -290,25 +348,45 @@ const viewJob = (view: QueryViewRequest): QueryTypedJob => ({
   attachmentPaths: { dataDir: "/zotero", baseAttachmentPath: null },
 });
 
+const answered = (
+  reads: ZoteroReadsClient,
+  view: Pick<QueryViewRequest, "from" | "search" | "searchKinds">,
+) =>
+  Effect.flatMap(
+    reads.ItemQuery({ job: viewJob({ fields: [], limit: null, ...view }) }),
+    (answer) =>
+      answer.view?.kind === "result" && answer.view.result.search
+        ? Effect.succeed({
+            matchedCount: answer.view.result.matchedCount,
+            search: answer.view.result.search,
+          })
+        : cannotFail("The view job answers with a search", answer),
+  );
+
 const searched = (
   reads: ZoteroReadsClient,
   search: string,
   searchKinds?: readonly SearchKind[],
 ) =>
-  Effect.flatMap(
-    reads.ItemQuery({
-      job: viewJob({
-        from: "items",
-        search,
-        fields: [],
-        limit: null,
-        ...(searchKinds && { searchKinds }),
-      }),
+  Effect.map(
+    answered(reads, {
+      from: "items",
+      search,
+      ...(searchKinds && { searchKinds }),
     }),
-    (answer) =>
-      answer.view?.kind === "result" && answer.view.result.search
-        ? Effect.succeed(answer.view.result.search)
-        : cannotFail("The view job answers with a search", answer),
+    (result) => result.search,
+  );
+
+const herbsWritten = (
+  reads: ZoteroReadsClient,
+  view: Pick<QueryViewRequest, "from" | "searchKinds">,
+  herbs: readonly number[],
+) =>
+  Effect.map(
+    answered(reads, { ...view, search: "basil" }),
+    ({ matchedCount, search }) =>
+      matchedCount === herbs.length &&
+      search.indexes.every(({ state }) => state._tag === "Building"),
   );
 
 const coverage = (search: QuerySearch) =>
@@ -360,20 +438,22 @@ const ROWS: Readonly<Record<string, string>> = {
   "a phrase of 16 words": P16,
   "17 words": W17,
   "Ready and updating": "thyme",
+  "units Building, and Zotero changed the comments": "basil",
+  "items Building, and Zotero changed the titles": "basil",
 };
 
 describe.skipIf(FIXTURE_LIBRARY === null)(
   `the count of each kind of a search on the local Zotero database${skip}`,
   () => {
     it.effect(
-      "gives the count of a kind only when its index is Ready and not updating, or Building, and says when the true number can be more",
+      "gives the count of a kind only when its index is Ready and not updating, and says when the true number can be more",
       () =>
         Effect.gen(function* () {
           const table = new Map<string, unknown>();
           const measure = (
             reads: ZoteroReadsClient,
             rows: readonly string[],
-            herb: "basil" | "thyme" = "basil",
+            herbs: Herbs = BASIL,
           ) =>
             Effect.forEach(
               rows,
@@ -389,7 +469,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                         (one) =>
                           [
                             kind,
-                            reading(one, kind, truth(search, kind, herb)),
+                            reading(one, kind, truth(search, kind, herbs)),
                           ] as const,
                       ),
                     { concurrency: 1 },
@@ -400,7 +480,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                     all: Object.fromEntries(
                       SEARCH_KINDS.map((kind) => [
                         kind,
-                        reading(all, kind, truth(search, kind, herb)),
+                        reading(all, kind, truth(search, kind, herbs)),
                       ]),
                     ),
                     alone: Object.fromEntries(alone),
@@ -416,12 +496,15 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               yield* measure(reads, READY_ROWS);
               {
                 using db = new DatabaseSync(config.databasePath);
-                db.exec(THYME_EDIT);
+                db.exec(THYME_COMMENTS);
               }
               hold.on = true;
               yield* reads.Refresh();
               yield* Deferred.await(hold.held);
-              yield* measure(reads, ["Ready and updating"], "thyme");
+              yield* measure(reads, ["Ready and updating"], {
+                annotation: "thyme",
+                item: "basil",
+              });
               yield* released(hold);
               yield* indexIs(reads, isReady);
             }),
@@ -448,6 +531,45 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               ]),
             ),
           );
+          yield* Effect.forEach(
+            [
+              {
+                row: "units Building, and Zotero changed the comments",
+                built: { from: "annotations" },
+                herbs: HERBS,
+                change: THYME_COMMENTS,
+                changed: { annotation: "thyme", item: "basil" },
+              },
+              {
+                row: "items Building, and Zotero changed the titles",
+                built: { from: "items", searchKinds: ["item"] },
+                herbs: HERB_PAPERS,
+                change: THYME_TITLES,
+                changed: { annotation: "basil", item: "thyme" },
+              },
+            ] as const,
+            ({ row, built, herbs, change, changed }) =>
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const { hold, betweenSlices } = yield* makeHold;
+                  hold.on = true;
+                  const changing = localFile();
+                  const reads = yield* openLocal(changing, { betweenSlices });
+                  yield* Effect.addFinalizer(() => released(hold));
+                  yield* searched(reads, P4);
+                  yield* heldWhen(hold, herbsWritten(reads, built, herbs));
+                  {
+                    using db = new DatabaseSync(changing.databasePath);
+                    db.exec(change);
+                  }
+                  yield* rearmed(hold);
+                  yield* reads.Refresh();
+                  yield* Deferred.await(hold.held);
+                  yield* measure(reads, [row], changed);
+                }),
+              ),
+            { concurrency: 1, discard: true },
+          );
 
           const same = (cell: string) => ({
             item: cell,
@@ -469,12 +591,12 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             row(
               "Building",
               "items Building, units Building",
-              same("5 at least"),
+              same("5 no count"),
             ),
             row(
               "Building and cut",
               "items Building cut, units Building",
-              same("5 at least"),
+              same("5 no count"),
             ),
             row(
               "Unavailable",
@@ -504,6 +626,24 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             row(
               "Ready and updating",
               "items Ready updating, units Ready updating",
+              {
+                item: "0 no count",
+                annotation: "400 no count",
+                abstract: "0 no count",
+              },
+            ),
+            row(
+              "units Building, and Zotero changed the comments",
+              "items Ready updating, units Building",
+              {
+                item: "400 no count",
+                annotation: "0 no count",
+                abstract: "0 no count",
+              },
+            ),
+            row(
+              "items Building, and Zotero changed the titles",
+              "items Building, units Building",
               {
                 item: "0 no count",
                 annotation: "400 no count",

@@ -7,7 +7,14 @@ import {
 } from "@zotlit/scripts/obsidian-cdp";
 
 import type { Loc, LocFacts, SnapshotRow } from "./locator.ts";
-import { LOCATOR_SOURCE, WalkError, locate, showLoc } from "./locator.ts";
+import {
+  LOCATOR_SOURCE,
+  WalkError,
+  isPasswordField,
+  locate,
+  showLoc,
+  takesText,
+} from "./locator.ts";
 
 import { reloadWindow } from "#window-reload.ts";
 
@@ -15,10 +22,21 @@ const WAIT_MS = 5000;
 const SETTLE_MS = 150;
 
 export interface Acted {
-  window: ObsidianWindow;
+  window?: ObsidianWindow;
+  shot?: () => Promise<Buffer>;
 }
 
-async function evaluate<T>(
+let cdpPort: (() => Promise<number>) | undefined;
+
+export function useCdpPort(resolvePort: (() => Promise<number>) | undefined) {
+  cdpPort = resolvePort;
+}
+
+async function currentPort(): Promise<number | undefined> {
+  return cdpPort === undefined ? undefined : await cdpPort();
+}
+
+export async function evaluate<T>(
   session: Pick<CdpSession, "send">,
   expression: string,
 ): Promise<T> {
@@ -39,7 +57,7 @@ async function evaluate<T>(
 }
 
 export async function vaultWindows(vaultId: string): Promise<ObsidianWindow[]> {
-  const windows = (await listObsidianWindows()).filter(
+  const windows = (await listObsidianWindows(await currentPort())).filter(
     (w) => w.vault === vaultId && w.kind !== "silent",
   );
   if (!windows.some((w) => w.kind === "main"))
@@ -84,7 +102,7 @@ function rank(facts: LocFacts): number {
   return facts.matched > 0 ? 1 : 0;
 }
 
-async function resolve(vaultId: string, loc: Loc, timeout = WAIT_MS) {
+export async function resolve(vaultId: string, loc: Loc, timeout = WAIT_MS) {
   const end = performance.now() + timeout;
   for (;;) {
     const { window, facts } = await probeAll(vaultId, loc);
@@ -230,7 +248,7 @@ async function sendKey(session: CdpSession, chord: string) {
   await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
 
-async function focusedWindow(vaultId: string): Promise<ObsidianWindow> {
+export async function focusedWindow(vaultId: string): Promise<ObsidianWindow> {
   for (const window of await vaultWindows(vaultId))
     if (
       await inWindow(window, (session) =>
@@ -262,13 +280,26 @@ export function secret(name: string): Secret {
   return { secret: name, value };
 }
 
-const MASK_FOCUSED = `document.activeElement?.style?.setProperty("-webkit-text-security", "disc")`;
-const FOCUSED_HIDES_TEXT = `document.activeElement instanceof HTMLInputElement && document.activeElement.type === "password"`;
+const FOCUSED = `(() => {
+  let focused = document.activeElement;
+  for (;;) {
+    const inner = focused?.shadowRoot?.activeElement ?? focused?.contentDocument?.activeElement;
+    if (!inner) return focused;
+    focused = inner;
+  }
+})()`;
+const MASK_FOCUSED = `${FOCUSED}?.style?.setProperty("-webkit-text-security", "disc")`;
+const FOCUSED_HIDES_TEXT = `(${isPasswordField.toString()})(${FOCUSED})`;
+const FOCUSED_TAKES_TEXT = `(${takesText.toString()})(${FOCUSED})`;
 
 export async function insert(
   session: Pick<CdpSession, "send">,
   text: string | Secret,
 ) {
+  if (!(await evaluate<boolean>(session, FOCUSED_TAKES_TEXT)))
+    throw new Error(
+      "The focused element does not take text. Click a text field first, or use fill.",
+    );
   if (
     typeof text === "string" &&
     (await evaluate<boolean>(session, FOCUSED_HIDES_TEXT))
@@ -398,7 +429,16 @@ export async function snapshot(
   return out;
 }
 
-export async function screenshot(window: ObsidianWindow): Promise<Buffer> {
+function isActed(target: ObsidianWindow | Acted): target is Acted {
+  return "shot" in target || "window" in target;
+}
+
+export async function screenshot(
+  target: ObsidianWindow | Acted,
+): Promise<Buffer> {
+  if (isActed(target) && target.shot) return await target.shot();
+  const window = isActed(target) ? target.window : target;
+  if (!window) throw new Error("The step has no window for a screenshot");
   return inWindow(window, async (session) => {
     const { data } = (await session.send("Page.captureScreenshot", {
       format: "png",
@@ -417,3 +457,16 @@ export async function evalIn(
     evaluate(session, `(async () => (${expression}))()`),
   );
 }
+
+export {
+  zoteroClick,
+  zoteroDoubleClick,
+  zoteroGone,
+  zoteroPress,
+  zoteroRightClick,
+  zoteroScreenshot,
+  zoteroSees,
+  zoteroSnapshot,
+  zoteroType,
+} from "./zotero.ts";
+export { raiseMainWindow } from "./focus.ts";
