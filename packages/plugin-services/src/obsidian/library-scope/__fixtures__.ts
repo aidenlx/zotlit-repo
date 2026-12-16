@@ -13,11 +13,9 @@ import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { layerLibraryScope, LibraryScope } from "./service.ts";
 
+import { layerTestSettings } from "#__fixtures__/settings.ts";
 import { layerQueryClients } from "#core/query-client/service.ts";
-import {
-  layerPluginSettings,
-  PluginSettings,
-} from "#obsidian/settings/service.ts";
+import { PluginSettings } from "#obsidian/settings/service.ts";
 
 export const libraryScopeFixture = Effect.fnUntraced(function* (
   definition: SettingsDefinition,
@@ -48,7 +46,7 @@ export async function openLibraryScope(
         Layer.mergeAll(
           layerQueryClients,
           layerZoteroReads(client),
-          layerPluginSettings(
+          layerTestSettings(
             { loadData: async () => saved, saveData: async () => {} },
             { definition },
           ),

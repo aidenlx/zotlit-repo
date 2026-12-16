@@ -8,8 +8,9 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
 
 import type { Settings } from "#core/settings/schema.ts";
+import { layerPluginData } from "#obsidian/settings/plugin-data.ts";
 import {
-  layerPluginSettings,
+  layerPluginSettingsOf,
   PluginSettings,
 } from "#obsidian/settings/service.ts";
 import type { PluginSettingsOptions } from "#obsidian/settings/service.ts";
@@ -18,11 +19,22 @@ export type SettingsFixtureOptions = PluginSettingsOptions & {
   plugin: Pick<Plugin, "loadData" | "saveData">;
 };
 
+/** The settings over a `loadData` and `saveData` pair, in place of data.json. */
+export function layerTestSettings(
+  plugin: Pick<Plugin, "loadData" | "saveData"> & Partial<Pick<Plugin, "app">>,
+  options: PluginSettingsOptions,
+): Layer.Layer<PluginSettings> {
+  return layerPluginSettingsOf({
+    ...options,
+    handoff: options.handoff ?? plugin.app,
+  }).pipe(Layer.provide(layerPluginData(plugin)));
+}
+
 export const settingsOf = Effect.fnUntraced(function* ({
   plugin,
   ...options
 }: SettingsFixtureOptions) {
-  const context = yield* Layer.build(layerPluginSettings(plugin, options));
+  const context = yield* Layer.build(layerTestSettings(plugin, options));
   return Context.get(
     context,
     PluginSettings,
@@ -71,7 +83,7 @@ async function openSettings(
   context = Context.empty(),
 ) {
   await using stack = new AsyncDisposableStack();
-  const layer = layerPluginSettings(plugin, options).pipe(
+  const layer = layerTestSettings(plugin, options).pipe(
     Layer.provideMerge(Layer.succeedContext(context)),
   );
   const runtime = buildRuntime(layer, stack);
