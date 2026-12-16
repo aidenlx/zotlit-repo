@@ -106,7 +106,6 @@ const updating = (search: QuerySearch | null, kind: SearchKind) =>
       index === INDEX_OF_KIND[kind] && state._tag === "Ready" && state.updating,
   ) ?? false;
 
-/** While an index updates, the engine gives no count for its kinds: the rows keep the counts that they showed last for the same text, kinds and sort. */
 function withKept(last: Shown | null, next: Shown): Shown {
   const was =
     last !== null && sameAsk(last.ask, next.ask) ? countsOf(last) : {};

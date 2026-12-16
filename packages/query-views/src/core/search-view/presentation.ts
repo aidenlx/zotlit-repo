@@ -91,7 +91,6 @@ export function kindCounts(shown: Shown | null): readonly KindCount[] {
   });
 }
 
-/** The matches of each kind when each index that the search read has a count, else the matches of the shown papers. */
 function matchTotal(shown: Shown): { count: number; atLeast: boolean } {
   const counts = countsOf(shown);
   const found = Object.values(counts);
@@ -195,7 +194,6 @@ export function listShown(state: SearchViewState): ListShown {
   return { _tag: "Rows", shown, busy: state._tag === "Asking" };
 }
 
-/** An answer with no paper offers to search all kinds while a kind is pressed. */
 export const offersAllKinds = (shown: Shown) => shown.ask.kinds.length > 0;
 
 export function readingOf(state: SearchViewState): SearchReading | null {
