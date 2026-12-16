@@ -1,0 +1,53 @@
+name: Publish packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Pack and check both packages without publishing them
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish @zotlit/config and @zotlit/scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Pack packages
+        run: |
+          mkdir -p packages-tarballs
+          pnpm --filter @zotlit/config pack --pack-destination "$PWD/packages-tarballs"
+          pnpm --filter @zotlit/scripts pack --pack-destination "$PWD/packages-tarballs"
+
+      - name: Publish @zotlit/config
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          tarball=$(ls ./packages-tarballs/zotlit-config-*.tgz)
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish "$tarball" --dry-run --provenance --access public
+          else
+            npm publish "$tarball" --provenance --access public
+          fi
+
+      - name: Publish @zotlit/scripts
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          tarball=$(ls ./packages-tarballs/zotlit-scripts-*.tgz)
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish "$tarball" --dry-run --provenance --access public
+          else
+            npm publish "$tarball" --provenance --access public
+          fi

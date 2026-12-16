@@ -26,6 +26,8 @@ export function propertyIcon(
 ): string {
   if (property.kind === "formula") return "square-function";
   if (property.path === LITERATURE_NOTE) return "file";
+  if (property.path === "matches") return "text-search";
+  if (property.path === "matchCount") return "binary";
   if (property.kind === "vault") {
     const name = vaultName(property.path);
     return VAULT_ICONS[name !== null && vaultType ? vaultType(name) : "text"];

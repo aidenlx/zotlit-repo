@@ -38,11 +38,7 @@ import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
-import {
-  onDeviceLook,
-  openingProgress,
-  useOnDevice,
-} from "@zotlit/query-views/core/query-view/on-device.ts";
+import { useOnDevice } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { serializeQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
 import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import {
@@ -407,9 +403,9 @@ function OpenPdfButton({
   itemKey: string;
   items: ItemActions;
 }) {
-  const state = useOnDevice(files, itemKey);
-  const opening = state?.kind === "opening" ? state : null;
-  const progress = opening && openingProgress(opening);
+  const mark = useOnDevice(files, itemKey);
+  const opening = mark?.kind === "opening" ? mark : null;
+  const progress = opening?.progress ?? null;
   return (
     <>
       <Button
@@ -447,20 +443,19 @@ function OnDeviceLine({
   files: OnDeviceFiles | undefined;
   itemKey: string;
 }) {
-  const state = useOnDevice(files, itemKey);
-  if (state === null) return null;
-  const look = onDeviceLook(state);
+  const mark = useOnDevice(files, itemKey);
+  if (mark === null) return null;
   return (
     <div
       className="zt:mt-(--size-2-3) zt:flex zt:items-start zt:gap-1.5 zt:text-xs zt:text-muted-foreground"
-      data-library-card-device={state.kind}
+      data-library-card-device={mark.kind}
     >
       <FirstLine>
-        <Icon name={look.icon} size="xs" />
+        <Icon name={mark.icon} size="xs" />
       </FirstLine>
       <div className="zt:min-w-0">
-        <div className="zt:tabular-nums">{look.label}</div>
-        {state.kind === "failed" && <div>{state.reason}</div>}
+        <div className="zt:tabular-nums">{mark.label}</div>
+        {mark.stopReason !== null && <div>{mark.stopReason}</div>}
       </div>
     </div>
   );

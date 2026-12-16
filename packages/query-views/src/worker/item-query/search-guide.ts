@@ -1,0 +1,259 @@
+import {
+  UNIT_PHRASE_TOKENS,
+  UNIT_PREFIX_CHARACTERS,
+  UNIT_PREFIX_OR_TERMS,
+  UNIT_TERMS,
+  UNIT_WINDOW,
+} from "@zotlit/db/search/limits";
+import { SEARCH_SCHEMA, SNIPPET_TEXT } from "@zotlit/item-query";
+
+import { INDEX_BUILD_WAIT } from "./search-warnings.ts";
+
+import {
+  QUERY_COMMAND,
+  QUERY_VALUES_COMMAND,
+} from "#worker/item-query/contract.ts";
+
+export type SearchGuideExample = Readonly<Record<string, string>>;
+
+const examples: SearchGuideExample[] = [];
+
+export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] = examples;
+
+function example(args: SearchGuideExample): string {
+  examples.push(args);
+  const parts = Object.entries(args).map(([name, value]) =>
+    /^[\w:-]+$/.test(value) ? `${name}=${value}` : `${name}='${value}'`,
+  );
+  return [`obsidian ${QUERY_COMMAND}`, ...parts].join(" ");
+}
+
+function wrapped(text: string, indent: string): string {
+  const lines = [""];
+  for (const word of text.split(" ")) {
+    const last = lines.at(-1)!;
+    if (last === "") lines[lines.length - 1] = word;
+    else if (indent.length + last.length + word.length < 76)
+      lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines.map((line) => `${indent}${line}`).join("\n");
+}
+
+const LEVELS = {
+  paper: "It tests the paper.",
+  annotation: "It tests the annotation.",
+  "paper-or-annotation": "It tests the paper, its files and the annotation.",
+} as const;
+
+const KEY_LINES = SEARCH_SCHEMA.keys
+  .map(({ forms, description, level, name, values }) =>
+    [
+      `    ${forms.join("  ")}`,
+      wrapped(
+        [
+          description,
+          LEVELS[level],
+          ...(name === "color" && values
+            ? [`The names: ${values.join(", ")}.`]
+            : []),
+        ].join(" "),
+        "        ",
+      ),
+    ].join("\n"),
+  )
+  .join("\n");
+
+const MATCH_LINES = wrapped(
+  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the first 3 matches of the row: the match in the record, then the matches in annotations with the best first, then the match in the abstract. On Items, the matches of a paper are its record, its abstract and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation or abstract), key (the Zotero key of the annotation, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, abstract.`,
+  "  ",
+);
+
+export const SEARCH_SECTION = `SEARCH
+
+DESCRIPTION
+  search takes words and conditions, and gives the rows that they match.
+  The engine reads the text as you write it. Use search to find words in
+  titles, creators, abstracts and annotations, and for short conditions on
+  tags, creators, years, item types, collections and colors. Use filter for
+  each other question. A request can have both: each row then matches the
+  search and the filter.
+    ${example({ search: "visualization", fields: "title,matches,matchCount" })}
+    ${example({ search: "visualization", filter: "date.year >= 2014", fields: "title,date.year" })}
+
+WORDS
+  A search unit is the item record (its title, short title, creators,
+  publication and year), one annotation (its text and its comment), or one
+  abstract. Each word of the search must match in one unit. Thus a creator
+  name and a word of an annotation in one search find no row: give the
+  creator as a condition and keep the word.
+    ${example({ search: "author:Ioannidis probability", fields: "title,matches" })}
+  Letter case and accents do not count: muller finds Müller. Words in double
+  quotes are a phrase: the words next to each other, in this order.
+    ${example({ search: '"scientific visualization"', fields: "title" })}
+  -word removes each unit that holds the word, but not a unit with only a
+  longer form: -figure keeps figures. A paper still matches through
+  another unit without the word, such as its title or an annotation. A
+  search with words needs a word with no - before it.
+    ${example({ search: "visualization -definition", fields: "title" })}
+  A word with a hyphen, such as note-taking, finds note-taking and note
+  taking. notetaking finds note-taking, but not note taking.
+  The last word with no - before it also matches the start of a longer
+  word when it has no quotes and ${UNIT_PREFIX_CHARACTERS} letters or more: visua finds Visual and
+  visualization. This holds in an OR group too: (chart OR visua) finds
+  visualization, and (visua OR chart) does not, because chart is the last
+  word. No word does this when the OR groups have more than ${UNIT_PREFIX_OR_TERMS} words
+  together.
+    ${example({ search: "visua", fields: "title,matches" })}
+  OR in capitals, as a word of its own, joins the two words or phrases
+  beside it, and a chain a OR b OR c is one group: a unit must hold one
+  term of the group. Parentheses with an OR in them hold one group. Each
+  other parenthesis is a part of its word, so a pasted title gives the same
+  rows. A lower-case or, and "OR" in quotes, are words. An OR with no word
+  on one side is nothing.
+    ${example({ search: "(definition OR defined) year:2014", fields: "title,date.year,matches" })}
+  The index reads the first ${SEARCH_SCHEMA.terms} words and phrases of a search, and the
+  first ${UNIT_PHRASE_TOKENS} words of a phrase. In Chinese, Japanese and Korean, each
+  character is a word: 长江流域 is a phrase of 4 words.
+
+CONDITIONS
+  key:value is a condition, and - before the key excludes it. The key has
+  any letter case. A value with a space is in quotes: author:"Ada Lovelace".
+  A value with a hyphen needs none: tag:figure-design. An unknown key, and
+  a key with no value, are words. The keys:
+${KEY_LINES}
+  type, year and color take a list with commas that means one of them:
+  color:red,yellow. The same key two times: year, type and color mean one
+  of them, and tag, author and collection mean all of them. OR joins
+  conditions of one key: tag:a OR tag:b means one of them. Write each other
+  or in the filter.
+    ${example({ search: 'collection:"Shared key" year:2010..', fields: "title,date.year,collections" })}
+    ${example({ search: 'type:"Journal Article" visualization', fields: "title" })}
+  On Attachments and Annotations, author, year, type and collection test
+  the paper of the row. A paper with no year has no match for year:, and
+  -year: keeps it. When the paths of two collections end with the value,
+  such as Thesis/Methods and Review/Methods, collection:Methods finds the
+  papers of both. color finds each annotation of that color, of each type,
+  not only highlights. tag:methodology on Annotations also gives each
+  annotation of a file or a paper with the tag. The filter method
+  tags.contains() tests only the tags of the row, by the exact name:
+  tags.contains("methode") does not find the tag Méthode.
+  With words, color and tag test each match: color:yellow figure gives the
+  yellow annotations that hold figure, and not a paper with a yellow
+  annotation in one place and figure in another. With no word on Items
+  and Attachments, color with tag tests one annotation: color:blue
+  tag:methodology needs a blue annotation that has the tag, or whose file
+  or paper has it.
+    ${example({ from: "annotations", search: "color:yellow figure", fields: "text,colorName" })}
+    ${example({ from: "annotations", search: "tag:figure audiences", fields: "comment,tags" })}
+  A search of conditions only reads no index. Its rows are those of the
+  conditions, in the default order of the dataset. matches, matchCount and
+  sort=relevance need a word.
+    ${example({ search: "tag:visualization type:journalArticle", fields: "title,itemType" })}
+
+MATCHES
+${MATCH_LINES}
+    ${example({ from: "annotations", search: "significance OR power", fields: "text,matches,matchCount" })}
+  In a CSV or TSV export, a matches cell has one line for each match, such
+  as [annotation, comment, p. 12] and the snippet.
+
+ORDER
+  With a word and no sort, the rows are in the order of relevance, best
+  first: sort=relevance. A row with a match in its record comes first,
+  then a row with a match in an annotation, then a row with only a match
+  in its abstract. sort=-relevance reverses the order. Another sort orders
+  the rows of the search as it orders all rows.
+    ${example({ search: "visualization", sort: "-date", fields: "title,date" })}
+
+THE ANSWER
+  The answer has search after warnings. It tells how the engine read the
+  text: terms (the groups of words), conditions (each with key, value as
+  typed, excluded, and unknown when the value does not exist), filter (the
+  Filter Expression of the conditions), rest (the words), hints, and
+  indexes (the state and cut of each index that the search read,
+  longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,
+  and droppedTerms when it read only the first ${UNIT_TERMS} words of the search),
+  and found (for each kind of unit that the search read, item, annotation
+  or abstract, the count of its matches on the rows that the filter keeps,
+  also past the limit, and atLeast). A kind has a count only when its
+  index is Ready and not updating: exact (atLeast false) when the index is
+  not cut, and the true number is the count or more (atLeast true) when the
+  index has more matches than the search read, with no droppedTerms and no
+  longPhrase; a kind in any other state, Building included, has no count.
+  The request with search=<rest>, and with filter and the filter of the
+  request joined with &&, gives the same rows.
+  In filter, author is creators.named (item.creators.named on Attachments
+  and Annotations), tag is hasTag and color is hasColor (colorName on
+  Annotations). With words on Items and Attachments, a tag or a color tests
+  the unit that the search matched: match.tags.contains, match.colorName.
+  match in the filter of a request needs a word in the search, else the
+  error is match-without-search.
+
+WARNINGS
+  Read warnings before you report the rows. Never report that nothing was
+  found while a search-incomplete warning is in the answer.
+  search-incomplete tells that an index did not give each match:
+    Cut: the index has more matches than the search read, so rows can be
+      missing. Narrow the search with a second word or a condition. A
+      search with more words, or a phrase with more words, than the index
+      reads (WORDS above) is cut too, and its rows can differ: the message
+      tells which part to shorten. limit=all reads one window of the newest
+      ${new Intl.NumberFormat("en").format(UNIT_WINDOW)} matches of each index. With a positive limit, a filter that
+      leaves few papers makes the search read more windows of matches, and
+      the index can still be cut.
+    Builds: ZotLit builds the index now, and the message tells how far
+      (done of total). Run the same call again after ${INDEX_BUILD_WAIT}: the
+      same call gives the full answer when the index is complete.
+    Updates: the index can lack the latest changes, so a later run can find
+      more.
+    Cannot read: this device cannot read the index, and the message tells
+      why. A filter still reads the library, such as title.icontains("memory").
+  unknown-search-value tells that no Target Library has a tag, a
+    collection or an author, or that Zotero does not know a type or a
+    color. The condition holds for no row, and an excluded one removes no
+    row. List the names as VALUES OF A KEY below tells; for a type or a
+    color, expected lists the values. An author with no match is marked only
+    when the answer has no row: with rows, a wrong name in an OR group is
+    not marked. So check each author name with the narrowed call for
+    authors in VALUES OF A KEY before you report that the library has no
+    such paper.
+  search-hint tells that the search reads AND and NOT as words, |, || and
+    && as punctuation, and an OR with no word on one side as nothing.
+    Follow its hint, or write the logic in the filter.
+
+ERRORS
+  invalid-search: the search is empty, each word has a - before it, a year
+  is not a year, or the search has a form that it does not read: an OR
+  between a word and a condition (word-or-condition), between conditions
+  of two keys (two-keys) or next to a term with - (excluded-in-or),
+  parentheses that hold more than one group (more-in-parentheses),
+  parentheses in parentheses with an OR (nested-parentheses), or - before
+  parentheses (excluded-parentheses). a OR -b is excluded-in-or, and
+  a OR b -c is valid. form gives the name in parentheses, location.span
+  marks the form in the search text, and hint gives the form to write.
+  matches-without-search and relevance-without-search: matches,
+  matchCount or sort=relevance with no word in the search.
+
+VALUES OF A KEY
+  List the values of a key before you write a condition. Each call below
+  gives the count of rows for each value. In a narrowed call, put a part of
+  the name in place of visual or ioann. A narrowed list also gives the other
+  values of the same papers, such as co-authors and other tags; the counts
+  of the values that hold the part are exact.
+  Tags: names with ${QUERY_VALUES_COMMAND} kind=tags match=<part>, or counts:
+    ${example({ filter: 'tags.filter(value.icontains("visual")).length > 0', group: "tags[].name", fields: "[]", limit: "1" })}
+  Each tag with its count (a large library needs output=):
+    ${example({ group: "tags[].name", fields: "[]", limit: "1" })}
+  Tags of annotations:
+    ${example({ from: "annotations", group: "tags[]", fields: "[]", limit: "1" })}
+  Authors, narrowed first; the full list takes some seconds in a library of
+  100,000 papers and needs output=:
+    ${example({ filter: 'creators.filter(value.icontains("ioann")).length > 0', group: "creators[].fullName", fields: "[]", limit: "1" })}
+  Item types:
+    ${example({ group: "itemType", fields: "[]", limit: "1" })}
+  Collections: paths with ${QUERY_VALUES_COMMAND} kind=collections
+  match=<part>, or counts:
+    ${example({ group: "collections[]", fields: "[]", limit: "1" })}
+  Colors: the names are a closed list (CONDITIONS above). The count reads
+  each annotation, so it takes some seconds in a large library:
+    ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`;

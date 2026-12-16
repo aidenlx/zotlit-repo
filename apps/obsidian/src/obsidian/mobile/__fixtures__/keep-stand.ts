@@ -15,7 +15,11 @@ import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
-import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import {
+  DeviceStorage,
+  layerDeviceStorageFrom,
+  makeDeviceStorage,
+} from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -23,6 +27,7 @@ import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/mem
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
+import { layerAttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { layerWebDavAccount } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
@@ -31,8 +36,10 @@ import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { mobileFileSources } from "#obsidian/mobile/file-sync.ts";
-import type { KeepOnDeviceShape, KeepStatus } from "#obsidian/mobile/keep-on-device.ts";
-import { KeepOnDevice, keepEntries, layerKeepOnDevice } from "#obsidian/mobile/keep-on-device.ts";
+import type { ItemCommand, ItemFiles } from "#obsidian/mobile/item-files.ts";
+import { itemLook } from "#obsidian/mobile/item-files.ts";
+import type { KeepOnDeviceShape } from "#obsidian/mobile/keep-on-device.ts";
+import { KeepOnDevice, layerKeepOnDevice } from "#obsidian/mobile/keep-on-device.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import type { SourceFile } from "./file-sources.ts";
 
@@ -96,6 +103,7 @@ export interface Stand {
   readonly folder?: MemoryStoreFolder;
   readonly device?: MemoryDeviceStorage;
   readonly cloud?: boolean;
+  readonly rangeBytes?: number;
   readonly locate?: (
     key: string,
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
@@ -103,6 +111,9 @@ export interface Stand {
   readonly store?: (
     store: AttachmentStore["Service"],
   ) => AttachmentStore["Service"];
+  readonly deviceStorage?: (
+    storage: DeviceStorage["Service"],
+  ) => DeviceStorage["Service"];
 }
 
 export interface KeepLibrary {
@@ -130,10 +141,18 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
     locates: [] as string[],
   };
   const workspace = new MemoryWorkspace();
+  const open: string[] = [];
+  const storeLayer = Layer.succeed(AttachmentStore, stand.store?.(store) ?? store);
+  const deviceLayer = layerDeviceStorageFrom(device);
+  const keepStorage = makeDeviceStorage(device);
+  const keepDeviceLayer = Layer.succeed(
+    DeviceStorage,
+    stand.deviceStorage?.(keepStorage) ?? keepStorage,
+  );
   type Reads = ZoteroReads["Service"]["reads"];
   const context = yield* Layer.build(
     layerKeepOnDevice({
-      rangeBytes: 8,
+      rangeBytes: stand.rangeBytes ?? 8,
       concurrentRanges: 2,
       quiet: "5 millis",
     }).pipe(
@@ -179,8 +198,11 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
             });
           }),
         ).pipe(Layer.provide(notifier.layer)),
-        Layer.succeed(AttachmentStore, stand.store?.(store) ?? store),
-        layerDeviceStorageFrom(device),
+        storeLayer,
+        keepDeviceLayer,
+        layerAttachmentSpace(Effect.sync(() => [...open])).pipe(
+          Layer.provide([storeLayer, deviceLayer]),
+        ),
         layerWorkspaceFrom(workspace),
         Layer.succeed(
           ZoteroReads,
@@ -256,6 +278,7 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
     notifier,
     shown,
     workspace,
+    open,
   };
 });
 
@@ -292,33 +315,22 @@ export const fireTriggers = TestClock.testClockWith((clock) =>
 export const someKeep = (keep: Option.Option<KeepOnDeviceShape>) =>
   Option.getOrThrowWith(keep, () => new Error("KeepOnDevice is None"));
 
-export const statusWhen = (
+export const stateWhen = (
   keep: KeepOnDeviceShape,
-  ready: (status: KeepStatus) => boolean,
+  ready: (state: ItemFiles) => boolean,
   itemKey = ITEM,
 ) =>
   keep.changes.pipe(
-    Stream.mapEffect(() => keep.status(itemKey)),
-    Stream.filter((status) => ready(status)),
+    Stream.mapEffect(() => keep.watch(itemKey)),
+    Stream.filter((state) => ready(state)),
     Stream.runHead,
     Effect.asVoid,
   );
 
 export const settled = (keep: KeepOnDeviceShape, itemKey = ITEM) =>
-  statusWhen(
-    keep,
-    (status) =>
-      !status.kept ||
-      (status.download !== null && status.download.state !== "running"),
-    itemKey,
-  );
+  stateWhen(keep, (state) => state.kind !== "downloading", itemKey);
 
-export const isDone =
-  (files: number) =>
-  (status: KeepStatus): boolean =>
-    status.kept &&
-    status.download?.state === "done" &&
-    status.download.files === files;
+export const isKeptItem = (state: ItemFiles) => state.kind === "kept";
 
 interface Shown {
   readonly notifier: ReturnType<typeof testNotifier>;
@@ -328,9 +340,10 @@ interface Shown {
 export const keepToEnd = Effect.fnUntraced(function* (
   t: Shown & { readonly keep: Option.Option<KeepOnDeviceShape> },
   itemKey: string = ITEM,
+  command: ItemCommand = "keep",
 ) {
   const before = t.notifier.notices.length;
-  yield* someKeep(t.keep).keep(itemKey);
+  yield* someKeep(t.keep).send(itemKey, command);
   yield* noticesShown(t, before + 2);
 });
 
@@ -354,24 +367,33 @@ export const titles = (notifier: ReturnType<typeof testNotifier>) =>
   );
 
 export const rowsOf = (keep: KeepOnDeviceShape, itemKey = ITEM) =>
-  Effect.map(keep.status(itemKey), (status) => keepEntries(status));
+  Effect.map(keep.watch(itemKey), (state) => itemLook(state).menu);
 
+export const DOWNLOAD_ROW = {
+  title: m.keep_menu_download(),
+  icon: "arrow-down-to-line",
+  checked: null,
+  command: "download",
+};
+export const REMOVE_ROW = {
+  title: m.keep_menu_remove(),
+  icon: "trash-2",
+  checked: null,
+  command: "remove",
+};
 export const KEEP_ROW = {
   title: m.keep_menu_keep(),
-  icon: "arrow-down-to-line",
+  icon: "circle-check",
   checked: false,
-  action: "keep",
+  command: "keep",
 };
-export const KEPT_ROW = { ...KEEP_ROW, checked: true, action: "release" };
-export const RETRY_ROW = {
-  title: m.keep_menu_retry(),
-  icon: "rotate-ccw",
-  checked: null,
-  action: "keep",
-};
-export const stopRow = (percent: number) => ({
-  title: m.keep_menu_stop({ percent }),
+export const KEPT_ROW = { ...KEEP_ROW, checked: true, command: "unkeep" };
+export const stopRow = (percent: number | null) => ({
+  title:
+    percent === null
+      ? m.keep_menu_stop_running()
+      : m.keep_menu_stop({ percent }),
   icon: "circle-stop",
   checked: null,
-  action: "release",
+  command: "stop",
 });

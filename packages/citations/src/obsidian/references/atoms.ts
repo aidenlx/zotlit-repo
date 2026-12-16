@@ -33,6 +33,23 @@ export const metadataRevisionAtom = held(
   ),
   0,
 );
+export const noteMetadataRevisionAtom = Atom.family((path: string) =>
+  held(
+    Stream.unwrap(
+      Effect.map(MetadataCache, (metadata) =>
+        Stream.scan(
+          Stream.filter(
+            metadata.changes,
+            (event) => event._tag === "changed" && event.file.path === path,
+          ),
+          () => 0,
+          (revision) => revision + 1,
+        ),
+      ),
+    ),
+    0,
+  ),
+);
 const profileRevisionAtom = held(
   Stream.unwrap(
     Effect.map(ProfileStyles, (profile) =>
@@ -59,11 +76,15 @@ const NO_SELECTION: ReferencesSelection = {
   ready: false,
 };
 const selectionRead = viewRuntime.atom((get) => {
-  const { path } = get(activeNoteAtom);
+  get(activeNoteAtom);
   get(metadataRevisionAtom);
   get(profileRevisionAtom);
   return Effect.gen(function* () {
-    const file = path ? yield* (yield* Vault).getFileByPath(path) : null;
+    // Obsidian defers file-open, so the active note atom can lag behind the workspace.
+    const active = yield* (yield* Workspace).getActiveFile;
+    const file = active
+      ? yield* (yield* Vault).getFileByPath(active.path)
+      : null;
     const markdown = file?.extension === "md" ? file : null;
     const metadata = yield* MetadataCache;
     const profile = yield* ProfileStyles;

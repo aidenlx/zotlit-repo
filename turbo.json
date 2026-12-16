@@ -106,7 +106,11 @@
         "@zotlit/scripts#transit",
         "@zotlit/zotero-types#transit"
       ],
-      "inputs": ["skills/zotlit-query/**", ".agents/skills/agy/**"],
+      "inputs": [
+        "skills/zotlit-query/**",
+        ".agents/skills/agy/**",
+        ".agents/skills/pi/**"
+      ],
       "outputLogs": "errors-only"
     },
     "//#lint:format-versions": {
@@ -123,15 +127,6 @@
     },
     "//#lint:runtime-zones": {
       "dependsOn": ["//#lint:repo:deps"],
-      "outputLogs": "errors-only"
-    },
-    "//#lint:nightly-e2e-notify": {
-      "dependsOn": ["@zotlit/scripts#transit"],
-      "inputs": [
-        ".github/workflows/nightly-e2e-notify.yml",
-        "packages/scripts/lib/**",
-        "packages/scripts/scripts/check-nightly-e2e-notify.ts"
-      ],
       "outputLogs": "errors-only"
     },
     "//#lint:release-workflow": {

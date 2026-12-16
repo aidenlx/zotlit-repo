@@ -23,12 +23,8 @@ export {
 } from "./units.ts";
 export {
   readUnitIndexMeta,
-  UNIT_PHRASE_TOKENS,
-  UNIT_PREFIX_CHARACTERS,
   UNIT_RANKED_PER_HIT,
-  UNIT_TERMS,
   UNIT_WEIGHTS,
-  UNIT_WINDOW,
   unitBuildProgress,
   unitMatch,
   unitQuery,
@@ -61,8 +57,16 @@ export {
   type UnitMarks,
 } from "./unit-marks.ts";
 export {
+  finishReplicaSearchIndex,
+  followReplicaSearchIndex,
+  queueReplicaSearchRange,
+  replicaSearchProgress,
+  type ReplicaSearchBuild,
+} from "./replica-index.ts";
+export {
   countPendingSearchRecords,
   hasSearchRecords,
+  writePendingItemRecords,
   writePendingSearchRecords,
   writeSearchRecords,
 } from "./records.ts";

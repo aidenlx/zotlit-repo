@@ -221,6 +221,8 @@ export default async function setup() {
   };
   try {
     await recordVersions(evidence);
+    // Obsidian's page reads this at its start: off, a typed secret shows no last character.
+    await adb(["shell", "settings", "put", "system", "show_password", "0"]);
     await adb([
       "shell",
       "am",

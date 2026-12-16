@@ -2,6 +2,7 @@ import type {
   DecodeFault,
   Diagnostic as QueryDiagnostic,
   ItemQueryError,
+  QuerySearch,
   QuerySummary,
   QueryGroup,
   SchemaCustomField,
@@ -19,6 +20,7 @@ import { QUERY_EXPORT_FORMATS } from "@zotlit/zotero-reads/contract/query-codec.
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import contractVersion from "./contract-version.json" with { type: "json" };
+import type { SearchWarningCode } from "./search-warnings.ts";
 
 export const CONTRACT_VERSION = contractVersion.contractVersion;
 
@@ -165,7 +167,11 @@ export type EnvelopeTail =
       totalCount?: number;
       groups?: readonly QueryGroup[];
       truncated: boolean;
-      warnings: QuerySummary["warnings"];
+      warnings: readonly (
+        | QuerySummary["warnings"][number]
+        | QueryDiagnostic<SearchWarningCode>
+      )[];
+      search?: QuerySearch;
       rows?: readonly { indexedKey: string; values: object }[];
       file?: { path: string; bytes: number; format: QueryOutputFormat };
     }

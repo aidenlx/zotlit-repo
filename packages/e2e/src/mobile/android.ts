@@ -27,7 +27,7 @@ export async function savedLogcat(): Promise<string> {
   );
 }
 
-export async function screenshot(path: string): Promise<void> {
+export async function screencap(): Promise<Buffer> {
   const { stdout } = await execFileAsync(
     `${androidHome}/platform-tools/adb`,
     ["-s", SERIAL, "exec-out", "screencap", "-p"],
@@ -38,7 +38,11 @@ export async function screenshot(path: string): Promise<void> {
       maxBuffer: 1 << 26,
     },
   );
-  await writeFile(path, stdout);
+  return stdout;
+}
+
+export async function screenshot(path: string): Promise<void> {
+  await writeFile(path, await screencap());
 }
 
 async function activities(): Promise<string> {
@@ -145,7 +149,14 @@ export function adbLink(
       return list(socket);
     }
   };
-  return { reverse, targets };
+  const port = async (socket: string): Promise<number> => {
+    await targets(socket);
+    const found = forwards.get(socket);
+    if (found === undefined)
+      throw new Error(`No adb forward to ${socket} was made`);
+    return found;
+  };
+  return { reverse, targets, port };
 }
 
 const link = adbLink();
@@ -158,6 +169,10 @@ async function webViewSocket(): Promise<string> {
   const pid = (await adb(["shell", "pidof", OBSIDIAN_PACKAGE])).trim();
   if (pid === "") throw new Error("Obsidian is not running on the emulator");
   return `webview_devtools_remote_${pid}`;
+}
+
+export async function webViewPort(): Promise<number> {
+  return await link.port(await webViewSocket());
 }
 
 async function evaluateIn(

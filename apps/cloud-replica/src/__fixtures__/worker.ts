@@ -13,7 +13,6 @@ import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
 
 import { searchStatement } from "#__fixtures__/search.ts";
-import { BUILD } from "#build.ts";
 import production from "#index.ts";
 import type {
   CancelAnswer,
@@ -30,7 +29,7 @@ import {
   SPILL_BYTES,
 } from "#limits.ts";
 import type { ReplicaEnv } from "#replica.ts";
-import { Replica } from "#replica.ts";
+import { Replica, STORE_STAMP } from "#replica.ts";
 import type { SlicePlan } from "#slices.ts";
 
 export type Call = "query" | "sync" | "erase";
@@ -79,7 +78,7 @@ export interface TextHits {
 }
 
 let incarnations = 0;
-const tokenizerVersions = new Map<string, number>();
+const otherBuilds = new Set<string>();
 const requestLimits = new Map<string, number>();
 const storeReadFailures = new Map<string, number>();
 
@@ -153,8 +152,7 @@ export class TestReplica extends Replica {
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
-      tokenizerVersion:
-        tokenizerVersions.get(ctx.id.toString()) ?? BUILD.tokenizerVersion,
+      stamp: otherBuilds.has(ctx.id.toString()) ? STORE_STAMP + 1 : STORE_STAMP,
       requestLimitMs: requestLimits.get(ctx.id.toString()) ?? REQUEST_LIMIT_MS,
       read: (answer) => {
         const chunk = this.#readChunk;
@@ -450,6 +448,10 @@ export class TestReplica extends Replica {
     this.#heldAlarms = undefined;
   }
 
+  loseAlarm(): Promise<void> {
+    return this.ctx.storage.deleteAlarm();
+  }
+
   override async erase(): Promise<void> {
     await super.erase();
     if (Replica.sourceOpen(this)) this.#answersWithSourceOpen.push("erase");
@@ -487,9 +489,9 @@ export class TestReplica extends Replica {
     return this.ctx.abort("The test starts the object with failing reads of the store");
   }
 
-  restartAsBuild(tokenizerVersion: number): never {
-    tokenizerVersions.set(this.ctx.id.toString(), tokenizerVersion);
-    return this.ctx.abort("The test starts the object as another build");
+  restartAsBuild(): never {
+    otherBuilds.add(this.ctx.id.toString());
+    return this.ctx.abort("The test starts the object as a build with another replica stamp");
   }
 
   async loseCopy(): Promise<never> {

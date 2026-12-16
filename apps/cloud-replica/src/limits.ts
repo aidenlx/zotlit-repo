@@ -34,6 +34,8 @@ export const LOCAL_CPU_MS_PER_ROW = 0.065;
 /** `getOutputGateTimeout` in `src/workerd/io/limit-enforcer.h` of workerd: the wall time that a write can hold the output gate of the object. The gate holds until a return to the event loop waits for the confirm of the write; when it holds longer, Cloudflare resets the object with "Durable Object storage operation exceeded timeout which caused object to be reset". On Cloudflare in December 2026, one run for each case: 40.3 s of wall time after a write reset the object, and 36.1 s with no write did not; `await ctx.storage.sync()` after each 3.5 s of work kept 31.6 s of work with writes from a reset, and `setImmediate`, the yield of Effect, did not. The wall time of a sync there was 1.15 to 1.55 times its CPU. */
 export const OUTPUT_GATE_TIMEOUT_MS = 30_000;
 
+export const ALARM_LOST_AFTER_MS = 60_000;
+
 const SLICE_SHARE_OF_CPU = 1 / 4;
 const SLICE_SHARE_OF_WALL = 1 / 3;
 

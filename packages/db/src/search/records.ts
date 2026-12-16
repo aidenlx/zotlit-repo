@@ -94,7 +94,7 @@ function takeBatch(db: ZoteroDatabase, queue: SQL, rows: number): number {
   );
 }
 
-function writeBatch(db: ZoteroDatabase): void {
+function writeRecords(db: ZoteroDatabase): void {
   db.run(sql`delete from temp.searchRecords`);
   db.run(sql`insert into temp.searchRecords
     select r.itemID, r.libraryID, r.key, r.modified, r.title, r.shortTitle,
@@ -145,6 +145,10 @@ function writeBatch(db: ZoteroDatabase): void {
     select r.itemID, r.libraryID, r.key, r.citationKey, r.modified, r.activity from temp.searchRecords as r
     where not exists (select 1 from itemIndexItems as d where d.itemID = r.itemID)`);
   db.run(sql`delete from itemIndexPending where itemID in ${batch}`);
+}
+
+function writeBatch(db: ZoteroDatabase): void {
+  writeRecords(db);
   writeUnits(db, batch);
 }
 
@@ -180,13 +184,28 @@ export function writeSearchRecords(
 
 const pending = sql.raw("itemIndexPending");
 
+function writePending(
+  db: ZoteroTransaction,
+  rows: number,
+  write: (db: ZoteroDatabase) => void,
+): number {
+  startBatch(db);
+  const taken = takeBatch(db, pending, rows);
+  if (taken > 0) write(db);
+  finishSearchIndex(db);
+  return taken;
+}
+
 export function writePendingSearchRecords(
   db: ZoteroTransaction,
   rows: number,
 ): number {
-  startBatch(db);
-  const taken = takeBatch(db, pending, rows);
-  if (taken > 0) writeBatch(db);
-  finishSearchIndex(db);
-  return taken;
+  return writePending(db, rows, writeBatch);
+}
+
+export function writePendingItemRecords(
+  db: ZoteroTransaction,
+  rows: number,
+): number {
+  return writePending(db, rows, writeRecords);
 }

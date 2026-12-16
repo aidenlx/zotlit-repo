@@ -64,6 +64,7 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "./query-view.ts";
+import { searchWarnings } from "./search-warnings.ts";
 import type {
   QueryAnswer,
   QueryCommand,
@@ -229,6 +230,7 @@ function runQuery<A, E, R>(
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
       filter: decoded.filter,
+      search: decoded.search,
       group: decoded.group,
       fields: decoded.fields,
       formulas: decoded.formulas,
@@ -301,6 +303,7 @@ export function answerView(
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
       search: view.search,
+      searchKinds: view.searchKinds,
       filter: view.filter,
       group: view.group,
       fields: view.fields,
@@ -526,7 +529,8 @@ function answerSummary(result: QuerySummary, context: DocumentContext) {
     ...(result.totalCount === undefined
       ? {}
       : { totalCount: result.totalCount }),
-    warnings: result.warnings,
+    warnings: [...result.warnings, ...searchWarnings(result.search)],
+    ...(result.search === undefined ? {} : { search: result.search }),
   };
 }
 

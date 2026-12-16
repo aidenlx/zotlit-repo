@@ -2919,7 +2919,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
-  it("answers the quick switcher's keys on a Library View row, lists its actions in a menu other plugins add to, inserts its citation by menu and by drag, and shows it in the Library View from the quick switcher, with Zotero closed", async () => {
+  it("answers the quick switcher's keys on a Library View row, lists its actions in a menu other plugins add to, inserts its citation by menu and by drag, shows it in the Library View from the quick switcher, and shows a paper there from an Alt-click on its dimmed row in the answer to an earlier query while the answer to the typed query is pending, with Zotero closed", async () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
@@ -3626,6 +3626,74 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             row: filed.key,
           }),
         what: "the Library View to select the filed paper row and its collection node",
+      },
+    );
+
+    await obRun(
+      run.vaultId,
+      async ({ app }) => {
+        app.commands.executeCommandById("zotlit:note-quick-switcher");
+      },
+      undefined,
+    );
+    const earlierQuery = reading.title.split(" ").slice(0, 3).join(" ");
+    await selectItemSuggestion(run.vaultId, earlierQuery, reading.key);
+    const pending = await obRun(
+      run.vaultId,
+      async (_context, { query, key }) => {
+        const prompt = Array.from(
+          activeDocument.querySelectorAll(".prompt"),
+        ).at(-1)!;
+        const input = prompt.querySelector("input")!;
+        const win = input.ownerDocument.defaultView!;
+        input.value = query;
+        input.dispatchEvent(new win.Event("input", { bubbles: true }));
+        const row = prompt.querySelector<HTMLElement>(
+          `.suggestion-item[data-indexed-key="${key}"]`,
+        )!;
+        const atOnce = win.getComputedStyle(row).opacity;
+        for (const animation of row.getAnimations()) animation.finish();
+        const shown = {
+          busy: prompt
+            .querySelector(".prompt-results")!
+            .getAttribute("aria-busy"),
+          atOnce,
+          dimmed: win.getComputedStyle(row).opacity,
+        };
+        row.dispatchEvent(
+          new win.MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            altKey: true,
+          }),
+        );
+        return shown;
+      },
+      { query: reading.title, key: reading.key },
+    );
+    expect.soft(pending).toEqual({ busy: "true", atOnce: "1", dimmed: "0.5" });
+    await obRunUntil(
+      run.vaultId,
+      async ({ app }) => {
+        const view = (
+          app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
+            view: LibraryView;
+          })[]
+        )[0]?.view;
+        if (app.workspace.activeLeaf?.view !== view) return "not active";
+        await view!.query.settled;
+        return {
+          prompt: activeDocument.querySelector(".prompt") !== null,
+          row: view!.contentEl
+            .querySelector<HTMLElement>("[data-query-item-row][data-selected]")
+            ?.getAttribute("data-query-item-row"),
+        };
+      },
+      undefined,
+      {
+        ready: (value) =>
+          isDeepStrictEqual(value, { prompt: false, row: reading.key }),
+        what: "the quick switcher to close and the Library View to select the paper of the row clicked while the answer to the typed query was pending",
       },
     );
   }, 180000);

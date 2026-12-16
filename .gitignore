@@ -23,6 +23,7 @@ yarn-error.log*
 
 .env*
 !.env.example
+!.env.schema
 
 .primary-worktree
 tests/fixture-vault-*/

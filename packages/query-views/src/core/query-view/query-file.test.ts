@@ -11,6 +11,7 @@ import {
   withFilters,
   withFormula,
   parseQueryFile,
+  PROBLEM_STOPS,
   serializeQueryFile,
 } from "./query-file.ts";
 
@@ -388,6 +389,133 @@ describe("columnSize", () => {
     from: items
     columnSize:
       title: 200
+`);
+  });
+});
+
+describe("search", () => {
+  const SEARCH = `views:
+  - type: table
+    name: Memory
+    from: items
+    search: memory OR attention
+    filters:
+      and:
+        - creators.named("Posner")
+        - match.colorName == "red"
+    order:
+      - title
+      - matches
+      - matchCount
+`;
+
+  it("reads the words of the search of a view, and keeps them through a round trip", () => {
+    const file = parseQueryFile(SEARCH);
+    expect(file.views[0]).toMatchObject({
+      search: "memory OR attention",
+      problems: [],
+    });
+    expect(serializeQueryFile(file)).toBe(SEARCH);
+  });
+
+  it("reads a blank search as no search, and keeps its key as it is", () => {
+    for (const blank of ['""', '"  "', ""]) {
+      const text = `views:
+  - type: table
+    name: Items
+    from: items
+    search: ${blank}
+`;
+      const file = parseQueryFile(text);
+      expect(file.views[0]!.problems).toEqual([]);
+      expect(file.views[0]).not.toHaveProperty("search");
+      expect(serializeQueryFile(file)).toBe(
+        blank === "" ? text.replace("search: ", "search: null") : text,
+      );
+    }
+  });
+
+  const withSearch = (line: string) => `views:
+  - type: table
+    name: Items
+    from: items
+    ${line}
+`;
+
+  it("reads a plain value of search as its words as the file has them", () => {
+    for (const words of ["2020", "007", "true", "1e3"]) {
+      const file = parseQueryFile(withSearch(`search: ${words}`));
+      expect(file.views[0]).toMatchObject({ search: words, problems: [] });
+    }
+  });
+
+  it("writes a plain value of search back with the same words", () => {
+    for (const words of ["2020", "true"])
+      expect(
+        serializeQueryFile(parseQueryFile(withSearch(`search: ${words}`))),
+      ).toBe(withSearch(`search: ${words}`));
+    for (const words of ["007", "1e3"]) {
+      const file = parseQueryFile(withSearch(`search: ${words}`));
+      const written = serializeQueryFile(
+        editView(file, file.views[0]!, { limit: 5 }),
+      );
+      expect(parseQueryFile(written).views[0]).toMatchObject({
+        search: words,
+        limit: 5,
+      });
+    }
+  });
+
+  it("names a list or a map as search a problem that stops the view", () => {
+    for (const [line, value] of [
+      ["search: [memory]", ["memory"]],
+      ["search: {memory: attention}", { memory: "attention" }],
+    ] as const) {
+      const file = parseQueryFile(withSearch(line));
+      expect(file.views[0]!.problems).toEqual([
+        { code: "search-not-text", value },
+      ]);
+      expect(file.views[0]).not.toHaveProperty("search");
+      expect(PROBLEM_STOPS["search-not-text"]).toBe(true);
+    }
+  });
+
+  it("names a search of the file as a problem that tells to move it into a view", () => {
+    const file = parseQueryFile(`search: memory
+views:
+  - type: table
+    name: Items
+    from: items
+`);
+    expect(file.problems).toEqual([{ code: "file-search" }]);
+    expect(PROBLEM_STOPS["file-search"]).toBe(false);
+  });
+
+  it("writes the search of a new view after its dataset", () => {
+    expect(
+      serializeQueryFile({
+        views: [
+          {
+            type: "table",
+            name: "Memory",
+            from: "items",
+            search: "memory",
+            order: ["title", "matches"],
+            problems: [],
+            source: {},
+          },
+        ],
+        problems: [],
+        source: {},
+      }),
+    ).toBe(`views:
+  - type: table
+    name: Memory
+    from: items
+    search: memory
+    order:
+      - title
+      - matches
 `);
   });
 });

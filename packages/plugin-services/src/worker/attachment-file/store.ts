@@ -67,6 +67,16 @@ export interface FileOwner {
   readonly name: string;
 }
 
+/**
+ * An attachment of which the store holds a byte, by the item key of its owner
+ * record: `whole` when it holds each byte of a version of the file.
+ */
+export interface Holding {
+  readonly attachmentKey: string;
+  readonly itemKey: string;
+  readonly whole: boolean;
+}
+
 export interface StoredAttachment {
   readonly file: FileIdentity;
   readonly owner: FileOwner;
@@ -92,10 +102,13 @@ export interface StoreUsage {
  *   store cannot show that it is not kept.
  * - `clear`: the user's clear. It removes every file that is not kept and not
  *   in use, also one with no owner record and one that holds no counted byte.
+ * - `item`: the user's Remove download of one item. It removes each file whose
+ *   owner record names `itemKey` and that is not kept and not in use.
  */
 export type EvictionGoal =
   | { readonly kind: "fit"; readonly limit: number }
-  | { readonly kind: "clear" };
+  | { readonly kind: "clear" }
+  | { readonly kind: "item"; readonly itemKey: string };
 
 /**
  * What eviction leaves in place besides the files that a source has open in
@@ -213,5 +226,6 @@ export class AttachmentStore extends Context.Service<
       guard: EvictionGuard,
     ): Effect.Effect<Eviction, StoreFailed>;
     usage(keptItems: readonly string[]): Effect.Effect<StoreUsage, StoreFailed>;
+    readonly holdings: Effect.Effect<readonly Holding[], StoreFailed>;
   }
 >()("zotlit/attachment-file/AttachmentStore") {}

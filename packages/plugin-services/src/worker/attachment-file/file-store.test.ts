@@ -625,6 +625,63 @@ describe("the file store", () => {
       }),
   );
 
+  it.effect(
+    "lists the attachments whose bytes the store holds, with their item and whether a version is whole, and an item goal evicts only that item's files",
+    () =>
+      Effect.gen(function* () {
+        const [held, evicted, after] = yield* inStore(
+          memoryStoreFolder(),
+          (store) =>
+            Effect.gen(function* () {
+              yield* store.open(fileA, ownerA);
+              yield* writeRange(store, fileA, 0);
+              yield* store.close(fileA);
+              yield* store.open(fileB, ownerB);
+              yield* writeWhole(store, fileB);
+              yield* store.close(fileB);
+              yield* store.open(fileC, ownerC);
+              yield* store.close(fileC);
+              const listed = yield* store.holdings;
+              const eviction = yield* store.evict(
+                { kind: "item", itemKey: ownerB.itemKey },
+                NOTHING_KEPT,
+              );
+              return [listed, eviction, yield* store.holdings] as const;
+            }),
+        );
+        const byKey = (rows: readonly { attachmentKey: string }[]) =>
+          rows.toSorted((a, b) =>
+            a.attachmentKey.localeCompare(b.attachmentKey),
+          );
+        expect({
+          held: byKey(held),
+          evicted,
+          after: byKey(after),
+        }).toEqual({
+          held: [
+            {
+              attachmentKey: ownerA.attachmentKey,
+              itemKey: ownerA.itemKey,
+              whole: false,
+            },
+            {
+              attachmentKey: ownerB.attachmentKey,
+              itemKey: ownerB.itemKey,
+              whole: true,
+            },
+          ],
+          evicted: { freed: SIZE, files: 1, usage: { kept: 0, notKept: 16 } },
+          after: [
+            {
+              attachmentKey: ownerA.attachmentKey,
+              itemKey: ownerA.itemKey,
+              whole: false,
+            },
+          ],
+        });
+      }),
+  );
+
   it.effect("never evicts the file of an attachment that a tab shows", () =>
     Effect.gen(function* () {
       const [eviction, readA, readB] = yield* inStore(

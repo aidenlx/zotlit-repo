@@ -1,10 +1,10 @@
 import type { MatchRulePaper } from "#__fixtures__/match-rules.ts";
 import type { SeededApi } from "#__fixtures__/web-api.ts";
-import type { DbUnavailable } from "#contract/rpc.ts";
+import type { DbUnavailable, SearchIndexState } from "#contract/rpc.ts";
 import type { ReplicaDriver, ReplicaHandle } from "#worker/replica-driver.ts";
 import type { WebApiSourceOptions } from "#worker/web-api-source.ts";
 import { it } from "@effect/vitest";
-import { Context, DateTime, Effect, Fiber, Layer } from "effect";
+import { Context, DateTime, Deferred, Effect, Fiber, Layer } from "effect";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -267,6 +267,48 @@ function fileUnitState(directory: string) {
   };
 }
 
+const SEARCH_ROWS = `select d.libraryID, d.key, d.citationKey, d.modified, d.activity,
+  s.title, s.shortTitle, s.creators, s.venue, s.year
+  from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID order by d.libraryID, d.key`;
+
+function readFile<A>(
+  directory: string,
+  read: (rows: (text: string) => Record<string, unknown>[]) => A,
+): A {
+  using db = new DatabaseSync(join(directory, REPLICA_FILES[0]), {
+    allowExtension: true,
+  });
+  loadSearchTokenizer(db, LIBRARY!);
+  return read((text) => db.prepare(text).all());
+}
+
+function changeFile(directory: string, change: string): void {
+  using db = new DatabaseSync(join(directory, REPLICA_FILES[0]));
+  db.exec(change);
+}
+
+function fileItemState(directory: string) {
+  return {
+    file: statSync(join(directory, REPLICA_FILES[0])).ino,
+    ...readFile(directory, (rows) => ({
+      mark: rows("pragma user_version"),
+      libraries: rows("select libraryID, version from libraries"),
+      items: rows("select key, version from items order by libraryID, key"),
+      synced: rows(
+        "select libraryType, remoteID, state, sinceVersion from replicaSyncLibraries order by libraryType, remoteID",
+      ),
+      versions: rows("select key, value from itemIndexMeta order by key"),
+      indexes: rows(
+        "select name from sqlite_master where type = 'index' and tbl_name = 'itemIndexItems' and sql is not null order by name",
+      ),
+      queue: rows(
+        "select name from sqlite_master where name = 'itemIndexPending'",
+      ),
+      rows: rows(SEARCH_ROWS),
+    })),
+  };
+}
+
 const ABSTRACT_PAPER = {
   key: "ABSTRACT",
   itemType: "journalArticle",
@@ -359,7 +401,7 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
-      "opens a complete replica with no write, and builds a replica of another tokenizer version again from the Web API",
+      "opens a complete replica with no write, and builds the index of another tokenizer version again in the same file",
       () =>
         Effect.gen(function* () {
           const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
@@ -389,6 +431,7 @@ describe.skipIf(LIBRARY === null)(
           seeded.api.library({ type: "user", id: 42 }).updateItem(keyOf(1005), {
             title: "Built again for the new tokenizer",
           });
+          const file = statSync(join(directory, REPLICA_FILES[0])).ino;
           yield* Effect.scoped(
             Effect.gen(function* () {
               const { replica } = yield* opened({ version: 2 });
@@ -401,6 +444,7 @@ describe.skipIf(LIBRARY === null)(
               expect(allResultsResult).toEqual(freshResultsResult);
             }),
           );
+          expect(statSync(join(directory, REPLICA_FILES[0])).ino).toBe(file);
         }).pipe(Effect.scoped),
     );
 
@@ -539,6 +583,250 @@ describe.skipIf(LIBRARY === null)(
               .filter((request) => request.query.itemKey !== undefined),
           ).toEqual([]);
         }),
+    );
+
+    it.effect.each([
+      [
+        "an older index version",
+        "update itemIndexMeta set value = 0 where key = 'index'",
+      ],
+      [
+        "another tokenizer version",
+        "update itemIndexMeta set value = 0 where key = 'tokenizer'",
+      ],
+    ] as const)(
+      "opens a replica whose item index has %s with its file, items and library versions, says that the index builds until the next sync builds it again in place, and asks for no item",
+      ([, change]) =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
+          const directory = mkdtempSync(join(replicas, "old-items-"));
+          const synced = Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver),
+              (replica) =>
+                Effect.andThen(replica.connection.refresh, allResults(replica)),
+            ),
+          );
+          yield* synced;
+          const first = seeded.api.requests.length;
+          const expected = yield* synced;
+          const unchanged = seeded.api.requests.length - first;
+          const before = fileItemState(directory);
+          changeFile(directory, change);
+          const requests = seeded.api.requests.length;
+          const answers: { readonly _tag: string; readonly total?: number }[] =
+            [];
+          const after = yield* Effect.scoped(
+            Effect.gen(function* () {
+              let probe: Effect.Effect<void> = Effect.void;
+              const replica = yield* openReplica(
+                seeded,
+                recordedDriver(directory).driver,
+                {
+                  syncOnOpen: false,
+                  betweenSlices: Effect.suspend(() => probe),
+                },
+              );
+              probe = Effect.map(
+                Effect.result(
+                  replica.search.search({
+                    libraryIDs: [1],
+                    query: "ritual",
+                    limit: 5,
+                  }),
+                ),
+                (answer) =>
+                  void answers.push(
+                    answer._tag === "Success"
+                      ? { _tag: "Answered" }
+                      : answer.failure._tag === "SearchIndexBuilding"
+                        ? {
+                            _tag: answer.failure._tag,
+                            total: answer.failure.total,
+                          }
+                        : { _tag: answer.failure._tag },
+                  ),
+              );
+              yield* probe;
+              yield* replica.connection.refresh;
+              return {
+                status: yield* replica.status,
+                results: yield* allResults(replica),
+              };
+            }),
+          );
+          expect(answers.length).toBeGreaterThan(1);
+          expect(answers).toEqual(
+            answers.map(() => ({
+              _tag: "SearchIndexBuilding",
+              total: before.rows.length,
+            })),
+          );
+          expect(after).toEqual({
+            status: { _tag: "Ready", updating: false },
+            results: expected,
+          });
+          expect(fileItemState(directory)).toEqual(before);
+          const sent = seeded.api.requests.slice(requests);
+          expect({
+            requests: sent.length,
+            items: sent.filter(
+              (request) => request.query.itemKey !== undefined,
+            ),
+          }).toEqual({ requests: unchanged, items: [] });
+        }),
+    );
+
+    it.effect(
+      "goes on with the item index from its queue after a close in the middle of its build, and keeps the changes of a sync that edits, trashes and deletes items while the queue holds items",
+      () =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(700)), ACCOUNT);
+          const library = seeded.api.library({ type: "user", id: 42 });
+          const directory = mkdtempSync(join(replicas, "item-queue-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          changeFile(
+            directory,
+            "update itemIndexMeta set value = 0 where key = 'index'",
+          );
+          const stopped = yield* Deferred.make<void>();
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              let status: Effect.Effect<SearchIndexState> = Effect.never;
+              const replica = yield* openReplica(
+                seeded,
+                recordedDriver(directory).driver,
+                {
+                  syncOnOpen: false,
+                  betweenSlices: Effect.flatMap(
+                    Effect.suspend(() => status),
+                    (now) =>
+                      now._tag === "Building" && now.done > 0
+                        ? Effect.andThen(
+                            Deferred.succeed(stopped, undefined),
+                            Effect.never,
+                          )
+                        : Effect.void,
+                  ),
+                },
+              );
+              status = replica.status;
+              yield* Effect.forkChild(replica.connection.refresh, {
+                startImmediately: true,
+              });
+              yield* Deferred.await(stopped);
+            }),
+          );
+          const left = readFile(directory, (rows) => {
+            const [row] =
+              rows(`select (select count(*) from itemIndexItems) as done,
+              (select count(*) from itemIndexPending) as pending,
+              (select i.key from itemIndexPending as p join items as i on i.itemID = p.itemID
+                order by p.itemID limit 1) as next`);
+            return {
+              done: Number(row!["done"]),
+              pending: Number(row!["pending"]),
+              next: String(row!["next"]),
+            };
+          });
+          expect({
+            done: left.done > 0,
+            pending: left.pending > 0,
+          }).toEqual({ done: true, pending: true });
+          changeFile(directory, REFUSE(left.next));
+          library.updateItem(keyOf(1001), {
+            title: "Quetzalcoatl and the archive",
+          });
+          library.updateItem(keyOf(1600), {
+            title: "Quetzalcoatl in the queue",
+          });
+          library.trashItem(keyOf(1002));
+          library.trashItem(keyOf(1610));
+          library.deleteItem(keyOf(1003));
+          library.deleteItem(keyOf(1620));
+          library.putItem({
+            key: "NEWITEM2",
+            itemType: "journalArticle",
+            title: "Quetzalcoatl in the harbour",
+            creators: [],
+          });
+          const atApply: { queued: number; status: string }[] = [];
+          const services = yield* Effect.context();
+          let status: Effect.Effect<{ readonly _tag: string }> | undefined;
+          const reopened = yield* Effect.scoped(
+            Effect.gen(function* () {
+              let served: ReplicaHandle | undefined;
+              const { driver } = recordedDriver(directory);
+              const replica = yield* openReplica(
+                seeded,
+                {
+                  ...driver,
+                  open: (file) => {
+                    served = driver.open(file);
+                    return served;
+                  },
+                },
+                {
+                  syncOnOpen: false,
+                  observer: {
+                    staged: () => undefined,
+                    applied: () =>
+                      void atApply.push({
+                        queued: Number(
+                          served!.db.get<{ n: number }>(
+                            "select count(*) as n from itemIndexPending",
+                          )!.n,
+                        ),
+                        status: Effect.runSyncWith(services)(status!)._tag,
+                      }),
+                  },
+                },
+              );
+              status = replica.status;
+              const opened = yield* replica.status;
+              yield* replica.connection.refresh;
+              return {
+                opened,
+                status: yield* replica.status,
+                keys: (yield* replica.keys("quetzalcoatl")).toSorted(),
+                results: yield* allResults(replica),
+              };
+            }),
+          );
+          const fresh = mkdtempSync(join(replicas, "item-queue-fresh-"));
+          const expected = yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(fresh).driver),
+              (replica) =>
+                Effect.andThen(replica.connection.refresh, allResults(replica)),
+            ),
+          );
+          expect(
+            atApply.map(({ queued, status }) => ({
+              queued: queued > 0,
+              status,
+            })),
+          ).toEqual([{ queued: true, status: "Incomplete" }]);
+          expect(reopened).toEqual({
+            opened: {
+              _tag: "Building",
+              done: left.done,
+              total: left.done + left.pending,
+            },
+            status: { _tag: "Ready", updating: false },
+            keys: [keyOf(1001), keyOf(1600), "NEWITEM2"].toSorted(),
+            results: expected,
+          });
+          expect(fileItemState(directory).rows).toEqual(
+            fileItemState(fresh).rows,
+          );
+        }),
+      120_000,
     );
 
     it.effect(

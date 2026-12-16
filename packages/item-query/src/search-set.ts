@@ -2,14 +2,17 @@ import { Effect } from "effect";
 
 import type {
   DatasetSearch,
+  FoundCount,
   FoundUnits,
   QuerySearch,
   SearchCursor,
   SearchHit,
+  SearchIndexCoverage,
   SearchIndexState,
+  SearchKind,
   SearchRequest,
 } from "./search.ts";
-import { foundNothing, ItemQuerySearch } from "./search.ts";
+import { foundNothing, ItemQuerySearch, searchIndexes } from "./search.ts";
 
 export interface SearchRow {
   readonly rank: number;
@@ -34,13 +37,12 @@ const placed = (search: DatasetSearch, hits: readonly SearchHit[]) =>
 
 export const readSearchSet = Effect.fnUntraced(function* (
   search: DatasetSearch,
-  read: Omit<SearchRequest, "kinds">,
+  request: SearchRequest,
 ) {
   const port = yield* ItemQuerySearch;
-  const request: SearchRequest = { ...read, kinds: search.kinds };
   const found = port
     ? yield* port.find(request)
-    : foundNothing(search.kinds, { _tag: "Unavailable", reason: "index" });
+    : foundNothing(request.kinds, { _tag: "Unavailable", reason: "index" });
   return yield* Effect.sync((): SearchSet => {
     const rows = new Map<number, SearchRow>();
     for (const [row, places] of Map.groupBy(
@@ -62,6 +64,48 @@ export const readSearchSet = Effect.fnUntraced(function* (
     };
   });
 });
+
+const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
+  "index",
+  "state",
+  "cut",
+]);
+
+/**
+ * atLeast of the count of the matches that a search read from an index with this coverage, or null when the count is neither exact nor a lower bound. It is an allow-list: a coverage with a key that it does not name, such as longPhrase or droppedTerms, or with a state that it does not name gives null.
+ */
+function countAtLeast(coverage: SearchIndexCoverage): boolean | null {
+  if (Object.keys(coverage).some((key) => !COUNTED_COVERAGE.has(key)))
+    return null;
+  const { state, cut } = coverage;
+  return state._tag === "Ready" && !state.updating ? cut : null;
+}
+
+export function hitsByKind(
+  set: SearchSet,
+  itemIDs: Iterable<number>,
+): Partial<Record<SearchKind, FoundCount>> {
+  const readings = new Map(
+    set.indexes.map((coverage) => [coverage.index, countAtLeast(coverage)]),
+  );
+  const atLeastOf = (kind: SearchKind) =>
+    readings.get(searchIndexes([kind])[0]!) ?? null;
+  const counts = new Map<SearchKind, number>(
+    set.request.kinds.flatMap((kind) =>
+      atLeastOf(kind) === null ? [] : [[kind, 0]],
+    ),
+  );
+  for (const itemID of itemIDs)
+    for (const { kind } of set.rows.get(itemID)!.hits) {
+      const count = counts.get(kind);
+      if (count !== undefined) counts.set(kind, count + 1);
+    }
+  return Object.fromEntries(
+    counts
+      .entries()
+      .map(([kind, count]) => [kind, { count, atLeast: atLeastOf(kind)! }]),
+  );
+}
 
 const merged = (
   first: SearchIndexState,

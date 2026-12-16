@@ -1101,9 +1101,15 @@ describe("creators.named", () => {
     ['creators.named("Ada Organization")', false],
     ['creators.named("Turing", "lovelace")', true],
     ['creators.named("Turing", "Hopper")', false],
-    ["creators.named()", false],
     ['creators.named("Lovelace", publisher)', null],
   ]);
+
+  it("refuses creators.named() with no name", () => {
+    expect(problem("creators.named()")).toMatchObject({
+      code: "wrong-argument-count",
+      message: "creators.named takes one or more names.",
+    });
+  });
 
   const named = (firstName: string, lastName: string) =>
     item({

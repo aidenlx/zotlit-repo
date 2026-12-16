@@ -22,6 +22,8 @@ import {
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
 import { queryFlags } from "./flags.ts";
+import { SEARCH_SECTION } from "./search-guide.ts";
+import { SEARCH_WARNING_HINTS } from "./search-warnings.ts";
 
 import {
   DEFAULT_CLI_LIMIT,
@@ -80,14 +82,8 @@ function querySynopsis(): string {
   return lines.join("\n  ");
 }
 
-function diagnosticCodes(): string {
-  return [
-    ...Object.entries(DIAGNOSTIC_HINTS),
-    ...Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
-      `result-too-large from ${command}`,
-      hint,
-    ]),
-  ]
+function codeList(entries: readonly (readonly [string, string])[]): string {
+  return entries
     .map(([code, hint]) => {
       const lines = [""];
       for (const word of `${code}: ${hint}`.split(" ")) {
@@ -101,6 +97,15 @@ function diagnosticCodes(): string {
       return lines.join("\n    ");
     })
     .join("\n  ");
+}
+
+function diagnosticCodes(): string {
+  return codeList([
+    ...Object.entries(DIAGNOSTIC_HINTS),
+    ...Object.entries(RESULT_TOO_LARGE_HINTS).map(
+      ([command, hint]) => [`result-too-large from ${command}`, hint] as const,
+    ),
+  ]);
 }
 
 function filter(expression: string): string {
@@ -517,8 +522,11 @@ FILE EXPORTS
   line, then group (when the query groups), indexedKey, and each field in
   the order of fields. A row in two groups is a line in each. Each value is
   text: a list joins its entries with ", ", a creator is their name, a date
-  is its text. Names stay as the query gives them: the header holds the
-  Projection Paths, and an item type is its Zotero name, such as
+  is its text. matches gives one line for each match in its cell, such as
+  [annotation, comment, p. 12] and the snippet; the ranges stay in JSON. A
+  cell with a line break is in quotes, so a reader of CSV or TSV reads one
+  record for each row. Names stay as the query gives them: the header holds
+  the Projection Paths, and an item type is its Zotero name, such as
   journalArticle. CSV starts with a UTF-8 byte order mark and ends each line
   with CRLF; TSV has no byte order mark and ends each line with LF.
   file.format names the format. The CLI answer itself is always JSON, so csv
@@ -545,10 +553,15 @@ DIAGNOSTICS
       span gives filter character offsets from (inclusive) to to (exclusive),
       measured in UTF-16. path identifies a JSON position, such as sort[0].direction.
     details carries additional context, such as the rejected parameter name.
+    form names the kind of a form of the search text that the search does
+      not read (topic=search).
   Operational failures have two report lines, message and hint, and no excerpt.
   Query errors have codes such as unknown-field. The adapter's registered codes
   and default recovery actions follow; a diagnostic can give a more specific action:
-  ${diagnosticCodes()}`;
+  ${diagnosticCodes()}
+  The Query Warnings of a search and their default recovery actions follow;
+  each warning gives the action for its case, and topic=search tells more:
+  ${codeList(Object.entries(SEARCH_WARNING_HINTS))}`;
 
 const CANCEL_SECTION = `CANCEL A RUNNING QUERY
 
@@ -715,6 +728,7 @@ const VALUES_SECTION = `COLLECTION AND TAG VALUES
 export const GUIDE_TOPICS = {
   datasets: DATASETS_SECTION,
   filter: `${FILTER_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.filter}`,
+  search: SEARCH_SECTION,
   fields: `${FIELDS_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.fields}`,
   sort: `${SORT_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.sort}`,
   group: GROUP_SECTION,

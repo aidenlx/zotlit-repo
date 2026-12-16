@@ -509,14 +509,16 @@ const filterTags = (text: string) =>
   );
 
 const suggestions = () =>
-  inObsidian(
-    () =>
-      Array.from(
-        document.querySelectorAll<HTMLElement>(".prompt .suggestion-item"),
+  inObsidian(() => {
+    const results = document.querySelector(".prompt .prompt-results");
+    return {
+      busy: results?.hasAttribute("aria-busy") ?? false,
+      rows: Array.from(
+        results?.querySelectorAll<HTMLElement>(".suggestion-item") ?? [],
         (row) => row.textContent,
       ),
-    undefined,
-  );
+    };
+  }, undefined);
 
 async function chooseInSwitcher(query: string, title: string) {
   await runCommand("zotlit:note-quick-switcher");
@@ -532,8 +534,8 @@ async function chooseInSwitcher(query: string, title: string) {
     { query },
   );
   await waitForDevice(suggestions, {
-    ready: (rows) => rows.some((row) => row.includes(title)),
-    what: `the quick switcher to list ${title} for "${query}"`,
+    ready: ({ busy, rows }) => !busy && rows.some((row) => row.includes(title)),
+    what: `the quick switcher to list ${title} in its answer to "${query}"`,
     timeoutMs: 120_000,
   });
   await tap(".prompt .suggestion-item", title);

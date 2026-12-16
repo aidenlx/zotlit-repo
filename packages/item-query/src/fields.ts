@@ -299,11 +299,13 @@ const creatorsField: FieldDefinition = {
   },
 };
 
-function isOneFieldName(creator: HydratedCreator): boolean {
+function isOneFieldName(creator: Pick<HydratedCreator, "fieldMode">): boolean {
   return creatorFieldModeToName(creator.fieldMode) === "nameOnly";
 }
 
-function fullName(creator: HydratedCreator): string {
+export function fullName(
+  creator: Pick<HydratedCreator, "firstName" | "lastName" | "fieldMode">,
+): string {
   return isOneFieldName(creator)
     ? creator.lastName
     : `${creator.firstName} ${creator.lastName}`.trim();
