@@ -1,5 +1,4 @@
 import { getLogger } from "@logtape/logtape";
-import { Redacted } from "effect";
 import { around } from "monkey-around";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
@@ -100,17 +99,11 @@ async function putInBucket(
   { url, options, size }: ZipUpload,
 ): Promise<XMLHttpRequest> {
   const headers = zoteroHeaders(options);
-  const zoteroAuthorization = headers.get("authorization");
-  const authorization =
-    zoteroAuthorization === undefined
-      ? undefined
-      : Redacted.make(zoteroAuthorization);
+  const authorization = headers.get("authorization");
   const contentType = headers.get("content-type");
   const signed = await call.next.call(call.self, "POST", url, {
     headers: {
-      ...(authorization !== undefined && {
-        Authorization: Redacted.value(authorization),
-      }),
+      ...(authorization !== undefined && { Authorization: authorization }),
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ size }),

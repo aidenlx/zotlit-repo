@@ -25,7 +25,6 @@ const secretAdapters = [
   "apps/zotero/src/cloud/zotero-port.ts",
   "apps/zotero/src/cloud/cloud-api.ts",
   "apps/zotero/src/cloud/password-field.ts",
-  "apps/zotero/src/storage/direct-upload.ts",
 ];
 
 export const envLists = envNames(
