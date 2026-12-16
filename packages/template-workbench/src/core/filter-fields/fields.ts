@@ -81,6 +81,7 @@ export type FilterOperator =
   | "not-within"
   | "is"
   | "is-not"
+  | "not-is"
   | "is-empty"
   | "is-not-empty"
   | "before"
@@ -133,10 +134,11 @@ export const FILTER_OPERATORS: Record<
     "is-empty",
     "is-not-empty",
   ],
-  choice: ["is", "is-not"],
+  choice: ["is", "is-not", "not-is"],
   number: [
     "is",
     "is-not",
+    "not-is",
     "before",
     "after",
     "on-or-before",
@@ -232,7 +234,12 @@ function matchFields(dataset: FilterDataset): FilterField[] {
   return rowIsMatch(dataset)
     ? []
     : [
-        { kind: "match-color", path: "match.colorName", type: "choice" },
+        {
+          kind: "match-color",
+          path: "match.colorName",
+          type: "choice",
+          operators: ["is", "is-not"],
+        },
         {
           kind: "match-tags",
           path: "match.tags",
@@ -295,6 +302,14 @@ function commonFields(dataset: FilterDataset): FilterField[] {
       { kind: "file-type", path: `${attachment}fileType`, type: "choice" },
     );
   return fields;
+}
+
+export function rowOperators(
+  field: Pick<FilterField, "type" | "operators">,
+  row: FilterRow,
+): readonly FilterOperator[] {
+  const twin = row.operator === "not-is" ? "is-not" : "not-is";
+  return filterOperators(field).filter((operator) => operator !== twin);
 }
 
 export function withHeldChoice(
@@ -399,6 +414,7 @@ export function formatFilterRow(
   const one = JSON.stringify(row.value);
   const contains = field.type === "text" ? "icontains" : "contains";
   switch (row.operator) {
+    case "not-is":
     case "not-between":
     case "not-on-or-after":
     case "not-on-or-before": {
@@ -614,6 +630,7 @@ export function parseFilterRow(
 }
 
 const COMPLEMENTS: ReadonlyMap<FilterOperator, FilterOperator> = new Map([
+  ["is", "not-is"],
   ["between", "not-between"],
   ["on-or-after", "not-on-or-after"],
   ["on-or-before", "not-on-or-before"],

@@ -28,11 +28,11 @@ import { MatchSelect } from "./match.rows.tsx";
 
 import {
   filterFields,
-  filterOperators,
   isDatasetFieldKind,
   formatFilterRow,
   freshFilterRow,
   parseFilterRow,
+  rowOperators,
   withHeldChoice,
   withOperator,
 } from "#core/filter-fields/fields.ts";
@@ -94,6 +94,7 @@ const OPERATOR_LABELS: Record<FilterOperator, Label> = {
   "not-within": m.workbench_filter_op_not_within,
   is: m.workbench_filter_op_is,
   "is-not": m.workbench_filter_op_is_not,
+  "not-is": m.workbench_filter_op_is_not,
   "is-empty": m.workbench_filter_op_is_empty,
   "is-not-empty": m.workbench_filter_op_is_not_empty,
   before: m.workbench_filter_op_before,
@@ -195,7 +196,7 @@ function RowOperator({
       onChange={(value) =>
         onChange(withOperator(condition, value as FilterOperator))
       }
-      options={filterOperators(field).map((operator) => ({
+      options={rowOperators(field, condition).map((operator) => ({
         value: operator,
         label: (
           TYPE_LABELS[field.type]?.[operator] ?? OPERATOR_LABELS[operator]

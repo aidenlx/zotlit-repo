@@ -7,6 +7,7 @@ import {
   formatFilterRow,
   freshFilterRow,
   parseFilterRow,
+  rowOperators,
   withHeldChoice,
   withOperator,
 } from "./fields.ts";
@@ -214,6 +215,36 @@ describe("formatFilterRow", () => {
         fields,
       ),
     ).toBe(`${title.path}.isEmpty()`);
+  });
+});
+
+describe("a filter that a person saved", () => {
+  const fields = filterFields("items");
+
+  it("reads !(… == …) as a row that writes the same text, also after an edit of its value", () => {
+    const row = parseFilterRow("!(date.year == 2019)", fields);
+    expect(row).toMatchObject({ kind: "year", value: "2019" });
+    expect(formatFilterRow(row!, fields)).toBe("!(date.year == 2019)");
+    expect(formatFilterRow({ ...row!, value: "2020" }, fields)).toBe(
+      "!(date.year == 2020)",
+    );
+  });
+
+  it("offers one is-not operator in the menu, the form that the row holds", () => {
+    const year = fields.find((field) => field.kind === "year")!;
+    const row = parseFilterRow("!(date.year == 2019)", fields)!;
+    expect(rowOperators(year, row)).toContain(row.operator);
+    expect(rowOperators(year, row)).not.toContain("is-not");
+    expect(rowOperators(year, freshFilterRow(year))).toContain("is-not");
+    expect(rowOperators(year, freshFilterRow(year))).not.toContain(
+      row.operator,
+    );
+  });
+
+  it("keeps a span with < as code, because no row writes it", () => {
+    expect(
+      parseFilterRow("(date.year >= 2015 && date.year < 2020)", fields),
+    ).toBeNull();
   });
 });
 
