@@ -278,7 +278,7 @@ export function withMorePapers(
   };
 }
 
-export interface MoreHitsRead {
+interface MoreHitsRead {
   readonly paper: string;
   readonly asked: QueryViewRequest;
   readonly result: QueryViewResult;

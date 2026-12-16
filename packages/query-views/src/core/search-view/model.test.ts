@@ -260,6 +260,21 @@ describe("the counts of the kind row while an index updates", () => {
       expect(rowOf(answer(counted, updatingFor(asked)))).toEqual(NO_NUMBERS);
   });
 
+  it("drops the numbers when the library that the view reads changes, also for the same text", () => {
+    const switched = searchViewStep(counted, { _tag: "SourceChanged" });
+    expect(rowOf(switched)).toEqual(NO_NUMBERS);
+    expect(rowOf(answer(switched, updatingFor(memory)))).toEqual(NO_NUMBERS);
+    const kept = answer(counted, updatingFor(memory));
+    expect(
+      rowOf(
+        answer(
+          searchViewStep(kept, { _tag: "SourceChanged" }),
+          updatingFor(memory),
+        ),
+      ),
+    ).toEqual(NO_NUMBERS);
+  });
+
   it("keeps no number for a kind that the engine leaves out for a reason other than an update", () => {
     const unavailable = answer(
       counted,

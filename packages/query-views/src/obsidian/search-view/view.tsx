@@ -26,6 +26,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   searchIndexRevisionAtom,
   zoteroRevisionAtom,
+  zoteroStateAtom,
 } from "@zotlit/zotero-reads/client/atoms.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { itemSelectUri } from "@zotlit/zotero-types/uri";
@@ -39,11 +40,13 @@ import { askState, FIRST_ASK, savedAsk } from "./saved.ts";
 import type { SearchSurface } from "./surface.ts";
 import "./style.css";
 
+import { sameAsk } from "#core/search-view/model.ts";
+
 export const SEARCH_VIEW_TYPE = "zotlit-search";
 
 export const SEARCH_VIEW_ICON = "text-search";
 
-export interface SearchViewDeps {
+interface SearchViewDeps {
   readonly registry: ViewRegistryHandle;
   readonly opener: Pick<TargetOpener["Service"], "open">;
   readonly navigation: Pick<
@@ -53,12 +56,6 @@ export interface SearchViewDeps {
   readonly paperMenu: (paper: PaperMenuItem) => Menu;
   readonly openSetting: (row: string) => void;
 }
-
-const sameAsk = (a: Ask, b: Ask) =>
-  a.text === b.text &&
-  a.sort === b.sort &&
-  a.kinds.length === b.kinds.length &&
-  a.kinds.every((kind) => b.kinds.includes(kind));
 
 const paperUri = (indexedKey: string) => {
   const parsed = parseIndexedKey(indexedKey);
@@ -227,6 +224,12 @@ export class SearchView extends ItemView {
       this.register(registry.mount(atom));
       this.register(registry.subscribe(atom, () => runner.again()));
     }
+    this.register(registry.mount(zoteroStateAtom));
+    this.register(
+      registry.subscribe(zoteroStateAtom, ({ state }) => {
+        if (state !== "ready") runner.sourceChanged();
+      }),
+    );
     this.#root = createRoot(this.contentEl);
     this.#root.render(
       <ViewRegistryProvider registry={registry}>

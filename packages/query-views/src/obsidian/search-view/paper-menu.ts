@@ -11,7 +11,7 @@ export interface PaperMenuItem {
 }
 
 /** What the view gives for each menu: the view registry sits above the service graph, so the layer of the port cannot read it. */
-export interface PaperMenuHost {
+interface PaperMenuHost {
   readonly registry: ViewRegistryHandle;
   readonly literatureNotes: Pick<LiteratureNotes, "find" | "canCreate">;
 }

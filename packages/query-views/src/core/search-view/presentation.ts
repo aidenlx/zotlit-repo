@@ -106,7 +106,7 @@ function cutText(cut: SearchCut): string {
 export const atLeast = (shown: Shown) =>
   shownIndexes(shown).some(({ cut }) => cut);
 
-export interface KindCount {
+interface KindCount {
   readonly kind: HitKind;
   readonly count: number | null;
   readonly atLeast: boolean;
@@ -218,7 +218,7 @@ export function liveText(state: SearchViewState): string | null {
   }
 }
 
-export type ListShown =
+type ListShown =
   | { readonly _tag: "Help" }
   | { readonly _tag: "Blank" }
   | {
@@ -277,7 +277,7 @@ export function readingOf(state: SearchViewState): SearchReading | null {
 export const faultOf = (state: SearchViewState): SearchFault | null =>
   state._tag === "Faulted" ? state.fault : null;
 
-export type FieldLine =
+type FieldLine =
   | { readonly _tag: "Failed"; readonly code: Diagnostic["code"] }
   | { readonly _tag: "Index"; readonly line: IndexLine };
 

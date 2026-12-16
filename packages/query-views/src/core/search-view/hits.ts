@@ -37,7 +37,7 @@ export function hitLabel(hit: Hit): string | null {
   }
 }
 
-export interface AnnotationLines {
+interface AnnotationLines {
   readonly first: Marked;
   readonly firstIsComment: boolean;
   readonly comment: Marked | null;

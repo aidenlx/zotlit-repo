@@ -91,7 +91,9 @@ export type SearchViewEvent =
   | { readonly _tag: "Asked"; readonly ask: Ask }
   | { readonly _tag: "Answered"; readonly shown: Shown }
   | { readonly _tag: "Failed"; readonly ask: Ask; readonly fault: Diagnostic }
-  | { readonly _tag: "Extended"; readonly from: Shown; readonly to: Shown };
+  | { readonly _tag: "Extended"; readonly from: Shown; readonly to: Shown }
+  /** The library that the view reads changed: the counts of the shown answer are of another library, so no later answer keeps them. */
+  | { readonly _tag: "SourceChanged" };
 
 export const EMPTY: SearchViewState = { _tag: "Empty" };
 
@@ -105,7 +107,7 @@ export const countsOf = (shown: Shown): Counts => ({
   ...shown.search?.found,
 });
 
-const sameAsk = (a: Ask, b: Ask) =>
+export const sameAsk = (a: Ask, b: Ask) =>
   a.text === b.text &&
   a.sort === b.sort &&
   a.kinds.length === b.kinds.length &&
@@ -131,6 +133,12 @@ function withKept(last: Shown | null, next: Shown): Shown {
   return kept.length === 0 && next.kept === undefined
     ? next
     : { ...next, kept: Object.fromEntries(kept) };
+}
+
+function withoutCounts({ kept: _kept, ...shown }: Shown): Shown {
+  if (shown.search === null) return shown;
+  const { found: _found, ...search } = shown.search;
+  return { ...shown, search };
 }
 
 export function searchViewStep(
@@ -166,6 +174,10 @@ export function searchViewStep(
       return state._tag !== "Empty" && state.shown === event.from
         ? { ...state, shown: withKept(event.from, event.to) }
         : state;
+    case "SourceChanged":
+      return state._tag === "Empty" || state.shown === null
+        ? state
+        : { ...state, shown: withoutCounts(state.shown) };
   }
 }
 

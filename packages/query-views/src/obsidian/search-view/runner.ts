@@ -56,13 +56,13 @@ export interface Extending {
   readonly papers: Reading | null;
 }
 
-export const NO_EXTENDING: Extending = {
+const NO_EXTENDING: Extending = {
   ask: null,
   hits: new Map(),
   papers: null,
 };
 
-export const UNITS_POLL = Duration.seconds(1);
+const UNITS_POLL = Duration.seconds(1);
 
 export interface SearchRunner extends Disposable {
   readonly state: Atom.Atom<SearchViewState>;
@@ -71,6 +71,8 @@ export interface SearchRunner extends Disposable {
   again(): void;
   moreHits(paper: Paper): void;
   morePapers(): void;
+  /** The library that the view reads is opened again or cannot be read: the counts shown are no longer of it. */
+  sourceChanged(): void;
 }
 
 type Read =
@@ -329,6 +331,9 @@ export function makeSearchRunner(
           }),
         ),
       );
+    },
+    sourceChanged() {
+      step({ _tag: "SourceChanged" });
     },
     [Symbol.dispose]() {
       stale = false;

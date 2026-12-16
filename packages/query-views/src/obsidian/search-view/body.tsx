@@ -36,7 +36,7 @@ import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 import { SearchInput } from "#obsidian/search-input/search-input.tsx";
 
 /** The live region speaks the count of an answer once the text has been still this long. */
-export const LIVE_PAUSE_MS = 1000;
+const LIVE_PAUSE_MS = 1000;
 
 function SettingsButton({ surface }: { surface: SearchSurface }) {
   const { sort } = useAtomValue(surface.asked);

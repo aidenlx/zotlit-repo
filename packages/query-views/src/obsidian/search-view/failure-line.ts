@@ -8,7 +8,7 @@ import { readerFailure } from "#obsidian/query-view/reader-failure.ts";
 const LIBRARY_SOURCE_ROW = "settings_library_source";
 const LIBRARY_SCOPE_ROW = "settings_library_scope";
 
-export interface FailureLine {
+interface FailureLine {
   readonly text: string;
   /** The settings row that can fix the failure. */
   readonly row: string | null;

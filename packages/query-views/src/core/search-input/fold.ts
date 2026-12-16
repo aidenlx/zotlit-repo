@@ -2,7 +2,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SearchMark } from "@zotlit/shared/search-string";
 import { SEARCH_KEYS, searchMarks } from "@zotlit/shared/search-string";
 
-export interface FoldPart {
+interface FoldPart {
   readonly from: number;
   readonly to: number;
   readonly filter: boolean;
