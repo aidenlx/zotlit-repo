@@ -221,9 +221,10 @@ ERRORS
   of two keys (two-keys) or next to a term with - (excluded-in-or),
   parentheses that hold more than one group (more-in-parentheses),
   parentheses in parentheses with an OR (nested-parentheses), or - before
-  parentheses (excluded-parentheses). form gives the name in parentheses,
-  location.span marks the form in the search text, and hint gives the form
-  to write. matches-without-search and relevance-without-search: matches,
+  parentheses (excluded-parentheses). a OR -b is excluded-in-or, and
+  a OR b -c is valid. form gives the name in parentheses, location.span
+  marks the form in the search text, and hint gives the form to write.
+  matches-without-search and relevance-without-search: matches,
   matchCount or sort=relevance with no word in the search.
 
 VALUES OF A KEY
