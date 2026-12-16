@@ -25,6 +25,7 @@ import {
   moreHits,
   moreHitsText,
 } from "#core/search-view/presentation.ts";
+import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 
 const MARK = cn(
   "zt:rounded-xs zt:bg-(--highlight-background) zt:px-px zt:text-inherit",
@@ -55,7 +56,8 @@ const HIT = cn(
   PLAIN,
   FOCUS,
   ROW,
-  "zt:grid zt:cursor-(--cursor) zt:grid-cols-[var(--zt-sv-bar)_minmax(0,1fr)_auto] zt:items-baseline zt:gap-x-[calc(var(--zt-sv-step)-var(--zt-sv-bar))] zt:leading-snug zt:text-(--text-normal) zt:no-underline zt:hover:bg-(--background-modifier-hover)",
+  "zt:relative zt:grid zt:cursor-(--cursor) zt:grid-cols-[var(--zt-sv-bar)_minmax(0,1fr)_auto] zt:items-baseline zt:gap-x-[calc(var(--zt-sv-step)-var(--zt-sv-bar))] zt:leading-snug zt:text-(--text-normal) zt:no-underline zt:hover:bg-(--background-modifier-hover)",
+  PHONE_TAP,
 );
 
 const BAR = cn(
@@ -205,7 +207,8 @@ function MoreButton({
 const COUNT = cn(
   PLAIN,
   FOCUS,
-  "zt:col-start-2 zt:row-start-1 zt:inline-flex zt:h-5 zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:self-baseline zt:rounded-full zt:bg-(--background-modifier-hover) zt:ps-1.75 zt:pe-1 zt:text-(length:--font-ui-smaller) zt:text-(--text-muted) zt:tabular-nums zt:hover:text-(--text-normal) zt:[.is-phone_&]:h-7 zt:[.is-phone_&]:ps-2.5 zt:[.is-phone_&]:pe-1.5",
+  PHONE_TAP,
+  "zt:relative zt:col-start-2 zt:row-start-1 zt:inline-flex zt:h-5 zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:self-baseline zt:rounded-full zt:bg-(--background-modifier-hover) zt:ps-1.75 zt:pe-1 zt:text-(length:--font-ui-smaller) zt:text-(--text-muted) zt:tabular-nums zt:hover:text-(--text-normal) zt:[.is-phone_&]:h-7 zt:[.is-phone_&]:ps-2.5 zt:[.is-phone_&]:pe-1.5",
 );
 
 /* oxlint-enable zotlit-css/native-control-layout */
@@ -214,7 +217,8 @@ const TITLE = cn(
   PLAIN,
   FOCUS,
   USER_TEXT,
-  "zt:line-clamp-2 zt:cursor-(--cursor-link) zt:rounded-(--radius-s) zt:leading-title zt:font-(--font-semibold) zt:text-balance zt:text-(--text-normal) zt:no-underline zt:hover:underline",
+  PHONE_TAP,
+  "zt:relative zt:block zt:cursor-(--cursor-link) zt:rounded-(--radius-s) zt:leading-title zt:font-(--font-semibold) zt:text-balance zt:text-(--text-normal) zt:no-underline zt:hover:underline",
 );
 
 function PaperRow({
@@ -273,7 +277,9 @@ function PaperRow({
               if (event.button === 1) openPaper(event);
             }}
           >
-            <MarkedText marked={paper.title} />
+            <span className="zt:line-clamp-2">
+              <MarkedText marked={paper.title} />
+            </span>
           </a>
         </h3>
         {paper.meta !== "" && (

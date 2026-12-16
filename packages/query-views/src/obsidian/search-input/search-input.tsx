@@ -25,6 +25,7 @@ import { measureFold } from "./fold-layout.ts";
 
 import { faultView } from "#core/search-input/fault.ts";
 import { searchField } from "#core/search-input/field.ts";
+import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 
 export interface SearchInputProps {
   value: string;
@@ -262,7 +263,10 @@ export function SearchInput({
               icon="circle-x"
               size="xs"
               aria-label={m.search_input_clear()}
-              className="zt:absolute zt:end-0.5 zt:top-0 zt:h-(--input-height) zt:w-7 zt:[.is-phone_&]:w-(--touch-size-s)"
+              className={cn(
+                "zt:absolute zt:end-0.5 zt:top-0 zt:h-(--input-height) zt:w-7 zt:[.is-phone_&]:w-(--touch-size-s)",
+                PHONE_TAP,
+              )}
               onClick={() => {
                 const editor = view.current;
                 if (!editor) return;

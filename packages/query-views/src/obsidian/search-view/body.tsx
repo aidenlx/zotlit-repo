@@ -28,6 +28,7 @@ import {
   shownIndexes,
 } from "#core/search-view/presentation.ts";
 import { hitKind, SEARCH_SORTS } from "#core/search-view/tables.ts";
+import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 import { SearchInput } from "#obsidian/search-input/search-input.tsx";
 
 /** The live region speaks the count of an answer once the text has been still this long. */
@@ -40,7 +41,7 @@ function SettingsButton({ surface }: { surface: SearchSurface }) {
       icon="sliders-horizontal"
       aria-label={m.search_view_settings()}
       aria-haspopup="menu"
-      className="zt:h-(--input-height) zt:shrink-0"
+      className={cn("zt:relative zt:h-(--input-height) zt:shrink-0", PHONE_TAP)}
       data-search-settings=""
       onClick={(event) => {
         const menu = new Menu().setNoIcon();
@@ -79,7 +80,8 @@ const CHIP = cn(
   FOCUS,
   "zt:inline-flex zt:h-6 zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-full zt:border zt:border-(--background-modifier-border) zt:px-2 zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:hover:bg-(--background-modifier-hover)",
   "zt:aria-pressed:border-(--text-accent) zt:aria-pressed:bg-primary-soft zt:aria-pressed:ps-1.25",
-  "zt:[.is-phone_&]:h-8 zt:[.is-phone_&]:px-3",
+  "zt:relative zt:[.is-phone_&]:h-8 zt:[.is-phone_&]:px-3",
+  PHONE_TAP,
 );
 /* oxlint-enable zotlit-css/native-control-layout */
 
@@ -113,7 +115,7 @@ function KindRow({
       role="group"
       aria-labelledby={labelId}
       data-over={over ? "" : undefined}
-      className="zt:flex zt:flex-nowrap zt:gap-(--size-4-1) zt:overflow-x-auto zt:[scrollbar-width:none] zt:data-over:pe-6 zt:data-over:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] zt:rtl:data-over:[mask-image:linear-gradient(to_left,#000_calc(100%-28px),transparent)]"
+      className="zt:flex zt:flex-nowrap zt:gap-(--size-4-1) zt:overflow-x-auto zt:[scrollbar-width:none] zt:[.is-phone_&]:-my-1 zt:[.is-phone_&]:py-1 zt:data-over:pe-6 zt:data-over:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] zt:rtl:data-over:[mask-image:linear-gradient(to_left,#000_calc(100%-28px),transparent)]"
       data-search-kinds=""
     >
       <span id={labelId} hidden>
