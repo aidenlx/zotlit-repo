@@ -50,6 +50,15 @@ const PREFIX_OR_TERMS = 12;
 const WINDOW = 2000;
 const CHILD_TYPES = "'attachment', 'note', 'annotation'";
 
+const BLOCK_END = /<\/(?:p|h[1-6]|li|blockquote|pre|div)>/g;
+const TAG = /<[^>]*>/g;
+
+const noteText = (html: string): string =>
+  html
+    .replaceAll(BLOCK_END, "\n")
+    .replaceAll(TAG, "")
+    .replaceAll(/\n+/g, "\n");
+
 export const searchTokens = (text: string): string[] =>
   Array.from(text.toLowerCase().matchAll(TOKEN), ([token]) => token);
 
@@ -186,6 +195,21 @@ export function readSearchUnits(sqlite: DatabaseSync): SearchUnit[] {
     comment: string | null;
     pageLabel: string | null;
   }[];
+  const notes = sqlite
+    .prepare(
+      `select o.itemID, i.key, i.libraryID, o.parentItemID, o.note
+        from itemNotes as o join items as i on i.itemID = o.itemID
+        join itemTypesCombined as t on t.itemTypeID = i.itemTypeID
+        where t.typeName = 'note' and o.parentItemID is not null
+        order by o.itemID`,
+    )
+    .all() as {
+    itemID: number;
+    key: string;
+    libraryID: number;
+    parentItemID: number;
+    note: string;
+  }[];
   const fieldsOf = Map.groupBy(values, (value) => value.itemID);
   const namesOf = Map.groupBy(creators, (creator) => creator.itemID);
   const units: SearchUnit[] = [];
@@ -241,6 +265,17 @@ export function readSearchUnits(sqlite: DatabaseSync): SearchUnit[] {
         unitField("comment", comment ?? ""),
       ],
     });
+  for (const { note, ...child } of notes) {
+    const text = noteText(note);
+    if (text !== "")
+      units.push({
+        ...child,
+        kind: "note",
+        attachmentID: null,
+        pageLabel: null,
+        fields: [unitField("note", text)],
+      });
+  }
   return units;
 }
 

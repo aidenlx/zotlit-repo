@@ -106,6 +106,9 @@ const WAVE = [
   item("SAMELST2", 1, { creators: SHARED }),
 ];
 
+const note = (key: string, version: number, data: Partial<WebApiItemData>) =>
+  child(key, version, { itemType: "note", ...data });
+
 const UNIT_WAVE = [
   item("PAPER001", 1, {
     abstractNote: "Ledgers of river towns and 研究方法の歴史",
@@ -143,6 +146,40 @@ const UNIT_WAVE = [
     parentItem: "ATTACH02",
     annotationText: "Passage of a moved file",
   }),
+  note("NOTE0001", 1, {
+    parentItem: "PAPER001",
+    note: '<div data-schema-version="9"><h1>Ledgers</h1><p>Tolls of the <a href="https://example.org/quay">harbour</a> &amp; its <b>wharves</b></p></div>',
+  }),
+  note("NOTE0002", 1, {
+    parentItem: "PAPER001",
+    note: "<p>Ledgers to trash</p>",
+  }),
+  note("NOTE0003", 1, {
+    parentItem: "PAPER001",
+    note: "<p>Ledgers to move</p>",
+  }),
+  note("NOTE0004", 1, {
+    parentItem: "PAPER001",
+    note: "<p>Ledgers to delete</p>",
+  }),
+  note("NOTE0005", 1, {
+    parentItem: "TRASHED2",
+    note: "<p>Ledgers of a trashed paper</p>",
+  }),
+  note("NOTE0006", 1, { note: "<p>Ledgers of a standalone note</p>" }),
+  note("NOTE0007", 1, { parentItem: "PAPER001", note: "<p></p>" }),
+  note("NOTE0008", 1, {
+    parentItem: "PAPER001",
+    note: "<p>Trashed ledgers</p>",
+    deleted: 1,
+  }),
+  child("ATTACH03", 1, {
+    itemType: "attachment",
+    parentItem: "PAPER001",
+    linkMode: "linked_url",
+    url: "https://example.org/ledgers",
+    note: "<p>Ledgers of an attachment</p>",
+  }),
 ];
 
 const UNIT_CHANGES = [
@@ -165,6 +202,23 @@ const UNIT_CHANGES = [
     filename: "ATTACH02.pdf",
   }),
   item("PAPER002", 2, { abstractNote: "Harbour cities after the war" }),
+  note("NOTE0001", 2, {
+    parentItem: "PAPER001",
+    note: "<p>Edited thought on <i>ledgers</i></p>",
+  }),
+  note("NOTE0002", 2, {
+    parentItem: "PAPER001",
+    note: "<p>Ledgers to trash</p>",
+    deleted: 1,
+  }),
+  note("NOTE0003", 2, {
+    parentItem: "PAPER002",
+    note: "<p>Ledgers to move</p>",
+  }),
+  note("NOTE0009", 1, {
+    parentItem: "PAPER002",
+    note: "<p>Ledgers added later</p>",
+  }),
 ];
 
 const UNITS = `select u.kind, u.key, p.key as paper,
@@ -228,6 +282,8 @@ function writtenRows(
   const matches = {
     comment: matched(db, "comment : ledgers"),
     abstract: matched(db, 'abstract : "研究方法"'),
+    note: matched(db, "note : harbour"),
+    address: matched(db, "note : quay"),
   };
   followLocalSearchIndex(db, searchSource(db));
   while (db.transaction((tx) => writePendingSearchRecords(tx, 50)) > 0);
@@ -274,7 +330,7 @@ describe.skipIf(LIBRARY === null)(
       expect(synced.written).toEqual(synced.recorded);
     });
 
-    it("give the units of a fresh build of the local index, after a build and after a sync that edits, trashes, deletes and moves annotations", () => {
+    it("give the units of a fresh build of the local index, after a build and after a sync that edits, trashes, deletes and moves annotations and child notes", () => {
       const built = writtenRows([], { wave: UNIT_WAVE });
       expect(built.unbuilt).toEqual([]);
       expect(
@@ -284,23 +340,34 @@ describe.skipIf(LIBRARY === null)(
         ["annotation", "ANNOT002", "PAPER001"],
         ["annotation", "ANNOT005", "STANDALN"],
         ["annotation", "ANNOT006", "PAPER001"],
+        ["note", "NOTE0001", "PAPER001"],
+        ["note", "NOTE0002", "PAPER001"],
+        ["note", "NOTE0003", "PAPER001"],
+        ["note", "NOTE0004", "PAPER001"],
+        ["note", "NOTE0005", "TRASHED2"],
         ["abstract", "PAPER001", "PAPER001"],
       ]);
       expect(built.units).toEqual(built.recordedUnits);
       expect(built.matches).toEqual({
         comment: [],
         abstract: ["PAPER001"],
+        note: ["NOTE0001"],
+        address: [],
       });
 
       const synced = writtenRows(UNIT_CHANGES, {
         wave: UNIT_WAVE,
-        removed: ["ANNOT005"],
+        removed: ["ANNOT005", "NOTE0004"],
       });
       expect(
         synced.units.map(({ kind, key, paper }) => [kind, key, paper]),
       ).toEqual([
         ["annotation", "ANNOT001", "PAPER001"],
         ["annotation", "ANNOT006", "PAPER002"],
+        ["note", "NOTE0001", "PAPER001"],
+        ["note", "NOTE0003", "PAPER002"],
+        ["note", "NOTE0005", "TRASHED2"],
+        ["note", "NOTE0009", "PAPER002"],
         ["abstract", "PAPER001", "PAPER001"],
         ["abstract", "PAPER002", "PAPER002"],
       ]);
@@ -308,6 +375,8 @@ describe.skipIf(LIBRARY === null)(
       expect(synced.matches).toEqual({
         comment: ["ANNOT001"],
         abstract: ["PAPER001"],
+        note: [],
+        address: [],
       });
     });
   },

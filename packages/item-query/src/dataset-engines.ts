@@ -72,7 +72,7 @@ export const ITEM_ENGINE: QueryEngine = queryEngine<
   readRowCount: readLibraryRowCount,
   candidateParents: [],
   search: {
-    kinds: ["item", "annotation", "abstract"],
+    kinds: ["item", "annotation", "note", "abstract"],
     row: (hit) => hit.parentItemID,
   },
   candidateRelations: {

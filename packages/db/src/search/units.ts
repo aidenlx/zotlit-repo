@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
-export const UNIT_INDEX_VERSION = 1;
+export const UNIT_INDEX_VERSION = 2;
 
 export const UNIT_RANGE = 128;
 
@@ -16,7 +16,7 @@ const UNIT_PENDING_BYTES = 128 * 1024;
 
 const UNIT_DDL: readonly string[] = [
   `create virtual table unitIndex using fts5(
-    text, comment, abstract, tokenize = 'zotlit', content = '', contentless_delete = 1)`,
+    text, comment, abstract, note, tokenize = 'zotlit', content = '', contentless_delete = 1)`,
   `insert into unitIndex (unitIndex, rank) values ('hashsize', ${UNIT_PENDING_BYTES})`,
   `create table unitIndexUnits (
     unitID integer primary key autoincrement,
@@ -46,6 +46,8 @@ const paperOfAnnotation = sql`coalesce((select a.parentItemID from itemAttachmen
 
 const abstractField = sql`(select fieldID from fieldsCombined where fieldName = 'abstractNote')`;
 
+const noteType = sql`(select itemTypeID from itemTypesCombined where typeName = 'note')`;
+
 const sources = (source: SQL) =>
   sql`with s(itemID) as not materialized ${source}`;
 
@@ -60,19 +62,30 @@ const unitRows = (within: Within) =>
     cross join itemData as d on d.itemID = i.itemID and d.fieldID = ${abstractField}
     cross join itemDataValues as v on v.valueID = d.valueID
     where ${within(sql`i.itemID`)} and ${stored} and v.value <> ''
-      and i.itemTypeID not in (select itemTypeID from itemTypesCombined where typeName in (${childTypes}))`;
+      and i.itemTypeID not in (select itemTypeID from itemTypesCombined where typeName in (${childTypes}))
+  union all
+  select 'note', i.itemID, o.parentItemID, i.libraryID, i.key
+    from s cross join items as i on i.itemID = s.itemID
+    cross join itemNotes as o on o.itemID = i.itemID
+    where ${within(sql`i.itemID`)} and ${stored} and i.itemTypeID = ${noteType}
+      and o.parentItemID is not null and zot_note_text(o.note) <> ''`;
 
 const unitText = (within: Within) =>
-  sql`select u.unitID, n.text, n.comment, null
+  sql`select u.unitID, n.text, n.comment, null, null
     from s cross join unitIndexUnits as u on u.itemID = s.itemID
     cross join itemAnnotations as n on n.itemID = u.itemID
     where ${within(sql`u.itemID`)} and u.kind = 'annotation'
   union all
-  select u.unitID, null, null, v.value
+  select u.unitID, null, null, v.value, null
     from s cross join unitIndexUnits as u on u.itemID = s.itemID
     cross join itemData as d on d.itemID = u.itemID and d.fieldID = ${abstractField}
     cross join itemDataValues as v on v.valueID = d.valueID
-    where ${within(sql`u.itemID`)} and u.kind = 'abstract'`;
+    where ${within(sql`u.itemID`)} and u.kind = 'abstract'
+  union all
+  select u.unitID, null, null, null, zot_note_text(o.note)
+    from s cross join unitIndexUnits as u on u.itemID = s.itemID
+    cross join itemNotes as o on o.itemID = u.itemID
+    where ${within(sql`u.itemID`)} and u.kind = 'note'`;
 
 function deleteUnits(db: ZoteroDatabase, source: SQL, within: Within): void {
   const doomed = sql`select u.unitID from s cross join unitIndexUnits as u on u.itemID = s.itemID
@@ -91,7 +104,7 @@ function rewriteUnits(db: ZoteroDatabase, source: SQL, within: Within): void {
     sql`${sources(source)} insert into unitIndexUnits (kind, itemID, parentItemID, libraryID, key) ${unitRows(within)}`,
   );
   db.run(
-    sql`${sources(source)} insert into unitIndex (rowid, text, comment, abstract) ${unitText(within)}`,
+    sql`${sources(source)} insert into unitIndex (rowid, text, comment, abstract, note) ${unitText(within)}`,
   );
 }
 

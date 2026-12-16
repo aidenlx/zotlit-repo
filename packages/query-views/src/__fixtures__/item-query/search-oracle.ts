@@ -18,7 +18,7 @@ export function tokenizer(sqlite: DatabaseSync): (text: string) => readonly stri
   };
 }
 
-export type OracleKind = "item" | "annotation" | "abstract";
+export type OracleKind = "item" | "annotation" | "note" | "abstract";
 
 export interface OracleUnit {
   readonly kind: OracleKind;
@@ -96,7 +96,19 @@ export function readOracleUnits(sqlite: DatabaseSync): OracleUnit[] {
       { abstract },
     ),
   );
-  return [...records, ...annotations, ...abstracts];
+  const notes = (
+    sqlite
+      .prepare(
+        `select o.itemID, i.key, i.libraryID, o.parentItemID as paperID, zot_note_text(o.note) as note
+          from itemNotes as o join items as i on i.itemID = o.itemID
+          join itemTypesCombined as t on t.itemTypeID = i.itemTypeID
+          where t.typeName = 'note' and o.parentItemID is not null`,
+      )
+      .all() as { itemID: number; key: string; libraryID: number; paperID: number; note: string }[]
+  ).flatMap(({ note, ...child }) =>
+    note === "" ? [] : [unit({ kind: "note", ...child, attachmentID: null }, { note })],
+  );
+  return [...records, ...annotations, ...notes, ...abstracts];
 }
 
 export const ORACLE_TERMS = 16;

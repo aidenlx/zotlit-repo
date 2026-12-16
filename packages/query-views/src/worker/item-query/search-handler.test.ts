@@ -339,7 +339,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         {
           dataset: ITEMS,
           rows: ["ART2FULL", "ART2FULLg4815", "RPT2NDTE"],
-          hits: 4,
+          hits: 5,
         },
         {
           dataset: ANNOTATIONS,

@@ -266,7 +266,10 @@ describe("the FTS5 expression of a unit search", () => {
   it.each([
     [["annotation"], '{text comment} : ("kari")'],
     [["abstract"], '{abstract} : ("kari")'],
-    [["annotation", "abstract"], '"kari"'],
+    [["note"], '{note} : ("kari")'],
+    [["annotation", "abstract"], '{text comment abstract} : ("kari")'],
+    [["note", "annotation"], '{text comment note} : ("kari")'],
+    [["annotation", "note", "abstract"], '"kari"'],
     [undefined, '"kari"'],
   ] as const)("limits the columns to those of the kinds %j", (kinds, match) => {
     expect(matchOf([term("kari", { quoted: true })], { kinds })?.match).toBe(

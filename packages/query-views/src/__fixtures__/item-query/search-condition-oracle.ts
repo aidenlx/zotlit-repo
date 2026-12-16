@@ -33,6 +33,7 @@ export interface ConditionFacts {
   readonly annotations: ReadonlyMap<number, Annotation>;
   readonly parents: ReadonlyMap<number, number | null>;
   readonly attachmentTags: ReadonlyMap<number, ReadonlySet<string>>;
+  readonly noteTags: ReadonlyMap<number, ReadonlySet<string>>;
   readonly tagNames: readonly string[];
   readonly collectionPaths: readonly string[];
 }
@@ -139,11 +140,17 @@ export function readConditionFacts(sqlite: DatabaseSync): ConditionFacts {
       tags: tagSet(itemID),
     });
   }
+  const noteTags = new Map(
+    all<{ itemID: number }>("select itemID from itemNotes where parentItemID is not null").map(
+      ({ itemID }) => [itemID, tagSet(itemID)],
+    ),
+  );
   return {
     papers,
     annotations,
     parents,
     attachmentTags,
+    noteTags,
     tagNames: [...new Set(all<{ name: string }>("select name from tags").map(({ name }) => name))],
     collectionPaths: [...new Set([...livePaths.values()].flat())],
   };
@@ -311,7 +318,10 @@ export function conditionModel(
             ? colorHolds(condition.value, annotation?.color ?? null)
             : annotation !== undefined
               ? lineOfAnnotationHas(annotation, condition)
-              : paperHolds(condition, paper),
+              : paperHolds(condition, paper) ||
+                (unit.kind === "note" &&
+                  condition.key === "tag" &&
+                  sameTag(facts.noteTags.get(unit.itemID) ?? new Set(), condition.value)),
         );
       },
     };

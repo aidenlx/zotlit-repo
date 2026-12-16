@@ -12,6 +12,7 @@ const PAPERS = MATCH_RULE_PAPERS.slice(0, 6);
 const ABSTRACT_FIELD = 20;
 const ATTACHMENT = 3;
 const ANNOTATION = 4;
+const NOTE = 5;
 const HIGHLIGHT = 1;
 
 interface UnitAnnotation {
@@ -59,6 +60,19 @@ const ABSTRACTS: readonly (readonly [itemID: number, text: string])[] = [
 
 export const UNIT_ABSTRACTS = ABSTRACTS.map(([, text]) => text);
 
+const noteHtml = (body: string) =>
+  `<div class="zotero-note znv1"><div data-schema-version="9">${body}</div></div>`;
+
+const NOTES: readonly (readonly [itemID: number, key: string, parent: number | null, library: number, html: string])[] = [
+  [301, "NOTEKEPT", 1, 1, noteHtml('<p>wharfage tolls &amp; dues <a href="https://example.org/portolan">quay</a></p><h2>Fees</h2>')],
+  [302, "NOTETRSH", 1, 1, noteHtml("<p>wharfage of a trashed note</p>")],
+  [303, "NOTETPPR", 5, 1, noteHtml("<p>wharfage of a trashed paper</p>")],
+  [304, "NOTESTAN", null, 1, noteHtml("<p>wharfage of a standalone note</p>")],
+  [305, "NOTEGRP2", 7, 2, noteHtml("<p>wharfage of the lab</p>")],
+];
+
+const ATTACHMENT_NOTE = noteHtml("<p>wharfage of an attachment</p>");
+
 const quote = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 
 const ADDED = "'2001-01-01 00:00:00'";
@@ -74,13 +88,14 @@ export function unitLibrarySeed(): string {
     insert into groups (groupID, libraryID, name, description, version)
       values (7001, 2, 'Harbour lab', '', 1);
     insert into itemTypes (itemTypeID, typeName)
-      values (${ATTACHMENT}, 'attachment'), (${ANNOTATION}, 'annotation');
+      values (${ATTACHMENT}, 'attachment'), (${ANNOTATION}, 'annotation'), (${NOTE}, 'note');
     insert into fieldsCombined (fieldID, fieldName, custom)
       values (${ABSTRACT_FIELD}, 'abstractNote', 0);
     insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
       (7, 1, ${ADDED}, ${ADDED}, 2, 'GRPPAPR2'),
       ${PDFS.map(([itemID, key, , library]) => `(${itemID}, ${ATTACHMENT}, ${ADDED}, ${ADDED}, ${library}, ${quote(key)})`).join(",\n      ")},
-      ${annotations.map(({ itemID, key, pdf }) => `(${itemID}, ${ANNOTATION}, ${ADDED}, ${ADDED}, ${libraryOf.get(pdf)!}, ${quote(key)})`).join(",\n      ")};
+      ${annotations.map(({ itemID, key, pdf }) => `(${itemID}, ${ANNOTATION}, ${ADDED}, ${ADDED}, ${libraryOf.get(pdf)!}, ${quote(key)})`).join(",\n      ")},
+      ${NOTES.map(([itemID, key, , library]) => `(${itemID}, ${NOTE}, ${ADDED}, ${ADDED}, ${library}, ${quote(key)})`).join(",\n      ")};
     insert into itemDataValues (valueID, value) values
       (9000, 'Harbour lab paper'),
       ${ABSTRACTS.map(([itemID, text]) => `(${9000 + itemID}, ${quote(text)})`).join(",\n      ")};
@@ -91,11 +106,14 @@ export function unitLibrarySeed(): string {
       ${PDFS.map(([itemID, key, parent]) => `(${itemID}, ${parent ?? "null"}, 0, 'application/pdf', 'storage:${key}.pdf')`).join(",\n      ")};
     insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
       ${annotations.map(({ itemID, pdf, text, comment }) => `(${itemID}, ${pdf}, ${HIGHLIGHT}, ${quote(text)}, ${quote(comment)}, '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}')`).join(",\n      ")};
-    insert into deletedItems (itemID) values (5), (102);
+    insert into itemNotes (itemID, parentItemID, note, title) values
+      ${NOTES.map(([itemID, , parent, , html]) => `(${itemID}, ${parent ?? "null"}, ${quote(html)}, '')`).join(",\n      ")},
+      (101, null, ${quote(ATTACHMENT_NOTE)}, '');
+    insert into deletedItems (itemID) values (5), (102), (302);
   `;
 }
 
-export const UNIT_LIBRARY_ITEMS = 28;
+export const UNIT_LIBRARY_ITEMS = 33;
 
 export const MARKED_ANNOTATIONS = {
   draw: 250,

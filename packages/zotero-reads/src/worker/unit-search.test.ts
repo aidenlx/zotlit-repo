@@ -19,7 +19,6 @@ import {
   unitQuery,
   unitTermText,
   unitTokens,
-  writeLocalUnitStep,
 } from "@zotlit/db/search";
 import { SEARCH_KINDS } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
@@ -290,6 +289,50 @@ for (const source of SOURCES)
         );
 
         it.effect(
+          "finds a word of the text of a child note and gives its range in that text, and no word of a tag or of a link address",
+          () =>
+            Effect.gen(function* () {
+              const dues = yield* units("dues quay");
+              const address = yield* keyed("portolan");
+              expect({
+                dues: dues.hits.map(({ kind, key, ranges }) => [
+                  kind,
+                  key,
+                  ranges,
+                ]),
+                address,
+              }).toEqual({
+                dues: [
+                  [
+                    "note",
+                    "NOTEKEPT",
+                    {
+                      note: [
+                        [17, 21],
+                        [22, 26],
+                      ],
+                    },
+                  ],
+                ],
+                address: [],
+              });
+            }),
+        );
+
+        it.effect(
+          "gives no hit for a trashed note, a note of a trashed paper, a standalone note or the note of an attachment, nor for a library that the request does not name",
+          () =>
+            Effect.gen(function* () {
+              const named = yield* keyed("wharfage");
+              const group = yield* keyed("wharfage", { libraryIDs: [2] });
+              expect({ named, group }).toEqual({
+                named: ["NOTEKEPT"],
+                group: ["NOTEGRP2"],
+              });
+            }),
+        );
+
+        it.effect(
           "reads further down the window when the best units are in the trash or in a library that the request does not name",
           () =>
             Effect.map(
@@ -307,10 +350,16 @@ for (const source of SOURCES)
                 kinds: ["annotation"],
               });
               const none = yield* keyed("quillon", { kinds: [] });
-              expect({ abstract, annotation, none }).toEqual({
+              const note = yield* keyed("wharfage", { kinds: ["note"] });
+              const noNote = yield* keyed("wharfage", {
+                kinds: ["annotation", "abstract"],
+              });
+              expect({ abstract, annotation, none, note, noNote }).toEqual({
                 abstract: ["GAZZZZZ2"],
                 annotation: ["QCMNT222", "QTEXT222"],
                 none: [],
+                note: ["NOTEKEPT"],
+                noNote: [],
               });
             }),
         );
@@ -454,6 +503,8 @@ const FUZZ_PIECES: readonly ((next: () => number) => string)[] = [
       "river",
       "towns",
       "ledgers",
+      "wharfage",
+      "dues",
     ]),
   (next) =>
     Array.from({ length: 1 + Math.floor(next() * 12) }, () =>
@@ -494,6 +545,8 @@ const FUZZ_KINDS: readonly (readonly UnitKind[] | undefined)[] = [
   ["annotation"],
   ["abstract"],
   ["abstract", "annotation"],
+  ["note"],
+  ["note", "annotation"],
 ];
 
 const FUZZ_LIBRARIES: readonly (readonly number[])[] = [[1], [1, 2], [2], []];
@@ -517,23 +570,6 @@ const GROUP_TWIN_OF_ZEPKEPT2 = `
   insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position)
     values (300, 105, 1, '', 'zephyr kept', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
 
-const UNIT_DDL_B17279F56: readonly string[] = [
-  `create virtual table unitIndex using fts5(
-    text, comment, abstract, tokenize = 'zotlit', content = '', contentless_delete = 1)`,
-  `insert into unitIndex (unitIndex, rank) values ('hashsize', ${128 * 1024})`,
-  `create table unitIndexUnits (
-    unitID integer primary key autoincrement,
-    kind text not null,
-    itemID integer not null,
-    parentItemID integer not null,
-    libraryID integer not null,
-    key text not null)`,
-  `create index unitIndexUnitItems on unitIndexUnits (itemID)`,
-  `create table unitIndexMeta (
-    key text primary key,
-    value integer not null) without rowid`,
-];
-
 const unitsIn = (db: ZoteroDatabase, query: string, options?: UnitQuery) =>
   searchUnits((f) => Effect.sync(() => f(db)), unitRequest(query, options));
 
@@ -541,7 +577,7 @@ describe.skipIf(LIBRARY === null)(
   `the unit search of one index file${skip}`,
   () => {
     it.effect(
-      "gives the PDF of an annotation as its attachment and the live paper as its parent, and no attachment for an abstract",
+      "gives the PDF of an annotation as its attachment and the live paper as its parent, and no attachment for an abstract or a note",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
@@ -549,17 +585,28 @@ describe.skipIf(LIBRARY === null)(
           const abstract = yield* unitsIn(index.db, "quillon", {
             kinds: ["abstract"],
           });
+          const note = yield* unitsIn(index.db, "dues");
+          index.sqlite.exec(
+            "update itemNotes set parentItemID = 2 where itemID = 301",
+          );
+          const moved = yield* unitsIn(index.db, "dues");
           expect(
-            [...annotation.hits, ...abstract.hits].map(
-              ({ key, attachmentID, parentItemID }) => [
-                key,
-                attachmentID,
-                parentItemID,
-              ],
-            ),
+            [
+              ...annotation.hits,
+              ...abstract.hits,
+              ...note.hits,
+              ...moved.hits,
+            ].map(({ key, itemID, attachmentID, parentItemID }) => [
+              key,
+              itemID,
+              attachmentID,
+              parentItemID,
+            ]),
           ).toEqual([
-            ["ZEPKEPT2", 101, 1],
-            ["GAZZZZZ2", null, 2],
+            ["ZEPKEPT2", 207, 101, 1],
+            ["GAZZZZZ2", 2, null, 2],
+            ["NOTEKEPT", 301, null, 1],
+            ["NOTEKEPT", 301, null, 2],
           ]);
         }),
     );
@@ -600,29 +647,6 @@ describe.skipIf(LIBRARY === null)(
             state: { _tag: "Building", done: 14, total: UNIT_LIBRARY_ITEMS },
           });
           expect(unitKeys(unbuilt)).toEqual([]);
-        }),
-    );
-
-    it.effect(
-      "finds a prefix in a unit index that the DDL of next at b17279f56 made",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          for (const { name } of index.db.all<{ name: string }>(
-            "select name from sqlite_master where type = 'table' and name glob 'unitIndex*' and name not glob 'unitIndex_*'",
-          ))
-            index.sqlite.exec(`drop table ${name}`);
-          for (const statement of UNIT_DDL_B17279F56)
-            index.sqlite.exec(statement);
-          index.sqlite
-            .exec(`insert into unitIndexMeta (key, value) values ('version', 1),
-            ('tokenizer', (select value from itemIndexMeta where key = 'tokenizer')), ('cursor', 0)`);
-          while (writeLocalUnitStep(index.db) > 0);
-          const answer = yield* unitsIn(index.db, PREFIX);
-          expect({ keys: unitKeys(answer), state: answer.state }).toEqual({
-            keys: ["GAZZZZZ4"],
-            state: { _tag: "Ready" },
-          });
         }),
     );
 
@@ -715,6 +739,25 @@ describe.skipIf(LIBRARY === null)(
         using index = indexedFile(SEED);
         index.sqlite.exec(change);
         const answer = yield* unitsIn(index.db, "zephyr");
+        expect(unitKeys(answer)).toEqual([]);
+      }),
+    );
+
+    it.effect.each([
+      ["is in the trash", "insert into deletedItems (itemID) values (301)"],
+      [
+        "has its paper in the trash",
+        "insert into deletedItems (itemID) values (1)",
+      ],
+      [
+        "is a standalone note now",
+        "update itemNotes set parentItemID = null where itemID = 301",
+      ],
+    ] as const)("gives no hit for a child note that %s", ([, change]) =>
+      Effect.gen(function* () {
+        using index = indexedFile(SEED);
+        index.sqlite.exec(change);
+        const answer = yield* unitsIn(index.db, "wharfage");
         expect(unitKeys(answer)).toEqual([]);
       }),
     );

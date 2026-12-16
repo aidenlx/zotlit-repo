@@ -65,7 +65,8 @@ const SEED = `${unitLibrarySeed()}
     (240, 4, ${ADDED}, ${ADDED}, 1, 'ZWSPANN2'),
     (242, 1, ${ADDED}, ${ADDED}, 1, 'FIGURES2'),
     (243, 4, ${ADDED}, ${ADDED}, 1, 'FIGMARG2'),
-    (244, 4, ${ADDED}, ${ADDED}, 1, 'FIGDRAW2');
+    (244, 4, ${ADDED}, ${ADDED}, 1, 'FIGDRAW2'),
+    (245, 5, ${ADDED}, ${ADDED}, 1, 'QNOTE222');
   insert into itemDataValues (valueID, value) values
     (9100, 'Quillon twins of the long river towns'), (9101, 'Quillon'),
     (9102, 'Figures of speech');
@@ -76,11 +77,13 @@ const SEED = `${unitLibrarySeed()}
     (240, ${PDF_OF_PAPER_1}, 1, '', 'tessel${ZWSP}work', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
     (243, ${PDF_OF_PAPER_1}, 1, '', 'figures in the margin', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
     (244, ${PDF_OF_PAPER_1}, 1, '', 'figures to redraw', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');
+  insert into itemNotes (itemID, parentItemID, note, title) values
+    (245, 1, '<div class="zotero-note znv1"><p>quillon in a reading note</p></div>', 'quillon in a reading note');
   insert into tags (tagID, name) values (1, 'theory'), (2, 'Theory'), (3, 'paper-wide'), (4, 'pdf-wide');
-  insert into itemTags (itemID, tagID, type) values (11, 1, 0), (201, 1, 0), (1, 3, 0), (${PDF_OF_PAPER_1}, 4, 0);
+  insert into itemTags (itemID, tagID, type) values (11, 1, 0), (201, 1, 0), (245, 1, 0), (1, 3, 0), (${PDF_OF_PAPER_1}, 4, 0);
   update itemAnnotations set color = '#ff6666' where itemID = 202;`;
 
-const SEED_ITEMS = 36;
+const SEED_ITEMS = 42;
 
 const READY = { _tag: "Ready", updating: false } as const;
 
@@ -268,6 +271,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             ["item", "TWINKEY2", 2],
             ["annotation", "QCMNT222", 1],
             ["annotation", "QTEXT222", 1],
+            ["note", "QNOTE222", 1],
             ["abstract", "GAZZZZZ2", 1],
           ]);
           expect(found.indexes).toEqual([
@@ -294,6 +298,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           ["TWINKEY2", 8, null, 8],
           ["QCMNT222", 201, PDF_OF_PAPER_1, 1],
           ["QTEXT222", 202, PDF_OF_PAPER_1, 1],
+          ["QNOTE222", 245, null, 1],
           ["GAZZZZZ2", 2, null, 2],
         ]);
       }),
@@ -325,7 +330,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const whole = yield* counted();
           expect(whole.hits).toEqual(QUILLON.map((hit) => hit.split(" ")[1]));
           const single = yield* counted(1);
-          expect(single).toEqual({ reads: whole.reads + 5, hits: whole.hits });
+          expect(single).toEqual({ reads: whole.reads + 6, hits: whole.hits });
         }),
     );
 
@@ -344,11 +349,13 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           item: yield* indexed(["item"]),
           annotation: yield* indexed(["annotation"]),
           abstract: yield* indexed(["abstract"]),
+          note: yield* indexed(["note"]),
           none: yield* indexed([]),
         }).toEqual({
           item: { kinds: ["item"], indexes: ["items"] },
           annotation: { kinds: ["annotation"], indexes: ["units"] },
           abstract: { kinds: ["abstract"], indexes: ["units"] },
+          note: { kinds: ["note"], indexes: ["units"] },
           none: { kinds: [], indexes: [] },
         });
       }),
@@ -378,7 +385,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           }).toEqual({
             hits: [
               ["item", "TWINKEY1"],
-              ["abstract", "GAZZZZZ2"],
+              ["note", "QNOTE222"],
             ],
             indexes: [
               { index: "items", state: READY, cut: true },
@@ -496,6 +503,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             hits: [
               ["annotation", "QCMNT222"],
               ["annotation", "QTEXT222"],
+              ["note", "QNOTE222"],
               ["abstract", "GAZZZZZ2"],
             ],
             indexes: [
@@ -577,6 +585,7 @@ const QUILLON = [
   "item TWINKEY2",
   "annotation QCMNT222",
   "annotation QTEXT222",
+  "note QNOTE222",
   "abstract GAZZZZZ2",
 ];
 
@@ -1319,12 +1328,12 @@ const HIT_CASES: readonly (readonly [
   [
     "a tag of the hit",
     { colors: null, notColors: [], tags: [["theory"]], notTags: [] },
-    ["item TWINKEY1", "annotation QCMNT222"],
+    ["item TWINKEY1", "annotation QCMNT222", "note QNOTE222"],
   ],
   [
     "a tag of the paper",
     { colors: null, notColors: [], tags: [["paper-wide"]], notTags: [] },
-    ["annotation QCMNT222", "annotation QTEXT222"],
+    ["annotation QCMNT222", "annotation QTEXT222", "note QNOTE222"],
   ],
   [
     "a tag of each set, by its exact name",
@@ -1334,7 +1343,7 @@ const HIT_CASES: readonly (readonly [
       tags: [["Theory", "theory"], ["paper-wide"]],
       notTags: [],
     },
-    ["annotation QCMNT222"],
+    ["annotation QCMNT222", "note QNOTE222"],
   ],
   [
     "no exact name of a tag",
