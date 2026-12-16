@@ -29,7 +29,8 @@ export function useMatchLook(): (
 }
 
 export const matchPredicate = cn(
-  "zt:flex zt:max-w-full zt:min-w-0 zt:flex-none",
+  "zt:flex zt:max-w-full zt:min-w-0 zt:flex-none zt:flex-wrap",
   "zt:[&>[data-part=wrapper]]:min-w-0 zt:[&>[role=combobox]]:max-w-full zt:[&>[role=combobox]]:shrink-0",
-  "zt:[&>:is([role=combobox],[data-part=wrapper])]:border-border zt:[&>[role=combobox]~[data-part=wrapper]]:border-s",
+  "zt:[&>[data-part=wrapper]>select]:text-ellipsis zt:[&>[data-part=wrapper]>select]:whitespace-normal",
+  "zt:[&>:is([role=combobox],[data-part=wrapper])]:border-border zt:[&>[role=combobox]~[data-part=wrapper]]:-ms-px zt:[&>[role=combobox]~[data-part=wrapper]]:-mt-px zt:[&>[role=combobox]~[data-part=wrapper]]:grow zt:[&>[role=combobox]~[data-part=wrapper]]:border-s zt:[&>[role=combobox]~[data-part=wrapper]]:border-t",
 );
