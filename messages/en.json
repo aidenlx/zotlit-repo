@@ -817,6 +817,7 @@
   "search_view_more_papers_failed": "Could not load more papers. Select to try again.",
   "search_view_nothing": "No papers match this search.",
   "search_view_nothing_hint": "Check the spelling, remove a word or a condition, or search all kinds.",
+  "search_view_nothing_hint_no_kind": "Check the spelling, or remove a word or a condition.",
   "search_view_help_intro": "Find words in the titles, annotations and abstracts of your Zotero library.",
   "search_view_help_phrase": "an exact phrase",
   "search_view_help_exclude": "papers without this word",

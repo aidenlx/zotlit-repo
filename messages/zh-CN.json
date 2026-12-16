@@ -872,6 +872,7 @@
   "search_view_more_papers_failed": "未能加载更多文献。选择以重试。",
   "search_view_nothing": "没有文献符合此搜索。",
   "search_view_nothing_hint": "请检查拼写，删去一个词或条件，或搜索所有类型。",
+  "search_view_nothing_hint_no_kind": "请检查拼写，或删去一个词或条件。",
   "search_view_help_intro": "在 Zotero 文库的标题、标注和摘要中查找词语。",
   "search_view_help_phrase": "完整短语",
   "search_view_help_exclude": "不含此词的文献",

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
+import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
 
 import type { Paper, SearchViewState, Shown } from "./model.ts";
 import {
@@ -11,6 +13,7 @@ import {
   liveText,
   moreHits,
   moreHitsText,
+  nothingHint,
   pageText,
   readingOf,
 } from "./presentation.ts";
@@ -111,6 +114,30 @@ const answered = (of: Shown): SearchViewState => ({
   _tag: "Answered",
   ask: of.ask,
   shown: of,
+});
+
+describe("nothingHint", () => {
+  it("offers to search all kinds only while a kind is pressed, in English and in Chinese", () => {
+    const none = shown({ papers: [] });
+    const pressed = shown({
+      papers: [],
+      ask: { text: "attention", kinds: ["abstract"], sort: "relevance" },
+    });
+    const hints = () => [nothingHint(none), nothingHint(pressed)];
+    expect(hints()).toEqual([
+      "Check the spelling, or remove a word or a condition.",
+      "Check the spelling, remove a word or a condition, or search all kinds.",
+    ]);
+    try {
+      runtime.install(chinesePack as Parameters<typeof runtime.install>[0]);
+      expect(hints()).toEqual([
+        "请检查拼写，或删去一个词或条件。",
+        "请检查拼写，删去一个词或条件，或搜索所有类型。",
+      ]);
+    } finally {
+      runtime.reset();
+    }
+  });
 });
 
 describe("liveText", () => {

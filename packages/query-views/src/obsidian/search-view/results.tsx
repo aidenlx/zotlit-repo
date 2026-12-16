@@ -431,15 +431,13 @@ export function Help({ surface }: { surface: SearchSurface }) {
   );
 }
 
-export function NothingFound() {
+export function NothingFound({ hint }: { hint: string }) {
   return (
     <div className={MESSAGE} data-search-nothing="">
       <p className="zt:m-0 zt:font-(--font-medium) zt:text-(--text-normal)">
         {m.search_view_nothing()}
       </p>
-      <p className="zt:m-0 zt:mt-(--size-4-1)">
-        {m.search_view_nothing_hint()}
-      </p>
+      <p className="zt:m-0 zt:mt-(--size-4-1)">{hint}</p>
     </div>
   );
 }

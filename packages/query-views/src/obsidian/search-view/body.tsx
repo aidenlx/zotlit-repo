@@ -24,6 +24,7 @@ import {
   kindCounts,
   listShown,
   liveText,
+  nothingHint,
   readingOf,
   shownIndexes,
 } from "#core/search-view/presentation.ts";
@@ -184,7 +185,7 @@ function List({
     case "Blank":
       return null;
     case "NothingFound":
-      return <NothingFound />;
+      return <NothingFound hint={nothingHint(list.shown)} />;
     case "Rows":
       return (
         <Papers
