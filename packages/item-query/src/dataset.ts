@@ -39,7 +39,7 @@ import type {
   QueryContext,
   SortSpec,
 } from "./request.ts";
-import type { DatasetSearch } from "./search.ts";
+import type { DatasetSearch, SearchKind } from "./search.ts";
 
 export function fieldRoot(name: string): string {
   return name.split(".")[0]!.split("[")[0]!;
@@ -123,6 +123,7 @@ export interface QueryDataset {
   readonly defaultFields: readonly string[];
   readonly defaultSort: readonly SortSpec[];
   readonly tieBreakers: readonly SortSpec[];
+  readonly searchKinds: readonly SearchKind[];
   readonly names: readonly string[];
   readonly sortableFields: readonly string[];
   readonly definition: (

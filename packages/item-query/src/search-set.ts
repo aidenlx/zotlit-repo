@@ -7,6 +7,7 @@ import type {
   SearchCursor,
   SearchHit,
   SearchIndexState,
+  SearchKind,
   SearchRequest,
 } from "./search.ts";
 import { foundNothing, ItemQuerySearch } from "./search.ts";
@@ -34,13 +35,12 @@ const placed = (search: DatasetSearch, hits: readonly SearchHit[]) =>
 
 export const readSearchSet = Effect.fnUntraced(function* (
   search: DatasetSearch,
-  read: Omit<SearchRequest, "kinds">,
+  request: SearchRequest,
 ) {
   const port = yield* ItemQuerySearch;
-  const request: SearchRequest = { ...read, kinds: search.kinds };
   const found = port
     ? yield* port.find(request)
-    : foundNothing(search.kinds, { _tag: "Unavailable", reason: "index" });
+    : foundNothing(request.kinds, { _tag: "Unavailable", reason: "index" });
   return yield* Effect.sync((): SearchSet => {
     const rows = new Map<number, SearchRow>();
     for (const [row, places] of Map.groupBy(
@@ -62,6 +62,19 @@ export const readSearchSet = Effect.fnUntraced(function* (
     };
   });
 });
+
+export function hitsByKind(
+  set: SearchSet,
+  itemIDs: Iterable<number>,
+): Partial<Record<SearchKind, number>> {
+  const found: Partial<Record<SearchKind, number>> = Object.fromEntries(
+    set.request.kinds.map((kind) => [kind, 0]),
+  );
+  for (const itemID of itemIDs)
+    for (const { kind } of set.rows.get(itemID)!.hits)
+      found[kind] = (found[kind] ?? 0) + 1;
+  return found;
+}
 
 const merged = (
   first: SearchIndexState,

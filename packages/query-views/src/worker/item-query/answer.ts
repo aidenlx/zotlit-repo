@@ -298,6 +298,7 @@ export function answerView(
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
       search: view.search,
+      searchKinds: view.searchKinds,
       filter: view.filter,
       group: view.group,
       fields: view.fields,

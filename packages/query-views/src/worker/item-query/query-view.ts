@@ -5,6 +5,7 @@ import type {
   QueryContext,
   QuerySearch,
   QuerySummary,
+  SearchKind,
   SortSpec,
 } from "@zotlit/item-query";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -15,6 +16,7 @@ import type { QueryDatasetId } from "./worker-protocol.ts";
 export interface QueryViewRequest {
   readonly from: QueryDatasetId;
   readonly search?: string;
+  readonly searchKinds?: readonly SearchKind[];
   readonly filter?: string;
   readonly fields?: readonly string[];
   readonly formulas?: Readonly<Record<string, string>>;
