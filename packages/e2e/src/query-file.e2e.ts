@@ -889,6 +889,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       and:
         - match.colorName == "yellow"
         - match.tags.contains("figure")
+        - (match.colorName == "red" || match.colorName == "yellow")
+  - type: table
+    name: No word
+    from: items
+    search: tag:figure
+    filters: (match.colorName == "red" || match.colorName == "yellow")
 `,
       },
     );
@@ -950,31 +956,53 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     ).toBe(true);
 
-    const popovers = await obRun(run.vaultId, async ({ app, page }) => {
-      const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
-      view.query.selectView("Conditions");
-      await view.query.settled;
-      const el = view.contentEl;
-      const filter = await page.openToolbarPopover(el, "filter");
-      const rows = await page.until("the two conditions on the match", () => {
-        const found = filter.querySelectorAll(
-          '[data-filter-section="view"] [data-condition-row]',
-        );
-        return found.length === 2 ? [...found] : null;
-      });
-      const asRows = rows.map(
-        (row) => row.querySelector('[data-part="predicate"]') !== null,
+    const conditions = (name: string, count: number) =>
+      obRun(
+        run.vaultId,
+        async ({ app, page }, { name, count }) => {
+          const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
+          view.query.selectView(name);
+          await view.query.settled;
+          const el = view.contentEl;
+          const filter = await page.openToolbarPopover(el, "filter");
+          const rows = await page.until(`the conditions of ${name}`, () => {
+            const found = filter.querySelectorAll(
+              '[data-filter-section="view"] [data-condition-row]',
+            );
+            return found.length === count ? [...found] : null;
+          });
+          const shown = rows.map((row) => {
+            const predicate = row.querySelector('[data-part="predicate"]');
+            return predicate === null
+              ? null
+              : [...predicate.querySelectorAll("select, button")]
+                  .map((control) =>
+                    control instanceof HTMLSelectElement
+                      ? (control.selectedOptions[0]?.textContent ?? "")
+                      : (control.textContent ?? ""),
+                  )
+                  .join(" ");
+          });
+          await page.closeToolbarPopover(el, "filter");
+          const sort = await page.openToolbarPopover(el, "sort");
+          const bestMatch =
+            sort.querySelector("[data-sort-best-match]")?.textContent ?? null;
+          await page.closeToolbarPopover(el, "sort");
+          return { shown, bestMatch };
+        },
+        { name, count },
       );
-      await page.closeToolbarPopover(el, "filter");
-      const sort = await page.openToolbarPopover(el, "sort");
-      const bestMatch =
-        sort.querySelector("[data-sort-best-match]")?.textContent ?? null;
-      await page.closeToolbarPopover(el, "sort");
-      return { asRows, bestMatch };
-    });
-    expect(popovers).toEqual({
-      asRows: [true, true],
-      bestMatch: run.m.query_view_sort_best_match(),
+    const withWord = await conditions("Conditions", 3);
+    expect(withWord.shown.map((row) => row !== null)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(withWord.shown[2]).toContain(run.m.workbench_filter_op_is_one_of());
+    expect(withWord.bestMatch).toBe(run.m.query_view_sort_best_match());
+    expect(await conditions("No word", 1)).toEqual({
+      shown: [null],
+      bestMatch: null,
     });
   }, 180000);
 });
