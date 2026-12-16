@@ -106,10 +106,8 @@ const partsOf = (word: string) => word.match(PART) ?? [];
 const unquoted = (part: string) =>
   part.startsWith("'") || part.startsWith('"') ? part.slice(1, -1) : part;
 
-/** The argument that the word means: its text with no quotes around its parts. */
 const meant = (word: string) => partsOf(word).map(unquoted).join("");
 
-/** True when zsh, bash and fish read the word as the argument that it means: plain characters, or single quotes with no backslash. */
 const portable = (word: string) =>
   partsOf(word).every((part) =>
     part.startsWith("'") ? !part.includes("\\") : BARE.test(part),

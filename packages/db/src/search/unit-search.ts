@@ -55,7 +55,6 @@ export interface UnitQuery {
   readonly prefix: boolean;
   readonly columns: string | null;
   readonly cut: boolean;
-  /** A term has more tokens than {@link UNIT_PHRASE_TOKENS}, and the index reads only its first ones. */
   readonly longPhrase: boolean;
 }
 
