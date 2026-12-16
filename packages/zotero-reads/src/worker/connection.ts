@@ -19,7 +19,7 @@ import {
 } from "effect";
 
 import { getZoteroDatabaseIdentity, getZoteroIdentity } from "@zotlit/db";
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroDatabase, ZoteroDatabaseIdentity } from "@zotlit/db";
 import {
   checkDatabaseLayout,
   ItemQueryLayoutError,
@@ -75,7 +75,7 @@ export class Connection extends Context.Service<
 export interface ReadCopy {
   readonly uri: string;
   readonly sequence: number;
-  readonly inode: string;
+  readonly file: string;
 }
 
 export function makeDatabaseGenerations() {
@@ -85,7 +85,7 @@ export function makeDatabaseGenerations() {
   const record = Effect.fnUntraced(function* (
     open: OpenClient,
     file: string | null,
-  ): Effect.fn.Return<void, DbUnavailable> {
+  ): Effect.fn.Return<ZoteroDatabaseIdentity, DbUnavailable> {
     const { client } = open;
     const identity = yield* Effect.try({
       try: () => getZoteroDatabaseIdentity(client),
@@ -104,6 +104,7 @@ export function makeDatabaseGenerations() {
     }
     clientGenerations.set(client, generation);
     clientFiles.set(client, file);
+    return identity;
   });
   return {
     record,

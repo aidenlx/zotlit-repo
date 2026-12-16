@@ -368,7 +368,7 @@ export const layerLocalItemSearch = (
             const db = attach(open, copy);
             const next = followLocalSearchIndex(db, {
               tokenizerVersion: open.config.version,
-              file: copy.inode,
+              file: copy.file,
               ...clone,
             });
             if (next._tag === "update" && next.changes <= SIZES.batchRows)
