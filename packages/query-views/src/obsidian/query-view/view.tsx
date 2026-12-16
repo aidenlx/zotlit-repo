@@ -624,6 +624,14 @@ export class QueryView extends Component implements HistorySurface {
       }));
   }
 
+  /** Stops the run and the reads of its cards, and forgets its request, so that the next `contextChanged` runs the query again even when it asks for the same rows. */
+  abandonRun(): void {
+    this.#stopRun();
+    this.#layout.cancelReads();
+    this.#runRequest = null;
+    this.#shownRequest = null;
+  }
+
   clear(): void {
     this.#document.clear();
     this.state.setState({ file: null });
@@ -833,10 +841,14 @@ export class QueryView extends Component implements HistorySurface {
     }
   }
 
-  #run(fromList: boolean): void {
+  #stopRun(): void {
     this.#finishRun?.();
     this.#finishRun = null;
     this.registry.set(this.#runCommand, Atom.Reset);
+  }
+
+  #run(fromList: boolean): void {
+    this.#stopRun();
     const { file, view, problems } = this.state.getState();
     if (!file || !view || !canRunQueryView({ file, view, problems })) {
       this.#runRequest = null;

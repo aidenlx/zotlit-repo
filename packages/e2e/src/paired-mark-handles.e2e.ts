@@ -126,7 +126,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         const outcome = await obRun(
           vaultId!,
           async (
-            { zotlit },
+            { zotlit, page },
             {
               attachmentPath,
               position,
@@ -140,6 +140,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               imageKey: "FDRFQ7C2";
             },
           ) => {
+            // Before the PDF is open, the binding has no text to read a sort index from.
+            await page.pdfReader(attachmentPath)!.reader.whenReady();
             const s = zotlit.services;
             const binding = s.bridge
               .runSync(s.pdfAnnotationEditor.bindings)
