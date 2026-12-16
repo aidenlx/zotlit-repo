@@ -55,7 +55,7 @@ Each condition of the search has a short form in the Filter Expression language,
 
 - Each other or, groups and functions: the full filter.
 - The row kinds "is one of" (a list of years, types or colors) and "within one of" (a collection value with two paths, an `OR` group of collections), and a readable form for the combination of rule 7.
-- The listing of values with counts, completion, and the flag, the guide and the schema of `zotlit:query` (S1-6b). Each screen (S1-7).
+- Completion, and each screen (S1-7). The `search` argument of `zotlit:query` is in [ADR 0071](0071-zotlit-query-is-one-command-over-three-datasets-with-relation-lists.md).
 - Notes and PDF pages as units come with S1-N and S2-5. A condition on the match tests them by the same rule: a note or a page has no color.
 
 ## Considered options
