@@ -95,9 +95,25 @@ type Atom<Name extends string> = Span &
     | { readonly tokens: SearchGroup<SearchToken<Name>> }
   );
 
+type Operand<Name extends string> =
+  | Atom<Name>
+  | (Span & { readonly failed: readonly Atom<Name>[] });
+
 type Entry<Name extends string> =
-  | { readonly kind: "atom"; readonly atom: Atom<Name> }
+  | { readonly kind: "atom"; readonly atom: Operand<Name> }
   | (Span & { readonly kind: "or" });
+
+interface Places {
+  readonly ors: ReadonlySet<number>;
+  readonly unpaired: ReadonlySet<number>;
+}
+
+interface Key<Name extends string> {
+  readonly excluded: boolean;
+  readonly word: string;
+  readonly name: Name | undefined;
+  readonly value: string;
+}
 
 interface Paren {
   readonly kind: "paren";
@@ -123,12 +139,13 @@ const LONE_MINUS = /^[-－]$/u;
 const QUOTE = /["“”＂]/u;
 const CLOSE = /["“”＂]$/u;
 const COLON = /[:：]/u;
-const CLOSING = regex("^(?<inner>[^(]+?)(?<closing>\\)+)$", "u");
+const CLOSING = regex("^(?<inner>[^(（]+?)(?<closing>[)）]+)$", "u");
 const OR = "OR";
 const OPENING = /[(（]/u;
 const PARENS = /^[()（）]+$/u;
 const OPENS = /^[(（]+/u;
 const CLOSES = /[)）]+$/u;
+const CLOSER = /[)）]/u;
 const MINUS_OPEN = /^[-－][(（]/u;
 const PUNCTUATION = /^\p{P}+$/u;
 
@@ -160,6 +177,14 @@ const isOr = (pieces: readonly Piece[], index: number) => {
   );
 };
 
+function unclosed(text: string): number {
+  let depth = 0;
+  for (const char of text)
+    if (OPENING.test(char)) depth++;
+    else if (CLOSER.test(char) && depth > 0) depth--;
+  return depth;
+}
+
 function marksOf(pieces: readonly Piece[]): Mark[] {
   return pieces.flatMap((piece, index): Mark[] => {
     if (piece.kind !== "text") return [];
@@ -179,9 +204,11 @@ function marksOf(pieces: readonly Piece[]): Mark[] {
     if (PARENS.test(body)) return offsets(0, body.length);
     const opens = OPENS.exec(body)?.[0].length ?? 0;
     const rest = body.slice(opens);
-    const closes = OPENING.test(rest)
-      ? 0
-      : (CLOSES.exec(rest)?.[0].length ?? 0);
+    const trailing = CLOSES.exec(rest)?.[0].length ?? 0;
+    const closes = Math.max(
+      0,
+      trailing - unclosed(rest.slice(0, rest.length - trailing)),
+    );
     return [
       ...offsets(0, opens),
       { kind: "text" },
@@ -190,7 +217,10 @@ function marksOf(pieces: readonly Piece[]): Mark[] {
   });
 }
 
-function pairsOf(marks: readonly Mark[]): Pair[] {
+function pairsOf(marks: readonly Mark[]): {
+  readonly pairs: readonly Pair[];
+  readonly unpaired: ReadonlySet<number>;
+} {
   const ors: number[] = [];
   let count = 0;
   for (const mark of marks) {
@@ -218,12 +248,62 @@ function pairsOf(marks: readonly Mark[]): Pair[] {
         marks[index + 1]?.kind === "or",
     });
   }
-  return pairs;
+  return { pairs, unpaired: new Set(opened.map(({ paren }) => paren.at)) };
+}
+
+function keyOf<Name extends string>(
+  text: string,
+  byName: ReadonlyMap<string, Name>,
+): Key<Name> {
+  const excluded = MINUS.test(text);
+  const word = excluded ? text.slice(1) : text;
+  const colon = word.search(COLON);
+  const name =
+    colon === -1 ? undefined : byName.get(word.slice(0, colon).toLowerCase());
+  return { excluded, word, name, value: word.slice(colon + 1) };
+}
+
+function conditionOf<Name extends string>(
+  { excluded, word, name, value }: Key<Name>,
+  { from, to }: Span,
+  next: Piece | undefined,
+): { readonly items: Item<Name>[]; readonly quoted: boolean } | null {
+  if (name === undefined) return null;
+  if (WORD.test(value) && !PUNCTUATION.test(value)) {
+    const { inner = value, closing } = CLOSING.exec(value)?.groups ?? {};
+    const end = to - (closing?.length ?? 0);
+    const token: Item<Name> = {
+      kind: "token",
+      term: { name, text: inner, quoted: false, excluded },
+      from,
+      to: end,
+    };
+    if (closing === undefined) return { items: [token], quoted: false };
+    const word: Item<Name> = {
+      kind: "word",
+      term: { text: closing, quoted: false, excluded: false },
+      from: end,
+      to,
+    };
+    return { items: [token, word], quoted: false };
+  }
+  if (value !== "" || next?.kind !== "text" || !next.quoted) return null;
+  if (!WORD.test(next.text)) {
+    const term = { text: word, quoted: false, excluded };
+    return { items: [{ kind: "word", term, from, to: next.to }], quoted: true };
+  }
+  const token: Item<Name> = {
+    kind: "token",
+    term: { name, text: next.text, quoted: true, excluded },
+    from,
+    to: next.to,
+  };
+  return { items: [token], quoted: true };
 }
 
 function itemsOf<Name extends string>(
   pieces: readonly Piece[],
-  ors: ReadonlySet<number>,
+  { ors, unpaired }: Places,
   byName: ReadonlyMap<string, Name>,
 ): Item<Name>[] {
   const items: Item<Name>[] = [];
@@ -260,50 +340,36 @@ function itemsOf<Name extends string>(
       });
       continue;
     }
-    const excluded = MINUS.test(piece.text);
-    const word = excluded ? piece.text.slice(1) : piece.text;
-    const colon = word.search(COLON);
-    const name =
-      colon === -1 ? undefined : byName.get(word.slice(0, colon).toLowerCase());
-    const value = word.slice(colon + 1);
-    if (name !== undefined && WORD.test(value) && !PUNCTUATION.test(value)) {
-      const { inner = value, closing } = CLOSING.exec(value)?.groups ?? {};
-      const end = to - (closing?.length ?? 0);
+    const opens = OPENS.exec(piece.text)?.[0].length ?? 0;
+    const afterOpens =
+      opens > 0 && unpaired.has(from + opens - 1)
+        ? conditionOf(
+            keyOf(piece.text.slice(opens), byName),
+            { from: from + opens, to },
+            next,
+          )
+        : null;
+    if (afterOpens !== null)
       add({
-        kind: "token",
-        term: { name, text: inner, quoted: false, excluded },
+        kind: "word",
+        term: {
+          text: piece.text.slice(0, opens),
+          quoted: false,
+          excluded: false,
+        },
         from,
-        to: end,
+        to: from + opens,
       });
-      if (closing !== undefined)
-        add({
-          kind: "word",
-          term: { text: closing, quoted: false, excluded: false },
-          from: end,
-          to,
-        });
+    const own = keyOf(piece.text, byName);
+    const condition = afterOpens ?? conditionOf(own, piece, next);
+    if (condition !== null) {
+      condition.items.forEach(add);
+      if (condition.quoted) index++;
       continue;
-    }
-    if (
-      name !== undefined &&
-      value === "" &&
-      next?.kind === "text" &&
-      next.quoted
-    ) {
-      index++;
-      if (WORD.test(next.text)) {
-        add({
-          kind: "token",
-          term: { name, text: next.text, quoted: true, excluded },
-          from,
-          to: next.to,
-        });
-        continue;
-      }
     }
     add({
       kind: "word",
-      term: { text: word, quoted: false, excluded },
+      term: { text: own.word, quoted: false, excluded: own.excluded },
       from,
       to,
     });
@@ -311,35 +377,31 @@ function itemsOf<Name extends string>(
   return items;
 }
 
-function formOf<Name extends string>(
+const hasExcluded = (terms: readonly { readonly excluded: boolean }[]) =>
+  terms.some((term) => term.excluded);
+
+function orOf<Name extends string>(
   left: Atom<Name>,
   right: Atom<Name>,
-): UnsupportedSearchForm | null {
-  if ("words" in left !== "words" in right) return "word-or-condition";
-  if (
-    "tokens" in left &&
-    "tokens" in right &&
-    left.tokens[0].name !== right.tokens[0].name
-  )
-    return "two-keys";
-  const terms = [
-    ...("words" in left ? left.words : left.tokens),
-    ...("words" in right ? right.words : right.tokens),
-  ];
-  return terms.some((term) => term.excluded) ? "excluded-in-or" : null;
+): Atom<Name> | UnsupportedSearchForm {
+  const span = { from: left.from, to: right.to };
+  if ("words" in left && "words" in right) {
+    const words: SearchGroup = [...left.words, ...right.words];
+    return hasExcluded(words) ? "excluded-in-or" : { ...span, words };
+  }
+  if ("tokens" in left && "tokens" in right) {
+    if (left.tokens[0].name !== right.tokens[0].name) return "two-keys";
+    const tokens: SearchGroup<SearchToken<Name>> = [
+      ...left.tokens,
+      ...right.tokens,
+    ];
+    return hasExcluded(tokens) ? "excluded-in-or" : { ...span, tokens };
+  }
+  return "word-or-condition";
 }
 
-function joined<Name extends string>(
-  left: Atom<Name>,
-  right: Atom<Name>,
-): Atom<Name> {
-  const span = { from: left.from, to: right.to };
-  if ("words" in left && "words" in right)
-    return { ...span, words: [...left.words, ...right.words] };
-  if ("tokens" in left && "tokens" in right)
-    return { ...span, tokens: [...left.tokens, ...right.tokens] };
-  return left;
-}
+const atomsOf = <Name extends string>(operand: Operand<Name>) =>
+  "failed" in operand ? operand.failed : [operand];
 
 export function parseSearch<const Name extends string>(
   text: string,
@@ -362,7 +424,7 @@ export function parseSearch<const Name extends string>(
       piece.kind === "text" && isOr(pieces, index) ? [piece.from] : [],
     ),
   );
-  const pairs = pairsOf(marksOf(pieces));
+  const { pairs, unpaired } = pairsOf(marksOf(pieces));
   const withOr = pairs.filter((pair) => pair.nearOr);
   for (const pair of pairs)
     if (pair.minusAt !== null)
@@ -381,7 +443,7 @@ export function parseSearch<const Name extends string>(
       `${masked.slice(0, open)} ${masked.slice(open + 1, close)} ${masked.slice(close + 1)}`,
     text,
   );
-  const items = itemsOf(lex(read), ors, byName);
+  const items = itemsOf(lex(read), { ors, unpaired }, byName);
   const bounds = [
     ...withOr.map(({ open }) => ({ kind: "open" as const, at: open })),
     ...withOr.map(({ close }) => ({ kind: "close" as const, at: close })),
@@ -391,26 +453,33 @@ export function parseSearch<const Name extends string>(
     ...bounds.map((bound) => ({ at: bound.at, bound })),
   ].toSorted((a, b) => a.at - b.at);
 
-  const join = (entries: readonly Entry<Name>[]): Atom<Name>[] => {
-    const groups: Atom<Name>[] = [];
+  const joined = (left: Operand<Name>, right: Operand<Name>): Operand<Name> => {
+    const span = { from: left.from, to: right.to };
+    const failed = { ...span, failed: [...atomsOf(left), ...atomsOf(right)] };
+    if ("failed" in left || "failed" in right) return failed;
+    const group = orOf(left, right);
+    if (typeof group !== "string") return group;
+    unread(group, span);
+    return failed;
+  };
+
+  const join = (entries: readonly Entry<Name>[]): Operand<Name>[] => {
+    const operands: Operand<Name>[] = [];
     let joining = false;
     for (const [index, entry] of entries.entries()) {
       if (entry.kind === "or") {
-        const right = entries[index + 1];
-        if (entries[index - 1]?.kind !== "atom" || right?.kind !== "atom") {
-          loneOrs.push(part(entry));
-          continue;
-        }
-        const left = groups.at(-1)!;
-        const form = formOf(left, right.atom);
-        if (form === null) joining = true;
-        else unread(form, { from: left.from, to: right.atom.to });
+        if (
+          entries[index - 1]?.kind === "atom" &&
+          entries[index + 1]?.kind === "atom"
+        )
+          joining = true;
+        else loneOrs.push(part(entry));
         continue;
       }
-      groups.push(joining ? joined(groups.pop()!, entry.atom) : entry.atom);
+      operands.push(joining ? joined(operands.pop()!, entry.atom) : entry.atom);
       joining = false;
     }
-    return groups;
+    return operands;
   };
 
   let place = 0;
@@ -443,7 +512,7 @@ export function parseSearch<const Name extends string>(
     }
     return entries;
   };
-  const groups = join(entriesUntilClose());
+  const groups = join(entriesUntilClose()).flatMap(atomsOf);
   return {
     terms: groups.flatMap((group) => ("words" in group ? [group.words] : [])),
     tokens: groups.flatMap((group) =>

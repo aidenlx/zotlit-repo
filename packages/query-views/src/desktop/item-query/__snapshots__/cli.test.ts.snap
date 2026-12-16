@@ -663,7 +663,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails an OR bet
   "diagnostic": {
     "code": "invalid-search",
     "message": "The part \\"memory OR tag:x\\" of the search joins a word and a condition with OR.",
-    "hint": "Join words, such as memory OR attention, or conditions of one key, such as tag:a OR tag:b. Write another or in the filter.",
+    "hint": "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition.",
     "location": {
       "argument": "search",
       "span": {
@@ -676,7 +676,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails an OR bet
       "The part \\"memory OR tag:x\\" of the search joins a word and a condition with OR.",
       "memory OR tag:x",
       "^^^^^^^^^^^^^^^",
-      "Join words, such as memory OR attention, or conditions of one key, such as tag:a OR tag:b. Write another or in the filter."
+      "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition."
     ],
     "excerpt": {
       "before": "",

@@ -10,8 +10,43 @@ export const MATCH = "match";
 
 export type MatchUse = "lift" | "no-search";
 
-const FORMS =
-  'match.colorName == "red", match.colorName != "red", match.color == "#ff6666", match.tags.contains("x"), match.tags.containsAny("x", "y") or !match.tags.contains("x")';
+const COLOR_FIELDS: Readonly<
+  Record<
+    string,
+    { readonly example: string; colors(value: string): string[] | null }
+  >
+> = {
+  colorName: {
+    example: '"red"',
+    colors: (value) =>
+      annotationColorsForName(searchFold(value)).map((color) =>
+        color.toLowerCase(),
+      ),
+  },
+  color: {
+    example: '"#ff6666"',
+    colors: (value) => {
+      const hex = hexOf(value);
+      return hex === null ? null : [hex];
+    },
+  },
+};
+
+const TAG_METHODS: Readonly<
+  Record<string, { readonly example: string; readonly most: number }>
+> = {
+  contains: { example: '"x"', most: 1 },
+  containsAny: { example: '"x", "y"', most: Infinity },
+};
+
+const FORMS = [
+  ...Object.entries(COLOR_FIELDS).flatMap(([field, { example }]) =>
+    ["==", "!="].map((operator) => `match.${field} ${operator} ${example}`),
+  ),
+  ...Object.entries(TAG_METHODS).flatMap(([method, { example }]) =>
+    ["", "!"].map((not) => `${not}match.tags.${method}(${example})`),
+  ),
+];
 
 export type MatchFault = PlainFault & { readonly at: Span };
 
@@ -46,7 +81,7 @@ export function matchFault(
         code: "invalid-filter",
         at,
         message: "The search cannot test this condition on match.",
-        action: `Write one of ${FORMS}; one part can join tests of match.colorName or match.color with ||.`,
+        action: `Write one of ${FORMS.slice(0, -1).join(", ")} or ${FORMS.at(-1)}; one part can join tests of match.colorName or match.color with ||.`,
       };
   }
 }
@@ -98,13 +133,10 @@ function colorsOf(
   if (node.type !== "binary" || node.operator !== operator) return null;
   const field = memberOfMatch(opened(node.left));
   const value = opened(node.right);
-  if (value.type !== "string") return null;
-  if (field === "colorName")
-    return annotationColorsForName(searchFold(value.value)).map((color) =>
-      color.toLowerCase(),
-    );
-  const hex = field === "color" ? hexOf(value.value) : null;
-  return hex === null ? null : [hex];
+  if (field === null || !Object.hasOwn(COLOR_FIELDS, field)) return null;
+  return value.type === "string"
+    ? COLOR_FIELDS[field]!.colors(value.value)
+    : null;
 }
 
 function anyColor(node: ExpressionNode): string[] | null {
@@ -121,9 +153,9 @@ function tagsOf(node: ExpressionNode): string[] | null {
   if (node.type !== "call" || node.callee.type !== "object-access") return null;
   const { object, property } = node.callee;
   if (memberOfMatch(opened(object)) !== "tags") return null;
-  if (property !== "contains" && property !== "containsAny") return null;
+  if (!Object.hasOwn(TAG_METHODS, property)) return null;
   const names = node.args.map(opened);
-  if (names.length === 0 || (property === "contains" && names.length > 1))
+  if (names.length === 0 || names.length > TAG_METHODS[property]!.most)
     return null;
   const values = names.flatMap((name) =>
     name.type === "string" ? [name.value] : [],

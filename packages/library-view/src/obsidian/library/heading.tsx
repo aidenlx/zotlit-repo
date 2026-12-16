@@ -26,6 +26,7 @@ import { TextAction } from "#obsidian/library/text-action.tsx";
 
 export interface HeaderSearch {
   subscribe: (listener: () => void) => () => void;
+  active: () => boolean;
   summary: (selection: string) => string | null;
   title: () => string | null;
   everywhere: () => boolean;
@@ -91,6 +92,7 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
     () => query.state.getState().results,
   );
   const searchTitle = useSyncExternalStore(search.subscribe, search.title);
+  const active = useSyncExternalStore(search.subscribe, search.active);
   const everywhere = useSyncExternalStore(search.subscribe, search.everywhere);
   const name = nameOf(libraries, node);
   const status = useSyncExternalStore(search.subscribe, () =>
@@ -105,7 +107,7 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
     : crumbsOf(libraries, node);
   const narrowed = facets.length + tags.length > 0;
   const counts: string[] = [];
-  if (results && !searching)
+  if (results && !active)
     counts.push(
       narrowed && total !== null
         ? m.library_view_heading_papers_of({ count: results.matched, total })
@@ -113,7 +115,7 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
     );
   if (results?.truncated)
     counts.push(m.library_view_heading_first_shown({ count: results.count }));
-  if (unread !== null && unread !== 0 && !searching)
+  if (unread !== null && unread !== 0 && !active)
     counts.push(m.library_view_heading_unread({ count: unread }));
   return (
     <div

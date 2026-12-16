@@ -753,8 +753,8 @@ describe("a form of the search that the engine does not read", () => {
     });
 
     expect({
-      form: error.fault.kind === "plain" ? error.fault.form : null,
-      span: error.location.span,
+      form: error.diagnostic.form,
+      span: error.diagnostic.location?.span,
     }).toEqual({
       form: "excluded-parentheses",
       span: { from: 7, to: 23 },
@@ -763,8 +763,16 @@ describe("a form of the search that the engine does not read", () => {
 
   it.each([
     ["memory OR tag:x", "word-or-condition", "memory OR tag:x"],
+    [
+      "author:(Posner OR Petersen)",
+      "word-or-condition",
+      "author:(Posner OR Petersen)",
+    ],
     ["exact tag:x OR author:y", "two-keys", "tag:x OR author:y"],
     ["exact OR -excerpt", "excluded-in-or", "exact OR -excerpt"],
+    ["(memory OR tag:x)", "word-or-condition", "memory OR tag:x"],
+    ["exact (tag:x OR author:y)", "two-keys", "tag:x OR author:y"],
+    ["(exact OR -excerpt)", "excluded-in-or", "exact OR -excerpt"],
     [
       "(exact OR excerpt memory)",
       "more-in-parentheses",
@@ -783,7 +791,7 @@ describe("a form of the search that the engine does not read", () => {
 
       expect({
         code: error.code,
-        form: error.fault.kind === "plain" ? error.fault.form : null,
+        form: error.diagnostic.form,
         location: error.location,
         at: error.diagnostic.location?.span,
         excerpt: error.diagnostic.excerpt?.at,
@@ -798,6 +806,48 @@ describe("a form of the search that the engine does not read", () => {
         names: true,
         action: true,
       });
+    },
+  );
+});
+
+describe("the action of a form that the engine does not read", () => {
+  it.each([
+    [
+      "memory OR tag:x",
+      "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition.",
+    ],
+    [
+      "author:(Posner OR Petersen)",
+      "Write author:Posner OR author:Petersen, with the key before each value.",
+    ],
+    [
+      "memory tag:(a OR b OR c)",
+      "Write tag:a OR tag:b OR tag:c, with the key before each value.",
+    ],
+    ["-tag:(a OR b)", "Write -tag:a -tag:b, with the key before each value."],
+    [
+      "memory -(exact excerpt)",
+      "Put a - before each word to exclude, such as -memory -attention. The search then removes each match that has one of these words.",
+    ],
+  ])("gives a form that a search can use for %j", async (search, hint) => {
+    expect((await failure({ search })).hint).toBe(hint);
+  });
+});
+
+describe("a full-width parenthesis", () => {
+  it.each([
+    "exact tag:methods）",
+    "（exact tag:methods）",
+    "（exact tag:methods",
+  ])(
+    "gives the rows of the same parenthesis in ASCII, and of the condition with no parenthesis: %j",
+    async (search) => {
+      const rows = await keys(ITEMS, "exact tag:methods");
+      expect(rows).not.toEqual([]);
+      expect({
+        fullWidth: await keys(ITEMS, search),
+        ascii: await keys(ITEMS, search.replace("（", "(").replace("）", ")")),
+      }).toEqual({ fullWidth: rows, ascii: rows });
     },
   );
 });
@@ -1084,6 +1134,49 @@ describe("a condition on match in the filter", () => {
     },
   );
 
+  it("lists in the action of a refused condition on match each form that the search takes, and no other", async () => {
+    const { fault } = await failure({
+      search: "excerpt",
+      filter: 'match.color == "red"',
+    });
+    const action = "action" in fault ? fault.action : "";
+    const listed = (form: string) =>
+      [" ", ","].some((before) =>
+        [",", " or ", ";"].some((after) =>
+          action.includes(`${before}${form}${after}`),
+        ),
+      );
+    const forms = [
+      ...[
+        ["colorName", '"red"'],
+        ["color", '"#ff6666"'],
+        ["text", '"red"'],
+      ].flatMap(([field, value]) =>
+        ["==", "!=", ">"].map(
+          (operator) => `match.${field} ${operator} ${value}`,
+        ),
+      ),
+      ...[
+        ["contains", '"x"'],
+        ["contains", '"x", "y"'],
+        ["containsAny", '"x", "y"'],
+        ["containsAll", '"x", "y"'],
+      ].flatMap(([method, names]) =>
+        ["", "!"].map((not) => `${not}match.tags.${method}(${names})`),
+      ),
+    ];
+    const taken: string[] = [];
+    for (const form of forms) {
+      const { exit } = await outcome(ITEMS, {
+        search: "excerpt",
+        filter: form,
+      });
+      if (Exit.isSuccess(exit)) taken.push(form);
+    }
+    expect(forms.filter(listed)).toEqual(taken);
+    expect(taken).toContain('!match.tags.containsAny("x", "y")');
+  });
+
   it("meets the colors of the search and of the filter", async () => {
     expect(
       await matchedBy(ITEMS, {
@@ -1245,11 +1338,28 @@ describe("the search of the answer", () => {
     );
 
     expect({ filter: search.filter, rest: search.rest }).toEqual({
-      filter:
-        '(tags.contains("method") || item.tags.contains("method")) && !(colorName == "red")',
+      filter: 'hasTag("method") && colorName != "red"',
       rest: "formatted",
     });
   });
+
+  it.each([
+    [
+      ANNOTATIONS,
+      "formatted tag:method OR tag:methods",
+      'hasTag("method", "methods")',
+    ],
+    [
+      ITEMS,
+      "tag:to-read OR tag:theorie",
+      'hasTag("To-Read", "to-read", "Théorie")',
+    ],
+  ] as const)(
+    "writes a tag group as one hasTag with each name in the filter on %s: %j",
+    async (dataset, search, filter) => {
+      expect((await roundTrip(dataset, search)).filter).toBe(filter);
+    },
+  );
 
   it("marks a value that no Target Library has", async () => {
     const search = await roundTrip(ITEMS, "exact tag:nowhere -type:novel");

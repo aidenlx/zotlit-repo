@@ -1,5 +1,6 @@
 import { Effect, Result, Schema } from "effect";
 
+import { regex } from "@zotlit/config/regex";
 import type {
   ItemQueryDatabase,
   ItemQueryReaderError,
@@ -236,7 +237,7 @@ export const SEARCH_FORMS: Readonly<
   "word-or-condition": {
     says: "joins a word and a condition with OR",
     action:
-      "Join words, such as memory OR attention, or conditions of one key, such as tag:a OR tag:b. Write another or in the filter.",
+      "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition.",
   },
   "two-keys": {
     says: "joins conditions of two keys with OR",
@@ -259,9 +260,25 @@ export const SEARCH_FORMS: Readonly<
   },
   "excluded-parentheses": {
     says: "has a - before a parenthesis",
-    action: "Put a - before each word to exclude, such as -memory -attention.",
+    action:
+      "Put a - before each word to exclude, such as -memory -attention. The search then removes each match that has one of these words.",
   },
 };
+
+const KEY_BEFORE_PARENTHESES = regex(
+  '^(?<key>(?<minus>[-－]?)[^\\s:：()（）]+[:：])[(（](?<inside>[^-－\\s()（）"][^\\s()（）"]*(?:\\s+OR\\s+[^-－\\s()（）"][^\\s()（）"]*)+)[)）]',
+  "u",
+);
+const OR_BETWEEN = /\s+OR\s+/u;
+
+function keyBeforeEach(rest: string): string | undefined {
+  const { key, minus, inside } =
+    KEY_BEFORE_PARENTHESES.exec(rest)?.groups ?? {};
+  if (key === undefined || inside === undefined) return undefined;
+  const join = minus === "" ? " OR " : " ";
+  const form = inside.split(OR_BETWEEN).map((value) => key + value);
+  return `Write ${form.join(join)}, with the key before each value.`;
+}
 
 function searchFault(text: string, found: SearchProblem): PlainFault {
   const quoted = JSON.stringify(text);
@@ -307,7 +324,10 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
         at: { from, to },
         form: kind,
         message: `The part ${JSON.stringify(part)} of the search ${says}.`,
-        action,
+        action:
+          (kind === "word-or-condition"
+            ? keyBeforeEach(text.slice(from))
+            : undefined) ?? action,
       };
     }
   }

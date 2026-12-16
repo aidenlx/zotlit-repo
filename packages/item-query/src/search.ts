@@ -80,7 +80,7 @@ export type SearchHint =
 export interface QuerySearch {
   /** The groups of words of the search, with or without - before them. */
   readonly terms: readonly SearchGroup[];
-  /** The groups of conditions. The positive conditions of year, type or color are one group. */
+  /** The groups of conditions. The positive conditions of year are one group, and so are those of type and those of color. */
   readonly conditions: readonly SearchGroup<SearchCondition>[];
   /** The Filter Expression of the conditions, its parts joined with &&, or null. A condition on the match is a part that reads match. */
   readonly filter: string | null;

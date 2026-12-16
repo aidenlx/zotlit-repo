@@ -63,6 +63,7 @@ export interface DiagnosticLocation {
 }
 export interface Diagnostic<Code extends string = string> {
   readonly code: Code;
+  readonly form?: UnsupportedSearchForm;
   readonly message: string;
   readonly hint: string;
   readonly severity: "error" | "warning";
@@ -76,7 +77,6 @@ export interface Diagnostic<Code extends string = string> {
   readonly found: string;
   readonly expected: readonly string[];
   readonly suggestions: readonly string[];
-  readonly form?: UnsupportedSearchForm;
 }
 
 export function diagnose(
@@ -197,7 +197,7 @@ function diagnoseFault(
         entry,
       );
       if (location.argument === "fields") return { ...diagnostic, location };
-      if (fault.form) return { ...diagnostic, form: fault.form };
+      if (fault.form !== undefined) return { ...diagnostic, form: fault.form };
       return fault.code === "invalid-limit"
         ? withCountNote(diagnostic)
         : diagnostic;

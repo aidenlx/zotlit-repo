@@ -192,6 +192,15 @@ describe("parseSearch", () => {
     ["tag:a)b)", parsed([bare(")")], [tag(bare("a)b"))])],
     ["tag:)", parsed([bare("tag:)")])],
     ["memory)", parsed([bare("memory)")])],
+    [
+      "figure tag:talk）",
+      parsed([bare("figure"), bare("）")], [tag(bare("talk"))]),
+    ],
+    [
+      "（figure tag:talk）",
+      parsed([bare("（figure"), bare("）")], [tag(bare("talk"))]),
+    ],
+    ["tag:f（x）", parsed([], [tag(bare("f（x）"))])],
   ])(
     "keeps a closing parenthesis out of a value with no opening one: %j",
     (input, expected) => {
@@ -210,6 +219,23 @@ describe("parseSearch", () => {
     ["tag:a, color:red,", parsed([], [tag(bare("a,")), color(bare("red,"))])],
   ])(
     "reads a key with an unquoted value made only of punctuation as text: %j",
+    (input, expected) => {
+      expect(parseSearch(input, NAMES)).toEqual(expected);
+    },
+  );
+
+  it.each<[string, ParsedSearch<Name>]>([
+    ["(tag:x", parsed([bare("(")], [tag(bare("x"))])],
+    ["（-tag:x", parsed([bare("（")], [tag(not(bare("x")))])],
+    ["((tag:x", parsed([bare("((")], [tag(bare("x"))])],
+    ['(tag:"to read"', parsed([bare("(")], [tag(phrase("to read"))])],
+    ["(attention", parsed([bare("(attention")])],
+    ["(tag:", parsed([bare("(tag:")])],
+    ["(tag:x)", parsed([bare("(tag:x)")])],
+    ["((tag:x)", parsed([bare("((tag:x)")])],
+    ["-(tag:x", parsed([not(bare("(tag:x"))])],
+  ])(
+    "keeps an opening parenthesis with no pair out of the key after it: %j",
     (input, expected) => {
       expect(parseSearch(input, NAMES)).toEqual(expected);
     },
@@ -312,6 +338,20 @@ describe("OR and parentheses", () => {
     ["(attention OR vig", parsed([or(bare("(attention"), bare("vig"))])],
     ["a OR b)", parsed([or(bare("a"), bare("b)"))])],
     ["(a OR b))", parsed([or(bare("a"), bare("b")), bare(")")])],
+    ["((a OR b)", parsed([bare("("), or(bare("a"), bare("b"))])],
+    [")(a OR b)", parsed([or(bare(")(a"), bare("b)"))])],
+    ["a OR - b", parsed([or(bare("a"), bare("b"))])],
+    ["a - OR b", parsed([or(bare("a"), bare("b"))])],
+    ["(f(x) OR g)", parsed([or(bare("f(x)"), bare("g"))])],
+    ["(a OR f(x))", parsed([or(bare("a"), bare("f(x)"))])],
+    [
+      "(tag:to-read OR tag:theory",
+      parsed([bare("(")], [or(tag(bare("to-read")), tag(bare("theory")))]),
+    ],
+    [
+      "（tag:a OR tag:b",
+      parsed([bare("（")], [or(tag(bare("a")), tag(bare("b")))]),
+    ],
     ["-tag:x OR", parsed([], [tag(not(bare("x")))], [at("OR", 7, 9)])],
     ["f(x) OR g(y)", parsed([or(bare("f(x)"), bare("g(y)"))])],
     [
@@ -367,20 +407,125 @@ describe("OR and parentheses", () => {
     ["-(a)", unread("excluded-parentheses", "-(a)", 0)],
     ["-(a OR b)", unread("excluded-parentheses", "-(a OR b)", 0)],
     ["－（a）", unread("excluded-parentheses", "－（a）", 0)],
+    [
+      "(myopathy chinese OR f(x))",
+      unread("more-in-parentheses", "(myopathy chinese OR f(x))", 0),
+    ],
+    [
+      "(myopathy chinese OR fx)",
+      unread("more-in-parentheses", "(myopathy chinese OR fx)", 0),
+    ],
     ["😀 OR tag:x", unread("word-or-condition", "😀 OR tag:x", 0)],
     ["注意力 tag:x OR 方法", unread("word-or-condition", "tag:x OR 方法", 4)],
   ])("does not read %j", (input, part) => {
     expect(parseSearch(input, NAMES).unsupported[0]).toEqual(part);
   });
 
-  it("lists each part that it does not read, in the order of the text, and keeps each OR that it can join", () => {
+  it.each<[string, UnsupportedSearchForm]>([
+    ["memory OR -attention", "excluded-in-or"],
+    ["-tag:a OR tag:b", "excluded-in-or"],
+    ["color:red OR memory", "word-or-condition"],
+    ["a OR b OR tag:x", "word-or-condition"],
+    ["tag:a OR color:red", "two-keys"],
+    ["tag:a OR tag:b OR color:red", "two-keys"],
+  ])(
+    "gives %j the same form, and the same part, in parentheses and without them",
+    (text, form) => {
+      const parts = (input: string) => parseSearch(input, NAMES).unsupported;
+      const part = parts(text)[0]!;
+      const moved = (by: number) => ({
+        ...part,
+        from: part.from + by,
+        to: part.to + by,
+      });
+      expect(part.kind).toBe(form);
+      expect({
+        enclosed: parts(`(${text})`),
+        beside: parts(`x (${text}) y`),
+        joined: parts(`(${text}) OR z`),
+      }).toEqual({
+        enclosed: [moved(1)],
+        beside: [moved(3)],
+        joined: [moved(1)],
+      });
+    },
+  );
+
+  it.each<[string, readonly string[]]>([
+    [
+      "(tag:a OR tag:b) memory",
+      ["(tag:a OR t", "(tag:a OR ta", "(tag:a OR tag", "(tag:a OR tag:"],
+    ],
+    [
+      "（tag:a OR tag:b） memory",
+      ["（tag:a OR t", "（tag:a OR ta", "（tag:a OR tag", "（tag:a OR tag:"],
+    ],
+    [
+      "(color:red OR color:green)",
+      [
+        "(color:red OR c",
+        "(color:red OR co",
+        "(color:red OR col",
+        "(color:red OR colo",
+        "(color:red OR color",
+        "(color:red OR color:",
+      ],
+    ],
+    [
+      "tag:theory OR tag:x",
+      [
+        "tag:theory OR t",
+        "tag:theory OR ta",
+        "tag:theory OR tag",
+        "tag:theory OR tag:",
+      ],
+    ],
+    [
+      'tag:a OR tag:"b c"',
+      [
+        "tag:a OR t",
+        "tag:a OR ta",
+        "tag:a OR tag",
+        "tag:a OR tag:",
+        'tag:a OR tag:"',
+      ],
+    ],
+  ])(
+    "gives a part only for a key that a person still types after an OR, and that part ends at the end of the text, for each start of %j",
+    (text, typing) => {
+      const starts = Array.from({ length: text.length + 1 }, (_, length) =>
+        text.slice(0, length),
+      );
+      expect(
+        starts.flatMap((start) => {
+          const { unsupported } = parseSearch(start, NAMES);
+          return unsupported.length === 0
+            ? []
+            : [
+                {
+                  start,
+                  ends: unsupported.map(({ to }) => to === start.length),
+                },
+              ];
+        }),
+      ).toEqual(typing.map((start) => ({ start, ends: [true] })));
+    },
+  );
+
+  it("ends the part before a space that a person types after it", () => {
+    expect(parseSearch("tag:theory OR ta ", NAMES).unsupported).toEqual([
+      unread("word-or-condition", "tag:theory OR ta", 0),
+    ]);
+  });
+
+  it("lists each part that it does not read, in the order of the text, gives one part for a chain of OR, and joins each other OR", () => {
     const { terms, tokens, unsupported } = parseSearch(
       "a OR tag:x OR tag:y -(b) c OR d",
       NAMES,
     );
     expect({ terms, tokens, unsupported }).toEqual({
       terms: [[bare("a")], [not(bare("(b)"))], or(bare("c"), bare("d"))],
-      tokens: [or(tag(bare("x")), tag(bare("y")))],
+      tokens: [[tag(bare("x"))], [tag(bare("y"))]],
       unsupported: [
         { kind: "word-or-condition", text: "a OR tag:x", from: 0, to: 10 },
         { kind: "excluded-parentheses", text: "-(b)", from: 20, to: 24 },
@@ -388,7 +533,7 @@ describe("OR and parentheses", () => {
     });
   });
 
-  it("gives the terms and tokens of the parser of next for 5,000 random texts with no OR, no - before a pair of parentheses and no key with a value made only of punctuation", () => {
+  it("gives the terms and tokens of the parser of next for 5,000 random texts with no OR, no - before a pair of parentheses, no key with a value made only of punctuation, no opening parenthesis before a key and no full-width parenthesis in a value", () => {
     const next = random(GENERATED_SEED + 1);
     const pieces = [
       ...PIECES,
@@ -415,6 +560,9 @@ describe("OR and parentheses", () => {
     const MINUS_PAIR = /(?:^|[\s\x85])[-－][(（]/u;
     const PUNCTUATION_VALUE =
       /(?:^|[\s\x85])[-－]?(?:tag|color)[:：]\p{P}+(?=[\s\x85"“”＂]|$)/iu;
+    const OPEN_BEFORE_KEY = /(?:^|[\s\x85])[(（]+[-－]?(?:tag|color)[:：]/iu;
+    const FULL_WIDTH_IN_VALUE =
+      /(?:^|[\s\x85])[-－]?(?:tag|color)[:：][^\s\x85"“”＂]*[（）]/iu;
     let compared = 0;
     let paired = 0;
     while (compared < 5000) {
@@ -425,7 +573,9 @@ describe("OR and parentheses", () => {
       if (
         HAS_OR.test(input) ||
         MINUS_PAIR.test(input) ||
-        PUNCTUATION_VALUE.test(input)
+        PUNCTUATION_VALUE.test(input) ||
+        OPEN_BEFORE_KEY.test(input) ||
+        FULL_WIDTH_IN_VALUE.test(input)
       )
         continue;
       compared++;

@@ -101,6 +101,38 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
   return cleanup.move();
 }
 
+async function pauseAutoRefresh(vaultId: string): Promise<AsyncDisposable> {
+  const saved = await obRun(vaultId, ({ zotlit }) => {
+    const { bridge, settings } = zotlit.services;
+    const enabled = bridge.runSync(settings.current)["zotero.auto-refresh"];
+    bridge.runSync(settings.update({ "zotero.auto-refresh": false }));
+    return enabled;
+  });
+  await using cleanup = new AsyncDisposableStack();
+  cleanup.defer(() =>
+    obRun(
+      vaultId,
+      ({ zotlit }, { enabled }) => {
+        const { bridge, settings } = zotlit.services;
+        bridge.runSync(settings.update({ "zotero.auto-refresh": enabled }));
+      },
+      { enabled: saved },
+    ),
+  );
+  await obRun(
+    vaultId,
+    async ({ zotlit }) => {
+      const { bridge, zoteroReads } = zotlit.services;
+      // SourceIdentity waits until the worker has the new setting. The refresh then ends each refresh that the watcher queued before.
+      await bridge.runPromise(zoteroReads.reads.SourceIdentity({}));
+      await bridge.runPromise(zoteroReads.refresh);
+    },
+    undefined,
+    { timeoutMs: 120000 },
+  );
+  return cleanup.move();
+}
+
 describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
   let vaultId = "";
   registerRunVaultGuard(() => vaultId, { leftovers: false });
@@ -568,6 +600,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
   }, 120_000);
 
   it("keeps the held search index when snapshot integrity validation fails", async () => {
+    await using _autoRefresh = await pauseAutoRefresh(vaultId);
     await using _source = await preserveFixture(vaultId);
     {
       using sqlite = new DatabaseSync(fixture.databasePath, {
@@ -594,9 +627,13 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
       vaultId,
       async ({ zotlit }, { itemKey }) => {
         const s = zotlit.services;
-        const { state } = s.bridge.runSync(s.zoteroReads.current);
+        const { state, error } = s.bridge.runSync(s.zoteroReads.current);
         const hits = await s.itemLookup.search(itemKey, { limit: 1 });
-        return { state, itemID: hits[0]?.item.itemID ?? null };
+        return {
+          state,
+          error: error?.message ?? null,
+          itemID: hits[0]?.item.itemID ?? null,
+        };
       },
       { itemKey: item.key },
       {
@@ -604,6 +641,10 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
         what: "the reads to degrade after the served clone fails its check",
       },
     );
-    expect(answer).toEqual({ state: "degraded", itemID: item.itemID });
+    expect(answer).toEqual({
+      state: "degraded",
+      error: "SQLite rejected the database read snapshot",
+      itemID: item.itemID,
+    });
   }, 120_000);
 });

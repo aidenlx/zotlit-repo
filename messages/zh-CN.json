@@ -1811,7 +1811,7 @@
   "workbench_filter_field_match_tag": "匹配处的标签",
   "workbench_filter_field_page": "页码",
   "workbench_filter_field_tag": "标签",
-  "workbench_filter_field_tag_line": "条目、附件或批注的标签",
+  "workbench_filter_field_tag_line": "标签（含批注）",
   "workbench_filter_field_text": "文本",
   "workbench_filter_field_year": "年份",
   "workbench_filter_file_type_epub": "EPUB",
