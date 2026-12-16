@@ -43,7 +43,7 @@ Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, t
 
 Keep probes, logs, drafts, and intermediate output in the relevant workspace’s ignored `.scratch/` directory.
 
-For a one-off container, install the tools in a Dockerfile in `.scratch/` and run the built image. Give each package manager a `RUN --mount=type=cache`, and add a later package in a new `RUN` at the end. An install inside `docker run`, or an edit to an earlier `RUN`, downloads every package again.
+For a one-off container, install the tools in a Dockerfile in `.scratch/` and run the built image: an install inside `docker run` downloads every package again in each run. Give each package manager a `RUN --mount=type=cache`, and add a later package in a new `RUN` at the end. On a Debian or Ubuntu image, first remove `/etc/apt/apt.conf.d/docker-clean`, which empties the apt cache.
 
 ## Worktrees
 
