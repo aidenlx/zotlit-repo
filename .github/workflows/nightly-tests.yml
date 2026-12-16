@@ -104,11 +104,22 @@ jobs:
           echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: pnpm verify --pr --all
+        id: verify
         env:
           TURBO_FORCE: "true"
           SHARD: ${{ matrix.shard }}/3
           VERIFY_FLAGS: ${{ matrix.verify }}
-        run: pnpm verify --pr --all --shard="$SHARD" $VERIFY_FLAGS
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-tests"
+          pnpm verify --pr --all --shard="$SHARD" $VERIFY_FLAGS 2>&1 | tee "$RUNNER_TEMP/nightly-tests/console.log"
+
+      - name: Print a download link of the evidence
+        if: failure() && steps.verify.outcome == 'failure'
+        uses: ./.github/actions/evidence-link
+        with:
+          path: ${{ runner.temp }}/nightly-tests
+          job-name: test-${{ matrix.system }}-${{ matrix.shard }}
+          doppler-token: ${{ secrets.DOPPLER_TOKEN }}
 
   release-checks:
     needs: [tokenizer, tokenizer-store]
@@ -129,10 +140,22 @@ jobs:
         id: review
         env:
           TURBO_FORCE: "true"
-        run: pnpm review
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-tests"
+          pnpm review 2>&1 | tee "$RUNNER_TEMP/nightly-tests/review.log"
 
       - name: Publish shell
         if: "!cancelled() && steps.review.outcome != 'skipped'"
         env:
           TURBO_FORCE: "true"
-        run: pnpm release:check-shell
+        shell: bash
+        run: pnpm release:check-shell 2>&1 | tee "$RUNNER_TEMP/nightly-tests/shell.log"
+
+      - name: Print a download link of the evidence
+        if: failure() && steps.review.outcome != 'skipped'
+        uses: ./.github/actions/evidence-link
+        with:
+          path: ${{ runner.temp }}/nightly-tests
+          job-name: release-checks
+          doppler-token: ${{ secrets.DOPPLER_TOKEN }}
