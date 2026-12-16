@@ -123,6 +123,8 @@ function writeChanges(database: SearchDatabase, itemIDs: readonly number[]) {
   while (writeLocalSearchStep(database.db, follow, 500) > 0);
 }
 
+const ONE = { count: 1, atLeast: false } as const;
+
 const skip =
   FIXTURE_LIBRARY === null
     ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})`
@@ -133,12 +135,24 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   () => {
     layer(scenario(), { timeout: 60_000 })((it) => {
       it.effect.each([
-        { dataset: ITEMS, rows: ["CHP2YEAR", "ART2FULL", "BK2MNTH2"] },
-        { dataset: ANNOTATIONS, rows: ["ANN2HGHT"] },
-        { dataset: ATTACHMENTS, rows: ["PDF2LIVE"] },
+        {
+          dataset: ITEMS,
+          rows: ["CHP2YEAR", "ART2FULL", "BK2MNTH2"],
+          found: { item: ONE, annotation: ONE, abstract: ONE },
+        },
+        {
+          dataset: ANNOTATIONS,
+          rows: ["ANN2HGHT"],
+          found: { annotation: ONE },
+        },
+        {
+          dataset: ATTACHMENTS,
+          rows: ["PDF2LIVE"],
+          found: { annotation: ONE },
+        },
       ])(
-        "gives the rows of the matched units on $dataset.id in the order of relevance, with no row for a match below an Item in the trash",
-        ({ dataset, rows }) =>
+        "gives the rows of the matched units on $dataset.id in the order of relevance, and the number of matches of each kind, with no row or match below an Item in the trash",
+        ({ dataset, rows, found }) =>
           Effect.gen(function* () {
             const answered = yield* query(dataset, { search: "sampling" });
             const answer = answeredResult(answered);
@@ -156,6 +170,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 rest: "sampling",
                 hints: [],
                 indexes: indexesOf(dataset, READY),
+                found,
               },
             });
           }),

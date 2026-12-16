@@ -48,6 +48,8 @@ export interface SearchIndexCoverage {
   readonly cut: boolean;
   /** The index read only the first words of a phrase of the search, so its rows can differ from the rows of the whole phrase. */
   readonly longPhrase?: true;
+  /** The search has more terms than the index reads, so the index read only the first terms, and its rows can differ from the rows of all the terms. */
+  readonly droppedTerms?: true;
 }
 
 export type SearchIndex = SearchIndexCoverage["index"];
@@ -103,10 +105,19 @@ export interface QuerySearch {
   readonly hints: readonly SearchHint[];
   /** The coverage of each index that the search read: none for a search with no word. */
   readonly indexes: readonly SearchIndexCoverage[];
+  /**
+   * For each kind of unit that the search read, the count of its matches on the rows of the search for which the filter holds, as matchCount counts them, also on the rows past the limit, in the windows of the index that the search read. The kind has a count only when its index is Ready and not updating: exact (atLeast false) when the index is not cut, and a lower bound (atLeast true) when the index has more matches than the search read, with no dropped term and no long phrase; in each other state, Building included, the kind has no count. None for a search with no word.
+   */
+  readonly found?: Partial<Record<SearchKind, FoundCount>>;
+}
+
+export interface FoundCount {
+  readonly count: number;
+  /** True: the true number is this count or more. */
+  readonly atLeast: boolean;
 }
 
 export interface DatasetSearch {
-  readonly kinds: readonly SearchKind[];
   readonly row: (hit: SearchHit) => number | null;
 }
 

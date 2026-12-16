@@ -18,7 +18,7 @@ import {
   positiveColorIndexes,
   searchRequest,
   searchRow,
-  wordSearch,
+  oneCommentSearch,
 } from "./query-search.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
@@ -235,7 +235,7 @@ describe("Search of the Zotero database file", () => {
       rows: [
         searchRow(COMMENTED_PAPER, hitOf(COMMENTED.comment!, COMMENT_WORD)),
       ],
-      search: wordSearch(COMMENT_WORD),
+      search: oneCommentSearch(COMMENT_WORD),
     });
     {
       await using conditions = new AsyncDisposableStack();
@@ -260,7 +260,7 @@ describe("Search of the Zotero database file", () => {
       expect(await answerOf(`year:${PAPER_YEAR} ${COMMENT_WORD}`)).toEqual({
         kind: "result",
         rows,
-        search: wordSearch(COMMENT_WORD, {
+        search: oneCommentSearch(COMMENT_WORD, {
           conditions: [[{ key: "year", value: PAPER_YEAR, excluded: false }]],
           filter: `date.year == ${PAPER_YEAR}`,
         }),
@@ -270,10 +270,11 @@ describe("Search of the Zotero database file", () => {
       ).toEqual({
         kind: "result",
         rows,
-        search: wordSearch(COMMENT_WORD, {
+        search: oneCommentSearch(COMMENT_WORD, {
           conditions: [[{ key: "color", value: "orange", excluded: false }]],
           filter: 'match.colorName == "orange"',
           indexes: positiveColorIndexes,
+          found: { annotation: { count: 1, atLeast: false } },
         }),
       });
       expect(
@@ -399,7 +400,7 @@ describe("Search of the Zotero database file", () => {
     ).toEqual({
       kind: "result",
       rows: [searchRow(COMMENTED_PAPER, hitOf(edited, EDITED_COMMENT_WORD))],
-      search: wordSearch(EDITED_COMMENT_WORD),
+      search: oneCommentSearch(EDITED_COMMENT_WORD),
     });
     expect(
       await heldSearchUntil(run.vaultId, {

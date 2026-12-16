@@ -90,8 +90,8 @@ import {
   positiveColorIndexes,
   searchRequest,
   searchRow,
+  oneCommentSearch,
   searchSettled,
-  wordSearch,
 } from "./query-search.ts";
 import {
   keepRunPack,
@@ -926,7 +926,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         rows: [
           searchRow(paper, hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD)),
         ],
-        search: wordSearch(ONLINE_COMMENT_WORD),
+        search: oneCommentSearch(ONLINE_COMMENT_WORD),
       });
       {
         await using conditions = new AsyncDisposableStack();
@@ -954,7 +954,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ).toEqual({
           kind: "result",
           rows,
-          search: wordSearch(ONLINE_COMMENT_WORD, {
+          search: oneCommentSearch(ONLINE_COMMENT_WORD, {
             conditions: [
               [{ key: "author", value: ONLINE_ITEM.lastName, excluded: false }],
             ],
@@ -969,10 +969,11 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ).toEqual({
           kind: "result",
           rows,
-          search: wordSearch(ONLINE_COMMENT_WORD, {
+          search: oneCommentSearch(ONLINE_COMMENT_WORD, {
             conditions: [[{ key: "color", value: "blue", excluded: false }]],
             filter: 'match.colorName == "blue"',
             indexes: positiveColorIndexes,
+            found: { annotation: { count: 1, atLeast: false } },
           }),
         });
         expect(
@@ -1010,12 +1011,13 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           ],
         });
         expect(fromCli.search).toEqual(
-          wordSearch(ONLINE_COMMENT_WORD, {
+          oneCommentSearch(ONLINE_COMMENT_WORD, {
             conditions: [
               [{ key: "author", value: ONLINE_ITEM.lastName, excluded: false }],
             ],
             filter: `item.creators.named("${ONLINE_ITEM.lastName}")`,
             indexes: readyIndexes.filter(({ index }) => index === "units"),
+            found: { annotation: { count: 1, atLeast: false } },
           }),
         );
       }
@@ -1052,7 +1054,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             hitOf(EDITED_ONLINE_COMMENT, EDITED_ONLINE_COMMENT_WORD),
           ),
         ],
-        search: wordSearch(EDITED_ONLINE_COMMENT_WORD),
+        search: oneCommentSearch(EDITED_ONLINE_COMMENT_WORD),
       });
       expect(
         await heldSearchUntil(vaultId, {

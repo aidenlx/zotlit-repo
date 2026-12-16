@@ -301,7 +301,13 @@ exports[`zotlit:query search= on the indexed scenario database > answers a searc
         },
         "cut": false
       }
-    ]
+    ],
+    "found": {
+      "annotation": {
+        "count": 2,
+        "atLeast": false
+      }
+    }
   },
   "rows": [
     {
@@ -428,7 +434,13 @@ exports[`zotlit:query search= on the indexed scenario database > answers a searc
         },
         "cut": false
       }
-    ]
+    ],
+    "found": {
+      "annotation": {
+        "count": 3,
+        "atLeast": false
+      }
+    }
   },
   "rows": [
     {
@@ -581,7 +593,21 @@ exports[`zotlit:query search= on the indexed scenario database > answers a searc
         },
         "cut": false
       }
-    ]
+    ],
+    "found": {
+      "item": {
+        "count": 2,
+        "atLeast": false
+      },
+      "annotation": {
+        "count": 2,
+        "atLeast": false
+      },
+      "abstract": {
+        "count": 0,
+        "atLeast": false
+      }
+    }
   },
   "rows": [
     {

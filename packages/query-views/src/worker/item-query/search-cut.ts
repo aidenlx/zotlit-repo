@@ -7,11 +7,16 @@ export type SearchCut =
   | { readonly cause: "matches" };
 
 export function searchCut(
-  { cut, longPhrase }: Pick<SearchIndexCoverage, "cut" | "longPhrase">,
+  {
+    cut,
+    longPhrase,
+    droppedTerms,
+  }: Pick<SearchIndexCoverage, "cut" | "longPhrase" | "droppedTerms">,
   terms: number,
 ): SearchCut | null {
   if (!cut) return null;
-  if (terms > UNIT_TERMS) return { cause: "terms", terms, limit: UNIT_TERMS };
+  if (droppedTerms === true)
+    return { cause: "terms", terms, limit: UNIT_TERMS };
   return longPhrase === true
     ? { cause: "phrase", limit: UNIT_PHRASE_TOKENS }
     : { cause: "matches" };
