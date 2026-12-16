@@ -77,6 +77,7 @@ import {
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
   OUTPUT_GATE_TIMEOUT_MS,
+  QUERY_WORK_LIMIT,
   REQUEST_LIMIT_MS,
   SLICES,
   SPILL_BYTES,
@@ -671,6 +672,7 @@ export class Replica
           answer(args, {
             connection: source.connection,
             budgetBytes: BUDGET_BYTES,
+            workLimit: QUERY_WORK_LIMIT,
             pluginVersion: BUILD.pluginVersion,
           }),
         );

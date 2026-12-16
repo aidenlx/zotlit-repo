@@ -116,6 +116,7 @@ export function readerFailure(
     case "formula-cycle":
     case "reads-faulted-formula":
     case "unsupported-regexp":
+    case "query-budget-exceeded":
     case "vault-filter-nested":
     case "vault-filter-mixed":
       return { kind: "query-text" };

@@ -31,6 +31,7 @@ import {
   truthy,
   typeOf,
 } from "./filter-values.ts";
+import { takeRegExpWork } from "./linear-regexp.ts";
 import type { QueryClock } from "./query-clock.ts";
 import {
   MAX_TEXT_LENGTH,
@@ -38,6 +39,7 @@ import {
   replacedTextLength,
   textTooLong,
 } from "./text-limit.ts";
+import { WORK_UNITS } from "./work-budget.ts";
 
 export type ParameterType =
   | "string"
@@ -514,24 +516,28 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           string("replacement"),
         ],
         returns: "string",
-        call: (subject, [pattern = null, replacement]) => {
+        call: (subject, [pattern = null, replacement], clock) => {
           const text = subject as string;
-          const length = isRegexp(pattern)
-            ? replacedRegExpLengthBound(
-                text,
-                pattern.regexp,
-                replacement as string,
-              )
-            : replacedTextLength(
-                text,
-                pattern as string,
-                replacement as string,
-              );
-          if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
           if (isRegexp(pattern)) {
-            pattern.regexp.lastIndex = 0;
-            return text.replace(pattern.regexp, replacement as string);
+            const { regexp } = pattern;
+            const length = replacedRegExpLengthBound(
+              text,
+              regexp,
+              replacement as string,
+            );
+            clock.work?.charge(takeRegExpWork(regexp));
+            if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
+            regexp.lastIndex = 0;
+            const replaced = text.replace(regexp, replacement as string);
+            clock.work?.charge(takeRegExpWork(regexp));
+            return replaced;
           }
+          const length = replacedTextLength(
+            text,
+            pattern as string,
+            replacement as string,
+          );
+          if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
           return text.replaceAll(
             pattern as string,
             () => replacement as string,
@@ -544,16 +550,17 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: [{ name: "separator", type: ["string", "regexp"] }],
         optional: [number("n")],
         returns: "list",
-        call: (subject, [separator = null, n]) => {
+        call: (subject, [separator = null, n], clock) => {
           if (n !== undefined && !isCount(n, Infinity)) {
             return outOfRange("split", 1, n);
           }
-          return (subject as string)
-            .split(
-              isRegexp(separator) ? separator.regexp : (separator as string),
-              n === undefined ? undefined : Math.min(n, MAX_SPLIT_LIMIT),
-            )
-            .map((part) => part ?? null);
+          const parts = (subject as string).split(
+            isRegexp(separator) ? separator.regexp : (separator as string),
+            n === undefined ? undefined : Math.min(n, MAX_SPLIT_LIMIT),
+          );
+          if (isRegexp(separator))
+            clock.work?.charge(takeRegExpWork(separator.regexp));
+          return parts.map((part) => part ?? null);
         },
       },
     }),
@@ -657,9 +664,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         returns: "list",
         call: (subject, _args, clock) =>
-          (subject as readonly FilterValue[]).toSorted((a, b) =>
-            sortOrder(a, b, clock),
-          ),
+          (subject as readonly FilterValue[]).toSorted((a, b) => {
+            clock.work?.charge(WORK_UNITS.sortComparison);
+            return sortOrder(a, b, clock);
+          }),
       },
       unique: {
         description:
@@ -668,8 +676,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "list",
         call: (subject, _args, clock) =>
           (subject as readonly FilterValue[]).reduce<FilterValue[]>(
-            (kept, element) =>
-              includes(kept, element, clock) ? kept : [...kept, element],
+            (kept, element) => {
+              clock.work?.charge(kept.length * WORK_UNITS.uniqueComparison);
+              return includes(kept, element, clock) ? kept : [...kept, element];
+            },
             [],
           ),
       },
@@ -758,10 +768,12 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "Whether the regexp matches somewhere in `text`, or at its start for a regexp with the `y` flag.",
         parameters: [string("text")],
         returns: "boolean",
-        call: (subject, [text]) => {
+        call: (subject, [text], clock) => {
           const { regexp } = subject as RegexpValue;
           regexp.lastIndex = 0;
-          return regexp.test(text as string);
+          const matched = regexp.test(text as string);
+          clock.work?.charge(takeRegExpWork(regexp));
+          return matched;
         },
       },
     }),

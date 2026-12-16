@@ -55,6 +55,8 @@ export const DIAGNOSTIC_HINTS = {
     "Narrow the query with a filter or a limit, or request fewer fields.",
   "result-too-large":
     "Run the query with output=<absolute-path> to write the complete response to a new JSON file, or reduce the fields or limit.",
+  "query-budget-exceeded":
+    'Make the query do less work: put a fast condition first, such as tags.contains("x") && ..., read fewer or shorter texts, make shorter lists than repeat() or split("") make, and do not use sort() or unique() on long lists.',
   "export-unavailable":
     "Run the query again without output and format to get the answer inline, and reduce the fields or the limit until the answer fits the inline limit.",
   "output-error":

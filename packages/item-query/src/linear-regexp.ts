@@ -1,6 +1,6 @@
 import type { AST } from "@eslint-community/regexpp";
 import { RegExpParser } from "@eslint-community/regexpp";
-import { RE2JS } from "re2js";
+import { RE2JS, takeEngineSteps } from "re2js";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
 
@@ -33,6 +33,13 @@ const RE2_UNANCHORED = 0;
  * match exists.
  */
 const SHORT_TEXT = 1000;
+/**
+ * The work units of each search, for the steps of this class around the engine: a search of an
+ * empty match took 470 ns in Node. Each step of the re2js engines (`takeEngineSteps`, a patch of
+ * ZotLit) is one unit: a step of the DFA, the backtracker, the NFA or the one-pass engine took 8 to
+ * 14 ns in Node.
+ */
+const SEARCH_WORK = 50;
 
 /** A set of code points: sorted, disjoint, non-adjacent inclusive ranges, as [low, high, low, high, ...]. */
 type CodeSet = readonly number[];
@@ -845,6 +852,24 @@ class LinearRegExp extends RegExp {
   readonly #program: Program;
   #view: View | undefined;
   #last: Search | undefined;
+  #steps = 0;
+  #searches = 0;
+
+  static takeWork(regexp: RegExp): number {
+    if (!(regexp instanceof LinearRegExp)) return 0;
+    const work = Math.ceil(regexp.#steps) + regexp.#searches * SEARCH_WORK;
+    regexp.#steps = 0;
+    regexp.#searches = 0;
+    return work;
+  }
+
+  #search<T>(run: () => T): T {
+    takeEngineSteps();
+    const result = run();
+    this.#steps += takeEngineSteps();
+    this.#searches++;
+    return result;
+  }
 
   /** The species constructor of matchAll passes a LinearRegExp with its flags. */
   constructor(pattern: LinearRegExp | Program, flags: string) {
@@ -866,7 +891,8 @@ class LinearRegExp extends RegExp {
     const input = String(string);
     const last = this.#last;
     if (last?.input === input && last.from === 0) return last.found !== null;
-    return exists(this.#program, this.#viewOf(input).text, 0);
+    const { text } = this.#viewOf(input);
+    return this.#search(() => exists(this.#program, text, 0));
   }
 
   override exec(string: string): RegExpExecArray | null {
@@ -998,7 +1024,8 @@ class LinearRegExp extends RegExp {
       (last.found === null || from <= last.found.start)
     )
       return last.found;
-    const found = search(this.#program, this.#viewOf(input), from);
+    const view = this.#viewOf(input);
+    const found = this.#search(() => search(this.#program, view, from));
     this.#last = { input, from, found };
     return found;
   }
@@ -1006,6 +1033,7 @@ class LinearRegExp extends RegExp {
   #viewOf(input: string): View {
     if (this.#view?.input === input) return this.#view;
     const text = engineText(input, this.#program);
+    this.#steps += input.length >>> 3;
     const matcher = this.#program.lookbehind
       ? this.#program.engine.matcher(text)
       : undefined;
@@ -1040,6 +1068,10 @@ class LinearRegExp extends RegExp {
       }),
     }) as RegExpExecArray;
   }
+}
+
+export function takeRegExpWork(regexp: RegExp): number {
+  return LinearRegExp.takeWork(regexp);
 }
 
 /**

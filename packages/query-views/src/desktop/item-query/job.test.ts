@@ -36,7 +36,10 @@ import { nodeQueryMeter } from "./node-meter.ts";
 
 import { workerQuery } from "#__fixtures__/item-query/worker-query.ts";
 import { makeAttachmentFileResolver } from "#worker/item-query/attachment-files.ts";
-import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
+import {
+  DIAGNOSTIC_HINTS,
+  QUERY_COMMAND,
+} from "#worker/item-query/contract.ts";
 import { answerParts, makeQueryJobRunner } from "#worker/item-query/job.ts";
 
 const testFileSystem = NodeFileSystem.layer;
@@ -360,6 +363,39 @@ describe("the Query Job runner", () => {
       expect(answer.summary).toMatchObject(stamped);
       expect(JSON.parse(answer.text)).toMatchObject(stamped);
     }),
+  );
+
+  it.effect(
+    "answers query-budget-exceeded with its hint when a query passes the work limit of its root",
+    () =>
+      Effect.gen(function* () {
+        const scenario = yield* scenarioOf();
+        const job = jobOf({
+          limit: "1",
+          filter: 'title.repeat(100).split("").sort().length < 0',
+        });
+        const env = { client: scenario.db, identity: Effect.succeed(MARKER) };
+        const stopped = yield* Effect.flip(
+          answerOf(
+            makeQueryJobRunner({ meter: {}, workLimit: 100_000 }).answer(
+              job,
+              env,
+            ),
+          ).pipe(Effect.provide(testFileSystem)),
+        );
+        expect(stopped).toMatchObject({
+          _tag: "QueryFailed",
+          diagnostic: {
+            code: "query-budget-exceeded",
+            hint: DIAGNOSTIC_HINTS["query-budget-exceeded"],
+          },
+        });
+        expect(stopped.diagnostic.message).toContain("100,000 work units");
+        const answered = yield* answerOf(runner.answer(job, env)).pipe(
+          Effect.provide(testFileSystem),
+        );
+        expect(answered.summary).toMatchObject({ ok: true });
+      }),
   );
 
   it.effect(

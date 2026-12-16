@@ -82,6 +82,11 @@ export {
 } from "@zotlit/db/item-query";
 export { QueryTimeZone } from "./query-clock.ts";
 export {
+  ItemQueryBudgetExceeded,
+  ItemQueryWorkLimit,
+  workLimitFor,
+} from "./work-budget.ts";
+export {
   collectQuery,
   consumeQuery,
   type QueryConsumer,

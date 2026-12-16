@@ -3,7 +3,11 @@ import { Scheduler } from "effect";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
-import { ItemQueryScheduler, ItemQuerySearch } from "@zotlit/item-query";
+import {
+  ItemQueryScheduler,
+  ItemQuerySearch,
+  ItemQueryWorkLimit,
+} from "@zotlit/item-query";
 import type { ResolveAttachmentFile, SearchPort } from "@zotlit/item-query";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { scheduleWorkerTask } from "@zotlit/plugin-kernel/worker/scheduling.ts";
@@ -32,6 +36,7 @@ import type {
 
 export interface QueryJobEnv {
   readonly yieldToForeground?: boolean;
+  readonly workLimit?: number;
   readonly budgetBytes?: number;
   client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
@@ -49,6 +54,7 @@ export function runQueryJob(
     | "client"
     | "attachmentFiles"
     | "yieldToForeground"
+    | "workLimit"
     | "libraryRevision"
     | "recentRows"
     | "budgetBytes"
@@ -115,6 +121,7 @@ const onItemQueryDatabase =
   ({
     client,
     yieldToForeground,
+    workLimit,
     libraryRevision,
     recentRows,
     budgetBytes,
@@ -123,6 +130,7 @@ const onItemQueryDatabase =
     QueryJobEnv,
     | "client"
     | "yieldToForeground"
+    | "workLimit"
     | "libraryRevision"
     | "recentRows"
     | "budgetBytes"
@@ -137,6 +145,7 @@ const onItemQueryDatabase =
         ...(recentRows && { recentRows }),
       }),
       Effect.provideService(ItemQuerySearch, search ?? null),
+      Effect.provideService(ItemQueryWorkLimit, workLimit),
       Effect.provideService(
         Scheduler.Scheduler,
         new ItemQueryScheduler(
@@ -206,17 +215,20 @@ export function answerStream<E, R>(
 
 export interface QueryJobRoot {
   readonly yieldToForeground?: boolean;
+  readonly workLimit?: number;
   readonly meter: QueryMeter;
 }
 
 export const makeQueryJobRunner = ({
   meter,
   yieldToForeground,
+  workLimit,
 }: QueryJobRoot): QueryJobRunner => ({
   run: (job, { client, libraryRevision, recentRows, budgetBytes, search }) =>
     Effect.gen(function* () {
       return yield* runQueryJob(job, {
         yieldToForeground,
+        workLimit,
         budgetBytes,
         client,
         libraryRevision,
@@ -235,6 +247,7 @@ export const makeQueryJobRunner = ({
         (attachmentFiles) =>
           answerParts(job, {
             yieldToForeground,
+            workLimit,
             budgetBytes,
             client,
             libraryRevision,

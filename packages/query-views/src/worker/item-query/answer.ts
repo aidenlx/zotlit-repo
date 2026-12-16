@@ -8,7 +8,10 @@ import type {
   ItemQueryDatabaseError,
   ItemQueryLayoutError,
 } from "@zotlit/db/item-query";
-import type { ItemQueryResultTooLarge } from "@zotlit/item-query";
+import type {
+  ItemQueryBudgetExceeded,
+  ItemQueryResultTooLarge,
+} from "@zotlit/item-query";
 import { admitCollectedQuery } from "@zotlit/item-query";
 import {
   listQueryValues,
@@ -552,6 +555,7 @@ const createDocument = Effect.fnUntraced(function* (
 
 export type AnswerFailure =
   | ItemQueryResultTooLarge
+  | ItemQueryBudgetExceeded
   | DbUnavailable
   | ItemQueryError
   | ItemQueryLayoutError
@@ -583,6 +587,8 @@ function failureDiagnostic(
             parameter: "limit",
           }),
     );
+  if (failed._tag === "ItemQueryBudgetExceeded")
+    return Effect.succeed(diagnostic("query-budget-exceeded", failed.message));
   if (failed._tag === "TargetLibrariesUnavailable")
     return Effect.succeed(targetLibrariesFailure(failed, parameter));
   if (failed._tag === "ItemQueryError")

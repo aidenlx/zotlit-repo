@@ -1,9 +1,13 @@
+import { workLimitFor } from "@zotlit/item-query";
+
 export const BUDGET_BYTES = 64 * 1024 * 1024;
 export const HELD_LIMIT_BYTES = BUDGET_BYTES / 8;
 export const SPILL_BYTES = BUDGET_BYTES / 4;
 export const CACHE_BYTES = BUDGET_BYTES / 2;
 export const SYNC_CACHE_BYTES = BUDGET_BYTES / 16;
 export const REQUEST_LIMIT_MS = 30_000;
+/** 7 s of local CPU time is up to 6.5 times that on Cloudflare (`CLOUDFLARE_CPU_FACTOR`). Each ordinary query of the study used at most a fifth of this limit on 56,500 items. */
+export const QUERY_WORK_LIMIT = workLimitFor(7_000);
 
 /** Durable Objects docs, Platform, Limits, "Wall time limits by invocation type": alarm handlers have 15 minutes of wall time. */
 export const ALARM_WALL_MS = 15 * 60_000;

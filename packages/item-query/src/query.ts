@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Cause, Effect, Predicate, Result, Schema } from "effect";
 
 import { ItemQueryDatabase, sortOperation } from "@zotlit/db/item-query";
 import type {
@@ -33,6 +33,11 @@ import type {
 import { planRequest } from "./request.ts";
 import { searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
+import {
+  ItemQueryBudgetExceeded,
+  ItemQueryWorkLimit,
+  WorkLimitReached,
+} from "./work-budget.ts";
 
 export interface QuerySummary extends QueryMetadata {
   readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
@@ -198,6 +203,7 @@ export function collectQuery(
   | ItemQueryError
   | ItemQueryLayoutError
   | ItemQueryDatabaseError
+  | ItemQueryBudgetExceeded
   | ItemQueryResultTooLarge,
   ItemQueryDatabase
 > {
@@ -241,7 +247,11 @@ export function consumeQuery<A, E, R>(
   begin: (summary: QuerySummary) => Effect.Effect<QueryConsumer<A, E, R>, E, R>,
 ): Effect.Effect<
   A,
-  ItemQueryError | ItemQueryLayoutError | ItemQueryDatabaseError | E,
+  | ItemQueryError
+  | ItemQueryLayoutError
+  | ItemQueryDatabaseError
+  | ItemQueryBudgetExceeded
+  | E,
   ItemQueryDatabase | R
 > {
   return Effect.gen(function* () {
@@ -324,5 +334,36 @@ export function consumeQuery<A, E, R>(
       },
       begin,
     );
+  }).pipe(stopAtWorkLimit);
+}
+
+/** The sort of the matches wraps WorkLimitReached in an ItemQueryDatabaseError when a sort key evaluates a Formula. */
+function stopAtWorkLimit<A, E, R>(
+  run: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ItemQueryBudgetExceeded, R> {
+  return Effect.gen(function* () {
+    const limit = yield* ItemQueryWorkLimit;
+    if (limit === undefined) return yield* run;
+    return yield* run.pipe(
+      Effect.mapError((error) =>
+        reachedLimit(error) ? ItemQueryBudgetExceeded.make({ limit }) : error,
+      ),
+      Effect.catchCauseIf(diedAtLimit, () =>
+        Effect.fail(ItemQueryBudgetExceeded.make({ limit })),
+      ),
+    );
   });
+}
+
+function diedAtLimit<E>(cause: Cause.Cause<E>): boolean {
+  const defect = Cause.findDefect(cause);
+  return Result.isSuccess(defect) && defect.success instanceof WorkLimitReached;
+}
+
+function reachedLimit(error: unknown): boolean {
+  return (
+    Predicate.isTagged(error, "ItemQueryDatabaseError") &&
+    Predicate.hasProperty(error, "cause") &&
+    error.cause instanceof WorkLimitReached
+  );
 }

@@ -47,10 +47,10 @@ import type {
 export interface AnswerSource {
   readonly connection: Connection["Service"];
   readonly budgetBytes: number;
+  readonly workLimit: number;
   readonly pluginVersion: string;
 }
 
-const runner = makeQueryJobRunner({ meter: {} });
 let jobs = 0;
 const decodeQuery = queryDecoder(() => true);
 const NO_VAULT = { name: "", path: "" };
@@ -59,9 +59,10 @@ const noFileSystem = FileSystem.layerNoop({});
 
 function answerJob(
   command: QueryCommand,
-  { connection, budgetBytes }: AnswerSource,
+  { connection, budgetBytes, workLimit }: AnswerSource,
   target: AnswerTarget = { kind: "inline" },
 ): Effect.Effect<CliAnswer> {
+  const runner = makeQueryJobRunner({ meter: {}, workLimit });
   const answer = Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* connection.borrow;

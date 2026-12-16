@@ -359,6 +359,7 @@ overrides:
 patchedDependencies:
   '@better-auth/oauth-provider@1.7.29': 9a2207b923ee3d7700f7eb4422f69fbf41a0625635276843b049ea893436d525
   '@codemirror/lang-liquid@6.3.2': c08dbf9b3ed9c6dd75099907aa4647734830c442605d86a0c79eae41046e0c84
+  re2js@2.10.0: 744e61fd5f258b02b94fd5bcd5f2316f25cda942596c1208cf806a55c95d4655
 
 importers:
 
@@ -1672,7 +1673,7 @@ importers:
         version: 4.2.0
       re2js:
         specifier: 'catalog:'
-        version: 2.10.0
+        version: 2.10.0(patch_hash=744e61fd5f258b02b94fd5bcd5f2316f25cda942596c1208cf806a55c95d4655)
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -14865,7 +14866,7 @@ snapshots:
       iconv-lite: 0.7.3
       unpipe: 1.0.0
 
-  re2js@2.10.0: {}
+  re2js@2.10.0(patch_hash=744e61fd5f258b02b94fd5bcd5f2316f25cda942596c1208cf806a55c95d4655): {}
 
   react-dom@19.2.7(react@19.2.7):
     dependencies:

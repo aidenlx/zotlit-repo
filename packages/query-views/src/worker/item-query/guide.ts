@@ -208,6 +208,17 @@ REGULAR EXPRESSIONS
   The message names the rule. Write the pattern without that part, or test
   the text with contains, startsWith, or endsWith.
 
+WORK LIMIT
+  Each query has a limit of work units, the same for each query of a host
+  and lower on a phone and in ZotLit Cloud than in desktop Obsidian. A unit
+  is about one step of an expression on one item, 64 characters of a text
+  that an expression makes, one element of a list that it makes, one
+  comparison of sort() or unique(), or a share of a character that a regular
+  expression reads. A query that uses all its units stops with the code
+  query-budget-exceeded and gives no rows. An ordinary filter on a library
+  of 50,000 items uses at most a fifth of the lowest limit; repeat(),
+  split(""), reduce, sort() and unique() on long texts and lists use it fast.
+
 TAGS, COLLECTIONS, AND CREATORS
   tags, collections, and creators are lists of text.
   List the paths with zotlit:query-values kind=collections before you write a Collection filter.

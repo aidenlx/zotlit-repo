@@ -15,6 +15,7 @@ import {
 } from "./filter-values.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { MAX_TEXT_LENGTH, textTooLong } from "./text-limit.ts";
+import { WORK_UNITS, workOfValue } from "./work-budget.ts";
 
 type Bindings = ReadonlyMap<string, FilterValue>;
 
@@ -71,6 +72,15 @@ export function evaluateFormula<Item>(
 }
 
 function valueOf<Item>(
+  node: FilterNode<Item>,
+  context: Context<Item>,
+): FilterValue {
+  const value = computed(node, context);
+  context.clock.work?.charge(WORK_UNITS.node + workOfValue(value));
+  return value;
+}
+
+function computed<Item>(
   node: FilterNode<Item>,
   context: Context<Item>,
 ): FilterValue {
@@ -179,8 +189,11 @@ function element<Item>(
   const args = node.args.map((arg) => valueOf(arg, context));
   const failed = firstError(args);
   if (failed !== undefined) return failed;
-  const at = (index: number, acc?: FilterValue): FilterValue =>
-    valueOf(node.expression, {
+  const at = (index: number, acc?: FilterValue): FilterValue => {
+    context.clock.work?.charge(
+      WORK_UNITS.binding * (context.bindings.size + 3),
+    );
+    return valueOf(node.expression, {
       ...context,
       bindings: new Map([
         ...context.bindings,
@@ -189,6 +202,7 @@ function element<Item>(
         ...(acc === undefined ? [] : [["acc", acc] as const]),
       ]),
     });
+  };
   switch (node.name) {
     case "filter":
       return subject.filter((_element, index) => truthy(at(index)));
