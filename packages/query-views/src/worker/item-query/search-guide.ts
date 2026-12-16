@@ -170,6 +170,12 @@ THE ANSWER
   indexes (the state and cut of each index that the search read). The
   request with search=<rest>, and with filter and the filter of the request
   joined with &&, gives the same rows.
+  In filter, author is creators.named (item.creators.named on Attachments
+  and Annotations), tag is hasTag and color is hasColor (colorName on
+  Annotations). With words on Items and Attachments, a tag or a color tests
+  the unit that the search matched: match.tags.contains, match.colorName.
+  match in the filter of a request needs a word in the search, else the
+  error is match-without-search.
 
 WARNINGS
   Read warnings before you report the rows. Never report that nothing was
@@ -204,11 +210,13 @@ WARNINGS
 ERRORS
   invalid-search: the search is empty, each word has a - before it, a year
   is not a year, or the search has a form that it does not read: an OR
-  between a word and a condition, between conditions of two keys or next to
-  a term with -, parentheses that hold more than one group, parentheses in
-  parentheses with an OR, or - before parentheses. form names that form,
-  location.span marks it in the search text, and hint gives the form to
-  write. matches-without-search and relevance-without-search: matches,
+  between a word and a condition (word-or-condition), between conditions
+  of two keys (two-keys) or next to a term with - (excluded-in-or),
+  parentheses that hold more than one group (more-in-parentheses),
+  parentheses in parentheses with an OR (nested-parentheses), or - before
+  parentheses (excluded-parentheses). form gives the name in parentheses,
+  location.span marks the form in the search text, and hint gives the form
+  to write. matches-without-search and relevance-without-search: matches,
   matchCount or sort=relevance with no word in the search.
 
 VALUES OF A KEY
