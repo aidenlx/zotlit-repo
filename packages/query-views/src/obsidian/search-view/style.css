@@ -10,4 +10,5 @@
    from their utilities alone. */
 .zt-search-view :is(a, button, h3).zt-search-plain {
   all: revert-layer;
+  font-family: inherit;
 }
