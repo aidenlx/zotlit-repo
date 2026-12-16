@@ -3136,6 +3136,57 @@
   "select_no_match": "No matches",
   "query_view_search_views": "Search views…",
   "query_view_clear_search": "Clear search",
+  "search_input_reading": "Searches for {groups}",
+  "search_input_and": "{before}, {after}",
+  "search_input_and_last": "{before}, and {after}",
+  "search_input_or": "{before} or {after}",
+  "search_input_not": "not {term}",
+  "search_input_phrase": "“{text}”",
+  "search_input_condition": "{key} {values}",
+  "search_input_key_tag": "tag",
+  "search_input_key_author": "author",
+  "search_input_key_year": "year",
+  "search_input_key_type": "item type",
+  "search_input_key_collection": "collection",
+  "search_input_key_color": "color",
+  "search_input_unknown_tag": "No tag “{value}” in your Zotero library.",
+  "search_input_unknown_collection": "No collection “{value}” in your Zotero library.",
+  "search_input_unknown_type": "“{value}” is not an item type.",
+  "search_input_unknown_color": "“{value}” is not a highlight color.",
+  "search_input_hint_and": "{operator} is searched as a word. Each word must match already.",
+  "search_input_hint_not": "NOT is searched as a word. To leave a word out, put - before it, such as -survey.",
+  "search_input_hint_or": "{operator} is searched as a word. To find one of two words, write OR between them, such as memory OR attention.",
+  "search_input_hint_skipped": "An OR with no word on one side is left out.",
+  "search_input_fold_filters": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 filter",
+        "category=*": "{formatted} filters"
+      }
+    }
+  ],
+  "search_input_fold_words": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 word",
+        "category=*": "{formatted} words"
+      }
+    }
+  ],
+  "search_input_fold_one": "+{part}",
+  "search_input_fold_both": "+{filters}, {words}",
   "query_view_no_views_match": "No views match.",
   "query_view_add_view": "Add view",
   "query_view_new_view_name": "View",
