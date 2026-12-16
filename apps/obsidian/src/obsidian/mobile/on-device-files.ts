@@ -2,47 +2,24 @@ import { Effect, Stream } from "effect";
 
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type {
-  OnDevice,
+  DeviceMark,
   OnDeviceFiles,
 } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { KeepOnDeviceShape, KeepStatus } from "./keep-on-device.ts";
-import { percentOf, stopTitle } from "./keep-on-device.ts";
-import type { Opens, RunningOpen } from "./open-progress.ts";
+import { itemLook, stepItem } from "./item-files.ts";
+import type { KeepOnDeviceShape } from "./keep-on-device.ts";
+import type { Opens } from "./open-progress.ts";
 
-const KEPT: OnDevice = { kind: "kept" };
-
-function onDeviceOf(status: KeepStatus): OnDevice | null {
-  if (!status.kept) return null;
-  const { download } = status;
-  if (download?.state === "running")
-    return { kind: "fetching", percent: percentOf(download) };
-  if (download?.state === "failed")
-    return { kind: "failed", reason: stopTitle(download.reason) };
-  return KEPT;
-}
-
-const openingOf = (
-  open: Exclude<RunningOpen, { readonly kind: "on-device" }>,
-): OnDevice =>
-  open.kind === "asked"
-    ? { kind: "opening", received: 0, total: null }
-    : { kind: "opening", received: open.received, total: open.total };
-
-const tagOf = (state: OnDevice | null) => {
-  if (state === null) return "";
-  switch (state.kind) {
-    case "opening":
-      return `opening ${state.received} ${state.total}`;
-    case "fetching":
-      return `fetching ${state.percent}`;
-    case "failed":
-      return `failed ${state.reason}`;
-    case "kept":
-      return state.kind;
-  }
-};
+const sameMark = (a: DeviceMark | null, b: DeviceMark | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.kind === b.kind &&
+    a.icon === b.icon &&
+    a.label === b.label &&
+    a.progress === b.progress &&
+    a.detail === b.detail);
 
 const keyOf = (itemKey: string) => {
   const parsed = parseIndexedKey(itemKey);
@@ -50,8 +27,7 @@ const keyOf = (itemKey: string) => {
 };
 
 interface Entry {
-  kept: OnDevice | null;
-  state: OnDevice | null;
+  mark: DeviceMark | null;
   readonly listeners: Set<() => void>;
   readonly unopened: () => void;
 }
@@ -62,35 +38,28 @@ export const onDeviceFiles = Effect.fnUntraced(function* (
 ) {
   const bridge = yield* scopedBridge;
   const entries = new Map<string, Entry>();
-  const read = (key: string) => onDeviceOf(bridge.runSync(keep.status(key)));
-  const merged = (key: string, kept: OnDevice | null) => {
-    const open = opens.itemState(key);
-    if (
-      open === null ||
-      open.kind === "on-device" ||
-      (open.kind === "asked" && kept?.kind === "kept")
-    )
-      return kept;
-    return openingOf(open);
-  };
+  const markOf = (key: string) =>
+    itemLook(
+      stepItem(bridge.runSync(keep.watch(key)), {
+        kind: "open",
+        open: opens.itemState(key),
+      }),
+    ).mark;
   const settle = (entry: Entry, key: string) => {
-    const state = merged(key, entry.kept);
-    if (tagOf(entry.state) === tagOf(state)) return false;
-    entry.state = state;
+    const mark = markOf(key);
+    if (sameMark(entry.mark, mark)) return false;
+    entry.mark = mark;
     return true;
   };
   const entryOf = (key: string) => {
     const existing = entries.get(key);
     if (existing !== undefined) {
-      existing.kept = read(key);
       settle(existing, key);
       return existing;
     }
-    const kept = read(key);
     const listeners = new Set<() => void>();
     const added: Entry = {
-      kept,
-      state: merged(key, kept),
+      mark: markOf(key),
       listeners,
       unopened: opens.subscribeItem(key, () => {
         if (!settle(added, key)) return;
@@ -105,15 +74,13 @@ export const onDeviceFiles = Effect.fnUntraced(function* (
     entries.delete(key);
   };
 
-  const refresh = Effect.gen(function* () {
+  const refresh = Effect.sync(() => {
     const woken: (() => void)[] = [];
     for (const [key, entry] of entries) {
       if (entry.listeners.size === 0) {
         forget(key, entry);
         continue;
       }
-      const status = yield* keep.status(key);
-      entry.kept = onDeviceOf(status);
       if (settle(entry, key)) woken.push(...entry.listeners);
     }
     for (const listener of woken) listener();
@@ -126,8 +93,8 @@ export const onDeviceFiles = Effect.fnUntraced(function* (
       if (key === null) return null;
       const entry = entries.get(key);
       return entry !== undefined && entry.listeners.size > 0
-        ? entry.state
-        : entryOf(key).state;
+        ? entry.mark
+        : entryOf(key).mark;
     },
     subscribe: (itemKey, listener) => {
       const key = keyOf(itemKey);

@@ -43,7 +43,7 @@ import { isValueList } from "./value-text.ts";
 import type { QueryView } from "./view.tsx";
 
 import { useItemRow } from "#core/query-view/item-rows.ts";
-import { onDeviceLook, useOnDevice } from "#core/query-view/on-device.ts";
+import { useOnDevice } from "#core/query-view/on-device.ts";
 import { ExpanderSpace } from "#obsidian/query-view/expander-space.tsx";
 
 import "./papers-layout.css";
@@ -235,26 +235,25 @@ function DeviceMark({
   files: OnDeviceFiles;
   itemKey: string;
 }) {
-  const state = useOnDevice(files, itemKey);
-  if (state === null) return null;
-  const look = onDeviceLook(state);
+  const mark = useOnDevice(files, itemKey);
+  if (mark === null) return null;
   return (
     <span
       className="zt:flex zt:items-center zt:gap-0.5"
-      data-query-papers-device={state.kind}
+      data-query-papers-device={mark.kind}
     >
-      <span className="zt:sr-only">{look.label}</span>
+      <span className="zt:sr-only">{mark.label}</span>
       <Icon
-        name={look.icon}
+        name={mark.icon}
         size="xs"
-        className={cn(state.kind === "opening" && "zt:animate-pulse")}
+        className={cn(mark.kind === "opening" && "zt:animate-pulse")}
       />
-      {look.progress !== null && (
+      {mark.progress !== null && (
         <span
           aria-hidden="true"
           className="zt:text-xs zt:whitespace-nowrap zt:text-muted-foreground zt:tabular-nums"
         >
-          {look.progress}
+          {mark.progress}
         </span>
       )}
     </span>

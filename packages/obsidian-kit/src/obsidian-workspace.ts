@@ -231,6 +231,10 @@ export interface WorkspaceShape {
       info: ZotLitMenuEvents[E],
     ) => Effect.Effect<void, never, R>,
   ): Effect.Effect<void, never, R | Scope.Scope>;
+  /** The menu of a tab: its ⋯ button and its tab header. */
+  onLeafMenu<R = never>(
+    handler: (menu: Menu, leaf: WorkspaceLeaf) => Effect.Effect<void, never, R>,
+  ): Effect.Effect<void, never, R | Scope.Scope>;
   onEditorChange<R = never>(
     handler: (
       editor: Editor,
@@ -441,6 +445,13 @@ export const makeWorkspace = Effect.fnUntraced(function* (
     ),
     onZotLitMenu: Effect.fn("Workspace.onZotLitMenu")((event, handler) =>
       callbackHook(event, "Menu handler failed", handler),
+    ),
+    onLeafMenu: Effect.fn("Workspace.onLeafMenu")((handler) =>
+      callbackHook(
+        "leaf-menu",
+        "Menu handler failed",
+        (menu: Menu, leaf: WorkspaceLeaf) => handler(menu, leaf),
+      ),
     ),
     onEditorMenu: Effect.fn("Workspace.onEditorMenu")((handler) =>
       callbackHook(
