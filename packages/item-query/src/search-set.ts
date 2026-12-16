@@ -10,7 +10,7 @@ import type {
   SearchKind,
   SearchRequest,
 } from "./search.ts";
-import { foundNothing, ItemQuerySearch } from "./search.ts";
+import { foundNothing, ItemQuerySearch, searchIndexes } from "./search.ts";
 
 export interface SearchRow {
   readonly rank: number;
@@ -67,12 +67,23 @@ export function hitsByKind(
   set: SearchSet,
   itemIDs: Iterable<number>,
 ): Partial<Record<SearchKind, number>> {
+  const unavailable = new Set(
+    set.indexes.flatMap(({ index, state }) =>
+      state._tag === "Unavailable" ? [index] : [],
+    ),
+  );
   const found: Partial<Record<SearchKind, number>> = Object.fromEntries(
-    set.request.kinds.map((kind) => [kind, 0]),
+    set.request.kinds
+      .filter((kind) =>
+        searchIndexes([kind]).every((index) => !unavailable.has(index)),
+      )
+      .map((kind) => [kind, 0]),
   );
   for (const itemID of itemIDs)
-    for (const { kind } of set.rows.get(itemID)!.hits)
-      found[kind] = (found[kind] ?? 0) + 1;
+    for (const { kind } of set.rows.get(itemID)!.hits) {
+      const count = found[kind];
+      if (count !== undefined) found[kind] = count + 1;
+    }
   return found;
 }
 

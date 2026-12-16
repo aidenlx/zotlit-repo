@@ -642,18 +642,19 @@ describe("the state of the search indexes", () => {
       { index: "items", state: READY, cut: false },
       { index: "units", state: unavailable, cut: false },
     ]);
+    expect(answer.search!.found).toEqual({ item: 2 });
   });
 
   it.each([
     {
       dataset: ITEMS,
       indexes: ["items", "units"] as const,
-      found: { item: 0, annotation: 0, abstract: 0 },
+      found: {},
     },
     {
       dataset: ATTACHMENTS,
       indexes: ["units"] as const,
-      found: { annotation: 0 },
+      found: {},
     },
   ])(
     "says that each index of $dataset.id is unavailable when no search port is provided",
