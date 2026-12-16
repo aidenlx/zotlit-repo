@@ -59,6 +59,7 @@ const save = (outcome: Outcome | null, started: boolean) =>
   ({ type: "save", saved: { outcome, started } }) as const;
 const answer = (...waiters: string[]) => ({ type: "answer", waiters }) as const;
 const SET_ALARM = { type: "set-alarm" } as const;
+const SET_LOST_ALARM = { type: "set-lost-alarm" } as const;
 const OPEN_SLICE = { type: "open-slice" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
@@ -241,11 +242,11 @@ describe("the lifecycle of a Replica", () => {
       ["stopping, sliced", stopping, sliced, stopping, []],
       ["erasing, sliced", erasing, sliced, erasing, []],
       [
-        "syncing between two slices, sync: join",
+        "syncing between two slices, sync: join, and set the alarm again when it is lost",
         between,
         sync,
         between,
-        [answer("later sync")],
+        [SET_LOST_ALARM, answer("later sync")],
       ],
       [
         "syncing between two slices, erase: stop the sync",

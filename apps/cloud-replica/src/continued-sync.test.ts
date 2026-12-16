@@ -20,6 +20,7 @@ import {
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import { noProgress, STOPPED } from "#lifecycle.ts";
+import { LOST_ALARM_MS } from "#limits.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const SLICE = {
@@ -189,6 +190,47 @@ test("a sync call between two slices sets the alarm of the next slice again when
 
   expect(alarmAt).toBeGreaterThan(lost);
   expect(end.status.state).toBe("ready");
+  expect(await copyDigest(worker, object)).toEqual(clean);
+});
+
+test.each([
+  { late: LOST_ALARM_MS + 1, setAgain: true },
+  { late: LOST_ALARM_MS, setAgain: false },
+])(
+  "a sync call between two slices whose alarm is $late ms past its time sets it again: $setAgain",
+  async ({ late, setAgain }) => {
+    const object = `alarm ${late} ms late`;
+    const stored = await betweenTwoSlices(object);
+    await worker.call(object, "stopClock", stored + late);
+    await worker.call(object, "sync", served);
+    const { alarmAt } = await probe(object);
+    const end = await runEachStoredAlarm(object);
+
+    expect(alarmAt).toBe(setAgain ? stored + late + 1 : stored);
+    expect(end.status.state).toBe("ready");
+  },
+);
+
+test("an alarm that comes late, after a sync call set it again, opens no second slice: the sync makes the requests of one sync and ends ready with a clean copy", async () => {
+  const object = "late alarm";
+  const before = server.requests();
+  const late = await betweenTwoSlices(object);
+  await worker.call(object, "holdAlarms");
+  const lateRun = worker.call(object, "runAlarm");
+  await answered("the late alarm", worker.call(object, "alarmHeld"));
+  await worker.call(object, "stopClock", late + LOST_ALARM_MS + 1);
+  await worker.call(object, "sync", served);
+  const { alarmAt } = await probe(object);
+  const setAgainRun = worker.call(object, "runAlarm");
+  while ((await probe(object)).alarmRuns < 2)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  await worker.call(object, "releaseAlarms");
+  await Promise.all([lateRun, setAgainRun]);
+  const end = await runEachStoredAlarm(object);
+
+  expect(alarmAt).toBeGreaterThan(late);
+  expect(end.status.state).toBe("ready");
+  expect(server.requests() - before).toBe(cleanRequests);
   expect(await copyDigest(worker, object)).toEqual(clean);
 });
 
