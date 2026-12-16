@@ -473,7 +473,10 @@ FILE EXPORTS
   line, then group (when the query groups), indexedKey, and each field in
   the order of fields. A row in two groups is a line in each. Each value is
   text: a list joins its entries with ", ", a creator is their name, a date
-  is its text. Names stay as the query gives them: the header holds the
+  is its text. matches gives one line for each match in its cell, such as
+  [annotation, comment, p. 12] and the snippet; the ranges stay in JSON. A
+  cell with a line break is in quotes, so a reader of CSV or TSV reads one
+  record for each row. Names stay as the query gives them: the header holds the
   Projection Paths, and an item type is its Zotero name, such as
   journalArticle. CSV starts with a UTF-8 byte order mark and ends each line
   with CRLF; TSV has no byte order mark and ends each line with LF.
