@@ -36,21 +36,28 @@ const LIBRARIES = [personal, group];
 
 let database: ScenarioDatabase<NodeDatabaseClient>;
 
-function addAuthor(key: string, firstName: string, lastName: string) {
+function addAuthor(
+  key: string,
+  [firstName, lastName]: readonly [string, string],
+  {
+    fieldMode = 0,
+    libraryID = personal.libraryID,
+  }: { fieldMode?: 0 | 1; libraryID?: number } = {},
+) {
   const { sqlite } = database;
   const { creatorID } = sqlite
     .prepare(
-      "insert into creators (firstName, lastName, fieldMode) values (?, ?, 0) returning creatorID",
+      "insert into creators (firstName, lastName, fieldMode) values (?, ?, ?) returning creatorID",
     )
-    .get(firstName, lastName) as { creatorID: number };
+    .get(firstName, lastName, fieldMode) as { creatorID: number };
   sqlite
     .prepare(
       `insert into itemCreators (itemID, creatorID, creatorTypeID, orderIndex) values (
-        (select itemID from items where key = ?1 and libraryID = 1), ?2,
+        (select itemID from items where key = ?1 and libraryID = ?3), ?2,
         (select creatorTypeID from creatorTypes where creatorType = 'author'),
-        (select count(*) from itemCreators where itemID = (select itemID from items where key = ?1 and libraryID = 1)))`,
+        (select count(*) from itemCreators where itemID = (select itemID from items where key = ?1 and libraryID = ?3)))`,
     )
-    .run(key, creatorID);
+    .run(key, creatorID, libraryID);
 }
 
 beforeAll(() => {
@@ -79,11 +86,21 @@ beforeAll(() => {
       )
       .run(key, tag.tagID);
   }
-  addAuthor("RPT2NDTE", "三", "张");
-  addAuthor("ALS2CNFL", "Hans", "Müller");
-  addAuthor("ALS2CNFL", "Antonín", "Dvořák");
-  addAuthor("TIE2CCCC", "Michael I.", "Posner");
-  addAuthor("TIE2CCCC", "Nicolas P.", "Rougier");
+  addAuthor("RPT2NDTE", ["三", "张"]);
+  addAuthor("ALS2CNFL", ["Hans", "Müller"]);
+  addAuthor("ALS2CNFL", ["Antonín", "Dvořák"]);
+  addAuthor("TIE2CCCC", ["Michael I.", "Posner"]);
+  addAuthor("TIE2CCCC", ["Nicolas P.", "Rougier"]);
+  addAuthor("UNI2CDE2", ["Ida", "Straße"]);
+  addAuthor("UNI2CDE2", ["Karen", "Østergaard"]);
+  addAuthor("UNI2CDE2", ["Emile", "Durkheim"]);
+  addAuthor("UNI2CDE2", ["", "王小明"], { fieldMode: 1 });
+  addAuthor("UNI2CDE2", ["四", "李"]);
+  addAuthor("UNI2CDE2", ["", "Royal Society"], { fieldMode: 1 });
+  addAuthor("TRS2SHED", ["Tobias", "Trashwell"]);
+  addAuthor("GRP2BK22", ["Greta", "Groupmann"], {
+    libraryID: group.libraryID,
+  });
 });
 
 afterAll(() => {
@@ -354,10 +371,10 @@ describe("a value that does not exist", () => {
     },
   );
 
-  it("marks a tag, a collection, a type and a color name that no Target Library has, and no author or hex value", async () => {
+  it("marks a tag, a collection, a type and a color name that no Target Library has, and no hex value", async () => {
     const { conditions } = await planned(
       ITEMS,
-      "tag:to tag:TO-READ type:novel color:pink color:#abcdef author:nobody collection:old collection:methods",
+      "tag:to tag:TO-READ type:novel color:pink color:#abcdef collection:old collection:methods",
     );
 
     expect(
@@ -370,7 +387,6 @@ describe("a value that does not exist", () => {
       ["type", "novel", true],
       ["color", "pink", true],
       ["color", "#abcdef", false],
-      ["author", "nobody", false],
       ["collection", "old", true],
       ["collection", "methods", false],
     ]);
@@ -404,6 +420,131 @@ describe("a value that does not exist", () => {
     );
     expect(await keys(ITEMS, "tag:gruppenarbeit")).toEqual(["GRP2BK22g4815"]);
   });
+});
+
+describe("an author that no Target Library has", () => {
+  const CREATOR_READERS = new Set([
+    "max-creator-id",
+    "creator-names",
+    "creator-use",
+  ]);
+
+  async function answer(
+    search: string,
+    {
+      libraries = LIBRARIES,
+      tuning,
+    }: { libraries?: typeof LIBRARIES; tuning?: Partial<Tuning> } = {},
+  ) {
+    const { exit, events } = await outcome(
+      ITEMS,
+      { search, libraries },
+      { tuning },
+    );
+    if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
+    return {
+      rows: exit.value.rows!.length,
+      marks: exit.value
+        .search!.conditions.flat()
+        .map(({ value, unknown }) => [value, unknown ?? false]),
+      creatorStatements: events.filter(
+        (event) =>
+          event.type === "statement" &&
+          CREATOR_READERS.has(event.statement.reader),
+      ).length,
+    };
+  }
+
+  it.each(["author:Nobody", "author:Nobody exact"])(
+    "marks the author when the answer of %j has no row",
+    async (search) => {
+      expect(await answer(search)).toMatchObject({
+        rows: 0,
+        marks: [["Nobody", true]],
+      });
+    },
+  );
+
+  it("does not mark an author that a creator has when its word gives no row", async () => {
+    expect(await answer("author:posner nowhere")).toMatchObject({
+      rows: 0,
+      marks: [["posner", false]],
+    });
+  });
+
+  it.each([
+    ["author:posner", [["posner", false]]],
+    ["exact -author:nobody", [["nobody", false]]],
+    [
+      "author:nobody OR author:posner",
+      [
+        ["nobody", false],
+        ["posner", false],
+      ],
+    ],
+  ])(
+    "reads no creator and marks no author when the answer of %j has rows",
+    async (search, marks) => {
+      const read = await answer(search);
+
+      expect(read.rows).toBeGreaterThan(0);
+      expect(read).toMatchObject({ marks, creatorStatements: 0 });
+    },
+  );
+
+  it("marks an excluded author and an author of an OR group when the answer has no row", async () => {
+    expect(
+      (await answer("-author:nobody (author:posner OR author:nemo) nowhere"))
+        .marks,
+    ).toEqual([
+      ["nobody", true],
+      ["posner", false],
+      ["nemo", true],
+    ]);
+  });
+
+  it("marks an author whose only paper is in the trash or in another Library", async () => {
+    expect(await answer("author:trashwell")).toMatchObject({
+      rows: 0,
+      marks: [["trashwell", true]],
+    });
+    expect(
+      await answer("author:groupmann", { libraries: [personal] }),
+    ).toMatchObject({ rows: 0, marks: [["groupmann", true]] });
+    expect(await answer("author:groupmann")).toMatchObject({
+      rows: 1,
+      marks: [["groupmann", false]],
+    });
+  });
+
+  it.each([
+    ["muller", false],
+    ["MÜLLER", false],
+    ["dvorak antonin", false],
+    ["strasse", false],
+    ["ostergaard", false],
+    ["émile durkheim", false],
+    ["张", false],
+    ["张三", false],
+    ["三张", false],
+    ["李四", false],
+    ["王小明", false],
+    ["society", false],
+    ["royal society", false],
+    ["mueller", true],
+    ["strase", true],
+    ["小明", true],
+  ])(
+    "reads each creator that the author rule finds for %j, with accents, ß, ø, Chinese names and one-field names",
+    async (value, marked) => {
+      const read = await answer(`author:"${value}" nowhere`, {
+        tuning: { scanPageSize: 2 },
+      });
+
+      expect(read.marks).toEqual([[value, marked]]);
+      expect(read.creatorStatements).toBeGreaterThan(2);
+    },
+  );
 });
 
 describe("the same key more than one time", () => {

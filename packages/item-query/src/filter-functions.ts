@@ -144,18 +144,27 @@ const NAME_PARTS = /[^\p{L}\p{M}\p{N}]+/u;
 const JOINED_NAME =
   /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]+$/u;
 
+const ASCII = /^\p{ASCII}*$/u;
+
+function wordsOf(value: string): string[] {
+  const words = value.split(NAME_PARTS).filter((word) => word !== "");
+  return words.length > 0 ? words : [value];
+}
+
 export function isNamed(name: string, typed: string): boolean {
   const folded = searchFold(name);
   const value = searchFold(typed);
-  const words = value.split(NAME_PARTS).filter((word) => word !== "");
   const parts = folded.split(NAME_PARTS);
-  if (
-    (words.length > 0 ? words : [value]).every((word) => parts.includes(word))
-  )
-    return true;
+  if (wordsOf(value).every((word) => parts.includes(word))) return true;
   if (!JOINED_NAME.test(value)) return false;
   const spaced = folded.split(" ");
   return spaced.toReversed().join("") === value || spaced.join("") === value;
+}
+
+/** The folded words that a name with only ASCII characters holds when `isNamed` finds it for `typed`, or null when `isNamed` finds no such name. */
+export function asciiNameWords(typed: string): readonly string[] | null {
+  const words = wordsOf(searchFold(typed));
+  return words.every((word) => ASCII.test(word)) ? words : null;
 }
 
 function isCount(value: FilterValue | undefined, max: number): value is number {
