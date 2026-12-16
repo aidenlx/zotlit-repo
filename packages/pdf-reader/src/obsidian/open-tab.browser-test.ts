@@ -59,6 +59,10 @@ export interface OpenTabReport {
     readonly hiddenReadsWhileFrontLoads: readonly number[];
     readonly hiddenWaiting: readonly number[];
   };
+  readonly frontLeft: {
+    readonly hiddenReadsWhileFrontLoads: number;
+    readonly hiddenWaiting: number;
+  };
   readonly closedWhileHidden: {
     readonly asked: boolean;
     readonly allAborted: boolean;
@@ -379,6 +383,35 @@ async function threeInARow(
   };
 }
 
+async function frontLeft(trial: Trial): Promise<OpenTabReport["frontLeft"]> {
+  const { app, plugin, registration, waited } = trial;
+  const unread = farContentPdf(5, 256 * 1024);
+  const front = shownTab(app, plugin);
+  const frontSource = counted("cloud/left.pdf", unread);
+  frontSource.hold();
+  Object.assign(app.workspace, {
+    getLeaf: () => front.leaf,
+    revealLeaf: async () => {},
+  });
+  await registration.openSource(frontSource, { active: true });
+  await readerIn(registration, front.leaf);
+  const hidden = counted("cloud/behind-left.pdf", unread);
+  await openHidden(trial, hidden);
+  await observeFor(
+    HIDDEN_MS,
+    "a hidden PDF reads nothing behind the front one",
+  );
+  const hiddenReadsWhileFrontLoads = hidden.reads();
+  front.host.style.display = "none";
+  return {
+    hiddenReadsWhileFrontLoads,
+    hiddenWaiting: await within(
+      "the hidden PDF to load once the front tab is left",
+      waited(hidden.key),
+    ),
+  };
+}
+
 async function closedWhileHidden(
   trial: Trial,
 ): Promise<OpenTabReport["closedWhileHidden"]> {
@@ -495,6 +528,7 @@ export async function run(): Promise<OpenTabReport> {
     }),
     restoredHidden: await restoredHidden(app, plugin, registration),
     threeInARow: await threeInARow(trial),
+    frontLeft: await frontLeft(trial),
     closedWhileHidden: await closedWhileHidden(trial),
     failedWhileHidden: await failedWhileHidden(trial),
     vaultReadsWhileHidden: await vaultReadsWhileHidden(app),

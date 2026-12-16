@@ -277,10 +277,10 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         restored,
         unloading: () => unloading,
       };
-      let shown: PdfReader | null = null;
+      let own: PdfReader | null = null;
       const mounted = mountExtensible<ReaderSourceContext>(element, {
         engine: options.engine,
-        source: turns.queue(source, () => shown),
+        source: turns.queue(source, () => own),
         host: obsidianHost(layer, { file: null, sourcePath: null, element }),
         hostContext,
         kind: "view",
@@ -290,7 +290,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         deferUntilVisible: restored,
       });
       const { reader } = mounted;
-      shown = reader;
+      own = reader;
       const untrack = turns.track(reader);
       sourceReaders.set(reader, {
         extensions: mounted.extensions,

@@ -57,6 +57,10 @@ it.skipIf(!testElectron)(
       hiddenReadsWhileFrontLoads: [0, 0],
       hiddenWaiting: [0, 0],
     });
+    expect(report.frontLeft).toEqual({
+      hiddenReadsWhileFrontLoads: 0,
+      hiddenWaiting: 0,
+    });
     expect(report.closedWhileHidden).toEqual({ asked: true, allAborted: true });
     expect(report.failedWhileHidden).toEqual({
       status:
