@@ -8,7 +8,7 @@ import type {
   ViewStateResult,
   WorkspaceLeaf,
 } from "obsidian";
-import { ItemView, Keymap } from "obsidian";
+import { ItemView, Keymap, Scope } from "obsidian";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
@@ -16,7 +16,10 @@ import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/op
 import { zoteroUri } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
-import { showMenuFromGesture } from "@zotlit/obsidian-kit/menu.ts";
+import {
+  focusBackOnHide,
+  showMenuFromGesture,
+} from "@zotlit/obsidian-kit/menu.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -87,6 +90,9 @@ export class SearchView extends ItemView {
     super(leaf);
     this.#deps = deps;
     this.contentEl.addClass("zt-root", "zt-search-view");
+    // Obsidian sends the focus to the page body on Escape; in the view it stays where it is.
+    this.scope = new Scope(this.app.scope);
+    this.scope.register([], "Escape", () => false);
   }
 
   override getViewType(): string {
@@ -196,12 +202,11 @@ export class SearchView extends ItemView {
         }
       },
       openPaper: (paper, event) => this.#openPaper(paper.key, event),
-      paperMenu: (paper: Paper, trigger, event) =>
-        showMenuFromGesture(
-          paperMenu({ indexedKey: paper.key, pdf: paper.pdf }),
-          trigger,
-          event,
-        ),
+      paperMenu: (paper: Paper, trigger, event) => {
+        const menu = paperMenu({ indexedKey: paper.key, pdf: paper.pdf });
+        focusBackOnHide(menu, trigger);
+        showMenuFromGesture(menu, trigger, event);
+      },
       paperHref: (paper) => paperUri(paper.key),
       hitHref: (paper, hit) => {
         switch (hit.kind) {

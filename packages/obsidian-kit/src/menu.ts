@@ -1,5 +1,7 @@
 import type { Menu } from "obsidian";
 
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
+
 export type MenuAlign = "start" | "end";
 
 const ACTIVE_MENU_CLASS = "has-active-menu";
@@ -36,6 +38,20 @@ export function showMenuAtButton(
     { rect: trigger.getBoundingClientRect(), doc: trigger.doc },
     align,
   );
+}
+
+/** After the menu closes with nothing that took the focus, as on Escape, the focus goes back to the control that opened it. */
+export function focusBackOnHide(menu: Menu, trigger: HTMLElement): void {
+  menu.onHide(() => {
+    void yieldToMain().then(() => {
+      const active = trigger.doc.activeElement;
+      if (
+        trigger.isConnected &&
+        (active === null || active === trigger.doc.body)
+      )
+        trigger.focus();
+    });
+  });
 }
 
 /** Shows a menu from the gesture that opened it: at the pointer for a right-click, and under the trigger for a click or a key, whose clientX and clientY are 0. */

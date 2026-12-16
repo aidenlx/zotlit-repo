@@ -5,7 +5,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
+import {
+  focusBackOnHide,
+  showMenuAtButton,
+} from "@zotlit/obsidian-kit/menu.ts";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -59,6 +62,7 @@ function SettingsButton({ surface }: { surface: SearchSurface }) {
               .setChecked(entry.sort === sort)
               .onClick(() => surface.change({ sort: entry.sort })),
           );
+        focusBackOnHide(menu, event.currentTarget);
         showMenuAtButton(menu, event.currentTarget, "end");
       }}
     />
