@@ -55,7 +55,7 @@ const out = path.resolve(opt.out);
 const sessions = path.join(out, 'sessions');
 const progressPath = path.join(out, 'progress.log');
 const stderrPath = path.join(out, 'pi-stderr.txt');
-const reportPath = path.join(out, 'report.md');
+const runsPath = path.join(out, 'runs.jsonl');
 
 function parseDuration(text) {
   const match = /^(\d+)([smh])$/.exec(text ?? '');
@@ -63,7 +63,8 @@ function parseDuration(text) {
 }
 
 function say(line) {
-  const entry = `${new Date().toTimeString().slice(0, 8)} ${line.replace(/\s+/g, ' ').slice(0, 240)}`;
+  const flat = line.replace(/\s+/g, ' ');
+  const entry = `${new Date().toTimeString().slice(0, 8)} ${flat.length > 240 ? `${flat.slice(0, 240)} …` : flat}`;
   console.log(entry);
   fs.appendFileSync(progressPath, `${entry}\n`);
 }
@@ -126,6 +127,8 @@ function newestSession() {
 }
 
 const summary = {
+  started: new Date().toISOString(),
+  brief: opt.brief ? path.resolve(opt.brief) : null,
   outcome: 'error',
   cause: null,
   report: null,
@@ -285,8 +288,9 @@ function settle({ last, timedOut, exit, spawnError }) {
   if (spawnError) return end('unavailable', `pi did not start: ${spawnError.message}`);
   const text = last ? textOf(last) : '';
   if (text) {
-    fs.writeFileSync(reportPath, `${text}\n`);
-    summary.report = reportPath;
+    const round = fs.existsSync(runsPath) ? fs.readFileSync(runsPath, 'utf8').split('\n').length : 1;
+    summary.report = path.join(out, `report-${round}.md`);
+    fs.writeFileSync(summary.report, `${text}\n`);
   }
   if (stopSignal) return end('stopped', `stopped by ${stopSignal}`);
   if (timedOut) return end('timeout', `the time limit of ${opt.time} ended the run`);
@@ -334,13 +338,12 @@ async function main() {
 }
 
 fs.mkdirSync(out, { recursive: true });
-fs.rmSync(reportPath, { force: true });
 try {
   await main();
 } catch (error) {
   end('error', error.message);
 }
 const line = JSON.stringify(summary);
-fs.appendFileSync(path.join(out, 'runs.jsonl'), `${line}\n`);
+fs.appendFileSync(runsPath, `${line}\n`);
 console.log(line);
 process.exit(EXIT[summary.outcome]);

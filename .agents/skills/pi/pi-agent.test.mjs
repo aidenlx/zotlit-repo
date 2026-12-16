@@ -19,6 +19,7 @@ if (args[0] === 'auth') {
   process.exit(ready ? 0 : 1);
 }
 fs.appendFileSync(process.env.PI_STUB_CALLS, JSON.stringify(args) + '\\n');
+if (!fs.fstatSync(0).isCharacterDevice()) throw new Error('stdin is open');
 const sessions = args[args.indexOf('--session-dir') + 1];
 fs.mkdirSync(sessions, { recursive: true });
 if (!args.includes('--session')) fs.writeFileSync(path.join(sessions, 'one.jsonl'), '{}\\n');
@@ -128,14 +129,11 @@ test('an empty account is a quota end', () => {
   assert.match(summary.cause, /Insufficient Balance/);
 });
 
-test('a last message with no text is an error, and the report of an earlier round is gone', () => {
-  const box = setUp({ events: 'empty' });
-  fs.mkdirSync(box.at('out'));
-  fs.writeFileSync(box.at('out/report.md'), 'an earlier round\n');
-  const { status, summary } = box.run();
+test('a last message with no text is an error', () => {
+  const { status, summary } = setUp({ events: 'empty' }).run();
   assert.equal(status, 1);
   assert.match(summary.cause, /no final report/);
-  assert.equal(fs.existsSync(box.at('out/report.md')), false);
+  assert.equal(summary.report, null);
 });
 
 test('credentials that are not ready stop the run before the start and name the untrusted checkout', () => {
@@ -230,8 +228,11 @@ test('a stop from outside ends pi and still gives the summary', async () => {
 test('--continue opens the session of the same --out and asks for a look at the diff', () => {
   const box = setUp({});
   assert.equal(box.run('--continue').summary.cause, `--continue found no session in ${box.at('out/sessions')}`);
-  box.run();
-  const { calls } = box.run('--continue');
+  const first = box.run().summary;
+  const { calls, summary } = box.run('--continue');
+  assert.equal(first.report, box.at('out/report-2.md'));
+  assert.equal(summary.report, box.at('out/report-3.md'));
+  assert.ok(fs.existsSync(first.report));
   assert.equal(calls.length, 2);
   assert.equal(valueOf(calls[1], '--session'), box.at('out/sessions/one.jsonl'));
   assert.match(calls[1].at(-1), /git diff[\s\S]*Do the task\.$/);
