@@ -60,7 +60,6 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
   };
   vault: App["vault"] & {
     _: { rename?: RenameListener[] };
-    readPluginData(dir: string): Promise<unknown>;
     setConfig(key: "trashOption", value: "local" | "system" | "none"): void;
     getConfig(
       key: "nativeMenus" | "settingsPopoutWindow" | "focusNewTab",

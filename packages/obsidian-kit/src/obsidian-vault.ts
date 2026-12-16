@@ -28,10 +28,11 @@ export function vaultTextWriter({
   vault,
 }: Pick<App, "vault">): Pick<
   DataAdapter,
-  "stat" | "read" | "write" | "append"
+  "stat" | "exists" | "read" | "write" | "append"
 > {
   return {
     stat: (path) => vault.adapter.stat(path),
+    exists: (path, sensitive) => vault.adapter.exists(path, sensitive),
     read: (path) => vault.adapter.read(path),
     write: (path, text, options) => vault.adapter.write(path, text, options),
     append: (path, text, options) => vault.adapter.append(path, text, options),
