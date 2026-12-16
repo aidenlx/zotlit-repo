@@ -112,6 +112,121 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(result.saved).not.toMatch(/journal\b/);
   });
 
+  it("reads a saved list of types as one is one of row with the names of the types, adds a type by its name, and turns a collection row into a within one of row", async () => {
+    const path = "query-files/Filter lists.zotquery";
+    const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - (itemType == "journalArticle" || itemType == "book")\n        - collections.within("Thesis")\n`;
+    const result = await obRun(
+      run.vaultId,
+      async ({ app, page: pageHelpers }, { path, source }) => {
+        const { until, pick } = pageHelpers;
+        await using cleanup = new AsyncDisposableStack();
+        const layout = app.workspace.getLayout();
+        cleanup.defer(() => app.workspace.changeLayout(layout));
+        const file = cleanup.adopt(
+          await app.vault.create(path, source),
+          (file) => app.vault.delete(file),
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
+        cleanup.defer(() => {
+          pageHelpers.closePopovers(document);
+        });
+        await leaf.openFile(file);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        await (
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+        ).query.settled;
+        const el = (leaf.view as import("obsidian").ItemView).contentEl;
+        const popover = await pageHelpers.openToolbarPopover(el, "filter");
+        const rows = () => [
+          ...popover.querySelectorAll<HTMLElement>(
+            '[data-filter-section="view"] [data-condition-row]',
+          ),
+        ];
+        const chips = (row: HTMLElement | undefined) =>
+          [
+            ...(row?.querySelectorAll<HTMLElement>(
+              "[data-chip-input] .multi-select-pill-content",
+            ) ?? []),
+          ].map((chip) => chip.textContent);
+        const addChip = async (row: HTMLElement, text: string) => {
+          const input = await until(`the chip field for ${text}`, () =>
+            row.querySelector<HTMLInputElement>("[data-part=chip-input]")!,
+          );
+          input.focus();
+          await until(
+            "focus in the chip field",
+            () => el.doc.activeElement === input,
+          );
+          pageHelpers.input.insertText(el.doc, text);
+          await until(`the chip ${text}`, () => {
+            pageHelpers.input.keydown(input, "Enter");
+            return chips(row).includes(text);
+          });
+        };
+        const saved = (text: string) =>
+          until(`the file saves ${text}`, async () => {
+            const read = await app.vault.read(file);
+            return read.includes(text) && read;
+          });
+        const [types] = await until("the two rows", () =>
+          rows().length === 2 ? rows() : null!,
+        );
+        const typeRow = {
+          operator: types!.querySelector("select")?.value,
+          chips: chips(types),
+        };
+        await addChip(types!, "Thesis");
+        const typesSaved = await saved(
+          '(itemType == "journalArticle" || itemType == "book" || itemType == "thesis")',
+        );
+        await pick(
+          rows()[1]!.querySelector("select"),
+          "within-any-of",
+          "the operator of the collection row",
+        );
+        await addChip(
+          await until("the chips of the collection row", () =>
+            rows()[1]?.querySelector("[data-part=chip-input]")
+              ? rows()[1]!
+              : null!,
+          ),
+          "Reading",
+        );
+        const collectionsSaved = await saved(
+          '(collections.within("Thesis") || collections.within("Reading"))',
+        );
+        return {
+          typeRow,
+          typeChips: chips(rows()[0]),
+          typesSaved,
+          collectionRow: {
+            operator: rows()[1]?.querySelector("select")?.value,
+            chips: chips(rows()[1]),
+          },
+          collectionsSaved,
+        };
+      },
+      { path, source },
+    );
+    expect(result.typeRow).toEqual({
+      operator: "is-any-of",
+      chips: ["Journal Article", "Book"],
+    });
+    expect(result.typeChips).toEqual(["Journal Article", "Book", "Thesis"]);
+    expect(result.typesSaved).toContain(
+      '(itemType == "journalArticle" || itemType == "book" || itemType == "thesis")',
+    );
+    expect(result.collectionRow).toEqual({
+      operator: "within-any-of",
+      chips: ["Thesis", "Reading"],
+    });
+    expect(result.collectionsSaved).toContain(
+      '(collections.within("Thesis") || collections.within("Reading"))',
+    );
+  });
+
   it("paints a condition's tooltip above the Filter popover, under its button", async () => {
     const path = "query-files/Filter tooltip.zotquery";
     const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - itemType == "journalArticle"\n`;
