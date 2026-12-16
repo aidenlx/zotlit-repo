@@ -581,22 +581,34 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
           WHERE name = 'integrity_probe';
       `);
     }
-    await obRun(
+    const rejection = "SQLite rejected the database read snapshot";
+    const refreshError = await obRun(
       vaultId,
       async ({ zotlit }) => {
         const s = zotlit.services;
-        await s.bridge.runPromise(s.zoteroReads.refresh);
+        try {
+          await s.bridge.runPromise(s.zoteroReads.refresh);
+          return null;
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
       },
       undefined,
       { timeoutMs: 120000 },
     );
+    // The file watcher can refresh first. After its check fails, this refresh checks before it serves, so it rejects.
+    expect([null, rejection]).toContain(refreshError);
     const answer = await obRunUntil(
       vaultId,
       async ({ zotlit }, { itemKey }) => {
         const s = zotlit.services;
-        const { state } = s.bridge.runSync(s.zoteroReads.current);
+        const { state, error } = s.bridge.runSync(s.zoteroReads.current);
         const hits = await s.itemLookup.search(itemKey, { limit: 1 });
-        return { state, itemID: hits[0]?.item.itemID ?? null };
+        return {
+          state,
+          error: error?.message ?? null,
+          itemID: hits[0]?.item.itemID ?? null,
+        };
       },
       { itemKey: item.key },
       {
@@ -604,6 +616,10 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
         what: "the reads to degrade after the served clone fails its check",
       },
     );
-    expect(answer).toEqual({ state: "degraded", itemID: item.itemID });
+    expect(answer).toEqual({
+      state: "degraded",
+      error: rejection,
+      itemID: item.itemID,
+    });
   }, 120_000);
 });
