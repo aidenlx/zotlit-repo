@@ -23,8 +23,8 @@ import { libraryScopeFixture } from "./__fixtures__.ts";
 import { LibraryScope, layerLibraryScope } from "./service.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";
+import { layerTestSettings } from "#__fixtures__/settings.ts";
 import { layerQueryClients } from "#core/query-client/service.ts";
-import { layerPluginSettings } from "#obsidian/settings/service.ts";
 
 it.effect("holds the first Libraries answer after the layer builds", () =>
   Effect.gen(function* () {
@@ -43,7 +43,7 @@ it.effect("holds the first Libraries answer after the layer builds", () =>
           Layer.mergeAll(
             reads,
             layerQueryClients,
-            layerPluginSettings(
+            layerTestSettings(
               {
                 loadData: async () => ({ __VERSION__: 11 }),
                 saveData: async () => {},

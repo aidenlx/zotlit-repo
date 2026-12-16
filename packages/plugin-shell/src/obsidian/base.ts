@@ -94,7 +94,6 @@ export function layerShellBase(
 ): Layer.Layer<ShellBase> {
   const fileManager = layerFileManager.pipe(Layer.provide(layerVault));
   const obsidian = Layer.mergeAll(
-    layerNotifier,
     layerObsidianEnv,
     layerDeviceStorage,
     layerMetadataCache,
@@ -106,6 +105,7 @@ export function layerShellBase(
   ).pipe(Layer.provideMerge(Layer.succeed(ObsidianApp, plugin.app)));
   // Settings acquire before logging, so that logging starts at the stored level.
   // Logging acquires before the rest, so that each service start is recorded.
+  // The Notifier acquires first, so that settings can tell of a failed save.
   return layerLanguagePack(options.languagePack).pipe(
     Layer.provide(layerRequestUrlHttpClient),
     startingAs("LanguagePack"),
@@ -123,5 +123,6 @@ export function layerShellBase(
         startingAs("PluginSettings"),
       ),
     ),
+    Layer.provideMerge(layerNotifier),
   );
 }

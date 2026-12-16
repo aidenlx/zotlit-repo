@@ -63,13 +63,22 @@ RUN set -eu; \
     rm /tmp/zotero.tar.xz
 ENV ZOTERO_APP=/opt/zotero
 
+ARG BETTER_BIBTEX_URL
+ARG BETTER_BIBTEX_SHA256
+RUN set -eu; \
+    curl --fail --silent --show-error --location --retry 3 "$BETTER_BIBTEX_URL" -o /opt/better-bibtex.xpi; \
+    echo "$BETTER_BIBTEX_SHA256  /opt/better-bibtex.xpi" | sha256sum -c -
+ENV BETTER_BIBTEX_XPI=/opt/better-bibtex.xpi
+
 ARG PNPM_VERSION
 RUN --mount=type=cache,target=/root/.npm npm install --global "pnpm@${PNPM_VERSION}"
 RUN install -d -o node -g node -m 0775 /workspace /workspace/worktree /pnpm-store
 
 USER node
 WORKDIR /workspace/worktree
+# HOME is new in each container. On the store volume, pnpm keeps the registry metadata (76 MB) that its release-age check reads.
 ENV HOME=/tmp/run-home \
+    pnpm_config_cache_dir=/pnpm-store/cache \
     XDG_RUNTIME_DIR=/tmp/run-runtime \
     XDG_CONFIG_HOME=/tmp/run-home/.config \
     DISPLAY=:99 \

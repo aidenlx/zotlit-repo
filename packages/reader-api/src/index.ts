@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 10 } as const;
+export const READER_API = { major: 1, minor: 11 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -90,6 +90,8 @@ export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
  * The `reason` of the error with which `RangedDocumentSource.read` rejects.
  * A rejection with another reason, or with none, counts as `failed`.
  * `stalled`: the network stopped sending the bytes of the read (since 1.10).
+ * After `offline` and `failed`, a source view reads the range once more at once
+ * before it offers Try again.
  */
 export type SourceReadFailure =
   | "offline"
@@ -301,6 +303,8 @@ export interface ReaderEvents {
     readonly first: boolean;
   }) => void;
   "page-rendered": (event: { readonly page: ReaderPage }) => void;
+  /** The reader's tab is hidden and the reader has loaded its first page as far as it can, so it draws that page when the tab is shown (since 1.11). */
+  waiting: (event: { readonly pageIndex: number }) => void;
   "page-change": (event: {
     readonly pageIndex: number;
     readonly previous: number;
@@ -325,6 +329,7 @@ export interface PdfReader {
     event: "page-rendered",
     listener: ReaderEvents["page-rendered"],
   ): () => void;
+  on(event: "waiting", listener: ReaderEvents["waiting"]): () => void;
   on(event: "page-change", listener: ReaderEvents["page-change"]): () => void;
   on(event: "subpath", listener: ReaderEvents["subpath"]): () => void;
 }

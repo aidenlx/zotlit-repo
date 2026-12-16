@@ -7,6 +7,8 @@ interface ImageVersions {
   pnpm: string;
   obsidian: string;
   zotero: string;
+  /** The SHA-256 of the Better BibTeX XPI. */
+  betterBibtex: string;
 }
 
 export function runImageTag(context: string, versions: ImageVersions): string {
@@ -15,6 +17,7 @@ export function runImageTag(context: string, versions: ImageVersions): string {
     versions.pnpm,
     versions.obsidian,
     versions.zotero,
+    versions.betterBibtex,
     readFileSync(join(context, "Dockerfile"), "utf8"),
     readFileSync(join(context, "entry.sh"), "utf8"),
   ];

@@ -79,7 +79,9 @@ async function sourceView(): Promise<SourceViewReport> {
       claimSource: (leaf: WorkspaceLeaf) => {
         const source = offers.get(leaf) ?? null;
         offers.delete(leaf);
-        return source && { kind: "source" as const, value: source };
+        return (
+          source && { kind: "source" as const, value: source, subpath: null }
+        );
       },
       mountSource: ({ source }: SourceMountRequest) => {
         log.push(`mount:${source.name}`);
@@ -87,6 +89,7 @@ async function sourceView(): Promise<SourceViewReport> {
         names.set(reader, source.name);
         return {
           reader,
+          setLoading: () => {},
           [Symbol.dispose]: () => {
             log.push(`release:${source.name}`);
           },
@@ -229,7 +232,9 @@ function restoreHarness() {
       claimSource: (leaf: WorkspaceLeaf) => {
         const source = offers.get(leaf) ?? null;
         offers.delete(leaf);
-        return source && { kind: "source" as const, value: source };
+        return (
+          source && { kind: "source" as const, value: source, subpath: null }
+        );
       },
       log: record,
       resolverOf: (owner: string) => resolvers.get(owner) ?? null,
@@ -253,6 +258,7 @@ function restoreHarness() {
         names.set(reader, source.name);
         return {
           reader,
+          setLoading: () => {},
           [Symbol.dispose]: () => {
             log.push(`release:${source.name}`);
           },

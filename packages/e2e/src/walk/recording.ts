@@ -18,7 +18,6 @@ export interface TimedStep {
 export const RAW_VIDEO = "recording.mkv";
 export const VIDEO = "walk.mp4";
 export const CAPTIONS = "steps.srt";
-export const PREVIEW = "walk.gif";
 
 const HOLD_LAST_MS = 3000;
 
@@ -142,13 +141,6 @@ export class Recording {
       "-movflags",
       "+faststart",
       VIDEO,
-    ]);
-    await ffmpeg(this.#out, [
-      "-i",
-      VIDEO,
-      "-vf",
-      "fps=3,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer",
-      PREVIEW,
     ]);
     return join(this.#out, VIDEO);
   }
