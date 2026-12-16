@@ -840,6 +840,18 @@ const PLAN_PATHS: readonly {
     },
   },
   {
+    name: "a search whose author no creator of the Target Libraries has",
+    request: { search: "author:lovelace bulk", fields: ["title"], limit: 10 },
+    result: { returnedCount: 0, truncated: false },
+    reads: {
+      "universe-rows": [500, 500, 500, 500, 500, 100],
+      "hydrate-chunk": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "max-creator-id": [1],
+      "creator-names": [2],
+      "creator-use": [0],
+    },
+  },
+  {
     name: "a search of Annotations",
     annotation: true,
     request: { search: "annotation", fields: ["text"], limit: 10 },

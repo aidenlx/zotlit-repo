@@ -68,14 +68,18 @@ export type SearchProblem =
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
 
-/** The exact names of the Target Libraries that the folded typed values can find. A read can give more names than those. */
+/** The reads of the names of the Target Libraries. `tags` and `collections` give the exact names that the folded typed values can find, and can give more names than those. */
 export interface SearchVocabulary {
   readonly tags: (folded: ReadonlySet<string>) => Read<readonly string[]>;
   /** Root-first paths with / between the names. */
   readonly collections: (
     folded: ReadonlySet<string>,
   ) => Read<readonly string[]>;
+  /** The typed values that find a creator of an item of a Target Library by the author rule of `creators.named`. */
+  readonly creators: (typed: ReadonlySet<string>) => Read<ReadonlySet<string>>;
 }
+
+type NameRead = "tags" | "collections";
 
 type Level = "paper" | "annotation" | "paper-or-annotation";
 type Names = ReadonlyMap<string, ReadonlySet<string>>;
@@ -89,9 +93,11 @@ interface KeyRule {
     group: SearchGroup<ResolvedCondition>,
   ) => Pick<ResolvedCondition, "test" | "values">;
   readonly vocabulary: {
-    readonly read: keyof SearchVocabulary;
+    readonly read: NameRead;
     readonly keys: (name: string) => readonly string[];
   } | null;
+  /** The read that marks a typed value that no Target Library has. It runs only for an answer with no row. */
+  readonly withoutRows: "creators" | null;
   readonly value: (typed: string, names: Names) => Value | null;
 }
 
@@ -153,6 +159,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     oneOf: false,
     anyOf: (group) => tagged(valuesOf(group)),
     vocabulary: { read: "tags", keys: (name) => [searchFold(name)] },
+    withoutRows: null,
     value: (typed, names) => {
       const { names: tags, ...mark } = lookedUp(
         names.get(searchFold(typed)),
@@ -166,6 +173,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     oneOf: false,
     anyOf: (group) => named(valuesOf(group)),
     vocabulary: null,
+    withoutRows: "creators",
     value: (typed) => named([typed]),
   },
   year: {
@@ -173,6 +181,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     oneOf: true,
     anyOf: anyTest,
     vocabulary: null,
+    withoutRows: null,
     value: (typed) => {
       const span = parseYearSpan(searchFold(typed));
       if (span === null) return null;
@@ -195,6 +204,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     oneOf: true,
     anyOf: anyTest,
     vocabulary: null,
+    withoutRows: null,
     value: (typed) => {
       const { names: types, ...mark } = lookedUp(
         TYPES.get(typeKey(typed)),
@@ -219,6 +229,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
         return parts.map((_, start) => parts.slice(start).join("/"));
       },
     },
+    withoutRows: null,
     value: (typed, names) => {
       const { names: paths, ...mark } = lookedUp(
         names.get(searchFold(typed)),
@@ -237,6 +248,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     oneOf: true,
     anyOf: (group) => colored(valuesOf(group)),
     vocabulary: null,
+    withoutRows: null,
     value: (typed) => {
       const hex = hexOf(typed);
       if (hex !== null) return colored([hex]);
@@ -501,7 +513,7 @@ export const resolveSearch = Effect.fnUntraced(function* (
   { text, terms, tokens, hints }: SearchText,
   vocabulary: SearchVocabulary,
 ): Effect.fn.Return<ResolvedSearch, ItemQueryReaderError, ItemQueryDatabase> {
-  const lookups = new Map<keyof SearchVocabulary, Names>();
+  const lookups = new Map<NameRead, Names>();
   for (const { name } of tokens.flat()) {
     const from = KEYS[name].vocabulary;
     if (from === null || lookups.has(from.read)) continue;
@@ -535,6 +547,32 @@ export const resolveSearch = Effect.fnUntraced(function* (
     conditions,
     hints,
     ...lowerSearch(dataset, terms, conditions),
+  };
+});
+
+/** The answer with each value of a key that `withoutRows` names marked `unknown` when the read does not find it. Give it only an answer with no row. */
+export const markWithoutRows = Effect.fnUntraced(function* (
+  search: QuerySearch,
+  vocabulary: SearchVocabulary,
+) {
+  const marked = (condition: SearchCondition) =>
+    KEYS[condition.key].withoutRows === "creators";
+  const typed = new Set(
+    search.conditions
+      .flat()
+      .flatMap((condition) => (marked(condition) ? [condition.value] : [])),
+  );
+  if (typed.size === 0) return search;
+  const found = yield* vocabulary.creators(typed);
+  return {
+    ...search,
+    conditions: search.conditions.map((group) =>
+      mapSearchGroup(group, (condition) =>
+        marked(condition) && !found.has(condition.value)
+          ? { ...condition, unknown: true as const }
+          : condition,
+      ),
+    ),
   };
 });
 
