@@ -12,7 +12,7 @@ export const SEARCH_WARNING_HINTS = {
   "search-incomplete":
     "An index did not give each match of the search: narrow the search, or run the same call again later, as the hint of the warning says. Do not report that nothing was found while this warning is in the answer.",
   "unknown-search-value":
-    "Use a value that a Target Library has: list the names with zotlit:query-values, or take a value from expected.",
+    "Use a value that a Target Library has: list tags and collections with zotlit:query-values, list authors as zotlit:query-guide topic=search tells, or take a type or a color from expected.",
   "search-hint":
     "Write OR in capitals between two words, and - before a word to exclude it; write each other operator in the filter.",
 } as const satisfies Record<string, string>;
