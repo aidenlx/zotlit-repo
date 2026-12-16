@@ -3,7 +3,12 @@ import { join } from "node:path";
 import type { MarkdownView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
+import {
+  ANNOTATIONS,
+  ATTACHMENTS,
+  ITEMS,
+  NOTES,
+} from "@zotlit/scripts/fixture";
 
 import { e2eFixture } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
@@ -51,6 +56,12 @@ const COMMENTED_PAPER = ITEMS.find(
 )!;
 const EDITED_COMMENT_WORD = "Recolour";
 const PAPER_YEAR = "2014";
+const NOTED = NOTES.find(
+  ({ key, libraryID }) => key === "NNNNAAAA" && libraryID === 1,
+)!;
+const NOTED_PAPER = ITEMS.find(({ itemID }) => itemID === NOTED.parentItemID)!;
+const NOTE_PHRASE = "filed in two collections";
+const NOTE_IMAGE_KEY = "SNAP2345";
 const ORANGE = "#f19837";
 
 const saveTitle = (saved: SavedTitle) =>
@@ -322,6 +333,57 @@ describe("Search of the Zotero database file", () => {
       }),
     ).toMatchObject({ kind: "result", rows: [] });
   }, 180_000);
+
+  it("answers a held ZotLit Query search by a phrase of a child note with its paper and the text of the note as its match, and finds no paper by the key of an image in the note", async () => {
+    expect(NOTED.note).toContain(NOTE_PHRASE);
+    expect(NOTED.note).toContain(`data-attachment-key="${NOTE_IMAGE_KEY}"`);
+    await using cleanup = new AsyncDisposableStack();
+    const phrase = `"${NOTE_PHRASE}"`;
+    cleanup.use(
+      await holdSearch(run.vaultId, "note phrase", searchRequest(phrase)),
+    );
+    cleanup.use(
+      await holdSearch(
+        run.vaultId,
+        "note image",
+        searchRequest(NOTE_IMAGE_KEY),
+      ),
+    );
+    const found = await heldSearchUntil(run.vaultId, {
+      name: "note phrase",
+      ready: indexesReady,
+      what: "the held search of a phrase of a child note to answer from ready indexes",
+    });
+    const image = await heldSearchUntil(run.vaultId, {
+      name: "note image",
+      ready: indexesReady,
+      what: "the held search of the key of an image in a child note to answer from ready indexes",
+    });
+    expect(found).toMatchObject({
+      kind: "result",
+      rows: [
+        {
+          indexedKey: NOTED_PAPER.key,
+          values: {
+            title: NOTED_PAPER.title,
+            matches: [{ kind: "note", key: NOTED.key, field: "note" }],
+          },
+        },
+      ],
+    });
+    const [match] =
+      found?.kind === "result"
+        ? (found.rows[0]!.values["matches"] as readonly {
+            readonly snippet: string;
+            readonly ranges: readonly (readonly [number, number])[];
+          }[])
+        : [];
+    expect(
+      match!.ranges.map(([start, end]) => match!.snippet.slice(start, end)),
+    ).toEqual([NOTE_PHRASE]);
+    expect(match!.snippet).not.toMatch(/[<>]/);
+    expect(image).toMatchObject({ kind: "result", rows: [] });
+  });
 
   it("finds a title edited in Zotero after the first build, with no Preparing search line", async () => {
     await using cleanup = new AsyncDisposableStack();
