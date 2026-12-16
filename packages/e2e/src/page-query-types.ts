@@ -45,6 +45,12 @@ declare module "./page-helpers.ts" {
     zotlitE2EPastEdge?: WorkspaceLeaf;
     zotlitE2EHint?: WorkspaceLeaf;
     zotlitE2EBlockLeaf?: WorkspaceLeaf;
+    zotlitE2EAddedCondition?: {
+      name(target: EventTarget | null): string;
+      row: HTMLElement;
+      moves: string[];
+      stop(): void;
+    };
   }
 }
 
