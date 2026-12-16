@@ -35,6 +35,7 @@ export interface ConditionFacts {
   readonly attachmentTags: ReadonlyMap<number, ReadonlySet<string>>;
   readonly tagNames: readonly string[];
   readonly collectionPaths: readonly string[];
+  readonly trashed: ReadonlySet<number>;
 }
 
 const NAME_PARTS = /[^\p{L}\p{M}\p{N}]+/u;
@@ -146,6 +147,7 @@ export function readConditionFacts(sqlite: DatabaseSync): ConditionFacts {
     attachmentTags,
     tagNames: [...new Set(all<{ name: string }>("select name from tags").map(({ name }) => name))],
     collectionPaths: [...new Set([...livePaths.values()].flat())],
+    trashed,
   };
 }
 
@@ -350,7 +352,12 @@ export function conditionModel(
   };
 }
 
-export function isUnknown(facts: ConditionFacts, { key, value }: OracleCondition): boolean {
+/** rows: the count of rows of the answer. An author is marked only in an answer with no row, when no creator of an item outside the trash has it (ADR 0138 rule 5). */
+export function isUnknown(
+  facts: ConditionFacts,
+  { key, value }: OracleCondition,
+  rows: number,
+): boolean {
   const folded = fold(value);
   switch (key) {
     case "tag":
@@ -363,6 +370,14 @@ export function isUnknown(facts: ConditionFacts, { key, value }: OracleCondition
       );
     case "color":
       return !HEX.test(folded) && !["yellow", "red", "green", "blue", "purple", "magenta", "orange", "gray", "plum"].includes(folded);
+    case "author":
+      return (
+        rows === 0 &&
+        ![...facts.papers].some(
+          ([itemID, paper]) =>
+            !facts.trashed.has(itemID) && paperHolds({ key, value, excluded: false }, paper),
+        )
+      );
     default:
       return false;
   }

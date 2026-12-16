@@ -680,7 +680,13 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               const expected = answerGroups(conditions).map((group) =>
                 group.map((condition) => ({
                   ...condition,
-                  ...(isUnknown(facts, condition) && { unknown: true }),
+                  ...(isUnknown(
+                    facts,
+                    condition,
+                    (result.rows ?? []).length,
+                  ) && {
+                    unknown: true,
+                  }),
                 })),
               );
               if (
