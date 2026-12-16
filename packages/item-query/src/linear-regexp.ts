@@ -855,16 +855,10 @@ class LinearRegExp extends RegExp {
   #view: View | undefined;
   #last: Search | undefined;
 
-  /** A search that the meter stops can leave the matcher of the view in its middle. */
   #search<T>(run: () => T): T {
-    try {
-      const result = run();
-      chargeEngineSteps(SEARCH_WORK);
-      return result;
-    } catch (error) {
-      this.#view = undefined;
-      throw error;
-    }
+    const result = run();
+    chargeEngineSteps(SEARCH_WORK);
+    return result;
   }
 
   /** The species constructor of matchAll passes a LinearRegExp with its flags. */
