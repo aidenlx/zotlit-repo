@@ -8,6 +8,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MORE_HITS } from "./answer.ts";
 import type { Ask, Paper, SearchViewState, Shown } from "./model.ts";
+import { countsOf } from "./model.ts";
 import type { HitKind } from "./tables.ts";
 import { HIT_KINDS, INDEX_OF_KIND } from "./tables.ts";
 
@@ -81,7 +82,7 @@ export interface KindCount {
 
 /** A count of 0 or more shows no number: the kinds of an index share one window, so another kind can fill it. */
 export function kindCounts(shown: Shown | null): readonly KindCount[] {
-  const counts = shown?.search?.found ?? {};
+  const counts = shown === null ? {} : countsOf(shown);
   return HIT_KINDS.map(({ kind }) => {
     const found = counts[kind];
     return found === undefined || (found.atLeast && found.count === 0)
@@ -92,7 +93,7 @@ export function kindCounts(shown: Shown | null): readonly KindCount[] {
 
 /** The matches of each kind when each index that the search read has a count, else the matches of the shown papers. */
 function matchTotal(shown: Shown): { count: number; atLeast: boolean } {
-  const counts = shown.search?.found ?? {};
+  const counts = countsOf(shown);
   const found = Object.values(counts);
   const counted = shownIndexes(shown).every(({ index }) =>
     SEARCH_KINDS.some(

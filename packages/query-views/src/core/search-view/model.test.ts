@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { Ask, SearchViewState, Shown } from "./model.ts";
-import { askAgain, EMPTY, searchViewStep } from "./model.ts";
+import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
+
+import type { Ask, Paper, SearchViewState, Shown } from "./model.ts";
+import { askAgain, EMPTY, searchViewStep, shownOf } from "./model.ts";
+import { kindCounts, liveText } from "./presentation.ts";
 
 import { diagnostic } from "#worker/item-query/contract.ts";
 
@@ -109,5 +112,133 @@ describe("searchViewStep", () => {
       }),
     ).toBe(asking);
     expect(askAgain(EMPTY)).toBeNull();
+  });
+});
+
+describe("the counts of the kind row while an index updates", () => {
+  const exact = (count: number) => ({ count, atLeast: false });
+  const items: SearchIndexCoverage = {
+    index: "items",
+    state: { _tag: "Ready", updating: false },
+    cut: false,
+  };
+  const units = (state: SearchIndexCoverage["state"]): SearchIndexCoverage => ({
+    index: "units",
+    state,
+    cut: false,
+  });
+  const READY = units({ _tag: "Ready", updating: false });
+  const UPDATING = units({ _tag: "Ready", updating: true });
+  const paper: Paper = {
+    key: "P",
+    title: { text: "T", ranges: [] },
+    meta: { creators: null, year: null },
+    pdf: false,
+    matchCount: 4,
+    hits: [],
+    listed: 3,
+    exhausted: false,
+  };
+  const searchOf = (
+    indexes: readonly SearchIndexCoverage[],
+    found: QuerySearch["found"],
+  ): QuerySearch => ({
+    terms: [],
+    conditions: [],
+    filter: null,
+    rest: null,
+    hints: [],
+    indexes,
+    found,
+  });
+  const shownWith = (asked: Ask, search: QuerySearch): Shown => ({
+    ask: asked,
+    papers: [paper],
+    search,
+    matched: 1,
+    more: false,
+  });
+  const answer = (state: SearchViewState, shown: Shown) =>
+    searchViewStep(searchViewStep(state, { _tag: "Asked", ask: shown.ask }), {
+      _tag: "Answered",
+      shown,
+    });
+  const memory = ask("memory");
+  const counted = answer(
+    EMPTY,
+    shownWith(
+      memory,
+      searchOf([items, READY], {
+        item: exact(1),
+        annotation: exact(16),
+        abstract: exact(3),
+      }),
+    ),
+  );
+  const updatingFor = (asked: Ask) =>
+    shownWith(asked, searchOf([items, UPDATING], { item: exact(1) }));
+  const rowOf = (state: SearchViewState) => kindCounts(shownOf(state));
+  const SHOWN = [
+    { kind: "annotation", count: 16, atLeast: false },
+    { kind: "abstract", count: 3, atLeast: false },
+  ];
+  const NO_NUMBERS = [
+    { kind: "annotation", count: null, atLeast: false },
+    { kind: "abstract", count: null, atLeast: false },
+  ];
+
+  it("keeps the numbers that the row showed last for the same text, kinds and sort, and speaks no new count", () => {
+    const updating = answer(counted, updatingFor(memory));
+    expect(rowOf(updating)).toEqual(SHOWN);
+    expect(liveText(updating)).toBe(liveText(counted));
+    const again = answer(updating, updatingFor({ ...memory }));
+    expect(rowOf(again)).toEqual(SHOWN);
+    const updated = answer(
+      again,
+      shownWith(
+        memory,
+        searchOf([items, READY], {
+          item: exact(1),
+          annotation: exact(17),
+          abstract: exact(3),
+        }),
+      ),
+    );
+    expect(rowOf(updated)).toEqual([
+      { kind: "annotation", count: 17, atLeast: false },
+      { kind: "abstract", count: 3, atLeast: false },
+    ]);
+  });
+
+  it("keeps the numbers when Show more reads the next page of papers while the index updates", () => {
+    const from = shownOf(counted)!;
+    const extended = searchViewStep(counted, {
+      _tag: "Extended",
+      from,
+      to: { ...updatingFor(memory), papers: [paper, { ...paper, key: "Q" }] },
+    });
+    expect(rowOf(extended)).toEqual(SHOWN);
+  });
+
+  it("drops the numbers on a new text, a new kind or a new sort", () => {
+    for (const asked of [
+      ask("memory a"),
+      { ...memory, kinds: ["annotation"] },
+      { ...memory, sort: "year" },
+    ] satisfies Ask[])
+      expect(rowOf(answer(counted, updatingFor(asked)))).toEqual(NO_NUMBERS);
+  });
+
+  it("keeps no number for a kind that the engine leaves out for a reason other than an update", () => {
+    const unavailable = answer(
+      counted,
+      shownWith(
+        memory,
+        searchOf([items, units({ _tag: "Unavailable", reason: "index" })], {
+          item: exact(1),
+        }),
+      ),
+    );
+    expect(rowOf(unavailable)).toEqual(NO_NUMBERS);
   });
 });

@@ -1,8 +1,15 @@
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 
-import type { MatchRange, QuerySearch } from "@zotlit/item-query";
+import type {
+  FoundCount,
+  MatchRange,
+  QuerySearch,
+  SearchKind,
+} from "@zotlit/item-query";
+import { SEARCH_KINDS } from "@zotlit/item-query";
 
 import type { HitKind, SearchSort } from "./tables.ts";
+import { INDEX_OF_KIND } from "./tables.ts";
 
 export interface Ask {
   readonly text: string;
@@ -46,12 +53,16 @@ export interface Paper {
   readonly exhausted: boolean;
 }
 
+export type Counts = Partial<Record<SearchKind, FoundCount>>;
+
 export interface Shown {
   readonly ask: Ask;
   readonly papers: readonly Paper[];
   readonly search: QuerySearch | null;
   readonly matched: number;
   readonly more: boolean;
+  /** The counts of the last answer of the same Ask for the kinds that the engine does not count while their index updates. */
+  readonly kept?: Counts;
 }
 
 export type SearchViewState =
@@ -78,6 +89,40 @@ export const isBlank = (text: string) => text.trim() === "";
 export const shownOf = (state: SearchViewState): Shown | null =>
   state._tag === "Empty" ? null : state.shown;
 
+export const countsOf = (shown: Shown): Counts => ({
+  ...shown.kept,
+  ...shown.search?.found,
+});
+
+const sameAsk = (a: Ask, b: Ask) =>
+  a.text === b.text &&
+  a.sort === b.sort &&
+  a.kinds.length === b.kinds.length &&
+  a.kinds.every((kind) => b.kinds.includes(kind));
+
+const updating = (search: QuerySearch | null, kind: SearchKind) =>
+  search?.indexes.some(
+    ({ index, state }) =>
+      index === INDEX_OF_KIND[kind] && state._tag === "Ready" && state.updating,
+  ) ?? false;
+
+/** While an index updates, the engine gives no count for its kinds: the rows keep the counts that they showed last for the same text, kinds and sort. */
+function withKept(last: Shown | null, next: Shown): Shown {
+  const was =
+    last !== null && sameAsk(last.ask, next.ask) ? countsOf(last) : {};
+  const kept = SEARCH_KINDS.flatMap((kind) => {
+    const count = was[kind];
+    return count !== undefined &&
+      next.search?.found?.[kind] === undefined &&
+      updating(next.search, kind)
+      ? [[kind, count] as const]
+      : [];
+  });
+  return kept.length === 0 && next.kept === undefined
+    ? next
+    : { ...next, kept: Object.fromEntries(kept) };
+}
+
 export function searchViewStep(
   state: SearchViewState,
   event: SearchViewEvent,
@@ -89,7 +134,11 @@ export function searchViewStep(
         : { _tag: "Asking", ask: event.ask, shown: shownOf(state) };
     case "Answered":
       return state._tag === "Asking" && state.ask === event.shown.ask
-        ? { _tag: "Answered", ask: state.ask, shown: event.shown }
+        ? {
+            _tag: "Answered",
+            ask: state.ask,
+            shown: withKept(state.shown, event.shown),
+          }
         : state;
     case "Failed":
       return state._tag === "Asking" && state.ask === event.ask
@@ -102,7 +151,7 @@ export function searchViewStep(
         : state;
     case "Extended":
       return state._tag !== "Empty" && state.shown === event.from
-        ? { ...state, shown: event.to }
+        ? { ...state, shown: withKept(event.from, event.to) }
         : state;
   }
 }
