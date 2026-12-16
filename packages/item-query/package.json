@@ -18,6 +18,7 @@
   },
   "scripts": {
     "generate:schema": "node scripts/write-schema.mjs && oxfmt generated",
+    "bench": "vitest run --config vitest.bench.config.ts",
     "lint": "oxlint",
     "test": "vitest run"
   },

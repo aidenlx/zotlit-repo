@@ -84,6 +84,7 @@ export { QueryTimeZone } from "./query-clock.ts";
 export {
   ItemQueryBudgetExceeded,
   ItemQueryWorkLimit,
+  WORK_UNIT_NS,
   workLimitFor,
 } from "./work-budget.ts";
 export {

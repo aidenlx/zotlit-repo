@@ -8,6 +8,7 @@ import { compareDates, dateText, durationsEqual } from "./filter-dates.ts";
 import type { ErrorValue } from "./filter-error.ts";
 import { errorValue, isError, renderEvaluationFault } from "./filter-error.ts";
 import type { QueryClock } from "./query-clock.ts";
+import { comparisonWork, orderWork } from "./work-budget.ts";
 
 export type FilterValue =
   | null
@@ -83,6 +84,7 @@ export function equals(
   b: FilterValue,
   clock: QueryClock,
 ): boolean {
+  clock.work?.charge(comparisonWork(a, b));
   if (isError(a) || isError(b)) return false;
   if (isQueryRecord(a)) return isQueryRecord(b) && a.identity === b.identity;
   if (isList(a)) {
@@ -109,6 +111,7 @@ export function compare(
   [a, b]: readonly [FilterValue, FilterValue],
   clock: QueryClock,
 ): boolean | null | ErrorValue {
+  clock.work?.charge(orderWork(a, b));
   if (isDate(a) && isDate(b)) return compareDates(operator, [a, b], clock);
   if (a === null || b === null) return null;
   const ordered = order(a, b);

@@ -6,8 +6,6 @@ export const SPILL_BYTES = BUDGET_BYTES / 4;
 export const CACHE_BYTES = BUDGET_BYTES / 2;
 export const SYNC_CACHE_BYTES = BUDGET_BYTES / 16;
 export const REQUEST_LIMIT_MS = 30_000;
-/** 7 s of local CPU time is up to 6.5 times that on Cloudflare (`CLOUDFLARE_CPU_FACTOR`). Each ordinary query of the study used at most a fifth of this limit on 56,500 items. */
-export const QUERY_WORK_LIMIT = workLimitFor(7_000);
 
 /** Durable Objects docs, Platform, Limits, "Wall time limits by invocation type": alarm handlers have 15 minutes of wall time. */
 export const ALARM_WALL_MS = 15 * 60_000;
@@ -15,6 +13,14 @@ export const ALARM_WALL_MS = 15 * 60_000;
 export const INVOCATION_CPU_MS = 300_000;
 /** CPU of a first sync on Cloudflare against local workerd, measured in December 2026: 3.4 to 6.5 times. A later sync took up to 9.2 times, and the last commit of a sync of a tag 5.5 to 7.9 times. */
 export const CLOUDFLARE_CPU_FACTOR = 6.5;
+/** `ENGINE_TIME_LIMITS.query` of `packages/cloud-copy/src/engine.ts` of ZotLit Cloud: the wall time that the MCP server and the api wait for the answer of a query. */
+export const ENGINE_QUERY_LIMIT_MS = 30_000;
+/** The share of `ENGINE_QUERY_LIMIT_MS` that the work of one query can use at `CLOUDFLARE_CPU_FACTOR`. The rest is for the reads of the copy and the answer, which the limit does not count. */
+export const QUERY_WORK_SHARE = 3 / 4;
+/** About 3.5 s of local CPU time, 22.5 s on Cloudflare. */
+export const QUERY_WORK_LIMIT = workLimitFor(
+  (ENGINE_QUERY_LIMIT_MS * QUERY_WORK_SHARE) / CLOUDFLARE_CPU_FACTOR,
+);
 /** Local CPU of a first sync for each request to Zotero at 226,000 items, the largest size measured: 486 s for 10,102 requests. */
 export const LOCAL_CPU_MS_PER_REQUEST = 48;
 /** Local CPU of a first sync for each row that the row store reads or writes: at most 65 µs in a slice of more than 100,000 rows, at 56,500 items. */

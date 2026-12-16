@@ -275,13 +275,31 @@ const CREATOR_SHAPE: ValueShape = {
   },
 };
 
+/**
+ * A list of an item that the filter reads one time for the item, also when an expression reads it
+ * for each element of a list, as in map(): the read sorts or joins.
+ */
+function readOnce<T>(
+  read: (item: QueryItem) => readonly T[],
+): (item: QueryItem) => readonly T[] {
+  const lists = new WeakMap<QueryItem, readonly T[]>();
+  return (item) => {
+    let list = lists.get(item);
+    if (list === undefined) {
+      list = read(item);
+      lists.set(item, list);
+    }
+    return list;
+  };
+}
+
 const creatorsField: FieldDefinition = {
   shape: { kind: "list", element: CREATOR_SHAPE },
   needs: () => ({ relations: ["creators"] }),
   read: (item) => (item.hydrated.creators ?? []).map(templateCreator),
   filter: {
     type: "list",
-    read: (item) => (item.hydrated.creators ?? []).map(fullName),
+    read: readOnce((item) => (item.hydrated.creators ?? []).map(fullName)),
   },
 };
 
@@ -445,10 +463,11 @@ const tagsField: FieldDefinition = {
       .map((tag) => ({ name: tag.name, type: tagTypeToName(tag.type) })),
   filter: {
     type: "list",
-    read: (item) =>
+    read: readOnce((item) =>
       (item.hydrated.tags ?? [])
         .map((tag) => tag.name)
         .toSorted(compareStrings),
+    ),
   },
 };
 
@@ -461,7 +480,7 @@ const collectionsField: FieldDefinition = {
   shape: { kind: "list", element: STRING },
   needs: () => ({ relations: ["collections"] }),
   read: collectionPaths,
-  filter: { type: "list", read: collectionPaths },
+  filter: { type: "list", read: readOnce(collectionPaths) },
 };
 
 const attachmentsField: FieldDefinition = recordField({

@@ -12,21 +12,25 @@ export function textTooLong(callee: string, index: number): ErrorValue {
   });
 }
 
-export function replacedTextLength(
+/** The matches of `pattern` in `text`, and the length of the text with each match replaced by `replacement`. */
+export function textReplacement(
   text: string,
   pattern: string,
   replacement: string,
-): number {
-  let found = 0;
-  if (pattern === "") found = text.length + 1;
+): { readonly matches: number; readonly length: number } {
+  let matches = 0;
+  if (pattern === "") matches = text.length + 1;
   else
     for (
       let at = text.indexOf(pattern);
       at !== -1;
       at = text.indexOf(pattern, at + pattern.length)
     )
-      found++;
-  return text.length + found * (replacement.length - pattern.length);
+      matches++;
+  return {
+    matches,
+    length: text.length + matches * (replacement.length - pattern.length),
+  };
 }
 
 interface Template {

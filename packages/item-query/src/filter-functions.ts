@@ -31,15 +31,21 @@ import {
   truthy,
   typeOf,
 } from "./filter-values.ts";
-import { takeRegExpWork } from "./linear-regexp.ts";
+import { meteredSearches } from "./linear-regexp.ts";
 import type { QueryClock } from "./query-clock.ts";
 import {
   MAX_TEXT_LENGTH,
   replacedRegExpLengthBound,
-  replacedTextLength,
+  textReplacement,
   textTooLong,
 } from "./text-limit.ts";
-import { WORK_UNITS } from "./work-budget.ts";
+import {
+  comparisonWork,
+  foldWork,
+  orderWork,
+  scanWork,
+  WORK_UNITS,
+} from "./work-budget.ts";
 
 export type ParameterType =
   | "string"
@@ -200,6 +206,7 @@ export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions({
       if (typeof value === "number") return value;
       if (typeof value === "boolean") return value ? 1 : 0;
       if (typeof value === "string") {
+        clock.work?.charge(value.length >>> 3);
         if (blank(value)) return null;
         const parsed = Number.parseFloat(value);
         return Number.isNaN(parsed)
@@ -334,6 +341,7 @@ const SORT_GROUPS: Readonly<Record<FilterValueType, number>> = {
 };
 
 function sortOrder(a: FilterValue, b: FilterValue, clock: QueryClock): number {
+  clock.work?.charge(orderWork(a, b));
   const group = SORT_GROUPS[typeOf(a)] - SORT_GROUPS[typeOf(b)];
   if (group !== 0) return group;
   if (typeof a === "number" && typeof b === "number") return a - b;
@@ -394,10 +402,12 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description: `The number as text with \`precision\` decimal places, from 0 to ${MAX_PRECISION}.`,
         parameters: [number("precision")],
         returns: "string",
-        call: (subject, [precision]) =>
-          inRange(precision, MAX_PRECISION)
-            ? (subject as number).toFixed(precision)
-            : outOfRange("toFixed", 0, precision),
+        call: (subject, [precision], clock) => {
+          if (!inRange(precision, MAX_PRECISION))
+            return outOfRange("toFixed", 0, precision);
+          clock.work?.charge(precision);
+          return (subject as number).toFixed(precision);
+        },
       },
     }),
     string: functions({
@@ -409,76 +419,110 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description: "The text in lower case.",
         parameters: NONE,
         returns: "string",
-        call: (subject) => (subject as string).toLowerCase(),
+        call: (subject, _args, clock) => {
+          clock.work?.charge((subject as string).length >>> 3);
+          return (subject as string).toLowerCase();
+        },
       },
       fold: {
         description:
           "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
         parameters: NONE,
         returns: "string",
-        call: (subject) => searchFold(subject as string),
+        call: (subject, _args, clock) => {
+          clock.work?.charge(foldWork(subject as string));
+          return searchFold(subject as string);
+        },
       },
       startsWith: {
         description: "Whether the text starts with `prefix`.",
         parameters: [string("prefix")],
         returns: "boolean",
-        call: (subject, [prefix]) =>
-          (subject as string).startsWith(prefix as string),
+        call: (subject, [prefix], clock) => {
+          clock.work?.charge((prefix as string).length >>> 3);
+          return (subject as string).startsWith(prefix as string);
+        },
       },
       endsWith: {
         description: "Whether the text ends with `suffix`.",
         parameters: [string("suffix")],
         returns: "boolean",
-        call: (subject, [suffix]) =>
-          (subject as string).endsWith(suffix as string),
+        call: (subject, [suffix], clock) => {
+          clock.work?.charge((suffix as string).length >>> 3);
+          return (subject as string).endsWith(suffix as string);
+        },
       },
       contains: {
         description: "Whether `text` occurs in the text.",
         parameters: [string("text")],
         returns: "boolean",
-        call: (subject, [text]) => (subject as string).includes(text as string),
+        call: (subject, [text], clock) => {
+          clock.work?.charge(scanWork(subject as string));
+          return (subject as string).includes(text as string);
+        },
       },
       icontains: {
         description:
           "Whether `text` occurs in the text, ignoring letter case and accents, so that muller finds Müller and lodz finds Łódź.",
         parameters: [string("text")],
         returns: "boolean",
-        call: (subject, [text]) =>
-          searchFold(subject as string).includes(searchFold(text as string)),
+        call: (subject, [text], clock) => {
+          clock.work?.charge(
+            foldWork(subject as string) +
+              foldWork(text as string) +
+              scanWork(subject as string),
+          );
+          return searchFold(subject as string).includes(
+            searchFold(text as string),
+          );
+        },
       },
       containsAny: {
         description: "Whether the text contains at least one of `texts`.",
         parameters: NONE,
         rest: string("texts"),
         returns: "boolean",
-        call: (subject, texts) =>
-          texts.some((text) => (subject as string).includes(text as string)),
+        call: (subject, texts, clock) =>
+          texts.some((text) => {
+            clock.work?.charge(scanWork(subject as string));
+            return (subject as string).includes(text as string);
+          }),
       },
       containsAll: {
         description: "Whether the text contains every one of `texts`.",
         parameters: NONE,
         rest: string("texts"),
         returns: "boolean",
-        call: (subject, texts) =>
-          texts.every((text) => (subject as string).includes(text as string)),
+        call: (subject, texts, clock) =>
+          texts.every((text) => {
+            clock.work?.charge(scanWork(subject as string));
+            return (subject as string).includes(text as string);
+          }),
       },
       trim: {
         description: "The text without its leading and trailing whitespace.",
         parameters: NONE,
         returns: "string",
-        call: (subject) => (subject as string).trim(),
+        call: (subject, _args, clock) => {
+          clock.work?.charge(scanWork(subject as string));
+          return (subject as string).trim();
+        },
       },
       title: {
         description:
           "The text with its first code point and each code point after whitespace in upper case.",
         parameters: NONE,
         returns: "string",
-        call: (subject) =>
-          (subject as string).replaceAll(
+        call: (subject, _args, clock) => {
+          clock.work?.charge((subject as string).length >>> 2);
+          return (subject as string).replaceAll(
             regex("(^|\\s)(\\S)", "gu"),
-            (_match, before: string, first: string) =>
-              before + first.toUpperCase(),
-          ),
+            (_match, before: string, first: string) => {
+              clock.work?.charge(WORK_UNITS.titledWord);
+              return before + first.toUpperCase();
+            },
+          );
+        },
       },
       repeat: {
         description: `The text repeated \`count\` times, for a count from 0 to ${MAX_REPEAT} and a result of at most ${MAX_TEXT_LENGTH} UTF-16 code units.`,
@@ -494,10 +538,12 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description: "The text with its code points in reverse order.",
         parameters: NONE,
         returns: "string",
-        call: (subject) =>
-          Array.from(subject as string)
+        call: (subject, _args, clock) => {
+          clock.work?.charge((subject as string).length);
+          return Array.from(subject as string)
             .reverse()
-            .join(""),
+            .join("");
+        },
       },
       slice: {
         description:
@@ -520,23 +566,23 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           const text = subject as string;
           if (isRegexp(pattern)) {
             const { regexp } = pattern;
-            const length = replacedRegExpLengthBound(
-              text,
-              regexp,
-              replacement as string,
-            );
-            clock.work?.charge(takeRegExpWork(regexp));
-            if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
-            regexp.lastIndex = 0;
-            const replaced = text.replace(regexp, replacement as string);
-            clock.work?.charge(takeRegExpWork(regexp));
-            return replaced;
+            return meteredSearches(clock.work, () => {
+              const length = replacedRegExpLengthBound(
+                text,
+                regexp,
+                replacement as string,
+              );
+              if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
+              regexp.lastIndex = 0;
+              return text.replace(regexp, replacement as string);
+            });
           }
-          const length = replacedTextLength(
+          const { matches, length } = textReplacement(
             text,
             pattern as string,
             replacement as string,
           );
+          clock.work?.charge(matches * WORK_UNITS.replacedText);
           if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
           return text.replaceAll(
             pattern as string,
@@ -554,12 +600,13 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           if (n !== undefined && !isCount(n, Infinity)) {
             return outOfRange("split", 1, n);
           }
-          const parts = (subject as string).split(
-            isRegexp(separator) ? separator.regexp : (separator as string),
-            n === undefined ? undefined : Math.min(n, MAX_SPLIT_LIMIT),
+          const parts = meteredSearches(clock.work, () =>
+            (subject as string).split(
+              isRegexp(separator) ? separator.regexp : (separator as string),
+              n === undefined ? undefined : Math.min(n, MAX_SPLIT_LIMIT),
+            ),
           );
-          if (isRegexp(separator))
-            clock.work?.charge(takeRegExpWork(separator.regexp));
+          clock.work?.charge(parts.length * WORK_UNITS.splitPart);
           return parts.map((part) => part ?? null);
         },
       },
@@ -582,12 +629,14 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "Whether the list has a string element equal to `text`, ignoring letter case and accents.",
         parameters: [string("text")],
         returns: "boolean",
-        call: (subject, [text]) => {
+        call: (subject, [text], clock) => {
+          clock.work?.charge(foldWork(text as string));
           const needle = searchFold(text as string);
-          return (subject as readonly FilterValue[]).some(
-            (value) =>
-              typeof value === "string" && searchFold(value) === needle,
-          );
+          return (subject as readonly FilterValue[]).some((value) => {
+            if (typeof value !== "string") return false;
+            clock.work?.charge(foldWork(value) + comparisonWork(value, needle));
+            return searchFold(value) === needle;
+          });
         },
       },
       containsAny: {
@@ -664,10 +713,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         returns: "list",
         call: (subject, _args, clock) =>
-          (subject as readonly FilterValue[]).toSorted((a, b) => {
-            clock.work?.charge(WORK_UNITS.sortComparison);
-            return sortOrder(a, b, clock);
-          }),
+          (subject as readonly FilterValue[]).toSorted((a, b) =>
+            sortOrder(a, b, clock),
+          ),
       },
       unique: {
         description:
@@ -676,10 +724,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "list",
         call: (subject, _args, clock) =>
           (subject as readonly FilterValue[]).reduce<FilterValue[]>(
-            (kept, element) => {
-              clock.work?.charge(kept.length * WORK_UNITS.uniqueComparison);
-              return includes(kept, element, clock) ? kept : [...kept, element];
-            },
+            (kept, element) =>
+              includes(kept, element, clock) ? kept : [...kept, element],
             [],
           ),
       },
@@ -708,11 +754,18 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: string("names"),
         returns: "boolean",
-        call: (subject, names) =>
+        call: (subject, names, clock) =>
           (subject as readonly FilterValue[]).some(
             (element) =>
               typeof element === "string" &&
-              names.some((name) => isNamed(element, name as string)),
+              names.some((name) => {
+                clock.work?.charge(
+                  WORK_UNITS.namedName +
+                    foldWork(element) +
+                    foldWork(name as string),
+                );
+                return isNamed(element, name as string);
+              }),
           ),
       },
       within: {
@@ -720,12 +773,14 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "Whether the list of Collection paths holds the Collection at `path` or a Collection below it.",
         parameters: [string("path")],
         returns: "boolean",
-        call: (subject, [path]) =>
-          (subject as readonly FilterValue[]).some(
-            (element) =>
-              typeof element === "string" &&
-              (element === path || element.startsWith(`${path as string}/`)),
-          ),
+        call: (subject, [path], clock) => {
+          const below = `${path as string}/`;
+          return (subject as readonly FilterValue[]).some((element) => {
+            if (typeof element !== "string") return false;
+            clock.work?.charge(comparisonWork(element, below));
+            return element === path || element.startsWith(below);
+          });
+        },
       },
     }),
     date: functions({
@@ -771,9 +826,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, [text], clock) => {
           const { regexp } = subject as RegexpValue;
           regexp.lastIndex = 0;
-          const matched = regexp.test(text as string);
-          clock.work?.charge(takeRegExpWork(regexp));
-          return matched;
+          return meteredSearches(clock.work, () => regexp.test(text as string));
         },
       },
     }),

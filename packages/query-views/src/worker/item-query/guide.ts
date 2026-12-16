@@ -210,14 +210,19 @@ REGULAR EXPRESSIONS
 
 WORK LIMIT
   Each query has a limit of work units, the same for each query of a host
-  and lower on a phone and in ZotLit Cloud than in desktop Obsidian. A unit
-  is about one step of an expression on one item, 64 characters of a text
-  that an expression makes, one element of a list that it makes, one
-  comparison of sort() or unique(), or a share of a character that a regular
-  expression reads. A query that uses all its units stops with the code
-  query-budget-exceeded and gives no rows. An ordinary filter on a library
-  of 50,000 items uses at most a fifth of the lowest limit; repeat(),
-  split(""), reduce, sort() and unique() on long texts and lists use it fast.
+  and lower on a phone and in ZotLit Cloud than in desktop Obsidian. Each
+  step of an expression on one item uses units, and so does each character
+  that a method reads or writes, each element of a list that it makes or
+  visits, each comparison of two values, each date, and each step of a
+  search of a regular expression. A query that uses all its units stops
+  with the code query-budget-exceeded and gives no rows, also in the middle
+  of one split or replace. On a library of 100,000 items, each example of
+  this guide runs within the lowest limit, and so does a regular expression
+  that tests the title or the abstract of each Item; a replace with the g
+  flag on each abstract can use all of it. repeat(), split(""), reduce,
+  sort() and unique() on long texts and lists, title(), reverse() and
+  fold() on long texts, and a regular expression that matches often in a
+  long text use it fast.
 
 TAGS, COLLECTIONS, AND CREATORS
   tags, collections, and creators are lists of text.

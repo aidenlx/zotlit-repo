@@ -2,6 +2,7 @@ import { regex } from "@zotlit/config/regex";
 import type { ItemDate } from "@zotlit/db";
 
 import type { QueryClock } from "./query-clock.ts";
+import { WORK_UNITS } from "./work-budget.ts";
 
 export type DatePrecision = "year" | "month" | "day";
 
@@ -356,6 +357,7 @@ export function formatDate(
   const start = startOf(date, clock);
   const pad = (value: number, width = 2) => String(value).padStart(width, "0");
   return pattern.replaceAll(FORMAT_TOKENS, (token) => {
+    clock.work?.charge(WORK_UNITS.formatToken);
     switch (token) {
       case "YYYY":
         return pad(start.year, 4);

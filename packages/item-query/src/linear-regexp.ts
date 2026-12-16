@@ -1,8 +1,10 @@
 import type { AST } from "@eslint-community/regexpp";
 import { RegExpParser } from "@eslint-community/regexpp";
-import { RE2JS, takeEngineSteps } from "re2js";
+import { chargeEngineSteps, meterEngineSteps, RE2JS } from "re2js";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
+
+import type { WorkMeter } from "./work-budget.ts";
 
 /** Why the linear engine does not run a pattern, as a clause: "it holds a backreference (\\1)". */
 export interface UnsupportedRegExp {
@@ -34,12 +36,12 @@ const RE2_UNANCHORED = 0;
  */
 const SHORT_TEXT = 1000;
 /**
- * The work units of each search, for the steps of this class around the engine: a search of an
- * empty match took 470 ns in Node. Each step of the re2js engines (`takeEngineSteps`, a patch of
- * ZotLit) is one unit: a step of the DFA, the backtracker, the NFA or the one-pass engine took 8 to
- * 14 ns in Node.
+ * The work units of each search, for the steps of this class around the engine and of the host's
+ * replace and split between two searches: replace(/a/g) on a text of a's took 1.1 µs for each
+ * search in Node. Each step of the re2js engines is one unit (the patch of ZotLit counts them): a
+ * step of the DFA, the backtracker, the NFA or the one-pass engine took 8 to 14 ns in Node.
  */
-const SEARCH_WORK = 50;
+const SEARCH_WORK = 100;
 
 /** A set of code points: sorted, disjoint, non-adjacent inclusive ranges, as [low, high, low, high, ...]. */
 type CodeSet = readonly number[];
@@ -852,23 +854,17 @@ class LinearRegExp extends RegExp {
   readonly #program: Program;
   #view: View | undefined;
   #last: Search | undefined;
-  #steps = 0;
-  #searches = 0;
 
-  static takeWork(regexp: RegExp): number {
-    if (!(regexp instanceof LinearRegExp)) return 0;
-    const work = Math.ceil(regexp.#steps) + regexp.#searches * SEARCH_WORK;
-    regexp.#steps = 0;
-    regexp.#searches = 0;
-    return work;
-  }
-
+  /** A search that the meter stops can leave the matcher of the view in its middle. */
   #search<T>(run: () => T): T {
-    takeEngineSteps();
-    const result = run();
-    this.#steps += takeEngineSteps();
-    this.#searches++;
-    return result;
+    try {
+      const result = run();
+      chargeEngineSteps(SEARCH_WORK);
+      return result;
+    } catch (error) {
+      this.#view = undefined;
+      throw error;
+    }
   }
 
   /** The species constructor of matchAll passes a LinearRegExp with its flags. */
@@ -1033,7 +1029,7 @@ class LinearRegExp extends RegExp {
   #viewOf(input: string): View {
     if (this.#view?.input === input) return this.#view;
     const text = engineText(input, this.#program);
-    this.#steps += input.length >>> 3;
+    chargeEngineSteps(input.length >>> 3);
     const matcher = this.#program.lookbehind
       ? this.#program.engine.matcher(text)
       : undefined;
@@ -1070,8 +1066,24 @@ class LinearRegExp extends RegExp {
   }
 }
 
-export function takeRegExpWork(regexp: RegExp): number {
-  return LinearRegExp.takeWork(regexp);
+/**
+ * Runs `call`, whose searches charge the steps of the engines to `meter` in batches, so that a
+ * search stops at the limit of the meter, not at its end: split and a global replace search once
+ * for each match, and each search can read the rest of the text.
+ */
+export function meteredSearches<T>(
+  meter: WorkMeter | undefined,
+  call: () => T,
+): T {
+  if (meter === undefined) return call();
+  meterEngineSteps(meter.charge);
+  try {
+    const result = call();
+    chargeEngineSteps();
+    return result;
+  } finally {
+    meterEngineSteps(null);
+  }
 }
 
 /**

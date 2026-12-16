@@ -6,15 +6,26 @@ import {
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
+import type { BinaryOperator } from "@zotlit/filter-expression";
 
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
-import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { runEffect, TEST_NOW } from "./__fixtures__/test-helpers.ts";
+import { WORK_CASES, workItem } from "./__fixtures__/work-cases.ts";
+import { evaluate } from "./filter-evaluate.ts";
+import {
+  GLOBAL_FUNCTION_NAMES,
+  METHOD_ENTRIES,
+  PROPERTY_ENTRIES,
+} from "./filter-functions.ts";
+import { planFilter } from "./filter-plan.ts";
 import {
   collectQuery,
   ItemQueryBudgetExceeded,
   ItemQueryWorkLimit,
   ITEMS,
 } from "./index.ts";
+import type { QueryClock } from "./query-clock.ts";
+import { WorkLimitReached } from "./work-budget.ts";
 
 const LIMIT = 5_000;
 
@@ -93,4 +104,101 @@ it("gives an ordinary query the same rows under the limit", async () => {
   const unlimited = await query(filter, undefined, { limit: null });
   expect(Exit.isSuccess(limited)).toBe(true);
   expect(limited).toEqual(unlimited);
+});
+
+const QUERY_CLOCK = {
+  now: Temporal.Instant.from(TEST_NOW),
+  timeZone: "Europe/Berlin",
+} as const;
+
+/** Evaluates `filter` on `item` with `meter`, and gives each charge in its order. */
+function charges(
+  filter: string,
+  item: ReturnType<typeof workItem>,
+  limit: number,
+): { readonly stopped: boolean; readonly charges: readonly number[] } {
+  const plan = planFilter(filter);
+  if ("kind" in plan) throw new Error(`${filter}: ${plan.kind}`);
+  const charged: number[] = [];
+  let left = limit;
+  const clock: QueryClock = {
+    ...QUERY_CLOCK,
+    work: {
+      charge: (units) => {
+        charged.push(units);
+        left -= units;
+        if (left < 0) throw new WorkLimitReached();
+      },
+    },
+  };
+  try {
+    evaluate(plan.root, item, clock);
+    return { stopped: false, charges: charged };
+  } catch (error) {
+    if (!(error instanceof WorkLimitReached)) throw error;
+    return { stopped: true, charges: charged };
+  }
+}
+
+const SEARCHES: readonly [kind: string, filter: string][] = [
+  ["split", "title.split(/a[^!]*!|a/).length < 0"],
+  ["a global replace", 'title.replace(/a(?:.*!)?/g, "").length < 0'],
+];
+
+describe("a regular expression whose searches read the rest of the text", () => {
+  it.each(SEARCHES)(
+    "stops in the call to %s, at the limit",
+    (_kind, filter) => {
+      const { stopped, charges: charged } = charges(
+        filter,
+        workItem({ title: "a".repeat(40_000) }),
+        1_000_000,
+      );
+      expect(stopped).toBe(true);
+      expect(Math.max(...charged)).toBeLessThan(10_000);
+    },
+  );
+});
+
+describe("the work units of each member of the language", () => {
+  const BINARY: Record<BinaryOperator, true> = {
+    "||": true,
+    "&&": true,
+    "==": true,
+    "!=": true,
+    "<=": true,
+    ">=": true,
+    "<": true,
+    ">": true,
+    "+": true,
+    "-": true,
+    "*": true,
+    "/": true,
+    "%": true,
+  };
+  const MEMBERS = [
+    ...METHOD_ENTRIES.map(([type, name]) => `${type}.${name}`),
+    ...PROPERTY_ENTRIES.map(([type, name]) => `${type}.${name}`),
+    ...GLOBAL_FUNCTION_NAMES.map((name) => `function.${name}`),
+    ...Object.keys(BINARY).map((operator) => `operator.${operator}`),
+    "operator.!",
+    "operator.unary -",
+    "operator.[]",
+  ];
+
+  it("has a load of work-units.bench.ts for each function, method, property and operator", () => {
+    const loaded = new Set(WORK_CASES.map(({ member }) => member));
+    expect(MEMBERS.filter((member) => !loaded.has(member))).toEqual([]);
+    expect([...loaded].filter((member) => !MEMBERS.includes(member))).toEqual(
+      [],
+    );
+  });
+
+  it.each(WORK_CASES.map((load) => [load.member, load.input, load] as const))(
+    "charges %s on %s at least the units of its CPU time",
+    (_member, _input, load) => {
+      const { stopped } = charges(load.filter, workItem(load.item), load.units);
+      expect(stopped).toBe(true);
+    },
+  );
 });
