@@ -71,12 +71,14 @@ export function checkGlossaryMap(
 
 const FEATURE_MAP = ".agents/skills/verify-zotlit-plugin/features";
 
-const FEATURE_SECTIONS = [
+const FEATURE_TOOLS = ["mise run walk", "pnpm e2e:mobile"] as const;
+
+const featureSections = (tool: (typeof FEATURE_TOOLS)[number]) => [
   "Sub-features",
   "How to get to it (user POV)",
-  "Driving it with mise run walk",
+  `Driving it with ${tool}`,
   "Gotchas",
-] as const;
+];
 
 const FENCE_LINE = regex("^\\s*(?:```|~~~)");
 
@@ -98,7 +100,13 @@ export function checkFeatureRecipes(
       .filter((target) => target !== undefined)
       .map((target) => posix.join(FEATURE_MAP, target)),
   );
-  const expected = FEATURE_SECTIONS.map((title) => `"${title}"`).join(", ");
+  const allowed = FEATURE_TOOLS.map((tool) => featureSections(tool).join("\n"));
+  const expected = featureSections(FEATURE_TOOLS[0])
+    .map((title) => `"${title}"`)
+    .join(", ");
+  const otherTools = FEATURE_TOOLS.slice(1)
+    .map((tool) => `"Driving it with ${tool}"`)
+    .join(" or ");
   const problems: string[] = [];
   for (const path of recipes) {
     if (!listed.has(path))
@@ -123,9 +131,9 @@ export function checkFeatureRecipes(
     const sections = lines
       .filter((line) => line.startsWith("## "))
       .map((line) => line.slice(3).trim());
-    if (sections.join("\n") !== FEATURE_SECTIONS.join("\n"))
+    if (!allowed.includes(sections.join("\n")))
       problems.push(
-        `${path}: give the recipe the H2 sections ${expected}, in this order and no others; it has ${sections.map((section) => `"${section}"`).join(", ") || "none"}.`,
+        `${path}: give the recipe the H2 sections ${expected}, in this order and no others (${otherTools} for a recipe of that tool); it has ${sections.map((section) => `"${section}"`).join(", ") || "none"}.`,
       );
   }
   return problems;

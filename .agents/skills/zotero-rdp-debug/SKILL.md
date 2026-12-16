@@ -17,7 +17,8 @@ below), run from the repo root.
 Run Container with `--project=paired` as
 [Inspect a held run](../../../packages/e2e/AGENTS.md#inspect-a-held-run) tells you, in place
 of steps 2 and 4. Probe with `docker exec <container> node packages/scripts/scripts/zotero-rdp.ts
---port <zoteroPort> '<expression>'`, with both values from `held.json`. Probe `Zotero.version`
+--port <zoteroPort> '<expression>'`, with both values from `held.json`. To drive a workflow yourself with no journey, run
+`mise run walk start --paired`, which prints this command with both values filled in. Probe `Zotero.version`
 first: the guest runs the pinned Zotero, and API names follow that version.
 
 1. **Contract** — run `zotero-rdp.ts --help`. Done when you know how it finds the port, how

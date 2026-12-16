@@ -404,6 +404,10 @@ export class TestReplica extends Replica {
     this.#heldAlarms = undefined;
   }
 
+  loseAlarm(): Promise<void> {
+    return this.ctx.storage.deleteAlarm();
+  }
+
   override async erase(): Promise<void> {
     await super.erase();
     if (Replica.sourceOpen(this)) this.#answersWithSourceOpen.push("erase");
