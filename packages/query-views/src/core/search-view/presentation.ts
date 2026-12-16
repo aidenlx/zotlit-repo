@@ -176,7 +176,10 @@ export function liveText(state: SearchViewState): string | null {
   const { shown } = state;
   if (shown.papers.length === 0) {
     const line = indexesReady(shown) ? null : indexLine(shownIndexes(shown));
-    return line === null ? m.search_view_live_nothing() : indexLineText(line);
+    if (line === null) return m.search_view_live_nothing();
+    return line._tag === "Building"
+      ? m.search_view_live_building()
+      : indexLineText(line);
   }
   const matches = matchTotal(shown);
   return m.search_view_live_found({

@@ -198,16 +198,19 @@ describe("liveText", () => {
     ).toBe(
       "To search annotations and abstracts on this device, install or update ZotLit Resource Pack.",
     );
-    expect(
+    const building = (done: number, total: number) =>
       emptyWith([
         ready("items"),
         {
           index: "units",
-          state: { _tag: "Building", done: 4, total: 40 },
+          state: { _tag: "Building", done, total },
           cut: false,
         },
-      ]),
-    ).toBe("Indexing your library: 4 of 40. Results can still change.");
+      ]);
+    expect(building(4, 40)).toBe(
+      "Indexing your library. Results come as it builds.",
+    );
+    expect(building(4, 40)).toBe(building(36, 41));
     expect(
       emptyWith([
         {

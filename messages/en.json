@@ -763,6 +763,7 @@
   "search_view_index_failed": "The search index could not be built. The Search index row in ZotLit's settings says why.",
   "search_view_index_open_settings": "Open settings",
   "search_view_live_nothing": "No papers found",
+  "search_view_live_building": "Indexing your library. Results come as it builds.",
   "search_view_live_found": [
     {
       "declarations": [
