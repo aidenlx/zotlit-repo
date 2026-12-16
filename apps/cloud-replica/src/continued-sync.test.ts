@@ -20,7 +20,7 @@ import {
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import { noProgress, STOPPED } from "#lifecycle.ts";
-import { LOST_ALARM_MS } from "#limits.ts";
+import { ALARM_LOST_AFTER_MS } from "#limits.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const SLICE = {
@@ -194,8 +194,8 @@ test("a sync call between two slices sets the alarm of the next slice again when
 });
 
 test.each([
-  { late: LOST_ALARM_MS + 1, setAgain: true },
-  { late: LOST_ALARM_MS, setAgain: false },
+  { late: ALARM_LOST_AFTER_MS + 1, setAgain: true },
+  { late: ALARM_LOST_AFTER_MS, setAgain: false },
 ])(
   "a sync call between two slices whose alarm is $late ms past its time sets it again: $setAgain",
   async ({ late, setAgain }) => {
@@ -218,7 +218,7 @@ test("an alarm that comes late, after a sync call set it again, opens no second 
   await worker.call(object, "holdAlarms");
   const lateRun = worker.call(object, "runAlarm");
   await answered("the late alarm", worker.call(object, "alarmHeld"));
-  await worker.call(object, "stopClock", late + LOST_ALARM_MS + 1);
+  await worker.call(object, "stopClock", late + ALARM_LOST_AFTER_MS + 1);
   await worker.call(object, "sync", served);
   const { alarmAt } = await probe(object);
   const setAgainRun = worker.call(object, "runAlarm");

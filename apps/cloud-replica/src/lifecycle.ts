@@ -49,7 +49,7 @@ export type LifecycleEvent<Waiter> =
 export type LifecycleEffect<Waiter> =
   | { readonly type: "save"; readonly saved: Saved }
   | { readonly type: "set-alarm" }
-  | { readonly type: "set-lost-alarm" }
+  | { readonly type: "set-alarm-if-lost" }
   | {
       readonly type: "start-sync";
       readonly request: SyncRequest;
@@ -101,7 +101,7 @@ const answer = <Waiter>(
 const waitersOf = <Waiter>(waiter: Waiter | null): Waiter[] =>
   waiter === null ? [] : [waiter];
 const SET_ALARM = { type: "set-alarm" } as const;
-const SET_LOST_ALARM = { type: "set-lost-alarm" } as const;
+const SET_ALARM_IF_LOST = { type: "set-alarm-if-lost" } as const;
 const OPEN_SLICE = { type: "open-slice" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
@@ -170,7 +170,7 @@ function onSync<Waiter>(
         life,
         effects:
           life.alarmWaiter === null
-            ? [SET_LOST_ALARM, answer(waiter)]
+            ? [SET_ALARM_IF_LOST, answer(waiter)]
             : [answer(waiter)],
       };
     case "stopping":

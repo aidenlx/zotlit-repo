@@ -76,7 +76,7 @@ import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
-  LOST_ALARM_MS,
+  ALARM_LOST_AFTER_MS,
   OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
@@ -360,9 +360,9 @@ export class Replica
         return this.#save(effect.saved);
       case "set-alarm":
         return this.#setAlarm();
-      case "set-lost-alarm": {
+      case "set-alarm-if-lost": {
         const at = await this.ctx.storage.getAlarm();
-        if (at === null || at < this.#hooks.clock() - LOST_ALARM_MS)
+        if (at === null || at < this.#hooks.clock() - ALARM_LOST_AFTER_MS)
           await this.#setAlarm();
         return;
       }
