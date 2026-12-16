@@ -129,19 +129,19 @@ function planRelatedCandidates(
             readTextSweep({ libraryID, limit, leaf: sweep, ...scope! }),
         };
       const leaf = dataset.lowerCandidate(node, sources);
-      const read: CandidatePageReader | null =
-        leaf === null
-          ? null
-          : (page) => dataset.readCandidate({ ...page, leaf });
-      return read
-        ? {
-            kind: "leaf",
-            leaf:
-              parents.length > 0
-                ? parentCandidates(read, parents, relationPageBudget)
-                : read,
-          }
-        : null;
+      if (leaf === null) return null;
+      const read: CandidatePageReader = (page) =>
+        dataset.readCandidate({ ...page, leaf });
+      if (parents.length > 0)
+        return {
+          kind: "leaf",
+          leaf: parentCandidates(read, parents, relationPageBudget),
+        };
+      return {
+        kind: "leaf",
+        leaf: read,
+        ...(leaf.kind === "keys" && { bound: leaf.keys.length }),
+      };
     },
   );
   return plan && flattenPlan(plan);
