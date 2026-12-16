@@ -40,7 +40,11 @@ export {
 } from "./dataset.ts";
 export { ITEMS } from "./query-items.ts";
 export { foundNothing, ItemQuerySearch, SEARCH_KINDS } from "./search.ts";
-export { searchHasWords, searchValueParts } from "./search-conditions.ts";
+export {
+  readSearch,
+  searchHasWords,
+  searchValueParts,
+} from "./search-conditions.ts";
 export type {
   FoundUnits,
   FieldMarks,

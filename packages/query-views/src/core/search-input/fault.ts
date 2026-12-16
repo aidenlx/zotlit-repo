@@ -1,4 +1,4 @@
-import { keyBeforeEach } from "@zotlit/item-query";
+import { keyBeforeEach, readSearch } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 
@@ -45,8 +45,25 @@ const FORM_TEXT: {
   "excluded-parentheses": m.search_input_form_excluded_parentheses,
 };
 
+function problemText(text: string): string | undefined {
+  const read = readSearch(text);
+  if (!("problem" in read)) return undefined;
+  switch (read.problem) {
+    case "year":
+      return m.search_input_bad_year({ value: read.value });
+    case "no-word":
+      if (!read.excluded) return undefined;
+      return read.conditions
+        ? m.search_input_excluded_needs_word()
+        : m.search_input_only_excluded();
+    case "form":
+      return undefined;
+  }
+}
+
 export function faultText({ text, message, hint, form, span }: SearchFault) {
-  if (form === undefined || span === undefined) return `${message} ${hint}`;
+  if (form === undefined || span === undefined)
+    return problemText(text) ?? `${message} ${hint}`;
   const part = text.slice(span.from, span.to);
   const written =
     form === "word-or-condition" ? keyBeforeEach(part) : undefined;

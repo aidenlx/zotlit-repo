@@ -23,6 +23,16 @@ const noSpan = (text: string): SearchFault => ({
   hint: "Write the year as 2019.",
 });
 
+const inBothLocales = (fault: SearchFault) => {
+  const english = faultText(fault);
+  try {
+    runtime.install(chinesePack as Parameters<typeof runtime.install>[0]);
+    return [english, faultText(fault)];
+  } finally {
+    runtime.reset();
+  }
+};
+
 const typed = (msSinceKey: number): Typing => ({
   focused: true,
   keys: { _tag: "Typed", msSinceKey },
@@ -162,20 +172,53 @@ describe("faultText", () => {
   ])(
     "names the part of %j and the form to write, in English and in Chinese",
     (text, english, chinese) => {
-      const fault = engineFault(text);
-      expect(faultText(fault)).toBe(english);
-      try {
-        runtime.install(chinesePack as Parameters<typeof runtime.install>[0]);
-        expect(faultText(fault)).toBe(chinese);
-      } finally {
-        runtime.reset();
-      }
+      expect(inBothLocales(engineFault(text))).toEqual([english, chinese]);
     },
   );
 
-  it("says the message and the hint of the engine for a fault of no form", () => {
-    expect(faultText(noSpan("year:2015."))).toBe(
-      "year:2015. is not a year or a span of years. Write the year as 2019.",
-    );
-  });
+  it.each([
+    [
+      "memory year:20x",
+      "“year:20x” is not a year or a span of years. Write the year as 2019, 2015..2019, 2015.. or ..1990.",
+      "“year:20x”不是年份或年份范围。请写成 2019、2015..2019、2015.. 或 ..1990。",
+    ],
+    [
+      "-climate -model",
+      "Each word has a - before it, so the search has no word to find. Add a word without -, such as climate -model.",
+      "每个词前都有 -，搜索中没有要查找的词。请加一个不带 - 的词，如 climate -model。",
+    ],
+    [
+      "author:Posner -memory",
+      "A word with - before it needs a word to find, and conditions alone are not enough. Add a word without -, such as author:Posner attention -memory.",
+      "带 - 的词需要一个要查找的词，只有条件还不够。请加一个不带 - 的词，如 author:Posner attention -memory。",
+    ],
+  ])(
+    "says the search error of %j in English and in Chinese, whatever the engine's sentence",
+    (text, english, chinese) => {
+      const fault = {
+        text,
+        message: "The sentence of the engine.",
+        hint: "Its hint.",
+      };
+      expect(inBothLocales(fault)).toEqual([english, chinese]);
+    },
+  );
+
+  it.each([
+    [
+      "memory",
+      "The Zotero database is locked.",
+      "Close Zotero and search again.",
+    ],
+    [
+      "...",
+      'The search "..." has no word with a letter or a number, and no condition.',
+      "Give a word, such as climate, or a condition, such as author:Posner, or omit the search.",
+    ],
+  ])(
+    "says the message and the hint of the engine for another fault of %j",
+    (text, message, hint) => {
+      expect(faultText({ text, message, hint })).toBe(`${message} ${hint}`);
+    },
+  );
 });

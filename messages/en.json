@@ -3310,6 +3310,9 @@
   "search_input_form_more_in_parentheses": "“{part}” holds more than the terms of its OR. Put only the terms that OR joins in the parentheses, such as (memory OR attention) author:Posner.",
   "search_input_form_nested_parentheses": "“{part}” has parentheses inside parentheses. Write one level of parentheses, such as (a OR b OR c).",
   "search_input_form_excluded_parentheses": "“{part}” has a - before parentheses. To leave out the papers with one of these words, put - before each word, such as -memory -attention.",
+  "search_input_bad_year": "“year:{value}” is not a year or a span of years. Write the year as 2019, 2015..2019, 2015.. or ..1990.",
+  "search_input_only_excluded": "Each word has a - before it, so the search has no word to find. Add a word without -, such as climate -model.",
+  "search_input_excluded_needs_word": "A word with - before it needs a word to find, and conditions alone are not enough. Add a word without -, such as author:Posner attention -memory.",
   "search_input_fold_filters": [
     {
       "declarations": [

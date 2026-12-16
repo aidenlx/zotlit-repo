@@ -3220,6 +3220,9 @@
   "search_input_form_more_in_parentheses": "“{part}”的括号中除了 OR 连接的内容还有别的。括号中只放 OR 连接的词语或条件，如 (memory OR attention) author:Posner。",
   "search_input_form_nested_parentheses": "“{part}”在括号中又套了括号。只写一层括号，如 (a OR b OR c)。",
   "search_input_form_excluded_parentheses": "“{part}”在括号前用了 -。要排除含有其中任一词的文献，请在每个词前加 -，如 -memory -attention。",
+  "search_input_bad_year": "“year:{value}”不是年份或年份范围。请写成 2019、2015..2019、2015.. 或 ..1990。",
+  "search_input_only_excluded": "每个词前都有 -，搜索中没有要查找的词。请加一个不带 - 的词，如 climate -model。",
+  "search_input_excluded_needs_word": "带 - 的词需要一个要查找的词，只有条件还不够。请加一个不带 - 的词，如 author:Posner attention -memory。",
   "search_input_fold_filters": [
     {
       "declarations": ["input count", "local formatted = count: number"],
