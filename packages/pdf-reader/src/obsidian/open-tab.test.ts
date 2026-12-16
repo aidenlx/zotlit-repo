@@ -64,7 +64,7 @@ it.skipIf(!testElectron)(
       canvas: loadsAfterFront,
     });
     expect(report.frontTriesAgain).toEqual({
-      hiddenReadsWhileFrontStalls: 3,
+      hiddenWaitingWhileFrontStalls: 0,
       ...loadsAfterFront,
     });
     expect(report.imagesHeldWhileHidden).toBe(0);

@@ -64,7 +64,7 @@ export interface OpenTabReport {
   };
   readonly frontEnds: Readonly<Record<string, BehindFront>>;
   readonly frontTriesAgain: BehindFront & {
-    readonly hiddenReadsWhileFrontStalls: number;
+    readonly hiddenWaitingWhileFrontStalls: number;
   };
   readonly imagesHeldWhileHidden: number;
   readonly closedWhileHidden: {
@@ -252,11 +252,12 @@ async function activeLeafBehindShownTab(
   };
 }
 
-async function backgroundOpenIntoHiddenTab(
-  app: App,
-  plugin: TrialPlugin,
-  registration: PdfReaderRegistration,
-): Promise<OpenTabReport["background"]> {
+async function backgroundOpenIntoHiddenTab({
+  app,
+  plugin,
+  registration,
+  waited,
+}: Trial): Promise<OpenTabReport["background"]> {
   const restored = hiddenTab(app, plugin);
   const source = counted("shelf.pdf");
   let shownByOpen = false;
@@ -269,7 +270,7 @@ async function backgroundOpenIntoHiddenTab(
   });
   await registration.openSource(source, { active: false });
   const reader = await readerIn(registration, restored.leaf);
-  await observeFor(HIDDEN_MS, "a background open reads while hidden");
+  await within("a background open to load while hidden", waited(source.key));
   const readWhileHidden = source.reads() > 0;
   restored.host.style.display = "";
   return { readWhileHidden, shownByOpen, outcome: await settle(reader) };
@@ -465,9 +466,11 @@ async function frontTriesAgain(
   );
   source.failWith("failed");
   release();
-  const hiddenReadsWhileFrontStalls = await readsBehindFront(
-    trial,
-    "cloud/behind-stall.pdf",
+  const behindStall = counted("cloud/behind-stall.pdf", UNREAD);
+  await openHidden(trial, behindStall);
+  const hiddenWaitingWhileFrontStalls = await within(
+    "the hidden PDF to load while the front one offers Try again",
+    trial.waited(behindStall.key),
   );
   source.failWith(null);
   const releaseAgain = source.hold();
@@ -476,7 +479,7 @@ async function frontTriesAgain(
   const hiddenReadsWhileFrontLoads = await readsBehindFront(trial, key);
   releaseAgain();
   return {
-    hiddenReadsWhileFrontStalls,
+    hiddenWaitingWhileFrontStalls,
     hiddenReadsWhileFrontLoads,
     hiddenWaiting: await within(
       "the hidden PDF to load once the front one drew",
@@ -579,7 +582,12 @@ async function vaultReadsWhileHidden(
       kind,
     });
     if (!mounted) throw new Error("The layer mounted no reader");
-    await observeFor(HIDDEN_MS, "a hidden vault PDF reads or waits");
+    if (kind === "view")
+      await within(
+        "a hidden vault PDF to load",
+        nextEvent(mounted.reader, "waiting"),
+      );
+    else await observeFor(HIDDEN_MS, "a hidden embed reads nothing");
     host.remove();
     return count;
   };
@@ -607,7 +615,7 @@ export async function run(): Promise<OpenTabReport> {
   };
   return {
     activeHidden: await activeLeafBehindShownTab(app, plugin, registration),
-    background: await backgroundOpenIntoHiddenTab(app, plugin, registration),
+    background: await backgroundOpenIntoHiddenTab(trial),
     hiddenBeforeAnswer: await hiddenBeforeAnswer(trial, { owner: "asked" }),
     hiddenAtPage3: await hiddenBeforeAnswer(trial, {
       owner: "annotation",
