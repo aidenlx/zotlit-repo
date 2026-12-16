@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { OxlintOverride } from "oxlint";
+
+import { envNames } from "./env-schema.ts";
 
 /**
  * The modules that hand a secret to the party that consumes it: a request
@@ -25,15 +28,9 @@ const secretAdapters = [
   "apps/zotero/src/storage/direct-upload.ts",
 ];
 
-/**
- * The env items that hold a secret. This repository has no env schema, so the
- * list names each secret that its code reads from the environment.
- */
-export const envSecrets = [
-  "RELEASE_REPO_TOKEN",
-  "ZOTERO_API_KEY",
-  "ZOTLIT_E2E_CLOUD_PASSWORD",
-];
+export const envLists = envNames(
+  readFileSync(join(import.meta.dirname, "../../.env.schema"), "utf8"),
+);
 
 export const secretAtSource: OxlintOverride = {
   // Tests and fixtures build made-up secrets and read them back.
@@ -50,7 +47,7 @@ export const secretAtSource: OxlintOverride = {
   rules: {
     "zotlit-boundaries/secret-at-source": [
       "error",
-      { use: secretAdapters, envSecrets },
+      { use: secretAdapters, ...envLists },
     ],
   },
 };

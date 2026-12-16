@@ -16,6 +16,12 @@ const tester = new RuleTester({
 });
 const rule = boundaries.rules["secret-at-source"];
 const error = (messageId: string) => [{ messageId }];
+const lists = [
+  {
+    envSecrets: ["DATABASE_URL"],
+    envPublic: ["NODE_ENV", "SIGNING_PUBLIC_KEY"],
+  },
+];
 
 tester.run("secret-at-source", rule, {
   valid: [
@@ -34,7 +40,15 @@ tester.run("secret-at-source", rule, {
     'import { Redacted } from "effect"; interface Config { readonly apiKey: Redacted.Redacted<string>; readonly keySecretName: string }',
     'import { Schema } from "effect"; settingsSlice({ "zotero.language": Schema.String }, {})',
     "env.DATABASE_URL",
-    { options: [{ envSecrets: ["DATABASE_URL"] }], code: "env.API_KEY" },
+    ...[
+      'import { Redacted } from "effect"; Redacted.make(env.DATABASE_URL)',
+      "process.env.NODE_ENV",
+      "const { NODE_ENV } = process.env",
+      "env.SIGNING_PUBLIC_KEY",
+      "process.exit(process.argv.length); env.NODE_ENV.trim()",
+      "function run(env: Job) { return env.meter }",
+      "const env = settings(); env.API_KEY",
+    ].map((code) => ({ options: lists, code })),
     {
       filename: resolve(
         import.meta.dirname,
@@ -51,10 +65,18 @@ tester.run("secret-at-source", rule, {
     },
     { code: "const config = env; config.API_KEY", errors: error("wrap") },
     ...["env.DATABASE_URL", "const { DATABASE_URL } = env"].map((code) => ({
-      options: [{ envSecrets: ["DATABASE_URL"] }],
+      options: lists,
       code,
       errors: error("wrap"),
     })),
+    ...[
+      "env.API_KEY",
+      "process.env.CI",
+      "const { CI } = process.env",
+      "const vars = process.env; vars.CI",
+      'import { env } from "node:process"; env.CI',
+      "function read(env = process.env) { return env.CI }",
+    ].map((code) => ({ options: lists, code, errors: error("unlisted") })),
     { code: "const key = process.env.ZOTERO_API_KEY", errors: error("wrap") },
     { code: 'env["AUTH_SECRET"]', errors: error("wrap") },
     {

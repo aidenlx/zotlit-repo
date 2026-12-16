@@ -65,7 +65,7 @@ it.skipIf(!testElectron)(
       afterBoth: 0,
     });
     expect(report.loaded).toEqual({ pages: 8 });
-    expect(report.unlocked.pages).toBeGreaterThan(0);
+    expect(report.unlocked).toEqual({ pages: 1 });
     expect(report.rejected).toEqual({ reason: "invalid" });
     expect(report.openedSource).toMatchObject({
       status: "ready",

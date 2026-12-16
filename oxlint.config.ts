@@ -1,9 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import {
-  envSecrets,
-  secretAtSource,
-} from "./packages/config/oxlint-secrets.ts";
+import { envLists, secretAtSource } from "./packages/config/oxlint-secrets.ts";
 import { testRules } from "./packages/config/oxlint-test-rules.ts";
 import baseConfig, {
   baseImports,
@@ -121,7 +118,7 @@ export default defineConfig({
           "error",
           {
             use: ["packages/scripts/lib/release/credentials.ts"],
-            envSecrets,
+            ...envLists,
           },
         ],
       },
