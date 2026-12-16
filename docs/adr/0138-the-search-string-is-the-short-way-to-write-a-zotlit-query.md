@@ -42,7 +42,7 @@ ZotLit Query has two inputs that select rows. `filter` is a Filter Expression th
 
 ## Notes
 
-Added on 2026-12-16 with the next version of the unit index (UNIT_INDEX_VERSION 2).
+Added on 2026-12-16 with the next version of the Search Tokenizer (VERSION 2). The unit index has not been released, so its version stays 1 (`pnpm lint:format-versions`).
 
 - **A child note is a search unit**: an item of type note with a parent, whose paper is a top-level regular item (`itemNotes.parentItemID`; Zotero gives a note only a regular item as its parent). Its text is the note with no tag and no attribute value, entities decoded, and a line end after each block (`zot_note_text` of the Search Tokenizer). A word in a link address or in a style is no word of the note. A match of a note gives the row of its paper on Items, and no row on Attachments and Annotations. Its `matches` entry has the kind `note`, the key of the note and the field `note`, with a snippet of the text of the note and no page label.
 - **A standalone note is no unit**: the Items dataset has no row for a note with no parent, so a match would count in no row.
