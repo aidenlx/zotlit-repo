@@ -29,6 +29,7 @@ import {
 
 export interface SortEditorProps {
   value: readonly QueryFileSort[];
+  bestMatchFirst?: boolean;
   options: readonly PropertyOption[];
   unused?: readonly string[];
   labelOf?: (path: string) => string;
@@ -202,6 +203,7 @@ function EmptySortRow({
 
 export function SortEditor({
   value,
+  bestMatchFirst = false,
   options,
   unused: notUsed = [],
   labelOf,
@@ -220,6 +222,14 @@ export function SortEditor({
     <>
       <PopoverSection data-sort-editor="">
         <PopoverHeader>{m.query_view_sort_by()}</PopoverHeader>
+        {bestMatchFirst && (
+          <p
+            data-sort-best-match=""
+            className="zt:m-0 zt:px-(--size-4-3) zt:pb-(--size-4-1) zt:text-xs zt:text-pretty zt:text-muted-foreground"
+          >
+            {m.query_view_sort_best_match()}
+          </p>
+        )}
         {presentation.empty && (
           <EmptySortRow
             options={options}
