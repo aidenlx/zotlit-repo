@@ -68,7 +68,7 @@ const SETTINGS_LINK = cn(
   PLAIN,
   FOCUS,
   PHONE_TAP,
-  "zt:relative zt:ms-1 zt:inline-block zt:cursor-(--cursor) zt:rounded-(--radius-s) zt:whitespace-nowrap zt:text-accent-text zt:underline zt:underline-offset-2",
+  "zt:relative zt:inline-block zt:cursor-(--cursor) zt:rounded-(--radius-s) zt:whitespace-nowrap zt:text-accent-text zt:underline zt:underline-offset-2",
 );
 /* oxlint-enable zotlit-css/native-control-layout */
 
@@ -89,14 +89,17 @@ function IndexLine({
     >
       {indexLineText(line)}
       {row !== null && (
-        <button
-          type="button"
-          className={SETTINGS_LINK}
-          data-search-index-settings={row}
-          onClick={() => surface.openSetting(row)}
-        >
-          {m.search_view_index_open_settings()}
-        </button>
+        <>
+          {" "}
+          <button
+            type="button"
+            className={SETTINGS_LINK}
+            data-search-index-settings={row}
+            onClick={() => surface.openSetting(row)}
+          >
+            {m.search_view_index_open_settings()}
+          </button>
+        </>
       )}
     </p>
   );
