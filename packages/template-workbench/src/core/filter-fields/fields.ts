@@ -593,10 +593,9 @@ function comparedValue(
     const [value, ...rest] = strings(node.args) ?? [];
     return value !== undefined && rest.length === 0 ? value : null;
   }
-  if (node.type === "string") return node.value;
-  if (field.type === "number" && node.type === "number")
-    return String(node.value);
-  return null;
+  if (field.type === "number")
+    return node.type === "number" ? String(node.value) : null;
+  return node.type === "string" ? node.value : null;
 }
 
 function betweenRow(

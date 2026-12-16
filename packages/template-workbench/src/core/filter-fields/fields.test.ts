@@ -257,6 +257,37 @@ describe("a filter that a person saved", () => {
   });
 });
 
+describe("a quoted value on a number field", () => {
+  const numberPaths = (dataset: "items" | "attachments" | "annotations") =>
+    filterFields(dataset)
+      .filter((field) => field.type === "number")
+      .map((field) => field.path);
+
+  it("stays code alone, in a list, under !( ) and as a bound of a span, because the engine finds no row for it", () => {
+    for (const dataset of ["items", "attachments", "annotations"] as const) {
+      const fields = filterFields(dataset);
+      const paths = numberPaths(dataset);
+      expect(paths.length).toBeGreaterThan(0);
+      for (const path of paths)
+        for (const text of [
+          `${path} == "2019"`,
+          `${path} != "2019"`,
+          `${path} >= "2019"`,
+          `(${path} == "2019" || ${path} == 2020)`,
+          `(${path} == 2019 || ${path} == "2020")`,
+          `!(${path} == "2019")`,
+          `(${path} >= "2015" && ${path} <= 2019)`,
+          `!(${path} >= 2015 && ${path} <= "2019")`,
+        ])
+          expect({ dataset, text, row: parseFilterRow(text, fields) }).toEqual({
+            dataset,
+            text,
+            row: null,
+          });
+    }
+  });
+});
+
 describe("parseFilterRow", () => {
   const fields = filterFields("annotations");
   it.each([
