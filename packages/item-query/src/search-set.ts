@@ -67,15 +67,15 @@ export function hitsByKind(
   set: SearchSet,
   itemIDs: Iterable<number>,
 ): Partial<Record<SearchKind, number>> {
-  const unavailable = new Set(
-    set.indexes.flatMap(({ index, state }) =>
-      state._tag === "Unavailable" ? [index] : [],
+  const uncounted = new Set(
+    set.indexes.flatMap(({ index, state, longPhrase }) =>
+      state._tag === "Unavailable" || longPhrase ? [index] : [],
     ),
   );
   const found: Partial<Record<SearchKind, number>> = Object.fromEntries(
     set.request.kinds
       .filter((kind) =>
-        searchIndexes([kind]).every((index) => !unavailable.has(index)),
+        searchIndexes([kind]).every((index) => !uncounted.has(index)),
       )
       .map((kind) => [kind, 0]),
   );

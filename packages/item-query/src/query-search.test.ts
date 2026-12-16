@@ -974,6 +974,33 @@ describe("the kinds of a search", () => {
     },
   );
 
+  it("gives no count of a kind whose index read only the first words of a long phrase", async () => {
+    const model = searchModel(annotated.sqlite);
+    const request = {
+      libraries: [personal, group],
+      search: SEARCH,
+      fields: [],
+    };
+    const all = await result(request, { database: annotated });
+    const answer = await result(request, {
+      database: annotated,
+      port: {
+        ...model,
+        find: (asked) =>
+          Effect.map(model.find(asked), (found) => ({
+            ...found,
+            indexes: found.indexes.map((coverage) =>
+              coverage.index === "units"
+                ? { ...coverage, cut: true, longPhrase: true as const }
+                : coverage,
+            ),
+          })),
+      },
+    });
+
+    expect(answer.search!.found).toEqual({ item: all.search!.found!.item });
+  });
+
   it.each([
     {
       fault: "an empty list",

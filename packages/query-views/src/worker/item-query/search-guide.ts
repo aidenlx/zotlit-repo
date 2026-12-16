@@ -170,9 +170,13 @@ THE ANSWER
   typed, excluded, and unknown when the value does not exist), filter (the
   Filter Expression of the conditions), rest (the words), hints, and
   indexes (the state and cut of each index that the search read, and
-  longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase). The
-  request with search=<rest>, and with filter and the filter of the request
-  joined with &&, gives the same rows.
+  longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase), and
+  found (for each kind of unit that the search read, item, annotation or
+  abstract, the number of its matches on the rows that the filter keeps,
+  also past the limit: the true number is this number or more when the
+  index says cut or Building, and a kind has no number when its index is
+  Unavailable or says longPhrase). The request with search=<rest>, and with
+  filter and the filter of the request joined with &&, gives the same rows.
   In filter, author is creators.named (item.creators.named on Attachments
   and Annotations), tag is hasTag and color is hasColor (colorName on
   Annotations). With words on Items and Attachments, a tag or a color tests
