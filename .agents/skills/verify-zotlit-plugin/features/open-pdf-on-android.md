@@ -24,7 +24,7 @@ Preconditions:
 - **Run.** Run `ZOTLIT_DESKTOP_WAIT=60m ZOTLIT_E2E_RESULTS="$PWD/.scratch/open-pdf-on-android" pnpm --filter @zotlit/e2e mobile src/mobile/open-attachment.mobile.ts`. It builds the plugin of the worktree, waits for the emulator, and drives Obsidian there. The journey takes about two minutes after the wait.
 - **Proof.** The evidence folder holds `results.json` with `"success": true` and `"numPassedTests": 1`. Read the screenshots too: `open-attachment-signed-out.png` shows the notice, `open-attachment-page-1.png` the page, and `open-attachment-not-in-cloud.png` the message for the missing file.
 - **Versions.** `android.json` holds the versions of Android, the WebView and Obsidian. Report them with the result.
-- **Evidence.** `mise run walk report` takes only a walk. Post the counts, the versions and the screenshots on the pull request with `gh pr-artifact publish`.
+- **Evidence.** `mise run walk report` takes only a walk. In the evidence folder, write a `report.md` with the counts, the versions and an image link such as `![page 1](./open-attachment-page-1.png)` for each screenshot. Run there `gh pr-artifact publish <pull request> report.md --repo aidenlx/zotlit-repo --name 'Android evidence' --attach ./open-attachment-page-1.png`, with one `--attach` for each screenshot, and link the artifact on the pull request. The artifact is public, as the repository is.
 
 ## Gotchas
 
