@@ -15,6 +15,7 @@ export interface SearchSurface {
   paperMenu(paper: Paper, trigger: HTMLElement, event: MouseEvent): void;
   paperHref(paper: Paper): string | null;
   hitHref(paper: Paper, hit: Hit): string | null;
+  openSetting(row: string): void;
 }
 
 /** A bare link, button or heading that takes its whole look from utilities: style.css reverts Obsidian's own rules for it. */

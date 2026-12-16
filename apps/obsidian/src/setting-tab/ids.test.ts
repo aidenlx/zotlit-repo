@@ -198,6 +198,9 @@ const DEEP_LINKED_ROWS = [
   ["settings_citation_references_style", "zt-main.ts, views/references"],
   ["settings_library_scope", "zt-main.ts"],
   ["settings_citation_engine", "views/references/register.ts"],
+  ["settings_search_tokenizer", "the index line of the Search View"],
+  ["settings_online_status", "the index line of the Search View"],
+  ["settings_search_index", "the index line of the Search View"],
 ] as const;
 
 it.each(DEEP_LINKED_ROWS)(

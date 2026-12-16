@@ -3,6 +3,7 @@ import { citationsPageSlots } from "@zotlit/citations/obsidian/citation-index/se
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import {
   defineFeature,
@@ -66,7 +67,7 @@ export const queryViews = defineFeature({
   },
   handles: (ctx) => ({ queryViewDeps: queryViewDeps(ctx) }),
   onload: (ctx) => {
-    const { plugin, app, bridge, read } = ctx;
+    const { plugin, app, manifest, bridge, read } = ctx;
     const { queryViewDeps: deps } = ctx.handlesOf(queryViews);
     registerQueryFileView(plugin, deps);
     registerQueryBlock(plugin, deps);
@@ -80,6 +81,7 @@ export const queryViews = defineFeature({
       opener: deps.opener,
       navigation: read(LiteratureNoteNavigation),
       paperMenu: (paper) => bridge.runSync(menus.menu(paper, menuHost)),
+      openSetting: (row) => revealSetting(app, manifest.id, row),
     });
     return {
       fileMenu: { "query-file": queryFileFileMenu(app) },

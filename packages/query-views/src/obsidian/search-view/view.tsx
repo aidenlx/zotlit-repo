@@ -51,6 +51,7 @@ export interface SearchViewDeps {
     "open" | "openItem" | "create"
   >;
   readonly paperMenu: (paper: PaperMenuItem) => Menu;
+  readonly openSetting: (row: string) => void;
 }
 
 const sameAsk = (a: Ask, b: Ask) =>
@@ -180,7 +181,7 @@ export class SearchView extends ItemView {
   }
 
   #surface(runner: SearchRunner): SearchSurface {
-    const { registry, opener, paperMenu } = this.#deps;
+    const { registry, opener, paperMenu, openSetting } = this.#deps;
     const readers = viewTargetOpener(registry, opener);
     return {
       runner,
@@ -214,6 +215,7 @@ export class SearchView extends ItemView {
             return paperUri(paper.key);
         }
       },
+      openSetting,
     };
   }
 

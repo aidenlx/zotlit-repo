@@ -11,6 +11,7 @@ import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
+import { indexLineRow } from "./index-settings.ts";
 import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
@@ -62,15 +63,41 @@ function SettingsButton({ surface }: { surface: SearchSurface }) {
   );
 }
 
-function IndexLine({ shown }: { shown: Shown | null }) {
+/* oxlint-disable zotlit-css/native-control-layout -- the settings link of an index line takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+const SETTINGS_LINK = cn(
+  PLAIN,
+  FOCUS,
+  PHONE_TAP,
+  "zt:relative zt:ms-1 zt:inline-block zt:cursor-(--cursor) zt:rounded-(--radius-s) zt:whitespace-nowrap zt:text-accent-text zt:underline zt:underline-offset-2",
+);
+/* oxlint-enable zotlit-css/native-control-layout */
+
+function IndexLine({
+  surface,
+  shown,
+}: {
+  surface: SearchSurface;
+  shown: Shown | null;
+}) {
   const line = indexLine(shownIndexes(shown));
   if (line === null) return null;
+  const row = indexLineRow(line);
   return (
     <p
       className="zt:m-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)"
       data-search-index={line._tag}
     >
       {indexLineText(line)}
+      {row !== null && (
+        <button
+          type="button"
+          className={SETTINGS_LINK}
+          data-search-index-settings={row}
+          onClick={() => surface.openSetting(row)}
+        >
+          {m.search_view_index_open_settings()}
+        </button>
+      )}
     </p>
   );
 }
@@ -223,7 +250,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           placeholder={m.search_view_field_placeholder()}
           trailing={<SettingsButton surface={surface} />}
         />
-        <IndexLine shown={shown} />
+        <IndexLine surface={surface} shown={shown} />
         {state._tag !== "Empty" && <KindRow surface={surface} shown={shown} />}
       </div>
       <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">

@@ -823,9 +823,10 @@
   ],
   "search_view_index_updating": "正在更新搜索索引，可能还会出现更多匹配。",
   "search_view_index_cut": "只显示最新的匹配。添加一个词以缩小搜索范围。",
-  "search_view_index_no_tokenizer": "要在此设备上搜索标注和摘要，ZotLit 需要 ZotLit 资源包中的搜索组件。",
+  "search_view_index_no_tokenizer": "要在此设备上搜索标注和摘要，请安装或更新 ZotLit Resource Pack。",
   "search_view_index_no_engine": "搜索未能启动。ZotLit 设置中的“在线文库”一行说明了原因。",
   "search_view_index_failed": "未能建立搜索索引。ZotLit 设置中的“搜索索引”一行说明了原因。",
+  "search_view_index_open_settings": "打开设置",
   "search_view_live_nothing": "没有找到文献",
   "search_view_live_found": [
     {
