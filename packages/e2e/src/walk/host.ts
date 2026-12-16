@@ -12,21 +12,35 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import {
+  ANDROID_SESSION_ENDED,
+  isAndroidAlive,
+  isSocketGoneError,
+  startAndroidWalk,
+  stopAndroidWalk,
+} from "./android-host.ts";
 import { latestSession, postReport } from "./report.ts";
+import { WALK_SOCKET_ENV } from "./socket.ts";
 import { WALK_ENV } from "./walk-mode.ts";
 
 import { HOLD_ENV, HOLD_FILE } from "#hold-mode.ts";
 
-const HELP = String.raw`Walk the plugin in the Run Container the way a user does, and record each step.
+const HELP = String.raw`Walk the plugin the way a user does, and record each step.
 
-  mise run walk start [--paired]      start Obsidian with the Fixture vault in a Run Container and open a walk session;
+  mise run walk start [--paired|--android]
+                                      start Obsidian with the Fixture vault and open a walk session;
                                       --paired also starts Zotero on the same library and prints the command that
-                                      reads or changes Zotero; the walk verbs drive Obsidian only
+                                      reads or changes Zotero; the walk verbs drive Obsidian only;
+                                      --android starts Obsidian on the Android emulator of this Mac with no
+                                      container, signed in to the local stand-in of ZotLit Cloud with a small
+                                      online library
   mise run walk look [<css>]          list the visible named controls: role "name" <element> in <view type>;
                                       an element with no role shows its tag in place of the role
-  mise run walk shot <name>           save a screenshot of the main window and print its path
+  mise run walk shot <name>           save a screenshot of the main window and print its path; on Android the
+                                      screenshot is the whole phone screen
   mise run walk eval '<js>'           read app state in the main window (an expression; wrap statements in an async IIFE)
-  mise run walk click <loc>           also: dblclick, rightclick, hover
+  mise run walk click <loc>           also: rightclick (a long press on Android); dblclick and hover are
+                                      desktop only and fail with a clear message on Android
   mise run walk fill <loc> <text>     click a field, select its text and type the new text
   mise run walk type <text>           type into the focused control
                                       fill <loc> --secret WALK_SECRET_<NAME> and type --secret WALK_SECRET_<NAME> type
@@ -57,21 +71,24 @@ element. textIncludes takes the innermost element that holds the text.
 
 Each successful step prints one TypeScript line for a journey, such as
   await walk.click(run.vaultId, { role: "button", name: run.m.welcome_show_steps() });
-and saves a screenshot of the window. A step that fails prints Missing:, Not visible: or Covered:
-and is not recorded. look, shot and eval are not recorded. The session folder holds steps.ts,
-steps.json (with the commit and a hash of the files that the Run Container copied), steps/*.png and
-shots/; stop adds recording.mkv,
-steps.srt and walk.mp4. Every typed text is in the step line, the caption, steps.json, the
-screenshots and the video: use --secret for a key, a password or a sign-in code.
+and saves a screenshot of the window (the whole phone screen on Android). A step that fails prints
+Missing:, Not visible: or Covered: and is not recorded. look, shot and eval are not recorded. The
+session folder holds steps.ts, steps.json (with the commit and a hash of the copied files),
+steps/*.png and shots/; stop adds steps.srt and walk.mp4, and recording.mkv on desktop.
+Every typed text is in the step line, the caption, steps.json, the screenshots and the video: use
+--secret for a key, a password or a sign-in code.
 
-The walk holds a Run Container: stop it before you run pnpm e2e, and run one walk at a time.
-mise run walk help prints this text.`;
+A desktop walk holds a Run Container, and --android holds the Emulator Slot of this Mac: stop it
+before you run pnpm e2e or hold the device, and run one walk at a time. --android cannot be combined
+with --paired. mise run walk help prints this text.`;
 
 interface Current {
   results: string;
   container: string;
   vault: string;
   launcher: number;
+  android?: boolean;
+  socket?: string;
 }
 
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -113,12 +130,19 @@ const alive = (pid: number) => {
 };
 
 async function start(args: string[]): Promise<void> {
-  const [unknown] = args.filter((arg) => arg !== "--paired");
+  const [unknown] = args.filter(
+    (arg) => arg !== "--paired" && arg !== "--android",
+  );
   if (unknown !== undefined)
     throw new Error(
-      `start takes only --paired, not ${unknown}. See mise run walk help.`,
+      `start takes only --paired or --android, not ${unknown}. See mise run walk help.`,
     );
   const paired = args.includes("--paired");
+  const android = args.includes("--android");
+  if (paired && android)
+    throw new Error(
+      "--android cannot be used with --paired: an Android walk runs on this Mac with no Zotero. Use mise run walk start --android, or mise run walk start --paired for Zotero.",
+    );
   if (existsSync(currentFile) && alive(readCurrent().launcher))
     throw new Error(
       `A walk session is open: ${
@@ -132,6 +156,33 @@ async function start(args: string[]): Promise<void> {
   const results = resolve(root, ".scratch", "walk", time);
   mkdirSync(results, { recursive: true });
   const log = openSync(join(results, "launcher.log"), "a");
+  if (android) {
+    const started = await startAndroidWalk({
+      root,
+      results,
+      log,
+      logFile: join(results, "launcher.log"),
+    });
+    writeFileSync(
+      currentFile,
+      `${JSON.stringify(
+        {
+          results,
+          container: "",
+          vault: started.vault,
+          launcher: started.launcher,
+          android: true,
+          socket: started.socket,
+        } satisfies Current,
+        null,
+        2,
+      )}\n`,
+    );
+    console.log(
+      `Walk session ready on vault ${started.vault}. Evidence: ${join(results, "walk")}`,
+    );
+    return;
+  }
   const launcher = spawn(
     process.execPath,
     [
@@ -201,8 +252,23 @@ async function start(args: string[]): Promise<void> {
     );
 }
 
+function clearEndedAndroid(current: Current): void {
+  rmSync(currentFile, { force: true });
+  if (current.socket) rmSync(current.socket, { force: true });
+}
+
 async function stop(): Promise<void> {
   const current = readCurrent();
+  if (current.android) {
+    const outcome = await stopAndroidWalk({
+      launcher: current.launcher,
+      socket: current.socket ?? "",
+    });
+    clearEndedAndroid(current);
+    console.log(`Evidence: ${join(current.results, "walk")}`);
+    if (outcome === "ended") process.exitCode = 1;
+    return;
+  }
   const reply = guest(current.container, ["stop"]);
   process.stdout.write(reply.stdout);
   process.stderr.write(reply.stderr);
@@ -238,13 +304,39 @@ async function main(argv: string[]): Promise<void> {
   else if (argv[0] === "stop") await stop();
   else if (argv[0] === "report") await report(argv.slice(1));
   else {
+    const current = readCurrent();
     const secret = argv.indexOf("--secret");
-    const result = guest(readCurrent().container, argv, {
-      env:
-        secret === -1 || argv[secret + 1] === undefined
-          ? []
-          : [argv[secret + 1]!],
-    });
+    if (current.android && !isAndroidAlive(current.launcher)) {
+      clearEndedAndroid(current);
+      throw new Error(ANDROID_SESSION_ENDED);
+    }
+    const result = current.android
+      ? spawnSync(
+          process.execPath,
+          [join(root, "packages/e2e/src/walk/cli.ts"), ...argv],
+          {
+            cwd: root,
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              [WALK_SOCKET_ENV]: current.socket ?? "",
+            },
+          },
+        )
+      : guest(current.container, argv, {
+          env:
+            secret === -1 || argv[secret + 1] === undefined
+              ? []
+              : [argv[secret + 1]!],
+        });
+    if (
+      current.android &&
+      result.status !== 0 &&
+      isSocketGoneError(result.stderr ?? "")
+    ) {
+      clearEndedAndroid(current);
+      throw new Error(ANDROID_SESSION_ENDED);
+    }
     process.stdout.write(result.stdout);
     process.stderr.write(result.stderr);
     process.exitCode = result.status ?? 1;

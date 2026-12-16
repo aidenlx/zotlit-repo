@@ -30,4 +30,4 @@ The heading "Driving it with …" of a recipe names its tool. For `mise run walk
 - [Write a literature note](./write-literature-note.md) covers creating a literature note from the Library View with a profile.
 - [Insert a citation](./insert-citation.md) covers inserting a Markdown citation into a note.
 - [Edit annotations in Obsidian and Zotero](./annotation-sync.md) covers an edit in Obsidian that Zotero saves, and an edit in Zotero that Obsidian shows (paired walk).
-- [Open a PDF on Android](./open-pdf-on-android.md) covers sign-in, loading a paper's PDF from ZotLit Cloud and the message for a missing file (Android journey).
+- [Open a PDF on Android](./open-pdf-on-android.md) covers sign-in, loading a paper's PDF from ZotLit Cloud and the message for a missing file (Android walk and journey).

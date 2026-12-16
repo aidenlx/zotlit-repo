@@ -3,13 +3,14 @@ import { join } from "node:path";
 
 import { parseRequest } from "./request.ts";
 import type { Reply, Request } from "./session.ts";
-import { SESSION_SOCKET, WalkSession, serve } from "./session.ts";
+import { WalkSession, serve } from "./session.ts";
+import { sessionSocket } from "./socket.ts";
 import { buildFiles, copyDigest } from "./source.ts";
 import { RUN_FLAGS } from "./walk-mode.ts";
 
 function send(request: Request): Promise<Reply> {
   return new Promise((resolve, reject) => {
-    const socket = connect(SESSION_SOCKET);
+    const socket = connect(sessionSocket());
     const chunks: Buffer[] = [];
     socket.on("error", reject);
     socket.on("data", (chunk) => chunks.push(Buffer.from(chunk)));

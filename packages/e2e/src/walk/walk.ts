@@ -18,7 +18,17 @@ export interface Acted {
   window: ObsidianWindow;
 }
 
-async function evaluate<T>(
+let cdpPort: (() => Promise<number>) | undefined;
+
+export function useCdpPort(resolvePort: (() => Promise<number>) | undefined) {
+  cdpPort = resolvePort;
+}
+
+async function currentPort(): Promise<number | undefined> {
+  return cdpPort === undefined ? undefined : await cdpPort();
+}
+
+export async function evaluate<T>(
   session: Pick<CdpSession, "send">,
   expression: string,
 ): Promise<T> {
@@ -39,7 +49,7 @@ async function evaluate<T>(
 }
 
 export async function vaultWindows(vaultId: string): Promise<ObsidianWindow[]> {
-  const windows = (await listObsidianWindows()).filter(
+  const windows = (await listObsidianWindows(await currentPort())).filter(
     (w) => w.vault === vaultId && w.kind !== "silent",
   );
   if (!windows.some((w) => w.kind === "main"))
@@ -84,7 +94,7 @@ function rank(facts: LocFacts): number {
   return facts.matched > 0 ? 1 : 0;
 }
 
-async function resolve(vaultId: string, loc: Loc, timeout = WAIT_MS) {
+export async function resolve(vaultId: string, loc: Loc, timeout = WAIT_MS) {
   const end = performance.now() + timeout;
   for (;;) {
     const { window, facts } = await probeAll(vaultId, loc);
@@ -228,7 +238,7 @@ async function sendKey(session: CdpSession, chord: string) {
   await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
 
-async function focusedWindow(vaultId: string): Promise<ObsidianWindow> {
+export async function focusedWindow(vaultId: string): Promise<ObsidianWindow> {
   for (const window of await vaultWindows(vaultId))
     if (
       await inWindow(window, (session) =>
