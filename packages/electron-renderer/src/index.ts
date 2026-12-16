@@ -44,6 +44,29 @@ export function electronEnvironment(
   return env;
 }
 
+/** Electron exits with code 0 on SIGTERM, which `execFile` reports as a success, so the limit ends it with SIGKILL. */
+export async function runElectronProcess(options: {
+  command: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+  timeoutMs: number;
+}): Promise<{ stdout: string; stderr: string }> {
+  try {
+    return await promisify(execFile)(options.command, options.args, {
+      env: options.env,
+      timeout: options.timeoutMs,
+      killSignal: "SIGKILL",
+    });
+  } catch (error) {
+    if (error instanceof Error && "killed" in error && error.killed === true)
+      throw new Error(
+        `The test Electron did not finish within ${options.timeoutMs} ms`,
+        { cause: error },
+      );
+    throw error;
+  }
+}
+
 export async function runInElectron(options: {
   entry: string;
   name: string;
@@ -102,6 +125,8 @@ export async function runInElectron(options: {
     script,
     `
 const { app, BrowserWindow } = require("electron");
+// A busy Mac starves the process of a hidden window, whose priority Chromium lowers. The window stays hidden and its timers stay throttled.
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.dock?.hide();
 app.setPath("userData", ${JSON.stringify(resolve(folder, "profile"))});
 app.whenReady().then(async () => {
@@ -122,8 +147,10 @@ app.whenReady().then(async () => {
     resolve(folder, "index.html"),
     `<!doctype html><title>${options.name}</title>`,
   );
-  const { stdout } = await promisify(execFile)(testElectron!, [script], {
-    timeout: options.timeoutMs ?? 30_000,
+  const { stdout } = await runElectronProcess({
+    command: testElectron!,
+    args: [script],
+    timeoutMs: options.timeoutMs ?? 30_000,
     env: electronEnvironment(process.env),
   });
   const line = stdout
