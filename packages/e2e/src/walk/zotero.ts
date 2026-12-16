@@ -21,6 +21,7 @@ import { ZOTERO_LOCATOR_SOURCE } from "./zotero-locator.ts";
 
 const WAIT_MS = 5000;
 const SETTLE_MS = 250;
+const STILL_MS = 200;
 
 let configuredPort: number | null | undefined;
 let lastWindow: ZoteroWindowInfo | undefined;
@@ -359,15 +360,21 @@ async function resolveTarget(
   const session = await openLocator(port);
   try {
     const end = performance.now() + timeout;
+    let last: { x: number; y: number } | undefined;
     for (;;) {
       const facts = await probe(session, loc);
       try {
         const at = locate(loc, facts);
-        return { port, facts, at };
+        // The probe scrolls the target into view. In a long menu the scroll shows or
+        // hides an arrow, which moves the items a moment later.
+        if (last?.x === at.x && last.y === at.y) return { port, facts, at };
+        last = at;
+        if (performance.now() > end)
+          throw new Error(`${showLoc(loc)} does not stop moving`);
       } catch (error) {
         if (performance.now() > end) throw error;
       }
-      await delay(100);
+      await delay(STILL_MS);
     }
   } finally {
     session[Symbol.dispose]();

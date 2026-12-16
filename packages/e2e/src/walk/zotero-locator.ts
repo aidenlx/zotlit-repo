@@ -134,6 +134,8 @@ export interface WindowChoiceEntry {
   modal: boolean;
   active: boolean;
   focused: boolean;
+  /** Opens by itself and takes no input, such as Zotero's progress window. */
+  alert: boolean;
 }
 
 export function windowKey(info: ZoteroWindowInfo): string {
@@ -141,8 +143,9 @@ export function windowKey(info: ZoteroWindowInfo): string {
   return `${info.href}\u0000${info.title}\u0000${info.screenX}\u0000${info.screenY}\u0000${info.outerWidth}\u0000${info.outerHeight}`;
 }
 
+/** `windows` are in the order in which Zotero opened them. */
 export function chooseWindowEntry<T extends WindowChoiceEntry>(
-  entries: readonly T[],
+  windows: readonly T[],
   {
     last,
     known,
@@ -151,7 +154,9 @@ export function chooseWindowEntry<T extends WindowChoiceEntry>(
     known?: readonly string[] | null;
   },
 ): T | undefined {
-  if (entries.length === 0) return undefined;
+  const entries = windows.filter((entry) => !entry.alert);
+  const dialog = entries.findLast((entry) => entry.modal);
+  if (dialog) return dialog;
   let base: T | undefined;
   if (last) {
     let bestScore = 0;
@@ -186,7 +191,7 @@ export function chooseWindowEntry<T extends WindowChoiceEntry>(
     entries.find((entry) => entry.focused) ??
     entries.find((entry) => !entry.isMain) ??
     entries.find((entry) => entry.isMain) ??
-    entries[0]!;
+    entries[0];
   if (known != null) {
     const fresh = entries.filter(
       (entry) => entry !== base && !known.includes(entry.key),
@@ -195,12 +200,10 @@ export function chooseWindowEntry<T extends WindowChoiceEntry>(
       return (
         fresh.find((entry) => entry.active) ??
         fresh.find((entry) => entry.focused) ??
-        fresh.find((entry) => entry.modal) ??
-        fresh[fresh.length - 1]!
+        fresh.at(-1)
       );
   }
-  if (base.modal) return base;
-  return entries.find((entry) => entry.modal) ?? base;
+  return base;
 }
 
 export function installZoteroLocator(
@@ -344,6 +347,8 @@ export function installZoteroLocator(
         key: host.windowKey(facts),
         active: activeWin === win,
         focused: win.document.hasFocus?.() === true,
+        alert:
+          winDoc.documentElement.getAttribute("windowtype") === "alert:alert",
       });
     }
     return out;
@@ -636,13 +641,18 @@ export function installZoteroLocator(
   }): string | null => {
     const { ctx, cssX, cssY, allContexts } = input;
     const seen = new Set<Window>();
+    let newer = false;
     for (const other of allContexts) {
+      if (other.win === ctx.win) newer = true;
       if (other.win === ctx.win || seen.has(other.win)) continue;
       seen.add(other.win);
       if (other.isMain || !other.modal) continue;
+      // Of two modal dialogs, the newer one blocks the older one.
+      if (ctx.modal && !newer) continue;
       const w = other.win;
       if (w.innerWidth <= 0 || w.innerHeight <= 0) continue;
-      if (ctx.isMain) return `<window role="dialog" name="${other.title}">`;
+      if (ctx.isMain || ctx.modal)
+        return `<window role="dialog" name="${other.title}">`;
       const x = w.screenX;
       const y = w.screenY;
       if (
@@ -846,11 +856,8 @@ export function installZoteroLocator(
     },
     focus(preferred, known) {
       const entries = windowEntries();
-      if (entries.length === 0) throw new Error("No Zotero window");
-      const entry = host.chooseWindowEntry(entries, {
-        last: preferred,
-        known,
-      })!;
+      const entry = host.chooseWindowEntry(entries, { last: preferred, known });
+      if (!entry) throw new Error("No Zotero window");
       const active = activeField(entry.win);
       return {
         window: entry.facts,
@@ -860,11 +867,8 @@ export function installZoteroLocator(
     },
     inputText(preferred, text, known) {
       const entries = windowEntries();
-      if (entries.length === 0) throw new Error("No Zotero window");
-      const entry = host.chooseWindowEntry(entries, {
-        last: preferred,
-        known,
-      })!;
+      const entry = host.chooseWindowEntry(entries, { last: preferred, known });
+      if (!entry) throw new Error("No Zotero window");
       const active = activeField(entry.win);
       const field = activeFieldState(active);
       const windows = entries.map((item) => item.key);
@@ -907,8 +911,12 @@ export function installZoteroLocator(
         } finally {
           active.element?.removeEventListener("input", onInput, true);
         }
+        // An editable element keeps some spaces as no-break spaces, or drops the last one.
+        const spaces = (value: string) => value.replaceAll(/\s+/g, " ").trim();
         const contains =
-          committed && arrived && fieldValue(active.element).includes(text);
+          committed &&
+          arrived &&
+          spaces(fieldValue(active.element)).includes(spaces(text));
         return {
           window: entry.facts,
           field,
