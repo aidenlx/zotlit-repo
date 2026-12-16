@@ -45,7 +45,17 @@ describe("readMatches", () => {
   it("reads no matches from a value of another shape", () => {
     expect(readMatches(undefined)).toBeNull();
     expect(readMatches("sampling")).toBeNull();
-    expect(readMatches([{ ...MATCH, field: "notes" }])).toBeNull();
+  });
+
+  it("keeps a match of a kind or a field that the view does not know, and leaves out an entry that is no match", () => {
+    const { key: _key, ...shown } = MATCH;
+    expect(
+      readMatches([
+        { ...MATCH, kind: "note", field: "body" },
+        MATCH,
+        { kind: "item", field: "title" },
+      ]),
+    ).toEqual([{ ...shown, kind: "note", field: "body" }, shown]);
   });
 });
 
@@ -167,6 +177,16 @@ describe("matchPlace", () => {
     const { pageLabel: _page, ...noPage } = MATCH;
     expect(matchPlace({ ...noPage, kind: "abstract", field: "abstract" })).toBe(
       "Abstract",
+    );
+  });
+
+  it("gives a general place to a match of a kind or a field that the view does not know", () => {
+    expect(matchPlace({ ...MATCH, kind: "note", field: "text" })).toBe(
+      "Match, p. 12",
+    );
+    const { pageLabel: _page, ...noPage } = MATCH;
+    expect(matchPlace({ ...noPage, kind: "item", field: "publisher" })).toBe(
+      "Match",
     );
   });
 });

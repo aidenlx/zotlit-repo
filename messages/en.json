@@ -3392,6 +3392,7 @@
   "query_view_match_annotation": "Annotation",
   "query_view_match_comment": "Comment",
   "query_view_match_abstract": "Abstract",
+  "query_view_match_other": "Match",
   "query_view_match_page": "{place}, p. {page}",
   "query_view_search_index_items": "items",
   "query_view_search_index_units": "annotations and abstracts",

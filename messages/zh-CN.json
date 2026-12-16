@@ -3317,6 +3317,7 @@
   "query_view_match_annotation": "标注",
   "query_view_match_comment": "评论",
   "query_view_match_abstract": "摘要",
+  "query_view_match_other": "匹配",
   "query_view_match_page": "{place}，第 {page} 页",
   "query_view_search_index_items": "条目",
   "query_view_search_index_units": "标注和摘要",

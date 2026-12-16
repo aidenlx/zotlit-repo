@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 
+import { SEARCH_KINDS } from "@zotlit/item-query";
 import type { SearchIndexCoverage } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold } from "@zotlit/shared/search-fold";
@@ -22,30 +23,20 @@ export function searchHasWord(search: string | undefined): boolean {
   );
 }
 
-const MatchField = Schema.Literals([
-  "title",
-  "shortTitle",
-  "creators",
-  "venue",
-  "year",
-  "text",
-  "comment",
-  "abstract",
-]);
-
 const ViewMatch = Schema.Struct({
-  kind: Schema.Literals(["item", "annotation", "abstract"]),
-  field: MatchField,
+  kind: Schema.String,
+  field: Schema.String,
   pageLabel: Schema.optionalKey(Schema.String),
   snippet: Schema.String,
   ranges: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])),
 });
 export type ViewMatch = typeof ViewMatch.Type;
 
-const decodeMatches = Schema.decodeUnknownOption(Schema.Array(ViewMatch));
+const decodeMatch = Schema.decodeUnknownOption(ViewMatch);
 
 export function readMatches(value: unknown): readonly ViewMatch[] | null {
-  return Option.getOrNull(decodeMatches(value));
+  if (!Array.isArray(value)) return null;
+  return value.flatMap((match) => Option.toArray(decodeMatch(match)));
 }
 
 export interface MatchPart {
@@ -69,19 +60,22 @@ export function matchParts({ snippet, ranges }: ViewMatch): MatchPart[] {
   return parts;
 }
 
-const FIELD_PLACES: Readonly<Record<ViewMatch["field"], () => string>> = {
-  title: m.query_view_match_title,
-  shortTitle: m.query_view_match_short_title,
-  creators: m.query_view_match_creators,
-  venue: m.query_view_match_venue,
-  year: m.query_view_match_year,
-  text: m.query_view_match_annotation,
-  comment: m.query_view_match_comment,
-  abstract: m.query_view_match_abstract,
-};
+const KINDS: ReadonlySet<string> = new Set(SEARCH_KINDS);
 
-export function matchPlace({ field, pageLabel }: ViewMatch): string {
-  const place = FIELD_PLACES[field]();
+const FIELD_PLACES = new Map<string, () => string>([
+  ["title", m.query_view_match_title],
+  ["shortTitle", m.query_view_match_short_title],
+  ["creators", m.query_view_match_creators],
+  ["venue", m.query_view_match_venue],
+  ["year", m.query_view_match_year],
+  ["text", m.query_view_match_annotation],
+  ["comment", m.query_view_match_comment],
+  ["abstract", m.query_view_match_abstract],
+]);
+
+export function matchPlace({ kind, field, pageLabel }: ViewMatch): string {
+  const known = KINDS.has(kind) ? FIELD_PLACES.get(field) : undefined;
+  const place = (known ?? m.query_view_match_other)();
   return pageLabel === undefined
     ? place
     : m.query_view_match_page({ place, page: pageLabel });
