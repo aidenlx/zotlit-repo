@@ -255,6 +255,24 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               ]),
           ),
       );
+
+      it.effect.each([
+        '"one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen sampling"',
+        "研究方法研究方法研究方法研究方法研究",
+      ])(
+        "says that a search with a phrase of more words than the index reads is cut, and how to shorten it: %s",
+        (search) =>
+          Effect.map(warningsOf({ from: "annotations", search }), (warnings) =>
+            expect(warnings).toEqual([
+              {
+                code: "search-incomplete",
+                message:
+                  "The annotation and abstract index has more matches than this search read, or a phrase of the search has more than 16 words, so rows can be missing.",
+                hint: "Narrow the search with a second word or a condition, such as year:2015..2020. Give each phrase 16 words or fewer, and in Chinese, Japanese or Korean 16 characters or fewer.",
+              },
+            ]),
+          ),
+      );
     });
 
     layer(

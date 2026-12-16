@@ -7597,7 +7597,7 @@
         "list": false,
         "forms": ["author:<name>", "author:\"<given name> <family name>\""],
         "values": null,
-        "description": "A creator of the paper whose name holds each word of the value, in any order."
+        "description": "A creator of the paper whose name has each word of the value as a whole word, in any order; letter case and accents do not count."
       },
       {
         "name": "year",
@@ -7669,7 +7669,7 @@
         "list": false,
         "forms": ["collection:<name>", "collection:Thesis/Methods"],
         "values": null,
-        "description": "A collection at any depth whose path ends with the value at a /, with its subcollections."
+        "description": "A collection at any depth whose path ends with the value at a /, with its subcollections; letter case and accents do not count."
       },
       {
         "name": "color",

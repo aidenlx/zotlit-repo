@@ -1,3 +1,9 @@
+import {
+  UNIT_PHRASE_TOKENS,
+  UNIT_PREFIX_CHARACTERS,
+  UNIT_PREFIX_OR_TERMS,
+  UNIT_WINDOW,
+} from "@zotlit/db/search";
 import { SEARCH_SCHEMA } from "@zotlit/item-query";
 
 import { INDEX_BUILD_WAIT } from "./search-warnings.ts";
@@ -80,11 +86,16 @@ WORDS
   Letter case and accents do not count: muller finds Müller. Words in double
   quotes are a phrase: the words next to each other, in this order.
     ${example({ search: '"scientific visualization"', fields: "title" })}
-  -word removes the units that hold the word. A search with words needs a
-  word with no - before it.
+  -word removes each unit that holds the word. A paper still matches
+  through another unit without the word, such as its title or an
+  annotation. A search with words needs a word with no - before it.
     ${example({ search: "visualization -definition", fields: "title" })}
-  The last word with no - and no quotes also matches the start of a longer
-  word when it has 5 letters or more: visua finds Visual and visualization.
+  A word with a hyphen, such as note-taking, finds note-taking and note
+  taking. notetaking finds note-taking, but not note taking.
+  The last word with no - before it also matches the start of a longer
+  word when it has no quotes and ${UNIT_PREFIX_CHARACTERS} letters or more: visua finds Visual and
+  visualization. No word does this when the OR groups have more than ${UNIT_PREFIX_OR_TERMS}
+  words together.
     ${example({ search: "visua", fields: "title,matches" })}
   OR in capitals, as a word of its own, joins the two words or phrases
   beside it, and a chain a OR b OR c is one group: a unit must hold one
@@ -93,7 +104,9 @@ WORDS
   rows. A lower-case or, and "OR" in quotes, are words. An OR with no word
   on one side is nothing.
     ${example({ search: "(definition OR defined) year:2014", fields: "title,date.year,matches" })}
-  The index reads the first ${SEARCH_SCHEMA.terms} words of a search.
+  The index reads the first ${SEARCH_SCHEMA.terms} words and phrases of a search, and the
+  first ${UNIT_PHRASE_TOKENS} words of a phrase. In Chinese, Japanese and Korean, each
+  character is a word: 长江流域 is a phrase of 4 words.
 
 CONDITIONS
   key:value is a condition, and - before the key excludes it. The key has
@@ -107,6 +120,13 @@ ${KEY_LINES}
   or in the filter.
     ${example({ search: 'collection:"Shared key" year:2010..', fields: "title,date.year,collections" })}
     ${example({ search: 'type:"Journal Article" visualization', fields: "title" })}
+  On Attachments and Annotations, author, year, type and collection test
+  the paper of the row. A paper with no year has no match for year:, and
+  -year: keeps it. When the paths of two collections end with the value,
+  such as Thesis/Methods and Review/Methods, collection:Methods finds the
+  papers of both. color finds each annotation of that color, of each type,
+  not only highlights. The filter method tags.contains() compares the
+  exact name: tags.contains("methode") does not find the tag Méthode.
   With words, color and tag test each match: color:yellow figure gives the
   yellow annotations that hold figure, and not a paper with a yellow
   annotation in one place and figure in another.
@@ -119,23 +139,27 @@ ${KEY_LINES}
 
 MATCHES
   With a word in the search, fields takes two more paths. matchCount is the
-  number of matches of the row. matches holds the best 3 matches of the row,
-  best first. On Items, the matches of a paper are its record, its abstract
-  and the annotations of its files; on Attachments, the annotations of the
-  file. Each match has kind (item, annotation or abstract), key (the Zotero
-  key of the unit), field, pageLabel (for an annotation with a page label),
-  snippet (200 characters of the field at most, with … at each side that is
-  cut), and ranges (the UTF-16 offsets of the matched words in the
-  snippet). field is the first field of the unit with a matched word, in
-  the order title, shortTitle, creators, venue (the publication), year,
-  comment, text, abstract.
+  number of matches of the row. matches holds the first 3 matches of the
+  row: the match in the record, then the matches in annotations with the
+  best first, then the match in the abstract. On Items, the matches of a
+  paper are its record, its abstract and the annotations of its files; on
+  Attachments, the annotations of the file. Each match has kind (item,
+  annotation or abstract), key (the Zotero key of the annotation, or of
+  the paper for its record and its abstract), field, pageLabel (for an
+  annotation with a page label), snippet (200 characters of the field at
+  most, with … at each side that is cut), and ranges (the UTF-16 offsets of
+  the matched words in the snippet). field is the first field of the unit
+  with a matched word, in the order title, shortTitle, creators, venue (the
+  publication), year, comment, text, abstract.
     ${example({ from: "annotations", search: "significance OR power", fields: "text,matches,matchCount" })}
   In a CSV or TSV export, a matches cell has one line for each match, such
   as [annotation, comment, p. 12] and the snippet.
 
 ORDER
   With a word and no sort, the rows are in the order of relevance, best
-  first: sort=relevance. sort=-relevance reverses it. Another sort orders
+  first: sort=relevance. A row with a match in its record comes first,
+  then a row with a match in an annotation, then a row with only a match
+  in its abstract. sort=-relevance reverses the order. Another sort orders
   the rows of the search as it orders all rows.
     ${example({ search: "visualization", sort: "-date", fields: "title,date" })}
 
@@ -152,10 +176,12 @@ WARNINGS
   Read warnings before you report the rows. Never report that nothing was
   found while a search-incomplete warning is in the answer.
   search-incomplete tells that an index did not give each match:
-    Cut: the index has more matches than the search read, so rows can be
-      missing. Narrow the search with a second word or a condition. With a
-      positive limit, a filter that leaves few papers makes the search read
-      more windows of matches, and the index can still be cut.
+    Cut: the index has more matches than the search read, or the search
+      has more words than the index reads, so rows can be missing. Narrow
+      the search with a second word or a condition. limit=all reads one
+      window of the newest ${new Intl.NumberFormat("en").format(UNIT_WINDOW)} matches of each index. With a positive
+      limit, a filter that leaves few papers makes the search read more
+      windows of matches, and the index can still be cut.
     Builds: ZotLit builds the index now, and the message tells how far
       (done of total). Run the same call again after ${INDEX_BUILD_WAIT}: the
       same call gives the full answer when the index is complete.

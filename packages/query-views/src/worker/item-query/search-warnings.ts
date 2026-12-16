@@ -1,4 +1,4 @@
-import { UNIT_TERMS } from "@zotlit/db/search";
+import { UNIT_PHRASE_TOKENS, UNIT_TERMS } from "@zotlit/db/search";
 import { renderDiagnostic, SEARCH_COLOR_NAMES } from "@zotlit/item-query";
 import type {
   Diagnostic,
@@ -24,6 +24,7 @@ export type SearchWarningCode = keyof typeof SEARCH_WARNING_HINTS;
 export const INDEX_BUILD_WAIT = "30 seconds";
 
 type Condition = QuerySearch["conditions"][number][number];
+type Term = QuerySearch["terms"][number][number];
 type Hint = QuerySearch["hints"][number];
 type Unavailable = Extract<
   SearchIndexCoverage["state"],
@@ -158,21 +159,28 @@ function stateWords(
   }
 }
 
-function cutWords(name: string, terms: number): Words {
-  return terms > UNIT_TERMS
+function cutWords(name: string, terms: readonly Term[]): Words {
+  if (terms.length > UNIT_TERMS)
+    return {
+      message: `The search has ${terms.length} words, and ${name} reads only the first ${UNIT_TERMS}, so the rows can differ from the rows of all the words.`,
+      hint: `Use ${UNIT_TERMS} words or fewer. Give the other parts as conditions, such as year:2015..2020, or in the filter.`,
+    };
+  const narrow =
+    "Narrow the search with a second word or a condition, such as year:2015..2020.";
+  return terms.some(({ text }) => Array.from(text).length > UNIT_PHRASE_TOKENS)
     ? {
-        message: `The search has ${terms} words, and ${name} reads only the first ${UNIT_TERMS}, so the rows can differ from the rows of all the words.`,
-        hint: `Use ${UNIT_TERMS} words or fewer. Give the other parts as conditions, such as year:2015..2020, or in the filter.`,
+        message: `${capitalized(name)} has more matches than this search read, or a phrase of the search has more than ${UNIT_PHRASE_TOKENS} words, so rows can be missing.`,
+        hint: `${narrow} Give each phrase ${UNIT_PHRASE_TOKENS} words or fewer, and in Chinese, Japanese or Korean ${UNIT_PHRASE_TOKENS} characters or fewer.`,
       }
     : {
         message: `${capitalized(name)} has more matches than this search read, so rows can be missing.`,
-        hint: "Narrow the search with a second word or a condition, such as year:2015..2020.",
+        hint: narrow,
       };
 }
 
 function indexWarnings(
   { index, state, cut }: SearchIndexCoverage,
-  terms: number,
+  terms: readonly Term[],
 ): Diagnostic<SearchWarningCode>[] {
   const name = INDEX_NAMES[index];
   return [stateWords(name, state), cut ? cutWords(name, terms) : null]
@@ -222,7 +230,7 @@ export function searchWarnings(
   search: QuerySearch | undefined,
 ): Diagnostic<SearchWarningCode>[] {
   if (search === undefined) return [];
-  const terms = search.terms.flat().length;
+  const terms = search.terms.flat();
   return [
     ...search.indexes.flatMap((coverage) => indexWarnings(coverage, terms)),
     ...search.conditions.flat().flatMap(unknownWarnings),

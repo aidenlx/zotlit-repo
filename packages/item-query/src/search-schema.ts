@@ -52,7 +52,7 @@ const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
     forms: ["author:<name>", 'author:"<given name> <family name>"'],
     values: null,
     description:
-      "A creator of the paper whose name holds each word of the value, in any order.",
+      "A creator of the paper whose name has each word of the value as a whole word, in any order; letter case and accents do not count.",
   },
   year: {
     level: "paper",
@@ -86,7 +86,7 @@ const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
     forms: ["collection:<name>", "collection:Thesis/Methods"],
     values: null,
     description:
-      "A collection at any depth whose path ends with the value at a /, with its subcollections.",
+      "A collection at any depth whose path ends with the value at a /, with its subcollections; letter case and accents do not count.",
   },
   color: {
     level: "annotation",
