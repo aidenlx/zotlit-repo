@@ -135,6 +135,31 @@ export function createReplicaSearchTables(
   createUnitIndex(db, tokenizerVersion);
 }
 
+const REPLICA_KEY_INDEXES = [
+  "itemIndexActivity",
+  "itemIndexItemKeys",
+  "itemIndexCitationKeys",
+  "itemIndexModified",
+] as const;
+
+export function dropReplicaItemKeyIndex(db: ZoteroDatabase): boolean {
+  const present = db.get<{ name: string }>(
+    sql`select name from sqlite_master where type = 'index'
+      and name in (${sql.join(
+        REPLICA_KEY_INDEXES.map((name) => sql`${name}`),
+        sql`, `,
+      )}) limit 1`,
+  );
+  if (present === undefined) return false;
+  db.run(sql`drop index ${sql.identifier(present.name)}`);
+  return true;
+}
+
+export function emptyReplicaItemTexts(db: ZoteroDatabase): void {
+  db.run(sql`drop table itemIndex`);
+  db.run(sql.raw(SEARCH_TABLE_DDL[0]!));
+}
+
 export function createQueuedReplicaItemIndex(
   db: ZoteroDatabase,
   tokenizerVersion: number,

@@ -30,10 +30,11 @@ import {
   createReplicaSearchTables,
   createUnitIndex,
   finishReplicaSearchIndex,
-  followReplicaSearchIndex,
   isUnitIndexCurrent,
   queueReplicaSearchRange,
+  replicaItemIndexBuild,
   replicaSearchProgress,
+  startReplicaItemIndexStep,
   storedReplicaItemIndex,
   writePendingItemRecords,
   writeUnitStep,
@@ -623,7 +624,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           const fullText = complete ? loaded.fullText : undefined;
           const queued = fullText
             ? yield* storage("The replica could not open its item index", () =>
-                followReplicaSearchIndex(opened.db, fullText.tokenizerVersion),
+                replicaItemIndexBuild(opened.db, fullText.tokenizerVersion),
               ).pipe(Effect.tapError(() => Effect.sync(() => opened.close())))
             : null;
           const committed = yield* Effect.andThen(
@@ -822,12 +823,22 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const buildItems = (handle: ReplicaHandle, tokenizerVersion: number) =>
     Effect.gen(function* () {
       const started = yield* storage(
-        "The replica could not queue its item index",
-        () => stage((db) => followReplicaSearchIndex(db, tokenizerVersion)),
+        "The replica could not read its item index",
+        () => stage((db) => replicaItemIndexBuild(db, tokenizerVersion)),
       );
       if (started === null) return 0;
       yield* setSearch({ _tag: "Building", ...started });
       let steps = 0;
+      for (;;) {
+        if (!serving(handle)) return null;
+        const cleared = yield* storage(
+          "The replica could not clear its item index",
+          () => stage((db) => startReplicaItemIndexStep(db, tokenizerVersion)),
+        );
+        if (!cleared) break;
+        steps++;
+        yield* betweenSlices;
+      }
       for (;;) {
         if (!serving(handle)) return null;
         const queued = yield* storage(

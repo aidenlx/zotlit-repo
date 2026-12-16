@@ -15,8 +15,9 @@ import {
   createReplicaSearchTables,
   followLocalSearchIndex,
   finishReplicaSearchIndex,
-  followReplicaSearchIndex,
   queueReplicaSearchRange,
+  replicaItemIndexBuild,
+  startReplicaItemIndexStep,
   writeLocalUnitStep,
   writePendingItemRecords,
   writePendingSearchRecords,
@@ -314,15 +315,32 @@ function writtenRows(
 function rebuiltRows(
   later: readonly WebApiItem[],
   removed: readonly string[],
-  wave: readonly WebApiItem[] = WAVE,
+  {
+    wave = WAVE,
+    syncWhile = "queue",
+  }: {
+    readonly wave?: readonly WebApiItem[];
+    readonly syncWhile?: "clear" | "queue";
+  } = {},
 ) {
   const handle = builtReplica(wave);
   const { db } = handle;
   while (db.transaction((tx) => writeUnitStep(tx)) > 0);
   db.run("update itemIndexMeta set value = 0 where key = 'index'");
-  const queued = followReplicaSearchIndex(db, 1);
+  const queued = replicaItemIndexBuild(db, 1);
+  const clearStep = () =>
+    db.transaction((tx) => startReplicaItemIndexStep(tx, 1));
+  while (
+    !(
+      syncWhile === "clear" &&
+      db.get("select 1 from itemIndexMeta where key = 'emptied'")
+    ) &&
+    clearStep()
+  );
+  if (syncWhile === "clear") sync(db, later, removed);
+  while (clearStep());
   while (db.transaction((tx) => queueReplicaSearchRange(tx)));
-  sync(db, later, removed);
+  if (syncWhile === "queue") sync(db, later, removed);
   while (db.transaction((tx) => writePendingItemRecords(tx, 2)) > 0);
   db.transaction((tx) => finishReplicaSearchIndex(tx));
   const rebuilt = searchRows(db);
@@ -382,8 +400,24 @@ describe.skipIf(LIBRARY === null)(
       expect(rebuilt).toEqual(writtenRows(later, { removed }).written);
     });
 
+    it("give the rows of an item index that builds again in place when a sync edits, trashes and deletes items after the old texts are cleared and before the queue", () => {
+      const later = [
+        item("SAMELST1", 2, { creators: SHARED.toReversed() }),
+        item("ONECREAT", 2, {
+          creators: [person("Ada", "Lovelace")],
+          deleted: 1,
+        }),
+        item("NEWITEM1", 1, { creators: [person("Alan", "Turing")] }),
+      ];
+      const removed = ["NOCREAT1"];
+      const { rebuilt } = rebuiltRows(later, removed, { syncWhile: "clear" });
+      expect(rebuilt).toEqual(writtenRows(later, { removed }).written);
+    });
+
     it("keep the units of a current unit index while the item index builds again in place, also when a sync edits, trashes and moves annotations and child notes while each item is in its queue", () => {
-      const { rebuilt, units } = rebuiltRows(UNIT_CHANGES, [], UNIT_WAVE);
+      const { rebuilt, units } = rebuiltRows(UNIT_CHANGES, [], {
+        wave: UNIT_WAVE,
+      });
       const synced = writtenRows(UNIT_CHANGES, { wave: UNIT_WAVE });
       expect(units).not.toEqual([]);
       expect({ rebuilt, units }).toEqual({

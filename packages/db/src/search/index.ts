@@ -59,9 +59,10 @@ export {
 } from "./unit-marks.ts";
 export {
   finishReplicaSearchIndex,
-  followReplicaSearchIndex,
   queueReplicaSearchRange,
+  replicaItemIndexBuild,
   replicaSearchProgress,
+  startReplicaItemIndexStep,
   type ReplicaSearchBuild,
 } from "./replica-index.ts";
 export {

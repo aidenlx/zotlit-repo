@@ -694,6 +694,111 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
+      "opens a replica whose item index has another version with no write, clears the old index in steps, and goes on with the clear after a close between two steps",
+      () =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
+          const directory = mkdtempSync(join(replicas, "clear-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          changeFile(
+            directory,
+            "update itemIndexMeta set value = 0 where key = 'tokenizer'",
+          );
+          const stale = fileItemState(directory);
+          const answer = yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver, {
+                syncOnOpen: false,
+              }),
+              (replica) =>
+                Effect.flip(
+                  replica.search.search({
+                    libraryIDs: [1],
+                    query: "ritual",
+                    limit: 5,
+                  }),
+                ),
+            ),
+          );
+          expect(answer).toMatchObject({
+            _tag: "SearchIndexBuilding",
+            done: 0,
+            total: stale.rows.length,
+          });
+          expect(fileItemState(directory)).toEqual(stale);
+          const stopped = yield* Deferred.make<void>();
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const replica = yield* openReplica(
+                seeded,
+                recordedDriver(directory).driver,
+                {
+                  syncOnOpen: false,
+                  betweenSlices: Effect.andThen(
+                    Deferred.succeed(stopped, undefined),
+                    Effect.never,
+                  ),
+                },
+              );
+              yield* Effect.forkChild(replica.connection.refresh, {
+                startImmediately: true,
+              });
+              yield* Deferred.await(stopped);
+            }),
+          );
+          const between = fileItemState(directory);
+          expect({
+            versions: between.versions,
+            indexes: between.indexes.length,
+            queue: between.queue,
+          }).toEqual({
+            versions: stale.versions,
+            indexes: stale.indexes.length - 1,
+            queue: [],
+          });
+          const requests = seeded.api.requests.length;
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver, {
+                syncOnOpen: false,
+              }),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          const sent = seeded.api.requests.slice(requests);
+          const fresh = mkdtempSync(join(replicas, "clear-fresh-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(fresh).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          const built = fileItemState(directory);
+          const expected = fileItemState(fresh);
+          expect({
+            items: sent.filter(
+              (request) => request.query.itemKey !== undefined,
+            ),
+            versions: built.versions,
+            indexes: built.indexes,
+            queue: built.queue,
+            rows: built.rows,
+          }).toEqual({
+            items: [],
+            versions: expected.versions,
+            indexes: expected.indexes,
+            queue: [],
+            rows: expected.rows,
+          });
+        }),
+    );
+
+    it.effect(
       "goes on with the item index from its queue after a close in the middle of its build, and keeps the changes of a sync that edits, trashes and deletes items while the queue holds items",
       () =>
         Effect.gen(function* () {
