@@ -84,7 +84,6 @@
     "#public-copy": "./lib/public-copy.ts",
     "#models": "./lib/models.ts",
     "#mutate": "./lib/mutate.ts",
-    "#nightly-e2e-notify": "./lib/nightly-e2e-notify.ts",
     "#plugin-packages": "./lib/plugin-packages.ts",
     "#plugin-package-lists": "./lib/plugin-package-lists.ts",
     "#read-config": "./lib/read-config.ts",
