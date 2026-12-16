@@ -19,7 +19,7 @@ import { WALK_ENV } from "./walk-mode.ts";
 export interface AndroidStarted {
   launcher: number;
   launcherStart?: string;
-  groups: number[];
+  groups: ProcessGroup[];
   vault: string;
   socket: string;
 }
@@ -27,7 +27,7 @@ export interface AndroidStarted {
 export interface AndroidStartInfo {
   launcher: number;
   launcherStart?: string;
-  groups: number[];
+  groups: ProcessGroup[];
   socket: string;
 }
 
@@ -48,20 +48,28 @@ export function alive(pid: number): boolean {
 }
 
 const PS_ROW = regex(
-  "^\\s*(?<pid>\\d+)\\s+(?<ppid>\\d+)\\s+(?<pgid>\\d+)\\s*(?<command>.*)$",
+  "^\\s*(?<pid>\\d+)\\s+(?<ppid>\\d+)\\s+(?<pgid>\\d+)\\s+(?<start>\\S+\\s+\\S+\\s+\\d+\\s+[\\d:]+\\s+\\d+)\\s*(?<command>.*)$",
 );
 
 interface ProcessRow {
   pid: number;
   ppid: number;
   pgid: number;
+  start: string;
   command: string;
+}
+
+export interface ProcessGroup {
+  id: number;
+  /** When its leader started, so a later group with the same number is not taken for it. */
+  leaderStart?: string;
 }
 
 function processTable(): ProcessRow[] {
   try {
-    return execFileSync("ps", ["-axo", "pid=,ppid=,pgid=,command="], {
+    return execFileSync("ps", ["-axo", "pid=,ppid=,pgid=,lstart=,command="], {
       encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
       maxBuffer: 1 << 24,
     })
       .split("\n")
@@ -73,6 +81,7 @@ function processTable(): ProcessRow[] {
             pid: Number(match.pid),
             ppid: Number(match.ppid),
             pgid: Number(match.pgid),
+            start: match.start ?? "",
             command: match.command ?? "",
           },
         ];
@@ -124,10 +133,16 @@ function groupAlive(pgid: number): boolean {
   }
 }
 
-function groupIsOurs(table: readonly ProcessRow[], pgid: number): boolean {
-  return table
-    .filter((row) => row.pgid === pgid)
-    .some((row) => row.command.includes("src/mobile/walk.mobile.ts"));
+export function groupIsOurs(
+  table: readonly ProcessRow[],
+  { id, leaderStart }: ProcessGroup,
+): boolean {
+  const rows = table.filter((row) => row.pgid === id);
+  const leader = rows.find((row) => row.pid === id);
+  return (
+    (leader === undefined || leader.start === leaderStart) &&
+    rows.some((row) => row.command.includes("src/mobile/walk.mobile.ts"))
+  );
 }
 
 function descendantGroups(
@@ -157,22 +172,28 @@ function descendantGroups(
 export function androidSessionGroups(current: {
   launcher: number;
   launcherStart?: string;
-  groups?: number[];
-}): number[] {
+  groups?: ProcessGroup[];
+}): ProcessGroup[] {
   const table = processTable();
-  const groups = new Set<number>();
+  const ids = new Set(
+    (current.groups ?? [])
+      .filter((group) => groupIsOurs(table, group))
+      .map((group) => group.id),
+  );
   if (isRecordedLauncher(current.launcher, current.launcherStart))
-    for (const group of descendantGroups(table, current.launcher))
-      groups.add(group);
-  for (const group of current.groups ?? [])
-    if (groupAlive(group) && groupIsOurs(table, group)) groups.add(group);
-  return [...groups].toSorted((a, b) => a - b);
+    for (const id of descendantGroups(table, current.launcher)) ids.add(id);
+  return [...ids]
+    .toSorted((a, b) => a - b)
+    .map((id) => ({
+      id,
+      leaderStart: table.find((row) => row.pid === id)?.start,
+    }));
 }
 
 export function androidSessionRunning(current: {
   launcher: number;
   launcherStart?: string;
-  groups?: number[];
+  groups?: ProcessGroup[];
 }): boolean {
   return (
     isRecordedLauncher(current.launcher, current.launcherStart) ||
@@ -183,9 +204,9 @@ export function androidSessionRunning(current: {
 export async function endAndroidSession(current: {
   launcher: number;
   launcherStart?: string;
-  groups?: number[];
+  groups?: ProcessGroup[];
 }): Promise<"ended" | "gone"> {
-  const groups = androidSessionGroups(current);
+  const groups = androidSessionGroups(current).map((group) => group.id);
   if (groups.length === 0) return "gone";
   for (const group of groups) {
     try {
@@ -235,7 +256,7 @@ export async function startAndroidWalk({
   logFile: string;
   signal?: AbortSignal;
   onStarted?: (info: AndroidStartInfo) => void;
-  onGroups?: (groups: number[]) => void;
+  onGroups?: (groups: ProcessGroup[]) => void;
 }): Promise<AndroidStarted> {
   const socket = androidWalkSocket(`${results}:${process.pid}:${randomUUID()}`);
   const launcher = spawn(
@@ -285,7 +306,7 @@ export async function startAndroidWalk({
         launcherStart,
         groups,
       });
-      if (nextGroups.join(",") !== groups.join(",")) {
+      if (JSON.stringify(nextGroups) !== JSON.stringify(groups)) {
         groups = nextGroups;
         onGroups?.(groups);
       }
@@ -310,6 +331,8 @@ export async function startAndroidWalk({
       }
     }
     if (exited) {
+      // The launcher can end before the run that it started.
+      await endAndroidSession({ launcher: pid, launcherStart, groups });
       const text = readFileSync(logFile, "utf8").trimEnd();
       const tail = text.split("\n").slice(-8).join("\n");
       if (exitCode === 75 || /Exit 75|blocked by the Emulator Slot/.test(text))
@@ -327,7 +350,7 @@ export async function startAndroidWalk({
 export interface AndroidStopTarget {
   launcher: number;
   launcherStart?: string;
-  groups?: number[];
+  groups?: ProcessGroup[];
   socket: string;
   state?: "starting" | "ready";
 }

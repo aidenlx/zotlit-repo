@@ -12,6 +12,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import type { ProcessGroup } from "./android-host.ts";
 import {
   alive,
   ANDROID_SESSION_ENDED,
@@ -112,7 +113,7 @@ interface Current {
   socket?: string;
   state?: "starting" | "ready";
   launcherStart?: string;
-  groups?: number[];
+  groups?: ProcessGroup[];
 }
 
 const root = await getWorkspaceRoot(import.meta.dirname);

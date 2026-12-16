@@ -210,20 +210,24 @@ async function press(vaultId: string, chord: string): Promise<desktop.Acted> {
   if (chord.toLowerCase() !== "back") {
     return await desktop.press(vaultId, chord);
   }
-  const before = await topActivity().catch(() => "");
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const inObsidian =
+    (await topActivity().catch(() => "")) === OBSIDIAN_ACTIVITY;
+  for (let attempt = 0; attempt < (inObsidian ? 1 : 3); attempt++) {
     await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
-    await delay(250);
-    if (before === OBSIDIAN_ACTIVITY) break;
-    const top = await waitForDevice(topActivity, {
+    await delay(500);
+    const back = await waitForDevice(topActivity, {
       ready: (value) => value === OBSIDIAN_ACTIVITY,
       what: "Obsidian to come back after press Back",
       timeoutMs: 3_000,
     }).catch(() => "");
-    if (top === OBSIDIAN_ACTIVITY || attempt === 2) break;
+    if (back !== OBSIDIAN_ACTIVITY) continue;
+    const window = await mainWindowIfAny(vaultId);
+    return window ? { window } : {};
   }
-  const window = await mainWindowIfAny(vaultId);
-  return window ? { window } : {};
+  await adb(["shell", "am", "start", "-n", OBSIDIAN_ACTIVITY]);
+  throw new Error(
+    "press Back did not end in Obsidian, so it is not a step of this walk. Obsidian is open again.",
+  );
 }
 
 async function screenshot(
