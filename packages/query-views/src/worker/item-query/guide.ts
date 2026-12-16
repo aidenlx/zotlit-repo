@@ -236,7 +236,7 @@ TIME LIMIT
     named. A longer literal fails the query with the code
     wrong-argument-type; a longer text that the query makes is an error.
     fold() and each comparison that ignores letter case and accents or
-    puts texts in order (<, >, sort(), min()) read a run of more than 30
+    puts texts in order (<, <=, >, >=, sort()) read a run of more than 30
     combining marks, such as accents, with U+034F after each 30 marks.
     No written language has such a run.
 

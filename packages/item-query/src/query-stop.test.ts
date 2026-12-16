@@ -73,6 +73,27 @@ it("stops a query after a statement at its deadline", async () => {
   expect(statements).toBe(3);
 });
 
+it("stops a query at the first statement past its deadline when the evaluator has no work", async () => {
+  let reads = 0;
+  const stopped = failure(
+    await query(undefined, () =>
+      deadlineStop(1_000, () => (reads++ === 0 ? 0 : 2_000)),
+    ),
+  );
+  expect(stopped).toBeInstanceOf(ItemQueryTimeLimit);
+  expect(reads).toBe(2);
+});
+
+it("compares texts with long runs of marks before its deadline", async () => {
+  const marks = `"\u{300}\u{316}".repeat(10000).repeat(2)`;
+  const ended = await query(`("A" + ${marks}) > ("a" + ${marks})`, () =>
+    deadlineStop(2_000),
+  );
+  const rows = (exit: typeof ended) =>
+    Exit.isSuccess(exit) ? exit.value.rows : String(exit);
+  expect(rows(ended)).toEqual(rows(await query(undefined, undefined)));
+});
+
 it("gives the rows of a query that ends before its deadline", async () => {
   const filter = 'title.contains("a") || tags.contains("to-read")';
   const ended = await query(filter, () => deadlineStop(60_000));

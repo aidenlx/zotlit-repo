@@ -9,6 +9,7 @@ export const WORK_UNITS = {
   binding: 8,
   comparison: 6,
   collation: 16,
+  collatedCharacter: 2,
   date: 150,
   foldedCharacter: 5,
   titledWord: 12,
@@ -29,8 +30,14 @@ export function comparisonWork(a: unknown, b: unknown): number {
 
 export function orderWork(a: unknown, b: unknown): number {
   if (typeof a === "string" && typeof b === "string")
-    return WORK_UNITS.collation + (Math.min(a.length, b.length) >>> 4);
+    return WORK_UNITS.collation + collationWork(a) + collationWork(b);
   return comparisonWork(a, b);
+}
+
+function collationWork(text: string): number {
+  return isAsciiText(text)
+    ? text.length >>> 3
+    : text.length * WORK_UNITS.collatedCharacter;
 }
 
 export function scanWork(text: string): number {

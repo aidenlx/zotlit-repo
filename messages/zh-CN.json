@@ -2075,6 +2075,7 @@
   "annot_view_save_name_characters": "文件名不能包含以下字符：* \" \\ / < > : | ?",
   "annot_view_save_name_taken": "{file} 已存在。",
   "annot_view_save_failed": "未能保存查询文件。",
+  "annot_view_save_search_too_long": "请将搜索内容缩短到 {limit} 个字符以内，再另存为查询文件。",
   "annot_view_attachment_locked_reader": "此附件由 Zotero 阅读器选择",
   "annot_view_attachment_label": "{name} ({count})",
   "annot_view_attachment_unnamed": "未命名附件",

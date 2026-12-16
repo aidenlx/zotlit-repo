@@ -39,9 +39,15 @@ const STROKED = "ł".repeat(100_000);
 const SPACES = " ".repeat(100_000);
 const DIGITS = "1".repeat(100_000);
 const EMOJI = "😀".repeat(50_000);
+const DASHES = "—".repeat(100_000);
+const MARKS = "\u{300}\u{316}".repeat(25_000);
 const PREFIXED = many(
   1000,
   (index) => `${"x".repeat(1000)}${String(index).padStart(4, "0")}`,
+);
+const DASHED = many(
+  100,
+  (index) => `—${"x".repeat(1000)}${String(index).padStart(4, "0")}`,
 );
 const DAYS = many(1000, (index) =>
   Temporal.PlainDate.from("2000-01-01").add({ days: index }).toString(),
@@ -554,6 +560,13 @@ export const WORK_CASES: readonly WorkCase[] = [
   },
   {
     member: "list.sort",
+    variant: "texts that are not ASCII",
+    item: { title: DASHED.join() },
+    filter: each(8, 'title.split(",").sort()'),
+    units: 430_000,
+  },
+  {
+    member: "list.sort",
     variant: "dates",
     item: { title: DAYS.join() },
     filter: each(8, 'title.split(",").map(date(value)).sort()'),
@@ -789,6 +802,20 @@ export const WORK_CASES: readonly WorkCase[] = [
     item: { title: `${ASCII}a`, abstractNote: `${ASCII}b` },
     filter: each(48, "title < abstractNote"),
     units: 130_000,
+  },
+  {
+    member: "operator.<",
+    variant: "a short text and a text that is not ASCII",
+    item: { title: "b", abstractNote: DASHES },
+    filter: each(48, "title < abstractNote"),
+    units: 1_300_000,
+  },
+  {
+    member: "operator.<",
+    variant: "texts of marks that differ only in case",
+    item: { title: `A${MARKS}`, abstractNote: `a${MARKS}` },
+    filter: each(8, "title < abstractNote"),
+    units: 1_000_000,
   },
   {
     member: "operator.<",
