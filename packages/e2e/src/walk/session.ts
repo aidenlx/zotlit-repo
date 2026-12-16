@@ -165,9 +165,9 @@ export class WalkSession {
   async #step({ value, ...step }: Step & { value?: string }): Promise<Reply> {
     const startMs = Math.round(performance.now() - this.#clock);
     const zoteroStep = step.verb.startsWith("zotero");
-    if (!zoteroStep) await this.#front("obsidian");
+    // Before the step: a step that fails can already have raised Zotero.
+    await this.#front(zoteroStep ? "zotero" : "obsidian");
     const acted = await act(this.#options.vaultId, step, value);
-    if (zoteroStep) await this.#front("zotero");
     const n = this.steps.length + 1;
     const shot = join(
       "steps",
@@ -253,11 +253,11 @@ export class WalkSession {
             "shots",
             `${request.name.replaceAll(/[^\w.-]/g, "_")}.png`,
           );
+          await this.#front("zotero");
           writeFileSync(
             join(this.#options.out, file),
             await walk.zoteroScreenshot(this.#options.vaultId, { raise: true }),
           );
-          await this.#front("zotero");
           return { ok: true, text: "saved", file: this.#host(file) };
         }
         case "eval": {
