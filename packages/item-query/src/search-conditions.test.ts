@@ -503,6 +503,36 @@ describe("an author that no Target Library has", () => {
     ]);
   });
 
+  it.each([
+    [
+      "author:posner year:1800",
+      [
+        ["posner", false],
+        ["1800", false],
+      ],
+    ],
+    [
+      "-author:nobody year:1800",
+      [
+        ["nobody", true],
+        ["1800", false],
+      ],
+    ],
+    [
+      "(author:posner OR author:nobody) year:1800",
+      [
+        ["posner", false],
+        ["nobody", true],
+        ["1800", false],
+      ],
+    ],
+  ])(
+    "marks only an author that no creator has when another condition of %j leaves no row",
+    async (search, marks) => {
+      expect(await answer(search)).toMatchObject({ rows: 0, marks });
+    },
+  );
+
   it("marks an author whose only paper is in the trash or in another Library", async () => {
     expect(await answer("author:trashwell")).toMatchObject({
       rows: 0,

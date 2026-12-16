@@ -177,6 +177,30 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       );
 
       it.effect(
+        "marks an author that no creator has when the answer has no row, and no author of an OR group when it has rows",
+        () =>
+          Effect.gen(function* () {
+            const none = yield* warningsOf({
+              search: "author:Nobody sampling",
+            });
+            const rows = yield* answerOf({
+              search: "(author:Lovelace OR author:Nobody) exact",
+            });
+            expect({ none, rows: rows.warnings }).toEqual({
+              none: [
+                {
+                  code: "unknown-search-value",
+                  message:
+                    'No Target Library has a creator named "Nobody", so author:Nobody holds for no row.',
+                  hint: "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group=creators[].fullName fields=[] limit=1.",
+                },
+              ],
+              rows: [],
+            });
+          }),
+      );
+
+      it.effect(
         "tells how the search reads each operator word, each operator sign and an OR with no term on one side",
         () =>
           Effect.map(
