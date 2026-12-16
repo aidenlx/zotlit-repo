@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { searchQueryFileText } from "@zotlit/query-views/core/query-view/search-query-file.ts";
 import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import { LIBRARIES } from "@zotlit/scripts/fixture";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -11,7 +12,8 @@ import type {
   LibraryScopeReport,
 } from "./e2e-run-query-types.ts";
 import { byItem, itemsByModified } from "./e2e-run-query-types.ts";
-import { cliCommand, obRun, waitFor } from "./obsidian-cli.ts";
+import { revealQueryView, readQueryViewUntil } from "./note-query-view.ts";
+import { cliCommand, obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
 import type { EmptyView } from "./page-host.ts";
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -517,5 +519,250 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       scratchFiles.push(opened);
       expect(opened, gesture).toMatch(/\.zotquery$/);
     }
+  }, 180000);
+  it("opens a query file, a query block and an embed with a search: best match first, the matched words in the Matches column, a line when the index gave part of the matches, and the rows of a search from the file that its answer writes", async () => {
+    const scratchFiles: string[] = [];
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { paths }) => {
+          for (const path of paths) {
+            const file = app.vault.getFileByPath(path);
+            if (file) await app.vault.delete(file);
+          }
+        },
+        { paths: scratchFiles },
+      ),
+    );
+    interface Answered {
+      readonly rows: { key: string; marks: string[] }[];
+      readonly rest: string | null;
+      readonly filter: string | null;
+    }
+    const answered = (search: string) =>
+      obRunUntil(
+        run.vaultId,
+        async ({ zotlit }, { search }) => {
+          const outcome = await zotlit.services.query.run(
+            { from: "items", search, fields: ["matches"] },
+            new AbortController().signal,
+          );
+          if (outcome.kind !== "result") return null;
+          const { rows = [], search: read } = outcome.result;
+          if (
+            !read?.indexes.every(
+              ({ state }) => state._tag === "Ready" && !state.updating,
+            )
+          )
+            return null;
+          return {
+            rows: rows.map(({ indexedKey, values }) => ({
+              key: indexedKey,
+              marks: (
+                values.matches as {
+                  snippet: string;
+                  ranges: [number, number][];
+                }[]
+              ).flatMap(({ snippet, ranges }) =>
+                ranges.map(([from, to]) => snippet.slice(from, to)),
+              ),
+            })),
+            rest: read.rest,
+            filter: read.filter,
+          } satisfies Answered;
+        },
+        { search },
+        {
+          ready: (answer): answer is Answered => answer !== null,
+          what: `the answer of the search ${search} on ready indexes`,
+          tries: 120,
+        },
+      ) as Promise<Answered>;
+    const openFile = (path: string, source: string) => {
+      scratchFiles.push(path);
+      return obRun(
+        run.vaultId,
+        async ({ app }, { path, source }) => {
+          const file = await app.vault.create(path, source);
+          const leaf = app.workspace.getLeaf("tab");
+          await leaf.openFile(file);
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+        },
+        { path, source },
+      );
+    };
+    const shownWhen = (ready: (shown: Shown) => boolean) =>
+      obRunUntil(
+        run.vaultId,
+        async ({ app }) => {
+          const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
+          if (view.getViewType() !== "zotlit-query-file") return null;
+          await view.query.settled;
+          const el = view.contentEl;
+          return {
+            file: view.file!.path,
+            rows: [
+              ...el.querySelectorAll('tr[data-query-table-row="item"]'),
+            ].map((row) => ({
+              key: row.getAttribute("data-query-key")!,
+              marks: [...row.querySelectorAll("[data-query-matches] mark")].map(
+                (mark) => mark.textContent,
+              ),
+            })),
+            sort:
+              el
+                .querySelector('[data-query-toolbar="sort"]')
+                ?.getAttribute("aria-label") ?? null,
+            coverage:
+              el
+                .querySelector("[data-query-search-coverage]")
+                ?.getAttribute("data-query-search-coverage") ?? null,
+            problems:
+              el.querySelector("[data-query-problems]")?.textContent ?? null,
+            diagnostic:
+              el
+                .querySelector("[data-query-diagnostic]")
+                ?.getAttribute("data-query-diagnostic") ?? null,
+          };
+        },
+        undefined,
+        {
+          ready: (shown): shown is Shown => shown !== null && ready(shown),
+          what: "the Query File with a search",
+          tries: 120,
+        },
+      ) as Promise<Shown>;
+    interface Shown {
+      readonly file: string;
+      readonly rows: { key: string; marks: string[] }[];
+      readonly sort: string | null;
+      readonly coverage: string | null;
+      readonly problems: string | null;
+      readonly diagnostic: string | null;
+    }
+
+    const words = "data OR citation";
+    const expected = await answered(words);
+    expect(expected.rows.length).toBeGreaterThan(1);
+    expect(expected.rows.every(({ marks }) => marks.length > 0)).toBe(true);
+    const handWritten = `views:
+  - type: table
+    name: Search
+    from: items
+    search: ${words}
+    order:
+      - title
+      - matches
+      - matchCount
+`;
+    await openFile("query-files/Search.zotquery", handWritten);
+    expect(
+      await shownWhen(
+        (shown) =>
+          shown.file === "query-files/Search.zotquery" && shown.rows.length > 0,
+      ),
+    ).toEqual({
+      file: "query-files/Search.zotquery",
+      rows: expected.rows,
+      sort: run.m.query_view_sort_best_match_label(),
+      coverage: null,
+      problems: null,
+      diagnostic: null,
+    });
+
+    const notePath = "query-files/Search in a note.md";
+    scratchFiles.push(notePath);
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path, block }) => {
+        await app.vault.create(
+          path,
+          `\`\`\`zotquery\n${block}\`\`\`\n\n![[Search.zotquery#Search]]\n`,
+        );
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(app.vault.getFileByPath(path)!);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      { path: notePath, block: handWritten },
+    );
+    for (const target of [
+      { block: 0 },
+      { embed: "Search.zotquery#Search" },
+    ] as const) {
+      const view = await revealQueryView(run.vaultId, notePath, target);
+      expect(
+        await readQueryViewUntil(
+          run.vaultId,
+          async ({ page }, { view }) =>
+            [
+              ...(await page.revealQueryView(view)).querySelectorAll(
+                'tr[data-query-table-row="item"]',
+              ),
+            ].map((row) => row.getAttribute("data-query-key")!),
+          { view },
+          {
+            ready: (rows) => rows.length > 0,
+            what: `the rows of the search in ${JSON.stringify(target)}`,
+            tries: 120,
+          },
+        ),
+      ).toEqual(expected.rows.map(({ key }) => key));
+    }
+
+    const many = [
+      "data",
+      "citation",
+      "reading",
+      "figure",
+      "science",
+      "visual",
+      "network",
+      "method",
+      "theory",
+      "review",
+      "analysis",
+      "model",
+      "study",
+      "design",
+      "research",
+      "information",
+      "index",
+    ].join(" OR ");
+    await openFile(
+      "query-files/Many words.zotquery",
+      `views:\n  - type: table\n    name: Many\n    from: items\n    search: ${many}\n`,
+    );
+    expect(
+      await shownWhen(
+        (shown) =>
+          shown.file === "query-files/Many words.zotquery" &&
+          shown.rows.length > 0,
+      ),
+    ).toMatchObject({ coverage: "cut", problems: null, diagnostic: null });
+
+    const condition = await answered("data tag:figure");
+    expect(condition.rows.length).toBeGreaterThan(0);
+    expect(condition.filter).toContain("match.");
+    await openFile(
+      "query-files/Data and figure.zotquery",
+      searchQueryFileText({
+        from: "items",
+        name: "data tag:figure",
+        search: condition.rest,
+        filter: condition.filter,
+      }),
+    );
+    expect(
+      await shownWhen(
+        (shown) =>
+          shown.file === "query-files/Data and figure.zotquery" &&
+          shown.rows.length > 0,
+      ),
+    ).toMatchObject({
+      rows: condition.rows,
+      problems: null,
+      diagnostic: null,
+    });
   }, 180000);
 });
