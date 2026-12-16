@@ -67,7 +67,7 @@ const UNKNOWN: Readonly<Record<SearchKey, UnknownWords | null>> = {
   },
   author: {
     message: (value) => `No Target Library has a creator named ${value}`,
-    hint: "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group=creators[].fullName fields=[] limit=1.",
+    hint: "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group='creators[].fullName' fields='[]' limit=1.",
     expected: [],
   },
   type: {
