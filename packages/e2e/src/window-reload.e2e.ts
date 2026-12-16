@@ -25,6 +25,7 @@ import { reloadWindow } from "./window-reload.ts";
 declare module "./page-helpers.ts" {
   interface PageScratch {
     oldZotlit?: WeakRef<object>[];
+    cutSave?: boolean;
   }
 }
 
@@ -345,6 +346,92 @@ describe.skipIf(!reachable)("Window reload", () => {
       await removeLaunchLinkPlugin(vaultPath);
     }
   }, 180000);
+
+  it("keeps the last saved settings when a reload cuts the save of data.json", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const saved = await obRun(vaultId, async ({ app, zotlit, page }) => {
+      const { bridge, settings } = zotlit.services;
+      const original = bridge.runSync(settings.current)["zotero.auto-refresh"];
+      await bridge.runPromise(
+        settings.update({ "zotero.auto-refresh": false }),
+      );
+      await bridge.runPromise(settings.flush);
+      const { adapter } = app.vault;
+      const path = `${app.plugins.plugins.zotlit!.manifest.dir}/data.json`;
+      const write = adapter.write.bind(adapter);
+      adapter.write = async (target, data, options) => {
+        if (target !== path) return write(target, data, options);
+        await write(target, data.slice(0, data.length >> 1), options);
+        page.scratch.cutSave = true;
+        return new Promise<never>(() => {});
+      };
+      await bridge.runPromise(
+        settings.update({ "zotero.auto-refresh": true, "log.to-file": true }),
+      );
+      void bridge.runPromise(settings.flush);
+      await page.until(
+        "the cut save of data.json",
+        () => page.scratch.cutSave,
+        10000,
+      );
+      const text = await adapter.read(path);
+      return { original, json: /^\{[\s\S]*\}$/.test(text.trim()) };
+    });
+    cleanup.defer(async () => {
+      await obRun(
+        vaultId,
+        async ({ app, zotlit }, { original }) => {
+          Reflect.deleteProperty(app.vault.adapter, "write");
+          const { bridge, settings } = zotlit.services;
+          await bridge.runPromise(
+            settings.update({
+              "zotero.auto-refresh": original,
+              "log.to-file": false,
+            }),
+          );
+          await bridge.runPromise(settings.flush);
+        },
+        { original: saved.original },
+      );
+    });
+    expect(saved.json).toBe(false);
+
+    await reloadWindow(vaultId, undefined, { flushSettings: false });
+    const next = await obRun(vaultId, async ({ app, zotlit }) => {
+      const { bridge, settings } = zotlit.services;
+      const current = bridge.runSync(settings.current);
+      const text = await app.vault.adapter.read(
+        `${app.plugins.plugins.zotlit!.manifest.dir}/data.json`,
+      );
+      const stored = (() => {
+        try {
+          return JSON.parse(text) as Record<string, boolean>;
+        } catch {
+          return null;
+        }
+      })();
+      return {
+        origin: bridge.runSync(settings.hydrationOrigin),
+        current: [current["zotero.auto-refresh"], current["log.to-file"]],
+        stored: stored && [
+          stored["zotero.auto-refresh"],
+          stored["log.to-file"],
+        ],
+      };
+    });
+    expect({
+      ...next,
+      kept: [
+        [false, false],
+        [true, true],
+      ].some((value) => value.join() === next.current.join()),
+    }).toEqual({
+      origin: "current",
+      current: next.current,
+      stored: next.current,
+      kept: true,
+    });
+  }, 120000);
 
   it("uses page helpers after reload and on popout elements without helper setup", async () => {
     await reloadWindow(vaultId);
