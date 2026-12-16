@@ -1,9 +1,12 @@
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +24,10 @@ import {
   AVD,
   avdProcesses,
   EMULATOR_FLAGS,
+  IMAGE,
+  OFFLINE_PACKAGES,
   READY_RECIPE,
+  readyAvd,
   readyProblems,
   readySnapshotName,
   sdkProperty,
@@ -104,15 +110,17 @@ describe("readyProblems", () => {
 });
 
 describe("avdProcesses", () => {
-  it("finds the qemu processes of the AVD only", () => {
+  it("finds the qemu processes of the AVDs of the Emulator Slot only", () => {
     const ps = [
       "  PID COMMAND",
       "  101 /sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd ZotLitE2E36 -no-window -port 5570",
       "  102 /sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd ZotLitWV133 -no-window",
       "  103 rg qemu-system -avd ZotLitE2E36",
       "  104 /sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd ZotLitE2E36x",
+      "  105 /sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd ZotLitE2E36-0123456789ab -no-window",
+      "  106 /sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd ZotLitE2E36-mine -no-window",
     ].join("\n");
-    expect(avdProcesses(ps)).toEqual([101]);
+    expect(avdProcesses(ps)).toEqual([101, 105]);
   });
 
   it("finds a qemu that names the AVD with @", () => {
@@ -122,26 +130,46 @@ describe("avdProcesses", () => {
   });
 });
 
-/** Its ps lists no emulator, so that a real emulator of the Mac does not hold the test. */
-function fakeSdk(root: string, snapshot: string) {
+/** Its ps lists no emulator, so that a real emulator of the Mac does not hold the test. Its emulator deletes the snapshots of its AVD at a wipe, as the real one does. */
+function fakeSdk(root: string) {
   const sdk = join(root, "sdk");
   const files: Record<string, string> = {
     "emulator/source.properties": "Pkg.Revision=1\n",
-    "system-images/test/source.properties": "Pkg.Revision=1\n",
+    [`${IMAGE.replaceAll(";", "/")}/source.properties`]: "Pkg.Revision=1\n",
     "emulator/emulator": `#!/bin/sh
-[ "$1" = -list-avds ] && { echo ${AVD}; exit 0; }
+if [ "$1" = -list-avds ]; then
+  for dir in "$ANDROID_AVD_HOME"/*.avd; do basename "$dir" .avd; done
+  exit 0
+fi
 echo $$ > "${root}/emulator.pid"
-echo "INFO | Successfully loaded snapshot '${snapshot}' using 1 ms"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -avd) snapshots="$ANDROID_AVD_HOME/$2.avd/snapshots"; echo "$snapshots" > "${root}/snapshots" ;;
+    -wipe-data) rm -rf "$snapshots" ;;
+    -snapshot) echo "INFO | Successfully loaded snapshot '$2' using 1 ms" ;;
+  esac
+  shift
+done
+touch "${root}/booted"
 trap 'exit 0' TERM
 while :; do sleep 0.1; done
+`,
+    "cmdline-tools/latest/bin/avdmanager": `#!/bin/sh
+cat > /dev/null
+mkdir -p "$ANDROID_AVD_HOME/$4.avd"
+touch "$ANDROID_AVD_HOME/$4.ini"
 `,
     "bin/ps": "#!/bin/sh\necho '  PID COMMAND'\n",
     "platform-tools/adb": `#!/bin/sh
 shift 2
+echo "$*" >> "${root}/adb.log"
 case "$1 $2" in
-  "shell getprop") echo 1 ;;
+  "shell am") [ "$3" != get-started-user-state ] || echo RUNNING_UNLOCKED ;;
+  "shell cat") echo @webview_devtools_remote_1 ;;
+  "emu avd") mkdir -p "$(cat "${root}/snapshots")/$5"; echo OK ;;
+  "shell getprop") [ ! -f "${root}/booted" ] || echo 1 ;;
   "shell pm"*) printf 'package:/data/app/md.obsidian/base.apk\\n/data/local/tmp/chrome-command-line\\n' ;;
-  "emu kill") kill "$(cat "${root}/emulator.pid")" ;;
+  "emu kill") rm "${root}/booted"; kill "$(cat "${root}/emulator.pid")" ;;
   "shell touch") [ -z "$FAKE_TOUCH_FAILS" ] || exit 1 ;;
 esac
 exit 0
@@ -152,20 +180,27 @@ exit 0
     writeFileSync(join(sdk, path), text);
     chmodSync(join(sdk, path), 0o755);
   }
-  const avd = join(root, "avd", `${AVD}.avd`);
-  mkdirSync(join(avd, "snapshots", snapshot), { recursive: true });
-  writeFileSync(
-    join(avd, "config.ini"),
-    "image.sysdir.1=system-images/test/\n",
-  );
-  return { sdk, avdHome: join(root, "avd") };
+  const avdHome = join(root, "avd");
+  mkdirSync(avdHome);
+  return { sdk, avdHome };
 }
+
+const readyOf = (apkSha256: string) =>
+  readySnapshotName({
+    recipe: READY_RECIPE,
+    apkSha256,
+    emulatorRevision: "1",
+    imageRevision: "1",
+    flags: EMULATOR_FLAGS,
+  });
 
 describe("startEmulator", () => {
   async function start({
     touchFails = false,
     recordsBlocked = false,
     logIsDir = false,
+    snapshotMissing = false,
+    imageMissing = false,
   } = {}) {
     const root = mkdtempSync(join(tmpdir(), "android-emulator-"));
     onTestFinished(() => {
@@ -174,16 +209,13 @@ describe("startEmulator", () => {
       rmSync(root, { recursive: true, force: true });
     });
     const apkSha256 = "c".repeat(64);
-    const { sdk, avdHome } = fakeSdk(
-      root,
-      readySnapshotName({
-        recipe: READY_RECIPE,
-        apkSha256,
-        emulatorRevision: "1",
-        imageRevision: "1",
-        flags: EMULATOR_FLAGS,
-      }),
-    );
+    const { sdk, avdHome } = fakeSdk(root);
+    const snapshotOf = (sha256: string) => {
+      const name = readyOf(sha256);
+      return join(avdHome, `${readyAvd(name)}.avd`, "snapshots", name);
+    };
+    if (!snapshotMissing) mkdirSync(snapshotOf(apkSha256), { recursive: true });
+    if (imageMissing) rmSync(join(sdk, "system-images"), { recursive: true });
     const state = join(root, "state");
     mkdirSync(state);
     if (recordsBlocked)
@@ -198,27 +230,93 @@ describe("startEmulator", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.resetModules();
     const { startEmulator } = await import("./android-emulator.ts");
-    return {
-      state,
-      emulatorPid: () =>
-        Number(readFileSync(join(root, "emulator.pid"), "utf8")),
-      started: startEmulator({
-        apk: { path: join(root, "obsidian.apk"), sha256: apkSha256 },
+    const startWith = (sha256: string) =>
+      startEmulator({
+        apk: { path: join(root, "obsidian.apk"), sha256 },
         logFile,
         signal: new AbortController().signal,
-      }),
+      });
+    return {
+      state,
+      avdHome,
+      apkSha256,
+      snapshotOf,
+      startWith,
+      emulatorPid: () =>
+        Number(readFileSync(join(root, "emulator.pid"), "utf8")),
+      adbCalls: () =>
+        readFileSync(join(root, "adb.log"), "utf8").trim().split("\n"),
+      started: startWith(apkSha256),
     };
   }
 
   it("records the emulator for the Memory Guard at the start and removes the record at the stop", async () => {
-    const { state, started } = await start();
+    const { state, started, apkSha256 } = await start();
     const emulator = await started;
     expect(emulatorRecords(state).get(emulator.pid)).toMatchObject({
       holder: process.pid,
-      avd: AVD,
+      avd: readyAvd(readyOf(apkSha256)),
     });
     await emulator.stop();
     expect(emulatorRecords(state).size).toBe(0);
+  });
+
+  it("keeps the Ready Snapshot of another worktree when it makes its own", async () => {
+    const { started, startWith, snapshotOf, apkSha256 } = await start();
+    await (await started).stop();
+    const other = "d".repeat(64);
+    await (await startWith(other)).stop();
+    expect(existsSync(snapshotOf(other))).toBe(true);
+    expect(existsSync(snapshotOf(apkSha256))).toBe(true);
+  });
+
+  it("removes an AVD of the Emulator Slot that no run used for 14 days when it makes a new AVD", async () => {
+    const { started, startWith, avdHome } = await start();
+    await (await started).stop();
+    const days = (count: number) =>
+      Temporal.Now.instant().epochMilliseconds / 1000 - count * 24 * 60 * 60;
+    for (const [name, age] of [
+      [AVD, 15],
+      [`${AVD}-0123456789ab`, 13],
+      [`${AVD}-mine`, 15],
+      ["ZotLitAndroid", 15],
+    ] as const) {
+      mkdirSync(join(avdHome, `${name}.avd`));
+      writeFileSync(join(avdHome, `${name}.ini`), "");
+      utimesSync(join(avdHome, `${name}.avd`), days(age), days(age));
+    }
+    await (await startWith("d".repeat(64))).stop();
+    const names = readdirSync(avdHome);
+    expect(names).not.toContain(`${AVD}.avd`);
+    expect(names).not.toContain(`${AVD}.ini`);
+    expect(names).toContain(`${AVD}-0123456789ab.avd`);
+    expect(names).toContain(`${AVD}-mine.avd`);
+    expect(names).toContain("ZotLitAndroid.avd");
+  });
+
+  it("names the command that installs a missing system image", async () => {
+    const { started } = await start({ imageMissing: true });
+    await expect(started).rejects.toThrow(`sdkmanager '${IMAGE}'`);
+  });
+
+  it("saves the Ready Snapshot after it blocks the network of each self-updating app", async () => {
+    const { started, adbCalls } = await start({ snapshotMissing: true });
+    const emulator = await started;
+    await emulator.stop();
+    const calls = adbCalls();
+    const saved = calls.findIndex((call) =>
+      call.startsWith("emu avd snapshot save"),
+    );
+    expect(saved).toBeGreaterThan(0);
+    expect(calls.slice(0, saved)).toEqual(
+      expect.arrayContaining([
+        "shell cmd connectivity set-chain3-enabled true",
+        ...OFFLINE_PACKAGES.map(
+          (name) =>
+            `shell cmd connectivity set-package-networking-enabled false ${name}`,
+        ),
+      ]),
+    );
   });
 
   it.each([

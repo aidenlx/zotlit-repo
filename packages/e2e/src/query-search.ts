@@ -99,6 +99,13 @@ export const indexesReadyOf =
 
 export const indexesReady = indexesReadyOf(readyIndexes);
 
+export const searchSettled = (answer: {
+  readonly search?: AnswerSearch | null;
+}): boolean =>
+  answer.search?.indexes.every(
+    ({ state }) => state._tag === "Ready" && !state.updating,
+  ) === true;
+
 export async function holdSearch(
   vaultId: string,
   name: string,

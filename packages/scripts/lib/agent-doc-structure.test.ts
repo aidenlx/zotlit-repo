@@ -157,6 +157,19 @@ describe("checkFeatureRecipes", () => {
     ).toEqual([]);
   });
 
+  it("passes a recipe that names the Android journey as its tool, and reports an unknown tool", () => {
+    const check = (tool: string) =>
+      checkFeatureRecipes(
+        [`${dir}/README.md`, `${dir}/open-pdf.md`],
+        read({
+          [`${dir}/README.md`]: "- [Open a PDF](./open-pdf.md) covers it.",
+          [`${dir}/open-pdf.md`]: recipe.replace("mise run walk", tool),
+        }),
+      );
+    expect(check("pnpm e2e:mobile")).toEqual([]);
+    expect(check("my hands")).toHaveLength(1);
+  });
+
   it("reports a recipe that the index leaves out, a missing opening paragraph and sections out of order", () => {
     expect(
       checkFeatureRecipes(
@@ -173,7 +186,7 @@ describe("checkFeatureRecipes", () => {
     ).toEqual([
       `${dir}/search.md is a feature recipe that ${dir}/README.md does not list: add a line that links it under "Features" in ${dir}/README.md.`,
       `${dir}/search.md: start the recipe with an H1 title and then one paragraph that says what the user does.`,
-      `${dir}/search.md: give the recipe the H2 sections "Sub-features", "How to get to it (user POV)", "Driving it with mise run walk", "Gotchas", in this order and no others; it has "Gotchas", "Sub-features".`,
+      `${dir}/search.md: give the recipe the H2 sections "Sub-features", "How to get to it (user POV)", "Driving it with mise run walk", "Gotchas", in this order and no others ("Driving it with pnpm e2e:mobile" for a recipe of that tool); it has "Gotchas", "Sub-features".`,
     ]);
   });
 });

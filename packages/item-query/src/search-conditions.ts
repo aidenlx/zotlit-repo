@@ -33,6 +33,7 @@ import type {
   SearchIndexCoverage,
   SearchKind,
 } from "./search.ts";
+import { SEARCH_KEY_LEVELS } from "./search.ts";
 import type { FieldPrefix, ShortForm } from "./short-forms.ts";
 import { anyOf, colorTest, hexOf, tagTest } from "./short-forms.ts";
 
@@ -68,30 +69,31 @@ export type SearchProblem =
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
 
-/** The exact names of the Target Libraries that the folded typed values can find. A read can give more names than those. */
 export interface SearchVocabulary {
   readonly tags: (folded: ReadonlySet<string>) => Read<readonly string[]>;
   /** Root-first paths with / between the names. */
   readonly collections: (
     folded: ReadonlySet<string>,
   ) => Read<readonly string[]>;
+  readonly creators: (typed: ReadonlySet<string>) => Read<ReadonlySet<string>>;
 }
 
-type Level = "paper" | "annotation" | "paper-or-annotation";
+type NameRead = "tags" | "collections";
+
 type Names = ReadonlyMap<string, ReadonlySet<string>>;
 const NO_NAMES: Names = new Map();
 type Value = Pick<ResolvedCondition, "unknown" | "test" | "values">;
 
 interface KeyRule {
-  readonly level: Level;
   readonly oneOf: boolean;
   readonly anyOf: (
     group: SearchGroup<ResolvedCondition>,
   ) => Pick<ResolvedCondition, "test" | "values">;
   readonly vocabulary: {
-    readonly read: keyof SearchVocabulary;
+    readonly read: NameRead;
     readonly keys: (name: string) => readonly string[];
   } | null;
+  readonly withoutRows: "creators" | null;
   readonly value: (typed: string, names: Names) => Value | null;
 }
 
@@ -155,10 +157,10 @@ const TYPES: Names = new Map(
 
 const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   tag: {
-    level: "paper-or-annotation",
     oneOf: false,
     anyOf: (group) => tagged(valuesOf(group)),
     vocabulary: { read: "tags", keys: (name) => [searchFold(name)] },
+    withoutRows: null,
     value: (typed, names) => {
       const { names: tags, ...mark } = lookedUp(
         names.get(searchFold(typed)),
@@ -168,17 +170,17 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     },
   },
   author: {
-    level: "paper",
     oneOf: false,
     anyOf: (group) => named(valuesOf(group)),
     vocabulary: null,
+    withoutRows: "creators",
     value: (typed) => named([typed]),
   },
   year: {
-    level: "paper",
     oneOf: true,
     anyOf: anyTest,
     vocabulary: null,
+    withoutRows: null,
     value: (typed) => {
       const span = parseYearSpan(searchFold(typed));
       if (span === null) return null;
@@ -197,10 +199,10 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     },
   },
   type: {
-    level: "paper",
     oneOf: true,
     anyOf: anyTest,
     vocabulary: null,
+    withoutRows: null,
     value: (typed) => {
       const { names: types, ...mark } = lookedUp(
         TYPES.get(typeKey(typed)),
@@ -215,7 +217,6 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     },
   },
   collection: {
-    level: "paper",
     oneOf: false,
     anyOf: (group) => within(valuesOf(group)),
     vocabulary: {
@@ -225,6 +226,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
         return parts.map((_, start) => parts.slice(start).join("/"));
       },
     },
+    withoutRows: null,
     value: (typed, names) => {
       const { names: paths, ...mark } = lookedUp(
         names.get(searchFold(typed)),
@@ -234,10 +236,10 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     },
   },
   color: {
-    level: "annotation",
     oneOf: true,
     anyOf: (group) => colored(valuesOf(group)),
     vocabulary: null,
+    withoutRows: null,
     value: (typed) => {
       const hex = hexOf(typed);
       if (hex !== null) return colored([hex]);
@@ -368,7 +370,7 @@ function partOf(
   condition: ResolvedCondition,
 ): string {
   const { key, values } = condition;
-  if (KEYS[key].level === "paper") return condition.test(paper);
+  if (SEARCH_KEY_LEVELS[key] === "paper") return condition.test(paper);
   if (annotationsAt === "row")
     return key === "tag" ? call("hasTag", values) : condition.test("");
   if (words) return condition.test("match.");
@@ -502,7 +504,7 @@ export const resolveSearch = Effect.fnUntraced(function* (
   { text, terms, tokens, hints }: SearchText,
   vocabulary: SearchVocabulary,
 ): Effect.fn.Return<ResolvedSearch, ItemQueryReaderError, ItemQueryDatabase> {
-  const lookups = new Map<keyof SearchVocabulary, Names>();
+  const lookups = new Map<NameRead, Names>();
   for (const { name } of tokens.flat()) {
     const from = KEYS[name].vocabulary;
     if (from === null || lookups.has(from.read)) continue;
@@ -536,6 +538,35 @@ export const resolveSearch = Effect.fnUntraced(function* (
     conditions,
     hints,
     ...lowerSearch(dataset, terms, conditions),
+  };
+});
+
+export const markWithoutRows = Effect.fnUntraced(function* <
+  A extends { readonly search?: QuerySearch; readonly matchedCount: number },
+>(answer: A, vocabulary: SearchVocabulary) {
+  const { search } = answer;
+  if (search === undefined || answer.matchedCount !== 0) return answer;
+  const marked = (condition: SearchCondition) =>
+    KEYS[condition.key].withoutRows === "creators";
+  const typed = new Set(
+    search.conditions
+      .flat()
+      .flatMap((condition) => (marked(condition) ? [condition.value] : [])),
+  );
+  if (typed.size === 0) return answer;
+  const found = yield* vocabulary.creators(typed);
+  return {
+    ...answer,
+    search: {
+      ...search,
+      conditions: search.conditions.map((group) =>
+        mapSearchGroup(group, (condition) =>
+          marked(condition) && !found.has(condition.value)
+            ? { ...condition, unknown: true as const }
+            : condition,
+        ),
+      ),
+    },
   };
 });
 

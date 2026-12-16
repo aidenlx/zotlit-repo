@@ -19,7 +19,9 @@ import { HOLD_ENV, HOLD_FILE } from "#hold-mode.ts";
 
 const HELP = String.raw`Walk the plugin in the Run Container the way a user does, and record each step.
 
-  mise run walk start                 start Obsidian with the Fixture vault in a Run Container and open a walk session
+  mise run walk start [--paired]      start Obsidian with the Fixture vault in a Run Container and open a walk session;
+                                      --paired also starts Zotero on the same library and prints the command that
+                                      reads or changes Zotero; the walk verbs drive Obsidian only
   mise run walk look [<css>]          list the visible named controls: role "name" <element> in <view type>;
                                       an element with no role shows its tag in place of the role
   mise run walk shot <name>           save a screenshot of the main window and print its path
@@ -110,7 +112,13 @@ const alive = (pid: number) => {
   }
 };
 
-async function start(): Promise<void> {
+async function start(args: string[]): Promise<void> {
+  const [unknown] = args.filter((arg) => arg !== "--paired");
+  if (unknown !== undefined)
+    throw new Error(
+      `start takes only --paired, not ${unknown}. See mise run walk help.`,
+    );
+  const paired = args.includes("--paired");
   if (existsSync(currentFile) && alive(readCurrent().launcher))
     throw new Error(
       `A walk session is open: ${
@@ -128,8 +136,9 @@ async function start(): Promise<void> {
     process.execPath,
     [
       "packages/e2e/src/run-container.ts",
-      "--project=desktop",
-      "src/walk.e2e.ts",
+      ...(paired
+        ? ["--project=paired", "src/paired-walk.e2e.ts"]
+        : ["--project=desktop", "src/walk.e2e.ts"]),
     ],
     {
       cwd: root,
@@ -155,9 +164,12 @@ async function start(): Promise<void> {
       );
     await delay(1000);
   }
-  const { container, vaults } = JSON.parse(readFileSync(held, "utf8")) as {
+  const { container, vaults, zoteroPort } = JSON.parse(
+    readFileSync(held, "utf8"),
+  ) as {
     container: string;
     vaults: string[];
+    zoteroPort: number | null;
   };
   const vault = vaults[0]!;
   const commit = spawnSync("git", ["rev-parse", "HEAD"], {
@@ -183,6 +195,10 @@ async function start(): Promise<void> {
   console.log(
     `Walk session ready on vault ${vault}. Evidence: ${join(results, "walk")}`,
   );
+  if (zoteroPort !== null)
+    console.log(
+      `Paired Zotero: docker exec ${container} node packages/scripts/scripts/zotero-rdp.ts --port ${zoteroPort} '<js>'`,
+    );
 }
 
 async function stop(): Promise<void> {
@@ -218,7 +234,7 @@ async function report(args: string[]): Promise<void> {
 async function main(argv: string[]): Promise<void> {
   if (argv.length === 0 || ["help", "--help", "-h"].includes(argv[0]!))
     console.log(HELP);
-  else if (argv[0] === "start") await start();
+  else if (argv[0] === "start") await start(argv.slice(1));
   else if (argv[0] === "stop") await stop();
   else if (argv[0] === "report") await report(argv.slice(1));
   else {

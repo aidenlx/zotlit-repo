@@ -45,7 +45,11 @@ import { makeWebDav } from "./webdav.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { makeFileStore } from "#worker/attachment-file/file-store.ts";
-import { Md5, SourceReadFailed } from "#worker/attachment-file/source.ts";
+import {
+  BytesHeld,
+  Md5,
+  SourceReadFailed,
+} from "#worker/attachment-file/source.ts";
 import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 
 type Store = AttachmentStore["Service"];
@@ -104,13 +108,21 @@ describe("a download", () => {
       { state: "running", done: 64, total: SIZE },
     ],
     [
-      "counts each range that lands",
+      "counts the bytes that arrived, and never down",
       [
-        { kind: "start", done: 0, total: SIZE },
-        { kind: "progress", bytes: 32 },
-        { kind: "progress", bytes: 32 },
+        { kind: "start", done: 16, total: SIZE },
+        { kind: "progress", done: 64 },
+        { kind: "progress", done: 32 },
       ],
       { state: "running", done: 64, total: SIZE },
+    ],
+    [
+      "leaves the last byte out until it finishes",
+      [
+        { kind: "start", done: 0, total: SIZE },
+        { kind: "progress", done: SIZE },
+      ],
+      { state: "running", done: SIZE - 1, total: SIZE },
     ],
     [
       "ends done",
@@ -149,7 +161,7 @@ describe("a download", () => {
       [
         { kind: "start", done: 0, total: SIZE },
         { kind: "cancel" },
-        { kind: "progress", bytes: 32 },
+        { kind: "progress", done: 32 },
         { kind: "finish" },
       ],
       { state: "cancelled" },
@@ -254,7 +266,14 @@ const network = Effect.gen(function* () {
   return state;
 });
 
-const fill = (store: Store, net: Network, events: DownloadEvent[] = []) =>
+const fill = (
+  store: Store,
+  net: Network,
+  {
+    events = [],
+    options = SMALL,
+  }: { events?: DownloadEvent[]; options?: KeepOptions } = {},
+) =>
   Effect.gen(function* () {
     const present = yield* store.open(file, owner);
     yield* fillFile(
@@ -266,7 +285,7 @@ const fill = (store: Store, net: Network, events: DownloadEvent[] = []) =>
         network: Effect.succeed(net.source),
       },
       (event) => Effect.sync(() => void events.push(event)),
-      SMALL,
+      options,
     );
     return events;
   });
@@ -301,6 +320,47 @@ describe("fillFile", () => {
           progress: SIZE / 32,
           last: { kind: "finish" },
         });
+      }),
+  );
+
+  it.effect(
+    "counts the bytes that each range holds as they arrive, once each when the source starts a range again or another read stores the same bytes",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeFileStore(memoryStoreFolder());
+        yield* store.open(file, owner);
+        yield* store.write(file, 0, BYTES.slice(0, 64));
+        const net = yield* network;
+        const source: RangedSource = {
+          ...net.source,
+          read: (offset, length) =>
+            Effect.gen(function* () {
+              const held = yield* BytesHeld;
+              yield* held(length / 2);
+              yield* Effect.ignore(
+                store.write(file, offset, BYTES.slice(offset, offset + length)),
+              );
+              yield* held(0);
+              yield* held(length / 4);
+              yield* held(length);
+              return BYTES.slice(offset, offset + length);
+            }),
+        };
+
+        const events = yield* fill(
+          store,
+          { ...net, source },
+          { options: { rangeBytes: 96, concurrentRanges: 1 } },
+        );
+
+        expect(events).toEqual([
+          { kind: "start", done: 64, total: SIZE },
+          { kind: "progress", done: 112 },
+          { kind: "progress", done: 160 },
+          { kind: "progress", done: 208 },
+          { kind: "progress", done: 256 },
+          { kind: "finish" },
+        ]);
       }),
   );
 
@@ -496,7 +556,7 @@ describe("fillFile", () => {
         const events: DownloadEvent[] = [];
         const net = yield* network;
 
-        const failure = yield* Effect.flip(fill(failing, net, events));
+        const failure = yield* Effect.flip(fill(failing, net, { events }));
 
         expect({
           tag: failure._tag,
@@ -587,10 +647,10 @@ describe("writeWholeFile", () => {
     const fiber = yield* Effect.forkChild(
       writeWholeFile(
         { store: wrap(store), source, owner: DAV_OWNER },
-        (bytes) =>
+        (offset) =>
           Effect.andThen(
             Effect.sync(() => {
-              written += bytes;
+              written = offset;
             }),
             Deferred.succeed(landed, undefined),
           ),

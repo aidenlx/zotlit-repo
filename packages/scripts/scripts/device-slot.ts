@@ -45,7 +45,7 @@ const epilogue = `A phone or an emulator runs one Obsidian, with one open vault 
 
 Device: a part of the name (pixel, iphone), a serial that status prints, or ${EMULATOR_DEVICE}. The Device Slot holds only a phone that ${testDevicesFile()} lists, as {"<serial>": "<name>"}, and finds it by that name. Only the owner of a phone adds it there: a phone that the list does not name, such as the owner's own phone, is not for tests.
 
-The device ${EMULATOR_DEVICE} is the Emulator Slot: the Android emulator ${SERIAL} of the AVD ${AVD}, which pnpm e2e:mobile also takes. It runs only inside a hold: run --device ${EMULATOR_DEVICE} passes the Memory Gate, boots it, runs the command, then stops it and waits until it is gone before the next holder gets the slot. Do not start an emulator of a ZotLit AVD outside this command.
+The device ${EMULATOR_DEVICE} is the Emulator Slot: the Android emulator ${SERIAL} of an AVD ${AVD}-<key>, which pnpm e2e:mobile also takes. Each Ready Snapshot has its own AVD, so a worktree with another APK, emulator or recipe keeps its snapshot. It runs only inside a hold: run --device ${EMULATOR_DEVICE} passes the Memory Gate, boots it, runs the command, then stops it and waits until it is gone before the next holder gets the slot. Do not start an emulator of a ZotLit AVD outside this command.
   pnpm device-slot run --device ${EMULATOR_DEVICE} -- adb shell getprop ro.build.version.sdk
 
 Hold a device around one job: put the job in one command, a script in .scratch/ or sh -c '…'.
