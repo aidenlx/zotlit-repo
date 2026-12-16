@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import { secretAtSource } from "./packages/config/oxlint-secrets.ts";
+import { envLists, secretAtSource } from "./packages/config/oxlint-secrets.ts";
 import { testRules } from "./packages/config/oxlint-test-rules.ts";
 import baseConfig, {
   baseImports,
@@ -116,7 +116,10 @@ export default defineConfig({
       rules: {
         "zotlit-boundaries/secret-at-source": [
           "error",
-          { use: ["packages/scripts/lib/release/credentials.ts"] },
+          {
+            use: ["packages/scripts/lib/release/credentials.ts"],
+            ...envLists,
+          },
         ],
       },
     },

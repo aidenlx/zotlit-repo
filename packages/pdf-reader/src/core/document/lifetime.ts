@@ -23,7 +23,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as Redacted from "effect/Redacted";
+import type * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 
 import { AnnotationMode } from "@zotlit/pdfjs/lib";
@@ -345,9 +345,7 @@ export class DocumentLifetime<K> {
               onReadFailure: (error) =>
                 Deferred.doneUnsafe(readFailure, Exit.succeed(error)),
               reloadsOnChange: source.watch !== undefined,
-              ...(password === undefined
-                ? {}
-                : { password: Redacted.value(password) }),
+              ...(password === undefined ? {} : { password }),
             }),
           {
             disposeFailed: (error) => host.report(error, { phase: "dispose" }),

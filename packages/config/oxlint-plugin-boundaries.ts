@@ -7,7 +7,9 @@ import {
   definitionOf,
   findWorkspaceRoot,
   importOf,
+  isEnvParameter,
 } from "./oxlint-ast.ts";
+import { envDeclared } from "./oxlint-env-reads.ts";
 
 const importResolvers = new WeakMap<
   Context,
@@ -115,6 +117,53 @@ function matches(context: Context, option: string) {
   );
 }
 
+function envObject(
+  context: Context,
+  node?: AstNode,
+  seen = new Set<AstNode>(),
+): boolean {
+  if (!node || seen.has(node)) return false;
+  seen.add(node);
+  if (node.type === "MemberExpression")
+    return (
+      node.object?.type === "Identifier" &&
+      node.object.name === "process" &&
+      property(node) === "env"
+    );
+  if (node.type !== "Identifier") return false;
+  const definition = definitionOf(context, node);
+  if (!definition) return node.name === "env";
+  if (importOf(definition)?.name === "env") return true;
+  const alias = constOf(definition);
+  if (alias?.id.type === "Identifier")
+    return envObject(context, alias.init, seen);
+  if (isEnvParameter(context, definition)) return true;
+  const withDefault = definition.name?.parent as
+    | (AstNode & { right?: AstNode })
+    | undefined;
+  return (
+    withDefault?.type === "AssignmentPattern" &&
+    envObject(context, withDefault.right, seen)
+  );
+}
+
+function envRead(
+  context: Context,
+): (name: string, object?: AstNode) => "secret" | "unlisted" | undefined {
+  const { envSecrets, envPublic } = (context.options[0] ?? {}) as Record<
+    string,
+    string[] | undefined
+  >;
+  if (!envSecrets && !envPublic)
+    return (name, object) =>
+      secretName.test(name) && binding(context, object) ? "secret" : undefined;
+  return (name, object) => {
+    if (!envObject(context, object)) return undefined;
+    if (envSecrets?.includes(name)) return "secret";
+    return envPublic?.includes(name) ? undefined : "unlisted";
+  };
+}
+
 function options(...keys: string[]) {
   return [
     {
@@ -132,11 +181,13 @@ const secretAtSource: Rule = {
     type: "problem",
     docs: {
       description:
-        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit.",
+        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit. With the options envSecrets and envPublic, an env read is a secret when its name is in envSecrets, free when it is in envPublic, and reported when it is in neither. With neither option, an env read is a secret when its name ends in SECRET, KEY, TOKEN or PASSWORD.",
     },
-    schema: options("use"),
+    schema: options("use", "envSecrets", "envPublic"),
     messages: {
       wrap: "Wrap the read itself with Redacted.make, then handle a missing secret as an explicit case.",
+      unlisted:
+        "Declare this env name in .env.schema, with @sensitive=false when it holds no secret.",
       decode:
         "Decode this secret field with Schema.RedactedFromValue, inside Schema.optionalKey when it can be missing.",
       unwrap: "Unwrap Redacted only in the adapter that consumes the value.",
@@ -147,6 +198,7 @@ const secretAtSource: Rule = {
   },
   create(context) {
     const mayUnwrap = matches(context, "use");
+    const readEnv = envRead(context);
     const wrapped = (node: AstNode) =>
       node.parent?.type === "CallExpression" &&
       node.parent.arguments?.[0] === node &&
@@ -243,8 +295,12 @@ const secretAtSource: Rule = {
       Property(raw: unknown) {
         const field = destructured(raw);
         if (!field) return;
-        if (secretName.test(field.name) && binding(context, field.object))
-          context.report({ node: raw as never, messageId: "wrap" });
+        const read = readEnv(field.name, field.object);
+        if (read)
+          context.report({
+            node: raw as never,
+            messageId: read === "secret" ? "wrap" : "unlisted",
+          });
         if (
           !mayUnwrap &&
           field.name === "value" &&
@@ -262,9 +318,10 @@ const secretAtSource: Rule = {
         if (!mayUnwrap && effectName(context, node) === "Redacted.value")
           context.report({ node: node as never, messageId: "unwrap" });
         const key = property(node);
-        if (!key || !secretName.test(key) || !binding(context, node.object))
-          return;
-        if (!insideMake(node))
+        const read = key === undefined ? undefined : readEnv(key, node.object);
+        if (read === "unlisted")
+          context.report({ node: node as never, messageId: "unlisted" });
+        if (read === "secret" && !insideMake(node))
           context.report({ node: node as never, messageId: "wrap" });
       },
     };
@@ -318,6 +375,7 @@ const schemaOptionalKey: Rule = {
 export default {
   meta: { name: "zotlit-boundaries" },
   rules: {
+    "env-declared": envDeclared,
     "schema-optional-key": schemaOptionalKey,
     "secret-at-source": secretAtSource,
   },

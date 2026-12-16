@@ -16,6 +16,12 @@ const tester = new RuleTester({
 });
 const rule = boundaries.rules["secret-at-source"];
 const error = (messageId: string) => [{ messageId }];
+const lists = [
+  {
+    envSecrets: ["DATABASE_URL"],
+    envPublic: ["NODE_ENV", "SIGNING_PUBLIC_KEY"],
+  },
+];
 
 tester.run("secret-at-source", rule, {
   valid: [
@@ -33,6 +39,18 @@ tester.run("secret-at-source", rule, {
     'import { Redacted } from "effect"; Redacted.make(app?.secretStorage.getSecret(name))',
     'import { Redacted } from "effect"; interface Config { readonly apiKey: Redacted.Redacted<string>; readonly keySecretName: string }',
     'import { Schema } from "effect"; settingsSlice({ "zotero.language": Schema.String }, {})',
+    "env.DATABASE_URL",
+    ...[
+      'import { Redacted } from "effect"; Redacted.make(env.DATABASE_URL)',
+      "process.env.NODE_ENV",
+      "const { NODE_ENV } = process.env",
+      "env.SIGNING_PUBLIC_KEY",
+      "process.exit(process.argv.length); env.NODE_ENV.trim()",
+      "function run(env: Job) { return env.meter }",
+      "interface Env { DB: D1Database } function fetch(env: Env) { return env.DB }",
+      "interface QueryJobEnv { DB: D1Database } function run(env: QueryJobEnv) { return env.DB }",
+      "const env = settings(); env.API_KEY",
+    ].map((code) => ({ options: lists, code })),
     {
       filename: resolve(
         import.meta.dirname,
@@ -48,6 +66,29 @@ tester.run("secret-at-source", rule, {
       errors: error("wrap"),
     },
     { code: "const config = env; config.API_KEY", errors: error("wrap") },
+    ...["env.DATABASE_URL", "const { DATABASE_URL } = env"].map((code) => ({
+      options: lists,
+      code,
+      errors: error("wrap"),
+    })),
+    ...[
+      "function read(env: ProcessEnv) { return env.DATABASE_URL }",
+      "function read(env: NodeJS.ProcessEnv) { return env.DATABASE_URL }",
+      "function read(env: Record<string, string | undefined>) { return env.DATABASE_URL }",
+      "function read(env: Readonly<Record<string, string | undefined>>) { return env.DATABASE_URL }",
+      "function read(env: ProcessEnv = {}) { return env.DATABASE_URL }",
+      "function read(env: NodeJS.ProcessEnv = process.env) { return env.DATABASE_URL }",
+      "function read(env: Record<string, string | undefined> = {}) { return env.DATABASE_URL }",
+      "function read(env: Readonly<Record<string, string | undefined>> = {}) { return env.DATABASE_URL }",
+    ].map((code) => ({ options: lists, code, errors: error("wrap") })),
+    ...[
+      "env.API_KEY",
+      "process.env.CI",
+      "const { CI } = process.env",
+      "const vars = process.env; vars.CI",
+      'import { env } from "node:process"; env.CI',
+      "function read(env = process.env) { return env.CI }",
+    ].map((code) => ({ options: lists, code, errors: error("unlisted") })),
     { code: "const key = process.env.ZOTERO_API_KEY", errors: error("wrap") },
     { code: 'env["AUTH_SECRET"]', errors: error("wrap") },
     {
@@ -205,5 +246,90 @@ tester.run("schema-optional-key", boundaries.rules["schema-optional-key"], {
       code: 'import { Schema } from "effect"; Schema.Struct({ page: Schema.String.pipe(Schema.optional) })',
       errors: [{ messageId: "optionalKey" }],
     },
+  ],
+});
+
+const envDeclared = boundaries.rules["env-declared"];
+const envOptions = [
+  {
+    envSecrets: ["TOKEN"],
+    envPublic: ["NODE_ENV", "A", "B", "C", "ZOTERO_PLUGIN_X"],
+    exceptions: [
+      { file: "test.ts", key: "name", reason: "a name from the host" },
+    ],
+  },
+];
+const envCase = (code: string, extra: { filename?: string } = {}) => ({
+  code,
+  filename: extra.filename ?? "test.ts",
+  options: envOptions,
+});
+
+tester.run("env-declared", envDeclared, {
+  valid: [
+    envCase("process.env.NODE_ENV"),
+    envCase('const NAME = "NODE_ENV"; process.env[NAME]'),
+    envCase(
+      'const NAMES = ["A", "B"] as const; for (const name of NAMES) process.env[name]',
+    ),
+    envCase(
+      'const NAMES = ["A", "B"] as const; NAMES.map((name) => process.env[name])',
+    ),
+    envCase(
+      'const NAMES = { one: "A", two: "B" } as const; process.env[NAMES.one]',
+    ),
+    envCase('const NAMES = ["A", "B"] as const; process.env[NAMES[someIndex]]'),
+    envCase(
+      'function requiredEnv(name: string) { return process.env[name] } requiredEnv("A")',
+    ),
+    envCase(
+      'import { loadEnv } from "vite"; const env = loadEnv("dev", ".", "ZOTERO_PLUGIN_"); env.ZOTERO_PLUGIN_X',
+    ),
+    envCase("const { NODE_ENV } = process.env"),
+    envCase("function read(name: string) { return process.env[name] }"),
+    {
+      filename: resolve(
+        import.meta.dirname,
+        "__fixtures__/env-reads/consumer.ts",
+      ),
+      options: envOptions,
+      code: 'import { STRING, ARRAY, OBJECT } from "./names.ts"; process.env[STRING]; ARRAY.map((name) => process.env[name]); process.env[OBJECT.one]',
+    },
+  ],
+  invalid: [
+    {
+      filename: resolve(
+        import.meta.dirname,
+        "__fixtures__/env-reads/consumer.ts",
+      ),
+      options: envOptions,
+      code: 'import { UNKNOWN } from "./names.ts"; process.env[UNKNOWN]',
+      errors: [{ messageId: "unlisted", data: { name: "UNKNOWN" } }],
+    },
+    ...["process.env.UNKNOWN", "const { UNKNOWN } = process.env"].map(
+      (code) => ({
+        ...envCase(code),
+        errors: [{ messageId: "unlisted", data: { name: "UNKNOWN" } }],
+      }),
+    ),
+    ...[
+      'const NAME = "UNKNOWN"; process.env[NAME]',
+      'const NAMES = ["A", "UNKNOWN"] as const; NAMES.map((name) => process.env[name])',
+      'const NAMES = ["A", "UNKNOWN"] as const; process.env[NAMES[someIndex]]',
+      'const NAMES = ["A", "UNKNOWN"] as const; for (const name of NAMES) process.env[name]',
+      'const NAMES = { one: "A", two: "UNKNOWN" } as const; process.env[NAMES.two]',
+      'function requiredEnv(name: string) { return process.env[name] } requiredEnv("UNKNOWN")',
+      'import { loadEnv } from "vite"; const env = loadEnv("dev", ".", "ZOTERO_PLUGIN_"); env.UNKNOWN',
+    ].map((code) => ({
+      ...envCase(code),
+      errors: [{ messageId: "unlisted", data: { name: "UNKNOWN" } }],
+    })),
+    ...[
+      "function read(key: string) { return process.env[key] }",
+      "process.env[getKey()]",
+    ].map((code) => ({
+      ...envCase(code),
+      errors: [{ messageId: "nonconstant" }],
+    })),
   ],
 });
