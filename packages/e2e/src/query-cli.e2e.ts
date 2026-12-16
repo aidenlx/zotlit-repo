@@ -911,6 +911,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           cut: false,
         },
       ],
+      found: { annotation: expected.length },
     });
     const keys = Object.keys(answer);
     expect(keys.indexOf("warnings")).toBeLessThan(keys.indexOf("search"));
