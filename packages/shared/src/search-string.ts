@@ -584,6 +584,26 @@ function itemMarks<Name extends string>(
   ];
 }
 
+export type SearchOrGroup<Name extends string> =
+  | { readonly words: SearchGroup }
+  | { readonly tokens: SearchGroup<SearchToken<Name>> };
+
+/** The OR groups of the search (the groups of two or more words, or of two or more conditions of one key), from the reader of parseSearch, in the order of the text. */
+export function searchOrGroups<const Name extends string>(
+  text: string,
+  names: readonly Name[],
+): readonly SearchOrGroup<Name>[] {
+  return readText(text, names).groups.flatMap((group): SearchOrGroup<Name>[] =>
+    "words" in group
+      ? group.words.length > 1
+        ? [{ words: group.words }]
+        : []
+      : group.tokens.length > 1
+        ? [{ tokens: group.tokens }]
+        : [],
+  );
+}
+
 /** The marks of each term, condition, OR, parenthesis with a meaning and unsupported part, from the reader of parseSearch, ordered by their start, an outer mark before the marks that it holds. */
 export function searchMarks(
   text: string,

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { QuerySearch } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
 
 import type { FaultView, SearchFault } from "./fault.ts";
 import type { FieldMark, SearchReading, Status, StatusLine } from "./field.ts";
@@ -192,7 +194,7 @@ describe("searchField", () => {
         terms: [[word("memory"), word("attention")]],
         conditions: [[{ key: "author", value: "Posner", excluded: false }]],
       },
-      ["Searches for author Posner, and memory or attention"],
+      ["Reads OR as (memory or attention)"],
     ],
     [
       '(tag:a OR tag:b) -survey "self attention" (memory OR attention) -tag:c',
@@ -210,9 +212,47 @@ describe("searchField", () => {
           [{ key: "tag", value: "c", excluded: true }],
         ],
       },
-      [
-        "Searches for tag a or b, not tag c, not survey, “self attention”, and memory or attention",
-      ],
+      ["Reads OR as (tag a or b), (memory or attention)"],
+    ],
+    [
+      "deep learning OR memory year:2019 tag:x OR tag:y",
+      {
+        terms: [[word("deep")], [word("learning"), word("memory")]],
+        conditions: [
+          [{ key: "year", value: "2019", excluded: false }],
+          [
+            { key: "tag", value: "x", excluded: false },
+            { key: "tag", value: "y", excluded: false },
+          ],
+        ],
+      },
+      ["Reads OR as (learning or memory), (tag x or y)"],
+    ],
+    [
+      '"self attention" OR transformer',
+      {
+        terms: [
+          [
+            { text: "self attention", quoted: true, excluded: false },
+            word("transformer"),
+          ],
+        ],
+      },
+      ["Reads OR as (“self attention” or transformer)"],
+    ],
+    [
+      "year:2019,2020 OR year:2022 memory",
+      {
+        terms: [[word("memory")]],
+        conditions: [
+          [
+            { key: "year", value: "2019", excluded: false },
+            { key: "year", value: "2020", excluded: false },
+            { key: "year", value: "2022", excluded: false },
+          ],
+        ],
+      },
+      ["Reads OR as (year 2019 or 2020 or 2022)"],
     ],
     [
       "memory attention year:2019,2020",
@@ -228,7 +268,7 @@ describe("searchField", () => {
       [],
     ],
   ])(
-    "says how the engine read %j when the text has OR or parentheses",
+    "restates only the OR groups of %j as the engine read them, in the order of the text",
     (text, search, lines) => {
       expect(searchField(text, reading(text, search), NONE).status).toEqual(
         shown(lines.map((line) => ({ kind: "reading", text: line }))),
@@ -236,7 +276,46 @@ describe("searchField", () => {
     },
   );
 
-  it("says how the engine read parentheses with an OR that it leaves out", () => {
+  it("restates the OR groups in the language of the UI", () => {
+    const text = "author:Posner memory OR attention tag:a OR tag:b";
+    const field = () =>
+      searchField(
+        text,
+        reading(text, {
+          terms: [[word("memory"), word("attention")]],
+          conditions: [
+            [{ key: "author", value: "Posner", excluded: false }],
+            [
+              { key: "tag", value: "a", excluded: false },
+              { key: "tag", value: "b", excluded: false },
+            ],
+          ],
+        }),
+        NONE,
+      ).status;
+    const english = field();
+    try {
+      runtime.install(chinesePack as Parameters<typeof runtime.install>[0]);
+      expect([english, field()]).toEqual([
+        shown([
+          {
+            kind: "reading",
+            text: "Reads OR as (memory or attention), (tag a or b)",
+          },
+        ]),
+        shown([
+          {
+            kind: "reading",
+            text: "OR 读作：（memory 或 attention），（标签 a 或 b）",
+          },
+        ]),
+      ]);
+    } finally {
+      runtime.reset();
+    }
+  });
+
+  it("gives no reading line when each OR of the parentheses is left out", () => {
     const text = "(memory OR ) attention";
     expect(
       searchField(
@@ -250,7 +329,6 @@ describe("searchField", () => {
     ).toEqual(
       shown([
         { kind: "hint", text: "An OR with no word on one side is left out." },
-        { kind: "reading", text: "Searches for memory, and attention" },
       ]),
     );
   });

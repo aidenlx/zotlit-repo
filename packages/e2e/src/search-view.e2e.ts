@@ -346,34 +346,29 @@ describe("Search View", () => {
     });
   }, 180_000);
 
-  it("narrows the papers by a condition beside an OR, and says how it reads the search", async () => {
+  it("narrows the papers by a condition beside an OR, and restates only the OR group", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeSearchView);
     await walk.command(run.vaultId, "zotlit:open-search-view");
-    const either = run.m.search_input_or({ before: FIGURE, after: "findings" });
+    const reading = run.m.search_input_reading({
+      groups: run.m.search_input_group({
+        group: run.m.search_input_or({ before: FIGURE, after: "findings" }),
+      }),
+    });
     await search(`${FIGURE} OR findings`);
     const wide = await searchViewUntil(
-      (read) =>
-        read.lines.includes(run.m.search_input_reading({ groups: either })),
+      (read) => read.lines.includes(reading) && read.papers.length > 0,
       "the Search View to read the OR and show its papers",
     );
     const year = "2005";
-    await search(`(${FIGURE} OR findings) year:${year}`);
+    await search(`year:${year} (${FIGURE} OR findings)`);
     const narrow = await searchViewUntil(
       (read) =>
-        read.lines.includes(
-          run.m.search_input_reading({
-            groups: run.m.search_input_and_last({
-              before: run.m.search_input_condition({
-                key: run.m.search_input_key_year(),
-                values: year,
-              }),
-              after: either,
-            }),
-          }),
-        ),
-      "the Search View to read the condition and the OR in parentheses",
+        read.papers.length > 0 &&
+        read.papers.every(({ key }) => item(key).date === year),
+      "the Search View to show the papers of the condition and the OR",
     );
+    expect(narrow.lines).toEqual([reading]);
     expect(keysOf(wide)).toEqual(
       expect.arrayContaining(["DMIANART", "DMRGRART", "RUGIER24"]),
     );

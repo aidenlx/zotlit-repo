@@ -2,13 +2,17 @@ import type { QuerySearch } from "@zotlit/item-query";
 import { searchValueParts } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
-  SearchGroup,
   SearchKey,
   SearchMark,
   SearchMarkKind,
+  SearchOrGroup,
   SearchTerm,
 } from "@zotlit/shared/search-string";
-import { SEARCH_KEYS, searchMarks } from "@zotlit/shared/search-string";
+import {
+  SEARCH_KEYS,
+  searchMarks,
+  searchOrGroups,
+} from "@zotlit/shared/search-string";
 
 import type { FaultView } from "./fault.ts";
 import { faultText } from "./fault.ts";
@@ -116,41 +120,44 @@ const HINTS = {
 const either = (parts: readonly string[]) =>
   parts.reduce((before, after) => m.search_input_or({ before, after }));
 
-const excludedOr = (excluded: boolean, term: string) =>
-  excluded ? m.search_input_not({ term }) : term;
+const termText = ({ text, quoted }: SearchTerm) =>
+  quoted ? m.search_input_phrase({ text }) : text;
 
-const termText = ({ text, quoted, excluded }: SearchTerm) =>
-  excludedOr(excluded, quoted ? m.search_input_phrase({ text }) : text);
+const groupText = (group: SearchOrGroup<SearchKey>) =>
+  m.search_input_group({
+    group:
+      "words" in group
+        ? either(group.words.map(termText))
+        : m.search_input_condition({
+            key: KEY_LABELS[group.tokens[0].name](),
+            values: either(
+              group.tokens.flatMap(({ name, text }) =>
+                searchValueParts(name, text).map(({ from, to }) =>
+                  text.slice(from, to),
+                ),
+              ),
+            ),
+          }),
+  });
 
-const conditionText = (group: SearchGroup<Condition>) =>
-  excludedOr(
-    group[0].excluded,
-    m.search_input_condition({
-      key: KEY_LABELS[group[0].key](),
-      values: either(group.map(({ value }) => value)),
-    }),
-  );
-
-function readingText({ terms, conditions }: QuerySearch): string {
-  const groups = [
-    ...conditions.map(conditionText),
-    ...terms.map((group) => either(group.map(termText))),
-  ];
-  const last = groups.pop() ?? "";
-  const joined =
-    groups.length === 0
-      ? last
-      : m.search_input_and_last({
-          before: groups.reduce((before, after) =>
-            m.search_input_and({ before, after }),
-          ),
-          after: last,
-        });
-  return m.search_input_reading({ groups: joined });
+function readingLines(text: string): StatusLine[] {
+  const groups = searchOrGroups(text, SEARCH_KEYS).map(groupText);
+  return groups.length === 0
+    ? []
+    : [
+        {
+          kind: "reading",
+          text: m.search_input_reading({
+            groups: groups.reduce((before, after) =>
+              m.search_input_and({ before, after }),
+            ),
+          }),
+        },
+      ];
 }
 
 function answerLines(
-  marks: readonly SearchMark[],
+  text: string,
   unknown: readonly ValuePart[],
   search: QuerySearch,
 ): StatusLine[] {
@@ -165,9 +172,7 @@ function answerLines(
           ? m.search_input_hint_skipped()
           : HINTS[hint.text]({ operator: hint.text }),
     })),
-    ...(marks.some(({ kind }) => kind === "or" || kind === "parenthesis")
-      ? [{ kind: "reading" as const, text: readingText(search) }]
-      : []),
+    ...readingLines(text),
   ];
 }
 
@@ -208,7 +213,7 @@ export function searchField(
             }
           : view._tag === "Waiting" || search === null
             ? { _tag: "Pending" }
-            : { _tag: "Shown", lines: answerLines(marks, unknown, search) },
+            : { _tag: "Shown", lines: answerLines(text, unknown, search) },
     invalid: fault !== null,
   };
 }
