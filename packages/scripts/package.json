@@ -2,6 +2,11 @@
   "name": "@zotlit/scripts",
   "version": "0.2.0",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aidenlx/zotlit-repo.git",
+    "directory": "packages/scripts"
+  },
   "files": [
     "LICENSE",
     "lib/agent-guide-size.ts",

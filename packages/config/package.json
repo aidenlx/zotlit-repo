@@ -2,6 +2,11 @@
   "name": "@zotlit/config",
   "version": "0.2.0",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aidenlx/zotlit-repo.git",
+    "directory": "packages/config"
+  },
   "files": [
     "boundary-imports.ts",
     "env-schema.ts",
