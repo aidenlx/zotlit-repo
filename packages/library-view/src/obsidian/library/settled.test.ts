@@ -96,15 +96,18 @@ it.effect("settles a search when the view closes", () =>
     const host = yield* Effect.acquireDisposable(
       Effect.promise(() =>
         makeLibraryHost({
-          services: Layer.mock(ItemLookup, {
-            openSession: Deferred.succeed(started, undefined).pipe(
-              Effect.andThen(Effect.never),
-            ),
-            stateChanges: Stream.make({
-              _tag: "Ready",
-              updating: false,
-            } as const),
-          }),
+          services: Layer.merge(
+            libraryScopeLayer(),
+            Layer.mock(ItemLookup, {
+              openSession: Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Effect.never),
+              ),
+              stateChanges: Stream.make({
+                _tag: "Ready",
+                updating: false,
+              } as const),
+            }),
+          ),
         }),
       ),
     );

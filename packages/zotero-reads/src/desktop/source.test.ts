@@ -1646,12 +1646,16 @@ describe("ZoteroReads source", () => {
         checks.length = 0;
         const before = source.events.length;
 
-        yield* source.startRefresh;
+        const error = yield* Effect.flip(source.reads.Refresh());
         yield* source.until(() =>
           tagsSince(source.events, before).includes("refresh-failed"),
         );
         yield* source.idle();
 
+        expect(error).toMatchObject({
+          _tag: "DbUnavailable",
+          message: "SQLite rejected the database read snapshot",
+        });
         expect(tagsSince(source.events, before)).not.toContain("changed");
         expect(checks).toEqual(["quick"]);
       }),

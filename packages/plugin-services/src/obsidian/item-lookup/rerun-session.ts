@@ -3,9 +3,15 @@ import { Effect, Stream } from "effect";
 
 import type { SearchState } from "./search-state.ts";
 import { searchRerunKey } from "./search-state.ts";
-import type { ItemLookup, ItemLookupSession } from "./service.ts";
+import type {
+  ItemLookup,
+  ItemLookupSession,
+  SearchHit,
+  SearchOptions,
+} from "./service.ts";
 
 export interface RerunSession extends ItemLookupSession {
+  search(query: string, opts?: SearchOptions): Effect.Effect<SearchHit[]>;
   readonly reruns: Stream.Stream<SearchState>;
 }
 
@@ -16,10 +22,15 @@ export const openRerunSession = (
     let empty = false;
     return {
       search: (query, opts) =>
-        Effect.tap(session.search(query, opts), (hits) =>
-          Effect.sync(() => {
-            empty = hits.length === 0;
-          }),
+        Effect.tap(
+          Effect.orElseSucceed(
+            session.search(query, opts),
+            (): SearchHit[] => [],
+          ),
+          (hits) =>
+            Effect.sync(() => {
+              empty = hits.length === 0;
+            }),
         ),
       reruns: Stream.suspend(() => {
         let shown: string | null = null;

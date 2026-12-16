@@ -1,8 +1,7 @@
-import { useAtomValue } from "@effect/atom-react";
-import { Effect } from "effect";
+import { Effect, Equal } from "effect";
 import { Component } from "obsidian";
 import type { KeyboardEvent, ReactNode } from "react";
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
@@ -27,11 +26,12 @@ import type {
 
 import type { LibraryNode } from "./document.ts";
 import type { HeaderSearch } from "./heading.tsx";
-import type { SearchSession } from "./search-model.ts";
+import type { SearchShown, SearchSession } from "./search-model.ts";
 import {
   makeSearchModel,
   patchSearch,
   SearchModelProvider,
+  searchShown,
   useSearchState,
 } from "./search-model.ts";
 import type { TreeModel } from "./tree-model.ts";
@@ -49,6 +49,7 @@ export interface SearchFound {
   readonly text: string;
   readonly keys?: readonly string[];
   readonly everywhere?: readonly LibrarySelector[];
+  readonly unanswered?: "pending" | "failed";
 }
 
 export interface LibrarySearchHost {
@@ -66,6 +67,8 @@ export class LibrarySearch extends Component {
   #release: (() => void) | null;
   #active = false;
   #lastFound: SearchFound | null = null;
+  #shownFound: SearchFound | null = null;
+  #shown: SearchShown | null = null;
   #input: HTMLInputElement | null = null;
   #roots: Root[] = [];
 
@@ -183,52 +186,64 @@ export class LibrarySearch extends Component {
     this.#roots.push(root);
   }
 
-  header(query: QueryView["state"]): HeaderSearch {
-    const subscribe = (listener: () => void) => {
-      const offText = this.registry.subscribe(this.model.session, listener);
-      const offQuery = query.subscribe(listener);
+  #followShownFound(query: QueryView["state"]): () => void {
+    let landed = query.getState().results;
+    return query.subscribe(({ phase, results }) => {
+      if (phase !== "ready" || results === landed) return;
+      landed = results;
+      this.#shownFound = this.#lastFound;
+    });
+  }
+
+  subscribe(query: QueryView["state"]): HeaderSearch["subscribe"] {
+    return (listener) => {
+      const offs = [
+        this.registry.subscribe(this.model.session, listener),
+        this.registry.subscribe(searchStateAtom, listener),
+        query.subscribe(listener),
+      ];
       return () => {
-        offText();
-        offQuery();
+        for (const off of offs) off();
       };
     };
+  }
+
+  header(query: QueryView["state"]): HeaderSearch {
+    this.register(this.#followShownFound(query));
+    const subscribe = this.subscribe(query);
+    const everywhere = () => this.state.everywhere && !this.onRecent;
     const header: HeaderSearch = {
       subscribe,
+      active: () => this.shown(query) !== null,
       summary: (selection) => {
-        const shown = this.#shown(query);
-        if (!shown || shown.matched === null) return null;
-        if (shown.everywhere && !this.onRecent)
-          return m.library_view_search_matches_everywhere({
-            count: shown.matched,
-          });
-        return m.library_view_search_matches({
-          selection,
-          count: shown.matched,
-        });
+        const shown = this.shown(query);
+        if (shown?._tag === "Loading") return m.query_view_loading();
+        if (shown?._tag !== "Answered") return null;
+        return everywhere()
+          ? m.library_view_search_matches_everywhere({ count: shown.matched })
+          : m.library_view_search_matches({ selection, count: shown.matched });
       },
       title: () => {
-        const shown = this.#shown(query);
-        if (!shown || shown.matched === null) return null;
+        const shown = this.shown(query);
+        if (shown?._tag === "Loading") return m.query_view_loading();
+        if (shown?._tag !== "Answered") return null;
         return m.library_view_heading_search({
           count: shown.matched,
           query: this.state.text.trim(),
         });
       },
-      everywhere: () => {
-        const shown = this.#shown(query);
-        return shown !== null && shown.everywhere && !this.onRecent;
-      },
+      everywhere: () => this.shown(query) !== null && everywhere(),
       action: (
         <SearchAllButton
           search={this}
           subscribe={subscribe}
           offered={() => {
-            const shown = this.#shown(query);
+            const shown = this.shown(query);
             return (
-              shown !== null &&
-              !shown.everywhere &&
+              !this.state.everywhere &&
               !this.onRecent &&
-              shown.matched !== 0
+              (shown?._tag === "Loading" ||
+                (shown?._tag === "Answered" && shown.matched !== 0))
             );
           }}
         />
@@ -237,23 +252,28 @@ export class LibrarySearch extends Component {
     return header;
   }
 
-  #shown(
-    query: QueryView["state"],
-  ): { everywhere: boolean; matched: number | null } | null {
-    const { text, everywhere } = this.state;
-    if (text.trim() === "") return null;
-    return {
-      everywhere,
-      matched: query.getState().results?.matched ?? null,
-    };
+  shown(query: QueryView["state"]): SearchShown | null {
+    if (this.state.text.trim() === "") return null;
+    const next = searchShown(
+      this.#shownFound,
+      this.registry.get(searchStateAtom),
+      query.getState(),
+    );
+    if (this.#shown === null || !Equal.equals(this.#shown, next))
+      this.#shown = next;
+    return this.#shown;
   }
 
-  empty(tree: TreeModel, fallback: string): ReactNode {
+  empty(
+    tree: TreeModel,
+    query: QueryView["state"],
+    fallback: string,
+  ): ReactNode {
     return (
       <ViewRegistryProvider registry={this.registry}>
         <SearchModelProvider value={this.model}>
           <TreeModelProvider value={tree}>
-            <EmptyList search={this} fallback={fallback} />
+            <EmptyList search={this} query={query} fallback={fallback} />
           </TreeModelProvider>
         </SearchModelProvider>
       </ViewRegistryProvider>
@@ -296,18 +316,18 @@ function SearchBox({ search }: { search: LibrarySearch }) {
 
 function EmptyList({
   search,
+  query,
   fallback,
 }: {
   search: LibrarySearch;
+  query: QueryView["state"];
   fallback: string;
 }) {
-  const text = useSearchState((s) => s.text.trim());
   const everywhere = useSearchState((s) => s.everywhere);
   const filters = useTreeState((s) => s.facets.length + s.tags.length);
-  const guidance = useAtomValue(searchStateAtom, (state) =>
-    searchGuidance(state),
-  );
-  if (text === "")
+  const subscribe = useMemo(() => search.subscribe(query), [search, query]);
+  const shown = useSyncExternalStore(subscribe, () => search.shown(query));
+  if (shown === null)
     return filters === 0 ? (
       fallback
     ) : (
@@ -315,6 +335,22 @@ function EmptyList({
         {m.library_view_empty_facets()}
       </p>
     );
+  if (shown._tag === "Failed")
+    return (
+      <div
+        className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground"
+        role="status"
+        data-library-empty=""
+        data-library-search-failed=""
+      >
+        <p className="zt:m-0 zt:text-balance">{m.query_view_failed()}</p>
+        <p className="zt:m-0 zt:text-balance">
+          {m.query_view_failure_internal()}
+        </p>
+      </div>
+    );
+  const guidance =
+    shown._tag === "Answered" ? null : searchGuidance(shown.state);
   if (guidance) {
     const { action } = guidance;
     return (
@@ -338,6 +374,12 @@ function EmptyList({
       </div>
     );
   }
+  if (shown._tag === "Loading")
+    return (
+      <p className="zt:m-0" role="status" data-library-empty="">
+        {m.query_view_loading()}
+      </p>
+    );
   const widen = !everywhere && !search.onRecent;
   return (
     <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
