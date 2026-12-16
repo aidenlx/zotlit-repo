@@ -9,4 +9,4 @@ Each job still runs only for `refs/heads/next`, so a run on another ref skips ea
 ## Considered options
 
 - **A `schedule` trigger** (`nightly-tests.yml` at 19:37 UTC, `nightly-e2e.yml` at 20:11 UTC): we used it, and dropped it because of the delays and the missed runs above.
-- **One open issue for each failed case** (ADR 0113): the step "Report failures" of each job opened an issue with `needs-triage` and `test-failure`, or added its evidence to the open issue of the same case. From 2026-11-30 to 2026-12-15 it opened 70 issues. We dropped it because the agent that starts a run reads the result of that run.
+- **One open issue for each failed case** (ADR 0113): the step "Report failures" of each job opened an issue with `needs-triage` and `test-failure`, or added its evidence to the open issue of the same case. From 2026-11-30 to 2026-12-15 it opened 74 issues. We dropped it because the agent that starts a run reads the result of that run.
