@@ -1,3 +1,4 @@
+import { renameSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { FAULT_PAUSE_MS } from "@zotlit/query-views/core/search-input/fault.ts";
@@ -64,12 +65,25 @@ const readSearchView = ({ app }: ObsidianContext) => {
   const box = root.querySelector<HTMLElement>('[role="searchbox"]');
   const linesId = box?.getAttribute("aria-describedby");
   const lines = linesId ? root.ownerDocument.getElementById(linesId) : null;
+  const nothing = root.querySelector<HTMLElement>("[data-search-nothing]");
+  const failed = root.querySelector<HTMLElement>("[data-search-failed]");
   return {
     invalid: box?.getAttribute("aria-invalid") ?? null,
     lines: [...(lines?.children ?? [])].map((line) => line.textContent ?? ""),
     index:
       root.querySelector<HTMLElement>("[data-search-index]")?.dataset
         .searchIndex ?? null,
+    failed: failed && {
+      code: failed.dataset.searchFailed ?? "",
+      text: failed.firstChild?.textContent ?? "",
+    },
+    nothing: nothing && {
+      cut: nothing.dataset.searchNothing === "cut",
+      text: [...nothing.querySelectorAll("p")].map((p) => p.textContent ?? ""),
+    },
+    stale:
+      root.querySelector("[data-search-papers]")?.hasAttribute("data-stale") ??
+      false,
     kinds: [...root.querySelectorAll<HTMLElement>("[data-search-kind]")].map(
       (chip) => ({
         kind: chip.dataset.searchKind ?? "",
@@ -250,6 +264,51 @@ const paperMenuAfter = (key: string, what: string) =>
     { key, what, synthetic: PRESS_WITH_NO_DEFAULT },
   );
 
+const RING_HOOKS = [
+  "data-search-title",
+  "data-search-hit",
+  "data-search-kind",
+  "data-search-more",
+  "data-search-index-settings",
+] as const;
+
+type RingHook = (typeof RING_HOOKS)[number];
+
+interface Ring {
+  readonly style: string;
+  readonly width: string;
+}
+
+/** Presses Tab from the search field until each hook has had the focus, and reads the outline of its first control while it has it. */
+async function ringsOnTab(
+  hooks: readonly RingHook[],
+  presses = 24,
+): Promise<Partial<Record<RingHook, Ring>>> {
+  await walk.click(run.vaultId, field());
+  const rings: Partial<Record<RingHook, Ring>> = {};
+  for (let press = 0; press < presses; press++) {
+    if (hooks.every((hook) => rings[hook] !== undefined)) break;
+    await walk.press(run.vaultId, "Tab");
+    const focused = await obRun(
+      run.vaultId,
+      (_context, hooks) => {
+        const active = activeDocument.activeElement;
+        if (!(active instanceof HTMLElement)) return null;
+        const hook = hooks.find((name) => active.hasAttribute(name));
+        if (hook === undefined) return null;
+        const { outlineStyle, outlineWidth } = getComputedStyle(active);
+        return { hook, style: outlineStyle, width: outlineWidth };
+      },
+      hooks,
+    );
+    if (focused !== null && rings[focused.hook] === undefined)
+      rings[focused.hook] = { style: focused.style, width: focused.width };
+  }
+  return rings;
+}
+
+const RING: Ring = { style: "solid", width: "2px" };
+
 describe("Search View", () => {
   registerEndToEndRunHooks();
 
@@ -346,7 +405,7 @@ describe("Search View", () => {
     });
   }, 180_000);
 
-  it("narrows the papers by a condition beside an OR, and restates only the OR group", async () => {
+  it("narrows the papers by a condition beside an OR, and restates only the group of the OR", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeSearchView);
     await walk.command(run.vaultId, "zotlit:open-search-view");
@@ -474,9 +533,19 @@ describe("Search View", () => {
     expect(said).toBeDefined();
     expect(said!.at - inputAt).toBeGreaterThanOrEqual(FAULT_PAUSE_MS);
     expect(moments.map(({ papers }) => papers)).not.toContain(0);
-    expect({ invalid: faulted.invalid, papers: keysOf(faulted) }).toEqual({
+    expect({
+      invalid: faulted.invalid,
+      papers: keysOf(faulted),
+      stale: faulted.stale,
+      kinds: faulted.kinds.map(({ text }) => text),
+    }).toEqual({
       invalid: "true",
       papers: keysOf(before),
+      stale: true,
+      kinds: [
+        run.m.search_view_kind_annotations(),
+        run.m.search_view_kind_abstracts(),
+      ],
     });
   }, 120_000);
 
@@ -569,4 +638,94 @@ describe("Search View", () => {
       opened.papers.reduce((sum, { hits }) => sum + hits.length, 0),
     );
   }, 120_000);
+
+  it("draws the focus ring on each control that Tab reaches", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeSearchView);
+    const paper = paperOf(SHOWN_MORE.key).key;
+    await walk.command(run.vaultId, "zotlit:open-search-view");
+    await search(FIGURE);
+    await searchViewUntil(
+      (read) => paperIn(read, paper)?.more != null,
+      "the papers of the word with Show more",
+    );
+    expect(
+      await ringsOnTab([
+        "data-search-kind",
+        "data-search-title",
+        "data-search-hit",
+        "data-search-more",
+      ]),
+    ).toEqual({
+      "data-search-kind": RING,
+      "data-search-title": RING,
+      "data-search-hit": RING,
+      "data-search-more": RING,
+    });
+  }, 180_000);
+
+  it("says that a search was read in part, and each value that does not exist", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeSearchView);
+    await walk.command(run.vaultId, "zotlit:open-search-view");
+    const absent = Array.from(
+      { length: 16 },
+      (_, at) => `zzq${String.fromCharCode(97 + at)}x`,
+    );
+    await search(`${absent.join(" OR ")} OR ${COMMENT_WORD}`);
+    const cut = await searchViewUntil(
+      (read) => read.nothing !== null,
+      "the Search View to answer the search of 17 terms, whose only word that the library has comes last",
+    );
+    expect({ nothing: cut.nothing, papers: cut.papers }).toEqual({
+      nothing: {
+        cut: true,
+        text: [
+          run.m.search_view_cut_nothing(),
+          run.m.search_view_index_cut_terms({ terms: 17, limit: 16 }),
+        ],
+      },
+      papers: [],
+    });
+
+    await search(`author:Zzzq tag:metod ${FIGURE}`);
+    const unknown = await searchViewUntil(
+      (read) => read.lines.length >= 2,
+      "the lines of the values that do not exist",
+    );
+    expect(unknown.lines).toEqual([
+      run.m.search_input_unknown_author({ value: "Zzzq" }),
+      run.m.search_input_unknown_tag({ value: "metod" }),
+    ]);
+  }, 120_000);
+
+  it("says that the Zotero library cannot be read, with Open settings, and leaves the field valid", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeSearchView);
+    await walk.command(run.vaultId, "zotlit:open-search-view");
+    const away = `${e2eFixture.databasePath}.away`;
+    renameSync(e2eFixture.databasePath, away);
+    cleanup.defer(async () => {
+      renameSync(away, e2eFixture.databasePath);
+      await startDatabaseRefresh(run.vaultId);
+    });
+    await startDatabaseRefresh(run.vaultId);
+    await search(FIGURE);
+    const unread = await searchViewUntil(
+      (read) => read.failed !== null,
+      "the line that the library cannot be read",
+    );
+    expect({
+      failed: unread.failed?.text,
+      invalid: unread.invalid,
+      lines: unread.lines,
+    }).toEqual({
+      failed: run.m.search_view_source_unreadable(),
+      invalid: "false",
+      lines: [],
+    });
+    expect(await ringsOnTab(["data-search-index-settings"])).toEqual({
+      "data-search-index-settings": RING,
+    });
+  }, 180_000);
 });
