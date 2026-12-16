@@ -1,5 +1,6 @@
-import type { SearchFault } from "#core/search-input/fault.ts";
+import type { Keys, SearchFault } from "#core/search-input/fault.ts";
 import type { SearchReading, StatusLine } from "#core/search-input/field.ts";
+import type { Fold } from "#core/search-input/fold.ts";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, placeholder as placeholderText } from "@codemirror/view";
 import type { ReactNode } from "react";
@@ -14,11 +15,11 @@ import { useUniqueId } from "@zotlit/ui";
 
 import {
   clearText,
-  fromHost,
   hideParts,
   replaceText,
   searchFieldExtension,
   setAnswerMarks,
+  skipOnChange,
 } from "./field-extension.ts";
 import { measureFold } from "./fold-layout.ts";
 
@@ -27,25 +28,19 @@ import { searchField } from "#core/search-input/field.ts";
 
 export interface SearchInputProps {
   value: string;
-  /** Each edit of the person. */
   onChange: (text: string) => void;
-  /** Enter outside a composition. */
   onSubmit?: (text: string) => void;
-  /** The newest answer of the engine; the field uses it only for its own text. */
   reading: SearchReading | null;
-  /** The error of the newest failed answer, with the text of its request. */
   fault: SearchFault | null;
-  /** The accessible name of the field. */
   label: string;
   placeholder?: string;
-  /** Controls at the end of the search row, such as the settings button of a view. */
   trailing?: ReactNode;
 }
 
 const box = cn(
   "zt:flex zt:min-h-(--input-height) zt:w-full zt:min-w-0 zt:cursor-text zt:border-(length:--input-border-width) zt:border-solid zt:border-(--background-modifier-border) zt:bg-(--background-modifier-form-field) zt:shadow-(--input-shadow)",
   "zt:rounded-[calc(min(var(--search-input-radius),var(--input-height)/2))] zt:ps-[calc(var(--search-icon-size)*2-2px)] zt:pe-2 zt:data-has-text:pe-7 zt:[.is-phone_&]:data-has-text:pe-(--touch-size-s)",
-  "zt:[--zt-search-line:20px] zt:[--zt-search-pad:calc((var(--input-height)-2*var(--input-border-width)-var(--zt-search-line))/2)] zt:text-sm zt:[.is-phone_&]:text-base zt:[.is-phone_&]:[--zt-search-line:24px]",
+  "zt:text-sm zt:[.is-phone_&]:text-base",
   "zt:hover:border-(--background-modifier-border-hover) zt:hover:bg-(--background-modifier-form-field-hover) zt:focus-within:border-(--background-modifier-border-focus) zt:focus-within:shadow-focus",
   "zt:[&_.cm-editor]:w-full zt:[&_.cm-editor]:min-w-0 zt:[&_.cm-scroller]:max-h-[calc(5*var(--zt-search-line)+2*var(--zt-search-pad))] zt:[&_.cm-scroller]:overflow-y-auto zt:[&_.cm-scroller]:overscroll-contain zt:data-folded:[&_.cm-scroller]:max-h-[calc(2*var(--zt-search-line)+var(--zt-search-pad))] zt:data-folded:[&_.cm-scroller]:overflow-hidden",
 );
@@ -63,7 +58,15 @@ const fieldTheme = EditorView.theme({
     caretColor: "var(--text-normal)",
   },
   ".cm-line": { padding: "0" },
-  ".cm-placeholder": { color: "var(--text-faint)" },
+  ".cm-placeholder": {
+    color: "var(--text-faint)",
+    display: "inline-block",
+    maxWidth: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    verticalAlign: "top",
+  },
 });
 
 const LINE_CLASSES: { readonly [Kind in StatusLine["kind"]]: string } = {
@@ -92,11 +95,9 @@ const contentAttributes = (ids: {
 
 const now = () => performance.now();
 
-interface Keys {
-  /** The time of the last key, or -Infinity after Enter. */
-  readonly last: number;
-  readonly now: number;
-}
+type KeyTime =
+  | { readonly _tag: "Typed"; readonly at: number }
+  | { readonly _tag: "Idle" };
 
 export function SearchInput({
   value,
@@ -119,30 +120,39 @@ export function SearchInput({
     latest.current = { value, placeholder, onChange, onSubmit };
   });
   const [focused, setFocused] = useState(false);
-  const [folded, setFolded] = useState(false);
-  const [keys, setKeys] = useState<Keys>({ last: -Infinity, now: 0 });
+  const [fold, setFold] = useState<Fold | null>(null);
+  const [keyTime, setKeyTime] = useState<KeyTime>({ _tag: "Idle" });
+  const [clock, setClock] = useState(0);
+  const [layouts, setLayouts] = useState(0);
 
-  const shownFault = useMemo(
-    () => faultView(fault, value, { focused, quietFor: keys.now - keys.last }),
-    [fault, value, focused, keys],
-  );
+  const shownFault = useMemo(() => {
+    const keys: Keys =
+      keyTime._tag === "Idle"
+        ? keyTime
+        : { _tag: "Typed", msSinceKey: clock - keyTime.at };
+    return faultView(fault, value, { focused, keys });
+  }, [fault, value, focused, keyTime, clock]);
   const field = useMemo(
     () => searchField(value, reading, shownFault),
     [value, reading, shownFault],
   );
-  const [heldLines, setHeldLines] = useState(field.lines ?? []);
-  if (field.lines !== null && field.lines !== heldLines)
-    setHeldLines(field.lines);
+  const { status } = field;
+  const [heldLines, setHeldLines] = useState<readonly StatusLine[]>(
+    status._tag === "Shown" ? status.lines : [],
+  );
+  if (status._tag === "Shown" && status.lines !== heldLines)
+    setHeldLines(status.lines);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ids = { label: labelId, lines: linesId, invalid: false };
+    let sent = latest.current.value;
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
         doc: latest.current.value,
         extensions: [
           searchFieldExtension((text) => {
-            setKeys({ last: -Infinity, now: now() });
+            setKeyTime({ _tag: "Idle" });
             latest.current.onSubmit?.(text);
           }),
           fieldTheme,
@@ -153,14 +163,21 @@ export function SearchInput({
           attributes.current.of(contentAttributes(ids)),
           EditorView.updateListener.of((update) => {
             if (update.focusChanged) setFocused(update.view.hasFocus);
-            if (
-              !update.docChanged ||
-              update.transactions.some((tr) => tr.annotation(fromHost))
-            )
+            if (update.geometryChanged && !update.view.hasFocus)
+              setLayouts((count) => count + 1);
+            const text = update.state.doc.toString();
+            if (update.transactions.some((tr) => tr.annotation(skipOnChange))) {
+              sent = text;
               return;
-            const at = now();
-            setKeys({ last: at, now: at });
-            latest.current.onChange(update.state.doc.toString());
+            }
+            if (update.docChanged) {
+              const at = now();
+              setKeyTime({ _tag: "Typed", at });
+              setClock(at);
+            }
+            if (update.view.composing || text === sent) return;
+            sent = text;
+            latest.current.onChange(text);
           }),
         ],
       }),
@@ -181,7 +198,7 @@ export function SearchInput({
   useLayoutEffect(() => {
     view.current?.dispatch({
       effects: [
-        setAnswerMarks.of(field.marks),
+        setAnswerMarks.of(field.answerMarks),
         attributes.current.reconfigure(
           contentAttributes({
             label: labelId,
@@ -196,26 +213,26 @@ export function SearchInput({
   useEffect(() => {
     const win = host.current?.win;
     if (shownFault._tag !== "Waiting" || !win) return;
-    const timer = win.setTimeout(
-      () => setKeys((typed) => ({ ...typed, now: now() })),
-      shownFault.showsIn,
-    );
+    const timer = win.setTimeout(() => setClock(now()), shownFault.showsIn);
     return () => win.clearTimeout(timer);
   }, [shownFault]);
 
   useLayoutEffect(() => {
     const editor = view.current;
     if (!editor || !sign.current) return;
-    const fold = focused ? null : measureFold(editor, sign.current);
-    setFolded(fold !== null);
-    editor.dispatch({ effects: hideParts.of(fold?.hidden ?? []) });
-  }, [focused, value]);
+    if (!focused) editor.scrollDOM.scrollTop = 0;
+    const next = focused ? null : measureFold(editor, sign.current);
+    setFold((last) =>
+      JSON.stringify(last) === JSON.stringify(next) ? last : next,
+    );
+    editor.dispatch({ effects: hideParts.of(next?.hidden ?? []) });
+  }, [focused, value, layouts]);
 
-  const stale = field.lines === null;
+  const folded = fold !== null;
   return (
     <div className="zt:flex zt:min-w-0 zt:flex-col">
       <div className="zt:flex zt:min-w-0 zt:items-start zt:gap-1">
-        <div className="zt:relative zt:min-w-0 zt:grow">
+        <div className="zt:relative zt:min-w-0 zt:grow zt:[--zt-search-line:20px] zt:[--zt-search-pad:calc((var(--input-height)-2*var(--input-border-width)-var(--zt-search-line))/2)] zt:[.is-phone_&]:[--zt-search-line:24px]">
           <Icon
             name="search"
             size="var(--search-icon-size)"
@@ -236,8 +253,10 @@ export function SearchInput({
             ref={sign}
             aria-hidden="true"
             data-shown={folded ? "" : undefined}
-            className="zt:pointer-events-none zt:invisible zt:absolute zt:end-[calc(var(--input-border-width)+4px)] zt:top-[calc(var(--input-border-width)+var(--zt-search-pad)+var(--zt-search-line))] zt:flex zt:h-(--zt-search-line) zt:items-center zt:bg-linear-to-r zt:from-transparent zt:to-(--background-modifier-form-field) zt:to-20% zt:ps-5 zt:pe-1.5 zt:text-xs zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums zt:data-shown:visible zt:rtl:bg-linear-to-l"
-          />
+            className="zt:pointer-events-none zt:invisible zt:absolute zt:end-[calc(var(--input-border-width)+4px+min(var(--search-input-radius),var(--input-height)/2)/2)] zt:top-[calc(var(--input-border-width)+var(--zt-search-pad)+var(--zt-search-line))] zt:flex zt:h-(--zt-search-line) zt:items-center zt:bg-linear-to-r zt:from-transparent zt:to-(--background-modifier-form-field) zt:to-20% zt:ps-5 zt:pe-1.5 zt:text-xs zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums zt:data-shown:visible zt:rtl:bg-linear-to-l"
+          >
+            {fold?.sign}
+          </span>
           {value !== "" && (
             <IconButton
               icon="circle-x"
@@ -257,10 +276,10 @@ export function SearchInput({
       </div>
       <div
         id={linesId}
-        data-stale={stale ? "" : undefined}
+        data-stale={status._tag === "Pending" ? "" : undefined}
         className="zt:flex zt:flex-col zt:gap-0.5 zt:ps-[calc(var(--search-icon-size)*2-2px)] zt:pe-2 zt:text-xs zt:leading-snug zt:text-(--text-muted) zt:not-empty:mt-1.5 zt:data-stale:opacity-50"
       >
-        {(field.lines ?? heldLines).map((line) => (
+        {(status._tag === "Shown" ? status.lines : heldLines).map((line) => (
           <div key={line.kind + line.text} className={LINE_CLASSES[line.kind]}>
             {line.text}
           </div>

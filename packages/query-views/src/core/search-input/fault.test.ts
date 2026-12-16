@@ -21,7 +21,12 @@ const noSpan = (text: string): SearchFault => ({
   hint: "Write the year as 2019.",
 });
 
-const typing: Typing = { focused: true, quietFor: 100 };
+const typed = (msSinceKey: number): Typing => ({
+  focused: true,
+  keys: { _tag: "Typed", msSinceKey },
+});
+
+const typing = typed(100);
 
 const row = (
   name: string,
@@ -73,18 +78,22 @@ describe("faultView", () => {
     ),
     row("a part at the end after a pause", engineFault("tag:theory OR ta"), [
       "tag:theory OR ta",
-      { focused: true, quietFor: FAULT_PAUSE_MS },
+      typed(FAULT_PAUSE_MS),
       "Shown",
     ]),
     row("a part at the end after Enter", engineFault("tag:theory OR ta"), [
       "tag:theory OR ta",
-      { focused: true, quietFor: Infinity },
+      { focused: true, keys: { _tag: "Idle" } },
       "Shown",
     ]),
     row(
       "a part at the end in a field with no focus",
       engineFault("tag:theory OR ta"),
-      ["tag:theory OR ta", { focused: false, quietFor: 0 }, "Shown"],
+      [
+        "tag:theory OR ta",
+        { focused: false, keys: { _tag: "Typed", msSinceKey: 0 } },
+        "Shown",
+      ],
     ),
     row(
       "a fault with no part while the person types the last word",
@@ -102,10 +111,11 @@ describe("faultView", () => {
 
   it("gives the time until a waiting fault shows", () => {
     expect(
-      faultView(engineFault("tag:theory OR ta"), "tag:theory OR ta", {
-        focused: true,
-        quietFor: 300,
-      }),
+      faultView(
+        engineFault("tag:theory OR ta"),
+        "tag:theory OR ta",
+        typed(300),
+      ),
     ).toEqual({ _tag: "Waiting", showsIn: FAULT_PAUSE_MS - 300 });
   });
 });

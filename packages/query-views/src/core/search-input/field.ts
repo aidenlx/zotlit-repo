@@ -36,11 +36,13 @@ export type StatusLine =
   | { readonly kind: "hint"; readonly text: string }
   | { readonly kind: "reading"; readonly text: string };
 
+export type Status =
+  | { readonly _tag: "Pending" }
+  | { readonly _tag: "Shown"; readonly lines: readonly StatusLine[] };
+
 export interface SearchField {
-  /** The marks that need the answer: values that do not exist and the part of a fault. */
-  readonly marks: readonly FieldMark[];
-  /** The lines under the field, or null while the answer of the text is not there. */
-  readonly lines: readonly StatusLine[] | null;
+  readonly answerMarks: readonly FieldMark[];
+  readonly status: Status;
   readonly invalid: boolean;
 }
 
@@ -51,7 +53,6 @@ interface ValuePart extends Pick<Condition, "key" | "value" | "excluded"> {
 
 const QUOTE = /["“”＂]/u;
 
-/** The marks that the text gives without an answer. */
 export const textMarks = (text: string): FieldMark[] =>
   searchMarks(text, SEARCH_KEYS).flatMap(({ from, to, kind }) =>
     kind === "unsupported" ? [] : [{ from, to, kind }],
@@ -169,7 +170,6 @@ function answerLines(
   ];
 }
 
-/** What the field shows from the newest answer and its fault, for the text in the field. */
 export function searchField(
   text: string,
   reading: SearchReading | null,
@@ -189,7 +189,7 @@ export function searchField(
   );
   const fault = view._tag === "Shown" ? view.fault : null;
   return {
-    marks: [
+    answerMarks: [
       ...unknown.map(({ from, to }): FieldMark => ({
         from,
         to,
@@ -197,14 +197,19 @@ export function searchField(
       })),
       ...(fault?.span ? [{ ...fault.span, kind: "fault" as const }] : []),
     ],
-    lines:
+    status:
       text.trim() === ""
-        ? []
+        ? { _tag: "Shown", lines: [] }
         : fault
-          ? [{ kind: "fault", text: `${fault.message} ${fault.hint}` }]
+          ? {
+              _tag: "Shown",
+              lines: [
+                { kind: "fault", text: `${fault.message} ${fault.hint}` },
+              ],
+            }
           : view._tag === "Waiting" || search === null
-            ? null
-            : answerLines(marks, unknown, search),
+            ? { _tag: "Pending" }
+            : { _tag: "Shown", lines: answerLines(marks, unknown, search) },
     invalid: fault !== null,
   };
 }

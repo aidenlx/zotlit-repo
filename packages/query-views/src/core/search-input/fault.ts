@@ -1,6 +1,5 @@
 import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 
-/** The error of a failed answer, with the search text of its request. */
 export interface SearchFault {
   readonly text: string;
   readonly message: string;
@@ -9,10 +8,13 @@ export interface SearchFault {
   readonly span?: { readonly from: number; readonly to: number };
 }
 
+export type Keys =
+  | { readonly _tag: "Typed"; readonly msSinceKey: number }
+  | { readonly _tag: "Idle" };
+
 export interface Typing {
   readonly focused: boolean;
-  /** The time since the last key, or Infinity after Enter. */
-  readonly quietFor: number;
+  readonly keys: Keys;
 }
 
 export type FaultView =
@@ -25,19 +27,21 @@ export const FAULT_PAUSE_MS = 800;
 const NONE: FaultView = { _tag: "None" };
 const OPEN_QUOTE = /^["“”＂]$/u;
 
-const reachesTheEnd = ({ text, span }: SearchFault) => {
+const mayStillBeTyped = ({ text, span }: SearchFault) => {
   const after = text.slice(span?.to ?? text.trimEnd().length);
   return after === "" || OPEN_QUOTE.test(after);
 };
 
-/** A fault of the text shows, except while the person types the part that it names at the end of the text: a key can be incomplete there. */
 export function faultView(
   fault: SearchFault | null,
   text: string,
-  { focused, quietFor }: Typing,
+  { focused, keys }: Typing,
 ): FaultView {
   if (fault === null || fault.text !== text) return NONE;
-  return focused && quietFor < FAULT_PAUSE_MS && reachesTheEnd(fault)
-    ? { _tag: "Waiting", showsIn: FAULT_PAUSE_MS - quietFor }
+  return focused &&
+    keys._tag === "Typed" &&
+    keys.msSinceKey < FAULT_PAUSE_MS &&
+    mayStillBeTyped(fault)
+    ? { _tag: "Waiting", showsIn: FAULT_PAUSE_MS - keys.msSinceKey }
     : { _tag: "Shown", fault };
 }

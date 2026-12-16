@@ -2,7 +2,6 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SearchMark } from "@zotlit/shared/search-string";
 import { SEARCH_KEYS, searchMarks } from "@zotlit/shared/search-string";
 
-/** A word or a condition of the text, which the folded field counts when it hides it. */
 export interface FoldPart {
   readonly from: number;
   readonly to: number;
@@ -10,11 +9,11 @@ export interface FoldPart {
 }
 
 export interface PlacedPart extends FoldPart {
-  /** The visual line of its end, from 0. */
-  readonly line: number;
-  /** The inline offset of its end from the start of the line. */
-  readonly end: number;
+  readonly endLine: number;
+  readonly endOffset: number;
 }
+
+export const FOLDED_LINES = 2;
 
 export interface Fold {
   readonly hidden: readonly FoldPart[];
@@ -28,8 +27,8 @@ export function foldParts(text: string): FoldPart[] {
   const marks = searchMarks(text, SEARCH_KEYS);
   const keys = marks.filter(({ kind }) => kind === "key");
   const excluded = marks.filter(({ kind }) => kind === "excluded");
-  return marks.flatMap(({ from, to, kind }, index): FoldPart[] => {
-    const mark = marks[index]!;
+  return marks.flatMap((mark): FoldPart[] => {
+    const { from, to, kind } = mark;
     switch (kind) {
       case "word":
       case "phrase":
@@ -72,10 +71,13 @@ function sign(hidden: readonly FoldPart[]): string {
   });
 }
 
-/** The folded field shows two lines: it hides each part that ends below them or under the sign at the end of the second line, and the sign counts them. */
 export function foldOf(parts: readonly PlacedPart[], signStart: number): Fold {
   const hidden = parts
-    .filter(({ line, end }) => line >= 2 || (line === 1 && end > signStart))
+    .filter(
+      ({ endLine, endOffset }) =>
+        endLine >= FOLDED_LINES ||
+        (endLine === FOLDED_LINES - 1 && endOffset > signStart),
+    )
     .map(({ from, to, filter }) => ({ from, to, filter }));
   return { hidden, sign: sign(hidden) };
 }
