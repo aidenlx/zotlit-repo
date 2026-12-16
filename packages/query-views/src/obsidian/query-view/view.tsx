@@ -136,6 +136,7 @@ import { useVaultPropertyNames, vaultText } from "./vault-cell.tsx";
 import { viewSortOptions } from "./vault-sort.ts";
 import { ViewMenu } from "./view-menu.tsx";
 import {
+  ordersByRelevance,
   unusedNoteText,
   usedGroupBy,
   useViewProperties,
@@ -1340,10 +1341,15 @@ export function SortButton({ view }: { view: QueryView }) {
   const sort = current.sort ?? [];
   const set = view.setByResearcher(current).sort;
   const labelOf = (path: string) => properties.entry(path).label;
+  const bestMatchFirst = !ranked && ordersByRelevance(current);
   return (
     <ToolbarPopover
       icon="arrow-up-down"
-      label={m.query_view_sort()}
+      label={
+        bestMatchFirst
+          ? m.query_view_sort_best_match_label()
+          : m.query_view_sort()
+      }
       active={set.length > 0}
       count={set.length}
       hook="sort"
@@ -1351,6 +1357,7 @@ export function SortButton({ view }: { view: QueryView }) {
     >
       <SortEditor
         value={sort}
+        bestMatchFirst={bestMatchFirst}
         options={viewSortOptions(current.from, names, {
           labelOf,
           typeOf: (name) => literatureNotes.propertyType(name),

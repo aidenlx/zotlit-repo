@@ -125,6 +125,58 @@ views:
   });
 });
 
+describe("the search of a view's request", () => {
+  const searching = (type: string, from: string, more = "") => `views:
+  - type: ${type}
+    name: Search
+    from: ${from}
+    search: memory OR attention
+${more}`;
+
+  it("sends the words of the view's search, and no search for a view without one or with a blank one", () => {
+    expect(plan(searching("table", "items")).request.search).toBe(
+      "memory OR attention",
+    );
+    expect(plan(items("title != null")).request).not.toHaveProperty("search");
+    expect(
+      plan(`views:
+  - type: table
+    name: Blank
+    from: items
+    search: "  "
+`).request,
+    ).not.toHaveProperty("search");
+  });
+
+  it("asks for no sort in each layout of a view without one, so that the engine puts the best match first", () => {
+    for (const [type, from] of [
+      ["table", "items"],
+      ["papers", "items"],
+      ["list", "attachments"],
+      ["cards", "items"],
+      ["annotations", "annotations"],
+    ] as const)
+      expect(plan(searching(type, from)).request, type).not.toHaveProperty(
+        "sort",
+      );
+  });
+
+  it("keeps the sort of a view with a search", () => {
+    expect(
+      plan(
+        searching(
+          "table",
+          "items",
+          `    sort:
+      - property: date
+        direction: DESC
+`,
+        ),
+      ).request.sort,
+    ).toEqual([{ field: "date", direction: "desc" }]);
+  });
+});
+
 describe("the condition a fault in the request's filter marks", () => {
   const planned = plan(TWO_VIEWS);
   const text = planned.request.filter!;

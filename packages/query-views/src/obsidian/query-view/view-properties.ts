@@ -29,6 +29,7 @@ import {
   vaultName,
   vaultProperty,
 } from "#core/query-view/query-file.ts";
+import { searchHasWord } from "#core/query-view/view-search.ts";
 
 export function isVaultPropertyName(name: string): boolean {
   return name !== "" && !NON_VAULT_PROPERTY_KEYS.has(name);
@@ -299,6 +300,19 @@ export function unusedSettings(
         !isVaultProperty(property) && !fitsDataset(property, dataset),
     ),
   };
+}
+
+export function usedSort(
+  view: Pick<QueryFileView, "from" | "sort" | "groupBy" | "order">,
+): readonly QueryFileSort[] {
+  const unused = new Set(unusedSettings(view).sort);
+  return view.sort?.filter(({ property }) => !unused.has(property)) ?? [];
+}
+
+export function ordersByRelevance(
+  view: Pick<QueryFileView, "from" | "sort" | "groupBy" | "order" | "search">,
+): boolean {
+  return usedSort(view).length === 0 && searchHasWord(view.search);
 }
 
 export function usedGroupBy(

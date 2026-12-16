@@ -3347,6 +3347,8 @@
   "query_view_toolbar_label": "View controls",
   "query_view_sort": "Sort",
   "query_view_sort_ranked": "Sort is off while search results show the best match first",
+  "query_view_sort_best_match_label": "Sort: best match first",
+  "query_view_sort_best_match": "This view has no sort, so it shows the best match of its search first. Add a sort to change the order.",
   "query_view_sort_by": "Sort by",
   "query_view_sort_add": "Add sort",
   "query_view_sort_remove": "Remove sort",

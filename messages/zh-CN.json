@@ -3272,6 +3272,8 @@
   "query_view_toolbar_label": "视图控件",
   "query_view_sort": "排序",
   "query_view_sort_ranked": "搜索结果按最佳匹配排列时无法排序",
+  "query_view_sort_best_match_label": "排序：最佳匹配优先",
+  "query_view_sort_best_match": "此视图未设排序，因此按搜索的最佳匹配排列。添加排序可更改顺序。",
   "query_view_sort_by": "排序依据",
   "query_view_sort_add": "添加排序",
   "query_view_sort_remove": "移除排序",

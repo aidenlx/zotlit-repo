@@ -7,6 +7,7 @@ import { DATASETS } from "./datasets.ts";
 import {
   fieldLabel,
   isVaultPropertyName,
+  ordersByRelevance,
   unusedNoteText,
   viewProperties,
 } from "./view-properties.ts";
@@ -53,6 +54,59 @@ describe("viewProperties labels", () => {
     expect(entryOf("formula.year")?.label).toBe("Year of source");
     expect(entryOf("date")?.label).toBe("Date");
     expect(entryOf("formula.pages")?.label).toBe("formula.pages");
+  });
+});
+
+describe("ordersByRelevance", () => {
+  const view = (search: string, sort = "") =>
+    parseQueryFile(`views:
+  - type: table
+    name: Items
+    from: items
+    search: ${JSON.stringify(search)}
+${sort}`).views[0]!;
+
+  it("is true for a view with a word in its search and no sort that its dataset uses", () => {
+    expect(ordersByRelevance(view("memory"))).toBe(true);
+    expect(ordersByRelevance(view("tag:review memory OR attention"))).toBe(
+      true,
+    );
+    expect(
+      ordersByRelevance(
+        view(
+          "memory",
+          `    sort:
+      - property: sortIndex
+`,
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("is false for a search with no word to find, and for a view with a sort", () => {
+    expect(ordersByRelevance(view("tag:review"))).toBe(false);
+    expect(ordersByRelevance(view("-memory tag:review"))).toBe(false);
+    expect(ordersByRelevance(view("- ()"))).toBe(false);
+    expect(
+      ordersByRelevance(
+        view(
+          "memory",
+          `    sort:
+      - property: date
+`,
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      ordersByRelevance(
+        view(
+          "memory",
+          `    sort:
+      - property: vault.status
+`,
+        ),
+      ),
+    ).toBe(false);
   });
 });
 
