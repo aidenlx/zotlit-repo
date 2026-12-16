@@ -455,7 +455,7 @@ function OnDeviceLine({
       </FirstLine>
       <div className="zt:min-w-0">
         <div className="zt:tabular-nums">{mark.label}</div>
-        {mark.detail !== null && <div>{mark.detail}</div>}
+        {mark.stopReason !== null && <div>{mark.stopReason}</div>}
       </div>
     </div>
   );

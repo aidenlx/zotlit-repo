@@ -377,14 +377,16 @@ export const layerKeepOnDevice = (
           .map(({ key }) => key);
       });
 
+      const pdfsUnknown = (itemKey: string) => {
+        const parsed = parseIndexedKey(itemKey);
+        return (
+          parsed !== null && holdings.has(parsed.key) && !pdfLists.has(itemKey)
+        );
+      };
+
       const learnHeld = (itemKey: string) =>
         Effect.gen(function* () {
-          const parsed = parseIndexedKey(itemKey);
-          if (
-            parsed !== null &&
-            holdings.has(parsed.key) &&
-            !pdfLists.has(itemKey)
-          ) {
+          if (pdfsUnknown(itemKey)) {
             const pdfs = yield* pdfsOf(itemKey).pipe(
               Effect.orElseSucceed(() => null),
             );
@@ -815,13 +817,7 @@ export const layerKeepOnDevice = (
           kind: "held",
           held: heldNow(itemKey),
         });
-        const parsed = parseIndexedKey(itemKey);
-        if (
-          parsed !== null &&
-          holdings.has(parsed.key) &&
-          !pdfLists.has(itemKey) &&
-          !learning.has(itemKey)
-        ) {
+        if (pdfsUnknown(itemKey) && !learning.has(itemKey)) {
           learning.add(itemKey);
           yield* Effect.forkIn(
             learnHeld(itemKey).pipe(

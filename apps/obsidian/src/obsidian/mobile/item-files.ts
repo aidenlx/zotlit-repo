@@ -18,7 +18,7 @@ import { stopTitle } from "./stop-notice.ts";
 
 export type Held = "none" | "partial" | "whole";
 
-export type Downloads = ReadonlyMap<string, FileDownload>;
+type Downloads = ReadonlyMap<string, FileDownload>;
 
 type Settled =
   | { readonly kind: "cloud"; readonly held: Exclude<Held, "whole"> }
@@ -144,14 +144,16 @@ function stepFile(
 
 function withOpen(settled: Settled, open: RunningOpen | null): ItemFiles {
   if (open === null || open.kind === "on-device") return settled;
-  if (
-    open.kind === "asked" &&
-    (settled.kind === "kept" || settled.kind === "downloaded")
-  )
-    return settled;
-  return open.kind === "asked"
-    ? { kind: "opening", received: 0, total: null, settled }
-    : { kind: "opening", received: open.received, total: open.total, settled };
+  if (open.kind === "asked")
+    return settled.kind === "kept" || settled.kind === "downloaded"
+      ? settled
+      : { kind: "opening", received: 0, total: null, settled };
+  return {
+    kind: "opening",
+    received: open.received,
+    total: open.total,
+    settled,
+  };
 }
 
 function stepSettled(state: Settled, event: ItemEvent): Settled {
@@ -238,7 +240,7 @@ export function stepItem(state: ItemFiles, event: ItemEvent): ItemFiles {
   return settled === state.settled ? state : { ...state, settled };
 }
 
-export interface MenuEntry {
+interface MenuEntry {
   readonly title: string;
   readonly icon: string;
   readonly checked: boolean | null;
@@ -250,7 +252,7 @@ export interface ToolbarLook extends IconButtonSpec {
   readonly tap: ItemCommand;
 }
 
-export interface ItemLook {
+interface ItemLook {
   readonly menu: readonly MenuEntry[];
   readonly toolbar: ToolbarLook;
   readonly mark: DeviceMark | null;
@@ -261,7 +263,7 @@ export const KEPT_ICON = "zotlit-kept";
 export const FILLED_CIRCLE_CHECK_SVG =
   '<g transform="scale(4.1666667)" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="currentColor"/><path d="m9 12 2 2 4-4" stroke="var(--background-primary)"/></g>';
 
-export const stopDownloadLabel = (percent: number | null) =>
+const stopDownloadLabel = (percent: number | null) =>
   percent === null ? m.keep_menu_stop_running() : m.keep_menu_stop({ percent });
 
 const downloadNow = (): MenuEntry => ({
@@ -315,7 +317,7 @@ function openingMark(
         ? m.open_mark_opening()
         : m.open_mark_opening_progress({ progress }),
     progress,
-    detail: null,
+    stopReason: null,
   };
 }
 
@@ -341,7 +343,7 @@ export function itemLook(state: ItemFiles): ItemLook {
           icon: "circle-check",
           label: m.keep_mark_downloaded(),
           progress: null,
-          detail: null,
+          stopReason: null,
         },
       };
     case "kept":
@@ -359,7 +361,7 @@ export function itemLook(state: ItemFiles): ItemLook {
           icon: KEPT_ICON,
           label: m.keep_mark_kept(),
           progress: null,
-          detail: null,
+          stopReason: null,
         },
       };
     case "downloading": {
@@ -393,7 +395,7 @@ export function itemLook(state: ItemFiles): ItemLook {
               ? m.keep_notice_downloading()
               : m.keep_mark_downloading({ percent }),
           progress: null,
-          detail: null,
+          stopReason: null,
         },
       };
     }
@@ -419,7 +421,7 @@ export function itemLook(state: ItemFiles): ItemLook {
           icon: "circle-alert",
           label: m.keep_mark_stopped(),
           progress: null,
-          detail: stopTitle(state.reason),
+          stopReason: stopTitle(state.reason),
         },
       };
   }

@@ -19,7 +19,7 @@ const sameMark = (a: DeviceMark | null, b: DeviceMark | null) =>
     a.icon === b.icon &&
     a.label === b.label &&
     a.progress === b.progress &&
-    a.detail === b.detail);
+    a.stopReason === b.stopReason);
 
 const keyOf = (itemKey: string) => {
   const parsed = parseIndexedKey(itemKey);

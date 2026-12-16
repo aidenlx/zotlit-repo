@@ -144,10 +144,10 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   const open: string[] = [];
   const storeLayer = Layer.succeed(AttachmentStore, stand.store?.(store) ?? store);
   const deviceLayer = layerDeviceStorageFrom(device);
+  const keepStorage = makeDeviceStorage(device);
   const keepDeviceLayer = Layer.succeed(
     DeviceStorage,
-    stand.deviceStorage?.(makeDeviceStorage(device)) ??
-      makeDeviceStorage(device),
+    stand.deviceStorage?.(keepStorage) ?? keepStorage,
   );
   type Reads = ZoteroReads["Service"]["reads"];
   const context = yield* Layer.build(

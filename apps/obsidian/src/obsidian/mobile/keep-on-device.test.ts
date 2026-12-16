@@ -1091,8 +1091,9 @@ it.effect(
       saves.gate = gate;
       const keeping = yield* Effect.forkChild(keep.send(ITEM, "keep"));
       yield* until(() => expect(saves.gate, "the keep saves").toBeNull());
-      const stopping = yield* Effect.forkChild(keep.send(ITEM, "stop"));
-      yield* TestClock.withLive(Effect.sleep("50 millis"));
+      const stopping = yield* Effect.forkChild(keep.send(ITEM, "stop"), {
+        startImmediately: true,
+      });
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(keeping);
       yield* Fiber.join(stopping);
