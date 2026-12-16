@@ -10,6 +10,7 @@ import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import type { ObsidianContext } from "./page-context.ts";
 import * as walk from "./walk/walk.ts";
+import { reloadWindow } from "./window-reload.ts";
 import { writeCommentAsZoteroSaves } from "./zotero-save-form.ts";
 
 interface Moment {
@@ -702,14 +703,20 @@ describe("Search View", () => {
   it("says that the Zotero library cannot be read, with Open settings, and leaves the field valid", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeSearchView);
-    await walk.command(run.vaultId, "zotlit:open-search-view");
     const away = `${e2eFixture.databasePath}.away`;
     renameSync(e2eFixture.databasePath, away);
     cleanup.defer(async () => {
       renameSync(away, e2eFixture.databasePath);
-      await startDatabaseRefresh(run.vaultId);
+      await reloadWindow(run.vaultId);
     });
-    await startDatabaseRefresh(run.vaultId);
+    // A refresh keeps serving the copy that ZotLit read before; a start finds no database to copy.
+    await reloadWindow(run.vaultId);
+    await walk.command(run.vaultId, "zotlit:open-search-view");
+    // The notice that Zotero was not found covers the field of the sidebar.
+    await obRun(run.vaultId, () => {
+      for (const notice of activeDocument.querySelectorAll(".notice"))
+        notice.remove();
+    });
     await search(FIGURE);
     const unread = await searchViewUntil(
       (read) => read.failed !== null,
