@@ -46,6 +46,7 @@ export function listRowText(
   for (const cell of [...first, ...rest])
     if (
       record.vault[cell] ||
+      properties[cell]!.path === "matches" ||
       holdsError(record.row.values[properties[cell]!.path])
     )
       return null;

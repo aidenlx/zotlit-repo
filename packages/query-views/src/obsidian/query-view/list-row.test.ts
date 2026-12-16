@@ -92,6 +92,34 @@ describe("listRowText", () => {
     expect(listRowText(vault, INLINE)).toBeNull();
     expect(listRowText(error, INLINE)).toBeNull();
   });
+
+  it("gives no text for a row that shows the matches of a search, whose block the list measures", () => {
+    const matches: RecordCells = {
+      row: {
+        indexedKey: "ITEMAAAA",
+        values: {
+          title: "A title",
+          matches: [
+            {
+              kind: "item",
+              key: "ITEMAAAA",
+              field: "title",
+              snippet: "A title",
+              ranges: [[2, 7]],
+            },
+          ],
+        },
+      },
+      cells: ["A title", "[item, title] A title"],
+      vault: [null, null],
+    };
+    expect(
+      listRowText(matches, {
+        properties: ["title", "matches"].map(property),
+        options: INLINE.options,
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("a List row's predicted height", () => {

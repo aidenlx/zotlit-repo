@@ -25,7 +25,10 @@ import { Component, Platform } from "obsidian";
 import type { ComponentType } from "react";
 import { useLayoutEffect, useMemo } from "react";
 
-import { CardDisplayContext } from "@zotlit/annotations/core/annot-view/card-display.ts";
+import {
+  CardDisplayContext,
+  CardFooterContext,
+} from "@zotlit/annotations/core/annot-view/card-display.ts";
 import type { CardDisplay } from "@zotlit/annotations/core/annot-view/card-display.ts";
 import { AnnotList } from "@zotlit/annotations/obsidian/annot-view/AnnotView.tsx";
 import { AnnotationsLayout } from "@zotlit/annotations/obsidian/annot-view/layout.tsx";
@@ -88,12 +91,14 @@ import {
 } from "./layouts.ts";
 import { ListLayout } from "./list-layout.tsx";
 import { withLoadingNotice } from "./loading-notice.ts";
+import { MatchList } from "./matches-cell.tsx";
 import {
   defaultsOf,
   groupsOf,
   phaseOf,
   QueryTaskProvider,
   rankedOf,
+  recordsOf,
   shownView,
   useQueryViewState,
   warningsOf,
@@ -1287,6 +1292,18 @@ function AnnotationsCards({ view }: { view: QueryView }) {
   const shown = useQueryViewState(view, shownView);
   const cards = useAnnotStore((s) => s.annotations);
   useLayoutEffect(() => view.drewCards(cards), [view, cards]);
+  const records = useQueryViewState(view, recordsOf);
+  const footer = useMemo(() => {
+    const matches = new Map(
+      records.map(({ row }) => [row.indexedKey, row.values.matches]),
+    );
+    return (annotationKey: string) => (
+      <MatchList
+        value={matches.get(annotationKey)}
+        className="zt:text-xs zt:text-muted-foreground"
+      />
+    );
+  }, [records]);
   const options = annotationsLayoutOptions(shown);
   const display = useMemo<CardDisplay>(
     () => ({
@@ -1298,7 +1315,9 @@ function AnnotationsCards({ view }: { view: QueryView }) {
   );
   return (
     <CardDisplayContext value={display}>
-      <AnnotList collapsed cardWidth={options.cardWidth} />
+      <CardFooterContext value={footer}>
+        <AnnotList collapsed cardWidth={options.cardWidth} />
+      </CardFooterContext>
     </CardDisplayContext>
   );
 }

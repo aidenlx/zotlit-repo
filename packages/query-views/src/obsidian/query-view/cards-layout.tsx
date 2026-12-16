@@ -130,7 +130,7 @@ export function CardsLayout({ view }: { view: QueryView }) {
                         <div
                           className={cn(
                             "zt:text-(length:--font-smaller)",
-                            CARD_LINE,
+                            properties[at + 1]!.path !== "matches" && CARD_LINE,
                           )}
                         >
                           <RecordCell

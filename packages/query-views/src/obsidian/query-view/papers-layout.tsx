@@ -21,6 +21,7 @@ import { useUniqueId } from "@zotlit/ui";
 import type { DrawnEntry, WindowEntry } from "./items-window.tsx";
 import { ItemsWindow } from "./items-window.tsx";
 import type { QueryLayout } from "./layouts.ts";
+import { MatchList } from "./matches-cell.tsx";
 import { useQueryTask } from "./model.ts";
 import {
   HEADING_ESTIMATE,
@@ -381,6 +382,7 @@ function PaperRow({
               {meta}
             </div>
           )}
+          <MatchList value={values.matches} className="zt:mt-0.5 zt:text-xs" />
         </div>
         <FirstLine
           className={cn(
