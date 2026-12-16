@@ -54,6 +54,3 @@ export type SearchSort = (typeof SEARCH_SORTS)[number]["sort"];
 
 export const searchSort = (sort: SearchSort) =>
   SEARCH_SORTS.find((entry) => entry.sort === sort)!;
-
-export const isSearchSort = (value: unknown): value is SearchSort =>
-  SEARCH_SORTS.some((entry) => entry.sort === value);
