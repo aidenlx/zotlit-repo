@@ -745,8 +745,8 @@ it.effect(
       yield* settled(keep);
 
       expect({ arrived, waiting, ended: yield* keep.watch(ITEM) }).toEqual({
-        arrived: [stopRow(50), KEPT_ROW],
-        waiting: [stopRow(50), KEPT_ROW],
+        arrived: [stopRow(50), REMOVE_ROW, KEPT_ROW],
+        waiting: [stopRow(50), REMOVE_ROW, KEPT_ROW],
         ended: stoppedAs("stalled"),
       });
     }),
@@ -864,7 +864,7 @@ it.effect("gives the menu entries of each state of a kept item", () =>
       group: yield* rowsOf(keep, "OTHR2345g118"),
     }).toEqual({
       unkept: [DOWNLOAD_ROW, KEEP_ROW],
-      running: [stopRow(40), KEPT_ROW],
+      running: [stopRow(40), REMOVE_ROW, KEPT_ROW],
       failed: [DOWNLOAD_ROW, REMOVE_ROW, KEPT_ROW],
       done: [REMOVE_ROW, KEPT_ROW],
       group: [DOWNLOAD_ROW, KEEP_ROW],
@@ -965,6 +965,142 @@ it.effect(
         closed: { kind: "cloud", held: "none" },
         found: false,
       });
+    }),
+);
+
+it.effect(
+  "takes an item as downloaded only while the device holds each of its PDFs whole, so a PDF that Zotero adds brings Download now back",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t, ITEM, "download");
+      const one = yield* rowsOf(keep);
+      t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER)]);
+      yield* PubSub.publish(t.events, { _tag: "changed" });
+      yield* TestClock.withLive(
+        stateWhen(keep, (state) => state.kind !== "downloaded").pipe(
+          Effect.timeoutOption("2 seconds"),
+        ),
+      );
+
+      expect({
+        one,
+        two: yield* keep.watch(ITEM),
+        menu: yield* rowsOf(keep),
+      }).toEqual({
+        one: [REMOVE_ROW, KEEP_ROW],
+        two: { kind: "cloud", held: "partial" },
+        menu: [DOWNLOAD_ROW, REMOVE_ROW, KEEP_ROW],
+      });
+    }),
+);
+
+it.effect(
+  "downloads again at the next fill a Download now that stopped, and leaves the item not kept",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.offline = true;
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t, ITEM, "download");
+      const stopped = yield* keep.watch(ITEM);
+      r2.offline = false;
+      window.dispatchEvent(new Event("online"));
+      yield* fireTriggers;
+      yield* TestClock.withLive(
+        stateWhen(keep, (state) => state.kind === "downloaded").pipe(
+          Effect.timeoutOption("2 seconds"),
+        ),
+      );
+
+      expect({
+        stopped,
+        after: yield* keep.watch(ITEM),
+        whole: yield* isWhole(t.store, FIRST),
+        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+      }).toEqual({
+        stopped: {
+          kind: "stopped",
+          kept: false,
+          reason: "offline",
+          held: "none",
+        },
+        after: { kind: "downloaded" },
+        whole: true,
+        device: null,
+      });
+    }),
+);
+
+it.effect(
+  "stops a download at Remove download once a byte is on the device, removes the bytes and stops keeping the item",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.holdFrom = 2;
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+      yield* keep.send(ITEM, "keep");
+      yield* r2.requested(4);
+      const running = yield* rowsOf(keep);
+      yield* keep.send(ITEM, "remove");
+      const found = yield* t.store.find(FIRST);
+
+      expect({
+        running,
+        state: yield* keep.watch(ITEM),
+        found: Option.isSome(found),
+        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        menu: yield* rowsOf(keep),
+      }).toEqual({
+        running: [stopRow(40), REMOVE_ROW, KEPT_ROW],
+        state: { kind: "cloud", held: "none" },
+        found: false,
+        device: null,
+        menu: [DOWNLOAD_ROW, KEEP_ROW],
+      });
+    }),
+);
+
+it.effect(
+  "runs the commands of an item one at a time, so a stop that comes while a keep saves the kept set leaves the item not kept on the device",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.holdFrom = 0;
+      const saves = { gate: null as Deferred.Deferred<void> | null };
+      const t = yield* keepWith({
+        deviceStorage: (storage) => ({
+          ...storage,
+          save: (key, value) => {
+            const gate = saves.gate;
+            saves.gate = null;
+            return gate === null
+              ? storage.save(key, value)
+              : Deferred.await(gate).pipe(
+                  Effect.andThen(storage.save(key, value)),
+                );
+          },
+        }),
+      });
+      const keep = someKeep(t.keep);
+      const gate = yield* Deferred.make<void>();
+      saves.gate = gate;
+      const keeping = yield* Effect.forkChild(keep.send(ITEM, "keep"));
+      yield* until(() => expect(saves.gate, "the keep saves").toBeNull());
+      const stopping = yield* Effect.forkChild(keep.send(ITEM, "stop"));
+      yield* TestClock.withLive(Effect.sleep("50 millis"));
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(keeping);
+      yield* Fiber.join(stopping);
+
+      expect({
+        state: (yield* keep.watch(ITEM)).kind,
+        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+      }).toEqual({ state: "cloud", device: null });
     }),
 );
 
@@ -1197,6 +1333,30 @@ it.effect(
         outcome: m.keep_notice_done({ count: 1 }),
       });
     }),
+);
+
+it.effect("removes the files of a group item at Remove download", () =>
+  Effect.gen(function* () {
+    serveR2(fileOf);
+    const t = yield* keepWith({ sources: [wholeSource([])] });
+    withGroupItem(t);
+    const keep = someKeep(t.keep);
+    yield* keepToEnd(t, GROUP_ITEM);
+    yield* keep.send(GROUP_ITEM, "remove");
+    const found = yield* t.store.find(FIRST);
+
+    expect({
+      state: yield* keep.watch(GROUP_ITEM),
+      found: Option.isSome(found),
+      notice: titles(t.notifier).at(-1),
+      device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+    }).toEqual({
+      state: { kind: "cloud", held: "none" },
+      found: false,
+      notice: m.keep_notice_done({ count: 1 }),
+      device: null,
+    });
+  }),
 );
 
 it.effect(

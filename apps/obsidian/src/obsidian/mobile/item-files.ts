@@ -75,6 +75,12 @@ const downloading = (kept: boolean): Settled => ({
 const idle = (held: Held): Settled =>
   held === "whole" ? DOWNLOADED : { kind: "cloud", held };
 
+const holdsBytes = (files: Downloads) =>
+  [...files.values()].some(
+    (file) =>
+      file.state === "done" || (file.state === "running" && file.done > 0),
+  );
+
 export const isKept = (state: ItemFiles): boolean => {
   switch (state.kind) {
     case "kept":
@@ -367,6 +373,7 @@ export function itemLook(state: ItemFiles): ItemLook {
             checked: null,
             command: "stop",
           },
+          ...(holdsBytes(state.files) ? [remove()] : []),
           keepEntry(state.kept),
         ],
         toolbar: state.kept

@@ -280,7 +280,7 @@ it.effect(
         device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
       }).toEqual({
         unkeptMenu: [DOWNLOAD_ROW, KEEP_ROW],
-        runningMenu: [stopRow(40), KEPT_ROW],
+        runningMenu: [stopRow(40), REMOVE_ROW, KEPT_ROW],
         stoppedMenu: [DOWNLOAD_ROW, REMOVE_ROW, KEEP_ROW],
         state: "downloaded",
         device: null,

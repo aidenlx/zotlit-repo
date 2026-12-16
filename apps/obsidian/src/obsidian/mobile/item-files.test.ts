@@ -83,6 +83,11 @@ const stop = (percent: number) => ({
   checked: null,
   command: "stop",
 });
+const STOP_RUNNING = {
+  title: m.keep_menu_stop_running(),
+  checked: null,
+  command: "stop",
+};
 
 describe("the state of the PDFs of an item", () => {
   it("downloads all PDFs of the item at Keep and at Download now, and keeps the item only at Keep", () => {
@@ -188,8 +193,19 @@ describe("the menu entries, the Reader button and the list mark of each state", 
     expect({
       cloud: titlesOf(CLOUD),
       part: titlesOf({ kind: "cloud", held: "partial" }),
+      waiting: titlesOf(stepItem(CLOUD, { kind: "download" })),
+      noByte: titlesOf(downloadingAt(false, 0)),
       downloading: titlesOf(downloadingAt(false, 16)),
       keptDownloading: titlesOf(downloadingAt(true, 16)),
+      oneOfTwo: titlesOf(
+        run(
+          CLOUD,
+          { kind: "download" },
+          files("A", "B"),
+          start("A", 10),
+          finish("A"),
+        ),
+      ),
       downloaded: titlesOf(DOWNLOADED),
       kept: titlesOf(KEPT),
       stoppedEmpty: titlesOf(stopped(true, "none")),
@@ -197,8 +213,11 @@ describe("the menu entries, the Reader button and the list mark of each state", 
     }).toEqual({
       cloud: [DOWNLOAD, KEEP],
       part: [DOWNLOAD, REMOVE, KEEP],
-      downloading: [stop(40), KEEP],
-      keptDownloading: [stop(40), KEPT_ENTRY],
+      waiting: [STOP_RUNNING, KEEP],
+      noByte: [STOP_RUNNING, KEEP],
+      downloading: [stop(40), REMOVE, KEEP],
+      keptDownloading: [stop(40), REMOVE, KEPT_ENTRY],
+      oneOfTwo: [STOP_RUNNING, REMOVE, KEEP],
       downloaded: [REMOVE, KEEP],
       kept: [REMOVE, KEPT_ENTRY],
       stoppedEmpty: [DOWNLOAD, KEPT_ENTRY],
