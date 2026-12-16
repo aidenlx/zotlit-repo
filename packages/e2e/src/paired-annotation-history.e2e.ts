@@ -1104,7 +1104,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 what: "the attachment's annotation capability to report writable",
               },
             );
-            return obRun(
+            const created = await obRun(
               vaultId!,
               async (
                 { zotlit },
@@ -1116,24 +1116,43 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   draft: Omit<AnnotationDraft, "parentKey">;
                 },
               ) => {
-                const outcome = await zotlit.services.bridge.runPromise(
-                  zotlit.services.annotationRepository.createAnnotation(
-                    attachmentKey,
-                    draft,
-                  ),
+                const {
+                  annotationRepository: repository,
+                  bridge,
+                  zoteroLocalApi,
+                } = zotlit.services;
+                const outcome = await bridge.runPromise(
+                  repository.createAnnotation(attachmentKey, draft),
                 );
+                if (outcome.kind === "created") {
+                  return {
+                    kind: outcome.kind,
+                    annotationKey: outcome.annotationKey,
+                    failure: undefined,
+                  };
+                }
                 return {
                   kind: outcome.kind,
-                  annotationKey:
-                    "annotationKey" in outcome
-                      ? outcome.annotationKey
-                      : undefined,
-                  failure:
-                    "failure" in outcome ? outcome.failure.kind : undefined,
+                  annotationKey: undefined,
+                  failure: JSON.stringify({
+                    failure: outcome.failure,
+                    capability: bridge.runSync(
+                      repository.capabilityFor(attachmentKey),
+                    ),
+                    localApi: bridge.runSync(zoteroLocalApi.state),
+                    listSource:
+                      bridge.runSync(repository.peek(attachmentKey))?.value
+                        .source.kind ?? null,
+                  }),
                 };
               },
               { attachmentKey: attachment.key, draft },
             );
+            if (created.kind === "created") return created;
+            return {
+              ...created,
+              failure: `${created.failure}, new in Zotero: ${JSON.stringify(await madeSince(baseline))}`,
+            };
           };
 
           const eraseThrough = (annotationKey: string) =>
