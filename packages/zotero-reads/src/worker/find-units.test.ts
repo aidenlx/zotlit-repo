@@ -14,7 +14,7 @@ import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
-import { UNIT_TERMS } from "@zotlit/db/search";
+import { UNIT_TERMS } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   HitCondition,
@@ -435,15 +435,15 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "says that each index cut the answer when the search has more terms than it reads",
+      "says that each index cut the answer and dropped terms when the search has more terms than it reads",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
           const many = Array.from({ length: UNIT_TERMS }, () => "quillon");
           const found = yield* find(index.db, [...many, "notes"].join(" "));
           expect(found.indexes).toEqual([
-            { index: "items", state: READY, cut: true },
-            { index: "units", state: READY, cut: true },
+            { index: "items", state: READY, cut: true, droppedTerms: true },
+            { index: "units", state: READY, cut: true, droppedTerms: true },
           ]);
         }),
     );

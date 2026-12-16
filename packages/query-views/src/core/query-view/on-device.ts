@@ -8,7 +8,7 @@ export type OnDevice =
       readonly received: number;
       readonly total: number | null;
     }
-  | { readonly kind: "fetching"; readonly percent: number }
+  | { readonly kind: "fetching"; readonly percent: number | null }
   | { readonly kind: "kept" }
   | { readonly kind: "failed"; readonly reason: string };
 
@@ -56,7 +56,10 @@ export function onDeviceLook(state: OnDevice): OnDeviceLook {
     case "fetching":
       return {
         icon: "arrow-down-to-line",
-        label: m.keep_mark_downloading({ percent: state.percent }),
+        label:
+          state.percent === null
+            ? m.keep_notice_downloading()
+            : m.keep_mark_downloading({ percent: state.percent }),
         progress: null,
       };
     case "kept":

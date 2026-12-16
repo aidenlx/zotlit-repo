@@ -45,7 +45,13 @@ export {
   searchHasWords,
   searchValueParts,
 } from "./search-conditions.ts";
+export {
+  SEARCH_COLOR_NAMES,
+  SEARCH_SCHEMA,
+  SNIPPET_TEXT,
+} from "./search-schema.ts";
 export type {
+  FoundCount,
   FoundUnits,
   FieldMarks,
   HitCondition,

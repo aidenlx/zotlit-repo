@@ -16,6 +16,13 @@ export const testDefaults = {
   testTimeout: process.env.GITHUB_ACTIONS ? 15_000 : 5_000,
   exclude: ["**/node_modules/**", "**/.git/**", "**/.scratch/**"],
   globalSetup: [
-    fileURLToPath(new URL("./vitest-memory-gate.ts", import.meta.url)),
+    fileURLToPath(
+      new URL(
+        import.meta.filename.endsWith(".ts")
+          ? "./vitest-memory-gate.ts"
+          : "./vitest-memory-gate.js",
+        import.meta.url,
+      ),
+    ),
   ],
 };

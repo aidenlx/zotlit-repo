@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 
-import type { FakeFile } from "@zotlit/cloud-contract/fake";
+import type {
+  FakeFile,
+  FakeZoteroConnection,
+} from "@zotlit/cloud-contract/fake";
 
 import type {
   AccountRefusal,
@@ -70,6 +73,10 @@ export interface Cloud extends AsyncDisposable {
   readonly filesOrigin: string;
   readonly createAccount: (account: NewAccount & PlanState) => Promise<Account>;
   readonly setPlan: (accountId: string, plan: PlanState) => void;
+  readonly setZotero: (
+    accountId: string,
+    zotero: FakeZoteroConnection | undefined,
+  ) => void;
   readonly putFile: (accountId: string, file: NewFile) => FakeFile;
   readonly removeFile: (accountId: string, key: string) => void;
   readonly endRefreshReuse: () => Promise<void>;
@@ -101,7 +108,12 @@ export async function startCloud({
   });
   const accounts = new Map<
     string,
-    { account: Account; plan: PlanState; files: StoredFile[] }
+    {
+      account: Account;
+      plan: PlanState;
+      files: StoredFile[];
+      zotero?: FakeZoteroConnection | undefined;
+    }
   >();
   const refusals: { [Route in RefusedRoute]: Refusals[Route][] } = {
     account: [],
@@ -189,6 +201,9 @@ export async function startCloud({
     },
     setPlan: (accountId, plan) => {
       entryOf(accountId).plan = plan;
+    },
+    setZotero: (accountId, zotero) => {
+      entryOf(accountId).zotero = zotero;
     },
     putFile: (accountId, { key, name, bytes, kind = "raw", reportedSize }) => {
       const entry = entryOf(accountId);

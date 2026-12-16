@@ -330,7 +330,7 @@ for (const source of SOURCES)
               rest: "marigold",
               hints: [],
               indexes: [{ index: "units", state: READY, cut: false }],
-              found: { annotation },
+              found: { annotation: { count: annotation, atLeast: false } },
             });
             expect({ before, after }).toEqual({
               before: { comments: [], search: search(0) },
@@ -398,7 +398,11 @@ for (const source of SOURCES)
                   { index: "items", state: READY, cut: false },
                   { index: "units", state: READY, cut: false },
                 ],
-                found: { item: 0, annotation: 0, abstract: FENNEL_PAPERS },
+                found: {
+                  item: { count: 0, atLeast: false },
+                  annotation: { count: 0, atLeast: false },
+                  abstract: { count: FENNEL_PAPERS, atLeast: false },
+                },
               },
             });
           }).pipe(Effect.scoped),
@@ -432,13 +436,20 @@ for (const source of SOURCES)
             }).toEqual({
               all: {
                 papers: ["GAZZZZZY", "GAZZZZZ2"],
-                found: { item: 0, annotation: 2, abstract: 1 },
+                found: {
+                  item: { count: 0, atLeast: false },
+                  annotation: { count: 2, atLeast: false },
+                  abstract: { count: 1, atLeast: false },
+                },
               },
               annotations: {
                 papers: ["GAZZZZZY"],
-                found: { annotation: 2 },
+                found: { annotation: { count: 2, atLeast: false } },
               },
-              abstracts: { papers: ["GAZZZZZ2"], found: { abstract: 1 } },
+              abstracts: {
+                papers: ["GAZZZZZ2"],
+                found: { abstract: { count: 1, atLeast: false } },
+              },
             });
           }).pipe(Effect.scoped),
         60_000,

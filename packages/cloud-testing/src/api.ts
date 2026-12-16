@@ -12,7 +12,11 @@ import {
   ZotlitApi,
 } from "@zotlit/cloud-contract";
 import { layerFake } from "@zotlit/cloud-contract/fake";
-import type { FakeAccount, FakeFile } from "@zotlit/cloud-contract/fake";
+import type {
+  FakeAccount,
+  FakeFile,
+  FakeZoteroConnection,
+} from "@zotlit/cloud-contract/fake";
 
 import type { KeySetFetch } from "./auth.ts";
 import type { CorsRule } from "./cors.ts";
@@ -55,6 +59,7 @@ export interface ApiSettings {
         readonly account: StandInAccount;
         readonly plan: PlanState;
         readonly files: readonly FakeFile[];
+        readonly zotero?: FakeZoteroConnection | undefined;
       }
     | undefined;
   readonly endedAt: (accountId: string) => number | undefined;
@@ -118,6 +123,7 @@ export function startApi(settings: ApiSettings) {
         token: Redacted.make(authorizationHeader.slice(BEARER.length)),
         account: entry.account,
         files: entry.files,
+        ...(entry.zotero === undefined ? {} : { zotero: entry.zotero }),
         scopes:
           typeof payload.scope === "string" ? payload.scope.split(" ") : [],
         ...entry.plan,

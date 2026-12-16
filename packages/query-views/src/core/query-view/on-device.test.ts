@@ -6,10 +6,16 @@ import { onDeviceLook } from "./on-device.ts";
 
 it("marks each state of a file on the device with the icon and words of the Keep control", () => {
   expect([
+    onDeviceLook({ kind: "fetching", percent: null }),
     onDeviceLook({ kind: "fetching", percent: 40 }),
     onDeviceLook({ kind: "kept" }),
     onDeviceLook({ kind: "failed", reason: "Not in ZotLit Cloud." }),
   ]).toEqual([
+    {
+      icon: "arrow-down-to-line",
+      label: m.keep_notice_downloading(),
+      progress: null,
+    },
     {
       icon: "arrow-down-to-line",
       label: m.keep_mark_downloading({ percent: 40 }),

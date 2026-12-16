@@ -4,10 +4,11 @@ import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-pres
 import type { PandocEngineStatus } from "#obsidian/pandoc/service.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
 import type {
+  ReferencesContent,
   ReferencesCopyBlock,
   ReferencesState,
 } from "#obsidian/references/state.ts";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -32,6 +33,8 @@ import { referencesSelectionAtom } from "#obsidian/references/atoms.ts";
 
 export function References() {
   const actions = useReferenceActions();
+  const model = useReferencesModel();
+  const retryScan = useAtomRefresh(model.scanned);
   const {
     entries,
     listMode,
@@ -39,8 +42,8 @@ export function References() {
     engineHintDismissed,
     formattingFailed,
     documentPresentationError,
-    dbReady,
-  } = useAtomValue(useReferencesModel().state);
+    content,
+  } = useAtomValue(model.state);
   const recovery =
     documentPresentationError &&
     documentProfileRecovery(documentPresentationError);
@@ -76,11 +79,7 @@ export function References() {
             {m.references_format_failed_body()}
           </Banner>
         )}
-        {entries.length === 0 ? (
-          <PaneMessage size="compact" data-references-empty>
-            {dbReady ? m.references_empty() : m.references_db_unavailable()}
-          </PaneMessage>
-        ) : (
+        {content === "list" ? (
           <ReferenceList
             key={path}
             entries={entries}
@@ -88,6 +87,25 @@ export function References() {
             serials={serials}
             guttered={guttered}
           />
+        ) : content === "loading" ? (
+          <PaneMessage size="compact" role="status" data-references-loading>
+            {m.references_loading()}
+          </PaneMessage>
+        ) : content === "scan-failed" ? (
+          <PaneMessage
+            size="compact"
+            role="alert"
+            data-references-scan-failed
+            actions={
+              <Button onClick={retryScan}>{m.references_scan_retry()}</Button>
+            }
+          >
+            {m.references_scan_failed()}
+          </PaneMessage>
+        ) : (
+          <PaneMessage size="compact" data-references-empty>
+            {referencesMessage(content)}
+          </PaneMessage>
         )}
       </div>
     </div>
@@ -186,6 +204,19 @@ function Toolbar() {
   );
 }
 
+function referencesMessage(
+  content: Exclude<ReferencesContent, "list" | "loading" | "scan-failed">,
+): string {
+  switch (content) {
+    case "no-note":
+      return m.references_no_note();
+    case "empty":
+      return m.references_empty();
+    case "db-unavailable":
+      return m.references_db_unavailable();
+  }
+}
+
 export function documentProfileRecovery(failure: DocumentPresentationFailure) {
   return failure.property === "profile"
     ? { target: failure.target, label: m.profile_switch_recovery() }
@@ -235,6 +266,8 @@ export function copyBlockedReason(reason: ReferencesCopyBlock): string {
       return m.references_copy_blocked_no_references();
     case "pending":
       return m.references_copy_blocked_pending();
+    case "scan-failed":
+      return m.references_copy_blocked_scan_failed();
     case "unavailable":
       return m.references_copy_blocked_unavailable();
     case "failed":

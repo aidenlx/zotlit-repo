@@ -13,7 +13,7 @@ import type {
   ReferencesFormatting,
 } from "#obsidian/references/state.ts";
 import type { ShiftRun } from "#worker/citation-index/citation-anchors.ts";
-import { Effect, Option, Stream } from "effect";
+import { Cause, Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -48,11 +48,13 @@ import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import { engineUsable } from "#obsidian/pandoc/service.ts";
 import {
   engineHintDismissedAtom,
+  noteMetadataRevisionAtom,
   referencesSelectionAtom,
 } from "#obsidian/references/atoms.ts";
 import { buildReferenceEntries } from "#obsidian/references/entries.ts";
 import {
   minimalReferencesState,
+  referencesContent,
   referencesCopyState,
 } from "#obsidian/references/state.ts";
 import { shiftedPosition } from "#worker/citation-index/citation-anchors.ts";
@@ -105,6 +107,7 @@ export function makeReferencesModel() {
     get.subscribe(citationLookupStateAtom, retryFailure);
     get.subscribe(zoteroRevisionAtom, retryFailure);
     const { file } = selection;
+    if (file) get.subscribe(noteMetadataRevisionAtom(file.path), retryFailure);
     const followed: Stream.Stream<
       FollowedReferences | null,
       unknown,
@@ -123,12 +126,22 @@ export function makeReferencesModel() {
           )
         : Stream.make({ ...selection, set: null, shifts: [] });
     return followed.pipe(
-      Stream.tapError((error) =>
-        Effect.logWarning("References citation lookup failed", {
-          error,
-        }).pipe(withLogCategory("references")),
+      Stream.tapCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning(
+              "Could not read the citations of the active note",
+              cause,
+            ).pipe(
+              Effect.annotateLogs({ path: selection.path }),
+              withLogCategory("references"),
+            ),
       ),
     );
+  });
+  const scanFailed = Atom.make((get) => {
+    const result = get(scanned);
+    return AsyncResult.isFailure(result) && !result.waiting;
   });
   const shifts = Atom.make((get): readonly (readonly ShiftRun[])[] =>
     Option.match(AsyncResult.value(get(scanned)), {
@@ -183,7 +196,17 @@ export function makeReferencesModel() {
             ))
         ? "pending"
         : render.formatting;
+    const content = referencesContent({
+      scanFailed: get(scanFailed),
+      known:
+        render.document !== null && render.document.path === selection.path,
+      noteOpen: selection.path !== null,
+      entries: render.entries,
+      formatting,
+      dbReady: get(zoteroReadyAtom),
+    });
     return {
+      content,
       entries: render.entries,
       listMode:
         render.entryMarkers === null
@@ -198,14 +221,18 @@ export function makeReferencesModel() {
       formattingFailed:
         AsyncResult.isFailure(result) || render.formattingFailed,
       documentPresentationError: render.documentPresentationError,
-      dbReady: get(zoteroReadyAtom),
       citekeyResolution: status === "pending" ? null : status,
-      copy: referencesCopyState({
-        path,
-        generation: render.generation,
-        entries: render.entries,
-        formatting,
-      }),
+      copy:
+        content === "loading"
+          ? { kind: "blocked", reason: "pending" }
+          : content === "scan-failed"
+            ? { kind: "blocked", reason: "scan-failed" }
+            : referencesCopyState({
+                path,
+                generation: render.generation,
+                entries: render.entries,
+                formatting,
+              }),
     };
   });
   const snapshot = Atom.make((get): CopyBibliographySnapshot | null => {
