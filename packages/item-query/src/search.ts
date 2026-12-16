@@ -9,6 +9,18 @@ export type { HitCondition };
 export const SEARCH_KINDS = ["item", "annotation", "abstract"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 
+/** The record that a condition of each key tests: rule 7 of ADR 0138. */
+export const SEARCH_KEY_LEVELS: Readonly<
+  Record<SearchKey, "paper" | "annotation" | "paper-or-annotation">
+> = {
+  tag: "paper-or-annotation",
+  author: "paper",
+  year: "paper",
+  type: "paper",
+  collection: "paper",
+  color: "annotation",
+};
+
 export interface SearchHit {
   readonly kind: SearchKind;
   readonly key: string;

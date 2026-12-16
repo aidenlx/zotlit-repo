@@ -6,13 +6,12 @@ import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type { ItemQueryErrorCode } from "./error.ts";
 import { SEARCH_FORMS } from "./request.ts";
-import { searchKeyLevel } from "./search-conditions.ts";
 import {
   FIELD_ORDER,
   MATCHES_SHOWN,
   SNIPPET_LENGTH,
 } from "./search-matches.ts";
-import { SEARCH_KINDS } from "./search.ts";
+import { SEARCH_KEY_LEVELS, SEARCH_KINDS } from "./search.ts";
 
 export const SNIPPET_TEXT = `${SNIPPET_LENGTH} characters of the field at most, with … at each side that is cut`;
 
@@ -96,7 +95,7 @@ export const SEARCH_SCHEMA = {
   terms: UNIT_TERMS,
   keys: SEARCH_KEYS.map((name) => ({
     name,
-    level: searchKeyLevel(name),
+    level: SEARCH_KEY_LEVELS[name],
     ...KEYS[name],
   })),
   operators: [

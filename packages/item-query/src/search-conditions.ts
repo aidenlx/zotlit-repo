@@ -33,6 +33,7 @@ import type {
   SearchIndexCoverage,
   SearchKind,
 } from "./search.ts";
+import { SEARCH_KEY_LEVELS } from "./search.ts";
 import type { FieldPrefix, ShortForm } from "./short-forms.ts";
 import { anyOf, colorTest, hexOf, tagTest } from "./short-forms.ts";
 
@@ -79,13 +80,11 @@ export interface SearchVocabulary {
 
 type NameRead = "tags" | "collections";
 
-type Level = "paper" | "annotation" | "paper-or-annotation";
 type Names = ReadonlyMap<string, ReadonlySet<string>>;
 const NO_NAMES: Names = new Map();
 type Value = Pick<ResolvedCondition, "unknown" | "test" | "values">;
 
 interface KeyRule {
-  readonly level: Level;
   readonly oneOf: boolean;
   readonly anyOf: (
     group: SearchGroup<ResolvedCondition>,
@@ -152,7 +151,6 @@ const TYPES: Names = new Map(
 
 const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   tag: {
-    level: "paper-or-annotation",
     oneOf: false,
     anyOf: (group) => tagged(valuesOf(group)),
     vocabulary: { read: "tags", keys: (name) => [searchFold(name)] },
@@ -166,7 +164,6 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     },
   },
   author: {
-    level: "paper",
     oneOf: false,
     anyOf: (group) => named(valuesOf(group)),
     vocabulary: null,
@@ -174,7 +171,6 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     value: (typed) => named([typed]),
   },
   year: {
-    level: "paper",
     oneOf: true,
     anyOf: anyTest,
     vocabulary: null,
@@ -197,7 +193,6 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     },
   },
   type: {
-    level: "paper",
     oneOf: true,
     anyOf: anyTest,
     vocabulary: null,
@@ -216,7 +211,6 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     },
   },
   collection: {
-    level: "paper",
     oneOf: false,
     anyOf: anyTest,
     vocabulary: {
@@ -241,7 +235,6 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     },
   },
   color: {
-    level: "annotation",
     oneOf: true,
     anyOf: (group) => colored(valuesOf(group)),
     vocabulary: null,
@@ -258,8 +251,6 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
     },
   },
 };
-
-export const searchKeyLevel = (key: SearchKey): Level => KEYS[key].level;
 
 const LOOKUP_CHUNK = 1000;
 
@@ -378,7 +369,7 @@ function partOf(
   condition: ResolvedCondition,
 ): string {
   const { key, values } = condition;
-  if (KEYS[key].level === "paper") return condition.test(paper);
+  if (SEARCH_KEY_LEVELS[key] === "paper") return condition.test(paper);
   if (annotationsAt === "row")
     return key === "tag" ? call("hasTag", values) : condition.test("");
   if (words) return condition.test("match.");
