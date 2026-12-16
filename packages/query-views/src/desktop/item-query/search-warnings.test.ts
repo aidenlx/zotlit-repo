@@ -17,6 +17,7 @@ import {
   layerFullTextItemSearch,
 } from "@zotlit/zotero-reads/worker/item-search.ts";
 
+import { openFixtureSearchDatabase } from "#__fixtures__/item-query/fixture-search.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
 import {
   FIXTURE_LIBRARY,
@@ -40,12 +41,13 @@ class Scenario extends Context.Service<
 const scenario = (
   options?: SearchCliOptions,
   prepare?: (database: SearchDatabase) => void,
+  open: () => SearchDatabase = openSearchDatabase,
 ) =>
   Layer.effect(Scenario)(
     Effect.gen(function* () {
       const database = yield* Effect.acquireDisposable(
         Effect.sync(() => {
-          const opened = openSearchDatabase();
+          const opened = open();
           prepare?.(opened);
           return opened;
         }),
@@ -74,6 +76,7 @@ const answerOf = (params: CliData) =>
           readonly ok: boolean;
           readonly warnings: readonly Warning[];
           readonly file?: object;
+          readonly rows?: readonly unknown[];
         },
     ),
   );
@@ -199,7 +202,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   code: "unknown-search-value",
                   message:
                     'No Target Library has a creator named "Nobody", so author:Nobody holds for no row.',
-                  hint: "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group=creators[].fullName fields=[] limit=1.",
+                  hint: "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group='creators[].fullName' fields='[]' limit=1.",
                 },
               ],
               rows: [],
@@ -265,7 +268,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
 
       it.effect.each([
         '"one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen sampling"',
-        '"is able to convey a striking message at first glance chances are increased that your article will"',
         "研究方法研究方法研究方法研究方法研究",
       ])(
         "says that a search with a phrase of more words than the index reads is cut, and how to shorten it: %s",
@@ -299,19 +301,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       );
 
       it.effect.each([
-        "visualization OR electroencephalography",
-        '"scientific visualization"',
-        "(visualization OR electroencephalography)",
-      ])(
-        "names only the matches as the cause of a cut when no phrase has more words than the index reads: %s",
-        (search) =>
-          Effect.map(
-            warningsOf({ from: "annotations", search, limit: "all" }),
-            (warnings) => expect(warnings).toEqual([CUT_UNITS]),
-          ),
-      );
-
-      it.effect.each([
         { format: "json", name: "a.json" },
         { format: "csv", name: "a.csv" },
         { format: "tsv", name: "a.tsv" },
@@ -340,6 +329,58 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               expect(written.warnings.map(said)).toEqual([CUT_UNITS]);
             }
           }),
+      );
+    });
+
+    layer(
+      scenario(
+        {
+          itemSearch: layerFullTextItemSearch({ slipTerms: 8, unitWindow: 1 }),
+        },
+        undefined,
+        openFixtureSearchDatabase,
+      ),
+      { timeout: 120_000 },
+    )((it) => {
+      it.effect.each([
+        "visualization OR electroencephalography",
+        '"scientific visualization"',
+        "(visualization OR electroencephalography)",
+      ])(
+        "names only the matches as the cause of a cut on the Fixture when no phrase has more words than the index reads: %s",
+        (search) =>
+          Effect.map(
+            warningsOf({ from: "annotations", search, limit: "all" }),
+            (warnings) => expect(warnings).toEqual([CUT_UNITS]),
+          ),
+      );
+
+      it.effect(
+        "names the phrase as the cause of a cut for a phrase of 17 words that an annotation of the Fixture has, and gives its row",
+        () =>
+          Effect.map(
+            answerOf({
+              from: "annotations",
+              search:
+                '"is able to convey a striking message at first glance chances are increased that your article will"',
+              fields: "text",
+            }),
+            ({ rows, warnings }) =>
+              expect({
+                rows: rows?.length,
+                warnings: warnings.map(said),
+              }).toEqual({
+                rows: 1,
+                warnings: [
+                  {
+                    code: "search-incomplete",
+                    message:
+                      "A phrase of the search has more than 16 words, and the annotation and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
+                    hint: "Give each phrase 16 words or fewer, and in Chinese, Japanese or Korean 16 characters or fewer.",
+                  },
+                ],
+              }),
+          ),
       );
     });
 
