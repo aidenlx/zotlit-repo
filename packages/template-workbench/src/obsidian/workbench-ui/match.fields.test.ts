@@ -32,13 +32,7 @@ describe("the words of a filter row", () => {
       const entry = kinds.find((candidate) => candidate.kind === kind)!;
       return [entry.label, entry.detail];
     };
-    expect(shown("author")).toEqual([
-      "Author",
-      "Words of a name, in any order",
-    ]);
-    expect(shown("creators")).toEqual([
-      "Creator (full name)",
-      "Whole name, as Zotero stores it",
-    ]);
+    expect(shown("author")).toEqual(["Author", "Words of a name"]);
+    expect(shown("creators")).toEqual(["Creator (full name)", "Whole name"]);
   });
 });
