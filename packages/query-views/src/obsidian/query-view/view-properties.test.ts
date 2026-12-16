@@ -110,6 +110,59 @@ ${sort}`).views[0]!;
   });
 });
 
+describe("viewProperties search columns", () => {
+  const view = (search: string) =>
+    parseQueryFile(`views:
+  - type: table
+    name: Items
+    from: items
+    search: ${JSON.stringify(search)}
+    order:
+      - title
+      - matches
+      - matchCount
+`).views[0]!;
+  const paths = (entries: readonly { readonly path: string }[]) =>
+    entries.map(({ path }) => path);
+
+  it("offers, shows and asks for the matches and their count when the search has a word", () => {
+    const properties = viewProperties(null, view("memory tag:review"));
+    expect(paths(properties.visible)).toEqual([
+      "title",
+      "matches",
+      "matchCount",
+    ]);
+    expect(paths(properties.queried)).toEqual([
+      "title",
+      "matches",
+      "matchCount",
+    ]);
+    expect(properties.entry("matches").label).toBe("Matches");
+    expect(properties.entry("matchCount").label).toBe("Match count");
+
+    const offered = viewProperties(null, { ...view("memory"), order: [] });
+    expect(paths(offered.entries)).toEqual(
+      expect.arrayContaining(["matches", "matchCount"]),
+    );
+  });
+
+  it("neither offers, shows nor asks for them when the search has no word, and keeps them in the order", () => {
+    for (const search of ["tag:review", "", "-memory tag:review"]) {
+      const properties = viewProperties(null, view(search));
+      expect(paths(properties.visible), search).toEqual(["title"]);
+      expect(paths(properties.queried), search).toEqual(["title"]);
+      expect(paths(properties.entries), search).not.toContain("matches");
+      expect(properties.unused.order, search).toEqual([]);
+      expect(properties.withShown("date", true), search).toEqual([
+        "title",
+        "date",
+        "matches",
+        "matchCount",
+      ]);
+    }
+  });
+});
+
 describe("isVaultPropertyName", () => {
   it.each(["", "tags", "zotero-key", "aliases", "zotlit-profile"])(
     "refuses the reserved or system key %s",

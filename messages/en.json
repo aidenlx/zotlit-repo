@@ -3383,6 +3383,8 @@
   "query_view_property_item_date": "Item date",
   "query_view_property_item_date_modified": "Item date modified",
   "query_view_property_first_author": "First author",
+  "query_view_property_matches": "Matches",
+  "query_view_property_match_count": "Match count",
   "query_view_property_creators": "Creators",
   "query_view_property_year": "Year",
   "query_view_property_title": "Title",

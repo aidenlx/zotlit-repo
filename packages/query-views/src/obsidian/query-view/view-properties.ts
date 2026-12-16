@@ -29,7 +29,11 @@ import {
   vaultName,
   vaultProperty,
 } from "#core/query-view/query-file.ts";
-import { searchHasWord } from "#core/query-view/view-search.ts";
+import {
+  isSearchColumn,
+  SEARCH_COLUMNS,
+  searchHasWord,
+} from "#core/query-view/view-search.ts";
 
 export function isVaultPropertyName(name: string): boolean {
   return name !== "" && !NON_VAULT_PROPERTY_KEYS.has(name);
@@ -39,7 +43,7 @@ export type PropertyKind = "field" | "formula" | "vault";
 
 type PropertySettings = Pick<
   QueryFileView,
-  "from" | "order" | "sort" | "groupBy"
+  "from" | "order" | "sort" | "groupBy" | "search"
 > &
   Partial<Pick<QueryFileView, "type">>;
 
@@ -141,12 +145,15 @@ export function viewProperties(
   const properties = datasetProperties(dataset);
   const { literatureNotes } = DATASETS[dataset];
   const showsNote = view.type === "table" && literatureNotes;
+  const words = searchHasWord(view.search);
   const fits = (path: string) =>
     path === LITERATURE_NOTE
       ? showsNote
       : isVaultProperty(path)
         ? literatureNotes
-        : fitsDataset(path, dataset);
+        : isSearchColumn(path)
+          ? words
+          : fitsDataset(path, dataset);
   const defaults = [
     ...DATASETS[dataset].engine.defaultFields.filter((field) =>
       properties.includes(field),
@@ -192,14 +199,17 @@ export function viewProperties(
   };
   const paths = new Set([
     ...shown,
+    ...(words ? SEARCH_COLUMNS : []),
     ...Object.keys(file?.formulas ?? {}).map(formulaProperty),
     ...(showsNote ? [LITERATURE_NOTE] : []),
     ...(literatureNotes ? vaultNames.map((name) => vaultProperty(name)) : []),
     ...datasetProperties(dataset),
   ]);
   const unused = unusedSettings(view);
-  const keptForTable = (view.order ?? []).filter(
-    (property) => isVaultProperty(property) && !fits(property),
+  const kept = (view.order ?? []).filter(
+    (property) =>
+      (isVaultProperty(property) || isSearchColumn(property)) &&
+      !fits(property),
   );
   const visible = shown.map(entry);
   const entries = [...paths].map(entry);
@@ -208,7 +218,7 @@ export function viewProperties(
       ? []
       : [
           ...next,
-          ...[...unused.order, ...keptForTable].filter(
+          ...[...unused.order, ...kept].filter(
             (property) => !next.includes(property),
           ),
         ];
@@ -355,6 +365,8 @@ function labelOf(property: string): string | undefined {
 const OWN_LABELS: Readonly<Record<string, () => string>> = {
   creators: m.query_view_property_creators,
   "date.year": m.query_view_property_year,
+  matches: m.query_view_property_matches,
+  matchCount: m.query_view_property_match_count,
 };
 
 const PARENTS = [

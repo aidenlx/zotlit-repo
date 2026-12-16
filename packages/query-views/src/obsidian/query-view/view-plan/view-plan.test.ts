@@ -161,6 +161,26 @@ ${more}`;
       );
   });
 
+  it("asks for the matches of the order only when the search has a word", () => {
+    const order = `    order:
+      - title
+      - matches
+      - matchCount
+`;
+    expect(plan(searching("table", "items", order)).request.fields).toEqual(
+      expect.arrayContaining(["matches", "matchCount"]),
+    );
+    const conditions = plan(`views:
+  - type: table
+    name: Search
+    from: items
+    search: tag:review
+${order}`).request;
+    expect(conditions.search).toBe("tag:review");
+    expect(conditions.fields).not.toContain("matches");
+    expect(conditions.fields).not.toContain("matchCount");
+  });
+
   it("keeps the sort of a view with a search", () => {
     expect(
       plan(

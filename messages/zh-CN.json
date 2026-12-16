@@ -3308,6 +3308,8 @@
   "query_view_property_item_date": "条目日期",
   "query_view_property_item_date_modified": "条目修改日期",
   "query_view_property_first_author": "第一作者",
+  "query_view_property_matches": "匹配",
+  "query_view_property_match_count": "匹配数",
   "query_view_property_creators": "创建者",
   "query_view_property_year": "年份",
   "query_view_property_title": "标题",
