@@ -10,7 +10,18 @@ export type Step =
   | { verb: "press"; chord: string }
   | { verb: "command"; id: string }
   | { verb: "open"; path: string }
-  | { verb: "reload" };
+  | { verb: "reload" }
+  | {
+      verb:
+        | "zoteroClick"
+        | "zoteroDoubleClick"
+        | "zoteroRightClick"
+        | "zoteroSees"
+        | "zoteroGone";
+      loc: Loc;
+    }
+  | { verb: "zoteroType"; text: string }
+  | { verb: "zoteroPress"; chord: string };
 
 export type Typed = string | { secret: string };
 
@@ -61,7 +72,11 @@ export function stepLine(step: Step, messages: MessageIndex): string {
     case "type":
       args.push(typed(step.text, messages));
       break;
+    case "zoteroType":
+      args.push(text(step.text, messages));
+      break;
     case "press":
+    case "zoteroPress":
       args.push(JSON.stringify(step.chord));
       break;
     case "command":

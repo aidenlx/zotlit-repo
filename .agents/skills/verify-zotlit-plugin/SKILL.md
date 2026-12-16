@@ -14,7 +14,7 @@ Verify on each surface that the change reaches. A pass on one surface is no evid
 | The change reaches | Surface | Start |
 | --- | --- | --- |
 | Obsidian on desktop | Walk | `mise run walk start` |
-| What ZotLit saves to a running Zotero, or shows after a change in Zotero: annotations, tags, edit permission, live updates, the Zotero reader, the Companion | Paired walk | `mise run walk start --paired` |
+| What ZotLit saves to a running Zotero, or shows after a change in Zotero: annotations, tags, edit permission, live updates, the Zotero reader, the Companion | Paired walk | `mise run walk start --paired` (add `--ask-permission` to start without saved edit permission) |
 | Obsidian on Android: touch, the phone layout, the WebView, the online library | Android journey | [Open a PDF on Android](features/open-pdf-on-android.md) shows how to run one and read its evidence |
 | iOS, a real phone, or an Android state that no journey reaches | A hold of the device | `/obsidian-debug-mobile` |
 | The account website | A journey of ZotLit Cloud | `verify-zotlit-cloud` in ZotLit Cloud |
@@ -25,7 +25,7 @@ The sections below are for the walk and the paired walk.
 
 ## Launch
 
-1. Start Docker. Run `mise run walk start`, or `mise run walk start --paired`. It copies the worktree, including uncommitted edits, into a new Run Container, builds the plugin there, starts Obsidian on the Fixture vault, and opens a walk session. A paired walk also starts Zotero on the same library, gives ZotLit the permission to edit, and prints the `Paired Zotero:` command.
+1. Start Docker. Run `mise run walk start`, or `mise run walk start --paired`. It copies the worktree, including uncommitted edits, into a new Run Container, builds the plugin there, starts Obsidian on the Fixture vault, and opens a walk session. A paired walk also starts Zotero on the same library, gives ZotLit the permission to edit, and prints the `Paired Zotero:` command. With `--paired --ask-permission`, an edit in Obsidian first shows a notice with `Allow editing`; that action opens Zotero's permission window.
 2. Ready means the line `Walk session ready on vault <id>. Evidence: <folder>`. A start takes about one minute when the Run Container image is built; the first build of a new image adds a few minutes. When other runs use the Mac, the start waits for its turn; the log that `start` names then shows `Memory Gate: waiting`.
 3. A code change needs a new session: `mise run walk stop`, then the same `start` command again.
 4. A start that prints `Report this as blocked by the Disk Gate` (exit 75) did not run: the Run Container needs 15 GB of free disk. Free disk space or wait, then start again. Report it as blocked, not as a failure.
@@ -45,8 +45,9 @@ If `ping` says "No walk session", no session of this worktree is open. Run one w
 
 **Before a walk that signs in or enters a key.** `report` makes the evidence public: type the value with `--secret` (`mise run walk help`). A notice or an account label that shows the value stays visible, so check the screenshots before you post.
 
-- **See.** Scope `look` to the view, for example `.workspace-leaf-content[data-type=zotlit-library]` or `.modal-container`. Read each `shot` PNG.
-- **Locate** by role and name from `look`. When a control has no name, use `sel` with its `data-*` hook from `look`, or `textIncludes`. A name has a space between the texts of its child elements; when a name differs only in spaces, `Missing:` names the element that has it.
+- **See.** Scope `look` to the view, for example `.workspace-leaf-content[data-type=zotlit-library]` or `.modal-container`. Read each `shot` PNG. In a paired walk, `look` and `shot` under `walk zotero` show Zotero's windows, dialogs and reader frames.
+- **Locate** by role and name from `look`. When a control has no name, use `sel` with its `data-*` hook from `look`, or `textIncludes`. A name has a space between the texts of its child elements; when a name differs only in spaces, `Missing:` names the element that has it. In Zotero a XUL button is named by its label.
+- **Drive Zotero.** In a paired walk, `mise run walk zotero ...` acts in Zotero's own windows with real X11 input; `mise run walk help` lists its verbs. Its screenshots come from the display, so an open menu is in the picture; `zotero type` refuses a password field and has no `--secret`.
 - **Set up** state that is not part of the user path with `eval`. Change ZotLit settings as `.agents/skills/obsidian-debug/gotchas.md` ("Driving state") shows.
 - After `drop`, the app keeps that step's effect: a journey of the kept lines can start from another state, so `reload` or set the state again when the dropped step changed it.
 

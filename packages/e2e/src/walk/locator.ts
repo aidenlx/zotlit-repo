@@ -37,10 +37,31 @@ export interface Locator {
   snapshot(within?: string): SnapshotRow[];
 }
 
-export function installLocator(): Locator {
-  const INTERACTIVE =
-    "button,[role=button],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=tab],[role=option],[role=checkbox],[role=switch],[role=radio],[role=combobox],[role=treeitem],[role=row],a,input,textarea,select,summary,.menu-item,.clickable-icon,.suggestion-item,.tree-item-self,.nav-file-title,.workspace-tab-header,[aria-label],[tabindex]";
-  const LISTED = `${INTERACTIVE},[role=heading],h1,h2,h3,h4,[role=dialog],.modal,.menu,.notice`;
+export interface SharedRoot<Context> {
+  root: ParentNode;
+  context: Context;
+}
+
+export interface SharedAdapter<Context> {
+  listed: string;
+  extraRoles?: Readonly<Record<string, string>>;
+  xulLabels?: boolean;
+  roots(loc: Loc): SharedRoot<Context>[];
+  withinMatches?(element: Element, context: Context, within: string): boolean;
+  isVisible(element: Element, context: Context): boolean;
+  hiddenReason(element: Element, context: Context): string | null;
+  target(
+    element: Element,
+    context: Context,
+    helpers: { describe: (element: Element | null) => string },
+  ): { x: number; y: number; covering: string | null } & Record<
+    string,
+    unknown
+  >;
+}
+
+export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
+  const LISTED = adapter.listed;
   const norm = (text: string | null | undefined) =>
     (text ?? "").replaceAll(/\s+/g, " ").trim();
   const inputRole = (input: HTMLInputElement) => {
@@ -55,19 +76,22 @@ export function installLocator(): Locator {
   const roleOf = (e: Element): string | null => {
     const explicit = e.getAttribute("role");
     if (explicit) return explicit;
-    switch (e.tagName) {
-      case "BUTTON":
-      case "SUMMARY":
+    const tag = e.tagName.toLowerCase();
+    const extra = adapter.extraRoles?.[tag];
+    if (extra !== undefined) return extra;
+    switch (tag) {
+      case "button":
+      case "summary":
         return "button";
-      case "A":
+      case "a":
         return e.hasAttribute("href") ? "link" : null;
-      case "SELECT":
+      case "select":
         return "combobox";
-      case "TEXTAREA":
+      case "textarea":
         return "textbox";
-      case "OPTION":
+      case "option":
         return "option";
-      case "INPUT":
+      case "input":
         return inputRole(e as HTMLInputElement);
       default:
         return null;
@@ -100,6 +124,21 @@ export function installLocator(): Locator {
           )
           .join("")
       : (node.textContent ?? "");
+  const rawLabel = (e: Element): string | null =>
+    adapter.xulLabels
+      ? (e.getAttribute("aria-label") ??
+        e.getAttribute("label") ??
+        e.getAttribute("tooltiptext") ??
+        e.getAttribute("title"))
+      : e.getAttribute("aria-label");
+  const labelAttr = (e: Element): string | null =>
+    adapter.xulLabels
+      ? (e.getAttribute("aria-label") ?? e.getAttribute("label"))
+      : e.getAttribute("aria-label");
+  const textOf = (e: Element): string =>
+    adapter.xulLabels
+      ? norm(e.textContent) || norm(rawLabel(e))
+      : norm(e.textContent);
   const nameOf = (e: Element): string => {
     const label = e.getAttribute("aria-label");
     if (label) return norm(label);
@@ -111,30 +150,32 @@ export function installLocator(): Locator {
         .join(" ");
       if (norm(text)) return norm(text);
     }
-    if (
-      e.tagName === "INPUT" ||
-      e.tagName === "TEXTAREA" ||
-      e.tagName === "SELECT"
-    ) {
+    const tag = e.tagName.toLowerCase();
+    const fieldTags = adapter.xulLabels
+      ? ["input", "textarea", "select", "textbox", "search-textbox"]
+      : ["input", "textarea", "select"];
+    if (fieldTags.includes(tag)) {
       const field = e as HTMLInputElement;
       const owned = field.labels?.[0]?.textContent;
       if (norm(owned)) return norm(owned);
-      return norm(e.getAttribute("placeholder") ?? e.getAttribute("title"));
+      const fallback = e.getAttribute("placeholder") ?? e.getAttribute("title");
+      if (!adapter.xulLabels) return norm(fallback);
+      if (norm(fallback)) return norm(fallback);
     }
-    return norm(spaced(e)) || norm(e.getAttribute("title"));
+    if (adapter.xulLabels) {
+      const ownLabel = e.getAttribute("label");
+      if (ownLabel) return norm(ownLabel);
+    }
+    const text = norm(spaced(e));
+    if (text) return text;
+    return norm(
+      adapter.xulLabels
+        ? (e.getAttribute("tooltiptext") ??
+            e.getAttribute("title") ??
+            e.getAttribute("placeholder"))
+        : e.getAttribute("title"),
+    );
   };
-  const hiddenReason = (e: Element): string | null => {
-    const style = e.ownerDocument.defaultView!.getComputedStyle(e);
-    if (style.display === "none") return "display: none";
-    if (style.visibility === "hidden") return "visibility: hidden";
-    if (style.opacity === "0") return "opacity: 0";
-    if ("checkVisibility" in e && !e.checkVisibility())
-      return "an ancestor hides it";
-    const r = e.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return `size ${r.width}x${r.height}`;
-    return null;
-  };
-  const isVisible = (e: Element) => hiddenReason(e) === null;
   const describe = (e: Element | null): string => {
     if (!e) return "nothing";
     const role = roleOf(e);
@@ -148,91 +189,190 @@ export function installLocator(): Locator {
     const hookText = hooks.map((h) => ` ${h}`).join("");
     return `<${e.tagName.toLowerCase()}${roleText}${nameText}${hookText}>`;
   };
-  const candidates = (loc: Loc): Element[] => {
+  const collect = (
+    selector: string,
+    within?: string,
+  ): { element: Element; context: Context }[] => {
+    const found: { element: Element; context: Context }[] = [];
+    for (const { root, context } of adapter.roots({
+      sel: selector,
+      ...(within === undefined ? {} : { within }),
+    })) {
+      for (const element of root.querySelectorAll(selector)) {
+        if (
+          within !== undefined &&
+          adapter.withinMatches &&
+          !adapter.withinMatches(element, context, within)
+        )
+          continue;
+        found.push({ element, context });
+      }
+    }
+    return found;
+  };
+  const candidates = (loc: Loc): { element: Element; context: Context }[] => {
     const l = typeof loc === "string" ? { sel: loc } : loc;
-    const scopes: ParentNode[] = l.within
-      ? [...document.querySelectorAll(l.within)].filter(isVisible)
-      : [document];
-    let els: Element[] = [];
-    for (const scope of scopes)
-      els.push(...scope.querySelectorAll(l.sel ?? (l.any ? "*" : LISTED)));
+    let found = collect(l.sel ?? (l.any ? "*" : LISTED), l.within);
     if (l.label != null)
-      els = els.filter((e) => e.getAttribute("aria-label") === l.label);
+      found = found.filter(({ element }) => labelAttr(element) === l.label);
     if (l.labelIncludes != null)
-      els = els.filter((e) =>
-        (e.getAttribute("aria-label") ?? "").includes(l.labelIncludes!),
+      found = found.filter(({ element }) =>
+        (labelAttr(element) ?? "").includes(l.labelIncludes!),
       );
-    if (l.role != null) els = els.filter((e) => roleOf(e) === l.role);
-    if (l.name != null) els = els.filter((e) => nameOf(e) === l.name);
+    if (l.role != null)
+      found = found.filter(({ element }) => roleOf(element) === l.role);
+    if (l.name != null)
+      found = found.filter(({ element }) => nameOf(element) === l.name);
     if (l.text != null) {
-      els = els.filter((e) => norm(e.textContent) === l.text);
+      found = found.filter(({ element }) => textOf(element) === l.text);
       if (l.any)
-        els = els.filter(
-          (e) => ![...e.children].some((c) => norm(c.textContent) === l.text),
+        found = found.filter(
+          ({ element }) =>
+            ![...element.children].some((child) => textOf(child) === l.text),
         );
     }
     if (l.textIncludes != null) {
-      els = els.filter((e) => norm(e.textContent).includes(l.textIncludes!));
-      els = els.filter((e) => !els.some((o) => o !== e && e.contains(o)));
+      found = found.filter(({ element }) =>
+        textOf(element).includes(l.textIncludes!),
+      );
+      found = found.filter(
+        ({ element }) =>
+          !found.some(
+            ({ element: other }) =>
+              other !== element && element.contains(other),
+          ),
+      );
     }
     if (l.placeholder != null)
-      els = els.filter((e) => e.getAttribute("placeholder") === l.placeholder);
-    return els;
+      found = found.filter(
+        ({ element }) => element.getAttribute("placeholder") === l.placeholder,
+      );
+    return found;
   };
-  const pick = (loc: Loc, els: Element[]) => {
+  const pick = (loc: Loc, els: { element: Element; context: Context }[]) => {
     const l = typeof loc === "string" ? {} : loc;
     return l.last ? els.at(-1) : els[l.nth ?? 0];
   };
-  const shown = (loc: Loc, els: Element[]) =>
-    typeof loc !== "string" && loc.hidden ? els : els.filter(isVisible);
+  const shown = (loc: Loc, els: { element: Element; context: Context }[]) => {
+    if (typeof loc !== "string" && loc.hidden) return els;
+    return els.filter(({ element, context }) =>
+      adapter.isVisible(element, context),
+    );
+  };
   return {
-    find: (loc) => pick(loc, shown(loc, candidates(loc))),
-    probe(loc) {
+    listed: LISTED,
+    roleOf,
+    nameOf,
+    describe,
+    collect,
+    isVisible: (element: Element, context: Context) =>
+      adapter.isVisible(element, context),
+    hiddenReason: (element: Element, context: Context) =>
+      adapter.hiddenReason(element, context),
+    pick,
+    shown,
+    find(loc: Loc): Element | undefined {
+      const chosen = pick(loc, shown(loc, candidates(loc)));
+      return chosen?.element;
+    },
+    probe(loc: Loc): LocFacts {
       const all = candidates(loc);
       if (all.length === 0) {
         if (typeof loc === "string" || loc.name == null)
           return { matched: 0, visible: 0 };
         const squash = (text: string) => text.replaceAll(/\s+/g, "");
         const near = candidates({ ...loc, name: undefined }).find(
-          (e) => squash(nameOf(e)) === squash(loc.name!),
+          ({ element }) => squash(nameOf(element)) === squash(loc.name!),
         );
         return near
-          ? { matched: 0, visible: 0, near: nameOf(near) }
+          ? { matched: 0, visible: 0, near: nameOf(near.element) }
           : { matched: 0, visible: 0 };
       }
       const visible = shown(loc, all);
-      if (visible.length === 0)
+      if (visible.length === 0) {
+        const first = all[0]!;
         return {
           matched: all.length,
           visible: 0,
           hidden: {
-            element: describe(all[0]!),
-            reason: hiddenReason(all[0]!) ?? "hidden",
+            element: describe(first.element),
+            reason:
+              adapter.hiddenReason(first.element, first.context) ?? "hidden",
           },
         };
-      const el = pick(loc, visible);
-      if (!el) return { matched: all.length, visible: visible.length };
-      el.scrollIntoView({
-        block: "center",
-        inline: "nearest",
-        behavior: "instant",
-      });
-      const r = el.getBoundingClientRect();
-      const x = Math.round(r.left + r.width / 2);
-      const y = Math.round(r.top + r.height / 2);
-      const hit = el.ownerDocument.elementFromPoint(x, y);
+      }
+      const chosen = pick(loc, visible);
+      if (!chosen) return { matched: all.length, visible: visible.length };
+      const { element, context } = chosen;
+      try {
+        if (typeof element.scrollIntoView === "function")
+          element.scrollIntoView({
+            block: "center",
+            inline: "nearest",
+            behavior: "instant",
+          });
+      } catch {
+        // A XUL element may not support scrolling.
+      }
+      const target = adapter.target(element, context, { describe });
       return {
         matched: all.length,
         visible: visible.length,
         target: {
-          element: describe(el),
-          x,
-          y,
-          covering:
-            hit && (hit === el || el.contains(hit)) ? null : describe(hit),
+          ...target,
+          element: describe(element),
         },
       };
     },
+  };
+}
+
+export function installLocator(shared: typeof installSharedLocator): Locator {
+  const INTERACTIVE =
+    "button,[role=button],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=tab],[role=option],[role=checkbox],[role=switch],[role=radio],[role=combobox],[role=treeitem],[role=row],a,input,textarea,select,summary,.menu-item,.clickable-icon,.suggestion-item,.tree-item-self,.nav-file-title,.workspace-tab-header,[aria-label],[tabindex]";
+  const LISTED = `${INTERACTIVE},[role=heading],h1,h2,h3,h4,[role=dialog],.modal,.menu,.notice`;
+  const hiddenReason = (e: Element): string | null => {
+    const style = e.ownerDocument.defaultView!.getComputedStyle(e);
+    if (style.display === "none") return "display: none";
+    if (style.visibility === "hidden") return "visibility: hidden";
+    if (style.opacity === "0") return "opacity: 0";
+    if ("checkVisibility" in e && !e.checkVisibility())
+      return "an ancestor hides it";
+    const r = e.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return `size ${r.width}x${r.height}`;
+    return null;
+  };
+  const isVisible = (e: Element) => hiddenReason(e) === null;
+  const locator = shared<Element>({
+    listed: LISTED,
+    roots(loc) {
+      const l = typeof loc === "string" ? { sel: loc } : loc;
+      if (!l.within)
+        return [{ root: document, context: document.documentElement }];
+      return [...document.querySelectorAll(l.within)]
+        .filter(isVisible)
+        .map((root) => ({ root, context: document.documentElement }));
+    },
+    isVisible: (element) => isVisible(element),
+    hiddenReason: (element) => hiddenReason(element),
+    target(element, _context, { describe }) {
+      const r = element.getBoundingClientRect();
+      const x = Math.round(r.left + r.width / 2);
+      const y = Math.round(r.top + r.height / 2);
+      const hit = element.ownerDocument.elementFromPoint(x, y);
+      return {
+        x,
+        y,
+        covering:
+          hit && (hit === element || element.contains(hit))
+            ? null
+            : describe(hit),
+      };
+    },
+  });
+  return {
+    find: (loc) => locator.find(loc),
+    probe: (loc) => locator.probe(loc),
     snapshot(within) {
       const scope = within ? document.querySelector(within) : document;
       if (!scope) return [];
@@ -240,16 +380,20 @@ export function installLocator(): Locator {
         .filter(isVisible)
         .slice(0, 300)
         .map((e) => ({
-          role: roleOf(e) ?? e.tagName.toLowerCase(),
-          name: nameOf(e).slice(0, 80),
-          element: describe(e),
+          role: locator.roleOf(e) ?? e.tagName.toLowerCase(),
+          name: locator.nameOf(e).slice(0, 80),
+          element: locator.describe(e),
           leaf: e.closest("[data-type]")?.getAttribute("data-type") ?? null,
         }));
     },
   };
 }
 
-export const LOCATOR_SOURCE = `globalThis.__walkLocator ??= (${installLocator.toString()})();`;
+export const LOCATOR_SOURCE = `globalThis.__walkLocator ??= (() => {
+  const shared = ${installSharedLocator.toString()};
+  const install = ${installLocator.toString()};
+  return install(shared);
+})();`;
 
 export type WalkErrorKind = "missing" | "hidden" | "covered";
 

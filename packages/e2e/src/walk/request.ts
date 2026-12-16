@@ -2,6 +2,7 @@ import type { Typed } from "./emit.ts";
 import type { Loc } from "./locator.ts";
 import type { Request } from "./session.ts";
 import { SECRET_PREFIX } from "./walk-mode.ts";
+import { parseZoteroRequest } from "./zotero-request.ts";
 
 const LOC_VERBS = {
   click: "click",
@@ -49,6 +50,7 @@ export function parseRequest(
   env: Readonly<Record<string, string | undefined>> = {},
 ): Request {
   const [verb, first] = argv;
+  if (verb === "zotero") return parseZoteroRequest(argv.slice(1), env);
   if (verb !== undefined && verb in LOC_VERBS)
     return {
       verb: LOC_VERBS[verb as keyof typeof LOC_VERBS],
