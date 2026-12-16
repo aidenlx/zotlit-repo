@@ -51,6 +51,7 @@ function matchOf(
         match: unitMatch(query),
         cut: query.cut,
         longPhrase: query.longPhrase,
+        droppedTerms: query.droppedTerms,
         prefix: query.prefix,
       };
 }
@@ -190,15 +191,28 @@ describe("the FTS5 expression of a unit search", () => {
     expect(matchOf([term("++")])).toBeNull();
   });
 
-  it("keeps the first 16 terms with a token and says that it cut the rest", () => {
-    const terms = Array.from({ length: UNIT_TERMS + 1 }, (_, index) =>
-      term(`w${index}`, { quoted: true }),
-    );
-    const found = matchOf(terms);
-    expect(found?.match.split(" AND ")).toHaveLength(UNIT_TERMS);
-    expect(found?.match).not.toContain("w16");
-    expect(found).toMatchObject({ cut: true, longPhrase: false });
-  });
+  it.each([
+    { last: "a term", excluded: false },
+    { last: "an excluded term", excluded: true },
+  ])(
+    "keeps the first 16 terms with a token and says that it dropped the rest, when $last is the 17th",
+    ({ excluded }) => {
+      const terms = Array.from({ length: UNIT_TERMS + 1 }, (_, index) =>
+        term(`w${index}`, {
+          quoted: true,
+          excluded: index === UNIT_TERMS && excluded,
+        }),
+      );
+      const found = matchOf(terms);
+      expect(found?.match.split(" AND ")).toHaveLength(UNIT_TERMS);
+      expect(found?.match).not.toContain("w16");
+      expect(found).toMatchObject({
+        cut: true,
+        longPhrase: false,
+        droppedTerms: true,
+      });
+    },
+  );
 
   it("cuts a phrase at the byte end of its 16th token and says that it read a long phrase", () => {
     const words = Array.from({ length: 17 }, (_, index) => `歴${index}`).join(
@@ -208,6 +222,7 @@ describe("the FTS5 expression of a unit search", () => {
       match: `"${words.split(" ").slice(0, 16).join(" ")}"`,
       cut: true,
       longPhrase: true,
+      droppedTerms: false,
     });
   });
 

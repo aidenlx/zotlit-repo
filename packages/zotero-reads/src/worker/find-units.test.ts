@@ -442,15 +442,15 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "says that each index cut the answer when the search has more terms than it reads",
+      "says that each index cut the answer and dropped terms when the search has more terms than it reads",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
           const many = Array.from({ length: UNIT_TERMS }, () => "quillon");
           const found = yield* find(index.db, [...many, "notes"].join(" "));
           expect(found.indexes).toEqual([
-            { index: "items", state: READY, cut: true },
-            { index: "units", state: READY, cut: true },
+            { index: "items", state: READY, cut: true, droppedTerms: true },
+            { index: "units", state: READY, cut: true, droppedTerms: true },
           ]);
         }),
     );

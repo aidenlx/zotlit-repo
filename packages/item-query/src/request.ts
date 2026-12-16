@@ -41,8 +41,7 @@ import type {
 } from "./search-conditions.ts";
 import { readSearch, resolveSearch } from "./search-conditions.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
-import type { QuerySearch } from "./search.ts";
-import { SEARCH_KINDS } from "./search.ts";
+import type { QuerySearch, SearchKind } from "./search.ts";
 
 export interface TargetLibrary {
   readonly libraryID: number;
@@ -69,6 +68,10 @@ export interface ItemQueryRequest {
    * A search reads the window of the newest matches of each index. A request with a limit reads the next window of each index with more matches while its rows do not pass the limit, a limited number of times. With a group, these are the rows of all groups together, so when an index says cut, a group can have fewer rows than the limit. A request with no limit reads one window. The answer says cut for each index whose answer is not complete: the index has more matches, the search has more terms than the index reads, or a term has more words than the index reads.
    */
   readonly search?: string | undefined;
+  /**
+   * The kinds of the search units that the words of the search match: item, annotation, note or abstract. With no searchKinds, the search reads each kind of the dataset: item, annotation, note and abstract on Items, and annotation on Attachments and Annotations. A color condition reads annotation alone, so with searchKinds abstract it finds no row. matches and matchCount give only the matches of these kinds. An empty list, a kind that the dataset does not search, and searchKinds with no word in the search are request errors.
+   */
+  readonly searchKinds?: readonly SearchKind[] | undefined;
   /**
    * The Projection Paths and Formula paths of each row.
    *
@@ -333,6 +336,50 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
   }
 }
 
+function searchKindsFault(
+  dataset: QueryDataset,
+  kinds: readonly SearchKind[],
+  read: SearchText | null,
+): { readonly fault: PlainFault; readonly index?: number } | null {
+  const fault = (message: string, action: string): PlainFault => ({
+    kind: "plain",
+    code: "invalid-search",
+    message,
+    action,
+  });
+  const known = dataset.searchKinds;
+  const listed = (joint: "and" | "or") =>
+    known.length === 1
+      ? known[0]!
+      : `${known.slice(0, -1).join(", ")} ${joint} ${known.at(-1)}`;
+  if (read === null || read.terms.length === 0)
+    return {
+      fault: fault(
+        `searchKinds names the kinds of units that the words of a search match, and ${read ? "the search has only conditions" : "the request has no search"}.`,
+        read
+          ? "Give a word in the search, or omit searchKinds."
+          : "Give a search with a word, or omit searchKinds.",
+      ),
+    };
+  if (kinds.length === 0)
+    return {
+      fault: fault(
+        "searchKinds is empty, so the search reads no unit.",
+        `Name ${listed("or")} in searchKinds, or omit searchKinds to read each kind.`,
+      ),
+    };
+  const index = kinds.findIndex((kind) => !known.includes(kind));
+  return index === -1
+    ? null
+    : {
+        index,
+        fault: fault(
+          `${dataset.family} searches ${listed("and")} units, and searchKinds[${index}] is ${JSON.stringify(kinds[index])}.`,
+          `Name only ${listed("or")} in searchKinds, or omit searchKinds.`,
+        ),
+      };
+}
+
 function joinFilters<Item, Needs>(
   request: FilterPlan<Item, Needs> | null,
   conditions: FilterPlan<Item, Needs> | null,
@@ -357,6 +404,7 @@ function joinFilters<Item, Needs>(
 function withHit(
   search: ResolvedSearch,
   plans: readonly (FilterPlan<never, unknown> | null)[],
+  kinds: readonly SearchKind[],
 ): PlannedSearch {
   const hit = mergeHits(
     plans.flatMap((plan) => (plan?.matchHit ? [plan.matchHit] : [])),
@@ -366,8 +414,8 @@ function withHit(
     hit,
     kinds:
       hit?.colors == null
-        ? SEARCH_KINDS
-        : SEARCH_KINDS.filter((kind) => kind === "annotation"),
+        ? kinds
+        : kinds.filter((kind) => kind === "annotation"),
   };
 }
 
@@ -437,6 +485,22 @@ export function planRequest(
       read = found;
     }
     const words = read !== null && read.terms.length > 0;
+    if (request.searchKinds !== undefined) {
+      const found = searchKindsFault(dataset, request.searchKinds, read);
+      if (found)
+        return yield* ItemQueryError.make({
+          dataset,
+          location: {
+            argument: "searchKinds",
+            ...(found.index !== undefined && {
+              index: found.index,
+              path: `searchKinds[${found.index}]`,
+            }),
+          },
+          argumentText: JSON.stringify(request.searchKinds),
+          fault: found.fault,
+        });
+    }
 
     const fields = request.fields ?? dataset.defaultFields;
     const sourceCheck = yield* sources.formulaSourceCheck(request);
@@ -662,7 +726,15 @@ export function planRequest(
       },
       filter: joinFilters(filter, conditions),
       requestFilter: filter,
-      search: search && withHit(search, [filter, conditions]),
+      search:
+        search &&
+        withHit(
+          search,
+          [filter, conditions],
+          dataset.searchKinds.filter(
+            (kind) => request.searchKinds?.includes(kind) ?? true,
+          ),
+        ),
       paths,
       formulas: planned.planned,
       unusedFormulas: planned.unused,

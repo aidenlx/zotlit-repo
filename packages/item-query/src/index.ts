@@ -46,6 +46,7 @@ export {
   SNIPPET_TEXT,
 } from "./search-schema.ts";
 export type {
+  FoundCount,
   FoundUnits,
   FieldMarks,
   HitCondition,

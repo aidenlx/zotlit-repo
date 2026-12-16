@@ -97,7 +97,7 @@ export interface SearchCoverageNote {
 
 type Coverage = Pick<
   SearchIndexCoverage,
-  "index" | "state" | "cut" | "longPhrase"
+  "index" | "state" | "cut" | "longPhrase" | "droppedTerms"
 >;
 
 const COVERAGE_ORDER: readonly {

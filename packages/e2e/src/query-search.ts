@@ -72,7 +72,7 @@ export const readyIndexes = [
 
 type AnswerSearch = NonNullable<QueryViewResult["search"]>;
 
-export const wordSearch = (
+export const oneCommentSearch = (
   word: string,
   more: Partial<AnswerSearch> = {},
 ): AnswerSearch => ({
@@ -82,6 +82,12 @@ export const wordSearch = (
   rest: word,
   hints: [],
   indexes: readyIndexes,
+  found: {
+    item: { count: 0, atLeast: false },
+    annotation: { count: 1, atLeast: false },
+    note: { count: 0, atLeast: false },
+    abstract: { count: 0, atLeast: false },
+  },
   ...more,
 });
 

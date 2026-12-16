@@ -1054,6 +1054,43 @@ const REQUESTS: readonly ScenarioQuery[] = [
     matches: ["ART2FULL"],
   },
   {
+    name: "search for the annotations alone, with their matches",
+    libraries: ["personal", "group"],
+    request: {
+      search: "exact",
+      searchKinds: ["annotation"],
+      fields: ["title", "matches", "matchCount"],
+    },
+    matches: ["ART2FULL"],
+  },
+  {
+    name: "search for the item records and the abstracts, limit 1",
+    libraries: ["personal", "group"],
+    request: {
+      search: "exact",
+      searchKinds: ["abstract", "item"],
+      fields: ["matchCount"],
+      limit: 1,
+    },
+    matches: ["ART2FULL"],
+  },
+  {
+    name: "search for the abstracts alone with a color on the match",
+    libraries: ["personal", "group"],
+    request: { search: "exact color:yellow", searchKinds: ["abstract"] },
+    matches: [],
+  },
+  {
+    name: "search for the annotations and the item records, grouped by item type",
+    libraries: ["personal", "group"],
+    request: {
+      search: "exact OR methods",
+      searchKinds: ["annotation", "item"],
+      fields: ["matchCount"],
+      group: "itemType",
+    },
+  },
+  {
     name: "search for relevance with no search",
     libraries: ["personal"],
     request: { sort: [{ field: "relevance", direction: "asc" }] },

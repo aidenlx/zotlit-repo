@@ -110,7 +110,9 @@ describe("searchCoverageNote", () => {
     expect(searchCoverageNote([units], 16)?.text).toBe(
       "The search index of annotations, notes and abstracts has more matches than this search read, so rows can be missing. Add a word or a condition to narrow the search.",
     );
-    expect(searchCoverageNote([units], 17)?.text).toBe(
+    expect(
+      searchCoverageNote([{ ...units, droppedTerms: true }], 17)?.text,
+    ).toBe(
       "This search has 17 terms, and the search index of annotations, notes and abstracts reads only the first 16, so the rows can differ from the rows of all the terms. Use 16 terms or fewer: an added word does not help.",
     );
     expect(searchCoverageNote([{ ...units, longPhrase: true }], 1)?.text).toBe(

@@ -254,19 +254,12 @@ export function consumeQuery<A, E, R>(
       plan.search !== null && plan.search.terms.length > 0 ? plan.search : null;
     const search =
       words &&
-      (yield* readSearchSet(
-        {
-          ...engine.search,
-          kinds: engine.search.kinds.filter((kind) =>
-            words.kinds.includes(kind),
-          ),
-        },
-        {
-          terms: words.terms,
-          hit: words.hit,
-          libraryIDs: request.libraries.map((library) => library.libraryID),
-        },
-      ));
+      (yield* readSearchSet(engine.search, {
+        terms: words.terms,
+        kinds: words.kinds,
+        hit: words.hit,
+        libraryIDs: request.libraries.map((library) => library.libraryID),
+      }));
     const run = yield* engine.open(plan, request, { clock, sources });
     const rank = (item: { scan: { itemID: number } }) =>
       search?.rows.get(item.scan.itemID)?.rank ?? null;

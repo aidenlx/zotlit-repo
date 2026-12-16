@@ -286,6 +286,7 @@ export const findUnits = <E>(
             state: items,
             cut: (query?.cut ?? false) || found.more,
             ...(query?.longPhrase && { longPhrase: true }),
+            ...(query?.droppedTerms && { droppedTerms: true }),
           },
         ],
         next: found.more ? { items: found.ranks.at(-1)!.itemID } : {},
@@ -334,6 +335,7 @@ export const findUnits = <E>(
                 : state,
             cut: (query?.cut ?? false) || ranked.more || moved.more,
             ...(query?.longPhrase && { longPhrase: true }),
+            ...(query?.droppedTerms && { droppedTerms: true }),
           },
         ],
         next: ranked.more
