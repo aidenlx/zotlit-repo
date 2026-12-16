@@ -353,7 +353,7 @@ const conditionText = ({
 const levelOf = (condition: ResolvedCondition): Level =>
   KEYS[condition.key].level;
 
-const self = (condition: ResolvedCondition): unknown => condition;
+const alone = (condition: ResolvedCondition): unknown => condition;
 
 const oneCondition = (
   group: SearchGroup<ResolvedCondition>,
@@ -422,7 +422,7 @@ function lowerRow(
   words: boolean,
 ): string | null {
   if (annotationsAt === "row")
-    return rowText(conditions, self, (together) =>
+    return rowText(conditions, alone, (together) =>
       anyOf(
         together.map((condition) => {
           const level = levelOf(condition);
@@ -435,7 +435,7 @@ function lowerRow(
   if (words)
     return rowText(
       conditions.filter((condition) => levelOf(condition) === "paper"),
-      self,
+      alone,
       (together) => onRecord(together, () => paper),
     );
   return rowText(
