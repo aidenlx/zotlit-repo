@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import type { SearchIndexCoverage } from "@zotlit/item-query";
+import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 
 import type { Paper, SearchViewState, Shown } from "./model.ts";
 import {
+  faultOf,
   indexLine,
+  kindCounts,
   listShown,
   liveText,
   moreHits,
   moreHitsText,
   pageText,
+  readingOf,
 } from "./presentation.ts";
+
+import { diagnostic } from "#worker/item-query/contract.ts";
 
 const ready = (index: "items" | "units", cut = false): SearchIndexCoverage => ({
   index,
@@ -158,5 +163,101 @@ describe("listShown", () => {
         shown: shown({ papers: [] }),
       }),
     ).toMatchObject({ _tag: "NothingFound" });
+  });
+});
+
+const searchOf = (
+  indexes: readonly SearchIndexCoverage[],
+  found?: QuerySearch["found"],
+): QuerySearch => ({
+  terms: [],
+  conditions: [],
+  filter: null,
+  rest: null,
+  hints: [],
+  indexes,
+  ...(found && { found }),
+});
+
+describe("kindCounts", () => {
+  it("gives each kind of the kind row its count, as at least while its index is cut or building", () => {
+    expect(kindCounts(null)).toEqual([
+      { kind: "annotation", count: null, atLeast: false },
+      { kind: "abstract", count: null, atLeast: false },
+    ]);
+    const found = { item: 2, annotation: 16, abstract: 7 };
+    expect(
+      kindCounts(
+        shown({ search: searchOf([ready("items"), ready("units")], found) }),
+      ),
+    ).toEqual([
+      { kind: "annotation", count: 16, atLeast: false },
+      { kind: "abstract", count: 7, atLeast: false },
+    ]);
+    expect(
+      kindCounts(
+        shown({
+          search: searchOf(
+            [
+              ready("items", true),
+              {
+                index: "units",
+                state: { _tag: "Building", done: 1, total: 9 },
+                cut: false,
+              },
+            ],
+            { annotation: 3 },
+          ),
+        }),
+      ),
+    ).toEqual([
+      { kind: "annotation", count: 3, atLeast: true },
+      { kind: "abstract", count: null, atLeast: false },
+    ]);
+  });
+
+  it("speaks the matches of each kind that the search read, past the shown page", () => {
+    expect(
+      liveText(
+        answered(
+          shown({
+            more: true,
+            matched: 40,
+            search: searchOf([ready("items"), ready("units")], {
+              item: 2,
+              annotation: 239,
+            }),
+          }),
+        ),
+      ),
+    ).toBe("40 papers, 241 matches");
+  });
+});
+
+describe("the input props from the state", () => {
+  it("gives the newest answer as the reading, and the fault of a failed answer with its part of the text", () => {
+    const rows = shown({ search: searchOf([ready("items")]) });
+    expect(readingOf(answered(rows))).toEqual({
+      text: "attention",
+      search: rows.search,
+    });
+    expect(readingOf({ _tag: "Empty" })).toBeNull();
+    const fault = {
+      ...diagnostic("invalid-argument", "OR joins two terms."),
+      location: { argument: "search", span: { from: 10, to: 12 } },
+    };
+    expect(
+      faultOf({
+        _tag: "Faulted",
+        ask: { ...rows.ask, text: "attention OR" },
+        fault,
+        shown: rows,
+      }),
+    ).toEqual({
+      text: "attention OR",
+      message: "OR joins two terms.",
+      hint: fault.hint,
+      span: { from: 10, to: 12 },
+    });
   });
 });

@@ -109,6 +109,15 @@ describe("papersRequest", () => {
     ]);
   });
 
+  it("narrows the kinds that the search reads to the pressed chips, only when the search has a word", () => {
+    const pressed: Ask = { ...ask("attention"), kinds: ["annotation"] };
+    expect(papersRequest(pressed).searchKinds).toEqual(["annotation"]);
+    expect(papersRequest(ask("attention"))).not.toHaveProperty("searchKinds");
+    expect(
+      papersRequest({ ...pressed, text: "tag:method" }),
+    ).not.toHaveProperty("searchKinds");
+  });
+
   it("reads relevance with no sort, the sort of the settings otherwise, and one page of papers at a time", () => {
     expect(papersRequest(ask("attention"))).not.toHaveProperty("sort");
     expect(papersRequest(ask("attention", "added")).sort).toEqual([

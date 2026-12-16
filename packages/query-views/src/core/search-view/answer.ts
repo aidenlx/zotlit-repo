@@ -92,12 +92,12 @@ const groupOf = (indexedKey: string) =>
 
 export function papersRequest(ask: Ask, page = 0): QueryViewRequest {
   const { spec } = searchSort(ask.sort);
+  const words = searchHasWords(ask.text);
   return {
     from: "items",
     search: ask.text,
-    fields: searchHasWords(ask.text)
-      ? [...PAPER_FIELDS, ...MATCH_FIELDS]
-      : PAPER_FIELDS,
+    fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
+    ...(words && ask.kinds.length > 0 && { searchKinds: ask.kinds }),
     ...(spec.length > 0 && { sort: spec }),
     limit: PAPERS_PAGE * (page + 1),
     ...(page > 0 && { rowsFrom: PAPERS_PAGE * page }),

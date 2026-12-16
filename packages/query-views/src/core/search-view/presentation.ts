@@ -1,8 +1,18 @@
-import type { SearchIndexCoverage, SearchIndexState } from "@zotlit/item-query";
+import type { SearchFault } from "#core/search-input/fault.ts";
+import type { SearchReading } from "#core/search-input/field.ts";
+import type { Diagnostic } from "#worker/item-query/contract.ts";
+
+import type {
+  SearchIndexCoverage,
+  SearchIndexState,
+  SearchKind,
+} from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MORE_HITS } from "./answer.ts";
-import type { Paper, SearchViewState, Shown } from "./model.ts";
+import type { Ask, Paper, SearchViewState, Shown } from "./model.ts";
+import type { HitKind } from "./tables.ts";
+import { HIT_KINDS } from "./tables.ts";
 
 type Unavailable = Extract<SearchIndexState, { _tag: "Unavailable" }>;
 
@@ -66,6 +76,54 @@ export function indexLineText(line: IndexLine): string {
 export const atLeast = (shown: Shown) =>
   shownIndexes(shown).some(({ cut }) => cut);
 
+const INDEX_OF_KIND: Readonly<
+  Record<SearchKind, SearchIndexCoverage["index"]>
+> = {
+  item: "items",
+  annotation: "units",
+  abstract: "units",
+};
+
+const partial = ({ cut, state }: SearchIndexCoverage) =>
+  cut || state._tag === "Building";
+
+const kindPartial = (shown: Shown, kind: SearchKind) =>
+  shownIndexes(shown).some(
+    (coverage) => coverage.index === INDEX_OF_KIND[kind] && partial(coverage),
+  );
+
+export interface KindCount {
+  readonly kind: HitKind;
+  readonly count: number | null;
+  readonly atLeast: boolean;
+}
+
+export function kindCounts(shown: Shown | null): readonly KindCount[] {
+  const found = shown?.search?.found;
+  return HIT_KINDS.map(({ kind }) => {
+    const count = found?.[kind] ?? null;
+    return {
+      kind,
+      count,
+      atLeast: count !== null && shown !== null && kindPartial(shown, kind),
+    };
+  });
+}
+
+function matchTotal(shown: Shown): { count: number; atLeast: boolean } {
+  const found = shown.search?.found;
+  if (found === undefined)
+    return {
+      count: shown.papers.reduce((sum, paper) => sum + paper.matchCount, 0),
+      atLeast: atLeast(shown) || shown.more,
+    };
+  const kinds = Object.keys(found) as SearchKind[];
+  return {
+    count: kinds.reduce((sum, kind) => sum + (found[kind] ?? 0), 0),
+    atLeast: kinds.some((kind) => kindPartial(shown, kind)),
+  };
+}
+
 export const countText = (count: number, lowerBound: boolean) =>
   lowerBound
     ? m.search_view_count_at_least({ count })
@@ -102,16 +160,12 @@ export function liveText(state: SearchViewState): string | null {
   if (state._tag !== "Answered") return null;
   const { shown } = state;
   if (shown.papers.length === 0) return m.search_view_live_nothing();
-  const cut = atLeast(shown);
-  const matches = shown.papers.reduce(
-    (sum, paper) => sum + paper.matchCount,
-    0,
-  );
+  const matches = matchTotal(shown);
   return m.search_view_live_found({
     papers: shown.matched,
-    papersText: countText(shown.matched, cut),
-    matches,
-    matchesText: countText(matches, cut || shown.more),
+    papersText: countText(shown.matched, atLeast(shown)),
+    matches: matches.count,
+    matchesText: countText(matches.count, matches.atLeast),
   });
 }
 
@@ -128,3 +182,23 @@ export function listShown(state: SearchViewState): ListShown {
   if (shown.papers.length === 0) return { _tag: "NothingFound", shown };
   return { _tag: "Rows", shown, busy: state._tag === "Asking" };
 }
+
+export function readingOf(state: SearchViewState): SearchReading | null {
+  const shown = state._tag === "Empty" ? null : state.shown;
+  return shown?.search ? { text: shown.ask.text, search: shown.search } : null;
+}
+
+export function searchFault(ask: Ask, fault: Diagnostic): SearchFault {
+  const span =
+    fault.location?.argument === "search" ? fault.location.span : undefined;
+  return {
+    text: ask.text,
+    message: fault.message,
+    hint: fault.hint,
+    ...(fault.form && { form: fault.form }),
+    ...(span && { span: { from: span.from, to: span.to } }),
+  };
+}
+
+export const faultOf = (state: SearchViewState): SearchFault | null =>
+  state._tag === "Faulted" ? searchFault(state.ask, state.fault) : null;

@@ -54,8 +54,8 @@ async function setup() {
       throw new Error(`the read failed: ${JSON.stringify(outcome)}`);
     return outcome.result;
   };
-  const answer = async (text: string) => {
-    const ask: Ask = { text, kinds: [], sort: "relevance" };
+  const answer = async (text: string, kinds: Ask["kinds"] = []) => {
+    const ask: Ask = { text, kinds, sort: "relevance" };
     const papers = await run(papersRequest(ask));
     const keys = annotationKeys(papers.rows ?? []);
     return readAnswer(
@@ -116,6 +116,18 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           ],
         },
       ]);
+    });
+
+    it("reads only the pressed kinds, and counts the matches of each kind that the search read", async () => {
+      await using h = await setup();
+      expect((await h.answer("sampling")).search?.found).toEqual({
+        item: 1,
+        annotation: 1,
+        abstract: 1,
+      });
+      const abstracts = await h.answer("sampling", ["abstract"]);
+      expect(abstracts.papers.map(({ key }) => key)).toEqual(["BK2MNTH2"]);
+      expect(abstracts.search?.found).toEqual({ abstract: 1 });
     });
 
     it("lists the next annotation hits of a paper on Show more, then stops", async () => {
