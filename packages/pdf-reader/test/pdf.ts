@@ -78,8 +78,10 @@ export function bookPdf(pages: number, padding: number): Uint8Array {
   return buildPdf(objects);
 }
 
-/** Each page's content stream sits behind a padding stream of its own, so drawing a page reads bytes that opening the PDF does not. */
-export function farContentPdf(pages: number, padding: number): Uint8Array {
+export function paddingBeforeContentPdf(
+  pages: number,
+  padding: number,
+): Uint8Array {
   const firstPage = 3;
   const firstContent = firstPage + pages;
   const ref = (object: number) => `${object} 0 R`;

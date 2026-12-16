@@ -15,7 +15,7 @@ import { keptValues } from "#/obsidian/kept.ts";
 import { makeLayer } from "#/obsidian/layer.ts";
 import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
-import { farContentPdf } from "#test/pdf.ts";
+import { paddingBeforeContentPdf } from "#test/pdf.ts";
 import {
   addStyle,
   installStyles,
@@ -25,14 +25,14 @@ import {
   within,
 } from "#test/reader.ts";
 import {
-  closeView,
+  runOnClose,
   TrialPlugin,
   trialApp,
   trialLeaf,
 } from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
-const FAR_CONTENT = farContentPdf(3, 256 * 1024);
+const FAR_CONTENT = paddingBeforeContentPdf(3, 256 * 1024);
 const SETTLE_MS = 3000;
 const HIDDEN_MS = 1000;
 
@@ -351,7 +351,7 @@ async function threeInARow(
   trial: Trial,
 ): Promise<OpenTabReport["threeInARow"]> {
   const { app, plugin, registration, waited } = trial;
-  const unread = farContentPdf(4, 256 * 1024);
+  const unread = paddingBeforeContentPdf(4, 256 * 1024);
   const front = shownTab(app, plugin);
   const frontSource = counted("cloud/front.pdf", unread);
   const hidden = ["cloud/first.pdf", "cloud/second.pdf"].map((key) =>
@@ -385,7 +385,7 @@ async function threeInARow(
 
 async function frontLeft(trial: Trial): Promise<OpenTabReport["frontLeft"]> {
   const { app, plugin, registration, waited } = trial;
-  const unread = farContentPdf(5, 256 * 1024);
+  const unread = paddingBeforeContentPdf(5, 256 * 1024);
   const front = shownTab(app, plugin);
   const frontSource = counted("cloud/left.pdf", unread);
   frontSource.hold();
@@ -421,7 +421,7 @@ async function closedWhileHidden(
   await readerIn(trial.registration, tab.leaf);
   await observeFor(HIDDEN_MS, "a hidden PDF asks for its first bytes");
   const reads = source.reads();
-  await closeView(tab.leaf.view);
+  await runOnClose(tab.leaf.view);
   return { asked: reads > 0, allAborted: source.aborted() === reads };
 }
 

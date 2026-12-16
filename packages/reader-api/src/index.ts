@@ -301,7 +301,7 @@ export interface ReaderEvents {
     readonly first: boolean;
   }) => void;
   "page-rendered": (event: { readonly page: ReaderPage }) => void;
-  /** The reader's tab is hidden, and the reader holds what its first page needs to draw at once when the tab is shown (since 1.11). */
+  /** The reader's tab is hidden and the reader has loaded its first page as far as it can, so it draws that page when the tab is shown (since 1.11). */
   waiting: (event: { readonly pageIndex: number }) => void;
   "page-change": (event: {
     readonly pageIndex: number;

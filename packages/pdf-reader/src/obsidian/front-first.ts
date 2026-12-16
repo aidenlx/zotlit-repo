@@ -1,10 +1,6 @@
 import type { DocumentSource, PdfReader } from "#/core/index.ts";
 
-/**
- * The source readers of a layer share one network: the reads of a hidden
- * reader wait while a reader in view has not settled on its first pages.
- */
-export function makeTurns() {
+export function makeFrontFirst() {
   const inView = new Map<PdfReader, boolean>();
   const loading = new Set<PdfReader>();
   let change = Promise.withResolvers<void>();
@@ -16,7 +12,7 @@ export function makeTurns() {
     inView.get(reader) === false &&
     [...loading].some((other) => other !== reader && inView.get(other));
   return {
-    queue(source: DocumentSource, reader: () => PdfReader | null) {
+    readsAfterFront(source: DocumentSource, reader: () => PdfReader | null) {
       if (source.kind !== "ranged") return source;
       return {
         ...source,

@@ -77,8 +77,7 @@ export function trialApp(): App {
   return Object.assign({} satisfies Partial<App> as App, app);
 }
 
-/** Obsidian closes a view through its protected `onClose`. */
-export async function closeView(view: View): Promise<void> {
+export async function runOnClose(view: View): Promise<void> {
   const onClose = Reflect.get(view, "onClose") as () => Promise<void>;
   await onClose.call(view);
 }
