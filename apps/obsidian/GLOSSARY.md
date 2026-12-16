@@ -135,7 +135,7 @@ The names of a Collection's ancestors and itself, root first, joined by `/` with
 _Avoid_: Collection key (as a reference), Collection label, folder path
 
 **Within test**:
-The list test `collections.within(path)`: the Item is filed in the Collection at `path` or in any of its subcollections. The default Collection test in the match editor, shown as "is inside"; `collections.contains(path)`, shown as "is", tests direct filing alone.
+The list test `collections.within(path)`: the Item is filed in the Collection at `path` or in any of its subcollections. The default Collection test in the match editor, shown as "is in or under"; `collections.contains(path)`, shown as "is in", tests direct filing alone.
 _Avoid_: descendants option, subcollection scope, include subcollections (as a separate control)
 
 **Selection source**:
