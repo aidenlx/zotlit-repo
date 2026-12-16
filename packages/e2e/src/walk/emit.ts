@@ -10,7 +10,18 @@ export type Step =
   | { verb: "press"; chord: string }
   | { verb: "command"; id: string }
   | { verb: "open"; path: string }
-  | { verb: "reload" };
+  | { verb: "reload" }
+  | {
+      verb:
+        | "zoteroClick"
+        | "zoteroDoubleClick"
+        | "zoteroRightClick"
+        | "zoteroSees"
+        | "zoteroGone";
+      loc: Loc;
+    }
+  | { verb: "zoteroType"; text: string }
+  | { verb: "zoteroPress"; chord: string };
 
 export type Typed = string | { secret: string };
 
@@ -54,6 +65,7 @@ function loc(value: Loc, messages: MessageIndex): string {
 
 export function stepLine(step: Step, messages: MessageIndex): string {
   const args = ["run.vaultId"];
+  const zotero = step.verb.startsWith("zotero");
   switch (step.verb) {
     case "fill":
       args.push(loc(step.loc, messages), typed(step.text, messages));
@@ -61,7 +73,11 @@ export function stepLine(step: Step, messages: MessageIndex): string {
     case "type":
       args.push(typed(step.text, messages));
       break;
+    case "zoteroType":
+      args.push(JSON.stringify(step.text));
+      break;
     case "press":
+    case "zoteroPress":
       args.push(JSON.stringify(step.chord));
       break;
     case "command":
@@ -73,7 +89,9 @@ export function stepLine(step: Step, messages: MessageIndex): string {
     case "reload":
       break;
     default:
-      args.push(loc(step.loc, messages));
+      args.push(
+        loc(step.loc, zotero ? new Map<string, readonly string[]>() : messages),
+      );
   }
   return `await walk.${step.verb}(${args.join(", ")});`;
 }

@@ -7,6 +7,7 @@ import { indexMessages, stepLine } from "./emit.ts";
 import { WalkError } from "./locator.ts";
 import { Recording, VIDEO } from "./recording.ts";
 import * as walk from "./walk.ts";
+import type { ZoteroWalkRequest } from "./zotero-request.ts";
 
 export const SESSION_SOCKET = "/tmp/zotlit-walk.sock";
 
@@ -15,7 +16,8 @@ export type Request =
   | { verb: "look"; within?: string }
   | { verb: "shot"; name: string }
   | { verb: "eval"; expression: string }
-  | (Step & { value?: string });
+  | (Step & { value?: string })
+  | ZoteroWalkRequest;
 
 export interface WalkSource {
   commit: string;
@@ -71,9 +73,40 @@ function act(
       return walk.open(vaultId, step.path);
     case "reload":
       return walk.reload(vaultId);
+    case "zoteroType":
+      return walk.zoteroType(vaultId, step.text);
+    case "zoteroPress":
+      return walk.zoteroPress(vaultId, step.chord);
     default:
       return walk[step.verb](vaultId, step.loc);
   }
+}
+
+function formatLook(
+  windows: readonly {
+    window: string;
+    rows: readonly {
+      role: string;
+      name: string;
+      element: string;
+      leaf: string | null;
+    }[];
+  }[],
+): string {
+  return windows
+    .map(
+      ({ window, rows }) =>
+        `# ${window}\n${rows
+          .filter((row) => row.name !== "")
+          .map(
+            (row) =>
+              `${row.role} "${row.name}" ${row.element}${
+                row.leaf ? ` in ${row.leaf}` : ""
+              }`,
+          )
+          .join("\n")}`,
+    )
+    .join("\n");
 }
 
 export class WalkSession {
@@ -83,6 +116,16 @@ export class WalkSession {
   readonly #options: SessionOptions;
   readonly #messages: MessageIndex;
   readonly #recording: Recording | undefined;
+  #surface: "obsidian" | "zotero" | null = null;
+  async #front(surface: "obsidian" | "zotero"): Promise<void> {
+    if (surface === "obsidian") {
+      if (this.#surface === "zotero")
+        await walk.raiseMainWindow(this.#options.vaultId);
+      this.#surface = "obsidian";
+      return;
+    }
+    this.#surface = "zotero";
+  }
   constructor(options: SessionOptions) {
     this.#options = options;
     this.#messages = indexMessages(
@@ -121,13 +164,19 @@ export class WalkSession {
   }
   async #step({ value, ...step }: Step & { value?: string }): Promise<Reply> {
     const startMs = Math.round(performance.now() - this.#clock);
-    const { window } = await act(this.#options.vaultId, step, value);
+    const zoteroStep = step.verb.startsWith("zotero");
+    // Before the step: a step that fails can already have raised Zotero.
+    await this.#front(zoteroStep ? "zotero" : "obsidian");
+    const acted = await act(this.#options.vaultId, step, value);
     const n = this.steps.length + 1;
     const shot = join(
       "steps",
       `${String(n).padStart(2, "0")}-${step.verb}.png`,
     );
-    writeFileSync(join(this.#options.out, shot), await walk.screenshot(window));
+    writeFileSync(
+      join(this.#options.out, shot),
+      acted.shot ? await acted.shot() : await walk.screenshot(acted.window!),
+    );
     const line = stepLine(step, this.#messages);
     this.steps.push({
       n,
@@ -176,18 +225,16 @@ export class WalkSession {
         case "look":
           return {
             ok: true,
-            text: (await walk.snapshot(this.#options.vaultId, request.within))
-              .map(
-                ({ window, rows }) =>
-                  `# ${window}\n${rows
-                    .filter((row) => row.name !== "")
-                    .map(
-                      (row) =>
-                        `${row.role} "${row.name}" ${row.element}${row.leaf ? ` in ${row.leaf}` : ""}`,
-                    )
-                    .join("\n")}`,
-              )
-              .join("\n"),
+            text: formatLook(
+              await walk.snapshot(this.#options.vaultId, request.within),
+            ),
+          };
+        case "zoteroLook":
+          return {
+            ok: true,
+            text: formatLook(
+              await walk.zoteroSnapshot(this.#options.vaultId, request.within),
+            ),
           };
         case "shot": {
           const file = join(
@@ -198,6 +245,18 @@ export class WalkSession {
           writeFileSync(
             join(this.#options.out, file),
             await walk.screenshot(windows.find((w) => w.kind === "main")!),
+          );
+          return { ok: true, text: "saved", file: this.#host(file) };
+        }
+        case "zoteroShot": {
+          const file = join(
+            "shots",
+            `${request.name.replaceAll(/[^\w.-]/g, "_")}.png`,
+          );
+          await this.#front("zotero");
+          writeFileSync(
+            join(this.#options.out, file),
+            await walk.zoteroScreenshot(this.#options.vaultId, { raise: true }),
           );
           return { ok: true, text: "saved", file: this.#host(file) };
         }

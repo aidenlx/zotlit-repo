@@ -42,8 +42,10 @@ function target(step: Step): string {
     case "fill":
       return `${describe(step.loc)} with ${typed(step.text)}`;
     case "type":
+    case "zoteroType":
       return typed(step.text);
     case "press":
+    case "zoteroPress":
       return step.chord;
     case "command":
       return step.id;
@@ -56,8 +58,20 @@ function target(step: Step): string {
   }
 }
 
+const ZOTERO_VERBS = {
+  zoteroClick: "click",
+  zoteroDoubleClick: "dblclick",
+  zoteroRightClick: "rightclick",
+  zoteroSees: "sees",
+  zoteroGone: "gone",
+  zoteroType: "type",
+  zoteroPress: "press",
+} as const;
+
 export function stepLabel({ n, step }: Pick<TimedStep, "n" | "step">): string {
-  return `${n}. ${step.verb} ${target(step)}`;
+  const zotero = ZOTERO_VERBS[step.verb as keyof typeof ZOTERO_VERBS];
+  const verb = zotero === undefined ? step.verb : `zotero ${zotero}`;
+  return `${n}. ${verb} ${target(step)}`;
 }
 
 function srtTime(ms: number): string {

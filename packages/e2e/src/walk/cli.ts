@@ -6,6 +6,7 @@ import type { Reply, Request } from "./session.ts";
 import { SESSION_SOCKET, WalkSession, serve } from "./session.ts";
 import { buildFiles, copyDigest } from "./source.ts";
 import { RUN_FLAGS } from "./walk-mode.ts";
+import { configureZoteroPort } from "./zotero.ts";
 
 function send(request: Request): Promise<Reply> {
   return new Promise((resolve, reject) => {
@@ -28,6 +29,14 @@ function need(value: string | undefined, what: string): string {
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "serve") {
     const vaultId = need(argv[1], "the vault id");
+    const portAt = argv.indexOf("--zotero-port");
+    const zoteroPort =
+      portAt === -1
+        ? null
+        : Number(need(argv[portAt + 1], "the Zotero RDP port"));
+    configureZoteroPort(
+      zoteroPort === null || Number.isNaN(zoteroPort) ? null : zoteroPort,
+    );
     const out = process.env.ZOTLIT_E2E_RESULTS ?? "/results";
     const hostOut = process.env.ZOTLIT_E2E_HOST_RESULTS ?? out;
     const session = new WalkSession({

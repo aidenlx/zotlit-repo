@@ -15,7 +15,8 @@ const WAIT_MS = 5000;
 const SETTLE_MS = 150;
 
 export interface Acted {
-  window: ObsidianWindow;
+  window?: ObsidianWindow;
+  shot?: () => Promise<Buffer>;
 }
 
 async function evaluate<T>(
@@ -415,3 +416,16 @@ export async function evalIn(
     evaluate(session, `(async () => (${expression}))()`),
   );
 }
+
+export {
+  zoteroClick,
+  zoteroDoubleClick,
+  zoteroGone,
+  zoteroPress,
+  zoteroRightClick,
+  zoteroScreenshot,
+  zoteroSees,
+  zoteroSnapshot,
+  zoteroType,
+} from "./zotero.ts";
+export { raiseMainWindow } from "./focus.ts";

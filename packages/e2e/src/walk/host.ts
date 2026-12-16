@@ -13,15 +13,18 @@ import { setTimeout as delay } from "node:timers/promises";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { latestSession, postReport } from "./report.ts";
-import { WALK_ENV } from "./walk-mode.ts";
+import { WALK_ASK_PERMISSION_ENV, WALK_ENV } from "./walk-mode.ts";
 
 import { HOLD_ENV, HOLD_FILE } from "#hold-mode.ts";
 
 const HELP = String.raw`Walk the plugin in the Run Container the way a user does, and record each step.
 
-  mise run walk start [--paired]      start Obsidian with the Fixture vault in a Run Container and open a walk session;
+  mise run walk start [--paired] [--ask-permission]
+                                      start Obsidian with the Fixture vault in a Run Container and open a walk session;
                                       --paired also starts Zotero on the same library and prints the command that
-                                      reads or changes Zotero; the walk verbs drive Obsidian only
+                                      reads or changes Zotero; --ask-permission with --paired starts with no saved
+                                      edit permission, so the first edit shows Obsidian's notice whose Allow editing
+                                      action opens Zotero's permission window
   mise run walk look [<css>]          list the visible named controls: role "name" <element> in <view type>;
                                       an element with no role shows its tag in place of the role
   mise run walk shot <name>           save a screenshot of the main window and print its path
@@ -38,6 +41,14 @@ const HELP = String.raw`Walk the plugin in the Run Container the way a user does
   mise run walk open <path>           open a vault file in a new tab
   mise run walk sees <loc>            wait until the control is visible; gone <loc> waits until it is not
   mise run walk reload                reload the Obsidian window and wait until ZotLit is back
+  mise run walk zotero look [<css>]   list the visible named controls in Zotero's windows (paired walk only)
+  mise run walk zotero shot <name>    raise the current Zotero window and save a screenshot of the display
+  mise run walk zotero click <loc>    also: dblclick, rightclick
+  mise run walk zotero type <text>    type text into the focused Zotero field; refuses a password field, a field that
+                                      does not take text, or text that does not arrive; has no --secret because
+                                      Zotero shows the typed text in its window
+  mise run walk zotero press <key>    press a key in Zotero; refuses a password field
+  mise run walk zotero sees <loc>     wait until the control shows in Zotero; gone <loc> waits until it does not
   mise run walk drop                  remove the step line and screenshot of the last step; the app keeps its
                                       effect, and the video still shows it, with no caption
   mise run walk steps                 print the step lines so far
@@ -57,12 +68,21 @@ element. textIncludes takes the innermost element that holds the text.
 
 Each successful step prints one TypeScript line for a journey, such as
   await walk.click(run.vaultId, { role: "button", name: run.m.welcome_show_steps() });
-and saves a screenshot of the window. A step that fails prints Missing:, Not visible: or Covered:
-and is not recorded. look, shot and eval are not recorded. The session folder holds steps.ts,
-steps.json (with the commit and a hash of the files that the Run Container copied), steps/*.png and
-shots/; stop adds recording.mkv,
-steps.srt and walk.mp4. Every typed text is in the step line, the caption, steps.json, the
-screenshots and the video: use --secret for a key, a password or a sign-in code.
+or in a paired walk
+  await walk.zoteroClick(run.vaultId, { role: "button", name: "Allow" });
+and saves a screenshot of the display for Zotero steps and of the window for Obsidian steps. A step
+that fails prints Missing:, Not visible: or Covered: and is not recorded. look, shot and eval are not
+recorded. The session folder holds steps.ts, steps.json (with the commit and a hash of the files that
+the Run Container copied), steps/*.png and shots/; stop adds recording.mkv, steps.srt and walk.mp4.
+Every typed text is in the step line, the caption, steps.json, the screenshots and the video: for
+Obsidian use --secret for a key, a password or a sign-in code. Zotero has no --secret because its
+window shows the text.
+
+Zotero clicks and key presses use real X11 input, and 'zotero type' enters text through the input
+method. Zotero steps take screenshots of the display. A Zotero step or 'zotero shot' brings its
+window to the front; the next Obsidian step brings Obsidian back. 'zotero type' and 'zotero press'
+act in the window of the last Zotero step, or a window or dialog that opened on top of it since
+then. Menu items count only while their menu is open, and unreadable focused fields are refused.
 
 The walk holds a Run Container: stop it before you run pnpm e2e, and run one walk at a time.
 mise run walk help prints this text.`;
@@ -113,12 +133,18 @@ const alive = (pid: number) => {
 };
 
 async function start(args: string[]): Promise<void> {
-  const [unknown] = args.filter((arg) => arg !== "--paired");
+  const allowed = new Set(["--paired", "--ask-permission"]);
+  const [unknown] = args.filter((arg) => !allowed.has(arg));
   if (unknown !== undefined)
     throw new Error(
-      `start takes only --paired, not ${unknown}. See mise run walk help.`,
+      `start takes only --paired and --ask-permission, not ${unknown}. See mise run walk help.`,
     );
   const paired = args.includes("--paired");
+  const askPermission = args.includes("--ask-permission");
+  if (askPermission && !paired)
+    throw new Error(
+      "--ask-permission needs --paired: run mise run walk start --paired --ask-permission.",
+    );
   if (existsSync(currentFile) && alive(readCurrent().launcher))
     throw new Error(
       `A walk session is open: ${
@@ -148,6 +174,7 @@ async function start(args: string[]): Promise<void> {
         ...process.env,
         [HOLD_ENV]: "1",
         [WALK_ENV]: "1",
+        ...(askPermission ? { [WALK_ASK_PERMISSION_ENV]: "1" } : {}),
         ZOTLIT_E2E_RESULTS: results,
       },
     },
@@ -176,7 +203,17 @@ async function start(args: string[]): Promise<void> {
     cwd: root,
     encoding: "utf8",
   }).stdout.trim();
-  guest(container, ["serve", vault, "--commit", commit], { detach: true });
+  guest(
+    container,
+    [
+      "serve",
+      vault,
+      "--commit",
+      commit,
+      ...(zoteroPort === null ? [] : ["--zotero-port", String(zoteroPort)]),
+    ],
+    { detach: true },
+  );
   for (let attempt = 0; ; attempt++) {
     const ping = guest(container, ["ping"]);
     if (ping.status === 0) break;
