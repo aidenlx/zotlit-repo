@@ -58,21 +58,21 @@ export interface ItemQueryRequest {
    *
    * OR in capitals, as a word of its own, joins the two words or the two conditions of one key beside it: author:Posner memory OR attention. Parentheses with an OR inside them or beside them hold one such group: (memory OR attention). Each other parenthesis is a part of its word. An OR with no term on one side is read as nothing. An OR between a word and a condition, between conditions of two keys or next to a term with -, parentheses that hold more than one group or that are in other parentheses with an OR, and - before parentheses are request errors.
    *
-   * A search unit is the item record (title, short title, creators, venue and year), an annotation (its text and its comment), or an abstract. All words of the search match in one unit. Thus a creator name and a word of an annotation together find no row, because no unit holds the two. For that question, search for the word of the annotation and give the creator in the filter.
+   * A search unit is the item record (title, short title, creators, venue and year), an annotation (its text and its comment), or an abstract. All words of the search match in one unit. Thus a creator name and a word of an annotation together find no row, because no unit holds the two. For that question, give the creator as a condition: author:Posner memory.
    *
    * A row is in the answer when the row or a unit below it matched and the filter holds. On Items, these units are the item record, its abstract, and the annotations of its attachments. On Annotations, the unit is the annotation. On Attachments, the units are the annotations of the attachment. The rows are the rows of the dataset without a search: a match below an item in the trash gives no row.
    *
-   * A condition on the paper (author, year, type, collection) tests the paper of the row: the row itself on Items, and the paper of the attachment on Attachments and Annotations. With words, a color keeps or removes the annotation matches of that color, and a tag the matches whose unit or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
+   * A condition on the paper (author, year, type, collection) tests the paper of the row: the row itself on Items, and the paper of the attachment on Attachments and Annotations. With words, a color keeps or removes the annotation matches of that color, and a tag the matches whose unit, attachment or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
    *
-   * With a search and no sort, the rows are in the order of relevance. The sort field relevance needs a word in the search.
+   * With a word in the search and no sort, the rows are in the order of relevance: a row with a match in its item record first, then a row with a match in an annotation, then a row with only a match in its abstract. The sort field relevance needs a word in the search.
    *
-   * A search reads the window of the newest matches of each index. A request with a limit reads the next window of each index with more matches while its rows do not pass the limit, a limited number of times. With a group, these are the rows of all groups together, so when an index says cut, a group can have fewer rows than the limit. A request with no limit reads one window. The answer says cut for each index whose answer is not complete: the index has more matches, or the search has more terms than the index reads.
+   * A search reads the window of the newest matches of each index. A request with a limit reads the next window of each index with more matches while its rows do not pass the limit, a limited number of times. With a group, these are the rows of all groups together, so when an index says cut, a group can have fewer rows than the limit. A request with no limit reads one window. The answer says cut for each index whose answer is not complete: the index has more matches, the search has more terms than the index reads, or a term has more words than the index reads.
    */
   readonly search?: string | undefined;
   /**
    * The Projection Paths and Formula paths of each row.
    *
-   * With a search that has a word, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds its best 3 matches, best first. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), abstract, else the first field with text. For each match: the kind of the unit (item, annotation or abstract), its Zotero key, that field, the page label of an annotation, one snippet of the stored text of the field around its first mark (200 characters at most, with … where it is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
+   * With a search that has a word, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds its first 3 matches: the match in the item record, then the matches in annotations with the best first, then the match in the abstract. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), abstract, else the first field with text. For each match: the kind of the unit (item, annotation or abstract), its Zotero key (the key of the item for an item record or an abstract), that field, the page label of an annotation, one snippet of the stored text of the field around its first mark (200 characters of the field at most, with … at each side that is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
    */
   readonly fields?: readonly string[] | undefined;
   readonly sort?: readonly SortSpec[] | undefined;
@@ -156,7 +156,7 @@ export interface QueryMetadata {
   >[];
   readonly formulaDiagnostics?: FormulaDiagnostics;
   readonly query: ItemQuery;
-  /** The parts that the engine read from the search text, and the state of each index that the search read. A cut index has more matches than it gave. */
+  /** The parts that the engine read from the search text, and the state of each index that the search read. A cut index did not give each match of the whole search. */
   readonly search?: QuerySearch;
   readonly returnedCount: number;
   readonly truncated: boolean;
@@ -228,7 +228,7 @@ const RELEVANCE_ORDER: readonly SortSpec[] = [
   { field: RELEVANCE, direction: "asc" },
 ];
 
-const SEARCH_FORMS: Readonly<
+export const SEARCH_FORMS: Readonly<
   Record<
     UnsupportedSearchForm,
     { readonly says: string; readonly action: string }

@@ -228,16 +228,46 @@ describe("ItemSearchModal", () => {
     expect(modal.chosen).toEqual(["RUGIER24"]);
   });
 
-  it("drops a click on a row of an earlier query's answer", async () => {
+  it("chooses a row clicked on an earlier query's answer when the typed query's answer has it", async () => {
     const { modal, type, answer } = setup();
     type("");
     await answer("", [figures, rules]);
     type("ten simple");
 
     modal.selectSuggestion(figures, click);
-    await answer("ten simple", [rules, figures]);
+    expect(modal.chosen).toEqual([]);
+
+    await answer("ten simple", [hit("RUGIER24"), hit("DMRGRART")]);
+    expect(modal.chosen).toEqual(["DMRGRART"]);
+  });
+
+  it("stays open and chooses nothing when the typed query's answer does not have a row clicked on an earlier answer", async () => {
+    const { modal, type, answer } = setup();
+    const close = vi.spyOn(modal, "close");
+    type("");
+    await answer("", [figures, rules]);
+    type("ten simple");
+
+    modal.selectSuggestion(figures, click);
+    await answer("ten simple", [rules]);
 
     expect(modal.chosen).toEqual([]);
+    expect(close).not.toHaveBeenCalled();
+    modal.selectSuggestion(rules, click);
+    expect(modal.chosen).toEqual(["RUGIER24"]);
+  });
+
+  it("chooses the row clicked after Enter while the typed query's answer is pending", async () => {
+    const { modal, type, answer, enter } = setup();
+    type("");
+    await answer("", [figures, rules]);
+    type("ten simple");
+
+    enter();
+    modal.selectSuggestion(figures, click);
+    await answer("ten simple", [rules, figures]);
+
+    expect(modal.chosen).toEqual(["DMRGRART"]);
   });
 
   it("chooses nothing when the modal closes before the answer", async () => {
@@ -295,7 +325,20 @@ describe("pickItem", () => {
     await expect(picked).resolves.toBeNull();
   });
 
-  it("resolves to null when a click on a row of an earlier answer is dropped and the picker closes", async () => {
+  it("resolves to the row clicked on an earlier answer when the typed query's answer has it", async () => {
+    const { picked, modal, type, answer } = openPicker();
+    type("");
+    await answer("", [figures, rules]);
+    type("ten simple");
+
+    modal.selectSuggestion(figures, click);
+    const later = hit("DMRGRART");
+    await answer("ten simple", [rules, later]);
+
+    await expect(picked).resolves.toBe(later);
+  });
+
+  it("resolves to null when the picker closes while a click on a row of an earlier answer waits", async () => {
     const { picked, modal, type, answer } = openPicker();
     type("");
     await answer("", [figures, rules]);

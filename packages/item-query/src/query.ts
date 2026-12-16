@@ -31,7 +31,7 @@ import type {
   TargetLibrary,
 } from "./request.ts";
 import { planRequest } from "./request.ts";
-import { searchAnswer } from "./search-conditions.ts";
+import { markWithoutRows, searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
 
 export interface QuerySummary extends QueryMetadata {
@@ -270,6 +270,7 @@ export function consumeQuery<A, E, R>(
     const run = yield* engine.open(plan, request, { clock, sources });
     const rank = (item: { scan: { itemID: number } }) =>
       search?.rows.get(item.scan.itemID)?.rank ?? null;
+    const vocabulary = sources.searchVocabulary(request.libraries);
     return yield* consumeDataset(
       {
         ...run,
@@ -322,7 +323,7 @@ export function consumeQuery<A, E, R>(
           ),
         groupValues: plan.group && plan.group.values,
       },
-      begin,
+      (summary) => Effect.flatMap(markWithoutRows(summary, vocabulary), begin),
     );
   });
 }

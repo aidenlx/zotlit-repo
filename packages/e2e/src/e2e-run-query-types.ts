@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 
+import type { QueryViewResult } from "@zotlit/query-views/worker/item-query/query-view.ts";
 import type { LIBRARIES } from "@zotlit/scripts/fixture";
 import { ITEMS } from "@zotlit/scripts/fixture";
 
@@ -62,7 +63,9 @@ interface ItemQueryReport {
   request?: {
     from: "items" | "attachments" | "annotations";
     library: string[];
+    search?: string;
     fields: string[];
+    sort?: { field: string; direction: "asc" | "desc" }[];
     limit: number | null;
   };
   returnedCount?: number;
@@ -80,6 +83,8 @@ interface ItemQueryReport {
   }[];
   diagnostic?: ItemQueryDiagnostic;
   warnings?: ItemQueryDiagnostic[];
+  search?: NonNullable<QueryViewResult["search"]>;
+  file?: { path: string; bytes: number; format: string };
 }
 
 function expectQueryDiagnostic(
@@ -112,6 +117,8 @@ interface ItemQueryDiagnostic {
   severity: "error" | "warning";
   excerpt?: { before: string; at: string; after: string };
   location?: { argument: string; span?: { from: number; to: number } };
+  found?: string;
+  form?: string;
 }
 
 interface ItemQuerySchemaReport {

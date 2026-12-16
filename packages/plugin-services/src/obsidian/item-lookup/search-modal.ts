@@ -21,6 +21,11 @@ import { DEFAULT_LIMIT } from "./service.ts";
 
 import { FirstAnswerGate } from "#core/item-lookup/first-answer.ts";
 
+const RESULTS_CLASS = cx("zt:group/results");
+const ROW_WHILE_BUSY_CLASSES = cx(
+  "zt:motion-safe:transition-opacity zt:group-aria-busy/results:opacity-50 zt:group-aria-busy/results:delay-100",
+).split(" ");
+
 export interface ItemSearchDeps {
   app: App;
   lookup: Pick<ItemLookupHandle, "openSession" | "open">;
@@ -31,7 +36,9 @@ export interface ItemSearchDeps {
 export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
   readonly #search: ItemSearchDeps;
   #session: SearchSession | null = null;
-  readonly #answer = new CurrentAnswer<SearchHit>(this.resultContainerEl);
+  readonly #answer = new CurrentAnswer<SearchHit>(this.resultContainerEl, {
+    keyOf: (hit) => hit.item.indexedKey,
+  });
   readonly #firstAnswer = new FirstAnswerGate({
     hide: () => this.containerEl.addClass(cx("zt:opacity-0")),
     reveal: () => this.containerEl.removeClass(cx("zt:opacity-0")),
@@ -47,6 +54,7 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
     super(deps.app);
     this.#search = deps;
     this.limit = DEFAULT_LIMIT;
+    this.resultContainerEl.addClass(RESULTS_CLASS);
     takeEnter(this);
   }
 
@@ -119,7 +127,7 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
 
   override renderSuggestion(hit: SearchHit, el: HTMLElement): void {
     renderSearchHit(this.#search.settings, this.#search.bridge, hit, el);
-    el.classList.add(FLAIR_ROW_CLASS);
+    el.classList.add(FLAIR_ROW_CLASS, ...ROW_WHILE_BUSY_CLASSES);
     el.setAttribute("data-indexed-key", hit.item.indexedKey);
   }
 }
