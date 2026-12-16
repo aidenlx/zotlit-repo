@@ -5,7 +5,8 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
 
-import type { FaultView, SearchFault } from "./fault.ts";
+import type { FaultView } from "./fault.ts";
+import { searchFault } from "./fault.ts";
 import type { FieldMark, SearchReading, Status, StatusLine } from "./field.ts";
 import { searchField, textMarks } from "./field.ts";
 
@@ -150,14 +151,7 @@ describe("searchField", () => {
 
   it("marks the part of a fault that shows and names it", () => {
     const text = "memory OR tag:x attention";
-    const fault: SearchFault = {
-      text,
-      message:
-        'The part "memory OR tag:x" of the search joins a word and a condition with OR.',
-      hint: "Join only words.",
-      form: "word-or-condition",
-      span: { from: 0, to: 15 },
-    };
+    const fault = searchFault(text)!;
     const field = searchField(text, null, { _tag: "Shown", fault });
     expect({
       marks: field.answerMarks.map((mark) => marked(text, mark)),

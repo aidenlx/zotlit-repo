@@ -1,14 +1,13 @@
 import type { SearchFault } from "#core/search-input/fault.ts";
 import type { SearchReading } from "#core/search-input/field.ts";
-import type { Diagnostic } from "#worker/item-query/contract.ts";
 
 import type { SearchIndexCoverage, SearchIndexState } from "@zotlit/item-query";
 import { SEARCH_KINDS } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MORE_HITS } from "./answer.ts";
-import type { Ask, Paper, SearchViewState, Shown } from "./model.ts";
-import { countsOf } from "./model.ts";
+import type { Paper, SearchViewState, Shown } from "./model.ts";
+import { countsOf, shownOf } from "./model.ts";
 import type { HitKind } from "./tables.ts";
 import { HIT_KINDS, INDEX_OF_KIND } from "./tables.ts";
 
@@ -179,8 +178,21 @@ export function liveText(state: SearchViewState): string | null {
 export type ListShown =
   | { readonly _tag: "Help" }
   | { readonly _tag: "Blank" }
-  | { readonly _tag: "Rows"; readonly shown: Shown; readonly busy: boolean }
+  | {
+      readonly _tag: "Rows";
+      readonly shown: Shown;
+      readonly busy: boolean;
+      /** The rows answer a text before this one, which failed. */
+      readonly stale: boolean;
+    }
   | { readonly _tag: "NothingFound"; readonly shown: Shown };
+
+const failed = (state: SearchViewState) =>
+  state._tag === "Faulted" || state._tag === "Unread";
+
+/** The answer whose counts the kind row shows: none while the rows of a failed text stay. */
+export const countedShown = (state: SearchViewState): Shown | null =>
+  failed(state) ? null : shownOf(state);
 
 /** An answer with no paper says "nothing found" only when each index that the search read is ready; while one builds or is unavailable, its index line is the whole answer. */
 export function listShown(state: SearchViewState): ListShown {
@@ -191,7 +203,12 @@ export function listShown(state: SearchViewState): ListShown {
     return indexesReady(shown)
       ? { _tag: "NothingFound", shown }
       : { _tag: "Blank" };
-  return { _tag: "Rows", shown, busy: state._tag === "Asking" };
+  return {
+    _tag: "Rows",
+    shown,
+    busy: state._tag === "Asking",
+    stale: failed(state),
+  };
 }
 
 export const offersAllKinds = (shown: Shown) => shown.ask.kinds.length > 0;
@@ -201,17 +218,9 @@ export function readingOf(state: SearchViewState): SearchReading | null {
   return shown?.search ? { text: shown.ask.text, search: shown.search } : null;
 }
 
-export function searchFault(ask: Ask, fault: Diagnostic): SearchFault {
-  const span =
-    fault.location?.argument === "search" ? fault.location.span : undefined;
-  return {
-    text: ask.text,
-    message: fault.message,
-    hint: fault.hint,
-    ...(fault.form && { form: fault.form }),
-    ...(span && { span: { from: span.from, to: span.to } }),
-  };
-}
-
 export const faultOf = (state: SearchViewState): SearchFault | null =>
-  state._tag === "Faulted" ? searchFault(state.ask, state.fault) : null;
+  state._tag === "Faulted" ? state.fault : null;
+
+/** The code of a read that failed for a cause outside the text. */
+export const failureOf = (state: SearchViewState) =>
+  state._tag === "Unread" ? state.code : null;

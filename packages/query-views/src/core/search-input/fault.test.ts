@@ -2,26 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
-import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
 
 import type { FaultView, SearchFault, Typing } from "./fault.ts";
-import { FAULT_PAUSE_MS, faultText, faultView } from "./fault.ts";
+import { FAULT_PAUSE_MS, faultText, faultView, searchFault } from "./fault.ts";
 
 const engineFault = (text: string): SearchFault => {
-  const [part] = parseSearch(text, SEARCH_KEYS).unsupported;
-  return {
-    text,
-    message: "The part of the search is not supported.",
-    hint: "Write it in another way.",
-    ...(part && { form: part.kind, span: { from: part.from, to: part.to } }),
-  };
+  const fault = searchFault(text);
+  if (fault === null) throw new Error(`The search reads ${text}.`);
+  return fault;
 };
 
-const noSpan = (text: string): SearchFault => ({
-  text,
-  message: `${text} is not a year or a span of years.`,
-  hint: "Write the year as 2019.",
-});
+const noSpan = engineFault;
 
 const inBothLocales = (fault: SearchFault) => {
   const english = faultText(fault);
@@ -72,9 +63,11 @@ describe("faultView", () => {
     row(
       "a part before an open quote at the end",
       {
-        ...engineFault("tag:a OR tag:x"),
         text: 'tag:a OR tag:"',
-        span: { from: 0, to: 13 },
+        problem: {
+          problem: "form",
+          part: { kind: "two-keys", text: "tag:a OR tag", from: 0, to: 13 },
+        },
       },
       ['tag:a OR tag:"', typing, "Waiting"],
     ),
@@ -192,33 +185,20 @@ describe("faultText", () => {
       "A word with - before it needs a word to find, and conditions alone are not enough. Add a word without -, such as author:Posner attention -memory.",
       "带 - 的词需要一个要查找的词，只有条件还不够。请加一个不带 - 的词，如 author:Posner attention -memory。",
     ],
+    ...["(", "-", "!!!", "||", "..."].map((text) => [
+      text,
+      "The search has no word with a letter or a number, and no condition. Add a word, such as climate, or a condition, such as author:Posner.",
+      "搜索中没有含字母或数字的词，也没有条件。请加一个词，如 climate，或一个条件，如 author:Posner。",
+    ]),
   ])(
-    "says the search error of %j in English and in Chinese, whatever the engine's sentence",
+    "says the search error of %j in English and in Chinese",
     (text, english, chinese) => {
-      const fault = {
-        text,
-        message: "The sentence of the engine.",
-        hint: "Its hint.",
-      };
-      expect(inBothLocales(fault)).toEqual([english, chinese]);
+      expect(inBothLocales(engineFault(text))).toEqual([english, chinese]);
     },
   );
 
-  it.each([
-    [
-      "memory",
-      "The Zotero database is locked.",
-      "Close Zotero and search again.",
-    ],
-    [
-      "...",
-      'The search "..." has no word with a letter or a number, and no condition.',
-      "Give a word, such as climate, or a condition, such as author:Posner, or omit the search.",
-    ],
-  ])(
-    "says the message and the hint of the engine for another fault of %j",
-    (text, message, hint) => {
-      expect(faultText({ text, message, hint })).toBe(`${message} ${hint}`);
-    },
-  );
+  it("reads no fault from a text that the search reads", () => {
+    expect(searchFault("memory OR")).toBeNull();
+    expect(searchFault("tag:x")).toBeNull();
+  });
 });

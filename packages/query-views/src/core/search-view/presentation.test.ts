@@ -4,6 +4,7 @@ import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 
 import type { Paper, SearchViewState, Shown } from "./model.ts";
 import {
+  countedShown,
   faultOf,
   focusAfterMore,
   indexLine,
@@ -17,7 +18,7 @@ import {
   readingOf,
 } from "./presentation.ts";
 
-import { diagnostic } from "#worker/item-query/contract.ts";
+import { searchFault } from "#core/search-input/fault.ts";
 
 const ready = (index: "items" | "units", cut = false): SearchIndexCoverage => ({
   index,
@@ -235,6 +236,7 @@ describe("listShown", () => {
       _tag: "Rows",
       shown: rows,
       busy: true,
+      stale: false,
     });
     expect(
       listShown({
@@ -416,29 +418,67 @@ describe("liveText of the matches", () => {
 });
 
 describe("the input props from the state", () => {
-  it("gives the newest answer as the reading, and the fault of a failed answer with its part of the text", () => {
+  it("gives the newest answer as the reading, and the fault of the text only when the reader refused it", () => {
     const rows = shown({ search: searchOf([ready("items")]) });
     expect(readingOf(answered(rows))).toEqual({
       text: "attention",
       search: rows.search,
     });
     expect(readingOf({ _tag: "Empty" })).toBeNull();
-    const fault = {
-      ...diagnostic("invalid-argument", "OR joins two terms."),
-      location: { argument: "search", span: { from: 10, to: 12 } },
-    };
+    const fault = searchFault("-attention")!;
     expect(
       faultOf({
         _tag: "Faulted",
-        ask: { ...rows.ask, text: "attention OR" },
+        ask: { ...rows.ask, text: "-attention" },
         fault,
         shown: rows,
       }),
-    ).toEqual({
-      text: "attention OR",
-      message: "OR joins two terms.",
-      hint: fault.hint,
-      span: { from: 10, to: 12 },
+    ).toBe(fault);
+    expect(
+      faultOf({
+        _tag: "Unread",
+        ask: rows.ask,
+        code: "source-unavailable",
+        shown: rows,
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps the rows of the text before a failed one, marked stale, and shows no count of a kind for them", () => {
+    const rows = shown({
+      search: searchOf([ready("items"), ready("units")], {
+        item: exact(2),
+        annotation: exact(16),
+        abstract: exact(1),
+      }),
     });
+    const failures: readonly SearchViewState[] = [
+      {
+        _tag: "Faulted",
+        ask: { ...rows.ask, text: "year:20x5" },
+        fault: searchFault("year:20x5")!,
+        shown: rows,
+      },
+      {
+        _tag: "Unread",
+        ask: rows.ask,
+        code: "database-error",
+        shown: rows,
+      },
+    ];
+    for (const state of failures) {
+      expect(listShown(state)).toEqual({
+        _tag: "Rows",
+        shown: rows,
+        busy: false,
+        stale: true,
+      });
+      expect(kindCounts(countedShown(state))).toEqual(NO_NUMBERS);
+    }
+    expect(listShown(answered(rows))).toMatchObject({ stale: false });
+    expect(kindCounts(countedShown(answered(rows)))).toEqual([
+      { kind: "annotation", count: 16, atLeast: false },
+      { kind: "abstract", count: 1, atLeast: false },
+    ]);
   });
 });

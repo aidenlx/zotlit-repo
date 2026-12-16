@@ -1,3 +1,4 @@
+import type { Diagnostic } from "#worker/item-query/contract.ts";
 import { describe, expect, it } from "vitest";
 
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
@@ -74,9 +75,9 @@ describe("searchViewStep", () => {
       },
     );
     expect(faulted).toEqual({
-      _tag: "Faulted",
+      _tag: "Unread",
       ask: typed,
-      fault: FAULT,
+      code: "source-unavailable",
       shown,
     });
     expect(
@@ -85,6 +86,36 @@ describe("searchViewStep", () => {
       _tag: "Asking",
       shown,
     });
+  });
+
+  it("reads a failed answer of a text that the reader refuses as a fault of the text, and keeps no sentence of the engine", () => {
+    const typed = ask("memory -(exact excerpt)");
+    const asking = searchViewStep(answered("memory"), {
+      _tag: "Asked",
+      ask: typed,
+    });
+    const failed = (fault: Diagnostic) =>
+      searchViewStep(asking, { _tag: "Failed", ask: typed, fault });
+    const expected = {
+      _tag: "Faulted",
+      ask: typed,
+      fault: {
+        text: typed.text,
+        problem: {
+          problem: "form",
+          part: {
+            kind: "excluded-parentheses",
+            text: "-(exact excerpt)",
+            from: 7,
+            to: 23,
+          },
+        },
+      },
+    };
+    expect(failed(diagnostic("invalid-argument", "A sentence."))).toMatchObject(
+      expected,
+    );
+    expect(failed(FAULT)).toMatchObject(expected);
   });
 
   it("extends only the rows that the extension was read for", () => {

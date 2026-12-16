@@ -186,13 +186,13 @@ describe("the reads of the Search View", () => {
     h.runner.ask(ask("attention"));
     (await h.queries.nth(0)).answer(answered([paper("PAPER111")]));
     await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
-    h.runner.ask(ask("attention OR"));
-    const fault = diagnostic("invalid-argument", "OR joins two terms.");
+    h.runner.ask(ask("attention -(a b)"));
+    const fault = diagnostic("invalid-argument", "A sentence of the engine.");
     (await h.queries.nth(1)).answer({ kind: "failed", diagnostic: fault });
     await vi.waitFor(() => expect(h.state()._tag).toBe("Faulted"));
     expect(h.state()).toMatchObject({
-      ask: { text: "attention OR" },
-      fault,
+      ask: { text: "attention -(a b)" },
+      fault: { text: "attention -(a b)", problem: { problem: "form" } },
       shown: { ask: { text: "attention" }, papers: [{ key: "PAPER111" }] },
     });
   });

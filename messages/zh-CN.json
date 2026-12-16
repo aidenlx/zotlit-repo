@@ -826,6 +826,8 @@
   "search_view_index_no_tokenizer": "要在此设备上搜索标注和摘要，请安装或更新 ZotLit Resource Pack。",
   "search_view_index_no_engine": "搜索未能启动。ZotLit 设置中的“在线文库”一行说明了原因。",
   "search_view_index_failed": "未能建立搜索索引。ZotLit 设置中的“搜索索引”一行说明了原因。",
+  "search_view_source_unreadable": "ZotLit 无法读取 Zotero 文库。请在 ZotLit 设置中检查文库来源。",
+  "search_view_failed": "ZotLit 无法运行此搜索。如果再次出现此问题，请查看 ZotLit 日志了解详情。",
   "search_view_index_open_settings": "打开设置",
   "search_view_live_nothing": "没有找到文献",
   "search_view_live_building": "正在为文库建立索引，结果会随之陆续出现。",
@@ -3248,6 +3250,7 @@
   "search_input_form_excluded_parentheses": "“{part}”在括号前用了 -。要去掉含有其中任一词的每个匹配，请在每个词前加 -，如 -memory -attention。",
   "search_input_bad_year": "“year:{value}”不是年份或年份范围。请写成 2019、2015..2019、2015.. 或 ..1990。",
   "search_input_only_excluded": "每个词前都有 -，搜索中没有要查找的词。请加一个不带 - 的词，如 climate -model。",
+  "search_input_no_word": "搜索中没有含字母或数字的词，也没有条件。请加一个词，如 climate，或一个条件，如 author:Posner。",
   "search_input_excluded_needs_word": "带 - 的词需要一个要查找的词，只有条件还不够。请加一个不带 - 的词，如 author:Posner attention -memory。",
   "search_input_fold_filters": [
     {

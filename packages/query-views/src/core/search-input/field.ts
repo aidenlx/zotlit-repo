@@ -15,7 +15,7 @@ import {
 } from "@zotlit/shared/search-string";
 
 import type { FaultView } from "./fault.ts";
-import { faultText } from "./fault.ts";
+import { faultSpan, faultText } from "./fault.ts";
 
 export interface SearchReading {
   readonly text: string;
@@ -194,6 +194,7 @@ export function searchField(
     ),
   );
   const fault = view._tag === "Shown" ? view.fault : null;
+  const span = fault && faultSpan(fault);
   return {
     answerMarks: [
       ...unknown.map(({ from, to }): FieldMark => ({
@@ -201,7 +202,7 @@ export function searchField(
         to,
         kind: "unknown",
       })),
-      ...(fault?.span ? [{ ...fault.span, kind: "fault" as const }] : []),
+      ...(span ? [{ ...span, kind: "fault" as const }] : []),
     ],
     status:
       text.trim() === ""

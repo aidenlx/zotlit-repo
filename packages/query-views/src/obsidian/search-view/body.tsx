@@ -10,7 +10,9 @@ import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
+import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
+import { failureLine } from "./failure-line.ts";
 import { indexLineRow } from "./index-settings.ts";
 import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
@@ -18,7 +20,9 @@ import { FOCUS, PLAIN } from "./surface.ts";
 
 import { shownOf } from "#core/search-view/model.ts";
 import {
+  countedShown,
   countText,
+  failureOf,
   faultOf,
   indexLine,
   indexLineText,
@@ -72,22 +76,55 @@ const SETTINGS_LINK = cn(
 );
 /* oxlint-enable zotlit-css/native-control-layout */
 
-function IndexLine({
+function StateLine({
   surface,
-  shown,
+  state,
 }: {
   surface: SearchSurface;
-  shown: Shown | null;
+  state: SearchViewState;
 }) {
-  const line = indexLine(shownIndexes(shown));
+  const library = useAtomValue(zoteroStateAtom);
+  const code = failureOf(state);
+  if (code !== null) {
+    const { text, row } = failureLine(code, library);
+    return (
+      <LineOf
+        surface={surface}
+        text={text}
+        row={row}
+        data={{ "data-search-failed": code }}
+      />
+    );
+  }
+  const line = indexLine(shownIndexes(shownOf(state)));
   if (line === null) return null;
-  const row = indexLineRow(line);
+  return (
+    <LineOf
+      surface={surface}
+      text={indexLineText(line)}
+      row={indexLineRow(line)}
+      data={{ "data-search-index": line._tag }}
+    />
+  );
+}
+
+function LineOf({
+  surface,
+  text,
+  row,
+  data,
+}: {
+  surface: SearchSurface;
+  text: string;
+  row: string | null;
+  data: Readonly<Record<`data-${string}`, string>>;
+}) {
   return (
     <p
       className="zt:m-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)"
-      data-search-index={line._tag}
+      {...data}
     >
-      {indexLineText(line)}
+      {text}
       {row !== null && (
         <>
           {" "}
@@ -224,6 +261,7 @@ function List({
           surface={surface}
           shown={list.shown}
           busy={list.busy}
+          stale={list.stale}
           extending={extending}
         />
       );
@@ -233,7 +271,6 @@ function List({
 export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const state = useAtomValue(surface.runner.state);
   const { text } = useAtomValue(surface.asked);
-  const shown = shownOf(state);
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
   return (
@@ -255,8 +292,10 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           placeholder={m.search_view_field_label()}
           trailing={<SettingsButton surface={surface} />}
         />
-        <IndexLine surface={surface} shown={shown} />
-        {state._tag !== "Empty" && <KindRow surface={surface} shown={shown} />}
+        <StateLine surface={surface} state={state} />
+        {state._tag !== "Empty" && (
+          <KindRow surface={surface} shown={countedShown(state)} />
+        )}
       </div>
       <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
         <List surface={surface} state={state} />

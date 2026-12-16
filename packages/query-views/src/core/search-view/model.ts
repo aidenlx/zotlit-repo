@@ -1,3 +1,4 @@
+import type { SearchFault } from "#core/search-input/fault.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 
 import type {
@@ -10,6 +11,8 @@ import { SEARCH_KINDS } from "@zotlit/item-query";
 
 import type { HitKind, SearchSort } from "./tables.ts";
 import { INDEX_OF_KIND } from "./tables.ts";
+
+import { searchFault } from "#core/search-input/fault.ts";
 
 export interface Ask {
   readonly text: string;
@@ -69,10 +72,18 @@ export type SearchViewState =
   | { readonly _tag: "Empty" }
   | { readonly _tag: "Asking"; readonly ask: Ask; readonly shown: Shown | null }
   | { readonly _tag: "Answered"; readonly ask: Ask; readonly shown: Shown }
+  /** The reader refused the text: the field marks it. */
   | {
       readonly _tag: "Faulted";
       readonly ask: Ask;
-      readonly fault: Diagnostic;
+      readonly fault: SearchFault;
+      readonly shown: Shown | null;
+    }
+  /** The read failed for a cause outside the text, such as a Zotero database that cannot be read. It keeps the code of the failure and no sentence of the engine. */
+  | {
+      readonly _tag: "Unread";
+      readonly ask: Ask;
+      readonly code: Diagnostic["code"];
       readonly shown: Shown | null;
     };
 
@@ -139,15 +150,18 @@ export function searchViewStep(
             shown: withKept(state.shown, event.shown),
           }
         : state;
-    case "Failed":
-      return state._tag === "Asking" && state.ask === event.ask
+    case "Failed": {
+      if (state._tag !== "Asking" || state.ask !== event.ask) return state;
+      const fault = searchFault(state.ask.text);
+      return fault === null
         ? {
-            _tag: "Faulted",
+            _tag: "Unread",
             ask: state.ask,
-            fault: event.fault,
+            code: event.fault.code,
             shown: state.shown,
           }
-        : state;
+        : { _tag: "Faulted", ask: state.ask, fault, shown: state.shown };
+    }
     case "Extended":
       return state._tag !== "Empty" && state.shown === event.from
         ? { ...state, shown: withKept(event.from, event.to) }

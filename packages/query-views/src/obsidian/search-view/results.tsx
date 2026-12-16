@@ -381,11 +381,13 @@ export function Papers({
   surface,
   shown,
   busy,
+  stale,
   extending,
 }: {
   surface: SearchSurface;
   shown: Shown;
   busy: boolean;
+  stale: boolean;
   extending: Extending;
 }) {
   const reads = readingIn(extending, shown);
@@ -414,8 +416,9 @@ export function Papers({
   return (
     <div
       ref={list}
-      className="zt:flex zt:flex-col zt:gap-(--size-4-2) zt:[.is-phone_&]:gap-(--size-4-4)"
+      className="zt:flex zt:flex-col zt:gap-(--size-4-2) zt:data-stale:opacity-60 zt:[.is-phone_&]:gap-(--size-4-4)"
       aria-busy={busy || undefined}
+      data-stale={stale ? "" : undefined}
       data-search-papers=""
     >
       {shown.papers.map((paper) => (

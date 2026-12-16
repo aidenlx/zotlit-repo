@@ -44,6 +44,7 @@ export {
   readSearch,
   searchHasWords,
   searchValueParts,
+  type SearchProblem,
 } from "./search-conditions.ts";
 export {
   SEARCH_COLOR_NAMES,

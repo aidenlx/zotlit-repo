@@ -761,6 +761,8 @@
   "search_view_index_no_tokenizer": "To search annotations and abstracts on this device, install or update ZotLit Resource Pack.",
   "search_view_index_no_engine": "Search could not start. The Online library row in ZotLit's settings says why.",
   "search_view_index_failed": "The search index could not be built. The Search index row in ZotLit's settings says why.",
+  "search_view_source_unreadable": "ZotLit cannot read your Zotero library. Check the library source in ZotLit's settings.",
+  "search_view_failed": "ZotLit could not run this search. If this happens again, check the ZotLit log for details.",
   "search_view_index_open_settings": "Open settings",
   "search_view_live_nothing": "No papers found",
   "search_view_live_building": "Indexing your library. Results come as it builds.",
@@ -3338,6 +3340,7 @@
   "search_input_form_excluded_parentheses": "“{part}” has a - before parentheses. To remove each match that has one of these words, put - before each word, such as -memory -attention.",
   "search_input_bad_year": "“year:{value}” is not a year or a span of years. Write the year as 2019, 2015..2019, 2015.. or ..1990.",
   "search_input_only_excluded": "Each word has a - before it, so the search has no word to find. Add a word without -, such as climate -model.",
+  "search_input_no_word": "The search has no word with a letter or a number, and no condition. Add a word, such as climate, or a condition, such as author:Posner.",
   "search_input_excluded_needs_word": "A word with - before it needs a word to find, and conditions alone are not enough. Add a word without -, such as author:Posner attention -memory.",
   "search_input_fold_filters": [
     {
