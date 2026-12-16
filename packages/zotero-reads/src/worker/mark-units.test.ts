@@ -87,6 +87,8 @@ const PROSPECT_THEORY = 2;
 const RESEARCH_METHODS = 3;
 const THINKING_FAST = 1;
 const QUILLON_COMMENT = 201;
+const CHILD_NOTE = 301;
+const NOTE_TEXT = "wharfage tolls & dues quay\nFees\n";
 const { draw, colocated, repeated, twoFields } = MARKED_ANNOTATIONS;
 
 type Unit = readonly [kind: SearchKind, itemID: number];
@@ -244,6 +246,32 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               ],
             },
           });
+        }),
+    );
+
+    it.effect(
+      "marks a word of a child note in the text of the note, which has no tag, no entity and no link address",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const marks = yield* marksIn(index.db, "dues quay portolan", [
+            ["note", CHILD_NOTE],
+          ]);
+          expect(marks).toEqual([
+            {
+              pageLabel: null,
+              fields: [
+                {
+                  field: "note",
+                  text: NOTE_TEXT,
+                  ranges: [
+                    [17, 21],
+                    [22, 26],
+                  ],
+                },
+              ],
+            },
+          ]);
         }),
     );
 

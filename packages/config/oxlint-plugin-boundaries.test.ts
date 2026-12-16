@@ -18,8 +18,13 @@ const rule = boundaries.rules["secret-at-source"];
 const error = (messageId: string) => [{ messageId }];
 const lists = [
   {
-    envSecrets: ["DATABASE_URL"],
-    envPublic: ["NODE_ENV", "SIGNING_PUBLIC_KEY"],
+    envSecrets: [
+      "DATABASE_URL",
+      "FORUM_SESSION",
+      "FORUM_SESSION_SECRET",
+      "GITHUB_TOKEN",
+    ],
+    envPublic: ["NODE_ENV", "SIGNING_PUBLIC_KEY", "PUBLIC_KEY"],
   },
 ];
 
@@ -49,6 +54,18 @@ tester.run("secret-at-source", rule, {
       "function run(env: Job) { return env.meter }",
       "interface Env { DB: D1Database } function fetch(env: Env) { return env.DB }",
       "interface QueryJobEnv { DB: D1Database } function run(env: QueryJobEnv) { return env.DB }",
+      "function f(env: WorkerEnv) { return env.DB; }",
+      "function f(env: WorkerEnv) { return env.PUBLIC_KEY; }",
+      'import { Redacted } from "effect"; function f(env: WorkerEnv) { return Redacted.make(env.GITHUB_TOKEN); }',
+      'import { env } from "cloudflare:workers"; env.ASSETS',
+      "process.env.UNKNOWN",
+      "process.env.PUBLIC_KEY",
+      "process.env.CI",
+      "const { CI } = process.env",
+      "const vars = process.env; vars.CI",
+      'import { env } from "node:process"; env.CI',
+      'import { env } from "./env.ts"; env.ASSETS',
+      "function read(env = process.env) { return env.CI }",
       "const env = settings(); env.API_KEY",
     ].map((code) => ({ options: lists, code })),
     {
@@ -66,7 +83,17 @@ tester.run("secret-at-source", rule, {
       errors: error("wrap"),
     },
     { code: "const config = env; config.API_KEY", errors: error("wrap") },
-    ...["env.DATABASE_URL", "const { DATABASE_URL } = env"].map((code) => ({
+    ...[
+      "env.DATABASE_URL",
+      "const { DATABASE_URL } = env",
+      "function f(env: WorkerEnv) { return env.GITHUB_TOKEN; }",
+      "function f(env: WorkerEnv) { return env.FORUM_SESSION; }",
+      'import { env } from "cloudflare:workers"; env.FORUM_SESSION_SECRET',
+      'import { env } from "cloudflare:workers"; env.SOME_NEW_TOKEN',
+      "process.env.NEW_TOKEN",
+      "process.env.GITHUB_TOKEN",
+      "env.API_KEY",
+    ].map((code) => ({
       options: lists,
       code,
       errors: error("wrap"),
@@ -81,14 +108,6 @@ tester.run("secret-at-source", rule, {
       "function read(env: Record<string, string | undefined> = {}) { return env.DATABASE_URL }",
       "function read(env: Readonly<Record<string, string | undefined>> = {}) { return env.DATABASE_URL }",
     ].map((code) => ({ options: lists, code, errors: error("wrap") })),
-    ...[
-      "env.API_KEY",
-      "process.env.CI",
-      "const { CI } = process.env",
-      "const vars = process.env; vars.CI",
-      'import { env } from "node:process"; env.CI',
-      "function read(env = process.env) { return env.CI }",
-    ].map((code) => ({ options: lists, code, errors: error("unlisted") })),
     { code: "const key = process.env.ZOTERO_API_KEY", errors: error("wrap") },
     { code: 'env["AUTH_SECRET"]', errors: error("wrap") },
     {
@@ -287,6 +306,16 @@ tester.run("env-declared", envDeclared, {
     ),
     envCase("const { NODE_ENV } = process.env"),
     envCase("function read(name: string) { return process.env[name] }"),
+    envCase('import { env } from "cloudflare:workers"; env.ASSETS'),
+    {
+      ...envCase("process.env.PATH", { filename: "packages/other/script.ts" }),
+      options: [
+        {
+          ...envOptions[0],
+          exceptions: [{ key: "PATH", reason: "The shell sets it" }],
+        },
+      ],
+    },
     {
       filename: resolve(
         import.meta.dirname,
@@ -312,6 +341,14 @@ tester.run("env-declared", envDeclared, {
         errors: [{ messageId: "unlisted", data: { name: "UNKNOWN" } }],
       }),
     ),
+    {
+      ...envCase('import { env } from "./env.ts"; env.UNKNOWN'),
+      errors: [{ messageId: "unlisted", data: { name: "UNKNOWN" } }],
+    },
+    {
+      ...envCase("process.env.PATH"),
+      errors: [{ messageId: "unlisted", data: { name: "PATH" } }],
+    },
     ...[
       'const NAME = "UNKNOWN"; process.env[NAME]',
       'const NAMES = ["A", "UNKNOWN"] as const; NAMES.map((name) => process.env[name])',

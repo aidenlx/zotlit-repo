@@ -1,24 +1,33 @@
+import { dynamicRegExp } from "@zotlit/config/regex";
 import letters from "@zotlit/search-tokenizer/letters.json" with { type: "json" };
 
 const ASCII = /^\p{ASCII}*$/u;
 const MARKS = /[\u{300}-\u{36f}]/gu;
-const NOT_ASCII = /\P{ASCII}/gu;
 const LETTERS: Readonly<Record<string, string | undefined>> = letters;
+const LETTER = dynamicRegExp(
+  "each key of the letter table, which the Search Tokenizer reads too",
+  `[${Object.keys(letters)
+    .map((letter) => `\\u{${letter.codePointAt(0)?.toString(16)}}`)
+    .join("")}]`,
+  "gu",
+);
+const fold = (letter: string) => LETTERS[letter] ?? letter;
 
 declare const folded: unique symbol;
 /** A text that `searchFold` gave: compare it only with another `FoldedText`. */
 export type FoldedText = string & { readonly [folded]: true };
 
 /**
- * The fold of the Search Tokenizer (`zot_fold`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź` and `strasse` finds `Straße`. Fold the text and the typed query, then compare.
+ * The fold of the Search Tokenizer (`zot_fold`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź`, `strasse` finds `Straße` and `don't` finds `don’t`. Fold the text and the typed query, then compare.
  */
 export function searchFold(text: string): FoldedText {
-  if (ASCII.test(text)) return text.toLowerCase() as FoldedText;
+  if (ASCII.test(text))
+    return text.toLowerCase().replaceAll(LETTER, fold) as FoldedText;
   return text
     .normalize("NFKD")
     .replaceAll(MARKS, "")
     .toLowerCase()
-    .replaceAll(NOT_ASCII, (letter) => LETTERS[letter] ?? letter)
+    .replaceAll(LETTER, fold)
     .normalize("NFC") as FoldedText;
 }
 

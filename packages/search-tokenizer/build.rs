@@ -23,6 +23,7 @@ fn hangul(c: char) -> bool {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/letters.json");
+    println!("cargo:rerun-if-changed=src/entities.json");
     let mut out = BufWriter::new(
         File::create(Path::new(&env::var_os("OUT_DIR").unwrap()).join("unicode.rs")).unwrap(),
     );
@@ -69,25 +70,81 @@ fn main() {
     array(&mut out, "PAIRS", "(u32, u32, u32)", &pairs);
     writeln!(out, "static FOLDED: &str = {table:?};").unwrap();
     array(&mut out, "LETTERS", "(char, &str)", &letters());
+    let mut out = BufWriter::new(
+        File::create(Path::new(&env::var_os("OUT_DIR").unwrap()).join("entities.rs")).unwrap(),
+    );
+    array(&mut out, "ENTITIES", "(&str, char)", &entities());
+}
+
+fn entities() -> Vec<(String, char)> {
+    let mut entities: Vec<(String, char)> = json_strings("src/entities.json")
+        .chunks_exact(2)
+        .map(|pair| {
+            let mut chars = pair[1].chars();
+            let c = chars.next().unwrap();
+            assert!(
+                chars.next().is_none(),
+                "src/entities.json: an entity is one character"
+            );
+            (pair[0].clone(), c)
+        })
+        .collect();
+    entities.sort_unstable();
+    entities
 }
 
 fn letters() -> Vec<(char, String)> {
-    let text = std::fs::read_to_string("src/letters.json").unwrap();
-    assert!(
-        !text.contains('\\'),
-        "src/letters.json: write each letter and its folded text as they are, with no escape"
-    );
-    let strings: Vec<&str> = text.split('"').skip(1).step_by(2).collect();
-    strings
+    let mut letters: Vec<(char, String)> = json_strings("src/letters.json")
         .chunks_exact(2)
         .map(|pair| {
             let mut chars = pair[0].chars();
             let letter = chars.next().unwrap();
             assert!(
                 chars.next().is_none(),
-                "src/letters.json: a key is one letter"
+                "src/letters.json: a key is one character"
             );
-            (letter, pair[1].to_string())
+            assert!(
+                letter.nfkd().eq([letter])
+                    && letter.to_lowercase().eq([letter])
+                    && !STRIPPED.contains(&letter),
+                "src/letters.json: the fold changes {letter:?} before it reads this table (NFKD, no marks, lower case), so the key never matches"
+            );
+            (letter, pair[1].clone())
         })
-        .collect()
+        .collect();
+    letters.sort_unstable();
+    assert!(
+        letters.windows(2).all(|pair| pair[0].0 != pair[1].0),
+        "src/letters.json: a key occurs two times"
+    );
+    letters
+}
+
+fn json_strings(path: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut strings = Vec::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '"' {
+            continue;
+        }
+        let mut string = String::new();
+        loop {
+            match chars.next().unwrap() {
+                '"' => break,
+                '\\' => match chars.next().unwrap() {
+                    'u' => {
+                        let hex: String = chars.by_ref().take(4).collect();
+                        string
+                            .push(char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap());
+                    }
+                    escaped @ ('"' | '\\') => string.push(escaped),
+                    other => panic!("{path}: write \\{other} as \\u and four hex digits"),
+                },
+                c => string.push(c),
+            }
+        }
+        strings.push(string);
+    }
+    strings
 }

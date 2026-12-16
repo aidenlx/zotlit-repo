@@ -15,7 +15,13 @@ import { lowerIndexedKeySelection } from "./indexed-key-selection.ts";
 import type { TargetLibrary } from "./request.ts";
 
 export type CandidatePlan<Leaf = CandidateLeaf> =
-  | { readonly kind: "leaf"; readonly leaf: Leaf; readonly sweep?: true }
+  | {
+      readonly kind: "leaf";
+      readonly leaf: Leaf;
+      readonly sweep?: true;
+      /** The most candidates that the leaf gives, when its filter names them, as a list of Indexed Keys does. */
+      readonly bound?: number;
+    }
   | { readonly kind: "all"; readonly plans: readonly CandidatePlan<Leaf>[] }
   | { readonly kind: "any"; readonly plans: readonly CandidatePlan<Leaf>[] };
 
@@ -265,6 +271,14 @@ function sweepOrder<Leaf>(plan: CandidatePlan<Leaf>): 0 | 1 | 2 {
   const orders = plan.plans.map(sweepOrder);
   if (orders.every((order) => order === 0)) return 0;
   return orders.every((order) => order === 2) ? 2 : 1;
+}
+
+export function planBound<Leaf>(plan: CandidatePlan<Leaf>): number {
+  if (plan.kind === "leaf") return plan.bound ?? Infinity;
+  const bounds = plan.plans.map(planBound);
+  return plan.kind === "all"
+    ? Math.min(...bounds)
+    : bounds.reduce((sum, bound) => sum + bound, 0);
 }
 
 export function hasSweep<Leaf>(plan: CandidatePlan<Leaf>): boolean {

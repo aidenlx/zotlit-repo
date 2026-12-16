@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { withLogCategory } from "@zotlit/shared/logging";
 
+import { hasSweep, planBound } from "./candidate-plan.ts";
 import type { CandidateDataset } from "./dataset.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { QuerySources } from "./query-sources.ts";
@@ -34,14 +35,20 @@ export const runCandidatePass = Effect.fnUntraced(function* ({
           relationPageBudget: tuning.relationPageBudget,
         })
       : null;
-  const libraryRows = plan ? yield* dataset.readRowCount(library.libraryID) : 0;
   const budgetBytes = plan ? (yield* ItemQueryDatabase).budgetBytes : 0;
-  const cap = plan
-    ? Math.min(
-        Math.floor(libraryRows * tuning.capRatio),
-        budgetBytes === undefined ? Infinity : Math.floor(budgetBytes / 512),
-      )
-    : null;
+  const budgetCap =
+    budgetBytes === undefined ? Infinity : Math.floor(budgetBytes / 512);
+  const bound = plan && !hasSweep(plan) ? planBound(plan) : Infinity;
+  const counted =
+    plan !== null && (!Number.isFinite(bound) || bound > budgetCap);
+  const libraryRows = counted
+    ? yield* dataset.readRowCount(library.libraryID)
+    : 0;
+  const cap = !plan
+    ? null
+    : counted
+      ? Math.min(Math.floor(libraryRows * tuning.capRatio), budgetCap)
+      : bound;
   const outcome = plan
     ? yield* readDatasetCandidates(plan, {
         libraryID: library.libraryID,

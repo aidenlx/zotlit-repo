@@ -6,7 +6,7 @@ import type { SearchGroup, SearchKey } from "@zotlit/shared/search-string";
 
 export type { HitCondition };
 
-export const SEARCH_KINDS = ["item", "annotation", "abstract"] as const;
+export const SEARCH_KINDS = ["item", "annotation", "note", "abstract"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 
 /** The record that a condition of each key tests: rule 7 of ADR 0138. */
@@ -57,6 +57,7 @@ export type SearchIndex = SearchIndexCoverage["index"];
 const INDEX_OF_KIND: Readonly<Record<SearchKind, SearchIndex>> = {
   item: "items",
   annotation: "units",
+  note: "units",
   abstract: "units",
 };
 
@@ -141,7 +142,7 @@ export interface SearchRequest {
   readonly hit: HitCondition | null;
 }
 
-/** A text of a search unit: item: title, shortTitle, creators, venue, year; annotation: text, comment; abstract: abstract. */
+/** A text of a search unit: item: title, shortTitle, creators, venue, year; annotation: text, comment; note: note, the text of a child note with no markup; abstract: abstract. */
 export type SearchField =
   | "title"
   | "shortTitle"
@@ -150,7 +151,8 @@ export type SearchField =
   | "year"
   | "text"
   | "comment"
-  | "abstract";
+  | "abstract"
+  | "note";
 
 export type MatchRange = readonly [start: number, end: number];
 

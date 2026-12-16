@@ -65,7 +65,7 @@ const KEY_LINES = SEARCH_SCHEMA.keys
   .join("\n");
 
 const MATCH_LINES = wrapped(
-  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the first 3 matches of the row: the match in the record, then the matches in annotations with the best first, then the match in the abstract. On Items, the matches of a paper are its record, its abstract and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation or abstract), key (the Zotero key of the annotation, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, abstract.`,
+  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the first 3 matches of the row: the match in the record, then the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. On Items, the matches of a paper are its record, its abstract, its child notes and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation, note or abstract), key (the Zotero key of the annotation or the note, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, note, abstract.`,
   "  ",
 );
 
@@ -74,17 +74,17 @@ export const SEARCH_SECTION = `SEARCH
 DESCRIPTION
   search takes words and conditions, and gives the rows that they match.
   The engine reads the text as you write it. Use search to find words in
-  titles, creators, abstracts and annotations, and for short conditions on
-  tags, creators, years, item types, collections and colors. Use filter for
-  each other question. A request can have both: each row then matches the
-  search and the filter.
+  titles, creators, abstracts, annotations and child notes, and for short
+  conditions on tags, creators, years, item types, collections and colors.
+  Use filter for each other question. A request can have both: each row
+  then matches the search and the filter.
     ${example({ search: "visualization", fields: "title,matches,matchCount" })}
     ${example({ search: "visualization", filter: "date.year >= 2014", fields: "title,date.year" })}
 
 WORDS
   A search unit is the item record (its title, short title, creators,
-  publication and year), one annotation (its text and its comment), or one
-  abstract. Each word of the search must match in one unit. Thus a creator
+  publication and year), one annotation (its text and its comment), one
+  child note (its text), or one abstract. Each word of the search must match in one unit. Thus a creator
   name and a word of an annotation in one search find no row: give the
   creator as a condition and keep the word.
     ${example({ search: "author:Ioannidis probability", fields: "title,matches" })}
@@ -160,8 +160,8 @@ ${MATCH_LINES}
 ORDER
   With a word and no sort, the rows are in the order of relevance, best
   first: sort=relevance. A row with a match in its record comes first,
-  then a row with a match in an annotation, then a row with only a match
-  in its abstract. sort=-relevance reverses the order. Another sort orders
+  then a row with a match in an annotation, then a row with a match in a
+  child note, then a row with only a match in its abstract. sort=-relevance reverses the order. Another sort orders
   the rows of the search as it orders all rows.
     ${example({ search: "visualization", sort: "-date", fields: "title,date" })}
 
@@ -173,8 +173,8 @@ THE ANSWER
   indexes (the state and cut of each index that the search read,
   longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,
   and droppedTerms when it read only the first ${UNIT_TERMS} words of the search),
-  and found (for each kind of unit that the search read, item, annotation
-  or abstract, the count of its matches on the rows that the filter keeps,
+  and found (for each kind of unit that the search read, item, annotation,
+  note or abstract, the count of its matches on the rows that the filter keeps,
   also past the limit, and atLeast). A kind has a count only when its
   index is Ready and not updating: exact (atLeast false) when the index is
   not cut, and the true number is the count or more (atLeast true) when the

@@ -8,6 +8,20 @@ A researcher who types `cafe`, `muller`, `lodz` or `strasse` finds café, Mülle
 | TypeScript: Zotero data, or a list with no Obsidian suggester | `searchFold` of `@zotlit/shared/search-fold` on the text and on the query; `searchRanges` for a highlight, because a fold changes the length (ß, œ, ², a decomposed é) |
 | An Obsidian suggester or modal                                | `prepareSimpleSearch` or `prepareFuzzySearch` of `obsidian`, with no lower case before it                                                                              |
 | A Filter Expression that ZotLit writes                        | `icontains`, which folds both sides: `title.icontains("Müller")`; `fold()` on both sides for another comparison: `citationKey.fold() == "Müller2020".fold()`           |
+| SQL: the text of a note                                       | `zot_note_text(note)`, the text of the note's HTML, which the index and the marks of the note read, so a range is an offset in that text                               |
+
+## Typographic marks
+
+A PDF or a web page writes quotes and dashes that a researcher does not type. The fold gives each the mark of the keyboard, so `don't` finds don’t and `self-report` finds self–report.
+
+| Marks                                                                 | Fold to | In the full-text index                                                                                 |
+| --------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------ |
+| ’ ‘ ‛ ‚ ′ ` ʼ, and ＇, which NFKD makes '                             | `'`     | joins two letter runs: `dont` finds don’t                                                              |
+| “ ” „ ‟, and ＂, which NFKD makes "                                   | `"`     | a gap between two words                                                                                |
+| ‐ ‒ – — ― − ⁃ ⸺ ⸻ ־, and ‑ ﹘ ﹣ － ⁻ ₋, which NFKD makes one of them | `-`     | joins two letter runs: `selfreport` finds self–report. Digits do not join, so COVID–19 stays two words |
+| the soft hyphen U+00AD                                                | nothing | joins two letter runs: `international` finds a word that a soft hyphen splits                          |
+
+NFKD makes ″ two primes, so it folds to `''`, and ´ a space and a combining mark, so it folds to a space. The guillemets « » ‹ › keep their form: each is a quotation mark of its own, and as a ' it would join two words.
 
 ## Enforcement
 
@@ -15,5 +29,6 @@ A researcher who types `cafe`, `muller`, `lodz` or `strasse` finds café, Mülle
 | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | A search in TypeScript compares folded text, not lower-cased text                                                                                     | the lint `zotlit-search/no-lowercase-match`                                                                  |
 | The tokenizer and `searchFold` fold the same letters                                                                                                  | one table, `packages/search-tokenizer/src/letters.json`, which `build.rs` and `searchFold` read              |
+| A key of the letter table is a character that NFKD and lower case keep, or the fold never reads it                                                    | `build.rs` refuses another key                                                                               |
 | A SQL candidate plan of a filter keeps each row that the filter finds: `icontains` has no text sweep, because SQL LIKE ignores only ASCII letter case | the parity suite of `@zotlit/item-query` (`title.icontains("eclair")` finds Éclair) and `text-sweep.test.ts` |
 | A design of a behaviour that Zotero or Obsidian has too reads it in `refs/` first and says what each does and where ZotLit differs                    | review                                                                                                       |

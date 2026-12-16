@@ -33,7 +33,7 @@ export const SEARCH_COLUMN_PREDICATES: Readonly<Record<SearchColumn, string>> =
 
 type RowMatch = {
   readonly kind: SearchKind;
-  /** The Zotero key of the matched item or annotation. */
+  /** The Zotero key of the matched item, annotation or note. */
   readonly key: string;
   readonly field: SearchField;
   readonly pageLabel?: string;
@@ -53,6 +53,7 @@ export const FIELD_ORDER: Readonly<Record<SearchKind, readonly SearchField[]>> =
   {
     item: ["title", "shortTitle", "creators", "venue", "year"],
     annotation: ["comment", "text"],
+    note: ["note"],
     abstract: ["abstract"],
   };
 

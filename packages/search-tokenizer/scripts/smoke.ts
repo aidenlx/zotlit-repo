@@ -15,6 +15,7 @@ export const INDEX_PARTS = [
   "names",
   "years",
   "folds",
+  "notes",
 ] as const;
 
 const PARTS = ["tokens", ...INDEX_PARTS, "queries", "distances"] as const;
@@ -28,6 +29,7 @@ type Smoke = {
   names: [string, string, number, string][];
   years: string[];
   folds: string[];
+  notes: string[];
   expected: Outcome | null;
 };
 
@@ -136,6 +138,10 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
     key,
     value(sql, "SELECT zot_fold(?)", [key]),
   ]);
+  const notes = smoke.notes.map((html) => [
+    html,
+    value(sql, "SELECT zot_note_text(?)", [html]),
+  ]);
   return {
     tokens,
     vocabulary,
@@ -143,6 +149,7 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
     names,
     years,
     folds,
+    notes,
     queries,
     distances,
   };

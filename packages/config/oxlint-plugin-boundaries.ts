@@ -8,6 +8,7 @@ import {
   findWorkspaceRoot,
   importOf,
   isEnvParameter,
+  isWorkerEnvImport,
 } from "./oxlint-ast.ts";
 import { envDeclared } from "./oxlint-env-reads.ts";
 
@@ -133,7 +134,8 @@ function envObject(
   if (node.type !== "Identifier") return false;
   const definition = definitionOf(context, node);
   if (!definition) return node.name === "env";
-  if (importOf(definition)?.name === "env") return true;
+  if (importOf(definition)?.name === "env")
+    return !isWorkerEnvImport(definition);
   const alias = constOf(definition);
   if (alias?.id.type === "Identifier")
     return envObject(context, alias.init, seen);
@@ -149,7 +151,7 @@ function envObject(
 
 function envRead(
   context: Context,
-): (name: string, object?: AstNode) => "secret" | "unlisted" | undefined {
+): (name: string, object?: AstNode) => "secret" | undefined {
   const { envSecrets, envPublic } = (context.options[0] ?? {}) as Record<
     string,
     string[] | undefined
@@ -157,11 +159,13 @@ function envRead(
   if (!envSecrets && !envPublic)
     return (name, object) =>
       secretName.test(name) && binding(context, object) ? "secret" : undefined;
-  return (name, object) => {
-    if (!envObject(context, object)) return undefined;
-    if (envSecrets?.includes(name)) return "secret";
-    return envPublic?.includes(name) ? undefined : "unlisted";
-  };
+  const secret = (name: string) =>
+    envSecrets?.includes(name) ||
+    (secretName.test(name) && !envPublic?.includes(name));
+  return (name, object) =>
+    (envObject(context, object) || binding(context, object)) && secret(name)
+      ? "secret"
+      : undefined;
 }
 
 function options(...keys: string[]) {
@@ -181,13 +185,11 @@ const secretAtSource: Rule = {
     type: "problem",
     docs: {
       description:
-        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit. With the options envSecrets and envPublic, an env read is a secret when its name is in envSecrets, free when it is in envPublic, and reported when it is in neither. With neither option, an env read is a secret when its name ends in SECRET, KEY, TOKEN or PASSWORD.",
+        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit. With the options envSecrets and envPublic, an env read is a secret when its name is in envSecrets, or when its name ends in SECRET, KEY, TOKEN or PASSWORD and is not in envPublic, and the rule does not report an undeclared name that env-declared owns. The same secret name rule applies to a read on a Worker env binding that is not an env object. An import named env from cloudflare:workers is a Worker binding object, not an env object. With neither option, an env read is a secret when its name ends in SECRET, KEY, TOKEN or PASSWORD.",
     },
     schema: options("use", "envSecrets", "envPublic"),
     messages: {
       wrap: "Wrap the read itself with Redacted.make, then handle a missing secret as an explicit case.",
-      unlisted:
-        "Declare this env name in .env.schema, with @sensitive=false when it holds no secret.",
       decode:
         "Decode this secret field with Schema.RedactedFromValue, inside Schema.optionalKey when it can be missing.",
       unwrap: "Unwrap Redacted only in the adapter that consumes the value.",
@@ -295,12 +297,8 @@ const secretAtSource: Rule = {
       Property(raw: unknown) {
         const field = destructured(raw);
         if (!field) return;
-        const read = readEnv(field.name, field.object);
-        if (read)
-          context.report({
-            node: raw as never,
-            messageId: read === "secret" ? "wrap" : "unlisted",
-          });
+        if (readEnv(field.name, field.object))
+          context.report({ node: raw as never, messageId: "wrap" });
         if (
           !mayUnwrap &&
           field.name === "value" &&
@@ -318,10 +316,7 @@ const secretAtSource: Rule = {
         if (!mayUnwrap && effectName(context, node) === "Redacted.value")
           context.report({ node: node as never, messageId: "unwrap" });
         const key = property(node);
-        const read = key === undefined ? undefined : readEnv(key, node.object);
-        if (read === "unlisted")
-          context.report({ node: node as never, messageId: "unlisted" });
-        if (read === "secret" && !insideMake(node))
+        if (key !== undefined && readEnv(key, node.object) && !insideMake(node))
           context.report({ node: node as never, messageId: "wrap" });
       },
     };

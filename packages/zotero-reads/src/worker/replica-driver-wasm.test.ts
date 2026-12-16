@@ -319,7 +319,9 @@ const sizeCases = (count: number) => {
             db.get<{ n: number }>("select count(*) as n from unitIndexUnits"),
           ),
         );
-        expect(units).toEqual({ n: papers.length * 6 });
+        expect(units).toEqual({
+          n: papers.length * 6 + Math.ceil(papers.length / 2),
+        });
         const found = yield* search.search({
           libraryIDs: [1],
           query: papers[0]!.title.slice(0, 1),

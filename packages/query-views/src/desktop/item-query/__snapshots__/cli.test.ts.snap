@@ -603,6 +603,10 @@ exports[`zotlit:query search= on the indexed scenario database > answers a searc
         "count": 2,
         "atLeast": false
       },
+      "note": {
+        "count": 0,
+        "atLeast": false
+      },
       "abstract": {
         "count": 0,
         "atLeast": false
