@@ -2,17 +2,14 @@ import type { SearchFault } from "#core/search-input/fault.ts";
 import type { SearchReading } from "#core/search-input/field.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 
-import type {
-  SearchIndexCoverage,
-  SearchIndexState,
-  SearchKind,
-} from "@zotlit/item-query";
+import type { SearchIndexCoverage, SearchIndexState } from "@zotlit/item-query";
+import { SEARCH_KINDS } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MORE_HITS } from "./answer.ts";
 import type { Ask, Paper, SearchViewState, Shown } from "./model.ts";
 import type { HitKind } from "./tables.ts";
-import { HIT_KINDS } from "./tables.ts";
+import { HIT_KINDS, INDEX_OF_KIND } from "./tables.ts";
 
 type Unavailable = Extract<SearchIndexState, { _tag: "Unavailable" }>;
 
@@ -76,51 +73,40 @@ export function indexLineText(line: IndexLine): string {
 export const atLeast = (shown: Shown) =>
   shownIndexes(shown).some(({ cut }) => cut);
 
-const INDEX_OF_KIND: Readonly<
-  Record<SearchKind, SearchIndexCoverage["index"]>
-> = {
-  item: "items",
-  annotation: "units",
-  abstract: "units",
-};
-
-const partial = ({ cut, state }: SearchIndexCoverage) =>
-  cut || state._tag === "Building";
-
-const kindPartial = (shown: Shown, kind: SearchKind) =>
-  shownIndexes(shown).some(
-    (coverage) => coverage.index === INDEX_OF_KIND[kind] && partial(coverage),
-  );
-
 export interface KindCount {
   readonly kind: HitKind;
   readonly count: number | null;
   readonly atLeast: boolean;
 }
 
+/** A count of 0 or more shows no number: the kinds of an index share one window, so another kind can fill it. */
 export function kindCounts(shown: Shown | null): readonly KindCount[] {
-  const found = shown?.search?.found;
+  const counts = shown?.search?.found ?? {};
   return HIT_KINDS.map(({ kind }) => {
-    const count = found?.[kind] ?? null;
-    const lowerBound =
-      count !== null && shown !== null && kindPartial(shown, kind);
-    return lowerBound && count === 0
+    const found = counts[kind];
+    return found === undefined || (found.atLeast && found.count === 0)
       ? { kind, count: null, atLeast: false }
-      : { kind, count, atLeast: lowerBound };
+      : { kind, count: found.count, atLeast: found.atLeast };
   });
 }
 
+/** The matches of each kind when each index that the search read has a count, else the matches of the shown papers. */
 function matchTotal(shown: Shown): { count: number; atLeast: boolean } {
-  const found = shown.search?.found;
-  if (found === undefined)
+  const counts = shown.search?.found ?? {};
+  const found = Object.values(counts);
+  const counted = shownIndexes(shown).every(({ index }) =>
+    SEARCH_KINDS.some(
+      (kind) => INDEX_OF_KIND[kind] === index && counts[kind] !== undefined,
+    ),
+  );
+  if (found.length === 0 || !counted)
     return {
       count: shown.papers.reduce((sum, paper) => sum + paper.matchCount, 0),
       atLeast: atLeast(shown) || shown.more,
     };
-  const kinds = Object.keys(found) as SearchKind[];
   return {
-    count: kinds.reduce((sum, kind) => sum + (found[kind] ?? 0), 0),
-    atLeast: kinds.some((kind) => kindPartial(shown, kind)),
+    count: found.reduce((sum, { count }) => sum + count, 0),
+    atLeast: found.some(({ atLeast }) => atLeast),
   };
 }
 

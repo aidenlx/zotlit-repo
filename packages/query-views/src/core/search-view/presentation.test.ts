@@ -292,73 +292,31 @@ const searchOf = (
   ...(found && { found }),
 });
 
-describe("kindCounts", () => {
-  it("gives each kind of the kind row its count, as at least while its index is cut or building", () => {
-    expect(kindCounts(null)).toEqual([
-      { kind: "annotation", count: null, atLeast: false },
-      { kind: "abstract", count: null, atLeast: false },
-    ]);
-    const found = { item: 2, annotation: 16, abstract: 7 };
-    expect(
-      kindCounts(
-        shown({ search: searchOf([ready("items"), ready("units")], found) }),
-      ),
-    ).toEqual([
-      { kind: "annotation", count: 16, atLeast: false },
-      { kind: "abstract", count: 7, atLeast: false },
-    ]);
-    expect(
-      kindCounts(
-        shown({
-          search: searchOf(
-            [
-              ready("items", true),
-              {
-                index: "units",
-                state: { _tag: "Building", done: 1, total: 9 },
-                cut: false,
-              },
-            ],
-            { annotation: 3 },
-          ),
-        }),
-      ),
-    ).toEqual([
-      { kind: "annotation", count: 3, atLeast: true },
-      { kind: "abstract", count: null, atLeast: false },
-    ]);
-  });
+const exact = (count: number) => ({ count, atLeast: false });
+const orMore = (count: number) => ({ count, atLeast: true });
 
-  it("gives no number to a kind that counts 0 in an index that is cut or building, since the kinds share one window of that index", () => {
-    expect(
-      kindCounts(
-        shown({
-          search: searchOf([ready("items"), ready("units", true)], {
-            annotation: 40,
-            abstract: 0,
-          }),
-        }),
-      ),
-    ).toEqual([
-      { kind: "annotation", count: 40, atLeast: true },
-      { kind: "abstract", count: null, atLeast: false },
-    ]);
+const NO_NUMBERS = [
+  { kind: "annotation", count: null, atLeast: false },
+  { kind: "abstract", count: null, atLeast: false },
+];
+
+describe("kindCounts", () => {
+  it("shows the count of each kind as the engine states it: exact, or with + when the true number can be more", () => {
+    expect(kindCounts(null)).toEqual(NO_NUMBERS);
     expect(
       kindCounts(
         shown({
           search: searchOf([ready("items"), ready("units")], {
-            annotation: 40,
-            abstract: 0,
+            item: exact(2),
+            annotation: exact(16),
+            abstract: exact(0),
           }),
         }),
       ),
     ).toEqual([
-      { kind: "annotation", count: 40, atLeast: false },
+      { kind: "annotation", count: 16, atLeast: false },
       { kind: "abstract", count: 0, atLeast: false },
     ]);
-  });
-
-  it("gives no number to a kind that the search did not count, such as the kinds of an index that is unavailable", () => {
     expect(
       kindCounts(
         shown({
@@ -367,35 +325,98 @@ describe("kindCounts", () => {
               ready("items"),
               {
                 index: "units",
-                state: { _tag: "Unavailable", reason: "search-tokenizer" },
+                state: { _tag: "Building", done: 1, total: 9 },
                 cut: false,
               },
             ],
-            { item: 2 },
+            { item: exact(2), annotation: orMore(3), abstract: orMore(1) },
           ),
         }),
       ),
     ).toEqual([
-      { kind: "annotation", count: null, atLeast: false },
+      { kind: "annotation", count: 3, atLeast: true },
+      { kind: "abstract", count: 1, atLeast: true },
+    ]);
+  });
+
+  it("gives no number to a count of 0 or more, since the kinds of an index share one window", () => {
+    expect(
+      kindCounts(
+        shown({
+          search: searchOf([ready("items"), ready("units", true)], {
+            item: exact(2),
+            annotation: orMore(40),
+            abstract: orMore(0),
+          }),
+        }),
+      ),
+    ).toEqual([
+      { kind: "annotation", count: 40, atLeast: true },
       { kind: "abstract", count: null, atLeast: false },
     ]);
   });
 
-  it("speaks the matches of each kind that the search read, past the shown page", () => {
-    expect(
-      liveText(
-        answered(
+  it("gives no number to a kind that the engine did not count, such as the kinds of an index that is unavailable or updating", () => {
+    for (const state of [
+      { _tag: "Unavailable", reason: "search-tokenizer" },
+      { _tag: "Ready", updating: true },
+    ] as const)
+      expect(
+        kindCounts(
           shown({
-            more: true,
-            matched: 40,
-            search: searchOf([ready("items"), ready("units")], {
-              item: 2,
-              annotation: 239,
-            }),
+            search: searchOf(
+              [ready("items"), { index: "units", state, cut: false }],
+              {
+                item: exact(2),
+              },
+            ),
           }),
         ),
+      ).toEqual(NO_NUMBERS);
+  });
+});
+
+describe("liveText of the matches", () => {
+  const speak = (search: QuerySearch) =>
+    liveText(answered(shown({ more: true, matched: 40, search })));
+
+  it("speaks the matches of each kind that the search read, past the shown page, with + when a count can be more", () => {
+    expect(
+      speak(
+        searchOf([ready("items"), ready("units")], {
+          item: exact(2),
+          annotation: exact(239),
+          abstract: exact(0),
+        }),
       ),
     ).toBe("40 papers, 241 matches");
+    expect(
+      speak(
+        searchOf([ready("items"), ready("units", true)], {
+          item: exact(2),
+          annotation: orMore(239),
+          abstract: orMore(0),
+        }),
+      ),
+    ).toBe("40+ papers, 241+ matches");
+  });
+
+  it("speaks the matches of the shown papers when an index that the search read has no count", () => {
+    expect(
+      speak(
+        searchOf(
+          [
+            ready("items"),
+            {
+              index: "units",
+              state: { _tag: "Ready", updating: true },
+              cut: false,
+            },
+          ],
+          { item: exact(2) },
+        ),
+      ),
+    ).toBe("40 papers, 3+ matches");
   });
 });
 

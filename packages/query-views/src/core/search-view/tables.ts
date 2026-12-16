@@ -1,4 +1,8 @@
-import type { SearchKind, SortSpec } from "@zotlit/item-query";
+import type {
+  SearchIndexCoverage,
+  SearchKind,
+  SortSpec,
+} from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 export const HIT_KINDS = [
@@ -19,6 +23,14 @@ export const HIT_KINDS = [
 }[];
 
 export type HitKind = (typeof HIT_KINDS)[number]["kind"];
+
+export const INDEX_OF_KIND: Readonly<
+  Record<SearchKind, SearchIndexCoverage["index"]>
+> = {
+  item: "items",
+  annotation: "units",
+  abstract: "units",
+};
 
 export const hitKind = (kind: HitKind) =>
   HIT_KINDS.find((entry) => entry.kind === kind)!;

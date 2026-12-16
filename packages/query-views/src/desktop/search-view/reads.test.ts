@@ -121,13 +121,15 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     it("reads only the pressed kinds, and counts the matches of each kind that the search read", async () => {
       await using h = await setup();
       expect((await h.answer("sampling")).search?.found).toEqual({
-        item: 1,
-        annotation: 1,
-        abstract: 1,
+        item: { count: 1, atLeast: false },
+        annotation: { count: 1, atLeast: false },
+        abstract: { count: 1, atLeast: false },
       });
       const abstracts = await h.answer("sampling", ["abstract"]);
       expect(abstracts.papers.map(({ key }) => key)).toEqual(["BK2MNTH2"]);
-      expect(abstracts.search?.found).toEqual({ abstract: 1 });
+      expect(abstracts.search?.found).toEqual({
+        abstract: { count: 1, atLeast: false },
+      });
     });
 
     it("lists the next annotation hits of a paper on Show more, then stops", async () => {
