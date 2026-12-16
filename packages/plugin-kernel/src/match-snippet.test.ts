@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Segment } from "./match-snippet.ts";
-import { matchSnippet } from "./match-snippet.ts";
+import { fromFirstMatch, matchSnippet } from "./match-snippet.ts";
 
 const SMALL =
   "Co-citation in the Scientific Literature: A New Measure of the Relationship between Two Documents";
@@ -83,5 +83,76 @@ describe("matchSnippet", () => {
       .map(({ text }) => text)
       .join("");
     expect(snippet).toBe(`${"𝒜".repeat(19)}…`);
+  });
+});
+
+describe("fromFirstMatch", () => {
+  const PROTOCOL =
+    "Zebrafish larvae number 1 respond to the stimulus within the expected time, as the protocol says.";
+
+  it("starts a text at a word shortly before its first match, with … where it cuts", () => {
+    expect(shown(fromFirstMatch(PROTOCOL, [at(PROTOCOL, "protocol")]))).toBe(
+      "…as the [protocol] says.",
+    );
+  });
+
+  it("shows a text whole when its first match is near its start, or when it has no match", () => {
+    expect(shown(fromFirstMatch(SMALL, [at(SMALL, "Scientific")]))).toBe(
+      "Co-citation in the [Scientific] Literature: A New Measure of the Relationship between Two Documents",
+    );
+    expect(shown(fromFirstMatch(SMALL, []))).toBe(SMALL);
+  });
+
+  it("starts a text with no space before its match at a character, and a long word at the match", () => {
+    const title =
+      "社会科学研究における東京大学の歴史と大学改革についての長い題名の論文";
+    expect(shown(fromFirstMatch(title, [at(title, "論文")]))).toBe(
+      "…の長い題名の[論文]",
+    );
+    const long = `${"x".repeat(40)}word`;
+    expect(shown(fromFirstMatch(long, [[40, 44]]))).toBe("…[word]");
+  });
+
+  it("keeps a marked match within the first columns of any text that has one", () => {
+    let seed = 7;
+    const next = () => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed / 2_147_483_648;
+    };
+    const WORDS = [
+      "a",
+      "attention",
+      "研究",
+      "𝒜𝒜",
+      "memory",
+      "x".repeat(30),
+      "of",
+      "the",
+    ];
+    for (let run = 0; run < 2000; run++) {
+      const words = Array.from(
+        { length: 1 + Math.floor(next() * 40) },
+        () => WORDS[Math.floor(next() * WORDS.length)]!,
+      );
+      const text = words.join(next() < 0.8 ? " " : "");
+      const starts = words.map((_, index) =>
+        words.slice(0, index).reduce((sum, word) => sum + word.length, 0),
+      );
+      const picked = Math.floor(next() * words.length);
+      const joiner = text.length === words.join("").length ? 0 : 1;
+      const from = starts[picked]! + picked * joiner;
+      const range: [number, number] = [from, from + words[picked]!.length];
+      const segments = fromFirstMatch(text, [range]);
+      const before = segments.findIndex(({ marked }) => marked);
+      expect(before).toBeGreaterThanOrEqual(0);
+      const lead = segments
+        .slice(0, before)
+        .map(({ text: part }) => part)
+        .join("");
+      expect(Array.from(lead).length).toBeLessThanOrEqual(24);
+      expect(segments[before]!.text).toBe(text.slice(...range));
+      const whole = segments.map(({ text: part }) => part).join("");
+      expect(text.endsWith(whole.replace(/^…/u, ""))).toBe(true);
+    }
   });
 });

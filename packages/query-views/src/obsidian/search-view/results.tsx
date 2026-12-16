@@ -12,7 +12,11 @@ import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
-import { matchSnippet } from "@zotlit/plugin-kernel/match-snippet.ts";
+import type { Ranges, Segment } from "@zotlit/plugin-kernel/match-snippet.ts";
+import {
+  fromFirstMatch,
+  matchSnippet,
+} from "@zotlit/plugin-kernel/match-snippet.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -42,16 +46,25 @@ const MARK = cn(
   "zt:forced-colors:bg-[Mark] zt:forced-colors:text-[MarkText] zt:forced-color-adjust-none",
 );
 
-function MarkedText({ marked }: { marked: Marked }) {
-  return matchSnippet(marked.text, marked.ranges, Infinity).map(
-    ({ text, marked: match }, at) =>
-      match ? (
-        <mark key={at} className={MARK}>
-          {text}
-        </mark>
-      ) : (
-        <Fragment key={at}>{text}</Fragment>
-      ),
+const whole = (text: string, ranges: Ranges) =>
+  matchSnippet(text, ranges, Infinity);
+
+/** A title shows whole; the text of a hit starts shortly before its first match, so that the match is in its first line. */
+function MarkedText({
+  marked,
+  from = whole,
+}: {
+  marked: Marked;
+  from?: (text: string, ranges: Ranges) => readonly Segment[];
+}) {
+  return from(marked.text, marked.ranges).map(({ text, marked: match }, at) =>
+    match ? (
+      <mark key={at} className={MARK}>
+        {text}
+      </mark>
+    ) : (
+      <Fragment key={at}>{text}</Fragment>
+    ),
   );
 }
 
@@ -92,12 +105,12 @@ function HitText({ hit }: { hit: Hit }) {
             {firstIsComment && (
               <span className="zt:sr-only">{m.search_view_comment()} </span>
             )}
-            <MarkedText marked={first} />
+            <MarkedText marked={first} from={fromFirstMatch} />
           </span>
           {comment && (
             <span className={COMMENT} data-search-comment="">
               <span className="zt:sr-only">{m.search_view_comment()} </span>
-              <MarkedText marked={comment} />
+              <MarkedText marked={comment} from={fromFirstMatch} />
             </span>
           )}
         </>
@@ -107,7 +120,7 @@ function HitText({ hit }: { hit: Hit }) {
     case "match":
       return (
         <span className={cn(USER_TEXT, "zt:block zt:truncate")}>
-          <MarkedText marked={hit.text} />
+          <MarkedText marked={hit.text} from={fromFirstMatch} />
         </span>
       );
   }
