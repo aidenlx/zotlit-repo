@@ -7720,7 +7720,7 @@
           "snippet": "string of 200 characters at most",
           "ranges": "list of [start, end] UTF-16 offsets in the snippet"
         },
-        "description": "The best 3 matches of the row, best first; it needs a word in the search and works only in fields."
+        "description": "The first 3 matches of the row: the match in the item record, then the matches in annotations with the best first, then the match in the abstract; it needs a word in the search and works only in fields."
       },
       {
         "path": "matchCount",

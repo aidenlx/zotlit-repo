@@ -526,7 +526,7 @@ function answerSummary(result: QuerySummary, context: DocumentContext) {
       ? {}
       : { totalCount: result.totalCount }),
     warnings: [...result.warnings, ...searchWarnings(result.search)],
-    ...(result.search && { search: result.search }),
+    ...(result.search === undefined ? {} : { search: result.search }),
   };
 }
 

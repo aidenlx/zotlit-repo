@@ -2,6 +2,8 @@ import type { SearchCli } from "#__fixtures__/item-query/search-cli.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 
+import { SEARCH_SCHEMA } from "@zotlit/item-query";
+
 import { openFixtureSearchDatabase } from "#__fixtures__/item-query/fixture-search.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
 import { FIXTURE_LIBRARY } from "#__fixtures__/item-query/search-scenario.ts";
@@ -41,6 +43,15 @@ describe("the search topic of zotlit:query-guide", () => {
       "search",
     ]);
     expect(renderGuide("search").startsWith("SEARCH\n")).toBe(true);
+  });
+
+  it("names in ERRORS each form of the search that the engine does not read", () => {
+    const errors = renderGuide("search")
+      .split("\nERRORS\n")[1]!
+      .split("\n\n")[0]!;
+    expect(
+      SEARCH_SCHEMA.forms.filter((form) => !errors.includes(`(${form})`)),
+    ).toEqual([]);
   });
 
   it("shows each example where a shell passes it through unchanged", () => {
