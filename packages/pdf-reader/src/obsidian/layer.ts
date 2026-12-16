@@ -10,6 +10,7 @@ import type {
   SurfaceKind,
   WatchedSource,
 } from "#/core/index.ts";
+import type { FrontTurn } from "#/obsidian/front-first.ts";
 import type { SavedSource } from "#/obsidian/source-state.ts";
 import type { PdfSourceView } from "#/obsidian/source-view.ts";
 import type { PdfReaderView } from "#/obsidian/view.ts";
@@ -22,6 +23,7 @@ import type {
 } from "@zotlit/reader-api";
 
 import { mountExtensible } from "#/core/index.ts";
+import { makeFrontFirst } from "#/obsidian/front-first.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
 import { servesRanges } from "#/obsidian/ranges.ts";
 import { vaultSource } from "#/obsidian/source.ts";
@@ -58,7 +60,11 @@ export interface MountRequest {
 }
 
 export type SourceOffer =
-  | { readonly kind: "source"; readonly value: DocumentSource }
+  | {
+      readonly kind: "source";
+      readonly value: DocumentSource;
+      readonly subpath: string | null;
+    }
   | {
       readonly kind: "pending";
       readonly saved: SavedSource;
@@ -68,6 +74,8 @@ export type SourceOffer =
 export interface Mounted extends Disposable {
   readonly reader: PdfReader;
 }
+
+export interface MountedSource extends Mounted, FrontTurn {}
 
 export interface ReaderLayer {
   readonly app: App;
@@ -84,7 +92,7 @@ export interface ReaderLayer {
   resolverOf(owner: string): SourceResolver | null;
   onResolvers(listener: () => void): () => void;
   mount(request: MountRequest): Mounted | null;
-  mountSource(request: SourceMountRequest): Mounted | null;
+  mountSource(request: SourceMountRequest): MountedSource | null;
   /** The source of a vault file, for a reader or a static embed. */
   vaultSource(file: TFile): WatchedSource;
 }
@@ -171,6 +179,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const resolvers = new Map<string, SourceResolver[]>();
   const resolverListeners = new Set<() => void>();
   const foundOpen = new WeakSet(options.foundOpen);
+  const frontFirst = makeFrontFirst();
   let unloading = false;
   let ranges: Promise<boolean> | null = null;
   const rangesOf = (file: TFile): Promise<boolean> => {
@@ -249,7 +258,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         subpath: request.subpath,
         place: request.place,
         extensions: [...extensions],
-        deferUntilVisible: true,
+        deferUntilVisible: request.kind !== "view",
       });
       const { reader } = mounted;
       readers.set(reader, { extensions: mounted.extensions, hostContext });
@@ -275,25 +284,29 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         restored,
         unloading: () => unloading,
       };
+      let own: PdfReader | null = null;
       const mounted = mountExtensible<ReaderSourceContext>(element, {
         engine: options.engine,
-        source,
+        source: frontFirst.readsAfterFront(source, () => own),
         host: obsidianHost(layer, { file: null, sourcePath: null, element }),
         hostContext,
         kind: "view",
         subpath,
         place,
         extensions: [...sourceSides.values()],
-        deferUntilVisible: true,
       });
       const { reader } = mounted;
+      own = reader;
+      const turn = frontFirst.track(reader);
       sourceReaders.set(reader, {
         extensions: mounted.extensions,
         hostContext,
       });
       return {
         reader,
+        setLoading: turn.setLoading,
         [Symbol.dispose]: () => {
+          turn[Symbol.dispose]();
           sourceReaders.delete(reader);
           reader[Symbol.dispose]();
         },

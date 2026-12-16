@@ -18,10 +18,14 @@ import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-captur
 import { testPluginData } from "@zotlit/plugin-services/__fixtures__/plugin-data.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import { settingsOf, settingsRuntimeOf } from "./__fixtures__.ts";
+import {
+  layerSettings,
+  settingsOf,
+  settingsRuntimeOf,
+} from "./__fixtures__.ts";
 
 import { countSleeps } from "#__fixtures__/sleeps.ts";
-import { layerSettings, layerSettingsOf } from "#obsidian/settings/layer.ts";
+import { layerSettingsOf } from "#obsidian/settings/layer.ts";
 
 it.effect("scope close flushes a pending edit and waits for its write", () =>
   Effect.gen(function* () {

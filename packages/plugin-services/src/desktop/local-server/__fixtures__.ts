@@ -8,14 +8,11 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
 import { layerLocalServer } from "./layer.ts";
 
-import { applySettings } from "#__fixtures__/settings.ts";
+import { applySettings, layerTestSettings } from "#__fixtures__/settings.ts";
 import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { NoteIndex } from "#obsidian/note-index/service.ts";
-import {
-  layerPluginSettings,
-  PluginSettings,
-} from "#obsidian/settings/service.ts";
+import { PluginSettings } from "#obsidian/settings/service.ts";
 
 interface SeededSettings {
   readonly definition: SettingsDefinition;
@@ -29,7 +26,7 @@ export async function buildLocalServer(
     Pick<NoteIndex["Service"], "whenIndexed" | "getIndexedItemKeys">
   > = {},
 ) {
-  const settingsLayer = layerPluginSettings(
+  const settingsLayer = layerTestSettings(
     {
       loadData: () => Promise.resolve(null),
       saveData: () => Promise.resolve(),

@@ -241,6 +241,7 @@ export interface ReplicaHooks {
   readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
   readonly confirm: (confirm: () => Promise<void>) => Promise<void>;
   readonly confirmLimitMs: () => number;
+  readonly clock: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -262,6 +263,7 @@ const NO_HOOKS: ReplicaHooks = {
   stopSync: (stop) => stop(),
   confirm: (confirm) => confirm(),
   confirmLimitMs: () => OUTPUT_GATE_TIMEOUT_MS,
+  clock: () => Temporal.Now.instant().epochMilliseconds,
   perform: (_effect, perform) => perform(),
 };
 
@@ -280,6 +282,7 @@ export class Replica
   #source: Source | undefined;
   #unconfirmed = false;
   #confirming: Promise<void> = Promise.resolve();
+  #alarmAt = 0;
   readonly #hooks: ReplicaHooks;
   readonly #stamp: number;
 
@@ -357,9 +360,8 @@ export class Replica
       case "save":
         return this.#save(effect.saved);
       case "set-alarm":
-        return this.ctx.storage.setAlarm(
-          Temporal.Now.instant().epochMilliseconds,
-        );
+        this.#alarmAt = Math.max(this.#hooks.clock(), this.#alarmAt) + 1;
+        return this.ctx.storage.setAlarm(this.#alarmAt);
       case "start-sync":
         return this.#startSync(effect.request, effect.before);
       case "open-slice":

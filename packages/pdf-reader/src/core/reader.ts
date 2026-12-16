@@ -183,6 +183,7 @@ class Reader<H> {
         theme: () => {
           this.#applyTheme();
         },
+        firstPage: (held, kept) => this.#navigation.firstPage(held, kept),
         show: (held, kept) => this.#show(held, kept),
         resumed: () => this.#find.resume(),
         closing: () => this.#closing(),

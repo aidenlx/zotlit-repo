@@ -11,17 +11,22 @@ function runAppReload(vaultId: string): Promise<boolean> {
 export async function reloadWindow(
   vaultId: string,
   reload: (vaultId: string) => Promise<boolean> = runAppReload,
+  { flushSettings = true }: { flushSettings?: boolean } = {},
 ): Promise<void> {
-  const plugins = await obRun(vaultId, async ({ app, zotlit }) => {
-    if (app.plugins.plugins.zotlit)
-      await zotlit.services.bridge.runPromise(zotlit.services.settings.flush);
-    await app.workspace.requestSaveLayout.run();
-    return JSON.parse(
-      await app.vault.adapter.read(
-        `${app.vault.configDir}/community-plugins.json`,
-      ),
-    ) as string[];
-  });
+  const plugins = await obRun(
+    vaultId,
+    async ({ app, zotlit }, { flushSettings }) => {
+      if (flushSettings && app.plugins.plugins.zotlit)
+        await zotlit.services.bridge.runPromise(zotlit.services.settings.flush);
+      await app.workspace.requestSaveLayout.run();
+      return JSON.parse(
+        await app.vault.adapter.read(
+          `${app.vault.configDir}/community-plugins.json`,
+        ),
+      ) as string[];
+    },
+    { flushSettings },
+  );
   await obRun(vaultId, ({ page }) => {
     window.__ztRestoreBackgroundThrottling?.();
     page.scratch.windowBeforeReload = true;

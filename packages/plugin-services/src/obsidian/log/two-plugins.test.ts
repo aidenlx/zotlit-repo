@@ -36,8 +36,8 @@ async function startPluginBundle(
   const { buildRuntime } =
     await import("@zotlit/plugin-kernel/effect-layer.ts");
   const { layerLogging, layerLogOutput } = await import("./service.ts");
-  const { layerPluginSettings, PluginSettings } =
-    await import("#obsidian/settings/service.ts");
+  const { PluginSettings } = await import("#obsidian/settings/service.ts");
+  const { layerTestSettings } = await import("#__fixtures__/settings.ts");
   const { platformSettings } =
     await import("#__fixtures__/platform-settings.ts");
 
@@ -66,7 +66,7 @@ async function startPluginBundle(
     layerLogging.pipe(
       Layer.provide(layerLogOutput(plugin.manifest.dir, adapter)),
       Layer.provideMerge(
-        layerPluginSettings(plugin, { definition: platformSettings }),
+        layerTestSettings(plugin, { definition: platformSettings }),
       ),
     ),
     stack,

@@ -283,6 +283,7 @@ export function pdfReader(page = pageView()) {
     document: new Set(),
     ready: new Set(),
     "page-rendered": new Set(),
+    waiting: new Set(),
     "page-change": new Set(),
     subpath: new Set(),
     "window-migrated": new Set(),

@@ -1,3 +1,5 @@
+import type { SettingsOptions } from "#obsidian/settings/layer.ts";
+import type { Layer } from "effect";
 import type { Plugin } from "obsidian";
 
 import type { ResolvedLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/bindings.ts";
@@ -5,6 +7,7 @@ import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidi
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import {
   buildSettings as buildHostSettings,
+  layerTestSettings,
   settingsOf as hostSettingsOf,
   settingsRuntimeOf as hostSettingsRuntimeOf,
 } from "@zotlit/plugin-services/__fixtures__/settings.ts";
@@ -21,6 +24,13 @@ export type { SettingsFixture } from "@zotlit/plugin-services/__fixtures__/setti
 export type SettingsFixtureOptions = Partial<PluginSettingsOptions> & {
   plugin: Pick<Plugin, "loadData" | "saveData">;
 };
+
+export function layerSettings(
+  plugin: Pick<Plugin, "loadData" | "saveData"> & Partial<Pick<Plugin, "app">>,
+  options: SettingsOptions = {},
+): Layer.Layer<PluginSettings> {
+  return layerTestSettings(plugin, withHost(options));
+}
 
 const hostOptions = ({ plugin, ...options }: SettingsFixtureOptions) => ({
   plugin,

@@ -9,7 +9,7 @@ import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
-import { layerPluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { settingsDefinitionOf } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import { makeGraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
 
@@ -76,7 +76,7 @@ export const mobileHostBase = (
         }),
       }),
     ),
-    layerPluginSettings(
+    layerTestSettings(
       { loadData: async () => null, saveData: async () => {} },
       { definition: settingsDefinitionOf(features) },
     ),

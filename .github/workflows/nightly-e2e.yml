@@ -1,8 +1,6 @@
 name: Nightly End-to-end Run
 
 on:
-  schedule:
-    - cron: "11 20 * * *"
   workflow_dispatch:
 
 permissions:
@@ -48,9 +46,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     permissions:
-      actions: read
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -115,11 +111,13 @@ jobs:
           name: e2e-evidence-${{ matrix.shard.name }}
           path: ${{ runner.temp }}/nightly-e2e
 
-      - name: Report failures
-        if: failure() && steps.e2e.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node packages/scripts/scripts/report-nightly-e2e.ts
+      - name: Print a download link of the evidence
+        if: failure() && steps.e2e.outcome != 'skipped'
+        uses: ./.github/actions/evidence-link
+        with:
+          path: ${{ runner.temp }}/nightly-e2e
+          job-name: e2e-${{ matrix.shard.name }}
+          doppler-token: ${{ secrets.DOPPLER_TOKEN }}
 
   native:
     needs: [tokenizer, tokenizer-store]
@@ -132,9 +130,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     permissions:
-      actions: read
       contents: read
-      issues: write
     defaults:
       run:
         shell: bash
@@ -205,11 +201,13 @@ jobs:
           name: e2e-evidence-${{ runner.os }}
           path: ${{ runner.temp }}/nightly-e2e
 
-      - name: Report failures
-        if: failure() && steps.e2e.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node packages/scripts/scripts/report-nightly-e2e.ts --per-system
+      - name: Print a download link of the evidence
+        if: failure() && steps.e2e.outcome != 'skipped'
+        uses: ./.github/actions/evidence-link
+        with:
+          path: ${{ runner.temp }}/nightly-e2e
+          job-name: native-${{ runner.os }}
+          doppler-token: ${{ secrets.DOPPLER_TOKEN }}
 
   memory-gate:
     needs: [tokenizer, tokenizer-store]
@@ -219,7 +217,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -228,16 +225,6 @@ jobs:
       - uses: ./.github/actions/setup-workspace
 
       - name: Run the tests of @zotlit/zotero-reads with the large libraries
-        id: gate
         env:
           ZOTLIT_TEST_LARGE_LIBRARIES: required
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/nightly-memory-gate"
-          pnpm exec turbo run test --filter=@zotlit/zotero-reads --force 2>&1 | tee "$RUNNER_TEMP/nightly-memory-gate/console.log"
-
-      - name: Report failures
-        if: failure() && steps.gate.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node packages/scripts/scripts/report-nightly-e2e.ts --run=memory-gate
+        run: pnpm exec turbo run test --filter=@zotlit/zotero-reads --force
