@@ -6,6 +6,8 @@ The schedule of GitHub Actions was not reliable. From 2026-11-23 to 2026-12-13, 
 
 Each job still runs only for `refs/heads/next`, so a run on another ref skips each job. Notify Grok Bot (`nightly-e2e-notify.yml`) still posts each completed Nightly End-to-end Run on `next`, also when a dispatch started it. `pnpm release` still names the last run of each nightly workflow on `next` in the Release PR, whatever event started the run.
 
+When a job of the Nightly End-to-end Run fails, the action `.github/actions/evidence-link` also uploads its evidence folder as one archive to the private R2 bucket `zotlit-nightly-evidence`, under `zotlit-repo/<run id>/<job name>/`, and prints a download link to the job log. GitHub serves an artifact from storage hosts whose names vary, so an agent in a cloud session with a list of allowed hosts cannot rely on them; the link needs one host, the S3 endpoint of the account. The link expires after 7 days, and the bucket deletes the archive after 30 days. Each person who can read the log can use the link, and the same people can download the artifact. The Nightly Test Run keeps no evidence folder: its job log holds all of its output.
+
 ## Considered options
 
 - **A `schedule` trigger** (`nightly-tests.yml` at 19:37 UTC, `nightly-e2e.yml` at 20:11 UTC): we used it, and dropped it because of the delays and the missed runs above.

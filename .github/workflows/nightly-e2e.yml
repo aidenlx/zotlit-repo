@@ -111,6 +111,14 @@ jobs:
           name: e2e-evidence-${{ matrix.shard.name }}
           path: ${{ runner.temp }}/nightly-e2e
 
+      - name: Print a download link of the evidence
+        if: failure() && steps.e2e.outcome != 'skipped'
+        uses: ./.github/actions/evidence-link
+        with:
+          path: ${{ runner.temp }}/nightly-e2e
+          job-name: e2e-${{ matrix.shard.name }}
+          doppler-token: ${{ secrets.DOPPLER_TOKEN }}
+
   native:
     needs: [tokenizer, tokenizer-store]
     if: ${{ github.ref == 'refs/heads/next' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
@@ -192,6 +200,14 @@ jobs:
         with:
           name: e2e-evidence-${{ runner.os }}
           path: ${{ runner.temp }}/nightly-e2e
+
+      - name: Print a download link of the evidence
+        if: failure() && steps.e2e.outcome != 'skipped'
+        uses: ./.github/actions/evidence-link
+        with:
+          path: ${{ runner.temp }}/nightly-e2e
+          job-name: native-${{ runner.os }}
+          doppler-token: ${{ secrets.DOPPLER_TOKEN }}
 
   memory-gate:
     needs: [tokenizer, tokenizer-store]
