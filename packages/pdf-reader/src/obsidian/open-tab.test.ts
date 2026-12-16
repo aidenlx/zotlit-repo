@@ -15,7 +15,7 @@ import {
 const entry = resolve(import.meta.dirname, "open-tab.browser-test.ts");
 
 it.skipIf(!testElectron)(
-  "shows the tab that an active open goes into, so its PDF loads, and loads a background open only once its tab is shown",
+  "shows the tab that an active open goes into, so its PDF loads, loads a PDF that was asked for while its tab is hidden, so page 1 draws with no read once the tab is shown, and reads nothing for a restored tab until it is shown",
   async () => {
     const report = (await runInElectron({
       entry,
@@ -35,8 +35,17 @@ it.skipIf(!testElectron)(
       read: true,
     });
     expect(report.background).toEqual({
-      readWhileHidden: false,
+      readWhileHidden: true,
       shownByOpen: false,
+      outcome: "ready",
+    });
+    expect(report.hiddenBeforeAnswer).toEqual({
+      readWhileHidden: true,
+      readsAfterShown: 0,
+      drawn: true,
+    });
+    expect(report.restoredHidden).toEqual({
+      readWhileHidden: false,
       outcome: "ready",
     });
   },

@@ -6,15 +6,19 @@ import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 
 import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
+import { farContentPdf } from "#test/pdf.ts";
 import {
   addStyle,
   installStyles,
+  nextEvent,
   observeFor,
   testEngine,
+  within,
 } from "#test/reader.ts";
 import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
+const FAR_CONTENT = farContentPdf(3, 256 * 1024);
 const SETTLE_MS = 3000;
 const HIDDEN_MS = 1000;
 
@@ -29,6 +33,15 @@ export interface OpenTabReport {
   readonly background: {
     readonly readWhileHidden: boolean;
     readonly shownByOpen: boolean;
+    readonly outcome: Outcome;
+  };
+  readonly hiddenBeforeAnswer: {
+    readonly readWhileHidden: boolean;
+    readonly readsAfterShown: number;
+    readonly drawn: boolean;
+  };
+  readonly restoredHidden: {
+    readonly readWhileHidden: boolean;
     readonly outcome: Outcome;
   };
 }
@@ -53,7 +66,10 @@ function hiddenTab(app: App, plugin: TrialPlugin): Tab {
   };
 }
 
-function counted(key: string): RangedDocumentSource & {
+function counted(
+  key: string,
+  bytes = NAVIGATION,
+): RangedDocumentSource & {
   readonly reads: () => number;
 } {
   let reads = 0;
@@ -61,10 +77,10 @@ function counted(key: string): RangedDocumentSource & {
     kind: "ranged",
     key,
     name: "navigation.pdf",
-    size: NAVIGATION.length,
+    size: bytes.length,
     read: async (offset, length) => {
       reads++;
-      return NAVIGATION.slice(offset, offset + length);
+      return bytes.slice(offset, offset + length);
     },
     reads: () => reads,
   };
@@ -146,6 +162,77 @@ async function backgroundOpenIntoHiddenTab(
   return { readWhileHidden, shownByOpen, outcome: await settle(reader) };
 }
 
+async function hiddenBeforeAnswer(
+  app: App,
+  plugin: TrialPlugin,
+  registration: PdfReaderRegistration,
+): Promise<OpenTabReport["hiddenBeforeAnswer"]> {
+  const tab = hiddenTab(app, plugin);
+  addStyle(tab.host, "display: block; width: 1200px; height: 1600px;");
+  const source = counted("cloud/asked.pdf", FAR_CONTENT);
+  const answer = Promise.withResolvers<void>();
+  const activeView = { leaf: tab.leaf } satisfies Partial<View> as View;
+  Object.assign(app.workspace, {
+    getLeaf: () => tab.leaf,
+    getActiveViewOfType: () => activeView,
+    revealLeaf: async () => {},
+  });
+  registration.api.addSourceResolver({
+    owner: "asked",
+    resolve: async () => {
+      await answer.promise;
+      return source;
+    },
+  });
+  await registration.api.openPending({
+    key: source.key,
+    name: source.name,
+    owner: "asked",
+  });
+  tab.host.style.display = "none";
+  answer.resolve();
+  const reader = await readerIn(registration, tab.leaf);
+  if (!reader) throw new Error("The answered tab shows no reader");
+  await observeFor(HIDDEN_MS, "an asked PDF loads while its tab is hidden");
+  const hiddenReads = source.reads();
+  const drawn = nextEvent(
+    reader,
+    "page-rendered",
+    ({ page }) => page.pageIndex === 0,
+  ).then(() => source.reads() - hiddenReads);
+  tab.host.style.display = "";
+  const readsAfterShown = await within("page 1 after its tab is shown", drawn);
+  return {
+    readWhileHidden: hiddenReads > 0,
+    readsAfterShown,
+    drawn: reader.pageAt(0)?.rendered ?? false,
+  };
+}
+
+async function restoredHidden(
+  app: App,
+  plugin: TrialPlugin,
+  registration: PdfReaderRegistration,
+): Promise<OpenTabReport["restoredHidden"]> {
+  const tab = hiddenTab(app, plugin);
+  const source = counted("cloud/restored.pdf", FAR_CONTENT);
+  registration.api.addSourceResolver({
+    owner: "restored",
+    resolve: async () => source,
+  });
+  await tab.leaf.setViewState({
+    type: `${registration.viewType}-source`,
+    state: {
+      source: { owner: "restored", key: source.key, name: source.name },
+    },
+  });
+  const reader = await readerIn(registration, tab.leaf);
+  await observeFor(HIDDEN_MS, "a restored PDF reads nothing while hidden");
+  const readWhileHidden = source.reads() > 0;
+  tab.host.style.display = "";
+  return { readWhileHidden, outcome: await settle(reader) };
+}
+
 export async function run(): Promise<OpenTabReport> {
   setMockPlatform({ isMacOS: false, isDesktopApp: true });
   installStyles();
@@ -160,5 +247,7 @@ export async function run(): Promise<OpenTabReport> {
   return {
     activeHidden: await activeLeafBehindShownTab(app, plugin, registration),
     background: await backgroundOpenIntoHiddenTab(app, plugin, registration),
+    hiddenBeforeAnswer: await hiddenBeforeAnswer(app, plugin, registration),
+    restoredHidden: await restoredHidden(app, plugin, registration),
   };
 }

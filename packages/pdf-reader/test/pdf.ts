@@ -78,6 +78,30 @@ export function bookPdf(pages: number, padding: number): Uint8Array {
   return buildPdf(objects);
 }
 
+/** Each page's content stream sits behind a padding stream of its own, so drawing a page reads bytes that opening the PDF does not. */
+export function farContentPdf(pages: number, padding: number): Uint8Array {
+  const firstPage = 3;
+  const firstContent = firstPage + pages;
+  const ref = (object: number) => `${object} 0 R`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, index) => ref(firstPage + index)).join(" ")}] /Count ${pages} >>`,
+  ];
+  for (let index = 0; index < pages; index++) {
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${ref(firstContent + index * 2 + 1)} /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>`,
+    );
+  }
+  for (let index = 0; index < pages; index++) {
+    const content = `BT /F1 24 Tf 72 720 Td (Page ${index + 1}) Tj ET`;
+    objects.push(
+      `<< /Length ${padding} >>\nstream\n${"0".repeat(padding)}\nendstream`,
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    );
+  }
+  return buildPdf(objects);
+}
+
 export function nestedPagesPdf(
   nodes: readonly number[],
   padding: number,
