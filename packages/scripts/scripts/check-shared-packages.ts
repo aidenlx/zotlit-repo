@@ -20,6 +20,7 @@ import { getWorkspaceRoot } from "#package-roots";
 const PACKAGES = ["config", "scripts"] as const;
 type PackageName = (typeof PACKAGES)[number];
 const DIST_GLOB = "dist/**/*.js";
+const REPOSITORY_URL = "git+https://github.com/aidenlx/zotlit-repo.git";
 let step = "start";
 
 interface Options {
@@ -39,6 +40,7 @@ interface Manifest {
   readonly name: string;
   readonly version: string;
   readonly license?: string;
+  readonly repository?: { readonly url?: string; readonly directory?: string };
   readonly private?: boolean;
   readonly files?: readonly string[];
   readonly exports?: Readonly<Record<string, unknown>>;
@@ -150,6 +152,12 @@ function validatePackage(
   }
   if (manifest.license !== "MIT") bad("license must be MIT");
   if (manifest.private !== undefined) bad("remove private");
+  if (manifest.repository?.url !== REPOSITORY_URL)
+    bad(
+      `repository.url must be ${REPOSITORY_URL}, which npm provenance requires`,
+    );
+  if (manifest.repository.directory !== folder)
+    bad(`repository.directory must be ${folder}`);
   if (!isFile(join(pkgDir, "LICENSE"))) bad("LICENSE file is missing");
   if (!readFileSync(join(pkgDir, "LICENSE"), "utf8").startsWith("MIT License"))
     bad("LICENSE is not MIT");
