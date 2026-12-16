@@ -87,7 +87,6 @@ interface Arrived extends SourceProgress {
   readonly from: string;
 }
 
-const OFFERED: SourceMount = { restored: false, subpath: null };
 const RESTORE: SourceMount = { restored: true, subpath: null };
 const UNREADABLE: Unreadable = { kind: "unreadable" };
 
@@ -354,7 +353,11 @@ export async function askResolver(
 }
 
 export type SourceEvent =
-  | { readonly kind: "offered"; readonly value: unknown }
+  | {
+      readonly kind: "offered";
+      readonly value: unknown;
+      readonly subpath: string | null;
+    }
   | {
       readonly kind: "pending";
       readonly saved: SavedSource;
@@ -449,7 +452,12 @@ export function sourceStep(
     case "offered": {
       const source = parseSource(event.value, null);
       return source
-        ? { kind: "show", source, mount: OFFERED, load: ON_DEVICE }
+        ? {
+            kind: "show",
+            source,
+            mount: { restored: false, subpath: event.subpath },
+            load: ON_DEVICE,
+          }
         : { kind: "end", phase: UNREADABLE };
     }
     case "pending":

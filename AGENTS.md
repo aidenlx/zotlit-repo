@@ -43,6 +43,8 @@ Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, t
 
 Keep probes, logs, drafts, and intermediate output in the relevant workspace’s ignored `.scratch/` directory.
 
+For a one-off container, install the tools in a Dockerfile in `.scratch/` and run the built image: an install inside `docker run` downloads every package again in each run. Give each package manager a `RUN --mount=type=cache`, and add a later package in a new `RUN` at the end. On a Debian or Ubuntu image, first remove `/etc/apt/apt.conf.d/docker-clean`, which empties the apt cache.
+
 ## Worktrees
 
 Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree before editing files for any task that will commit or open a pull request, leaving the primary checkout clean: `wt switch --create <branch> --base origin/next` (`origin/stable` for a change to the live line). Use `--no-cd` for an agent worktree and give the agent the printed path. A lead session that coordinates subagents stays in the primary checkout and creates each agent worktree with `wt switch --create <branch> --base origin/next --no-cd`. Claude Code isolates a session inside a worktree from the git commands and the ignored files of the primary checkout. Name branches by change type. Any agent session removes a finished worktree with plain `wt remove <branch>`, which keeps a worktree with uncommitted or untracked files and an unmerged branch; when wt refuses, report the worktree path to the person.

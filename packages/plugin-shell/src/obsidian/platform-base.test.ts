@@ -11,10 +11,10 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { layerVaultFileSystem } from "@zotlit/obsidian-kit/vault-file-system.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
+import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
-import { layerPluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { ShellProvides } from "./compose.ts";
@@ -56,7 +56,7 @@ const base = Layer.mergeAll(
   }),
   makeGraphBuilt().layer,
   Layer.succeed(ObsidianApp, stubService<App>("App", {})),
-  layerPluginSettings(
+  layerTestSettings(
     { loadData: async () => null, saveData: async () => {} },
     { definition: settingsDefinitionOf(features) },
   ),

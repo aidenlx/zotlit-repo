@@ -10,8 +10,8 @@ import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.t
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
-import { layerPluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   featureServices,
   serviceOrder,
@@ -47,7 +47,7 @@ const base = Layer.mergeAll(
       }),
     }),
   ),
-  layerPluginSettings(
+  layerTestSettings(
     { loadData: async () => null, saveData: async () => {} },
     readerHost.settings,
   ),

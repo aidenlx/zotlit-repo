@@ -23,6 +23,7 @@ export const INCLUDE_MESSAGES = [
   "notice_export_log_file_failed",
   "notice_log_file_clear_failed",
   "notice_log_file_cleared",
+  "notice_settings_save_failed",
   "notice_file_saved_in_vault",
   "notice_open_log_file_failed",
 ] as const;

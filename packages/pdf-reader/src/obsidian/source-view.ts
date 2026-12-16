@@ -1,5 +1,5 @@
 import type { DocumentSource, PdfReader } from "#/core/index.ts";
-import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
+import type { MountedSource, ReaderLayer } from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
 import type { WatchedReads } from "#/obsidian/source-reads.ts";
 import type {
@@ -44,7 +44,7 @@ const STATUS_CARD =
 export abstract class PdfSourceView extends ItemView {
   declare titleEl: HTMLElement;
   #phase: SourcePhase | null = null;
-  #mounted: Mounted | null = null;
+  #mounted: MountedSource | null = null;
   #reads: WatchedReads | null = null;
   #resolving: AbortController | null = null;
   #answered: AbortController | null = null;
@@ -103,7 +103,7 @@ export abstract class PdfSourceView extends ItemView {
       offer === null
         ? { kind: "opened", state }
         : offer.kind === "source"
-          ? { kind: "offered", value: offer.value }
+          ? { kind: "offered", value: offer.value, subpath: offer.subpath }
           : { kind: "pending", saved: offer.saved, subpath: offer.subpath };
     if (switchesSource(this.#phase, event)) {
       result.history = true;
@@ -304,6 +304,7 @@ export abstract class PdfSourceView extends ItemView {
     this.#phase = phase;
     this.titleEl.setText(this.getDisplayText());
     const status = sourceStatus(phase);
+    this.#mounted?.setLoading(status?.stop ?? false);
     const shape =
       status &&
       [status.phase, status.reason, status.retry, status.stop].join(":");

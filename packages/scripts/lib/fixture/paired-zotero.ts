@@ -28,6 +28,8 @@ export const PINNED_ZOTERO_VERSION = "10.0.8";
 export const PINNED_BETTER_BIBTEX_VERSION = "9.0.64";
 
 export const ZOTERO_APP_ENV = "ZOTERO_APP";
+/** The path of a Better BibTeX XPI to install in place of the managed download. The Run Container image sets it. */
+export const BETTER_BIBTEX_XPI_ENV = "BETTER_BIBTEX_XPI";
 
 const DOWNLOAD_ROOT = `https://download.zotero.org/client/release/${PINNED_ZOTERO_VERSION}`;
 const BETTER_BIBTEX_ADDON_ID = "better-bibtex@iris-advies.com";
@@ -261,10 +263,20 @@ async function sha256(path: string): Promise<string | undefined> {
   }
 }
 
-export async function installBetterBibtex(
-  profileDir: string,
-  layout = getManagedBetterBibtexLayout(),
-): Promise<void> {
+async function resolveBetterBibtex(
+  layout: ManagedBetterBibtexLayout,
+): Promise<string> {
+  const override = process.env[BETTER_BIBTEX_XPI_ENV];
+  if (override) {
+    const actual = await sha256(override);
+    if (actual === layout.sha256) return override;
+    throw new Error(
+      `${BETTER_BIBTEX_XPI_ENV} names ${override}, which is not the Better BibTeX ${PINNED_BETTER_BIBTEX_VERSION} XPI:` +
+        ` expected SHA-256 ${layout.sha256}, received ${actual ?? "no readable file"}.` +
+        ` Unset it to use the managed download.`,
+    );
+  }
+
   if ((await sha256(layout.archivePath)) !== layout.sha256) {
     const staging = `${layout.archivePath}.incomplete`;
     await rm(staging, { force: true });
@@ -289,13 +301,17 @@ export async function installBetterBibtex(
       );
     }
   }
+  return layout.archivePath;
+}
 
+export async function installBetterBibtex(
+  profileDir: string,
+  layout = getManagedBetterBibtexLayout(),
+): Promise<void> {
+  const archivePath = await resolveBetterBibtex(layout);
   const extensionsDir = join(profileDir, "extensions");
   await mkdir(extensionsDir, { recursive: true });
-  await copyFile(
-    layout.archivePath,
-    join(extensionsDir, `${layout.addonId}.xpi`),
-  );
+  await copyFile(archivePath, join(extensionsDir, `${layout.addonId}.xpi`));
 }
 
 async function* reportProgress(

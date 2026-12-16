@@ -152,6 +152,7 @@ export interface ReaderEvents {
     readonly first: boolean;
   }) => void;
   "page-rendered": (event: { readonly page: ReaderPage }) => void;
+  waiting: (event: { readonly pageIndex: number }) => void;
   "page-change": (event: {
     readonly pageIndex: number;
     readonly previous: number;

@@ -502,6 +502,7 @@ interface Stand {
   readonly readerResolvesPendingTabs?: boolean;
   readonly readerFails?: boolean;
   readonly readerReleases?: boolean;
+  readonly readerWaits?: boolean;
   readonly readerAsksAfterPending?: boolean;
   readonly origin?: Origin;
 }
@@ -562,7 +563,7 @@ const drawAtOnce = (extensions: readonly ReaderExtension[], key: string) =>
 function attachAtOnce(
   extensions: readonly ReaderExtension[],
   key: string,
-  outcome: "drawn" | "failed" | "released",
+  outcome: "drawn" | "waiting" | "failed" | "released",
 ) {
   for (const extension of extensions) {
     const listeners: (() => void)[] = [];
@@ -571,6 +572,12 @@ function attachAtOnce(
         on: (event: string, listener: (...args: never[]) => void) => {
           if (event === "page-rendered" && outcome === "drawn")
             listeners.push(() => listener());
+          if (event === "waiting" && outcome === "waiting")
+            listeners.push(() =>
+              (listener as (event: { readonly pageIndex: number }) => void)({
+                pageIndex: 0,
+              }),
+            );
           return () => {};
         },
         state: {
@@ -757,7 +764,9 @@ function standOf(stand: Stand) {
               ? "released"
               : stand.readerFails
                 ? "failed"
-                : "drawn",
+                : stand.readerWaits
+                  ? "waiting"
+                  : "drawn",
           );
         },
         (error: { readonly reason?: unknown }) => {
@@ -3579,6 +3588,68 @@ it.effect(
     }),
 );
 
+it.effect(
+  "ends the open of a paper once the Reader holds its first page in a hidden tab, so the Library View no longer shows it opening, and a tap then shows that tab with no new request",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf({
+        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        readerResolvesPendingTabs: true,
+        readerWaits: true,
+      });
+      using logs = captureLogRecords("trace");
+      return yield* Effect.gen(function* () {
+        const { opens, openItem } = yield* MobileOpens;
+        openItem(ITEM_KEY, false);
+        while (!tabOpened(opens)) yield* Effect.yieldNow;
+        const opening = opens.itemState(ITEM_KEY)?.kind;
+        yield* Deferred.succeed(gate, undefined);
+        yield* until(() => opens.itemState(ITEM_KEY) === null);
+        const revealed = t.tabs.revealed;
+        openItem(ITEM_KEY, false);
+        yield* until(
+          () =>
+            logs.records.filter(
+              ({ rawMessage }) =>
+                rawMessage === "An open of an attachment ended",
+            ).length === 2,
+        );
+        expect({
+          opening,
+          waits: logs.records.filter(
+            ({ rawMessage }) =>
+              rawMessage ===
+              "The Reader holds the first page of an open and waits for its tab",
+          ).length,
+          ends: logs.records
+            .filter(
+              ({ rawMessage }) =>
+                rawMessage === "An open of an attachment ended",
+            )
+            .map(({ properties }) => [
+              properties["outcome"],
+              properties["drawnMs"] === null,
+            ]),
+          revealedByTap: t.tabs.revealed - revealed,
+          pendings: t.pendings.length,
+          locates: t.locates.length,
+        }).toEqual({
+          opening: "asked",
+          waits: 1,
+          ends: [
+            ["opened", true],
+            ["opened", false],
+          ],
+          revealedByTap: 1,
+          pendings: 1,
+          locates: 1,
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
 const STALL_MS = 30_000;
 
 const stallArmed = TestClock.testClockWith((clock) =>
@@ -3753,6 +3824,36 @@ it.effect(
           row: null,
           ends: [["failed", "stalled"]],
         });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "ends the open as failed at the second failure of a range, as the Reader asks for a failed range once more before its tab offers Try again",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      using logs = captureLogRecords("info");
+      return yield* Effect.gen(function* () {
+        const { opens } = yield* MobileOpens;
+        const source = yield* openedTab(t, gate);
+        const failedRead = Effect.fnUntraced(function* () {
+          const asked = r2.asked.length;
+          const read = yield* Effect.forkChild(
+            Effect.flip(readOf(source, 0, 8)),
+          );
+          yield* until(() => r2.asked.length > asked);
+          r2.fail();
+          yield* Fiber.join(read);
+          return opens.itemState(ITEM_KEY)?.kind ?? null;
+        });
+
+        expect({
+          rows: [yield* failedRead(), yield* failedRead()],
+          ends: endsOf(logs.records),
+        }).toEqual({ rows: ["asked", null], ends: [["failed", "failed"]] });
       }).pipe(Effect.provide(t.layer));
     }),
 );

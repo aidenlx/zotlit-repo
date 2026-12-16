@@ -3,7 +3,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { desktopStateDir } from "@zotlit/config/memory-gate";
-import { PINNED_ZOTERO_VERSION } from "@zotlit/scripts/fixture/paired-zotero";
+import {
+  getManagedBetterBibtexLayout,
+  PINNED_ZOTERO_VERSION,
+} from "@zotlit/scripts/fixture/paired-zotero";
 
 import { runImageTag } from "./container-image.ts";
 import { recordImageUse } from "./disk-gc.ts";
@@ -35,6 +38,7 @@ export function runImage(workspaceRoot: string): RunImage {
     pnpm,
     obsidian: OBSIDIAN_VERSION,
     zotero: PINNED_ZOTERO_VERSION,
+    betterBibtex: getManagedBetterBibtexLayout().sha256,
   });
   return { tag, platform, pnpm, context };
 }
@@ -108,6 +112,7 @@ export function ensureImage({ tag, platform, pnpm, context }: RunImage): void {
     archived = available;
   }
   if (!available) {
+    const betterBibtex = getManagedBetterBibtexLayout();
     execFileSync(
       "docker",
       [
@@ -122,6 +127,10 @@ export function ensureImage({ tag, platform, pnpm, context }: RunImage): void {
         `OBSIDIAN_VERSION=${OBSIDIAN_VERSION}`,
         "--build-arg",
         `ZOTERO_VERSION=${PINNED_ZOTERO_VERSION}`,
+        "--build-arg",
+        `BETTER_BIBTEX_URL=${betterBibtex.downloadUrl}`,
+        "--build-arg",
+        `BETTER_BIBTEX_SHA256=${betterBibtex.sha256}`,
         context,
       ],
       { stdio: "inherit" },
