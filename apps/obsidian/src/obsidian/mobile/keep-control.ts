@@ -23,7 +23,12 @@ import {
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { KeepOnDeviceShape, KeepStatus } from "./keep-on-device.ts";
-import { KeepOnDevice, percentOf, stopTitle } from "./keep-on-device.ts";
+import {
+  KeepOnDevice,
+  percentOf,
+  stopDownloadLabel,
+  stopTitle,
+} from "./keep-on-device.ts";
 import { itemKeyOf, SOURCE_OWNER } from "./open-attachment.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
@@ -40,7 +45,7 @@ type KeepControlState =
   | {
       readonly kind: "downloading";
       readonly itemKey: string;
-      readonly percent: number;
+      readonly percent: number | null;
     }
   | {
       readonly kind: "stopped";
@@ -90,9 +95,9 @@ function keepControlLook(
     case "downloading":
       return {
         icon: "circle-stop",
-        tooltip: m.keep_menu_stop({ percent: state.percent }),
+        tooltip: stopDownloadLabel(state.percent),
         pressed: true,
-        text: `${state.percent}%`,
+        text: state.percent === null ? "" : `${state.percent}%`,
       };
     case "stopped":
       return {

@@ -234,6 +234,11 @@ async function localSteps(): Promise<void> {
   await gateStep("Lint", () => sh`pnpm lint`);
 
   await gateStep(
+    "Shared packages",
+    () => sh`node packages/scripts/scripts/check-shared-packages.ts`,
+  );
+
+  await gateStep(
     "Snapshot size",
     () => sh`node packages/scripts/scripts/snapshot-size.ts`,
   );

@@ -93,6 +93,11 @@ export {
 } from "./relation-candidates.ts";
 
 export { readUsedTagNames } from "./tag-names.ts";
+export {
+  type CreatorName,
+  type NamedCreators,
+  readNamedCreators,
+} from "./creator-names.ts";
 export { readTagValues } from "./tag-values.ts";
 
 export {

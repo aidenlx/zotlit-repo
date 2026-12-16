@@ -15,12 +15,12 @@ import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import {
   UNIT_INDEX_VERSION,
-  UNIT_PREFIX_CHARACTERS,
   unitQuery,
   unitTermText,
   unitTokens,
   writeLocalUnitStep,
 } from "@zotlit/db/search";
+import { UNIT_PREFIX_CHARACTERS } from "@zotlit/db/search/limits";
 import { SEARCH_KINDS } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { parseSearch } from "@zotlit/shared/search-string";

@@ -1025,6 +1025,7 @@ export abstract class SuggestModal<T> {
     },
   };
   readonly resultContainerEl = {
+    addClass(_className: string) {},
     createDiv() {},
     setAttribute(_name: string, _value: string) {},
     removeAttribute(_name: string) {},

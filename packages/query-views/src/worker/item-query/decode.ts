@@ -10,6 +10,7 @@ import {
   cliLiterals,
   cliMap,
   cliMapEffect,
+  cliMaybeEmpty,
   cliParams,
   cliRule,
   cliText,
@@ -277,6 +278,7 @@ const queryOptions = (isExportPath: ExportPathCheck) => ({
       "filter is empty: give a Filter Expression, or omit filter to match every row in the dataset.",
     ),
   ),
+  search: cliMaybeEmpty(),
   fields: Schema.optionalKey(
     listParameter(
       "fields",
@@ -322,6 +324,7 @@ function decodedQuery(
   const {
     from,
     filter,
+    search,
     fields,
     formulas,
     sort,
@@ -340,6 +343,7 @@ function decodedQuery(
     format,
     ...(group === undefined ? {} : { group }),
     ...(filter === undefined ? {} : { filter }),
+    ...(search === undefined ? {} : { search }),
     ...(fields === undefined ? {} : { fields }),
     ...(formulas === undefined ? {} : { formulas }),
     ...(sort === undefined ? {} : { sort }),

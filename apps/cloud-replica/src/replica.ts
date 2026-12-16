@@ -76,6 +76,7 @@ import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  ALARM_LOST_AFTER_MS,
   OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
@@ -358,8 +359,13 @@ export class Replica
       case "save":
         return this.#save(effect.saved);
       case "set-alarm":
-        this.#alarmAt = Math.max(this.#hooks.clock(), this.#alarmAt) + 1;
-        return this.ctx.storage.setAlarm(this.#alarmAt);
+        return this.#setAlarm();
+      case "set-alarm-if-lost": {
+        const at = await this.ctx.storage.getAlarm();
+        if (at === null || at < this.#hooks.clock() - ALARM_LOST_AFTER_MS)
+          await this.#setAlarm();
+        return;
+      }
       case "start-sync":
         return this.#startSync(effect.request, effect.before);
       case "open-slice":
@@ -375,6 +381,11 @@ export class Replica
       case "answer":
         for (const waiter of effect.waiters) waiter();
     }
+  }
+
+  #setAlarm(): Promise<void> {
+    this.#alarmAt = Math.max(this.#hooks.clock(), this.#alarmAt) + 1;
+    return this.ctx.storage.setAlarm(this.#alarmAt);
   }
 
   async sync(input: unknown): Promise<ReplicaStatus | InvalidSyncRequest> {

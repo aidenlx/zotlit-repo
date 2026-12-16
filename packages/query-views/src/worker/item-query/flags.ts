@@ -19,6 +19,11 @@ export const queryFlags = {
     description:
       "Filter Expression that selects rows; omit it to match every row in the dataset",
   },
+  search: {
+    value: "<text>",
+    description:
+      "Words and conditions to find, such as author:Posner (attention OR vigilance); read zotlit:query-guide topic=search",
+  },
   fields: {
     value: "<list|json>",
     description:

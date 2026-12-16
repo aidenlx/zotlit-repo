@@ -7,6 +7,7 @@ import {
   ATTACHMENT_SUMMARY,
   ANNOTATION_SUMMARY,
 } from "./record-vocabularies.ts";
+import { SEARCH_SCHEMA } from "./search-schema.ts";
 
 export {
   describeItemQuery,
@@ -45,6 +46,7 @@ export function describeQueryVocabulary() {
     },
     context,
     formulas: FORMULA_SCHEMA,
+    search: SEARCH_SCHEMA,
     functions,
     methods,
     properties,

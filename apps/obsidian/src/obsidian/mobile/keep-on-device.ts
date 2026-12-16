@@ -95,10 +95,17 @@ export class KeepOnDevice extends Context.Service<
 
 const STORED_FILE_LINK_MODES = new Set([0, 1]);
 
+/**
+ * `null` while no byte is counted: Obsidian's `requestUrl` gives an answer only
+ * whole, so a download can run for long with nothing known about its bytes.
+ */
 export const percentOf = (download: ItemKeep) =>
-  download.state === "running" && download.total > 0
+  download.state === "running" && download.done > 0
     ? Math.floor((download.done / download.total) * 100)
-    : 0;
+    : null;
+
+export const stopDownloadLabel = (percent: number | null) =>
+  percent === null ? m.keep_menu_stop_running() : m.keep_menu_stop({ percent });
 
 export interface StopActions {
   readonly signIn: () => void;
@@ -319,7 +326,7 @@ export function keepEntries(status: KeepStatus): readonly KeepEntry[] {
   if (download?.state === "running")
     return [
       {
-        title: m.keep_menu_stop({ percent: percentOf(download) }),
+        title: stopDownloadLabel(percentOf(download)),
         icon: "circle-stop",
         checked: null,
         action: "release",
@@ -471,14 +478,18 @@ export const layerKeepOnDevice = (
         itemKey: string,
         next: (files: Downloads) => Downloads,
       ) =>
-        SubscriptionRef.update(state, (current) => {
+        SubscriptionRef.modifySome(state, (current) => {
           const files = current.downloads.get(itemKey);
-          return files === undefined
-            ? current
-            : {
-                ...current,
-                downloads: new Map(current.downloads).set(itemKey, next(files)),
-              };
+          const stepped = files && next(files);
+          return stepped === undefined || stepped === files
+            ? [false, Option.none()]
+            : [
+                true,
+                Option.some({
+                  ...current,
+                  downloads: new Map(current.downloads).set(itemKey, stepped),
+                }),
+              ];
         });
 
       const summary = (itemKey: string) =>
@@ -576,7 +587,7 @@ export const layerKeepOnDevice = (
             const download = Effect.gen(function* () {
               const whole = yield* writeWholeFile(
                 { store, source: file, owner },
-                (written) => report({ kind: "progress", bytes: written }),
+                (written) => report({ kind: "progress", done: written }),
               ).pipe(
                 Effect.catchTag("SourceReadFailed", (error) =>
                   stopWith(wholeStop(source.id, error.reason)),
@@ -705,14 +716,18 @@ export const layerKeepOnDevice = (
           }));
           yield* notice;
           const reportOf = (key: string) => (event: DownloadEvent) =>
-            Effect.andThen(
-              updateFiles(itemKey, (current) =>
-                new Map(current).set(
-                  key,
-                  stepDownload(current.get(key) ?? QUEUED, event),
-                ),
-              ),
-              notice,
+            updateFiles(itemKey, (current) => {
+              const download = current.get(key) ?? QUEUED;
+              const next = stepDownload(download, event);
+              const stepped = new Map(current).set(key, next);
+              const looksTheSame =
+                next === download ||
+                (event.kind === "progress" &&
+                  percentOf(itemKeep(stepped.values())) ===
+                    percentOf(itemKeep(current.values())));
+              return looksTheSame ? current : stepped;
+            }).pipe(
+              Effect.flatMap((updated) => (updated ? notice : Effect.void)),
             );
           const sized: [string, Effect.Effect<void, KeepStopped>][] = [];
           const item = parseIndexedKey(itemKey);
@@ -758,7 +773,7 @@ export const layerKeepOnDevice = (
           const progress = (download: ItemKeep | null): NoticeContent => ({
             title: m.keep_notice_downloading(),
             progress:
-              download?.state === "running" && download.total > 0
+              download?.state === "running" && percentOf(download) !== null
                 ? { value: download.done, max: download.total }
                 : download?.state === "done"
                   ? { value: 1, max: 1 }

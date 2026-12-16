@@ -5,8 +5,9 @@ import type { ReferencesView } from "@zotlit/citations/desktop/references/view.t
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 
 import { measureCitationScan } from "./citation-scan-measure.ts";
-import { reachable } from "./e2e-run-fixture.ts";
+import { annotationItem, reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
+import { EFFECT_MODULE_PATH } from "./effect-module.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { cli } from "./obsidian-cli.ts";
 import type {
@@ -447,4 +448,108 @@ describe.skipIf(!reachable)("Citation scan pipeline", () => {
       );
     }
   }, 120_000);
+
+  it("says when the References Sidebar cannot read the citations of a note, and reads them again after an edit and after Try again", async () => {
+    const m = await import("@zotlit/plugin-messages/messages.ts");
+    const shown = await obRun(
+      run.vaultId,
+      async (
+        { app, page, zotlit },
+        { citekey, title, failedText, retryText, effectModulePath },
+      ) => {
+        await using cleanup = new AsyncDisposableStack();
+        const { Stream } = require(
+          effectModulePath,
+        ) as typeof import("@zotlit/plugin-kernel/effect.ts");
+        const { citationIndex } = zotlit.services;
+        const first = cleanup.adopt(
+          await app.vault.create(
+            "Unreadable citations A.md",
+            `[@${citekey}]\n`,
+          ),
+          (file) => app.vault.delete(file),
+        );
+        const second = cleanup.adopt(
+          await app.vault.create(
+            "Unreadable citations B.md",
+            `[@${citekey}]\n`,
+          ),
+          (file) => app.vault.delete(file),
+        );
+        const unreadable = new Set([first.path, second.path]);
+        const followDocument = citationIndex.followDocument;
+        citationIndex.followDocument = (file) =>
+          unreadable.has(file.path)
+            ? Stream.die(new Error("The citation index cannot read this note"))
+            : followDocument(file);
+        cleanup.defer(() => {
+          citationIndex.followDocument = followDocument;
+        });
+
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        ) as WorkspaceLeaf & { view: MarkdownView };
+        await leaf.openFile(first, { state: { mode: "source" } });
+        const sidebar = cleanup.adopt(
+          app.workspace.getRightLeaf(false)!,
+          (leaf) => leaf.detach(),
+        );
+        await sidebar.setViewState({ type: "zotlit-references" });
+        await app.workspace.revealLeaf(sidebar);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        const content = (sidebar.view as ReferencesView).contentEl;
+        const retry = () =>
+          [...content.querySelectorAll("button")].find(
+            (button) => button.textContent === retryText,
+          );
+        const failure = () =>
+          content.textContent.includes(failedText) && retry();
+        const listed = () =>
+          [...content.querySelectorAll("li")].some((row) =>
+            row.textContent.includes(title),
+          );
+
+        await page.until(
+          "the References Sidebar to say that it cannot read the citations of the first note, with a Try again button",
+          failure,
+        );
+        unreadable.delete(first.path);
+        leaf.view.editor.replaceRange("Edited.\n", { line: 1, ch: 0 });
+        await leaf.view.save();
+        await page.until(
+          "the References Sidebar to show the list of the first note after an edit of the note (limit 15 s, for the first start of the citation engine)",
+          listed,
+          15_000,
+        );
+
+        await leaf.openFile(second, { state: { mode: "source" } });
+        const button = await page.until(
+          "the References Sidebar to say that it cannot read the citations of the second note, in place of the list of the first note",
+          () => !listed() && failure(),
+        );
+        unreadable.delete(second.path);
+        (await page.stands(button, "the Try again button")).click();
+        await page.until(
+          "the References Sidebar to show the list of the second note after Try again",
+          listed,
+        );
+        return {
+          active: app.workspace.getActiveFile()?.path,
+          failed: content.textContent.includes(failedText),
+        };
+      },
+      {
+        citekey: annotationItem.citationKey,
+        title: "Ten Simple Rules for Better Figures",
+        failedText: m.references_scan_failed(),
+        retryText: m.references_scan_retry(),
+        effectModulePath: EFFECT_MODULE_PATH,
+      },
+      { timeoutMs: 60_000 },
+    );
+    expect(shown).toEqual({
+      active: "Unreadable citations B.md",
+      failed: false,
+    });
+  });
 });

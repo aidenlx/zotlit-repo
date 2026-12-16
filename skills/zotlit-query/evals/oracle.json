@@ -2422,6 +2422,58 @@
         "library": "personal",
         "path": "Query thesis"
       }
+    },
+    "search_marks": {
+      "kind": "research",
+      "from": "annotations",
+      "count": 2,
+      "fields": ["text", "comment"],
+      "request": {
+        "from": "annotations",
+        "library": "personal,group:118",
+        "search": "\"statistical significance\" OR \"statistical power\"",
+        "fields": "text,comment",
+        "limit": "all"
+      },
+      "rows": [
+        {
+          "indexedKey": "475YANAK",
+          "values": {
+            "text": "the probability that a research finding is indeed true depends on the prior probability of it being true (before doing the study), the statistical power of the study, and the level of statistical significance",
+            "comment": "Three levers: prior, power, alpha."
+          }
+        },
+        {
+          "indexedKey": "N5HVBIDP",
+          "values": {
+            "text": "the convenient, yet ill-founded strategy of claiming conclusive research findings solely on the basis of a single study assessed by formal statistical significance,",
+            "comment": null
+          }
+        }
+      ],
+      "command": "zotlit:query 'from=annotations' 'library=personal,group:118' 'search=\"statistical significance\" OR \"statistical power\"' 'fields=text,comment' 'limit=all'"
+    },
+    "search_author_topic": {
+      "kind": "research",
+      "from": "items",
+      "count": 1,
+      "fields": ["title"],
+      "request": {
+        "from": "items",
+        "library": "personal,group:118",
+        "search": "author:Rougier caption",
+        "fields": "title",
+        "limit": "all"
+      },
+      "rows": [
+        {
+          "indexedKey": "DMRGRART",
+          "values": {
+            "title": "Ten Simple Rules for Better Figures"
+          }
+        }
+      ],
+      "command": "zotlit:query 'from=items' 'library=personal,group:118' 'search=author:Rougier caption' 'fields=title' 'limit=all'"
     }
   },
   "annotationRows": {
