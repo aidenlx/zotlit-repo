@@ -2708,7 +2708,7 @@
   "workbench_filter_field_match_tag": "Tag of the match",
   "workbench_filter_field_page": "Page",
   "workbench_filter_field_tag": "Tag",
-  "workbench_filter_field_tag_line": "Tag on item, attachment or annotation",
+  "workbench_filter_field_tag_line": "Tag at any level",
   "workbench_filter_field_text": "Text",
   "workbench_filter_field_year": "Year",
   "workbench_filter_file_type_epub": "EPUB",
