@@ -196,6 +196,60 @@ async function search(text: string): Promise<void> {
   await walk.fill(run.vaultId, field(), text);
 }
 
+const focusTitle = (key: string) =>
+  obRun(
+    run.vaultId,
+    ({ app }, key) => {
+      app.workspace
+        .getLeavesOfType("zotlit-search")[0]!
+        .view.containerEl.querySelector<HTMLElement>(
+          `[data-search-paper="${key}"] [data-search-title]`,
+        )!
+        .focus();
+    },
+    key,
+  );
+
+const PRESS_WITH_NO_DEFAULT = "press with no default action";
+
+const paperMenuAfter = (key: string, what: string) =>
+  obRun(
+    run.vaultId,
+    async ({ app, page }, { key, what, synthetic }) => {
+      const root =
+        app.workspace.getLeavesOfType("zotlit-search")[0]!.view.containerEl;
+      let handled: boolean | null = null;
+      const menu = await page.menu(
+        what,
+        what === synthetic
+          ? () => {
+              handled = !root.ownerDocument.activeElement!.dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: "F10",
+                  code: "F10",
+                  shiftKey: true,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+            }
+          : undefined,
+      );
+      const read = {
+        rows: menu.rows.map(({ label }) => label),
+        menus: root.ownerDocument.querySelectorAll(".menu").length,
+        atPaper:
+          root
+            .querySelector(`[data-search-paper="${key}"] [data-search-title]`)
+            ?.closest(".has-active-menu") != null,
+        handled,
+      };
+      await menu.close();
+      return read;
+    },
+    { key, what, synthetic: PRESS_WITH_NO_DEFAULT },
+  );
+
 describe("Search View", () => {
   registerEndToEndRunHooks();
 
@@ -429,6 +483,45 @@ describe("Search View", () => {
       invalid: "true",
       papers: keysOf(before),
     });
+  }, 120_000);
+
+  it("opens the menu of a paper once for each Shift+F10 or menu key, also where Chromium fires no contextmenu", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeSearchView);
+    await walk.command(run.vaultId, "zotlit:open-search-view");
+    await search(FIGURE);
+    const [paper] = (
+      await searchViewUntil(
+        (read) => read.papers.length > 0,
+        "the Search View to show the papers of the word",
+      )
+    ).papers;
+    const key = paper!.key;
+    const opened = {
+      rows: expect.arrayContaining([
+        run.m.library_view_menu_show_in_zotero(),
+      ]) as unknown,
+      menus: 1,
+      atPaper: true,
+    };
+
+    await focusTitle(key);
+    await walk.press(run.vaultId, "Shift+F10");
+    expect(await paperMenuAfter(key, "the menu of Shift+F10")).toMatchObject(
+      opened,
+    );
+
+    await focusTitle(key);
+    expect(await paperMenuAfter(key, PRESS_WITH_NO_DEFAULT)).toEqual({
+      ...opened,
+      handled: true,
+    });
+
+    await focusTitle(key);
+    await walk.press(run.vaultId, "ContextMenu");
+    expect(await paperMenuAfter(key, "the menu of the menu key")).toMatchObject(
+      opened,
+    );
   }, 120_000);
 
   it("keeps the hits that Show more listed when Zotero saves a change and the view asks again", async () => {

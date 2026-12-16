@@ -299,6 +299,11 @@ function PaperRow({
           event.preventDefault();
           surface.paperMenu(paper, event.currentTarget, event.nativeEvent);
         }}
+        onKeyDown={(event) => {
+          if (event.key !== "F10" || !event.shiftKey) return;
+          event.preventDefault();
+          surface.paperMenu(paper, event.currentTarget, null);
+        }}
       >
         <h3
           className={cn(

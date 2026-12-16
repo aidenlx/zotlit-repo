@@ -12,7 +12,7 @@ export interface SearchSurface {
   change(change: Partial<Ask>): void;
   openHit(paper: Paper, hit: Hit, event: MouseEvent): void;
   openPaper(paper: Paper, event: MouseEvent): void;
-  paperMenu(paper: Paper, trigger: HTMLElement, event: MouseEvent): void;
+  paperMenu(paper: Paper, trigger: HTMLElement, event: MouseEvent | null): void;
   paperHref(paper: Paper): string | null;
   hitHref(paper: Paper, hit: Hit): string | null;
   openSetting(row: string): void;
