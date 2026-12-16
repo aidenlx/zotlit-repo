@@ -34,18 +34,18 @@ it.effect(
     }),
 );
 
-it("gives a desktop no Download now, Remove download or Keep on this device: only the phone host composes them", () => {
+it("gives a desktop no Download full PDF, Remove from this device or Keep on this device: only the phone host composes them", () => {
   const keepOf = ({ features, fileMenu }: typeof host | typeof mobileHost) => ({
     service: features.some(({ services }) =>
       services.some(({ provides }) => provides.includes(KeepOnDevice)),
     ),
-    readerControl: features.some(({ registrations }) =>
-      registrations.some(({ name }) => name === "KeepControl"),
+    paneMenu: features.some(({ registrations }) =>
+      registrations.some(({ name }) => name === "KeepPaneMenu"),
     ),
     fileMenu: fileMenu.includes("keep-on-device"),
   });
   expect({ desktop: keepOf(host), phone: keepOf(mobileHost) }).toEqual({
-    desktop: { service: false, readerControl: false, fileMenu: false },
-    phone: { service: true, readerControl: true, fileMenu: true },
+    desktop: { service: false, paneMenu: false, fileMenu: false },
+    phone: { service: true, paneMenu: true, fileMenu: true },
   });
 });

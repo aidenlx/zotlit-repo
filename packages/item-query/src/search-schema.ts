@@ -131,7 +131,7 @@ export const SEARCH_SCHEMA = {
         snippet: `string of ${SNIPPET_TEXT}`,
         ranges: "list of [start, end] UTF-16 offsets in the snippet",
       },
-      description: `The first ${MATCHES_SHOWN} matches of the row: the match in the item record, then the matches in annotations with the best first, then the match in the abstract; it needs a word in the search and works only in fields.`,
+      description: `The first ${MATCHES_SHOWN} matches of the row: the match in the item record, then the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract; it needs a word in the search and works only in fields.`,
     },
     {
       path: "matchCount",

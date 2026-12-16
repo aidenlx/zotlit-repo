@@ -546,6 +546,21 @@ const PLAN_PATHS: readonly {
       "annotation-details": [1],
     },
   },
+  {
+    name: "an unlimited Annotation Indexed Key list with its Attachment",
+    annotation: true,
+    request: {
+      filter: '["ANN22222g2718", "ANN22223g2718"].contains(indexedKey)',
+      fields: ["text", "attachment.indexedKey"],
+      limit: null,
+    },
+    result: { returnedCount: 2, truncated: false },
+    reads: {
+      "annotation-candidate-set": [2],
+      "annotation-universe-rows": [2],
+      "annotation-details": [2],
+    },
+  },
   ...[
     'item.indexedKey == "BLK22222g2718"',
     '["BULKPDF2g2718"].contains(attachment.indexedKey)',
@@ -1047,6 +1062,48 @@ describe("the Item IDs one statement covers", () => {
   );
 });
 
+const KEY_SELECTION =
+  /^(?:\[[^\]]*\]\.contains\(indexedKey\)|indexedKey == "[^"]+")$/;
+
+describe("the rows a selection by Indexed Keys counts", () => {
+  it.each(
+    PLAN_PATHS.filter(({ request }) =>
+      KEY_SELECTION.test(request.filter ?? ""),
+    ),
+  )(
+    "counts no rows of the Library in $name",
+    async ({
+      request,
+      libraries,
+      annotation,
+      attachment,
+      relation,
+      bound,
+      sweep,
+      recentRows,
+    }) => {
+      const { events, exit } = await run(request, {
+        libraries,
+        annotation,
+        attachment,
+        relation,
+        bound,
+        sweep,
+        recentRows,
+      });
+      expect(Exit.isSuccess(exit)).toBe(true);
+      expect(
+        events.flatMap((event) =>
+          event.type === "statement" &&
+          event.statement.reader.endsWith("row-count")
+            ? [event.statement.reader]
+            : [],
+        ),
+      ).toEqual([]);
+    },
+  );
+});
+
 describe("the pauses between two chunks", () => {
   it.each(PLAN_PATHS)(
     "pauses between every two statements of $name",
@@ -1075,7 +1132,7 @@ describe("the pauses between two chunks", () => {
         (event, index) =>
           event.type === "statement" && events[index + 1]?.type === "statement",
       );
-      expect(statements.length).toBeGreaterThan(2);
+      expect(statements.length).toBeGreaterThanOrEqual(2);
       expect(withoutPause).toEqual([]);
     },
   );

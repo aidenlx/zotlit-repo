@@ -144,12 +144,38 @@ export function syntheticLibrary(count: number): SyntheticPaper[] {
 
 const ANNOTATIONS_PER_PAPER = 5;
 
+const PAPERS_PER_NOTE = 2;
+
+const NOTE_WORDS = { least: 50, most: 500 } as const;
+
 function annotatedItems(papers: readonly SyntheticPaper[]) {
   const next = random(907);
   const words = (low: number, high: number) =>
     Array.from({ length: low + Math.floor(next() * (high - low + 1)) }, () =>
       spelled(Math.floor(next() * next() * 20_000)),
     ).join(" ");
+  const nextOfNote = random(1201);
+  const noteWords = (count: number) =>
+    Array.from({ length: count }, () =>
+      spelled(Math.floor(nextOfNote() * nextOfNote() * 20_000)),
+    ).join(" ");
+  const noteHtml = () => {
+    const paragraphs: string[] = [];
+    for (
+      let left = Math.round(
+        NOTE_WORDS.least *
+          (NOTE_WORDS.most / NOTE_WORDS.least) ** nextOfNote(),
+      );
+      left > 0;
+    ) {
+      const length = Math.min(left, 20 + Math.floor(nextOfNote() * 60));
+      paragraphs.push(
+        `<p>${noteWords(length - 2)} <strong>${noteWords(1)}</strong> <a href="https://example.org/${noteWords(1)}">${noteWords(1)}</a></p>`,
+      );
+      left -= length;
+    }
+    return `<div data-schema-version="9"><h1>${capitalized(noteWords(4))}</h1>${paragraphs.join("")}</div>`;
+  };
   const taken = new Set(papers.map((paper) => paper.key));
   let serial = 0;
   const freeKey = () => {
@@ -158,7 +184,7 @@ function annotatedItems(papers: readonly SyntheticPaper[]) {
       if (!taken.has(key)) return key;
     }
   };
-  return papers.map((paper) => {
+  return papers.map((paper, index) => {
     const dates = { dateAdded: paper.modified, dateModified: paper.modified };
     const attachment = freeKey();
     return {
@@ -189,6 +215,17 @@ function annotatedItems(papers: readonly SyntheticPaper[]) {
           }),
           ...dates,
         })),
+        ...(index % PAPERS_PER_NOTE === 0
+          ? [
+              {
+                key: freeKey(),
+                itemType: "note",
+                parentItem: paper.key,
+                note: noteHtml(),
+                ...dates,
+              },
+            ]
+          : []),
       ],
     };
   });

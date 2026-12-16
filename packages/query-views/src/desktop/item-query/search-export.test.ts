@@ -89,7 +89,7 @@ interface Answer {
 }
 
 const matchLine = ({ kind, field, pageLabel, snippet }: Match) =>
-  `[${[kind, field, ...(pageLabel === undefined ? [] : [`p. ${pageLabel}`])].join(", ")}] ${snippet}`;
+  `[${[kind, field, ...(pageLabel === undefined ? [] : [`p. ${pageLabel}`])].join(", ")}] ${snippet.replaceAll(/\r\n|[\r\n]/gu, " ")}`;
 
 class Scenario extends Context.Service<Scenario, { readonly run: SearchCli }>()(
   "zotlit/query-views/SearchExportScenario",

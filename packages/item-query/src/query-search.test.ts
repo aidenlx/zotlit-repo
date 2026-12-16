@@ -36,6 +36,7 @@ import {
   collectQuery,
   ItemQuerySearch,
   ITEMS,
+  SEARCH_KINDS,
 } from "./index.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
 import type { Tuning } from "./tuning.ts";
@@ -688,7 +689,7 @@ describe("the state of the search indexes", () => {
 describe("the kinds of a search", () => {
   const WORDS = ["excerpt", "exact", "wetland"];
   const SEARCH = WORDS.join(" OR ");
-  const ALL: readonly SearchKind[] = ["item", "annotation", "abstract"];
+  const ALL: readonly SearchKind[] = SEARCH_KINDS;
 
   function scenarioMatches(
     kinds: readonly SearchKind[],
@@ -786,7 +787,8 @@ describe("the kinds of a search", () => {
     { searchKinds: ["annotation"], kinds: ["annotation"] },
     { searchKinds: ["abstract"], kinds: ["abstract"] },
     { searchKinds: ["abstract", "item"], kinds: ["item", "abstract"] },
-    { searchKinds: ["abstract", "annotation", "item"], kinds: ALL },
+    { searchKinds: ["note"], kinds: ["note"] },
+    { searchKinds: ["abstract", "note", "annotation", "item"], kinds: ALL },
   ])(
     "gives the rows, the matches and the number of matches of each kind of the search with searchKinds $searchKinds",
     async ({ searchKinds, kinds }) => {
@@ -891,6 +893,7 @@ describe("the kinds of a search", () => {
       found: {
         item: { count: 2, atLeast: false },
         annotation: { count: 1, atLeast: false },
+        note: { count: 0, atLeast: false },
         abstract: { count: 0, atLeast: false },
       },
     });
@@ -929,7 +932,7 @@ describe("the kinds of a search", () => {
   );
 
   it.each([
-    { searchKinds: undefined, asked: ["item", "annotation", "abstract"] },
+    { searchKinds: undefined, asked: SEARCH_KINDS },
     { searchKinds: ["item"], asked: ["item"] },
     {
       searchKinds: ["abstract", "annotation"],

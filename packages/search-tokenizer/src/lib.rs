@@ -7,14 +7,16 @@ use alloc::{
     vec,
     vec::Vec,
 };
+mod note;
 mod record;
 mod unicode;
 use core::{ffi::c_void, slice, str};
+pub use note::note_text;
 pub use record::{creator_name, year};
 pub use unicode::fold;
-use unicode::{Span, compose, decompose, folds_to_word, is_mark};
+use unicode::{Span, compose, decompose, folds_to_word, is_mark, letter};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 const TAGS: &[&str] = &[
     "<i>",
@@ -118,8 +120,17 @@ fn unspaced(c: char) -> bool {
 }
 
 fn class(c: char) -> Class {
+    if c.is_ascii() {
+        return if c.is_ascii_alphanumeric() {
+            Class::Word
+        } else {
+            Class::Gap
+        };
+    }
     if unspaced(c) {
         Class::Char
+    } else if letter(c).is_some_and(|to| !to.chars().any(char::is_alphanumeric)) {
+        Class::Gap
     } else if c.is_alphanumeric() || is_mark(c) {
         Class::Word
     } else if folds_to_word(c) {
@@ -130,11 +141,7 @@ fn class(c: char) -> Class {
 }
 
 fn joins(c: char) -> bool {
-    let mut parts = decompose([(c, 0, 0)].into_iter()).into_iter();
-    matches!(
-        (parts.next(), parts.next()),
-        (Some(('\'' | '\u{2019}' | '-' | '\u{2010}', _, _)), None)
-    )
+    matches!(fold(c.encode_utf8(&mut [0; 4])).as_str(), "'" | "-" | "")
 }
 
 type Token = (String, usize, usize, Class);
@@ -518,6 +525,11 @@ pub unsafe extern "C" fn zot_fold(ptr: *const u8, len: i32, ctx: *mut c_void, ou
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn zot_note_text(ptr: *const u8, len: i32, ctx: *mut c_void, out: Output) {
+    emit(ctx, out, &note_text(unsafe { input(ptr, len) }));
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn zot_year(ptr: *const u8, len: i32, ctx: *mut c_void, out: Output) {
     emit(ctx, out, &year(unsafe { input(ptr, len) }));
 }
@@ -813,18 +825,44 @@ mod tests {
     }
 
     #[test]
-    fn the_index_joins_letter_runs_across_one_apostrophe_or_hyphen() {
+    fn the_index_joins_letter_runs_across_one_apostrophe_dash_or_soft_hyphen() {
         assert_eq!(terms("O'Brien"), ["o", "brien"]);
         for unjoined in [
             "COVID-19",
+            "COVID–19",
             "O''Brien",
+            "O″Brien",
             "O - Brien",
             "1990-2000",
             "東京-大学",
-            "Smith–Jones",
+            "Smith“Jones",
+            "Smith”Jones",
+            "Smith„Jones",
+            "Smith‟Jones",
+            "Smith\"Jones",
+            "Smith«Jones",
+            "Smith´Jones",
         ] {
             assert!(indexed(unjoined).iter().all(|t| !t.3), "{unjoined}");
         }
+        for mark in [
+            "'", "’", "‘", "‛", "‚", "′", "`", "ʼ", "＇", "-", "‐", "‑", "‒", "–", "—", "―", "−",
+            "⁃", "⸺", "⸻", "־", "﹘", "﹣", "－", "\u{ad}",
+        ] {
+            let text = format!("self{mark}report");
+            let whole = ("selfreport".to_string(), 0, text.len(), true);
+            assert!(indexed(&text).contains(&whole), "{text:?}");
+            assert_eq!(terms(&text), ["self", "report"], "{text:?}");
+        }
+        assert_eq!(terms("donʼt"), ["don", "t"]);
+        assert_eq!(
+            highlight("Smith–Jones".as_bytes(), b"smithjones"),
+            [(0, 11)]
+        );
+        assert_eq!(
+            highlight("inter\u{ad}national".as_bytes(), b"international"),
+            [(0, 14)]
+        );
         assert_eq!(indexed("Ｏ＇Ｂｒｉｅｎ")[1].0, "obrien");
         assert_eq!(
             highlight("Jean-Paul-Sartre".as_bytes(), b"paulsar"),

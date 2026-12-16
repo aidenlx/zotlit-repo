@@ -1,4 +1,3 @@
-import type { IconButtonSpec } from "@zotlit/annotations/obsidian/pdf-annotation-editor/icon-button.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   DownloadEvent,
@@ -247,14 +246,8 @@ interface MenuEntry {
   readonly command: ItemCommand;
 }
 
-export interface ToolbarLook extends IconButtonSpec {
-  readonly text: string;
-  readonly tap: ItemCommand;
-}
-
 interface ItemLook {
   readonly menu: readonly MenuEntry[];
-  readonly toolbar: ToolbarLook;
   readonly mark: DeviceMark | null;
 }
 
@@ -283,14 +276,6 @@ const keepEntry = (kept: boolean): MenuEntry => ({
   icon: "circle-check",
   checked: kept,
   command: kept ? "unkeep" : "keep",
-});
-
-const notKeptLook = (text: string): ToolbarLook => ({
-  icon: "arrow-down-to-line",
-  tooltip: m.keep_menu_keep(),
-  pressed: false,
-  text,
-  tap: "keep",
 });
 
 const MEGABYTE = 1_000_000;
@@ -331,13 +316,11 @@ export function itemLook(state: ItemFiles): ItemLook {
           state.held === "partial"
             ? [downloadNow(), remove(), keepEntry(false)]
             : [downloadNow(), keepEntry(false)],
-        toolbar: notKeptLook(""),
         mark: null,
       };
     case "downloaded":
       return {
         menu: [remove(), keepEntry(false)],
-        toolbar: notKeptLook(""),
         mark: {
           kind: "downloaded",
           icon: "circle-check",
@@ -349,13 +332,6 @@ export function itemLook(state: ItemFiles): ItemLook {
     case "kept":
       return {
         menu: [remove(), keepEntry(true)],
-        toolbar: {
-          icon: KEPT_ICON,
-          tooltip: m.keep_control_kept(),
-          pressed: true,
-          text: "",
-          tap: "unkeep",
-        },
         mark: {
           kind: "kept",
           icon: KEPT_ICON,
@@ -366,7 +342,6 @@ export function itemLook(state: ItemFiles): ItemLook {
       };
     case "downloading": {
       const percent = percentOf(itemKeep(state.files.values()));
-      const text = percent === null ? "" : `${percent}%`;
       return {
         menu: [
           {
@@ -378,15 +353,6 @@ export function itemLook(state: ItemFiles): ItemLook {
           ...(holdsBytes(state.files) ? [remove()] : []),
           keepEntry(state.kept),
         ],
-        toolbar: state.kept
-          ? {
-              icon: "circle-stop",
-              tooltip: stopDownloadLabel(percent),
-              pressed: true,
-              text,
-              tap: "stop",
-            }
-          : notKeptLook(text),
         mark: {
           kind: "downloading",
           icon: "arrow-down-to-line",
@@ -405,17 +371,6 @@ export function itemLook(state: ItemFiles): ItemLook {
           state.held === "none"
             ? [downloadNow(), keepEntry(state.kept)]
             : [downloadNow(), remove(), keepEntry(state.kept)],
-        toolbar: state.kept
-          ? {
-              icon: "circle-alert",
-              tooltip: m.keep_control_stopped({
-                reason: stopTitle(state.reason),
-              }),
-              pressed: true,
-              text: "",
-              tap: "unkeep",
-            }
-          : notKeptLook(""),
         mark: {
           kind: "stopped",
           icon: "circle-alert",

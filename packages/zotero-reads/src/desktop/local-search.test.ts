@@ -1629,6 +1629,16 @@ const CHANGES: Readonly<Record<string, ChangeCase>> = {
     ],
     writes: [["activity"]],
   },
+  "the paper of a child note moved to the trash and restored": {
+    steps: [
+      (zotero) => {
+        trashed.itemID = articles(zotero, 1)[0]!;
+        addNote(zotero, trashed.itemID, { when: READ });
+      },
+      (zotero) => trash(zotero, trashed.itemID, EDITED),
+      (zotero) => restore(zotero, trashed.itemID, RESTORED),
+    ],
+  },
   "a child note moved to another paper": {
     steps: [
       (zotero) => {
@@ -1901,6 +1911,106 @@ describe.skipIf(LIBRARY === null)(
           expect({ keys: unitKeys(ready), state: ready.state }).toEqual({
             keys: ["QCMNT222", "QTEXT222", "GAZZZZZ2"],
             state: { _tag: "Ready" },
+          });
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "finds a child note by a word of its text after each change in Zotero, with its live paper, and not while the note or its paper is in the trash, nor after Zotero deletes it",
+      () =>
+        Effect.gen(function* () {
+          const scenario = yield* Effect.acquireDisposable(
+            Effect.sync(() =>
+              openScenarioDatabase((sqlite) => sqlite, {
+                storage: "temp-directory",
+                layout: "highest",
+              }),
+            ),
+          );
+          const zotero: Zotero = {
+            db: scenario.sqlite,
+            path: scenario.path,
+            counters: true,
+          };
+          const reads = yield* openReads(
+            localConfig(scenario.path, {
+              library: LIBRARY!,
+              version: 1,
+              path: join(scenario.path, "..", "search.sqlite"),
+            }),
+          );
+          yield* unitsBuilt(reads);
+          const [paper, other] = articles(zotero, 1);
+          const noteID = addNote(zotero, paper!);
+          const change = (
+            statement: string,
+            ...values: (string | number)[]
+          ) => {
+            zotero.db.prepare(statement).run(...values, noteID);
+            save(zotero, [noteID], EDITED);
+          };
+          const keyOf = (itemID: number) =>
+            one<{ key: string }>(
+              zotero.db,
+              "select key from items where itemID = ?",
+              itemID,
+            ).key;
+          const found = (word: string) =>
+            Effect.gen(function* () {
+              yield* reads.Refresh();
+              const answer = yield* reads.SearchUnits(
+                unitRequest(word, { kinds: ["note"] }),
+              );
+              return answer.hits.map(({ key, parentItemID }) => [
+                key,
+                keyOf(parentItemID),
+              ]);
+            });
+          const [note, first, second] = [noteID, paper!, other!].map(keyOf);
+          const setNote = "update itemNotes set note = ? where itemID = ?";
+          change(
+            setNote,
+            '<div class="zotero-note znv1"><p>Quayside <b>tallies</b></p></div>',
+          );
+          const added = yield* found("tallies");
+          change(
+            setNote,
+            '<div class="zotero-note znv1"><p>Quayside ledgers</p></div>',
+          );
+          const edited = [yield* found("tallies"), yield* found("ledgers")];
+          change(
+            "update itemNotes set parentItemID = ? where itemID = ?",
+            other!,
+          );
+          const moved = yield* found("ledgers");
+          trash(zotero, other!, EDITED);
+          const paperTrashed = yield* found("ledgers");
+          restore(zotero, other!, RESTORED);
+          const paperRestored = yield* found("ledgers");
+          trash(zotero, noteID, EDITED);
+          const trashedNote = yield* found("ledgers");
+          restore(zotero, noteID, RESTORED);
+          const restoredNote = yield* found("ledgers");
+          erase(zotero, noteID);
+          const deleted = yield* found("ledgers");
+          expect({
+            added,
+            edited,
+            moved,
+            paperTrashed,
+            paperRestored,
+            trashedNote,
+            restoredNote,
+            deleted,
+          }).toEqual({
+            added: [[note, first]],
+            edited: [[], [[note, first]]],
+            moved: [[note, second]],
+            paperTrashed: [],
+            paperRestored: [[note, second]],
+            trashedNote: [],
+            restoredNote: [[note, second]],
+            deleted: [],
           });
         }).pipe(Effect.scoped),
     );

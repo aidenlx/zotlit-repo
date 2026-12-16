@@ -8,7 +8,7 @@ import { SearchComponentSchema } from "./search-index-state.ts";
 type Expect<T extends true> = T;
 type Equals<A, B> = [A, B] extends [B, A] ? true : false;
 
-export const UNIT_KINDS = ["annotation", "abstract"] as const;
+export const UNIT_KINDS = ["annotation", "note", "abstract"] as const;
 export const UnitKindSchema = Schema.Literals(UNIT_KINDS);
 export type UnitKind = typeof UnitKindSchema.Type;
 
@@ -41,6 +41,7 @@ export const UnitHitSchema = Schema.Struct({
     text: Schema.optionalKey(UnitRangesSchema),
     comment: Schema.optionalKey(UnitRangesSchema),
     abstract: Schema.optionalKey(UnitRangesSchema),
+    note: Schema.optionalKey(UnitRangesSchema),
   }),
 });
 export type UnitHit = typeof UnitHitSchema.Type;
