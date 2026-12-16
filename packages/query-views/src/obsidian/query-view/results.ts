@@ -38,6 +38,7 @@ export interface ResultSnapshot {
   ranked: boolean;
   warnings: readonly QueryViewWarning[];
   searchIndexes: readonly SearchIndexCoverage[];
+  searchTerms: number;
   formulaIssues: NameDictionary<FormulaIssue>;
 }
 
@@ -63,6 +64,7 @@ export const NO_RESULTS: ResultSnapshot = {
   ranked: false,
   warnings: [],
   searchIndexes: [],
+  searchTerms: 0,
   formulaIssues: nameDictionary(),
 };
 
@@ -123,6 +125,7 @@ export function readySnapshot(
           ]
         : NO_RESULTS.warnings,
     searchIndexes: result.search?.indexes ?? NO_RESULTS.searchIndexes,
+    searchTerms: result.search?.terms.flat().length ?? NO_RESULTS.searchTerms,
     formulaIssues,
   };
 }

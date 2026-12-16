@@ -131,6 +131,8 @@ export const warningsOf = (s: QueryViewState) =>
   (s.results ?? NO_RESULTS).warnings;
 export const searchIndexesOf = (s: QueryViewState) =>
   (s.results ?? NO_RESULTS).searchIndexes;
+export const searchTermsOf = (s: QueryViewState) =>
+  (s.results ?? NO_RESULTS).searchTerms;
 
 export function useQueryViewState<T>(
   view: QueryView,

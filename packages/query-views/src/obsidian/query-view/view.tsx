@@ -100,6 +100,7 @@ import {
   rankedOf,
   recordsOf,
   searchIndexesOf,
+  searchTermsOf,
   shownView,
   useQueryViewState,
   warningsOf,
@@ -1159,7 +1160,8 @@ function Warnings({ view }: { view: QueryView }) {
     s.results ? firstRowsText(s.results, searching) : null,
   );
   const searchIndexes = useQueryViewState(view, searchIndexesOf);
-  const coverage = searchCoverageNote(searchIndexes);
+  const searchTerms = useQueryViewState(view, searchTermsOf);
+  const coverage = searchCoverageNote(searchIndexes, searchTerms);
   if (
     warnings.length === 0 &&
     textWarnings.length === 0 &&
