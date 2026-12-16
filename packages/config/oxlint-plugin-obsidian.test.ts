@@ -95,7 +95,7 @@ tester.run("no-save-data", rule("no-save-data"), {
       code: "plugin.saveData(data);",
       filename: join(
         import.meta.dirname,
-        "../plugin-services/src/obsidian/settings/plugin-data.ts",
+        "../plugin-services/src/__fixtures__/plugin-data.ts",
       ),
     },
   ],

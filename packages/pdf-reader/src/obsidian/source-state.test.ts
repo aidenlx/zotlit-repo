@@ -764,19 +764,23 @@ describe("sourceStep", () => {
   const refused: SourcePhase = { kind: "refused", saved: SAVED, message: null };
   const retry: SourceEvent = { kind: "retry", reopenAt: HERE };
 
-  it("shows a source offered to its leaf at its start, and an offer that is no source as unreadable", () => {
+  it("shows a source offered to its leaf at the place of its offer, and an offer that is no source as unreadable", () => {
     const step = sourceStep(
       shown("failed"),
-      { kind: "offered", value: SOURCE },
+      { kind: "offered", value: SOURCE, subpath: "#page=3" },
       noResolver,
     );
     expect(step).toMatchObject({
       kind: "show",
       source: { key: "K1", name: "paper.pdf" },
-      mount: { restored: false, subpath: null },
+      mount: { restored: false, subpath: "#page=3" },
     });
     expect(
-      sourceStep(null, { kind: "offered", value: { key: "K1" } }, noResolver),
+      sourceStep(
+        null,
+        { kind: "offered", value: { key: "K1" }, subpath: null },
+        noResolver,
+      ),
     ).toEqual({ kind: "end", phase: { kind: "unreadable" } });
   });
 

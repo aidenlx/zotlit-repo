@@ -1,0 +1,40 @@
+name: Evidence link
+description: Upload a folder as one archive to the private R2 bucket zotlit-nightly-evidence, and print a download link that expires after 7 days. The bucket deletes the archive after 30 days.
+
+inputs:
+  path:
+    description: The folder to upload.
+    required: true
+  job-name:
+    description: Names the job in the object key. Each job of a matrix needs its own name.
+    required: true
+  doppler-token:
+    description: Read-only service token of the config prd of the Doppler project zotlit-ci, which holds the R2 key pair.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Upload the evidence and print its link
+      shell: bash
+      env:
+        DOPPLER_TOKEN: ${{ inputs.doppler-token }}
+        EVIDENCE_DIR: ${{ inputs.path }}
+        JOB_NAME: ${{ inputs.job-name }}
+        AWS_DEFAULT_REGION: auto
+        AWS_ENDPOINT_URL_S3: https://59e07522f32f1f75ab9c2b26c3fbcb57.r2.cloudflarestorage.com
+      run: |
+        # The access key id is part of the link, so it gets no mask: GitHub would print the link with ***.
+        secrets=$(printf 'user = "%s:"\n' "$DOPPLER_TOKEN" |
+          curl -fsS --retry 3 --config - "https://api.doppler.com/v3/configs/config/secrets/download?format=json")
+        AWS_ACCESS_KEY_ID=$(jq -r .R2_ACCESS_KEY_ID <<<"$secrets" | tr -d '\r')
+        AWS_SECRET_ACCESS_KEY=$(jq -r .R2_SECRET_ACCESS_KEY <<<"$secrets" | tr -d '\r')
+        echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
+        export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+
+        object="s3://zotlit-nightly-evidence/${GITHUB_REPOSITORY#*/}/$GITHUB_RUN_ID/$JOB_NAME/evidence-$GITHUB_RUN_ATTEMPT.tar.gz"
+        cd "$RUNNER_TEMP"
+        tar -czf evidence-link.tar.gz -C "$EVIDENCE_DIR" .
+        aws s3 cp evidence-link.tar.gz "$object" --only-show-errors
+        echo "Evidence of $JOB_NAME, a link for 7 days:"
+        aws s3 presign "$object" --expires-in 604800

@@ -7,6 +7,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   PubSub,
   Result,
   Schema,
@@ -16,7 +17,10 @@ import {
 } from "effect";
 import type { Plugin } from "obsidian";
 
+import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { vaultTextWriter } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { layerPluginData, PluginData } from "./plugin-data.ts";
 
@@ -64,6 +68,8 @@ export interface SettingsMigrations {
 export interface PluginSettingsOptions extends Partial<SettingsMigrations> {
   readonly definition: SettingsDefinition;
   handoff?: object;
+  /** The plugin name in the notice of a failed save. With no name or no Notifier, a failed save shows no notice. */
+  readonly pluginName?: string;
 }
 
 const noMigration = (): never => {
@@ -147,13 +153,18 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
 }
 
 export function layerPluginSettings(
-  plugin: Pick<Plugin, "loadData" | "saveData"> & Partial<Pick<Plugin, "app">>,
+  plugin: Pick<Plugin, "app" | "manifest">,
   options: PluginSettingsOptions,
 ): Layer.Layer<PluginSettings> {
   return layerPluginSettingsOf({
     ...options,
     handoff: options.handoff ?? plugin.app,
-  }).pipe(Layer.provide(layerPluginData(plugin)));
+    pluginName: options.pluginName ?? plugin.manifest.name,
+  }).pipe(
+    Layer.provide(
+      layerPluginData(plugin.manifest.dir, vaultTextWriter(plugin.app)),
+    ),
+  );
 }
 
 export function layerPluginSettingsOf(
@@ -166,6 +177,7 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
   options: PluginSettingsOptions,
 ) {
   const data = yield* PluginData;
+  const notifier = yield* Effect.serviceOption(Notifier);
   const { schema, defaults } = options.definition;
   const isSettingsKey = settingsKeyGuard(options.definition);
   const {
@@ -193,6 +205,8 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
   let released = false;
   let closed = false;
   let dirty = false;
+  // One notice for each run of failed saves: a save that succeeds ends the run.
+  let saveFailureShown = false;
   let pendingWrite: Fiber.Fiber<void, SettingsPersistenceError> | undefined;
   let timer: Fiber.Fiber<void> | undefined;
   const writes = yield* Effect.acquireRelease(Scope.make(), (scope) =>
@@ -201,10 +215,22 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
   const snapshot = (): Settings => ({ ...defaults, ...overrides });
   const current = Effect.sync(snapshot);
 
+  const showSaveFailure = Effect.suspend(() => {
+    const plugin = options.pluginName;
+    if (saveFailureShown || Option.isNone(notifier) || plugin === undefined)
+      return Effect.void;
+    saveFailureShown = true;
+    return Effect.asVoid(
+      notifier.value.show(m.notice_settings_save_failed({ plugin })),
+    );
+  });
+
   const performSave = Effect.fn("PluginSettings.save")(function* () {
     dirty = false;
-    if (loadFailure)
+    if (loadFailure) {
+      yield* showSaveFailure;
       return yield* persistenceFailure(Cause.squash(loadFailure));
+    }
     const payload = {
       [VERSION_KEY]: CURRENT_VERSION,
       ...Object.fromEntries(broken),
@@ -216,10 +242,13 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
       yield* data
         .save(payload)
         .pipe(Effect.mapError((error) => persistenceFailure(error.cause)));
+      saveFailureShown = false;
     }).pipe(
       Effect.uninterruptible,
       Effect.tapCause((cause) =>
-        reportFailure("background save failed", cause),
+        reportFailure("background save failed", cause).pipe(
+          Effect.andThen(showSaveFailure),
+        ),
       ),
       withLogCategory("settings"),
     );

@@ -77,6 +77,11 @@ export function trialApp(): App {
   return Object.assign({} satisfies Partial<App> as App, app);
 }
 
+export async function runOnClose(view: View): Promise<void> {
+  const onClose = Reflect.get(view, "onClose") as () => Promise<void>;
+  await onClose.call(view);
+}
+
 export function trialLeaf(
   app: App,
   plugin: TrialPlugin,
