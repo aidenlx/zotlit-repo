@@ -33,6 +33,23 @@ export const metadataRevisionAtom = held(
   ),
   0,
 );
+export const noteMetadataRevisionAtom = Atom.family((path: string) =>
+  held(
+    Stream.unwrap(
+      Effect.map(MetadataCache, (metadata) =>
+        Stream.scan(
+          Stream.filter(
+            metadata.changes,
+            (event) => event._tag === "changed" && event.file.path === path,
+          ),
+          () => 0,
+          (revision) => revision + 1,
+        ),
+      ),
+    ),
+    0,
+  ),
+);
 const profileRevisionAtom = held(
   Stream.unwrap(
     Effect.map(ProfileStyles, (profile) =>
