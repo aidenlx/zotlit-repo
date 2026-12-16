@@ -95,10 +95,17 @@ export class KeepOnDevice extends Context.Service<
 
 const STORED_FILE_LINK_MODES = new Set([0, 1]);
 
+/**
+ * `null` while no byte is counted: Obsidian's `requestUrl` gives an answer only
+ * whole, so a download can run for long with nothing known about its bytes.
+ */
 export const percentOf = (download: ItemKeep) =>
-  download.state === "running" && download.total > 0
+  download.state === "running" && download.done > 0
     ? Math.floor((download.done / download.total) * 100)
-    : 0;
+    : null;
+
+export const stopDownloadLabel = (percent: number | null) =>
+  percent === null ? m.keep_menu_stop_running() : m.keep_menu_stop({ percent });
 
 export interface StopActions {
   readonly signIn: () => void;
@@ -319,7 +326,7 @@ export function keepEntries(status: KeepStatus): readonly KeepEntry[] {
   if (download?.state === "running")
     return [
       {
-        title: m.keep_menu_stop({ percent: percentOf(download) }),
+        title: stopDownloadLabel(percentOf(download)),
         icon: "circle-stop",
         checked: null,
         action: "release",
@@ -766,7 +773,7 @@ export const layerKeepOnDevice = (
           const progress = (download: ItemKeep | null): NoticeContent => ({
             title: m.keep_notice_downloading(),
             progress:
-              download?.state === "running" && download.total > 0
+              download?.state === "running" && percentOf(download) !== null
                 ? { value: download.done, max: download.total }
                 : download?.state === "done"
                   ? { value: 1, max: 1 }

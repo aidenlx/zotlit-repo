@@ -66,6 +66,7 @@ it.effect(
       const states = [];
       for (const status of [
         NOT_KEPT,
+        running(0, 40),
         running(16, 40),
         { kept: true, download: null },
         { kept: true, download: { state: "done", files: 1 } },
@@ -77,6 +78,7 @@ it.effect(
       }
       expect(states).toEqual([
         null,
+        { kind: "fetching", percent: null },
         { kind: "fetching", percent: 40 },
         { kind: "kept" },
         { kind: "kept" },

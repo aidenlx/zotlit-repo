@@ -370,8 +370,11 @@ export const RETRY_ROW = {
   checked: null,
   action: "keep",
 };
-export const stopRow = (percent: number) => ({
-  title: m.keep_menu_stop({ percent }),
+export const stopRow = (percent: number | null) => ({
+  title:
+    percent === null
+      ? m.keep_menu_stop_running()
+      : m.keep_menu_stop({ percent }),
   icon: "circle-stop",
   checked: null,
   action: "release",
