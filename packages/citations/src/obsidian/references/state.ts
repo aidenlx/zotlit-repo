@@ -21,6 +21,7 @@ export type ReferencesCopyBlock =
   | "no-note"
   | "no-references"
   | "pending"
+  | "scan-failed"
   | "unavailable"
   | "failed"
   | "errors";
@@ -42,6 +43,7 @@ export type ReferencesFormatting =
 
 export type ReferencesContent =
   | "loading"
+  | "scan-failed"
   | "no-note"
   | "empty"
   | "db-unavailable"
@@ -60,18 +62,21 @@ export interface ReferencesState {
 }
 
 export function referencesContent({
+  scanFailed,
   known,
   noteOpen,
   entries,
   formatting,
   dbReady,
 }: {
+  scanFailed: boolean;
   known: boolean;
   noteOpen: boolean;
   entries: readonly ReferenceEntry[];
   formatting: ReferencesFormatting;
   dbReady: boolean;
 }): ReferencesContent {
+  if (scanFailed) return "scan-failed";
   if (entries.length === 0) {
     if (!known) return "loading";
     if (!noteOpen) return "no-note";

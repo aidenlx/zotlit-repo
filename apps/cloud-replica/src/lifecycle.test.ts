@@ -127,7 +127,13 @@ describe("the lifecycle of a Replica", () => {
         { phase: "waiting", lastOutcome: READY, request: SECOND },
         [save(READY, true), SET_ALARM, answer("later sync")],
       ],
-      ["waiting, sync: join", waiting, sync, waiting, [answer("later sync")]],
+      [
+        "waiting, sync: join, and set the alarm again when it is lost",
+        waiting,
+        sync,
+        waiting,
+        [SET_ALARM_IF_LOST, answer("later sync")],
+      ],
       ["syncing, sync: join", syncing, sync, syncing, [answer("later sync")]],
       [
         "stopping, sync: start after the erase",
