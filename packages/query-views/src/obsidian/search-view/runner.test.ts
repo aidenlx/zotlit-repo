@@ -318,3 +318,134 @@ describe("Show more", () => {
     expect(h.extending().hits.size).toBe(0);
   });
 });
+
+describe("a signal that asks the same search again", () => {
+  const answeredWithMore = async (h: Awaited<ReturnType<typeof setup>>) => {
+    h.runner.ask(ask("attention"));
+    (await h.queries.nth(0)).answer(
+      answered([paper("PAPERAAA", ["ANNAAAA1"], 5)]),
+    );
+    (await h.queries.nth(1)).answer(answered([annotation("ANNAAAA1")]));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    const state = h.state();
+    if (state._tag !== "Answered") throw new Error("no rows");
+    h.runner.moreHits(state.shown.papers[0]!);
+    return h.queries.nth(2);
+  };
+
+  it("reads again the hits that Show more listed before the rows change", async () => {
+    await using h = await setup();
+    (await answeredWithMore(h)).answer(
+      answered([annotation("ANNAAAA2", true), annotation("ANNAAAA3", true)]),
+    );
+    await vi.waitFor(() =>
+      expect(hitKeys(h.state(), "PAPERAAA")).toHaveLength(3),
+    );
+    const before = h.states.length;
+
+    h.runner.again();
+    const papers = await h.queries.nth(3);
+    expect(papers.request).toMatchObject({ from: "items", limit: 30 });
+    papers.answer(answered([paper("PAPERAAA", ["ANNAAAA1"], 5)]));
+    (await h.queries.nth(4)).answer(answered([annotation("ANNAAAA1")]));
+    const more = await h.queries.nth(5);
+    expect(more.request).toMatchObject({
+      from: "annotations",
+      filter: 'item.indexedKey == "PAPERAAA"',
+      limit: 3,
+    });
+    more.answer(
+      answered([
+        annotation("ANNAAAA1", true),
+        annotation("ANNAAAA2", true),
+        annotation("ANNAAAA3", true),
+      ]),
+    );
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    expect(hitKeys(h.state(), "PAPERAAA")).toEqual([
+      "ANNAAAA1",
+      "ANNAAAA2",
+      "ANNAAAA3",
+    ]);
+    expect(
+      h.states.slice(before).map((state) => hitKeys(state, "PAPERAAA").length),
+    ).not.toContain(1);
+  });
+
+  it("reads again each page of papers that Show more papers added", async () => {
+    await using h = await setup();
+    const first = Array.from({ length: 30 }, (_, at) =>
+      paper(`PAPER${String(at).padStart(3, "0")}`),
+    );
+    h.runner.ask(ask("attention"));
+    (await h.queries.nth(0)).answer(
+      answered(first, { truncated: true, matchedCount: 31 }),
+    );
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    h.runner.morePapers();
+    (await h.queries.nth(1)).answer(answered([paper("PAPERBBB")]));
+    await vi.waitFor(() => expect(h.extending().papers).toBeNull());
+
+    h.runner.again();
+    const papers = await h.queries.nth(2);
+    expect(papers.request).toMatchObject({ from: "items", limit: 60 });
+    expect(papers.request).not.toHaveProperty("rowsFrom");
+    papers.answer(answered([...first, paper("PAPERBBB")]));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    const state = h.state();
+    expect(state._tag === "Answered" && state.shown.papers).toHaveLength(31);
+  });
+
+  it("waits for a Show more that reads, and then keeps its hits", async () => {
+    await using h = await setup();
+    const more = await answeredWithMore(h);
+    h.runner.again();
+    expect(h.queries.reads).toHaveLength(3);
+    more.answer(answered([annotation("ANNAAAA2", true)]));
+    const papers = await h.queries.nth(3);
+    papers.answer(answered([paper("PAPERAAA", ["ANNAAAA1"], 5)]));
+    (await h.queries.nth(4)).answer(answered([annotation("ANNAAAA1")]));
+    expect((await h.queries.nth(5)).request).toMatchObject({ limit: 2 });
+  });
+
+  it("stops for a Show more of the person, and asks again after it", async () => {
+    await using h = await setup();
+    h.runner.ask(ask("attention"));
+    (await h.queries.nth(0)).answer(
+      answered([paper("PAPERAAA", ["ANNAAAA1"], 5)]),
+    );
+    (await h.queries.nth(1)).answer(answered([annotation("ANNAAAA1")]));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    h.runner.again();
+    const reread = await h.queries.nth(2);
+    const state = h.state();
+    if (state._tag === "Empty" || !state.shown) throw new Error("no rows");
+    h.runner.moreHits(state.shown.papers[0]!);
+    expect(reread.interrupted).toBe(true);
+    (await h.queries.nth(3)).answer(answered([annotation("ANNAAAA2", true)]));
+    await vi.waitFor(() =>
+      expect(hitKeys(h.state(), "PAPERAAA")).toEqual(["ANNAAAA1", "ANNAAAA2"]),
+    );
+    const again = await h.queries.nth(4);
+    expect(again.request).toMatchObject({ from: "items", search: "attention" });
+  });
+
+  it("starts fresh for a new sort", async () => {
+    await using h = await setup();
+    (await answeredWithMore(h)).answer(
+      answered([annotation("ANNAAAA2", true)]),
+    );
+    await vi.waitFor(() =>
+      expect(hitKeys(h.state(), "PAPERAAA")).toHaveLength(2),
+    );
+    h.runner.ask({ ...ask("attention"), sort: "year" });
+    (await h.queries.nth(3)).answer(
+      answered([paper("PAPERAAA", ["ANNAAAA1"], 5)]),
+    );
+    (await h.queries.nth(4)).answer(answered([annotation("ANNAAAA1")]));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    await h.tasks.settled();
+    expect(h.queries.reads).toHaveLength(5);
+    expect(hitKeys(h.state(), "PAPERAAA")).toEqual(["ANNAAAA1"]);
+  });
+});

@@ -90,7 +90,14 @@ const matchesOf = (row: QueryViewRow): readonly RowMatch[] => {
 const groupOf = (indexedKey: string) =>
   parseIndexedKey(indexedKey)?.groupID ?? null;
 
-export function papersRequest(ask: Ask, page = 0): QueryViewRequest {
+/** The papers of the pages from `page` on, `pages` of them. */
+export function papersRequest(
+  ask: Ask,
+  {
+    page = 0,
+    pages = 1,
+  }: { readonly page?: number; readonly pages?: number } = {},
+): QueryViewRequest {
   const { spec } = searchSort(ask.sort);
   const words = searchHasWords(ask.text);
   return {
@@ -99,7 +106,7 @@ export function papersRequest(ask: Ask, page = 0): QueryViewRequest {
     fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
     ...(words && ask.kinds.length > 0 && { searchKinds: ask.kinds }),
     ...(spec.length > 0 && { sort: spec }),
-    limit: PAPERS_PAGE * (page + 1),
+    limit: PAPERS_PAGE * (page + pages),
     ...(page > 0 && { rowsFrom: PAPERS_PAGE * page }),
   };
 }
@@ -128,13 +135,17 @@ export function hitsRequest(keys: readonly string[]): QueryViewRequest {
 const annotationHits = (paper: Paper) =>
   paper.hits.filter((hit) => hit.kind === "annotation").length;
 
-export function moreHitsRequest(ask: Ask, paper: Paper): QueryViewRequest {
+export function moreHitsRequest(
+  ask: Ask,
+  paper: Paper,
+  count = annotationHits(paper) + MORE_HITS,
+): QueryViewRequest {
   return {
     from: "annotations",
     search: ask.text,
     filter: `item.indexedKey == ${JSON.stringify(paper.key)}`,
     fields: [...ANNOTATION_FIELDS, "matches"],
-    limit: annotationHits(paper) + MORE_HITS,
+    limit: count,
   };
 }
 
@@ -296,3 +307,28 @@ export function withMoreHits(
     }),
   };
 }
+
+/** What a person opened in the rows of an Ask: the pages of papers, and the annotation hits that each paper lists. */
+export interface Opened {
+  readonly pages: number;
+  readonly hits: ReadonlyMap<string, number>;
+}
+
+export const openedOf = (shown: Shown): Opened => ({
+  pages: Math.max(1, Math.ceil(shown.papers.length / PAPERS_PAGE)),
+  hits: new Map(
+    shown.papers.map((paper) => [paper.key, annotationHits(paper)]),
+  ),
+});
+
+/** The reads that list again, in a new answer of the same Ask, the hits that Show more listed. */
+export const hitsToReopen = (
+  shown: Shown,
+  { hits }: Opened,
+): readonly Omit<MoreHitsRead, "result">[] =>
+  shown.papers.flatMap((paper) => {
+    const count = hits.get(paper.key) ?? 0;
+    return count > annotationHits(paper)
+      ? [{ paper: paper.key, asked: moreHitsRequest(shown.ask, paper, count) }]
+      : [];
+  });

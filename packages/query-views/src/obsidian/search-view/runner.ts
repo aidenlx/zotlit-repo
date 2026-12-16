@@ -1,3 +1,4 @@
+import type { Opened } from "#core/search-view/answer.ts";
 import type {
   Ask,
   Paper,
@@ -26,7 +27,9 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import {
   annotationKeys,
   hitsRequest,
+  hitsToReopen,
   moreHitsRequest,
+  openedOf,
   PAPERS_PAGE,
   papersRequest,
   readAnswer,
@@ -79,6 +82,10 @@ type Read =
   | { readonly kind: "failed"; readonly fault: Diagnostic }
   | { readonly kind: "cancelled" };
 
+type Answer =
+  | { readonly kind: "answer"; readonly shown: Shown }
+  | Exclude<Read, { readonly kind: "read" }>;
+
 const run = (request: QueryViewRequest) =>
   Effect.flatMap(QueryService, (query) => query.run(request)).pipe(
     Effect.catch((error) =>
@@ -94,7 +101,7 @@ const run = (request: QueryViewRequest) =>
 
 const failedOf = (
   outcome: Exclude<QueryViewOutcome, { kind: "result" }>,
-): Read =>
+): Exclude<Read, { readonly kind: "read" }> =>
   outcome.kind === "failed"
     ? { kind: "failed", fault: outcome.diagnostic }
     : outcome;
@@ -102,9 +109,9 @@ const failedOf = (
 /** One answer is two reads, the papers and then the annotations of their shown matches, both before the rows change. */
 const answerOf = Effect.fn("SearchView.answer")(function* (
   ask: Ask,
-  page: number,
+  pages: Parameters<typeof papersRequest>[1],
 ) {
-  const papers = yield* run(papersRequest(ask, page));
+  const papers = yield* run(papersRequest(ask, pages));
   if (papers.kind !== "result") return failedOf(papers);
   const keys = annotationKeys(papers.result.rows ?? []);
   if (keys.length === 0)
@@ -116,6 +123,22 @@ const answerOf = Effect.fn("SearchView.answer")(function* (
     papers: papers.result,
     hits: hits.result,
   } satisfies Read;
+});
+
+/** The answer of an Ask, which reads again what the person opened in the rows of the same Ask. */
+const answerFor = Effect.fn("SearchView.ask")(function* (
+  ask: Ask,
+  opened: Opened | null,
+) {
+  const read = yield* answerOf(ask, { pages: opened?.pages ?? 1 });
+  if (read.kind !== "read") return read;
+  let shown = readAnswer(ask, read.papers, read.hits);
+  for (const more of opened ? hitsToReopen(shown, opened) : []) {
+    const outcome = yield* run(more.asked);
+    if (outcome.kind !== "result") return failedOf(outcome);
+    shown = withMoreHits(shown, { ...more, result: outcome.result });
+  }
+  return { kind: "answer", shown } satisfies Answer;
 });
 
 const withReading = (
@@ -131,8 +154,9 @@ const withReading = (
 
 /**
  * Runs the reads of a Search View and keeps its state. A new Ask interrupts the
- * read of the old one, and a signal of new data asks the same text again once
- * the read in flight ends.
+ * read of the old one. A signal of new data asks the same Ask again once the
+ * reads in flight end, and reads again the papers and the hits that the person
+ * opened; Show more of the person stops that read and starts it again after.
  */
 export function makeSearchRunner(
   registry: ViewRegistryHandle,
@@ -166,17 +190,28 @@ export function makeSearchRunner(
       current.ask === ask ? change(current) : current,
     );
 
-  const extension = (effect: Effect.Effect<void, never, ViewServices>) => {
+  const extension = (
+    ask: Ask,
+    effect: Effect.Effect<void, never, ViewServices>,
+  ) => {
+    if (asking === ask) {
+      answers.interrupt();
+      asking = null;
+      stale = true;
+    }
     const fiber = tasks.run(effect.pipe(withLogCategory("search-view")));
     extensions.add(fiber);
-    fiber.addObserver(() => extensions.delete(fiber));
+    fiber.addObserver(() => {
+      extensions.delete(fiber);
+      if (stale) again();
+    });
   };
 
-  const land = (ask: Ask, outcome: Read) => {
+  const land = (ask: Ask, outcome: Answer) => {
     asking = null;
     switch (outcome.kind) {
-      case "read": {
-        const shown = readAnswer(ask, outcome.papers, outcome.hits);
+      case "answer": {
+        const { shown } = outcome;
         step({ _tag: "Answered", shown });
         if (!stale && unitsBuilding(shownIndexes(shown)))
           polls.run(
@@ -193,11 +228,9 @@ export function makeSearchRunner(
     if (stale) again();
   };
 
-  function ask(next: Ask): void {
+  const start = (next: Ask, opened: Opened | null) => {
     stale = false;
     polls.interrupt();
-    for (const fiber of extensions) fiber.interruptUnsafe();
-    registry.set(extending, NO_EXTENDING);
     step({ _tag: "Asked", ask: next });
     if (isBlank(next.text)) {
       asking = null;
@@ -206,20 +239,32 @@ export function makeSearchRunner(
     }
     asking = next;
     answers.run(
-      answerOf(next, 0).pipe(
+      answerFor(next, opened).pipe(
         Effect.flatMap((outcome) => Effect.sync(() => land(next, outcome))),
         withLogCategory("search-view"),
       ),
     );
+  };
+
+  function ask(next: Ask): void {
+    stale = false;
+    for (const fiber of extensions) fiber.interruptUnsafe();
+    registry.set(extending, NO_EXTENDING);
+    start(next, null);
   }
 
   function again(): void {
-    if (asking !== null) {
+    if (asking !== null || extensions.size > 0) {
       stale = true;
       return;
     }
-    const next = askAgain(registry.get(state));
+    const now = registry.get(state);
+    const shown = shownOf(now);
+    if (now._tag !== "Empty" && shown?.ask === now.ask)
+      return start(now.ask, openedOf(shown));
+    const next = askAgain(now);
     if (next !== null) ask(next);
+    else stale = false;
   }
 
   return {
@@ -240,6 +285,7 @@ export function makeSearchRunner(
         hits: withReading(now.hits, paper.key, "loading"),
       }));
       extension(
+        ask,
         Effect.flatMap(run(asked), (outcome) =>
           Effect.sync(() => {
             if (outcome.kind === "result")
@@ -271,7 +317,8 @@ export function makeSearchRunner(
       read(ask, (now) => ({ ...now, papers: "loading" }));
       const page = Math.ceil(shown.papers.length / PAPERS_PAGE);
       extension(
-        Effect.flatMap(answerOf(ask, page), (outcome) =>
+        ask,
+        Effect.flatMap(answerOf(ask, { page }), (outcome) =>
           Effect.sync(() => {
             if (outcome.kind === "read")
               extend(ask, (from) =>

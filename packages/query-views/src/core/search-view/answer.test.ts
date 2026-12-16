@@ -123,7 +123,7 @@ describe("papersRequest", () => {
     expect(papersRequest(ask("attention", "added")).sort).toEqual([
       { field: "dateAdded", direction: "desc" },
     ]);
-    expect(papersRequest(ask("attention"), 2)).toMatchObject({
+    expect(papersRequest(ask("attention"), { page: 2 })).toMatchObject({
       limit: PAPERS_PAGE * 3,
       rowsFrom: PAPERS_PAGE * 2,
     });
