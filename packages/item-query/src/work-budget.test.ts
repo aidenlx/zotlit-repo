@@ -111,7 +111,6 @@ const QUERY_CLOCK = {
   timeZone: "Europe/Berlin",
 } as const;
 
-/** Evaluates `filter` on `item` with `meter`, and gives each charge in its order. */
 function charges(
   filter: string,
   item: ReturnType<typeof workItem>,
@@ -187,14 +186,14 @@ describe("the work units of each member of the language", () => {
   ];
 
   it("has a load of work-units.bench.ts for each function, method, property and operator", () => {
-    const loaded = new Set(WORK_CASES.map(({ member }) => member));
+    const loaded = new Set<string>(WORK_CASES.map(({ member }) => member));
     expect(MEMBERS.filter((member) => !loaded.has(member))).toEqual([]);
     expect([...loaded].filter((member) => !MEMBERS.includes(member))).toEqual(
       [],
     );
   });
 
-  it.each(WORK_CASES.map((load) => [load.member, load.input, load] as const))(
+  it.each(WORK_CASES.map((load) => [load.member, load.variant, load] as const))(
     "charges %s on %s at least the units of its CPU time",
     (_member, _input, load) => {
       const { stopped } = charges(load.filter, workItem(load.item), load.units);

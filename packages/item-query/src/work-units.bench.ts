@@ -9,7 +9,7 @@ import { evaluate } from "./filter-evaluate.ts";
 import { planFilter } from "./filter-plan.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { ITEMS } from "./query-items.ts";
-import { WORK_UNIT_NS } from "./work-budget.ts";
+import { roundDownToTwoDigits, WORK_UNIT_NS } from "./work-budget.ts";
 
 const ONLY = process.env.ZOTLIT_BENCH_ONLY;
 const OUT = process.env.ZOTLIT_BENCH_OUT;
@@ -20,13 +20,6 @@ function cpuMs(run: () => void): number {
   run();
   const used = process.cpuUsage(started);
   return (used.user + used.system) / 1000;
-}
-
-/** Rounded down to two digits. */
-function floorOf(units: number): number {
-  const step =
-    10 ** Math.max(0, Math.floor(Math.log10(Math.max(units, 1))) - 1);
-  return Math.floor(units / step) * step;
 }
 
 it("measures the CPU time of one work unit for each load of the language", () => {
@@ -58,12 +51,12 @@ it("measures the CPU time of one work unit for each load of the language", () =>
     const nsPerUnit = (best * 1e6) / units;
     const row = {
       member: load.member,
-      input: load.input,
+      variant: load.variant,
       units,
       cpuMs: +best.toFixed(1),
       nsPerUnit: +nsPerUnit.toFixed(2),
       overTarget: +(nsPerUnit / WORK_UNIT_NS).toFixed(2),
-      floor: floorOf((best * 1e6) / WORK_UNIT_NS),
+      floor: roundDownToTwoDigits((best * 1e6) / WORK_UNIT_NS),
     };
     rows.push(row);
     console.log(JSON.stringify(row));

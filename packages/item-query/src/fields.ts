@@ -275,10 +275,6 @@ const CREATOR_SHAPE: ValueShape = {
   },
 };
 
-/**
- * A list of an item that the filter reads one time for the item, also when an expression reads it
- * for each element of a list, as in map(): the read sorts or joins.
- */
 function readOnce<T>(
   read: (item: QueryItem) => readonly T[],
 ): (item: QueryItem) => readonly T[] {

@@ -15,11 +15,9 @@ export const INVOCATION_CPU_MS = 300_000;
 export const CLOUDFLARE_CPU_FACTOR = 6.5;
 /** `ENGINE_TIME_LIMITS.query` of `packages/cloud-copy/src/engine.ts` of ZotLit Cloud: the wall time that the MCP server and the api wait for the answer of a query. */
 export const ENGINE_QUERY_LIMIT_MS = 30_000;
-/** The share of `ENGINE_QUERY_LIMIT_MS` that the work of one query can use at `CLOUDFLARE_CPU_FACTOR`. The rest is for the reads of the copy and the answer, which the limit does not count. */
-export const QUERY_WORK_SHARE = 3 / 4;
-/** About 3.5 s of local CPU time, 22.5 s on Cloudflare. */
+export const QUERY_READ_SHARE = 1 / 4;
 export const QUERY_WORK_LIMIT = workLimitFor(
-  (ENGINE_QUERY_LIMIT_MS * QUERY_WORK_SHARE) / CLOUDFLARE_CPU_FACTOR,
+  (ENGINE_QUERY_LIMIT_MS * (1 - QUERY_READ_SHARE)) / CLOUDFLARE_CPU_FACTOR,
 );
 /** Local CPU of a first sync for each request to Zotero at 226,000 items, the largest size measured: 486 s for 10,102 requests. */
 export const LOCAL_CPU_MS_PER_REQUEST = 48;

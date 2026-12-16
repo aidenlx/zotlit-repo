@@ -13,13 +13,18 @@ export type FoldedText = string & { readonly [folded]: true };
  * The fold of the Search Tokenizer (`zot_fold`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź` and `strasse` finds `Straße`. Fold the text and the typed query, then compare.
  */
 export function searchFold(text: string): FoldedText {
-  if (ASCII.test(text)) return text.toLowerCase() as FoldedText;
+  if (isAsciiText(text)) return text.toLowerCase() as FoldedText;
   return text
     .normalize("NFKD")
     .replaceAll(MARKS, "")
     .toLowerCase()
     .replaceAll(NOT_ASCII, (letter) => LETTERS[letter] ?? letter)
     .normalize("NFC") as FoldedText;
+}
+
+/** Whether `searchFold` takes its fast path for `text`: the lower case of an ASCII text. */
+export function isAsciiText(text: string): boolean {
+  return ASCII.test(text);
 }
 
 /** A part of a text, from `start` up to, not including, `end`, in UTF-16 code units of the text. */

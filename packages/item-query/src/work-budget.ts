@@ -1,6 +1,6 @@
 import { Context, Schema } from "effect";
 
-import { regex } from "@zotlit/config/regex";
+import { isAsciiText } from "@zotlit/shared/search-fold";
 
 /**
  * Weighted so that no kind of work takes more CPU time for one unit than `WORK_UNIT_NS`:
@@ -8,29 +8,18 @@ import { regex } from "@zotlit/config/regex";
  */
 export const WORK_UNITS = {
   node: 4,
-  /** Each binding of a scope of filter(), map() and reduce(). */
   binding: 8,
-  /** Each comparison of two values: ==, contains and unique(). */
   comparison: 6,
-  /** Each comparison of two texts in the order of ZotLit Query, which collates them: sort() and <. */
   collation: 16,
-  /** Each date or duration that a node makes, compares or reads: the arithmetic of Temporal. */
   date: 150,
-  /** Each character outside ASCII that the search fold reads: fold(), icontains and named(). */
   foldedCharacter: 5,
-  /** Each word of title(), which calls a function for each. */
   titledWord: 12,
-  /** Each match of replace() with a text pattern. */
   replacedText: 8,
-  /** Each part that split() makes. */
   splitPart: 2,
-  /** Each token of format(). */
   formatToken: 12,
-  /** Each name of a list that named() compares with each typed name. */
   namedName: 64,
 } as const;
 
-/** The units of one test of `a` and `b` for equality: the characters that it reads, or the arithmetic of a date. */
 export function comparisonWork(a: unknown, b: unknown): number {
   if (typeof a === "string" && typeof b === "string")
     return WORK_UNITS.comparison + (Math.min(a.length, b.length) >>> 4);
@@ -40,23 +29,18 @@ export function comparisonWork(a: unknown, b: unknown): number {
   );
 }
 
-/** The units of one comparison of `a` with `b` in the order of ZotLit Query. */
 export function orderWork(a: unknown, b: unknown): number {
   if (typeof a === "string" && typeof b === "string")
     return WORK_UNITS.collation + (Math.min(a.length, b.length) >>> 4);
   return comparisonWork(a, b);
 }
 
-/** The units of reading `text` with a native search or compare: one for each 16 characters. */
 export function scanWork(text: string): number {
   return text.length >>> 4;
 }
 
-const NOT_ASCII = regex("\\P{ASCII}", "u");
-
-/** The units of `searchFold` on `text`: it lowers an ASCII text, and normalizes each other text two times. */
 export function foldWork(text: string): number {
-  if (text.search(NOT_ASCII) === -1) return text.length >>> 3;
+  if (isAsciiText(text)) return text.length >>> 3;
   let outside = 0;
   for (let at = 0; at < text.length; at++)
     if (text.charCodeAt(at) > 0x7f) outside++;
@@ -72,9 +56,13 @@ export const WORK_UNIT_NS = 14;
 
 /** The work units that the costliest kind of work uses in `ms` of CPU time on a host `slowdown` times slower than the one of `WORK_UNIT_NS`, rounded down to two digits. */
 export function workLimitFor(ms: number, slowdown = 1): number {
-  const units = (ms * 1_000_000) / (WORK_UNIT_NS * slowdown);
-  const step = 10 ** Math.max(0, Math.floor(Math.log10(units)) - 1);
-  return Math.floor(units / step) * step;
+  return roundDownToTwoDigits((ms * 1_000_000) / (WORK_UNIT_NS * slowdown));
+}
+
+export function roundDownToTwoDigits(value: number): number {
+  const step =
+    10 ** Math.max(0, Math.floor(Math.log10(Math.max(value, 1))) - 1);
+  return Math.floor(value / step) * step;
 }
 
 export const ItemQueryWorkLimit = Context.Reference<number | undefined>(
@@ -103,7 +91,6 @@ export function workMeter(limit: number): WorkMeter {
   };
 }
 
-/** The units of a value that a node makes or reads: its texts, its elements and its dates, at each depth. */
 export function workOfValue(value: unknown): number {
   if (typeof value === "string") return value.length >>> 6;
   if (Array.isArray(value)) {

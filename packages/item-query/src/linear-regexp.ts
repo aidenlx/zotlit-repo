@@ -36,8 +36,8 @@ const RE2_UNANCHORED = 0;
  */
 const SHORT_TEXT = 1000;
 /**
- * The work units of each search, for the steps of this class around the engine and of the host's
- * replace and split between two searches: replace(/a/g) on a text of a's took 1.1 µs for each
+ * The work units of each search, for the steps of this class around the engine and of replace and
+ * split between two searches: replace(/a/g) on a text of a's took 1.1 µs for each
  * search in Node. Each step of the re2js engines is one unit (the patch of ZotLit counts them): a
  * step of the DFA, the backtracker, the NFA or the one-pass engine took 8 to 14 ns in Node.
  */
@@ -1062,8 +1062,7 @@ class LinearRegExp extends RegExp {
 
 /**
  * Runs `call`, whose searches charge the steps of the engines to `meter` in batches, so that a
- * search stops at the limit of the meter, not at its end: split and a global replace search once
- * for each match, and each search can read the rest of the text.
+ * search stops at the limit of the meter, not at its end.
  */
 export function meteredSearches<T>(
   meter: WorkMeter | undefined,
@@ -1084,7 +1083,7 @@ export function meteredSearches<T>(
  * The RegExp that a regular expression literal of a query runs: one whose searches each take time
  * linear in the text and give the results of the host's RegExp, or the rule of the pattern that
  * the linear engine does not run. The pattern is valid for the host's RegExp. split and a global
- * replace search once for each match, and each search counts against the work limit of the query.
+ * replace search once for each match.
  */
 export function linearRegExp(
   source: string,

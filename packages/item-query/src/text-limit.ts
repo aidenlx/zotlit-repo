@@ -12,7 +12,6 @@ export function textTooLong(callee: string, index: number): ErrorValue {
   });
 }
 
-/** The matches of `pattern` in `text`, and the length of the text with each match replaced by `replacement`. */
 export function textReplacement(
   text: string,
   pattern: string,
