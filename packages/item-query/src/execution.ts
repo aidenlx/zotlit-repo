@@ -41,7 +41,7 @@ import type {
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
 import { readRowSearches } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
-import { readSearchBelow } from "./search-set.ts";
+import { hitsByKind, readSearchBelow } from "./search-set.ts";
 import type { QuerySearch } from "./search.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
@@ -110,6 +110,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const { libraries, query } = run;
       const { limit } = query;
       let search = run.search;
+      const passed = new Set<number>();
       const metadata = (): Omit<
         QueryMetadata,
         "returnedCount" | "truncated"
@@ -121,7 +122,11 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         }),
         ...(run.searchAnswer && {
           search: search
-            ? { ...run.searchAnswer, indexes: search.indexes }
+            ? {
+                ...run.searchAnswer,
+                indexes: search.indexes,
+                found: hitsByKind(search, passed),
+              }
             : run.searchAnswer,
         }),
       });
@@ -139,14 +144,13 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const matches = retain();
       const groups = new Map<GroupValue, GroupMatches<I["scan"]>>();
       let totalCount = 0;
-      let matchedBelow: Set<number> | null = null;
       const addChunk = function* (library: number, items: readonly I[]) {
         const matching: Match<I["scan"]>[] = [];
         const grouped = new Map<GroupValue, Match<I["scan"]>[]>();
         for (const item of items) {
           if (search && !search.rows.has(item.scan.itemID)) continue;
           if (!run.matches(item)) continue;
-          matchedBelow?.add(item.scan.itemID);
+          if (search) passed.add(item.scan.itemID);
           const keys = run.keys(item);
           totalCount++;
           if (disk) {
@@ -336,15 +340,12 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           (itemID) => rows.get(itemID)!.libraryID,
         );
         search = below.set;
-        const matched = new Set<number>();
-        matchedBelow = matched;
         for (const [index, { libraryID }] of libraries.entries()) {
           const itemIDs = added.get(libraryID);
           if (itemIDs) yield* takeRows(index, itemIDs);
         }
-        matchedBelow = null;
         for (const itemID of below.added)
-          if (!matched.has(itemID)) rows.delete(itemID);
+          if (!passed.has(itemID)) rows.delete(itemID);
       }
 
       if (disk) {

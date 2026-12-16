@@ -745,12 +745,20 @@ export async function replicaPoolNames(
   });
 }
 
+export interface SearchIndexSeen {
+  readonly _tag: string;
+  readonly done?: number;
+  readonly total?: number;
+  readonly updating?: boolean;
+}
+
 declare module "./page-helpers.ts" {
   interface PageScratch {
     onlineLibraryTimer?: typeof setTimeout;
     onlineLibraryTicks?: number;
     onlineLibraryOtherWindow?: number;
     onlineLibraryReads?: { seen: string[]; stop: () => void };
+    searchIndexStates?: { seen: SearchIndexSeen[]; stop: () => void };
     nativeWorker?: typeof Worker;
     spawnedWorkers?: { worker: Worker; name: string | undefined }[];
   }
@@ -837,6 +845,139 @@ export async function recordedReads(
     },
     { stop },
   );
+}
+
+export async function changeStoredReplica(
+  vaultId: string,
+  root: ReplicaRoot,
+  { file, change }: { readonly file: string; readonly change: string },
+): Promise<void> {
+  await obRun(
+    vaultId,
+    async ({ app }, { web, file, change, dataOffset }) => {
+      const fs = require("node:fs") as typeof import("node:fs");
+      const os = require("node:os") as typeof import("node:os");
+      const path = require("node:path") as typeof import("node:path");
+      const { DatabaseSync } =
+        require("node:sqlite") as typeof import("node:sqlite");
+      const retried = async <A>(run: () => Promise<A> | A): Promise<A> => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await run();
+          } catch (error) {
+            if (attempt >= 100) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+        }
+      };
+      const changeFile = (filePath: string) => {
+        const db = new DatabaseSync(filePath);
+        try {
+          db.exec(change);
+        } finally {
+          db.close();
+        }
+      };
+      if (!web) {
+        const remote =
+          require("@electron/remote") as typeof import("@electron/remote");
+        await retried(() =>
+          changeFile(
+            path.join(
+              remote.app.getPath("userData"),
+              "zotlit",
+              app.appId,
+              file.slice(1),
+            ),
+          ),
+        );
+        return;
+      }
+      const slots: FileSystemFileHandle[] = [];
+      const walk = async (dir: FileSystemDirectoryHandle) => {
+        for await (const handle of dir.values())
+          if (handle.kind === "directory") await walk(handle);
+          else slots.push(handle);
+      };
+      await walk(
+        await (
+          await (
+            await navigator.storage.getDirectory()
+          ).getDirectoryHandle("zotlit")
+        ).getDirectoryHandle(app.appId),
+      );
+      for (const slot of slots) {
+        const bytes = new Uint8Array(
+          await (await slot.getFile()).arrayBuffer(),
+        );
+        const end = bytes.indexOf(0);
+        if (new TextDecoder().decode(bytes.subarray(0, end)) !== file) continue;
+        const folder = fs.mkdtempSync(
+          path.join(os.tmpdir(), "zotlit-replica-"),
+        );
+        try {
+          const copy = path.join(folder, "r.sqlite");
+          fs.writeFileSync(copy, bytes.subarray(dataOffset));
+          changeFile(copy);
+          const changed = fs.readFileSync(copy);
+          if (changed.length !== bytes.length - dataOffset)
+            throw new Error(
+              `The change of ${file} moved its size from ${bytes.length - dataOffset} to ${changed.length} bytes`,
+            );
+          await retried(async () => {
+            const writable = await slot.createWritable({
+              keepExistingData: true,
+            });
+            await writable.write({
+              type: "write",
+              position: dataOffset,
+              data: changed,
+            });
+            await writable.close();
+          });
+        } finally {
+          fs.rmSync(folder, { recursive: true, force: true });
+        }
+        return;
+      }
+      throw new Error(`Missing: ${file} in the pool of the online library`);
+    },
+    { web: root.key === "web", file, change, dataOffset: POOL_DATA_OFFSET },
+    { timeoutMs: 60_000 },
+  );
+}
+
+export async function enableZotlitRecordingSearchIndex(
+  vaultId: string,
+): Promise<void> {
+  await obRun(
+    vaultId,
+    async ({ app, page, zotlit }) => {
+      await app.plugins.enablePlugin("zotlit");
+      const s = zotlit.services;
+      const seen: SearchIndexSeen[] = [];
+      page.scratch.searchIndexStates = {
+        seen,
+        stop: s.bridge.subscribe(s.zoteroReads.events, (event) => {
+          if (event._tag === "search-index") seen.push(event.state);
+        }),
+      };
+    },
+    undefined,
+    { timeoutMs: 120_000 },
+  );
+}
+
+export async function recordedSearchIndex(
+  vaultId: string,
+): Promise<SearchIndexSeen[]> {
+  return await obRun(vaultId, ({ page }) => {
+    const record = page.scratch.searchIndexStates;
+    if (!record) throw new Error("Missing: a record of the search index");
+    record.stop();
+    delete page.scratch.searchIndexStates;
+    return record.seen;
+  });
 }
 
 export async function closeOtherWindow(vaultId: string): Promise<void> {
@@ -1016,30 +1157,17 @@ export async function replicaFileBytes(
   return encoded === null ? null : Buffer.from(encoded, "base64");
 }
 
-export function replicaRowCounts(
+export function readReplicaCopy<A>(
   bytes: Buffer,
-  wal: Buffer | null = null,
-): Record<string, unknown> {
+  wal: Buffer | null,
+  read: (sqlite: DatabaseSync) => A,
+): A {
   const path = join(mkdtempSync(join(tmpdir(), "zotlit-replica-")), "r.sqlite");
   writeFileSync(path, bytes);
   if (wal) writeFileSync(`${path}-wal`, wal);
   const sqlite = new DatabaseSync(path, { readOnly: wal === null });
   try {
-    const count = (sql: string) =>
-      (sqlite.prepare(sql).get() as { n: number }).n;
-    return {
-      libraries: count("select count(*) as n from libraries"),
-      items: count("select count(*) as n from items"),
-      account: count(
-        "select count(*) as n from settings where setting = 'account'",
-      ),
-      libraryRows: sqlite
-        .prepare("select libraryID, type, version, lastSync from libraries")
-        .all(),
-      accountRows: sqlite
-        .prepare("select key, value from settings where setting = 'account'")
-        .all(),
-    };
+    return read(sqlite);
   } finally {
     sqlite.close();
     rmSync(dirname(path), { recursive: true, force: true });

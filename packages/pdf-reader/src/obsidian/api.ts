@@ -1,4 +1,5 @@
 import type { PdfReaderRegistration } from "#/obsidian/register.ts";
+import * as Redacted from "effect/Redacted";
 
 import type { ReaderApi } from "@zotlit/reader-api";
 import { READER_API } from "@zotlit/reader-api";
@@ -27,8 +28,15 @@ export function makeReaderApi(
     openPending: async (source, options) =>
       (await registration.openPending(source, options)) !== null,
     readerOf: (view) => registration.readerOf(view),
-    loadDocument: (source, options) =>
-      registration.engine.load(source, options),
+    loadDocument: (source, options = {}) => {
+      const { password, ...rest } = options;
+      return registration.engine.load(source, {
+        ...rest,
+        ...(password === undefined
+          ? {}
+          : { password: Redacted.make(password) }),
+      });
+    },
     onClose: (listener) => registration.onClose(listener),
     routeEmbeds: (route) => registration.routeEmbeds(route),
     addSourceResolver: (resolver) => registration.addSourceResolver(resolver),

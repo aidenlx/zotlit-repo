@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { TOKENIZER_BUILD } from "#container-launch.ts";
+import { TOKENIZER_BUILD, worktreeFiles } from "#container-launch.ts";
 
 export interface FileEntry {
   mode: string;
@@ -11,11 +12,18 @@ export interface FileEntry {
   path: string;
 }
 
-function git(cwd: string, args: string[], input?: string): string {
+function git(
+  cwd: string,
+  args: string[],
+  options: string | { input?: string; env?: NodeJS.ProcessEnv } = {},
+): string {
+  const { input, env } =
+    typeof options === "string" ? { input: options } : options;
   return execFileSync("git", args, {
     cwd,
     encoding: "utf8",
     input,
+    env,
     maxBuffer: 256 * 1024 * 1024,
   });
 }
@@ -83,6 +91,27 @@ export function copyDigest(cwd: string): string {
       entries.map(({ path }) => path),
     ),
   );
+}
+
+export function worktreeCopyDigest(cwd: string): string {
+  const index = join(mkdtempSync(join(tmpdir(), "walk-index-")), "index");
+  const env = { ...process.env, GIT_INDEX_FILE: index };
+  try {
+    git(cwd, ["add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"], {
+      input: worktreeFiles(cwd),
+      env,
+    });
+    const entries = parseLsFiles(git(cwd, ["ls-files", "-s", "-z"], { env }));
+    return digestEntries(
+      entries,
+      lfsPaths(
+        cwd,
+        entries.map(({ path }) => path),
+      ),
+    );
+  } finally {
+    rmSync(join(index, ".."), { recursive: true, force: true });
+  }
 }
 
 export function buildFiles(cwd: string): Record<string, string> {

@@ -1,5 +1,6 @@
 import { Schema } from "effect";
-import { parse, stringify } from "yaml";
+import type { Document } from "yaml";
+import { isScalar, parseDocument, Scalar, stringify } from "yaml";
 
 import { readFilterTree } from "@zotlit/filter-expression";
 import type { FilterTree } from "@zotlit/filter-expression";
@@ -68,6 +69,8 @@ export type QueryFileProblem =
       readonly value: unknown;
     }
   | { readonly code: "duplicate-view-name"; readonly name: string }
+  | { readonly code: "search-not-text"; readonly value: unknown }
+  | { readonly code: "file-search" }
   | {
       readonly code: "unknown-key";
       readonly key: string;
@@ -81,6 +84,8 @@ export const PROBLEM_STOPS = {
   "missing-key": true,
   "invalid-value": true,
   "duplicate-view-name": true,
+  "search-not-text": true,
+  "file-search": false,
   "unknown-key": false,
 } as const satisfies Record<QueryFileProblem["code"], boolean>;
 
@@ -90,6 +95,7 @@ export interface QueryFileView {
   readonly type: string;
   readonly name: string;
   readonly from: QueryFileDataset | undefined;
+  readonly search?: string;
   readonly filters?: FilterTree;
   readonly sort?: readonly QueryFileSort[];
   readonly groupBy?: QueryFileSort;
@@ -118,6 +124,7 @@ const VIEW_KEYS = [
   "type",
   "name",
   "from",
+  "search",
   "filters",
   "sort",
   "groupBy",
@@ -177,7 +184,24 @@ function readColumnSize(value: unknown): ColumnSizes | undefined {
   return sizes.length > 0 ? Object.fromEntries(sizes) : undefined;
 }
 
-function readView(value: unknown): QueryFileView {
+function plainText(node: unknown): string | undefined {
+  return isScalar(node) && node.type === Scalar.PLAIN ? node.source : undefined;
+}
+
+function readSearch(
+  source: Entries,
+  node: unknown,
+): string | QueryFileProblem | undefined {
+  const { search } = source;
+  if (typeof search === "string") return search;
+  if (search === undefined || search === null) return undefined;
+  const text = plainText(node);
+  if (text === undefined) return { code: "search-not-text", value: search };
+  if (stringify(search).trimEnd() !== text) source.search = text;
+  return text;
+}
+
+function readView(value: unknown, searchNode: unknown): QueryFileView {
   const source = isMap(value) ? value : {};
   const problems: QueryFileProblem[] = [];
   const invalid = (key: string) =>
@@ -209,6 +233,9 @@ function readView(value: unknown): QueryFileView {
     -readonly [K in keyof QueryFileView]: QueryFileView[K];
   } = { type, name, from, problems, source };
 
+  const search = readSearch(source, searchNode);
+  if (typeof search === "object") problems.push(search);
+  else if (search !== undefined && search.trim() !== "") view.search = search;
   if (source.filters !== undefined) {
     const filters = readFilterTree(source.filters);
     if (filters === null) invalid("filters");
@@ -255,21 +282,15 @@ function readView(value: unknown): QueryFileView {
 }
 
 export function parseQueryFile(text: string): QueryFile {
-  let value: unknown;
-  try {
-    value = parse(text);
-  } catch (error) {
+  const document = parseDocument(text);
+  const [error] = document.errors;
+  if (error !== undefined)
     return {
       views: [],
-      problems: [
-        {
-          code: "invalid-yaml",
-          message: error instanceof Error ? error.message : String(error),
-        },
-      ],
+      problems: [{ code: "invalid-yaml", message: error.message }],
       source: {},
     };
-  }
+  let value: unknown = document.toJS();
   if (value === null || value === undefined) value = {};
   if (!isMap(value))
     return { views: [], problems: [{ code: "not-a-map" }], source: {} };
@@ -319,7 +340,9 @@ export function parseQueryFile(text: string): QueryFile {
   }
   if (value.views !== undefined && !Array.isArray(value.views))
     problems.push({ code: "invalid-value", key: "views", value: value.views });
-  file.views = Array.isArray(value.views) ? value.views.map(readView) : [];
+  file.views = Array.isArray(value.views)
+    ? value.views.map((view, at) => readView(view, searchNode(document, at)))
+    : [];
   if (file.views.length === 0 && problems.length === 0)
     problems.push({ code: "no-views" });
   const names = new Set<string>();
@@ -328,8 +351,18 @@ export function parseQueryFile(text: string): QueryFile {
     if (name) (names.has(name) ? duplicates : names).add(name);
   for (const name of duplicates)
     problems.push({ code: "duplicate-view-name", name });
-  problems.push(...unknownKeys(value, FILE_KEYS));
+  problems.push(
+    ...unknownKeys(value, FILE_KEYS).map((problem) =>
+      problem.code === "unknown-key" && problem.key === "search"
+        ? ({ code: "file-search" } as const)
+        : problem,
+    ),
+  );
   return file;
+}
+
+function searchNode(document: Document, at: number): unknown {
+  return document.getIn(["views", at, "search"], true);
 }
 
 function merged(source: Readonly<Entries>, entries: Entries): Entries {
@@ -348,6 +381,9 @@ function writeView(view: QueryFileView): Entries {
     type: view.type || undefined,
     name: view.name || undefined,
     from: view.from ?? view.source.from,
+    search: Object.hasOwn(view.source, "search")
+      ? view.source.search
+      : view.search,
     filters: view.filters ?? view.source.filters,
     sort: view.sort?.map((sort) => ({ ...sort })) ?? view.source.sort,
     groupBy: view.groupBy ? { ...view.groupBy } : view.source.groupBy,

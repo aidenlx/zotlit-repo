@@ -9,6 +9,7 @@ import {
   PACK_NOTICE_KEY,
   RESOURCE_PACK_ID,
 } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { SEARCH_GUIDE_EXAMPLES } from "@zotlit/query-views/worker/item-query/search-guide.ts";
 import {
   ANNOTATIONS,
   ATTACHMENTS,
@@ -63,8 +64,9 @@ import {
 import { wideWindow } from "./e2e-run-suite-helpers.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
-import { cli, cliCommand, waitFor } from "./obsidian-cli.ts";
+import { cli, cliCommand, readUntil, waitFor } from "./obsidian-cli.ts";
 import { checkPerformanceBudgets } from "./performance-mode.ts";
+import { searchSettled } from "./query-search.ts";
 import {
   downloadedBinaries,
   keepRunPack,
@@ -80,6 +82,51 @@ import type { SavedTitle } from "./zotero-save-form.ts";
 import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
 
 const CHINESE_TITLE_ITEM = ITEMS.find(({ key }) => key === "CHNSEG5A")!;
+
+const quote = (text: string, separator: string) =>
+  text.includes(separator) || /["\n]/.test(text)
+    ? `"${text.replaceAll('"', '""')}"`
+    : text;
+const line = (cells: unknown[], separator: string) =>
+  cells
+    .map((value) =>
+      quote(
+        value == null
+          ? ""
+          : typeof value === "string"
+            ? value
+            : JSON.stringify(value),
+        separator,
+      ),
+    )
+    .join(separator);
+
+interface SearchMatch {
+  readonly kind: string;
+  readonly key: string;
+  readonly field: string;
+  readonly pageLabel?: string;
+  readonly snippet: string;
+  readonly ranges: readonly (readonly [number, number])[];
+}
+
+const paperOf = (annotation: (typeof ANNOTATIONS)[number]) => {
+  const attachment = ATTACHMENTS.find(
+    ({ itemID }) => itemID === annotation.parentItemID,
+  )!;
+  return ITEMS.find(({ itemID }) => itemID === attachment.parentItemID)!;
+};
+
+const searchQuery = async (args: Readonly<Record<string, string>>) =>
+  JSON.parse(
+    await cliCommand(run.vaultId, "zotlit:query", { args }),
+  ) as ItemQueryReport;
+
+const settledSearchQuery = (args: Readonly<Record<string, string>>) =>
+  readUntil(() => searchQuery(args), searchSettled, {
+    what: `the indexes of the search ${args.search} to be built with every change`,
+    tries: 120,
+  });
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -735,23 +782,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await cliCommand(run.vaultId, "zotlit:query", { args }),
     ) as ItemQueryReport;
     expect(report.groups!.length).toBeGreaterThan(1);
-    const quote = (text: string, separator: string) =>
-      text.includes(separator) || /["\n]/.test(text)
-        ? `"${text.replaceAll('"', '""')}"`
-        : text;
-    const line = (cells: unknown[], separator: string) =>
-      cells
-        .map((value) =>
-          quote(
-            value == null
-              ? ""
-              : typeof value === "string"
-                ? value
-                : JSON.stringify(value),
-            separator,
-          ),
-        )
-        .join(separator);
     const csvPath = join(e2eFixture.root, "query-per-year.csv");
     const tsvPath = join(e2eFixture.root, "query-papers.tsv");
     await using cleanup = new AsyncDisposableStack();
@@ -830,6 +860,344 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         details: { parameter: "format" },
       },
     });
+  });
+
+  it("searches annotations through zotlit:query search= with a word and an author, and answers the rows, the matched text and the search it read", async () => {
+    const word = "probability";
+    const author = "Ioannidis";
+    const search = `author:${author} ${word}`;
+    const fields = ["text", "matches", "matchCount"];
+    const expected = ANNOTATIONS.filter(
+      (annotation) =>
+        paperOf(annotation).creators.some(
+          ({ lastName }) => lastName === author,
+        ) &&
+        `${annotation.text ?? ""} ${annotation.comment ?? ""}`
+          .toLowerCase()
+          .includes(word),
+    );
+    expect(expected.length).toBeGreaterThan(1);
+
+    const answer = await settledSearchQuery({
+      from: "annotations",
+      search,
+      fields: fields.join(","),
+    });
+
+    expect(answer).toMatchObject({
+      contractVersion: 4,
+      command: "zotlit:query",
+      ok: true,
+      request: {
+        from: "annotations",
+        search,
+        fields,
+        sort: [{ field: "relevance", direction: "asc" }],
+      },
+      returnedCount: expected.length,
+      truncated: false,
+      warnings: [],
+    });
+    expect(answer.search).toEqual({
+      terms: [[{ text: word, quoted: false, excluded: false }]],
+      conditions: [[{ key: "author", value: author, excluded: false }]],
+      filter: `item.creators.named("${author}")`,
+      rest: word,
+      hints: [],
+      indexes: [
+        {
+          index: "units",
+          state: { _tag: "Ready", updating: false },
+          cut: false,
+        },
+      ],
+      found: { annotation: { count: expected.length, atLeast: false } },
+    });
+    const keys = Object.keys(answer);
+    expect(keys.indexOf("warnings")).toBeLessThan(keys.indexOf("search"));
+    expect(keys.indexOf("search")).toBeLessThan(keys.indexOf("rows"));
+    expect(answer.rows!.map(({ indexedKey }) => indexedKey).toSorted()).toEqual(
+      expected.map(({ key }) => key).toSorted(),
+    );
+    for (const row of answer.rows!) {
+      const annotation = expected.find(({ key }) => key === row.indexedKey)!;
+      expect(row.values.text).toBe(annotation.text);
+      expect(row.values.matchCount).toBe(1);
+      const [match, ...more] = row.values.matches as SearchMatch[];
+      expect(more).toEqual([]);
+      expect(match).toMatchObject({
+        kind: "annotation",
+        key: annotation.key,
+        field: "text",
+        pageLabel: annotation.pageLabel,
+      });
+      const shown = match!.snippet.replaceAll(/^…|…$/gu, "");
+      expect(annotation.text).toContain(shown);
+      expect(match!.ranges).toHaveLength(
+        shown.toLowerCase().split(word).length - 1,
+      );
+      for (const [from, to] of match!.ranges)
+        expect(match!.snippet.slice(from, to).toLowerCase()).toBe(word);
+    }
+  });
+
+  it("searches papers through zotlit:query search= with a phrase and an OR group, sorts them by relevance, and exports the matched text as lines of one CSV cell", async () => {
+    const phrase = "scientific visualization";
+    const either = ["definition", "defined"] as const;
+    const search = `"${phrase}" (${either.join(" OR ")})`;
+    const holds = (text: string | null | undefined) => {
+      const folded = (text ?? "").toLowerCase();
+      const words = folded.split(/[^\p{L}\p{N}]+/u);
+      return (
+        folded.includes(phrase) && either.some((word) => words.includes(word))
+      );
+    };
+    const matched = ANNOTATIONS.filter((annotation) =>
+      holds(`${annotation.text ?? ""} ${annotation.comment ?? ""}`),
+    );
+    const expected = Map.groupBy(
+      matched,
+      (annotation) => paperOf(annotation).key,
+    );
+    expect(ITEMS.filter(({ title }) => holds(title))).toEqual([]);
+    expect([...expected.values()].some((units) => units.length > 1)).toBe(true);
+    const args = { search, fields: "title,matches,matchCount" };
+
+    const answer = await settledSearchQuery(args);
+
+    expect(answer).toMatchObject({
+      ok: true,
+      request: {
+        from: "items",
+        search,
+        fields: ["title", "matches", "matchCount"],
+        sort: [{ field: "relevance", direction: "asc" }],
+      },
+      returnedCount: expected.size,
+      warnings: [],
+      search: {
+        terms: [
+          [{ text: phrase, quoted: true, excluded: false }],
+          either.map((text) => ({ text, quoted: false, excluded: false })),
+        ],
+        conditions: [],
+        filter: null,
+        hints: [],
+        indexes: [
+          {
+            index: "items",
+            state: { _tag: "Ready", updating: false },
+            cut: false,
+          },
+          {
+            index: "units",
+            state: { _tag: "Ready", updating: false },
+            cut: false,
+          },
+        ],
+      },
+    });
+    expect(answer.rows!.map(({ indexedKey }) => indexedKey).toSorted()).toEqual(
+      [...expected.keys()].toSorted(),
+    );
+    for (const row of answer.rows!) {
+      const units = expected.get(row.indexedKey)!;
+      expect(row.values.matchCount).toBe(units.length);
+      expect(
+        (row.values.matches as SearchMatch[]).map(({ kind, key }) => ({
+          kind,
+          key,
+        })),
+      ).toEqual(
+        expect.arrayContaining(
+          units.map(({ key }) => ({ kind: "annotation", key })),
+        ),
+      );
+    }
+
+    const csvPath = join(e2eFixture.root, "query-search.csv");
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() => rm(csvPath, { force: true }));
+    const receipt = JSON.parse(
+      await cliCommand(run.vaultId, "zotlit:query", {
+        args: { ...args, format: "csv", output: csvPath },
+      }),
+    ) as ItemQueryReport;
+    const csv = await readFile(csvPath);
+    expect(receipt).toMatchObject({
+      ok: true,
+      returnedCount: answer.returnedCount,
+      file: { path: csvPath, bytes: csv.byteLength, format: "csv" },
+      warnings: [],
+      search: answer.search,
+    });
+    expect(receipt).not.toHaveProperty("rows");
+    const matchLines = (matches: readonly SearchMatch[]) =>
+      matches
+        .map(
+          ({ kind, field, pageLabel, snippet }) =>
+            `[${[kind, field, ...(pageLabel ? [`p. ${pageLabel}`] : [])].join(", ")}] ${snippet}`,
+        )
+        .join("\n");
+    expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(csv)).toBe(
+      BYTE_ORDER_MARK +
+        [
+          "indexedKey,title,matches,matchCount",
+          ...answer.rows!.map((row) =>
+            line(
+              [
+                row.indexedKey,
+                row.values.title,
+                matchLines(row.values.matches as SearchMatch[]),
+                row.values.matchCount,
+              ],
+              ",",
+            ),
+          ),
+        ]
+          .map((text) => `${text}\r\n`)
+          .join(""),
+    );
+  });
+
+  it("answers a zotlit:query search= that joins a word and a condition with OR with invalid-search at that part, and a tag that no Library has with unknown-search-value", async () => {
+    const part = "figure OR tag:methodology";
+    const joined = `year:2014 ${part}`;
+    const from = joined.indexOf(part);
+    const failed = await searchQuery({ search: joined, fields: "title" });
+    expect(failed).toMatchObject({
+      contractVersion: 4,
+      command: "zotlit:query",
+      ok: false,
+      diagnostic: {
+        code: "invalid-search",
+        severity: "error",
+        form: "word-or-condition",
+        location: {
+          argument: "search",
+          span: { from, to: from + part.length },
+        },
+        excerpt: { before: "year:2014 ", at: part, after: "" },
+      },
+    });
+    expect(failed).not.toHaveProperty("rows");
+    const { message, hint, report } = failed.diagnostic!;
+    expect(message).toContain(part);
+    expect(report).toEqual([
+      message,
+      joined,
+      " ".repeat(from) + "^".repeat(part.length),
+      hint,
+    ]);
+
+    const tag = "unshelved-zebra";
+    expect(
+      [...ITEMS, ...ANNOTATIONS].flatMap(({ tags }) =>
+        (tags ?? []).filter(({ name }) => name === tag),
+      ),
+    ).toEqual([]);
+    const unknown = await settledSearchQuery({
+      from: "annotations",
+      search: `figure tag:${tag}`,
+      fields: "text",
+    });
+    expect(unknown).toMatchObject({
+      ok: true,
+      returnedCount: 0,
+      rows: [],
+      search: {
+        conditions: [
+          [{ key: "tag", value: tag, excluded: false, unknown: true }],
+        ],
+      },
+    });
+    expect(unknown.warnings).toEqual([
+      {
+        code: "unknown-search-value",
+        severity: "warning",
+        message: `No Target Library has the tag "${tag}", so tag:${tag} holds for no row.`,
+        hint: "List the tags whose name holds a part of it: zotlit:query-values kind=tags match=<part>.",
+        location: { argument: "search" },
+        report: [
+          `No Target Library has the tag "${tag}", so tag:${tag} holds for no row.`,
+          "List the tags whose name holds a part of it: zotlit:query-values kind=tags match=<part>.",
+        ],
+        found: tag,
+        expected: [],
+        suggestions: [],
+      },
+    ]);
+  });
+
+  it("marks through zotlit:query search= an author that no Library has only when the answer has no row", async () => {
+    const author = "Ioannidis";
+    const missing = "Quillfeather";
+    const creators = ITEMS.flatMap(({ creators }) => creators);
+    expect(creators.some(({ lastName }) => lastName === author)).toBe(true);
+    expect(
+      creators.filter(({ firstName, lastName }) =>
+        [firstName, lastName].includes(missing),
+      ),
+    ).toEqual([]);
+
+    const unknown = await settledSearchQuery({
+      search: `author:${missing} visualization`,
+      fields: "title",
+    });
+    expect(unknown).toMatchObject({ ok: true, returnedCount: 0, rows: [] });
+    expect(unknown.search!.conditions).toEqual([
+      [{ key: "author", value: missing, excluded: false, unknown: true }],
+    ]);
+    const message = `No Target Library has a creator named "${missing}", so author:${missing} holds for no row.`;
+    const hint =
+      "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group='creators[].fullName' fields='[]' limit=1.";
+    expect(unknown.warnings).toEqual([
+      {
+        code: "unknown-search-value",
+        severity: "warning",
+        message,
+        hint,
+        location: { argument: "search" },
+        report: [message, hint],
+        found: missing,
+        expected: [],
+        suggestions: [],
+      },
+    ]);
+
+    const noYear = await settledSearchQuery({
+      search: `author:${author} year:1800`,
+      fields: "title",
+    });
+    expect(noYear).toMatchObject({
+      ok: true,
+      returnedCount: 0,
+      rows: [],
+      warnings: [],
+    });
+    expect(noYear.search!.conditions.flat()).toEqual(
+      expect.arrayContaining([
+        { key: "author", value: author, excluded: false },
+      ]),
+    );
+    expect(
+      noYear
+        .search!.conditions.flat()
+        .filter((condition) => "unknown" in condition),
+    ).toEqual([]);
+
+    const either = await settledSearchQuery({
+      search: `author:${author} OR author:${missing}`,
+      fields: "title",
+    });
+    expect(either).toMatchObject({ ok: true, warnings: [] });
+    expect(either.rows!.length).toBeGreaterThan(0);
+    expect(either.search!.conditions).toEqual([
+      [
+        { key: "author", value: author, excluded: false },
+        { key: "author", value: missing, excluded: false },
+      ],
+    ]);
   });
 
   it("computes Formulas on a Fixture Item through ZotLit Query", async () => {
@@ -1225,6 +1593,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           line.startsWith(prefix) && !line.slice(prefix.length).startsWith("["),
       );
     expect(examples.length).toBeGreaterThan(10);
+    const searchExampleFinds = new Map<
+      (typeof SEARCH_GUIDE_EXAMPLES)[number],
+      number
+    >();
     for (const line of examples) {
       const tokens: string[] = [];
       let token = "";
@@ -1237,19 +1609,48 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         } else token += char;
       }
       if (token) tokens.push(token);
-      const result = JSON.parse(
-        await cli([`vault=${run.vaultId}`, "zotlit:query", ...tokens]),
-      ) as ItemQueryReport;
+      const call = async () =>
+        JSON.parse(
+          await cli([`vault=${run.vaultId}`, "zotlit:query", ...tokens]),
+        ) as ItemQueryReport;
+      const result = tokens.some((part) => part.startsWith("search="))
+        ? await readUntil(
+            call,
+            (answer) => !answer.ok || searchSettled(answer),
+            {
+              what: `the indexes of the guide example ${line} to be built with every change`,
+              tries: 120,
+            },
+          )
+        : await call();
       expect(result, line).toMatchObject({
         contractVersion: 4,
         command: "zotlit:query",
         ok: true,
         warnings: [],
       });
+      const searchExample = SEARCH_GUIDE_EXAMPLES.find(
+        (example) =>
+          Object.entries(example)
+            .map(([name, value]) => `${name}=${value}`)
+            .join("\n") === tokens.join("\n"),
+      );
+      if (searchExample)
+        searchExampleFinds.set(
+          searchExample,
+          (result.groups ?? result.rows ?? []).length,
+        );
     }
+    expect(
+      SEARCH_GUIDE_EXAMPLES.map((example) => ({
+        example,
+        found: searchExampleFinds.get(example) ?? 0,
+      })).filter(({ found }) => found === 0),
+    ).toEqual([]);
     for (const topic of [
       "datasets",
       "filter",
+      "search",
       "fields",
       "sort",
       "group",

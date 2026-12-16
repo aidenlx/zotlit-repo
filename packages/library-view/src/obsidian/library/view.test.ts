@@ -276,6 +276,7 @@ it("opens on the Recent list, with no help action, where the host gives no Welco
                 matchedCount: 0,
                 returnedCount: 0,
                 warnings: [],
+                search: undefined,
               }),
             };
           }),
@@ -330,6 +331,7 @@ const LIST_ROWS = {
     matchedCount: 2,
     returnedCount: 2,
     warnings: [],
+    search: undefined,
     libraries: [],
   }),
 } as const;
@@ -398,6 +400,7 @@ const PAPERS = {
     matchedCount: 2,
     returnedCount: 2,
     warnings: [],
+    search: undefined,
     libraries: [],
   }),
 } as const;
@@ -709,6 +712,7 @@ const NO_ROWS_READ = Effect.succeed({
     matchedCount: 0,
     returnedCount: 0,
     warnings: [],
+    search: undefined,
     libraries: [],
   }),
 } as const);

@@ -1,3 +1,4 @@
+import { writeSecret } from "@zotlit/obsidian-kit/obsidian-secret-storage.ts";
 import {
   CONSENTED_ACCOUNT_KEY,
   PENDING_REMOVAL_KEY,
@@ -36,7 +37,7 @@ export function withMobileFixtureSetup(start: StartShell): StartShell {
         app.saveLocalStorage(PENDING_REMOVAL_KEY, null);
       }
       const secret = "zotlit-mobile-fixture";
-      app.secretStorage.setSecret(secret, key);
+      writeSecret(app.secretStorage, secret, key);
       app.saveLocalStorage(WEB_API_KEY_SECRET_KEY, secret);
       app.saveLocalStorage(WEB_API_URL_KEY, address);
       app.saveLocalStorage(ONLINE_LIBRARY_ROOT_KEY, "web");

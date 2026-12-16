@@ -9,20 +9,31 @@ import {
 } from "./schema.ts";
 import { BUILD_DDL, SYNC_DDL } from "./sync-tables.ts";
 
-import {
-  REPLICA_SEARCH_INDEX_DDL,
-  REPLICA_SEARCH_SHAPE,
-} from "#search/index-tables.ts";
-
 export interface ReplicaFileShape {
   readonly pageSize: number;
-  readonly tokenizerVersion: number | null;
+  readonly fullText: boolean;
 }
 
-export function replicaStamp({
-  pageSize,
-  tokenizerVersion,
-}: ReplicaFileShape): number {
+const FROZEN_FULL_TEXT_TABLES_MARK = [
+  [
+    1,
+    [
+      "create virtual table itemIndex using fts5(\n    title, shortTitle, creators, venue, year, tokenize = 'zotlit', prefix = '1 2')",
+      "create virtual table itemIndexTerms using fts5vocab(itemIndex, row)",
+      "create table itemIndexItems (\n    itemID integer primary key,\n    libraryID integer not null,\n    key text not null,\n    citationKey text not null,\n    modified text not null,\n    activity integer)",
+      "create table itemIndexMeta (\n    key text primary key,\n    value integer not null) without rowid",
+    ],
+  ],
+  [
+    "create index if not exists itemIndexItemKeys on itemIndexItems (key)",
+    "create index if not exists itemIndexCitationKeys on itemIndexItems (citationKey)",
+    "create index if not exists itemIndexModified on itemIndexItems (modified desc, key)",
+    "create index if not exists itemIndexActivity on itemIndexItems (activity desc, key, libraryID)",
+  ],
+  1,
+] as const;
+
+export function replicaStamp({ pageSize, fullText }: ReplicaFileShape): number {
   const shape = JSON.stringify([
     REPLICA_TABLE_DDL,
     REPLICA_INDEX_DDL,
@@ -31,9 +42,7 @@ export function replicaStamp({
     ZOTERO_VOCABULARY.version,
     SYNC_DDL,
     BUILD_DDL,
-    tokenizerVersion === null
-      ? null
-      : [REPLICA_SEARCH_SHAPE, REPLICA_SEARCH_INDEX_DDL, tokenizerVersion],
+    fullText ? FROZEN_FULL_TEXT_TABLES_MARK : null,
     pageSize,
   ]);
   const hash = djb2a(shape) >>> 2;

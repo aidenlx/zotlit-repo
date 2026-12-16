@@ -1,7 +1,14 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync, openSync, rmSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -20,6 +27,7 @@ import { regex } from "@zotlit/config/regex";
 
 const execFileAsync = promisify(execFile);
 
+/** Each Ready Snapshot has its own AVD, `ZotLitE2E36-<key>`. The wipe before a new snapshot deletes every snapshot of its AVD, and another worktree can still use one. */
 export const AVD = "ZotLitE2E36";
 export const EMULATOR_PORT = 5570;
 export const SERIAL = `emulator-${EMULATOR_PORT}`;
@@ -35,14 +43,28 @@ export const EMULATOR_FLAGS = [
   "swiftshader_indirect",
 ] as const;
 
-const IMAGE = `system-images;android-36;google_apis;${process.arch === "arm64" ? "arm64-v8a" : "x86_64"}`;
+export const IMAGE = `system-images;android-36;google_apis;${process.arch === "arm64" ? "arm64-v8a" : "x86_64"}`;
 const CHROME_COMMAND_LINE = "/data/local/tmp/chrome-command-line";
+const CHROME_FLAGS = [
+  "--disable-fre",
+  "--no-default-browser-check",
+  "--no-first-run",
+  "--disable-component-update",
+  "--disable-features=OptimizationHints,OptimizationGuideModelDownloading",
+];
+/** Google apps of the system image that download their updates in the first seconds after each boot. A run discards its disk, so without a block each run downloads them again: 25 to 80 MB in the first minute. */
+export const OFFLINE_PACKAGES = [
+  "com.google.android.apps.messaging",
+  "com.google.android.configupdater",
+  "com.google.android.googlequicksearchbox",
+  "com.google.android.inputmethod.latin",
+] as const;
 /** Written after each start. A boot that did not load the snapshot keeps the disk of the run before, and with it this file. */
 const USED_MARKER = "/data/local/tmp/zotlit-used";
 const READY_PREFIX = "zotlit-ready-";
 const HELD = "another Mobile run holds the emulator";
 /** Part of the snapshot name. Increase it when makeReadySnapshot changes, so that each run makes the snapshot again. */
-export const READY_RECIPE = 1;
+export const READY_RECIPE = 2;
 
 export const androidHome =
   process.env.ANDROID_HOME ?? "/opt/homebrew/share/android-commandlinetools";
@@ -59,11 +81,8 @@ export const androidEnv = {
     "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
 };
 
-const avdDir = join(
-  process.env.ANDROID_AVD_HOME ?? join(homedir(), ".android/avd"),
-  `${AVD}.avd`,
-);
-const snapshotsDir = join(avdDir, "snapshots");
+const avdHome = process.env.ANDROID_AVD_HOME ?? join(homedir(), ".android/avd");
+const AVD_UNUSED_MS = 14 * 24 * 60 * 60 * 1000;
 const root = resolve(import.meta.dirname, "../../..");
 const apkCache = join(root, ".scratch/android-e2e");
 /** The device slot reads the pin as text, as packages/scripts cannot import @zotlit/e2e. */
@@ -156,6 +175,17 @@ export function readySnapshotName({
   return `${READY_PREFIX}${key.slice(0, 12)}`;
 }
 
+export function readyAvd(snapshot: string): string {
+  return `${AVD}-${snapshot.slice(READY_PREFIX.length)}`;
+}
+
+/** The AVD without a key is the one of a worktree from before each snapshot had its own. */
+const E2E_AVD = regex("^ZotLitE2E36(?:-[0-9a-f]{12})?$");
+
+function isE2eAvd(name: string | undefined): boolean {
+  return name !== undefined && E2E_AVD.test(name);
+}
+
 const READY_CHECK = `pm path ${OBSIDIAN_PACKAGE}; for file in ${CHROME_COMMAND_LINE} ${USED_MARKER}; do [ -f $file ] && echo $file; done; true`;
 
 export function readyProblems(
@@ -181,7 +211,7 @@ export function readyProblems(
 export function avdProcesses(ps: string): number[] {
   return ps.split("\n").flatMap((line) => {
     const [pid = "", ...command] = line.trim().split(/\s+/);
-    return zotlitAvd(command.join(" ")) === AVD ? [Number(pid)] : [];
+    return isE2eAvd(zotlitAvd(command.join(" "))) ? [Number(pid)] : [];
   });
 }
 
@@ -226,23 +256,40 @@ interface Booted extends Emulator {
   output(): string;
 }
 
-async function ensureAvd() {
+/** An AVD takes about 4 GB. Each start of its emulator writes in its folder, so the time of the folder is its last use. */
+async function removeUnusedAvds() {
+  const oldest = Temporal.Now.instant().epochMilliseconds - AVD_UNUSED_MS;
+  for (const entry of await readdir(avdHome).catch(() => [])) {
+    const name = entry.endsWith(".avd") ? entry.slice(0, -4) : undefined;
+    if (name === undefined || !isE2eAvd(name)) continue;
+    const dir = join(avdHome, entry);
+    if ((await stat(dir)).mtimeMs > oldest) continue;
+    await rm(dir, { recursive: true, force: true });
+    await rm(join(avdHome, `${name}.ini`), { force: true });
+    console.log(
+      `Android emulator: removed the AVD ${name}, which no run used for 14 days`,
+    );
+  }
+}
+
+async function ensureAvd(avd: string) {
   const { stdout } = await execFileAsync(
     `${androidHome}/emulator/emulator`,
     ["-list-avds"],
     { env: androidEnv },
   );
-  if (stdout.split("\n").includes(AVD)) return;
+  if (stdout.split("\n").includes(avd)) return;
+  await removeUnusedAvds();
   const create = spawn(
     `${androidHome}/cmdline-tools/latest/bin/avdmanager`,
-    ["create", "avd", "-n", AVD, "-k", IMAGE],
+    ["create", "avd", "-n", avd, "-k", IMAGE],
     { env: androidEnv, stdio: ["pipe", "ignore", "inherit"] },
   );
   create.stdin.end("no\n");
   const code = await new Promise((done) => create.on("close", done));
   if (code !== 0)
     throw new Error(
-      `avdmanager could not create ${AVD}. Install the image first: sdkmanager '${IMAGE}'`,
+      `avdmanager could not create ${avd}. Install the image first: sdkmanager '${IMAGE}'`,
     );
 }
 
@@ -254,20 +301,22 @@ async function revision(dir: string) {
 }
 
 async function currentReadyName(apkSha256: string) {
-  const sysdir = sdkProperty(
-    await readFile(join(avdDir, "config.ini"), "utf8"),
-    "image.sysdir.1",
-  );
+  const image = join(androidHome, ...IMAGE.split(";"));
+  if (!existsSync(image))
+    throw new Error(
+      `The system image is missing. Install it first: sdkmanager '${IMAGE}'`,
+    );
   return readySnapshotName({
     recipe: READY_RECIPE,
     apkSha256,
     emulatorRevision: await revision(join(androidHome, "emulator")),
-    imageRevision: await revision(join(androidHome, sysdir)),
+    imageRevision: await revision(image),
     flags: EMULATOR_FLAGS,
   });
 }
 
 interface Run {
+  avd: string;
   logFile: string;
   /** The process that spawns the emulator. The Memory Guard spares an emulator whose holder is alive. */
   holder: number;
@@ -282,7 +331,14 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
   let failure: Error | undefined;
   const child = spawn(
     `${androidHome}/emulator/emulator`,
-    ["-avd", AVD, ...EMULATOR_FLAGS, "-port", String(EMULATOR_PORT), ...flags],
+    [
+      "-avd",
+      run.avd,
+      ...EMULATOR_FLAGS,
+      "-port",
+      String(EMULATOR_PORT),
+      ...flags,
+    ],
     { env: androidEnv, stdio: ["ignore", "pipe", "pipe"] },
   );
   child.on("error", (error) => {
@@ -322,7 +378,7 @@ async function boot(flags: readonly string[], run: Run): Promise<Booted> {
   recordEmulator(desktopStateDir(), {
     pid,
     holder: run.holder,
-    avd: AVD,
+    avd: run.avd,
     startedMs: Temporal.Now.instant().epochMilliseconds,
   });
   recorded = true;
@@ -402,10 +458,21 @@ async function makeReadySnapshot(name: string, apk: string, run: Run) {
     (state) => state.includes("RUNNING_UNLOCKED"),
     run.signal,
   );
+  // The snapshot keeps these firewall rules. A rule set after a load comes too late to stop the downloads.
+  await adb(["shell", "cmd", "connectivity", "set-chain3-enabled", "true"]);
+  for (const name of OFFLINE_PACKAGES)
+    await adb([
+      "shell",
+      "cmd",
+      "connectivity",
+      "set-package-networking-enabled",
+      "false",
+      name,
+    ]);
   await adb(["install", "-r", apk], 120_000);
   await adb([
     "shell",
-    `echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > ${CHROME_COMMAND_LINE}`,
+    `echo 'chrome ${CHROME_FLAGS.join(" ")}' > ${CHROME_COMMAND_LINE}`,
   ]);
   await adb([
     "shell",
@@ -435,7 +502,6 @@ async function makeReadySnapshot(name: string, apk: string, run: Run) {
   return emulator;
 }
 
-/** Making the Ready Snapshot again wipes the data, which deletes each other snapshot of the AVD. */
 export async function startEmulator({
   apk,
   logFile,
@@ -445,19 +511,21 @@ export async function startEmulator({
   logFile: string;
   signal: AbortSignal;
 }): Promise<Emulator> {
-  const run = { logFile, holder: process.pid, signal };
-  await ensureAvd();
   const name = await currentReadyName(apk.sha256);
+  const avd = readyAvd(name);
+  const run = { avd, logFile, holder: process.pid, signal };
+  await ensureAvd(avd);
+  const snapshot = join(avdHome, `${avd}.avd`, "snapshots", name);
   const started = performance.now();
   const seconds = () => ((performance.now() - started) / 1000).toFixed(1);
   let reason = "it does not exist";
   let loaded: Booted | undefined;
-  if (existsSync(join(snapshotsDir, name))) {
+  if (existsSync(snapshot)) {
     loaded = await boot(["-snapshot", name, "-no-snapshot-save"], run).catch(
       (error: unknown) => {
         if (!(error instanceof EmulatorExitError) || signal.aborted)
           throw error;
-        rmSync(join(snapshotsDir, name), { recursive: true, force: true });
+        rmSync(snapshot, { recursive: true, force: true });
         reason = `the emulator stopped while it loaded the snapshot (${error.exit})`;
         return undefined;
       },
@@ -495,7 +563,7 @@ export async function stopEmulatorsOf(holder: number): Promise<void> {
   const table = readProcessTable(Temporal.Now.instant().epochMilliseconds);
   for (const [pid, record] of emulatorRecords(dir)) {
     if (record.holder !== holder) continue;
-    if (zotlitAvd(table.get(pid)?.command ?? "") === AVD) {
+    if (isE2eAvd(zotlitAvd(table.get(pid)?.command ?? ""))) {
       process.kill(pid, "SIGTERM");
       const until = performance.now() + 30_000;
       while (isAlive(pid) && performance.now() < until) await delay(100);

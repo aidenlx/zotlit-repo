@@ -1,13 +1,14 @@
 #!/usr/bin/env node
+import type { VendoredSource } from "#vendor-upstream";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { getWorkspaceRoot } from "#package-roots";
-import { SOURCES } from "#vendor-sources";
 import {
   checkoutDir,
   checkoutVariable,
@@ -19,6 +20,11 @@ import {
   resolveCheckoutCommit,
   vendoredSourcePaths,
 } from "#vendor-upstream";
+
+const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
+const { SOURCES } = (await import(
+  pathToFileURL(join(workspaceRoot, "packages/scripts/vendor-sources.ts")).href
+)) as { SOURCES: Readonly<Record<string, VendoredSource>> };
 
 const COMMAND = "node packages/scripts/scripts/vendor-upstream.ts";
 const USAGE = `Usage: ${COMMAND} <${Object.keys(SOURCES).join("|")}> [ref] [--checkout <path>]
@@ -76,7 +82,6 @@ if (help) {
   console.log(`${USAGE}\n\n${REFERENCE}`);
   process.exit(0);
 }
-const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 if (check && name === undefined && checkoutOption === undefined) {
   try {
     await checkVendoredTrees(workspaceRoot, SOURCES);

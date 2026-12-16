@@ -1,10 +1,12 @@
 import { recommended } from "@effect/tsgo/oxlint-presets";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
+import { envNames } from "./env-schema.ts";
+import { findWorkspaceRoot } from "./oxlint-ast.ts";
 import { testRules } from "./oxlint-test-rules.ts";
 import { restrictImports } from "./restrict-imports.ts";
 import { FOLDER_ZONES, ZONES } from "./runtime-zones.ts";
@@ -29,20 +31,6 @@ export const itemQuerySchemaPaths = [
       "The generated Item Query Schema is build-only and must stay out of runtime bundles.",
   },
 ];
-
-/** The key type of each Zotero integer domain, as its packages/db/src/lib/zt-*.ts module declares it. */
-export function integerDomainTypes(): string[] {
-  const lib = join(import.meta.dirname, "../db/src/lib");
-  return readdirSync(lib)
-    .filter((name) => name.startsWith("zt-") && !name.includes(".test."))
-    .flatMap((name) =>
-      [
-        ...readFileSync(join(lib, name), "utf8").matchAll(
-          /(?<=^export type )\w+(?=\s*=\s*keyof\s+typeof\s)/gmu,
-        ),
-      ].map(([type]) => type),
-    );
-}
 
 export const fileSystemAdapterPath = {
   name: "obsidian",
@@ -109,8 +97,11 @@ const nodeExemptFiles = [
 export const etaEngineFix =
   "Render Eta through TemplateEngine of @zotlit/templates (packages/templates/src/index.ts), which takes the JavaScriptConsent of the JavaScript Templates gate.";
 
+const ownExtension = import.meta.filename.endsWith(".ts") ? ".ts" : ".js";
+
 export function jsPlugin(name: string): string {
-  return join(import.meta.dirname, name);
+  const base = name.endsWith(".ts") ? name.slice(0, -3) : name;
+  return join(import.meta.dirname, base + ownExtension);
 }
 
 export function nodeAllowed(files: string[]): OxlintOverride {
@@ -465,6 +456,32 @@ export function promiseBridge(files: string[]): OxlintOverride {
   };
 }
 
+export interface EnvReadException {
+  readonly file: string;
+  readonly key: string;
+  readonly reason: string;
+}
+
+export function envDeclaredOverride(
+  exceptions: readonly EnvReadException[] = [],
+): OxlintOverride | undefined {
+  const envSchemaPath = join(findWorkspaceRoot(), ".env.schema");
+  if (!existsSync(envSchemaPath)) return undefined;
+  const envLists = envNames(readFileSync(envSchemaPath, "utf8"));
+  return {
+    files: ["**/*.{ts,tsx,mts}"],
+    jsPlugins: [jsPlugin("oxlint-plugin-boundaries.ts")],
+    rules: {
+      "zotlit-boundaries/env-declared": [
+        "error",
+        { ...envLists, exceptions: [...exceptions] },
+      ],
+    },
+  };
+}
+
+const envDeclared = envDeclaredOverride();
+
 const baseConfig = defineConfig({
   extends: [recommended],
   options: {
@@ -483,14 +500,14 @@ const baseConfig = defineConfig({
     "vitest",
   ],
   jsPlugins: [
-    join(import.meta.dirname, "oxlint-plugin-classes.ts"),
-    join(import.meta.dirname, "oxlint-plugin-comments.ts"),
-    join(import.meta.dirname, "oxlint-plugin-errors.ts"),
-    join(import.meta.dirname, "oxlint-plugin-keyboard.ts"),
-    join(import.meta.dirname, "oxlint-plugin-messages.ts"),
-    join(import.meta.dirname, "oxlint-plugin-regex.ts"),
-    join(import.meta.dirname, "oxlint-plugin-runtime.ts"),
-    join(import.meta.dirname, "oxlint-plugin-types.ts"),
+    jsPlugin("oxlint-plugin-classes.ts"),
+    jsPlugin("oxlint-plugin-comments.ts"),
+    jsPlugin("oxlint-plugin-errors.ts"),
+    jsPlugin("oxlint-plugin-keyboard.ts"),
+    jsPlugin("oxlint-plugin-messages.ts"),
+    jsPlugin("oxlint-plugin-regex.ts"),
+    jsPlugin("oxlint-plugin-runtime.ts"),
+    jsPlugin("oxlint-plugin-types.ts"),
   ],
   rules: {
     "zotlit-classes/no-ts-private": "error",
@@ -626,6 +643,7 @@ const baseConfig = defineConfig({
   },
   overrides: [
     nodeAllowed(nodeExemptFiles),
+    ...(envDeclared === undefined ? [] : [envDeclared]),
     // A test provides its layer to the Effect under test: it.effect with Effect.provide is the repo's test pattern, and a test file is the entry point of its Effect.
     {
       files: [
@@ -709,88 +727,32 @@ const baseConfig = defineConfig({
       rules: { "zotlit-regex/capture-group": "off" },
     },
     {
-      // vendored and generated sources stay byte-identical to their upstream or generator output
-      files: ["packages/pdf-structure/src/vendor/**", "**/src/generated/**"],
-      rules: {
-        "typescript/strict-boolean-expressions": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-call": "off",
-        "typescript/no-unsafe-return": "off",
-        "typescript/no-unsafe-argument": "off",
-      },
-    },
-    {
-      files: ["packages/e2e/src/**"],
-      rules: {
-        "typescript/no-deprecated": [
-          "error",
-          {
-            allow: [
-              // e2e page callbacks read raw runtime state, including private leaf state, in serialized callbacks
-              { from: "package", package: "obsidian", name: "activeLeaf" },
-            ],
-          },
-        ],
-      },
-    },
-    {
-      // the key module reads keyCode, which and isComposing for the IME keyCode 229 check, and its tests build those events
-      files: [
-        "**/ui/src/ime.ts",
-        "**/ui/src/ime.test.ts",
-        "**/src/core/find/find.browser-test.ts",
-      ],
-      rules: {
-        "zotlit-keyboard/no-key-event-property": "off",
-        "typescript/no-deprecated": "off",
-      },
-    },
-    {
-      // the e2e input module builds the synthetic key, IME and text events that journeys send through page.input, with the legacy keyCode, which, isComposing and execCommand
-      files: ["packages/e2e/src/page-input.ts"],
-      rules: {
-        "zotlit-keyboard/no-key-event-property": "off",
-        "typescript/no-deprecated": "off",
-      },
-    },
-    {
       files: ["**/*.{ts,tsx,mts}"],
       // Real browser timing is the subject of browser tests.
       excludeFiles: ["**/*.browser-test.ts"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
+      jsPlugins: [jsPlugin("oxlint-plugin-services.ts")],
       rules: { "zotlit-services/timer-in-effect": "error" },
     },
     {
       files: ["**/*.{ts,tsx,mts}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
+      jsPlugins: [jsPlugin("oxlint-plugin-services.ts")],
       rules: { "zotlit-services/atom-registry-make": "error" },
     },
     {
       files: ["**/*.{ts,tsx,mts}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-boundaries.ts")],
+      jsPlugins: [jsPlugin("oxlint-plugin-boundaries.ts")],
       rules: { "zotlit-boundaries/schema-optional-key": "error" },
     },
     {
       files: ["**/*.{ts,tsx,mts}"],
-      excludeFiles: [
-        ...testSupportFiles,
-        "**/scripts/**",
-        "**/packages/e2e/**",
-      ],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-search.ts")],
-      rules: { "zotlit-search/no-lowercase-match": "error" },
-    },
-    {
-      files: ["**/*.{ts,tsx,mts}"],
       excludeFiles: testSupportFiles,
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
+      jsPlugins: [jsPlugin("oxlint-plugin-services.ts")],
       rules: { "zotlit-services/build-runtime-in-tests": "error" },
     },
     {
       files: ["**/*.{ts,tsx,mts}"],
       excludeFiles: ["**/*.test.{ts,tsx}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
+      jsPlugins: [jsPlugin("oxlint-plugin-services.ts")],
       rules: {
         "zotlit-services/effect-native-resources": "error",
         "zotlit-services/no-legacy-service": "error",

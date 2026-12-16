@@ -6,7 +6,7 @@ An earlier draft gave the condition contract three global predicates — `hasTag
 
 **A Collection reference is its path.** The names from the root ancestor to the Collection, joined by `/` without escaping; matching is segment-wise, so only a Collection name that itself contains `/` is ambiguous. One path names the same Collection in every Library the match covers, and a rename changes the path and the match stops matching until the user updates it. A path no Library holds is an ordinary nonmatch with a hint in the editor, under ADR 0039's unevaluable-match rule.
 
-**One row shape for every kind.** A condition row is kind, operator, value. Subcollection scope is the operator (`within`, shown as "is inside", is the default; `contains`, shown as "is", tests direct filing), which removes the fourth control that made Collection rows wrap. Tags and Collections share one operator model and one multi-value input; Collection values offer the scoped Libraries' paths once each and accept a typed path that is not present yet, Tag values are typed freely.
+**One row shape for every kind.** A condition row is kind, operator, value. Subcollection scope is the operator (`within`, shown as "is in or under", is the default; `contains`, shown as "is in", tests direct filing), which removes the fourth control that made Collection rows wrap. Tags and Collections share one operator model and one multi-value input; Collection values offer the scoped Libraries' paths once each and accept a typed path that is not present yet, Tag values are typed freely.
 
 ## Considered options
 

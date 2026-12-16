@@ -15,7 +15,6 @@ import {
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import { COPY_LOST, OUTDATED } from "#lifecycle.ts";
-import { buildFacts } from "#scripts/bundle.ts";
 
 const CASE = "small@0.02#1/scattered-edits";
 const AT_ONCE_MS = 10_000;
@@ -51,9 +50,7 @@ const restart = (object: string) =>
 const LOSSES = {
   "a build with another replica stamp starts": {
     lose: (object: string) =>
-      worker
-        .call(object, "restartAsBuild", buildFacts().tokenizerVersion + 1)
-        .catch(() => undefined),
+      worker.call(object, "restartAsBuild").catch(() => undefined),
     before: OUTDATED,
     status: OUTDATED,
   },

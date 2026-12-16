@@ -1,6 +1,11 @@
+import type {
+  SearchCli,
+  SearchCliOptions,
+} from "#__fixtures__/item-query/search-cli.ts";
+import type { SearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
-import { it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Scheduler } from "effect";
+import { it, layer } from "@effect/vitest";
+import { Context, Deferred, Effect, Fiber, Layer, Scheduler } from "effect";
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { CliData } from "obsidian";
@@ -29,6 +34,11 @@ import {
 } from "./cli.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
+import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
+import {
+  FIXTURE_LIBRARY,
+  openSearchDatabase,
+} from "#__fixtures__/item-query/search-scenario.ts";
 import {
   DIAGNOSTIC_HINTS,
   RESULT_TOO_LARGE_HINTS,
@@ -49,6 +59,7 @@ import {
   GUIDE_FILTERS,
   renderGuide,
 } from "#worker/item-query/guide.ts";
+import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 const itemQueryGuideHandler = guideHandler;
 
@@ -269,6 +280,89 @@ describe("zotlit:query formula answer text", () => {
   );
 });
 
+class SearchCliScenario extends Context.Service<
+  SearchCliScenario,
+  { readonly database: SearchDatabase; readonly run: SearchCli }
+>()("zotlit/query-views/SearchCliScenario") {}
+
+const searchScenario = (
+  options?: SearchCliOptions,
+  prepare?: (database: SearchDatabase) => void,
+) =>
+  Layer.effect(SearchCliScenario)(
+    Effect.gen(function* () {
+      const database = yield* Effect.acquireDisposable(
+        Effect.sync(() => {
+          const opened = openSearchDatabase();
+          prepare?.(opened);
+          return opened;
+        }),
+      );
+      return { database, run: yield* searchCli(database.db, options) };
+    }),
+  );
+
+const searchAnswer = (params: CliData) =>
+  Effect.flatMap(Effect.service(SearchCliScenario), ({ run }) => run(params));
+
+const indexSkip =
+  FIXTURE_LIBRARY === null
+    ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})`
+    : "";
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `zotlit:query search= on the indexed scenario database${indexSkip}`,
+  () => {
+    layer(searchScenario(), { timeout: 60_000 })((it) => {
+      it.effect.each<[string, CliData]>([
+        [
+          "items",
+          {
+            search: "author:Lovelace exact",
+            fields: "title,matches,matchCount",
+          },
+        ],
+        [
+          "annotations",
+          {
+            from: "annotations",
+            search: "sampling OR methodical",
+            fields: "comment,matches,matchCount",
+          },
+        ],
+        [
+          "attachments",
+          {
+            from: "attachments",
+            search: "研究方法",
+            fields: "title,matches,matchCount",
+          },
+        ],
+      ])(
+        "answers a search on %s with the request, the search and the matches of each row",
+        ([, params]) =>
+          Effect.map(searchAnswer(params), (text) =>
+            expect(text).toMatchSnapshot("answer"),
+          ),
+      );
+
+      it.effect.each<[string, CliData]>([
+        ["an OR between a word and a condition", { search: "memory OR tag:x" }],
+        ["an empty search", { search: "" }],
+        [
+          "matches with a search of conditions only",
+          { search: "tag:x", fields: "title,matches" },
+        ],
+        ["relevance with no search", { sort: "relevance" }],
+      ])("fails %s with the diagnostic of the engine", ([, params]) =>
+        Effect.map(searchAnswer(params), (text) =>
+          expect(text).toMatchSnapshot("failure"),
+        ),
+      );
+    });
+  },
+);
+
 describe("zotlit:query-guide", () => {
   it.effect("decodes the guide topic, or null for the quickstart", () =>
     Effect.gen(function* () {
@@ -342,29 +436,41 @@ describe("zotlit:query-guide", () => {
     }),
   );
 
-  it("prints each diagnostic code of the adapter with its recovery text", () => {
-    const [, list] = renderGuide("results").split(
+  it("prints each diagnostic code of the adapter and each Query Warning of a search with its recovery text", () => {
+    const parse = (list: string) =>
+      Object.fromEntries(
+        list
+          .trim()
+          .split(/\n {2}(?! )/)
+          .map((entry) => {
+            const text = entry.replaceAll(/\n {4}/g, " ");
+            const at = text.indexOf(": ");
+            return [text.slice(0, at), text.slice(at + 2)];
+          }),
+      );
+    const [, lists] = renderGuide("results").split(
       "a diagnostic can give a more specific action:\n",
     );
-    const printed = Object.fromEntries(
-      list!
-        .trim()
-        .split(/\n {2}(?! )/)
-        .map((entry) => {
-          const text = entry.replaceAll(/\n {4}/g, " ");
-          const at = text.indexOf(": ");
-          return [text.slice(0, at), text.slice(at + 2)];
-        }),
+    const [codes, warnings] = lists!.split(
+      "each warning gives the action for its case, and topic=search tells more:\n",
     );
 
-    expect(printed).toEqual({
-      ...DIAGNOSTIC_HINTS,
-      ...Object.fromEntries(
-        Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
-          `result-too-large from ${command}`,
-          hint,
-        ]),
+    expect({
+      codes: parse(
+        codes!.slice(0, codes!.lastIndexOf("\n  The Query Warnings")),
       ),
+      warnings: parse(warnings!),
+    }).toEqual({
+      codes: {
+        ...DIAGNOSTIC_HINTS,
+        ...Object.fromEntries(
+          Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
+            `result-too-large from ${command}`,
+            hint,
+          ]),
+        ),
+      },
+      warnings: SEARCH_WARNING_HINTS,
     });
   });
 

@@ -990,6 +990,19 @@ const REQUESTS: readonly ScenarioQuery[] = [
     matches: ["ART2FULL", "ART2FULLg4815"],
   },
   {
+    name: "search conditions on an author that no Library has, and an excluded author and an OR group of authors, with a word that gives no row",
+    libraries: ["personal", "group"],
+    request: {
+      search: "author:nobody -author:nemo (author:lovelace OR author:nobody) nowhere",
+      fields: ["title"],
+    },
+  },
+  {
+    name: "search conditions on an author that no Library has, with no word",
+    libraries: ["personal"],
+    request: { search: "author:nobody", fields: ["title"] },
+  },
+  {
     name: "search conditions on an annotation color, with no word",
     libraries: ["personal", "group"],
     request: { search: "color:yellow", fields: ["title"] },
@@ -1039,6 +1052,43 @@ const REQUESTS: readonly ScenarioQuery[] = [
       limit: 1,
     },
     matches: ["ART2FULL"],
+  },
+  {
+    name: "search for the annotations alone, with their matches",
+    libraries: ["personal", "group"],
+    request: {
+      search: "exact",
+      searchKinds: ["annotation"],
+      fields: ["title", "matches", "matchCount"],
+    },
+    matches: ["ART2FULL"],
+  },
+  {
+    name: "search for the item records and the abstracts, limit 1",
+    libraries: ["personal", "group"],
+    request: {
+      search: "exact",
+      searchKinds: ["abstract", "item"],
+      fields: ["matchCount"],
+      limit: 1,
+    },
+    matches: ["ART2FULL"],
+  },
+  {
+    name: "search for the abstracts alone with a color on the match",
+    libraries: ["personal", "group"],
+    request: { search: "exact color:yellow", searchKinds: ["abstract"] },
+    matches: [],
+  },
+  {
+    name: "search for the annotations and the item records, grouped by item type",
+    libraries: ["personal", "group"],
+    request: {
+      search: "exact OR methods",
+      searchKinds: ["annotation", "item"],
+      fields: ["matchCount"],
+      group: "itemType",
+    },
   },
   {
     name: "search for relevance with no search",

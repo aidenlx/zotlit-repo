@@ -26,7 +26,6 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
-import { onDeviceLook } from "@zotlit/query-views/core/query-view/on-device.ts";
 import {
   inProcessReadsService,
   memoryOpener,
@@ -45,9 +44,10 @@ import {
   keepWith,
   noticesShown,
   someKeep,
-  statusWhen,
+  stateWhen,
 } from "./__fixtures__/keep-stand.ts";
 import { mobileFeatures } from "./features.ts";
+import { KEPT_ICON } from "./item-files.ts";
 import { KeepOnDevice } from "./keep-on-device.ts";
 import { MobileOpens } from "./open-attachment.ts";
 import { makeOpens } from "./open-progress.ts";
@@ -184,14 +184,14 @@ it.effect(
         ITEM,
       );
       expect(keepRowOf(menu)).toMatchObject({
-        icon: "arrow-down-to-line",
+        icon: "circle-check",
         checked: false,
       });
     }).pipe(Effect.scoped),
 );
 
 it.effect(
-  "checks Keep on this device in the row menu of a kept paper, and a tap on it removes the file from the device",
+  "checks Keep on this device in the row menu of a kept paper, and a tap on it stops keeping the paper and leaves its file on the device",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
@@ -201,11 +201,11 @@ it.effect(
       const row = keepRowOf(itemMenuOn(t.workspace, ITEM));
       const checked = row?.checked;
       row?.click();
-      yield* statusWhen(keep, (status) => !status.kept);
+      yield* stateWhen(keep, (state) => state.kind !== "kept");
 
-      expect({ checked, status: yield* keep.status(ITEM) }).toEqual({
+      expect({ checked, state: yield* keep.watch(ITEM) }).toEqual({
         checked: true,
-        status: { kept: false },
+        state: { kind: "downloaded" },
       });
     }),
 );
@@ -259,13 +259,10 @@ const filesOn = (keep: KeepOnDevice["Service"]) =>
     ),
   );
 
-const lookOf = (files: OnDeviceFiles, itemKey: string) => {
-  const state = files.get(itemKey);
-  return state && { ...state, ...onDeviceLook(state) };
-};
+const lookOf = (files: OnDeviceFiles, itemKey: string) => files.get(itemKey);
 
 it.effect(
-  "marks a paper of the Library View on a phone as downloading, stopped or kept, from the downloads of Keep on this device",
+  "marks a paper of the Library View on a phone as downloading, stopped, downloaded or kept",
   () =>
     Effect.gen(function* () {
       const { r2, reopen } = serveR2(fileOf);
@@ -274,7 +271,7 @@ it.effect(
       const files = yield* filesOn(t.keep);
       const unkept = lookOf(files, ITEM);
       r2.holdFrom = 2;
-      yield* keep.keep(ITEM);
+      yield* keep.send(ITEM, "keep");
       yield* r2.requested(4);
       const downloading = lookOf(files, ITEM);
       r2.offline = true;
@@ -284,34 +281,46 @@ it.effect(
       r2.offline = false;
       reopen();
       r2.holdFrom = Number.POSITIVE_INFINITY;
-      yield* keepToEnd(t);
+      yield* keepToEnd(t, ITEM, "download");
+      const kept = lookOf(files, ITEM);
+      yield* keep.send(ITEM, "unkeep");
+      yield* stateWhen(keep, (state) => state.kind === "downloaded");
 
       expect({
         unkept,
         downloading,
         stopped,
-        kept: lookOf(files, ITEM),
+        kept,
+        downloaded: lookOf(files, ITEM),
       }).toEqual({
         unkept: null,
         downloading: {
-          kind: "fetching",
-          percent: 40,
+          kind: "downloading",
           icon: "arrow-down-to-line",
           label: m.keep_mark_downloading({ percent: 40 }),
           progress: null,
+          stopReason: null,
         },
         stopped: {
-          kind: "failed",
-          reason: m.keep_stop_offline(),
+          kind: "stopped",
           icon: "circle-alert",
           label: m.keep_mark_stopped(),
           progress: null,
+          stopReason: m.keep_stop_offline(),
         },
         kept: {
           kind: "kept",
-          icon: "circle-check",
+          icon: KEPT_ICON,
           label: m.keep_mark_kept(),
           progress: null,
+          stopReason: null,
+        },
+        downloaded: {
+          kind: "downloaded",
+          icon: "circle-check",
+          label: m.keep_mark_downloaded(),
+          progress: null,
+          stopReason: null,
         },
       });
     }),
@@ -347,12 +356,12 @@ it.effect(
       expect({
         woken: (wakes.get(ITEM) ?? 0) > 0,
         otherWakes: wakes.get(OTHER),
-        other: files.get(OTHER),
+        other: files.get(OTHER)?.kind,
         sameOther: files.get(OTHER) === other,
       }).toEqual({
         woken: true,
         otherWakes: 0,
-        other: { kind: "kept" },
+        other: "kept",
         sameOther: true,
       });
     }),
@@ -408,19 +417,17 @@ it.effect(
         before: null,
         tapped: {
           kind: "opening",
-          received: 0,
-          total: null,
           icon: "arrow-down-to-line",
           label: m.open_mark_opening(),
           progress: null,
+          stopReason: null,
         },
         fetching: {
           kind: "opening",
-          received: 1_200_000,
-          total: 10_000_000,
           icon: "arrow-down-to-line",
           label: m.open_mark_opening_progress({ progress: "12%" }),
           progress: "12%",
+          stopReason: null,
         },
         after: null,
         wakes: { [ITEM]: 3, [OTHER]: 0 },

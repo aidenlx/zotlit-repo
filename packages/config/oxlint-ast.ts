@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, matchesGlob, resolve, sep } from "node:path";
+import { dirname, join, matchesGlob, resolve, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 export type Rule = Parameters<RuleTester["run"]>[1];
@@ -16,9 +17,14 @@ export function resolveSource(specifier: string, importer: string): string {
   }
 }
 
-const workspaceRoot = `${resolve(import.meta.dirname, "../..")
-  .split(sep)
-  .join("/")}/`;
+export function findWorkspaceRoot(from: string = process.cwd()): string {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "pnpm-workspace.yaml"))) return dir;
+    if (dirname(dir) === dir) return resolve(from);
+  }
+}
+
+const workspaceRoot = `${findWorkspaceRoot().split(sep).join("/")}/`;
 
 /** The `**` of matchesGlob matches no path part that starts with a dot, so the parts above the root, such as the `.scratch` of a worktree, stay out of the match. */
 export function matchesWorkspaceGlob(
@@ -174,6 +180,34 @@ export function constOf(
     init
     ? { id, init }
     : undefined;
+}
+
+export function isEnvParameter(
+  context: Context,
+  definition: Definition,
+): boolean {
+  if (definition.type !== "Parameter") return false;
+  const name = definition.name;
+  if (name === undefined) return false;
+  const parameter =
+    name.type === "AssignmentPattern"
+      ? ((name as AstNode & { left?: AstNode }).left ?? name)
+      : name;
+  const type = (
+    parameter as AstNode & {
+      typeAnnotation?: { typeAnnotation?: AstNode };
+    }
+  ).typeAnnotation?.typeAnnotation;
+  if (type === undefined) return false;
+  const text = context.sourceCode
+    .getText(type as never)
+    .replaceAll(/\s+/gu, " ");
+  return (
+    text === "ProcessEnv" ||
+    text === "NodeJS.ProcessEnv" ||
+    text === "Record<string, string | undefined>" ||
+    text === "Readonly<Record<string, string | undefined>>"
+  );
 }
 
 export function declaredName(

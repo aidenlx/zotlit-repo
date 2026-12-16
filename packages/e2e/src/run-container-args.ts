@@ -1,6 +1,10 @@
 import { HOLD_ENV } from "./hold-mode.ts";
 import { E2E_PERFORMANCE_ENV } from "./performance-mode.ts";
-import { SECRET_PREFIX, WALK_ENV } from "./walk/walk-mode.ts";
+import {
+  SECRET_PREFIX,
+  WALK_ASK_PERMISSION_ENV,
+  WALK_ENV,
+} from "./walk/walk-mode.ts";
 
 export const VNC_ENV = "ZOTLIT_E2E_VNC";
 /** The cores that one Run Container may use, so that parallel runs share the cores of the machine. */
@@ -74,6 +78,8 @@ export function runContainerArgs(input: RunContainerInput): string[] {
     HOLD_ENV,
     "--env",
     WALK_ENV,
+    "--env",
+    WALK_ASK_PERMISSION_ENV,
     ...(input.repeat > 1 ? ["--env", `ZOTLIT_E2E_REPEAT=${input.repeat}`] : []),
     ...Object.keys(input.hostEnv)
       .filter((name) => name.startsWith(SECRET_PREFIX))

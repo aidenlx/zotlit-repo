@@ -5,6 +5,7 @@ const GATE_STEPS = {
   "Generated artifacts": "local",
   "Vendored sources": "local",
   Lint: "local",
+  "Shared packages": "local",
   "Snapshot size": "local",
   "Agent guides": "local",
   Test: "pr",

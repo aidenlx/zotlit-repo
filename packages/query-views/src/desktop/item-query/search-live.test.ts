@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import type { QuerySearch } from "@zotlit/item-query";
+import type { QuerySearch, SearchKind } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { FIXTURE_LIBRARY } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
 import { fileConfig } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
@@ -323,17 +323,18 @@ for (const source of SOURCES)
             yield* reads.Refresh();
             yield* Fiber.join(changed);
             const after = yield* comments(reads, "marigold");
-            const search = {
+            const search = (annotation: number) => ({
               terms: MARIGOLD,
               conditions: [],
               filter: null,
               rest: "marigold",
               hints: [],
               indexes: [{ index: "units", state: READY, cut: false }],
-            };
+              found: { annotation: { count: annotation, atLeast: false } },
+            });
             expect({ before, after }).toEqual({
-              before: { comments: [], search },
-              after: { comments: ["marigold notes"], search },
+              before: { comments: [], search: search(0) },
+              after: { comments: ["marigold notes"], search: search(1) },
             });
           }).pipe(Effect.scoped),
         60_000,
@@ -397,6 +398,57 @@ for (const source of SOURCES)
                   { index: "items", state: READY, cut: false },
                   { index: "units", state: READY, cut: false },
                 ],
+                found: {
+                  item: { count: 0, atLeast: false },
+                  annotation: { count: 0, atLeast: false },
+                  abstract: { count: FENNEL_PAPERS, atLeast: false },
+                },
+              },
+            });
+          }).pipe(Effect.scoped),
+        60_000,
+      );
+
+      it.effect(
+        "reads the units of the kinds that a Query View asks for, and gives the number of matches of each kind",
+        () =>
+          Effect.gen(function* () {
+            const { reads } = yield* openReads(source);
+            yield* unitsBuilt(reads);
+            const quillon = (searchKinds?: readonly SearchKind[]) =>
+              Effect.map(
+                viewAnswer(reads, {
+                  from: "items",
+                  search: "quillon",
+                  fields: [],
+                  limit: null,
+                  ...(searchKinds && { searchKinds }),
+                }),
+                ({ rows, search }) => ({
+                  papers: rows.map((row) => row.indexedKey),
+                  found: search?.found,
+                }),
+              );
+            expect({
+              all: yield* quillon(),
+              annotations: yield* quillon(["annotation"]),
+              abstracts: yield* quillon(["abstract"]),
+            }).toEqual({
+              all: {
+                papers: ["GAZZZZZY", "GAZZZZZ2"],
+                found: {
+                  item: { count: 0, atLeast: false },
+                  annotation: { count: 2, atLeast: false },
+                  abstract: { count: 1, atLeast: false },
+                },
+              },
+              annotations: {
+                papers: ["GAZZZZZY"],
+                found: { annotation: { count: 2, atLeast: false } },
+              },
+              abstracts: {
+                papers: ["GAZZZZZ2"],
+                found: { abstract: { count: 1, atLeast: false } },
               },
             });
           }).pipe(Effect.scoped),

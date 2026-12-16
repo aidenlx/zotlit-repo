@@ -12,7 +12,7 @@ import type {
 } from "#worker/item-query/query-view.ts";
 
 import { nameDictionary } from "@zotlit/item-query";
-import type { NameDictionary } from "@zotlit/item-query";
+import type { NameDictionary, SearchIndexCoverage } from "@zotlit/item-query";
 import type { ReaderDiagnosticSource } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PlacedFault } from "@zotlit/template-workbench/core/language/index.ts";
@@ -37,6 +37,8 @@ export interface ResultSnapshot {
   overflowed?: true;
   ranked: boolean;
   warnings: readonly QueryViewWarning[];
+  searchIndexes: readonly SearchIndexCoverage[];
+  searchTerms: number;
   formulaIssues: NameDictionary<FormulaIssue>;
 }
 
@@ -61,6 +63,8 @@ export const NO_RESULTS: ResultSnapshot = {
   truncated: false,
   ranked: false,
   warnings: [],
+  searchIndexes: [],
+  searchTerms: 0,
   formulaIssues: nameDictionary(),
 };
 
@@ -87,7 +91,7 @@ export function firstRowsText(
 export function readySnapshot(
   result: Pick<
     QueryViewResult,
-    "matchedCount" | "truncated" | "overflowed" | "warnings"
+    "matchedCount" | "truncated" | "overflowed" | "warnings" | "search"
   >,
   shown: LayoutRows & { dropped: boolean },
   {
@@ -120,6 +124,8 @@ export function readySnapshot(
             ).values(),
           ]
         : NO_RESULTS.warnings,
+    searchIndexes: result.search?.indexes ?? NO_RESULTS.searchIndexes,
+    searchTerms: result.search?.terms.flat().length ?? NO_RESULTS.searchTerms,
     formulaIssues,
   };
 }

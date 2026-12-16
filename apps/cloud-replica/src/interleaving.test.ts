@@ -25,7 +25,6 @@ import {
   waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
-import { buildFacts } from "#scripts/bundle.ts";
 
 const SHORT_SYNC_CASE = "small@0.02#1/scattered-edits";
 const QUERY: CliArguments = { fields: '["key"]', limit: "1" };
@@ -201,9 +200,7 @@ const START_STATES: readonly StartState[] = [
     name: "ready, then a build with another replica stamp",
     setUp: async (object, request) => {
       await syncReady(object, request);
-      await worker
-        .call(object, "restartAsBuild", buildFacts().tokenizerVersion + 1)
-        .catch(() => undefined);
+      await worker.call(object, "restartAsBuild").catch(() => undefined);
       return NO_HOLD;
     },
   },
@@ -213,6 +210,19 @@ const START_STATES: readonly StartState[] = [
       await syncReady(object, request);
       await worker.call(object, "loseCopy").catch(() => undefined);
       return NO_HOLD;
+    },
+  },
+  {
+    name: "a first sync whose first alarm runs and has not started the sync",
+    setUp: async (object, request) => {
+      await worker.call(object, "holdAlarms");
+      await worker.call(object, "sync", request);
+      await answered(
+        "the alarm of the first slice",
+        worker.call(object, "alarmHeld"),
+      );
+      return () =>
+        void worker.call(object, "releaseAlarms").catch(() => undefined);
     },
   },
   {

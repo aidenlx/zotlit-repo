@@ -4,6 +4,7 @@ import type { App } from "obsidian";
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
+import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { allVaultsStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
@@ -35,6 +36,10 @@ import {
   tokenStore,
   vaultSecretIds,
 } from "./storage.ts";
+import {
+  layerAccountZotero,
+  layerNoAccountZotero,
+} from "./zotero-connection.ts";
 
 import { Account, layerAccount } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
@@ -46,11 +51,12 @@ export const accountOff = defineFeature({
   services: [
     serviceGroup(
       "AccountEntry",
-      { provides: [AccountEntry, AccountPlan, CloudFiles] },
+      { provides: [AccountEntry, AccountPlan, CloudFiles, AccountZotero] },
       Layer.mergeAll(
         layerNoAccountEntry,
         layerNoAccountPlan,
         layerNoCloudFiles,
+        layerNoAccountZotero,
       ),
     ),
   ],
@@ -79,6 +85,7 @@ export function accountOn(
             AccountEntry,
             AccountPlan,
             CloudFiles,
+            AccountZotero,
           ],
         },
         Layer.unwrap(
@@ -118,6 +125,7 @@ export function accountOn(
               layerAccountEntry,
               layerAccountPlan,
               cloudFiles,
+              layerAccountZotero,
             ).pipe(
               Layer.provideMerge(layerSignInSurface),
               Layer.provideMerge(layer),

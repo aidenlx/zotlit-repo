@@ -136,6 +136,54 @@ describe("the storage of attachment files", () => {
       }),
   );
 
+  it.effect(
+    "removes the files of one item, and leaves the files of other items, of a kept item and of an attachment that a tab shows",
+    () =>
+      Effect.gen(function* () {
+        const { storage } = deviceKeys({ [KEPT_ITEMS_KEY]: [ownerB.itemKey] });
+        const [one, a, b] = yield* withSpace(storage, [], (space, store) =>
+          Effect.all(
+            [
+              space.remove(ownerA.itemKey),
+              holds(store, fileA),
+              holds(store, fileB),
+            ],
+            { concurrency: 1 },
+          ),
+        );
+        const [kept, keptHeld] = yield* withSpace(storage, [], (space, store) =>
+          Effect.all([space.remove(ownerB.itemKey), holds(store, fileB)], {
+            concurrency: 1,
+          }),
+        );
+        const [shown, shownHeld] = yield* withSpace(
+          deviceKeys().storage,
+          [ownerA.attachmentKey],
+          (space, store) =>
+            Effect.all([space.remove(ownerA.itemKey), holds(store, fileA)], {
+              concurrency: 1,
+            }),
+        );
+        expect({
+          one: one.freed,
+          a,
+          b,
+          kept: kept.freed,
+          keptHeld,
+          shown: shown.freed,
+          shownHeld,
+        }).toEqual({
+          one: SIZE,
+          a: false,
+          b: true,
+          kept: 0,
+          keptHeld: true,
+          shown: 0,
+          shownHeld: true,
+        });
+      }),
+  );
+
   it.effect("leaves the file of an attachment that a tab shows", () =>
     Effect.gen(function* () {
       const { storage } = deviceKeys();

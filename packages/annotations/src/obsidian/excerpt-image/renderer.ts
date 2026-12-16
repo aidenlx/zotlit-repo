@@ -42,7 +42,7 @@ export interface ExcerptEngine {
   readonly borrows: boolean;
   load(
     source: WholeDocumentSource,
-    options?: LoadOptions,
+    options?: Pick<LoadOptions, "signal">,
   ): Promise<ExcerptDocument>;
 }
 
