@@ -101,6 +101,38 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
   return cleanup.move();
 }
 
+async function pauseAutoRefresh(vaultId: string): Promise<AsyncDisposable> {
+  const saved = await obRun(vaultId, ({ zotlit }) => {
+    const { bridge, settings } = zotlit.services;
+    const enabled = bridge.runSync(settings.current)["zotero.auto-refresh"];
+    bridge.runSync(settings.update({ "zotero.auto-refresh": false }));
+    return enabled;
+  });
+  await using cleanup = new AsyncDisposableStack();
+  cleanup.defer(() =>
+    obRun(
+      vaultId,
+      ({ zotlit }, { enabled }) => {
+        const { bridge, settings } = zotlit.services;
+        bridge.runSync(settings.update({ "zotero.auto-refresh": enabled }));
+      },
+      { enabled: saved },
+    ),
+  );
+  await obRun(
+    vaultId,
+    async ({ zotlit }) => {
+      const { bridge, zoteroReads } = zotlit.services;
+      // SourceIdentity waits until the worker has the new setting. The refresh then ends each refresh that the watcher queued before.
+      await bridge.runPromise(zoteroReads.reads.SourceIdentity({}));
+      await bridge.runPromise(zoteroReads.refresh);
+    },
+    undefined,
+    { timeoutMs: 120000 },
+  );
+  return cleanup.move();
+}
+
 describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
   let vaultId = "";
   registerRunVaultGuard(() => vaultId, { leftovers: false });
@@ -568,6 +600,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
   }, 120_000);
 
   it("keeps the held search index when snapshot integrity validation fails", async () => {
+    await using _autoRefresh = await pauseAutoRefresh(vaultId);
     await using _source = await preserveFixture(vaultId);
     {
       using sqlite = new DatabaseSync(fixture.databasePath, {
@@ -581,23 +614,15 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
           WHERE name = 'integrity_probe';
       `);
     }
-    const rejection = "SQLite rejected the database read snapshot";
-    const refreshError = await obRun(
+    await obRun(
       vaultId,
       async ({ zotlit }) => {
         const s = zotlit.services;
-        try {
-          await s.bridge.runPromise(s.zoteroReads.refresh);
-          return null;
-        } catch (error) {
-          return error instanceof Error ? error.message : String(error);
-        }
+        await s.bridge.runPromise(s.zoteroReads.refresh);
       },
       undefined,
       { timeoutMs: 120000 },
     );
-    // The file watcher can refresh first. After its check fails, this refresh checks before it serves, so it rejects.
-    expect([null, rejection]).toContain(refreshError);
     const answer = await obRunUntil(
       vaultId,
       async ({ zotlit }, { itemKey }) => {
@@ -618,7 +643,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
     );
     expect(answer).toEqual({
       state: "degraded",
-      error: rejection,
+      error: "SQLite rejected the database read snapshot",
       itemID: item.itemID,
     });
   }, 120_000);
