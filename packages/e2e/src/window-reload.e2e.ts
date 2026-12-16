@@ -25,6 +25,7 @@ import { reloadWindow } from "./window-reload.ts";
 declare module "./page-helpers.ts" {
   interface PageScratch {
     oldZotlit?: WeakRef<object>[];
+    cutSave?: boolean;
   }
 }
 
@@ -346,6 +347,147 @@ describe.skipIf(!reachable)("Window reload", () => {
     }
   }, 180000);
 
+  it("keeps the last saved settings when a reload cuts the save of data.json", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const saved = await obRun(vaultId, async ({ app, zotlit, page }) => {
+      const { bridge, settings } = zotlit.services;
+      const original = bridge.runSync(settings.current)["zotero.auto-refresh"];
+      await bridge.runPromise(
+        settings.update({ "zotero.auto-refresh": false }),
+      );
+      await bridge.runPromise(settings.flush);
+      const { adapter } = app.vault;
+      const path = `${app.plugins.plugins.zotlit!.manifest.dir}/data.json`;
+      const write = adapter.write.bind(adapter);
+      adapter.write = async (target, data, options) => {
+        if (target !== path) return write(target, data, options);
+        await write(target, data.slice(0, data.length >> 1), options);
+        page.scratch.cutSave = true;
+        return new Promise<never>(() => {});
+      };
+      await bridge.runPromise(
+        settings.update({ "zotero.auto-refresh": true, "log.to-file": true }),
+      );
+      void bridge.runPromise(settings.flush);
+      await page.until(
+        "the cut save of data.json",
+        () => page.scratch.cutSave,
+        10000,
+      );
+      const text = await adapter.read(path);
+      return { original, json: /^\{[\s\S]*\}$/.test(text.trim()) };
+    });
+    cleanup.defer(async () => {
+      await obRun(
+        vaultId,
+        async ({ app, zotlit }, { original }) => {
+          Reflect.deleteProperty(app.vault.adapter, "write");
+          const { bridge, settings } = zotlit.services;
+          await bridge.runPromise(
+            settings.update({
+              "zotero.auto-refresh": original,
+              "log.to-file": false,
+            }),
+          );
+          await bridge.runPromise(settings.flush);
+        },
+        { original: saved.original },
+      );
+    });
+    expect(saved.json).toBe(false);
+
+    await reloadWindow(vaultId, undefined, { flushSettings: false });
+    const next = await obRun(vaultId, async ({ app, zotlit }) => {
+      const { bridge, settings } = zotlit.services;
+      const current = bridge.runSync(settings.current);
+      const text = await app.vault.adapter.read(
+        `${app.plugins.plugins.zotlit!.manifest.dir}/data.json`,
+      );
+      const stored = (() => {
+        try {
+          return JSON.parse(text) as Record<string, boolean>;
+        } catch {
+          return null;
+        }
+      })();
+      return {
+        origin: bridge.runSync(settings.hydrationOrigin),
+        current: [current["zotero.auto-refresh"], current["log.to-file"]],
+        stored: stored && [
+          stored["zotero.auto-refresh"],
+          stored["log.to-file"],
+        ],
+      };
+    });
+    expect({
+      ...next,
+      kept: [
+        [false, false],
+        [true, true],
+      ].some((value) => value.join() === next.current.join()),
+    }).toEqual({
+      origin: "current",
+      current: next.current,
+      stored: next.current,
+      kept: true,
+    });
+  }, 120000);
+
+  it("tells once that the settings could not be saved, and keeps the change in memory", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(vaultId, async ({ app, zotlit }) => {
+        Reflect.deleteProperty(app.vault.adapter, "write");
+        const { bridge, settings } = zotlit.services;
+        await bridge.runPromise(settings.update({ "log.to-file": false }));
+        await bridge.runPromise(settings.flush);
+      });
+    });
+    const proof = await obRun(vaultId, async ({ app, zotlit, page }) => {
+      const { bridge, settings } = zotlit.services;
+      const { adapter } = app.vault;
+      const path = `${app.plugins.plugins.zotlit!.manifest.dir}/data.json`;
+      const stored = await adapter.read(path);
+      const write = adapter.write.bind(adapter);
+      adapter.write = async (target, data, options) => {
+        if (target.startsWith(path))
+          throw new Error("EACCES: permission denied");
+        return write(target, data, options);
+      };
+      const notices = () =>
+        page
+          .windowDocuments()
+          .flatMap((doc) => [...doc.querySelectorAll<HTMLElement>(".notice")])
+          .map((notice) => notice.textContent ?? "")
+          .filter((text) => text.includes("ZotLit settings"));
+      const before = notices();
+      const saves: string[] = [];
+      for (const value of [true, false, true]) {
+        await bridge.runPromise(settings.update({ "log.to-file": value }));
+        saves.push(
+          await bridge.runPromise(settings.flush).then(
+            () => "saved",
+            () => "failed",
+          ),
+        );
+      }
+      return {
+        saves,
+        notices: notices().filter((text) => !before.includes(text)),
+        inMemory: bridge.runSync(settings.current)["log.to-file"],
+        unchanged: (await adapter.read(path)) === stored,
+      };
+    });
+    expect(proof).toEqual({
+      saves: ["failed", "failed", "failed"],
+      notices: [
+        "Could not save the ZotLit settings, so your changes last only until Obsidian closes.",
+      ],
+      inMemory: true,
+      unchanged: true,
+    });
+  }, 120000);
+
   it("uses page helpers after reload and on popout elements without helper setup", async () => {
     await reloadWindow(vaultId);
     const proof = await obRun(vaultId, async ({ app, page }) => {
@@ -518,7 +660,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
     });
     cleanup.defer(async () => {
       await obRun(vaultId, ({ app }) => {
-        Reflect.deleteProperty(app.vault, "readPluginData");
+        Reflect.deleteProperty(app.vault.adapter, "read");
       });
     });
     const proof = await obRun(
@@ -562,7 +704,9 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
           servers: serverPorts().toSorted((a, b) => a - b),
         };
         const noticesBefore = new Set(failureNotices());
-        const readPluginData = app.vault.readPluginData.bind(app.vault);
+        const { adapter } = app.vault;
+        const read = adapter.read.bind(adapter);
+        const dataPath = `${app.vault.configDir}/plugins/zotlit/data.json`;
         try {
           await app.plugins.disablePlugin("zotlit");
           const releaseBefore: unknown = Reflect.get(
@@ -570,8 +714,8 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
             Symbol.for(releaseKey),
           );
           let reads = 0;
-          app.vault.readPluginData = async (dir) => {
-            if (++reads === 1) {
+          adapter.read = async (path) => {
+            if (path === dataPath && ++reads === 1) {
               const oldInstance = app.plugins.plugins.zotlit;
               await page.until(
                 "new instance started, or waiting for the old one",
@@ -583,7 +727,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
                 30000,
               );
             }
-            return readPluginData(dir);
+            return read(path);
           };
           const oldEnable = app.plugins.enablePlugin("zotlit");
           await page.until(
@@ -610,7 +754,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
             ),
           };
         } finally {
-          Reflect.deleteProperty(app.vault, "readPluginData");
+          Reflect.deleteProperty(adapter, "read");
         }
       },
       { releaseKey: releaseKeyDescription("zotlit") },

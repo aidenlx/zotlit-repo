@@ -24,10 +24,8 @@ import { layerLogging, layerLogOutput, LOG_FILENAME } from "./service.ts";
 import { reportClearLogFile, saveLogArchive } from "./settings-rows.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";
-import {
-  layerPluginSettings,
-  PluginSettings,
-} from "#obsidian/settings/service.ts";
+import { layerTestSettings } from "#__fixtures__/settings.ts";
+import { PluginSettings } from "#obsidian/settings/service.ts";
 
 const NOW = DateTime.toEpochMillis(
   DateTime.makeUnsafe("2026-11-20T09:30:00.125Z"),
@@ -83,7 +81,7 @@ async function logFileLines(
     layerLogging.pipe(
       Layer.provide(layerLogOutput(plugin.manifest.dir, adapter)),
       Layer.provideMerge(
-        layerPluginSettings(plugin, { definition: platformSettings }),
+        layerTestSettings(plugin, { definition: platformSettings }),
       ),
     ),
     stack,
@@ -241,7 +239,7 @@ async function startPlugin(vault: MemoryVault) {
     layerLogging.pipe(
       Layer.provide(layerLogOutput(plugin.manifest.dir, adapter)),
       Layer.provideMerge(
-        layerPluginSettings(plugin, { definition: platformSettings }),
+        layerTestSettings(plugin, { definition: platformSettings }),
       ),
     ),
     stack,

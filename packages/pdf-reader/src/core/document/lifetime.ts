@@ -26,6 +26,8 @@ import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 
+import { AnnotationMode } from "@zotlit/pdfjs/lib";
+
 import { holdDocument } from "#/core/document/document.ts";
 import { acquireDocument } from "#/core/engine/acquire.ts";
 import { changedRead, PdfLoadError } from "#/core/engine/error.ts";
@@ -54,6 +56,7 @@ type End = "reloaded" | "disposed" | Failure;
 
 interface LifetimeView<K> {
   theme(): void;
+  firstPage(held: Held, kept: K | null): number;
   show(held: Held, kept: K | null): Promise<void>;
   resumed(): void;
   closing(): void;
@@ -95,6 +98,20 @@ function pick(
 
 function promiseOf<A, E>(deferred: Deferred.Deferred<A, E>): Promise<A> {
   return Effect.runPromiseWith(readerServices)(Deferred.await(deferred));
+}
+
+async function loadPage(
+  document: HeadlessDocument,
+  pageIndex: number,
+): Promise<void> {
+  const page = await document.page(pageIndex).catch(() => null);
+  if (!page) return;
+  await page
+    .getOperatorList({ annotationMode: AnnotationMode.ENABLE_FORMS })
+    .then(
+      () => page.cleanup(),
+      () => {},
+    );
 }
 
 function untilVisible(element: HTMLElement): Effect.Effect<void> {
@@ -387,6 +404,11 @@ export class DocumentLifetime<K> {
       held.labels = yield* Effect.promise(() =>
         held.headless.proxy.getPageLabels().catch(() => null),
       );
+      if (root.getClientRects().length === 0)
+        yield* Effect.raceFirst(
+          untilVisible(root),
+          this.#loadHidden(held, kept),
+        );
       yield* Effect.logDebug("Laying out the pages");
       const viewShown = yield* Effect.callback<boolean, PdfLoadError>(
         (resume) => {
@@ -448,6 +470,20 @@ export class DocumentLifetime<K> {
       Effect.withLogSpan("open"),
       Effect.annotateLogs({ source: source.key }),
       logTo(host, "document"),
+    );
+  }
+
+  #loadHidden(held: Held, kept: K | null): Effect.Effect<never> {
+    const { view, emitter } = this.#options;
+    const pageIndex = view.firstPage(held, kept);
+    return Effect.logDebug(
+      "Loading the first page while the reader is hidden",
+    ).pipe(
+      Effect.annotateLogs({ page: pageIndex + 1 }),
+      Effect.andThen(Effect.promise(() => loadPage(held.headless, pageIndex))),
+      Effect.andThen(Effect.sync(() => emitter.emit("waiting", { pageIndex }))),
+      Effect.andThen(Effect.logDebug("The reader waits until it is shown")),
+      Effect.andThen(Effect.never),
     );
   }
 

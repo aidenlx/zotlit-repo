@@ -95,6 +95,13 @@ describe("openStep", () => {
       act: "none",
     },
     {
+      name: "a first page that waits for its hidden tab opens it",
+      state: FETCHING,
+      event: { kind: "waits" },
+      next: { kind: "opened" },
+      act: "none",
+    },
+    {
       name: "a failure ends it with its reason",
       state: ASKED,
       event: { kind: "failed", reason: "offline" },

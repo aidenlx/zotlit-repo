@@ -96,7 +96,8 @@ export class PageRegistry {
     const record = this.#current(event);
     if (!record) return;
     record.canvas = true;
-    if (!event.cssTransform) record.text = false;
+    // pdf.js draws no text layer on a page whose canvas failed.
+    if (!event.cssTransform) record.text = Boolean(event.error);
     this.#join(record);
   }
 

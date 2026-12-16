@@ -135,6 +135,27 @@ test.each(PLANS)(
   },
 );
 
+test("each alarm of a sync is after the clock and after the alarm before it, also when the clock does not move: workerd drops an alarm that a handler sets to the time of that handler, and some alarms that it sets to the current time", async () => {
+  const object = "sliced with a clock that does not move";
+  const stopped = Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds;
+  await worker.call(object, "sliceAt", SLICE);
+  await worker.call(object, "stopClock", stopped);
+  await worker.call(object, "sync", served);
+  const alarms: number[] = [];
+  let now = await probe(object);
+  while (now.status.state === "syncing") {
+    alarms.push(now.alarmAt!);
+    await worker.call(object, "runAlarm");
+    now = await probe(object);
+  }
+  const gaps = alarms.slice(1).map((at, slice) => at - alarms[slice]!);
+
+  expect(now.status.state).toBe("ready");
+  expect(gaps.length).toBeGreaterThan(1);
+  expect(alarms[0]).toBeGreaterThan(stopped);
+  expect(Math.min(...gaps)).toBeGreaterThan(0);
+});
+
 test("a first sync that does only row work in many slices takes the same alarms with the no-progress stop as with none, ends ready, and the stop lets no alarm do more rows", async () => {
   const runs = [];
   for (const slicesWithoutProgress of [Number.MAX_SAFE_INTEGER, 3]) {
