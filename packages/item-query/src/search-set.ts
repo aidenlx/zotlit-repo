@@ -78,8 +78,7 @@ function countAtLeast(coverage: SearchIndexCoverage): boolean | null {
   if (Object.keys(coverage).some((key) => !COUNTED_COVERAGE.has(key)))
     return null;
   const { state, cut } = coverage;
-  if (state._tag === "Ready" && !state.updating) return cut;
-  return state._tag === "Building" ? true : null;
+  return state._tag === "Ready" && !state.updating ? cut : null;
 }
 
 export function hitsByKind(

@@ -589,7 +589,7 @@ describe("the state of the search indexes", () => {
     });
   });
 
-  it("gives the rows and the number of matches of the units so far while the unit index builds", async () => {
+  it("gives the rows of the units so far and no count while the unit index builds", async () => {
     const itemID = (key: string) =>
       (
         annotated.sqlite
@@ -620,8 +620,8 @@ describe("the state of the search indexes", () => {
     ]);
     expect(answer.search).toMatchObject({
       indexes: [{ index: "units", state: building, cut: false }],
-      found: { annotation: { count: 2, atLeast: true } },
     });
+    expect(answer.search!.found).toEqual({});
   });
 
   it("answers from the other index when one index is unavailable", async () => {
