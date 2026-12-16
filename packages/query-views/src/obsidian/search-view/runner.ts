@@ -331,6 +331,7 @@ export function makeSearchRunner(
       );
     },
     [Symbol.dispose]() {
+      stale = false;
       answers.interrupt();
       polls.interrupt();
       for (const fiber of extensions) fiber.interruptUnsafe();

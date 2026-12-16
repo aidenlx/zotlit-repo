@@ -181,6 +181,27 @@ describe("the reads of the Search View", () => {
     expect(h.states.filter(({ _tag }) => _tag === "Answered")).toHaveLength(1);
   });
 
+  it("starts no read after the view closes, also when Show more ends during a read that a change in Zotero asked", async () => {
+    await using h = await setup();
+    h.runner.ask(ask("attention"));
+    (await h.queries.nth(0)).answer(answered([paper("P1", ["A1"], 5)]));
+    (await h.queries.nth(1)).answer(answered([annotation("A1")]));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    h.runner.again();
+    await h.queries.nth(2);
+    const state = h.state();
+    if (state._tag === "Empty" || state.shown === null)
+      throw new Error("The rows are gone.");
+    h.runner.moreHits(state.shown.papers[0]!);
+    await h.queries.nth(3);
+    const before = h.queries.reads.length;
+    // The order of SearchView.onClose.
+    h.runner[Symbol.dispose]();
+    await h.tasks[Symbol.asyncDispose]();
+    await h.tasks.settled();
+    expect(h.queries.reads).toHaveLength(before);
+  });
+
   it("keeps the rows of the last answer when the answer of a later text fails", async () => {
     await using h = await setup();
     h.runner.ask(ask("attention"));
