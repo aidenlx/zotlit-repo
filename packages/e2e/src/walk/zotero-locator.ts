@@ -4,12 +4,14 @@ import {
   installSharedLocator,
   isPasswordField,
   menuAncestorsOpen,
+  nameText,
+  takesText,
 } from "./locator.ts";
 
 interface ZoteroWindowLike extends Window {
   mozInnerScreenX?: number;
   mozInnerScreenY?: number;
-  docShell?: { treeOwner?: unknown };
+  docShell?: { treeOwner?: unknown; outerWindowID?: number };
 }
 
 interface ZoteroWmEnumerator {
@@ -19,6 +21,10 @@ interface ZoteroWmEnumerator {
 
 interface ZoteroHost {
   computePoint: (origin: Point, rect: Rect, dpr: number) => Point;
+  pointOnScreen: typeof pointOnScreen;
+  windowKey: typeof windowKey;
+  chooseWindowEntry: typeof chooseWindowEntry;
+  screen: { width: number; height: number };
   Zotero?: { getMainWindow?: () => ZoteroWindowLike | null };
   Services: {
     wm: { getEnumerator(type: string | null): ZoteroWmEnumerator };
@@ -56,6 +62,7 @@ export interface ZoteroWindowInfo {
   outerWidth: number;
   outerHeight: number;
   pid: number;
+  windowId?: number;
 }
 
 export interface ZoteroTarget {
@@ -68,27 +75,36 @@ export interface ZoteroTarget {
 
 export interface ZoteroLocFacts extends LocFacts {
   target?: ZoteroTarget;
+  windows?: string[];
 }
 
 export interface ZoteroFieldState {
   readable: boolean;
   kind: string;
   password: boolean;
+  takesText: boolean;
+  element: string;
 }
 
 export interface ZoteroFocus {
   window: ZoteroWindowInfo;
   field: ZoteroFieldState;
   committed?: boolean;
+  contains?: boolean;
+  windows?: string[];
 }
 
 export interface ZoteroLocator {
   probe(loc: Loc): ZoteroLocFacts;
   snapshot(within?: string): { window: string; rows: SnapshotRow[] }[];
-  focus(preferred?: Partial<ZoteroWindowInfo> | null): ZoteroFocus;
+  focus(
+    preferred?: Partial<ZoteroWindowInfo> | null,
+    known?: readonly string[] | null,
+  ): ZoteroFocus;
   inputText(
     preferred: Partial<ZoteroWindowInfo> | null,
     text: string,
+    known?: readonly string[] | null,
   ): ZoteroFocus;
 }
 
@@ -97,6 +113,94 @@ export function screenPoint(origin: Point, rect: Rect, dpr = 1): Point {
     x: Math.round((origin.x + rect.left + rect.width / 2) * dpr),
     y: Math.round((origin.y + rect.top + rect.height / 2) * dpr),
   };
+}
+
+export function pointOnScreen(
+  point: Point,
+  screen: { width: number; height: number },
+): boolean {
+  return (
+    point.x >= 0 &&
+    point.y >= 0 &&
+    point.x < screen.width &&
+    point.y < screen.height
+  );
+}
+
+export interface WindowChoiceEntry {
+  facts: ZoteroWindowInfo;
+  key: string;
+  isMain: boolean;
+  modal: boolean;
+  active: boolean;
+  focused: boolean;
+}
+
+export function windowKey(info: ZoteroWindowInfo): string {
+  if (info.windowId !== undefined) return `id:${info.windowId}`;
+  return `${info.href}\u0000${info.title}\u0000${info.screenX}\u0000${info.screenY}\u0000${info.outerWidth}\u0000${info.outerHeight}`;
+}
+
+export function chooseWindowEntry<T extends WindowChoiceEntry>(
+  entries: readonly T[],
+  {
+    last,
+    known,
+  }: {
+    last?: Partial<ZoteroWindowInfo> | null;
+    known?: readonly string[] | null;
+  },
+): T | undefined {
+  if (entries.length === 0) return undefined;
+  let base: T | undefined;
+  if (last) {
+    let bestScore = 0;
+    for (const entry of entries) {
+      let score = 0;
+      if (last.windowId !== undefined && entry.facts.windowId === last.windowId)
+        score += 16;
+      if (last.href && entry.facts.href === last.href) score += 8;
+      if (last.title && entry.facts.title === last.title) score += 4;
+      if (
+        last.screenX !== undefined &&
+        last.screenY !== undefined &&
+        entry.facts.screenX === last.screenX &&
+        entry.facts.screenY === last.screenY
+      )
+        score += 2;
+      if (
+        last.outerWidth !== undefined &&
+        last.outerHeight !== undefined &&
+        entry.facts.outerWidth === last.outerWidth &&
+        entry.facts.outerHeight === last.outerHeight
+      )
+        score += 1;
+      if (score > bestScore) {
+        base = entry;
+        bestScore = score;
+      }
+    }
+  }
+  base ??=
+    entries.find((entry) => entry.active) ??
+    entries.find((entry) => entry.focused) ??
+    entries.find((entry) => !entry.isMain) ??
+    entries.find((entry) => entry.isMain) ??
+    entries[0]!;
+  if (known != null) {
+    const fresh = entries.filter(
+      (entry) => entry !== base && !known.includes(entry.key),
+    );
+    if (fresh.length > 0)
+      return (
+        fresh.find((entry) => entry.active) ??
+        fresh.find((entry) => entry.focused) ??
+        fresh.find((entry) => entry.modal) ??
+        fresh[fresh.length - 1]!
+      );
+  }
+  if (base.modal) return base;
+  return entries.find((entry) => entry.modal) ?? base;
 }
 
 export function installZoteroLocator(
@@ -196,14 +300,11 @@ export function installZoteroLocator(
       return false;
     }
   };
-  interface WindowEntry {
+  interface WindowEntry extends WindowChoiceEntry {
     win: ZoteroWindowLike;
     doc: Document;
     title: string;
     href: string;
-    isMain: boolean;
-    modal: boolean;
-    facts: ZoteroWindowInfo;
   }
   const windowFacts = (
     win: ZoteroWindowLike,
@@ -216,10 +317,12 @@ export function installZoteroLocator(
     outerWidth: win.outerWidth,
     outerHeight: win.outerHeight,
     pid: host.Services.appinfo.processID,
+    windowId: win.docShell?.outerWindowID,
   });
   const windowEntries = (): WindowEntry[] => {
     const out: WindowEntry[] = [];
     const mainWin = host.Zotero?.getMainWindow?.() ?? null;
+    const activeWin = host.Services.focus?.activeWindow;
     const e = host.Services.wm.getEnumerator(null);
     while (e.hasMoreElements()) {
       const win = e.getNext();
@@ -229,6 +332,7 @@ export function installZoteroLocator(
       if (href === "") continue;
       const title = winDoc.title || href;
       const isMain = win === mainWin;
+      const facts = windowFacts(win, title);
       out.push({
         win,
         doc: winDoc,
@@ -236,7 +340,10 @@ export function installZoteroLocator(
         href,
         isMain,
         modal: !isMain && isModalWindow(win),
-        facts: windowFacts(win, title),
+        facts,
+        key: host.windowKey(facts),
+        active: activeWin === win,
+        focused: win.document.hasFocus?.() === true,
       });
     }
     return out;
@@ -424,7 +531,7 @@ export function installZoteroLocator(
     return shadow.openOrClosedShadowRoot ?? shadow.shadowRoot ?? null;
   };
   interface ActiveField {
-    field: ZoteroFieldState;
+    field: Pick<ZoteroFieldState, "readable" | "kind" | "password">;
     element: Element | null;
   }
   const unreadableField = (): ActiveField => ({
@@ -467,52 +574,16 @@ export function installZoteroLocator(
       return unreadableField();
     }
   };
-  const chooseWindow = (
-    preferred?: Partial<ZoteroWindowInfo> | null,
-  ): WindowEntry => {
-    const entries = windowEntries();
-    if (entries.length === 0) throw new Error("No Zotero window");
-    if (preferred) {
-      let best: WindowEntry | null = null;
-      let bestScore = 0;
-      for (const entry of entries) {
-        let score = 0;
-        if (preferred.href && entry.facts.href === preferred.href) score += 8;
-        if (preferred.title && entry.facts.title === preferred.title)
-          score += 4;
-        if (
-          preferred.screenX !== undefined &&
-          preferred.screenY !== undefined &&
-          entry.facts.screenX === preferred.screenX &&
-          entry.facts.screenY === preferred.screenY
-        )
-          score += 2;
-        if (
-          preferred.outerWidth !== undefined &&
-          preferred.outerHeight !== undefined &&
-          entry.facts.outerWidth === preferred.outerWidth &&
-          entry.facts.outerHeight === preferred.outerHeight
-        )
-          score += 1;
-        if (score > bestScore) {
-          best = entry;
-          bestScore = score;
-        }
-      }
-      if (best) return best;
+  const fieldValue = (element: Element | null): string => {
+    if (!element) return "";
+    try {
+      const value = (element as { value?: unknown }).value;
+      if (typeof value === "string") return value;
+      const text = (element as { textContent?: string | null }).textContent;
+      return text ?? "";
+    } catch {
+      return "";
     }
-    const active = host.Services.focus?.activeWindow;
-    if (active) {
-      const found = entries.find((entry) => entry.win === active);
-      if (found) return found;
-    }
-    const focused = entries.find((entry) => entry.win.document.hasFocus?.());
-    if (focused) return focused;
-    return (
-      entries.find((entry) => !entry.isMain) ??
-      entries.find((entry) => entry.isMain) ??
-      entries[0]!
-    );
   };
   const rootsOf = (doc: Document): ParentNode[] => {
     const roots: ParentNode[] = [doc];
@@ -626,7 +697,6 @@ export function installZoteroLocator(
         withinMatches(element, context, within),
       isVisible: (element, context) => isVisible(element, context),
       hiddenReason: (element, context) => hiddenReason(element, context),
-      shouldScroll: (element) => closestMenuPopup(element) === null,
       target(element, ctx, { describe }) {
         const r = element.getBoundingClientRect();
         const popup = closestMenuPopup(element);
@@ -660,16 +730,31 @@ export function installZoteroLocator(
             rawX = outer.left + (r.left + r.width / 2 - popRect.left);
             rawY = outer.top + (r.top + r.height / 2 - popRect.top);
           }
+          const x = Math.round(rawX * ctx.dpr);
+          const y = Math.round(rawY * ctx.dpr);
+          const screen = {
+            width: host.screen.width * ctx.dpr,
+            height: host.screen.height * ctx.dpr,
+          };
           return {
-            x: Math.round(rawX * ctx.dpr),
-            y: Math.round(rawY * ctx.dpr),
+            x,
+            y,
             covering: null,
+            ...(host.pointOnScreen({ x, y }, screen)
+              ? {}
+              : {
+                  outsideScreen: `its point (${x}, ${y}) is outside the screen (${host.screen.width}x${host.screen.height})`,
+                }),
             window: windowInfo(ctx),
           };
         }
         const rawX = ctx.origin.x + r.left + r.width / 2;
         const rawY = ctx.origin.y + r.top + r.height / 2;
         const point = computePoint(ctx.origin, r, ctx.dpr);
+        const screen = {
+          width: host.screen.width * ctx.dpr,
+          height: host.screen.height * ctx.dpr,
+        };
         let covering: string | null = null;
         let hit: Element | null = null;
         try {
@@ -705,15 +790,28 @@ export function installZoteroLocator(
           x: point.x,
           y: point.y,
           covering,
+          ...(host.pointOnScreen(point, screen)
+            ? {}
+            : {
+                outsideScreen: `its point (${point.x}, ${point.y}) is outside the screen (${host.screen.width}x${host.screen.height})`,
+              }),
           window: windowInfo(ctx),
         };
       },
     },
     helpers,
   );
+  const activeFieldState = (active: ActiveField): ZoteroFieldState => ({
+    ...active.field,
+    takesText: active.element ? helpers.takesText(active.element) : false,
+    element: active.element ? locator.describe(active.element) : "nothing",
+  });
   return {
     probe(loc) {
-      return locator.probe(loc) as ZoteroLocFacts;
+      return {
+        ...(locator.probe(loc) as ZoteroLocFacts),
+        windows: windowEntries().map((entry) => entry.key),
+      };
     },
     snapshot(within) {
       const grouped = new Map<
@@ -746,24 +844,48 @@ export function installZoteroLocator(
       }
       return [...grouped.values()];
     },
-    focus(preferred) {
-      const entry = chooseWindow(preferred);
-      const { field } = activeField(entry.win);
-      return { window: entry.facts, field };
-    },
-    inputText(preferred, text) {
-      const entry = chooseWindow(preferred);
+    focus(preferred, known) {
+      const entries = windowEntries();
+      if (entries.length === 0) throw new Error("No Zotero window");
+      const entry = host.chooseWindowEntry(entries, {
+        last: preferred,
+        known,
+      })!;
       const active = activeField(entry.win);
-      if (!active.field.readable || active.field.password)
-        return { window: entry.facts, field: active.field, committed: false };
+      return {
+        window: entry.facts,
+        field: activeFieldState(active),
+        windows: entries.map((item) => item.key),
+      };
+    },
+    inputText(preferred, text, known) {
+      const entries = windowEntries();
+      if (entries.length === 0) throw new Error("No Zotero window");
+      const entry = host.chooseWindowEntry(entries, {
+        last: preferred,
+        known,
+      })!;
+      const active = activeField(entry.win);
+      const field = activeFieldState(active);
+      const windows = entries.map((item) => item.key);
+      if (!field.readable || field.password || !field.takesText)
+        return {
+          window: entry.facts,
+          field,
+          committed: false,
+          contains: false,
+          windows,
+        };
       try {
         const factory =
           host.Components.classes["@mozilla.org/text-input-processor;1"];
         if (!factory)
           return {
             window: entry.facts,
-            field: active.field,
+            field,
             committed: false,
+            contains: false,
+            windows,
           };
         const processor = factory.createInstance(
           host.Components.interfaces.nsITextInputProcessor,
@@ -771,15 +893,37 @@ export function installZoteroLocator(
           beginInputTransactionForTests(window: unknown): boolean;
           commitCompositionWith(text: string): boolean;
         };
-        const begun = processor.beginInputTransactionForTests(entry.win);
-        const committed = begun && processor.commitCompositionWith(text);
+        // The field can hold the same text from before, so its value alone proves nothing.
+        let arrived = false;
+        const onInput = () => {
+          arrived = true;
+        };
+        active.element?.addEventListener("input", onInput, true);
+        let committed = false;
+        try {
+          committed =
+            processor.beginInputTransactionForTests(entry.win) &&
+            processor.commitCompositionWith(text);
+        } finally {
+          active.element?.removeEventListener("input", onInput, true);
+        }
+        const contains =
+          committed && arrived && fieldValue(active.element).includes(text);
         return {
           window: entry.facts,
-          field: active.field,
+          field,
           committed,
+          contains,
+          windows,
         };
       } catch {
-        return { window: entry.facts, field: active.field, committed: false };
+        return {
+          window: entry.facts,
+          field,
+          committed: false,
+          contains: false,
+          windows,
+        };
       }
     },
   };
@@ -787,14 +931,23 @@ export function installZoteroLocator(
 
 export const ZOTERO_LOCATOR_SOURCE = `globalThis.__walkZoteroLocator ??= (() => {
   const screenPoint = ${screenPoint.toString()};
+  const pointOnScreen = ${pointOnScreen.toString()};
+  const windowKey = ${windowKey.toString()};
+  const chooseWindowEntry = ${chooseWindowEntry.toString()};
   const elementKind = ${elementKind.toString()};
   const isPasswordField = ${isPasswordField.toString()};
+  const takesText = ${takesText.toString()};
+  const nameText = ${nameText.toString()};
   const menuAncestorsOpen = ${menuAncestorsOpen.toString()};
-  const helpers = { elementKind, isPasswordField, menuAncestorsOpen };
+  const helpers = { elementKind, isPasswordField, takesText, nameText, menuAncestorsOpen };
   const shared = ${installSharedLocator.toString()};
   const install = ${installZoteroLocator.toString()};
   return install(shared, helpers, {
     computePoint: screenPoint,
+    pointOnScreen,
+    windowKey,
+    chooseWindowEntry,
+    screen: { width: screen.width, height: screen.height },
     Zotero,
     Services,
     Ci,

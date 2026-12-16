@@ -12,6 +12,7 @@ import type { Loc, SnapshotRow } from "./locator.ts";
 import { WalkError, locate, showLoc } from "./locator.ts";
 import type { Acted } from "./walk.ts";
 import type {
+  ZoteroFieldState,
   ZoteroFocus,
   ZoteroLocFacts,
   ZoteroWindowInfo,
@@ -23,10 +24,12 @@ const SETTLE_MS = 250;
 
 let configuredPort: number | null | undefined;
 let lastWindow: ZoteroWindowInfo | undefined;
+let lastWindowKeys: string[] | undefined;
 
 export function configureZoteroPort(port: number | null): void {
   configuredPort = port;
   lastWindow = undefined;
+  lastWindowKeys = undefined;
 }
 
 async function resolveZoteroPort(): Promise<number> {
@@ -135,12 +138,13 @@ async function openLocator(port: number): Promise<RdpSession> {
 async function focusZotero(
   port: number,
   preferred?: ZoteroWindowInfo | null,
+  known?: readonly string[] | null,
 ): Promise<ZoteroFocus> {
   const session = await openLocator(port);
   try {
     return await evalJson<ZoteroFocus>(
       session,
-      `JSON.stringify(__walkZoteroLocator.focus(${JSON.stringify(preferred ?? null)}))`,
+      `JSON.stringify(__walkZoteroLocator.focus(${JSON.stringify(preferred ?? null)}, ${JSON.stringify(known ?? null)}))`,
     );
   } finally {
     session[Symbol.dispose]();
@@ -149,14 +153,21 @@ async function focusZotero(
 
 async function inputTextZotero(
   port: number,
-  preferred: ZoteroWindowInfo | null,
-  text: string,
+  {
+    preferred,
+    text,
+    known,
+  }: {
+    preferred: ZoteroWindowInfo | null;
+    text: string;
+    known?: readonly string[] | null;
+  },
 ): Promise<ZoteroFocus> {
   const session = await openLocator(port);
   try {
     return await evalJson<ZoteroFocus>(
       session,
-      `JSON.stringify(__walkZoteroLocator.inputText(${JSON.stringify(preferred)}, ${JSON.stringify(text)}))`,
+      `JSON.stringify(__walkZoteroLocator.inputText(${JSON.stringify(preferred)}, ${JSON.stringify(text)}, ${JSON.stringify(known ?? null)}))`,
     );
   } finally {
     session[Symbol.dispose]();
@@ -378,13 +389,29 @@ const UNREADABLE_TYPE_ERROR =
 const UNREADABLE_PRESS_ERROR =
   "Could not read the focused Zotero field, so refusing to press a key.";
 
+function takesTextError(
+  field: ZoteroFieldState,
+  window: ZoteroWindowInfo,
+): string {
+  return `The focused Zotero element ${field.element} in the window "${window.title}" does not take text. Click a text field first.`;
+}
+
+function containsTextError(
+  field: ZoteroFieldState,
+  window: ZoteroWindowInfo,
+): string {
+  return `The focused Zotero element ${field.element} in the window "${window.title}" did not receive the text.`;
+}
+
 async function raiseFocused(
   port: number,
   preferred?: ZoteroWindowInfo | null,
+  known?: readonly string[] | null,
 ): Promise<ZoteroFocus> {
-  const focused = await focusZotero(port, preferred);
+  const focused = await focusZotero(port, preferred, known);
   await raiseZoteroWindow(focused.window);
   lastWindow = focused.window;
+  lastWindowKeys = focused.windows ?? lastWindowKeys;
   return focused;
 }
 
@@ -414,6 +441,7 @@ async function zoteroMouse(
   const { facts, at } = await resolveTarget(loc);
   const info = facts.target!.window;
   lastWindow = info;
+  lastWindowKeys = facts.windows ?? lastWindowKeys;
   await raiseZoteroWindow(info);
   await clickAt(at, options);
   return acted(vaultId);
@@ -423,17 +451,36 @@ export async function zoteroType(
   vaultId: string,
   text: string,
 ): Promise<Acted> {
+  if (/[\n\r]/.test(text))
+    throw new Error(
+      "zotero type takes one line of text: use zotero press Enter for a new line.",
+    );
   const port = await resolveZoteroPort();
-  const focused = await focusZotero(port, lastWindow ?? null);
+  const focused = await focusZotero(
+    port,
+    lastWindow ?? null,
+    lastWindowKeys ?? null,
+  );
   if (!focused.field.readable) throw new Error(UNREADABLE_TYPE_ERROR);
   if (focused.field.password) throw new Error(PASSWORD_TYPE_ERROR);
+  if (!focused.field.takesText)
+    throw new Error(takesTextError(focused.field, focused.window));
   await raiseZoteroWindow(focused.window);
-  const result = await inputTextZotero(port, focused.window, text);
+  const result = await inputTextZotero(port, {
+    preferred: focused.window,
+    text,
+    known: lastWindowKeys ?? null,
+  });
   if (!result.field.readable) throw new Error(UNREADABLE_TYPE_ERROR);
   if (result.field.password) throw new Error(PASSWORD_TYPE_ERROR);
+  if (!result.field.takesText)
+    throw new Error(takesTextError(result.field, result.window));
   if (!result.committed)
     throw new Error("Zotero did not accept the text into the focused field.");
+  if (!result.contains)
+    throw new Error(containsTextError(result.field, result.window));
   lastWindow = result.window;
+  lastWindowKeys = result.windows ?? lastWindowKeys;
   await delay(SETTLE_MS);
   return acted(vaultId);
 }
@@ -443,12 +490,17 @@ export async function zoteroPress(
   chord: string,
 ): Promise<Acted> {
   const port = await resolveZoteroPort();
-  const focused = await focusZotero(port, lastWindow ?? null);
+  const focused = await focusZotero(
+    port,
+    lastWindow ?? null,
+    lastWindowKeys ?? null,
+  );
   if (!focused.field.readable) throw new Error(UNREADABLE_PRESS_ERROR);
   if (focused.field.password) throw new Error(PASSWORD_PRESS_ERROR);
   await raiseZoteroWindow(focused.window);
   runXdotool(["key", "--clearmodifiers", xdotoolChord(chord)]);
   lastWindow = focused.window;
+  lastWindowKeys = focused.windows ?? lastWindowKeys;
   await delay(SETTLE_MS);
   return acted(vaultId);
 }
@@ -485,7 +537,9 @@ export async function zoteroSees(
   } finally {
     session[Symbol.dispose]();
   }
-  await raiseFocused(port, found.target!.window);
+  lastWindow = found.target!.window;
+  lastWindowKeys = found.windows ?? lastWindowKeys;
+  await raiseZoteroWindow(lastWindow);
   await delay(SETTLE_MS);
   return acted(vaultId);
 }
@@ -516,7 +570,11 @@ export async function zoteroGone(
   } finally {
     session[Symbol.dispose]();
   }
-  await raiseFocused(port, lastTarget ?? lastWindow ?? null);
+  await raiseFocused(
+    port,
+    lastTarget ?? lastWindow ?? null,
+    lastWindowKeys ?? null,
+  );
   await delay(SETTLE_MS);
   return acted(vaultId);
 }

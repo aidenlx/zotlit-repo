@@ -21,7 +21,13 @@ export interface LocFacts {
   visible: number;
   near?: string;
   hidden?: { element: string; reason: string };
-  target?: { element: string; x: number; y: number; covering: string | null };
+  target?: {
+    element: string;
+    x: number;
+    y: number;
+    covering: string | null;
+    outsideScreen?: string;
+  };
 }
 
 export interface SnapshotRow {
@@ -46,6 +52,9 @@ export interface FieldLike {
   localName?: string | null;
   tagName?: string | null;
   type?: string | null;
+  readOnly?: boolean;
+  disabled?: boolean;
+  isContentEditable?: boolean;
   getAttribute?(name: string): string | null;
 }
 
@@ -70,6 +79,72 @@ export function isPasswordField(
   );
 }
 
+export function takesText(element: FieldLike | null | undefined): boolean {
+  if (!element) return false;
+  const attr = (name: string) => element.getAttribute?.(name) ?? null;
+  if (element.disabled === true || element.readOnly === true) return false;
+  if (attr("disabled") !== null || attr("readonly") !== null) return false;
+  const kind = (element.localName || element.tagName || "").toLowerCase();
+  const type = (attr("type") ?? element.type ?? "").toLowerCase();
+  if (kind === "input")
+    return ![
+      "button",
+      "checkbox",
+      "radio",
+      "submit",
+      "reset",
+      "image",
+      "file",
+      "range",
+      "color",
+      "hidden",
+    ].includes(type);
+  if (kind === "textarea") return true;
+  if (element.isContentEditable === true) return true;
+  const editable = attr("contenteditable");
+  return editable !== null && editable.toLowerCase() !== "false";
+}
+
+export interface NameNodeLike {
+  nodeType?: number;
+  localName?: string | null;
+  tagName?: string | null;
+  childNodes?: ArrayLike<NameNodeLike>;
+  textContent?: string | null;
+}
+
+export function nameText(node: NameNodeLike): string {
+  const inline = new Set([
+    "a",
+    "abbr",
+    "b",
+    "code",
+    "em",
+    "i",
+    "kbd",
+    "mark",
+    "s",
+    "small",
+    "strong",
+    "sub",
+    "sup",
+    "u",
+  ]);
+  const kindOf = (item: NameNodeLike) =>
+    (item.localName || item.tagName || "").toLowerCase();
+  const spaced = (item: NameNodeLike): string => {
+    if (item.nodeType !== 1) return item.textContent ?? "";
+    const kind = kindOf(item);
+    if (kind === "menupopup" || kind === "panel") return "";
+    return Array.from(item.childNodes ?? [], (child) =>
+      child.nodeType === 1 && !inline.has(kindOf(child))
+        ? ` ${spaced(child)} `
+        : spaced(child),
+    ).join("");
+  };
+  return spaced(node).replaceAll(/\s+/g, " ").trim();
+}
+
 export function menuAncestorsOpen(
   states: readonly (string | null | undefined)[],
 ): boolean {
@@ -79,6 +154,8 @@ export function menuAncestorsOpen(
 export interface SharedHelpers {
   elementKind: typeof elementKind;
   isPasswordField: typeof isPasswordField;
+  takesText: typeof takesText;
+  nameText: typeof nameText;
   menuAncestorsOpen: typeof menuAncestorsOpen;
 }
 
@@ -90,7 +167,6 @@ export interface SharedAdapter<Context> {
   withinMatches?(element: Element, context: Context, within: string): boolean;
   isVisible(element: Element, context: Context): boolean;
   hiddenReason(element: Element, context: Context): string | null;
-  shouldScroll?(element: Element, context: Context): boolean;
   target(
     element: Element,
     context: Context,
@@ -141,33 +217,6 @@ export function installSharedLocator<Context>(
         return null;
     }
   };
-  const INLINE_TAGS = new Set([
-    "A",
-    "ABBR",
-    "B",
-    "CODE",
-    "EM",
-    "I",
-    "KBD",
-    "MARK",
-    "S",
-    "SMALL",
-    "STRONG",
-    "SUB",
-    "SUP",
-    "U",
-  ]);
-  const spaced = (node: Node): string =>
-    node.nodeType === Node.ELEMENT_NODE
-      ? [...node.childNodes]
-          .map((child) =>
-            child.nodeType === Node.ELEMENT_NODE &&
-            !INLINE_TAGS.has((child as Element).tagName)
-              ? ` ${spaced(child)} `
-              : spaced(child),
-          )
-          .join("")
-      : (node.textContent ?? "");
   const rawLabel = (e: Element): string | null =>
     adapter.xulLabels
       ? (e.getAttribute("aria-label") ??
@@ -180,7 +229,6 @@ export function installSharedLocator<Context>(
       ? (e.getAttribute("aria-label") ?? e.getAttribute("label"))
       : e.getAttribute("aria-label");
   const textOf = (e: Element): string => {
-    if (helpers.isPasswordField(e)) return "";
     const editable = "isContentEditable" in e && e.isContentEditable === true;
     if (editable) return adapter.xulLabels ? "" : norm(e.textContent);
     return adapter.xulLabels
@@ -188,7 +236,6 @@ export function installSharedLocator<Context>(
       : norm(e.textContent);
   };
   const nameOf = (e: Element): string => {
-    if (helpers.isPasswordField(e)) return "";
     const label = e.getAttribute("aria-label");
     if (label) return norm(label);
     const labelledBy = e.getAttribute("aria-labelledby");
@@ -200,6 +247,18 @@ export function installSharedLocator<Context>(
       if (norm(text)) return norm(text);
     }
     const tag = helpers.elementKind(e);
+    if (adapter.xulLabels) {
+      const id = e.getAttribute("id");
+      if (id) {
+        const root = (e.getRootNode?.() ?? e.ownerDocument) as ParentNode;
+        const controlLabel = [...root.querySelectorAll("label")].find(
+          (label) => label.getAttribute("control") === id,
+        );
+        const controlText =
+          controlLabel?.getAttribute("value") ?? controlLabel?.textContent;
+        if (norm(controlText)) return norm(controlText);
+      }
+    }
     const fieldTags = adapter.xulLabels
       ? ["input", "textarea", "select", "textbox", "search-textbox"]
       : ["input", "textarea", "select"];
@@ -215,6 +274,15 @@ export function installSharedLocator<Context>(
       const ownLabel = e.getAttribute("label");
       if (ownLabel) return norm(ownLabel);
       const labelValues = [...e.querySelectorAll("label")]
+        .filter((label) => {
+          let parent = label.parentElement;
+          while (parent && parent !== e) {
+            const kind = helpers.elementKind(parent);
+            if (kind === "menupopup" || kind === "panel") return false;
+            parent = parent.parentElement;
+          }
+          return true;
+        })
         .map((label) => label.getAttribute("value") ?? label.textContent)
         .join(" ");
       if (norm(labelValues)) return norm(labelValues);
@@ -226,7 +294,7 @@ export function installSharedLocator<Context>(
             e.getAttribute("tooltiptext"),
         );
     }
-    const text = norm(spaced(e));
+    const text = norm(helpers.nameText(e));
     if (text) return text;
     return norm(
       adapter.xulLabels
@@ -366,10 +434,7 @@ export function installSharedLocator<Context>(
       if (!chosen) return { matched: all.length, visible: visible.length };
       const { element, context } = chosen;
       try {
-        if (
-          (adapter.shouldScroll?.(element, context) ?? true) &&
-          typeof element.scrollIntoView === "function"
-        )
+        if (typeof element.scrollIntoView === "function")
           element.scrollIntoView({
             block: "center",
             inline: "nearest",
@@ -462,8 +527,10 @@ export function installLocator(
 export const LOCATOR_SOURCE = `globalThis.__walkLocator ??= (() => {
   const elementKind = ${elementKind.toString()};
   const isPasswordField = ${isPasswordField.toString()};
+  const takesText = ${takesText.toString()};
+  const nameText = ${nameText.toString()};
   const menuAncestorsOpen = ${menuAncestorsOpen.toString()};
-  const helpers = { elementKind, isPasswordField, menuAncestorsOpen };
+  const helpers = { elementKind, isPasswordField, takesText, nameText, menuAncestorsOpen };
   const shared = ${installSharedLocator.toString()};
   const install = ${installLocator.toString()};
   return install(shared, helpers);
@@ -511,6 +578,11 @@ export function locate(loc: Loc, facts: LocFacts): { x: number; y: number } {
       `Covered: ${shown} (${facts.target.element} is under ${
         facts.target.covering
       })`,
+    );
+  if (facts.target.outsideScreen)
+    throw new WalkError(
+      "hidden",
+      `Not visible: ${shown} (${facts.target.element}: ${facts.target.outsideScreen})`,
     );
   return { x: facts.target.x, y: facts.target.y };
 }

@@ -65,6 +65,7 @@ function loc(value: Loc, messages: MessageIndex): string {
 
 export function stepLine(step: Step, messages: MessageIndex): string {
   const args = ["run.vaultId"];
+  const zotero = step.verb.startsWith("zotero");
   switch (step.verb) {
     case "fill":
       args.push(loc(step.loc, messages), typed(step.text, messages));
@@ -73,7 +74,7 @@ export function stepLine(step: Step, messages: MessageIndex): string {
       args.push(typed(step.text, messages));
       break;
     case "zoteroType":
-      args.push(text(step.text, messages));
+      args.push(JSON.stringify(step.text));
       break;
     case "press":
     case "zoteroPress":
@@ -88,7 +89,9 @@ export function stepLine(step: Step, messages: MessageIndex): string {
     case "reload":
       break;
     default:
-      args.push(loc(step.loc, messages));
+      args.push(
+        loc(step.loc, zotero ? new Map<string, readonly string[]>() : messages),
+      );
   }
   return `await walk.${step.verb}(${args.join(", ")});`;
 }

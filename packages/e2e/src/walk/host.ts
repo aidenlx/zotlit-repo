@@ -44,8 +44,9 @@ const HELP = String.raw`Walk the plugin in the Run Container the way a user does
   mise run walk zotero look [<css>]   list the visible named controls in Zotero's windows (paired walk only)
   mise run walk zotero shot <name>    raise the current Zotero window and save a screenshot of the display
   mise run walk zotero click <loc>    also: dblclick, rightclick
-  mise run walk zotero type <text>    type any text into the focused Zotero control; refuses a password field and has no
-                                      --secret because Zotero shows the typed text in its window
+  mise run walk zotero type <text>    type text into the focused Zotero field; refuses a password field, a field that
+                                      does not take text, or text that does not arrive; has no --secret because
+                                      Zotero shows the typed text in its window
   mise run walk zotero press <key>    press a key in Zotero; refuses a password field
   mise run walk zotero sees <loc>     wait until the control shows in Zotero; gone <loc> waits until it does not
   mise run walk drop                  remove the step line and screenshot of the last step; the app keeps its
@@ -77,10 +78,11 @@ Every typed text is in the step line, the caption, steps.json, the screenshots a
 Obsidian use --secret for a key, a password or a sign-in code. Zotero has no --secret because its
 window shows the text.
 
-Zotero steps use real X11 input and take screenshots of the display. A Zotero step or 'zotero shot'
-brings its window to the front; the next Obsidian step brings Obsidian back. 'zotero type' and
-'zotero press' use the window of the last Zotero step. Menu items count only while their menu is
-open, and unreadable focused fields are refused.
+Zotero clicks and key presses use real X11 input, and 'zotero type' enters text through the input
+method. Zotero steps take screenshots of the display. A Zotero step or 'zotero shot' brings its
+window to the front; the next Obsidian step brings Obsidian back. 'zotero type' and 'zotero press'
+act in the window of the last Zotero step, or a window or dialog that opened on top of it since
+then. Menu items count only while their menu is open, and unreadable focused fields are refused.
 
 The walk holds a Run Container: stop it before you run pnpm e2e, and run one walk at a time.
 mise run walk help prints this text.`;
