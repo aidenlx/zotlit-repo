@@ -71,8 +71,8 @@ const fieldTheme = EditorView.theme({
 });
 
 const LINE_CLASSES: { readonly [Kind in StatusLine["kind"]]: string } = {
-  fault: cn("zt:text-(--text-error)"),
-  unknown: cn("zt:text-(--text-error)"),
+  fault: cn("zt:text-error-text"),
+  unknown: cn("zt:text-error-text"),
   hint: "",
   reading: "",
 };

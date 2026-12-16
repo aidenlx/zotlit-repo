@@ -45,6 +45,12 @@
   --color-link: var(--text-accent);
   --color-link-hover: var(--text-accent-hover);
 
+  --color-error-text: color-mix(
+    in srgb,
+    var(--text-error) 75%,
+    var(--text-normal)
+  );
+
   --color-destructive: var(--color-red);
   --color-destructive-foreground: var(--text-on-accent);
   --color-warning: var(--color-orange);

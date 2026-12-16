@@ -193,7 +193,7 @@ function MoreButton({
       }}
     >
       {reading === "failed" ? (
-        <span className="zt:text-(--text-error)">{failed}</span>
+        <span className="zt:text-error-text">{failed}</span>
       ) : (
         <>
           <Icon name="chevron-down" size={12} />
