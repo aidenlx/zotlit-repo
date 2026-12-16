@@ -837,6 +837,25 @@
       }
     }
   ],
+  "search_view_hit_color": "{color}标注",
+  "search_view_paper_matches": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "此文献中有 {formatted} 处匹配"
+      }
+    }
+  ],
+  "search_view_paper_matches_at_least": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "此文献中至少有 {formatted} 处匹配"
+      }
+    }
+  ],
   "annot_view_loading": "加载中…",
   "annot_view_no_attachments": "没有可用的附件",
   "annot_view_more_tooltip": "更多选项",

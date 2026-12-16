@@ -777,6 +777,30 @@
       }
     }
   ],
+  "search_view_hit_color": "{color} annotation",
+  "search_view_paper_matches": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 match in this paper",
+        "category=*": "{formatted} matches in this paper"
+      }
+    }
+  ],
+  "search_view_paper_matches_at_least": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "{formatted} or more matches in this paper"
+      }
+    }
+  ],
   "annot_view_loading": "Loading…",
   "annot_view_no_attachments": "No attachments available",
   "annot_view_mode_active_tab": "Active tab",
