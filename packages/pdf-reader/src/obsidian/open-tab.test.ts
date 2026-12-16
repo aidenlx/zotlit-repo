@@ -15,7 +15,7 @@ import {
 const entry = resolve(import.meta.dirname, "open-tab.browser-test.ts");
 
 it.skipIf(!testElectron)(
-  "shows the tab that an active open goes into, so its PDF loads; loads a PDF asked for in a hidden tab once the PDF in front has drawn, up to its first page, which draws with no answer from the network once the tab is shown; stops its reads when the hidden tab closes, and draws it after Try again when a read failed there; and reads nothing for a restored tab until it is shown",
+  "shows the tab that an active open goes into, so its PDF loads; loads a PDF asked for in a hidden tab once the PDF in front has drawn, up to its first page, which draws with no answer from the network once the tab is shown; stops its reads when the hidden tab closes, and draws it after Try again when a read failed there; and reads nothing for a restored tab or an embed until it is shown, also for a file of the vault",
   async () => {
     const report = (await runInElectron({
       entry,
@@ -62,6 +62,11 @@ it.skipIf(!testElectron)(
       status:
         "Some pages could not be loaded. Check your internet connection and try again.",
       drawnAfterRetry: true,
+    });
+    expect(report.vaultReadsWhileHidden).toEqual({
+      asked: 1,
+      restored: 0,
+      embed: 0,
     });
   },
   90_000,

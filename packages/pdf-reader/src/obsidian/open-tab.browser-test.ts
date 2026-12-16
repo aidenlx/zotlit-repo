@@ -7,9 +7,12 @@ import type {
   View,
   WorkspaceLeaf,
 } from "obsidian";
+import { Component, TFile } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 
+import { keptValues } from "#/obsidian/kept.ts";
+import { makeLayer } from "#/obsidian/layer.ts";
 import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { farContentPdf } from "#test/pdf.ts";
@@ -63,6 +66,11 @@ export interface OpenTabReport {
   readonly failedWhileHidden: {
     readonly status: string | null;
     readonly drawnAfterRetry: boolean;
+  };
+  readonly vaultReadsWhileHidden: {
+    readonly asked: number;
+    readonly restored: number;
+    readonly embed: number;
   };
 }
 
@@ -402,6 +410,64 @@ async function failedWhileHidden(
   return { status, drawnAfterRetry: true };
 }
 
+async function vaultReadsWhileHidden(
+  app: App,
+): Promise<OpenTabReport["vaultReadsWhileHidden"]> {
+  const reads = async (request: {
+    readonly kind: "view" | "embed";
+    readonly restored: boolean;
+  }) => {
+    let count = 0;
+    using engine = testEngine();
+    using layer = makeLayer({
+      app: Object.assign({} satisfies Partial<App> as App, app, {
+        vault: Object.assign({}, app.vault, {
+          readBinary: async () => {
+            count++;
+            return NAVIGATION.slice().buffer;
+          },
+        }),
+      }),
+      viewType: "trial-vault",
+      displayName: "PDF",
+      icon: "lucide-file-text",
+      engine,
+      extensions: [],
+      t: (key) => key,
+      report: () => {},
+      log: () => {},
+      foundOpen: new Set(),
+    });
+    const host = document.createElement("div");
+    addStyle(host, "display: none;");
+    document.body.append(host);
+    using mounted = layer.mount({
+      element: host,
+      file: Object.assign(new TFile(), {
+        path: "papers/navigation.pdf",
+        name: "navigation.pdf",
+        basename: "navigation",
+        extension: "pdf",
+      }),
+      view: null,
+      component: new Component(),
+      sourcePath: null,
+      kept: keptValues(new Map(), () => {}),
+      subpath: null,
+      ...request,
+    });
+    if (!mounted) throw new Error("The layer mounted no reader");
+    await observeFor(HIDDEN_MS, "a hidden vault PDF reads or waits");
+    host.remove();
+    return count;
+  };
+  return {
+    asked: await reads({ kind: "view", restored: false }),
+    restored: await reads({ kind: "view", restored: true }),
+    embed: await reads({ kind: "embed", restored: false }),
+  };
+}
+
 export async function run(): Promise<OpenTabReport> {
   setMockPlatform({ isMacOS: false, isDesktopApp: true });
   installStyles();
@@ -431,5 +497,6 @@ export async function run(): Promise<OpenTabReport> {
     threeInARow: await threeInARow(trial),
     closedWhileHidden: await closedWhileHidden(trial),
     failedWhileHidden: await failedWhileHidden(trial),
+    vaultReadsWhileHidden: await vaultReadsWhileHidden(app),
   };
 }
