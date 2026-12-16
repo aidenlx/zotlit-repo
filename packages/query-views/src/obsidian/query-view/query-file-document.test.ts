@@ -286,6 +286,30 @@ describe("saving an edit", () => {
     expect(saved).toHaveLength(1);
   });
 
+  it("keeps the search of a view in place when another key of the view changes", () => {
+    const { document, saved } = open(`views:
+  - type: table
+    name: Memory
+    from: items
+    search: memory -attention
+    limit: 10
+`);
+    document.editView({ order: ["title", "matches"] });
+    expect(document.view?.search).toBe("memory -attention");
+    expect(saved).toEqual([
+      `views:
+  - type: table
+    name: Memory
+    from: items
+    search: memory -attention
+    limit: 10
+    order:
+      - title
+      - matches
+`,
+    ]);
+  });
+
   it("changes nothing when the host gives the text of its own save back", () => {
     const { document, saved, shows } = open(FILE);
     document.editView({ limit: 6 });

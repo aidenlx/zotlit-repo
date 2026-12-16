@@ -392,6 +392,89 @@ describe("columnSize", () => {
   });
 });
 
+describe("search", () => {
+  const SEARCH = `views:
+  - type: table
+    name: Memory
+    from: items
+    search: memory OR attention
+    filters:
+      and:
+        - creators.named("Posner")
+        - match.colorName == "red"
+    order:
+      - title
+      - matches
+      - matchCount
+`;
+
+  it("reads the words of the search of a view, and keeps them through a round trip", () => {
+    const file = parseQueryFile(SEARCH);
+    expect(file.views[0]).toMatchObject({
+      search: "memory OR attention",
+      problems: [],
+    });
+    expect(serializeQueryFile(file)).toBe(SEARCH);
+  });
+
+  it("reads a blank search as no search, and keeps its key as it is", () => {
+    for (const blank of ['""', '"  "', ""]) {
+      const text = `views:
+  - type: table
+    name: Items
+    from: items
+    search: ${blank}
+`;
+      const file = parseQueryFile(text);
+      expect(file.views[0]!.problems).toEqual([]);
+      expect(file.views[0]).not.toHaveProperty("search");
+      expect(serializeQueryFile(file)).toBe(
+        blank === "" ? text.replace("search: ", "search: null") : text,
+      );
+    }
+  });
+
+  it("names a search that is not text as a problem", () => {
+    const file = parseQueryFile(`views:
+  - type: table
+    name: Items
+    from: items
+    search: [memory]
+`);
+    expect(file.views[0]!.problems).toEqual([
+      { code: "invalid-value", key: "search", value: ["memory"] },
+    ]);
+  });
+
+  it("writes the search of a new view after its dataset", () => {
+    expect(
+      serializeQueryFile({
+        views: [
+          {
+            type: "table",
+            name: "Memory",
+            from: "items",
+            search: "memory",
+            order: ["title", "matches"],
+            problems: [],
+            source: {},
+          },
+        ],
+        problems: [],
+        source: {},
+      }),
+    ).toBe(`views:
+  - type: table
+    name: Memory
+    from: items
+    search: memory
+    order:
+      - title
+      - matches
+`);
+  });
+});
+
 describe("withFilters", () => {
   it("writes the filters for all views and a view's filters to the file text, keeping the rest", () => {
     const file = parseQueryFile(TWO_VIEWS);

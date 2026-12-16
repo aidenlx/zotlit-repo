@@ -90,6 +90,7 @@ export interface QueryFileView {
   readonly type: string;
   readonly name: string;
   readonly from: QueryFileDataset | undefined;
+  readonly search?: string;
   readonly filters?: FilterTree;
   readonly sort?: readonly QueryFileSort[];
   readonly groupBy?: QueryFileSort;
@@ -118,6 +119,7 @@ const VIEW_KEYS = [
   "type",
   "name",
   "from",
+  "search",
   "filters",
   "sort",
   "groupBy",
@@ -209,6 +211,10 @@ function readView(value: unknown): QueryFileView {
     -readonly [K in keyof QueryFileView]: QueryFileView[K];
   } = { type, name, from, problems, source };
 
+  if (source.search !== undefined && source.search !== null) {
+    if (typeof source.search !== "string") invalid("search");
+    else if (source.search.trim() !== "") view.search = source.search;
+  }
   if (source.filters !== undefined) {
     const filters = readFilterTree(source.filters);
     if (filters === null) invalid("filters");
@@ -348,6 +354,7 @@ function writeView(view: QueryFileView): Entries {
     type: view.type || undefined,
     name: view.name || undefined,
     from: view.from ?? view.source.from,
+    search: view.search ?? view.source.search,
     filters: view.filters ?? view.source.filters,
     sort: view.sort?.map((sort) => ({ ...sort })) ?? view.source.sort,
     groupBy: view.groupBy ? { ...view.groupBy } : view.source.groupBy,
