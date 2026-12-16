@@ -12,7 +12,7 @@ import {
   items,
 } from "#drizzle/schema.ts";
 
-/** SQLite fails a LIKE pattern longer than 50,000 bytes; a word longer than this limit is left out of the test, which then keeps more creators. */
+/** SQLite fails a LIKE pattern longer than 50,000 bytes. */
 const MAX_WORD_LENGTH = 1_000;
 
 export interface CreatorName {
