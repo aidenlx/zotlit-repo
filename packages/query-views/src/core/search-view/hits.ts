@@ -16,7 +16,7 @@ export function hitName(hit: Hit): string {
           : m.search_view_hit_color({ color: annotationColorLabel(hit.color) });
       return hit.pageLabel === null
         ? kind
-        : `${kind}, ${pageText(hit.pageLabel)}`;
+        : m.search_view_hit_name({ kind, page: pageText(hit.pageLabel) });
     }
     case "abstract":
       return m.search_view_hit_abstract();

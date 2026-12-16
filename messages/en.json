@@ -692,6 +692,7 @@
   "search_view_kind_abstracts": "Abstracts",
   "search_view_hit_annotation": "Annotation",
   "search_view_hit_abstract": "Abstract",
+  "search_view_hit_name": "{kind}, {page}",
   "search_view_page": "p. {page}",
   "search_view_count": [
     {
