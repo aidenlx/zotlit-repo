@@ -103,6 +103,21 @@ function recordVersions(db: ZoteroDatabase, tokenizerVersion: number): void {
   );
 }
 
+export type ReplicaItemIndex = "current" | "queued" | "stale";
+
+export function storedReplicaItemIndex(
+  db: ZoteroDatabase,
+  tokenizerVersion: number,
+): ReplicaItemIndex {
+  const row = db.get<{ current: number; queued: number }>(
+    sql`select coalesce((select value from itemIndexMeta where key = 'index') = ${SEARCH_INDEX_VERSION}
+        and (select value from itemIndexMeta where key = 'tokenizer') = ${tokenizerVersion}, 0) as current,
+      exists (select 1 from sqlite_master where type = 'table' and name = 'itemIndexPending') as queued`,
+  )!;
+  if (Number(row.current) !== 1) return "stale";
+  return Number(row.queued) === 1 ? "queued" : "current";
+}
+
 export function createSearchIndex(
   db: ZoteroDatabase,
   tokenizerVersion: number,

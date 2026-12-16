@@ -1,10 +1,10 @@
-import type { ZoteroDatabase } from "#client/database.ts";
+import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 
 import {
   createQueuedReplicaItemIndex,
-  isSearchIndexCurrent,
   REPLICA_SEARCH_INDEX_DDL,
+  storedReplicaItemIndex,
 } from "./index-tables.ts";
 import { inScope } from "./local-scope.ts";
 import { countPendingSearchRecords } from "./records.ts";
@@ -14,21 +14,19 @@ export interface ReplicaSearchBuild {
   readonly pending: number;
 }
 
-const queued = (db: ZoteroDatabase) =>
-  db.get(
-    sql`select 1 from sqlite_master where type = 'table' and name = 'itemIndexPending'`,
-  ) !== undefined;
-
 export function followReplicaSearchIndex(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   tokenizerVersion: number,
 ): ReplicaSearchBuild | null {
-  if (!isSearchIndexCurrent(db, tokenizerVersion)) {
-    createQueuedReplicaItemIndex(db, tokenizerVersion);
-    db.run(
-      sql`insert into itemIndexPending (itemID) select i.itemID from items as i where ${inScope}`,
-    );
-  } else if (!queued(db)) return null;
+  const stored = storedReplicaItemIndex(db, tokenizerVersion);
+  if (stored === "current") return null;
+  if (stored === "stale")
+    db.transaction((tx) => {
+      createQueuedReplicaItemIndex(tx, tokenizerVersion);
+      tx.run(
+        sql`insert into itemIndexPending (itemID) select i.itemID from items as i where ${inScope}`,
+      );
+    });
   return {
     done: Number(
       db.get<{ count: number }>(

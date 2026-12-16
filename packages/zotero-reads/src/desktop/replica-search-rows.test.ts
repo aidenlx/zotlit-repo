@@ -258,7 +258,7 @@ function rebuiltRows(later: readonly WebApiItem[], removed: readonly string[]) {
   const { db } = handle;
   while (db.transaction((tx) => writeUnitStep(tx)) > 0);
   db.run("update itemIndexMeta set value = 0 where key = 'index'");
-  const queued = db.transaction((tx) => followReplicaSearchIndex(tx, 1));
+  const queued = followReplicaSearchIndex(db, 1);
   sync(db, later, removed);
   while (db.transaction((tx) => writePendingSearchRecords(tx, 2)) > 0);
   for (const finish of REPLICA_SEARCH_FINISH_STEPS) db.transaction(finish);

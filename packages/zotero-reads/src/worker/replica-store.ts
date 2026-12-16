@@ -627,9 +627,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           const fullText = complete ? loaded.fullText : undefined;
           const queued = fullText
             ? yield* storage("The replica could not open its item index", () =>
-                opened.db.transaction((tx) =>
-                  followReplicaSearchIndex(tx, fullText.tokenizerVersion),
-                ),
+                followReplicaSearchIndex(opened.db, fullText.tokenizerVersion),
               ).pipe(Effect.tapError(() => Effect.sync(() => opened.close())))
             : null;
           const committed = yield* Effect.andThen(
