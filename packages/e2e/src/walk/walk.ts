@@ -15,7 +15,8 @@ const WAIT_MS = 5000;
 const SETTLE_MS = 150;
 
 export interface Acted {
-  window: ObsidianWindow;
+  window?: ObsidianWindow;
+  shot?: () => Promise<Buffer>;
 }
 
 let cdpPort: (() => Promise<number>) | undefined;
@@ -406,7 +407,16 @@ export async function snapshot(
   return out;
 }
 
-export async function screenshot(window: ObsidianWindow): Promise<Buffer> {
+function isActed(target: ObsidianWindow | Acted): target is Acted {
+  return "shot" in target || "window" in target;
+}
+
+export async function screenshot(
+  target: ObsidianWindow | Acted,
+): Promise<Buffer> {
+  if (isActed(target) && target.shot) return await target.shot();
+  const window = isActed(target) ? target.window : target;
+  if (!window) throw new Error("The step has no window for a screenshot");
   return inWindow(window, async (session) => {
     const { data } = (await session.send("Page.captureScreenshot", {
       format: "png",
@@ -425,3 +435,16 @@ export async function evalIn(
     evaluate(session, `(async () => (${expression}))()`),
   );
 }
+
+export {
+  zoteroClick,
+  zoteroDoubleClick,
+  zoteroGone,
+  zoteroPress,
+  zoteroRightClick,
+  zoteroScreenshot,
+  zoteroSees,
+  zoteroSnapshot,
+  zoteroType,
+} from "./zotero.ts";
+export { raiseMainWindow } from "./focus.ts";

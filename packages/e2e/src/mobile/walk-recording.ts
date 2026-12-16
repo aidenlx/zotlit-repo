@@ -1,6 +1,5 @@
 import type { TimedStep } from "#walk/recording.ts";
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFileSync } from "node:child_process";
 import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,7 +12,14 @@ import {
 
 import { adb } from "./android.ts";
 
-import { CAPTIONS, captions, VIDEO } from "#walk/recording.ts";
+import {
+  CAPTIONS,
+  captions,
+  encodeArgs,
+  ffmpegArgs,
+  runEncoder,
+  VIDEO,
+} from "#walk/recording.ts";
 
 export const ANDROID_RAW_VIDEO = "recording.webm";
 
@@ -88,23 +94,7 @@ export async function renderRecording({
 }): Promise<string> {
   writeFileSync(join(out, CAPTIONS), captions(steps, startMs));
   try {
-    await encode(out, [
-      "-i",
-      ANDROID_RAW_VIDEO,
-      "-vf",
-      `subtitles=${CAPTIONS}:force_style='FontName=DejaVu Sans,FontSize=9,Alignment=2,BorderStyle=3,Outline=1,Shadow=0,MarginV=8'`,
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryfast",
-      "-crf",
-      "30",
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      VIDEO,
-    ]);
+    await encode(out, encodeArgs(ANDROID_RAW_VIDEO, VIDEO));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`${reason} The raw recording is kept at ${raw}.`, {
@@ -140,44 +130,35 @@ function dockerImages(): string[] {
 }
 
 async function ffmpeg(cwd: string, args: string[]): Promise<void> {
-  const [command, commandArgs] = localFfmpeg()
-    ? ["ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args]]
-    : (() => {
-        const image = dockerImages()[0];
-        if (!image)
-          throw new Error(
-            "No ffmpeg is on PATH and no local zotlit-e2e image has one, so the walk cannot write walk.mp4",
-          );
-        const uid = process.getuid?.() ?? 1000;
-        const gid = process.getgid?.() ?? 1000;
-        return [
-          "docker",
-          [
-            "run",
-            "--rm",
-            "--pull=never",
-            "--network=none",
-            "--user",
-            `${uid}:${gid}`,
-            "--entrypoint",
-            "ffmpeg",
-            "-v",
-            `${cwd}:/work`,
-            "-w",
-            "/work",
-            image,
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            ...args,
-          ],
-        ] as const;
-      })();
-  const encode = spawn(command, commandArgs, {
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-  const [code] = (await once(encode, "exit")) as [number | null];
-  if (code !== 0)
-    throw new Error(`ffmpeg could not write ${args.at(-1)} (exit ${code})`);
+  if (localFfmpeg()) {
+    await runEncoder("ffmpeg", ffmpegArgs(args), cwd);
+    return;
+  }
+  const image = dockerImages()[0];
+  if (!image)
+    throw new Error(
+      "No ffmpeg is on PATH and no local zotlit-e2e image has one, so the walk cannot write walk.mp4",
+    );
+  const uid = process.getuid?.() ?? 1000;
+  const gid = process.getgid?.() ?? 1000;
+  await runEncoder(
+    "docker",
+    [
+      "run",
+      "--rm",
+      "--pull=never",
+      "--network=none",
+      "--user",
+      `${uid}:${gid}`,
+      "--entrypoint",
+      "ffmpeg",
+      "-v",
+      `${cwd}:/work`,
+      "-w",
+      "/work",
+      image,
+      ...ffmpegArgs(args),
+    ],
+    cwd,
+  );
 }

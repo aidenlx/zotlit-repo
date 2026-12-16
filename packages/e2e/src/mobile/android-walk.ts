@@ -180,6 +180,8 @@ export async function reload(vaultId: string): Promise<desktop.Acted> {
   }
 }
 
-export async function screenshot(): Promise<Buffer> {
+export async function screenshot(
+  _target?: Parameters<typeof desktop.screenshot>[0],
+): Promise<Buffer> {
   return await screencap();
 }

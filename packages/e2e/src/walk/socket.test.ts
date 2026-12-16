@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   androidWalkSocket,
   DEFAULT_SESSION_SOCKET,
+  requestSocket,
   sessionSocket,
+  SocketGoneError,
   WALK_SOCKET_ENV,
 } from "./socket.ts";
 
@@ -20,5 +22,13 @@ describe("the walk session socket", () => {
     expect(sessionSocket({ [WALK_SOCKET_ENV]: "/tmp/custom.sock" })).toBe(
       "/tmp/custom.sock",
     );
+  });
+
+  it("classifies a missing socket by its connection error code", async () => {
+    await expect(
+      requestSocket(`/tmp/zotlit-walk-missing-${process.pid}.sock`, {
+        verb: "ping",
+      }),
+    ).rejects.toBeInstanceOf(SocketGoneError);
   });
 });

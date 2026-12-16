@@ -13,27 +13,29 @@ import { setTimeout as delay } from "node:timers/promises";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import {
+  alive,
   ANDROID_SESSION_ENDED,
-  isAndroidAlive,
-  isSocketGoneError,
+  AndroidWalkBlockedError,
+  androidRequestEnded,
   startAndroidWalk,
   stopAndroidWalk,
 } from "./android-host.ts";
 import { latestSession, postReport } from "./report.ts";
 import { WALK_SOCKET_ENV } from "./socket.ts";
-import { WALK_ENV } from "./walk-mode.ts";
+import { WALK_ASK_PERMISSION_ENV, WALK_ENV } from "./walk-mode.ts";
 
 import { HOLD_ENV, HOLD_FILE } from "#hold-mode.ts";
 
 const HELP = String.raw`Walk the plugin the way a user does, and record each step.
 
-  mise run walk start [--paired|--android]
+  mise run walk start [--paired] [--ask-permission] [--android]
                                       start Obsidian with the Fixture vault and open a walk session;
                                       --paired also starts Zotero on the same library and prints the command that
-                                      reads or changes Zotero; the walk verbs drive Obsidian only;
-                                      --android starts Obsidian on the Android emulator of this Mac with no
-                                      container, signed in to the local stand-in of ZotLit Cloud with a small
-                                      online library
+                                      reads or changes Zotero; --ask-permission with --paired starts with no saved
+                                      edit permission, so the first edit shows Obsidian's notice whose Allow editing
+                                      action opens Zotero's permission window; --android starts Obsidian on the
+                                      Android emulator of this Mac with no container, signed in to the local
+                                      stand-in of ZotLit Cloud with a small online library
   mise run walk look [<css>]          list the visible named controls: role "name" <element> in <view type>;
                                       an element with no role shows its tag in place of the role
   mise run walk shot <name>           save a screenshot of the main window and print its path; on Android the
@@ -52,6 +54,13 @@ const HELP = String.raw`Walk the plugin the way a user does, and record each ste
   mise run walk open <path>           open a vault file in a new tab
   mise run walk sees <loc>            wait until the control is visible; gone <loc> waits until it is not
   mise run walk reload                reload the Obsidian window and wait until ZotLit is back
+  mise run walk zotero look [<css>]   list the visible named controls in Zotero's windows (paired walk only)
+  mise run walk zotero shot <name>    raise the current Zotero window and save a screenshot of the display
+  mise run walk zotero click <loc>    also: dblclick, rightclick
+  mise run walk zotero type <text>    type into the focused Zotero control; refuses a password field and has no --secret
+                                      because Zotero shows the typed text in its window
+  mise run walk zotero press <key>    press a key in Zotero
+  mise run walk zotero sees <loc>     wait until the control shows in Zotero; gone <loc> waits until it does not
   mise run walk drop                  remove the step line and screenshot of the last step; the app keeps its
                                       effect, and the video still shows it, with no caption
   mise run walk steps                 print the step lines so far
@@ -71,12 +80,15 @@ element. textIncludes takes the innermost element that holds the text.
 
 Each successful step prints one TypeScript line for a journey, such as
   await walk.click(run.vaultId, { role: "button", name: run.m.welcome_show_steps() });
-and saves a screenshot of the window (the whole phone screen on Android). A step that fails prints
-Missing:, Not visible: or Covered: and is not recorded. look, shot and eval are not recorded. The
-session folder holds steps.ts, steps.json (with the commit and a hash of the copied files),
-steps/*.png and shots/; stop adds steps.srt and walk.mp4, and recording.mkv on desktop.
-Every typed text is in the step line, the caption, steps.json, the screenshots and the video: use
---secret for a key, a password or a sign-in code.
+or in a paired walk
+  await walk.zoteroClick(run.vaultId, { role: "button", name: "Allow" });
+and saves a screenshot of the window (the whole phone screen on Android) and of the display for Zotero
+steps. A step that fails prints Missing:, Not visible: or Covered: and is not recorded. look, shot and
+eval are not recorded. The session folder holds steps.ts, steps.json (with the commit and a hash of the
+copied files), steps/*.png and shots/; stop adds steps.srt and walk.mp4, and recording.mkv on desktop.
+Every typed text is in the step line, the caption, steps.json, the screenshots and the video: for
+Obsidian use --secret for a key, a password or a sign-in code. Zotero has no --secret because its
+window shows the text.
 
 A desktop walk holds a Run Container, and --android holds the Emulator Slot of this Mac: stop it
 before you run pnpm e2e or hold the device, and run one walk at a time. --android cannot be combined
@@ -120,28 +132,27 @@ function guest(
   );
 }
 
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 async function start(args: string[]): Promise<void> {
-  const [unknown] = args.filter(
-    (arg) => arg !== "--paired" && arg !== "--android",
-  );
+  const allowed = new Set(["--paired", "--ask-permission", "--android"]);
+  const [unknown] = args.filter((arg) => !allowed.has(arg));
   if (unknown !== undefined)
     throw new Error(
-      `start takes only --paired or --android, not ${unknown}. See mise run walk help.`,
+      `start takes only --paired, --ask-permission or --android, not ${unknown}. See mise run walk help.`,
     );
   const paired = args.includes("--paired");
+  const askPermission = args.includes("--ask-permission");
   const android = args.includes("--android");
   if (paired && android)
     throw new Error(
       "--android cannot be used with --paired: an Android walk runs on this Mac with no Zotero. Use mise run walk start --android, or mise run walk start --paired for Zotero.",
+    );
+  if (askPermission && android)
+    throw new Error(
+      "--ask-permission needs --paired, and --android cannot be paired with Zotero: run mise run walk start --paired --ask-permission for Zotero, or mise run walk start --android alone.",
+    );
+  if (askPermission && !paired)
+    throw new Error(
+      "--ask-permission needs --paired: run mise run walk start --paired --ask-permission.",
     );
   if (existsSync(currentFile) && alive(readCurrent().launcher))
     throw new Error(
@@ -199,6 +210,7 @@ async function start(args: string[]): Promise<void> {
         ...process.env,
         [HOLD_ENV]: "1",
         [WALK_ENV]: "1",
+        ...(askPermission ? { [WALK_ASK_PERMISSION_ENV]: "1" } : {}),
         ZOTLIT_E2E_RESULTS: results,
       },
     },
@@ -227,7 +239,17 @@ async function start(args: string[]): Promise<void> {
     cwd: root,
     encoding: "utf8",
   }).stdout.trim();
-  guest(container, ["serve", vault, "--commit", commit], { detach: true });
+  guest(
+    container,
+    [
+      "serve",
+      vault,
+      "--commit",
+      commit,
+      ...(zoteroPort === null ? [] : ["--zotero-port", String(zoteroPort)]),
+    ],
+    { detach: true },
+  );
   for (let attempt = 0; ; attempt++) {
     const ping = guest(container, ["ping"]);
     if (ping.status === 0) break;
@@ -306,7 +328,7 @@ async function main(argv: string[]): Promise<void> {
   else {
     const current = readCurrent();
     const secret = argv.indexOf("--secret");
-    if (current.android && !isAndroidAlive(current.launcher)) {
+    if (current.android && !alive(current.launcher)) {
       clearEndedAndroid(current);
       throw new Error(ANDROID_SESSION_ENDED);
     }
@@ -329,11 +351,7 @@ async function main(argv: string[]): Promise<void> {
               ? []
               : [argv[secret + 1]!],
         });
-    if (
-      current.android &&
-      result.status !== 0 &&
-      isSocketGoneError(result.stderr ?? "")
-    ) {
+    if (current.android && androidRequestEnded(result)) {
       clearEndedAndroid(current);
       throw new Error(ANDROID_SESSION_ENDED);
     }
@@ -347,5 +365,6 @@ try {
   await main(process.argv.slice(2));
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
+  process.exitCode =
+    error instanceof AndroidWalkBlockedError ? error.exitCode : 1;
 }

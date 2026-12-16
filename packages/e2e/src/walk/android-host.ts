@@ -1,41 +1,18 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { connect } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { Reply, Request } from "./session.ts";
-import { androidWalkSocket, WALK_SOCKET_ENV } from "./socket.ts";
-import { WALK_ENV } from "./walk-mode.ts";
+import { EXIT_ADMISSION_BLOCKED } from "@zotlit/scripts/desktop-slot";
 
-export function requestSocket(
-  socketPath: string,
-  request: Request,
-  timeoutMs = 5_000,
-): Promise<Reply> {
-  return new Promise((resolve, reject) => {
-    const socket = connect(socketPath);
-    const chunks: Buffer[] = [];
-    const timer = setTimeout(() => {
-      socket.destroy();
-      reject(new Error(`The walk session at ${socketPath} did not answer`));
-    }, timeoutMs);
-    socket.on("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    socket.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
-    socket.on("end", () => {
-      clearTimeout(timer);
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString()) as Reply);
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
-    });
-    socket.write(`${JSON.stringify(request)}\n`);
-  });
-}
+import {
+  androidWalkSocket,
+  EXIT_SESSION_GONE,
+  requestSocket,
+  SocketGoneError,
+  WALK_SOCKET_ENV,
+} from "./socket.ts";
+import { WALK_ENV } from "./walk-mode.ts";
 
 export interface AndroidStarted {
   launcher: number;
@@ -46,17 +23,24 @@ export interface AndroidStarted {
 export const ANDROID_SESSION_ENDED =
   "The Android walk session ended: its Emulator Slot Lease ended or the run stopped. Run mise run walk start --android again.";
 
-export function isAndroidAlive(launcher: number): boolean {
+export class AndroidWalkBlockedError extends Error {
+  readonly exitCode = EXIT_ADMISSION_BLOCKED;
+}
+
+export function alive(pid: number): boolean {
   try {
-    process.kill(launcher, 0);
+    process.kill(pid, 0);
     return true;
   } catch {
     return false;
   }
 }
 
-export function isSocketGoneError(stderr: string): boolean {
-  return /ECONNREFUSED|ENOENT|connect/i.test(stderr);
+export function androidRequestEnded(result: {
+  status: number | null;
+  stderr: string | null;
+}): boolean {
+  return result.status === EXIT_SESSION_GONE;
 }
 
 export async function startAndroidWalk({
@@ -122,8 +106,8 @@ export async function startAndroidWalk({
       const text = readFileSync(logFile, "utf8").trimEnd();
       const tail = text.split("\n").slice(-8).join("\n");
       if (exitCode === 75 || /Exit 75|blocked by the Emulator Slot/.test(text))
-        throw new Error(
-          `The Android walk did not start: the emulator is busy.\n${tail}`,
+        throw new AndroidWalkBlockedError(
+          `Report this as blocked by the Emulator Slot: the Android walk got no emulator.\n${tail}`,
         );
       throw new Error(
         `The Android walk ended before it opened:\n${tail || String(spawnError)}`,
@@ -140,9 +124,9 @@ export async function stopAndroidWalk({
   launcher: number;
   socket: string;
 }): Promise<"stopped" | "ended"> {
-  const alive = () => isAndroidAlive(launcher);
+  const isAlive = () => alive(launcher);
   let outcome: "stopped" | "ended" = "stopped";
-  if (!alive()) {
+  if (!isAlive()) {
     process.stderr.write(`${ANDROID_SESSION_ENDED}\n`);
     outcome = "ended";
   } else {
@@ -153,7 +137,7 @@ export async function stopAndroidWalk({
       if (reply.ok && reply.file) console.log(`file: ${reply.file}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (!alive() || isSocketGoneError(message)) {
+      if (!isAlive() || error instanceof SocketGoneError) {
         process.stderr.write(`${ANDROID_SESSION_ENDED}\n`);
         outcome = "ended";
       } else {
@@ -163,6 +147,6 @@ export async function stopAndroidWalk({
       }
     }
   }
-  for (let waited = 0; alive() && waited < 300; waited++) await delay(1000);
+  for (let waited = 0; isAlive() && waited < 300; waited++) await delay(1000);
   return outcome;
 }

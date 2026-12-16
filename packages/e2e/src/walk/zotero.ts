@@ -1,0 +1,551 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+import type { RdpSession } from "@zotlit/scripts/zotero-rdp";
+import { openRdpSession } from "@zotlit/scripts/zotero-rdp";
+
+import type { Loc, SnapshotRow } from "./locator.ts";
+import { WalkError, locate, showLoc } from "./locator.ts";
+import type { Acted } from "./walk.ts";
+import type { ZoteroLocFacts, ZoteroWindowInfo } from "./zotero-locator.ts";
+import { ZOTERO_LOCATOR_SOURCE } from "./zotero-locator.ts";
+
+const WAIT_MS = 5000;
+const SETTLE_MS = 250;
+
+let configuredPort: number | null | undefined;
+
+export function configureZoteroPort(port: number | null): void {
+  configuredPort = port;
+}
+
+async function resolveZoteroPort(): Promise<number> {
+  if (typeof configuredPort === "number") return configuredPort;
+  throw new ZoteroUnpairedError();
+}
+
+class ZoteroUnpairedError extends Error {
+  constructor() {
+    super(
+      "Zotero is only available in a paired walk: run mise run walk start --paired.",
+    );
+  }
+}
+
+function packetError(packet: Record<string, unknown>): string | null {
+  if (packet.exception || packet.exceptionMessage)
+    return `Zotero threw: ${
+      typeof packet.exceptionMessage === "string"
+        ? packet.exceptionMessage
+        : JSON.stringify(packet.exception)
+    }`;
+  if (typeof packet.result === "string" && packet.result.startsWith("ERR:"))
+    return `Zotero threw: ${packet.result.slice("ERR:".length)}`;
+  return null;
+}
+
+async function evalJson<T>(
+  session: Pick<RdpSession, "evaluate">,
+  expression: string,
+): Promise<T> {
+  const packet = await session.evaluate(expression);
+  const failure = packetError(packet);
+  if (failure) throw new Error(failure);
+  const result = packet.result;
+  if (typeof result !== "string")
+    throw new Error(
+      `Zotero returned no text result: ${JSON.stringify(result).slice(0, 300)}`,
+    );
+  return JSON.parse(result) as T;
+}
+
+async function evalAsyncOk(
+  session: Pick<RdpSession, "evaluateAsync">,
+  expression: string,
+): Promise<void> {
+  const packet = await session.evaluateAsync(expression);
+  const failure = packetError(packet);
+  if (failure) throw new Error(failure);
+  if (typeof packet.result !== "string")
+    throw new Error(
+      `Zotero returned no text result: ${JSON.stringify(packet.result).slice(0, 300)}`,
+    );
+}
+
+async function installLocator(
+  session: Pick<RdpSession, "evaluate">,
+): Promise<void> {
+  const packet = await session.evaluate(ZOTERO_LOCATOR_SOURCE);
+  const failure = packetError(packet);
+  if (failure) throw new Error(failure);
+}
+
+async function evalToFile<T>(
+  session: Pick<RdpSession, "evaluateAsync">,
+  body: string,
+): Promise<T> {
+  const path = join(
+    tmpdir(),
+    `zotlit-walk-zotero-${process.pid}-${randomUUID()}.json`,
+  );
+  try {
+    const expression = `(async () => {
+      const value = await (${body});
+      await IOUtils.write(${JSON.stringify(path)}, new TextEncoder().encode(JSON.stringify(value)));
+      return "ok";
+    })()`;
+    await evalAsyncOk(session, expression);
+    return JSON.parse(readFileSync(path, "utf8")) as T;
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
+async function probe(
+  session: Pick<RdpSession, "evaluate">,
+  loc: Loc,
+): Promise<ZoteroLocFacts> {
+  return await evalJson<ZoteroLocFacts>(
+    session,
+    `JSON.stringify(__walkZoteroLocator.probe(${JSON.stringify(loc)}))`,
+  );
+}
+
+async function openLocator(port: number): Promise<RdpSession> {
+  const session = await openRdpSession(port);
+  try {
+    await installLocator(session);
+    return session;
+  } catch (error) {
+    session[Symbol.dispose]();
+    throw error;
+  }
+}
+
+export interface X11Window {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function pickX11Window(
+  windows: readonly X11Window[],
+  target: Pick<
+    ZoteroWindowInfo,
+    "title" | "screenX" | "screenY" | "outerWidth" | "outerHeight"
+  >,
+): X11Window | undefined {
+  const sameTitle = (window: X11Window) => window.name === target.title;
+  const sameGeometry = (window: X11Window) =>
+    window.x === Math.round(target.screenX) &&
+    window.y === Math.round(target.screenY) &&
+    window.width === Math.round(target.outerWidth) &&
+    window.height === Math.round(target.outerHeight);
+  const scored = windows
+    .map((window) => {
+      let score = 0;
+      if (sameTitle(window)) score += 2;
+      if (sameGeometry(window)) score += 4;
+      if (windows.length === 1 && score === 0) score += 1;
+      return { window, score };
+    })
+    .filter(({ score }) => score > 0)
+    .toSorted((a, b) => b.score - a.score);
+  return scored[0]?.window;
+}
+
+function x11Windows(pid: number): X11Window[] {
+  const result = spawnSync(
+    "xdotool",
+    ["search", "--onlyvisible", "--pid", String(pid)],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0) return [];
+  const ids = result.stdout.split(/\s+/).filter(Boolean);
+  return ids.flatMap((id) => {
+    try {
+      const name = execFileSync("xdotool", ["getwindowname", id], {
+        encoding: "utf8",
+      }).trim();
+      const geometry = execFileSync(
+        "xdotool",
+        ["getwindowgeometry", "--shell", id],
+        { encoding: "utf8" },
+      );
+      const values = Object.fromEntries(
+        geometry
+          .trim()
+          .split("\n")
+          .map((line) => {
+            const at = line.indexOf("=");
+            return [line.slice(0, at), line.slice(at + 1)];
+          }),
+      ) as Record<string, string>;
+      return [
+        {
+          id,
+          name,
+          x: Number(values.X),
+          y: Number(values.Y),
+          width: Number(values.WIDTH),
+          height: Number(values.HEIGHT),
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
+}
+
+async function raiseZoteroWindow(info: ZoteroWindowInfo): Promise<void> {
+  const match = pickX11Window(x11Windows(info.pid), info);
+  if (!match)
+    throw new Error(
+      `No X11 window for Zotero window "${info.title}" (pid ${info.pid})`,
+    );
+  const result = spawnSync(
+    "herbstclient",
+    ["jumpto", `0x${Number(match.id).toString(16)}`],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0)
+    throw new Error(
+      `herbstclient could not raise ${info.title}: ${result.stderr.trim()}`,
+    );
+  await delay(150);
+}
+
+function runXdotool(args: string[], input?: string): void {
+  const result = spawnSync("xdotool", args, { encoding: "utf8", input });
+  if (result.status !== 0)
+    throw new Error(
+      `xdotool ${args.join(" ")} failed: ${result.stderr.trim()}`,
+    );
+}
+
+async function clickAt(
+  at: { x: number; y: number },
+  {
+    button = "left",
+    clicks = 1,
+  }: { button?: "left" | "right"; clicks?: number } = {},
+): Promise<void> {
+  runXdotool(["mousemove", "--sync", String(at.x), String(at.y)]);
+  await delay(30);
+  const buttonNumber = button === "right" ? "3" : "1";
+  if (clicks === 1) runXdotool(["click", buttonNumber]);
+  else
+    runXdotool([
+      "click",
+      "--repeat",
+      String(clicks),
+      "--delay",
+      "100",
+      buttonNumber,
+    ]);
+  await delay(SETTLE_MS);
+}
+
+const MODIFIERS: Record<string, string> = {
+  Alt: "alt",
+  Ctrl: "ctrl",
+  Control: "ctrl",
+  Mod: "ctrl",
+  Meta: "super",
+  Shift: "shift",
+};
+
+const KEYS: Record<string, string> = {
+  Enter: "Return",
+  Return: "Return",
+  Escape: "Escape",
+  Esc: "Escape",
+  Tab: "Tab",
+  Backspace: "BackSpace",
+  Delete: "Delete",
+  Space: "space",
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  Up: "Up",
+  Down: "Down",
+  Left: "Left",
+  Right: "Right",
+  Home: "Home",
+  End: "End",
+  PageUp: "Prior",
+  PageDown: "Next",
+};
+
+export function xdotoolChord(chord: string): string {
+  const parts = chord.split("+");
+  const name = parts.pop()!;
+  const modifiers = parts.map((part) => {
+    const modifier = MODIFIERS[part];
+    if (modifier === undefined)
+      throw new Error(`Unknown modifier ${part} in ${chord}`);
+    return modifier;
+  });
+  const key = KEYS[name] ?? (name.length === 1 ? name : undefined);
+  if (key === undefined) throw new Error(`Unknown key ${name} in ${chord}`);
+  return [...modifiers, key].join("+");
+}
+
+async function resolveTarget(
+  loc: Loc,
+  timeout = WAIT_MS,
+): Promise<{
+  port: number;
+  facts: ZoteroLocFacts;
+  at: { x: number; y: number };
+}> {
+  const port = await resolveZoteroPort();
+  const session = await openLocator(port);
+  try {
+    const end = performance.now() + timeout;
+    for (;;) {
+      const facts = await probe(session, loc);
+      try {
+        const at = locate(loc, facts);
+        return { port, facts, at };
+      } catch (error) {
+        if (performance.now() > end) throw error;
+      }
+      await delay(100);
+    }
+  } finally {
+    session[Symbol.dispose]();
+  }
+}
+
+function acted(vaultId: string): Acted {
+  return {
+    shot: () => zoteroScreenshot(vaultId),
+  };
+}
+
+export async function zoteroClick(vaultId: string, loc: Loc): Promise<Acted> {
+  return await zoteroMouse(vaultId, loc, { button: "left", clicks: 1 });
+}
+
+export async function zoteroDoubleClick(
+  vaultId: string,
+  loc: Loc,
+): Promise<Acted> {
+  return await zoteroMouse(vaultId, loc, { button: "left", clicks: 2 });
+}
+
+export async function zoteroRightClick(
+  vaultId: string,
+  loc: Loc,
+): Promise<Acted> {
+  return await zoteroMouse(vaultId, loc, { button: "right", clicks: 1 });
+}
+
+async function zoteroMouse(
+  vaultId: string,
+  loc: Loc,
+  options: { button?: "left" | "right"; clicks?: number },
+): Promise<Acted> {
+  const { facts, at } = await resolveTarget(loc);
+  const info = facts.target!.window;
+  await raiseZoteroWindow(info);
+  await clickAt(at, options);
+  return acted(vaultId);
+}
+
+interface FocusedZoteroWindow extends ZoteroWindowInfo {
+  password: boolean;
+}
+
+async function focusedZoteroWindow(port: number): Promise<FocusedZoteroWindow> {
+  const session = await openRdpSession(port);
+  try {
+    return await evalJson<FocusedZoteroWindow>(
+      session,
+      `JSON.stringify((() => {
+        const wins = [];
+        const e = Services.wm.getEnumerator(null);
+        while (e.hasMoreElements()) {
+          const w = e.getNext();
+          if (w.document && w.document.documentElement && w.location) wins.push(w);
+        }
+        const main = Zotero.getMainWindow ? Zotero.getMainWindow() : null;
+        let w = Services.focus.activeWindow && wins.includes(Services.focus.activeWindow)
+          ? Services.focus.activeWindow
+          : null;
+        if (!w) w = wins.find((x) => x.document.hasFocus && x.document.hasFocus()) || null;
+        if (!w) w = wins.find((x) => x !== main) || main || wins[0];
+        if (!w) throw new Error("No Zotero window");
+        const activeDeep = (doc) => {
+          let active = doc && doc.activeElement;
+          let guard = 0;
+          while (active && guard++ < 20) {
+            const shadow = active.openOrClosedShadowRoot || active.shadowRoot;
+            if (shadow && shadow.activeElement) {
+              active = shadow.activeElement;
+              continue;
+            }
+            const tag = String(active.tagName || "").toLowerCase();
+            if ((tag === "iframe" || tag === "browser" || tag === "frame") && active.contentDocument) {
+              const inner = activeDeep(active.contentDocument);
+              if (inner) return inner;
+            }
+            return active;
+          }
+          return active;
+        };
+        const active = activeDeep(w.document);
+        const activeTag = String(active && active.tagName || "").toLowerCase();
+        const inputType = String((active && active.getAttribute && active.getAttribute("type")) || "").toLowerCase();
+        return {
+          title: w.document.title || w.location.href,
+          href: w.location.href,
+          screenX: w.screenX,
+          screenY: w.screenY,
+          outerWidth: w.outerWidth,
+          outerHeight: w.outerHeight,
+          pid: Services.appinfo.processID,
+          password: (activeTag === "input" || activeTag === "textbox") && inputType === "password",
+        };
+      })())`,
+    );
+  } finally {
+    session[Symbol.dispose]();
+  }
+}
+
+export async function zoteroType(
+  vaultId: string,
+  text: string,
+): Promise<Acted> {
+  const port = await resolveZoteroPort();
+  const info = await focusedZoteroWindow(port);
+  if (info.password)
+    throw new Error(
+      "The focused Zotero field is a password field, so the step line, the caption and the report would show its value. Type a value that is not a secret.",
+    );
+  await raiseZoteroWindow(info);
+  runXdotool(
+    ["type", "--delay", "15", "--clearmodifiers", "--file", "-"],
+    text,
+  );
+  await delay(SETTLE_MS);
+  return acted(vaultId);
+}
+
+export async function zoteroPress(
+  vaultId: string,
+  chord: string,
+): Promise<Acted> {
+  const port = await resolveZoteroPort();
+  const info = await focusedZoteroWindow(port);
+  await raiseZoteroWindow(info);
+  runXdotool(["key", "--clearmodifiers", xdotoolChord(chord)]);
+  await delay(SETTLE_MS);
+  return acted(vaultId);
+}
+
+export async function zoteroSees(
+  vaultId: string,
+  loc: Loc,
+  timeout = WAIT_MS,
+): Promise<Acted> {
+  const port = await resolveZoteroPort();
+  const session = await openLocator(port);
+  try {
+    const end = performance.now() + timeout;
+    for (;;) {
+      const facts = await probe(session, loc);
+      if (facts.target) return acted(vaultId);
+      if (performance.now() > end)
+        throw new WalkError(
+          facts.matched === 0 ? "missing" : "hidden",
+          `${
+            (facts.matched === 0 ? "Missing: " : "Not visible: ") + showLoc(loc)
+          } (waited ${timeout} ms${
+            facts.near === undefined
+              ? ""
+              : `; one is named "${facts.near}": an accessible name has a space between the texts of its child elements`
+          })`,
+        );
+      await delay(100);
+    }
+  } finally {
+    session[Symbol.dispose]();
+  }
+}
+
+export async function zoteroGone(
+  vaultId: string,
+  loc: Loc,
+  timeout = WAIT_MS,
+): Promise<Acted> {
+  const port = await resolveZoteroPort();
+  const session = await openLocator(port);
+  try {
+    const end = performance.now() + timeout;
+    for (;;) {
+      const facts = await probe(session, loc);
+      if (!facts.target) return acted(vaultId);
+      if (performance.now() > end)
+        throw new Error(
+          `Still visible: ${showLoc(loc)} (${facts.target.element})`,
+        );
+      await delay(100);
+    }
+  } finally {
+    session[Symbol.dispose]();
+  }
+}
+
+export async function zoteroSnapshot(
+  _vaultId: string,
+  within?: string,
+): Promise<{ window: string; rows: SnapshotRow[] }[]> {
+  const port = await resolveZoteroPort();
+  const session = await openLocator(port);
+  try {
+    return await evalToFile<{ window: string; rows: SnapshotRow[] }[]>(
+      session,
+      `__walkZoteroLocator.snapshot(${
+        within === undefined ? "undefined" : JSON.stringify(within)
+      })`,
+    );
+  } finally {
+    session[Symbol.dispose]();
+  }
+}
+
+export async function zoteroScreenshot(
+  _vaultId: string,
+  { raise = false }: { raise?: boolean } = {},
+): Promise<Buffer> {
+  if (raise) {
+    const port = await resolveZoteroPort();
+    const info = await focusedZoteroWindow(port);
+    await raiseZoteroWindow(info);
+  }
+  const path = join(
+    tmpdir(),
+    `zotlit-walk-shot-${process.pid}-${randomUUID()}.png`,
+  );
+  try {
+    const result = spawnSync("scrot", ["-o", path], { encoding: "utf8" });
+    if (result.status !== 0)
+      throw new Error(
+        `scrot could not capture the display: ${result.stderr.trim()}`,
+      );
+    return readFileSync(path);
+  } finally {
+    rmSync(path, { force: true });
+  }
+}

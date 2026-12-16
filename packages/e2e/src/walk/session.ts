@@ -12,13 +12,15 @@ import type { TimedStep } from "./recording.ts";
 import { Recording, VIDEO } from "./recording.ts";
 import { sessionSocket } from "./socket.ts";
 import * as walk from "./walk.ts";
+import type { ZoteroWalkRequest } from "./zotero-request.ts";
 
 export type Request =
   | { verb: "ping" | "steps" | "stop" | "drop" }
   | { verb: "look"; within?: string }
   | { verb: "shot"; name: string }
   | { verb: "eval"; expression: string }
-  | (Step & { value?: string });
+  | (Step & { value?: string })
+  | ZoteroWalkRequest;
 
 export interface WalkSource {
   commit: string;
@@ -58,6 +60,16 @@ export interface WalkDriver {
   reload: typeof walk.reload;
   sees: typeof walk.sees;
   gone: typeof walk.gone;
+  zoteroClick: typeof walk.zoteroClick;
+  zoteroDoubleClick: typeof walk.zoteroDoubleClick;
+  zoteroRightClick: typeof walk.zoteroRightClick;
+  zoteroSees: typeof walk.zoteroSees;
+  zoteroGone: typeof walk.zoteroGone;
+  zoteroType: typeof walk.zoteroType;
+  zoteroPress: typeof walk.zoteroPress;
+  zoteroSnapshot: typeof walk.zoteroSnapshot;
+  zoteroScreenshot: typeof walk.zoteroScreenshot;
+  snapshot: typeof walk.snapshot;
   screenshot: typeof walk.screenshot;
   recording?: (out: string, startMs: number) => WalkRecording;
 }
@@ -97,6 +109,10 @@ function act(
       return driver.open(vaultId, step.path);
     case "reload":
       return driver.reload(vaultId);
+    case "zoteroType":
+      return driver.zoteroType(vaultId, step.text);
+    case "zoteroPress":
+      return driver.zoteroPress(vaultId, step.chord);
     default:
       return driver[step.verb](vaultId, step.loc);
   }
@@ -109,6 +125,33 @@ const defaultDriver: WalkDriver = {
   recording: defaultRecording,
 };
 
+function formatLook(
+  windows: readonly {
+    window: string;
+    rows: readonly {
+      role: string;
+      name: string;
+      element: string;
+      leaf: string | null;
+    }[];
+  }[],
+): string {
+  return windows
+    .map(
+      ({ window, rows }) =>
+        `# ${window}\n${rows
+          .filter((row) => row.name !== "")
+          .map(
+            (row) =>
+              `${row.role} "${row.name}" ${row.element}${
+                row.leaf ? ` in ${row.leaf}` : ""
+              }`,
+          )
+          .join("\n")}`,
+    )
+    .join("\n");
+}
+
 export class WalkSession {
   readonly steps: StepRecord[] = [];
   readonly startedAt = Temporal.Now.instant().epochMilliseconds;
@@ -117,6 +160,7 @@ export class WalkSession {
   readonly #driver: WalkDriver;
   readonly #messages: MessageIndex;
   readonly #recording: WalkRecording | undefined;
+  #surface: "obsidian" | "zotero" | null = null;
   constructor(options: SessionOptions) {
     this.#options = options;
     this.#driver = options.driver ?? defaultDriver;
@@ -158,7 +202,13 @@ export class WalkSession {
   async #step(request: Step & { value?: string }): Promise<Reply> {
     const { value: _value, ...step } = request;
     const startMs = Math.round(performance.now() - this.#clock);
-    const { window } = await act(this.#driver, this.#options.vaultId, request);
+    const zoteroStep = step.verb.startsWith("zotero");
+    if (!zoteroStep && this.#surface === "zotero") {
+      await walk.raiseMainWindow(this.#options.vaultId);
+      this.#surface = "obsidian";
+    }
+    const acted = await act(this.#driver, this.#options.vaultId, request);
+    if (zoteroStep) this.#surface = "zotero";
     const n = this.steps.length + 1;
     const shot = join(
       "steps",
@@ -166,9 +216,9 @@ export class WalkSession {
     );
     writeFileSync(
       join(this.#options.out, shot),
-      await this.#driver.screenshot(window),
+      await this.#driver.screenshot(acted),
     );
-    const line = stepLine(step, this.#messages);
+    const line = stepLine(request, this.#messages);
     this.steps.push({
       n,
       step,
@@ -218,18 +268,22 @@ export class WalkSession {
         case "look":
           return {
             ok: true,
-            text: (await walk.snapshot(this.#options.vaultId, request.within))
-              .map(
-                ({ window, rows }) =>
-                  `# ${window}\n${rows
-                    .filter((row) => row.name !== "")
-                    .map(
-                      (row) =>
-                        `${row.role} "${row.name}" ${row.element}${row.leaf ? ` in ${row.leaf}` : ""}`,
-                    )
-                    .join("\n")}`,
-              )
-              .join("\n"),
+            text: formatLook(
+              await this.#driver.snapshot(
+                this.#options.vaultId,
+                request.within,
+              ),
+            ),
+          };
+        case "zoteroLook":
+          return {
+            ok: true,
+            text: formatLook(
+              await this.#driver.zoteroSnapshot(
+                this.#options.vaultId,
+                request.within,
+              ),
+            ),
           };
         case "shot": {
           const file = join(
@@ -242,6 +296,19 @@ export class WalkSession {
             await this.#driver.screenshot(
               windows.find((w) => w.kind === "main")!,
             ),
+          );
+          return { ok: true, text: "saved", file: this.#host(file) };
+        }
+        case "zoteroShot": {
+          const file = join(
+            "shots",
+            `${request.name.replaceAll(/[^\w.-]/g, "_")}.png`,
+          );
+          writeFileSync(
+            join(this.#options.out, file),
+            await this.#driver.zoteroScreenshot(this.#options.vaultId, {
+              raise: true,
+            }),
           );
           return { ok: true, text: "saved", file: this.#host(file) };
         }

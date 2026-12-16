@@ -24,8 +24,11 @@ Preconditions:
 **Walk (interactive).**
 
 - **Start.** Run `mise run walk start --android`. It builds the plugins, takes the Emulator Slot, boots the emulator, installs the plugins and opens a walk session. The session starts signed in to the local stand-in of ZotLit Cloud with a small online library. Ready is the line `Walk session ready on vault ZotLit E2E. Evidence: <folder>`.
-- **Drive.** `mise run walk look` lists the controls. `mise run walk command zotlit:open-library-view` opens the Library View. `mise run walk click '{"role":"group","name":"Held paper"}'` taps the paper row and shows its Reading Card. `mise run walk click '{"sel":"[data-library-card-action=pdf]"}'` taps Open PDF. `mise run walk sees '{"sel":"[data-type=zotlit-pdf-source]"}'` waits until the PDF view shows. `mise run walk gone '{"sel":"[data-zpr-part=source-status]"}'` waits until the loading card is gone. `mise run walk shot pdf-view` saves the whole phone screen after the card is gone. `mise run walk stop` writes `walk.mp4` with captions, ends the emulator and gives the Emulator Slot back.
-- **Proof.** The session folder holds `steps.ts`, `steps.json`, `steps/*.png`, `shots/*.png`, `steps.srt` and `walk.mp4`. Read each screenshot. `walk.mp4` has the step captions.
+- **Open the library.** Run `mise run walk look` to list the controls, then `mise run walk command zotlit:open-library-view` to open the Library View.
+- **Open the paper.** Run `mise run walk click '{"role":"group","name":"Held paper"}'`. It taps the paper row and shows its Reading Card.
+- **Open the PDF.** Run `mise run walk click '{"sel":"[data-library-card-action=pdf]"}'`, then `mise run walk sees '{"sel":"[data-type=zotlit-pdf-source]"}'` and `mise run walk gone '{"sel":"[data-zpr-part=source-status]"}'`. The `gone` step waits until the loading card is gone.
+- **Proof.** Run `mise run walk shot pdf-view` after the loading card is gone. The session folder holds `steps.ts`, `steps.json`, `steps/*.png`, `shots/*.png`, `steps.srt` and `walk.mp4`. Read each screenshot. `walk.mp4` has the step captions. The text line at the top of the phone screen and the blue cross are Android's pointer-location overlay enabled for the recording, not part of ZotLit.
+- **Stop.** Run `mise run walk stop`. It writes `walk.mp4` with captions, ends the emulator and gives the Emulator Slot back.
 - **Report.** Run `mise run walk report <pull request>` to publish the session as artifacts of the pull request. Use `--dry-run` to write `report-1.md` and upload nothing.
 
 **Journey (finished run).**

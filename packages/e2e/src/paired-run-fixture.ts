@@ -17,10 +17,12 @@ import {
   heldAnnotationKeys,
   openZoteroRdp,
   readServerID,
+  resetAuthorizations,
   restorePrompt,
   zoteroFetch,
 } from "./paired-zotero.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
+import { configureZoteroPort } from "./walk/zotero.ts";
 
 export const effectPath = createRequire(
   join(
@@ -63,6 +65,7 @@ export let authorizationFixture: { secret: string; rdp: ZoteroRdp } | undefined;
 export let m: typeof import("@zotlit/plugin-messages/messages.ts");
 
 export function registerPairedRun(): void {
+  configureZoteroPort(debuggerPort);
   registerRunVaultGuard(() => vaultId!, { leftovers: false });
 
   beforeAll(async () => {
@@ -256,7 +259,9 @@ export function readerHoldsAnnotation(
   })()`);
 }
 
-export async function restorePairedFixture(): Promise<void> {
+export async function restorePairedFixture({
+  prepareAuthorization = true,
+}: { prepareAuthorization?: boolean } = {}): Promise<void> {
   const { rdp } = authorizationFixture!;
   await closeZoteroReaders(rdp);
   await setLocalApi(rdp, true);
@@ -265,7 +270,11 @@ export async function restorePairedFixture(): Promise<void> {
     rdp,
     held.filter((key) => !SEEDED_KEYS.includes(key)),
   );
-  await prepareAuthorizationFixture();
+  if (prepareAuthorization) await prepareAuthorizationFixture();
+  else {
+    await restorePrompt(rdp);
+    await resetAuthorizations(rdp);
+  }
 }
 
 function closeZoteroReaders(rdp: ZoteroRdp): Promise<number> {
