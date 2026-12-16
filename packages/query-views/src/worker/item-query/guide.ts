@@ -16,6 +16,7 @@ import {
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
 import { queryFlags } from "./flags.ts";
+import { SEARCH_WARNING_HINTS } from "./search-warnings.ts";
 
 import {
   DEFAULT_CLI_LIMIT,
@@ -73,14 +74,8 @@ function querySynopsis(): string {
   return lines.join("\n  ");
 }
 
-function diagnosticCodes(): string {
-  return [
-    ...Object.entries(DIAGNOSTIC_HINTS),
-    ...Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
-      `result-too-large from ${command}`,
-      hint,
-    ]),
-  ]
+function codeList(entries: readonly (readonly [string, string])[]): string {
+  return entries
     .map(([code, hint]) => {
       const lines = [""];
       for (const word of `${code}: ${hint}`.split(" ")) {
@@ -94,6 +89,15 @@ function diagnosticCodes(): string {
       return lines.join("\n    ");
     })
     .join("\n  ");
+}
+
+function diagnosticCodes(): string {
+  return codeList([
+    ...Object.entries(DIAGNOSTIC_HINTS),
+    ...Object.entries(RESULT_TOO_LARGE_HINTS).map(
+      ([command, hint]) => [`result-too-large from ${command}`, hint] as const,
+    ),
+  ]);
 }
 
 function filter(expression: string): string {
@@ -500,7 +504,10 @@ DIAGNOSTICS
   Operational failures have two report lines, message and hint, and no excerpt.
   Query errors have codes such as unknown-field. The adapter's registered codes
   and default recovery actions follow; a diagnostic can give a more specific action:
-  ${diagnosticCodes()}`;
+  ${diagnosticCodes()}
+  The Query Warnings of a search and their default recovery actions follow;
+  each warning gives the action for its case, and topic=search tells more:
+  ${codeList(Object.entries(SEARCH_WARNING_HINTS))}`;
 
 const CANCEL_SECTION = `CANCEL A RUNNING QUERY
 

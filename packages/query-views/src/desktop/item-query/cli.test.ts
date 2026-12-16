@@ -59,6 +59,7 @@ import {
   GUIDE_FILTERS,
   renderGuide,
 } from "#worker/item-query/guide.ts";
+import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 const itemQueryGuideHandler = guideHandler;
 
@@ -435,29 +436,41 @@ describe("zotlit:query-guide", () => {
     }),
   );
 
-  it("prints each diagnostic code of the adapter with its recovery text", () => {
-    const [, list] = renderGuide("results").split(
+  it("prints each diagnostic code of the adapter and each Query Warning of a search with its recovery text", () => {
+    const parse = (list: string) =>
+      Object.fromEntries(
+        list
+          .trim()
+          .split(/\n {2}(?! )/)
+          .map((entry) => {
+            const text = entry.replaceAll(/\n {4}/g, " ");
+            const at = text.indexOf(": ");
+            return [text.slice(0, at), text.slice(at + 2)];
+          }),
+      );
+    const [, lists] = renderGuide("results").split(
       "a diagnostic can give a more specific action:\n",
     );
-    const printed = Object.fromEntries(
-      list!
-        .trim()
-        .split(/\n {2}(?! )/)
-        .map((entry) => {
-          const text = entry.replaceAll(/\n {4}/g, " ");
-          const at = text.indexOf(": ");
-          return [text.slice(0, at), text.slice(at + 2)];
-        }),
+    const [codes, warnings] = lists!.split(
+      "each warning gives the action for its case, and topic=search tells more:\n",
     );
 
-    expect(printed).toEqual({
-      ...DIAGNOSTIC_HINTS,
-      ...Object.fromEntries(
-        Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
-          `result-too-large from ${command}`,
-          hint,
-        ]),
+    expect({
+      codes: parse(
+        codes!.slice(0, codes!.lastIndexOf("\n  The Query Warnings")),
       ),
+      warnings: parse(warnings!),
+    }).toEqual({
+      codes: {
+        ...DIAGNOSTIC_HINTS,
+        ...Object.fromEntries(
+          Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
+            `result-too-large from ${command}`,
+            hint,
+          ]),
+        ),
+      },
+      warnings: SEARCH_WARNING_HINTS,
     });
   });
 

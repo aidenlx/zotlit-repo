@@ -61,6 +61,7 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "./query-view.ts";
+import { searchWarnings } from "./search-warnings.ts";
 import type {
   QueryAnswer,
   QueryCommand,
@@ -524,7 +525,7 @@ function answerSummary(result: QuerySummary, context: DocumentContext) {
     ...(result.totalCount === undefined
       ? {}
       : { totalCount: result.totalCount }),
-    warnings: result.warnings,
+    warnings: [...result.warnings, ...searchWarnings(result.search)],
     ...(result.search && { search: result.search }),
   };
 }
