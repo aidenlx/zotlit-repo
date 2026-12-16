@@ -949,6 +949,49 @@ describe("a condition on match in the filter", () => {
     },
   );
 
+  it("lists in the action of a refused condition on match each form that the search takes, and no other", async () => {
+    const { fault } = await failure({
+      search: "excerpt",
+      filter: 'match.color == "red"',
+    });
+    const action = "action" in fault ? fault.action : "";
+    const listed = (form: string) =>
+      [" ", ","].some((before) =>
+        [",", " or ", ";"].some((after) =>
+          action.includes(`${before}${form}${after}`),
+        ),
+      );
+    const forms = [
+      ...[
+        ["colorName", '"red"'],
+        ["color", '"#ff6666"'],
+        ["text", '"red"'],
+      ].flatMap(([field, value]) =>
+        ["==", "!=", ">"].map(
+          (operator) => `match.${field} ${operator} ${value}`,
+        ),
+      ),
+      ...[
+        ["contains", '"x"'],
+        ["contains", '"x", "y"'],
+        ["containsAny", '"x", "y"'],
+        ["containsAll", '"x", "y"'],
+      ].flatMap(([method, names]) =>
+        ["", "!"].map((not) => `${not}match.tags.${method}(${names})`),
+      ),
+    ];
+    const taken: string[] = [];
+    for (const form of forms) {
+      const { exit } = await outcome(ITEMS, {
+        search: "excerpt",
+        filter: form,
+      });
+      if (Exit.isSuccess(exit)) taken.push(form);
+    }
+    expect(forms.filter(listed)).toEqual(taken);
+    expect(taken).toContain('!match.tags.containsAny("x", "y")');
+  });
+
   it("meets the colors of the search and of the filter", async () => {
     expect(
       await matchedBy(ITEMS, {
