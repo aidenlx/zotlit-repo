@@ -195,11 +195,8 @@ export function listShown(state: SearchViewState): ListShown {
   return { _tag: "Rows", shown, busy: state._tag === "Asking" };
 }
 
-/** The hint of an answer with no paper: search all kinds only while a kind is pressed. */
-export const nothingHint = (shown: Shown) =>
-  shown.ask.kinds.length > 0
-    ? m.search_view_nothing_hint()
-    : m.search_view_nothing_hint_no_kind();
+/** An answer with no paper offers to search all kinds while a kind is pressed. */
+export const offersAllKinds = (shown: Shown) => shown.ask.kinds.length > 0;
 
 export function readingOf(state: SearchViewState): SearchReading | null {
   const shown = state._tag === "Empty" ? null : state.shown;

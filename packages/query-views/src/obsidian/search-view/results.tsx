@@ -8,6 +8,7 @@ import type {
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
+import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { matchSnippet } from "@zotlit/plugin-kernel/match-snippet.ts";
@@ -478,13 +479,34 @@ export function Help({ surface }: { surface: SearchSurface }) {
   );
 }
 
-export function NothingFound({ hint }: { hint: string }) {
+export function NothingFound({
+  surface,
+  allKinds,
+}: {
+  surface: SearchSurface;
+  allKinds: boolean;
+}) {
   return (
     <div className={MESSAGE} data-search-nothing="">
       <p className="zt:m-0 zt:font-(--font-medium) zt:text-(--text-normal)">
         {m.search_view_nothing()}
       </p>
-      <p className="zt:m-0 zt:mt-(--size-4-1)">{hint}</p>
+      <p className="zt:m-0 zt:mt-(--size-4-1)">
+        {m.search_view_nothing_hint()}
+      </p>
+      {allKinds && (
+        <Button
+          className="zt:mt-(--size-4-2)"
+          data-search-all-kinds=""
+          onClick={(event) => {
+            const view = event.currentTarget.closest("[data-search-view]");
+            surface.change({ kinds: [] });
+            view?.querySelector<HTMLElement>("[data-search-kind]")?.focus();
+          }}
+        >
+          {m.search_view_search_all_kinds()}
+        </Button>
+      )}
     </div>
   );
 }
