@@ -54,6 +54,19 @@ describe("the search topic of zotlit:query-guide", () => {
     ).toEqual([]);
   });
 
+  it("tells what a snippet holds as the schema tells it: characters of the field, and … at each side that is cut", () => {
+    const snippet =
+      "200 characters of the field at most, with … at each side that is cut";
+    expect(
+      SEARCH_SCHEMA.fields.flatMap((field) =>
+        field.element ? [field.element.snippet] : [],
+      ),
+    ).toEqual([`string of ${snippet}`]);
+    expect(renderGuide("search").replaceAll(/\s+/g, " ")).toContain(
+      `snippet (${snippet})`,
+    );
+  });
+
   it("shows each example where a shell passes it through unchanged", () => {
     expect(
       SEARCH_GUIDE_EXAMPLES.flatMap((example) => Object.values(example)).filter(

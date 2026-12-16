@@ -3,7 +3,7 @@ import type {
   SearchCliOptions,
 } from "#__fixtures__/item-query/search-cli.ts";
 import type { SearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
-import { describe, expect, layer } from "@effect/vitest";
+import { describe, expect, it, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +23,14 @@ import {
   holdUnitBuild,
   openSearchDatabase,
 } from "#__fixtures__/item-query/search-scenario.ts";
-import { INDEX_BUILD_WAIT } from "#worker/item-query/search-warnings.ts";
+import {
+  QUERY_GUIDE_COMMAND,
+  QUERY_VALUES_COMMAND,
+} from "#worker/item-query/contract.ts";
+import {
+  INDEX_BUILD_WAIT,
+  SEARCH_WARNING_HINTS,
+} from "#worker/item-query/search-warnings.ts";
 
 class Scenario extends Context.Service<
   Scenario,
@@ -258,6 +265,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
 
       it.effect.each([
         '"one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen sampling"',
+        '"is able to convey a striking message at first glance chances are increased that your article will"',
         "研究方法研究方法研究方法研究方法研究",
       ])(
         "says that a search with a phrase of more words than the index reads is cut, and how to shorten it: %s",
@@ -267,8 +275,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               {
                 code: "search-incomplete",
                 message:
-                  "The annotation and abstract index has more matches than this search read, or a phrase of the search has more than 16 words, so rows can be missing.",
-                hint: "Narrow the search with a second word or a condition, such as year:2015..2020. Give each phrase 16 words or fewer, and in Chinese, Japanese or Korean 16 characters or fewer.",
+                  "A phrase of the search has more than 16 words, and the annotation and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
+                hint: "Give each phrase 16 words or fewer, and in Chinese, Japanese or Korean 16 characters or fewer.",
               },
             ]),
           ),
@@ -286,6 +294,19 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         () =>
           Effect.map(
             warningsOf({ search: "研究方法", limit: "all" }),
+            (warnings) => expect(warnings).toEqual([CUT_UNITS]),
+          ),
+      );
+
+      it.effect.each([
+        "visualization OR electroencephalography",
+        '"scientific visualization"',
+        "(visualization OR electroencephalography)",
+      ])(
+        "names only the matches as the cause of a cut when no phrase has more words than the index reads: %s",
+        (search) =>
+          Effect.map(
+            warningsOf({ from: "annotations", search, limit: "all" }),
             (warnings) => expect(warnings).toEqual([CUT_UNITS]),
           ),
       );
@@ -417,3 +438,11 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
   },
 );
+
+describe("the registered hint of unknown-search-value", () => {
+  it("tells where to list tags and collections, and where to list authors, which zotlit:query-values does not list", () => {
+    const hint = SEARCH_WARNING_HINTS["unknown-search-value"];
+    expect(hint).toContain(QUERY_VALUES_COMMAND);
+    expect(hint).toContain(`${QUERY_GUIDE_COMMAND} topic=search`);
+  });
+});
