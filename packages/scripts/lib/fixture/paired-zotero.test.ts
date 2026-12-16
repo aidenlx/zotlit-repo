@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  BETTER_BIBTEX_XPI_ENV,
   getManagedZoteroLayout,
   getZoteroBinary,
   installBetterBibtex,
@@ -23,32 +24,67 @@ afterEach(() => {
 });
 
 describe("managed Better BibTeX", () => {
-  it("installs the verified XPI under the add-on id", async () => {
+  const bytes = "fixture Better BibTeX XPI";
+  let root: string;
+  const layout = () => ({
+    addonId: "better-bibtex@example.com",
+    archivePath: join(root, "cache", "better-bibtex.xpi"),
+    downloadUrl: "https://example.com/better-bibtex.xpi",
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  });
+  const installed = () =>
+    readFile(
+      join(root, "profile", "extensions", "better-bibtex@example.com.xpi"),
+      "utf-8",
+    );
+
+  beforeEach(async () => {
+    // The Run Container image sets the override.
+    vi.stubEnv(BETTER_BIBTEX_XPI_ENV, undefined);
     const scratch = join(
       await getWorkspaceRoot(import.meta.dirname),
       ".scratch",
     );
     await mkdir(scratch, { recursive: true });
-    const root = await mkdtemp(join(scratch, "better-bibtex-test-"));
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(() => rm(root, { recursive: true, force: true }));
-    const archivePath = join(root, "better-bibtex.xpi");
-    const bytes = "fixture Better BibTeX XPI";
-    await writeFile(archivePath, bytes);
+    root = await mkdtemp(join(scratch, "better-bibtex-test-"));
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    await rm(root, { recursive: true, force: true });
+  });
 
-    await installBetterBibtex(join(root, "profile"), {
-      addonId: "better-bibtex@example.com",
-      archivePath,
-      downloadUrl: "https://example.com/better-bibtex.xpi",
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-    });
+  it("installs the verified XPI under the add-on id", async () => {
+    await mkdir(join(root, "cache"));
+    await writeFile(layout().archivePath, bytes);
+
+    await installBetterBibtex(join(root, "profile"), layout());
+
+    await expect(installed()).resolves.toBe(bytes);
+  });
+
+  it("installs the XPI of the override with no download", async () => {
+    const fetched = vi.fn();
+    vi.stubGlobal("fetch", fetched);
+    const override = join(root, "image.xpi");
+    await writeFile(override, bytes);
+    vi.stubEnv(BETTER_BIBTEX_XPI_ENV, override);
+
+    await installBetterBibtex(join(root, "profile"), layout());
+
+    await expect(installed()).resolves.toBe(bytes);
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("refuses an override that is not the pinned XPI, and leaves the file", async () => {
+    const override = join(root, "image.xpi");
+    await writeFile(override, "another version");
+    vi.stubEnv(BETTER_BIBTEX_XPI_ENV, override);
 
     await expect(
-      readFile(
-        join(root, "profile", "extensions", "better-bibtex@example.com.xpi"),
-        "utf-8",
-      ),
-    ).resolves.toBe(bytes);
+      installBetterBibtex(join(root, "profile"), layout()),
+    ).rejects.toThrow(`${BETTER_BIBTEX_XPI_ENV} names ${override}`);
+    await expect(readFile(override, "utf-8")).resolves.toBe("another version");
   });
 });
 

@@ -1,16 +1,14 @@
-import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, extname, join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 
 import { checkBuild } from "@zotlit/search-tokenizer/libraries.ts";
 import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
@@ -27,42 +25,11 @@ export interface SessionEvidence {
   source: WalkSource | null;
   steps: StepRecord[];
   shots: string[];
-  files: string[];
   video: string | null;
-  preview: string | null;
 }
 
-export const EVIDENCE_BUCKET = "zotlit-pr-evidence";
-export const EVIDENCE_HOST =
-  "https://pub-b5a7338e2af2433eae10d89320e189ff.r2.dev";
-export const RETENTION_DAYS = 180;
-/** GitHub's image proxy serves 5,093,483 bytes and refuses 5,366,833 (measured 2026-12-09): the limit is 5 MiB. */
-export const IMAGE_PROXY_LIMIT = 5 * 1024 * 1024;
-
-const CONTENT_TYPES: Record<string, string> = {
-  ".gif": "image/gif",
-  ".json": "application/json",
-  ".mp4": "video/mp4",
-  ".png": "image/png",
-  ".srt": "text/plain; charset=utf-8",
-  ".ts": "text/plain; charset=utf-8",
-};
-
-export function evidenceKey({
-  repo,
-  pr,
-  token,
-  file,
-  bytes,
-}: {
-  repo: string;
-  pr: number;
-  token: string;
-  file: string;
-  bytes: Uint8Array;
-}): string {
-  return `${repo}/pr-${pr}/${token}/${createHash("sha256").update(bytes).digest("hex")}${extname(file)}`;
-}
+/** `gh pr-artifact` takes at most 50 attachments for each publish; the recording is one of them. */
+export const IMAGES_PER_ARTIFACT = 49;
 
 export interface SourceVerdict {
   ran: string;
@@ -153,29 +120,13 @@ export function readSession(walkDir: string): SessionEvidence {
         .toSorted()
         .map((name) => `shots/${name}`)
     : [];
-  const files = [
-    "steps.ts",
-    "steps.json",
-    ...steps.map(({ shot }) => shot),
-    ...shots,
-  ];
-  for (const extra of ["walk.mp4", "walk.gif", "steps.srt"])
-    if (existsSync(join(walkDir, extra))) files.push(extra);
   return {
     stamp: basename(join(walkDir, "..")),
     source: source ?? null,
     steps,
     shots,
-    files,
-    video: files.includes("walk.mp4") ? "walk.mp4" : null,
-    preview: files.includes("walk.gif") ? "walk.gif" : null,
+    video: existsSync(join(walkDir, "walk.mp4")) ? "walk.mp4" : null,
   };
-}
-
-function mebibytes(size: number): string {
-  return size < 1_048_576
-    ? `${Math.max(1, Math.round(size / 1024))} KiB`
-    : `${(size / 1_048_576).toFixed(1)} MiB`;
 }
 
 function clock(ms: number): string {
@@ -183,88 +134,131 @@ function clock(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export function reportBody(
-  evidence: SessionEvidence,
-  url: (file: string) => string,
-  {
-    verdict,
-    bytes,
-  }: { verdict: SourceVerdict; bytes: (file: string) => number },
-): string {
+export interface ReportPart {
+  name: string;
+  body: string;
+  attachments: string[];
+}
+
+function warning({ problem }: SourceVerdict): string[] {
+  return problem === null
+    ? []
+    : [
+        `> [!WARNING]\n> This evidence is not of the head of the pull request: ${problem}`,
+        "",
+      ];
+}
+
+function summary(evidence: SessionEvidence, { ran }: SourceVerdict): string {
   const last = evidence.steps.at(-1);
-  const { ran, problem } = verdict;
-  const sessionFiles = ["steps.ts", "steps.json", "steps.srt"].filter((file) =>
-    evidence.files.includes(file),
-  );
-  const rows = evidence.steps.map(
-    ({ n, line, startMs, shot }) =>
-      `| ${n} | ${clock(startMs)} | \`${line.replaceAll("|", "\\|")}\` | <a href="${url(shot)}"><img src="${url(shot)}" width="240"></a> |`,
-  );
+  return `Walk session ${evidence.stamp} on ${ran}: ${evidence.steps.length} ${evidence.steps.length === 1 ? "step" : "steps"} in ${last ? clock(last.endMs) : "0:00"}.`;
+}
+
+export function reportParts(
+  evidence: SessionEvidence,
+  verdict: SourceVerdict,
+): ReportPart[] {
+  const images = [
+    ...evidence.steps.map(({ n, line, startMs, shot }) => ({
+      file: shot,
+      kind: "step" as const,
+      row: `| ${n} | ${clock(startMs)} | \`${line.replaceAll("|", "\\|")}\` | ![Step ${n}](./${shot}) |`,
+    })),
+    ...evidence.shots.map((shot) => ({
+      file: shot,
+      kind: "shot" as const,
+      row: `| ${basename(shot, ".png")} | ![${basename(shot, ".png")}](./${shot}) |`,
+    })),
+  ];
+  const count = Math.max(1, Math.ceil(images.length / IMAGES_PER_ARTIFACT));
+  const flags = Object.entries(evidence.source?.flags ?? {});
+  return Array.from({ length: count }, (_, index) => {
+    const own = images.slice(
+      index * IMAGES_PER_ARTIFACT,
+      (index + 1) * IMAGES_PER_ARTIFACT,
+    );
+    const rows = (kind: "step" | "shot") =>
+      own.filter((image) => image.kind === kind).map(({ row }) => row);
+    const steps = rows("step");
+    const shots = rows("shot");
+    const video = index === 0 ? evidence.video : null;
+    return {
+      name:
+        index === 0
+          ? `Walk ${evidence.stamp}`
+          : `Walk ${evidence.stamp} part ${index + 1}`,
+      attachments: [
+        ...(video === null ? [] : [video]),
+        ...own.map(({ file }) => file),
+      ],
+      body: [
+        "## Walk evidence",
+        "",
+        summary(evidence, verdict),
+        "",
+        ...(count === 1 ? [] : [`Part ${index + 1} of ${count}.`, ""]),
+        ...(flags.length === 0
+          ? []
+          : [
+              `Run with ${flags.map(([name, value]) => `\`${name}=${value}\``).join(", ")}.`,
+              "",
+            ]),
+        ...(verdict.problem === null
+          ? ["This is the head of the pull request.", ""]
+          : warning(verdict)),
+        ...(video === null
+          ? []
+          : [`![Recording of the whole display](./${video})`, ""]),
+        ...(steps.length === 0
+          ? []
+          : [
+              "| # | at | step | screen after the step |",
+              "| --- | --- | --- | --- |",
+              ...steps,
+              "",
+            ]),
+        ...(shots.length === 0
+          ? []
+          : ["| shot | screen |", "| --- | --- |", ...shots, ""]),
+        ...(index === 0
+          ? [
+              "<details><summary>Step lines for the journey</summary>",
+              "",
+              "```ts",
+              ...evidence.steps.map(({ line }) => line),
+              "```",
+              "",
+              "</details>",
+              "",
+            ]
+          : []),
+      ].join("\n"),
+    };
+  });
+}
+
+export function commentBody(
+  evidence: SessionEvidence,
+  verdict: SourceVerdict,
+  links: readonly { name: string; url: string }[],
+): string {
   return [
-    "## Walk evidence",
+    `${summary(evidence, verdict)} Recording and screenshots: ${links.map(({ name, url }) => `[${name}](${url})`).join(", ")}.`,
     "",
-    `Walk session ${evidence.stamp} on ${ran}: ${evidence.steps.length} ${evidence.steps.length === 1 ? "step" : "steps"} in ${last ? clock(last.endMs) : "0:00"}.`,
-    "",
-    ...(Object.keys(evidence.source?.flags ?? {}).length === 0
-      ? []
-      : [
-          `Run with ${Object.entries(evidence.source?.flags ?? {})
-            .map(([name, value]) => `\`${name}=${value}\``)
-            .join(", ")}.`,
-          "",
-        ]),
-    ...(problem === null
-      ? [`This is the head of the pull request.`, ""]
-      : [
-          `> [!WARNING]\n> This evidence is not of the head of the pull request: ${problem}`,
-          "",
-        ]),
-    ...(evidence.preview === null
-      ? []
-      : bytes(evidence.preview) <= IMAGE_PROXY_LIMIT
-        ? [`![The walk with each step named](${url(evidence.preview)})`, ""]
-        : [
-            `[Preview of the walk (GIF, ${mebibytes(bytes(evidence.preview))}; GitHub shows a GIF inline only up to 5 MiB)](${url(evidence.preview)})`,
-            "",
-          ]),
-    ...(evidence.video
-      ? [
-          `[Recording of the whole display (MP4, ${mebibytes(bytes(evidence.video))})](${url(evidence.video)})`,
-          "",
-        ]
-      : []),
-    "| # | at | step | screen after the step |",
-    "| --- | --- | --- | --- |",
-    ...rows,
-    "",
-    ...(evidence.shots.length === 0
-      ? []
-      : [
-          "| shot | screen |",
-          "| --- | --- |",
-          ...evidence.shots.map(
-            (shot) =>
-              `| ${basename(shot, ".png")} | <a href="${url(shot)}"><img src="${url(shot)}" width="240"></a> |`,
-          ),
-          "",
-        ]),
-    ...(sessionFiles.length === 0
-      ? []
-      : [
-          `Files of the session: ${sessionFiles.map((file) => `[${file}](${url(file)})`).join(", ")}.`,
-          "",
-        ]),
-    "<details><summary>Step lines for the journey</summary>",
-    "",
-    "```ts",
-    ...evidence.steps.map(({ line }) => line),
-    "```",
-    "",
-    "</details>",
-    "",
-    `The files of this report are deleted ${RETENTION_DAYS} days after the upload.`,
-    "",
+    ...warning(verdict),
   ].join("\n");
+}
+
+/** Reads the tab-separated line that `gh pr-artifact publish` prints: status, number, name, source, reason. */
+export function readPublished(
+  output: string,
+): { number: number } | { problem: string } {
+  const [status = "", number = "", , , reason = ""] = output
+    .trimEnd()
+    .split("\t");
+  if (!["created", "updated"].includes(status) || !/^\d+$/.test(number))
+    return { problem: reason || output.trim() || "it printed no result" };
+  return reason === "" ? { number: Number(number) } : { problem: reason };
 }
 
 export function latestSession(root: string): string {
@@ -283,82 +277,49 @@ function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
-function putObject(
-  root: string,
-  { key, file }: { key: string; file: string },
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      "pnpm",
-      [
-        "--filter",
-        "@zotlit/e2e",
-        "exec",
-        "cf",
-        "r2",
-        "objects",
-        "put",
-        key,
-        "--bucket-name",
-        EVIDENCE_BUCKET,
-        "--content-type",
-        CONTENT_TYPES[extname(file)] ?? "application/octet-stream",
-        "--file",
-        file,
-        "--quiet",
-      ],
-      { cwd: root, stdio: ["ignore", "ignore", "pipe"] },
-    );
-    const errors: Buffer[] = [];
-    child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
-    child.on("error", reject);
-    child.on("exit", (code) => {
-      if (code === 0) resolve();
-      else
-        reject(
-          new Error(
-            `The upload of ${basename(file)} to the bucket ${EVIDENCE_BUCKET} failed (exit ${code}). Log in to Cloudflare with the cf CLI of @zotlit/e2e, then report again.\n${Buffer.concat(errors).toString().trim().split("\n").slice(-3).join("\n")}`,
-          ),
-        );
-    });
-  });
-}
-
-async function uploadEvidence({
-  root,
-  walkDir,
-  files,
-  repo,
-  pr,
-}: {
-  root: string;
-  walkDir: string;
-  files: string[];
-  repo: string;
-  pr: number;
-}): Promise<Map<string, string>> {
-  const token = randomBytes(16).toString("hex");
-  const objects = files.map((file) => ({
-    name: file,
-    file: join(walkDir, file),
-    key: evidenceKey({
+function publish(
+  part: ReportPart,
+  {
+    walkDir,
+    bodyFile,
+    repo,
+    pr,
+    commit,
+  }: {
+    walkDir: string;
+    bodyFile: string;
+    repo: string;
+    pr: number;
+    commit: string;
+  },
+): { name: string; url: string } {
+  const run = spawnSync(
+    "gh",
+    [
+      "pr-artifact",
+      "publish",
+      String(pr),
+      "--repo",
       repo,
-      pr,
-      token,
-      file,
-      bytes: readFileSync(join(walkDir, file)),
-    }),
-  }));
-  const queue = [...objects];
-  await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      for (let next = queue.shift(); next; next = queue.shift())
-        await putObject(root, next);
-    }),
+      "--name",
+      part.name,
+      "--body-file",
+      bodyFile,
+      "--commit",
+      commit,
+      ...part.attachments.flatMap((file) => ["--attach", `./${file}`]),
+    ],
+    { cwd: walkDir, encoding: "utf8" },
   );
-  return new Map(
-    objects.map(({ name, key }) => [name, `${EVIDENCE_HOST}/${key}`]),
-  );
+  const result = readPublished(run.stdout ?? "");
+  if (run.status !== 0 || "problem" in result)
+    throw new Error(
+      `gh pr-artifact could not publish "${part.name}" (exit ${run.status}): ${"problem" in result ? result.problem : ""}\n${(run.stderr ?? "").trim()}\nNo comment is posted. Report again: an artifact that was published gets a new version.`,
+    );
+  return {
+    name: part.name,
+    url: `https://github.com/${repo}/pull/${pr}/artifacts/${result.number}`,
+  };
 }
 
 export async function postReport({
@@ -374,6 +335,13 @@ export async function postReport({
   dryRun?: boolean;
   otherSource?: boolean;
 }): Promise<string> {
+  if (
+    !dryRun &&
+    spawnSync("gh", ["pr-artifact", "--help"], { stdio: "ignore" }).status !== 0
+  )
+    throw new Error(
+      "gh has no pr-artifact command. Run gh extension install github/gh-pr-artifact, then report again.",
+    );
   const evidence = readSession(walkDir);
   const head = execFileSync(
     "gh",
@@ -418,20 +386,23 @@ export async function postReport({
   const repo = git(root, ["remote", "get-url", "origin"])
     .replace(/^.*github\.com[:/]/, "")
     .replace(/\.git$/, "");
-  const urls = dryRun
-    ? null
-    : await uploadEvidence({ root, walkDir, files: evidence.files, repo, pr });
-  const body = reportBody(evidence, (file) => urls?.get(file) ?? file, {
-    verdict,
-    bytes: (file) => statSync(join(walkDir, file)).size,
+  const parts = reportParts(evidence, verdict).map((part, index) => {
+    const bodyFile = `report-${index + 1}.md`;
+    writeFileSync(join(walkDir, bodyFile), part.body);
+    return { part, bodyFile };
   });
-  const bodyFile = join(walkDir, "report.md");
-  writeFileSync(bodyFile, body);
   if (dryRun)
-    return `Dry run: nothing uploaded or posted. The comment would be ${bodyFile}`;
+    return `Dry run: nothing uploaded or posted. The report would be ${parts.map(({ bodyFile }) => join(walkDir, bodyFile)).join(", ")}`;
+  // An artifact of another commit has no association, or GitHub hides it from the list of the head.
+  const commit = verdict.problem === null ? head : "";
+  const links = parts.map(({ part, bodyFile }) =>
+    publish(part, { walkDir, bodyFile, repo, pr, commit }),
+  );
+  const commentFile = join(walkDir, "comment.md");
+  writeFileSync(commentFile, commentBody(evidence, verdict, links));
   const posted = execFileSync(
     "gh",
-    ["pr", "comment", String(pr), "--body-file", bodyFile],
+    ["pr", "comment", String(pr), "--body-file", commentFile],
     { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
   );
   return posted.trim().split("\n")[0]!;
