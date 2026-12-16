@@ -480,6 +480,17 @@ describe("search", () => {
     }
   });
 
+  it("names a search of the file as a problem that tells to move it into a view", () => {
+    const file = parseQueryFile(`search: memory
+views:
+  - type: table
+    name: Items
+    from: items
+`);
+    expect(file.problems).toEqual([{ code: "file-search" }]);
+    expect(PROBLEM_STOPS["file-search"]).toBe(false);
+  });
+
   it("writes the search of a new view after its dataset", () => {
     expect(
       serializeQueryFile({

@@ -284,6 +284,8 @@ export function problemText(problem: QueryFileProblem): string {
       return m.query_view_problem_search_not_text({
         value: JSON.stringify(problem.value),
       });
+    case "file-search":
+      return m.query_view_problem_file_search();
     case "unknown-key":
       return problem.suggestion === undefined
         ? m.query_view_problem_unknown_key({ key: problem.key })

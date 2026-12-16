@@ -3281,6 +3281,7 @@
   "query_view_problem_unknown_key": "ZotLit 忽略了键 \"{key}\"。",
   "query_view_problem_unknown_key_near": "ZotLit 忽略了键 \"{key}\"。是否应为 \"{suggestion}\"？",
   "query_view_problem_search_not_text": "此视图的 \"search\" 不是一行文字：{value}。请把搜索的词写在一行，例如 \"search: memory OR attention\"。",
+  "query_view_problem_file_search": "ZotLit 只在视图中读取 \"search\"。请把它移到 \"views\" 下的某个视图中。",
   "query_view_toolbar_label": "视图控件",
   "query_view_sort": "排序",
   "query_view_sort_ranked": "搜索结果按最佳匹配排列时无法排序",

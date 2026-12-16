@@ -70,6 +70,7 @@ export type QueryFileProblem =
     }
   | { readonly code: "duplicate-view-name"; readonly name: string }
   | { readonly code: "search-not-text"; readonly value: unknown }
+  | { readonly code: "file-search" }
   | {
       readonly code: "unknown-key";
       readonly key: string;
@@ -84,6 +85,7 @@ export const PROBLEM_STOPS = {
   "invalid-value": true,
   "duplicate-view-name": true,
   "search-not-text": true,
+  "file-search": false,
   "unknown-key": false,
 } as const satisfies Record<QueryFileProblem["code"], boolean>;
 
@@ -349,7 +351,13 @@ export function parseQueryFile(text: string): QueryFile {
     if (name) (names.has(name) ? duplicates : names).add(name);
   for (const name of duplicates)
     problems.push({ code: "duplicate-view-name", name });
-  problems.push(...unknownKeys(value, FILE_KEYS));
+  problems.push(
+    ...unknownKeys(value, FILE_KEYS).map((problem) =>
+      problem.code === "unknown-key" && problem.key === "search"
+        ? ({ code: "file-search" } as const)
+        : problem,
+    ),
+  );
   return file;
 }
 
