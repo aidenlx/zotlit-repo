@@ -433,6 +433,61 @@ describe.skipIf(!reachable)("Window reload", () => {
     });
   }, 120000);
 
+  it("tells once that the settings could not be saved, and keeps the change in memory", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(vaultId, async ({ app, zotlit }) => {
+        Reflect.deleteProperty(app.vault.adapter, "write");
+        const { bridge, settings } = zotlit.services;
+        await bridge.runPromise(settings.update({ "log.to-file": false }));
+        await bridge.runPromise(settings.flush);
+      });
+    });
+    const proof = await obRun(vaultId, async ({ app, zotlit, page }) => {
+      const { bridge, settings } = zotlit.services;
+      const { adapter } = app.vault;
+      const path = `${app.plugins.plugins.zotlit!.manifest.dir}/data.json`;
+      const stored = await adapter.read(path);
+      const write = adapter.write.bind(adapter);
+      adapter.write = async (target, data, options) => {
+        if (target.startsWith(path))
+          throw new Error("EACCES: permission denied");
+        return write(target, data, options);
+      };
+      const notices = () =>
+        page
+          .windowDocuments()
+          .flatMap((doc) => [...doc.querySelectorAll<HTMLElement>(".notice")])
+          .map((notice) => notice.textContent ?? "")
+          .filter((text) => text.includes("ZotLit settings"));
+      const before = notices();
+      const saves: string[] = [];
+      for (const value of [true, false, true]) {
+        await bridge.runPromise(settings.update({ "log.to-file": value }));
+        saves.push(
+          await bridge.runPromise(settings.flush).then(
+            () => "saved",
+            () => "failed",
+          ),
+        );
+      }
+      return {
+        saves,
+        notices: notices().filter((text) => !before.includes(text)),
+        inMemory: bridge.runSync(settings.current)["log.to-file"],
+        unchanged: (await adapter.read(path)) === stored,
+      };
+    });
+    expect(proof).toEqual({
+      saves: ["failed", "failed", "failed"],
+      notices: [
+        "Could not save the ZotLit settings. Your changes apply until Obsidian closes.",
+      ],
+      inMemory: true,
+      unchanged: true,
+    });
+  }, 120000);
+
   it("uses page helpers after reload and on popout elements without helper setup", async () => {
     await reloadWindow(vaultId);
     const proof = await obRun(vaultId, async ({ app, page }) => {

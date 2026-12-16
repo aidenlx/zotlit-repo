@@ -18,9 +18,15 @@ export function pluginFolder(files: Record<string, string> = {}) {
   const disk = new Map(Object.entries(files));
   const cuts = new Map<string, { keep: number; stopped: () => void }>();
   const failures = new Map<string, Error>();
+  const readFailures = new Map<string, Error>();
   const nameOf = (path: string) => path.slice(dir.length + 1);
   const adapter = {
     read: async (path: string): Promise<string> => {
+      const failure = readFailures.get(nameOf(path));
+      if (failure) {
+        readFailures.delete(nameOf(path));
+        throw failure;
+      }
       const text = disk.get(nameOf(path));
       if (text === undefined) throw notFound(path);
       return text;
@@ -51,6 +57,10 @@ export function pluginFolder(files: Record<string, string> = {}) {
       const { promise, resolve } = Promise.withResolvers<void>();
       cuts.set(name, { keep, stopped: resolve });
       return promise;
+    },
+    /** The next read of the file fails. */
+    failNextRead(name: string, error: Error): void {
+      readFailures.set(name, error);
     },
     /** The next write of the file fails before it changes the file. */
     failNextWrite(name: string, error: Error): void {
