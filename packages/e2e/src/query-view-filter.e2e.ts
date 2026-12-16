@@ -246,12 +246,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const win = (
           require("@electron/remote") as {
             getCurrentWindow(): {
-              getContentSize(): number[];
+              getContentSize(): [number, number];
               setContentSize(w: number, h: number): void;
             };
           }
         ).getCurrentWindow();
-        const [width = 1024, height = 800] = win.getContentSize();
+        const [width, height] = win.getContentSize();
         cleanup.defer(() => win.setContentSize(width, height));
         win.setContentSize(412, 860);
         const layout = app.workspace.getLayout();
