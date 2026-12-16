@@ -771,8 +771,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         shown.rows.length > 0 &&
         shown.coverageText !== cutByTerms.coverageText,
     );
-    expect(termsAdvice).not.toContain(sixteen.coverageText);
-    expect([null, "cut"]).toContain(sixteen.coverage);
+    expect(sixteen).toMatchObject({ coverage: null, coverageText: null });
 
     const condition = await answered("data tag:figure");
     expect(condition.rows.length).toBeGreaterThan(0);
@@ -963,18 +962,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         return found.length === 2 ? [...found] : null;
       });
-      const asCode = rows.map(
-        (row) => row.querySelector(".cm-content") !== null,
+      const asRows = rows.map(
+        (row) => row.querySelector('[data-part="predicate"]') !== null,
       );
       await page.closeToolbarPopover(el, "filter");
       const sort = await page.openToolbarPopover(el, "sort");
       const bestMatch =
         sort.querySelector("[data-sort-best-match]")?.textContent ?? null;
       await page.closeToolbarPopover(el, "sort");
-      return { asCode, bestMatch };
+      return { asRows, bestMatch };
     });
     expect(popovers).toEqual({
-      asCode: [false, false],
+      asRows: [true, true],
       bestMatch: run.m.query_view_sort_best_match(),
     });
   }, 180000);
