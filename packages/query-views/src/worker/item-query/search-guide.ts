@@ -164,11 +164,15 @@ WARNINGS
       more.
     Cannot read: this device cannot read the index, and the message tells
       why. A filter still reads the library, such as title.icontains("memory").
-  unknown-search-value tells that no Target Library has a tag or a
-    collection, or that Zotero does not know a type or a color. The
-    condition holds for no row, and an excluded one removes no row. List
-    the names as VALUES OF A KEY below tells; for a type or a color,
-    expected lists the values.
+  unknown-search-value tells that no Target Library has a tag, a
+    collection or an author, or that Zotero does not know a type or a
+    color. The condition holds for no row, and an excluded one removes no
+    row. List the names as VALUES OF A KEY below tells; for a type or a
+    color, expected lists the values. An author with no match is marked only
+    when the answer has no row: with rows, a wrong name in an OR group is
+    not marked. So check each author name with the narrowed call for
+    authors in VALUES OF A KEY before you report that the library has no
+    such paper.
   search-hint tells that the search reads AND and NOT as words, |, || and
     && as punctuation, and an OR with no word on one side as nothing.
     Follow its hint, or write the logic in the filter.

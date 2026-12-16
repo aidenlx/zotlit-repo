@@ -26,6 +26,8 @@ Start with what one row should represent. Read `zotlit:query-guide topic=dataset
 | Check file availability or identify broken links and duplicate PDFs | Attachments      |
 | Read highlights, notes, or other reading evidence                   | Annotations      |
 
+Choose `search` for a question about a topic or words: what papers, abstracts, or marks say, or which of an author's papers treat a topic. Choose `filter` for a question about fields, relations, dates, files, or counts; one request can take both. Read `zotlit:query-guide topic=search` before the first search. Call a search complete only when no `search-incomplete` warning remains, and follow the hint of each warning before you report the rows. Before you report that no paper matches an `author:` condition, check the name as the search topic tells.
+
 For a question about papers that depends on their files or marks, keep the answer at paper level and use related records as evidence. Read `zotlit:query-guide topic=filter` for Relation List navigation, key selection, and Library scope warnings. Include papers with no related evidence when the question asks what remains unread or unavailable.
 
 For an export, choose the details the researcher needs to read or compare. Read `zotlit:query-guide topic=fields` for record summaries and list projection, and `zotlit:query-guide topic=sort` for the available ordering. Keep record identities in the evidence so results can be traced back to Zotero. Use `firstAuthor` (or `item.firstAuthor`) when the researcher asks for a first author; it filters and sorts in the query. `creators[0]` is the first creator of any role, and an editor can be first.
