@@ -108,15 +108,15 @@ describe("searchCoverageNote", () => {
   it("gives each cause of a cut its own advice", () => {
     const units = { index: "units", state: ready, cut: true } as const;
     expect(searchCoverageNote([units], 16)?.text).toBe(
-      "The search index of annotations and abstracts has more matches than this search read, so rows can be missing. Add a word or a condition to narrow the search.",
+      "The search index of annotations, notes and abstracts has more matches than this search read, so rows can be missing. Add a word or a condition to narrow the search.",
     );
     expect(
       searchCoverageNote([{ ...units, droppedTerms: true }], 17)?.text,
     ).toBe(
-      "This search has 17 terms, and the search index of annotations and abstracts reads only the first 16, so the rows can differ from the rows of all the terms. Use 16 terms or fewer: an added word does not help.",
+      "This search has 17 terms, and the search index of annotations, notes and abstracts reads only the first 16, so the rows can differ from the rows of all the terms. Use 16 terms or fewer: an added word does not help.",
     );
     expect(searchCoverageNote([{ ...units, longPhrase: true }], 1)?.text).toBe(
-      "A phrase of this search has more than 16 words (16 characters in Chinese, Japanese or Korean), and the search index of annotations and abstracts reads only its first 16, so the rows can differ from the rows of the whole phrase. Write a shorter phrase.",
+      "A phrase of this search has more than 16 words (16 characters in Chinese, Japanese or Korean), and the search index of annotations, notes and abstracts reads only its first 16, so the rows can differ from the rows of the whole phrase. Write a shorter phrase.",
     );
   });
 
@@ -139,7 +139,7 @@ describe("searchCoverageNote", () => {
       ),
     ).toEqual({
       kind: "building",
-      text: "ZotLit is building the search index of annotations and abstracts: 1200 of 7000 records are in it. Until it is complete, rows can be missing, and this view updates by itself.",
+      text: "ZotLit is building the search index of annotations, notes and abstracts: 1200 of 7000 records are in it. Until it is complete, rows can be missing, and this view updates by itself.",
     });
     expect(
       searchCoverageNote(
@@ -155,7 +155,7 @@ describe("searchCoverageNote", () => {
       ),
     ).toEqual({
       kind: "cut",
-      text: "The search index of items, annotations and abstracts has more matches than this search read, so rows can be missing. Add a word or a condition to narrow the search.",
+      text: "The search index of items, annotations, notes and abstracts has more matches than this search read, so rows can be missing. Add a word or a condition to narrow the search.",
     });
     expect(
       searchCoverageNote(
@@ -190,7 +190,7 @@ describe("searchCoverageNote", () => {
       ),
     ).toEqual({
       kind: "unavailable",
-      text: "Rows that match in items, annotations and abstracts are missing because this device cannot search them. To search items, annotations and abstracts on this device, install or update ZotLit Resource Pack.",
+      text: "Rows that match in items, annotations, notes and abstracts are missing because this device cannot search them. To search items, annotations, notes and abstracts on this device, install or update ZotLit Resource Pack.",
     });
     expect(
       searchCoverageNote(
@@ -204,7 +204,7 @@ describe("searchCoverageNote", () => {
         1,
       )?.text,
     ).toContain(
-      "To search annotations and abstracts on this device, install or update ZotLit Resource Pack.",
+      "To search annotations, notes and abstracts on this device, install or update ZotLit Resource Pack.",
     );
     expect(
       searchCoverageNote(
@@ -218,7 +218,7 @@ describe("searchCoverageNote", () => {
         1,
       )?.text,
     ).toBe(
-      "Rows that match in annotations and abstracts are missing because the search index could not be built. The Search index row in ZotLit's settings says why.",
+      "Rows that match in annotations, notes and abstracts are missing because the search index could not be built. The Search index row in ZotLit's settings says why.",
     );
   });
 });
@@ -236,10 +236,13 @@ describe("matchPlace", () => {
   });
 
   it("gives a general place to a match of a kind or a field that the view does not know", () => {
-    expect(matchPlace({ ...MATCH, kind: "note", field: "text" })).toBe(
+    expect(matchPlace({ ...MATCH, kind: "page", field: "text" })).toBe(
       "Match, p. 12",
     );
     const { pageLabel: _page, ...noPage } = MATCH;
+    expect(matchPlace({ ...noPage, kind: "note", field: "note" })).toBe(
+      "Match",
+    );
     expect(matchPlace({ ...noPage, kind: "item", field: "publisher" })).toBe(
       "Match",
     );

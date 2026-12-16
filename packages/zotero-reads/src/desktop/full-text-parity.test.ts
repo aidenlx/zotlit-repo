@@ -223,6 +223,11 @@ const UNIT_QUERIES: readonly UnitRequest[] = [
   unitRequest('"river towns"'),
   unitRequest("研究方法"),
   unitRequest("quillon notes kept", { libraryIDs: [1, 2] }),
+  unitRequest("wharfage", { libraryIDs: [1, 2] }),
+  unitRequest("dues quay", { libraryIDs: [2, 1] }),
+  unitRequest('"tolls & dues"'),
+  unitRequest("portolan"),
+  unitRequest("wharfage", { libraryIDs: [1, 2], kinds: ["note"] }),
 ];
 
 const unitAnswers = (reads: ZoteroReadsClient) =>

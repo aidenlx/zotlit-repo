@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { regex } from "@zotlit/config/regex";
 import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { ITEMS, NOTES } from "@zotlit/scripts/fixture";
 import { pluginsOption } from "@zotlit/scripts/vault-plugins";
 import {
   anyNumber,
@@ -81,6 +82,7 @@ import {
   setOnlineLibraryRoot,
   WEB_API_URL_KEY,
 } from "./online-library.ts";
+import type { SearchAnswer } from "./query-search.ts";
 import {
   heldSearchUntil,
   holdSearch,
@@ -131,6 +133,12 @@ const ONLINE_COMMENT_WORD = "holds";
 const EDITED_ONLINE_COMMENT = "A comment that Sync now overwrote online";
 const EDITED_ONLINE_COMMENT_WORD = "overwrote";
 const BLUE = "#2ea8e5";
+const HOLDING_NOTE = NOTES.find(
+  ({ key, libraryID }) => key === "NNNNBBBB" && libraryID === 1,
+)!;
+const HOLDING_NOTE_PAPER = ITEMS.find(
+  ({ itemID }) => itemID === HOLDING_NOTE.parentItemID,
+)!;
 const CJK_ITEM = {
   key: "CHNSEG5A",
   title: "长江流域的城市化研究",
@@ -892,6 +900,22 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         pageLabel: commented.pageLabel,
         word,
       });
+      const noteRow = {
+        indexedKey: HOLDING_NOTE_PAPER.key,
+        values: {
+          title: HOLDING_NOTE_PAPER.title,
+          matches: [
+            objectContaining({
+              kind: "note",
+              key: HOLDING_NOTE.key,
+              field: "note",
+            }),
+          ],
+        },
+      };
+      const findsPaper = (answer: SearchAnswer | null) =>
+        answer?.kind === "result" &&
+        answer.rows.some(({ indexedKey }) => indexedKey === paper.key);
       const syncComment = async (comment: string) => {
         await edit(api.main, annotationKeys[0]!, {
           annotationComment: comment,
@@ -915,6 +939,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ),
       );
       expect(ONLINE_ITEM.comment).toContain(ONLINE_COMMENT_WORD);
+      expect(HOLDING_NOTE.note).toContain(ONLINE_COMMENT_WORD);
       expect(
         await heldSearchUntil(vaultId, {
           name: "old word",
@@ -925,8 +950,16 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         kind: "result",
         rows: [
           searchRow(paper, hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD)),
+          noteRow,
         ],
-        search: oneCommentSearch(ONLINE_COMMENT_WORD),
+        search: oneCommentSearch(ONLINE_COMMENT_WORD, {
+          found: {
+            item: { count: 0, atLeast: false },
+            annotation: { count: 1, atLeast: false },
+            note: { count: 1, atLeast: false },
+            abstract: { count: 0, atLeast: false },
+          },
+        }),
       });
       {
         await using conditions = new AsyncDisposableStack();
@@ -1033,8 +1066,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         await syncComment(ONLINE_ITEM.comment);
         await heldSearchUntil(vaultId, {
           name: "old word",
-          ready: (answer) =>
-            answer?.kind === "result" && answer.rows.length > 0,
+          ready: findsPaper,
           what: "the held search of the comment word to find the paper after Sync now restores the comment",
         });
       });
@@ -1059,11 +1091,10 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       expect(
         await heldSearchUntil(vaultId, {
           name: "old word",
-          ready: (answer) =>
-            answer?.kind === "result" && answer.rows.length === 0,
+          ready: (answer) => answer?.kind === "result" && !findsPaper(answer),
           what: "the held search of the old word to lose the paper after Sync now",
         }),
-      ).toMatchObject({ kind: "result", rows: [] });
+      ).toEqual(objectContaining({ kind: "result", rows: [noteRow] }));
     }, 240_000);
 
     it("keeps the md5, mtime and size of a PDF that Zotero storage holds, and answers them through the Worker", async () => {

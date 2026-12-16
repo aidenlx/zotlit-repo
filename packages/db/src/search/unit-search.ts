@@ -15,9 +15,9 @@ import {
 } from "./unit-limits.ts";
 import { UNIT_INDEX_VERSION } from "./units.ts";
 
-export type UnitKind = "annotation" | "abstract";
+export type UnitKind = "annotation" | "abstract" | "note";
 
-export type UnitColumn = "text" | "comment" | "abstract";
+export type UnitColumn = "text" | "comment" | "abstract" | "note";
 
 export interface UnitTerm {
   readonly text: string;
@@ -31,17 +31,21 @@ export const UNIT_WEIGHTS: Readonly<Record<UnitColumn, number>> = {
   text: 2,
   comment: 3,
   abstract: 1,
+  note: 2,
 };
 
 const UNIT_COLUMNS = [
   "text",
   "comment",
   "abstract",
+  "note",
 ] as const satisfies readonly UnitColumn[];
 
-const KIND_COLUMNS: Readonly<Record<UnitKind, string>> = {
-  annotation: "{text comment}",
-  abstract: "{abstract}",
+const KIND_OF_COLUMN: Readonly<Record<UnitColumn, UnitKind>> = {
+  text: "annotation",
+  comment: "annotation",
+  abstract: "abstract",
+  note: "note",
 };
 
 interface UnitPhrase {
@@ -101,6 +105,9 @@ export function unitQuery(
     .toArray();
   const orTerms = grouped.flatMap((group) => (group.length > 1 ? group : []));
   const only = new Set(kinds);
+  const columns = UNIT_COLUMNS.filter((column) =>
+    only.has(KIND_OF_COLUMN[column]),
+  );
   const longPhrase = kept.some(
     ({ index, phrase }) => phrase.tokens.length < tokens[index]!.length,
   );
@@ -116,7 +123,10 @@ export function unitQuery(
       !last.term.quoted &&
       Array.from(last.phrase.tokens.at(-1)![0]).length >=
         UNIT_PREFIX_CHARACTERS,
-    columns: only.size === 1 ? KIND_COLUMNS[[...only][0]!] : null,
+    columns:
+      kinds === undefined || columns.length === UNIT_COLUMNS.length
+        ? null
+        : `{${columns.join(" ")}}`,
     cut: droppedTerms || longPhrase,
     longPhrase,
     droppedTerms,
@@ -203,12 +213,13 @@ type WindowRow =
 const VISIBLE_UNITS = sql`from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
         left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
         left join itemAttachments as a on a.itemID = n.parentItemID
-        cross join items as p on p.itemID = iif(s.kind = 'annotation', a.parentItemID, i.itemID)
+        left join itemNotes as o on s.kind = 'note' and o.itemID = i.itemID
+        cross join items as p on p.itemID = case s.kind when 'annotation' then a.parentItemID when 'note' then o.parentItemID else i.itemID end
         cross join itemTypesCombined as t on t.itemTypeID = p.itemTypeID
         where t.typeName not in (${childTypes})
           and i.itemID not in (select itemID from deletedItems)
           and p.itemID not in (select itemID from deletedItems)
-          and (s.kind = 'abstract' or a.itemID not in (select itemID from deletedItems))`;
+          and (s.kind <> 'annotation' or a.itemID not in (select itemID from deletedItems))`;
 
 export function unitWindow(
   db: ZoteroDatabase,

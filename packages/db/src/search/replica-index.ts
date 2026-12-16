@@ -1,8 +1,10 @@
-import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
+import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 
 import {
   createQueuedReplicaItemIndex,
+  dropReplicaItemKeyIndex,
+  emptyReplicaItemTexts,
   storedReplicaItemIndex,
 } from "./index-tables.ts";
 import { inScope } from "./local-scope.ts";
@@ -27,25 +29,42 @@ export function replicaSearchProgress(db: ZoteroDatabase): ReplicaSearchBuild {
   };
 }
 
-export function followReplicaSearchIndex(
-  db: ZoteroWriteDatabase,
+const countOldRecords = (db: ZoteroDatabase) =>
+  Number(
+    db.get<{ count: number }>(
+      sql`select count(*) as count from itemIndexItems`,
+    )!.count,
+  );
+
+export function replicaItemIndexBuild(
+  db: ZoteroDatabase,
   tokenizerVersion: number,
 ): ReplicaSearchBuild | null {
   const stored = storedReplicaItemIndex(db, tokenizerVersion);
   if (stored === "current") return null;
   if (stored === "queued") return replicaSearchProgress(db);
-  const total = Number(
-    db.get<{ count: number }>(
-      sql`select count(*) as count from itemIndexItems`,
-    )!.count,
+  return { done: 0, total: countOldRecords(db) };
+}
+
+export function startReplicaItemIndexStep(
+  db: ZoteroDatabase,
+  tokenizerVersion: number,
+): boolean {
+  if (storedReplicaItemIndex(db, tokenizerVersion) !== "stale") return false;
+  if (dropReplicaItemKeyIndex(db)) return true;
+  if (
+    db.get(sql`select 1 from itemIndexMeta where key = 'emptied'`) === undefined
+  ) {
+    emptyReplicaItemTexts(db);
+    db.run(sql`insert into itemIndexMeta (key, value) values ('emptied', 1)`);
+    return true;
+  }
+  const total = countOldRecords(db);
+  createQueuedReplicaItemIndex(db, tokenizerVersion);
+  db.run(
+    sql`insert into itemIndexMeta (key, value) values ('queued', 0), ('total', ${total})`,
   );
-  db.transaction((tx) => {
-    createQueuedReplicaItemIndex(tx, tokenizerVersion);
-    tx.run(
-      sql`insert into itemIndexMeta (key, value) values ('queued', 0), ('total', ${total})`,
-    );
-  });
-  return { done: 0, total };
+  return true;
 }
 
 export function queueReplicaSearchRange(db: ZoteroDatabase): boolean {

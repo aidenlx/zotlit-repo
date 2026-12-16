@@ -97,7 +97,7 @@ const warningsOf = (params: CliData) =>
 const CUT_UNITS = {
   code: "search-incomplete",
   message:
-    "The annotation and abstract index has more matches than this search read, so rows can be missing.",
+    "The annotation, note and abstract index has more matches than this search read, so rows can be missing.",
   hint: "Narrow the search with a second word or a condition, such as year:2015..2020.",
 };
 
@@ -259,7 +259,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 {
                   code: "search-incomplete",
                   message:
-                    "The search has 17 words, and the annotation and abstract index reads only the first 16, so the rows can differ from the rows of all the words.",
+                    "The search has 17 words, and the annotation, note and abstract index reads only the first 16, so the rows can differ from the rows of all the words.",
                   hint: "Use 16 words or fewer. Give the other parts as conditions, such as year:2015..2020, or in the filter.",
                 },
               ]),
@@ -277,7 +277,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               {
                 code: "search-incomplete",
                 message:
-                  "A phrase of the search has more than 16 words, and the annotation and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
+                  "A phrase of the search has more than 16 words, and the annotation, note and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
                 hint: "Give each phrase 16 words or fewer, and in Chinese, Japanese or Korean 16 characters or fewer.",
               },
             ]),
@@ -375,7 +375,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   {
                     code: "search-incomplete",
                     message:
-                      "A phrase of the search has more than 16 words, and the annotation and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
+                      "A phrase of the search has more than 16 words, and the annotation, note and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
                     hint: "Give each phrase 16 words or fewer, and in Chinese, Japanese or Korean 16 characters or fewer.",
                   },
                 ],
@@ -411,7 +411,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             expect(warnings).toEqual([
               building("the paper index", "3 of 9"),
               building(
-                "the annotation and abstract index",
+                "the annotation, note and abstract index",
                 `${done} of ${total}`,
               ),
             ]);
@@ -430,7 +430,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       const updating = {
         code: "search-incomplete",
         message:
-          "The annotation and abstract index can lack the latest changes of the library, so a later run can find more.",
+          "The annotation, note and abstract index can lack the latest changes of the library, so a later run can find more.",
         hint: `Run the same call again after ${INDEX_BUILD_WAIT}: it can then find the matches of the latest changes.`,
       };
 
@@ -469,7 +469,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   {
                     code: "search-incomplete",
                     message:
-                      "The search cannot read the annotation and abstract index on this device: ZotLit Resource Pack gives no search tokenizer to this device. The rows have no match of that index.",
+                      "The search cannot read the annotation, note and abstract index on this device: ZotLit Resource Pack gives no search tokenizer to this device. The rows have no match of that index.",
                     hint: 'Ask the user to read the Search index row in the settings of ZotLit, which tells why. A filter reads the library without the index, such as title.icontains("memory").',
                   },
                 ]),

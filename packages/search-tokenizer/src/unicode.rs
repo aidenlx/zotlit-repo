@@ -32,6 +32,13 @@ fn folded(c: char, mut emit: impl FnMut(char)) {
     }
 }
 
+pub fn letter(c: char) -> Option<&'static str> {
+    LETTERS
+        .binary_search_by_key(&c, |&(from, _)| from)
+        .ok()
+        .map(|i| LETTERS[i].1)
+}
+
 pub fn folds_to_word(c: char) -> bool {
     let mut word = false;
     folded(c, |d| word |= d.is_alphanumeric());
@@ -94,10 +101,8 @@ fn reorder(run: &mut [(u8, Span)]) {
 pub fn compose(input: impl Iterator<Item = Span>) -> Vec<Span> {
     let mut ordered: Vec<(u8, Span)> = Vec::new();
     for (c, start, end) in input {
-        match LETTERS.iter().find(|&&(from, _)| from == c) {
-            Some(&(_, to)) => {
-                ordered.extend(to.chars().map(|d| (combining_class(d), (d, start, end))))
-            }
+        match letter(c) {
+            Some(to) => ordered.extend(to.chars().map(|d| (combining_class(d), (d, start, end)))),
             None => ordered.push((combining_class(c), (c, start, end))),
         }
     }
@@ -128,7 +133,7 @@ pub fn compose(input: impl Iterator<Item = Span>) -> Vec<Span> {
 }
 
 pub fn fold(word: &str) -> String {
-    if word.is_ascii() {
+    if word.is_ascii() && !word.chars().any(|c| letter(c).is_some()) {
         return word.to_ascii_lowercase();
     }
     let decomposed: String = decompose(word.chars().map(|c| (c, 0, 0)))
@@ -248,6 +253,26 @@ mod tests {
         ] {
             assert_eq!(fold(letter), folded, "{letter:?}");
         }
-        assert_eq!(LETTERS.len(), 11);
+        assert_eq!(LETTERS.len(), 33);
+    }
+
+    #[test]
+    fn each_typographic_mark_folds_to_its_ascii_mark() {
+        for (marks, folded) in [
+            ("’‘‛‚′`ʼ＇", "'"),
+            ("“”„‟＂\"", "\""),
+            ("‐‑‒–—―−⁃⸺⸻־﹘﹣－⁻₋", "-"),
+            ("\u{ad}", ""),
+            ("″", "''"),
+            ("´", " "),
+        ] {
+            for mark in marks.chars() {
+                let text = format!("a{mark}b");
+                assert_eq!(fold(&text), format!("a{folded}b"), "{mark:?}");
+            }
+        }
+        for guillemet in ["«", "»", "‹", "›"] {
+            assert_eq!(fold(guillemet), guillemet);
+        }
     }
 }

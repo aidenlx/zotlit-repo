@@ -401,6 +401,7 @@ for (const source of SOURCES)
                 found: {
                   item: { count: 0, atLeast: false },
                   annotation: { count: 0, atLeast: false },
+                  note: { count: 0, atLeast: false },
                   abstract: { count: FENNEL_PAPERS, atLeast: false },
                 },
               },
@@ -439,6 +440,7 @@ for (const source of SOURCES)
                 found: {
                   item: { count: 0, atLeast: false },
                   annotation: { count: 2, atLeast: false },
+                  note: { count: 0, atLeast: false },
                   abstract: { count: 1, atLeast: false },
                 },
               },

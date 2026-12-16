@@ -8,6 +8,7 @@ extern int zot_distance(const unsigned char *, int, const unsigned char *, int, 
 extern void zot_highlight(const unsigned char *, int, const unsigned char *, int, void *, void (*)(void *, int, int));
 typedef void (*emit_text)(void *, const char *, int);
 extern void zot_fold(const unsigned char *, int, void *, emit_text);
+extern void zot_note_text(const unsigned char *, int, void *, emit_text);
 extern void zot_year(const unsigned char *, int, void *, emit_text);
 extern void zot_name(const unsigned char *const *, const int *, int, void *, emit_text);
 
@@ -109,6 +110,11 @@ static void fold_fn(sqlite3_context *ctx, int argc, sqlite3_value **args) {
     zot_fold(sqlite3_value_text(args[0]), sqlite3_value_bytes(args[0]), ctx, result_text);
 }
 
+static void note_text_fn(sqlite3_context *ctx, int argc, sqlite3_value **args) {
+    (void)argc;
+    zot_note_text(sqlite3_value_text(args[0]), sqlite3_value_bytes(args[0]), ctx, result_text);
+}
+
 static void year_fn(sqlite3_context *ctx, int argc, sqlite3_value **args) {
     (void)argc;
     zot_year(sqlite3_value_text(args[0]), sqlite3_value_bytes(args[0]), ctx, result_text);
@@ -151,6 +157,7 @@ int sqlite3_zotlit_init(sqlite3 *db, char **error, const sqlite3_api_routines *r
     if (!rc) rc = sqlite3_create_function(db, "zot_distance", 3, pure, NULL, distance_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_highlight", 2, pure, NULL, highlight_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_fold", 1, pure, NULL, fold_fn, NULL, NULL);
+    if (!rc) rc = sqlite3_create_function(db, "zot_note_text", 1, pure, NULL, note_text_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_year", 1, pure, NULL, year_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_name", 4, pure, NULL, name_fn, NULL, NULL);
     return rc;

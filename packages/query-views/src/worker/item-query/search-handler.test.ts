@@ -138,7 +138,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         {
           dataset: ITEMS,
           rows: ["CHP2YEAR", "ART2FULL", "BK2MNTH2"],
-          found: { item: ONE, annotation: ONE, abstract: ONE },
+          found: { item: ONE, annotation: ONE, note: ONE, abstract: ONE },
         },
         {
           dataset: ANNOTATIONS,
@@ -354,7 +354,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         {
           dataset: ITEMS,
           rows: ["ART2FULL", "ART2FULLg4815", "RPT2NDTE"],
-          hits: 4,
+          hits: 5,
         },
         {
           dataset: ANNOTATIONS,

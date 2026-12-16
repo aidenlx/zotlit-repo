@@ -92,6 +92,7 @@ const keyOf = (prefix: string, index: number) =>
 const TITLE_FIELD = 10;
 const ABSTRACT_FIELD = 20;
 const ANNOTATION = 4;
+const NOTE = 5;
 const PDF_OF_PAPER_1 = 101;
 const ADDED = "'2001-01-01 00:00:00'";
 const RECTS = `'00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'`;
@@ -109,16 +110,16 @@ const UNITS = SEARCH_KINDS.flatMap((kind) =>
 
 const SEED = `${unitLibrarySeed()}
   insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
-    ${UNITS.map(({ kind, itemID, key }) => `(${itemID}, ${kind === "annotation" ? ANNOTATION : 1}, ${ADDED}, ${ADDED}, 1, '${key}')`).join(",\n    ")},
+    ${UNITS.map(({ kind, itemID, key }) => `(${itemID}, ${kind === "annotation" ? ANNOTATION : kind === "note" ? NOTE : 1}, ${ADDED}, ${ADDED}, 1, '${key}')`).join(",\n    ")},
     ${HERBS.map((itemID) => `(${itemID}, ${ANNOTATION}, ${ADDED}, ${ADDED}, 1, '${keyOf("HB", itemID)}')`).join(",\n    ")},
     ${PAPERS.map(({ itemID }) => `(${itemID}, 1, ${ADDED}, ${ADDED}, 1, '${keyOf("PP", itemID)}')`).join(",\n    ")};
   insert into itemDataValues (valueID, value) values
-    ${UNITS.filter(({ kind }) => kind !== "annotation")
+    ${UNITS.filter(({ kind }) => kind === "item" || kind === "abstract")
       .map(({ itemID, text }) => `(${itemID + 20000}, '${text}')`)
       .join(",\n    ")},
     ${PAPERS.map(({ itemID, title }) => `(${itemID + 20000}, '${title}')`).join(",\n    ")};
   insert into itemData (itemID, fieldID, valueID) values
-    ${UNITS.filter(({ kind }) => kind !== "annotation")
+    ${UNITS.filter(({ kind }) => kind === "item" || kind === "abstract")
       .map(
         ({ kind, itemID }) =>
           `(${itemID}, ${kind === "item" ? TITLE_FIELD : ABSTRACT_FIELD}, ${itemID + 20000})`,
@@ -132,7 +133,14 @@ const SEED = `${unitLibrarySeed()}
           `(${itemID}, ${PDF_OF_PAPER_1}, 1, '${text}', '', '#ffd400', ${RECTS})`,
       )
       .join(",\n    ")},
-    ${HERBS.map((itemID) => `(${itemID}, ${PDF_OF_PAPER_1}, 1, '', 'basil ${itemID}', '#ffd400', ${RECTS})`).join(",\n    ")};`;
+    ${HERBS.map((itemID) => `(${itemID}, ${PDF_OF_PAPER_1}, 1, '', 'basil ${itemID}', '#ffd400', ${RECTS})`).join(",\n    ")};
+  insert into itemNotes (itemID, parentItemID, note, title) values
+    ${UNITS.filter(({ kind }) => kind === "note")
+      .map(
+        ({ itemID, text }) =>
+          `(${itemID}, 1, '<div data-schema-version="9"><p>${text}</p></div>', '')`,
+      )
+      .join(",\n    ")};`;
 
 /** What Zotero writes in one transaction when a person makes the change to the items. */
 const zoteroEdit = (change: string, itemIDs: readonly number[]) => `begin;
@@ -574,6 +582,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const same = (cell: string) => ({
             item: cell,
             annotation: cell,
+            note: cell,
             abstract: cell,
           });
           const row = (
@@ -629,6 +638,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               {
                 item: "0 no count",
                 annotation: "400 no count",
+                note: "0 no count",
                 abstract: "0 no count",
               },
             ),
@@ -638,6 +648,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               {
                 item: "400 no count",
                 annotation: "0 no count",
+                note: "0 no count",
                 abstract: "0 no count",
               },
             ),
@@ -647,6 +658,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               {
                 item: "0 no count",
                 annotation: "400 no count",
+                note: "0 no count",
                 abstract: "0 no count",
               },
             ),

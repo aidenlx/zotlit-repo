@@ -32,7 +32,12 @@
     "10㎎投与の効果 ㈱日立製作所 25℃ ⼈⼝",
     "Jean-Paul-Sartre and Lévi-Strauss",
     "Đorđević, Þórður and Iðunn: ılık su",
-    "ພາສາລາວ ភាសាខ្មែរ မြန်မာဘာသာ"
+    "ພາສາລາວ ភាសាខ្មែរ မြန်မာဘာသာ",
+    "We don‘t, don‛t, don′t, don`t, donʼt and don‚t know",
+    "A self–report scale—the Smith–Jones test of COVID–19 recovery",
+    "self‒report self―report self−report self⁃report self⸺report self⸻report self־report",
+    "inter­national co­operation",
+    "The “working memory” model, „Arbeitsgedächtnis‟ and 5″ prints"
   ],
   "queries": [
     "lodz",
@@ -127,7 +132,18 @@
     "\"levi strauss\"",
     "jeanpaul*",
     "paulsartre",
-    "jeanpaulsartre"
+    "jeanpaulsartre",
+    "selfreport",
+    "\"self-report\"",
+    "smithjones",
+    "\"smith jones\"",
+    "covid19",
+    "\"covid-19\"",
+    "international",
+    "cooperation",
+    "\"working memory\"",
+    "arbeitsgedachtnis",
+    "\"don't know\""
   ],
   "distances": [
     ["lodz", "lodx"],
@@ -190,7 +206,17 @@
     "ΣΊΣΥΦΟΣ",
     "İstanbul",
     "Straße",
-    "ガラス"
+    "ガラス",
+    "O’Brien:2001",
+    "Smith–Jones2020",
+    "inter­national",
+    "“Quoted” donʼt",
+    "5″"
+  ],
+  "notes": [
+    "<div class=\"zotero-note znv1\"><div data-schema-version=\"9\"><h1>Reading summary</h1>\n<p>A “finding” &amp; its <span class=\"citation\" data-citation=\"%7B%22citationItems%22%3A%5B%5D%7D\">(<span class=\"citation-item\">Ioannidis, 2005</span>)</span></p>\n</div></div>",
+    "<p><span class=\"highlight\" data-annotation=\"%7B%22annotationKey%22%3A%22SV8KTW3C%22%7D\">Self–report</span><br>inter&shy;national&nbsp;&#8217;&#146;&unknown;</p><style>p { color: red }</style><script>if (a < b) {}</script><img data-attachment-key=\"SNAP2345\"/>",
+    "a < b & c <a title=\"x > y\">link</a><!-- comment --><ul><li>one</li><li>two</li></ul>end <b"
   ],
   "expected": {
     "tokens": [
@@ -565,6 +591,69 @@
         ["ာ", 71, 74],
         ["သ", 74, 77],
         ["ာ", 77, 80]
+      ],
+      [
+        ["we", 0, 2],
+        ["don", 3, 6],
+        ["t", 9, 10],
+        ["don", 12, 15],
+        ["t", 18, 19],
+        ["don", 21, 24],
+        ["t", 27, 28],
+        ["don", 30, 33],
+        ["t", 34, 35],
+        ["don", 37, 40],
+        ["t", 42, 43],
+        ["and", 44, 47],
+        ["don", 48, 51],
+        ["t", 54, 55],
+        ["know", 56, 60]
+      ],
+      [
+        ["a", 0, 1],
+        ["self", 2, 6],
+        ["report", 9, 15],
+        ["scale", 16, 21],
+        ["the", 24, 27],
+        ["smith", 28, 33],
+        ["jones", 36, 41],
+        ["test", 42, 46],
+        ["of", 47, 49],
+        ["covid", 50, 55],
+        ["19", 58, 60],
+        ["recovery", 61, 69]
+      ],
+      [
+        ["self", 0, 4],
+        ["report", 7, 13],
+        ["self", 14, 18],
+        ["report", 21, 27],
+        ["self", 28, 32],
+        ["report", 35, 41],
+        ["self", 42, 46],
+        ["report", 49, 55],
+        ["self", 56, 60],
+        ["report", 63, 69],
+        ["self", 70, 74],
+        ["report", 77, 83],
+        ["self", 84, 88],
+        ["report", 90, 96]
+      ],
+      [
+        ["inter", 0, 5],
+        ["national", 7, 15],
+        ["co", 16, 18],
+        ["operation", 20, 29]
+      ],
+      [
+        ["the", 0, 3],
+        ["working", 7, 14],
+        ["memory", 15, 21],
+        ["model", 25, 30],
+        ["arbeitsgedachtnis", 35, 53],
+        ["and", 57, 60],
+        ["5", 61, 62],
+        ["prints", 66, 72]
       ]
     ],
     "vocabulary": [
@@ -574,19 +663,22 @@
       ["1038", 1, 1],
       ["10mg", 1, 2],
       ["123", 1, 1],
+      ["19", 1, 1],
       ["1990", 1, 1],
       ["2", 1, 1],
       ["2000", 1, 1],
       ["2019", 1, 1],
       ["25", 1, 1],
       ["25c", 1, 2],
-      ["a", 1, 1],
+      ["5", 1, 1],
+      ["a", 2, 2],
       ["abc", 1, 1],
       ["aeroskobing", 1, 1],
-      ["and", 5, 5],
+      ["and", 7, 7],
       ["angstrom", 1, 1],
       ["angstromscale", 1, 2],
       ["apostrophe", 1, 1],
+      ["arbeitsgedachtnis", 1, 1],
       ["au", 1, 1],
       ["bangkok", 1, 1],
       ["bayes", 1, 1],
@@ -598,14 +690,16 @@
       ["cant", 1, 2],
       ["children", 1, 1],
       ["childrens", 1, 2],
+      ["co", 1, 1],
       ["complete", 1, 1],
-      ["covid", 1, 1],
+      ["cooperation", 1, 2],
+      ["covid", 2, 2],
       ["crystallography", 1, 1],
       ["curly", 1, 1],
       ["die", 1, 1],
       ["doi", 2, 2],
-      ["don", 1, 1],
-      ["dont", 1, 2],
+      ["don", 2, 7],
+      ["dont", 2, 14],
       ["dordevic", 1, 1],
       ["drosophila", 1, 1],
       ["dvorak", 1, 1],
@@ -625,11 +719,15 @@
       ["idunn", 1, 1],
       ["ilik", 1, 1],
       ["incompleteness", 1, 1],
+      ["inter", 1, 1],
+      ["international", 1, 2],
       ["it", 1, 1],
       ["its", 1, 2],
       ["jean", 1, 1],
       ["jeanpaul", 1, 2],
       ["jeanpaulsartre", 1, 2],
+      ["jones", 1, 1],
+      ["know", 1, 1],
       ["l", 2, 2],
       ["lait", 1, 1],
       ["leconomie", 1, 2],
@@ -638,41 +736,56 @@
       ["lhopital", 1, 2],
       ["lhopitals", 1, 2],
       ["lodz", 1, 1],
+      ["memory", 1, 1],
       ["mg", 1, 1],
       ["mixed", 1, 1],
+      ["model", 1, 1],
       ["muller2019uber", 1, 1],
       ["nach", 1, 1],
       ["naive", 1, 1],
+      ["national", 1, 1],
       ["nature14539", 1, 1],
       ["nunez", 1, 1],
       ["o", 1, 1],
       ["obrien", 1, 2],
       ["oeuvre", 2, 2],
-      ["of", 1, 1],
+      ["of", 2, 2],
+      ["operation", 1, 1],
       ["org", 1, 1],
       ["paul", 1, 1],
       ["paulsartre", 1, 2],
+      ["prints", 1, 1],
+      ["recovery", 1, 1],
+      ["report", 2, 8],
       ["rule", 1, 1],
       ["s", 3, 4],
       ["sartre", 1, 1],
-      ["scale", 1, 1],
+      ["scale", 2, 2],
+      ["scalethe", 1, 2],
       ["sean", 1, 1],
+      ["self", 2, 8],
+      ["selfreport", 2, 16],
       ["senor", 1, 1],
       ["seoul", 1, 1],
+      ["smith", 1, 1],
       ["smith2020deep", 1, 1],
+      ["smithjones", 1, 2],
       ["sorensen", 1, 1],
       ["strasse", 1, 1],
       ["strauss", 1, 1],
       ["su", 1, 1],
-      ["t", 1, 3],
-      ["the", 2, 2],
+      ["t", 2, 9],
+      ["test", 1, 1],
+      ["the", 4, 4],
       ["theorem", 1, 1],
       ["thordur", 1, 1],
       ["uber", 1, 1],
       ["v2", 1, 1],
       ["va", 1, 1],
+      ["we", 1, 1],
       ["won", 1, 1],
       ["wont", 1, 2],
+      ["working", 1, 1],
       ["xyz", 1, 1],
       ["zurich", 1, 1],
       ["ελληνικα", 1, 1],
@@ -1166,7 +1279,96 @@
       ["ဘ", 33, 22],
       ["ာ", 33, 23],
       ["သ", 33, 24],
-      ["ာ", 33, 25]
+      ["ာ", 33, 25],
+      ["we", 34, 0],
+      ["don", 34, 1],
+      ["dont", 34, 1],
+      ["dont", 34, 2],
+      ["t", 34, 2],
+      ["don", 34, 3],
+      ["dont", 34, 3],
+      ["dont", 34, 4],
+      ["t", 34, 4],
+      ["don", 34, 5],
+      ["dont", 34, 5],
+      ["dont", 34, 6],
+      ["t", 34, 6],
+      ["don", 34, 7],
+      ["dont", 34, 7],
+      ["dont", 34, 8],
+      ["t", 34, 8],
+      ["don", 34, 9],
+      ["dont", 34, 9],
+      ["dont", 34, 10],
+      ["t", 34, 10],
+      ["and", 34, 11],
+      ["don", 34, 12],
+      ["dont", 34, 12],
+      ["dont", 34, 13],
+      ["t", 34, 13],
+      ["know", 34, 14],
+      ["a", 35, 0],
+      ["self", 35, 1],
+      ["selfreport", 35, 1],
+      ["report", 35, 2],
+      ["selfreport", 35, 2],
+      ["scale", 35, 3],
+      ["scalethe", 35, 3],
+      ["scalethe", 35, 4],
+      ["the", 35, 4],
+      ["smith", 35, 5],
+      ["smithjones", 35, 5],
+      ["jones", 35, 6],
+      ["smithjones", 35, 6],
+      ["test", 35, 7],
+      ["of", 35, 8],
+      ["covid", 35, 9],
+      ["19", 35, 10],
+      ["recovery", 35, 11],
+      ["self", 36, 0],
+      ["selfreport", 36, 0],
+      ["report", 36, 1],
+      ["selfreport", 36, 1],
+      ["self", 36, 2],
+      ["selfreport", 36, 2],
+      ["report", 36, 3],
+      ["selfreport", 36, 3],
+      ["self", 36, 4],
+      ["selfreport", 36, 4],
+      ["report", 36, 5],
+      ["selfreport", 36, 5],
+      ["self", 36, 6],
+      ["selfreport", 36, 6],
+      ["report", 36, 7],
+      ["selfreport", 36, 7],
+      ["self", 36, 8],
+      ["selfreport", 36, 8],
+      ["report", 36, 9],
+      ["selfreport", 36, 9],
+      ["self", 36, 10],
+      ["selfreport", 36, 10],
+      ["report", 36, 11],
+      ["selfreport", 36, 11],
+      ["self", 36, 12],
+      ["selfreport", 36, 12],
+      ["report", 36, 13],
+      ["selfreport", 36, 13],
+      ["inter", 37, 0],
+      ["international", 37, 0],
+      ["international", 37, 1],
+      ["national", 37, 1],
+      ["co", 37, 2],
+      ["cooperation", 37, 2],
+      ["cooperation", 37, 3],
+      ["operation", 37, 3],
+      ["the", 38, 0],
+      ["working", 38, 1],
+      ["memory", 38, 2],
+      ["model", 38, 3],
+      ["arbeitsgedachtnis", 38, 4],
+      ["and", 38, 5],
+      ["5", 38, 6],
+      ["prints", 38, 7]
     ],
     "names": [
       ["Daniel", "Kahneman", 0, "en", "Daniel Kahneman"],
@@ -1223,7 +1425,26 @@
       ["ΣΊΣΥΦΟΣ", "σισυφος"],
       ["İstanbul", "istanbul"],
       ["Straße", "strasse"],
-      ["ガラス", "ガラス"]
+      ["ガラス", "ガラス"],
+      ["O’Brien:2001", "o'brien:2001"],
+      ["Smith–Jones2020", "smith-jones2020"],
+      ["inter­national", "international"],
+      ["“Quoted” donʼt", "\"quoted\" don't"],
+      ["5″", "5''"]
+    ],
+    "notes": [
+      [
+        "<div class=\"zotero-note znv1\"><div data-schema-version=\"9\"><h1>Reading summary</h1>\n<p>A “finding” &amp; its <span class=\"citation\" data-citation=\"%7B%22citationItems%22%3A%5B%5D%7D\">(<span class=\"citation-item\">Ioannidis, 2005</span>)</span></p>\n</div></div>",
+        "Reading summary\n\nA “finding” & its (Ioannidis, 2005)\n\n"
+      ],
+      [
+        "<p><span class=\"highlight\" data-annotation=\"%7B%22annotationKey%22%3A%22SV8KTW3C%22%7D\">Self–report</span><br>inter&shy;national&nbsp;&#8217;&#146;&unknown;</p><style>p { color: red }</style><script>if (a < b) {}</script><img data-attachment-key=\"SNAP2345\"/>",
+        "Self–report\ninter­national ’’&unknown;\n"
+      ],
+      [
+        "a < b & c <a title=\"x > y\">link</a><!-- comment --><ul><li>one</li><li>two</li></ul>end <b",
+        "a < b & c link\none\ntwo\nend "
+      ]
     ],
     "queries": [
       ["lodz", [[3, "[Łódź] 東京", [[0, 4]]]]],
@@ -1351,11 +1572,39 @@
       ],
       [
         "dont",
-        [[8, "It’s a ‘curly’ apostrophe: [don]’[t] can't won't", [[27, 32]]]]
+        [
+          [8, "It’s a ‘curly’ apostrophe: [don]’[t] can't won't", [[27, 32]]],
+          [
+            34,
+            "We [don]‘[t], [don]‛[t], [don]′[t], [don]`[t], [don]ʼ[t] and [don]‚[t] know",
+            [
+              [3, 8],
+              [10, 15],
+              [17, 22],
+              [24, 29],
+              [31, 36],
+              [41, 46]
+            ]
+          ]
+        ]
       ],
       [
         "\"don't\"",
-        [[8, "It’s a ‘curly’ apostrophe: [don’t] can't won't", [[27, 32]]]]
+        [
+          [8, "It’s a ‘curly’ apostrophe: [don’t] can't won't", [[27, 32]]],
+          [
+            34,
+            "We [don‘t], [don‛t], [don′t], [don`t], [donʼt] and [don‚t] know",
+            [
+              [3, 8],
+              [10, 15],
+              [17, 22],
+              [24, 29],
+              [31, 36],
+              [41, 46]
+            ]
+          ]
+        ]
       ],
       [
         "\"can't\"",
@@ -1406,7 +1655,17 @@
         ]
       ],
       ["smith2020deep", [[16, "[smith2020deep]", [[0, 13]]]]],
-      ["smith*", [[16, "[smith2020deep]", [[0, 13]]]]],
+      [
+        "smith*",
+        [
+          [16, "[smith2020deep]", [[0, 13]]],
+          [
+            35,
+            "A self–report scale—the [Smith]–[Jones] test of COVID–19 recovery",
+            [[24, 29]]
+          ]
+        ]
+      ],
       ["smith2020*", [[16, "[smith2020deep]", [[0, 13]]]]],
       ["muller2019uber", [[17, "[Müller2019Über]", [[0, 14]]]]],
       ["muller*", [[17, "[Müller2019Über]", [[0, 14]]]]],
@@ -1503,7 +1762,17 @@
         ]
       ],
       ["finance", [[23, "[ﬁnance] ｃｏｖｉｄ Sørensen Œuvre Ħal", [[0, 6]]]]],
-      ["covid", [[23, "ﬁnance [ｃｏｖｉｄ] Sørensen Œuvre Ħal", [[7, 12]]]]],
+      [
+        "covid",
+        [
+          [23, "ﬁnance [ｃｏｖｉｄ] Sørensen Œuvre Ħal", [[7, 12]]],
+          [
+            35,
+            "A self–report scale—the Smith–Jones test of [COVID]–19 recovery",
+            [[44, 49]]
+          ]
+        ]
+      ],
       [
         "sorensen",
         [[23, "ﬁnance ｃｏｖｉｄ [Sørensen] Œuvre Ħal", [[13, 21]]]]
@@ -1585,6 +1854,129 @@
       [
         "jeanpaulsartre",
         [[31, "[Jean]-Paul-[Sartre] and Lévi-Strauss", [[0, 16]]]]
+      ],
+      [
+        "selfreport",
+        [
+          [
+            35,
+            "A [self]–[report] scale—the Smith–Jones test of COVID–19 recovery",
+            [[2, 13]]
+          ],
+          [
+            36,
+            "[self]‒[report] [self]―[report] [self]−[report] [self]⁃[report] [self]⸺[report] [self]⸻[report] [self]־[report]",
+            [
+              [0, 11],
+              [12, 23],
+              [24, 35],
+              [36, 47],
+              [48, 59],
+              [60, 71],
+              [72, 83]
+            ]
+          ]
+        ]
+      ],
+      [
+        "\"self-report\"",
+        [
+          [
+            35,
+            "A [self–report] scale—the Smith–Jones test of COVID–19 recovery",
+            [[2, 13]]
+          ],
+          [
+            36,
+            "[self‒report] [self―report] [self−report] [self⁃report] [self⸺report] [self⸻report] [self־report]",
+            [
+              [0, 11],
+              [12, 23],
+              [24, 35],
+              [36, 47],
+              [48, 59],
+              [60, 71],
+              [72, 83]
+            ]
+          ]
+        ]
+      ],
+      [
+        "smithjones",
+        [
+          [
+            35,
+            "A self–report scale—the [Smith]–[Jones] test of COVID–19 recovery",
+            [[24, 35]]
+          ]
+        ]
+      ],
+      [
+        "\"smith jones\"",
+        [
+          [
+            35,
+            "A self–report scale—the [Smith–Jones] test of COVID–19 recovery",
+            [
+              [24, 29],
+              [30, 35]
+            ]
+          ]
+        ]
+      ],
+      ["covid19", []],
+      [
+        "\"covid-19\"",
+        [
+          [
+            35,
+            "A self–report scale—the Smith–Jones test of [COVID–19] recovery",
+            [[44, 52]]
+          ]
+        ]
+      ],
+      ["international", [[37, "[inter]­[national] co­operation", [[0, 14]]]]],
+      ["cooperation", [[37, "inter­national [co]­[operation]", [[15, 27]]]]],
+      [
+        "\"working memory\"",
+        [
+          [
+            38,
+            "The “[working memory]” model, „Arbeitsgedächtnis‟ and 5″ prints",
+            [
+              [5, 12],
+              [13, 19]
+            ]
+          ]
+        ]
+      ],
+      [
+        "arbeitsgedachtnis",
+        [
+          [
+            38,
+            "The “working memory” model, „[Arbeitsgedächtnis]‟ and 5″ prints",
+            [[29, 46]]
+          ]
+        ]
+      ],
+      [
+        "\"don't know\"",
+        [
+          [
+            34,
+            "We don‘t, don‛t, don′t, don`t, donʼt and [don‚t know]",
+            [
+              [3, 8],
+              [10, 15],
+              [17, 22],
+              [24, 29],
+              [31, 36],
+              [41, 46],
+              [47, 51]
+            ]
+          ]
+        ]
       ]
     ],
     "distances": [

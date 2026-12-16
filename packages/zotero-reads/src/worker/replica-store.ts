@@ -30,10 +30,13 @@ import {
   createReplicaSearchTables,
   createUnitIndex,
   finishReplicaSearchIndex,
-  followReplicaSearchIndex,
   isUnitIndexCurrent,
+  markStaleUnitIndex,
   queueReplicaSearchRange,
+  replicaItemIndexBuild,
   replicaSearchProgress,
+  startReplicaItemIndexStep,
+  storedReplicaItemIndex,
   writePendingItemRecords,
   writeUnitStep,
 } from "@zotlit/db/search";
@@ -474,13 +477,17 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       sameSearchIndexState(before, next) ? before : next,
     );
   const searchClosed = setSearch({ _tag: "Idle" });
-  const readyUnlessQueued = SubscriptionRef.update(
-    searchIndex,
-    (before): SearchIndexState =>
-      before._tag === "Building" || before._tag === "Incomplete"
-        ? before
-        : READY,
-  );
+  const readyWhenCurrent = (writer: ReplicaHandle, tokenizerVersion: number) =>
+    Effect.gen(function* () {
+      const before = yield* SubscriptionRef.get(searchIndex);
+      if (before._tag === "Building" || before._tag === "Incomplete") return;
+      const current =
+        before._tag === "Ready" ||
+        (yield* storage("The replica could not read its item index", () =>
+          storedReplicaItemIndex(writer.db, tokenizerVersion),
+        ).pipe(Effect.orElseSucceed(() => "stale"))) === "current";
+      if (current) yield* setSearch(READY);
+    });
   const unitsUpdating = (updating: boolean) =>
     SubscriptionRef.update(searchIndex, (before): SearchIndexState =>
       before._tag === "Ready" && before.updating !== updating
@@ -617,8 +624,17 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           if (created || fileGeneration === 0) fileGeneration++;
           const fullText = complete ? loaded.fullText : undefined;
           const queued = fullText
-            ? yield* storage("The replica could not open its item index", () =>
-                followReplicaSearchIndex(opened.db, fullText.tokenizerVersion),
+            ? yield* storage(
+                "The replica could not open its item index",
+                () => {
+                  const build = replicaItemIndexBuild(
+                    opened.db,
+                    fullText.tokenizerVersion,
+                  );
+                  if (build !== null)
+                    markStaleUnitIndex(opened.db, fullText.tokenizerVersion);
+                  return build;
+                },
               ).pipe(Effect.tapError(() => Effect.sync(() => opened.close())))
             : null;
           const committed = yield* Effect.andThen(
@@ -817,12 +833,22 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const buildItems = (handle: ReplicaHandle, tokenizerVersion: number) =>
     Effect.gen(function* () {
       const started = yield* storage(
-        "The replica could not queue its item index",
-        () => stage((db) => followReplicaSearchIndex(db, tokenizerVersion)),
+        "The replica could not read its item index",
+        () => stage((db) => replicaItemIndexBuild(db, tokenizerVersion)),
       );
       if (started === null) return 0;
       yield* setSearch({ _tag: "Building", ...started });
       let steps = 0;
+      for (;;) {
+        if (!serving(handle)) return null;
+        const cleared = yield* storage(
+          "The replica could not clear its item index",
+          () => stage((db) => startReplicaItemIndexStep(db, tokenizerVersion)),
+        );
+        if (!cleared) break;
+        steps++;
+        yield* betweenSlices;
+      }
       for (;;) {
         if (!serving(handle)) return null;
         const queued = yield* storage(
@@ -1102,7 +1128,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
               return yield* Effect.failCause(exit.cause);
             }
             if (driver?.fullText && request.complete !== false)
-              yield* readyUnlessQueued;
+              yield* readyWhenCurrent(writer, driver.fullText.tokenizerVersion);
             transitions.committed(writer);
             const { applied, times, writes } = exit.value;
             const changed = request.visible(applied);
