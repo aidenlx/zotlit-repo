@@ -83,21 +83,53 @@ describe.skipIf(!reachable)("Workbench item search", () => {
           option(labels.incomplete),
         );
         const offered = incomplete.textContent.includes(labels.action);
+        const openBeforeEnter = app.setting.isOpen;
         input.focus();
         await page.trusted(input.win).key("Enter");
-        await page.until(
-          "Search index settings",
-          () =>
-            !prompt.isConnected &&
-            [
-              ...app.setting.containerEl.querySelectorAll<HTMLElement>(
-                ".setting-item-name",
-              ),
-            ].some(
-              (row) =>
-                row.textContent.trim() === labels.settings && row.isShown(),
+        const settingsRows = () =>
+          [
+            ...app.setting.containerEl.querySelectorAll<HTMLElement>(
+              ".setting-item-name",
             ),
-        );
+          ].filter((row) => row.textContent.trim() === labels.settings);
+        await page
+          .until(
+            "Search index settings",
+            () =>
+              !prompt.isConnected &&
+              settingsRows().some((row) => row.isShown()),
+          )
+          .catch(async (error: unknown) => {
+            const search = await services.bridge.runPromise(
+              previous.value as typeof lookup.state,
+            );
+            throw new Error(
+              `${error instanceof Error ? error.message : String(error)}; ${JSON.stringify(
+                {
+                  promptOpen: prompt.isConnected,
+                  settingsOpenBeforeEnter: openBeforeEnter,
+                  settingsOpen: app.setting.isOpen,
+                  tab: app.setting.activeTab?.id ?? null,
+                  pages: [
+                    ...app.setting.containerEl.querySelectorAll(
+                      ".setting-page-title",
+                    ),
+                  ].map((title) => title.textContent),
+                  rows: settingsRows().map((row) =>
+                    row.isShown() ? "shown" : "hidden",
+                  ),
+                  windowFocused: activeDocument.hasFocus(),
+                  focused: activeDocument.activeElement?.matches(
+                    ".setting-item",
+                  )
+                    ? "a setting row"
+                    : (activeDocument.activeElement?.tagName ?? null),
+                  realSearchState: search._tag,
+                },
+              )}`,
+              { cause: error },
+            );
+          });
         return { held, offered };
       },
       {
