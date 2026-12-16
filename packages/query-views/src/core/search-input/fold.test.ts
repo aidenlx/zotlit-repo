@@ -48,6 +48,12 @@ describe("foldOf", () => {
     });
   });
 
+  it("hides a part on the second line only when it ends past the start of the sign", () => {
+    const at = (endOffset: number) =>
+      foldOf([part(0, false, [1, endOffset])], 120).hidden.length;
+    expect([at(119), at(120), at(121)]).toEqual([0, 0, 1]);
+  });
+
   it.each<[readonly PlacedPart[], string]>([
     [[part(0, false, [2, 10]), part(2, false, [2, 20])], "+2 words"],
     [[part(0, true, [2, 10])], "+1 filter"],

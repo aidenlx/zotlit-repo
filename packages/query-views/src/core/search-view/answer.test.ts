@@ -274,4 +274,23 @@ describe("Show more", () => {
     ]);
     expect(next.papers[0]).toMatchObject({ listed: 4, exhausted: true });
   });
+
+  it("keeps Show more after a read that filled the page it asked for", () => {
+    const shown = readAnswer(
+      ask("attention"),
+      result([GROUP_PAPER]),
+      ANNOTATIONS,
+    );
+    const paper = shown.papers[0]!;
+    const rows = [
+      ANNOTATIONS.rows![0]!,
+      annotation("ANNMORE2g7", { text: "Attention selects", comment: "" }),
+    ];
+    const next = withMoreHits(shown, {
+      paper: paper.key,
+      asked: { ...moreHitsRequest(shown.ask, paper), limit: rows.length },
+      result: result(rows),
+    });
+    expect(next.papers[0]).toMatchObject({ listed: 4, exhausted: false });
+  });
 });
