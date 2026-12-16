@@ -72,7 +72,7 @@ export function drawListRow(
   );
   const firstLine = first.map((place, part) => (
     <Fragment key={part}>
-      {part > 0 && (
+      {part > 0 && properties[place]!.path !== "matches" && (
         <span className="zt:text-muted-foreground">{separator}</span>
       )}
       {cell(place)}

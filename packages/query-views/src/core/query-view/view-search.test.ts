@@ -113,7 +113,7 @@ describe("searchCoverageNote", () => {
       ]),
     ).toEqual({
       kind: "cut",
-      text: "The search index of items, annotations and abstracts has more matches than this search reads, so rows can be missing. Add a word or a condition to narrow the search.",
+      text: "The search index of items, annotations and abstracts gave only a part of the matches of this search, so rows can be missing. Add a word or a condition to narrow the search.",
     });
     expect(
       searchCoverageNote([

@@ -35,7 +35,7 @@ export function MatchList({
             part.marked ? (
               <mark
                 key={place}
-                className="zt:bg-(--text-highlight-bg) zt:text-foreground"
+                className="zt:rounded-xs zt:bg-(--highlight-background) zt:text-(--text-normal)"
               >
                 {part.text}
               </mark>
