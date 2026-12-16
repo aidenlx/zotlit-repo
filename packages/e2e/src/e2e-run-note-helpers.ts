@@ -121,15 +121,22 @@ async function waitForIndexedNotes(
 ): Promise<void> {
   await obRunUntil(
     vaultId,
-    async ({ zotlit }, { indexedKey }) => {
-      return zotlit.services.bridge.runSync(
+    async ({ app, zotlit }, { indexedKey }) => {
+      const notes = zotlit.services.bridge.runSync(
         zotlit.services.noteIndex.getNotesByItemKey(indexedKey),
-      ).length;
+      );
+      return Promise.all(
+        notes.map(async ({ path }) => ({
+          path,
+          inVault: app.vault.getFileByPath(path) !== null,
+          onDisk: await app.vault.adapter.exists(path),
+        })),
+      );
     },
     { indexedKey },
     {
-      ready: (value) => value === count,
-      what: "notes indexed under the item key to match the expected count",
+      ready: (notes) => notes.length === count,
+      what: `notes indexed under the item key to match the expected count ${count} (each note with whether the vault and the disk still hold its file)`,
     },
   );
 }
