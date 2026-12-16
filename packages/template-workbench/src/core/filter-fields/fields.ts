@@ -380,6 +380,13 @@ function literal(field: FilterField, value: string): string {
   return JSON.stringify(value);
 }
 
+function inOrder(values: readonly string[]): readonly string[] | null {
+  const [from = "", to = ""] = values;
+  return NUMBER.test(from) && NUMBER.test(to) && Number(from) > Number(to)
+    ? [to, from]
+    : null;
+}
+
 function fieldOf(
   kind: FilterFieldKind,
   fields: readonly FilterField[],
@@ -460,7 +467,7 @@ export function formatFilterRow(
     case "does-not-contain-any":
       return `!${callText(field, "containsAny", row.values)}`;
     case "between": {
-      const [from = "", to = ""] = row.values;
+      const [from = "", to = ""] = inOrder(row.values) ?? row.values;
       return `(${path} >= ${literal(field, from)} && ${path} <= ${literal(field, to)})`;
     }
     case "within":
@@ -606,7 +613,7 @@ function betweenRow(
   if (!target || !filterOperators(target).includes("between")) return null;
   const from = comparedValue(target, low.right);
   const to = comparedValue(target, high.right);
-  return from === null || to === null
+  return from === null || to === null || inOrder([from, to]) !== null
     ? null
     : { kind: target.kind, operator: "between", value: "", values: [from, to] };
 }

@@ -241,6 +241,15 @@ describe("a filter that a person saved", () => {
     );
   });
 
+  it("keeps a span in the wrong order as code, because the row writes a span in the right order", () => {
+    expect(
+      parseFilterRow("(date.year >= 2019 && date.year <= 2015)", fields),
+    ).toBeNull();
+    expect(
+      parseFilterRow("!(date.year >= 2019 && date.year <= 2015)", fields),
+    ).toBeNull();
+  });
+
   it("keeps a span with < as code, because no row writes it", () => {
     expect(
       parseFilterRow("(date.year >= 2015 && date.year < 2020)", fields),
@@ -660,6 +669,20 @@ describe("the short forms of the search as rows", () => {
     expect(formatFilterRow(row!, fields)).toBe(
       "(date.year >= 2015 && date.year <= 2019)",
     );
+  });
+
+  it("writes a span in the wrong order in the right order, as the search does for year:2019..2015", () => {
+    const fields = filterFields("items");
+    for (const [operator, text] of [
+      ["between", "(date.year >= 2015 && date.year <= 2019)"],
+      ["not-between", "!(date.year >= 2015 && date.year <= 2019)"],
+    ] as const)
+      expect(
+        formatFilterRow(
+          { kind: "year", operator, value: "", values: ["2019", "2015"] },
+          fields,
+        ),
+      ).toBe(text);
   });
 
   it("starts a between row from the value of the row before it, and goes back to it", () => {
