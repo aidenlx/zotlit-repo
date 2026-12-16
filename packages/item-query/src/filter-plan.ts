@@ -258,7 +258,7 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
       : [];
   const hits: HitCondition[] = [];
   for (const part of lifted) {
-    const hit = matchPart(part);
+    const hit = matchPart(part, customForm(registry.prefix, MATCH));
     if ("kind" in hit) return hit;
     hits.push(hit);
   }
@@ -361,6 +361,9 @@ const RESERVED_NAMES: ReadonlySet<string> = new Set([
   ...BUILT_IN_NAMES,
   ...GLOBAL_FUNCTION_NAMES,
 ]);
+
+const customForm = (prefix: string | undefined, name: string): string =>
+  `${prefix ? `${prefix}.` : ""}custom.${name}`;
 
 function fail(fault: FilterFailure | FaultedFormulaRead): never {
   throw new Invalid(fault);
@@ -809,6 +812,17 @@ class Validator<Item, Needs> {
         if (this.#isCustomRoot(ast.object)) {
           return this.#customField(ast.property, span, false);
         }
+        if (
+          object.type === "identifier" &&
+          object.name === MATCH &&
+          !this.#scopes.some((scope) => scope.includes(MATCH))
+        )
+          return fail(
+            matchFault(this.#match === "no-search" ? "no-search" : "place", {
+              from: object.from,
+              to: object.to,
+            }),
+          );
         return this.#objectAccess(ast, span);
       }
       case "array-access": {
@@ -943,7 +957,11 @@ class Validator<Item, Needs> {
     }
     if (name === MATCH)
       return fail(
-        matchFault(this.#match === "no-search" ? "no-search" : "place", span),
+        matchFault(
+          this.#match === "no-search" ? "no-search" : "place",
+          span,
+          customForm(this.registry.prefix, MATCH),
+        ),
       );
     if (name === "this") {
       return fail({
@@ -1379,6 +1397,16 @@ class Validator<Item, Needs> {
   ): FilterNode<Item> {
     const { name, nameSpan, subject, args } = call;
     const candidates = this.#candidates(name, nameSpan, subject);
+    if (name === "named" && args.length === 0) {
+      const called = `${receiverField(subject) ?? "value"}.named`;
+      return fail({
+        kind: "plain",
+        code: "wrong-argument-count",
+        at: span,
+        message: `${called} takes one or more names.`,
+        action: `Write each name in quotes, such as ${called}("Posner").`,
+      });
+    }
     const fitting = candidates.filter((method) =>
       takesCount(method, args.length),
     );

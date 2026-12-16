@@ -303,7 +303,9 @@ function definitionOf(
 }
 
 function callName(callee: Callee): string {
-  return callee.receiver ? `value.${callee.name}` : callee.name;
+  return callee.receiver
+    ? `${callee.receiver.field ?? "value"}.${callee.name}`
+    : callee.name;
 }
 
 function describeCount(
@@ -385,7 +387,7 @@ function diagnoseUnknown(
     dataset,
     context,
   });
-  const guidance = crossRoleGuidance(fault);
+  const guidance = crossRoleGuidance(fault, prefix);
   // oxlint-disable-next-line zotlit-search/no-lowercase-match -- a field name is an identifier: a near name that differs in letter case only gets the case correction
   const caseCorrection = nearby[0]?.toLowerCase() === fault.name.toLowerCase();
   const hint = receiverSwap
@@ -1117,6 +1119,7 @@ interface RoleGuidance {
 
 function crossRoleGuidance(
   fault: Extract<Fault, { readonly kind: "unknown" }>,
+  customPrefix: string,
 ): RoleGuidance | undefined {
   const { name, role } = fault;
   if (role === "field" && isSearchColumn(name))
@@ -1130,7 +1133,7 @@ function crossRoleGuidance(
     const usage = signature(name, global);
     return {
       note: `\`${name}\` is a function; call it as \`${usage}\`.`,
-      action: `Call it as \`${usage}\`.`,
+      action: `Call it as \`${usage}\`. For a custom field with the name ${name}, write \`${customPrefix}custom.${name}\`.`,
     };
   }
   if (role === "global" && methodsNamed(name).length > 0) {
