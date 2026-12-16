@@ -115,7 +115,10 @@ export function readNamedCreators(
     libraries.map(({ libraryID }) => libraryID),
   );
   return Effect.gen(function* () {
-    const found = values.map((): number[] => []);
+    const found = values.map(({ named }) => ({
+      named,
+      creatorIDs: [] as number[],
+    }));
     const maxCreatorID = yield* readMaxCreatorID;
     for (
       let afterCreatorID = 0;
@@ -134,13 +137,13 @@ export function readNamedCreators(
             lastName: row.lastName ?? "",
             fieldMode: row.fieldMode ?? 0,
           };
-          for (const [index, { named }] of values.entries())
-            if (named(creator)) found[index]!.push(row.creatorID);
+          for (const { named, creatorIDs } of found)
+            if (named(creator)) creatorIDs.push(row.creatorID);
         }
       });
     }
     const used: boolean[] = [];
-    for (const creatorIDs of found)
+    for (const { creatorIDs } of found)
       used.push(
         creatorIDs.length > 0 &&
           (yield* readCreatorUse(creatorIDs, libraryIDs)).length > 0,

@@ -115,7 +115,8 @@ const OPERATORS: Readonly<
 
 const counted = new Intl.NumberFormat("en");
 
-const capitalized = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+const capitalized = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
 
 function warning(
   code: SearchWarningCode,

@@ -323,13 +323,7 @@ export function consumeQuery<A, E, R>(
           ),
         groupValues: plan.group && plan.group.values,
       },
-      (summary) =>
-        summary.search && summary.matchedCount === 0
-          ? Effect.flatMap(
-              markWithoutRows(summary.search, vocabulary),
-              (search) => begin({ ...summary, search }),
-            )
-          : begin(summary),
+      (summary) => Effect.flatMap(markWithoutRows(summary, vocabulary), begin),
     );
   });
 }

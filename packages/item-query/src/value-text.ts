@@ -1,5 +1,4 @@
 import { errorValueText } from "./filter-values.ts";
-import type { SearchKind } from "./search.ts";
 import { SEARCH_KINDS } from "./search.ts";
 
 export type ProjectionJson =
@@ -36,14 +35,15 @@ function matchText(value: ProjectionJson): string | null {
     Record<string, ProjectionJson>
   >;
   if (
-    !SEARCH_KINDS.includes(kind as SearchKind) ||
+    typeof kind !== "string" ||
+    !SEARCH_KINDS.some((name) => name === kind) ||
     typeof key !== "string" ||
     typeof field !== "string" ||
     typeof snippet !== "string" ||
     !Array.isArray(ranges)
   )
     return null;
-  const place = [kind as SearchKind, field];
+  const place = [kind, field];
   if (typeof pageLabel === "string" && pageLabel !== "")
     place.push(`p. ${pageLabel}`);
   return `[${place.join(", ")}] ${snippet.replaceAll(LINE_BREAK, " ")}`;

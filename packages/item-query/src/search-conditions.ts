@@ -547,10 +547,11 @@ export const resolveSearch = Effect.fnUntraced(function* (
   };
 });
 
-export const markWithoutRows = Effect.fnUntraced(function* (
-  search: QuerySearch,
-  vocabulary: SearchVocabulary,
-) {
+export const markWithoutRows = Effect.fnUntraced(function* <
+  A extends { readonly search?: QuerySearch; readonly matchedCount: number },
+>(answer: A, vocabulary: SearchVocabulary) {
+  const { search } = answer;
+  if (search === undefined || answer.matchedCount !== 0) return answer;
   const marked = (condition: SearchCondition) =>
     KEYS[condition.key].withoutRows === "creators";
   const typed = new Set(
@@ -558,17 +559,20 @@ export const markWithoutRows = Effect.fnUntraced(function* (
       .flat()
       .flatMap((condition) => (marked(condition) ? [condition.value] : [])),
   );
-  if (typed.size === 0) return search;
+  if (typed.size === 0) return answer;
   const found = yield* vocabulary.creators(typed);
   return {
-    ...search,
-    conditions: search.conditions.map((group) =>
-      mapSearchGroup(group, (condition) =>
-        marked(condition) && !found.has(condition.value)
-          ? { ...condition, unknown: true as const }
-          : condition,
+    ...answer,
+    search: {
+      ...search,
+      conditions: search.conditions.map((group) =>
+        mapSearchGroup(group, (condition) =>
+          marked(condition) && !found.has(condition.value)
+            ? { ...condition, unknown: true as const }
+            : condition,
+        ),
       ),
-    ),
+    },
   };
 });
 

@@ -63,7 +63,7 @@ const KEY_LINES = SEARCH_SCHEMA.keys
   )
   .join("\n");
 
-const SEARCH_SECTION = `SEARCH
+export const SEARCH_SECTION = `SEARCH
 
 DESCRIPTION
   search takes words and conditions, and gives the rows that they match.
@@ -234,5 +234,3 @@ VALUES OF A KEY
   Colors: the names are a closed list (CONDITIONS above). The count reads
   each annotation, so it takes some seconds in a large library:
     ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`;
-
-export { SEARCH_SECTION };

@@ -355,7 +355,7 @@ export function conditionModel(
 export function isUnknown(
   facts: ConditionFacts,
   { key, value }: OracleCondition,
-  rows: number,
+  rowCount: number,
 ): boolean {
   const folded = fold(value);
   switch (key) {
@@ -371,7 +371,7 @@ export function isUnknown(
       return !HEX.test(folded) && !["yellow", "red", "green", "blue", "purple", "magenta", "orange", "gray", "plum"].includes(folded);
     case "author":
       return (
-        rows === 0 &&
+        rowCount === 0 &&
         ![...facts.papers].some(
           ([itemID, paper]) =>
             !facts.trashed.has(itemID) && paperHolds({ key, value, excluded: false }, paper),
