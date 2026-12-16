@@ -10,6 +10,7 @@ import type {
   SurfaceKind,
   WatchedSource,
 } from "#/core/index.ts";
+import type { FrontTurn } from "#/obsidian/front-first.ts";
 import type { SavedSource } from "#/obsidian/source-state.ts";
 import type { PdfSourceView } from "#/obsidian/source-view.ts";
 import type { PdfReaderView } from "#/obsidian/view.ts";
@@ -59,7 +60,11 @@ export interface MountRequest {
 }
 
 export type SourceOffer =
-  | { readonly kind: "source"; readonly value: DocumentSource }
+  | {
+      readonly kind: "source";
+      readonly value: DocumentSource;
+      readonly subpath: string | null;
+    }
   | {
       readonly kind: "pending";
       readonly saved: SavedSource;
@@ -69,6 +74,8 @@ export type SourceOffer =
 export interface Mounted extends Disposable {
   readonly reader: PdfReader;
 }
+
+export interface MountedSource extends Mounted, FrontTurn {}
 
 export interface ReaderLayer {
   readonly app: App;
@@ -85,7 +92,7 @@ export interface ReaderLayer {
   resolverOf(owner: string): SourceResolver | null;
   onResolvers(listener: () => void): () => void;
   mount(request: MountRequest): Mounted | null;
-  mountSource(request: SourceMountRequest): Mounted | null;
+  mountSource(request: SourceMountRequest): MountedSource | null;
   /** The source of a vault file, for a reader or a static embed. */
   vaultSource(file: TFile): WatchedSource;
 }
@@ -251,7 +258,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         subpath: request.subpath,
         place: request.place,
         extensions: [...extensions],
-        deferUntilVisible: request.kind !== "view" || request.restored,
+        deferUntilVisible: request.kind !== "view",
       });
       const { reader } = mounted;
       readers.set(reader, { extensions: mounted.extensions, hostContext });
@@ -287,19 +294,19 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         subpath,
         place,
         extensions: [...sourceSides.values()],
-        deferUntilVisible: restored,
       });
       const { reader } = mounted;
       own = reader;
-      const untrack = frontFirst.track(reader);
+      const turn = frontFirst.track(reader);
       sourceReaders.set(reader, {
         extensions: mounted.extensions,
         hostContext,
       });
       return {
         reader,
+        setLoading: turn.setLoading,
         [Symbol.dispose]: () => {
-          untrack();
+          turn[Symbol.dispose]();
           sourceReaders.delete(reader);
           reader[Symbol.dispose]();
         },

@@ -1,5 +1,9 @@
 import type { DocumentSource, PdfReader } from "#/core/index.ts";
 
+export interface FrontTurn extends Disposable {
+  readonly setLoading: (on: boolean) => void;
+}
+
 export function makeFrontFirst() {
   const inView = new Map<PdfReader, boolean>();
   const loading = new Set<PdfReader>();
@@ -28,10 +32,9 @@ export function makeFrontFirst() {
         },
       };
     },
-    track(reader: PdfReader): () => void {
+    track(reader: PdfReader): FrontTurn {
       const { root } = reader;
       inView.set(reader, root.getClientRects().length > 0);
-      loading.add(reader);
       const View = root.ownerDocument.defaultView?.IntersectionObserver;
       const observer =
         View &&
@@ -40,14 +43,19 @@ export function makeFrontFirst() {
           changed();
         });
       observer?.observe(root);
-      const settled = () => {
-        if (loading.delete(reader)) changed();
+      const setLoading = (on: boolean) => {
+        if (loading.has(reader) === on) return;
+        if (on) loading.add(reader);
+        else loading.delete(reader);
+        changed();
       };
-      reader.settled().then(settled, settled);
-      return () => {
-        observer?.disconnect();
-        inView.delete(reader);
-        settled();
+      return {
+        setLoading,
+        [Symbol.dispose]: () => {
+          observer?.disconnect();
+          inView.delete(reader);
+          setLoading(false);
+        },
       };
     },
   };

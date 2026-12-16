@@ -170,9 +170,10 @@ export function registerPdfReader(
       const withdraw = layer.offerSource(leaf, {
         kind: "source",
         value: source,
+        subpath: open.subpath ?? null,
       });
       try {
-        await openIn(leaf, { type: sourceViewType }, open);
+        await openIn(leaf, { type: sourceViewType }, { active: open.active });
       } finally {
         withdraw();
       }

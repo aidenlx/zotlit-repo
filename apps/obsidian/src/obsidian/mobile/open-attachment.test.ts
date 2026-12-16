@@ -3828,6 +3828,36 @@ it.effect(
     }),
 );
 
+it.effect(
+  "ends the open as failed at the second failure of a range, as the Reader asks for a failed range once more before its tab offers Try again",
+  () =>
+    Effect.gen(function* () {
+      const r2 = streamR2();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      using logs = captureLogRecords("info");
+      return yield* Effect.gen(function* () {
+        const { opens } = yield* MobileOpens;
+        const source = yield* openedTab(t, gate);
+        const failedRead = Effect.fnUntraced(function* () {
+          const asked = r2.asked.length;
+          const read = yield* Effect.forkChild(
+            Effect.flip(readOf(source, 0, 8)),
+          );
+          yield* until(() => r2.asked.length > asked);
+          r2.fail();
+          yield* Fiber.join(read);
+          return opens.itemState(ITEM_KEY)?.kind ?? null;
+        });
+
+        expect({
+          rows: [yield* failedRead(), yield* failedRead()],
+          ends: endsOf(logs.records),
+        }).toEqual({ rows: ["asked", null], ends: [["failed", "failed"]] });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
 const ARRIVAL_GAP_MS = 3_277;
 
 const slowRange = (
