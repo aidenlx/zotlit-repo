@@ -69,7 +69,7 @@ export interface PluginSettingsOptions extends Partial<SettingsMigrations> {
   readonly definition: SettingsDefinition;
   handoff?: object;
   /** The plugin name in the notice of a failed save. With no name or no Notifier, a failed save shows no notice. */
-  readonly plugin?: string;
+  readonly pluginName?: string;
 }
 
 const noMigration = (): never => {
@@ -159,7 +159,7 @@ export function layerPluginSettings(
   return layerPluginSettingsOf({
     ...options,
     handoff: options.handoff ?? plugin.app,
-    plugin: options.plugin ?? plugin.manifest.name,
+    pluginName: options.pluginName ?? plugin.manifest.name,
   }).pipe(
     Layer.provide(
       layerPluginData(plugin.manifest.dir, vaultTextWriter(plugin.app)),
@@ -216,7 +216,7 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
   const current = Effect.sync(snapshot);
 
   const showSaveFailure = Effect.suspend(() => {
-    const { plugin } = options;
+    const plugin = options.pluginName;
     if (saveFailureShown || Option.isNone(notifier) || plugin === undefined)
       return Effect.void;
     saveFailureShown = true;
