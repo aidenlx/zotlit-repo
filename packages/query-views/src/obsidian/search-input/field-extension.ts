@@ -61,9 +61,7 @@ const decorate = (
     true,
   );
 
-/** The marks that need the answer of the text, from the host. */
 export const setAnswerMarks = StateEffect.define<readonly FieldMark[]>();
-/** The parts that the folded field hides. */
 export const hideParts = StateEffect.define<readonly Span[]>();
 
 interface Overlay {
@@ -145,14 +143,13 @@ const oneLine = EditorState.transactionFilter.of((tr) => {
   return [tr, { changes, sequential: true }];
 });
 
-/** A change of the text that comes from the host, which the field does not give back. */
-export const fromHost = Annotation.define<true>();
+export const skipOnChange = Annotation.define<true>();
 
 export const replaceText = (view: EditorView, text: string) =>
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: text },
     selection: { anchor: text.length },
-    annotations: [fromHost.of(true), isolateHistory.of("full")],
+    annotations: [skipOnChange.of(true), isolateHistory.of("full")],
   });
 
 export const clearText = (view: EditorView) =>
@@ -175,7 +172,6 @@ const submitOnEnter = (onEnter: (text: string) => void) =>
     }),
   );
 
-/** The search field's own behavior: the highlight from the search reader, one line, one undo step for each whole replacement, and Enter outside a composition. */
 export const searchFieldExtension = (
   onEnter: (text: string) => void,
 ): Extension => [

@@ -27,8 +27,8 @@ describe("foldOf", () => {
   const part = (
     from: number,
     filter: boolean,
-    [line, end]: readonly [number, number],
-  ): PlacedPart => ({ from, to: from + 1, filter, line, end });
+    [endLine, endOffset]: readonly [number, number],
+  ): PlacedPart => ({ from, to: from + 1, filter, endLine, endOffset });
 
   it("hides each part below the second line and each part under the sign, and counts them", () => {
     const parts = [

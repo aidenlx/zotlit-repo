@@ -3,10 +3,15 @@ import { describe, expect, it } from "vitest";
 import type { QuerySearch } from "@zotlit/item-query";
 
 import type { FaultView, SearchFault } from "./fault.ts";
-import type { FieldMark, SearchReading } from "./field.ts";
+import type { FieldMark, SearchReading, Status, StatusLine } from "./field.ts";
 import { searchField, textMarks } from "./field.ts";
 
 const NONE: FaultView = { _tag: "None" };
+
+const shown = (lines: readonly StatusLine[]): Status => ({
+  _tag: "Shown",
+  lines,
+});
 
 const answer = (search: Partial<QuerySearch>): QuerySearch => ({
   terms: [],
@@ -78,8 +83,8 @@ describe("searchField", () => {
       NONE,
     );
     expect({
-      marks: field.marks.map((mark) => marked(text, mark)),
-      lines: field.lines,
+      marks: field.answerMarks.map((mark) => marked(text, mark)),
+      status: field.status,
       invalid: field.invalid,
     }).toEqual({
       marks: [
@@ -88,9 +93,9 @@ describe("searchField", () => {
         { kind: "unknown", text: "Book Sectio" },
         { kind: "unknown", text: "a,b" },
       ],
-      lines: [
+      status: shown([
         { kind: "unknown", text: "No tag “metod” in your Zotero library." },
-      ],
+      ]),
       invalid: false,
     });
   });
@@ -107,10 +112,10 @@ describe("searchField", () => {
       }),
       NONE,
     );
-    expect(field.marks.map((mark) => marked(text, mark))).toEqual([
+    expect(field.answerMarks.map((mark) => marked(text, mark))).toEqual([
       { kind: "unknown", text: "metod" },
     ]);
-    expect(field.marks[0]?.from).toBe(4);
+    expect(field.answerMarks[0]?.from).toBe(4);
   });
 
   it("keeps the last lines while the answer of the text is not there", () => {
@@ -125,13 +130,17 @@ describe("searchField", () => {
         }),
         NONE,
       ),
-    ).toEqual({ marks: [], lines: null, invalid: false });
+    ).toEqual({
+      answerMarks: [],
+      status: { _tag: "Pending" },
+      invalid: false,
+    });
   });
 
   it("shows nothing under an empty field", () => {
     expect(searchField(" ", null, NONE)).toEqual({
-      marks: [],
-      lines: [],
+      answerMarks: [],
+      status: shown([]),
       invalid: false,
     });
   });
@@ -148,12 +157,14 @@ describe("searchField", () => {
     };
     const field = searchField(text, null, { _tag: "Shown", fault });
     expect({
-      marks: field.marks.map((mark) => marked(text, mark)),
-      lines: field.lines,
+      marks: field.answerMarks.map((mark) => marked(text, mark)),
+      status: field.status,
       invalid: field.invalid,
     }).toEqual({
       marks: [{ kind: "fault", text: "memory OR tag:x" }],
-      lines: [{ kind: "fault", text: `${fault.message} ${fault.hint}` }],
+      status: shown([
+        { kind: "fault", text: `${fault.message} ${fault.hint}` },
+      ]),
       invalid: true,
     });
   });
@@ -161,7 +172,11 @@ describe("searchField", () => {
   it("keeps the last lines while a fault waits", () => {
     expect(
       searchField("tag:theory OR ta", null, { _tag: "Waiting", showsIn: 500 }),
-    ).toEqual({ marks: [], lines: null, invalid: false });
+    ).toEqual({
+      answerMarks: [],
+      status: { _tag: "Pending" },
+      invalid: false,
+    });
   });
 
   it.each<[string, Partial<QuerySearch>, string[]]>([
@@ -209,8 +224,8 @@ describe("searchField", () => {
   ])(
     "says how the engine read %j when the text has OR or parentheses",
     (text, search, lines) => {
-      expect(searchField(text, reading(text, search), NONE).lines).toEqual(
-        lines.map((line) => ({ kind: "reading", text: line })),
+      expect(searchField(text, reading(text, search), NONE).status).toEqual(
+        shown(lines.map((line) => ({ kind: "reading", text: line }))),
       );
     },
   );
@@ -225,11 +240,13 @@ describe("searchField", () => {
           hints: [{ kind: "skipped", text: "OR" }],
         }),
         NONE,
-      ).lines,
-    ).toEqual([
-      { kind: "hint", text: "An OR with no word on one side is left out." },
-      { kind: "reading", text: "Searches for memory, and attention" },
-    ]);
+      ).status,
+    ).toEqual(
+      shown([
+        { kind: "hint", text: "An OR with no word on one side is left out." },
+        { kind: "reading", text: "Searches for memory, and attention" },
+      ]),
+    );
   });
 
   it("says each hint of the answer", () => {
@@ -246,21 +263,23 @@ describe("searchField", () => {
           ],
         }),
         NONE,
-      ).lines,
-    ).toEqual([
-      {
-        kind: "hint",
-        text: "AND is searched as a word. Each word must match already.",
-      },
-      {
-        kind: "hint",
-        text: "NOT is searched as a word. To leave a word out, put - before it, such as -survey.",
-      },
-      {
-        kind: "hint",
-        text: "|| is searched as a word. To find one of two words, write OR between them, such as memory OR attention.",
-      },
-      { kind: "hint", text: "An OR with no word on one side is left out." },
-    ]);
+      ).status,
+    ).toEqual(
+      shown([
+        {
+          kind: "hint",
+          text: "AND is searched as a word. Each word must match already.",
+        },
+        {
+          kind: "hint",
+          text: "NOT is searched as a word. To leave a word out, put - before it, such as -survey.",
+        },
+        {
+          kind: "hint",
+          text: "|| is searched as a word. To find one of two words, write OR between them, such as memory OR attention.",
+        },
+        { kind: "hint", text: "An OR with no word on one side is left out." },
+      ]),
+    );
   });
 });
