@@ -1087,9 +1087,10 @@ export function meteredSearches<T>(
 }
 
 /**
- * The RegExp that a regular expression literal of a query runs: one whose calls take time linear
- * in the text and give the results of the host's RegExp, or the rule of the pattern that the
- * linear engine does not run. The pattern is valid for the host's RegExp.
+ * The RegExp that a regular expression literal of a query runs: one whose searches each take time
+ * linear in the text and give the results of the host's RegExp, or the rule of the pattern that
+ * the linear engine does not run. The pattern is valid for the host's RegExp. split and a global
+ * replace search once for each match, and each search counts against the work limit of the query.
  */
 export function linearRegExp(
   source: string,
