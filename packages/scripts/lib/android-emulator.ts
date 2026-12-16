@@ -44,7 +44,7 @@ const CHROME_FLAGS = [
   "--disable-component-update",
   "--disable-features=OptimizationHints,OptimizationGuideModelDownloading",
 ];
-/** Google apps of the system image that download their updates in the first seconds after each boot. A run discards its disk, so each run downloaded them again: 25 MB, and 65 MB with Chrome open. */
+/** Google apps of the system image that download their updates in the first seconds after each boot. A run discards its disk, so without a block each run downloads them again: 25 to 80 MB in the first minute. */
 export const OFFLINE_PACKAGES = [
   "com.google.android.apps.messaging",
   "com.google.android.configupdater",
