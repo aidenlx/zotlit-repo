@@ -113,6 +113,23 @@ describe("the operator menu of each row kind", () => {
       "is-any-of": m.workbench_filter_op_is_one_of(),
       "is-not": m.workbench_filter_op_is_not(),
     });
+    expect(menu(field("items", ({ kind }) => kind === "item-title"))).toEqual({
+      contains: m.workbench_filter_op_contains(),
+      "does-not-contain": m.workbench_filter_op_does_not_contain(),
+      "contains-match-case": m.workbench_filter_op_contains_match_case(),
+      "does-not-contain-match-case":
+        m.workbench_filter_op_does_not_contain_match_case(),
+      is: m.workbench_filter_op_is(),
+      "is-not": m.workbench_filter_op_is_not(),
+      "is-empty": m.workbench_filter_op_is_empty(),
+      "is-not-empty": m.workbench_filter_op_is_not_empty(),
+    });
+    expect(
+      menu({ kind: "custom:done", path: "vault.done", type: "boolean" }),
+    ).toEqual({
+      "is-true": m.workbench_filter_op_is_true(),
+      "is-false": m.workbench_filter_op_is_false(),
+    });
     expect(menu(field("items", ({ kind }) => kind === "author"))).toEqual({
       contains: m.workbench_filter_op_has_name(),
       "does-not-contain": m.workbench_filter_op_does_not_have_name(),
