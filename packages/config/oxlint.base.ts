@@ -1,10 +1,12 @@
 import { recommended } from "@effect/tsgo/oxlint-presets";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
+import { envNames } from "./env-schema.ts";
+import { findWorkspaceRoot } from "./oxlint-ast.ts";
 import { testRules } from "./oxlint-test-rules.ts";
 import { restrictImports } from "./restrict-imports.ts";
 import { FOLDER_ZONES, ZONES } from "./runtime-zones.ts";
@@ -454,6 +456,32 @@ export function promiseBridge(files: string[]): OxlintOverride {
   };
 }
 
+export interface EnvReadException {
+  readonly file: string;
+  readonly key: string;
+  readonly reason: string;
+}
+
+export function envDeclaredOverride(
+  exceptions: readonly EnvReadException[] = [],
+): OxlintOverride | undefined {
+  const envSchemaPath = join(findWorkspaceRoot(), ".env.schema");
+  if (!existsSync(envSchemaPath)) return undefined;
+  const envLists = envNames(readFileSync(envSchemaPath, "utf8"));
+  return {
+    files: ["**/*.{ts,tsx,mts}"],
+    jsPlugins: [jsPlugin("oxlint-plugin-boundaries.ts")],
+    rules: {
+      "zotlit-boundaries/env-declared": [
+        "error",
+        { ...envLists, exceptions: [...exceptions] },
+      ],
+    },
+  };
+}
+
+const envDeclared = envDeclaredOverride();
+
 const baseConfig = defineConfig({
   extends: [recommended],
   options: {
@@ -615,6 +643,7 @@ const baseConfig = defineConfig({
   },
   overrides: [
     nodeAllowed(nodeExemptFiles),
+    ...(envDeclared === undefined ? [] : [envDeclared]),
     // A test provides its layer to the Effect under test: it.effect with Effect.provide is the repo's test pattern, and a test file is the entry point of its Effect.
     {
       files: [

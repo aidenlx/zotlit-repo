@@ -2,7 +2,7 @@ import "#test/inflate.ts";
 import type { PdfEngine } from "#/core/index.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 import type { Inflation } from "#test/inflate.ts";
-import { Schema } from "effect";
+import { Redacted, Schema } from "effect";
 
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { testFetchData } from "#test/data.ts";
@@ -151,7 +151,7 @@ async function failures(records: string[]): Promise<Record<string, string>> {
     ),
     passwordIncorrect: await outcome(
       engine.load(source("excerpt-rendering/encrypted.pdf"), {
-        password: "not the password",
+        password: Redacted.make("not the password"),
       }),
     ),
     aborted: await outcome(abortedLoad),

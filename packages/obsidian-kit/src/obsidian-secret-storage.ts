@@ -11,3 +11,11 @@ export function readSecret(
   const secret = trim ? stored?.trim() : stored;
   return secret ? Option.some(Redacted.make(secret)) : Option.none();
 }
+
+export function writeSecret(
+  secrets: Pick<SecretStorage, "setSecret">,
+  id: string,
+  secret: Redacted.Redacted<string>,
+): void {
+  secrets.setSecret(id, Redacted.value(secret));
+}

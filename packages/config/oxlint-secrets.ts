@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { OxlintOverride } from "oxlint";
+
+import { envNames } from "./env-schema.ts";
 
 /**
  * The modules that hand a secret to the party that consumes it: a request
@@ -17,12 +20,16 @@ const secretAdapters = [
   "packages/account/src/core/session-record.ts",
   "packages/account/src/core/oauth.ts",
   "packages/account/src/core/api.ts",
-  "packages/pdf-reader/src/core/document/lifetime.ts",
+  "packages/pdf-reader/src/core/engine/engine.ts",
   "packages/pdf-reader/src/obsidian/legacy-text.ts",
   "apps/zotero/src/cloud/zotero-port.ts",
   "apps/zotero/src/cloud/cloud-api.ts",
   "apps/zotero/src/cloud/password-field.ts",
 ];
+
+export const envLists = envNames(
+  readFileSync(join(import.meta.dirname, "../../.env.schema"), "utf8"),
+);
 
 export const secretAtSource: OxlintOverride = {
   // Tests and fixtures build made-up secrets and read them back.
@@ -37,6 +44,9 @@ export const secretAtSource: OxlintOverride = {
   ],
   jsPlugins: [join(import.meta.dirname, "oxlint-plugin-boundaries.ts")],
   rules: {
-    "zotlit-boundaries/secret-at-source": ["error", { use: secretAdapters }],
+    "zotlit-boundaries/secret-at-source": [
+      "error",
+      { use: secretAdapters, ...envLists },
+    ],
   },
 };
