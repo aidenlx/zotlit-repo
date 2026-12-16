@@ -96,6 +96,7 @@ export interface Stand {
   readonly folder?: MemoryStoreFolder;
   readonly device?: MemoryDeviceStorage;
   readonly cloud?: boolean;
+  readonly rangeBytes?: number;
   readonly locate?: (
     key: string,
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
@@ -133,7 +134,7 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   type Reads = ZoteroReads["Service"]["reads"];
   const context = yield* Layer.build(
     layerKeepOnDevice({
-      rangeBytes: 8,
+      rangeBytes: stand.rangeBytes ?? 8,
       concurrentRanges: 2,
       quiet: "5 millis",
     }).pipe(

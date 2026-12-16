@@ -1,6 +1,14 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Option, PubSub, Redacted, Schema } from "effect";
+import {
+  Effect,
+  Fiber,
+  Option,
+  PubSub,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import { afterEach, vi } from "vitest";
@@ -614,8 +622,89 @@ it.effect(
         status: yield* keep.status(ITEM),
       }).toEqual({
         falls: [],
-        hundreds: 2,
+        hundreds: 1,
         status: { kept: true, download: { state: "done", files: 3 } },
+      });
+    }),
+);
+
+it.effect(
+  "shows each whole percent once while two ranges of a file arrive in pieces, and 100 only when the store holds the file",
+  () =>
+    Effect.gen(function* () {
+      const file = { ...fileOf(FIRST), bytes: bytesOf(3000, 3) };
+      const { r2 } = serveR2(() => file);
+      r2.pieceBytes = 10;
+      const t = yield* keepWith({
+        rangeBytes: 1500,
+        locate: () =>
+          Effect.succeed({
+            kind: "located",
+            file: {
+              url: `https://r2.test/raw/${FIRST}`,
+              expiresAt: Number.MAX_SAFE_INTEGER,
+              size: file.bytes.byteLength,
+              md5: file.md5,
+              name: file.name,
+            },
+          }),
+      });
+      const keep = someKeep(t.keep);
+      let changes = 0;
+      yield* Effect.forkScoped(
+        Stream.runForEach(keep.changes, () => Effect.sync(() => changes++)),
+      );
+
+      yield* keepToEnd(t);
+      const shown = t.notifier.notices[0]!.messages.flatMap((message) => {
+        const { progress } = noticeContentOf(message);
+        return typeof progress === "object"
+          ? [Math.floor((progress.value / progress.max) * 100)]
+          : [];
+      });
+
+      expect({
+        requests: r2.asked.length,
+        shown,
+        whole: yield* isWhole(t.store, FIRST),
+      }).toEqual({
+        requests: 2,
+        shown: Array.from({ length: 101 }, (_, percent) => percent),
+        whole: true,
+      });
+      expect(changes).toBeLessThan(110);
+    }),
+);
+
+it.effect(
+  "stands still at the bytes that arrived while a range stalls, and then stops as stalled",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.stallAt = 0;
+      const t = yield* keepWith({ rangeBytes: 40 });
+      const keep = someKeep(t.keep);
+      yield* keep.keep(ITEM);
+      yield* statusWhen(
+        keep,
+        (status) =>
+          status.kept &&
+          status.download?.state === "running" &&
+          status.download.done > 0,
+      );
+      const arrived = yield* rowsOf(keep);
+      yield* TestClock.adjust("29 seconds");
+      const waiting = yield* rowsOf(keep);
+      yield* TestClock.adjust("1 second");
+      yield* settled(keep);
+
+      expect({ arrived, waiting, ended: yield* keep.status(ITEM) }).toEqual({
+        arrived: [stopRow(50)],
+        waiting: [stopRow(50)],
+        ended: {
+          kept: true,
+          download: { state: "failed", reason: "stalled" },
+        },
       });
     }),
 );
