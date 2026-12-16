@@ -44,22 +44,21 @@ export function electronEnvironment(
   return env;
 }
 
-/** Electron exits with code 0 on SIGTERM, so the `timeout` of `execFile` would report a run that it ended as a success. */
+/** Electron exits with code 0 on SIGTERM, which `execFile` reports as a success, so the limit ends it with SIGKILL. */
 export async function runElectronProcess(options: {
   command: string;
   args: string[];
   env?: NodeJS.ProcessEnv;
   timeoutMs: number;
 }): Promise<{ stdout: string; stderr: string }> {
-  const signal = AbortSignal.timeout(options.timeoutMs);
   try {
     return await promisify(execFile)(options.command, options.args, {
       env: options.env,
-      signal,
+      timeout: options.timeoutMs,
       killSignal: "SIGKILL",
     });
   } catch (error) {
-    if (signal.aborted)
+    if (error instanceof Error && "killed" in error && error.killed === true)
       throw new Error(
         `The test Electron did not finish within ${options.timeoutMs} ms`,
         { cause: error },
