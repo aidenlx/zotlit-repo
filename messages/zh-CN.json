@@ -541,6 +541,7 @@
   "command_open_annot_view_name": "打开 Zotero 标注",
   "annot_view_name": "Zotero 标注",
   "command_open_library_view_name": "打开 Zotero 文库",
+  "command_open_search_view_name": "打开 Zotero 搜索",
   "library_view_name": "Zotero 文库",
   "library_view_show_in_library": "在 Zotero 文库中显示",
   "command_show_in_library_name": "在 Zotero 文库中显示条目",
@@ -837,7 +838,14 @@
       }
     }
   ],
+  "search_view_name": "Zotero 搜索",
+  "search_view_field_label": "搜索文献、标注和摘要",
+  "search_view_field_placeholder": "搜索 Zotero 文库",
+  "search_view_settings": "搜索设置",
+  "search_view_sort_heading": "文献排序",
+  "search_view_kinds_label": "只显示这些类型",
   "search_view_hit_color": "{color}标注",
+  "search_view_comment": "评论：",
   "search_view_paper_matches": [
     {
       "declarations": ["input count", "local formatted = count: number"],
@@ -856,6 +864,18 @@
       }
     }
   ],
+  "search_view_more_failed": "未能加载更多匹配。选择以重试。",
+  "search_view_more_papers": "显示更多文献",
+  "search_view_more_papers_failed": "未能加载更多文献。选择以重试。",
+  "search_view_nothing": "没有文献符合此搜索。",
+  "search_view_nothing_hint": "请检查拼写，删去一个词或条件，或搜索所有类型。",
+  "search_view_help_intro": "在 Zotero 文库的标题、标注和摘要中查找词语。",
+  "search_view_help_phrase": "完整短语",
+  "search_view_help_exclude": "不含此词的文献",
+  "search_view_help_author": "某位作者的文献",
+  "search_view_help_year": "某一年或某段年份的文献",
+  "search_view_help_tag": "带有某个标签的文献或标注",
+  "search_view_help_color": "某种颜色的标注",
   "annot_view_loading": "加载中…",
   "annot_view_no_attachments": "没有可用的附件",
   "annot_view_more_tooltip": "更多选项",

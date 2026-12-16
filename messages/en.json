@@ -464,6 +464,7 @@
   "command_redo_annotation_change_name": "Redo annotation change",
   "annot_view_name": "Zotero annotations",
   "command_open_library_view_name": "Open Zotero library",
+  "command_open_search_view_name": "Open Zotero search",
   "library_view_name": "Zotero library",
   "library_view_show_in_library": "Show in Zotero library",
   "command_show_in_library_name": "Show item in Zotero library",
@@ -777,7 +778,14 @@
       }
     }
   ],
+  "search_view_name": "Zotero search",
+  "search_view_field_label": "Search papers, annotations and abstracts",
+  "search_view_field_placeholder": "Search your Zotero library",
+  "search_view_settings": "Search settings",
+  "search_view_sort_heading": "Sort papers by",
+  "search_view_kinds_label": "Show only these kinds",
   "search_view_hit_color": "{color} annotation",
+  "search_view_comment": "Comment:",
   "search_view_paper_matches": [
     {
       "declarations": [
@@ -801,6 +809,18 @@
       }
     }
   ],
+  "search_view_more_failed": "Could not load more matches. Select to try again.",
+  "search_view_more_papers": "Show more papers",
+  "search_view_more_papers_failed": "Could not load more papers. Select to try again.",
+  "search_view_nothing": "No papers match this search.",
+  "search_view_nothing_hint": "Check the spelling, remove a word or a condition, or search all kinds.",
+  "search_view_help_intro": "Find words in the titles, annotations and abstracts of your Zotero library.",
+  "search_view_help_phrase": "an exact phrase",
+  "search_view_help_exclude": "papers without this word",
+  "search_view_help_author": "papers by an author",
+  "search_view_help_year": "papers of a year or a span",
+  "search_view_help_tag": "papers or annotations with a tag",
+  "search_view_help_color": "annotations of a color",
   "annot_view_loading": "Loading…",
   "annot_view_no_attachments": "No attachments available",
   "annot_view_mode_active_tab": "Active tab",

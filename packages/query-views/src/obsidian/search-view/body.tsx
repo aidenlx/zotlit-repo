@@ -1,0 +1,232 @@
+import type { SearchViewState, Shown } from "#core/search-view/model.ts";
+import { useAtomValue } from "@effect/atom-react";
+import { Menu } from "obsidian";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+
+import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
+import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
+import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+import { useUniqueId } from "@zotlit/ui";
+
+import { Help, NothingFound, Papers } from "./results.tsx";
+import type { SearchSurface } from "./surface.ts";
+import { FOCUS, PLAIN } from "./surface.ts";
+
+import { shownOf } from "#core/search-view/model.ts";
+import {
+  countText,
+  faultOf,
+  indexLine,
+  indexLineText,
+  kindCounts,
+  listShown,
+  liveText,
+  readingOf,
+  shownIndexes,
+} from "#core/search-view/presentation.ts";
+import { hitKind, SEARCH_SORTS } from "#core/search-view/tables.ts";
+import { SearchInput } from "#obsidian/search-input/search-input.tsx";
+
+/** The live region speaks the count of an answer once the text has been still this long. */
+export const LIVE_PAUSE_MS = 1000;
+
+function SettingsButton({ surface }: { surface: SearchSurface }) {
+  const { sort } = useAtomValue(surface.asked);
+  return (
+    <IconButton
+      icon="sliders-horizontal"
+      aria-label={m.search_view_settings()}
+      aria-haspopup="menu"
+      className="zt:h-(--input-height) zt:shrink-0"
+      data-search-settings=""
+      onClick={(event) => {
+        const menu = new Menu().setNoIcon();
+        menu.addItem((item) =>
+          item.setTitle(m.search_view_sort_heading()).setIsLabel(true),
+        );
+        for (const entry of SEARCH_SORTS)
+          menu.addItem((item) =>
+            item
+              .setTitle(entry.label())
+              .setChecked(entry.sort === sort)
+              .onClick(() => surface.change({ sort: entry.sort })),
+          );
+        showMenuAtButton(menu, event.currentTarget, "end");
+      }}
+    />
+  );
+}
+
+function IndexLine({ shown }: { shown: Shown | null }) {
+  const line = indexLine(shownIndexes(shown));
+  if (line === null) return null;
+  return (
+    <p
+      className="zt:m-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)"
+      data-search-index={line._tag}
+    >
+      {indexLineText(line)}
+    </p>
+  );
+}
+
+/* oxlint-disable zotlit-css/native-control-layout -- a kind chip takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+const CHIP = cn(
+  PLAIN,
+  FOCUS,
+  "zt:inline-flex zt:h-6 zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-full zt:border zt:border-(--background-modifier-border) zt:px-2 zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:hover:bg-(--background-modifier-hover)",
+  "zt:aria-pressed:border-(--text-accent) zt:aria-pressed:bg-primary-soft zt:aria-pressed:ps-1.25",
+  "zt:[.is-phone_&]:h-8 zt:[.is-phone_&]:px-3",
+);
+/* oxlint-enable zotlit-css/native-control-layout */
+
+function KindRow({
+  surface,
+  shown,
+}: {
+  surface: SearchSurface;
+  shown: Shown | null;
+}) {
+  const { kinds } = useAtomValue(surface.asked);
+  const labelId = useUniqueId();
+  const row = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  const counts = kindCounts(shown);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (el) setOver(el.scrollWidth > el.clientWidth);
+  }, [shown, kinds]);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const observed = observeResize(el, [el], () =>
+      setOver(el.scrollWidth > el.clientWidth),
+    );
+    return () => observed[Symbol.dispose]();
+  }, []);
+  return (
+    <div
+      ref={row}
+      role="group"
+      aria-labelledby={labelId}
+      data-over={over ? "" : undefined}
+      className="zt:flex zt:flex-nowrap zt:gap-(--size-4-1) zt:overflow-x-auto zt:[scrollbar-width:none] zt:data-over:pe-6 zt:data-over:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] zt:rtl:data-over:[mask-image:linear-gradient(to_left,#000_calc(100%-28px),transparent)]"
+      data-search-kinds=""
+    >
+      <span id={labelId} hidden>
+        {m.search_view_kinds_label()}
+      </span>
+      {counts.map(({ kind, count, atLeast }) => {
+        const pressed = kinds.includes(kind);
+        return (
+          <button
+            key={kind}
+            type="button"
+            className={CHIP}
+            aria-pressed={pressed}
+            data-search-kind={kind}
+            onClick={() =>
+              surface.change({
+                kinds: pressed
+                  ? kinds.filter((each) => each !== kind)
+                  : [...kinds, kind],
+              })
+            }
+          >
+            {pressed && <Icon name="check" size={10} strokeWidth={3.5} />}
+            <span>{hitKind(kind).chip()}</span>
+            {count !== null && (
+              <span className="zt:text-(--text-muted) zt:tabular-nums">
+                {countText(count, atLeast)}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function LiveRegion({ state }: { state: SearchViewState }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [spoken, setSpoken] = useState("");
+  useEffect(() => {
+    const text = liveText(state);
+    const win = el.current?.win;
+    if (text === null || !win) return;
+    const timer = win.setTimeout(() => setSpoken(text), LIVE_PAUSE_MS);
+    return () => win.clearTimeout(timer);
+  }, [state]);
+  return (
+    <div ref={el} role="status" className="zt:sr-only" data-search-live="">
+      {spoken}
+    </div>
+  );
+}
+
+function List({
+  surface,
+  state,
+}: {
+  surface: SearchSurface;
+  state: SearchViewState;
+}) {
+  const extending = useAtomValue(surface.runner.extending);
+  const list = listShown(state);
+  switch (list._tag) {
+    case "Help":
+      return <Help surface={surface} />;
+    case "Blank":
+      return null;
+    case "NothingFound":
+      return <NothingFound />;
+    case "Rows":
+      return (
+        <Papers
+          surface={surface}
+          shown={list.shown}
+          busy={list.busy}
+          extending={extending}
+        />
+      );
+  }
+}
+
+export function SearchViewBody({ surface }: { surface: SearchSurface }) {
+  const state = useAtomValue(surface.runner.state);
+  const { text } = useAtomValue(surface.asked);
+  const shown = shownOf(state);
+  const reading = useMemo(() => readingOf(state), [state]);
+  const fault = useMemo(() => faultOf(state), [state]);
+  return (
+    <div
+      className={cn(
+        "zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:text-(length:--font-ui-small)",
+        "zt:[--zt-sv-bar:3px] zt:[--zt-sv-column:64ch] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:var(--size-4-3)]",
+        "zt:[--zt-sv-edge:max(var(--size-4-3),calc((100%-var(--zt-sv-column))/2))] zt:[.mod-root_&]:[--zt-sv-edge:max(var(--size-4-4),calc((100%-var(--zt-sv-column))/2))] zt:[.is-phone_&]:[--zt-sv-edge:var(--size-4-4)]",
+      )}
+      data-search-view=""
+    >
+      <div className="zt:flex zt:shrink-0 zt:flex-col zt:gap-(--size-4-2) zt:px-(--zt-sv-edge) zt:pt-(--size-4-2) zt:pb-(--size-4-2)">
+        <SearchInput
+          value={text}
+          onChange={(next) => surface.change({ text: next })}
+          reading={reading}
+          fault={fault}
+          label={m.search_view_field_label()}
+          placeholder={m.search_view_field_placeholder()}
+          trailing={<SettingsButton surface={surface} />}
+        />
+        <IndexLine shown={shown} />
+        {state._tag !== "Empty" && <KindRow surface={surface} shown={shown} />}
+      </div>
+      <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
+        <List surface={surface} state={state} />
+      </div>
+      <LiveRegion state={state} />
+    </div>
+  );
+}
