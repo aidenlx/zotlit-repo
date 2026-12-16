@@ -129,6 +129,8 @@ export const rankedOf = (s: QueryViewState) => s.results?.ranked ?? false;
 export const groupsOf = (s: QueryViewState) => (s.results ?? NO_RESULTS).groups;
 export const warningsOf = (s: QueryViewState) =>
   (s.results ?? NO_RESULTS).warnings;
+export const searchIndexesOf = (s: QueryViewState) =>
+  (s.results ?? NO_RESULTS).searchIndexes;
 
 export function useQueryViewState<T>(
   view: QueryView,

@@ -4,6 +4,7 @@ import {
   matchParts,
   matchPlace,
   readMatches,
+  searchCoverageNote,
   searchHasWord,
 } from "./view-search.ts";
 
@@ -75,6 +76,85 @@ describe("matchParts", () => {
       { text: "r", marked: false },
       { text: "y", marked: true },
     ]);
+  });
+});
+
+describe("searchCoverageNote", () => {
+  const ready = { _tag: "Ready", updating: false } as const;
+
+  it("says nothing when each index read gave every match", () => {
+    expect(searchCoverageNote([])).toBeNull();
+    expect(
+      searchCoverageNote([
+        { index: "items", state: ready, cut: false },
+        { index: "units", state: ready, cut: false },
+      ]),
+    ).toBeNull();
+  });
+
+  it("names the state that leaves out the most rows, and the indexes in it", () => {
+    expect(
+      searchCoverageNote([
+        { index: "items", state: { _tag: "Ready", updating: true }, cut: true },
+        {
+          index: "units",
+          state: { _tag: "Building", done: 1200, total: 7000 },
+          cut: false,
+        },
+      ]),
+    ).toEqual({
+      kind: "building",
+      text: "ZotLit is building the search index of annotations and abstracts: 1200 of 7000 records are in it. Until it is complete, rows can be missing, and this view updates by itself.",
+    });
+    expect(
+      searchCoverageNote([
+        { index: "items", state: ready, cut: true },
+        { index: "units", state: { _tag: "Ready", updating: true }, cut: true },
+      ]),
+    ).toEqual({
+      kind: "cut",
+      text: "The search index of items, annotations and abstracts has more matches than this search reads, so rows can be missing. Add a word or a condition to narrow the search.",
+    });
+    expect(
+      searchCoverageNote([
+        {
+          index: "items",
+          state: { _tag: "Ready", updating: true },
+          cut: false,
+        },
+      ])?.kind,
+    ).toBe("updating");
+  });
+
+  it("tells a missing search component from an index that ZotLit cannot read", () => {
+    expect(
+      searchCoverageNote([
+        {
+          index: "items",
+          state: { _tag: "Unavailable", reason: "search-tokenizer" },
+          cut: false,
+        },
+        {
+          index: "units",
+          state: { _tag: "Unavailable", reason: "search-tokenizer" },
+          cut: false,
+        },
+      ]),
+    ).toEqual({
+      kind: "unavailable",
+      text: "This device has no search component, so the rows have no match from the search index of items, annotations and abstracts. Get the search component of ZotLit Resource Pack in ZotLit's settings.",
+    });
+    expect(
+      searchCoverageNote([
+        {
+          index: "units",
+          state: { _tag: "Unavailable", reason: "index" },
+          cut: false,
+        },
+      ])?.text,
+    ).toBe(
+      "ZotLit cannot read the search index of annotations and abstracts, so the rows have no match from it. The Search index row in ZotLit's settings says why.",
+    );
   });
 });
 

@@ -35,6 +35,7 @@ const failed = (keptResults: boolean, filterIssue: boolean) => ({
         truncated: false,
         ranked: false,
         warnings: [],
+        searchIndexes: [],
         formulaIssues: nameDictionary<FormulaIssue>(),
       }
     : null,

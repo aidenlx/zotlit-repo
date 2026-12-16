@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 
+import type { SearchIndexCoverage } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold } from "@zotlit/shared/search-fold";
 import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
@@ -84,4 +85,77 @@ export function matchPlace({ field, pageLabel }: ViewMatch): string {
   return pageLabel === undefined
     ? place
     : m.query_view_match_page({ place, page: pageLabel });
+}
+
+export type SearchCoverageKind =
+  | "unavailable"
+  | "building"
+  | "cut"
+  | "updating";
+
+export interface SearchCoverageNote {
+  readonly kind: SearchCoverageKind;
+  readonly text: string;
+}
+
+type Coverage = Pick<SearchIndexCoverage, "index" | "state" | "cut">;
+
+const COVERAGE_ORDER: readonly {
+  readonly kind: SearchCoverageKind;
+  readonly holds: (coverage: Coverage) => boolean;
+}[] = [
+  { kind: "unavailable", holds: ({ state }) => state._tag === "Unavailable" },
+  { kind: "building", holds: ({ state }) => state._tag === "Building" },
+  { kind: "cut", holds: ({ cut }) => cut },
+  {
+    kind: "updating",
+    holds: ({ state }) => state._tag === "Ready" && state.updating,
+  },
+];
+
+function indexNames(found: readonly Coverage[]): string {
+  const names = new Set(found.map(({ index }) => index));
+  if (names.size > 1) return m.query_view_search_index_all();
+  return names.has("items")
+    ? m.query_view_search_index_items()
+    : m.query_view_search_index_units();
+}
+
+function coverageText(
+  kind: SearchCoverageKind,
+  found: readonly Coverage[],
+): string {
+  const index = indexNames(found);
+  switch (kind) {
+    case "unavailable":
+      return found.some(
+        ({ state }) => state._tag === "Unavailable" && state.reason === "index",
+      )
+        ? m.query_view_search_unavailable_index({ index })
+        : m.query_view_search_unavailable_component({ index });
+    case "building": {
+      let done = 0;
+      let total = 0;
+      for (const { state } of found)
+        if (state._tag === "Building") {
+          done += state.done;
+          total += state.total;
+        }
+      return m.query_view_search_building({ index, done, total });
+    }
+    case "cut":
+      return m.query_view_search_cut({ index });
+    case "updating":
+      return m.query_view_search_updating({ index });
+  }
+}
+
+export function searchCoverageNote(
+  indexes: readonly Coverage[],
+): SearchCoverageNote | null {
+  for (const { kind, holds } of COVERAGE_ORDER) {
+    const found = indexes.filter(holds);
+    if (found.length > 0) return { kind, text: coverageText(kind, found) };
+  }
+  return null;
 }

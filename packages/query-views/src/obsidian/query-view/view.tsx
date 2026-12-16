@@ -99,6 +99,7 @@ import {
   QueryTaskProvider,
   rankedOf,
   recordsOf,
+  searchIndexesOf,
   shownView,
   useQueryViewState,
   warningsOf,
@@ -155,6 +156,7 @@ import {
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
+import { searchCoverageNote } from "#core/query-view/view-search.ts";
 import { queryRevisionAtom } from "#obsidian/item-query/atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { contextHint } from "#obsidian/query-view/context-hint.ts";
@@ -1150,7 +1152,14 @@ function Warnings({ view }: { view: QueryView }) {
   const firstRows = useQueryViewState(view, (s) =>
     s.results ? firstRowsText(s.results, searching) : null,
   );
-  if (warnings.length === 0 && textWarnings.length === 0 && firstRows === null)
+  const searchIndexes = useQueryViewState(view, searchIndexesOf);
+  const coverage = searchCoverageNote(searchIndexes);
+  if (
+    warnings.length === 0 &&
+    textWarnings.length === 0 &&
+    firstRows === null &&
+    coverage === null
+  )
     return null;
   return (
     <>
@@ -1173,6 +1182,16 @@ function Warnings({ view }: { view: QueryView }) {
           data-query-first-rows=""
         >
           {firstRows}
+        </Notice>
+      )}
+      {coverage !== null && (
+        <Notice
+          tone="info"
+          announce="none"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
+          data-query-search-coverage={coverage.kind}
+        >
+          {coverage.text}
         </Notice>
       )}
       {warnings.map((warning) => (

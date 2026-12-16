@@ -177,6 +177,7 @@ describe("formulaIssuesOf", () => {
           truncated: false,
           ranked: false,
           warnings: [],
+          searchIndexes: [],
           formulaIssues: shown,
         },
         failure: {
@@ -218,6 +219,7 @@ describe("a failed result snapshot", () => {
         found: "",
       },
     ],
+    searchIndexes: [],
     formulaIssues: nameDictionary([
       ["short", { message: "First run." } satisfies FormulaIssue],
     ]),
