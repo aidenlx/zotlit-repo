@@ -4,7 +4,7 @@ import {
   UNIT_PREFIX_OR_TERMS,
   UNIT_WINDOW,
 } from "@zotlit/db/search/limits";
-import { SEARCH_SCHEMA } from "@zotlit/item-query";
+import { SEARCH_SCHEMA, SNIPPET_TEXT } from "@zotlit/item-query";
 
 import { INDEX_BUILD_WAIT } from "./search-warnings.ts";
 
@@ -62,6 +62,11 @@ const KEY_LINES = SEARCH_SCHEMA.keys
     ].join("\n"),
   )
   .join("\n");
+
+const MATCH_LINES = wrapped(
+  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the first 3 matches of the row: the match in the record, then the matches in annotations with the best first, then the match in the abstract. On Items, the matches of a paper are its record, its abstract and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation or abstract), key (the Zotero key of the annotation, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, abstract.`,
+  "  ",
+);
 
 export const SEARCH_SECTION = `SEARCH
 
@@ -144,19 +149,7 @@ ${KEY_LINES}
     ${example({ search: "tag:visualization type:journalArticle", fields: "title,itemType" })}
 
 MATCHES
-  With a word in the search, fields takes two more paths. matchCount is the
-  number of matches of the row. matches holds the first 3 matches of the
-  row: the match in the record, then the matches in annotations with the
-  best first, then the match in the abstract. On Items, the matches of a
-  paper are its record, its abstract and the annotations of its files; on
-  Attachments, the annotations of the file. Each match has kind (item,
-  annotation or abstract), key (the Zotero key of the annotation, or of
-  the paper for its record and its abstract), field, pageLabel (for an
-  annotation with a page label), snippet (200 characters of the field at
-  most, with … at each side that is cut), and ranges (the UTF-16 offsets of
-  the matched words in the snippet). field is the first field of the unit
-  with a matched word, in the order title, shortTitle, creators, venue (the
-  publication), year, comment, text, abstract.
+${MATCH_LINES}
     ${example({ from: "annotations", search: "significance OR power", fields: "text,matches,matchCount" })}
   In a CSV or TSV export, a matches cell has one line for each match, such
   as [annotation, comment, p. 12] and the snippet.

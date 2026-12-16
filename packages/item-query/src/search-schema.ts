@@ -13,6 +13,8 @@ import {
 } from "./search-matches.ts";
 import { SEARCH_KINDS } from "./search.ts";
 
+export const SNIPPET_TEXT = `${SNIPPET_LENGTH} characters of the field at most, with … at each side that is cut`;
+
 export const SEARCH_COLOR_NAMES = Object.keys({
   yellow: true,
   red: true,
@@ -129,7 +131,7 @@ export const SEARCH_SCHEMA = {
         key: "string",
         field: "string",
         pageLabel: "string, for an annotation with a page label",
-        snippet: `string of ${SNIPPET_LENGTH} characters at most`,
+        snippet: `string of ${SNIPPET_TEXT}`,
         ranges: "list of [start, end] UTF-16 offsets in the snippet",
       },
       description: `The first ${MATCHES_SHOWN} matches of the row: the match in the item record, then the matches in annotations with the best first, then the match in the abstract; it needs a word in the search and works only in fields.`,
