@@ -14,6 +14,8 @@ import {
 import {
   createReplicaSearchTables,
   followLocalSearchIndex,
+  followReplicaSearchIndex,
+  REPLICA_SEARCH_FINISH_STEPS,
   writeLocalUnitStep,
   writePendingSearchRecords,
   writeUnitStep,
@@ -195,13 +197,7 @@ const searchRows = (db: ZoteroDatabase) =>
     "select d.key, s.title, s.shortTitle, s.creators, s.venue, s.year from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID order by d.key",
   );
 
-function writtenRows(
-  later: readonly WebApiItem[],
-  {
-    wave = WAVE,
-    removed = [],
-  }: { wave?: readonly WebApiItem[]; removed?: readonly string[] } = {},
-) {
+function builtReplica(wave: readonly WebApiItem[]) {
   const handle = nodeReplicaDriver(mkdtempSync(join(root, "file-")), {
     searchTokenizer: { library: LIBRARY!, version: 1 },
   }).open("replica.sqlite");
@@ -213,16 +209,35 @@ function writtenRows(
     build.wave(db, { libraryID: 1, items: wave }, { report: emptyReport() }),
   );
   drain(closeBuild(db));
+  return handle;
+}
+
+function sync(
+  db: ZoteroDatabase,
+  later: readonly WebApiItem[],
+  removed: readonly string[],
+): void {
+  if (later.length === 0 && removed.length === 0) return;
+  const delta = new ReplicaWriter(db, "delta");
+  const report = emptyReport();
+  drain(delta.wave(db, { libraryID: 1, items: later }, { report }));
+  drain(delta.remove(db, { libraryID: 1, items: removed }, { report }));
+  drain(delta.closePass(db, 1, { report }));
+  drain(delta.finish(db));
+}
+
+function writtenRows(
+  later: readonly WebApiItem[],
+  {
+    wave = WAVE,
+    removed = [],
+  }: { wave?: readonly WebApiItem[]; removed?: readonly string[] } = {},
+) {
+  const handle = builtReplica(wave);
+  const { db } = handle;
   const unbuilt = unitRows(db);
   while (db.transaction((tx) => writeUnitStep(tx)) > 0);
-  if (later.length > 0 || removed.length > 0) {
-    const delta = new ReplicaWriter(db, "delta");
-    const report = emptyReport();
-    drain(delta.wave(db, { libraryID: 1, items: later }, { report }));
-    drain(delta.remove(db, { libraryID: 1, items: removed }, { report }));
-    drain(delta.closePass(db, 1, { report }));
-    drain(delta.finish(db));
-  }
+  sync(db, later, removed);
   const written = searchRows(db);
   const units = unitRows(db);
   const matches = {
@@ -236,6 +251,20 @@ function writtenRows(
   const recordedUnits = unitRows(db);
   handle.close();
   return { written, recorded, unbuilt, units, recordedUnits, matches };
+}
+
+function rebuiltRows(later: readonly WebApiItem[], removed: readonly string[]) {
+  const handle = builtReplica(WAVE);
+  const { db } = handle;
+  while (db.transaction((tx) => writeUnitStep(tx)) > 0);
+  db.run("update itemIndexMeta set value = 0 where key = 'index'");
+  const queued = db.transaction((tx) => followReplicaSearchIndex(tx, 1));
+  sync(db, later, removed);
+  while (db.transaction((tx) => writePendingSearchRecords(tx, 2)) > 0);
+  for (const finish of REPLICA_SEARCH_FINISH_STEPS) db.transaction(finish);
+  const rebuilt = searchRows(db);
+  handle.close();
+  return { queued, rebuilt };
 }
 
 describe.skipIf(LIBRARY === null)(
@@ -272,6 +301,21 @@ describe.skipIf(LIBRARY === null)(
         ["SAMELST2", "Grace Hopper; Ada Lovelace"],
       ]);
       expect(synced.written).toEqual(synced.recorded);
+    });
+
+    it("give the rows of an item index that builds again in place, also when a sync edits, trashes and deletes items while each item is in its queue", () => {
+      const later = [
+        item("SAMELST1", 2, { creators: SHARED.toReversed() }),
+        item("ONECREAT", 2, {
+          creators: [person("Ada", "Lovelace")],
+          deleted: 1,
+        }),
+        item("NEWITEM1", 1, { creators: [person("Alan", "Turing")] }),
+      ];
+      const removed = ["NOCREAT1"];
+      const { queued, rebuilt } = rebuiltRows(later, removed);
+      expect(queued).toEqual({ done: 0, pending: 6 });
+      expect(rebuilt).toEqual(writtenRows(later, { removed }).written);
     });
 
     it("give the units of a fresh build of the local index, after a build and after a sync that edits, trashes, deletes and moves annotations", () => {
