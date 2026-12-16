@@ -18,6 +18,7 @@ export {
 export {
   createUnitIndex,
   isUnitIndexCurrent,
+  markStaleUnitIndex,
   UNIT_INDEX_VERSION,
   UNIT_RANGE,
   writeUnitStep,

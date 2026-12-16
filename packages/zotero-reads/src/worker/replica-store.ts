@@ -31,6 +31,7 @@ import {
   createUnitIndex,
   finishReplicaSearchIndex,
   isUnitIndexCurrent,
+  markStaleUnitIndex,
   queueReplicaSearchRange,
   replicaItemIndexBuild,
   replicaSearchProgress,
@@ -623,8 +624,17 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           if (created || fileGeneration === 0) fileGeneration++;
           const fullText = complete ? loaded.fullText : undefined;
           const queued = fullText
-            ? yield* storage("The replica could not open its item index", () =>
-                replicaItemIndexBuild(opened.db, fullText.tokenizerVersion),
+            ? yield* storage(
+                "The replica could not open its item index",
+                () => {
+                  const build = replicaItemIndexBuild(
+                    opened.db,
+                    fullText.tokenizerVersion,
+                  );
+                  if (build !== null)
+                    markStaleUnitIndex(opened.db, fullText.tokenizerVersion);
+                  return build;
+                },
               ).pipe(Effect.tapError(() => Effect.sync(() => opened.close())))
             : null;
           const committed = yield* Effect.andThen(

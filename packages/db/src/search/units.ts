@@ -153,6 +153,19 @@ export function isUnitIndexCurrent(
   );
 }
 
+export function markStaleUnitIndex(
+  db: ZoteroDatabase,
+  tokenizerVersion: number,
+): void {
+  const meta = storedMeta(db);
+  if (
+    meta.size > 0 &&
+    meta.get("version") !== 0 &&
+    !isUnitIndexCurrent(db, tokenizerVersion)
+  )
+    db.run(sql`update unitIndexMeta set value = 0 where key = 'version'`);
+}
+
 export function changesWriteUnits(db: ZoteroDatabase): boolean {
   const row = db.get<{ writes: number }>(
     sql`select (select value from unitIndexMeta where key = 'version') = ${UNIT_INDEX_VERSION}

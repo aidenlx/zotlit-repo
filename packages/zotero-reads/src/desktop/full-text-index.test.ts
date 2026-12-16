@@ -694,6 +694,52 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
+      "answers Building for the unit index of a replica that the app of another tokenizer version opens, until its build",
+      () =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(12)), ACCOUNT);
+          seeded.api.library({ type: "user", id: 42 }).putItem(ABSTRACT_PAPER);
+          const directory = mkdtempSync(join(replicas, "unit-tokenizer-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          const units = (
+            replica: Effect.Success<ReturnType<typeof openReplica>>,
+          ) =>
+            Effect.map(
+              replica.search.searchUnits({
+                terms: [[{ text: "ledgers", quoted: false, excluded: false }]],
+                libraryIDs: [1],
+                limit: 5,
+              }),
+              ({ state, hits }) => ({
+                state: state._tag,
+                keys: hits.map(({ key }) => key),
+              }),
+            );
+          const answers = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const replica = yield* openReplica(
+                seeded,
+                recordedDriver(directory, { version: 2 }).driver,
+                { syncOnOpen: false },
+              );
+              const opened = yield* units(replica);
+              yield* replica.connection.refresh;
+              return { opened, built: yield* units(replica) };
+            }),
+          );
+          expect(answers).toEqual({
+            opened: { state: "Building", keys: [] },
+            built: { state: "Ready", keys: ["ABSTRACT"] },
+          });
+        }),
+    );
+
+    it.effect(
       "opens a replica whose item index has another version with no write, clears the old index in steps, and goes on with the clear after a close between two steps",
       () =>
         Effect.gen(function* () {
