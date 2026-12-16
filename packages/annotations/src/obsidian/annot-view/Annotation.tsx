@@ -59,7 +59,10 @@ import {
   pageLocator,
 } from "./excerpt-parts.tsx";
 
-import { CardDisplayContext } from "#core/annot-view/card-display.ts";
+import {
+  CardDisplayContext,
+  CardFooterContext,
+} from "#core/annot-view/card-display.ts";
 import { tagChipVariants } from "#core/annot-view/tag-chip.ts";
 import { typeIcon } from "#core/annot-view/type-icon.ts";
 import { lockReasonText } from "#core/annotation-repository/lock-copy.ts";
@@ -161,6 +164,7 @@ export function Annotation({
   const editing = useAnnotStore((s) => isEditing(s, annot.key, "comment"));
   const controls = useCardControls(annot, alone);
   const endSession = useRef<EndTagSession | null>(null);
+  const footer = useContext(CardFooterContext);
 
   return (
     <div
@@ -249,6 +253,8 @@ export function Annotation({
         />
 
         <TagSlot annot={annot} endSession={endSession} />
+
+        {footer(annot.key)}
       </div>
     </div>
   );

@@ -25,7 +25,10 @@ import { Component, Platform } from "obsidian";
 import type { ComponentType } from "react";
 import { useLayoutEffect, useMemo } from "react";
 
-import { CardDisplayContext } from "@zotlit/annotations/core/annot-view/card-display.ts";
+import {
+  CardDisplayContext,
+  CardFooterContext,
+} from "@zotlit/annotations/core/annot-view/card-display.ts";
 import type { CardDisplay } from "@zotlit/annotations/core/annot-view/card-display.ts";
 import { AnnotList } from "@zotlit/annotations/obsidian/annot-view/AnnotView.tsx";
 import { AnnotationsLayout } from "@zotlit/annotations/obsidian/annot-view/layout.tsx";
@@ -88,12 +91,16 @@ import {
 } from "./layouts.ts";
 import { ListLayout } from "./list-layout.tsx";
 import { withLoadingNotice } from "./loading-notice.ts";
+import { MatchList } from "./matches-cell.tsx";
 import {
   defaultsOf,
   groupsOf,
   phaseOf,
   QueryTaskProvider,
   rankedOf,
+  recordsOf,
+  searchIndexesOf,
+  searchTermsOf,
   shownView,
   useQueryViewState,
   warningsOf,
@@ -136,6 +143,7 @@ import { useVaultPropertyNames, vaultText } from "./vault-cell.tsx";
 import { viewSortOptions } from "./vault-sort.ts";
 import { ViewMenu } from "./view-menu.tsx";
 import {
+  ordersByRelevance,
   unusedNoteText,
   usedGroupBy,
   useViewProperties,
@@ -149,6 +157,7 @@ import {
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
+import { searchCoverageNote } from "#core/query-view/view-search.ts";
 import { queryRevisionAtom } from "#obsidian/item-query/atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { contextHint } from "#obsidian/query-view/context-hint.ts";
@@ -272,6 +281,12 @@ export function problemText(problem: QueryFileProblem): string {
       });
     case "duplicate-view-name":
       return m.query_view_problem_duplicate_view({ name: problem.name });
+    case "search-not-text":
+      return m.query_view_problem_search_not_text({
+        value: JSON.stringify(problem.value),
+      });
+    case "file-search":
+      return m.query_view_problem_file_search();
     case "unknown-key":
       return problem.suggestion === undefined
         ? m.query_view_problem_unknown_key({ key: problem.key })
@@ -1144,7 +1159,15 @@ function Warnings({ view }: { view: QueryView }) {
   const firstRows = useQueryViewState(view, (s) =>
     s.results ? firstRowsText(s.results, searching) : null,
   );
-  if (warnings.length === 0 && textWarnings.length === 0 && firstRows === null)
+  const searchIndexes = useQueryViewState(view, searchIndexesOf);
+  const searchTerms = useQueryViewState(view, searchTermsOf);
+  const coverage = searchCoverageNote(searchIndexes, searchTerms);
+  if (
+    warnings.length === 0 &&
+    textWarnings.length === 0 &&
+    firstRows === null &&
+    coverage === null
+  )
     return null;
   return (
     <>
@@ -1167,6 +1190,16 @@ function Warnings({ view }: { view: QueryView }) {
           data-query-first-rows=""
         >
           {firstRows}
+        </Notice>
+      )}
+      {coverage !== null && (
+        <Notice
+          tone="info"
+          announce="none"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
+          data-query-search-coverage={coverage.kind}
+        >
+          {coverage.text}
         </Notice>
       )}
       {warnings.map((warning) => (
@@ -1286,6 +1319,18 @@ function AnnotationsCards({ view }: { view: QueryView }) {
   const shown = useQueryViewState(view, shownView);
   const cards = useAnnotStore((s) => s.annotations);
   useLayoutEffect(() => view.drewCards(cards), [view, cards]);
+  const records = useQueryViewState(view, recordsOf);
+  const footer = useMemo(() => {
+    const matches = new Map(
+      records.map(({ row }) => [row.indexedKey, row.values.matches]),
+    );
+    return (annotationKey: string) => (
+      <MatchList
+        value={matches.get(annotationKey)}
+        className="zt:text-xs zt:text-muted-foreground"
+      />
+    );
+  }, [records]);
   const options = annotationsLayoutOptions(shown);
   const display = useMemo<CardDisplay>(
     () => ({
@@ -1297,7 +1342,9 @@ function AnnotationsCards({ view }: { view: QueryView }) {
   );
   return (
     <CardDisplayContext value={display}>
-      <AnnotList collapsed cardWidth={options.cardWidth} />
+      <CardFooterContext value={footer}>
+        <AnnotList collapsed cardWidth={options.cardWidth} />
+      </CardFooterContext>
     </CardDisplayContext>
   );
 }
@@ -1340,10 +1387,15 @@ export function SortButton({ view }: { view: QueryView }) {
   const sort = current.sort ?? [];
   const set = view.setByResearcher(current).sort;
   const labelOf = (path: string) => properties.entry(path).label;
+  const bestMatchFirst = !ranked && ordersByRelevance(current);
   return (
     <ToolbarPopover
       icon="arrow-up-down"
-      label={m.query_view_sort()}
+      label={
+        bestMatchFirst
+          ? m.query_view_sort_best_match_label()
+          : m.query_view_sort()
+      }
       active={set.length > 0}
       count={set.length}
       hook="sort"
@@ -1351,6 +1403,7 @@ export function SortButton({ view }: { view: QueryView }) {
     >
       <SortEditor
         value={sort}
+        bestMatchFirst={bestMatchFirst}
         options={viewSortOptions(current.from, names, {
           labelOf,
           typeOf: (name) => literatureNotes.propertyType(name),

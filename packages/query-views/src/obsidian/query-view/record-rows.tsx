@@ -14,6 +14,7 @@ import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import type { FoldedText } from "@zotlit/shared/search-fold";
 import { searchFold } from "@zotlit/shared/search-fold";
 
+import { MatchList } from "./matches-cell.tsx";
 import { recordsOf, useQueryViewState } from "./model.ts";
 import type { LiteratureNotes, VaultHost, VaultValue } from "./table-notes.ts";
 import type { CellContentModel } from "./value-text.ts";
@@ -187,9 +188,9 @@ export function RecordCell({
     return cells[at] === "" && value.note ? null : (
       <VaultCellContent value={value} />
     );
-  return (
-    <CellContent value={row.values[properties[at]!.path]} text={cells[at]!} />
-  );
+  const { path } = properties[at]!;
+  if (path === "matches") return <MatchList value={row.values[path]} />;
+  return <CellContent value={row.values[path]} text={cells[at]!} />;
 }
 
 export function CellContent({

@@ -37,8 +37,8 @@ import {
   vaultSortedLayout,
 } from "#obsidian/query-view/vault-sort.ts";
 import {
-  unusedSettings,
   usedGroupBy,
+  usedSort,
   viewProperties,
 } from "#obsidian/query-view/view-properties.ts";
 
@@ -91,9 +91,7 @@ export class ViewPlanner {
     const vaultFilter = this.#vaultFilterOf(split, view, host);
     const keys = "condition" in vaultFilter ? vaultFilter.condition : null;
     const engine = split.engine(keys);
-    const unused = new Set(unusedSettings(view).sort);
-    const used =
-      view.sort?.filter(({ property }) => !unused.has(property)) ?? [];
+    const used = usedSort(view);
     const sort = used.filter(({ property }) => !isVaultProperty(property));
     const vaultSort = used.filter(({ property }) => isVaultProperty(property));
     const grouped = view.groupBy && grouping(view.from, view.groupBy.property);
@@ -110,6 +108,7 @@ export class ViewPlanner {
     const libraries = this.#sources.libraries?.();
     const request: QueryViewRequest = {
       from: view.from ?? "annotations",
+      ...(view.search !== undefined && { search: view.search }),
       ...(engine && { filter: engine.text }),
       ...(sort.length > 0 && {
         sort: sort.map(({ property, direction }) => ({

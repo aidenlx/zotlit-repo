@@ -1,0 +1,189 @@
+import type { SearchCut } from "#worker/item-query/search-cut.ts";
+import { Option, Schema } from "effect";
+
+import { SEARCH_KINDS } from "@zotlit/item-query";
+import type { SearchIndexCoverage } from "@zotlit/item-query";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+import { searchFold } from "@zotlit/shared/search-fold";
+import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
+
+import { searchCut } from "#worker/item-query/search-cut.ts";
+
+const WORD = /[\p{Alphabetic}\p{N}]/u;
+
+export const SEARCH_COLUMNS = ["matches", "matchCount"] as const;
+export type SearchColumn = (typeof SEARCH_COLUMNS)[number];
+
+export const isSearchColumn = (path: string): path is SearchColumn =>
+  (SEARCH_COLUMNS as readonly string[]).includes(path);
+
+export function searchHasWord(search: string | undefined): boolean {
+  return (
+    search !== undefined &&
+    parseSearch(search, SEARCH_KEYS)
+      .terms.flat()
+      .some((term) => !term.excluded && WORD.test(searchFold(term.text)))
+  );
+}
+
+const ViewMatch = Schema.Struct({
+  kind: Schema.String,
+  field: Schema.String,
+  pageLabel: Schema.optionalKey(Schema.String),
+  snippet: Schema.String,
+  ranges: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])),
+});
+export type ViewMatch = typeof ViewMatch.Type;
+
+const decodeMatch = Schema.decodeUnknownOption(ViewMatch);
+
+export function readMatches(value: unknown): readonly ViewMatch[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.flatMap((match) => Option.toArray(decodeMatch(match)));
+}
+
+export interface MatchPart {
+  readonly text: string;
+  readonly marked: boolean;
+}
+
+export function matchParts({ snippet, ranges }: ViewMatch): MatchPart[] {
+  const parts: MatchPart[] = [];
+  let at = 0;
+  for (const [start, end] of ranges) {
+    const from = Math.max(start, at);
+    const to = Math.min(end, snippet.length);
+    if (from >= to) continue;
+    if (from > at) parts.push({ text: snippet.slice(at, from), marked: false });
+    parts.push({ text: snippet.slice(from, to), marked: true });
+    at = to;
+  }
+  if (at < snippet.length)
+    parts.push({ text: snippet.slice(at), marked: false });
+  return parts;
+}
+
+const KINDS: ReadonlySet<string> = new Set(SEARCH_KINDS);
+
+const FIELD_PLACES = new Map<string, () => string>([
+  ["title", m.query_view_match_title],
+  ["shortTitle", m.query_view_match_short_title],
+  ["creators", m.query_view_match_creators],
+  ["venue", m.query_view_match_venue],
+  ["year", m.query_view_match_year],
+  ["text", m.query_view_match_annotation],
+  ["comment", m.query_view_match_comment],
+  ["abstract", m.query_view_match_abstract],
+]);
+
+export function matchPlace({ kind, field, pageLabel }: ViewMatch): string {
+  const known = KINDS.has(kind) ? FIELD_PLACES.get(field) : undefined;
+  const place = (known ?? m.query_view_match_other)();
+  return pageLabel === undefined
+    ? place
+    : m.query_view_match_page({ place, page: pageLabel });
+}
+
+export type SearchCoverageKind =
+  | "unavailable"
+  | "building"
+  | "cut"
+  | "updating";
+
+export interface SearchCoverageNote {
+  readonly kind: SearchCoverageKind;
+  readonly text: string;
+}
+
+type Coverage = Pick<
+  SearchIndexCoverage,
+  "index" | "state" | "cut" | "longPhrase"
+>;
+
+const COVERAGE_ORDER: readonly {
+  readonly kind: SearchCoverageKind;
+  readonly holds: (coverage: Coverage) => boolean;
+}[] = [
+  { kind: "unavailable", holds: ({ state }) => state._tag === "Unavailable" },
+  { kind: "building", holds: ({ state }) => state._tag === "Building" },
+  { kind: "cut", holds: ({ cut }) => cut },
+  {
+    kind: "updating",
+    holds: ({ state }) => state._tag === "Ready" && state.updating,
+  },
+];
+
+function indexNames(found: readonly Coverage[]): string {
+  const names = new Set(found.map(({ index }) => index));
+  if (names.size > 1) return m.query_view_search_index_all();
+  return names.has("items")
+    ? m.query_view_search_index_items()
+    : m.query_view_search_index_units();
+}
+
+function cutText(cut: SearchCut, index: string): string {
+  switch (cut.cause) {
+    case "terms":
+      return m.query_view_search_cut_terms({
+        index,
+        terms: cut.terms,
+        limit: cut.limit,
+      });
+    case "phrase":
+      return m.query_view_search_cut_phrase({ index, limit: cut.limit });
+    case "matches":
+      return m.query_view_search_cut_matches({ index });
+  }
+}
+
+function cutNote(found: readonly Coverage[], terms: number): string {
+  const cuts = found.flatMap((coverage) => {
+    const cut = searchCut(coverage, terms);
+    return cut === null ? [] : [{ coverage, cut }];
+  });
+  const { cut } = cuts.find(({ cut }) => cut.cause !== "matches") ?? cuts[0]!;
+  const same = cuts.filter((entry) => entry.cut.cause === cut.cause);
+  return cutText(cut, indexNames(same.map(({ coverage }) => coverage)));
+}
+
+function coverageText(
+  kind: SearchCoverageKind,
+  found: readonly Coverage[],
+  terms: number,
+): string {
+  const index = indexNames(found);
+  switch (kind) {
+    case "unavailable":
+      return found.some(
+        ({ state }) => state._tag === "Unavailable" && state.reason === "index",
+      )
+        ? m.query_view_search_unavailable_index({ index })
+        : m.query_view_search_unavailable_component({ index });
+    case "building": {
+      let done = 0;
+      let total = 0;
+      for (const { state } of found)
+        if (state._tag === "Building") {
+          done += state.done;
+          total += state.total;
+        }
+      return m.query_view_search_building({ index, done, total });
+    }
+    case "cut":
+      return cutNote(found, terms);
+    case "updating":
+      return m.query_view_search_updating({ index });
+  }
+}
+
+export function searchCoverageNote(
+  indexes: readonly Coverage[],
+  terms: number,
+): SearchCoverageNote | null {
+  for (const { kind, holds } of COVERAGE_ORDER) {
+    const found = indexes.filter(holds);
+    if (found.length > 0)
+      return { kind, text: coverageText(kind, found, terms) };
+  }
+  return null;
+}
