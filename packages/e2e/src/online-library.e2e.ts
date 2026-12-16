@@ -87,6 +87,7 @@ import {
   searchRequest,
   searchRow,
   oneCommentSearch,
+  searchSettled,
 } from "./query-search.ts";
 import {
   keepRunPack,
@@ -974,6 +975,47 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         expect(
           await answerOf(`author:Rougier ${ONLINE_COMMENT_WORD}`),
         ).toMatchObject({ kind: "result", rows: [] });
+
+        const search = `author:${ONLINE_ITEM.lastName} ${ONLINE_COMMENT_WORD}`;
+        const fields = ["comment", "matches", "matchCount"];
+        const fromCli = await readUntil(
+          () =>
+            query({ from: "annotations", search, fields: fields.join(",") }),
+          searchSettled,
+          {
+            what: `zotlit:query to answer the search ${search} from the ready indexes of the replica`,
+            tries: 120,
+          },
+        );
+        expect(fromCli).toMatchObject({
+          ok: true,
+          identity: { source: { id: `web-api:${api.main.userID}` } },
+          request: { from: "annotations", search, fields },
+          warnings: [],
+          rows: [
+            {
+              indexedKey: commented.key,
+              values: {
+                comment: ONLINE_ITEM.comment,
+                matches: searchRow(
+                  paper,
+                  hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD),
+                ).values.matches,
+                matchCount: 1,
+              },
+            },
+          ],
+        });
+        expect(fromCli.search).toEqual(
+          oneCommentSearch(ONLINE_COMMENT_WORD, {
+            conditions: [
+              [{ key: "author", value: ONLINE_ITEM.lastName, excluded: false }],
+            ],
+            filter: `item.creators.named("${ONLINE_ITEM.lastName}")`,
+            indexes: readyIndexes.filter(({ index }) => index === "units"),
+            found: { annotation: 1 },
+          }),
+        );
       }
       expect(
         await heldSearchUntil(vaultId, {

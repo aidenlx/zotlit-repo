@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { MessageIndex, Step, Typed } from "./emit.ts";
 import { indexMessages, stepLine } from "./emit.ts";
 import { WalkError } from "./locator.ts";
-import { PREVIEW, Recording, VIDEO } from "./recording.ts";
+import { Recording, VIDEO } from "./recording.ts";
 import * as walk from "./walk.ts";
 
 export const SESSION_SOCKET = "/tmp/zotlit-walk.sock";
@@ -165,10 +165,7 @@ export class WalkSession {
           const lines = [`${this.steps.length} steps`];
           if (this.#recording) {
             await this.#recording.render(this.steps);
-            lines.push(
-              `video: ${this.#host(VIDEO)}`,
-              `preview: ${this.#host(PREVIEW)}`,
-            );
+            lines.push(`video: ${this.#host(VIDEO)}`);
           }
           return {
             ok: true,

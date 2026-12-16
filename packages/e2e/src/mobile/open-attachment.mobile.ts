@@ -32,16 +32,42 @@ import {
 import { e2eResultsDir } from "#results-dir.ts";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
-const PDF_PATH = join(
-  workspaceRoot,
-  "packages/scripts/lib/fixture/assets/wilson-2014/wilson-2014.pdf",
-);
+const assetOf = (name: string) =>
+  join(
+    workspaceRoot,
+    `packages/scripts/lib/fixture/assets/${name}/${name}.pdf`,
+  );
+const PDF_PATH = assetOf("wilson-2014");
 const RESEARCHER = { email: "reader@zotlit.test", password: "a reader's pass" };
 const PLAN_UNTIL = DateTime.makeUnsafe("2099-06-15T12:00:00Z");
 const ZOTERO = { userID: 7_700_101, username: "e2e-reader" } as const;
 const ZOTERO_KEY = "e2e0000000000000000000r4";
-const HELD = { item: "R4HELD22", pdf: "R4PDF222", name: "Wilson 2014.pdf" };
-const ABSENT = { item: "R4GAP222", pdf: "R4MISS22", name: "Absent 2020.pdf" };
+const HELD = {
+  item: "R4HELD22",
+  pdf: "R4PDF222",
+  name: "Wilson 2014.pdf",
+  title: "Held paper",
+};
+const ABSENT = {
+  item: "R4GAP222",
+  pdf: "R4MISS22",
+  name: "Absent 2020.pdf",
+  title: "Absent paper",
+};
+const FIRST = {
+  item: "R4FRST22",
+  pdf: "R4PDF333",
+  name: "Rougier 2014.pdf",
+  title: "First paper of two",
+  file: assetOf("rougier-2014"),
+};
+const SECOND = {
+  item: "R4SCND22",
+  pdf: "R4PDF444",
+  name: "Sandve 2013.pdf",
+  title: "Second paper of two",
+  file: assetOf("sandve-2013"),
+};
 const SOURCE_VIEW = "zotlit-pdf-source";
 const CUSTOM_TAB =
   "com.android.chrome/org.chromium.chrome.browser.customtabs.CustomTabActivity";
@@ -73,11 +99,11 @@ const portOf = (origin: string) => new URL(origin).port;
 
 function libraryOf(api: FakeZoteroApi) {
   const added = "2026-12-01T10:00:00Z";
-  for (const [index, { item, pdf, name }] of [HELD, ABSENT].entries()) {
+  for (const { item, pdf, name, title } of [HELD, ABSENT, FIRST, SECOND]) {
     api.user.putItem({
       key: item,
       itemType: "journalArticle",
-      title: index === 0 ? "Held paper" : "Absent paper",
+      title,
       creators: [
         { creatorType: "author", firstName: "Ada", lastName: "Reader" },
       ],
@@ -237,6 +263,10 @@ const sourceTabs = () =>
         const reader = view.reader ?? null;
         return {
           tab: leaf.getDisplayText(),
+          text:
+            leaf.view.containerEl
+              .querySelector('[data-zpr-part="source-status"]')
+              ?.textContent.trim() ?? null,
           status: reader?.state.get().status ?? null,
           pageCount: reader?.state.get().pageCount ?? 0,
           rendered:
@@ -533,6 +563,84 @@ const holdRequests = (origin: string, hold: boolean) =>
     { origin, hold },
   );
 
+const gateRequests = (origin: string, gated: boolean) =>
+  inObsidian(
+    (_context, { origin, gated }) => {
+      const release: unknown = Reflect.get(window, "zotlitReleaseRequests");
+      if (typeof release === "function") (release as () => void)();
+      Reflect.deleteProperty(window, "zotlitReleaseRequests");
+      if (!gated) return;
+      const send = window.fetch;
+      const open = Promise.withResolvers<void>();
+      Reflect.set(window, "zotlitReleaseRequests", () => {
+        window.fetch = send;
+        open.resolve();
+      });
+      window.fetch = (input, init) =>
+        String(input instanceof Request ? input.url : input).startsWith(origin)
+          ? open.promise.then(() => send(input, init))
+          : send(input, init);
+    },
+    { origin, gated },
+  );
+
+const openLines = (text: string) =>
+  inObsidian(
+    (_context, { text }) =>
+      ("zotlitOpenTrace" in window && Array.isArray(window.zotlitOpenTrace)
+        ? (window.zotlitOpenTrace as unknown[])
+        : []
+      ).filter(
+        (line) =>
+          typeof line === "object" &&
+          line !== null &&
+          "line" in line &&
+          String(line.line).includes(text),
+      ).length,
+    { text },
+  );
+
+const deviceMark = (item: string) =>
+  inObsidian(
+    (_context, { item }) =>
+      document
+        .querySelector(
+          `[data-query-papers-row="${item}"] [data-query-papers-device]`,
+        )
+        ?.getAttribute("data-query-papers-device") ?? null,
+    { item },
+  );
+
+const drawnOnceShown = (name: string) =>
+  inObsidian(
+    async ({ app }, { type, name }) => {
+      const leaf = app.workspace
+        .getLeavesOfType(type)
+        .find((candidate) => candidate.getDisplayText() === name);
+      const reader = (
+        leaf?.view as
+          | {
+              reader?: {
+                whenRendered(pageIndex: number): Promise<unknown>;
+              } | null;
+            }
+          | undefined
+      )?.reader;
+      if (!leaf || !reader) throw new Error(`No tab shows ${name}`);
+      const shownAt = performance.now();
+      await app.workspace.revealLeaf(leaf);
+      const page = await Promise.race([
+        reader.whenRendered(0),
+        new Promise((wait) => setTimeout(() => wait(null), 15_000)),
+      ]);
+      return {
+        drawn: page !== null,
+        ms: Math.round(performance.now() - shownAt),
+      };
+    },
+    { type: SOURCE_VIEW, name },
+  );
+
 const lastOpenEnd = () =>
   inObsidian(() => {
     const lines: unknown[] =
@@ -574,11 +682,16 @@ describe("Open an attachment on Android", () => {
     accountId = (
       await cloud.createAccount({ ...RESEARCHER, planUntil: PLAN_UNTIL })
     ).id;
-    cloud.putFile(accountId, {
-      key: HELD.pdf,
-      name: HELD.name,
-      bytes: new Uint8Array(await readFile(PDF_PATH)),
-    });
+    for (const { pdf, name, file } of [
+      { ...HELD, file: PDF_PATH },
+      FIRST,
+      SECOND,
+    ])
+      cloud.putFile(accountId, {
+        key: pdf,
+        name,
+        bytes: new Uint8Array(await readFile(file)),
+      });
     const api = new FakeZoteroApi(ZOTERO);
     api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
     libraryOf(api);
@@ -597,12 +710,16 @@ describe("Open an attachment on Android", () => {
     await cloud?.stop();
   });
 
-  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, and tells the researcher that ZotLit Cloud does not hold the PDF of another item", async ({
+  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, and tells the researcher that ZotLit Cloud does not hold the PDF of another item", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
       await capture("failure");
       await savedTrace().catch(() => {});
+      await writeFile(
+        join(e2eResultsDir(), "open-attachment-tabs.json"),
+        JSON.stringify(await sourceTabs().catch(String), null, 2),
+      );
       await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
     });
 
@@ -708,6 +825,65 @@ describe("Open an attachment on Android", () => {
       shown.find(({ status }) => status === "ready")?.pageCount,
     ).toBeGreaterThan(1);
     await capture("page-1");
+
+    await showLibraryRow(FIRST.item);
+    await gateRequests(cloud.apiOrigin, true);
+    await openPdfFromMark(FIRST.item);
+    await waitForDevice(shownTab, {
+      ready: ({ shown }) => shown === SOURCE_VIEW,
+      what: "the tab of the first of two papers to open",
+    });
+    await showLibraryRow(SECOND.item);
+    await gateRequests(cloud.apiOrigin, false);
+    await waitForDevice(() => openLines("waits for its tab"), {
+      ready: (lines) => lines === 1,
+      what: "page 1 of the first paper to load while its tab is hidden",
+      timeoutMs: 60_000,
+    });
+    expect
+      .soft(
+        await deviceMark(FIRST.item),
+        "the row of the first paper no longer says it is opening",
+      )
+      .toBe(null);
+    expect
+      .soft(
+        (await tabsOf(FIRST.name)).map(({ status, rendered }) => ({
+          status,
+          rendered,
+        })),
+        "the hidden tab of the first paper draws no page",
+      )
+      .toEqual([{ status: "loading", rendered: [] }]);
+    await openPdfFromMark(SECOND.item);
+    await waitForDevice(() => tabsOf(SECOND.name), {
+      ready: (tabs) =>
+        tabs.some(
+          ({ status, rendered }) => status === "ready" && rendered.includes(0),
+        ),
+      what: "page 1 of the second paper",
+      timeoutMs: 60_000,
+    });
+    await capture("second-page-1");
+    await holdRequests(cloud.filesOrigin, true);
+    const first = await drawnOnceShown(FIRST.name);
+    await holdRequests(cloud.filesOrigin, false);
+    await capture("first-page-1");
+    expect(
+      first.drawn,
+      "page 1 of the first paper once its tab is shown, with no answer from the network",
+    ).toBe(true);
+    expect(
+      first.ms,
+      "page 1 of the first paper within a short time after its tab is shown",
+    ).toBeLessThan(3000);
+    await inObsidian(
+      ({ app }, { type, names }) => {
+        for (const leaf of app.workspace.getLeavesOfType(type))
+          if (names.includes(leaf.getDisplayText())) leaf.detach();
+      },
+      { type: SOURCE_VIEW, names: [FIRST.name, SECOND.name] },
+    );
 
     await showLibraryRow(ABSENT.item);
     await openPdfFromCard(ABSENT.item);
@@ -841,6 +1017,7 @@ describe("Open an attachment on Android", () => {
           notices,
           left,
           returned,
+          first,
         },
         null,
         2,

@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import {
   readCollectionPaths,
   readFieldVocabulary,
+  readNamedCreators,
   readUsedTagNames,
 } from "@zotlit/db/item-query";
 import type { CollectionPaths, FieldVocabulary } from "@zotlit/db/item-query";
@@ -19,6 +20,8 @@ import {
 import type { QueryDataset } from "./dataset.ts";
 import type { ItemQueryErrorLocation } from "./error.ts";
 import { ItemQueryError } from "./error.ts";
+import { fullName } from "./fields.ts";
+import { asciiNameWords, isNamed } from "./filter-functions.ts";
 import type { FormulaSourceCheck } from "./formulas.ts";
 import type { LoadRequest } from "./record-loader.ts";
 import type { ItemQueryRequest, TargetLibrary } from "./request.ts";
@@ -145,6 +148,20 @@ export const openQuerySources = Effect.sync(() => {
           for (const path of (yield* collectionPaths(library)).values())
             texts.add(path.join("/"));
         return [...texts];
+      }),
+    creators: (typed) =>
+      Effect.gen(function* () {
+        const { scanPageSize } = yield* ItemQueryTuning;
+        const values = [...typed];
+        const used = yield* readNamedCreators(
+          libraries,
+          values.map((value) => ({
+            words: asciiNameWords(value),
+            named: (creator) => isNamed(fullName(creator), value),
+          })),
+          scanPageSize,
+        );
+        return new Set(values.filter((_, index) => used[index]));
       }),
   });
   const sources = {

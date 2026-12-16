@@ -509,14 +509,16 @@ const filterTags = (text: string) =>
   );
 
 const suggestions = () =>
-  inObsidian(
-    () =>
-      Array.from(
-        document.querySelectorAll<HTMLElement>(".prompt .suggestion-item"),
+  inObsidian(() => {
+    const results = document.querySelector(".prompt .prompt-results");
+    return {
+      busy: results?.hasAttribute("aria-busy") ?? false,
+      rows: Array.from(
+        results?.querySelectorAll<HTMLElement>(".suggestion-item") ?? [],
         (row) => row.textContent,
       ),
-    undefined,
-  );
+    };
+  }, undefined);
 
 async function chooseInSwitcher(query: string, title: string) {
   await runCommand("zotlit:note-quick-switcher");
@@ -532,8 +534,8 @@ async function chooseInSwitcher(query: string, title: string) {
     { query },
   );
   await waitForDevice(suggestions, {
-    ready: (rows) => rows.some((row) => row.includes(title)),
-    what: `the quick switcher to list ${title} for "${query}"`,
+    ready: ({ busy, rows }) => !busy && rows.some((row) => row.includes(title)),
+    what: `the quick switcher to list ${title} in its answer to "${query}"`,
     timeoutMs: 120_000,
   });
   await tap(".prompt .suggestion-item", title);
@@ -565,7 +567,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, renders no tag in the closed Library tree and 50 tags with Show 50 more in the open one, filters, selects and deselects a tag there, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one, and after Obsidian starts again lists the paper that matches the search left in the box and never says 0 matches for it", async ({
+  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, renders no tag in the closed Library tree and 50 tags with Show 50 more in the open one, filters, selects and deselects a tag there, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one, and after Obsidian stops with data.json cut and starts again lists the paper that matches the search left in the box, never says 0 matches for it and writes data.json whole again", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -987,6 +989,14 @@ describe("The Library View and the quick switcher on Android", () => {
         what: "Obsidian to keep the search and the Library View as the open tab",
       },
     );
+    // Obsidian writes data.json in place, so a stop during a save leaves it cut.
+    const cut = await inObsidian(async ({ app }) => {
+      const path = `${app.vault.configDir}/plugins/zotlit/data.json`;
+      const text = await app.vault.adapter.read(path);
+      await app.vault.adapter.write(path, text.slice(0, text.length >> 1));
+      return (await app.vault.adapter.read(path)).length < text.length;
+    }, undefined);
+    expect(cut).toBe(true);
     const firstRun = (await adb(["shell", "pidof", OBSIDIAN_PACKAGE])).trim();
     await adb(["shell", "am", "force-stop", OBSIDIAN_PACKAGE]);
     await adb([
@@ -1015,11 +1025,30 @@ describe("The Library View and the quick switcher on Android", () => {
       join(e2eResultsDir(), "library-view-restarted-headings.json"),
       JSON.stringify([...headings]),
     );
+    const stored = await inObsidian(async ({ app }) => {
+      const text = await app.vault.adapter.read(
+        `${app.vault.configDir}/plugins/zotlit/data.json`,
+      );
+      try {
+        const data = JSON.parse(text) as {
+          "library.document"?: { search?: string };
+        };
+        return data["library.document"]?.search ?? null;
+      } catch {
+        return "not JSON";
+      }
+    }, undefined);
     expect({
       restarted:
         (await adb(["shell", "pidof", OBSIDIAN_PACKAGE])).trim() !== firstRun,
       box: restarted.box,
       zero: headings.has("0 matches for “glacier”"),
-    }).toEqual({ restarted: true, box: "glacier", zero: false });
+      stored,
+    }).toEqual({
+      restarted: true,
+      box: "glacier",
+      zero: false,
+      stored: "glacier",
+    });
   }, 600_000);
 });

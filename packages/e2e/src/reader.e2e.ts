@@ -19,6 +19,7 @@ import type {
 } from "./page-notes-types.ts";
 import { parseJson } from "./parse-json.ts";
 import { raiseWindow } from "./reader-gestures.ts";
+import { READER_VIEW_TYPE } from "./reader-handle.ts";
 import {
   installReaderProbe,
   PROBE_ID,
@@ -34,6 +35,7 @@ import {
   isObsidianReachable,
   vaultScript,
 } from "./vault-script.ts";
+import { reloadWindow } from "./window-reload.ts";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const fixture = getFixtureLayout(
@@ -43,6 +45,7 @@ const vaultPath = e2eVaultDir(workspaceRoot, "reader-vault");
 const runVaultScript = vaultScript(workspaceRoot, fixture.root);
 const reachable = await isObsidianReachable(workspaceRoot);
 const READER_ID = "zotlit-reader";
+const SOURCE_VIEW_TYPE = `${READER_VIEW_TYPE}-source`;
 const CHROME_PDF = "attachments/pdf-reader/chrome.pdf";
 const PDF_PATH = "attachments/excerpt-acceptance/excerpt-rendering.pdf";
 const EMBEDS_NOTE = "pdf-reader-embeds.md";
@@ -3911,6 +3914,94 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         attached: { kind: "view", subpath: null, restored: true },
       });
     });
+
+    it("makes no reader and asks no source for the hidden tabs that a start restores, a PDF of the vault and a source of another plugin, and opens each once its tab is shown", async () => {
+      const types = [READER_VIEW_TYPE, SOURCE_VIEW_TYPE];
+      await using cleanup = new AsyncDisposableStack();
+      cleanup.defer(async () => {
+        await obRun(
+          vaultId,
+          async ({ app }, { id, types }) => {
+            for (const type of types)
+              for (const leaf of app.workspace.getLeavesOfType(type))
+                leaf.detach();
+            app.plugins.enabledPlugins.delete(id);
+            await app.plugins.saveConfig();
+          },
+          { id: PROBE_ID, types },
+        );
+      });
+      await enableProbe({});
+      await obRun(
+        vaultId,
+        async ({ app, reader }, { id, hidden, front }) => {
+          app.plugins.enabledPlugins.add(id);
+          await app.plugins.saveConfig();
+          const api = reader.api!;
+          await api.open(app.vault.getFileByPath(hidden)!, { pane: "tab" });
+          await api.openPending(
+            { key: hidden, name: hidden, owner: id },
+            { pane: "tab" },
+          );
+          await api.open(app.vault.getFileByPath(front)!, { pane: "tab" });
+        },
+        { id: PROBE_ID, hidden: PDF_PATH, front: CHROME_PDF },
+      );
+      await reloadWindow(vaultId);
+      const started = await obRun(
+        vaultId,
+        async ({ app, page }, { id, types }) => {
+          const probe = app.plugins.plugins[id] as ReaderProbePlugin;
+          const reader = await page.until(
+            "the reader of the front tab",
+            () =>
+              page.reader.views().find((view) => view.containerEl.isShown())
+                ?.reader,
+          );
+          await reader.whenReady();
+          await reader.settled();
+          return {
+            deferred: types.map((type) =>
+              app.workspace
+                .getLeavesOfType(type)
+                .map((leaf) => leaf.isDeferred),
+            ),
+            asked: probe.asked,
+          };
+        },
+        { id: PROBE_ID, types },
+        { timeoutMs: 60_000 },
+      );
+      expect(started).toEqual({
+        deferred: [[true, false], [true]],
+        asked: [],
+      });
+      const shown = await obRun(
+        vaultId,
+        async ({ app, page }, { id, types }) => {
+          const drawn: boolean[] = [];
+          for (const type of types) {
+            const leaf = app.workspace
+              .getLeavesOfType(type)
+              .find((each) => each.isDeferred)!;
+            await app.workspace.revealLeaf(leaf);
+            const reader = await page.until(`the reader of ${type}`, () =>
+              page.reader.readerOf(leaf.view),
+            );
+            await reader.whenReady();
+            await reader.settled();
+            drawn.push(reader.renderedPages().length > 0);
+          }
+          return {
+            drawn,
+            asked: (app.plugins.plugins[id] as ReaderProbePlugin).asked,
+          };
+        },
+        { id: PROBE_ID, types },
+        { timeoutMs: 60_000 },
+      );
+      expect(shown).toEqual({ drawn: [true, true], asked: [PDF_PATH] });
+    }, 180_000);
 
     it("refuses a probe that claims version 2, keeps the Reader's tab working, and the probe reports the refusal (I-7)", async () => {
       const readerVersion = parseJson<{ version: string }>(

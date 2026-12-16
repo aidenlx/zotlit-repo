@@ -20,7 +20,7 @@ yes | sdkmanager --licenses
 sdkmanager platform-tools emulator 'system-images;android-36;google_apis;arm64-v8a'
 ```
 
-The device slot creates the AVD `ZotLitE2E36` of this image in `~/.android/avd` at its first start.
+The device slot creates an AVD `ZotLitE2E36-<key>` of this image in `~/.android/avd` for each Ready Snapshot, about 4 GB each. When it creates one, it removes each of these AVDs that no run used for 14 days.
 
 ## Choose the image by WebView version
 
@@ -39,7 +39,7 @@ An image takes several GB. Check free disk before `sdkmanager` (`df -h ~`); an e
 
 ## Boot and install
 
-1. Run the job inside a hold of the emulator: `pnpm device-slot run --device emulator -- <command>`. The hold passes the Memory Gate, boots `ZotLitE2E36` as `emulator-5570` with the pinned Obsidian installed, runs the command, and stops the emulator at its end. `pnpm device-slot --help` has the limits and the exit codes. pnpm e2e:mobile takes the same slot, so the two wait in one queue.
+1. Run the job inside a hold of the emulator: `pnpm device-slot run --device emulator -- <command>`. The hold passes the Memory Gate, boots the AVD of the current Ready Snapshot as `emulator-5570` with the pinned Obsidian installed, runs the command, and stops the emulator at its end. `pnpm device-slot --help` has the limits and the exit codes. pnpm e2e:mobile takes the same slot, so the two wait in one queue.
    If the boot ends with signal 4 in a sandboxed shell, run the command with access to Hypervisor.framework outside the command sandbox (`emulator -accel-check`).
 2. Record `adb shell getprop ro.build.version.release`, the WebView version from `adb shell dumpsys webviewupdate` and the Obsidian version (`adb shell dumpsys package md.obsidian | grep versionName`). Report all three beside every result.
 

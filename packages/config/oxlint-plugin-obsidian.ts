@@ -50,9 +50,11 @@ const storageOwner = resolve(
   import.meta.dirname,
   "../obsidian-kit/src/obsidian-device-storage.ts",
 );
+// The settings write data.json through the vault adapter; only the test
+// stand-in of the plugin data calls saveData.
 const pluginDataOwner = resolve(
   import.meta.dirname,
-  "../plugin-services/src/obsidian/settings/plugin-data.ts",
+  "../plugin-services/src/__fixtures__/plugin-data.ts",
 );
 
 const storageWindows = new Set([

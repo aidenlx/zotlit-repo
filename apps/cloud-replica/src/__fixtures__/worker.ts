@@ -133,6 +133,7 @@ export class TestReplica extends Replica {
   #stretchFrom: number | undefined;
   readonly #stretches: number[] = [];
   #waitsWithNoWrite = 0;
+  #stoppedClock: number | undefined;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
@@ -235,6 +236,8 @@ export class TestReplica extends Replica {
           this.ctx.abort("The test stops the object after a confirm");
       },
       confirmLimitMs: () => this.#confirmLimitMs,
+      clock: () =>
+        this.#stoppedClock ?? Temporal.Now.instant().epochMilliseconds,
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
@@ -259,6 +262,10 @@ export class TestReplica extends Replica {
     if (this.#stretchFrom !== undefined)
       this.#stretches.push(this.#rowsDone() - this.#stretchFrom);
     this.#stretchFrom = undefined;
+  }
+
+  stopClock(at: number): void {
+    this.#stoppedClock = at;
   }
 
   confirmWithin(limitMs: number): void {
@@ -371,6 +378,10 @@ export class TestReplica extends Replica {
       this.#answersWithSourceOpen.push("alarm");
   }
 
+  runAlarm(): Promise<void> {
+    return this.alarm();
+  }
+
   alarmRows(): number[] {
     return [...this.#alarmRows];
   }
@@ -393,6 +404,10 @@ export class TestReplica extends Replica {
   releaseAlarms(): void {
     this.#heldAlarms?.resolve();
     this.#heldAlarms = undefined;
+  }
+
+  loseAlarm(): Promise<void> {
+    return this.ctx.storage.deleteAlarm();
   }
 
   override async erase(): Promise<void> {

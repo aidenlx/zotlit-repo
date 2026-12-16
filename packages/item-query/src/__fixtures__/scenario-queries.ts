@@ -990,6 +990,19 @@ const REQUESTS: readonly ScenarioQuery[] = [
     matches: ["ART2FULL", "ART2FULLg4815"],
   },
   {
+    name: "search conditions on an author that no Library has, and an excluded author and an OR group of authors, with a word that gives no row",
+    libraries: ["personal", "group"],
+    request: {
+      search: "author:nobody -author:nemo (author:lovelace OR author:nobody) nowhere",
+      fields: ["title"],
+    },
+  },
+  {
+    name: "search conditions on an author that no Library has, with no word",
+    libraries: ["personal"],
+    request: { search: "author:nobody", fields: ["title"] },
+  },
+  {
     name: "search conditions on an annotation color, with no word",
     libraries: ["personal", "group"],
     request: { search: "color:yellow", fields: ["title"] },

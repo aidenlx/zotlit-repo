@@ -96,6 +96,7 @@ export interface Stand {
   readonly folder?: MemoryStoreFolder;
   readonly device?: MemoryDeviceStorage;
   readonly cloud?: boolean;
+  readonly rangeBytes?: number;
   readonly locate?: (
     key: string,
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
@@ -133,7 +134,7 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   type Reads = ZoteroReads["Service"]["reads"];
   const context = yield* Layer.build(
     layerKeepOnDevice({
-      rangeBytes: 8,
+      rangeBytes: stand.rangeBytes ?? 8,
       concurrentRanges: 2,
       quiet: "5 millis",
     }).pipe(
@@ -369,8 +370,11 @@ export const RETRY_ROW = {
   checked: null,
   action: "keep",
 };
-export const stopRow = (percent: number) => ({
-  title: m.keep_menu_stop({ percent }),
+export const stopRow = (percent: number | null) => ({
+  title:
+    percent === null
+      ? m.keep_menu_stop_running()
+      : m.keep_menu_stop({ percent }),
   icon: "circle-stop",
   checked: null,
   action: "release",

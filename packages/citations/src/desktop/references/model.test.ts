@@ -14,6 +14,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { expect, vi } from "vitest";
 
 import { FIELD_CITATION_STYLE } from "@zotlit/plugin-kernel/constants.ts";
+import { activeNoteAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
 import { advanceOccurrence, shiftedOccurrence } from "./model.ts";
@@ -193,6 +194,102 @@ it.effect("interrupts the old note's scan when the active note changes", () =>
 );
 
 it.effect(
+  "shows the loading state, not the empty state, until it knows and formats the cited works",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("draft.md");
+      const session = yield* open(host);
+      expect(session.state().content).toBe("loading");
+      expect(session.state().copy).toEqual({
+        kind: "blocked",
+        reason: "pending",
+      });
+      yield* Effect.promise(() => finishScan(host, session));
+      yield* until(host.changed, () => expect(host.renders).toHaveLength(1));
+      expect(session.state().entries.map((entry) => entry.kind)).toEqual([
+        "summary",
+      ]);
+      expect(session.state().content).toBe("loading");
+      yield* Effect.promise(() => finishRender(host, session));
+      expect(session.state().content).toBe("list");
+    }),
+);
+
+it.effect(
+  "shows the empty state when it knows the note cites nothing, before the render ends",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(1));
+      host.scans[0]!.resolve({ ...set, citations: [] });
+      yield* until(host.changed, () => expect(host.renders).toHaveLength(1));
+      expect(session.state().content).toBe("empty");
+    }),
+);
+
+it.effect(
+  "shows the loading state, not the empty state of the last note, when the active note changes",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("first.md");
+      const session = yield* open(host);
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(1));
+      host.scans[0]!.resolve({ ...set, citations: [] });
+      yield* Effect.promise(() =>
+        settled(
+          host,
+          session.model.state,
+          (state) => state.content === "empty",
+        ),
+      );
+      host.follow("second.md");
+      yield* until(host.changed, () =>
+        expect(host.scans.at(-1)?.file.path).toBe("second.md"),
+      );
+      expect(session.state().content).toBe("loading");
+    }),
+);
+
+it.effect(
+  "shows the no-note message, not the empty state, when no note is open",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow(null);
+      const session = yield* open(host);
+      yield* Effect.promise(() =>
+        settled(
+          host,
+          session.model.state,
+          (state) => state.content !== "loading",
+        ),
+      );
+      expect(session.state().content).toBe("no-note");
+    }),
+);
+
+it.effect(
+  "reads the active note from the workspace while Obsidian defers its file-open event",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.registry.mount(activeNoteAtom);
+      const file = host.vault.add("draft.md");
+      file.extension = "md";
+      host.workspace.activeFile = file;
+      const session = yield* open(host);
+      yield* until(host.changed, () =>
+        expect(host.scans.at(-1)?.file.path).toBe("draft.md"),
+      );
+      expect(session.state().content).toBe("loading");
+    }),
+);
+
+it.effect(
   "keeps the rendered list and copy target when a rescan finds equal citations",
   () =>
     Effect.gen(function* () {
@@ -329,6 +426,7 @@ it.effect(
       host.changeZotero();
       yield* until(host.changed, () => expect(host.renders).toHaveLength(2));
       expect(session.state().entries[0]?.kind).toBe("rendered");
+      expect(session.state().content).toBe("list");
       expect(session.state().copy).toEqual({
         kind: "blocked",
         reason: "pending",

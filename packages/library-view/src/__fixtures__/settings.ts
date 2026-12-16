@@ -16,7 +16,7 @@ import type {
   Settings,
   SettingsDefinition,
 } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { layerPluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import type {
   PluginSettings,
   PluginSettingsOptions,
@@ -77,7 +77,7 @@ export function layerSettings(
   plugin: Pick<Plugin, "loadData" | "saveData">,
   options: Partial<PluginSettingsOptions> = {},
 ): Layer.Layer<PluginSettings> {
-  return layerPluginSettings(plugin, {
+  return layerTestSettings(plugin, {
     definition: settingsDefinition,
     ...options,
   });
