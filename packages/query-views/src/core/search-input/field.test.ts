@@ -274,7 +274,7 @@ describe("searchField", () => {
       shown([
         {
           kind: "hint",
-          text: "AND is searched as a word. Each word must match already.",
+          text: "AND is searched as a word. You do not need it, because every word must match.",
         },
         {
           kind: "hint",

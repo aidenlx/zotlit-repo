@@ -249,7 +249,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           reading={reading}
           fault={fault}
           label={m.search_view_field_label()}
-          placeholder={m.search_view_field_placeholder()}
+          placeholder={m.search_view_field_label()}
           trailing={<SettingsButton surface={surface} />}
         />
         <IndexLine surface={surface} shown={shown} />

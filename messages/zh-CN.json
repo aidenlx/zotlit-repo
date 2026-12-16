@@ -843,8 +843,7 @@
     }
   ],
   "search_view_name": "Zotero 搜索",
-  "search_view_field_label": "搜索文献、标注和摘要",
-  "search_view_field_placeholder": "搜索 Zotero 文库",
+  "search_view_field_label": "搜索 Zotero 文库",
   "search_view_settings": "搜索设置",
   "search_view_sort_heading": "文献排序",
   "search_view_kinds_label": "只显示这些类型",
@@ -868,9 +867,9 @@
       }
     }
   ],
-  "search_view_more_failed": "未能加载更多匹配。选择以重试。",
+  "search_view_more_failed": "未能加载更多匹配，点此重试。",
   "search_view_more_papers": "显示更多文献",
-  "search_view_more_papers_failed": "未能加载更多文献。选择以重试。",
+  "search_view_more_papers_failed": "未能加载更多文献，点此重试。",
   "search_view_nothing": "没有文献符合此搜索。",
   "search_view_nothing_hint": "请检查拼写，或删去一个词或条件。",
   "search_view_search_all_kinds": "搜索所有类型",
@@ -3209,7 +3208,7 @@
   "search_input_unknown_collection": "Zotero 文库中没有分类“{value}”。",
   "search_input_unknown_type": "“{value}”不是条目类型。",
   "search_input_unknown_color": "“{value}”不是高亮颜色。",
-  "search_input_hint_and": "{operator} 按普通词搜索。每个词本来就都要匹配。",
+  "search_input_hint_and": "{operator} 按普通词搜索。不必写它，因为每个词都必须匹配。",
   "search_input_hint_not": "NOT 按普通词搜索。要排除一个词，请在它前面加 -，如 -survey。",
   "search_input_hint_or": "{operator} 按普通词搜索。要查找两个词中的任一个，请在它们之间写 OR，如 memory OR attention。",
   "search_input_hint_skipped": "一侧没有词的 OR 已被忽略。",
