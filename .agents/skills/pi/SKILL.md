@@ -11,7 +11,7 @@ Keep with the lead, or with another worker, what pi was weak at in its first 34 
 
 ## 1. Write the brief
 
-Write it as [BRIEFS.md](../codex/BRIEFS.md) describes, with the contract of its kind and its `worker.md` line at the top of the brief: the runner's prompt names the brief only. pi proves what the brief names and little beside it, so state each requirement below as a numbered result where it applies. Each line is a defect that a pi run left behind its own green checks:
+Write it as [BRIEFS.md](../codex/BRIEFS.md) describes, with the contract of its kind and its `worker.md` line at the top of the brief: the runner's prompt names the brief only. pi proves what the brief names and little beside it, so state each requirement below as a numbered result where it applies. Each comes from a defect that a pi run left behind its own green checks:
 
 - **CI's own commands:** `pnpm lint` and the tests that CI runs, in place of the `lint:files` line of BRIEFS.md.
 - **Each pass:** a cleanup such as `/deslop`, with its skill file by absolute path and "what it changed" in the report. Written as a working rule, it was skipped.
@@ -32,6 +32,7 @@ node <skill dir>/pi-agent.mjs --cwd . --out .scratch/<task> --time 2h --brief <a
 ```
 
 Run it in the background: `run_in_background` in Bash, or `.timeout(3000)` on the REPL `$` call.
+
 - **Before the start** the runner checks the credentials and waits while the Memory Gate is closed, up to `--gate-wait` (1 h). `--time` starts after that.
 - **Model:** `deepseek/deepseek-flash` with `--thinking high`. `low` suits an edit you can dictate.
 - **Time limit:** a feature took 45–95 minutes, a check against a list 10–40, a located fix or a small script 1–10. A run cost 0.01–0.87 USD.
