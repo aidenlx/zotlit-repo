@@ -19,7 +19,10 @@ import {
   PAGED_MARK_QUERIES,
   seedPagedMarks,
 } from "./__fixtures__/paged-marks.ts";
-import { RELATION_SCENARIO_QUERIES } from "./__fixtures__/relation-scenario-queries.ts";
+import {
+  RELATION_SCENARIO_QUERIES,
+  SHORT_FORM_PAIRS,
+} from "./__fixtures__/relation-scenario-queries.ts";
 import type { ScenarioQuery } from "./__fixtures__/scenario-queries.ts";
 import {
   FILTERS,
@@ -440,6 +443,8 @@ const LEAF_INDEXES = ["itemTags_tagID", "itemData_fieldID", "itemData_valueID"];
       'collections.containsAll("Thesis", "Thesis/Methods")',
       'collections.containsAny(["Thesis/Methods", "Teaching/Methods"])',
       'collections.containsAll(["Thesis", "Thesis/Methods"])',
+      'creators.named("lovelace", "hopper")',
+      'hasTag("to-read", "attachment-method")',
     ];
     const TEXT_FILTER_PARTS = [
       'title.startsWith("Exact")',
@@ -578,6 +583,39 @@ it.each(["review.length", "custom.review.length"])(
           throw Cause.squash(actual.exit.cause);
         expect(actual.exit.value, name).toEqual(oracle.exit.value);
       }
+    },
+  );
+
+  it.runIf(highest).each(
+    SHORT_FORM_PAIRS.map(([dataset, short, long]) => ({
+      dataset,
+      short,
+      long,
+    })),
+  )(
+    "gives the rows of the long form for $short on $dataset.id",
+    async ({ dataset, short, long }) => {
+      const source = annotatedScenario();
+      const rows = async (filter: string, tuning: Tuning) => {
+        const { exit } = await runEffect(
+          collectQuery(dataset, {
+            filter,
+            fields: [],
+            libraries: Object.values(SCENARIO_LIBRARIES),
+          }),
+          {
+            client: source.db,
+            tuning,
+            scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
+          },
+        );
+        if (exit._tag === "Failure") throw Cause.squash(exit.cause);
+        return exit.value.rows!.map((row) => row.indexedKey);
+      };
+      const expected = await rows(long, FORCED_SCAN);
+      expect(expected.length).toBeGreaterThan(0);
+      for (const { tuning } of [{ tuning: FORCED_SCAN }, ...PLANS])
+        expect(await rows(short, tuning)).toEqual(expected);
     },
   );
 

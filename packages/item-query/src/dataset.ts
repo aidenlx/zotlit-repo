@@ -28,6 +28,7 @@ import type {
   FormulaResolver,
   PlannedSubexpression,
 } from "./filter-plan.ts";
+import type { MatchUse } from "./match-condition.ts";
 import type { ParentRecord } from "./parent-records.ts";
 import type { PathSegment } from "./projection-path.ts";
 import type { QueryClock } from "./query-clock.ts";
@@ -133,7 +134,10 @@ export interface QueryDataset {
   readonly planFilter: (
     text: string,
     context?: QueryContext,
-    formula?: FormulaResolver<never, unknown>,
+    options?: {
+      readonly formula?: FormulaResolver<never, unknown> | undefined;
+      readonly match?: MatchUse;
+    },
   ) => FilterPlan<never, unknown> | FilterProblem | FaultedFormulaRead;
   readonly planSubexpression: (
     text: string,

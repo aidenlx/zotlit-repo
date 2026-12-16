@@ -271,7 +271,7 @@ describe("Search of the Zotero database file", () => {
         rows,
         search: wordSearch(COMMENT_WORD, {
           conditions: [[{ key: "color", value: "orange", excluded: false }]],
-          rest: `${COMMENT_WORD} color:orange`,
+          filter: 'match.colorName == "orange"',
           indexes: positiveColorIndexes,
         }),
       });

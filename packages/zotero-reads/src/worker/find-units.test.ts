@@ -76,8 +76,8 @@ const SEED = `${unitLibrarySeed()}
     (240, ${PDF_OF_PAPER_1}, 1, '', 'tessel${ZWSP}work', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
     (243, ${PDF_OF_PAPER_1}, 1, '', 'figures in the margin', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
     (244, ${PDF_OF_PAPER_1}, 1, '', 'figures to redraw', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');
-  insert into tags (tagID, name) values (1, 'theory'), (2, 'Theory'), (3, 'paper-wide');
-  insert into itemTags (itemID, tagID, type) values (11, 1, 0), (201, 1, 0), (1, 3, 0);
+  insert into tags (tagID, name) values (1, 'theory'), (2, 'Theory'), (3, 'paper-wide'), (4, 'pdf-wide');
+  insert into itemTags (itemID, tagID, type) values (11, 1, 0), (201, 1, 0), (1, 3, 0), (${PDF_OF_PAPER_1}, 4, 0);
   update itemAnnotations set color = '#ff6666' where itemID = 202;`;
 
 const SEED_ITEMS = 36;
@@ -1360,6 +1360,18 @@ const HIT_CASES: readonly (readonly [
       notTags: [],
     },
     ["annotation QTEXT222"],
+  ],
+  [
+    "a tag of the attachment of the hit",
+    { colors: null, notColors: [], tags: [["pdf-wide"]], notTags: [] },
+    ["annotation QCMNT222", "annotation QTEXT222"],
+  ],
+  [
+    "no tag of the attachment of the hit",
+    { colors: null, notColors: [], tags: [], notTags: ["pdf-wide"] },
+    QUILLON.filter(
+      (hit) => hit !== "annotation QCMNT222" && hit !== "annotation QTEXT222",
+    ),
   ],
 ];
 

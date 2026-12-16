@@ -42,6 +42,7 @@ import { annotationVocabulary } from "./record-vocabularies.ts";
 import { attachmentVocabulary } from "./record-vocabularies.ts";
 import { noteVocabulary } from "./record-vocabularies.ts";
 import type { ProjectionValue } from "./request.ts";
+import { LONG_FORMS } from "./short-forms.ts";
 import type { ProjectionJson } from "./value-text.ts";
 
 export interface QueryItem {
@@ -677,6 +678,7 @@ export function customFilterValue(name: string): {
 export const itemFilterRegistry: FilterRegistry<QueryItem, FieldNeeds> = {
   field: filterField,
   custom: customFilterValue,
+  longForms: LONG_FORMS.items,
 };
 
 export const BUILT_IN_NAMES: readonly string[] = [...FIELDS.keys()];

@@ -36,6 +36,7 @@ import { definitionFilter } from "./record-field.ts";
 import { attachmentVocabulary } from "./record-vocabularies.ts";
 import { itemVocabulary } from "./record-vocabularies.ts";
 import type { ProjectionValue } from "./request.ts";
+import { LONG_FORMS } from "./short-forms.ts";
 
 type FieldDefinition = ItemFieldDefinition<QueryAnnotation, AnnotationNeeds>;
 
@@ -187,7 +188,7 @@ const attachmentParent = liftParentRecord({
   needs: (attachment: readonly AttachmentNeeds[]): AnnotationNeeds => ({
     attachment,
   }),
-  candidates: ["indexedKey", "key"],
+  candidates: ["indexedKey", "key", "tags"],
   sortable: [
     "indexedKey",
     "key",
@@ -281,6 +282,7 @@ export const annotationFilterRegistry: FilterRegistry<
   AnnotationNeeds
 > = {
   prefix: itemParent.name,
+  longForms: LONG_FORMS.annotations,
   equalityField: (name, value) =>
     name === "color" && annotationColorsForName(value).length > 0
       ? "colorName"

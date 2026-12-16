@@ -7679,6 +7679,28 @@
       "optional": [],
       "rest": null,
       "returns": "list"
+    },
+    {
+      "name": "hasTag",
+      "description": "Whether the row or a record in its line has one of the tags, by the exact name, such as hasTag(\"to-read\"): on Items the Item, one of its Attachments or one of its Annotations; on Attachments the Attachment, its Item or one of its Annotations; on Annotations the Annotation, its Attachment or its Item.",
+      "parameters": [],
+      "optional": [],
+      "rest": {
+        "name": "names",
+        "type": "string"
+      },
+      "returns": "boolean"
+    },
+    {
+      "name": "hasColor",
+      "description": "Whether an Annotation has one of the colors, a color name such as \"red\" or a hex value such as \"#ff6666\": on Items and Attachments one of its Annotations, on Annotations the Annotation.",
+      "parameters": [],
+      "optional": [],
+      "rest": {
+        "name": "colors",
+        "type": "string"
+      },
+      "returns": "boolean"
     }
   ],
   "methods": [
@@ -8182,6 +8204,18 @@
       "rest": null,
       "returns": null,
       "scope": ["value", "index", "acc"]
+    },
+    {
+      "name": "named",
+      "on": "list",
+      "description": "Whether the list has a name with each word of one of `names`, in any order and with no letter case and no accents as the search compares words, such as `creators.named(\"Posner\")`; a value in Chinese, Japanese or Korean script also finds the name with no space, family part first or given part first.",
+      "parameters": [],
+      "optional": [],
+      "rest": {
+        "name": "names",
+        "type": "string"
+      },
+      "returns": "boolean"
     },
     {
       "name": "within",

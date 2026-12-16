@@ -266,7 +266,7 @@ export function planFormulas(
     planning.push(name);
     let result: ReturnType<typeof dataset.planFilter>;
     try {
-      result = dataset.planFilter(text, context, resolve);
+      result = dataset.planFilter(text, context, { formula: resolve });
     } finally {
       planning.pop();
     }

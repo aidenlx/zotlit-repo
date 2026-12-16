@@ -45,8 +45,20 @@ import type {
 } from "./filter-values.ts";
 import { isQueryRecord } from "./filter-values.ts";
 import { FORMULA_SEGMENT } from "./formulas.ts";
+import type { MatchUse } from "./match-condition.ts";
+import {
+  conjuncts,
+  MATCH,
+  matchFault,
+  matchPart,
+  matchRead,
+  mergeHits,
+} from "./match-condition.ts";
 import type { FilterNavigation } from "./record-field.ts";
 import type { QueryContext } from "./request.ts";
+import type { HitCondition } from "./search.ts";
+import type { LongForms, ShortForm } from "./short-forms.ts";
+import { isShortForm } from "./short-forms.ts";
 
 export type StaticType = FilterValueType | "unknown";
 
@@ -135,6 +147,7 @@ export interface FilterPlan<Item = QueryItem, Needs = FieldNeeds> {
   readonly warnings: readonly Extract<Fault, { kind: "constant" }>[];
   readonly needs: readonly Needs[];
   readonly customFields: readonly FilterCustomFieldUse[];
+  readonly matchHit?: HitCondition;
 }
 
 interface FilterCustomFieldUse extends Span {
@@ -198,6 +211,7 @@ export interface FilterRegistry<Item, Needs = FieldNeeds> {
   };
   readonly prefix?: string;
   readonly equalityField?: (name: string, literal: string) => string;
+  readonly longForms?: LongForms;
 }
 
 const anyItemRegistry: FilterRegistry<never, unknown> = itemFilterRegistry;
@@ -206,6 +220,7 @@ export interface PlanFilterOptions<Item, Needs> {
   readonly registry?: FilterRegistry<Item, Needs>;
   readonly context?: QueryContext | undefined;
   readonly formula?: FormulaResolver<Item, Needs> | undefined;
+  readonly match?: MatchUse | undefined;
 }
 
 export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
@@ -222,6 +237,7 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
     registry = anyItemRegistry as FilterRegistry<Item, Needs>,
     context,
     formula,
+    match,
   }: PlanFilterOptions<Item, Needs> = {},
 ): FilterPlan<Item, Needs> | FilterProblem | FaultedFormulaRead {
   const parsed = parseExpressionAst(text);
@@ -236,6 +252,16 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
         }
       : { kind: "syntax", fault: parsed.error };
   const { ast } = parsed;
+  const lifted =
+    match === "lift"
+      ? conjuncts(ast).filter((part) => matchRead(part) !== null)
+      : [];
+  const hits: HitCondition[] = [];
+  for (const part of lifted) {
+    const hit = matchPart(part);
+    if ("kind" in hit) return hit;
+    hits.push(hit);
+  }
   const needs: Needs[] = [];
   const customFields: FilterCustomFieldUse[] = [];
   try {
@@ -243,9 +269,18 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
     const root = new Validator({ needs, customFields, warnings }, registry, {
       context,
       formula,
+      match,
+      lifted: new Set(lifted),
     }).node(ast);
     warnings.sort((a, b) => a.at.from - b.at.from);
-    return { root, needs: [...new Set(needs)], customFields, warnings };
+    const hit = mergeHits(hits);
+    return {
+      root,
+      needs: [...new Set(needs)],
+      customFields,
+      warnings,
+      ...(hit && { matchHit: hit }),
+    };
   } catch (thrown) {
     if (thrown instanceof Invalid) return thrown.problem;
     throw thrown;
@@ -321,6 +356,7 @@ export function hasBareForm(customFieldName: string): boolean {
 
 const RESERVED_NAMES: ReadonlySet<string> = new Set([
   "this",
+  MATCH,
   FORMULA_SEGMENT,
   ...BUILT_IN_NAMES,
   ...GLOBAL_FUNCTION_NAMES,
@@ -561,16 +597,22 @@ class Validator<Item, Needs> {
       context,
       formula,
       observe,
+      match,
+      lifted = new Set(),
     }: {
       context: QueryContext | undefined;
       formula: FormulaResolver<Item, Needs> | undefined;
       observe?: (ast: ExpressionNode, node: FilterNode<Item>) => void;
+      match?: MatchUse | undefined;
+      lifted?: ReadonlySet<ExpressionNode>;
     },
   ) {
     this.registry = registry;
 
     this.context = context;
     this.formula = formula;
+    this.#match = match;
+    this.#lifted = lifted;
     this.#needs = needs;
     this.#customFields = customFields;
     this.#warnings = warnings;
@@ -581,8 +623,16 @@ class Validator<Item, Needs> {
     | ((ast: ExpressionNode, node: FilterNode<Item>) => void)
     | undefined;
 
+  readonly #match: MatchUse | undefined;
+  readonly #lifted: ReadonlySet<ExpressionNode>;
+
   node(ast: ExpressionNode): FilterNode<Item> {
-    const planned = this.#plan(ast);
+    const planned = this.#lifted.has(ast)
+      ? {
+          ...literal({ from: ast.from, to: ast.to }, true),
+          valueType: "boolean" as const,
+        }
+      : this.#plan(ast);
     this.#observe?.(ast, planned);
     return planned;
   }
@@ -891,6 +941,10 @@ class Validator<Item, Needs> {
         navigation,
       );
     }
+    if (name === MATCH)
+      return fail(
+        matchFault(this.#match === "no-search" ? "no-search" : "place", span),
+      );
     if (name === "this") {
       return fail({
         kind: "plain",
@@ -1183,6 +1237,8 @@ class Validator<Item, Needs> {
             : this.#mergeNavigation(trueNavigation, falseNavigation),
       );
     }
+    if (isShortForm(name))
+      return this.#shortForm({ name, nameSpan, args }, span);
     const global = definition as FunctionDefinition;
     return {
       ...span,
@@ -1192,6 +1248,39 @@ class Validator<Item, Needs> {
       args,
       valueType: global.returns ?? "unknown",
     };
+  }
+
+  #shortForm(
+    {
+      name,
+      nameSpan,
+      args,
+    }: {
+      name: ShortForm;
+      nameSpan: Span;
+      args: readonly FilterNode<Item>[];
+    },
+    span: Span,
+  ): FilterNode<Item> {
+    const forms = this.registry.longForms;
+    if (!forms) return fail(unknown({ role: "global", name, at: nameSpan }));
+    const values = args.flatMap((arg) =>
+      arg.kind === "literal" && typeof arg.value === "string"
+        ? [arg.value]
+        : [],
+    );
+    if (values.length === 0 || values.length < args.length)
+      return fail({
+        kind: "plain",
+        code: "invalid-filter",
+        at: span,
+        message: `${name} takes one or more values in quotes.`,
+        action: `Write each value as text in quotes, such as ${name}(${quote(name === "hasTag" ? "to-read" : "red")}).`,
+      });
+    const parsed = parseExpressionAst(forms[name](values));
+    if (parsed.ast === null)
+      throw new Error(`The long form of ${name} does not parse.`);
+    return this.node(spanned(parsed.ast, span));
   }
 
   #candidates(
@@ -1331,6 +1420,25 @@ class Validator<Item, Needs> {
     };
     return { name, receiver };
   }
+}
+
+function spanned(node: ExpressionNode, span: Span): ExpressionNode {
+  const visit = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(visit)
+      : typeof value === "object" && value !== null
+        ? Object.fromEntries(
+            Object.entries(value).map(([key, field]) => [
+              key,
+              key === "from"
+                ? span.from
+                : key === "to"
+                  ? span.to
+                  : visit(field),
+            ]),
+          )
+        : value;
+  return visit(node) as ExpressionNode;
 }
 
 function literal(

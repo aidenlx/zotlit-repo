@@ -264,7 +264,7 @@ function keyOf<Name extends string>(
 }
 
 function conditionOf<Name extends string>(
-  { excluded, name, value }: Key<Name>,
+  { excluded, word, name, value }: Key<Name>,
   { from, to }: Span,
   next: Piece | undefined,
 ): { readonly items: Item<Name>[]; readonly quoted: boolean } | null {
@@ -287,13 +287,11 @@ function conditionOf<Name extends string>(
     };
     return { items: [token, word], quoted: false };
   }
-  if (
-    value !== "" ||
-    next?.kind !== "text" ||
-    !next.quoted ||
-    !WORD.test(next.text)
-  )
-    return null;
+  if (value !== "" || next?.kind !== "text" || !next.quoted) return null;
+  if (!WORD.test(next.text)) {
+    const term = { text: word, quoted: false, excluded };
+    return { items: [{ kind: "word", term, from, to: next.to }], quoted: true };
+  }
   const token: Item<Name> = {
     kind: "token",
     term: { name, text: next.text, quoted: true, excluded },

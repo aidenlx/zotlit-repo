@@ -4,6 +4,89 @@ import { ATTACHMENTS } from "#query-attachments.ts";
 import { ITEMS } from "#query-items.ts";
 import type { ItemQueryRequest } from "#request.ts";
 
+export const SHORT_FORM_PAIRS: readonly (readonly [
+  dataset: QueryDataset,
+  short: string,
+  long: string,
+])[] = [
+  [
+    ITEMS,
+    'hasTag("attachment-method")',
+    'tags.contains("attachment-method") || attachments.filter(value.tags.contains("attachment-method")).length > 0 || annotations.filter(value.tags.contains("attachment-method")).length > 0',
+  ],
+  [
+    ITEMS,
+    'hasTag("method", "to-read")',
+    'tags.containsAny("method", "to-read") || attachments.filter(value.tags.containsAny("method", "to-read")).length > 0 || annotations.filter(value.tags.containsAny("method", "to-read")).length > 0',
+  ],
+  [
+    ITEMS,
+    '!hasTag("method")',
+    '!(tags.contains("method") || attachments.filter(value.tags.contains("method")).length > 0 || annotations.filter(value.tags.contains("method")).length > 0)',
+  ],
+  [
+    ITEMS,
+    'hasColor("yellow")',
+    'annotations.filter(value.colorName == "yellow").length > 0',
+  ],
+  [
+    ITEMS,
+    'hasColor("Yellow", "#123456")',
+    'annotations.filter(value.colorName == "yellow" || value.color == "#123456").length > 0',
+  ],
+  [
+    ITEMS,
+    '!hasColor("#123456")',
+    'annotations.filter(value.color == "#123456").isEmpty()',
+  ],
+  [
+    ITEMS,
+    'creators.named("lovelace")',
+    'creators.filter(value.fold().split(/[^\\p{L}\\p{M}\\p{N}]+/u).containsAll("lovelace")).length > 0',
+  ],
+  [
+    ITEMS,
+    'creators.named("Hopper Grace", "turing")',
+    'creators.filter(value.fold().split(/[^\\p{L}\\p{M}\\p{N}]+/u).containsAll("hopper", "grace") || value.fold().split(/[^\\p{L}\\p{M}\\p{N}]+/u).containsAll("turing")).length > 0',
+  ],
+  [
+    ATTACHMENTS,
+    'hasTag("attachment-method")',
+    'tags.contains("attachment-method") || item.tags.contains("attachment-method") || annotations.filter(value.tags.contains("attachment-method")).length > 0',
+  ],
+  [
+    ATTACHMENTS,
+    'hasTag("method", "to-read")',
+    'tags.containsAny("method", "to-read") || item.tags.containsAny("method", "to-read") || annotations.filter(value.tags.containsAny("method", "to-read")).length > 0',
+  ],
+  [
+    ATTACHMENTS,
+    'hasColor("yellow")',
+    'annotations.filter(value.colorName == "yellow").length > 0',
+  ],
+  [
+    ATTACHMENTS,
+    'item.creators.named("lovelace")',
+    'item.creators.filter(value.fold().split(/[^\\p{L}\\p{M}\\p{N}]+/u).containsAll("lovelace")).length > 0',
+  ],
+  [
+    ANNOTATIONS,
+    'hasTag("attachment-method")',
+    'tags.contains("attachment-method") || attachment.tags.contains("attachment-method") || item.tags.contains("attachment-method")',
+  ],
+  [
+    ANNOTATIONS,
+    'hasTag("method", "to-read")',
+    'tags.containsAny("method", "to-read") || attachment.tags.containsAny("method", "to-read") || item.tags.containsAny("method", "to-read")',
+  ],
+  [
+    ANNOTATIONS,
+    'hasColor("yellow", "#123456")',
+    'colorName == "yellow" || color == "#123456"',
+  ],
+  [ANNOTATIONS, '!hasColor("yellow")', '!(colorName == "yellow")'],
+];
+
 export const RELATION_SCENARIO_QUERIES: readonly {
   readonly name: string;
   readonly dataset: QueryDataset;
@@ -228,6 +311,13 @@ export const RELATION_SCENARIO_QUERIES: readonly {
       limit: 2,
     },
   })),
+  ...SHORT_FORM_PAIRS.flatMap(([dataset, ...filters]) =>
+    filters.map((filter) => ({
+      name: `short form pair: ${filter}`,
+      dataset,
+      request: { filter, fields: [] },
+    })),
+  ),
   {
     name: "file summaries",
     dataset: ITEMS,

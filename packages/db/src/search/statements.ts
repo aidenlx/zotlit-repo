@@ -183,7 +183,7 @@ export function itemWindowRows(
         from json_each(${JSON.stringify(ranks.map(({ itemID }) => itemID))}) as r
         cross join itemIndexItems as d on d.itemID = r.value
         cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = d.libraryID
-        where ${hitHolds(hit, { unit: sql`d.itemID`, paper: sql`d.itemID`, color: null })}`,
+        where ${hitHolds(hit, { unit: sql`d.itemID`, attachment: null, paper: sql`d.itemID`, color: null })}`,
     )
     .map((row) => ({
       itemID: Number(row.itemID),

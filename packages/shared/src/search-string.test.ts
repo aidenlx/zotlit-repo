@@ -480,6 +480,16 @@ describe("OR and parentheses", () => {
         "tag:theory OR tag:",
       ],
     ],
+    [
+      'tag:a OR tag:"b c"',
+      [
+        "tag:a OR t",
+        "tag:a OR ta",
+        "tag:a OR tag",
+        "tag:a OR tag:",
+        'tag:a OR tag:"',
+      ],
+    ],
   ])(
     "gives a part only for a key that a person still types after an OR, and that part ends at the end of the text, for each start of %j",
     (text, typing) => {

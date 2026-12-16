@@ -315,7 +315,7 @@ export function unitWindowRows(
         )
         select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID
         ${VISIBLE_UNITS}
-          and ${hitHolds(hit, { unit: sql`s.itemID`, paper: sql`p.itemID`, color: sql`n.color` })}
+          and ${hitHolds(hit, { unit: sql`s.itemID`, attachment: sql`a.itemID`, paper: sql`p.itemID`, color: sql`n.color` })}
         order by s.place`,
     )
     .map((row) => ({

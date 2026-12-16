@@ -953,7 +953,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             conditions: [
               [{ key: "author", value: ONLINE_ITEM.lastName, excluded: false }],
             ],
-            filter: String.raw`creators.filter(value.fold().split(/[^\p{L}\p{M}\p{N}]+/u).containsAll("webwright")).length > 0`,
+            filter: `creators.named("${ONLINE_ITEM.lastName}")`,
           }),
         });
         expect(
@@ -966,7 +966,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           rows,
           search: wordSearch(ONLINE_COMMENT_WORD, {
             conditions: [[{ key: "color", value: "blue", excluded: false }]],
-            rest: `${ONLINE_COMMENT_WORD} color:blue`,
+            filter: 'match.colorName == "blue"',
             indexes: positiveColorIndexes,
           }),
         });

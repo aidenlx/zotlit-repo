@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { FilterField, FilterFieldKind } from "./fields.ts";
+import type { FilterField, FilterFieldKind, FilterOperator } from "./fields.ts";
 import {
   filterFields,
+  filterOperators,
   formatFilterRow,
   freshFilterRow,
   parseFilterRow,
+  withHeldChoice,
   withOperator,
 } from "./fields.ts";
 
@@ -18,12 +20,14 @@ const ANNOTATION_KINDS: FilterFieldKind[] = [
   "date-added",
   "date-modified",
   "item-title",
+  "author",
   "creators",
   "first-author",
   "year",
   "item-type",
   "collection",
   "library",
+  "tag-line",
   "attachment-title",
   "file-type",
 ];
@@ -88,10 +92,11 @@ describe("filterFields", () => {
     expect(parseFilterRow(text, fields)).toEqual(row);
   });
 
-  it("names Item fields without a prefix on Items, and offers the Item's Tags but no Annotation or Attachment conditions", () => {
+  it("names Item fields without a prefix on Items, and offers the Item's Tags, the tags of its line and the colors of its Annotations", () => {
     const fields = filterFields("items");
     expect(leading(fields)).toEqual([
       "item-title",
+      "author",
       "creators",
       "first-author",
       "year",
@@ -99,6 +104,8 @@ describe("filterFields", () => {
       "collection",
       "library",
       "tags",
+      "tag-line",
+      "annotation-color",
     ]);
     expect(fields.find((field) => field.kind === "year")?.path).toBe(
       "date.year",
@@ -348,5 +355,295 @@ describe("text containment rows", () => {
       expect(parseFilterRow(text, fields)).toEqual(row);
     }
     expect(parseFilterRow(`${path}.icontains("Nature")`, fields)).toBeNull();
+  });
+});
+
+describe("the short forms of the search as rows", () => {
+  type Case = readonly [
+    dataset: "items" | "attachments" | "annotations",
+    kind: FilterFieldKind,
+    operator: FilterOperator,
+    value: string | readonly string[],
+    text: string,
+  ];
+  const CASES: readonly Case[] = [
+    ["items", "author", "contains", "Posner", 'creators.named("Posner")'],
+    [
+      "items",
+      "author",
+      "does-not-contain",
+      "Posner",
+      '!creators.named("Posner")',
+    ],
+    [
+      "items",
+      "author",
+      "contains-any",
+      ["Posner", "张三"],
+      'creators.named("Posner", "张三")',
+    ],
+    [
+      "annotations",
+      "author",
+      "contains",
+      "Posner",
+      'item.creators.named("Posner")',
+    ],
+    [
+      "attachments",
+      "author",
+      "contains",
+      "Posner",
+      'item.creators.named("Posner")',
+    ],
+    ["items", "tag-line", "contains", "to-read", 'hasTag("to-read")'],
+    ["items", "tag-line", "does-not-contain", "to-read", '!hasTag("to-read")'],
+    [
+      "items",
+      "tag-line",
+      "contains-any",
+      ["To-Read", "to-read"],
+      'hasTag("To-Read", "to-read")',
+    ],
+    [
+      "items",
+      "tag-line",
+      "does-not-contain-any",
+      ["To-Read", "to-read"],
+      '!hasTag("To-Read", "to-read")',
+    ],
+    ["attachments", "tag-line", "contains", "to-read", 'hasTag("to-read")'],
+    ["annotations", "tag-line", "contains", "to-read", 'hasTag("to-read")'],
+    ["items", "annotation-color", "contains", "red", 'hasColor("red")'],
+    [
+      "items",
+      "annotation-color",
+      "does-not-contain",
+      "red",
+      '!hasColor("red")',
+    ],
+    [
+      "attachments",
+      "annotation-color",
+      "contains-any",
+      ["red", "yellow"],
+      'hasColor("red", "yellow")',
+    ],
+    [
+      "items",
+      "year",
+      "between",
+      ["2015", "2019"],
+      "(date.year >= 2015 && date.year <= 2019)",
+    ],
+    [
+      "annotations",
+      "year",
+      "between",
+      ["2015", "2019"],
+      "(item.date.year >= 2015 && item.date.year <= 2019)",
+    ],
+    [
+      "items",
+      "year",
+      "not-between",
+      ["2019", "2021"],
+      "!(date.year >= 2019 && date.year <= 2021)",
+    ],
+    ["items", "year", "not-on-or-after", "2022", "!(date.year >= 2022)"],
+    [
+      "attachments",
+      "year",
+      "not-on-or-before",
+      "1990",
+      "!(item.date.year <= 1990)",
+    ],
+    ["annotations", "color", "is-not", "red", 'colorName != "red"'],
+    ["items", "item-type", "is-not", "book", 'itemType != "book"'],
+    ["items", "match-color", "is", "red", 'match.colorName == "red"'],
+    ["attachments", "match-color", "is-not", "red", 'match.colorName != "red"'],
+    ["items", "match-tags", "contains", "x", 'match.tags.contains("x")'],
+    [
+      "items",
+      "match-tags",
+      "does-not-contain",
+      "x",
+      '!match.tags.contains("x")',
+    ],
+    [
+      "attachments",
+      "match-tags",
+      "contains-any",
+      ["x", "y"],
+      'match.tags.containsAny("x", "y")',
+    ],
+    [
+      "items",
+      "match-tags",
+      "does-not-contain-any",
+      ["x", "y"],
+      '!match.tags.containsAny("x", "y")',
+    ],
+    ["items", "field:match.color", "is", "#ff6666", 'match.color == "#ff6666"'],
+    [
+      "attachments",
+      "field:match.color",
+      "is-not",
+      "#ff6666",
+      'match.color != "#ff6666"',
+    ],
+  ];
+
+  it.each(
+    CASES.map(([dataset, kind, operator, value, text]) => ({
+      dataset,
+      kind,
+      operator,
+      value,
+      text,
+    })),
+  )(
+    "writes on $dataset the row $kind $operator $value as $text, and reads it back to the same row",
+    ({ dataset, kind, operator, value, text }) => {
+      const fields = filterFields(dataset, { search: true });
+      const row = {
+        kind,
+        operator,
+        value: typeof value === "string" ? value : "",
+        values: typeof value === "string" ? [] : [...value],
+      };
+      expect(formatFilterRow(row, fields)).toBe(text);
+      expect(parseFilterRow(text, fields)).toEqual(row);
+    },
+  );
+
+  it("writes every operator of each new field, and reads it back to the same row", () => {
+    for (const dataset of ["items", "attachments", "annotations"] as const) {
+      const fields = filterFields(dataset, { search: true });
+      for (const field of fields.filter(({ kind }) =>
+        [
+          "author",
+          "tag-line",
+          "annotation-color",
+          "match-color",
+          "match-tags",
+          "field:match.color",
+          "year",
+        ].includes(kind),
+      ))
+        for (const operator of filterOperators(field)) {
+          const values =
+            operator === "between" || operator === "not-between"
+              ? ["1990", "2000"]
+              : operator === "contains-any" ||
+                  operator === "does-not-contain-any"
+                ? ["a", "b"]
+                : [];
+          const row = {
+            kind: field.kind,
+            operator,
+            value:
+              values.length > 0 ? "" : field.type === "number" ? "2000" : "a",
+            values,
+          };
+          const text = formatFilterRow(row, fields)!;
+          expect(parseFilterRow(text, fields), text).toEqual(row);
+          expect(formatFilterRow(parseFilterRow(text, fields)!, fields)).toBe(
+            text,
+          );
+        }
+    }
+  });
+
+  it("offers the conditions on the match only with a search, and not on Annotations, where the row is the match", () => {
+    const kinds = (dataset: "items" | "annotations", search: boolean) =>
+      filterFields(dataset, { search })
+        .map(({ kind }) => kind)
+        .filter((kind) => kind.startsWith("match-"));
+    expect(kinds("items", true)).toEqual(["match-color", "match-tags"]);
+    expect(
+      filterFields("items", { search: true }).map(({ path }) => path),
+    ).toContain("match.color");
+    expect(kinds("items", false)).toEqual([]);
+    expect(kinds("annotations", true)).toEqual([]);
+    expect(
+      parseFilterRow('match.colorName == "red"', filterFields("items")),
+    ).toBeNull();
+  });
+
+  it.each([
+    'match.tags.containsAll("x", "y")',
+    "match.tags.isEmpty()",
+    '!creators.named("a", "b")',
+    '!tags.containsAny("a", "b")',
+    'match.color.icontains("ff")',
+    "hasTag()",
+    "hasTag(title)",
+    "date.year <= 2019 && date.year >= 2015",
+    "date.year >= 2015 && dateAdded.year <= 2019",
+    "(date.year == 2019 || date.year == 2021)",
+    'annotations.filter(value.colorName == "red" && (value.tags.contains("x") || tags.contains("x"))).length > 0',
+  ])("keeps %s as an expression", (text) => {
+    expect(
+      parseFilterRow(text, filterFields("items", { search: true })),
+    ).toBeNull();
+  });
+
+  it("reads creators.contains as a row of the creators list, not of the author", () => {
+    expect(
+      parseFilterRow(
+        'creators.contains("Ada Lovelace")',
+        filterFields("items"),
+      ),
+    ).toMatchObject({ kind: "creators", operator: "contains" });
+  });
+
+  it("offers the value that a row holds as a choice when the list does not have it, such as a hex color", () => {
+    const colors = [
+      ["red", "Red"],
+      ["yellow", "Yellow"],
+    ] as const;
+    expect(withHeldChoice(colors, "#ff6666")).toEqual([
+      ...colors,
+      ["#ff6666", "#ff6666"],
+    ]);
+    expect(withHeldChoice(colors, "red")).toEqual(colors);
+    expect(withHeldChoice(colors, "")).toEqual(colors);
+  });
+
+  it("reads a span of years with no parentheses as the between row, and writes it in parentheses", () => {
+    const fields = filterFields("items");
+    const row = parseFilterRow(
+      "date.year >= 2015 && date.year <= 2019",
+      fields,
+    );
+    expect(row).toEqual({
+      kind: "year",
+      operator: "between",
+      value: "",
+      values: ["2015", "2019"],
+    });
+    expect(formatFilterRow(row!, fields)).toBe(
+      "(date.year >= 2015 && date.year <= 2019)",
+    );
+  });
+
+  it("starts a between row from the value of the row before it, and goes back to it", () => {
+    const year = filterFields("items").find(({ kind }) => kind === "year")!;
+    const row = {
+      ...freshFilterRow(year),
+      operator: "on-or-after" as const,
+      value: "2015",
+    };
+    const between = withOperator(row, "between");
+    expect(between).toEqual({ ...row, operator: "between", values: ["2015"] });
+    expect(formatFilterRow(between, filterFields("items"))).toBeNull();
+    expect(
+      withOperator({ ...between, values: ["2015", "2019"] }, "is"),
+    ).toEqual({
+      ...row,
+      operator: "is",
+      values: ["2015", "2019"],
+    });
   });
 });

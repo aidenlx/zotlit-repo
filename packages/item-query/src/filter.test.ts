@@ -1075,6 +1075,52 @@ describe("relation lists", () => {
   ]);
 });
 
+describe("creators.named", () => {
+  vectors([
+    ['creators.named("Lovelace")', true],
+    ['creators.named("LOVELACE")', true],
+    ['creators.named("Lovelace Ada")', true],
+    ['creators.named("health world")', true],
+    ['creators.named("Love")', false],
+    ['creators.named("Ada Organization")', false],
+    ['creators.named("Turing", "lovelace")', true],
+    ['creators.named("Turing", "Hopper")', false],
+    ["creators.named()", false],
+    ['creators.named("Lovelace", publisher)', null],
+  ]);
+
+  const named = (firstName: string, lastName: string) =>
+    item({
+      creators: [
+        {
+          firstName,
+          lastName,
+          fieldMode: 0,
+          creatorType: "author",
+          primary: true,
+        },
+      ],
+    });
+
+  it.each([
+    { first: "Hans", last: "Müller", typed: "muller", expected: true },
+    { first: "Bjørn", last: "Straße", typed: "bjorn strasse", expected: true },
+    { first: "三", last: "张", typed: "张三", expected: true },
+    { first: "三", last: "张", typed: "三张", expected: true },
+    { first: "三", last: "张", typed: "三 张", expected: true },
+    { first: "三", last: "张", typed: "张", expected: true },
+    { first: "三", last: "张", typed: "张四", expected: false },
+    { first: "Ada", last: "Lovelace", typed: "AdaLovelace", expected: false },
+  ])(
+    "$first $last named $typed gives $expected",
+    ({ first, last, typed, expected }) => {
+      expect(
+        valueOf(`creators.named(${JSON.stringify(typed)})`, named(first, last)),
+      ).toBe(expected);
+    },
+  );
+});
+
 describe("first author", () => {
   const creator = (
     lastName: string,
@@ -1964,6 +2010,8 @@ describe("names", () => {
     ["if", false],
     ["min", false],
     ["list", false],
+    ["hasTag", false],
+    ["match", false],
     ["null", false],
     ["true", false],
     ["false", false],

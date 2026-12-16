@@ -280,7 +280,10 @@ function hitTest(
     tags.get(itemID)?.some((tag) => tag.name === name) ?? false;
   const tagged = (unit: SearchHit, names: readonly string[]) =>
     names.some(
-      (name) => has(unit.itemID, name) || has(unit.parentItemID, name),
+      (name) =>
+        has(unit.itemID, name) ||
+        (unit.attachmentID !== null && has(unit.attachmentID, name)) ||
+        has(unit.parentItemID, name),
     );
   return (unit) => {
     const color =

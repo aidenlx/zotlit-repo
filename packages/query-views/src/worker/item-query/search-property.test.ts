@@ -7,6 +7,8 @@ import type { SearchReads } from "#__fixtures__/item-query/search-scenario.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Schema } from "effect";
 
+import { parseExpressionAst } from "@zotlit/filter-expression";
+import type { ExpressionNode } from "@zotlit/filter-expression";
 import type { ItemQueryRequest, QueryDataset } from "@zotlit/item-query";
 import {
   ANNOTATIONS,
@@ -21,6 +23,10 @@ import {
   SEARCH_KEYS,
 } from "@zotlit/shared/search-string";
 import type { SearchGroup } from "@zotlit/shared/search-string";
+import {
+  filterFields,
+  parseFilterRow,
+} from "@zotlit/template-workbench/core/filter-fields/index.ts";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import {
@@ -61,6 +67,27 @@ function withGroups(terms: readonly string[], next: () => number): string {
     .map((part) => (part.includes(" OR ") && next() < 0.4 ? `(${part})` : part))
     .join(" ");
 }
+function filterParts(text: string): string[] {
+  const parts: string[] = [];
+  const visit = (node: ExpressionNode): void => {
+    if (node.type === "binary" && node.operator === "&&") {
+      visit(node.left);
+      visit(node.right);
+    } else parts.push(text.slice(node.from, node.to));
+  };
+  const { ast } = parseExpressionAst(text);
+  if (ast) visit(ast);
+  return parts;
+}
+
+function noRowKind(part: string): boolean {
+  let { ast } = parseExpressionAst(part);
+  if (ast?.type === "unary" && ast.operator === "!") ast = ast.operand;
+  if (ast?.type === "group")
+    return ast.expression.type === "binary" && ast.expression.operator === "||";
+  return part.startsWith("annotations.filter(");
+}
+
 const SEED = 0x5e_a7_c4;
 const SEARCHES = 2000;
 
@@ -542,7 +569,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "gives the rows, the matches and the groups of a plain model of ADR 0138 for 1,000 random searches with conditions and OR groups on each dataset, and the same answer for the rest of the search with the filter of its conditions",
+      "gives the rows, the matches and the groups of a plain model of ADR 0138 for 1,000 random searches with conditions and OR groups on each dataset, a rest with words only, a filter of rows, and the same answer for the rest of the search with the filter of its conditions",
       () =>
         Effect.gen(function* () {
           using database = openSearchDatabase();
@@ -573,7 +600,14 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             ]),
           );
           const differences: Difference[] = [];
-          const counts = { rows: 0, matched: 0, roundTrips: 0, grouped: 0 };
+          const counts = {
+            rows: 0,
+            matched: 0,
+            roundTrips: 0,
+            grouped: 0,
+            parts: 0,
+            noRowKind: 0,
+          };
           for (const dataset of [ITEMS, ANNOTATIONS, ATTACHMENTS]) {
             const universes = new Map<
               FilterRequest | null,
@@ -661,6 +695,19 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 );
               if (conditions.some((group) => group.length > 1))
                 counts.grouped++;
+              if (
+                told.rest !== null &&
+                parseSearch(told.rest, SEARCH_KEYS).tokens.length > 0
+              )
+                differ({ rest: told.rest }, "a rest with words only");
+              const rowFields = filterFields(dataset.id, { search: withWords });
+              for (const part of told.filter === null
+                ? []
+                : filterParts(told.filter)) {
+                if (parseFilterRow(part, rowFields) !== null) counts.parts++;
+                else if (noRowKind(part)) counts.noRowKind++;
+                else differ({ part }, "a filter row");
+              }
 
               const lowered = [filter?.filter, told.filter].filter(
                 (part) => part != null,
@@ -763,11 +810,13 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             matched: counts.matched > 250,
             roundTrips: counts.roundTrips > CONDITION_SEARCHES * 2,
             grouped: counts.grouped > CONDITION_SEARCHES / 2,
+            parts: counts.parts > counts.noRowKind,
           }).toEqual({
             rows: true,
             matched: true,
             roundTrips: true,
             grouped: true,
+            parts: true,
           });
         }).pipe(Effect.scoped),
       600_000,

@@ -27,12 +27,13 @@ import { MatchInput } from "./match.input.tsx";
 import { MatchSelect } from "./match.rows.tsx";
 
 import {
-  FILTER_OPERATORS,
   filterFields,
+  filterOperators,
   isDatasetFieldKind,
   formatFilterRow,
   freshFilterRow,
   parseFilterRow,
+  withHeldChoice,
   withOperator,
 } from "#core/filter-fields/fields.ts";
 
@@ -74,6 +75,11 @@ const KIND_LABELS: Record<NamedFilterFieldKind, Label> = {
   library: m.workbench_filter_field_library,
   "attachment-title": m.workbench_filter_field_attachment_title,
   "file-type": m.workbench_filter_field_file_type,
+  author: m.workbench_filter_field_author,
+  "tag-line": m.workbench_filter_field_tag_line,
+  "annotation-color": m.workbench_filter_field_annotation_color,
+  "match-color": m.workbench_filter_field_match_color,
+  "match-tags": m.workbench_filter_field_match_tag,
 };
 
 const OPERATOR_LABELS: Record<FilterOperator, Label> = {
@@ -96,15 +102,35 @@ const OPERATOR_LABELS: Record<FilterOperator, Label> = {
   "on-or-after": m.workbench_filter_op_on_or_after,
   "is-true": m.workbench_filter_op_is_true,
   "is-false": m.workbench_filter_op_is_false,
+  between: m.workbench_filter_op_between,
+  "not-between": m.workbench_filter_op_not_between,
+  "not-on-or-after": m.workbench_filter_op_not_on_or_after,
+  "not-on-or-before": m.workbench_filter_op_not_on_or_before,
+  "does-not-contain-any": m.workbench_filter_op_does_not_contain_any,
 };
 
-const COLLECTION_LABELS: Partial<Record<FilterOperator, Label>> = {
-  contains: m.workbench_filter_op_is,
-  "does-not-contain": m.workbench_filter_op_is_not,
-  "contains-any": m.workbench_filter_op_is_any,
-  "contains-all": m.workbench_filter_op_is_all,
-  "is-empty": m.workbench_filter_op_is_empty,
-  "is-not-empty": m.workbench_filter_op_is_not_empty,
+const TYPE_LABELS: Partial<
+  Record<FilterField["type"], Partial<Record<FilterOperator, Label>>>
+> = {
+  collection: {
+    contains: m.workbench_filter_op_is,
+    "does-not-contain": m.workbench_filter_op_is_not,
+    "contains-any": m.workbench_filter_op_is_any,
+    "contains-all": m.workbench_filter_op_is_all,
+    "is-empty": m.workbench_filter_op_is_empty,
+    "is-not-empty": m.workbench_filter_op_is_not_empty,
+  },
+  name: {
+    contains: m.workbench_filter_op_has_name,
+    "does-not-contain": m.workbench_filter_op_does_not_have_name,
+    "contains-any": m.workbench_filter_op_has_any_name,
+  },
+  "short-form": {
+    contains: m.workbench_filter_op_has,
+    "does-not-contain": m.workbench_filter_op_does_not_have,
+    "contains-any": m.workbench_filter_op_has_any,
+    "does-not-contain-any": m.workbench_filter_op_has_none,
+  },
 };
 
 const COLORS: readonly [string, Label][] = [
@@ -132,6 +158,8 @@ function choices(
 ): readonly [string, string][] {
   switch (kind) {
     case "color":
+    case "annotation-color":
+    case "match-color":
       return COLORS.map(([value, label]) => [value, label()]);
     case "file-type":
       return FILE_TYPES.map(([value, label]) => [value, label()]);
@@ -167,11 +195,11 @@ function RowOperator({
       onChange={(value) =>
         onChange(withOperator(condition, value as FilterOperator))
       }
-      options={FILTER_OPERATORS[field.type].map((operator) => ({
+      options={filterOperators(field).map((operator) => ({
         value: operator,
-        label: (field.type === "collection"
-          ? (COLLECTION_LABELS[operator] ?? OPERATOR_LABELS[operator])
-          : OPERATOR_LABELS[operator])(),
+        label: (
+          TYPE_LABELS[field.type]?.[operator] ?? OPERATOR_LABELS[operator]
+        )(),
       }))}
     />
   );
@@ -196,19 +224,25 @@ function RowValue({
     field.type === "boolean"
   )
     return null;
-  const suggestions =
-    field.kind === "tags"
-      ? values.tags
+  const tagged = TAG_KINDS.has(field.kind);
+  const colored = field.kind === "annotation-color";
+  const suggestions = tagged
+    ? values.tags
+    : colored
+      ? COLORS.map(([value]) => value)
       : field.type === "collection"
         ? values.collections
         : undefined;
-  const placeholder =
-    field.kind === "tags"
-      ? m.workbench_filter_tag_placeholder()
-      : field.type === "collection"
-        ? m.workbench_filter_collection_placeholder()
-        : m.workbench_filter_value();
-  if (operator === "contains-any" || operator === "contains-all")
+  const placeholder = tagged
+    ? m.workbench_filter_tag_placeholder()
+    : field.type === "collection"
+      ? m.workbench_filter_collection_placeholder()
+      : m.workbench_filter_value();
+  if (
+    operator === "contains-any" ||
+    operator === "does-not-contain-any" ||
+    operator === "contains-all"
+  )
     return (
       <ChipInput
         values={condition.values}
@@ -217,11 +251,11 @@ function RowValue({
         suggestions={suggestions}
       />
     );
-  if (field.type === "choice") {
-    const options = choices(field.kind, {
-      values,
-      locale: runtime.getLocale(),
-    });
+  if (field.type === "choice" || colored) {
+    const options = withHeldChoice(
+      choices(field.kind, { values, locale: runtime.getLocale() }),
+      condition.value,
+    );
     return (
       <MatchSelect
         searchable={field.kind === "item-type" || field.kind === "library"}
@@ -233,6 +267,37 @@ function RowValue({
         placeholder={m.workbench_match_value_empty()}
         options={options.map(([value, label]) => ({ value, label }))}
       />
+    );
+  }
+  if (operator === "between" || operator === "not-between") {
+    const [from = "", to = ""] = condition.values;
+    const bound = (value: string, at: 0 | 1) => (
+      <input
+        data-part="input"
+        className={matchInput}
+        type="number"
+        {...(at === 0
+          ? valueName.attrs
+          : { "aria-label": m.workbench_filter_value() })}
+        placeholder={m.workbench_match_value_empty()}
+        value={value}
+        onInput={(event) =>
+          onChange({
+            ...condition,
+            values:
+              at === 0
+                ? [event.currentTarget.value, to]
+                : [from, event.currentTarget.value],
+          })
+        }
+      />
+    );
+    return (
+      <>
+        {bound(from, 0)}
+        {bound(to, 1)}
+        {valueName.hiddenName}
+      </>
     );
   }
   if (field.type === "number" || field.type === "date")
@@ -276,11 +341,27 @@ const FIELD_ICONS: Record<FilterField["type"], IconName> = {
   number: "binary",
   date: "calendar",
   boolean: "check-square",
+  name: "user",
+  "short-form": "tags",
 };
+
+const TAG_KINDS: ReadonlySet<FilterFieldKind> = new Set([
+  "tags",
+  "tag-line",
+  "match-tags",
+]);
 
 function FieldIcon({ field }: { field: FilterField }) {
   return (
-    <Icon name={field.kind === "tags" ? "tags" : FIELD_ICONS[field.type]} />
+    <Icon
+      name={
+        TAG_KINDS.has(field.kind)
+          ? "tags"
+          : field.kind === "annotation-color"
+            ? "highlighter"
+            : FIELD_ICONS[field.type]
+      }
+    />
   );
 }
 
@@ -300,6 +381,7 @@ export function filterVocabulary(
     label,
     icon,
     extra = [],
+    search = false,
   }: {
     values: FilterValues;
     issue?: (
@@ -310,9 +392,10 @@ export function filterVocabulary(
     label?: (field: FilterField) => string | null | undefined;
     icon?: (field: FilterField) => ReactNode;
     extra?: readonly FilterField[];
+    search?: boolean;
   },
 ): MatchVocabulary<FilterRow> {
-  const fields = [...filterFields(dataset), ...extra];
+  const fields = [...filterFields(dataset, { search }), ...extra];
   let last: { text: string; row: FilterRow | null } | undefined;
   const parsed = (text: string) => {
     if (last?.text !== text) last = { text, row: parseFilterRow(text, fields) };

@@ -286,7 +286,7 @@
       "         ^^^^",
       "`creators` is a list of text in a filter.",
       "In a Query Row, each `creators` entry has these Projection Paths: `creators[0].family`, `creators[0].given`, `creators[0].literal`, `creators[0].role`, `creators[0].fullName`.",
-      "Use a method of a list: toString, isType, isTruthy, isEmpty, contains, icontains, containsAny, containsAll, flat, join, reverse, slice, sort, unique, filter, map, reduce, within."
+      "Use a method of a list: toString, isType, isTruthy, isEmpty, contains, icontains, containsAny, containsAll, flat, join, reverse, slice, sort, unique, filter, map, reduce, named, within."
     ]
   },
   {
@@ -443,7 +443,7 @@
       "`tags` is a list of text in a filter.",
       "In a Query Row, each `tags` entry has these Projection Paths: `tags[0].name`, `tags[0].type`.",
       "`trim` is a method of a string.",
-      "Use a method of a list: toString, isType, isTruthy, isEmpty, contains, icontains, containsAny, containsAll, flat, join, reverse, slice, sort, unique, filter, map, reduce, within."
+      "Use a method of a list: toString, isType, isTruthy, isEmpty, contains, icontains, containsAny, containsAll, flat, join, reverse, slice, sort, unique, filter, map, reduce, named, within."
     ]
   },
   {

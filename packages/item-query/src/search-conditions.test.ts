@@ -26,9 +26,9 @@ import {
   ITEMS,
 } from "./index.ts";
 import { openQuerySources } from "./query-sources.ts";
+import { planRequest } from "./request.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
 import type { PlannedSearch } from "./search-conditions.ts";
-import { readSearch, resolveSearch } from "./search-conditions.ts";
 import type { Tuning } from "./tuning.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
@@ -148,16 +148,11 @@ async function planned(
   search: string,
   libraries = LIBRARIES,
 ): Promise<PlannedSearch> {
-  const read = readSearch(search);
-  if ("problem" in read) throw new Error(`the search ${search} is no search`);
   const { exit } = await runEffect(
     Effect.gen(function* () {
       const sources = yield* openQuerySources;
-      return yield* resolveSearch(
-        dataset.id,
-        read,
-        sources.searchVocabulary(libraries),
-      );
+      const plan = yield* planRequest(dataset, { search, libraries }, sources);
+      return plan.search!;
     }),
     { client: database.db },
   );
@@ -502,8 +497,12 @@ describe("a group that OR joins", () => {
   });
 
   it("gives the search port one set of tag names for a tag group", async () => {
-    const { hit } = await planned(ITEMS, "exact tag:to-read OR tag:theorie");
+    const { hit, filter: row } = await planned(
+      ITEMS,
+      "exact tag:to-read OR tag:theorie",
+    );
 
+    expect(row).toBe('match.tags.containsAny("To-Read", "to-read", "Théorie")');
     expect(hit?.tags).toEqual([["To-Read", "to-read", "Théorie"]]);
   });
 
@@ -519,6 +518,7 @@ describe("a group that OR joins", () => {
         .search!;
       expect({
         conditions: answer.conditions,
+        filter: answer.filter,
         rest: answer.rest,
       }).toEqual({
         conditions: [
@@ -527,7 +527,8 @@ describe("a group that OR joins", () => {
             { key: "color", value: "yellow", excluded: false },
           ],
         ],
-        rest: "exact color:red OR color:yellow",
+        filter: '(match.colorName == "red" || match.colorName == "yellow")',
+        rest: "exact",
       });
     },
   );
@@ -591,6 +592,11 @@ describe("a form of the search that the engine does not read", () => {
 
   it.each([
     ["memory OR tag:x", "word-or-condition", "memory OR tag:x"],
+    [
+      "author:(Posner OR Petersen)",
+      "word-or-condition",
+      "author:(Posner OR Petersen)",
+    ],
     ["exact tag:x OR author:y", "two-keys", "tag:x OR author:y"],
     ["exact OR -excerpt", "excluded-in-or", "exact OR -excerpt"],
     ["(memory OR tag:x)", "word-or-condition", "memory OR tag:x"],
@@ -639,6 +645,15 @@ describe("the action of a form that the engine does not read", () => {
       "memory OR tag:x",
       "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition.",
     ],
+    [
+      "author:(Posner OR Petersen)",
+      "Write author:Posner OR author:Petersen, with the key before each value.",
+    ],
+    [
+      "memory tag:(a OR b OR c)",
+      "Write tag:a OR tag:b OR tag:c, with the key before each value.",
+    ],
+    ["-tag:(a OR b)", "Write -tag:a -tag:b, with the key before each value."],
     [
       "memory -(exact excerpt)",
       "Put a - before each word to exclude, such as -memory -attention. The search then removes each match that has one of these words.",
@@ -847,6 +862,211 @@ describe("the conditions on the match, with words", () => {
   });
 });
 
+async function matchedBy(dataset: QueryDataset, request: Request) {
+  const { rows } = await result(dataset, {
+    ...request,
+    fields: ["matchCount", "matches"],
+  });
+  return rows!
+    .map((row): [string, number, string[]] => [
+      row.indexedKey,
+      row.values.matchCount as number,
+      (row.values.matches as readonly { key: string }[]).map(({ key }) => key),
+    ])
+    .toSorted(([a], [b]) => a.localeCompare(b));
+}
+
+describe("the tag family", () => {
+  it.each([
+    [ITEMS, "tag:attachment-method", ["ART2FULL"]],
+    [ATTACHMENTS, "tag:attachment-method", ["PDF2LINK"]],
+    [
+      ANNOTATIONS,
+      "tag:attachment-method",
+      ["ANL2IMAG", "ANL2INK2", "ANL2TEXT", "ANL2UNDR", "ANN2BAD2", "ANN2LINK"],
+    ],
+    [ITEMS, "-tag:attachment-method", without("ART2FULL")],
+  ] as const)(
+    "finds on %s for %j each row whose line has the tag on an attachment",
+    async (dataset, search, expected) => {
+      expect(await keys(dataset, search)).toEqual(expected);
+    },
+  );
+
+  it("keeps with words each match whose attachment has the tag", async () => {
+    const onLinkedPdf = [
+      "ANL2IMAG",
+      "ANL2INK2",
+      "ANL2TEXT",
+      "ANL2UNDR",
+      "ANN2BAD2",
+      "ANN2LINK",
+    ];
+    const [found, ...more] = await matched(
+      ITEMS,
+      "excerpt tag:attachment-method",
+    );
+    expect({ more, key: found![0], count: found![1] }).toEqual({
+      more: [],
+      key: "ART2FULL",
+      count: onLinkedPdf.length,
+    });
+    expect(onLinkedPdf).toEqual(expect.arrayContaining(found![2]));
+  });
+
+  it.each([
+    [ITEMS, "color:#123456 tag:attachment-method", ["ART2FULL"]],
+    [ATTACHMENTS, "color:#123456 tag:attachment-method", ["PDF2LINK"]],
+    [ITEMS, "color:#123456 tag:method", []],
+    [ATTACHMENTS, "color:#123456 tag:method", []],
+  ] as const)(
+    "holds a positive color and a positive tag on one annotation with no word, the tag also on its attachment or paper: %s %j",
+    async (dataset, search, expected) => {
+      expect(await keys(dataset, search)).toEqual(expected);
+    },
+  );
+});
+
+describe("a condition on match in the filter", () => {
+  it.each([
+    ["excerpt", 'match.colorName == "red"', "excerpt color:red"],
+    ["exact", 'match.colorName != "red"', "exact -color:red"],
+    ["excerpt", 'match.color == "#FF6666"', "excerpt color:#ff6666"],
+    [
+      "excerpt",
+      '(match.colorName == "red" || match.color == "#ffd400")',
+      "excerpt color:red,yellow",
+    ],
+    ["excerpt", 'match.tags.contains("method")', "excerpt tag:method"],
+    ["excerpt", '!match.tags.contains("method")', "excerpt -tag:method"],
+    [
+      "exact",
+      'match.tags.containsAny("method", "methods")',
+      "exact (tag:method OR tag:methods)",
+    ],
+    [
+      "excerpt",
+      '(key != "NONE" && match.colorName == "red") && match.tags.contains("method")',
+      "excerpt color:red tag:method",
+    ],
+    [
+      "excerpt tag:method",
+      'match.colorName == "red"',
+      "excerpt tag:method color:red",
+    ],
+  ])(
+    "gives with the search %j and the filter %s the rows and matches of %j",
+    async (search, filter, written) => {
+      const expected = await matchedBy(ITEMS, { search: written });
+      expect(expected).not.toEqual([]);
+      expect(await matchedBy(ITEMS, { search, filter })).toEqual(expected);
+    },
+  );
+
+  it("lists in the action of a refused condition on match each form that the search takes, and no other", async () => {
+    const { fault } = await failure({
+      search: "excerpt",
+      filter: 'match.color == "red"',
+    });
+    const action = "action" in fault ? fault.action : "";
+    const listed = (form: string) =>
+      [" ", ","].some((before) =>
+        [",", " or ", ";"].some((after) =>
+          action.includes(`${before}${form}${after}`),
+        ),
+      );
+    const forms = [
+      ...[
+        ["colorName", '"red"'],
+        ["color", '"#ff6666"'],
+        ["text", '"red"'],
+      ].flatMap(([field, value]) =>
+        ["==", "!=", ">"].map(
+          (operator) => `match.${field} ${operator} ${value}`,
+        ),
+      ),
+      ...[
+        ["contains", '"x"'],
+        ["contains", '"x", "y"'],
+        ["containsAny", '"x", "y"'],
+        ["containsAll", '"x", "y"'],
+      ].flatMap(([method, names]) =>
+        ["", "!"].map((not) => `${not}match.tags.${method}(${names})`),
+      ),
+    ];
+    const taken: string[] = [];
+    for (const form of forms) {
+      const { exit } = await outcome(ITEMS, {
+        search: "excerpt",
+        filter: form,
+      });
+      if (Exit.isSuccess(exit)) taken.push(form);
+    }
+    expect(forms.filter(listed)).toEqual(taken);
+    expect(taken).toContain('!match.tags.containsAny("x", "y")');
+  });
+
+  it("meets the colors of the search and of the filter", async () => {
+    expect(
+      await matchedBy(ITEMS, {
+        search: "excerpt color:red,yellow",
+        filter: 'match.colorName == "red"',
+      }),
+    ).toEqual(await matchedBy(ITEMS, { search: "excerpt color:red" }));
+    expect(
+      await matchedBy(ITEMS, {
+        search: "excerpt color:red",
+        filter: 'match.colorName == "yellow"',
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [{ filter: 'match.colorName == "red"' }, "match-without-search", [0, 5]],
+    [
+      { search: "tag:method", filter: 'match.tags.contains("x")' },
+      "match-without-search",
+      [0, 5],
+    ],
+    [
+      {
+        search: "excerpt",
+        filter: 'title.contains("a") || match.colorName == "red"',
+      },
+      "invalid-filter",
+      [23, 28],
+    ],
+    [
+      { search: "excerpt", filter: '!(match.colorName == "red")' },
+      "invalid-filter",
+      [0, 27],
+    ],
+    [
+      { search: "excerpt", filter: 'match.color == "red"' },
+      "invalid-filter",
+      [0, 20],
+    ],
+    [
+      {
+        search: "excerpt",
+        filter: 'formula.matched == "red"',
+        formulas: { matched: "match.colorName" },
+      },
+      "invalid-filter",
+      [0, 5],
+    ],
+  ] as const)(
+    "refuses %j with %s before it reads the database",
+    async (request, code, [from, to]) => {
+      const error = await failure(request);
+      expect({ code: error.code, span: error.location.span }).toEqual({
+        code,
+        span: { from, to },
+      });
+    },
+  );
+});
+
 describe("the search of the answer", () => {
   const roundTrip = async (dataset: QueryDataset, search: string) => {
     const answer = await result(dataset, { search });
@@ -913,7 +1133,9 @@ describe("the search of the answer", () => {
         ],
         [{ key: "author", value: "lovelace", excluded: false }],
       ],
-      rest: "exact color:red OR color:yellow",
+      filter:
+        '(match.colorName == "red" || match.colorName == "yellow") && creators.named("lovelace")',
+      rest: "exact",
       indexes: [
         {
           index: "units",
@@ -922,7 +1144,20 @@ describe("the search of the answer", () => {
         },
       ],
     });
-    expect(search.filter).toContain('"lovelace"');
+  });
+
+  it("writes a span of years in parentheses, so that each part of the top-level && is one row", async () => {
+    expect(
+      (await planned(ITEMS, "exact year:2015..2019 author:lovelace")).filter,
+    ).toBe(
+      '(date.year >= 2015 && date.year <= 2019) && creators.named("lovelace")',
+    );
+    expect((await planned(ITEMS, "-year:2015..2019")).filter).toBe(
+      "!(date.year >= 2015 && date.year <= 2019)",
+    );
+    expect((await planned(ATTACHMENTS, "year:2015..")).filter).toBe(
+      "item.date.year >= 2015",
+    );
   });
 
   it("puts each condition on Annotations with words in the filter, and only the words in the rest", async () => {
@@ -932,8 +1167,7 @@ describe("the search of the answer", () => {
     );
 
     expect({ filter: search.filter, rest: search.rest }).toEqual({
-      filter:
-        '(tags.contains("method") || item.tags.contains("method")) && !(colorName == "red")',
+      filter: 'hasTag("method") && colorName != "red"',
       rest: "formatted",
     });
   });
@@ -942,15 +1176,15 @@ describe("the search of the answer", () => {
     [
       ANNOTATIONS,
       "formatted tag:method OR tag:methods",
-      '(tags.containsAny("method", "methods") || item.tags.containsAny("method", "methods"))',
+      'hasTag("method", "methods")',
     ],
     [
       ITEMS,
       "tag:to-read OR tag:theorie",
-      '(tags.containsAny("To-Read", "to-read", "Théorie") || annotations.filter(value.tags.containsAny("To-Read", "to-read", "Théorie")).length > 0)',
+      'hasTag("To-Read", "to-read", "Théorie")',
     ],
   ] as const)(
-    "writes a tag group as tags.containsAny in the filter on %s: %j",
+    "writes a tag group as one hasTag with each name in the filter on %s: %j",
     async (dataset, search, filter) => {
       expect((await roundTrip(dataset, search)).filter).toBe(filter);
     },
@@ -1125,7 +1359,7 @@ describe("the conditions on the row in the filter", () => {
   it.each(ROUND_TRIPS)(
     "give the rows of the request with the rest as search and the lowered text in the filter on %s: %j",
     async (dataset, search, filter) => {
-      const { rest, row } = await planned(dataset, search);
+      const { rest, filter: row } = await planned(dataset, search);
       const lowered = [filter, row].filter((part) => part != null);
 
       expect(
@@ -1141,14 +1375,15 @@ describe("the conditions on the row in the filter", () => {
 });
 
 describe("the parts of a search for the search port", () => {
-  it("keep the words and the conditions on the match in the rest, and give the hit condition", async () => {
+  it("keep the words in the rest, write each condition on the match as a part of the filter, and give the hit condition", async () => {
     const search = await planned(
       ITEMS,
       'memory color:red,yellow "self attention" -tag:eclair tag:to-read author:lovelace -word',
     );
 
-    expect(search.rest).toBe(
-      'memory "self attention" -word color:red OR color:yellow -tag:eclair tag:to-read',
+    expect(search.rest).toBe('memory "self attention" -word');
+    expect(search.filter).toBe(
+      '(match.colorName == "red" || match.colorName == "yellow") && !match.tags.containsAny("eclair", "Éclair") && match.tags.containsAny("To-Read", "to-read") && creators.named("lovelace")',
     );
     expect(search.hit).toEqual({
       colors: ["#ff6666", "#ffd400"],
@@ -1157,7 +1392,6 @@ describe("the parts of a search for the search port", () => {
       notTags: ["eclair", "Éclair"],
     });
     expect(search.kinds).toEqual(["annotation"]);
-    expect(search.row).not.toBeNull();
   });
 
   it("give an operator hint for || and && between words, which stay out of the words", async () => {

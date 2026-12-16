@@ -448,6 +448,39 @@ it("caps after parent expansion and uses a bounded Annotation candidate when ava
   ).toBe(false);
 });
 
+it("reads the tag family of hasTag from candidate sets, the attachment of the annotation included, and scans no page", async () => {
+  const { exit, events } = await runEffect(
+    collectQuery(ANNOTATIONS, {
+      libraries: [SCENARIO_LIBRARIES.personal],
+      filter: 'hasTag("attachment-method")',
+      fields: [],
+    }),
+    { client: scenario.db, tuning: { capRatio: 1 } },
+  );
+  if (exit._tag === "Failure") throw new Error(String(exit.cause));
+  const readers = new Set(
+    events.flatMap((event) =>
+      event.type === "statement" ? [event.statement.reader] : [],
+    ),
+  );
+  expect({
+    rows: exit.value.rows!.map((row) => row.indexedKey).toSorted(),
+    parent: readers.has("parent-child-candidate-set"),
+    scan: readers.has("annotation-scan-page"),
+  }).toEqual({
+    rows: [
+      "ANL2IMAG",
+      "ANL2INK2",
+      "ANL2TEXT",
+      "ANL2UNDR",
+      "ANN2BAD2",
+      "ANN2LINK",
+    ],
+    parent: true,
+    scan: false,
+  });
+});
+
 it.each(["asc", "desc"] as const)(
   "keeps missing pages last and uses Sort Index then Indexed Key for a %s page sort",
   async (direction) => {

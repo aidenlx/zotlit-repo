@@ -1,5 +1,6 @@
 import { Effect, Result, Schema } from "effect";
 
+import { regex } from "@zotlit/config/regex";
 import type {
   ItemQueryDatabase,
   ItemQueryReaderError,
@@ -21,6 +22,7 @@ import type {
   PlannedFormula,
 } from "./formulas.ts";
 import { formulaOrderFault, planFormulas } from "./formulas.ts";
+import { mergeHits } from "./match-condition.ts";
 import type { NameDictionary } from "./name-dictionary.ts";
 import type { PlannedPath } from "./projection.ts";
 import {
@@ -33,12 +35,14 @@ import type { QueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type {
   PlannedSearch,
+  ResolvedSearch,
   SearchProblem,
   SearchText,
 } from "./search-conditions.ts";
 import { readSearch, resolveSearch } from "./search-conditions.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 import type { QuerySearch } from "./search.ts";
+import { SEARCH_KINDS } from "./search.ts";
 
 export interface TargetLibrary {
   readonly libraryID: number;
@@ -261,6 +265,21 @@ const SEARCH_FORMS: Readonly<
   },
 };
 
+const KEY_BEFORE_PARENTHESES = regex(
+  '^(?<key>(?<minus>[-－]?)[^\\s:：()（）]+[:：])[(（](?<inside>[^-－\\s()（）"][^\\s()（）"]*(?:\\s+OR\\s+[^-－\\s()（）"][^\\s()（）"]*)+)[)）]',
+  "u",
+);
+const OR_BETWEEN = /\s+OR\s+/u;
+
+function keyBeforeEach(rest: string): string | undefined {
+  const { key, minus, inside } =
+    KEY_BEFORE_PARENTHESES.exec(rest)?.groups ?? {};
+  if (key === undefined || inside === undefined) return undefined;
+  const join = minus === "" ? " OR " : " ";
+  const form = inside.split(OR_BETWEEN).map((value) => key + value);
+  return `Write ${form.join(join)}, with the key before each value.`;
+}
+
 function searchFault(text: string, found: SearchProblem): PlainFault {
   const quoted = JSON.stringify(text);
   switch (found.problem) {
@@ -305,7 +324,10 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
         at: { from, to },
         form: kind,
         message: `The part ${JSON.stringify(part)} of the search ${says}.`,
-        action,
+        action:
+          (kind === "word-or-condition"
+            ? keyBeforeEach(text.slice(from))
+            : undefined) ?? action,
       };
     }
   }
@@ -329,6 +351,23 @@ function joinFilters<Item, Needs>(
     warnings: request.warnings,
     needs: [...new Set([...request.needs, ...conditions.needs])],
     customFields: request.customFields,
+  };
+}
+
+function withHit(
+  search: ResolvedSearch,
+  plans: readonly (FilterPlan<never, unknown> | null)[],
+): PlannedSearch {
+  const hit = mergeHits(
+    plans.flatMap((plan) => (plan?.matchHit ? [plan.matchHit] : [])),
+  );
+  return {
+    ...search,
+    hit,
+    kinds:
+      hit?.colors == null
+        ? SEARCH_KINDS
+        : SEARCH_KINDS.filter((kind) => kind === "annotation"),
   };
 }
 
@@ -413,11 +452,10 @@ export function planRequest(
 
     let filter: FilterPlan<never, unknown> | null = null;
     if (request.filter !== undefined) {
-      const planned = dataset.planFilter(
-        request.filter,
-        context,
-        formulas.resolve,
-      );
+      const planned = dataset.planFilter(request.filter, context, {
+        formula: formulas.resolve,
+        match: words ? "lift" : "no-search",
+      });
       if ("kind" in planned) {
         if (planned.kind === "reads-faulted-formula")
           return yield* formulas.filterFailure(planned);
@@ -591,11 +629,13 @@ export function planRequest(
         sources.searchVocabulary(request.libraries),
       ));
     let conditions: FilterPlan<never, unknown> | null = null;
-    if (search?.row != null) {
-      const planned = dataset.planFilter(search.row, context);
+    if (search?.filter != null) {
+      const planned = dataset.planFilter(search.filter, context, {
+        match: "lift",
+      });
       if ("kind" in planned)
         return yield* cannotFail(
-          `The conditions of the search ${JSON.stringify(search.text)} give a filter that does not plan: ${search.row}`,
+          `The conditions of the search ${JSON.stringify(search.text)} give a filter that does not plan: ${search.filter}`,
           planned,
         );
       conditions = planned;
@@ -622,7 +662,7 @@ export function planRequest(
       },
       filter: joinFilters(filter, conditions),
       requestFilter: filter,
-      search,
+      search: search && withHit(search, [filter, conditions]),
       paths,
       formulas: planned.planned,
       unusedFormulas: planned.unused,
