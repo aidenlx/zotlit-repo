@@ -2,6 +2,8 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
+import { UNIT_PREFIX_LENGTHS } from "./unit-limits.ts";
+
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export const UNIT_INDEX_VERSION = 2;
@@ -14,9 +16,10 @@ const UNIT_TABLES = ["unitIndex", "unitIndexUnits", "unitIndexMeta"] as const;
 // a large sync would take that much of the search budget of the SQLite Engine.
 const UNIT_PENDING_BYTES = 128 * 1024;
 
-const UNIT_DDL: readonly string[] = [
+export const UNIT_DDL: readonly string[] = [
   `create virtual table unitIndex using fts5(
-    text, comment, abstract, note, tokenize = 'zotlit', content = '', contentless_delete = 1)`,
+    text, comment, abstract, note, tokenize = 'zotlit', content = '', contentless_delete = 1,
+    prefix = '${UNIT_PREFIX_LENGTHS.join(" ")}')`,
   `insert into unitIndex (unitIndex, rank) values ('hashsize', ${UNIT_PENDING_BYTES})`,
   `create table unitIndexUnits (
     unitID integer primary key autoincrement,
