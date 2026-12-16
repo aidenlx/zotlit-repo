@@ -18,8 +18,8 @@ const rule = boundaries.rules["secret-at-source"];
 const error = (messageId: string) => [{ messageId }];
 const lists = [
   {
-    envSecrets: ["DATABASE_URL"],
-    envPublic: ["NODE_ENV", "SIGNING_PUBLIC_KEY"],
+    envSecrets: ["DATABASE_URL", "FORUM_SESSION"],
+    envPublic: ["NODE_ENV", "SIGNING_PUBLIC_KEY", "PUBLIC_KEY"],
   },
 ];
 
@@ -49,6 +49,9 @@ tester.run("secret-at-source", rule, {
       "function run(env: Job) { return env.meter }",
       "interface Env { DB: D1Database } function fetch(env: Env) { return env.DB }",
       "interface QueryJobEnv { DB: D1Database } function run(env: QueryJobEnv) { return env.DB }",
+      "function f(env: WorkerEnv) { return env.DB; }",
+      "function f(env: WorkerEnv) { return env.PUBLIC_KEY; }",
+      'import { Redacted } from "effect"; function f(env: WorkerEnv) { return Redacted.make(env.GITHUB_TOKEN); }',
       "const env = settings(); env.API_KEY",
     ].map((code) => ({ options: lists, code })),
     {
@@ -66,7 +69,12 @@ tester.run("secret-at-source", rule, {
       errors: error("wrap"),
     },
     { code: "const config = env; config.API_KEY", errors: error("wrap") },
-    ...["env.DATABASE_URL", "const { DATABASE_URL } = env"].map((code) => ({
+    ...[
+      "env.DATABASE_URL",
+      "const { DATABASE_URL } = env",
+      "function f(env: WorkerEnv) { return env.GITHUB_TOKEN; }",
+      "function f(env: WorkerEnv) { return env.FORUM_SESSION; }",
+    ].map((code) => ({
       options: lists,
       code,
       errors: error("wrap"),

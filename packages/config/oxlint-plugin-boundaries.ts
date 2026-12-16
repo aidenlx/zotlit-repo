@@ -158,9 +158,15 @@ function envRead(
     return (name, object) =>
       secretName.test(name) && binding(context, object) ? "secret" : undefined;
   return (name, object) => {
-    if (!envObject(context, object)) return undefined;
+    if (envObject(context, object)) {
+      if (envSecrets?.includes(name)) return "secret";
+      return envPublic?.includes(name) ? undefined : "unlisted";
+    }
+    if (!binding(context, object)) return undefined;
     if (envSecrets?.includes(name)) return "secret";
-    return envPublic?.includes(name) ? undefined : "unlisted";
+    return secretName.test(name) && !envPublic?.includes(name)
+      ? "secret"
+      : undefined;
   };
 }
 
@@ -181,7 +187,7 @@ const secretAtSource: Rule = {
     type: "problem",
     docs: {
       description:
-        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit. With the options envSecrets and envPublic, an env read is a secret when its name is in envSecrets, free when it is in envPublic, and reported when it is in neither. With neither option, an env read is a secret when its name ends in SECRET, KEY, TOKEN or PASSWORD.",
+        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit. With the options envSecrets and envPublic, an env read is a secret when its name is in envSecrets, free when it is in envPublic, and reported when it is in neither. With the options envSecrets and envPublic, a read on a Worker env binding that is not an env object is a secret when its name is in envSecrets, or when its name ends in SECRET, KEY, TOKEN or PASSWORD and is not in envPublic. With neither option, an env read is a secret when its name ends in SECRET, KEY, TOKEN or PASSWORD.",
     },
     schema: options("use", "envSecrets", "envPublic"),
     messages: {
