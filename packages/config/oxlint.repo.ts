@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  envDeclaredOverride,
   jsPlugin,
   nonEffectConfig as generalNonEffectConfig,
   testSupportFiles,
@@ -35,6 +36,33 @@ const guardedPrivateMemberModules = [
   "**/packages/pdf-reader/test/**",
 ];
 
+const envReadExceptions = [
+  {
+    file: "packages/search-tokenizer/scripts/build-native.ts",
+    key: "ProgramFiles(x86)",
+    reason:
+      "Windows names this folder ProgramFiles(x86), and @env-spec/parser rejects parentheses in a .env.schema key.",
+  },
+  {
+    file: "packages/e2e/src/walk/request.ts",
+    key: "name",
+    reason: "A walk step names its WALK_SECRET_<NAME> variable at runtime.",
+  },
+  {
+    file: "packages/e2e/src/walk/walk.ts",
+    key: "name",
+    reason: "A walk step names its WALK_SECRET_<NAME> variable at runtime.",
+  },
+  {
+    file: "packages/scripts/lib/vendor-upstream.ts",
+    key: "checkoutVariable(name)",
+    reason:
+      "The checkout folder variable of a vendored source is its name in upper case with the _DIR suffix.",
+  },
+];
+
+const envDeclared = envDeclaredOverride(envReadExceptions);
+
 const repoLayer = defineConfig({
   jsPlugins: [
     jsPlugin("oxlint-plugin-build.ts"),
@@ -49,6 +77,7 @@ const repoLayer = defineConfig({
     "zotlit-obsidian/no-obsidian-sleep": "error",
   },
   overrides: [
+    ...(envDeclared === undefined ? [] : [envDeclared]),
     {
       // vendored and generated sources stay byte-identical to their upstream or generator output
       files: ["packages/pdf-structure/src/vendor/**", "**/src/generated/**"],

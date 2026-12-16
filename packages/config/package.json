@@ -1,9 +1,15 @@
 {
   "name": "@zotlit/config",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aidenlx/zotlit-repo.git",
+    "directory": "packages/config"
+  },
   "files": [
     "boundary-imports.ts",
+    "env-schema.ts",
     "memory-gate.ts",
     "memory-guard.ts",
     "memory-host.ts",
@@ -11,6 +17,7 @@
     "oxlint-ast.ts",
     "oxlint-boundary-adapters.ts",
     "oxlint-configs.ts",
+    "oxlint-env-reads.ts",
     "oxlint-host-classes.ts",
     "oxlint-plugin-boundaries.ts",
     "oxlint-plugin-classes.ts",
@@ -52,6 +59,7 @@
     "./memory-gate": "./memory-gate.ts",
     "./memory-guard": "./memory-guard.ts",
     "./memory-host": "./memory-host.ts",
+    "./env-schema": "./env-schema.ts",
     "./regex": "./src/worker/regex.ts",
     "./repositories": "./src/worker/repositories.ts",
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
@@ -89,6 +97,10 @@
       "./memory-host": {
         "types": "./memory-host.ts",
         "default": "./dist/memory-host.js"
+      },
+      "./env-schema": {
+        "types": "./env-schema.ts",
+        "default": "./dist/env-schema.js"
       },
       "./regex": {
         "types": "./src/worker/regex.ts",
@@ -135,6 +147,7 @@
     "prepack": "tsrs -p tsconfig.build.json"
   },
   "dependencies": {
+    "@env-spec/parser": "0.6.4",
     "arkregex": "catalog:",
     "oxc-parser": "catalog:"
   },

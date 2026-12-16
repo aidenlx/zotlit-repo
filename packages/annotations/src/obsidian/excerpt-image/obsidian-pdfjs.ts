@@ -25,7 +25,6 @@ export function obsidianPdfJsEngine(
       signal.throwIfAborted();
       const task = lib.getDocument({
         data,
-        password: options?.password,
         cMapUrl: "/lib/pdfjs/cmaps/",
         cMapPacked: true,
         standardFontDataUrl: "/lib/pdfjs/standard_fonts/",

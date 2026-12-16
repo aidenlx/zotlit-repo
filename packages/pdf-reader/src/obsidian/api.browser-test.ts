@@ -18,6 +18,7 @@ import { addStyle, installStyles, testEngine, within } from "#test/reader.ts";
 import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
+const LOCKED = fixturePdf("pdf-reader/password.pdf");
 
 interface SourceStatusShot {
   readonly phase: string | null;
@@ -65,6 +66,7 @@ export interface ApiReport {
     readonly afterBoth: number;
   };
   readonly loaded: { readonly pages: number };
+  readonly unlocked: { readonly pages: number };
   readonly rejected: { readonly reason: unknown };
   readonly pending: {
     readonly opened: boolean;
@@ -282,6 +284,11 @@ export async function run(): Promise<ApiReport> {
     bytesSource("ok.pdf", NAVIGATION),
   );
   const loaded = { pages: document_.proxy.numPages };
+  await using locked = await api.loadDocument(
+    bytesSource("locked.pdf", LOCKED),
+    { password: "zotlit" },
+  );
+  const unlocked = { pages: locked.proxy.numPages };
   const rejected = await api
     .loadDocument(bytesSource("bad.pdf", new TextEncoder().encode("not a pdf")))
     .then(
@@ -452,6 +459,7 @@ export async function run(): Promise<ApiReport> {
       afterBoth: twinAfterBoth,
     },
     loaded,
+    unlocked,
     rejected,
     openedSource,
     pending,

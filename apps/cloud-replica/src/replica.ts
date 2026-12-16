@@ -232,7 +232,7 @@ const sourceState = ({ sync }: Source) =>
   Effect.runPromise(Effect.map(sync.status, ({ state }) => state));
 
 export interface ReplicaHooks {
-  readonly tokenizerVersion: number;
+  readonly stamp: number;
   readonly requestLimitMs: number;
   readonly beforeRead: () => Promise<void>;
   readonly rowStore: (store: RowStore) => RowStore;
@@ -249,8 +249,12 @@ export interface ReplicaHooks {
   ) => Promise<void>;
 }
 
+const FULL_TEXT: FullTextIndex = { tokenizerVersion: BUILD.tokenizerVersion };
+
+export const STORE_STAMP = replicaStoreStamp(FULL_TEXT);
+
 const NO_HOOKS: ReplicaHooks = {
-  tokenizerVersion: BUILD.tokenizerVersion,
+  stamp: STORE_STAMP,
   requestLimitMs: REQUEST_LIMIT_MS,
   beforeRead: () => Promise.resolve(),
   rowStore: (store) => store,
@@ -281,7 +285,6 @@ export class Replica
   #confirming: Promise<void> = Promise.resolve();
   #alarmAt = 0;
   readonly #hooks: ReplicaHooks;
-  readonly #fullText: FullTextIndex;
   readonly #stamp: number;
 
   constructor(
@@ -291,8 +294,7 @@ export class Replica
   ) {
     super(ctx, env);
     this.#hooks = hooks;
-    this.#fullText = { tokenizerVersion: hooks.tokenizerVersion };
-    this.#stamp = replicaStoreStamp(this.#fullText);
+    this.#stamp = hooks.stamp;
     this.#makeStateTable();
     const { life, effects } = start<Waiter>(this.#saved(), this.#stamp);
     this.#life = life;
@@ -527,7 +529,7 @@ export class Replica
       install: pages.install,
       trampolines: sqliteWasmTrampolines,
     });
-    const driver = wasmReplicaDriver(engine, this.#fullText);
+    const driver = wasmReplicaDriver(engine, FULL_TEXT);
     return {
       held,
       pages,

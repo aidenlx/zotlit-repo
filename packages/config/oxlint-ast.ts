@@ -182,6 +182,34 @@ export function constOf(
     : undefined;
 }
 
+export function isEnvParameter(
+  context: Context,
+  definition: Definition,
+): boolean {
+  if (definition.type !== "Parameter") return false;
+  const name = definition.name;
+  if (name === undefined) return false;
+  const parameter =
+    name.type === "AssignmentPattern"
+      ? ((name as AstNode & { left?: AstNode }).left ?? name)
+      : name;
+  const type = (
+    parameter as AstNode & {
+      typeAnnotation?: { typeAnnotation?: AstNode };
+    }
+  ).typeAnnotation?.typeAnnotation;
+  if (type === undefined) return false;
+  const text = context.sourceCode
+    .getText(type as never)
+    .replaceAll(/\s+/gu, " ");
+  return (
+    text === "ProcessEnv" ||
+    text === "NodeJS.ProcessEnv" ||
+    text === "Record<string, string | undefined>" ||
+    text === "Readonly<Record<string, string | undefined>>"
+  );
+}
+
 export function declaredName(
   context: Context,
   node: AstNode | undefined,

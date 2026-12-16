@@ -59,7 +59,7 @@ const epochMillis = (iso: string) =>
 
 export const UPDATE_COUNT_BASELINES_ENV = "ZOTLIT_UPDATE_COUNT_BASELINES";
 const COUNT_BUDGET = 32 * 1024 ** 2;
-const OPEN_STATEMENTS = 3;
+const OPEN_STATEMENTS = 4;
 const REBUILD_FILES_AT_ONCE = 6;
 const REBUILD_BYTES_OF_SERVED = 2.1;
 const REBUILD = "seed 1000 / language rebuild";

@@ -104,7 +104,11 @@ export {
   SearchIndexBuilding,
   SearchIndexIncomplete,
 };
-export { READY, sameSearchIndexState } from "./search-index-state.ts";
+export {
+  progressStep,
+  READY,
+  sameSearchIndexState,
+} from "./search-index-state.ts";
 export type {
   SearchComponentName,
   SearchIndexState,

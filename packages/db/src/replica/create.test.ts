@@ -119,13 +119,12 @@ describe("the replica layout", () => {
 });
 
 describe("the replica stamp", () => {
-  it("names the layout, the page size and the search tokenizer of a file in a positive header number", () => {
-    const shape = { pageSize: 4096, tokenizerVersion: 1 };
+  it("names the layout, the page size and the presence of the full-text tables of a file in a positive header number", () => {
+    const shape = { pageSize: 4096, fullText: true };
     const stamps = [
       replicaStamp(shape),
       replicaStamp({ ...shape, pageSize: 8192 }),
-      replicaStamp({ ...shape, tokenizerVersion: 2 }),
-      replicaStamp({ ...shape, tokenizerVersion: null }),
+      replicaStamp({ ...shape, fullText: false }),
     ];
     expect(new Set(stamps).size).toBe(stamps.length);
     expect(replicaStamp(shape)).toBe(stamps[0]);
@@ -135,4 +134,14 @@ describe("the replica stamp", () => {
       expect(stamp).toBeLessThan(2 ** 30);
     }
   });
+
+  it.each([
+    ["no full-text tables", false, 613_163_570],
+    ["the full-text tables", true, 434_837_430],
+  ])(
+    "gives a file with %s the stamp of a file of search index version 1 and tokenizer 1",
+    (_, fullText, stamp) => {
+      expect(replicaStamp({ pageSize: 4096, fullText })).toBe(stamp);
+    },
+  );
 });
