@@ -156,6 +156,42 @@ test("each alarm of a sync is after the clock and after the alarm before it, als
   expect(Math.min(...gaps)).toBeGreaterThan(0);
 });
 
+async function betweenTwoSlices(object: string): Promise<number> {
+  await worker.call(object, "sliceAt", SLICE);
+  await worker.call(
+    object,
+    "stopClock",
+    Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
+  );
+  await worker.call(object, "sync", served);
+  await worker.call(object, "runAlarm");
+  const { status, alarmAt } = await probe(object);
+  expect(status.state).toBe("syncing");
+  return alarmAt!;
+}
+
+async function runEachStoredAlarm(object: string): Promise<LifecycleProbe> {
+  let now = await probe(object);
+  while (now.status.state === "syncing" && now.alarmAt !== null) {
+    await worker.call(object, "runAlarm");
+    now = await probe(object);
+  }
+  return now;
+}
+
+test("a sync call between two slices sets the alarm of the next slice again when the alarm is lost, and the sync ends ready", async () => {
+  const object = "lost alarm";
+  const lost = await betweenTwoSlices(object);
+  await worker.call(object, "loseAlarm");
+  await worker.call(object, "sync", served);
+  const { alarmAt } = await probe(object);
+  const end = await runEachStoredAlarm(object);
+
+  expect(alarmAt).toBeGreaterThan(lost);
+  expect(end.status.state).toBe("ready");
+  expect(await copyDigest(worker, object)).toEqual(clean);
+});
+
 test("a first sync that does only row work in many slices takes the same alarms with the no-progress stop as with none, ends ready, and the stop lets no alarm do more rows", async () => {
   const runs = [];
   for (const slicesWithoutProgress of [Number.MAX_SAFE_INTEGER, 3]) {
