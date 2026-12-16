@@ -92,7 +92,6 @@ export interface QuerySearch {
 }
 
 export interface DatasetSearch {
-  readonly kinds: readonly SearchKind[];
   readonly row: (hit: SearchHit) => number | null;
 }
 

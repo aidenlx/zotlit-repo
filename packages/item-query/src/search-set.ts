@@ -34,13 +34,12 @@ const placed = (search: DatasetSearch, hits: readonly SearchHit[]) =>
 
 export const readSearchSet = Effect.fnUntraced(function* (
   search: DatasetSearch,
-  read: Omit<SearchRequest, "kinds">,
+  request: SearchRequest,
 ) {
   const port = yield* ItemQuerySearch;
-  const request: SearchRequest = { ...read, kinds: search.kinds };
   const found = port
     ? yield* port.find(request)
-    : foundNothing(search.kinds, { _tag: "Unavailable", reason: "index" });
+    : foundNothing(request.kinds, { _tag: "Unavailable", reason: "index" });
   return yield* Effect.sync((): SearchSet => {
     const rows = new Map<number, SearchRow>();
     for (const [row, places] of Map.groupBy(

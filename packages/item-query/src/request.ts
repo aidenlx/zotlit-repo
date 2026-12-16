@@ -41,8 +41,7 @@ import type {
 } from "./search-conditions.ts";
 import { readSearch, resolveSearch } from "./search-conditions.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
-import type { QuerySearch } from "./search.ts";
-import { SEARCH_KINDS } from "./search.ts";
+import type { QuerySearch, SearchKind } from "./search.ts";
 
 export interface TargetLibrary {
   readonly libraryID: number;
@@ -357,6 +356,7 @@ function joinFilters<Item, Needs>(
 function withHit(
   search: ResolvedSearch,
   plans: readonly (FilterPlan<never, unknown> | null)[],
+  kinds: readonly SearchKind[],
 ): PlannedSearch {
   const hit = mergeHits(
     plans.flatMap((plan) => (plan?.matchHit ? [plan.matchHit] : [])),
@@ -366,8 +366,8 @@ function withHit(
     hit,
     kinds:
       hit?.colors == null
-        ? SEARCH_KINDS
-        : SEARCH_KINDS.filter((kind) => kind === "annotation"),
+        ? kinds
+        : kinds.filter((kind) => kind === "annotation"),
   };
 }
 
@@ -662,7 +662,8 @@ export function planRequest(
       },
       filter: joinFilters(filter, conditions),
       requestFilter: filter,
-      search: search && withHit(search, [filter, conditions]),
+      search:
+        search && withHit(search, [filter, conditions], dataset.searchKinds),
       paths,
       formulas: planned.planned,
       unusedFormulas: planned.unused,
