@@ -618,6 +618,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               el
                 .querySelector("[data-query-search-coverage]")
                 ?.getAttribute("data-query-search-coverage") ?? null,
+            coverageText:
+              el.querySelector("[data-query-search-coverage]")?.textContent ??
+              null,
             problems:
               el.querySelector("[data-query-problems]")?.textContent ?? null,
             diagnostic:
@@ -638,6 +641,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       readonly rows: { key: string; marks: string[] }[];
       readonly sort: string | null;
       readonly coverage: string | null;
+      readonly coverageText: string | null;
       readonly problems: string | null;
       readonly diagnostic: string | null;
     }
@@ -667,6 +671,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       rows: expected.rows,
       sort: run.m.query_view_sort_best_match_label(),
       coverage: null,
+      coverageText: null,
       problems: null,
       diagnostic: null,
     });
@@ -729,17 +734,45 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "information",
       "index",
     ].join(" OR ");
-    await openFile(
-      "query-files/Many words.zotquery",
-      `views:\n  - type: table\n    name: Many\n    from: items\n    search: ${many}\n`,
+    const manyFile = (search: string) =>
+      `views:\n  - type: table\n    name: Many\n    from: items\n    search: ${search}\n`;
+    await openFile("query-files/Many words.zotquery", manyFile(many));
+    const termsAdvice = [
+      run.m.query_view_search_index_items(),
+      run.m.query_view_search_index_units(),
+      run.m.query_view_search_index_all(),
+    ].map((index) =>
+      run.m.query_view_search_cut_terms({ index, terms: 17, limit: 16 }),
     );
-    expect(
-      await shownWhen(
-        (shown) =>
-          shown.file === "query-files/Many words.zotquery" &&
-          shown.rows.length > 0,
-      ),
-    ).toMatchObject({ coverage: "cut", problems: null, diagnostic: null });
+    const cutByTerms = await shownWhen(
+      (shown) =>
+        shown.file === "query-files/Many words.zotquery" &&
+        shown.rows.length > 0,
+    );
+    expect(cutByTerms).toMatchObject({
+      coverage: "cut",
+      problems: null,
+      diagnostic: null,
+    });
+    expect(termsAdvice).toContain(cutByTerms.coverageText);
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path, text }) => {
+        await app.vault.modify(app.vault.getFileByPath(path)!, text);
+      },
+      {
+        path: "query-files/Many words.zotquery",
+        text: manyFile(many.split(" OR ").slice(0, 16).join(" OR ")),
+      },
+    );
+    const sixteen = await shownWhen(
+      (shown) =>
+        shown.file === "query-files/Many words.zotquery" &&
+        shown.rows.length > 0 &&
+        shown.coverageText !== cutByTerms.coverageText,
+    );
+    expect(termsAdvice).not.toContain(sixteen.coverageText);
+    expect([null, "cut"]).toContain(sixteen.coverage);
 
     const condition = await answered("data tag:figure");
     expect(condition.rows.length).toBeGreaterThan(0);
@@ -763,6 +796,186 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       rows: condition.rows,
       problems: null,
       diagnostic: null,
+    });
+  }, 180000);
+
+  it("shows the matched words of a search in the list, cards, papers and annotations layouts, the conditions on the match as filter rows, and best match first in the sort popover", async () => {
+    const path = "query-files/Search layouts.zotquery";
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { path }) => {
+          const file = app.vault.getFileByPath(path);
+          if (file) await app.vault.delete(file);
+        },
+        { path },
+      ),
+    );
+    const found = (await obRunUntil(
+      run.vaultId,
+      async (
+        { zotlit },
+        { words },
+      ): Promise<{ word: string | null } | null> => {
+        for (const search of words) {
+          const outcome = await zotlit.services.query.run(
+            { from: "annotations", search, fields: ["matches"] },
+            new AbortController().signal,
+          );
+          if (outcome.kind !== "result") return null;
+          const { rows = [], search: read } = outcome.result;
+          if (
+            !read?.indexes.every(
+              ({ state }) => state._tag === "Ready" && !state.updating,
+            )
+          )
+            return null;
+          if (rows.length > 0) return { word: search };
+        }
+        return { word: null };
+      },
+      { words: ["data", "citation", "reading", "figure", "science", "visual"] },
+      {
+        ready: (answer): answer is { word: string | null } => answer !== null,
+        what: "a word that an annotation of the Fixture holds",
+        tries: 120,
+      },
+    )) as { word: string | null };
+    expect(found.word).not.toBeNull();
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path, text }) => {
+        const file = await app.vault.create(path, text);
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(file);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      {
+        path,
+        text: `views:
+  - type: list
+    name: List
+    from: items
+    search: data
+    order:
+      - title
+      - matches
+  - type: cards
+    name: Cards
+    from: items
+    search: data
+    order:
+      - title
+      - creators
+      - matches
+  - type: papers
+    name: Papers
+    from: items
+    search: data
+    order:
+      - title
+      - matches
+  - type: annotations
+    name: Annotations
+    from: annotations
+    search: ${found.word}
+    order:
+      - matches
+  - type: table
+    name: Conditions
+    from: items
+    search: data
+    filters:
+      and:
+        - match.colorName == "yellow"
+        - match.tags.contains("figure")
+`,
+      },
+    );
+    interface Layout {
+      readonly marked: number[];
+      readonly lines: { label: string; wraps: boolean }[];
+    }
+    const layout = (name: string, rows: string) =>
+      obRunUntil(
+        run.vaultId,
+        async ({ app }, { name, rows }) => {
+          const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
+          if (view.getViewType() !== "zotlit-query-file") return null;
+          view.query.selectView(name);
+          await view.query.settled;
+          const found = [...view.contentEl.querySelectorAll(rows)];
+          const [card] = found;
+          return {
+            marked: found.map(
+              (row) => row.querySelectorAll("[data-query-matches] mark").length,
+            ),
+            lines:
+              name === "Cards" && card
+                ? [...card.children].slice(1).map((line) => ({
+                    label: line.children[0]!.textContent ?? "",
+                    wraps:
+                      line.win.getComputedStyle(line.children[1]!)
+                        .whiteSpace !== "nowrap",
+                  }))
+                : [],
+          } satisfies Layout;
+        },
+        { name, rows },
+        {
+          ready: (shown): shown is Layout =>
+            shown !== null && shown.marked.length > 0,
+          what: `the rows of the ${name} view`,
+          tries: 120,
+        },
+      ) as Promise<Layout>;
+    const marked = ({ marked }: Layout) => marked.some((count) => count > 0);
+
+    expect(marked(await layout("List", "li[data-query-row]"))).toBe(true);
+    const cards = await layout("Cards", "[role=listitem][data-query-row]");
+    expect(marked(cards)).toBe(true);
+    expect(cards.lines).toEqual([
+      { label: run.m.query_view_property_creators(), wraps: false },
+      { label: run.m.query_view_property_matches(), wraps: true },
+    ]);
+    expect(marked(await layout("Papers", "[data-query-papers-row]"))).toBe(
+      true,
+    );
+    expect(
+      marked(
+        await layout(
+          "Annotations",
+          ".zt-annot-card[data-zotero-annotation-key]",
+        ),
+      ),
+    ).toBe(true);
+
+    const popovers = await obRun(run.vaultId, async ({ app, page }) => {
+      const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
+      view.query.selectView("Conditions");
+      await view.query.settled;
+      const el = view.contentEl;
+      const filter = await page.openToolbarPopover(el, "filter");
+      const rows = await page.until("the two conditions on the match", () => {
+        const found = filter.querySelectorAll(
+          '[data-filter-section="view"] [data-condition-row]',
+        );
+        return found.length === 2 ? [...found] : null;
+      });
+      const asCode = rows.map(
+        (row) => row.querySelector(".cm-content") !== null,
+      );
+      await page.closeToolbarPopover(el, "filter");
+      const sort = await page.openToolbarPopover(el, "sort");
+      const bestMatch =
+        sort.querySelector("[data-sort-best-match]")?.textContent ?? null;
+      await page.closeToolbarPopover(el, "sort");
+      return { asCode, bestMatch };
+    });
+    expect(popovers).toEqual({
+      asCode: [false, false],
+      bestMatch: run.m.query_view_sort_best_match(),
     });
   }, 180000);
 });
