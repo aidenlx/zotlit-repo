@@ -60,7 +60,7 @@ const fieldTheme = EditorView.theme({
   },
   ".cm-line": { padding: "0" },
   ".cm-placeholder": {
-    color: "var(--text-faint)",
+    color: "var(--text-muted)",
     display: "inline-block",
     maxWidth: "100%",
     overflow: "hidden",

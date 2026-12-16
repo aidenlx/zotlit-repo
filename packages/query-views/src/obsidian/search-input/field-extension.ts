@@ -41,7 +41,7 @@ const MARK_CLASSES: { readonly [Kind in MarkKind]: string } = {
     "zt:rounded-xs zt:bg-primary-soft zt:box-decoration-clone zt:in-data-[search-mark=excluded]:bg-destructive/15",
   ),
   or: cn("zt:font-semibold zt:text-(--text-accent)"),
-  "skipped-or": cn("zt:text-(--text-faint)"),
+  "skipped-or": cn("zt:text-(--text-muted)"),
   parenthesis: cn("zt:font-semibold zt:text-(--text-accent)"),
   unknown: ERROR_LINE,
   fault: ERROR_LINE,
