@@ -114,7 +114,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("reads a saved list of types as one is one of row with the names of the types, adds a type by its name, and turns a collection row into a within one of row", async () => {
     const path = "query-files/Filter lists.zotquery";
-    const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - (itemType == "journalArticle" || itemType == "book")\n        - collections.within("Thesis")\n`;
+    const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - (itemType == "journalArticle" || itemType == "book")\n        - collections.within("Thesis")\n        - (date.year >= 2015 && date.year <= 2024)\n`;
     const result = await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { path, source }) => {
@@ -170,9 +170,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const read = await app.vault.read(file);
             return read.includes(text) && read;
           });
-        const [types] = await until("the two rows", () =>
-          rows().length === 2 ? rows() : null!,
+        const [types, , span] = await until("the three rows", () =>
+          rows().length === 3 ? rows() : null!,
         );
+        const spanBoxes = [
+          ...span!.querySelectorAll<HTMLInputElement>("input[type=number]"),
+        ].map((box) => [box.getAttribute("aria-label"), box.value]);
         const typeRow = {
           operator: types!.querySelector("select")?.value,
           chips: chips(types),
@@ -198,6 +201,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           '(collections.within("Thesis") || collections.within("Reading"))',
         );
         return {
+          spanBoxes,
           typeRow,
           typeChips: chips(rows()[0]),
           typesSaved,
@@ -210,6 +214,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       { path, source },
     );
+    expect(result.spanBoxes).toEqual([
+      ["From", "2015"],
+      ["To", "2024"],
+    ]);
     expect(result.typeRow).toEqual({
       operator: "is-any-of",
       chips: ["Journal Article", "Book"],

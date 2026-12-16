@@ -45,6 +45,13 @@ export function chipValues(
   ];
 }
 
+export function chipLabel(
+  choices: readonly Choice[] | undefined,
+): (value: string) => string {
+  const labels = new Map(choices);
+  return (value) => labels.get(value) ?? value;
+}
+
 export function ChipInput({
   values,
   onChange,
@@ -54,8 +61,7 @@ export function ChipInput({
   hint,
   inputMode,
 }: ChipInputProps) {
-  const labels = new Map(choices);
-  const label = (value: string) => labels.get(value) ?? value;
+  const label = chipLabel(choices);
   return (
     <TagsInput.Root
       data-part="chips"
