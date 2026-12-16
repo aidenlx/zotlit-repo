@@ -4,6 +4,7 @@ import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-pres
 import type { PandocEngineStatus } from "#obsidian/pandoc/service.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
 import type {
+  ReferencesContent,
   ReferencesCopyBlock,
   ReferencesState,
 } from "#obsidian/references/state.ts";
@@ -39,7 +40,7 @@ export function References() {
     engineHintDismissed,
     formattingFailed,
     documentPresentationError,
-    dbReady,
+    content,
   } = useAtomValue(useReferencesModel().state);
   const recovery =
     documentPresentationError &&
@@ -76,11 +77,7 @@ export function References() {
             {m.references_format_failed_body()}
           </Banner>
         )}
-        {entries.length === 0 ? (
-          <PaneMessage size="compact" data-references-empty>
-            {dbReady ? m.references_empty() : m.references_db_unavailable()}
-          </PaneMessage>
-        ) : (
+        {content === "list" ? (
           <ReferenceList
             key={path}
             entries={entries}
@@ -88,6 +85,14 @@ export function References() {
             serials={serials}
             guttered={guttered}
           />
+        ) : content === "loading" ? (
+          <PaneMessage size="compact" role="status" data-references-loading>
+            {m.references_loading()}
+          </PaneMessage>
+        ) : (
+          <PaneMessage size="compact" data-references-empty>
+            {referencesMessage(content)}
+          </PaneMessage>
         )}
       </div>
     </div>
@@ -184,6 +189,19 @@ function Toolbar() {
       </SidebarToolbar.Actions>
     </SidebarToolbar>
   );
+}
+
+function referencesMessage(
+  content: Exclude<ReferencesContent, "list" | "loading">,
+): string {
+  switch (content) {
+    case "no-note":
+      return m.references_no_note();
+    case "empty":
+      return m.references_empty();
+    case "db-unavailable":
+      return m.references_db_unavailable();
+  }
 }
 
 export function documentProfileRecovery(failure: DocumentPresentationFailure) {

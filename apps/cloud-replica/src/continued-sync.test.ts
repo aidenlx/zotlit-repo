@@ -20,6 +20,7 @@ import {
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import { noProgress, STOPPED } from "#lifecycle.ts";
+import { ALARM_LOST_AFTER_MS } from "#limits.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const SLICE = {
@@ -154,6 +155,83 @@ test("each alarm of a sync is after the clock and after the alarm before it, als
   expect(gaps.length).toBeGreaterThan(1);
   expect(alarms[0]).toBeGreaterThan(stopped);
   expect(Math.min(...gaps)).toBeGreaterThan(0);
+});
+
+async function betweenTwoSlices(object: string): Promise<number> {
+  await worker.call(object, "sliceAt", SLICE);
+  await worker.call(
+    object,
+    "stopClock",
+    Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
+  );
+  await worker.call(object, "sync", served);
+  await worker.call(object, "runAlarm");
+  const { status, alarmAt } = await probe(object);
+  expect(status.state).toBe("syncing");
+  return alarmAt!;
+}
+
+async function runEachStoredAlarm(object: string): Promise<LifecycleProbe> {
+  let now = await probe(object);
+  while (now.status.state === "syncing" && now.alarmAt !== null) {
+    await worker.call(object, "runAlarm");
+    now = await probe(object);
+  }
+  return now;
+}
+
+test("a sync call between two slices sets the alarm of the next slice again when the alarm is lost, and the sync ends ready", async () => {
+  const object = "lost alarm";
+  const lost = await betweenTwoSlices(object);
+  await worker.call(object, "loseAlarm");
+  await worker.call(object, "sync", served);
+  const { alarmAt } = await probe(object);
+  const end = await runEachStoredAlarm(object);
+
+  expect(alarmAt).toBeGreaterThan(lost);
+  expect(end.status.state).toBe("ready");
+  expect(await copyDigest(worker, object)).toEqual(clean);
+});
+
+test.each([
+  { late: ALARM_LOST_AFTER_MS + 1, setAgain: true },
+  { late: ALARM_LOST_AFTER_MS, setAgain: false },
+])(
+  "a sync call between two slices whose alarm is $late ms past its time sets it again: $setAgain",
+  async ({ late, setAgain }) => {
+    const object = `alarm ${late} ms late`;
+    const stored = await betweenTwoSlices(object);
+    await worker.call(object, "stopClock", stored + late);
+    await worker.call(object, "sync", served);
+    const { alarmAt } = await probe(object);
+    const end = await runEachStoredAlarm(object);
+
+    expect(alarmAt).toBe(setAgain ? stored + late + 1 : stored);
+    expect(end.status.state).toBe("ready");
+  },
+);
+
+test("an alarm that comes late, after a sync call set it again, opens no second slice: the sync makes the requests of one sync and ends ready with a clean copy", async () => {
+  const object = "late alarm";
+  const before = server.requests();
+  const late = await betweenTwoSlices(object);
+  await worker.call(object, "holdAlarms");
+  const lateRun = worker.call(object, "runAlarm");
+  await answered("the late alarm", worker.call(object, "alarmHeld"));
+  await worker.call(object, "stopClock", late + ALARM_LOST_AFTER_MS + 1);
+  await worker.call(object, "sync", served);
+  const { alarmAt } = await probe(object);
+  const setAgainRun = worker.call(object, "runAlarm");
+  while ((await probe(object)).alarmRuns < 2)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  await worker.call(object, "releaseAlarms");
+  await Promise.all([lateRun, setAgainRun]);
+  const end = await runEachStoredAlarm(object);
+
+  expect(alarmAt).toBeGreaterThan(late);
+  expect(end.status.state).toBe("ready");
+  expect(server.requests() - before).toBe(cleanRequests);
+  expect(await copyDigest(worker, object)).toEqual(clean);
 });
 
 test("a first sync that does only row work in many slices takes the same alarms with the no-progress stop as with none, ends ready, and the stop lets no alarm do more rows", async () => {

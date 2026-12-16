@@ -515,12 +515,13 @@ describe("the Emulator Slot", () => {
       const qemu = join(await tempDir(), "qemu-system-aarch64");
       await symlink(process.execPath, qemu);
       const holder = spawn("sleep", ["60"]);
+      const avd = `${AVD}-0123456789ab`;
       const emulator = spawn(qemu, [
         "-e",
         "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 500)); setInterval(() => {}, 1000);",
         "--",
         "-avd",
-        AVD,
+        avd,
       ]);
       onTestFinished(() => {
         holder.kill("SIGKILL");
@@ -530,7 +531,7 @@ describe("the Emulator Slot", () => {
       recordEmulator(machine, {
         pid: emulator.pid!,
         holder: holder.pid!,
-        avd: AVD,
+        avd,
         startedMs: Temporal.Now.instant().epochMilliseconds,
       });
       const slot = await acquireDesktopSlot({
