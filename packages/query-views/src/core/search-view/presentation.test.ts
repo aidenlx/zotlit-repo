@@ -245,6 +245,29 @@ describe("kindCounts", () => {
     ]);
   });
 
+  it("gives no number to a kind that the search did not count, such as the kinds of an index that is unavailable", () => {
+    expect(
+      kindCounts(
+        shown({
+          search: searchOf(
+            [
+              ready("items"),
+              {
+                index: "units",
+                state: { _tag: "Unavailable", reason: "search-tokenizer" },
+                cut: false,
+              },
+            ],
+            { item: 2 },
+          ),
+        }),
+      ),
+    ).toEqual([
+      { kind: "annotation", count: null, atLeast: false },
+      { kind: "abstract", count: null, atLeast: false },
+    ]);
+  });
+
   it("speaks the matches of each kind that the search read, past the shown page", () => {
     expect(
       liveText(
