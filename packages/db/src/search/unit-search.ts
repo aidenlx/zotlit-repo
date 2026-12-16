@@ -56,6 +56,7 @@ export interface UnitQuery {
   readonly columns: string | null;
   readonly cut: boolean;
   readonly longPhrase: boolean;
+  readonly droppedTerms: boolean;
 }
 
 const UTF8 = new TextEncoder();
@@ -103,6 +104,7 @@ export function unitQuery(
   const longPhrase = kept.some(
     ({ index, phrase }) => phrase.tokens.length < tokens[index]!.length,
   );
+  const droppedTerms = found.length > UNIT_TERMS;
   return {
     positive: grouped,
     excluded: kept
@@ -115,8 +117,9 @@ export function unitQuery(
       Array.from(last.phrase.tokens.at(-1)![0]).length >=
         UNIT_PREFIX_CHARACTERS,
     columns: only.size === 1 ? KIND_COLUMNS[[...only][0]!] : null,
-    cut: found.length > UNIT_TERMS || longPhrase,
+    cut: droppedTerms || longPhrase,
     longPhrase,
+    droppedTerms,
   };
 }
 

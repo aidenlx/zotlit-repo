@@ -48,6 +48,8 @@ export interface SearchIndexCoverage {
   readonly cut: boolean;
   /** The index read only the first words of a phrase of the search, so its rows can differ from the rows of the whole phrase. */
   readonly longPhrase?: true;
+  /** The search has more terms than the index reads, so the index read only the first terms, and its rows can differ from the rows of all the terms. */
+  readonly droppedTerms?: true;
 }
 
 export type SearchIndex = SearchIndexCoverage["index"];

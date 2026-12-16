@@ -160,9 +160,9 @@ function stateWords(
 function cutWords(
   name: string,
   terms: readonly Term[],
-  longPhrase: boolean,
+  { longPhrase, droppedTerms }: SearchIndexCoverage,
 ): Words {
-  if (terms.length > UNIT_TERMS)
+  if (droppedTerms)
     return {
       message: `The search has ${terms.length} words, and ${name} reads only the first ${UNIT_TERMS}, so the rows can differ from the rows of all the words.`,
       hint: `Use ${UNIT_TERMS} words or fewer. Give the other parts as conditions, such as year:2015..2020, or in the filter.`,
@@ -179,13 +179,13 @@ function cutWords(
 }
 
 function indexWarnings(
-  { index, state, cut, longPhrase }: SearchIndexCoverage,
+  coverage: SearchIndexCoverage,
   terms: readonly Term[],
 ): Diagnostic<SearchWarningCode>[] {
-  const name = INDEX_NAMES[index];
+  const name = INDEX_NAMES[coverage.index];
   return [
-    stateWords(name, state),
-    cut ? cutWords(name, terms, longPhrase === true) : null,
+    stateWords(name, coverage.state),
+    coverage.cut ? cutWords(name, terms, coverage) : null,
   ]
     .filter((words) => words !== null)
     .map((words) => warning("search-incomplete", words));
