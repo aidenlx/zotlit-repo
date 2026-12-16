@@ -34,7 +34,7 @@ jobs:
         env:
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
-          tarball=$(ls packages-tarballs/zotlit-config-*.tgz)
+          tarball=$(ls ./packages-tarballs/zotlit-config-*.tgz)
           if [ "$DRY_RUN" = "true" ]; then
             npm publish "$tarball" --dry-run --provenance --access public
           else
@@ -45,7 +45,7 @@ jobs:
         env:
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
-          tarball=$(ls packages-tarballs/zotlit-scripts-*.tgz)
+          tarball=$(ls ./packages-tarballs/zotlit-scripts-*.tgz)
           if [ "$DRY_RUN" = "true" ]; then
             npm publish "$tarball" --dry-run --provenance --access public
           else
