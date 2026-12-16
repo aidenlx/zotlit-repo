@@ -320,17 +320,11 @@ describe("kindCounts", () => {
     expect(
       kindCounts(
         shown({
-          search: searchOf(
-            [
-              ready("items"),
-              {
-                index: "units",
-                state: { _tag: "Building", done: 1, total: 9 },
-                cut: false,
-              },
-            ],
-            { item: exact(2), annotation: orMore(3), abstract: orMore(1) },
-          ),
+          search: searchOf([ready("items"), ready("units", true)], {
+            item: exact(2),
+            annotation: orMore(3),
+            abstract: orMore(1),
+          }),
         }),
       ),
     ).toEqual([
@@ -356,9 +350,10 @@ describe("kindCounts", () => {
     ]);
   });
 
-  it("gives no number to a kind that the engine did not count, such as the kinds of an index that is unavailable or updating", () => {
+  it("gives no number to a kind that the engine did not count, such as the kinds of an index that is unavailable, building or updating", () => {
     for (const state of [
       { _tag: "Unavailable", reason: "search-tokenizer" },
+      { _tag: "Building", done: 1, total: 9 },
       { _tag: "Ready", updating: true },
     ] as const)
       expect(
