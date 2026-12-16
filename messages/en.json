@@ -683,6 +683,100 @@
     }
   ],
   "library_view_search_everywhere": "Search all libraries",
+  "search_view_sort_relevance": "Best match",
+  "search_view_sort_added": "Date added, newest first",
+  "search_view_sort_year": "Year, newest first",
+  "search_view_sort_title": "Title, A to Z",
+  "search_view_kind_annotations": "Annotations",
+  "search_view_kind_abstracts": "Abstracts",
+  "search_view_hit_annotation": "Annotation",
+  "search_view_hit_abstract": "Abstract",
+  "search_view_page": "p. {page}",
+  "search_view_count": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "{formatted}"
+      }
+    }
+  ],
+  "search_view_count_at_least": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "{formatted}+"
+      }
+    }
+  ],
+  "search_view_show_more": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Show 1 more",
+        "category=*": "Show {formatted} more"
+      }
+    }
+  ],
+  "search_view_show_more_of": [
+    {
+      "declarations": [
+        "input count",
+        "input left",
+        "local formatted = count: number",
+        "local leftFormatted = left: number"
+      ],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Show {formatted} more · {leftFormatted} left"
+      }
+    }
+  ],
+  "search_view_index_building": [
+    {
+      "declarations": [
+        "input done",
+        "input total",
+        "local doneFormatted = done: number",
+        "local totalFormatted = total: number"
+      ],
+      "selectors": ["doneFormatted"],
+      "match": {
+        "doneFormatted=*": "Indexing your library: {doneFormatted} of {totalFormatted}. Results can still change."
+      }
+    }
+  ],
+  "search_view_index_updating": "Updating the search index. More matches can still come.",
+  "search_view_index_cut": "Showing the newest matches only. Add a word to narrow the search.",
+  "search_view_index_no_tokenizer": "To search annotations and abstracts on this device, ZotLit needs the search component of ZotLit Resource Pack.",
+  "search_view_index_no_engine": "Search could not start. The Online library row in ZotLit's settings says why.",
+  "search_view_index_failed": "The search index could not be built. The Search index row in ZotLit's settings says why.",
+  "search_view_live_nothing": "No papers found",
+  "search_view_live_found": [
+    {
+      "declarations": [
+        "input papers",
+        "input papersText",
+        "input matches",
+        "input matchesText",
+        "local papersCategory = papers: plural",
+        "local matchesCategory = matches: plural"
+      ],
+      "selectors": ["papersCategory", "matchesCategory"],
+      "match": {
+        "papersCategory=one, matchesCategory=one": "{papersText} paper, {matchesText} match",
+        "papersCategory=one, matchesCategory=*": "{papersText} paper, {matchesText} matches",
+        "papersCategory=*, matchesCategory=one": "{papersText} papers, {matchesText} match",
+        "papersCategory=*, matchesCategory=*": "{papersText} papers, {matchesText} matches"
+      }
+    }
+  ],
   "annot_view_loading": "Loading…",
   "annot_view_no_attachments": "No attachments available",
   "annot_view_mode_active_tab": "Active tab",
@@ -2624,7 +2718,9 @@
     "prefs_cloud_storage_full": "Your storage is full. Zotero cannot upload files to ZotLit Cloud. Your files stay in ZotLit Cloud, and Zotero can download them.",
     "prefs_cloud_storage_make_space": "To make space, delete attachments in Zotero, then empty the trash in Zotero. At the next sync, Zotero deletes the same files from ZotLit Cloud.",
     "prefs_cloud_storage_locked": "Your plan ended. Zotero can download your files for one month after the end of the plan. To upload files again, renew your plan.",
-    "prefs_cloud_files": { "label": "Manage files" },
+    "prefs_cloud_files": {
+      "label": "Manage files"
+    },
     "prefs_cloud_phone_title": "Zotero on a phone",
     "prefs_cloud_phone_steps": "In Zotero on the phone, open Settings → Account. Under File Syncing, select WebDAV. Type these values, then select Verify Server.",
     "prefs_cloud_url": "URL",

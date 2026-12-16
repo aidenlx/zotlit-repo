@@ -753,6 +753,90 @@
     }
   ],
   "library_view_search_everywhere": "搜索所有文库",
+  "search_view_sort_relevance": "最相关",
+  "search_view_sort_added": "添加日期，最新的在前",
+  "search_view_sort_year": "年份，最新的在前",
+  "search_view_sort_title": "标题，A 到 Z",
+  "search_view_kind_annotations": "标注",
+  "search_view_kind_abstracts": "摘要",
+  "search_view_hit_annotation": "标注",
+  "search_view_hit_abstract": "摘要",
+  "search_view_page": "第 {page} 页",
+  "search_view_count": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "{formatted}"
+      }
+    }
+  ],
+  "search_view_count_at_least": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "{formatted}+"
+      }
+    }
+  ],
+  "search_view_show_more": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "再显示 {formatted} 条"
+      }
+    }
+  ],
+  "search_view_show_more_of": [
+    {
+      "declarations": [
+        "input count",
+        "input left",
+        "local formatted = count: number",
+        "local leftFormatted = left: number"
+      ],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "再显示 {formatted} 条 · 还剩 {leftFormatted} 条"
+      }
+    }
+  ],
+  "search_view_index_building": [
+    {
+      "declarations": [
+        "input done",
+        "input total",
+        "local doneFormatted = done: number",
+        "local totalFormatted = total: number"
+      ],
+      "selectors": ["doneFormatted"],
+      "match": {
+        "doneFormatted=*": "正在为文库建立索引：{doneFormatted} / {totalFormatted}。结果仍可能变化。"
+      }
+    }
+  ],
+  "search_view_index_updating": "正在更新搜索索引，可能还会出现更多匹配。",
+  "search_view_index_cut": "只显示最新的匹配。添加一个词以缩小搜索范围。",
+  "search_view_index_no_tokenizer": "要在此设备上搜索标注和摘要，ZotLit 需要 ZotLit 资源包中的搜索组件。",
+  "search_view_index_no_engine": "搜索未能启动。ZotLit 设置中的“在线文库”一行说明了原因。",
+  "search_view_index_failed": "未能建立搜索索引。ZotLit 设置中的“搜索索引”一行说明了原因。",
+  "search_view_live_nothing": "没有找到文献",
+  "search_view_live_found": [
+    {
+      "declarations": [
+        "input papers",
+        "input papersText",
+        "input matches",
+        "input matchesText"
+      ],
+      "selectors": ["papersText"],
+      "match": {
+        "papersText=*": "{papersText} 篇文献，{matchesText} 处匹配"
+      }
+    }
+  ],
   "annot_view_loading": "加载中…",
   "annot_view_no_attachments": "没有可用的附件",
   "annot_view_more_tooltip": "更多选项",
@@ -1728,7 +1812,9 @@
     "prefs_cloud_storage_full": "您的存储空间已满。Zotero 无法向 ZotLit Cloud 上传文件。您的文件仍保存在 ZotLit Cloud 中，Zotero 可以下载它们。",
     "prefs_cloud_storage_make_space": "要腾出空间，请在 Zotero 中删除附件，然后清空 Zotero 的回收站。下次同步时，Zotero 会从 ZotLit Cloud 删除相同的文件。",
     "prefs_cloud_storage_locked": "您的方案已结束。方案结束后的一个月内，Zotero 仍可下载您的文件。要再次上传文件，请续订方案。",
-    "prefs_cloud_files": { "label": "管理文件" },
+    "prefs_cloud_files": {
+      "label": "管理文件"
+    },
     "prefs_cloud_phone_title": "手机上的 Zotero",
     "prefs_cloud_phone_steps": "在手机上的 Zotero 中，打开“设置”→“账户”。在“文件同步”下选择 WebDAV，填入以下信息，然后选择“验证服务器”。",
     "prefs_cloud_url": "URL",

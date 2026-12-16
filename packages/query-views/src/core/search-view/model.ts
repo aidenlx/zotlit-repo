@@ -1,0 +1,105 @@
+import type { Diagnostic } from "#worker/item-query/contract.ts";
+
+import type { MatchRange, QuerySearch } from "@zotlit/item-query";
+
+import type { HitKind, SearchSort } from "./tables.ts";
+
+export interface Ask {
+  readonly text: string;
+  readonly kinds: readonly HitKind[];
+  readonly sort: SearchSort;
+}
+
+export interface Marked {
+  readonly text: string;
+  readonly ranges: readonly MatchRange[];
+}
+
+export type Hit =
+  | {
+      readonly kind: "annotation";
+      readonly key: string;
+      readonly color: string | null;
+      readonly colorName: string | null;
+      readonly text: Marked;
+      readonly comment: Marked;
+      readonly pageLabel: string | null;
+      readonly pageIndex: number | null;
+      readonly attachmentKey: string;
+    }
+  | { readonly kind: "abstract"; readonly key: string; readonly text: Marked };
+
+export interface Paper {
+  readonly key: string;
+  readonly title: Marked;
+  readonly meta: string;
+  readonly pdf: boolean;
+  readonly matchCount: number;
+  readonly hits: readonly Hit[];
+  readonly listed: number;
+  readonly exhausted: boolean;
+}
+
+export interface Shown {
+  readonly ask: Ask;
+  readonly papers: readonly Paper[];
+  readonly search: QuerySearch | null;
+  readonly matched: number;
+  readonly more: boolean;
+}
+
+export type SearchViewState =
+  | { readonly _tag: "Empty" }
+  | { readonly _tag: "Asking"; readonly ask: Ask; readonly shown: Shown | null }
+  | { readonly _tag: "Answered"; readonly ask: Ask; readonly shown: Shown }
+  | {
+      readonly _tag: "Faulted";
+      readonly ask: Ask;
+      readonly fault: Diagnostic;
+      readonly shown: Shown | null;
+    };
+
+export type SearchViewEvent =
+  | { readonly _tag: "Asked"; readonly ask: Ask }
+  | { readonly _tag: "Answered"; readonly shown: Shown }
+  | { readonly _tag: "Failed"; readonly ask: Ask; readonly fault: Diagnostic }
+  | { readonly _tag: "Extended"; readonly from: Shown; readonly to: Shown };
+
+export const EMPTY: SearchViewState = { _tag: "Empty" };
+
+export const isBlank = (text: string) => text.trim() === "";
+
+export const shownOf = (state: SearchViewState): Shown | null =>
+  state._tag === "Empty" ? null : state.shown;
+
+export function searchViewStep(
+  state: SearchViewState,
+  event: SearchViewEvent,
+): SearchViewState {
+  switch (event._tag) {
+    case "Asked":
+      return isBlank(event.ask.text)
+        ? EMPTY
+        : { _tag: "Asking", ask: event.ask, shown: shownOf(state) };
+    case "Answered":
+      return state._tag === "Asking" && state.ask === event.shown.ask
+        ? { _tag: "Answered", ask: state.ask, shown: event.shown }
+        : state;
+    case "Failed":
+      return state._tag === "Asking" && state.ask === event.ask
+        ? {
+            _tag: "Faulted",
+            ask: state.ask,
+            fault: event.fault,
+            shown: state.shown,
+          }
+        : state;
+    case "Extended":
+      return state._tag !== "Empty" && state.shown === event.from
+        ? { ...state, shown: event.to }
+        : state;
+  }
+}
+
+export const askAgain = (state: SearchViewState): Ask | null =>
+  state._tag === "Empty" ? null : { ...state.ask };

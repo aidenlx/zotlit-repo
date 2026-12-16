@@ -431,6 +431,11 @@ export function lowerSearch(
   };
 }
 
+export function searchHasWords(text: string): boolean {
+  const read = readSearch(text);
+  return !("problem" in read) && read.terms.length > 0;
+}
+
 export interface SearchText {
   readonly text: string;
   readonly terms: readonly SearchGroup[];
