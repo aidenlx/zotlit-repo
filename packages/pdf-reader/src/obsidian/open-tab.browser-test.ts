@@ -35,21 +35,53 @@ export interface OpenTabReport {
     readonly shownByOpen: boolean;
     readonly outcome: Outcome;
   };
-  readonly hiddenBeforeAnswer: {
-    readonly readWhileHidden: boolean;
-    readonly readsAfterShown: number;
-    readonly drawn: boolean;
-  };
+  readonly hiddenBeforeAnswer: HiddenOpen;
+  readonly hiddenAtPage3: HiddenOpen;
   readonly restoredHidden: {
     readonly readWhileHidden: boolean;
     readonly outcome: Outcome;
   };
 }
 
+interface Trial {
+  readonly app: App;
+  readonly plugin: TrialPlugin;
+  readonly registration: PdfReaderRegistration;
+  readonly waited: (key: string) => Promise<number>;
+}
+
+interface HiddenOpen {
+  readonly waiting: number;
+  readonly readWhileHidden: boolean;
+  readonly drawnWithNoNetwork: boolean;
+}
+
 interface Tab {
   readonly host: HTMLElement;
   readonly leaf: WorkspaceLeaf;
   readonly shown: () => boolean;
+}
+
+function waitingPages(
+  registration: PdfReaderRegistration,
+): (key: string) => Promise<number> {
+  const pages = new Map<string, PromiseWithResolvers<number>>();
+  const of = (key: string) => {
+    const page = pages.get(key) ?? Promise.withResolvers<number>();
+    pages.set(key, page);
+    return page;
+  };
+  registration.addExtension({
+    id: "trial-waiting",
+    attach: () => {},
+    attachSource: ({ reader, host }) => {
+      const stop = reader.on("waiting", ({ pageIndex }) =>
+        of(host.source.key).resolve(pageIndex),
+      );
+      return { [Symbol.dispose]: stop };
+    },
+  });
+  return (key) => of(key).promise;
 }
 
 function hiddenTab(app: App, plugin: TrialPlugin): Tab {
@@ -71,8 +103,10 @@ function counted(
   bytes = NAVIGATION,
 ): RangedDocumentSource & {
   readonly reads: () => number;
+  readonly hold: () => void;
 } {
   let reads = 0;
+  let held = false;
   return {
     kind: "ranged",
     key,
@@ -80,9 +114,13 @@ function counted(
     size: bytes.length,
     read: async (offset, length) => {
       reads++;
+      if (held) await new Promise<never>(() => {});
       return bytes.slice(offset, offset + length);
     },
     reads: () => reads,
+    hold: () => {
+      held = true;
+    },
   };
 }
 
@@ -163,13 +201,12 @@ async function backgroundOpenIntoHiddenTab(
 }
 
 async function hiddenBeforeAnswer(
-  app: App,
-  plugin: TrialPlugin,
-  registration: PdfReaderRegistration,
-): Promise<OpenTabReport["hiddenBeforeAnswer"]> {
+  { app, plugin, registration, waited }: Trial,
+  { owner, subpath }: { readonly owner: string; readonly subpath?: string },
+): Promise<HiddenOpen> {
   const tab = hiddenTab(app, plugin);
   addStyle(tab.host, "display: block; width: 1200px; height: 1600px;");
-  const source = counted("cloud/asked.pdf", FAR_CONTENT);
+  const source = counted(`cloud/${owner}.pdf`, FAR_CONTENT);
   const answer = Promise.withResolvers<void>();
   const activeView = { leaf: tab.leaf } satisfies Partial<View> as View;
   Object.assign(app.workspace, {
@@ -178,34 +215,37 @@ async function hiddenBeforeAnswer(
     revealLeaf: async () => {},
   });
   registration.api.addSourceResolver({
-    owner: "asked",
+    owner,
     resolve: async () => {
       await answer.promise;
       return source;
     },
   });
-  await registration.api.openPending({
-    key: source.key,
-    name: source.name,
-    owner: "asked",
-  });
+  await registration.api.openPending(
+    { key: source.key, name: source.name, owner },
+    subpath === undefined ? {} : { subpath },
+  );
   tab.host.style.display = "none";
   answer.resolve();
   const reader = await readerIn(registration, tab.leaf);
   if (!reader) throw new Error("The answered tab shows no reader");
-  await observeFor(HIDDEN_MS, "an asked PDF loads while its tab is hidden");
-  const hiddenReads = source.reads();
+  const waiting = await within(
+    "the hidden reader to hold its first page",
+    waited(source.key),
+  );
+  const readWhileHidden = source.reads() > 0;
+  source.hold();
   const drawn = nextEvent(
     reader,
     "page-rendered",
-    ({ page }) => page.pageIndex === 0,
-  ).then(() => source.reads() - hiddenReads);
+    ({ page }) => page.pageIndex === waiting,
+  );
   tab.host.style.display = "";
-  const readsAfterShown = await within("page 1 after its tab is shown", drawn);
+  await within("its first page once shown, with no answer to a read", drawn);
   return {
-    readWhileHidden: hiddenReads > 0,
-    readsAfterShown,
-    drawn: reader.pageAt(0)?.rendered ?? false,
+    waiting,
+    readWhileHidden,
+    drawnWithNoNetwork: reader.pageAt(waiting)?.rendered ?? false,
   };
 }
 
@@ -244,10 +284,20 @@ export async function run(): Promise<OpenTabReport> {
     viewType: "trial-pdf",
     engine: testEngine(),
   });
+  const trial = {
+    app,
+    plugin,
+    registration,
+    waited: waitingPages(registration),
+  };
   return {
     activeHidden: await activeLeafBehindShownTab(app, plugin, registration),
     background: await backgroundOpenIntoHiddenTab(app, plugin, registration),
-    hiddenBeforeAnswer: await hiddenBeforeAnswer(app, plugin, registration),
+    hiddenBeforeAnswer: await hiddenBeforeAnswer(trial, { owner: "asked" }),
+    hiddenAtPage3: await hiddenBeforeAnswer(trial, {
+      owner: "annotation",
+      subpath: "#page=3",
+    }),
     restoredHidden: await restoredHidden(app, plugin, registration),
   };
 }

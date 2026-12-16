@@ -249,7 +249,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         subpath: request.subpath,
         place: request.place,
         extensions: [...extensions],
-        deferUntilVisible: true,
+        deferUntilVisible: request.kind !== "view" || request.restored,
       });
       const { reader } = mounted;
       readers.set(reader, { extensions: mounted.extensions, hostContext });
@@ -284,7 +284,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         subpath,
         place,
         extensions: [...sourceSides.values()],
-        deferUntilVisible: true,
+        deferUntilVisible: restored,
       });
       const { reader } = mounted;
       sourceReaders.set(reader, {

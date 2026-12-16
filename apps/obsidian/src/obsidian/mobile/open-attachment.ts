@@ -751,6 +751,18 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
       });
 
+    const waits = (entry: OpenEntry) =>
+      Effect.suspend(() => {
+        if (!isRunning(entry.state)) return Effect.void;
+        return stage(
+          entry,
+          "The Reader holds the first page of an open and waits for its tab",
+        ).pipe(
+          Effect.andThen(end(entry, { kind: "waits" })),
+          Effect.andThen(closeStaleTabs(entry)),
+        );
+      });
+
     const trackOf = (
       entry: OpenEntry,
       report: ReaderProgress | null,
@@ -1735,6 +1747,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           entry.tab ??= host.view.leaf;
         const stops = [
           reader.on("page-rendered", () => bridge.runSync(drawn(entry))),
+          reader.on("waiting", () => bridge.runSync(waits(entry))),
           reader.state.subscribe(({ status }) => {
             if (status === "password") bridge.runSync(drawn(entry));
             if (status === "failed")

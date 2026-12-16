@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 10 } as const;
+export const READER_API = { major: 1, minor: 11 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -301,6 +301,8 @@ export interface ReaderEvents {
     readonly first: boolean;
   }) => void;
   "page-rendered": (event: { readonly page: ReaderPage }) => void;
+  /** The reader's tab is hidden, and the reader holds what its first page needs to draw at once when the tab is shown (since 1.11). */
+  waiting: (event: { readonly pageIndex: number }) => void;
   "page-change": (event: {
     readonly pageIndex: number;
     readonly previous: number;
@@ -325,6 +327,7 @@ export interface PdfReader {
     event: "page-rendered",
     listener: ReaderEvents["page-rendered"],
   ): () => void;
+  on(event: "waiting", listener: ReaderEvents["waiting"]): () => void;
   on(event: "page-change", listener: ReaderEvents["page-change"]): () => void;
   on(event: "subpath", listener: ReaderEvents["subpath"]): () => void;
 }

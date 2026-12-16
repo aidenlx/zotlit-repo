@@ -562,7 +562,7 @@ const drawAtOnce = (extensions: readonly ReaderExtension[], key: string) =>
 function attachAtOnce(
   extensions: readonly ReaderExtension[],
   key: string,
-  outcome: "drawn" | "failed" | "released",
+  outcome: "drawn" | "waiting" | "failed" | "released",
 ) {
   for (const extension of extensions) {
     const listeners: (() => void)[] = [];
@@ -571,6 +571,12 @@ function attachAtOnce(
         on: (event: string, listener: (...args: never[]) => void) => {
           if (event === "page-rendered" && outcome === "drawn")
             listeners.push(() => listener());
+          if (event === "waiting" && outcome === "waiting")
+            listeners.push(() =>
+              (listener as (event: { readonly pageIndex: number }) => void)({
+                pageIndex: 0,
+              }),
+            );
           return () => {};
         },
         state: {
@@ -3574,6 +3580,53 @@ it.effect(
             drawnMs: 300,
             bytesBeforeDrawn: 8,
           },
+        });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "ends the open of a paper whose tab is hidden once the Reader holds its first page and waits for the tab, so the Library View no longer shows it opening",
+  () =>
+    Effect.gen(function* () {
+      servePdf();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      using logs = captureLogRecords("trace");
+      return yield* Effect.gen(function* () {
+        const { opens } = yield* MobileOpens;
+        const source = yield* openedTab(t, gate);
+        yield* Effect.promise(() =>
+          source.read(0, 8, new AbortController().signal),
+        );
+        const loading = opens.itemState(ITEM_KEY);
+        attachAtOnce(t.extensions, ATTACHMENT_KEY, "waiting");
+        yield* Effect.promise(() => Promise.resolve());
+        const ended = logs.records.filter(
+          ({ rawMessage }) => rawMessage === "An open of an attachment ended",
+        );
+        expect({
+          loading,
+          after: opens.itemState(ITEM_KEY),
+          waited: logs.records.some(
+            ({ rawMessage }) =>
+              rawMessage ===
+              "The Reader holds the first page of an open and waits for its tab",
+          ),
+          ends: ended.map(({ properties }) => [
+            properties["outcome"],
+            properties["drawnMs"],
+          ]),
+        }).toEqual({
+          loading: {
+            kind: "fetching",
+            from: "zotlit-cloud",
+            received: 8,
+            total: null,
+          },
+          after: null,
+          waited: true,
+          ends: [["opened", null]],
         });
       }).pipe(Effect.provide(t.layer));
     }),
