@@ -170,6 +170,11 @@ export function importOf(
   return typeof name === "string" ? { source, name } : undefined;
 }
 
+export function isWorkerEnvImport(definition: Definition | undefined): boolean {
+  const imported = importOf(definition);
+  return imported?.name === "env" && imported.source === "cloudflare:workers";
+}
+
 export function constOf(
   definition: Definition | undefined,
 ): { readonly id: AstNode; readonly init: AstNode } | undefined {

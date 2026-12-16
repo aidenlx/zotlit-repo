@@ -457,7 +457,7 @@ export function promiseBridge(files: string[]): OxlintOverride {
 }
 
 export interface EnvReadException {
-  readonly file: string;
+  readonly file?: string;
   readonly key: string;
   readonly reason: string;
 }
