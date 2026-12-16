@@ -234,7 +234,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   return (
     <div
       className={cn(
-        "zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:text-(length:--font-ui-small)",
+        "zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:text-(length:--font-ui-small) zt:[--background-modifier-border-focus:var(--text-accent)]",
         "zt:[--zt-sv-bar:3px] zt:[--zt-sv-column:64ch] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:var(--size-4-3)]",
         "zt:[--zt-sv-edge:max(var(--size-4-3),calc((100%-var(--zt-sv-column))/2))] zt:[.mod-root_&]:[--zt-sv-edge:max(var(--size-4-4),calc((100%-var(--zt-sv-column))/2))] zt:[.is-phone_&]:[--zt-sv-edge:var(--size-4-4)]",
       )}
