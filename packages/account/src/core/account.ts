@@ -148,6 +148,14 @@ export const layerAccount = (options: AccountOptions) =>
             locateFile(key, (id) => session.readMe(requests.file(id))),
           ),
         },
+        zotero: {
+          connection: session
+            .readMe(requests.zoteroConnection)
+            .pipe(Effect.withSpan("Account.api.zotero.connection")),
+          checkKey: session
+            .readMe(requests.zoteroKeyCheck)
+            .pipe(Effect.withSpan("Account.api.zotero.checkKey")),
+        },
       };
 
       const waitUntil = (retryAt: number, ended: AccountEvent) =>
@@ -295,6 +303,10 @@ export const layerAccount = (options: AccountOptions) =>
         api: {
           me: outsideTokenLock(api.me),
           files: { locate: (key) => outsideTokenLock(api.files.locate(key)) },
+          zotero: {
+            connection: outsideTokenLock(api.zotero.connection),
+            checkKey: outsideTokenLock(api.zotero.checkKey),
+          },
         },
       });
     }),
