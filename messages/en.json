@@ -3323,9 +3323,24 @@
   "search_input_key_collection": "collection",
   "search_input_key_color": "color",
   "search_input_unknown_tag": "No tag “{value}” in your Zotero library.",
+  "search_input_unknown_author": "No author “{value}” in your Zotero library.",
   "search_input_unknown_collection": "No collection “{value}” in your Zotero library.",
   "search_input_unknown_type": "“{value}” is not an item type.",
   "search_input_unknown_color": "“{value}” is not a highlight color.",
+  "search_input_unknown_more": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "And 1 more value that does not exist.",
+        "category=*": "And {formatted} more values that do not exist."
+      }
+    }
+  ],
   "search_input_hint_and": "{operator} is searched as a word. You do not need it, because every word must match.",
   "search_input_hint_and_symbol": "{operator} is left out of the search. You do not need it, because every word must match.",
   "search_input_hint_not": "NOT is searched as a word. To leave out the matches that have a word, put - before it, such as -survey.",

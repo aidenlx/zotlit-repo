@@ -3233,9 +3233,19 @@
   "search_input_key_collection": "分类",
   "search_input_key_color": "颜色",
   "search_input_unknown_tag": "Zotero 文库中没有标签“{value}”。",
+  "search_input_unknown_author": "Zotero 文库中没有作者“{value}”。",
   "search_input_unknown_collection": "Zotero 文库中没有分类“{value}”。",
   "search_input_unknown_type": "“{value}”不是条目类型。",
   "search_input_unknown_color": "“{value}”不是高亮颜色。",
+  "search_input_unknown_more": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "还有 {formatted} 个值不存在。"
+      }
+    }
+  ],
   "search_input_hint_and": "{operator} 按普通词搜索。不必写它，因为每个词都必须匹配。",
   "search_input_hint_and_symbol": "搜索会忽略 {operator}。不必写它，因为每个词都必须匹配。",
   "search_input_hint_not": "NOT 按普通词搜索。要去掉含有某个词的匹配，请在它前面加 -，如 -survey。",

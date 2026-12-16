@@ -100,14 +100,31 @@ const KEY_LABELS: { readonly [Key in SearchKey]: () => string } = {
   color: m.search_input_key_color,
 };
 
-const UNKNOWN: Partial<
-  Record<SearchKey, (input: { value: string }) => string>
-> = {
+/** A year is never unknown: a value that is not a year is an error of the search. */
+const UNKNOWN: {
+  readonly [Key in Exclude<SearchKey, "year">]: (input: {
+    value: string;
+  }) => string;
+} = {
   tag: m.search_input_unknown_tag,
+  author: m.search_input_unknown_author,
   collection: m.search_input_unknown_collection,
   type: m.search_input_unknown_type,
   color: m.search_input_unknown_color,
 };
+
+const UNKNOWN_LINES = 3;
+
+function unknownLines(unknown: readonly ValuePart[]): StatusLine[] {
+  const said = unknown.flatMap(({ key, value }) =>
+    key === "year" ? [] : [UNKNOWN[key]({ value })],
+  );
+  const more = said.length - UNKNOWN_LINES;
+  return [
+    ...said.slice(0, UNKNOWN_LINES),
+    ...(more > 0 ? [m.search_input_unknown_more({ count: more })] : []),
+  ].map((text) => ({ kind: "unknown", text }));
+}
 
 const HINTS = {
   AND: m.search_input_hint_and,
@@ -161,10 +178,8 @@ function answerLines(
   unknown: readonly ValuePart[],
   search: QuerySearch,
 ): StatusLine[] {
-  const [first] = unknown;
-  const said = first && UNKNOWN[first.key]?.({ value: first.value });
   return [
-    ...(said === undefined ? [] : [{ kind: "unknown" as const, text: said }]),
+    ...unknownLines(unknown),
     ...search.hints.map((hint): StatusLine => ({
       kind: "hint",
       text:

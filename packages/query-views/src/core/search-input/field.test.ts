@@ -59,7 +59,7 @@ describe("textMarks", () => {
 });
 
 describe("searchField", () => {
-  it("marks each value that does not exist, also in a list and in quotes, and says the first one", () => {
+  it("marks each value that does not exist, also in a list and in quotes, and says the first three of them", () => {
     const text =
       'tag:metod color:red,purpel -type:"Book Sectio" tag:x tag:a,b memory';
     const field = searchField(
@@ -99,9 +99,85 @@ describe("searchField", () => {
       ],
       status: shown([
         { kind: "unknown", text: "No tag “metod” in your Zotero library." },
+        { kind: "unknown", text: "“purpel” is not a highlight color." },
+        { kind: "unknown", text: "“Book Sectio” is not an item type." },
+        { kind: "unknown", text: "And 1 more value that does not exist." },
       ]),
       invalid: false,
     });
+  });
+
+  it.each<[string, string[]]>([
+    [
+      "author:Zzzq tag:metod amber",
+      [
+        "No author “Zzzq” in your Zotero library.",
+        "No tag “metod” in your Zotero library.",
+      ],
+    ],
+    [
+      "tag:metod author:Zzzq amber",
+      [
+        "No tag “metod” in your Zotero library.",
+        "No author “Zzzq” in your Zotero library.",
+      ],
+    ],
+    ["author:Zzzq amber", ["No author “Zzzq” in your Zotero library."]],
+  ])(
+    "says each value of %j that does not exist, in the order of the text",
+    (text, lines) => {
+      const field = searchField(
+        text,
+        reading(text, {
+          terms: [[word("amber")]],
+          conditions: [
+            [{ key: "tag", value: "metod", excluded: false, unknown: true }],
+            [{ key: "author", value: "Zzzq", excluded: false, unknown: true }],
+          ],
+        }),
+        NONE,
+      );
+      expect(field.status).toEqual(
+        shown(lines.map((line) => ({ kind: "unknown", text: line }))),
+      );
+    },
+  );
+
+  it("says the count of the values past the third that do not exist, in the language of the UI", () => {
+    const text = "tag:a tag:b tag:c tag:d tag:e amber";
+    const field = () =>
+      searchField(
+        text,
+        reading(text, {
+          terms: [[word("amber")]],
+          conditions: ["a", "b", "c", "d", "e"].map((value) => [
+            { key: "tag" as const, value, excluded: false, unknown: true },
+          ]),
+        }),
+        NONE,
+      ).status;
+    const lines = (status: Status) =>
+      status._tag === "Shown" ? status.lines.map(({ text }) => text) : [];
+    const english = lines(field());
+    try {
+      runtime.install(chinesePack as Parameters<typeof runtime.install>[0]);
+      expect([english, lines(field())]).toEqual([
+        [
+          "No tag “a” in your Zotero library.",
+          "No tag “b” in your Zotero library.",
+          "No tag “c” in your Zotero library.",
+          "And 2 more values that do not exist.",
+        ],
+        [
+          "Zotero 文库中没有标签“a”。",
+          "Zotero 文库中没有标签“b”。",
+          "Zotero 文库中没有标签“c”。",
+          "还有 2 个值不存在。",
+        ],
+      ]);
+    } finally {
+      runtime.reset();
+    }
   });
 
   it("does not mark an excluded value as unknown for an unknown value that is not excluded", () => {
