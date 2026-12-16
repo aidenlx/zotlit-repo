@@ -53,6 +53,9 @@ A class names a role: `background`, `card`, `foreground`,
   `--text-error`, `--text-warning` and `--text-success` colour an icon,
   an underline or a rule, which need 3:1. An icon or a rule accompanies the
   colour of status words.
+- Words in the accent colour that are not a link, such as the operators of a
+  search field, use `accent-text`, mixed the same way. `--text-accent`
+  measures 4.26:1 on the white field of the default light theme.
 - A Zotero colour (a highlight, a tag, a collection) is a runtime value. It
   arrives as a `--zt-*` custom property and a class reads it.
 

@@ -33,6 +33,11 @@
   --color-muted-foreground: var(--text-muted);
   --color-accent: var(--background-modifier-active-hover);
   --color-accent-foreground: var(--text-accent);
+  --color-accent-text: color-mix(
+    in srgb,
+    var(--text-accent) 75%,
+    var(--text-normal)
+  );
 
   --color-faint: var(--text-faint);
 

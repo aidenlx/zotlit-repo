@@ -34,15 +34,15 @@ const ERROR_LINE = cn(
 
 const MARK_CLASSES: { readonly [Kind in MarkKind]: string } = {
   word: "",
-  phrase: cn("zt:text-(--text-accent)"),
+  phrase: cn("zt:text-accent-text"),
   excluded: cn("zt:line-through zt:decoration-(--text-error) zt:decoration-1"),
   key: cn("zt:text-(--text-muted)"),
   value: cn(
     "zt:rounded-xs zt:bg-primary-soft zt:box-decoration-clone zt:in-data-[search-mark=excluded]:bg-destructive/15",
   ),
-  or: cn("zt:font-semibold zt:text-(--text-accent)"),
+  or: cn("zt:font-semibold zt:text-accent-text"),
   "skipped-or": cn("zt:text-(--text-muted)"),
-  parenthesis: cn("zt:font-semibold zt:text-(--text-accent)"),
+  parenthesis: cn("zt:font-semibold zt:text-accent-text"),
   unknown: ERROR_LINE,
   fault: ERROR_LINE,
   folded: cn("zt:invisible"),
