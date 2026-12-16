@@ -146,6 +146,22 @@ describe("viewProperties search columns", () => {
     );
   });
 
+  it("leaves the match count out of a list, whose properties show no label, and keeps it in the order", () => {
+    const list = viewProperties(null, { ...view("memory"), type: "list" });
+    expect(paths(list.visible)).toEqual(["title", "matches"]);
+    expect(paths(list.queried)).toEqual(["title", "matches"]);
+    expect(paths(list.entries)).toContain("matches");
+    expect(paths(list.entries)).not.toContain("matchCount");
+    expect(list.withShown("date", true)).toEqual([
+      "title",
+      "matches",
+      "date",
+      "matchCount",
+    ]);
+    const cards = viewProperties(null, { ...view("memory"), type: "cards" });
+    expect(paths(cards.visible)).toEqual(["title", "matches", "matchCount"]);
+  });
+
   it("neither offers, shows nor asks for them when the search has no word, and keeps them in the order", () => {
     for (const search of ["tag:review", "", "-memory tag:review"]) {
       const properties = viewProperties(null, view(search));

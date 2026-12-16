@@ -146,13 +146,14 @@ export function viewProperties(
   const { literatureNotes } = DATASETS[dataset];
   const showsNote = view.type === "table" && literatureNotes;
   const words = searchHasWord(view.search);
+  const showsCount = view.type !== "list";
   const fits = (path: string) =>
     path === LITERATURE_NOTE
       ? showsNote
       : isVaultProperty(path)
         ? literatureNotes
         : isSearchColumn(path)
-          ? words
+          ? words && (path !== "matchCount" || showsCount)
           : fitsDataset(path, dataset);
   const defaults = [
     ...DATASETS[dataset].engine.defaultFields.filter((field) =>
@@ -199,7 +200,7 @@ export function viewProperties(
   };
   const paths = new Set([
     ...shown,
-    ...(words ? SEARCH_COLUMNS : []),
+    ...SEARCH_COLUMNS.filter(fits),
     ...Object.keys(file?.formulas ?? {}).map(formulaProperty),
     ...(showsNote ? [LITERATURE_NOTE] : []),
     ...(literatureNotes ? vaultNames.map((name) => vaultProperty(name)) : []),
