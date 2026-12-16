@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { QuerySearch } from "@zotlit/item-query";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { FaultView, SearchFault } from "./fault.ts";
 import type { FieldMark, SearchReading, Status, StatusLine } from "./field.ts";
@@ -145,7 +146,7 @@ describe("searchField", () => {
     });
   });
 
-  it("marks the part of a fault that shows and says its message and hint", () => {
+  it("marks the part of a fault that shows and names it", () => {
     const text = "memory OR tag:x attention";
     const fault: SearchFault = {
       text,
@@ -163,7 +164,12 @@ describe("searchField", () => {
     }).toEqual({
       marks: [{ kind: "fault", text: "memory OR tag:x" }],
       status: shown([
-        { kind: "fault", text: `${fault.message} ${fault.hint}` },
+        {
+          kind: "fault",
+          text: m.search_input_form_word_or_condition({
+            part: "memory OR tag:x",
+          }),
+        },
       ]),
       invalid: true,
     });

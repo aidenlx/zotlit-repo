@@ -3300,6 +3300,13 @@
   "search_input_hint_not": "NOT is searched as a word. To leave a word out, put - before it, such as -survey.",
   "search_input_hint_or": "{operator} is searched as a word. To find one of two words, write OR between them, such as memory OR attention.",
   "search_input_hint_skipped": "An OR with no word on one side is left out.",
+  "search_input_form_word_or_condition": "“{part}” joins a word and a condition with OR. OR joins words, such as memory OR attention, or conditions of one key, such as tag:a OR tag:b.",
+  "search_input_form_key_before_each": "“{part}” has one key for several values. Write {form}, with the key before each value.",
+  "search_input_form_two_keys": "“{part}” joins conditions of two keys with OR. OR joins conditions of one key, such as tag:a OR tag:b.",
+  "search_input_form_excluded_in_or": "“{part}” has a - in an OR. Remove the -, or put the excluded word outside the OR, such as memory OR attention -survey.",
+  "search_input_form_more_in_parentheses": "“{part}” holds more than the terms of its OR. Put only the terms that OR joins in the parentheses, such as (memory OR attention) author:Posner.",
+  "search_input_form_nested_parentheses": "“{part}” has parentheses inside parentheses. Write one level of parentheses, such as (a OR b OR c).",
+  "search_input_form_excluded_parentheses": "“{part}” has a - before parentheses. To leave out the papers with one of these words, put - before each word, such as -memory -attention.",
   "search_input_fold_filters": [
     {
       "declarations": [

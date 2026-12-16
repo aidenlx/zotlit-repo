@@ -11,6 +11,7 @@ import type {
 import { SEARCH_KEYS, searchMarks } from "@zotlit/shared/search-string";
 
 import type { FaultView } from "./fault.ts";
+import { faultText } from "./fault.ts";
 
 export interface SearchReading {
   readonly text: string;
@@ -203,9 +204,7 @@ export function searchField(
         : fault
           ? {
               _tag: "Shown",
-              lines: [
-                { kind: "fault", text: `${fault.message} ${fault.hint}` },
-              ],
+              lines: [{ kind: "fault", text: faultText(fault) }],
             }
           : view._tag === "Waiting" || search === null
             ? { _tag: "Pending" }

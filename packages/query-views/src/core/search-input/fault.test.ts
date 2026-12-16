@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
 import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
 
 import type { FaultView, SearchFault, Typing } from "./fault.ts";
-import { FAULT_PAUSE_MS, faultView } from "./fault.ts";
+import { FAULT_PAUSE_MS, faultText, faultView } from "./fault.ts";
 
 const engineFault = (text: string): SearchFault => {
   const [part] = parseSearch(text, SEARCH_KEYS).unsupported;
@@ -117,5 +119,63 @@ describe("faultView", () => {
         typed(300),
       ),
     ).toEqual({ _tag: "Waiting", showsIn: FAULT_PAUSE_MS - 300 });
+  });
+});
+
+describe("faultText", () => {
+  it.each([
+    [
+      "memory OR tag:x attention",
+      "“memory OR tag:x” joins a word and a condition with OR. OR joins words, such as memory OR attention, or conditions of one key, such as tag:a OR tag:b.",
+      "“memory OR tag:x”用 OR 连接了一个词和一个条件。OR 只能连接词语，如 memory OR attention，或同一个键的条件，如 tag:a OR tag:b。",
+    ],
+    [
+      "author:(Posner OR Petersen) memory",
+      "“author:(Posner OR Petersen)” has one key for several values. Write author:Posner OR author:Petersen, with the key before each value.",
+      "“author:(Posner OR Petersen)”中一个键对应了多个值。请写成 author:Posner OR author:Petersen，在每个值前都写上键。",
+    ],
+    [
+      "exact tag:x OR author:y",
+      "“tag:x OR author:y” joins conditions of two keys with OR. OR joins conditions of one key, such as tag:a OR tag:b.",
+      "“tag:x OR author:y”用 OR 连接了两个不同键的条件。OR 只能连接同一个键的条件，如 tag:a OR tag:b。",
+    ],
+    [
+      "exact OR -excerpt",
+      "“exact OR -excerpt” has a - in an OR. Remove the -, or put the excluded word outside the OR, such as memory OR attention -survey.",
+      "“exact OR -excerpt”在 OR 中用了 -。请去掉 -，或把要排除的词写在 OR 之外，如 memory OR attention -survey。",
+    ],
+    [
+      "(exact OR excerpt memory)",
+      "“(exact OR excerpt memory)” holds more than the terms of its OR. Put only the terms that OR joins in the parentheses, such as (memory OR attention) author:Posner.",
+      "“(exact OR excerpt memory)”的括号中除了 OR 连接的内容还有别的。括号中只放 OR 连接的词语或条件，如 (memory OR attention) author:Posner。",
+    ],
+    [
+      "((exact OR excerpt))",
+      "“((exact OR excerpt))” has parentheses inside parentheses. Write one level of parentheses, such as (a OR b OR c).",
+      "“((exact OR excerpt))”在括号中又套了括号。只写一层括号，如 (a OR b OR c)。",
+    ],
+    [
+      "memory -(exact excerpt)",
+      "“-(exact excerpt)” has a - before parentheses. To leave out the papers with one of these words, put - before each word, such as -memory -attention.",
+      "“-(exact excerpt)”在括号前用了 -。要排除含有其中任一词的文献，请在每个词前加 -，如 -memory -attention。",
+    ],
+  ])(
+    "names the part of %j and the form to write, in English and in Chinese",
+    (text, english, chinese) => {
+      const fault = engineFault(text);
+      expect(faultText(fault)).toBe(english);
+      try {
+        runtime.install(chinesePack as Parameters<typeof runtime.install>[0]);
+        expect(faultText(fault)).toBe(chinese);
+      } finally {
+        runtime.reset();
+      }
+    },
+  );
+
+  it("says the message and the hint of the engine for a fault of no form", () => {
+    expect(faultText(noSpan("year:2015."))).toBe(
+      "year:2015. is not a year or a span of years. Write the year as 2019.",
+    );
   });
 });

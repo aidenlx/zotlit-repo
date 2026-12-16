@@ -1,3 +1,5 @@
+import { keyBeforeEach } from "@zotlit/item-query";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 
 export interface SearchFault {
@@ -31,6 +33,27 @@ const mayStillBeTyped = ({ text, span }: SearchFault) => {
   const after = text.slice(span?.to ?? text.trimEnd().length);
   return after === "" || OPEN_QUOTE.test(after);
 };
+
+const FORM_TEXT: {
+  readonly [Form in UnsupportedSearchForm]: (input: { part: string }) => string;
+} = {
+  "word-or-condition": m.search_input_form_word_or_condition,
+  "two-keys": m.search_input_form_two_keys,
+  "excluded-in-or": m.search_input_form_excluded_in_or,
+  "more-in-parentheses": m.search_input_form_more_in_parentheses,
+  "nested-parentheses": m.search_input_form_nested_parentheses,
+  "excluded-parentheses": m.search_input_form_excluded_parentheses,
+};
+
+export function faultText({ text, message, hint, form, span }: SearchFault) {
+  if (form === undefined || span === undefined) return `${message} ${hint}`;
+  const part = text.slice(span.from, span.to);
+  const written =
+    form === "word-or-condition" ? keyBeforeEach(part) : undefined;
+  return written === undefined
+    ? FORM_TEXT[form]({ part })
+    : m.search_input_form_key_before_each({ part, form: written });
+}
 
 export function faultView(
   fault: SearchFault | null,

@@ -89,7 +89,7 @@ export {
   ItemQueryResultTooLarge,
   type QuerySummary,
 } from "./query.ts";
-export { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
+export { COUNT_FIELDS, keyBeforeEach, UNLIMITED_LIMIT } from "./request.ts";
 export { planPath } from "./projection.ts";
 export {
   subexpressionTypes,
