@@ -187,11 +187,18 @@ export type ListShown =
   | { readonly _tag: "Rows"; readonly shown: Shown; readonly busy: boolean }
   | { readonly _tag: "NothingFound"; readonly shown: Shown };
 
+const indexesReady = (shown: Shown) =>
+  shownIndexes(shown).every(({ state }) => state._tag === "Ready");
+
+/** An answer with no paper says "nothing found" only when each index that the search read is ready; while one builds or is unavailable, its index line is the whole answer. */
 export function listShown(state: SearchViewState): ListShown {
   if (state._tag === "Empty") return { _tag: "Help" };
   const { shown } = state;
   if (shown === null) return { _tag: "Blank" };
-  if (shown.papers.length === 0) return { _tag: "NothingFound", shown };
+  if (shown.papers.length === 0)
+    return indexesReady(shown)
+      ? { _tag: "NothingFound", shown }
+      : { _tag: "Blank" };
   return { _tag: "Rows", shown, busy: state._tag === "Asking" };
 }
 

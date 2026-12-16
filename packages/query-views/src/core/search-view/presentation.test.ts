@@ -189,6 +189,39 @@ describe("listShown", () => {
       }),
     ).toMatchObject({ _tag: "NothingFound" });
   });
+
+  it("shows the empty answer with its hint only when each index that the search read is ready, and else only the index line", () => {
+    const emptyWith = (indexes: readonly SearchIndexCoverage[]) =>
+      listShown(
+        answered(shown({ papers: [], matched: 0, search: searchOf(indexes) })),
+      )._tag;
+    const building: SearchIndexCoverage = {
+      index: "units",
+      state: { _tag: "Building", done: 4, total: 40 },
+      cut: false,
+    };
+    const unavailable: SearchIndexCoverage = {
+      index: "units",
+      state: { _tag: "Unavailable", reason: "search-tokenizer" },
+      cut: false,
+    };
+    expect(emptyWith([ready("items"), ready("units")])).toBe("NothingFound");
+    expect(
+      emptyWith([
+        {
+          index: "items",
+          state: { _tag: "Ready", updating: true },
+          cut: false,
+        },
+        ready("units"),
+      ]),
+    ).toBe("NothingFound");
+    expect(emptyWith([ready("items"), ready("units", true)])).toBe(
+      "NothingFound",
+    );
+    expect(emptyWith([ready("items"), building])).toBe("Blank");
+    expect(emptyWith([ready("items"), unavailable])).toBe("Blank");
+  });
 });
 
 const searchOf = (
