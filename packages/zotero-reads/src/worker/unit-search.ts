@@ -20,7 +20,6 @@ import {
   itemWindowRows,
   readUnitIndexMeta,
   UNIT_RANKED_PER_HIT,
-  UNIT_WINDOW,
   unitBuildProgress,
   unitMarks,
   unitMatch,
@@ -32,6 +31,7 @@ import {
   unitWindowRanks,
   unitWindowRows,
 } from "@zotlit/db/search";
+import { UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   MarksRequest,

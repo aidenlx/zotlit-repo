@@ -1,5 +1,5 @@
 import type { AnnotationColorName } from "@zotlit/db";
-import { UNIT_TERMS } from "@zotlit/db/search";
+import { UNIT_TERMS } from "@zotlit/db/search/limits";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
 import type { SearchKey } from "@zotlit/shared/search-string";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";

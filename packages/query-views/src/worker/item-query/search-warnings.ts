@@ -1,4 +1,4 @@
-import { UNIT_PHRASE_TOKENS, UNIT_TERMS } from "@zotlit/db/search";
+import { UNIT_PHRASE_TOKENS, UNIT_TERMS } from "@zotlit/db/search/limits";
 import { renderDiagnostic, SEARCH_COLOR_NAMES } from "@zotlit/item-query";
 import type {
   Diagnostic,

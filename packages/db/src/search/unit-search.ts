@@ -7,6 +7,12 @@ import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
 import { childTypes } from "./records.ts";
 import type { SearchToken } from "./statements.ts";
+import {
+  UNIT_PHRASE_TOKENS,
+  UNIT_PREFIX_CHARACTERS,
+  UNIT_PREFIX_OR_TERMS,
+  UNIT_TERMS,
+} from "./unit-limits.ts";
 import { UNIT_INDEX_VERSION } from "./units.ts";
 
 export type UnitKind = "annotation" | "abstract";
@@ -19,11 +25,6 @@ export interface UnitTerm {
   readonly excluded: boolean;
 }
 
-export const UNIT_TERMS = 16;
-export const UNIT_PHRASE_TOKENS = 16;
-export const UNIT_PREFIX_CHARACTERS = 5;
-export const UNIT_PREFIX_OR_TERMS = 12;
-export const UNIT_WINDOW = 2000;
 export const UNIT_RANKED_PER_HIT = 4;
 
 export const UNIT_WEIGHTS: Readonly<Record<UnitColumn, number>> = {

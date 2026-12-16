@@ -3,15 +3,13 @@ import { describe, expect, it } from "vitest";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
 import type { SearchToken } from "./statements.ts";
-import type { UnitKind, UnitTerm } from "./unit-search.ts";
 import {
   UNIT_PREFIX_CHARACTERS,
   UNIT_PREFIX_OR_TERMS,
   UNIT_TERMS,
-  unitMatch,
-  unitQuery,
-  unitTermText,
-} from "./unit-search.ts";
+} from "./unit-limits.ts";
+import type { UnitKind, UnitTerm } from "./unit-search.ts";
+import { unitMatch, unitQuery, unitTermText } from "./unit-search.ts";
 
 const UTF8 = new TextEncoder();
 

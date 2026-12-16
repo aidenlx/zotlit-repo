@@ -3,7 +3,7 @@ import {
   UNIT_PREFIX_CHARACTERS,
   UNIT_PREFIX_OR_TERMS,
   UNIT_WINDOW,
-} from "@zotlit/db/search";
+} from "@zotlit/db/search/limits";
 import { SEARCH_SCHEMA } from "@zotlit/item-query";
 
 import { INDEX_BUILD_WAIT } from "./search-warnings.ts";
