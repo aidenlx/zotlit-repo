@@ -278,6 +278,7 @@ export class Replica
   #source: Source | undefined;
   #unconfirmed = false;
   #confirming: Promise<void> = Promise.resolve();
+  #alarmAt = 0;
   readonly #hooks: ReplicaHooks;
   readonly #fullText: FullTextIndex;
   readonly #stamp: number;
@@ -357,7 +358,8 @@ export class Replica
       case "save":
         return this.#save(effect.saved);
       case "set-alarm":
-        return this.ctx.storage.setAlarm(this.#hooks.clock());
+        this.#alarmAt = Math.max(this.#hooks.clock(), this.#alarmAt) + 1;
+        return this.ctx.storage.setAlarm(this.#alarmAt);
       case "start-sync":
         return this.#startSync(effect.request, effect.before);
       case "open-slice":
