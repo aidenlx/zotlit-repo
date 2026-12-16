@@ -1,25 +1,17 @@
-import { connect } from "node:net";
 import { join } from "node:path";
 
 import { parseRequest } from "./request.ts";
 import type { Reply, Request } from "./session.ts";
-import { SESSION_SOCKET, WalkSession, serve } from "./session.ts";
+import { WalkSession, serve } from "./session.ts";
+import {
+  EXIT_SESSION_GONE,
+  requestSocket,
+  sessionSocket,
+  SocketGoneError,
+} from "./socket.ts";
 import { buildFiles, copyDigest } from "./source.ts";
 import { RUN_FLAGS } from "./walk-mode.ts";
 import { configureZoteroPort } from "./zotero.ts";
-
-function send(request: Request): Promise<Reply> {
-  return new Promise((resolve, reject) => {
-    const socket = connect(SESSION_SOCKET);
-    const chunks: Buffer[] = [];
-    socket.on("error", reject);
-    socket.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
-    socket.on("end", () =>
-      resolve(JSON.parse(Buffer.concat(chunks).toString()) as Reply),
-    );
-    socket.write(`${JSON.stringify(request)}\n`);
-  });
-}
 
 function need(value: string | undefined, what: string): string {
   if (value === undefined) throw new Error(`Give ${what}`);
@@ -67,7 +59,16 @@ async function main(argv: string[]): Promise<number> {
     console.error(Error.isError(error) ? error.message : String(error));
     return 1;
   }
-  const reply = await send(request);
+  let reply: Reply;
+  try {
+    reply = await requestSocket(sessionSocket(), request);
+  } catch (error) {
+    if (error instanceof SocketGoneError) {
+      console.error(error.message);
+      return EXIT_SESSION_GONE;
+    }
+    throw error;
+  }
   if (!reply.ok) {
     console.error(reply.error);
     return 1;

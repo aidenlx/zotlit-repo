@@ -15,27 +15,27 @@ Verify on each surface that the change reaches. A pass on one surface is no evid
 | --- | --- | --- |
 | Obsidian on desktop | Walk | `mise run walk start` |
 | What ZotLit saves to a running Zotero, or shows after a change in Zotero: annotations, tags, edit permission, live updates, the Zotero reader, the Companion | Paired walk | `mise run walk start --paired` (add `--ask-permission` to start without saved edit permission) |
-| Obsidian on Android: touch, the phone layout, the WebView, the online library | Android journey | [Open a PDF on Android](features/open-pdf-on-android.md) shows how to run one and read its evidence |
+| Obsidian on Android: touch, the phone layout, the WebView, the online library | Android walk, or an Android journey | `mise run walk start --android`; [Open a PDF on Android](features/open-pdf-on-android.md) shows the walk and the journey |
 | iOS, a real phone, or an Android state that no journey reaches | A hold of the device | `/obsidian-debug-mobile` |
 | The account website | A journey of ZotLit Cloud | `verify-zotlit-cloud` in ZotLit Cloud |
 
 To see why an existing journey fails, hold that journey: "Inspect a held run" in `packages/e2e/AGENTS.md`.
 
-The sections below are for the walk and the paired walk.
+The sections below are for the walk, the paired walk and the Android walk.
 
 ## Launch
 
-1. Start Docker. Run `mise run walk start`, or `mise run walk start --paired`. It copies the worktree, including uncommitted edits, into a new Run Container, builds the plugin there, starts Obsidian on the Fixture vault, and opens a walk session. A paired walk also starts Zotero on the same library, gives ZotLit the permission to edit, and prints the `Paired Zotero:` command. With `--paired --ask-permission`, an edit in Obsidian first shows a notice with `Allow editing`; that action opens Zotero's permission window.
-2. Ready means the line `Walk session ready on vault <id>. Evidence: <folder>`. A start takes about one minute when the Run Container image is built; the first build of a new image adds a few minutes. When other runs use the Mac, the start waits for its turn; the log that `start` names then shows `Memory Gate: waiting`.
-3. A code change needs a new session: `mise run walk stop`, then the same `start` command again.
-4. A start that prints `Report this as blocked by the Disk Gate` (exit 75) did not run: the Run Container needs 15 GB of free disk. Free disk space or wait, then start again. Report it as blocked, not as a failure.
+1. Start Docker. Run `mise run walk start` for Obsidian on the Fixture vault, `mise run walk start --paired` to also start Zotero on the same library, or `mise run walk start --paired --ask-permission` to start with no saved edit permission. A paired walk prints the `Paired Zotero:` command. With `--ask-permission`, an edit first shows a notice whose `Allow editing` action opens Zotero's permission window.
+2. On Android, run `mise run walk start --android`. It runs on this Mac, builds the plugins, takes the Emulator Slot, boots the emulator with the plugins installed, and starts signed in to the local stand-in of ZotLit Cloud with a small online library.
+3. Ready means the line `Walk session ready on vault <id>. Evidence: <folder>`. When other runs use the Mac, start waits; its log shows `Memory Gate: waiting`. A code change needs `mise run walk stop`, then the same start command.
+4. A start that gets no slot before its deadline exits 75 (the Disk Gate needs 15 GB free; an Android start needs the Emulator Slot). Report it as blocked, not a failure.
 
 ## Doctor
 
 Run these before you drive, and whenever a result looks wrong:
 
 - `mise run walk ping` prints `walk session of vault <id>`, the same id as the ready line.
-- `mise run walk eval 'app.vault.getName()'` prints `e2e-fixture-vault-worktree`, or `e2e-paired-vault-worktree` in a paired walk.
+- `mise run walk eval 'app.vault.getName()'` prints `e2e-fixture-vault-worktree`, or `e2e-paired-vault-worktree` in a paired walk. On Android it prints `ZotLit E2E`.
 - `mise run walk eval 'app.plugins.plugins.zotlit?.manifest.version ?? null'` prints a version, not `null`.
 - In a paired walk, the `Paired Zotero:` command with `'Zotero.version'` prints a version.
 
@@ -45,8 +45,9 @@ If `ping` says "No walk session", no session of this worktree is open. Run one w
 
 **Before a walk that signs in or enters a key.** `report` makes the evidence public: type the value with `--secret` (`mise run walk help`). A notice or an account label that shows the value stays visible, so check the screenshots before you post.
 
-- **See.** Scope `look` to the view, for example `.workspace-leaf-content[data-type=zotlit-library]` or `.modal-container`. Read each `shot` PNG. In a paired walk, `look` and `shot` under `walk zotero` show Zotero's windows, dialogs and reader frames.
+- **See.** Scope `look` to the view, for example `.workspace-leaf-content[data-type=zotlit-library]` or `.modal-container`. Read each `shot` PNG. In a paired walk, `look` and `shot` under `walk zotero` show Zotero's windows, dialogs and reader frames. On Android the screenshot is the whole phone screen.
 - **Locate** by role and name from `look`. When a control has no name, use `sel` with its `data-*` hook from `look`, or `textIncludes`. A name has a space between the texts of its child elements; when a name differs only in spaces, `Missing:` names the element that has it.
+- **On Android** `click` is a real tap and `rightclick` is a long press. `hover` and `dblclick` fail with a clear message. The other verbs and evidence match desktop.
 - **Drive Zotero.** In a paired walk, `mise run walk zotero ...` drives Zotero's own windows; `mise run walk help` lists its verbs and what they refuse. A Zotero step or `zotero shot` brings its window to the front, and the next Obsidian step brings Obsidian back.
 - **Set up** state that is not part of the user path with `eval`. Change ZotLit settings as `.agents/skills/obsidian-debug/gotchas.md` ("Driving state") shows.
 - After `drop`, the app keeps that step's effect: a journey of the kept lines can start from another state, so `reload` or set the state again when the dropped step changed it.
@@ -65,6 +66,6 @@ The feature map in [features/README.md](features/README.md) has the recipe of ea
 
 ## Cleanup
 
-- `mise run walk stop` ends the session and lets the Run Container exit; Docker removes it. The evidence stays in `.scratch/walk/<time>/`.
-- Stop only the session you started. If the walk process died, read `.scratch/walk/current.json`, run `docker rm -f <its container>`, and delete that file.
-- After a failed attempt, run `mise run walk stop` before the next `start`.
+- `mise run walk stop` ends the session and lets the Run Container exit; Docker removes it. On Android it stops the recording, writes `walk.mp4`, ends the emulator and gives the Emulator Slot back. `pnpm device-slot status` shows the emulator Free.
+- Stop only your session. If the walk process died, read `.scratch/walk/current.json`, run `docker rm -f <its container>`, and delete that file.
+- After a failed attempt, run `mise run walk stop` before the next `start`. A failed step does not end the session; `stop` still cleans up.

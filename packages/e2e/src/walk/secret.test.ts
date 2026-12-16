@@ -55,7 +55,7 @@ describe("a secret typed in a walk", () => {
   });
 
   /** A CDP session whose focused field hides its text when `hides` is true; it records each inserted text. */
-  const focusedField = (hides: boolean) => {
+  const focusedField = (hides: boolean, takes = true) => {
     const typed: unknown[] = [];
     const session = {
       send: (
@@ -63,8 +63,11 @@ describe("a secret typed in a walk", () => {
         params?: { expression?: string; text?: string },
       ) => {
         if (method === "Input.insertText") typed.push(params?.text);
-        const asked = params?.expression?.includes('"password"') === true;
-        return Promise.resolve({ result: { value: asked && hides } });
+        const expression = params?.expression ?? "";
+        const value = expression.includes('"contenteditable"')
+          ? takes
+          : expression.includes('"password"') && hides;
+        return Promise.resolve({ result: { value } });
       },
     } as Parameters<typeof insert>[0];
     return { session, typed };
@@ -83,6 +86,17 @@ describe("a secret typed in a walk", () => {
     const { session, typed } = focusedField(false);
     await insert(session, "a title");
     expect(typed).toEqual(["a title"]);
+  });
+
+  it("refuses to type when the focused element takes no text", async () => {
+    const { session, typed } = focusedField(false, false);
+    await expect(insert(session, "a title")).rejects.toThrow(
+      /does not take text/,
+    );
+    await expect(
+      insert(session, { secret: "WALK_SECRET_ZOTERO_KEY", value: VALUE }),
+    ).rejects.toThrow(/does not take text/);
+    expect(typed).toEqual([]);
   });
 
   it("takes only a name that pnpm e2e passes to a journey", () => {

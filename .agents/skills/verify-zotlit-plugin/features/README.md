@@ -31,4 +31,4 @@ The heading "Driving it with …" of a recipe names its tool. For `mise run walk
 - [Insert a citation](./insert-citation.md) covers inserting a Markdown citation into a note.
 - [Edit annotations in Obsidian and Zotero](./annotation-sync.md) covers an edit in Obsidian that Zotero saves, and an edit in Zotero's API or reader that Obsidian shows (paired walk).
 - [Zotero's permission window](./zotero-permission.md) covers Allow, Always Allow and Deny in Zotero's Local API Authorization window (paired walk).
-- [Open a PDF on Android](./open-pdf-on-android.md) covers sign-in, loading a paper's PDF from ZotLit Cloud and the message for a missing file (Android journey).
+- [Open a PDF on Android](./open-pdf-on-android.md) covers sign-in, loading a paper's PDF from ZotLit Cloud and the message for a missing file (Android walk and journey).

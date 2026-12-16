@@ -2,14 +2,17 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 
+import { reportDesktopProgress } from "@zotlit/scripts/desktop-slot";
+import { reportEmulatorProgress } from "@zotlit/scripts/device-slot";
+
 import type { MessageIndex, Step, Typed } from "./emit.ts";
 import { indexMessages, stepLine } from "./emit.ts";
 import { WalkError } from "./locator.ts";
+import type { TimedStep } from "./recording.ts";
 import { Recording, VIDEO } from "./recording.ts";
+import { sessionSocket } from "./socket.ts";
 import * as walk from "./walk.ts";
 import type { ZoteroWalkRequest } from "./zotero-request.ts";
-
-export const SESSION_SOCKET = "/tmp/zotlit-walk.sock";
 
 export type Request =
   | { verb: "ping" | "steps" | "stop" | "drop" }
@@ -39,6 +42,39 @@ export interface StepRecord {
   shot: string;
 }
 
+export interface WalkRecording {
+  readonly startMs: number;
+  render(steps: readonly TimedStep[]): Promise<string>;
+}
+
+export interface WalkDriver {
+  click: typeof walk.click;
+  doubleClick: typeof walk.doubleClick;
+  rightClick: typeof walk.rightClick;
+  hover: typeof walk.hover;
+  fill: typeof walk.fill;
+  type: typeof walk.type;
+  press: typeof walk.press;
+  command: typeof walk.command;
+  open: typeof walk.open;
+  reload: typeof walk.reload;
+  sees: typeof walk.sees;
+  gone: typeof walk.gone;
+  zoteroClick: typeof walk.zoteroClick;
+  zoteroDoubleClick: typeof walk.zoteroDoubleClick;
+  zoteroRightClick: typeof walk.zoteroRightClick;
+  zoteroSees: typeof walk.zoteroSees;
+  zoteroGone: typeof walk.zoteroGone;
+  zoteroType: typeof walk.zoteroType;
+  zoteroPress: typeof walk.zoteroPress;
+  zoteroSnapshot: typeof walk.zoteroSnapshot;
+  zoteroScreenshot: typeof walk.zoteroScreenshot;
+  snapshot: typeof walk.snapshot;
+  screenshot: typeof walk.screenshot;
+  prepare?: (request: Request) => Promise<void>;
+  recording?: (out: string, startMs: number) => WalkRecording;
+}
+
 export interface SessionOptions {
   vaultId: string;
   out: string;
@@ -46,6 +82,7 @@ export interface SessionOptions {
   messagesFile: string;
   record: boolean;
   source: WalkSource | null;
+  driver?: WalkDriver;
 }
 
 function typed(text: Typed, value: string | undefined): string | walk.Secret {
@@ -56,31 +93,38 @@ function typed(text: Typed, value: string | undefined): string | walk.Secret {
 }
 
 function act(
+  driver: WalkDriver,
   vaultId: string,
-  step: Step,
-  value: string | undefined,
+  { value, ...step }: Step & { value?: string },
 ): Promise<walk.Acted> {
   switch (step.verb) {
     case "fill":
-      return walk.fill(vaultId, step.loc, typed(step.text, value));
+      return driver.fill(vaultId, step.loc, typed(step.text, value));
     case "type":
-      return walk.type(vaultId, typed(step.text, value));
+      return driver.type(vaultId, typed(step.text, value));
     case "press":
-      return walk.press(vaultId, step.chord);
+      return driver.press(vaultId, step.chord);
     case "command":
-      return walk.command(vaultId, step.id);
+      return driver.command(vaultId, step.id);
     case "open":
-      return walk.open(vaultId, step.path);
+      return driver.open(vaultId, step.path);
     case "reload":
-      return walk.reload(vaultId);
+      return driver.reload(vaultId);
     case "zoteroType":
-      return walk.zoteroType(vaultId, step.text);
+      return driver.zoteroType(vaultId, step.text);
     case "zoteroPress":
-      return walk.zoteroPress(vaultId, step.chord);
+      return driver.zoteroPress(vaultId, step.chord);
     default:
-      return walk[step.verb](vaultId, step.loc);
+      return driver[step.verb](vaultId, step.loc);
   }
 }
+
+const defaultRecording = (out: string, startMs: number) =>
+  new Recording(out, startMs);
+const defaultDriver: WalkDriver = {
+  ...walk,
+  recording: defaultRecording,
+};
 
 function formatLook(
   windows: readonly {
@@ -114,8 +158,9 @@ export class WalkSession {
   readonly startedAt = Temporal.Now.instant().epochMilliseconds;
   readonly #clock = performance.now();
   readonly #options: SessionOptions;
+  readonly #driver: WalkDriver;
   readonly #messages: MessageIndex;
-  readonly #recording: Recording | undefined;
+  readonly #recording: WalkRecording | undefined;
   #surface: "obsidian" | "zotero" | null = null;
   async #front(surface: "obsidian" | "zotero"): Promise<void> {
     if (surface === "obsidian") {
@@ -128,6 +173,7 @@ export class WalkSession {
   }
   constructor(options: SessionOptions) {
     this.#options = options;
+    this.#driver = options.driver ?? defaultDriver;
     this.#messages = indexMessages(
       JSON.parse(readFileSync(options.messagesFile, "utf8")) as Record<
         string,
@@ -136,8 +182,9 @@ export class WalkSession {
     );
     mkdirSync(join(options.out, "steps"), { recursive: true });
     mkdirSync(join(options.out, "shots"), { recursive: true });
+    const makeRecording = this.#driver.recording ?? defaultRecording;
     this.#recording = options.record
-      ? new Recording(options.out, Math.round(performance.now() - this.#clock))
+      ? makeRecording(options.out, Math.round(performance.now() - this.#clock))
       : undefined;
   }
   #host(file: string): string {
@@ -162,12 +209,13 @@ export class WalkSession {
       `${this.steps.map((record) => record.line).join("\n")}\n`,
     );
   }
-  async #step({ value, ...step }: Step & { value?: string }): Promise<Reply> {
+  async #step(request: Step & { value?: string }): Promise<Reply> {
+    const { value: _value, ...step } = request;
     const startMs = Math.round(performance.now() - this.#clock);
     const zoteroStep = step.verb.startsWith("zotero");
     // Before the step: a step that fails can already have raised Zotero.
     await this.#front(zoteroStep ? "zotero" : "obsidian");
-    const acted = await act(this.#options.vaultId, step, value);
+    const acted = await act(this.#driver, this.#options.vaultId, request);
     const n = this.steps.length + 1;
     const shot = join(
       "steps",
@@ -175,9 +223,9 @@ export class WalkSession {
     );
     writeFileSync(
       join(this.#options.out, shot),
-      acted.shot ? await acted.shot() : await walk.screenshot(acted.window!),
+      await this.#driver.screenshot(acted),
     );
-    const line = stepLine(step, this.#messages);
+    const line = stepLine(request, this.#messages);
     this.steps.push({
       n,
       step,
@@ -190,7 +238,10 @@ export class WalkSession {
     return { ok: true, text: line, file: this.#host(shot) };
   }
   async handle(request: Request): Promise<Reply> {
+    reportDesktopProgress(`walk ${request.verb}`);
+    reportEmulatorProgress(`walk ${request.verb}`);
     try {
+      await this.#driver.prepare?.(request);
       switch (request.verb) {
         case "ping":
           return {
@@ -226,14 +277,20 @@ export class WalkSession {
           return {
             ok: true,
             text: formatLook(
-              await walk.snapshot(this.#options.vaultId, request.within),
+              await this.#driver.snapshot(
+                this.#options.vaultId,
+                request.within,
+              ),
             ),
           };
         case "zoteroLook":
           return {
             ok: true,
             text: formatLook(
-              await walk.zoteroSnapshot(this.#options.vaultId, request.within),
+              await this.#driver.zoteroSnapshot(
+                this.#options.vaultId,
+                request.within,
+              ),
             ),
           };
         case "shot": {
@@ -244,7 +301,9 @@ export class WalkSession {
           const windows = await walk.vaultWindows(this.#options.vaultId);
           writeFileSync(
             join(this.#options.out, file),
-            await walk.screenshot(windows.find((w) => w.kind === "main")!),
+            await this.#driver.screenshot(
+              windows.find((w) => w.kind === "main")!,
+            ),
           );
           return { ok: true, text: "saved", file: this.#host(file) };
         }
@@ -256,7 +315,9 @@ export class WalkSession {
           await this.#front("zotero");
           writeFileSync(
             join(this.#options.out, file),
-            await walk.zoteroScreenshot(this.#options.vaultId, { raise: true }),
+            await this.#driver.zoteroScreenshot(this.#options.vaultId, {
+              raise: true,
+            }),
           );
           return { ok: true, text: "saved", file: this.#host(file) };
         }
@@ -290,7 +351,8 @@ export async function serve(
   session: WalkSession,
   onStop: () => Promise<void>,
 ): Promise<void> {
-  rmSync(SESSION_SOCKET, { force: true });
+  const socketPath = sessionSocket();
+  rmSync(socketPath, { force: true });
   const { promise: stopped, resolve: stop } = Promise.withResolvers<void>();
   const server = createServer((socket) => {
     const chunks: Buffer[] = [];
@@ -310,8 +372,8 @@ export async function serve(
       })();
     });
   });
-  await new Promise<void>((resolve) => server.listen(SESSION_SOCKET, resolve));
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
   await stopped;
   server.close();
-  rmSync(SESSION_SOCKET, { force: true });
+  rmSync(socketPath, { force: true });
 }
