@@ -40,16 +40,47 @@ export type ReferencesFormatting =
   | "unavailable"
   | "failed";
 
+export type ReferencesContent =
+  | "loading"
+  | "no-note"
+  | "empty"
+  | "db-unavailable"
+  | "list";
+
 export interface ReferencesState {
+  content: ReferencesContent;
   entries: readonly ReferenceEntry[];
   listMode: ReferencesListMode;
   engine: PandocEngineStatus;
   engineHintDismissed: boolean;
   formattingFailed: boolean;
   documentPresentationError: DocumentPresentationFailure | null;
-  dbReady: boolean;
   citekeyResolution: CitationKeyResolution;
   copy: ReferencesCopyState;
+}
+
+export function referencesContent({
+  known,
+  noteOpen,
+  entries,
+  formatting,
+  dbReady,
+}: {
+  known: boolean;
+  noteOpen: boolean;
+  entries: readonly ReferenceEntry[];
+  formatting: ReferencesFormatting;
+  dbReady: boolean;
+}): ReferencesContent {
+  if (entries.length === 0) {
+    if (!known) return "loading";
+    if (!noteOpen) return "no-note";
+    return dbReady ? "empty" : "db-unavailable";
+  }
+  return formatting === "pending" &&
+    !entries.some((entry) => entry.kind === "rendered")
+    ? "loading"
+    : "list";
 }
 
 export function referencesCopyState({
