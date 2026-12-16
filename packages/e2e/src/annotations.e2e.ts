@@ -1219,8 +1219,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             { capture: true, signal: recordFocus.signal },
           );
         type("te");
-        const shown = await until("list opens", () =>
-          document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+        const listOpen = () =>
+          document.querySelector<HTMLElement>(".cm-tooltip-autocomplete");
+        await until("list opens", listOpen);
+        // The key of a user goes only to the focused window, but sendKey sends it to this page in all cases.
+        await page.activateMainWindow();
+        const shown = await until(
+          "list open with the focus in the field",
+          () =>
+            document.hasFocus() &&
+            document.activeElement === content &&
+            listOpen(),
         );
         const beforeEscape = {
           selected: shown.querySelector("[aria-selected]") !== null,

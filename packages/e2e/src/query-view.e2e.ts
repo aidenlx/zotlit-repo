@@ -1898,7 +1898,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app }, { layout, path }) => {
+        async ({ app, page }, { layout, path }) => {
+          page.scratch.zotlitE2EAddedCondition?.stop();
+          delete page.scratch.zotlitE2EAddedCondition;
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
           if (file != null) await app.vault.delete(file);
@@ -2556,52 +2558,96 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             `[data-filter-section="${name}"]`,
           )!;
 
+        const start = performance.now();
+        const name = (target: EventTarget | null) => {
+          if (!(target instanceof Element)) return "none";
+          const rows = [
+            ...section("view").querySelectorAll("[data-condition-row]"),
+          ];
+          const row = target.closest("[data-condition-row]");
+          const label = target.getAttribute("aria-label");
+          return `${target.tagName.toLowerCase()}${label ? `[${label}]` : ""}${[...target.classList].map((token) => `.${token}`).join("")}${row ? ` in row ${rows.indexOf(row)} of ${rows.length}` : ""}`;
+        };
+        const moves: string[] = [];
+        const record = new AbortController();
+        for (const type of ["focusin", "focusout"])
+          popover.ownerDocument.addEventListener(
+            type,
+            ({ target }) =>
+              moves.push(
+                `${Math.round(performance.now() - start)} ms ${type} ${name(target)}`,
+              ),
+            { capture: true, signal: record.signal },
+          );
         press(
           [...section("view").querySelectorAll<HTMLElement>("button")].find(
             (button) => button.textContent.trim() === addConditionLabel,
           ),
           "Add condition",
         );
-        await until("new row", () =>
-          section("view").querySelector<HTMLSelectElement>(
-            `[data-condition-row] select[aria-label="${filterLabel}"]`,
-          )!,
-        );
+        const row = (
+          await until("new row", () =>
+            section("view").querySelector<HTMLSelectElement>(
+              `[data-condition-row] select[aria-label="${filterLabel}"]`,
+            )!,
+          )
+        ).closest<HTMLElement>("[data-condition-row]")!;
+        pageHelpers.scratch.zotlitE2EAddedCondition = {
+          name,
+          row,
+          moves,
+          stop: () => record.abort(),
+        };
       },
       {
         addConditionLabel: run.m.workbench_match_add_condition(),
         filterLabel: run.m.workbench_filter_value(),
       },
     );
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }) => {
-          const el = (
-            app.workspace.getMostRecentLeaf()!
-              .view as import("obsidian").ItemView
-          ).contentEl;
-          const popover = await pageHelpers.openToolbarPopover(el, "filter");
-          const section = (name: string) =>
-            popover.querySelector<HTMLElement>(
-              `[data-filter-section="${name}"]`,
-            )!;
+    const addedFocus = await obRun(
+      run.vaultId,
+      async ({ app, page: pageHelpers }) => {
+        const before = pageHelpers.scratch.zotlitE2EAddedCondition;
+        before?.stop();
+        delete pageHelpers.scratch.zotlitE2EAddedCondition;
+        const el = (
+          app.workspace.getMostRecentLeaf()!.view as import("obsidian").ItemView
+        ).contentEl;
+        const popoverWasOpen =
+          el.doc.querySelector('[data-query-popover="filter"]') != null;
+        const popover = await pageHelpers.openToolbarPopover(el, "filter");
+        const section = (name: string) =>
+          popover.querySelector<HTMLElement>(
+            `[data-filter-section="${name}"]`,
+          )!;
+        const rows = [
+          ...section("view").querySelectorAll<HTMLElement>(
+            "[data-condition-row]",
+          ),
+        ];
+        const active = popover.ownerDocument.activeElement;
+        const activeRow = active?.closest<HTMLElement>("[data-condition-row]");
 
-          return String(
-            popover.ownerDocument.activeElement?.closest<HTMLElement>(
-              "[data-condition-row]",
-            ) ===
-              [
-                ...section("view").querySelectorAll<HTMLElement>(
-                  "[data-condition-row]",
-                ),
-              ].at(-1) &&
-              popover.ownerDocument.activeElement!.getAttribute("aria-label"),
-          );
-        },
-        undefined,
-      ),
-    ).toBe(run.m.workbench_match_condition_kind());
+        return {
+          focus: String(
+            activeRow === rows.at(-1) && active!.getAttribute("aria-label"),
+          ),
+          evidence: {
+            popoverWasOpen,
+            addedRowShown: before?.row.isConnected ?? null,
+            rows: rows.length,
+            active: before?.name(active) ?? String(active?.tagName),
+            activeRow: activeRow ? rows.indexOf(activeRow) : null,
+            windowFocus: popover.ownerDocument.hasFocus(),
+            focusMoves: before?.moves ?? null,
+          },
+        };
+      },
+      undefined,
+    );
+    expect(addedFocus.focus, JSON.stringify(addedFocus.evidence)).toBe(
+      run.m.workbench_match_condition_kind(),
+    );
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { filterLabel }) => {
