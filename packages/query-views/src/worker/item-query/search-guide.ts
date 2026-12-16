@@ -62,13 +62,13 @@ const SEARCH_SECTION = `SEARCH
 
 DESCRIPTION
   search takes words and conditions, and gives the rows that they match.
-  The engine reads the text as you write it.
-  Use search to find words in titles, creators, abstracts and annotations,
-  and for short conditions on tags, creators, years, item types, collections
-  and colors. Use filter for each other question. A request can have both:
-  each row then matches the search and the filter.
-    ${example({ search: "sampling", fields: "title,matches,matchCount" })}
-    ${example({ search: "sampling", filter: "date.year >= 2019", fields: "title,date.year" })}
+  The engine reads the text as you write it. Use search to find words in
+  titles, creators, abstracts and annotations, and for short conditions on
+  tags, creators, years, item types, collections and colors. Use filter for
+  each other question. A request can have both: each row then matches the
+  search and the filter.
+    ${example({ search: "visualization", fields: "title,matches,matchCount" })}
+    ${example({ search: "visualization", filter: "date.year >= 2014", fields: "title,date.year" })}
 
 WORDS
   A search unit is the item record (its title, short title, creators,
@@ -76,23 +76,23 @@ WORDS
   abstract. Each word of the search must match in one unit. Thus a creator
   name and a word of an annotation in one search find no row: give the
   creator as a condition and keep the word.
-    ${example({ search: "author:Lovelace exact", fields: "title,matches" })}
+    ${example({ search: "author:Ioannidis probability", fields: "title,matches" })}
   Letter case and accents do not count: muller finds Müller. Words in double
   quotes are a phrase: the words next to each other, in this order.
-    ${example({ search: '"literature review"', fields: "title" })}
+    ${example({ search: '"scientific visualization"', fields: "title" })}
   -word removes the units that hold the word. A search with words needs a
   word with no - before it.
-    ${example({ search: "exact -group", fields: "title" })}
+    ${example({ search: "visualization -definition", fields: "title" })}
   The last word with no - and no quotes also matches the start of a longer
-  word when it has 5 letters or more: metho finds Methods and methodology.
-    ${example({ search: "metho", fields: "title,matches" })}
+  word when it has 5 letters or more: visua finds Visual and visualization.
+    ${example({ search: "visua", fields: "title,matches" })}
   OR in capitals, as a word of its own, joins the two words or phrases
   beside it, and a chain a OR b OR c is one group: a unit must hold one
-  term of the group.
-  Parentheses with an OR in them hold one group. Each other parenthesis is a
-  part of its word, so a pasted title gives the same rows. A lower-case or,
-  and "OR" in quotes, are words. An OR with no word on one side is nothing.
-    ${example({ search: "(sampling OR methodical) year:2018..2020", fields: "title,date.year,matches" })}
+  term of the group. Parentheses with an OR in them hold one group. Each
+  other parenthesis is a part of its word, so a pasted title gives the same
+  rows. A lower-case or, and "OR" in quotes, are words. An OR with no word
+  on one side is nothing.
+    ${example({ search: "(definition OR defined) year:2014", fields: "title,date.year,matches" })}
   The index reads the first ${SEARCH_SCHEMA.terms} words of a search.
 
 CONDITIONS
@@ -105,17 +105,17 @@ ${KEY_LINES}
   of them, and tag, author and collection mean all of them. OR joins
   conditions of one key: tag:a OR tag:b means one of them. Write each other
   or in the filter.
-    ${example({ search: "collection:Methods year:2019..", fields: "title,date.year,collections" })}
-    ${example({ search: 'type:"Book Section" sampling', fields: "title" })}
-  With words, color and tag test each match: color:yellow formatted gives
-  the yellow annotations that hold formatted, and not a paper with a yellow
-  annotation in one place and formatted in another.
-    ${example({ from: "annotations", search: "color:yellow formatted", fields: "text,colorName" })}
-    ${example({ from: "annotations", search: "tag:method drawn", fields: "comment,tags" })}
+    ${example({ search: 'collection:"Shared key" year:2010..', fields: "title,date.year,collections" })}
+    ${example({ search: 'type:"Journal Article" visualization', fields: "title" })}
+  With words, color and tag test each match: color:yellow figure gives the
+  yellow annotations that hold figure, and not a paper with a yellow
+  annotation in one place and figure in another.
+    ${example({ from: "annotations", search: "color:yellow figure", fields: "text,colorName" })}
+    ${example({ from: "annotations", search: "tag:figure audiences", fields: "comment,tags" })}
   A search of conditions only reads no index. Its rows are those of the
   conditions, in the default order of the dataset. matches, matchCount and
   sort=relevance need a word.
-    ${example({ search: "tag:to-read type:book", fields: "title,itemType" })}
+    ${example({ search: "tag:visualization type:journalArticle", fields: "title,itemType" })}
 
 MATCHES
   With a word in the search, fields takes two more paths. matchCount is the
@@ -125,12 +125,11 @@ MATCHES
   file. Each match has kind (item, annotation or abstract), key (the Zotero
   key of the unit), field, pageLabel (for an annotation with a page label),
   snippet (200 characters of the field at most, with … at each side that is
-  cut), and
-  ranges (the UTF-16 offsets of the matched words in the snippet). field is
-  the first field of the unit with a matched word, in the order title,
-  shortTitle, creators, venue (the publication), year, comment, text,
-  abstract.
-    ${example({ from: "annotations", search: "sampling OR methodical", fields: "comment,matches,matchCount" })}
+  cut), and ranges (the UTF-16 offsets of the matched words in the
+  snippet). field is the first field of the unit with a matched word, in
+  the order title, shortTitle, creators, venue (the publication), year,
+  comment, text, abstract.
+    ${example({ from: "annotations", search: "significance OR power", fields: "text,matches,matchCount" })}
   In a CSV or TSV export, a matches cell has one line for each match, such
   as [annotation, comment, p. 12] and the snippet.
 
@@ -138,7 +137,7 @@ ORDER
   With a word and no sort, the rows are in the order of relevance, best
   first: sort=relevance. sort=-relevance reverses it. Another sort orders
   the rows of the search as it orders all rows.
-    ${example({ search: "exact", sort: "-date", fields: "title,date" })}
+    ${example({ search: "visualization", sort: "-date", fields: "title,date" })}
 
 THE ANSWER
   The answer has search after warnings. It tells how the engine read the
@@ -190,18 +189,18 @@ ERRORS
 VALUES OF A KEY
   List the values of a key before you write a condition. Each call below
   gives the count of rows for each value. In a narrowed call, put a part of
-  the name in place of method or love. A narrowed list also gives the other
+  the name in place of visual or ioann. A narrowed list also gives the other
   values of the same papers, such as co-authors and other tags; the counts
   of the values that hold the part are exact.
   Tags: names with ${QUERY_VALUES_COMMAND} kind=tags match=<part>, or counts:
-    ${example({ filter: 'tags.filter(value.icontains("method")).length > 0', group: "tags[].name", fields: "[]", limit: "1" })}
+    ${example({ filter: 'tags.filter(value.icontains("visual")).length > 0', group: "tags[].name", fields: "[]", limit: "1" })}
   Each tag with its count (a large library needs output=):
     ${example({ group: "tags[].name", fields: "[]", limit: "1" })}
   Tags of annotations:
     ${example({ from: "annotations", group: "tags[]", fields: "[]", limit: "1" })}
   Authors, narrowed first; the full list takes some seconds in a library of
   100,000 papers and needs output=:
-    ${example({ filter: 'creators.filter(value.icontains("love")).length > 0', group: "creators[].fullName", fields: "[]", limit: "1" })}
+    ${example({ filter: 'creators.filter(value.icontains("ioann")).length > 0', group: "creators[].fullName", fields: "[]", limit: "1" })}
   Item types:
     ${example({ group: "itemType", fields: "[]", limit: "1" })}
   Collections: paths with ${QUERY_VALUES_COMMAND} kind=collections

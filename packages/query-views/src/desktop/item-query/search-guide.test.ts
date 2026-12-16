@@ -2,11 +2,9 @@ import type { SearchCli } from "#__fixtures__/item-query/search-cli.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 
+import { openFixtureSearchDatabase } from "#__fixtures__/item-query/fixture-search.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
-import {
-  FIXTURE_LIBRARY,
-  openSearchDatabase,
-} from "#__fixtures__/item-query/search-scenario.ts";
+import { FIXTURE_LIBRARY } from "#__fixtures__/item-query/search-scenario.ts";
 import { GUIDE_TOPIC_NAMES, renderGuide } from "#worker/item-query/guide.ts";
 import { SEARCH_GUIDE_EXAMPLES } from "#worker/item-query/search-guide.ts";
 
@@ -17,7 +15,7 @@ class Scenario extends Context.Service<Scenario, { readonly run: SearchCli }>()(
 const scenario = Layer.effect(Scenario)(
   Effect.gen(function* () {
     const database = yield* Effect.acquireDisposable(
-      Effect.sync(openSearchDatabase),
+      Effect.sync(openFixtureSearchDatabase),
     );
     return { run: yield* searchCli(database.db) };
   }),
@@ -55,7 +53,7 @@ describe("the search topic of zotlit:query-guide", () => {
 });
 
 describe.skipIf(FIXTURE_LIBRARY === null)(
-  `the examples of the search topic on the indexed scenario database${skip}`,
+  `the examples of the search topic on the Fixture with search indexes${skip}`,
   () => {
     layer(scenario, { timeout: 60_000 })((it) => {
       it.effect(

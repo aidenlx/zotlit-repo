@@ -20,7 +20,7 @@ export const SEARCH_WARNING_HINTS = {
 
 export type SearchWarningCode = keyof typeof SEARCH_WARNING_HINTS;
 
-/** The wait before the same call again while an index builds or updates: the indexes of 10,000 papers build in 2 to 4 s on the reference Mac (S1-6b). */
+/** The wait before the same call again while an index builds or updates. On the reference Mac, the indexes of 10,000 papers build in 2 to 4 s, and a local file of 100,000 papers has 310,144 of its 700,000 records in the unit index after 20 s (S1-6b), so a call after this wait gives the full answer or a larger done. */
 export const INDEX_BUILD_WAIT = "30 seconds";
 
 type Condition = QuerySearch["conditions"][number][number];
