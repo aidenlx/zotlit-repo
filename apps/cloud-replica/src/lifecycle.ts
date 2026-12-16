@@ -164,7 +164,7 @@ function onSync<Waiter>(
         effects: [save(life.lastOutcome, true), SET_ALARM, answer(waiter)],
       };
     case "waiting":
-      return { life, effects: [answer(waiter)] };
+      return { life, effects: [SET_ALARM_IF_LOST, answer(waiter)] };
     case "syncing":
       return {
         life,
