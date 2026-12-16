@@ -436,7 +436,7 @@ const MESSAGE = cn(
 const EXAMPLE = cn(
   PLAIN,
   FOCUS,
-  "zt:flex zt:min-h-6 zt:cursor-(--cursor) zt:items-baseline zt:gap-(--size-4-2) zt:rounded-(--radius-s) zt:text-start zt:hover:text-(--text-normal) zt:[.is-phone_&]:min-h-(--touch-size-m)",
+  "zt:flex zt:min-h-6 zt:cursor-(--cursor) zt:items-center zt:rounded-(--radius-s) zt:text-start zt:hover:text-(--text-normal) zt:[.is-phone_&]:min-h-(--touch-size-m)",
 );
 /* oxlint-enable zotlit-css/native-control-layout */
 
@@ -464,10 +464,12 @@ export function Help({ surface }: { surface: SearchSurface }) {
                 surface.focusSearch();
               }}
             >
-              <code className="zt:font-(family-name:--font-monospace) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal)">
-                {example}
-              </code>
-              <span>{text()}</span>
+              <span className="zt:flex zt:items-baseline zt:gap-(--size-4-2)">
+                <code className="zt:shrink-0 zt:font-(family-name:--font-monospace) zt:text-(length:--font-ui-smaller) zt:whitespace-nowrap zt:text-(--text-normal)">
+                  {example}
+                </code>
+                <span>{text()}</span>
+              </span>
             </button>
           </li>
         ))}
