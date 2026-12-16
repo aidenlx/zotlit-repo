@@ -90,12 +90,15 @@ const valueOf = (call, name) => call[call.indexOf(name) + 1];
 
 test('a finished run gives its report, its changes and its cost', () => {
   const box = setUp({
+    first: `${JSON.stringify({ type: 'tool_execution_start', toolName: 'bash', args: { command: `echo ${'a'.repeat(400)}` } })}\n`,
     run: ['echo x >> package.json', 'echo y > new.txt', 'git add new.txt', 'git -c user.name=t -c user.email=t@t commit -qm "add new"', 'echo z > left.txt'],
   });
   const { status, summary, calls } = box.run();
   assert.equal(status, 0);
   assert.equal(summary.outcome, 'report');
   assert.equal(summary.cause, null);
+  assert.equal(summary.brief, null);
+  assert.ok(Math.abs(Date.parse(summary.started) - Date.now()) < 60_000);
   assert.match(fs.readFileSync(summary.report, 'utf8'), /Thu Dec 17/);
   assert.deepEqual(summary.changed, ['left.txt', 'package.json']);
   assert.equal(summary.commits.length, 1);
@@ -110,7 +113,8 @@ test('a finished run gives its report, its changes and its cost', () => {
   assert.equal(valueOf(calls[0], '--append-system-prompt'), path.join(skill, 'rules.md'));
   assert.deepEqual(calls[0].slice(-2), ['--', 'Do the task.']);
   const progress = fs.readFileSync(summary.progress, 'utf8');
-  assert.match(progress, /bash: date/);
+  assert.match(progress, /bash: date$/m);
+  assert.match(progress, /bash: echo a+ …$/m);
   assert.match(progress, /edit failed after 0 s/);
   assert.deepEqual(JSON.parse(fs.readFileSync(box.at('out/runs.jsonl'), 'utf8')), summary);
 });
@@ -245,5 +249,6 @@ test('a brief that is not there is an error before the start', () => {
   const { status, summary, calls } = box.read(child);
   assert.equal(status, 1);
   assert.match(summary.cause, /ENOENT/);
+  assert.equal(summary.brief, box.at('no.md'));
   assert.deepEqual(calls, []);
 });

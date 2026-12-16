@@ -42,7 +42,7 @@ Run it in the background: `run_in_background` in Bash, or `.timeout(3000)` on th
 
 ## 3. Read the result
 
-The run is over when `runs.jsonl` in `--out` has its line, one JSON object. pi itself exits 0 after a refused key or a wrong model, so trust `outcome` alone.
+When the background command ends, read the last line of `runs.jsonl` in `--out`, one JSON object. pi itself exits 0 after a refused key or a wrong model, so trust `outcome` alone.
 
 | Exit | `outcome` | Next |
 | --- | --- | --- |
