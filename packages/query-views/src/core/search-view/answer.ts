@@ -6,7 +6,11 @@ import type {
 } from "#worker/item-query/query-view.ts";
 
 import type { MatchRange, SearchKind } from "@zotlit/item-query";
-import { creatorLineOf, searchHasWords } from "@zotlit/item-query";
+import {
+  creatorLineOf,
+  SEARCH_KINDS,
+  searchHasWords,
+} from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -34,7 +38,7 @@ const ANNOTATION_FIELDS = [
 ] as const;
 
 interface RowMatch {
-  readonly kind: SearchKind;
+  readonly kind: SearchKind | "other";
   readonly key: string;
   readonly field: string;
   readonly pageLabel: string | null;
@@ -62,7 +66,7 @@ function readMatch(value: QueryViewValue): RowMatch | null {
     Record<string, QueryViewValue>
   >;
   if (
-    (kind !== "item" && kind !== "annotation" && kind !== "abstract") ||
+    typeof kind !== "string" ||
     typeof key !== "string" ||
     typeof field !== "string" ||
     typeof snippet !== "string" ||
@@ -70,7 +74,7 @@ function readMatch(value: QueryViewValue): RowMatch | null {
   )
     return null;
   return {
-    kind,
+    kind: SEARCH_KINDS.find((known) => known === kind) ?? "other",
     key,
     field,
     pageLabel: textOrNull(pageLabel),
@@ -212,6 +216,8 @@ function paperOf(
         return [];
       case "abstract":
         return [{ kind: "abstract", key, text: match.marked }];
+      case "other":
+        return [{ kind: "match", key, text: match.marked }];
       case "annotation": {
         const annotation = annotations.get(key);
         const hit = annotation && annotationHit(key, annotation.values, match);

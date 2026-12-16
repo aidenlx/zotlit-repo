@@ -192,6 +192,7 @@ export class SearchView extends ItemView {
             readers.open(annotationTarget(hit), Keymap.isModEvent(event));
             return;
           case "abstract":
+          case "match":
             this.#openPaper(paper.key, event);
             return;
         }
@@ -209,6 +210,7 @@ export class SearchView extends ItemView {
           case "annotation":
             return zoteroUri(annotationTarget(hit));
           case "abstract":
+          case "match":
             return paperUri(paper.key);
         }
       },

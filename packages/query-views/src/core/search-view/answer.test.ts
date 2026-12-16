@@ -203,6 +203,31 @@ describe("the two reads of one answer", () => {
   });
 });
 
+describe("a match of a kind that the view does not know", () => {
+  it("lists it as a hit of one line with its marks", () => {
+    const paper: QueryViewRow = {
+      indexedKey: "NOTED222",
+      values: {
+        title: "A paper with a note",
+        matchCount: 1,
+        matches: [
+          match(["note", "NOTE2222", "note"], "…the attention of the reader…", [
+            [5, 14],
+          ]),
+        ],
+      },
+    };
+    const shown = readAnswer(ask("attention"), result([paper]), null);
+    expect(shown.papers[0]!.hits).toEqual([
+      {
+        kind: "match",
+        key: "NOTE2222",
+        text: { text: "…the attention of the reader…", ranges: [[5, 14]] },
+      },
+    ]);
+  });
+});
+
 describe("Show more", () => {
   it("asks the annotations of the paper with the search, past the ones it shows", () => {
     const paper = readAnswer(

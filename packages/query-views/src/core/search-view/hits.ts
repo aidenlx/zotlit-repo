@@ -20,6 +20,8 @@ export function hitName(hit: Hit): string {
     }
     case "abstract":
       return m.search_view_hit_abstract();
+    case "match":
+      return m.search_view_hit_match();
   }
 }
 
@@ -30,6 +32,8 @@ export function hitLabel(hit: Hit): string | null {
       return hit.pageLabel === null ? null : pageText(hit.pageLabel);
     case "abstract":
       return m.search_view_hit_abstract();
+    case "match":
+      return m.search_view_hit_match();
   }
 }
 

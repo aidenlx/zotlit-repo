@@ -95,6 +95,7 @@ function HitText({ hit }: { hit: Hit }) {
       );
     }
     case "abstract":
+    case "match":
       return (
         <span className={cn(USER_TEXT, "zt:block zt:truncate")}>
           <MarkedText marked={hit.text} />

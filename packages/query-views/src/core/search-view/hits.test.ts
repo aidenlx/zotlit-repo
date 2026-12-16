@@ -41,6 +41,12 @@ describe("hitName and hitLabel", () => {
     expect(hitName(ABSTRACT)).toBe("Abstract");
     expect(hitLabel(ABSTRACT)).toBe("Abstract");
   });
+
+  it("labels a hit of a kind that the view does not know as a match", () => {
+    const hit: Hit = { ...ABSTRACT, kind: "match" };
+    expect(hitName(hit)).toBe("Match");
+    expect(hitLabel(hit)).toBe("Match");
+  });
 });
 
 describe("annotationLines", () => {

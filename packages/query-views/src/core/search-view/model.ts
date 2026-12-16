@@ -27,7 +27,8 @@ export type Hit =
       readonly pageIndex: number | null;
       readonly attachmentKey: string;
     }
-  | { readonly kind: "abstract"; readonly key: string; readonly text: Marked };
+  | { readonly kind: "abstract"; readonly key: string; readonly text: Marked }
+  | { readonly kind: "match"; readonly key: string; readonly text: Marked };
 
 export interface Paper {
   readonly key: string;
