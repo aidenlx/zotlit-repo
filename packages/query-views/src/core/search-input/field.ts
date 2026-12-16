@@ -111,7 +111,7 @@ const UNKNOWN: Partial<
 
 const HINTS = {
   AND: m.search_input_hint_and,
-  "&&": m.search_input_hint_and,
+  "&&": m.search_input_hint_and_symbol,
   NOT: m.search_input_hint_not,
   "|": m.search_input_hint_or,
   "||": m.search_input_hint_or,

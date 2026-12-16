@@ -333,8 +333,8 @@ describe("searchField", () => {
     );
   });
 
-  it("says each hint of the answer", () => {
-    const text = "memory AND attention NOT x || y OR";
+  it("says each hint of the answer, and that the search leaves out a symbol with no letter", () => {
+    const text = "memory AND attention NOT x || y && z | w OR";
     expect(
       searchField(
         text,
@@ -343,6 +343,8 @@ describe("searchField", () => {
             { kind: "operator", text: "AND" },
             { kind: "operator", text: "NOT" },
             { kind: "operator", text: "||" },
+            { kind: "operator", text: "&&" },
+            { kind: "operator", text: "|" },
             { kind: "skipped", text: "OR" },
           ],
         }),
@@ -356,11 +358,19 @@ describe("searchField", () => {
         },
         {
           kind: "hint",
-          text: "NOT is searched as a word. To leave a word out, put - before it, such as -survey.",
+          text: "NOT is searched as a word. To leave out the matches that have a word, put - before it, such as -survey.",
         },
         {
           kind: "hint",
-          text: "|| is searched as a word. To find one of two words, write OR between them, such as memory OR attention.",
+          text: "|| is left out of the search. To find one of two words, write OR between them, such as memory OR attention.",
+        },
+        {
+          kind: "hint",
+          text: "&& is left out of the search. You do not need it, because every word must match.",
+        },
+        {
+          kind: "hint",
+          text: "| is left out of the search. To find one of two words, write OR between them, such as memory OR attention.",
         },
         { kind: "hint", text: "An OR with no word on one side is left out." },
       ]),

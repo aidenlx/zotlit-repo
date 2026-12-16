@@ -166,8 +166,8 @@ describe("faultText", () => {
     ],
     [
       "memory -(exact excerpt)",
-      "“-(exact excerpt)” has a - before parentheses. To leave out the papers with one of these words, put - before each word, such as -memory -attention.",
-      "“-(exact excerpt)”在括号前用了 -。要排除含有其中任一词的文献，请在每个词前加 -，如 -memory -attention。",
+      "“-(exact excerpt)” has a - before parentheses. To remove each match that has one of these words, put - before each word, such as -memory -attention.",
+      "“-(exact excerpt)”在括号前用了 -。要去掉含有其中任一词的每个匹配，请在每个词前加 -，如 -memory -attention。",
     ],
   ])(
     "names the part of %j and the form to write, in English and in Chinese",
