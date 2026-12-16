@@ -343,6 +343,7 @@ describe("choosing the Zotero window of type and press", () => {
       modal: boolean;
       active: boolean;
       focused: boolean;
+      alert: boolean;
     }> = {},
   ) => ({
     key,
@@ -351,6 +352,7 @@ describe("choosing the Zotero window of type and press", () => {
     modal: false,
     active: false,
     focused: false,
+    alert: false,
     ...flags,
   });
 
@@ -402,6 +404,31 @@ describe("choosing the Zotero window of type and press", () => {
         known: ["main", "dialog"],
       }),
     ).toBe(dialog);
+  });
+
+  it("takes the newer of two modal dialogs", () => {
+    const main = entry("main", facts({ windowId: 1 }), { isMain: true });
+    const lower = entry("lower", facts({ windowId: 2 }), { modal: true });
+    const upper = entry("upper", facts({ windowId: 3 }), { modal: true });
+    expect(
+      chooseWindowEntry([main, lower, upper], {
+        last: lower.facts,
+        known: ["main", "lower", "upper"],
+      }),
+    ).toBe(upper);
+  });
+
+  it("passes over a progress window that opened by itself", () => {
+    const main = entry("main", facts({ windowId: 1 }), { isMain: true });
+    const progress = entry("progress", facts({ windowId: 2 }), {
+      alert: true,
+      active: true,
+    });
+    const windows = [main, progress];
+    expect(
+      chooseWindowEntry(windows, { last: main.facts, known: ["main"] }),
+    ).toBe(main);
+    expect(chooseWindowEntry(windows, { last: progress.facts })).toBe(main);
   });
 
   it("falls back to the active window, or a dialog when there is no last step", () => {
