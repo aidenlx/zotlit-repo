@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import type { SearchGroup } from "@zotlit/shared/search-string";
+
 import type { SearchToken } from "./statements.ts";
 import type { UnitKind, UnitTerm } from "./unit-search.ts";
 import {
   UNIT_PREFIX_CHARACTERS,
+  UNIT_PREFIX_OR_TERMS,
   UNIT_TERMS,
   unitMatch,
   unitQuery,
@@ -30,13 +33,18 @@ const term = (text: string, options: Partial<UnitTerm> = {}): UnitTerm => ({
   ...options,
 });
 
+const or = (...terms: [UnitTerm, UnitTerm, ...UnitTerm[]]) => terms;
+
 function matchOf(
-  terms: readonly UnitTerm[],
+  terms: readonly (UnitTerm | SearchGroup<UnitTerm>)[],
   { kinds }: { kinds?: readonly UnitKind[] } = {},
 ) {
+  const groups = terms.map((one): SearchGroup<UnitTerm> =>
+    "text" in one ? [one] : one,
+  );
   const query = unitQuery(
-    terms,
-    terms.map((one) => fakeZotTokens(unitTermText(one))),
+    groups,
+    groups.flat().map((one) => fakeZotTokens(unitTermText(one))),
     kinds,
   );
   return query === null
@@ -67,6 +75,107 @@ describe("the FTS5 expression of a unit search", () => {
     ).toMatchObject({
       match: '"say ""hi""" AND "NEAR(a b) OR c*"',
       cut: false,
+    });
+  });
+
+  it("joins the phrases of a group with OR, and the groups with AND", () => {
+    expect(
+      matchOf([
+        or(term("kari", { quoted: true }), term("monri", { quoted: true })),
+        term("tavi", { quoted: true }),
+      ]),
+    ).toMatchObject({ match: '("kari" OR "monri") AND "tavi"', cut: false });
+  });
+
+  it("matches only the last term of the text that is not excluded as a prefix, also in a group", () => {
+    expect({
+      inGroup: matchOf([
+        term("deep", { quoted: true }),
+        or(term("kari"), term(PREFIX)),
+        term("monri", { excluded: true }),
+      ])?.match,
+      groupBefore: matchOf([
+        or(term(PREFIX), term(`${PREFIX}s`)),
+        term("kari", { quoted: true }),
+      ])?.match,
+    }).toEqual({
+      inGroup: `("deep" AND ("kari" OR "${PREFIX}" OR "${PREFIX}" *)) NOT ("monri")`,
+      groupBefore: `("${PREFIX}" OR "${PREFIX}s") AND "kari"`,
+    });
+  });
+
+  it("matches no term as a prefix when the last term of the text that is not excluded is not read: it has no token, or the count of 16 terms cut it", () => {
+    const groupOf = (terms: readonly UnitTerm[]): SearchGroup<UnitTerm> => [
+      terms[0]!,
+      ...terms.slice(1),
+    ];
+    const quoted = (from: number, count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        term(`w${from + index}`, { quoted: true }),
+      );
+    const cut = matchOf([
+      groupOf(quoted(0, 10)),
+      groupOf([...quoted(10, UNIT_TERMS - 11), term(PREFIX), term("monri")]),
+    ]);
+    expect({
+      noToken: matchOf([or(term("kari"), term(PREFIX)), term("--")])?.prefix,
+      cut: { prefix: cut?.prefix, cut: cut?.cut },
+    }).toEqual({ noToken: false, cut: { prefix: false, cut: true } });
+  });
+
+  it(`matches no term as a prefix when the OR groups of the text have more than ${UNIT_PREFIX_OR_TERMS} terms together, and keeps the prefix of a text with no OR`, () => {
+    const words = (from: number, count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        term(`w${from + index}`, { quoted: true }),
+      );
+    const group = (terms: readonly UnitTerm[]): SearchGroup<UnitTerm> => [
+      terms[0]!,
+      ...terms.slice(1),
+    ];
+    const prefixOf = (terms: readonly (UnitTerm | SearchGroup<UnitTerm>)[]) =>
+      matchOf(terms)?.prefix;
+    expect({
+      inGroupAtLimit: prefixOf([
+        group([...words(0, UNIT_PREFIX_OR_TERMS - 1), term(PREFIX)]),
+      ]),
+      inGroupOverLimit: prefixOf([
+        group([...words(0, UNIT_PREFIX_OR_TERMS), term(PREFIX)]),
+      ]),
+      afterGroupAtLimit: prefixOf([
+        group(words(0, UNIT_PREFIX_OR_TERMS)),
+        term(PREFIX),
+      ]),
+      afterGroupOverLimit: prefixOf([
+        group(words(0, UNIT_PREFIX_OR_TERMS + 1)),
+        term(PREFIX),
+      ]),
+      afterGroupsOverLimit: prefixOf([
+        group(words(0, 2)),
+        group(words(2, UNIT_PREFIX_OR_TERMS - 1)),
+        term(PREFIX),
+      ]),
+      noOr: prefixOf([...words(0, UNIT_TERMS - 1), term(PREFIX)]),
+    }).toEqual({
+      inGroupAtLimit: true,
+      inGroupOverLimit: false,
+      afterGroupAtLimit: true,
+      afterGroupOverLimit: false,
+      afterGroupsOverLimit: false,
+      noOr: true,
+    });
+  });
+
+  it("counts the terms of all groups in the order of the text, so that a group keeps its first terms, and says that it cut the rest", () => {
+    const group = (from: number) =>
+      or(
+        ...(Array.from({ length: 10 }, (_, index) =>
+          term(`w${from + index}`, { quoted: true }),
+        ) as [UnitTerm, UnitTerm, ...UnitTerm[]]),
+      );
+    const found = matchOf([group(0), group(10)]);
+    expect(found).toMatchObject({
+      match: `(${Array.from({ length: 10 }, (_, index) => `"w${index}"`).join(" OR ")}) AND (${Array.from({ length: UNIT_TERMS - 10 }, (_, index) => `"w${10 + index}"`).join(" OR ")})`,
+      cut: true,
     });
   });
 

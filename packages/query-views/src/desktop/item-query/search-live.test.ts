@@ -297,7 +297,7 @@ const unitBuildEnd = (reads: ZoteroReadsClient) =>
   });
 
 const MARIGOLD: QuerySearch["terms"] = [
-  { text: "marigold", quoted: false, excluded: false },
+  [{ text: "marigold", quoted: false, excluded: false }],
 ];
 
 const READY = { _tag: "Ready", updating: false } as const;
@@ -388,7 +388,7 @@ for (const source of SOURCES)
             expect(ready).toEqual({
               papers: FENNEL_PAPERS,
               search: {
-                terms: [{ text: "fennel", quoted: false, excluded: false }],
+                terms: [[{ text: "fennel", quoted: false, excluded: false }]],
                 conditions: [],
                 filter: null,
                 rest: "fennel",

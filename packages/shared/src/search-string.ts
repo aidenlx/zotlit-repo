@@ -21,10 +21,45 @@ export interface SearchToken<Name extends string> extends SearchTerm {
   readonly name: Name;
 }
 
+export type SearchGroup<
+  Term extends { readonly excluded: boolean } = SearchTerm,
+> = readonly [Term, ...Term[]];
+
+export const isSearchGroup = <Term extends { readonly excluded: boolean }>(
+  terms: readonly Term[],
+): terms is SearchGroup<Term> => terms.length > 0;
+
+export const mapSearchGroup = <
+  Term extends { readonly excluded: boolean },
+  To extends { readonly excluded: boolean },
+>(
+  [first, ...rest]: SearchGroup<Term>,
+  to: (term: Term) => To,
+): SearchGroup<To> => [to(first), ...rest.map(to)];
+
+export interface SearchPart {
+  readonly text: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+export type UnsupportedSearchForm =
+  | "word-or-condition"
+  | "two-keys"
+  | "excluded-in-or"
+  | "more-in-parentheses"
+  | "nested-parentheses"
+  | "excluded-parentheses";
+
+export interface UnsupportedSearchPart extends SearchPart {
+  readonly kind: UnsupportedSearchForm;
+}
+
 export interface ParsedSearch<Name extends string> {
-  readonly terms: readonly SearchTerm[];
-  /** The values after a name and a colon, in the order of the text. */
-  readonly tokens: readonly SearchToken<Name>[];
+  readonly terms: readonly SearchGroup[];
+  readonly tokens: readonly SearchGroup<SearchToken<Name>>[];
+  readonly loneOrs: readonly SearchPart[];
+  readonly unsupported: readonly UnsupportedSearchPart[];
 }
 
 export interface YearSpan {
@@ -34,7 +69,67 @@ export interface YearSpan {
 
 type Piece =
   | { readonly kind: "space" }
-  | { readonly kind: "text"; readonly text: string; readonly quoted: boolean };
+  | {
+      readonly kind: "text";
+      readonly text: string;
+      readonly quoted: boolean;
+      readonly from: number;
+      readonly to: number;
+    };
+
+interface Span {
+  readonly from: number;
+  readonly to: number;
+}
+
+type Item<Name extends string> = Span &
+  (
+    | { readonly kind: "word"; readonly term: SearchTerm }
+    | { readonly kind: "token"; readonly term: SearchToken<Name> }
+    | { readonly kind: "or" }
+  );
+
+type Atom<Name extends string> = Span &
+  (
+    | { readonly words: SearchGroup }
+    | { readonly tokens: SearchGroup<SearchToken<Name>> }
+  );
+
+type Operand<Name extends string> =
+  | Atom<Name>
+  | (Span & { readonly failed: readonly Atom<Name>[] });
+
+type Entry<Name extends string> =
+  | { readonly kind: "atom"; readonly atom: Operand<Name> }
+  | (Span & { readonly kind: "or" });
+
+interface Places {
+  readonly ors: ReadonlySet<number>;
+  readonly unpaired: ReadonlySet<number>;
+}
+
+interface Key<Name extends string> {
+  readonly excluded: boolean;
+  readonly word: string;
+  readonly name: Name | undefined;
+  readonly value: string;
+}
+
+interface Paren {
+  readonly kind: "paren";
+  readonly open: boolean;
+  readonly at: number;
+  readonly minusAt: number | null;
+}
+
+type Mark = { readonly kind: "text" } | { readonly kind: "or" } | Paren;
+
+interface Pair {
+  readonly open: number;
+  readonly close: number;
+  readonly minusAt: number | null;
+  readonly nearOr: boolean;
+}
 
 const PIECE = /[\s\x85]+|["“”＂][^"“”＂]*["“”＂]?|[^\s\x85"“”＂]+/gu;
 const SPACE = /^[\s\x85]/u;
@@ -44,77 +139,390 @@ const LONE_MINUS = /^[-－]$/u;
 const QUOTE = /["“”＂]/u;
 const CLOSE = /["“”＂]$/u;
 const COLON = /[:：]/u;
-const CLOSING = regex("^(?<inner>[^(]+?)(?<closing>\\)+)$", "u");
+const CLOSING = regex("^(?<inner>[^(（]+?)(?<closing>[)）]+)$", "u");
+const OR = "OR";
+const OPENING = /[(（]/u;
+const PARENS = /^[()（）]+$/u;
+const OPENS = /^[(（]+/u;
+const CLOSES = /[)）]+$/u;
+const CLOSER = /[)）]/u;
+const MINUS_OPEN = /^[-－][(（]/u;
+const PUNCTUATION = /^\p{P}+$/u;
 
 function lex(text: string): Piece[] {
-  return Array.from(text.matchAll(PIECE), ([piece]): Piece => {
+  return Array.from(text.matchAll(PIECE), (match): Piece => {
+    const [piece] = match;
     if (SPACE.test(piece)) return { kind: "space" };
-    if (!QUOTE.test(piece)) return { kind: "text", text: piece, quoted: false };
+    const from = match.index;
+    const to = from + piece.length;
+    if (!QUOTE.test(piece))
+      return { kind: "text", text: piece, quoted: false, from, to };
     const body = piece.slice(1);
     const text = CLOSE.test(body) ? body.slice(0, -1) : body;
-    return { kind: "text", text, quoted: true };
+    return { kind: "text", text, quoted: true, from, to };
   });
 }
 
-function add<Term extends SearchTerm>(list: Term[], term: Term): void {
-  if (WORD.test(term.text)) list.push(term);
+const atWordStart = (pieces: readonly Piece[], index: number) =>
+  (pieces[index - 1]?.kind ?? "space") === "space";
+
+const isOr = (pieces: readonly Piece[], index: number) => {
+  const piece = pieces[index];
+  return (
+    piece?.kind === "text" &&
+    !piece.quoted &&
+    piece.text === OR &&
+    atWordStart(pieces, index) &&
+    (pieces[index + 1]?.kind ?? "space") === "space"
+  );
+};
+
+function unclosed(text: string): number {
+  let depth = 0;
+  for (const char of text)
+    if (OPENING.test(char)) depth++;
+    else if (CLOSER.test(char) && depth > 0) depth--;
+  return depth;
 }
+
+function marksOf(pieces: readonly Piece[]): Mark[] {
+  return pieces.flatMap((piece, index): Mark[] => {
+    if (piece.kind !== "text") return [];
+    if (piece.quoted) return [{ kind: "text" }];
+    if (isOr(pieces, index)) return [{ kind: "or" }];
+    const minus =
+      atWordStart(pieces, index) && MINUS_OPEN.test(piece.text) ? 1 : 0;
+    const body = piece.text.slice(minus);
+    const paren = (offset: number): Paren => ({
+      kind: "paren",
+      open: OPENING.test(body[offset]!),
+      at: piece.from + minus + offset,
+      minusAt: offset === 0 && minus === 1 ? piece.from : null,
+    });
+    const offsets = (from: number, count: number) =>
+      Array.from({ length: count }, (_, place) => paren(from + place));
+    if (PARENS.test(body)) return offsets(0, body.length);
+    const opens = OPENS.exec(body)?.[0].length ?? 0;
+    const rest = body.slice(opens);
+    const trailing = CLOSES.exec(rest)?.[0].length ?? 0;
+    const closes = Math.max(
+      0,
+      trailing - unclosed(rest.slice(0, rest.length - trailing)),
+    );
+    return [
+      ...offsets(0, opens),
+      { kind: "text" },
+      ...offsets(body.length - closes, closes),
+    ];
+  });
+}
+
+function pairsOf(marks: readonly Mark[]): {
+  readonly pairs: readonly Pair[];
+  readonly unpaired: ReadonlySet<number>;
+} {
+  const ors: number[] = [];
+  let count = 0;
+  for (const mark of marks) {
+    ors.push(count);
+    if (mark.kind === "or") count++;
+  }
+  const opened: { readonly start: number; readonly paren: Paren }[] = [];
+  const pairs: Pair[] = [];
+  for (const [index, mark] of marks.entries()) {
+    if (mark.kind !== "paren") continue;
+    if (mark.open) {
+      opened.push({ start: index, paren: mark });
+      continue;
+    }
+    const open = opened.pop();
+    if (open === undefined) continue;
+    const { start, paren } = open;
+    pairs.push({
+      open: paren.at,
+      close: mark.at,
+      minusAt: paren.minusAt,
+      nearOr:
+        ors[index]! > ors[start]! ||
+        marks[start - 1]?.kind === "or" ||
+        marks[index + 1]?.kind === "or",
+    });
+  }
+  return { pairs, unpaired: new Set(opened.map(({ paren }) => paren.at)) };
+}
+
+function keyOf<Name extends string>(
+  text: string,
+  byName: ReadonlyMap<string, Name>,
+): Key<Name> {
+  const excluded = MINUS.test(text);
+  const word = excluded ? text.slice(1) : text;
+  const colon = word.search(COLON);
+  const name =
+    colon === -1 ? undefined : byName.get(word.slice(0, colon).toLowerCase());
+  return { excluded, word, name, value: word.slice(colon + 1) };
+}
+
+function conditionOf<Name extends string>(
+  { excluded, name, value }: Key<Name>,
+  { from, to }: Span,
+  next: Piece | undefined,
+): { readonly items: Item<Name>[]; readonly quoted: boolean } | null {
+  if (name === undefined) return null;
+  if (WORD.test(value) && !PUNCTUATION.test(value)) {
+    const { inner = value, closing } = CLOSING.exec(value)?.groups ?? {};
+    const end = to - (closing?.length ?? 0);
+    const token: Item<Name> = {
+      kind: "token",
+      term: { name, text: inner, quoted: false, excluded },
+      from,
+      to: end,
+    };
+    if (closing === undefined) return { items: [token], quoted: false };
+    const word: Item<Name> = {
+      kind: "word",
+      term: { text: closing, quoted: false, excluded: false },
+      from: end,
+      to,
+    };
+    return { items: [token, word], quoted: false };
+  }
+  if (
+    value !== "" ||
+    next?.kind !== "text" ||
+    !next.quoted ||
+    !WORD.test(next.text)
+  )
+    return null;
+  const token: Item<Name> = {
+    kind: "token",
+    term: { name, text: next.text, quoted: true, excluded },
+    from,
+    to: next.to,
+  };
+  return { items: [token], quoted: true };
+}
+
+function itemsOf<Name extends string>(
+  pieces: readonly Piece[],
+  { ors, unpaired }: Places,
+  byName: ReadonlyMap<string, Name>,
+): Item<Name>[] {
+  const items: Item<Name>[] = [];
+  const add = (item: Item<Name>) => {
+    if (item.kind === "or" || WORD.test(item.term.text)) items.push(item);
+  };
+  for (let index = 0; index < pieces.length; index++) {
+    const piece = pieces[index];
+    if (piece?.kind !== "text") continue;
+    const { from, to } = piece;
+    const next = pieces[index + 1];
+    if (!piece.quoted && ors.has(from)) {
+      add({ kind: "or", from, to });
+      continue;
+    }
+    if (!piece.quoted && LONE_MINUS.test(piece.text)) {
+      if (next?.kind === "text" && next.quoted) {
+        add({
+          kind: "word",
+          term: { text: next.text, quoted: true, excluded: true },
+          from,
+          to: next.to,
+        });
+        index++;
+      }
+      continue;
+    }
+    if (piece.quoted || !atWordStart(pieces, index)) {
+      add({
+        kind: "word",
+        term: { text: piece.text, quoted: piece.quoted, excluded: false },
+        from,
+        to,
+      });
+      continue;
+    }
+    const opens = OPENS.exec(piece.text)?.[0].length ?? 0;
+    const afterOpens =
+      opens > 0 && unpaired.has(from + opens - 1)
+        ? conditionOf(
+            keyOf(piece.text.slice(opens), byName),
+            { from: from + opens, to },
+            next,
+          )
+        : null;
+    if (afterOpens !== null)
+      add({
+        kind: "word",
+        term: {
+          text: piece.text.slice(0, opens),
+          quoted: false,
+          excluded: false,
+        },
+        from,
+        to: from + opens,
+      });
+    const own = keyOf(piece.text, byName);
+    const condition = afterOpens ?? conditionOf(own, piece, next);
+    if (condition !== null) {
+      condition.items.forEach(add);
+      if (condition.quoted) index++;
+      continue;
+    }
+    add({
+      kind: "word",
+      term: { text: own.word, quoted: false, excluded: own.excluded },
+      from,
+      to,
+    });
+  }
+  return items;
+}
+
+const hasExcluded = (terms: readonly { readonly excluded: boolean }[]) =>
+  terms.some((term) => term.excluded);
+
+function orOf<Name extends string>(
+  left: Atom<Name>,
+  right: Atom<Name>,
+): Atom<Name> | UnsupportedSearchForm {
+  const span = { from: left.from, to: right.to };
+  if ("words" in left && "words" in right) {
+    const words: SearchGroup = [...left.words, ...right.words];
+    return hasExcluded(words) ? "excluded-in-or" : { ...span, words };
+  }
+  if ("tokens" in left && "tokens" in right) {
+    if (left.tokens[0].name !== right.tokens[0].name) return "two-keys";
+    const tokens: SearchGroup<SearchToken<Name>> = [
+      ...left.tokens,
+      ...right.tokens,
+    ];
+    return hasExcluded(tokens) ? "excluded-in-or" : { ...span, tokens };
+  }
+  return "word-or-condition";
+}
+
+const atomsOf = <Name extends string>(operand: Operand<Name>) =>
+  "failed" in operand ? operand.failed : [operand];
 
 export function parseSearch<const Name extends string>(
   text: string,
   names: readonly Name[],
 ): ParsedSearch<Name> {
   const byName = new Map(names.map((name) => [name.toLowerCase(), name]));
-  const terms: SearchTerm[] = [];
-  const tokens: SearchToken<Name>[] = [];
+  const part = ({ from, to }: Span): SearchPart => ({
+    text: text.slice(from, to),
+    from,
+    to,
+  });
+  const loneOrs: SearchPart[] = [];
+  const unsupported: UnsupportedSearchPart[] = [];
+  const unread = (kind: UnsupportedSearchForm, span: Span) =>
+    unsupported.push({ kind, ...part(span) });
+
   const pieces = lex(text);
-  for (let index = 0; index < pieces.length; index++) {
-    const piece = pieces[index];
-    if (piece?.kind !== "text") continue;
-    const next = pieces[index + 1];
-    if (!piece.quoted && LONE_MINUS.test(piece.text)) {
-      if (next?.kind === "text" && next.quoted) {
-        add(terms, { text: next.text, quoted: true, excluded: true });
-        index++;
-      }
-      continue;
-    }
-    if (piece.quoted || (pieces[index - 1]?.kind ?? "space") !== "space") {
-      add(terms, {
-        text: piece.text,
-        quoted: piece.quoted,
-        excluded: false,
+  const ors = new Set(
+    pieces.flatMap((piece, index) =>
+      piece.kind === "text" && isOr(pieces, index) ? [piece.from] : [],
+    ),
+  );
+  const { pairs, unpaired } = pairsOf(marksOf(pieces));
+  const withOr = pairs.filter((pair) => pair.nearOr);
+  for (const pair of pairs)
+    if (pair.minusAt !== null)
+      unread("excluded-parentheses", {
+        from: pair.minusAt,
+        to: pair.close + 1,
       });
-      continue;
-    }
-    const excluded = MINUS.test(piece.text);
-    const word = excluded ? piece.text.slice(1) : piece.text;
-    const colon = word.search(COLON);
-    const name =
-      colon === -1 ? undefined : byName.get(word.slice(0, colon).toLowerCase());
-    const value = word.slice(colon + 1);
-    if (name !== undefined && WORD.test(value)) {
-      const { inner = value, closing } = CLOSING.exec(value)?.groups ?? {};
-      tokens.push({ name, text: inner, quoted: false, excluded });
-      if (closing !== undefined)
-        terms.push({ text: closing, quoted: false, excluded: false });
-      continue;
-    }
+  for (const pair of withOr)
     if (
-      name !== undefined &&
-      value === "" &&
-      next?.kind === "text" &&
-      next.quoted
-    ) {
-      index++;
-      if (WORD.test(next.text)) {
-        tokens.push({ name, text: next.text, quoted: true, excluded });
+      withOr.some((inner) => inner.open > pair.open && inner.close < pair.close)
+    )
+      unread("nested-parentheses", { from: pair.open, to: pair.close + 1 });
+
+  const read = withOr.reduce(
+    (masked, { open, close }) =>
+      `${masked.slice(0, open)} ${masked.slice(open + 1, close)} ${masked.slice(close + 1)}`,
+    text,
+  );
+  const items = itemsOf(lex(read), { ors, unpaired }, byName);
+  const bounds = [
+    ...withOr.map(({ open }) => ({ kind: "open" as const, at: open })),
+    ...withOr.map(({ close }) => ({ kind: "close" as const, at: close })),
+  ];
+  const sequence = [
+    ...items.map((item) => ({ at: item.from, item })),
+    ...bounds.map((bound) => ({ at: bound.at, bound })),
+  ].toSorted((a, b) => a.at - b.at);
+
+  const joined = (left: Operand<Name>, right: Operand<Name>): Operand<Name> => {
+    const span = { from: left.from, to: right.to };
+    const failed = { ...span, failed: [...atomsOf(left), ...atomsOf(right)] };
+    if ("failed" in left || "failed" in right) return failed;
+    const group = orOf(left, right);
+    if (typeof group !== "string") return group;
+    unread(group, span);
+    return failed;
+  };
+
+  const join = (entries: readonly Entry<Name>[]): Operand<Name>[] => {
+    const operands: Operand<Name>[] = [];
+    let joining = false;
+    for (const [index, entry] of entries.entries()) {
+      if (entry.kind === "or") {
+        if (
+          entries[index - 1]?.kind === "atom" &&
+          entries[index + 1]?.kind === "atom"
+        )
+          joining = true;
+        else loneOrs.push(part(entry));
         continue;
       }
+      operands.push(joining ? joined(operands.pop()!, entry.atom) : entry.atom);
+      joining = false;
     }
-    add(terms, { text: word, quoted: false, excluded });
-  }
-  return { terms, tokens };
+    return operands;
+  };
+
+  let place = 0;
+  const entriesUntilClose = (): Entry<Name>[] => {
+    const entries: Entry<Name>[] = [];
+    while (place < sequence.length) {
+      const next = sequence[place++]!;
+      if ("item" in next) {
+        const { item } = next;
+        const { from, to } = item;
+        entries.push(
+          item.kind === "or"
+            ? item
+            : {
+                kind: "atom",
+                atom:
+                  item.kind === "word"
+                    ? { from, to, words: [item.term] }
+                    : { from, to, tokens: [item.term] },
+              },
+        );
+        continue;
+      }
+      if (next.bound.kind === "close") return entries;
+      const inner = join(entriesUntilClose());
+      const span = { from: next.at, to: sequence[place - 1]!.at + 1 };
+      if (inner.length > 1) unread("more-in-parentheses", span);
+      const atoms = inner.length === 1 ? [{ ...inner[0]!, ...span }] : inner;
+      entries.push(...atoms.map((atom) => ({ kind: "atom" as const, atom })));
+    }
+    return entries;
+  };
+  const groups = join(entriesUntilClose()).flatMap(atomsOf);
+  return {
+    terms: groups.flatMap((group) => ("words" in group ? [group.words] : [])),
+    tokens: groups.flatMap((group) =>
+      "tokens" in group ? [group.tokens] : [],
+    ),
+    loneOrs,
+    unsupported: unsupported.toSorted((a, b) => a.from - b.from),
+  };
 }
 
 const YEAR_SPAN = regex(

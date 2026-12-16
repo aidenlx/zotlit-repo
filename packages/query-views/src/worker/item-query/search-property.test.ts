@@ -1,4 +1,7 @@
-import type { OracleCondition } from "#__fixtures__/item-query/search-condition-oracle.ts";
+import type {
+  OracleCondition,
+  OracleGroup,
+} from "#__fixtures__/item-query/search-condition-oracle.ts";
 import type { OracleUnit } from "#__fixtures__/item-query/search-oracle.ts";
 import type { SearchReads } from "#__fixtures__/item-query/search-scenario.ts";
 import { describe, expect, it } from "@effect/vitest";
@@ -12,7 +15,12 @@ import {
   ItemQueryError,
 } from "@zotlit/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
-import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
+import {
+  isSearchGroup,
+  parseSearch,
+  SEARCH_KEYS,
+} from "@zotlit/shared/search-string";
+import type { SearchGroup } from "@zotlit/shared/search-string";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import {
@@ -36,6 +44,23 @@ import {
 } from "#__fixtures__/item-query/search-scenario.ts";
 
 const WORD = /[\p{Alphabetic}\p{N}]/u;
+
+const wordGroups = (groups: readonly SearchGroup[]): SearchGroup[] =>
+  groups.flatMap((group) => {
+    const kept = group.filter((term) => WORD.test(searchFold(term.text)));
+    return isSearchGroup(kept) ? [kept] : [];
+  });
+
+function withGroups(terms: readonly string[], next: () => number): string {
+  const parts: string[] = [];
+  for (const term of terms)
+    if (parts.length > 0 && next() < 0.35)
+      parts.push(`${parts.pop()!} OR ${term}`);
+    else parts.push(term);
+  return parts
+    .map((part) => (part.includes(" OR ") && next() < 0.4 ? `(${part})` : part))
+    .join(" ");
+}
 const SEED = 0x5e_a7_c4;
 const SEARCHES = 2000;
 
@@ -187,13 +212,13 @@ function searchStrings(
   ];
   return Array.from({ length: SEARCHES }, () => {
     const from = next() < 0.6 ? vocabulary(pick(unitTexts)) : every;
-    const count = 1 + Math.floor(next() * next() * 4);
+    const count = 1 + Math.floor(next() * next() * 5);
     const search: string[] = [];
     while (search.length < count) {
       const term = pick(terms)(from);
       if (term !== null) search.push(term);
     }
-    return { search: search.join(" "), draw: next() };
+    return { search: withGroups(search, next), draw: next() };
   });
 }
 
@@ -286,8 +311,26 @@ const ONE_OF = new Set<OracleCondition["key"]>(["year", "type", "color"]);
 interface ConditionSearch {
   readonly search: string;
   readonly words: string;
-  readonly conditions: readonly OracleCondition[];
+  readonly conditions: readonly OracleGroup[];
   readonly draw: number;
+}
+
+function answerGroups(groups: readonly OracleGroup[]): OracleGroup[] {
+  const merged: OracleCondition[][] = [];
+  const ofKey = new Map<OracleCondition["key"], OracleCondition[]>();
+  for (const group of groups) {
+    const [{ key, excluded }] = group as [OracleCondition];
+    const oneOf = ONE_OF.has(key) && !excluded;
+    const known = oneOf ? ofKey.get(key) : undefined;
+    if (known) {
+      known.push(...group);
+      continue;
+    }
+    const list = [...group];
+    if (oneOf) ofKey.set(key, list);
+    merged.push(list);
+  }
+  return merged;
 }
 
 function conditionSearches(
@@ -300,35 +343,51 @@ function conditionSearches(
     from[Math.floor(next() * from.length)]!;
   const keys = Object.keys(values) as OracleCondition["key"][];
   return Array.from({ length: CONDITION_SEARCHES }, () => {
-    const conditions: OracleCondition[] = [];
+    const conditions: OracleCondition[][] = [];
     const tokens: string[] = [];
     const count = 1 + Math.floor(next() * next() * 3);
     for (let index = 0; index < count; index++) {
       const key = pick(keys);
+      const written = () =>
+        `${pick([key, key.toUpperCase(), key[0]!.toUpperCase() + key.slice(1)])}${next() < 0.1 ? "：" : ":"}`;
+      const quoted = (text: string) => (/\s/u.test(text) ? `"${text}"` : text);
+      if (next() < 0.3) {
+        const either = Array.from({ length: 2 + Math.floor(next() * 2) }, () =>
+          pick(values[key]),
+        );
+        conditions.push(
+          either.map((value) => ({ key, value, excluded: false })),
+        );
+        const joined = either
+          .map((value) => `${written()}${quoted(value)}`)
+          .join(" OR ");
+        tokens.push(next() < 0.4 ? `(${joined})` : joined);
+        continue;
+      }
       const excluded = next() < 0.3;
       const listed =
         ONE_OF.has(key) && next() < 0.25
           ? [pick(values[key]), pick(values[key])]
           : [pick(values[key])];
-      for (const value of listed) conditions.push({ key, value, excluded });
-      const written = pick([
+      const listedConditions = listed.map((value) => ({
         key,
-        key.toUpperCase(),
-        key[0]!.toUpperCase() + key.slice(1),
-      ]);
-      const joined = listed.join(pick([",", "，"]));
-      const text = /\s/u.test(joined) ? `"${joined}"` : joined;
+        value,
+        excluded,
+      }));
+      if (excluded)
+        conditions.push(...listedConditions.map((condition) => [condition]));
+      else conditions.push(listedConditions);
       tokens.push(
-        `${excluded ? "-" : ""}${written}${next() < 0.1 ? "：" : ":"}${text}`,
+        `${excluded ? "-" : ""}${written()}${quoted(listed.join(pick([",", "，"])))}`,
       );
     }
     const onMatch = conditions.some(
-      ({ key }) => key === "color" || key === "tag",
+      ([condition]) => condition!.key === "color" || condition!.key === "tag",
     );
     const own = pick(annotationWords);
     const words =
       onMatch && own.length > 0 && next() < 0.6
-        ? [pick(own), ...(next() < 0.3 ? [pick(own)] : [])].join(" ")
+        ? withGroups([pick(own), ...(next() < 0.4 ? [pick(own)] : [])], next)
         : next() < 0.7
           ? pick(wordSearches)
           : "";
@@ -359,7 +418,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   `the search of ZotLit Query${skip}`,
   () => {
     it.effect(
-      "gives the rows of a plain model of the search units for 2,000 random searches with random filters on each dataset",
+      "gives the rows and the groups of words of a plain model of the search units for 2,000 random searches with OR groups and random filters on each dataset",
       () =>
         Effect.gen(function* () {
           using database = openSearchDatabase();
@@ -371,6 +430,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const searches = searchStrings(units, tokens);
           const differences: Difference[] = [];
           let compared = 0;
+          let grouped = 0;
+          let refused = 0;
           for (const dataset of [ITEMS, ANNOTATIONS, ATTACHMENTS]) {
             const universes = new Map<
               FilterRequest | null,
@@ -408,9 +469,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               });
               const parsed = parseSearch(search, SEARCH_KEYS);
               if (parsed.tokens.length > 0) continue;
-              const terms = parsed.terms.filter((term) =>
-                WORD.test(searchFold(term.text)),
-              );
+              const terms = wordGroups(parsed.terms);
               const differ = (engine: unknown, model: unknown) =>
                 differences.push({
                   dataset: dataset.id,
@@ -419,7 +478,11 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   engine,
                   model,
                 });
-              if (!terms.some((term) => !term.excluded)) {
+              if (
+                parsed.unsupported.length > 0 ||
+                !terms.flat().some((term) => !term.excluded)
+              ) {
+                refused++;
                 const failure = Exit.isFailure(answer.exit)
                   ? Cause.findErrorOption(answer.exit.cause)
                   : null;
@@ -437,6 +500,12 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 differ(String(answer.exit.cause), "rows");
                 continue;
               }
+              if (
+                JSON.stringify(answer.exit.value.search!.terms) !==
+                JSON.stringify(terms)
+              )
+                differ({ terms: answer.exit.value.search!.terms }, { terms });
+              if (terms.some((group) => group.length > 1)) grouped++;
               const matcher = unitMatcher(terms, tokens);
               const cut = answer.exit.value.search!.indexes.some(
                 (index) => index.cut,
@@ -463,13 +532,17 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             }
           }
           expect(differences.slice(0, 5)).toEqual([]);
-          expect(compared).toBeGreaterThan(SEARCHES);
+          expect({
+            compared: compared > SEARCHES,
+            grouped: grouped > SEARCHES / 4,
+            refused: refused > 30,
+          }).toEqual({ compared: true, grouped: true, refused: true });
         }).pipe(Effect.scoped),
       600_000,
     );
 
     it.effect(
-      "gives the rows and the matches of a plain model of ADR 0138 for 1,000 random searches with conditions on each dataset, and the same answer for the rest of the search with the filter of its conditions",
+      "gives the rows, the matches and the groups of a plain model of ADR 0138 for 1,000 random searches with conditions and OR groups on each dataset, and the same answer for the rest of the search with the filter of its conditions",
       () =>
         Effect.gen(function* () {
           using database = openSearchDatabase();
@@ -500,7 +573,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             ]),
           );
           const differences: Difference[] = [];
-          const counts = { rows: 0, matched: 0, roundTrips: 0 };
+          const counts = { rows: 0, matched: 0, roundTrips: 0, grouped: 0 };
           for (const dataset of [ITEMS, ANNOTATIONS, ATTACHMENTS]) {
             const universes = new Map<
               FilterRequest | null,
@@ -530,9 +603,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 draw < 0.3 ? null : usable[Math.floor(draw * usable.length)]!;
               const rows = yield* universe(filter);
               if (rows === null) continue;
-              const terms = parseSearch(words, []).terms.filter((term) =>
-                WORD.test(searchFold(term.text)),
-              );
+              const read = parseSearch(words, []);
+              const terms = wordGroups(read.terms);
               const withWords = terms.length > 0;
               const fields = withWords ? ["matchCount", "matches"] : [];
               const answer = yield* reads.query(dataset, {
@@ -549,7 +621,10 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   engine,
                   model,
                 });
-              if (withWords && !terms.some((term) => !term.excluded)) {
+              if (
+                read.unsupported.length > 0 ||
+                (withWords && !terms.flat().some((term) => !term.excluded))
+              ) {
                 const failure = Exit.isFailure(answer.exit)
                   ? Cause.findErrorOption(answer.exit.cause)
                   : null;
@@ -568,15 +643,24 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               }
               const result = answer.exit.value;
               const told = result.search!;
-              const expected = conditions.map((condition) => ({
-                ...condition,
-                ...(isUnknown(facts, condition) && { unknown: true }),
-              }));
-              if (JSON.stringify(told.conditions) !== JSON.stringify(expected))
+              const expected = answerGroups(conditions).map((group) =>
+                group.map((condition) => ({
+                  ...condition,
+                  ...(isUnknown(facts, condition) && { unknown: true }),
+                })),
+              );
+              if (
+                JSON.stringify({
+                  conditions: told.conditions,
+                  terms: told.terms,
+                }) !== JSON.stringify({ conditions: expected, terms })
+              )
                 differ(
-                  { conditions: told.conditions },
-                  { conditions: expected },
+                  { conditions: told.conditions, terms: told.terms },
+                  { conditions: expected, terms },
                 );
+              if (conditions.some((group) => group.length > 1))
+                counts.grouped++;
 
               const lowered = [filter?.filter, told.filter].filter(
                 (part) => part != null,
@@ -678,7 +762,13 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             rows: counts.rows > CONDITION_SEARCHES * 2,
             matched: counts.matched > 250,
             roundTrips: counts.roundTrips > CONDITION_SEARCHES * 2,
-          }).toEqual({ rows: true, matched: true, roundTrips: true });
+            grouped: counts.grouped > CONDITION_SEARCHES / 2,
+          }).toEqual({
+            rows: true,
+            matched: true,
+            roundTrips: true,
+            grouped: true,
+          });
         }).pipe(Effect.scoped),
       600_000,
     );

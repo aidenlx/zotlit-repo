@@ -150,7 +150,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               rows,
               sort: [{ field: "relevance", direction: "asc" }],
               search: {
-                terms: [{ text: "sampling", quoted: false, excluded: false }],
+                terms: [[{ text: "sampling", quoted: false, excluded: false }]],
                 conditions: [],
                 filter: null,
                 rest: "sampling",

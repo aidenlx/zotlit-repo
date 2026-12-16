@@ -2,7 +2,7 @@ import type { Effect } from "effect";
 import { Context } from "effect";
 
 import type { HitCondition } from "@zotlit/db/search";
-import type { SearchKey, SearchTerm } from "@zotlit/shared/search-string";
+import type { SearchGroup, SearchKey } from "@zotlit/shared/search-string";
 
 export type { HitCondition };
 
@@ -68,15 +68,20 @@ export interface SearchCondition {
   readonly unknown?: true;
 }
 
-export interface SearchHint {
-  readonly kind: "operator";
-  readonly text: string;
-}
+export type SearchHint =
+  /** A word of the search that the full filter reads as an operator. */
+  | {
+      readonly kind: "operator";
+      readonly text: "AND" | "NOT" | "|" | "||" | "&&";
+    }
+  /** An OR with no term on one side, which the search reads as nothing. */
+  | { readonly kind: "skipped"; readonly text: "OR" };
 
 export interface QuerySearch {
-  /** The words of the search, with or without - before them. */
-  readonly terms: readonly SearchTerm[];
-  readonly conditions: readonly SearchCondition[];
+  /** The groups of words of the search, with or without - before them. */
+  readonly terms: readonly SearchGroup[];
+  /** The groups of conditions. The positive conditions of year are one group, and so are those of type and those of color. */
+  readonly conditions: readonly SearchGroup<SearchCondition>[];
   /** The Filter Expression of the conditions on the row, or null. */
   readonly filter: string | null;
   /** The words and the conditions on the match, or null when the search has no word. The request with this search and with filter in its filter gives the same rows and matches. */
@@ -104,7 +109,7 @@ export interface FoundUnits {
 }
 
 export interface SearchRequest {
-  readonly terms: readonly SearchTerm[];
+  readonly terms: readonly SearchGroup[];
   readonly kinds: readonly SearchKind[];
   readonly libraryIDs: readonly number[];
   /** The port tests it on each hit after the ranked read of the index, never in that read. */
@@ -139,7 +144,7 @@ export interface UnitMarks {
 }
 
 export interface MarksRequest {
-  readonly terms: readonly SearchTerm[];
+  readonly terms: readonly SearchGroup[];
   readonly units: readonly Pick<
     SearchHit,
     "kind" | "itemID" | "key" | "libraryID"

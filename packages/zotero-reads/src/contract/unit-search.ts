@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import type { UnitKind as StoredUnitKind } from "@zotlit/db/search";
-import type { SearchTerm } from "@zotlit/shared/search-string";
+import type { SearchGroup, SearchTerm } from "@zotlit/shared/search-string";
 
 import { SearchComponentSchema } from "./search-index-state.ts";
 
@@ -18,8 +18,10 @@ const SearchTermSchema = Schema.Struct({
   excluded: Schema.Boolean,
 });
 
+const SearchGroupSchema = Schema.NonEmptyArray(SearchTermSchema);
+
 export const UnitSearchPayload = {
-  terms: Schema.Array(SearchTermSchema),
+  terms: Schema.Array(SearchGroupSchema),
   kinds: Schema.optionalKey(Schema.Array(UnitKindSchema)),
   libraryIDs: Schema.Array(Schema.Int),
   limit: Schema.Int,
@@ -69,3 +71,6 @@ export const unitSearchUnavailable = (
 
 type _UnitKind = Expect<Equals<UnitKind, StoredUnitKind>>;
 type _SearchTerm = Expect<Equals<typeof SearchTermSchema.Type, SearchTerm>>;
+type _SearchGroup = Expect<
+  Equals<typeof SearchGroupSchema.Type, SearchGroup<SearchTerm>>
+>;

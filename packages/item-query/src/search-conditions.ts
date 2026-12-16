@@ -8,14 +8,19 @@ import type {
 } from "@zotlit/db/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
 import {
+  isSearchGroup,
+  mapSearchGroup,
   parseSearch,
   parseYearSpan,
   SEARCH_KEYS,
 } from "@zotlit/shared/search-string";
 import type {
+  ParsedSearch,
+  SearchGroup,
   SearchKey,
   SearchTerm,
   SearchToken,
+  UnsupportedSearchPart,
 } from "@zotlit/shared/search-string";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
@@ -50,7 +55,7 @@ export interface LoweredSearch {
 
 export interface PlannedSearch
   extends LoweredSearch, Omit<SearchText, "tokens"> {
-  readonly conditions: readonly ResolvedCondition[];
+  readonly conditions: readonly SearchGroup<ResolvedCondition>[];
 }
 
 export type SearchProblem =
@@ -59,7 +64,8 @@ export type SearchProblem =
       readonly excluded: boolean;
       readonly conditions: boolean;
     }
-  | { readonly problem: "year"; readonly value: string };
+  | { readonly problem: "year"; readonly value: string }
+  | { readonly problem: "form"; readonly part: UnsupportedSearchPart };
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
 
@@ -80,6 +86,9 @@ type Value = Pick<ResolvedCondition, "unknown" | "test" | "stored">;
 interface KeyRule {
   readonly level: Level;
   readonly oneOf: boolean;
+  readonly anyOf: (
+    group: SearchGroup<ResolvedCondition>,
+  ) => Pick<ResolvedCondition, "test" | "stored">;
   readonly vocabulary: {
     readonly read: keyof SearchVocabulary;
     readonly keys: (name: string) => readonly string[];
@@ -96,6 +105,15 @@ const hasTag = (at: string, names: readonly string[]): string =>
   names.length === 1
     ? `${at}tags.contains(${quote(names[0]!)})`
     : `${at}tags.containsAny(${names.map(quote).join(", ")})`;
+
+const storedOf = (group: SearchGroup<ResolvedCondition>) => [
+  ...new Set(group.flatMap(({ stored }) => stored)),
+];
+
+const anyTest = (group: SearchGroup<ResolvedCondition>) => ({
+  test: (at: string) => anyOf(group.map((condition) => condition.test(at))),
+  stored: storedOf(group),
+});
 
 function lookedUp(found: ReadonlySet<string> | undefined, typed: string) {
   return {
@@ -129,6 +147,10 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   tag: {
     level: "paper-or-annotation",
     oneOf: false,
+    anyOf: (group) => {
+      const tags = storedOf(group);
+      return { test: (at) => hasTag(at, tags), stored: tags };
+    },
     vocabulary: { read: "tags", keys: (name) => [searchFold(name)] },
     value: (typed, names) => {
       const { names: tags, ...mark } = lookedUp(
@@ -141,6 +163,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   author: {
     level: "paper",
     oneOf: false,
+    anyOf: anyTest,
     vocabulary: null,
     value: (typed) => {
       const folded = searchFold(typed);
@@ -163,6 +186,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   year: {
     level: "paper",
     oneOf: true,
+    anyOf: anyTest,
     vocabulary: null,
     value: (typed) => {
       const span = parseYearSpan(searchFold(typed));
@@ -183,6 +207,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   type: {
     level: "paper",
     oneOf: true,
+    anyOf: anyTest,
     vocabulary: null,
     value: (typed) => {
       const { names: types, ...mark } = lookedUp(
@@ -200,6 +225,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   collection: {
     level: "paper",
     oneOf: false,
+    anyOf: anyTest,
     vocabulary: {
       read: "collections",
       keys: (path) => {
@@ -223,6 +249,7 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   color: {
     level: "annotation",
     oneOf: true,
+    anyOf: anyTest,
     vocabulary: null,
     value: (typed) => {
       const folded = searchFold(typed);
@@ -265,19 +292,26 @@ const lookup = Effect.fnUntraced(function* (
 });
 
 const WORD = /[\p{Alphabetic}\p{N}]/u;
-const OPERATOR = /^(?:OR|AND|NOT|\|)$/u;
+const OPERATORS = ["AND", "NOT", "|", "||", "&&"] as const;
 const LIST = /[,，]/u;
 
-function hintsOf(terms: readonly SearchTerm[]): SearchHint[] {
-  const texts = terms.flatMap(({ text, quoted, excluded }) => {
-    if (quoted || excluded) return [];
-    if (OPERATOR.test(text)) return [text];
-    return [
-      ...(text.startsWith("(") ? ["("] : []),
-      ...(text.endsWith(")") ? [")"] : []),
-    ];
-  });
-  return [...new Set(texts)].map((text) => ({ kind: "operator", text }));
+const isOperator = (text: string): text is (typeof OPERATORS)[number] =>
+  (OPERATORS as readonly string[]).includes(text);
+
+function hintsOf({ terms, loneOrs }: ParsedSearch<SearchKey>): SearchHint[] {
+  const operators = new Set(
+    terms
+      .flat()
+      .flatMap(({ text, quoted, excluded }) =>
+        quoted || excluded || !isOperator(text) ? [] : [text],
+      ),
+  );
+  return [
+    ...[...operators].map((text): SearchHint => ({ kind: "operator", text })),
+    ...(loneOrs.length > 0
+      ? [{ kind: "skipped", text: "OR" } satisfies SearchHint]
+      : []),
+  ];
 }
 
 function listed(token: SearchToken<SearchKey>): SearchToken<SearchKey>[] {
@@ -292,14 +326,21 @@ const termText = (term: SearchTerm): string => {
   const { text, quoted, excluded } = term;
   const plain = `${excluded ? "-" : ""}${quoted ? `"${text}"` : text}`;
   const read = parseSearch(plain, SEARCH_KEYS);
+  const [only, ...more] = read.terms.flat();
   const same =
     read.tokens.length === 0 &&
-    read.terms.length === 1 &&
-    read.terms[0]!.text === text &&
-    read.terms[0]!.quoted === quoted &&
-    read.terms[0]!.excluded === excluded;
+    read.loneOrs.length === 0 &&
+    more.length === 0 &&
+    only?.text === text &&
+    only.quoted === quoted &&
+    only.excluded === excluded;
   return same ? plain : `${excluded ? "-" : ""}"${text}"`;
 };
+
+const groupText = <Term extends { readonly excluded: boolean }>(
+  group: SearchGroup<Term>,
+  text: (term: Term) => string,
+): string => group.map(text).join(" OR ");
 
 const conditionText = ({
   key,
@@ -312,8 +353,14 @@ const conditionText = ({
 const levelOf = (condition: ResolvedCondition): Level =>
   KEYS[condition.key].level;
 
-const ofKey = (condition: ResolvedCondition): unknown =>
-  KEYS[condition.key].oneOf ? condition.key : condition;
+const alone = (condition: ResolvedCondition): unknown => condition;
+
+const oneCondition = (
+  group: SearchGroup<ResolvedCondition>,
+): ResolvedCondition =>
+  group.length === 1
+    ? group[0]
+    : { ...group[0], ...KEYS[group[0].key].anyOf(group) };
 
 function rowText(
   conditions: readonly ResolvedCondition[],
@@ -375,7 +422,7 @@ function lowerRow(
   words: boolean,
 ): string | null {
   if (annotationsAt === "row")
-    return rowText(conditions, ofKey, (together) =>
+    return rowText(conditions, alone, (together) =>
       anyOf(
         together.map((condition) => {
           const level = levelOf(condition);
@@ -388,13 +435,12 @@ function lowerRow(
   if (words)
     return rowText(
       conditions.filter((condition) => levelOf(condition) === "paper"),
-      ofKey,
+      alone,
       (together) => onRecord(together, () => paper),
     );
   return rowText(
     conditions,
-    (condition) =>
-      levelOf(condition) === "paper" ? ofKey(condition) : ANNOTATION,
+    (condition) => (levelOf(condition) === "paper" ? condition : ANNOTATION),
     (together) =>
       levelOf(together[0]!) === "paper"
         ? onRecord(together, () => paper)
@@ -421,20 +467,23 @@ function hitOf(on: readonly ResolvedCondition[]): HitCondition | null {
 
 export function lowerSearch(
   dataset: QueryDataset["id"],
-  terms: readonly SearchTerm[],
-  conditions: readonly ResolvedCondition[],
+  terms: readonly SearchGroup[],
+  conditions: readonly SearchGroup<ResolvedCondition>[],
 ): LoweredSearch {
   const place = PLACES[dataset];
   const words = terms.length > 0;
   const onMatch =
     words && place.annotationsAt === "relation"
-      ? conditions.filter((condition) => levelOf(condition) !== "paper")
+      ? conditions.filter(([condition]) => levelOf(condition) !== "paper")
       : [];
-  const hit = hitOf(onMatch);
+  const hit = hitOf(onMatch.map(oneCondition));
   return {
-    row: lowerRow(place, conditions, words),
+    row: lowerRow(place, conditions.map(oneCondition), words),
     rest: words
-      ? [...terms.map(termText), ...onMatch.map(conditionText)].join(" ")
+      ? [
+          ...terms.map((group) => groupText(group, termText)),
+          ...onMatch.map((group) => groupText(group, conditionText)),
+        ].join(" ")
       : null,
     hit,
     kinds:
@@ -446,32 +495,67 @@ export function lowerSearch(
 
 export interface SearchText {
   readonly text: string;
-  /** The words of the search, with or without - before them. */
-  readonly terms: readonly SearchTerm[];
-  readonly tokens: readonly SearchToken<SearchKey>[];
+  readonly terms: readonly SearchGroup[];
+  readonly tokens: readonly SearchGroup<SearchToken<SearchKey>>[];
   readonly hints: readonly SearchHint[];
 }
 
+const kept = <Term extends { readonly excluded: boolean }>(
+  terms: readonly Term[],
+): SearchGroup<Term>[] => (isSearchGroup(terms) ? [terms] : []);
+
 export function readSearch(text: string): SearchText | SearchProblem {
   const parsed = parseSearch(text, SEARCH_KEYS);
-  const terms = parsed.terms.filter((term) => WORD.test(searchFold(term.text)));
-  const tokens = parsed.tokens.flatMap(listed);
+  const [part] = parsed.unsupported;
+  if (part !== undefined) return { problem: "form", part };
+  const terms = parsed.terms.flatMap((group) =>
+    kept(group.filter((term) => WORD.test(searchFold(term.text)))),
+  );
+  const tokens = parsed.tokens.flatMap((group) => {
+    const values = group.flatMap(listed);
+    return group[0].excluded
+      ? values.map((value): SearchGroup<SearchToken<SearchKey>> => [value])
+      : kept(values);
+  });
+  const words = terms.flat();
   if (
-    !terms.some((term) => !term.excluded) &&
-    (terms.length > 0 || tokens.length === 0)
+    !words.some((term) => !term.excluded) &&
+    (words.length > 0 || tokens.length === 0)
   )
     return {
       problem: "no-word",
-      excluded: terms.length > 0,
+      excluded: words.length > 0,
       conditions: tokens.length > 0,
     };
-  const invalid = tokens.find(
-    ({ name, text }) =>
-      KEYS[name].vocabulary === null &&
-      KEYS[name].value(text, NO_NAMES) === null,
-  );
+  const invalid = tokens
+    .flat()
+    .find(
+      ({ name, text }) =>
+        KEYS[name].vocabulary === null &&
+        KEYS[name].value(text, NO_NAMES) === null,
+    );
   if (invalid) return { problem: "year", value: invalid.text };
-  return { text, terms, tokens, hints: hintsOf(parsed.terms) };
+  return { text, terms, tokens, hints: hintsOf(parsed) };
+}
+
+function oneGroupForEachKey(
+  groups: readonly SearchGroup<ResolvedCondition>[],
+): SearchGroup<ResolvedCondition>[] {
+  const ofKey = new Map<SearchKey, ResolvedCondition[]>();
+  const merged: ResolvedCondition[][] = [];
+  for (const group of groups) {
+    const [{ key, excluded }] = group;
+    const oneOf = KEYS[key].oneOf && !excluded;
+    const known = oneOf ? ofKey.get(key) : undefined;
+    if (known) {
+      known.push(...group);
+      continue;
+    }
+    const list = [...group];
+    if (oneOf) ofKey.set(key, list);
+    merged.push(list);
+  }
+  return merged.flatMap(kept);
 }
 
 export const resolveSearch = Effect.fnUntraced(function* (
@@ -480,12 +564,13 @@ export const resolveSearch = Effect.fnUntraced(function* (
   vocabulary: SearchVocabulary,
 ): Effect.fn.Return<PlannedSearch, ItemQueryReaderError, ItemQueryDatabase> {
   const lookups = new Map<keyof SearchVocabulary, Names>();
-  for (const { name } of tokens) {
+  for (const { name } of tokens.flat()) {
     const from = KEYS[name].vocabulary;
     if (from === null || lookups.has(from.read)) continue;
     const names = yield* vocabulary[from.read](
       new Set(
         tokens
+          .flat()
           .filter((token) => KEYS[token.name].vocabulary?.read === from.read)
           .map(({ text }) => searchFold(text)),
       ),
@@ -493,7 +578,7 @@ export const resolveSearch = Effect.fnUntraced(function* (
     const found = yield* lookup(names, from.keys);
     lookups.set(from.read, found);
   }
-  const conditions = tokens.map((token): ResolvedCondition => {
+  const resolved = (token: SearchToken<SearchKey>): ResolvedCondition => {
     const { vocabulary: from, value } = KEYS[token.name];
     return {
       key: token.name,
@@ -502,7 +587,10 @@ export const resolveSearch = Effect.fnUntraced(function* (
       quoted: token.quoted,
       ...value(token.text, (from && lookups.get(from.read)) ?? NO_NAMES)!,
     };
-  });
+  };
+  const conditions = oneGroupForEachKey(
+    tokens.map((group) => mapSearchGroup(group, resolved)),
+  );
   return {
     text,
     terms,
@@ -517,13 +605,16 @@ export const searchAnswer = (
   indexes: readonly SearchIndexCoverage[],
 ): QuerySearch => ({
   terms,
-  conditions: conditions.map(
-    ({ key, value, excluded, unknown }): SearchCondition => ({
-      key,
-      value,
-      excluded,
-      ...(unknown && { unknown }),
-    }),
+  conditions: conditions.map((group) =>
+    mapSearchGroup(
+      group,
+      ({ key, value, excluded, unknown }): SearchCondition => ({
+        key,
+        value,
+        excluded,
+        ...(unknown && { unknown }),
+      }),
+    ),
   ),
   filter: row,
   rest,

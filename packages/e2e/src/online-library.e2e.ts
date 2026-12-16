@@ -949,13 +949,12 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ).toEqual({
           kind: "result",
           rows,
-          search: {
-            ...wordSearch(ONLINE_COMMENT_WORD),
+          search: wordSearch(ONLINE_COMMENT_WORD, {
             conditions: [
-              { key: "author", value: ONLINE_ITEM.lastName, excluded: false },
+              [{ key: "author", value: ONLINE_ITEM.lastName, excluded: false }],
             ],
             filter: String.raw`creators.filter(value.fold().split(/[^\p{L}\p{M}\p{N}]+/u).containsAll("webwright")).length > 0`,
-          },
+          }),
         });
         expect(
           await answerOf(
@@ -965,12 +964,11 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ).toEqual({
           kind: "result",
           rows,
-          search: {
-            ...wordSearch(ONLINE_COMMENT_WORD),
-            conditions: [{ key: "color", value: "blue", excluded: false }],
+          search: wordSearch(ONLINE_COMMENT_WORD, {
+            conditions: [[{ key: "color", value: "blue", excluded: false }]],
             rest: `${ONLINE_COMMENT_WORD} color:blue`,
             indexes: positiveColorIndexes,
-          },
+          }),
         });
         expect(
           await answerOf(`author:Rougier ${ONLINE_COMMENT_WORD}`),

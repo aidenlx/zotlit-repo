@@ -1,6 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 
+import type { SearchGroup } from "@zotlit/shared/search-string";
+
 import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
 import { childTypes } from "./records.ts";
@@ -20,6 +22,7 @@ export interface UnitTerm {
 export const UNIT_TERMS = 16;
 export const UNIT_PHRASE_TOKENS = 16;
 export const UNIT_PREFIX_CHARACTERS = 5;
+export const UNIT_PREFIX_OR_TERMS = 12;
 export const UNIT_WINDOW = 2000;
 export const UNIT_RANKED_PER_HIT = 4;
 
@@ -46,7 +49,7 @@ interface UnitPhrase {
 }
 
 export interface UnitQuery {
-  readonly positive: readonly UnitPhrase[];
+  readonly positive: readonly (readonly UnitPhrase[])[];
   readonly excluded: readonly UnitPhrase[];
   readonly prefix: boolean;
   readonly columns: string | null;
@@ -71,29 +74,38 @@ const bounded = (text: string, tokens: readonly SearchToken[]): UnitPhrase =>
       };
 
 export function unitQuery(
-  terms: readonly UnitTerm[],
+  groups: readonly SearchGroup<UnitTerm>[],
   tokens: readonly (readonly SearchToken[])[],
   kinds?: readonly UnitKind[],
 ): UnitQuery | null {
   if (kinds?.length === 0) return null;
-  const found = terms.flatMap((term, index) => {
+  const terms = groups.flatMap((group, place) =>
+    group.map((term) => ({ term, group: place })),
+  );
+  const found = terms.flatMap(({ term, group }, index) => {
     const own = tokens[index]!;
     return own.length === 0
       ? []
-      : [{ term, index, phrase: bounded(unitTermText(term), own) }];
+      : [{ term, group, index, phrase: bounded(unitTermText(term), own) }];
   });
   const kept = found.slice(0, UNIT_TERMS);
   const positive = kept.filter(({ term }) => !term.excluded);
   if (positive.length === 0) return null;
   const last = positive.at(-1)!;
+  const grouped = Map.groupBy(positive, ({ group }) => group)
+    .values()
+    .map((phrases) => phrases.map(({ phrase }) => phrase))
+    .toArray();
+  const orTerms = grouped.flatMap((group) => (group.length > 1 ? group : []));
   const only = new Set(kinds);
   return {
-    positive: positive.map(({ phrase }) => phrase),
+    positive: grouped,
     excluded: kept
       .filter(({ term }) => term.excluded)
       .map(({ phrase }) => phrase),
     prefix:
-      last.index === terms.findLastIndex((term) => !term.excluded) &&
+      orTerms.length <= UNIT_PREFIX_OR_TERMS &&
+      last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
       !last.term.quoted &&
       Array.from(last.phrase.tokens.at(-1)![0]).length >=
         UNIT_PREFIX_CHARACTERS,
@@ -109,11 +121,17 @@ export function unitQuery(
 const phrase = (text: string): string => `"${text.replaceAll('"', '""')}"`;
 
 export function unitMatch(query: UnitQuery): string {
-  const clauses = query.positive.map(({ text }, index) =>
-    query.prefix && index === query.positive.length - 1
-      ? `(${phrase(text)} OR ${phrase(text)} *)`
-      : phrase(text),
-  );
+  const clauses = query.positive.map((group, place) => {
+    const prefixed = query.prefix && place === query.positive.length - 1;
+    const phrases = group.map(({ text }, index) =>
+      prefixed && index === group.length - 1
+        ? `${phrase(text)} OR ${phrase(text)} *`
+        : phrase(text),
+    );
+    return group.length === 1 && !prefixed
+      ? phrases[0]!
+      : `(${phrases.join(" OR ")})`;
+  });
   const body = clauses.join(" AND ");
   const expression =
     query.excluded.length === 0
