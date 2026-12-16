@@ -120,6 +120,13 @@ fn unspaced(c: char) -> bool {
 }
 
 fn class(c: char) -> Class {
+    if c.is_ascii() {
+        return if c.is_ascii_alphanumeric() {
+            Class::Word
+        } else {
+            Class::Gap
+        };
+    }
     if unspaced(c) {
         Class::Char
     } else if letter(c).is_some_and(|to| !to.chars().any(char::is_alphanumeric)) {
