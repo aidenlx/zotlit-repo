@@ -29,6 +29,7 @@ import type {
   AttachmentStore,
   EvictionGoal,
   EvictionGuard,
+  Holding,
   PresenceMap,
   StoredAttachment,
   StoreUsage,
@@ -86,6 +87,7 @@ const readAll = (file: StoreFile) => {
 interface FileRecord {
   readonly bytes: number;
   readonly openedAt: number;
+  readonly whole: boolean;
 }
 
 interface StoredFile extends FileRecord {
@@ -133,6 +135,9 @@ const fileRecord = (
 ): FileRecord => ({
   bytes: present.length > 0 ? presentBytes(present) : length,
   openedAt: head?.openedAt ?? Number.NEGATIVE_INFINITY,
+  whole:
+    head !== null &&
+    missingRanges(present, { start: 0, end: head.size }).length === 0,
 });
 
 const EMPTY = new Uint8Array(0);
@@ -342,6 +347,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       md5: file.md5,
       bytes: presentBytes(written),
       openedAt: Number.POSITIVE_INFINITY,
+      whole: false,
       owners: [owner],
       superseded: false,
     }));
@@ -739,13 +745,18 @@ export const makeFileStore = Effect.fnUntraced(function* (
       let notKept = usage.notKept;
       let freed = 0;
       let removed = 0;
+      const inGoal = (file: StoredFile) => {
+        switch (goal.kind) {
+          case "fit":
+            return file.owners.length > 0;
+          case "clear":
+            return true;
+          case "item":
+            return file.owners.some(({ itemKey }) => itemKey === goal.itemKey);
+        }
+      };
       const oldestFirst = files
-        .filter(
-          (file) =>
-            !isKept(file) &&
-            !isInUse(file) &&
-            (goal.kind === "clear" || file.owners.length > 0),
-        )
+        .filter((file) => !isKept(file) && !isInUse(file) && inGoal(file))
         .sort(supersededThenOldest);
       for (const file of oldestFirst) {
         if (goal.kind === "fit" && notKept <= goal.limit) break;
@@ -766,6 +777,20 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const files = yield* inventory;
       return usageOf([...files, ...partFiles()], keptBy(keptItems));
     }, afterCount),
+    holdings: afterCount(
+      Effect.map(inventory, (files) => {
+        const held = new Map<string, Holding>();
+        for (const file of files)
+          if (file.bytes > 0)
+            for (const { attachmentKey, itemKey } of file.owners)
+              held.set(attachmentKey, {
+                attachmentKey,
+                itemKey,
+                whole: file.whole || (held.get(attachmentKey)?.whole ?? false),
+              });
+        return [...held.values()];
+      }),
+    ).pipe(Effect.withSpan("AttachmentStore.holdings")),
     begin: Effect.fn("AttachmentStore.begin")(function* (file, owner) {
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);

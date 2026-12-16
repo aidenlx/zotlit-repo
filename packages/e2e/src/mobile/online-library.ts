@@ -66,6 +66,20 @@ export const SECOND = {
   title: "Second paper of two",
   file: assetOf("sandve-2013"),
 };
+export const TO_KEEP = {
+  item: "R4XKEP22",
+  pdf: "R4PDF555",
+  name: "Ioannidis 2005.pdf",
+  title: "Paper to keep",
+  file: assetOf("ioannidis-2005"),
+};
+export const TO_DOWNLOAD = {
+  item: "R4XDWN22",
+  pdf: "R4PDF666",
+  name: "Sakimas 2020.pdf",
+  title: "Paper to download",
+  file: assetOf("sakimas-song"),
+};
 export const CUSTOM_TAB =
   "com.android.chrome/org.chromium.chrome.browser.customtabs.CustomTabActivity";
 export const OBSIDIAN = "md.obsidian/.MainActivity";
@@ -75,7 +89,14 @@ const portOf = (origin: string) => new URL(origin).port;
 
 function libraryOf(api: FakeZoteroApi) {
   const added = "2026-12-01T10:00:00Z";
-  for (const { item, pdf, name, title } of [HELD, ABSENT, FIRST, SECOND]) {
+  for (const { item, pdf, name, title } of [
+    HELD,
+    ABSENT,
+    FIRST,
+    SECOND,
+    TO_KEEP,
+    TO_DOWNLOAD,
+  ]) {
     api.user.putItem({
       key: item,
       itemType: "journalArticle",
@@ -127,6 +148,8 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
       { ...HELD, file: PDF_PATH },
       FIRST,
       SECOND,
+      TO_KEEP,
+      TO_DOWNLOAD,
     ])
       cloud.putFile(accountId, {
         key: pdf,

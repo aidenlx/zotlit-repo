@@ -1,6 +1,6 @@
 import { Effect, Layer, Option, Stream } from "effect";
+import type { View } from "obsidian";
 
-import type { IconButtonSpec } from "@zotlit/annotations/obsidian/pdf-annotation-editor/icon-button.ts";
 import {
   renderIconButton,
   updateIconButton,
@@ -10,10 +10,11 @@ import {
   ReaderConnection,
   whileConnected,
 } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import {
@@ -22,13 +23,9 @@ import {
 } from "@zotlit/zotero-reads/client/service.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { KeepOnDeviceShape, KeepStatus } from "./keep-on-device.ts";
-import {
-  KeepOnDevice,
-  percentOf,
-  stopDownloadLabel,
-  stopTitle,
-} from "./keep-on-device.ts";
+import type { ItemFiles, ToolbarLook } from "./item-files.ts";
+import { itemLook } from "./item-files.ts";
+import { addItemEntries, KeepOnDevice } from "./keep-on-device.ts";
 import { itemKeyOf, SOURCE_OWNER } from "./open-attachment.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
@@ -38,87 +35,25 @@ type SourceItem =
   | { readonly kind: "item"; readonly itemKey: string }
   | { readonly kind: "unnamed" };
 
-type KeepControlState =
+type ControlState =
   | { readonly kind: "unnamed" }
-  | { readonly kind: "not-kept"; readonly itemKey: string }
-  | { readonly kind: "kept"; readonly itemKey: string }
   | {
-      readonly kind: "downloading";
+      readonly kind: "item";
       readonly itemKey: string;
-      readonly percent: number | null;
-    }
-  | {
-      readonly kind: "stopped";
-      readonly itemKey: string;
-      readonly reason: KeepStop;
+      readonly state: ItemFiles;
     };
 
-function keepControlState(
-  itemKey: string,
-  status: KeepStatus,
-): KeepControlState {
-  if (!status.kept) return { kind: "not-kept", itemKey };
-  const { download } = status;
-  if (download?.state === "running")
-    return { kind: "downloading", itemKey, percent: percentOf(download) };
-  if (download?.state === "failed")
-    return { kind: "stopped", itemKey, reason: download.reason };
-  return { kind: "kept", itemKey };
-}
+const unnamedLook = (): ToolbarLook & { readonly disabled: true } => ({
+  icon: "arrow-down-to-line",
+  tooltip: m.keep_control_unnamed(),
+  pressed: false,
+  disabled: true,
+  text: "",
+  tap: "keep",
+});
 
-function keepControlLook(
-  state: KeepControlState,
-): IconButtonSpec & { readonly text: string } {
-  switch (state.kind) {
-    case "unnamed":
-      return {
-        icon: "arrow-down-to-line",
-        tooltip: m.keep_control_unnamed(),
-        pressed: false,
-        disabled: true,
-        text: "",
-      };
-    case "not-kept":
-      return {
-        icon: "arrow-down-to-line",
-        tooltip: m.keep_menu_keep(),
-        pressed: false,
-        text: "",
-      };
-    case "kept":
-      return {
-        icon: "circle-check",
-        tooltip: m.keep_control_kept(),
-        pressed: true,
-        text: "",
-      };
-    case "downloading":
-      return {
-        icon: "circle-stop",
-        tooltip: stopDownloadLabel(state.percent),
-        pressed: true,
-        text: state.percent === null ? "" : `${state.percent}%`,
-      };
-    case "stopped":
-      return {
-        icon: "circle-alert",
-        tooltip: m.keep_control_stopped({ reason: stopTitle(state.reason) }),
-        pressed: true,
-        text: "",
-      };
-  }
-}
-
-function tapOf(state: KeepControlState, keep: KeepOnDeviceShape) {
-  switch (state.kind) {
-    case "unnamed":
-      return null;
-    case "not-kept":
-      return keep.keep(state.itemKey);
-    default:
-      return keep.release(state.itemKey);
-  }
-}
+const lookOf = (state: ControlState) =>
+  state.kind === "unnamed" ? unnamedLook() : itemLook(state.state).toolbar;
 
 const UNNAMED: SourceItem = { kind: "unnamed" };
 
@@ -132,8 +67,10 @@ export const layerKeepControl = Layer.effectDiscard(
     const library = yield* LibrarySource;
     const reads = yield* ZoteroReads;
     const connection = yield* ReaderConnection;
+    const workspace = yield* Workspace;
     const bridge = yield* scopedBridge;
     const scope = yield* Effect.scope;
+    const viewItems = new Map<View, string>();
 
     const itemOf = (key: string): Effect.Effect<SourceItem> => {
       const attachment = parseIndexedKey(key);
@@ -169,18 +106,31 @@ export const layerKeepControl = Layer.effectDiscard(
       ).pipe(
         Stream.mapEffect(([item]) =>
           item.kind === "unnamed"
-            ? Effect.succeed<KeepControlState>({ kind: "unnamed" })
-            : Effect.map(keep.status(item.itemKey), (status) =>
-                keepControlState(item.itemKey, status),
-              ),
+            ? Effect.succeed<ControlState>({ kind: "unnamed" })
+            : Effect.map(keep.watch(item.itemKey), (state): ControlState => ({
+                kind: "item",
+                itemKey: item.itemKey,
+                state,
+              })),
         ),
       );
+
+    yield* workspace.onLeafMenu((menu, leaf) => {
+      const itemKey = viewItems.get(leaf.view);
+      return itemKey === undefined
+        ? Effect.void
+        : addItemEntries(menu, itemKey, {
+            keep,
+            run: (effect) => bridge.runAndForget(effect),
+            section: MENU_SECTION.action,
+          });
+    });
 
     const extension: ReaderExtension = {
       id: KEEP_CONTROL_ID,
       attachSource: ({ reader, host }) => {
         if (host.source.owner !== SOURCE_OWNER) return;
-        let current: KeepControlState | null = null;
+        let current: ControlState | null = null;
         const root = reader.slot("toolbar-end").createDiv({
           cls: [cn("zt:flex"), cn("zt:items-center"), cn("zt:gap-0.5")],
         });
@@ -189,8 +139,10 @@ export const layerKeepControl = Layer.effectDiscard(
           root,
           { icon: "arrow-down-to-line", tooltip: m.keep_menu_keep() },
           () => {
-            const tap = current && tapOf(current, keep);
-            if (tap) bridge.runAndForget(tap);
+            if (current?.kind === "item")
+              bridge.runAndForget(
+                keep.send(current.itemKey, lookOf(current).tap),
+              );
           },
         );
         const text = root.createSpan({
@@ -198,14 +150,19 @@ export const layerKeepControl = Layer.effectDiscard(
         });
         const stop = bridge.subscribe(statesOf(host.source.key), (state) => {
           current = state;
+          if (host.view !== null) {
+            if (state.kind === "item") viewItems.set(host.view, state.itemKey);
+            else viewItems.delete(host.view);
+          }
           root.hidden = false;
-          const look = keepControlLook(state);
+          const look = lookOf(state);
           updateIconButton(button, look);
           text.setText(look.text);
         });
         return {
           [Symbol.dispose]: () => {
             stop();
+            if (host.view !== null) viewItems.delete(host.view);
             root.remove();
           },
         };

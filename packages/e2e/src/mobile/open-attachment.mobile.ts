@@ -24,6 +24,8 @@ import {
   showLibraryRow,
   signInFromSignedOutNotice,
   startOnlineLibrary,
+  TO_DOWNLOAD,
+  TO_KEEP,
 } from "./online-library.ts";
 
 import { e2eResultsDir } from "#results-dir.ts";
@@ -58,6 +60,7 @@ const openPdfFromMark = async (item: string) => {
         `[data-query-papers-row="${item}"] [data-query-papers-open-pdf]`,
       );
       if (!mark) throw new Error(`The row ${item} has no PDF mark to tap`);
+      mark.scrollIntoView({ block: "nearest" });
       const box = mark.getBoundingClientRect();
       return {
         x: Math.round((box.left + box.width / 2) * devicePixelRatio),
@@ -430,6 +433,112 @@ const deviceMark = (item: string) =>
     { item },
   );
 
+const KEEP_ENTRIES = [
+  m.keep_menu_download(),
+  m.keep_menu_remove(),
+  m.keep_menu_keep(),
+];
+
+const keepEntries = () =>
+  inObsidian(
+    (_context, { titles }) => {
+      const menu = document.querySelector<HTMLElement>(".menu");
+      if (!menu) return null;
+      const checked = new Set(
+        Array.from(
+          menu.querySelectorAll<HTMLElement>(".mod-checked"),
+          (entry) => entry.innerText.trim(),
+        ),
+      );
+      return menu.innerText
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => titles.includes(line))
+        .map((title) => ({ title, checked: checked.has(title) }));
+    },
+    { titles: KEEP_ENTRIES },
+  );
+
+const menuShown = async (what: string) => {
+  const entries = await waitForDevice(keepEntries, {
+    ready: (shown) => shown !== null && shown.length > 0,
+    what,
+  });
+  let last = "";
+  await waitForDevice(() => pointOf(".menu *", entries?.[0]?.title ?? null), {
+    ready: (point) => {
+      const still = point.join() === last;
+      last = point.join();
+      return still;
+    },
+    what: `${what}, with its entries in view and still`,
+  });
+  return entries;
+};
+
+const menuClosed = (what: string) =>
+  waitForDevice(keepEntries, { ready: (entries) => entries === null, what });
+
+const pointOf = (selector: string, text: string | null = null) =>
+  inObsidian(
+    (_context, { selector, text }) => {
+      const target = Array.from(
+        document.querySelectorAll<HTMLElement>(selector),
+      ).find(
+        (candidate) =>
+          text === null ||
+          (candidate.childElementCount === 0 &&
+            candidate.textContent.trim() === text),
+      );
+      if (!target) throw new Error(`The screen shows no ${selector} ${text}`);
+      target.scrollIntoView({ block: "nearest" });
+      const box = target.getBoundingClientRect();
+      return [
+        String(Math.round((box.left + box.width / 2) * devicePixelRatio)),
+        String(Math.round((box.top + box.height / 2) * devicePixelRatio)),
+      ] as const;
+    },
+    { selector, text },
+  );
+
+const rowMenu = async (item: string) => {
+  const [x, y] = await pointOf(
+    `[data-query-papers-row="${item}"] [data-query-papers-title]`,
+  );
+  await adb(["shell", "input", "swipe", x, y, x, y, "800"]);
+  return menuShown(`a long press on the row ${item} to show its menu`);
+};
+
+const paneMenu = async (name: string) => {
+  await inObsidian(
+    ({ app }, { type, name }) => {
+      const leaf = app.workspace
+        .getLeavesOfType(type)
+        .find((candidate) => candidate.getDisplayText() === name);
+      const button = (
+        leaf?.view as { moreOptionsButtonEl?: HTMLElement } | undefined
+      )?.moreOptionsButtonEl;
+      if (!button) throw new Error(`The tab of ${name} has no More options`);
+      button.click();
+    },
+    { type: SOURCE_VIEW, name },
+  );
+  return menuShown(`More options of the tab of ${name} to show its menu`);
+};
+
+const chooseInMenu = async (title: string) => {
+  const [x, y] = await pointOf(".menu *", title);
+  await adb(["shell", "input", "tap", x, y]);
+  await menuClosed(`the menu to close after ${title}`);
+};
+
+const markBecomes = (item: string, mark: string | null, what: string) =>
+  waitForDevice(() => deviceMark(item), {
+    ready: (shown) => shown === mark,
+    what,
+    timeoutMs: 60_000,
+  });
+
 const drawnOnceShown = (name: string) =>
   inObsidian(
     async ({ app }, { type, name }) => {
@@ -504,7 +613,7 @@ describe("Open an attachment on Android", () => {
     await online?.close();
   });
 
-  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, and tells the researcher that ZotLit Cloud does not hold the PDF of another item", async ({
+  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -572,7 +681,7 @@ describe("Open an attachment on Android", () => {
         await deviceMark(FIRST.item),
         "the row of the first paper no longer says it is opening",
       )
-      .toBe(null);
+      .not.toBe("opening");
     expect
       .soft(
         (await tabsOf(FIRST.name)).map(({ status, rendered }) => ({
@@ -762,6 +871,89 @@ describe("Open an attachment on Android", () => {
       Math.abs(returned.left - left.left),
       "Forward to show the place inside page 2 where the PDF was left: the left edge, in PDF units",
     ).toBeLessThan(2);
+
+    const download = { title: m.keep_menu_download(), checked: false };
+    const remove = { title: m.keep_menu_remove(), checked: false };
+    const keep = { title: m.keep_menu_keep(), checked: false };
+    const keepChecked = { ...keep, checked: true };
+
+    await showLibraryRow(TO_DOWNLOAD.item);
+    expect(
+      await deviceMark(TO_DOWNLOAD.item),
+      "no mark on the row of a PDF that only ZotLit Cloud holds",
+    ).toBe(null);
+    expect(
+      await rowMenu(TO_DOWNLOAD.item),
+      "the row menu of a PDF that only ZotLit Cloud holds",
+    ).toEqual([download, keep]);
+    await capture("keep-row-menu-cloud");
+    await chooseInMenu(download.title);
+    await markBecomes(
+      TO_DOWNLOAD.item,
+      "downloaded",
+      "Download now to download the PDF and mark its row as downloaded",
+    );
+    expect(await rowMenu(TO_KEEP.item)).toEqual([download, keep]);
+    await chooseInMenu(keep.title);
+    await markBecomes(
+      TO_KEEP.item,
+      "kept",
+      "Keep on this device to download the PDF and mark its row as kept",
+    );
+    await pointOf(`[data-query-papers-row="${TO_KEEP.item}"]`);
+    await capture("keep-list-marks");
+    expect(
+      await rowMenu(TO_DOWNLOAD.item),
+      "the row menu of a downloaded PDF",
+    ).toEqual([remove, keep]);
+    await capture("keep-row-menu-downloaded");
+    await chooseInMenu(remove.title);
+    await markBecomes(
+      TO_DOWNLOAD.item,
+      null,
+      "Remove download to remove the PDF of an item that is not kept",
+    );
+
+    await openPdfFromMark(TO_KEEP.item);
+    await waitForDevice(() => tabsOf(TO_KEEP.name), {
+      ready: (tabs) =>
+        tabs.some(
+          ({ status, rendered }) => status === "ready" && rendered.includes(0),
+        ),
+      what: "page 1 of the kept PDF",
+      timeoutMs: 60_000,
+    });
+    expect(
+      await paneMenu(TO_KEEP.name),
+      "the pane menu of the tab of a kept PDF",
+    ).toEqual([remove, keepChecked]);
+    await capture("keep-pane-menu");
+    await chooseInMenu(remove.title);
+    await noticeShows(
+      m.keep_notice_remove_open(),
+      "the notice that the PDF stays while its tab is open",
+    );
+    await capture("keep-remove-open");
+    await inObsidian(
+      ({ app }, { type, name }) => {
+        for (const leaf of app.workspace.getLeavesOfType(type))
+          if (leaf.getDisplayText() === name) leaf.detach();
+      },
+      { type: SOURCE_VIEW, name: TO_KEEP.name },
+    );
+    await showLibraryRow(TO_KEEP.item);
+    await markBecomes(
+      TO_KEEP.item,
+      "downloaded",
+      "Remove download with the tab open to stop keeping the item and leave its PDF",
+    );
+    expect(await rowMenu(TO_KEEP.item)).toEqual([remove, keep]);
+    await chooseInMenu(remove.title);
+    await markBecomes(
+      TO_KEEP.item,
+      null,
+      "Remove download after the tab closed to remove the PDF",
+    );
     await savedTrace();
   });
 });

@@ -155,7 +155,13 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       "KeepOnDevice",
       {
         provides: [KeepOnDevice],
-        requires: [ZoteroReads, AccountEntry, FileSync, AttachmentStore],
+        requires: [
+          ZoteroReads,
+          AccountEntry,
+          FileSync,
+          AttachmentStore,
+          AttachmentSpace,
+        ],
       },
       layerKeepOnDevice(),
     ),
