@@ -102,6 +102,7 @@ describe("searchField", () => {
         { kind: "unknown", text: "“purpel” is not a highlight color." },
         { kind: "unknown", text: "“Book Sectio” is not an item type." },
         { kind: "unknown", text: "And 1 more value that does not exist." },
+        { kind: "reading", text: "Reads as (color red or purpel)" },
       ]),
       invalid: false,
     });
@@ -264,7 +265,7 @@ describe("searchField", () => {
         terms: [[word("memory"), word("attention")]],
         conditions: [[{ key: "author", value: "Posner", excluded: false }]],
       },
-      ["Reads OR as (memory or attention)"],
+      ["Reads as (memory or attention)"],
     ],
     [
       '(tag:a OR tag:b) -survey "self attention" (memory OR attention) -tag:c',
@@ -282,7 +283,7 @@ describe("searchField", () => {
           [{ key: "tag", value: "c", excluded: true }],
         ],
       },
-      ["Reads OR as (tag a or b), (memory or attention)"],
+      ["Reads as (tag a or b), (memory or attention)"],
     ],
     [
       "deep learning OR memory year:2019 tag:x OR tag:y",
@@ -296,7 +297,7 @@ describe("searchField", () => {
           ],
         ],
       },
-      ["Reads OR as (learning or memory), (tag x or y)"],
+      ["Reads as (learning or memory), (tag x or y)"],
     ],
     [
       '"self attention" OR transformer',
@@ -308,7 +309,7 @@ describe("searchField", () => {
           ],
         ],
       },
-      ["Reads OR as (“self attention” or transformer)"],
+      ["Reads as (“self attention” or transformer)"],
     ],
     [
       "year:2019,2020 OR year:2022 memory",
@@ -322,7 +323,7 @@ describe("searchField", () => {
           ],
         ],
       },
-      ["Reads OR as (year 2019 or 2020 or 2022)"],
+      ["Reads as (year 2019 or 2020 or 2022)"],
     ],
     [
       "memory attention year:2019,2020",
@@ -335,10 +336,64 @@ describe("searchField", () => {
           ],
         ],
       },
+      ["Reads as (year 2019 or 2020)"],
+    ],
+    [
+      "type:book OR type:journalArticle type:thesis",
+      {
+        conditions: [
+          [
+            { key: "type", value: "book", excluded: false },
+            { key: "type", value: "journalArticle", excluded: false },
+            { key: "type", value: "thesis", excluded: false },
+          ],
+        ],
+      },
+      ["Reads as (item type book or journalArticle or thesis)"],
+    ],
+    [
+      "type:book type:journalArticle",
+      {
+        conditions: [
+          [
+            { key: "type", value: "book", excluded: false },
+            { key: "type", value: "journalArticle", excluded: false },
+          ],
+        ],
+      },
+      ["Reads as (item type book or journalArticle)"],
+    ],
+    [
+      "type:book OR type:thesis memory OR attention",
+      {
+        terms: [[word("memory"), word("attention")]],
+        conditions: [
+          [
+            { key: "type", value: "book", excluded: false },
+            { key: "type", value: "thesis", excluded: false },
+          ],
+        ],
+      },
+      ["Reads as (item type book or thesis), (memory or attention)"],
+    ],
+    [
+      "tag:a tag:b memory attention",
+      {
+        terms: [[word("memory")], [word("attention")]],
+        conditions: [
+          [{ key: "tag", value: "a", excluded: false }],
+          [{ key: "tag", value: "b", excluded: false }],
+        ],
+      },
+      [],
+    ],
+    [
+      "((figure OR caption",
+      { terms: [[word("((figure"), word("caption")]] },
       [],
     ],
   ])(
-    "restates only the OR groups of %j as the engine read them, in the order of the text",
+    "restates each group of more than one alternative of %j as the engine read it, in the order of the text",
     (text, search, lines) => {
       expect(searchField(text, reading(text, search), NONE).status).toEqual(
         shown(lines.map((line) => ({ kind: "reading", text: line }))),
@@ -346,7 +401,7 @@ describe("searchField", () => {
     },
   );
 
-  it("restates the OR groups in the language of the UI", () => {
+  it("restates the groups in the language of the UI", () => {
     const text = "author:Posner memory OR attention tag:a OR tag:b";
     const field = () =>
       searchField(
@@ -370,13 +425,13 @@ describe("searchField", () => {
         shown([
           {
             kind: "reading",
-            text: "Reads OR as (memory or attention), (tag a or b)",
+            text: "Reads as (memory or attention), (tag a or b)",
           },
         ]),
         shown([
           {
             kind: "reading",
-            text: "OR 读作：（memory 或 attention），（标签 a 或 b）",
+            text: "读作：（memory 或 attention），（标签 a 或 b）",
           },
         ]),
       ]);

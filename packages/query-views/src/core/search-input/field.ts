@@ -5,14 +5,9 @@ import type {
   SearchKey,
   SearchMark,
   SearchMarkKind,
-  SearchOrGroup,
   SearchTerm,
 } from "@zotlit/shared/search-string";
-import {
-  SEARCH_KEYS,
-  searchMarks,
-  searchOrGroups,
-} from "@zotlit/shared/search-string";
+import { SEARCH_KEYS, searchMarks } from "@zotlit/shared/search-string";
 
 import type { FaultView } from "./fault.ts";
 import { faultSpan, faultText } from "./fault.ts";
@@ -140,25 +135,88 @@ const either = (parts: readonly string[]) =>
 const termText = ({ text, quoted }: SearchTerm) =>
   quoted ? m.search_input_phrase({ text }) : text;
 
-const groupText = (group: SearchOrGroup<SearchKey>) =>
-  m.search_input_group({
-    group:
-      "words" in group
-        ? either(group.words.map(termText))
-        : m.search_input_condition({
-            key: KEY_LABELS[group.tokens[0].name](),
-            values: either(
-              group.tokens.flatMap(({ name, text }) =>
-                searchValueParts(name, text).map(({ from, to }) =>
-                  text.slice(from, to),
-                ),
+const OPENING = new Set(["(", "（"]);
+const CLOSING = new Set([")", "）"]);
+
+/** True while a parenthesis of the text has no closing one after it, as while a person types a group. */
+function openParenthesis(text: string): boolean {
+  let open = 0;
+  for (const char of text)
+    if (OPENING.has(char)) open++;
+    else if (CLOSING.has(char) && open > 0) open--;
+  return open > 0;
+}
+
+interface Placed {
+  readonly at: number;
+  readonly text: string;
+}
+
+const placeOf = (places: readonly (number | undefined)[]) =>
+  Math.min(...places.map((at) => at ?? Number.POSITIVE_INFINITY));
+
+/** The text of the field, read: its marks and the values of its conditions. */
+interface FieldText {
+  readonly text: string;
+  readonly marks: readonly SearchMark[];
+  readonly values: readonly ValuePart[];
+}
+
+/** The groups of more than one alternative that the engine read, words and conditions, each placed at its first part in the text. */
+function readingGroups(
+  { text, marks, values }: FieldText,
+  search: QuerySearch,
+): Placed[] {
+  const words = marks.flatMap(({ from, to, kind }) => {
+    if (kind !== "word" && kind !== "phrase") return [];
+    const written = text.slice(from, to);
+    return [{ from, text: kind === "phrase" ? written.slice(1, -1) : written }];
+  });
+  const wordGroups = search.terms.flatMap((group) =>
+    group.length > 1
+      ? [
+          {
+            at: placeOf(
+              group.map(
+                (term) => words.find((word) => word.text === term.text)?.from,
               ),
             ),
-          }),
-  });
+            text: either(group.map(termText)),
+          },
+        ]
+      : [],
+  );
+  const conditionGroups = search.conditions.flatMap((group) =>
+    group.length > 1
+      ? [
+          {
+            at: placeOf(
+              group.map(
+                ({ key, value, excluded }) =>
+                  values.find(
+                    (part) =>
+                      part.key === key &&
+                      part.value === value &&
+                      part.excluded === excluded,
+                  )?.from,
+              ),
+            ),
+            text: m.search_input_condition({
+              key: KEY_LABELS[group[0].key](),
+              values: either(group.map(({ value }) => value)),
+            }),
+          },
+        ]
+      : [],
+  );
+  return [...wordGroups, ...conditionGroups].toSorted((a, b) => a.at - b.at);
+}
 
-function readingLines(text: string): StatusLine[] {
-  const groups = searchOrGroups(text, SEARCH_KEYS).map(groupText);
+function readingLines(field: FieldText, search: QuerySearch): StatusLine[] {
+  if (openParenthesis(field.text)) return [];
+  const groups = readingGroups(field, search).map(({ text }) =>
+    m.search_input_group({ group: text }),
+  );
   return groups.length === 0
     ? []
     : [
@@ -174,9 +232,9 @@ function readingLines(text: string): StatusLine[] {
 }
 
 function answerLines(
-  text: string,
-  unknown: readonly ValuePart[],
+  field: FieldText,
   search: QuerySearch,
+  unknown: readonly ValuePart[],
 ): StatusLine[] {
   return [
     ...unknownLines(unknown),
@@ -187,7 +245,7 @@ function answerLines(
           ? m.search_input_hint_skipped()
           : HINTS[hint.text]({ operator: hint.text }),
     })),
-    ...readingLines(text),
+    ...readingLines(field, search),
   ];
 }
 
@@ -202,7 +260,8 @@ export function searchField(
     search?.conditions
       .flat()
       .filter((condition) => condition.unknown === true) ?? [];
-  const unknown = valueParts(text, marks).filter((part) =>
+  const values = valueParts(text, marks);
+  const unknown = values.filter((part) =>
     unknownConditions.some(
       ({ key, value, excluded }) =>
         key === part.key && value === part.value && excluded === part.excluded,
@@ -229,7 +288,10 @@ export function searchField(
             }
           : view._tag === "Waiting" || search === null
             ? { _tag: "Pending" }
-            : { _tag: "Shown", lines: answerLines(text, unknown, search) },
+            : {
+                _tag: "Shown",
+                lines: answerLines({ text, marks, values }, search, unknown),
+              },
     invalid: fault !== null,
   };
 }

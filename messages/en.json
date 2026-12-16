@@ -3328,7 +3328,7 @@
   "query_view_search_views": "Search views…",
   "query_view_clear_search": "Clear search",
   "search_input_clear": "Clear search",
-  "search_input_reading": "Reads OR as {groups}",
+  "search_input_reading": "Reads as {groups}",
   "search_input_and": "{before}, {after}",
   "search_input_or": "{before} or {after}",
   "search_input_group": "({group})",

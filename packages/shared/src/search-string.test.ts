@@ -13,12 +13,7 @@ import type {
   UnsupportedSearchPart,
   YearSpan,
 } from "./search-string.ts";
-import {
-  parseSearch,
-  parseYearSpan,
-  searchMarks,
-  searchOrGroups,
-} from "./search-string.ts";
+import { parseSearch, parseYearSpan, searchMarks } from "./search-string.ts";
 
 const NAMES = ["tag", "color"] as const;
 type Name = (typeof NAMES)[number];
@@ -897,22 +892,6 @@ describe("searchMarks", () => {
           () => pieces[Math.floor(next() * pieces.length)],
         ).join(next() < 0.7 ? " " : ""),
       );
-  });
-});
-
-describe("searchOrGroups", () => {
-  it("gives the groups of two or more words or conditions in the order of the text", () => {
-    expect(
-      searchOrGroups(
-        'deep tag:a OR tag:b -survey memory OR "x y" (c OR d) color:red',
-        NAMES,
-      ),
-    ).toEqual([
-      { tokens: [tag(bare("a")), tag(bare("b"))] },
-      { words: [bare("memory"), phrase("x y")] },
-      { words: [bare("c"), bare("d")] },
-    ]);
-    expect(searchOrGroups("(memory OR ) attention", NAMES)).toEqual([]);
   });
 });
 
