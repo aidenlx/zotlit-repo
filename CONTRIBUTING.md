@@ -22,15 +22,16 @@ about research work.
 mise run init                                    once per clone: dependencies, generated types
 wt switch --create fix/<topic> --base origin/next   one worktree per change
   edit, commit                                   pre-commit: format, lint, messages
-  pnpm verify                                    format, lint (the typecheck), tests of the
-                                                 changed packages and their dependents
+  the test files of the changed code             each with the Vitest config of its package
+  pnpm verify --local                            format, generated files, lint (the typecheck)
 push, open a pull request against next          CI runs lint and tests; squash-merge
                                                  after a PASS and green CI
 review the task worktree                         preserve local work and evidence
 wt remove fix/<topic>                            when the checkout is ready to retire
 ```
 
-The local gate is `pnpm verify`.
+The local gate is `pnpm verify --local`, which runs no tests. CI runs the tests
+of the changed packages and their dependents.
 
 ### Merging a change
 
