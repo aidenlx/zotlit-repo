@@ -67,7 +67,12 @@
         "@zotlit/zotero#build:dev"
       ],
       "cache": false,
-      "passThroughEnv": ["ZT_HOST_VAULT", "ZOTERO_APP", "ZT_VAULT_CASE"]
+      "passThroughEnv": [
+        "ZT_HOST_VAULT",
+        "ZOTERO_APP",
+        "BETTER_BIBTEX_XPI",
+        "ZT_VAULT_CASE"
+      ]
     },
     "e2e": {
       "dependsOn": [
@@ -118,15 +123,6 @@
     },
     "//#lint:runtime-zones": {
       "dependsOn": ["//#lint:repo:deps"],
-      "outputLogs": "errors-only"
-    },
-    "//#lint:nightly-e2e-notify": {
-      "dependsOn": ["@zotlit/scripts#transit"],
-      "inputs": [
-        ".github/workflows/nightly-e2e-notify.yml",
-        "packages/scripts/lib/**",
-        "packages/scripts/scripts/check-nightly-e2e-notify.ts"
-      ],
       "outputLogs": "errors-only"
     },
     "//#lint:release-workflow": {

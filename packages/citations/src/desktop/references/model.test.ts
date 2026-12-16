@@ -8,12 +8,14 @@ import type {
   BibliographyRenderResult,
 } from "#obsidian/pandoc/render-cache.ts";
 import { it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Cause, Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { expect, vi } from "vitest";
 
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { FIELD_CITATION_STYLE } from "@zotlit/plugin-kernel/constants.ts";
+import { activeNoteAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
 import { advanceOccurrence, shiftedOccurrence } from "./model.ts";
@@ -27,6 +29,7 @@ import {
   metadataRevisionAtom,
   openIndexedKeyCommand,
   openReferenceLinkCommand,
+  referencesSelectionAtom,
   revealReferenceOccurrenceCommand,
 } from "#obsidian/references/atoms.ts";
 
@@ -138,6 +141,14 @@ const ready = (host: ReferencesHost, session: Session) =>
     await finishScan(host, session);
     await finishRender(host, session);
   });
+const scanFailed = (host: ReferencesHost, session: Session) =>
+  Effect.promise(() =>
+    settled(
+      host,
+      session.model.scanned,
+      (result) => AsyncResult.isFailure(result) && !result.waiting,
+    ),
+  );
 
 it.effect("interrupts a document read when its leaf closes", () =>
   Effect.gen(function* () {
@@ -190,6 +201,225 @@ it.effect("interrupts the old note's scan when the active note changes", () =>
       target: { path: "second.md" },
     });
   }),
+);
+
+it.effect(
+  "shows the loading state, not the empty state, until it knows and formats the cited works",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("draft.md");
+      const session = yield* open(host);
+      expect(session.state().content).toBe("loading");
+      expect(session.state().copy).toEqual({
+        kind: "blocked",
+        reason: "pending",
+      });
+      yield* Effect.promise(() => finishScan(host, session));
+      yield* until(host.changed, () => expect(host.renders).toHaveLength(1));
+      expect(session.state().entries.map((entry) => entry.kind)).toEqual([
+        "summary",
+      ]);
+      expect(session.state().content).toBe("loading");
+      yield* Effect.promise(() => finishRender(host, session));
+      expect(session.state().content).toBe("list");
+    }),
+);
+
+it.effect(
+  "shows the empty state when it knows the note cites nothing, before the render ends",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(1));
+      host.scans[0]!.resolve({ ...set, citations: [] });
+      yield* until(host.changed, () => expect(host.renders).toHaveLength(1));
+      expect(session.state().content).toBe("empty");
+    }),
+);
+
+it.effect(
+  "shows the loading state, not the empty state of the last note, when the active note changes",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("first.md");
+      const session = yield* open(host);
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(1));
+      host.scans[0]!.resolve({ ...set, citations: [] });
+      yield* Effect.promise(() =>
+        settled(
+          host,
+          session.model.state,
+          (state) => state.content === "empty",
+        ),
+      );
+      host.follow("second.md");
+      yield* until(host.changed, () =>
+        expect(host.scans.at(-1)?.file.path).toBe("second.md"),
+      );
+      expect(session.state().content).toBe("loading");
+    }),
+);
+
+it.effect(
+  "shows the no-note message, not the empty state, when no note is open",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow(null);
+      const session = yield* open(host);
+      yield* Effect.promise(() =>
+        settled(
+          host,
+          session.model.state,
+          (state) => state.content !== "loading",
+        ),
+      );
+      expect(session.state().content).toBe("no-note");
+    }),
+);
+
+it.effect(
+  "reads the active note from the workspace while Obsidian defers its file-open event",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      const workspaceReads: (string | null)[] = [];
+      const getActiveFile = host.workspace.getActiveFile.bind(host.workspace);
+      host.workspace.getActiveFile = () => {
+        const active = getActiveFile();
+        workspaceReads.push(active?.path ?? null);
+        host.changed.notify();
+        return active;
+      };
+      host.registry.mount(activeNoteAtom);
+      yield* until(host.changed, () => expect(workspaceReads).toContain(null));
+      const file = host.vault.add("draft.md");
+      file.extension = "md";
+      host.workspace.activeFile = file;
+      const session = yield* open(host);
+      yield* Effect.promise(() =>
+        settled(host, referencesSelectionAtom, (selection) => selection.ready),
+      );
+      expect(host.registry.get(activeNoteAtom).path).toBeNull();
+      expect(host.registry.get(referencesSelectionAtom).path).toBe("draft.md");
+      yield* until(host.changed, () =>
+        expect(host.scans.at(-1)?.file.path).toBe("draft.md"),
+      );
+      expect(session.state().content).toBe("loading");
+    }),
+);
+
+it.effect(
+  "shows the database message, not the empty state, when the Zotero database is unavailable",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          makeReferencesHost({
+            zoteroState: {
+              state: "degraded",
+              error: null,
+              moved: false,
+              dbFileMissing: false,
+              activeReadMode: null,
+            },
+          }),
+        ),
+        (host) => Effect.promise(() => host.close()),
+      );
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(1));
+      host.scans[0]!.resolve({ ...set, citations: [], database: "unreadable" });
+      yield* Effect.promise(() =>
+        settled(
+          host,
+          session.model.state,
+          (state) => state.content !== "loading",
+        ),
+      );
+      expect(session.state().content).toBe("db-unavailable");
+    }),
+);
+
+it.effect(
+  "says that it cannot read the citations of the note, logs the cause once, and scans again on Try again",
+  () =>
+    Effect.gen(function* () {
+      const logs = yield* Effect.acquireRelease(
+        Effect.sync(() => captureLogRecords("warning")),
+        (logs) => Effect.sync(logs.release),
+      );
+      const host = yield* hostEffect();
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(1));
+      const cause = new Error("The disk is not readable");
+      host.scans[0]!.reject(cause);
+      yield* scanFailed(host, session);
+      expect(session.state().content).toBe("scan-failed");
+      expect(session.state().copy).toEqual({
+        kind: "blocked",
+        reason: "scan-failed",
+      });
+      expect(
+        logs.records.map((record) => Cause.squash(record.cause)),
+      ).toMatchObject([{ _tag: "VaultError", path: "draft.md", cause }]);
+
+      host.registry.refresh(session.model.scanned);
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(2));
+      expect(session.state().content).toBe("loading");
+      yield* ready(host, session);
+      expect(session.state().content).toBe("list");
+      expect(logs.records).toHaveLength(1);
+    }),
+);
+
+it.effect(
+  "shows the message, not the last note's list, when the next note cannot be read, and scans again on an edit of that note",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("first.md");
+      const session = yield* open(host);
+      yield* ready(host, session);
+      expect(session.state().content).toBe("list");
+      const second = host.follow("second.md")!;
+      yield* until(host.changed, () =>
+        expect(host.scans.at(-1)?.file.path).toBe("second.md"),
+      );
+      host.scans.at(-1)!.reject(new Error("The disk is not readable"));
+      yield* scanFailed(host, session);
+      expect(session.state().content).toBe("scan-failed");
+      expect(session.state().copy).toEqual({
+        kind: "blocked",
+        reason: "scan-failed",
+      });
+
+      const scans = host.scans.length;
+      const revision = host.registry.get(metadataRevisionAtom);
+      host.metadataCache.change(host.vault.add("other.md"), {});
+      yield* Effect.promise(() =>
+        settled(host, metadataRevisionAtom, (current) => current > revision),
+      );
+      expect(host.scans).toHaveLength(scans);
+      host.metadataCache.change(second, {});
+      yield* until(host.changed, () =>
+        expect(host.scans).toHaveLength(scans + 1),
+      );
+      yield* Effect.promise(() => finishScan(host, session));
+      yield* until(host.changed, () => expect(host.renders).toHaveLength(2));
+      yield* Effect.promise(() => finishRender(host, session));
+      expect(session.state().content).toBe("list");
+      expect(session.state().copy).toMatchObject({
+        kind: "ready",
+        target: { path: "second.md" },
+      });
+    }),
 );
 
 it.effect(
@@ -329,6 +559,7 @@ it.effect(
       host.changeZotero();
       yield* until(host.changed, () => expect(host.renders).toHaveLength(2));
       expect(session.state().entries[0]?.kind).toBe("rendered");
+      expect(session.state().content).toBe("list");
       expect(session.state().copy).toEqual({
         kind: "blocked",
         reason: "pending",

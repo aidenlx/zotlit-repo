@@ -14,7 +14,7 @@ import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
-import { UNIT_TERMS } from "@zotlit/db/search";
+import { UNIT_TERMS } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   HitCondition,

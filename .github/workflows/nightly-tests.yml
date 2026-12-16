@@ -1,8 +1,6 @@
 name: Nightly Test Run
 
 on:
-  schedule:
-    - cron: "37 19 * * *"
   workflow_dispatch:
 
 permissions:
@@ -61,9 +59,7 @@ jobs:
       run:
         shell: bash
     permissions:
-      actions: read
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -117,11 +113,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/nightly-tests"
           pnpm verify --pr --all --shard="$SHARD" $VERIFY_FLAGS 2>&1 | tee "$RUNNER_TEMP/nightly-tests/console.log"
 
-      - name: Report failures
+      - name: Print a download link of the evidence
         if: failure() && steps.verify.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node packages/scripts/scripts/report-nightly-e2e.ts --run=tests
+        uses: ./.github/actions/evidence-link
+        with:
+          path: ${{ runner.temp }}/nightly-tests
+          job-name: test-${{ matrix.system }}-${{ matrix.shard }}
+          doppler-token: ${{ secrets.DOPPLER_TOKEN }}
 
   release-checks:
     needs: [tokenizer, tokenizer-store]
@@ -130,9 +128,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      actions: read
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -147,21 +143,19 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/nightly-tests"
-          pnpm review 2>&1 | tee "$RUNNER_TEMP/nightly-tests/review.log" ||
-            { cat "$RUNNER_TEMP/nightly-tests/review.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
+          pnpm review 2>&1 | tee "$RUNNER_TEMP/nightly-tests/review.log"
 
       - name: Publish shell
-        id: shell
         if: "!cancelled() && steps.review.outcome != 'skipped'"
         env:
           TURBO_FORCE: "true"
         shell: bash
-        run: |
-          pnpm release:check-shell 2>&1 | tee "$RUNNER_TEMP/nightly-tests/shell.log" ||
-            { cat "$RUNNER_TEMP/nightly-tests/shell.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
+        run: pnpm release:check-shell 2>&1 | tee "$RUNNER_TEMP/nightly-tests/shell.log"
 
-      - name: Report failures
-        if: failure() && (steps.review.outcome == 'failure' || steps.shell.outcome == 'failure')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node packages/scripts/scripts/report-nightly-e2e.ts --run=tests
+      - name: Print a download link of the evidence
+        if: failure() && steps.review.outcome != 'skipped'
+        uses: ./.github/actions/evidence-link
+        with:
+          path: ${{ runner.temp }}/nightly-tests
+          job-name: release-checks
+          doppler-token: ${{ secrets.DOPPLER_TOKEN }}

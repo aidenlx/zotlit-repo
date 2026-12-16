@@ -24,13 +24,15 @@
         "ZOTLIT_E2E_PERFORMANCE",
         "ZOTLIT_E2E_HOLD",
         "ZOTLIT_E2E_WALK",
+        "ZOTLIT_E2E_WALK_ASK_PERMISSION",
         "WALK_SECRET_*",
         "ZOTLIT_RUN_CONTAINER",
         "DISPLAY",
         "XDG_CONFIG_HOME",
         "XDG_RUNTIME_DIR",
         "LIBGL_ALWAYS_SOFTWARE",
-        "ZOTERO_APP"
+        "ZOTERO_APP",
+        "BETTER_BIBTEX_XPI"
       ]
     }
   }

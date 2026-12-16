@@ -76,6 +76,7 @@ import {
   BUDGET_BYTES,
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  ALARM_LOST_AFTER_MS,
   OUTPUT_GATE_TIMEOUT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
@@ -231,7 +232,7 @@ const sourceState = ({ sync }: Source) =>
   Effect.runPromise(Effect.map(sync.status, ({ state }) => state));
 
 export interface ReplicaHooks {
-  readonly tokenizerVersion: number;
+  readonly stamp: number;
   readonly requestLimitMs: number;
   readonly beforeRead: () => Promise<void>;
   readonly rowStore: (store: RowStore) => RowStore;
@@ -241,14 +242,19 @@ export interface ReplicaHooks {
   readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
   readonly confirm: (confirm: () => Promise<void>) => Promise<void>;
   readonly confirmLimitMs: () => number;
+  readonly clock: () => number;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
   ) => Promise<void>;
 }
 
+const FULL_TEXT: FullTextIndex = { tokenizerVersion: BUILD.tokenizerVersion };
+
+export const STORE_STAMP = replicaStoreStamp(FULL_TEXT);
+
 const NO_HOOKS: ReplicaHooks = {
-  tokenizerVersion: BUILD.tokenizerVersion,
+  stamp: STORE_STAMP,
   requestLimitMs: REQUEST_LIMIT_MS,
   beforeRead: () => Promise.resolve(),
   rowStore: (store) => store,
@@ -258,6 +264,7 @@ const NO_HOOKS: ReplicaHooks = {
   stopSync: (stop) => stop(),
   confirm: (confirm) => confirm(),
   confirmLimitMs: () => OUTPUT_GATE_TIMEOUT_MS,
+  clock: () => Temporal.Now.instant().epochMilliseconds,
   perform: (_effect, perform) => perform(),
 };
 
@@ -276,8 +283,8 @@ export class Replica
   #source: Source | undefined;
   #unconfirmed = false;
   #confirming: Promise<void> = Promise.resolve();
+  #alarmAt = 0;
   readonly #hooks: ReplicaHooks;
-  readonly #fullText: FullTextIndex;
   readonly #stamp: number;
 
   constructor(
@@ -287,8 +294,7 @@ export class Replica
   ) {
     super(ctx, env);
     this.#hooks = hooks;
-    this.#fullText = { tokenizerVersion: hooks.tokenizerVersion };
-    this.#stamp = replicaStoreStamp(this.#fullText);
+    this.#stamp = hooks.stamp;
     this.#makeStateTable();
     const { life, effects } = start<Waiter>(this.#saved(), this.#stamp);
     this.#life = life;
@@ -355,9 +361,13 @@ export class Replica
       case "save":
         return this.#save(effect.saved);
       case "set-alarm":
-        return this.ctx.storage.setAlarm(
-          Temporal.Now.instant().epochMilliseconds,
-        );
+        return this.#setAlarm();
+      case "set-alarm-if-lost": {
+        const at = await this.ctx.storage.getAlarm();
+        if (at === null || at < this.#hooks.clock() - ALARM_LOST_AFTER_MS)
+          await this.#setAlarm();
+        return;
+      }
       case "start-sync":
         return this.#startSync(effect.request, effect.before);
       case "open-slice":
@@ -373,6 +383,11 @@ export class Replica
       case "answer":
         for (const waiter of effect.waiters) waiter();
     }
+  }
+
+  #setAlarm(): Promise<void> {
+    this.#alarmAt = Math.max(this.#hooks.clock(), this.#alarmAt) + 1;
+    return this.ctx.storage.setAlarm(this.#alarmAt);
   }
 
   async sync(input: unknown): Promise<ReplicaStatus | InvalidSyncRequest> {
@@ -514,7 +529,7 @@ export class Replica
       install: pages.install,
       trampolines: sqliteWasmTrampolines,
     });
-    const driver = wasmReplicaDriver(engine, this.#fullText);
+    const driver = wasmReplicaDriver(engine, FULL_TEXT);
     return {
       held,
       pages,

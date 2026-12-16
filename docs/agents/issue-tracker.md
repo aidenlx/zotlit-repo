@@ -24,7 +24,7 @@ To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/
 
 ## Test failures
 
-`test-failure` marks an issue for a failing test or a CI error, from any run. When you file one, add it beside the type label (`bug` or `ticket`). The nightly reports open their issues with it, so `gh issue list --label test-failure` lists the known failures: read that list first, and add your evidence to the open issue of the same failure.
+`test-failure` marks an issue for a failing test or a CI error, from any run. When you file one, add it beside the type label (`bug` or `ticket`). `gh issue list --label test-failure` lists the known failures: read that list first, and add your evidence to the open issue of the same failure. The nightly runs open no issue ([ADR 0140](../adr/0140-an-agent-starts-the-nightly-runs-and-a-failure-opens-no-issue.md)).
 
 ## Ticket updates
 

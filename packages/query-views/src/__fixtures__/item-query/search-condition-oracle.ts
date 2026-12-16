@@ -36,6 +36,7 @@ export interface ConditionFacts {
   readonly noteTags: ReadonlyMap<number, ReadonlySet<string>>;
   readonly tagNames: readonly string[];
   readonly collectionPaths: readonly string[];
+  readonly trashed: ReadonlySet<number>;
 }
 
 const NAME_PARTS = /[^\p{L}\p{M}\p{N}]+/u;
@@ -153,6 +154,7 @@ export function readConditionFacts(sqlite: DatabaseSync): ConditionFacts {
     noteTags,
     tagNames: [...new Set(all<{ name: string }>("select name from tags").map(({ name }) => name))],
     collectionPaths: [...new Set([...livePaths.values()].flat())],
+    trashed,
   };
 }
 
@@ -360,7 +362,11 @@ export function conditionModel(
   };
 }
 
-export function isUnknown(facts: ConditionFacts, { key, value }: OracleCondition): boolean {
+export function isUnknown(
+  facts: ConditionFacts,
+  { key, value }: OracleCondition,
+  rowCount: number,
+): boolean {
   const folded = fold(value);
   switch (key) {
     case "tag":
@@ -373,6 +379,14 @@ export function isUnknown(facts: ConditionFacts, { key, value }: OracleCondition
       );
     case "color":
       return !HEX.test(folded) && !["yellow", "red", "green", "blue", "purple", "magenta", "orange", "gray", "plum"].includes(folded);
+    case "author":
+      return (
+        rowCount === 0 &&
+        ![...facts.papers].some(
+          ([itemID, paper]) =>
+            !facts.trashed.has(itemID) && paperHolds({ key, value, excluded: false }, paper),
+        )
+      );
     default:
       return false;
   }

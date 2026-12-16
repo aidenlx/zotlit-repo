@@ -7,6 +7,7 @@ import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
+import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
@@ -39,14 +40,20 @@ describe("the account feature of a build with no cloud line", () => {
           accountOff.services.flatMap((group) =>
             group.provides.map((tag) => tag.key),
           ),
-        ).toEqual([AccountEntry.key, AccountPlan.key, CloudFiles.key]);
-        const [entry, plan, files] = yield* Effect.all(
-          [AccountEntry, AccountPlan, CloudFiles],
+        ).toEqual([
+          AccountEntry.key,
+          AccountPlan.key,
+          CloudFiles.key,
+          AccountZotero.key,
+        ]);
+        const [entry, plan, files, zotero] = yield* Effect.all(
+          [AccountEntry, AccountPlan, CloudFiles, AccountZotero],
           { concurrency: 1 },
         ).pipe(Effect.provide(accountOff.services[0]!.layer));
         expect(Option.isNone(entry)).toBe(true);
         expect(Option.isNone(plan)).toBe(true);
         expect(Option.isNone(files)).toBe(true);
+        expect(Option.isNone(zotero)).toBe(true);
       }),
   );
 
@@ -83,6 +90,7 @@ describe("the account feature of a build with a cloud line", () => {
       AccountEntry.key,
       AccountPlan.key,
       CloudFiles.key,
+      AccountZotero.key,
     ]);
     expect(feature.registrations.map(({ name }) => name)).toEqual([
       "SignInCommand",

@@ -36,6 +36,7 @@ import { itemSelectUri } from "@zotlit/zotero-types/uri";
 import type { DrawnEntry, WindowEntry } from "./items-window.tsx";
 import { ItemsWindow } from "./items-window.tsx";
 import type { QueryLayout } from "./layouts.ts";
+import { MatchList } from "./matches-cell.tsx";
 import { recordsOf, useQueryTask, useQueryViewState } from "./model.ts";
 import {
   CellContent,
@@ -832,9 +833,15 @@ function ItemRow({
                 at === 0 ? FIRST : LATER,
                 note && "zt:py-0",
                 name !== null && VAULT,
+                path === "matches" && "zt:align-top zt:whitespace-normal",
               )}
             >
-              {note ? (
+              {path === "matches" ? (
+                <MatchList
+                  value={record.values[path]}
+                  className="zt:line-clamp-3"
+                />
+              ) : note ? (
                 <span className={LINE}>
                   <NoteCell notes={notes} itemKey={record.key} />
                 </span>

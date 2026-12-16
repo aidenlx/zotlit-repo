@@ -1,5 +1,6 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import type { FileSystemAdapter, WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -44,9 +45,11 @@ import {
 } from "./obsidian-cli.ts";
 import type { LibrarySourceRows, OnlineLibraryApi } from "./online-library.ts";
 import {
+  changeStoredReplica,
   closeOtherWindow,
   DATED_ITEM,
   DOOMED_ITEM,
+  enableZotlitRecordingSearchIndex,
   focusMainWindow,
   GROUP_ITEM,
   GROUPS_ONLY,
@@ -60,12 +63,13 @@ import {
   probeWebWorker,
   READ_ALL,
   recordedReads,
+  recordedSearchIndex,
   recordReads,
   replicaPoolFiles,
   replicaFileBytes,
   replicaPoolHolds,
   replicaPoolNames,
-  replicaRowCounts,
+  readReplicaCopy,
   scheduleTicks,
   searchItems,
   SECOND_ACCOUNT,
@@ -88,6 +92,7 @@ import {
   positiveColorIndexes,
   searchRequest,
   searchRow,
+  searchSettled,
   wordSearch,
 } from "./query-search.ts";
 import {
@@ -208,10 +213,10 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           files: () => replicaPoolFiles(vaultId),
           onlineFiles: () => replicaPoolFiles(vaultId),
           holds: (text: string) => replicaPoolHolds(vaultId, text),
-          rowCounts: async () => {
+          read: async <A>(read: (sqlite: DatabaseSync) => A) => {
             const replica = await replicaFileBytes(vaultId, REPLICA_FILE);
             if (!replica) throw new Error("Missing: the replica in OPFS");
-            return replicaRowCounts(replica);
+            return readReplicaCopy(replica, null, read);
           },
         }
       : {
@@ -228,7 +233,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             ((await replicaFolderFiles(vaultId)) ?? []).some(({ bytes }) =>
               bytes.includes(text),
             ),
-          rowCounts: async () => {
+          read: async <A>(read: (sqlite: DatabaseSync) => A) => {
             const files = (await replicaFolderFiles(vaultId)) ?? [];
             const named = (suffix: string) =>
               files.find(
@@ -237,7 +242,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             const replica = named("");
             if (!replica)
               throw new Error("Missing: the replica in the user-data folder");
-            return replicaRowCounts(replica, named("-wal"));
+            return readReplicaCopy(replica, named("-wal"), read);
           },
         };
     const openZoteroPage = () =>
@@ -999,6 +1004,46 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         expect(
           await answerOf(`author:Rougier ${ONLINE_COMMENT_WORD}`),
         ).toMatchObject({ kind: "result", rows: [] });
+
+        const search = `author:${ONLINE_ITEM.lastName} ${ONLINE_COMMENT_WORD}`;
+        const fields = ["comment", "matches", "matchCount"];
+        const fromCli = await readUntil(
+          () =>
+            query({ from: "annotations", search, fields: fields.join(",") }),
+          searchSettled,
+          {
+            what: `zotlit:query to answer the search ${search} from the ready indexes of the replica`,
+            tries: 120,
+          },
+        );
+        expect(fromCli).toMatchObject({
+          ok: true,
+          identity: { source: { id: `web-api:${api.main.userID}` } },
+          request: { from: "annotations", search, fields },
+          warnings: [],
+          rows: [
+            {
+              indexedKey: commented.key,
+              values: {
+                comment: ONLINE_ITEM.comment,
+                matches: searchRow(
+                  paper,
+                  hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD),
+                ).values.matches,
+                matchCount: 1,
+              },
+            },
+          ],
+        });
+        expect(fromCli.search).toEqual(
+          wordSearch(ONLINE_COMMENT_WORD, {
+            conditions: [
+              [{ key: "author", value: ONLINE_ITEM.lastName, excluded: false }],
+            ],
+            filter: `item.creators.named("${ONLINE_ITEM.lastName}")`,
+            indexes: readyIndexes.filter(({ index }) => index === "units"),
+          }),
+        );
       }
       expect(
         await heldSearchUntil(vaultId, {
@@ -1656,6 +1701,59 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ifModifiedSinceVersion: anyNumber,
       });
       expect(await stored.files()).toEqual(files);
+    }, 180_000);
+
+    it("builds the search index of an older version again in the replica file, says Building until it is ready, and asks Zotero for no item", async () => {
+      await ensureOnline("main");
+      const searchIndexOf = (sqlite: DatabaseSync) => ({
+        versions: sqlite
+          .prepare("select key, value from itemIndexMeta order by key")
+          .all(),
+        queued: sqlite
+          .prepare(
+            "select name from sqlite_master where name = 'itemIndexPending'",
+          )
+          .all(),
+        items: sqlite.prepare("select count(*) as n from itemIndexItems").get(),
+        libraries: sqlite
+          .prepare(
+            "select libraryID, version from libraries order by libraryID",
+          )
+          .all(),
+      });
+      const built = await stored.read(searchIndexOf);
+      const before = api.requests().length;
+      await turnZotlitOff(vaultId);
+      await changeStoredReplica(vaultId, root, {
+        file: REPLICA_FILE,
+        change: "update itemIndexMeta set value = 0 where key = 'index'",
+      });
+      await enableZotlitRecordingSearchIndex(vaultId);
+      await searchUntil(
+        ONLINE_ITEM.title,
+        (keys) => keys.includes(annotationItem.key),
+        "the search to find the online item after the build of its index",
+      );
+      await openZoteroPage();
+      await statusShows(upToDate, "the status after the build of the index");
+      const seen = await recordedSearchIndex(vaultId);
+      console.log(
+        `search index states after a start with an older index: ${JSON.stringify(seen)}`,
+      );
+      const [ready, ...building] = seen.toReversed();
+      expect(ready).toEqual({ _tag: "Ready", updating: false });
+      expect(building).not.toEqual([]);
+      expect(building.filter(({ _tag }) => _tag !== "Building")).toEqual([]);
+      expect(await stored.read(searchIndexOf)).toEqual(built);
+      expect(
+        api
+          .requests()
+          .slice(before)
+          .filter(
+            ({ query }) =>
+              query.itemKey !== undefined || query.collectionKey !== undefined,
+          ),
+      ).toEqual([]);
     }, 180_000);
 
     it("builds the replica again in a new Zotero language and reads the date in it", async () => {

@@ -10,7 +10,6 @@ import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
 
 import { searchStatement } from "#__fixtures__/search.ts";
-import { BUILD } from "#build.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
@@ -22,7 +21,7 @@ import {
   SPILL_BYTES,
 } from "#limits.ts";
 import type { ReplicaEnv } from "#replica.ts";
-import { Replica } from "#replica.ts";
+import { Replica, STORE_STAMP } from "#replica.ts";
 import type { SlicePlan } from "#slices.ts";
 
 export type Call = "query" | "sync" | "erase";
@@ -66,7 +65,7 @@ export interface TextHits {
 }
 
 let incarnations = 0;
-const tokenizerVersions = new Map<string, number>();
+const otherBuilds = new Set<string>();
 const requestLimits = new Map<string, number>();
 const storeReadFailures = new Map<string, number>();
 
@@ -133,11 +132,11 @@ export class TestReplica extends Replica {
   #stretchFrom: number | undefined;
   readonly #stretches: number[] = [];
   #waitsWithNoWrite = 0;
+  #stoppedClock: number | undefined;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
-      tokenizerVersion:
-        tokenizerVersions.get(ctx.id.toString()) ?? BUILD.tokenizerVersion,
+      stamp: otherBuilds.has(ctx.id.toString()) ? STORE_STAMP + 1 : STORE_STAMP,
       requestLimitMs: requestLimits.get(ctx.id.toString()) ?? REQUEST_LIMIT_MS,
       beforeRead: () => {
         if (this.#heldReads === undefined) return Promise.resolve();
@@ -235,6 +234,8 @@ export class TestReplica extends Replica {
           this.ctx.abort("The test stops the object after a confirm");
       },
       confirmLimitMs: () => this.#confirmLimitMs,
+      clock: () =>
+        this.#stoppedClock ?? Temporal.Now.instant().epochMilliseconds,
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;
@@ -259,6 +260,10 @@ export class TestReplica extends Replica {
     if (this.#stretchFrom !== undefined)
       this.#stretches.push(this.#rowsDone() - this.#stretchFrom);
     this.#stretchFrom = undefined;
+  }
+
+  stopClock(at: number): void {
+    this.#stoppedClock = at;
   }
 
   confirmWithin(limitMs: number): void {
@@ -371,6 +376,10 @@ export class TestReplica extends Replica {
       this.#answersWithSourceOpen.push("alarm");
   }
 
+  runAlarm(): Promise<void> {
+    return this.alarm();
+  }
+
   alarmRows(): number[] {
     return [...this.#alarmRows];
   }
@@ -393,6 +402,10 @@ export class TestReplica extends Replica {
   releaseAlarms(): void {
     this.#heldAlarms?.resolve();
     this.#heldAlarms = undefined;
+  }
+
+  loseAlarm(): Promise<void> {
+    return this.ctx.storage.deleteAlarm();
   }
 
   override async erase(): Promise<void> {
@@ -432,9 +445,9 @@ export class TestReplica extends Replica {
     return this.ctx.abort("The test starts the object with failing reads of the store");
   }
 
-  restartAsBuild(tokenizerVersion: number): never {
-    tokenizerVersions.set(this.ctx.id.toString(), tokenizerVersion);
-    return this.ctx.abort("The test starts the object as another build");
+  restartAsBuild(): never {
+    otherBuilds.add(this.ctx.id.toString());
+    return this.ctx.abort("The test starts the object as a build with another replica stamp");
   }
 
   async loseCopy(): Promise<never> {

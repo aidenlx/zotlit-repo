@@ -1,11 +1,7 @@
 import type { Layer } from "effect";
-import type { Plugin } from "obsidian";
 
 import type { PluginData } from "@zotlit/plugin-services/obsidian/settings/plugin-data.ts";
-import {
-  layerPluginSettings,
-  layerPluginSettingsOf,
-} from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { layerPluginSettingsOf } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type {
   PluginSettings,
   PluginSettingsOptions,
@@ -21,13 +17,6 @@ export const withHost = (options: SettingsOptions): PluginSettingsOptions => ({
   ...settingsMigrations,
   ...options,
 });
-
-export function layerSettings(
-  plugin: Pick<Plugin, "loadData" | "saveData"> & Partial<Pick<Plugin, "app">>,
-  options: SettingsOptions = {},
-): Layer.Layer<PluginSettings> {
-  return layerPluginSettings(plugin, withHost(options));
-}
 
 export function layerSettingsOf(
   options: SettingsOptions = {},

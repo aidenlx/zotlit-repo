@@ -12,6 +12,7 @@
         "scripts/obsidian-cli.ts",
         "scripts/obsidian-vault.ts",
         "scripts/vendor-upstream.ts",
+        "scripts/zotero-rdp.ts",
         "vendor-sources.ts",
         "!**/*.test.ts",
         "!lib/__fixtures__/**",
@@ -28,7 +29,6 @@
         "!lib/message-usage.ts",
         "!lib/models.ts",
         "!lib/mutate.ts",
-        "!lib/nightly-e2e-notify.ts",
         "!lib/snapshot-size.ts",
         "!lib/test-*.ts"
       ]
@@ -40,7 +40,6 @@
         "$TURBO_ROOT$/.claude/settings.json",
         "$TURBO_ROOT$/.github/scripts/download-gz.sh",
         "$TURBO_ROOT$/.github/workflows/ci.yml",
-        "$TURBO_ROOT$/.github/workflows/nightly-e2e-notify.yml",
         "$TURBO_ROOT$/apps/zotero/scripts/build-update-json.ts",
         "$TURBO_ROOT$/apps/zotero/scripts/release-constants.ts",
         "$TURBO_ROOT$/apps/zotero/scripts/release-host-notes.eta",

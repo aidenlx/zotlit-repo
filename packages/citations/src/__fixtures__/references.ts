@@ -12,7 +12,10 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
+import type {
+  ZoteroReadsEvent,
+  ZoteroReadsState,
+} from "@zotlit/zotero-reads/client/service.ts";
 
 import { changeSignal } from "./change-signal.ts";
 import { layerUnreadViewServices } from "./view-atoms.ts";
@@ -42,6 +45,7 @@ export interface ReferencesHostOptions {
   sources?: HostSources;
   services?: Layer.Layer<CitationIndex | CitationLookup>;
   zoteroEvents?: Stream.Stream<ZoteroReadsEvent>;
+  zoteroState?: ZoteroReadsState;
   getDocumentCitationSet?: CitationIndex["Service"]["getDocumentCitationSet"];
   render?: BibliographyRender["Service"]["render"];
   openIndexedKey?: CitekeyEditor["Service"]["openIndexedKey"];
@@ -160,13 +164,15 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
           {},
         ),
         events: options.zoteroEvents ?? zotero.stream,
-        changes: Stream.make({
-          state: "ready",
-          error: null,
-          moved: false,
-          dbFileMissing: false,
-          activeReadMode: null,
-        }),
+        changes: Stream.make(
+          options.zoteroState ?? {
+            state: "ready",
+            error: null,
+            moved: false,
+            dbFileMissing: false,
+            activeReadMode: null,
+          },
+        ),
       }),
       options.services ?? Layer.empty,
     ),

@@ -25,11 +25,11 @@ To enforce the hardware-sensitive limits, run the optional `pnpm e2e:performance
 
 Every text that `fill` or `type` enters is in the step line, the caption, `steps.json`, the screenshots and the video. For an API key, a password or a sign-in code, put it in an environment variable named `WALK_SECRET_<NAME>` and use `fill <loc> --secret WALK_SECRET_<NAME>` or `type --secret WALK_SECRET_<NAME>`. Other places that show the value, such as a heading that repeats a search or an account name, stay visible.
 
-The R2 bucket `zotlit-pr-evidence` of `mise run walk report` is public. Each file gets a key with a random part and the hash of its bytes: the bucket lists no keys, so only a reader of the comment finds the files.
+`mise run walk report` publishes the walk as artifacts of the pull request (the Artifacts tab, a public preview of GitHub that each person turns on under Feature preview). This repository is public, so the recording and the screenshots are too. GitHub takes 50 attachments for each publish, so a long walk gets more than one artifact. A second report of the same session adds a version to the same artifacts. It needs `gh`, signed in with write access, and its extension: `gh extension install github/gh-pr-artifact`.
 
 The report reads only the session folder and the git objects of the head, so any checkout of the repository can report the folder of a walk from another machine: copy the session folder `.scratch/walk/<time>/` there and run `mise run walk report <pull request> <that folder>`. An agent session whose permissions refuse the upload stops and reports this, with the path of the session folder.
 
-In a new journey, import `* as walk from "./walk/walk.ts"`, paste the step lines, and write each assertion with `obRunUntil`. A walk asserts nothing itself: a broken feature passes every step, and the assertion proves the behaviour. Locate by role and name; use `sel` with a `data-*` hook when a control has no name.
+In a new journey, import `* as walk from "./walk/walk.ts"`, paste the step lines, and write each assertion with `obRunUntil`. A walk asserts nothing itself: a broken feature passes every step, and the assertion proves the behaviour. Locate by role and name; use `sel` with a `data-*` hook when a control has no name. In a paired journey, replace `run.vaultId` and `run.m` of the step lines with `vaultId!` and `m` of [paired-run-fixture.ts](src/paired-run-fixture.ts).
 
 ## Page callbacks
 

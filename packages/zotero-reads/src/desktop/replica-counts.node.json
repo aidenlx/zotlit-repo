@@ -1,7 +1,7 @@
 {
   "seed 1000 / first sync": {
-    "compiled": 204,
-    "statements": 1036,
+    "compiled": 205,
+    "statements": 1039,
     "misses": 1,
     "writes": 896,
     "changes": 31023,
@@ -29,12 +29,12 @@
     "cacheBytes": 4194304
   },
   "seed 1000 / open and first answer": {
-    "compiled": 17,
-    "statements": 17,
-    "misses": 18,
+    "compiled": 18,
+    "statements": 18,
+    "misses": 19,
     "writes": 0,
     "changes": 0,
-    "longestRun": 17,
+    "longestRun": 18,
     "fileBytes": 1748992,
     "logBytes": 0,
     "peakFileBytes": 1748992,
@@ -225,8 +225,8 @@
     "cacheBytes": 4194304
   },
   "seed 1000 / language rebuild": {
-    "compiled": 204,
-    "statements": 1034,
+    "compiled": 205,
+    "statements": 1037,
     "misses": 1,
     "writes": 913,
     "changes": 31028,
@@ -240,8 +240,8 @@
     "swapStatements": 1
   },
   "seed 2000 / first sync": {
-    "compiled": 204,
-    "statements": 1201,
+    "compiled": 205,
+    "statements": 1204,
     "misses": 1,
     "writes": 1763,
     "changes": 59013,
@@ -255,12 +255,12 @@
     "deferred": 400
   },
   "seed 2000 / open and first answer": {
-    "compiled": 17,
-    "statements": 17,
-    "misses": 18,
+    "compiled": 18,
+    "statements": 18,
+    "misses": 19,
     "writes": 0,
     "changes": 0,
-    "longestRun": 17,
+    "longestRun": 18,
     "fileBytes": 3125248,
     "logBytes": 0,
     "peakFileBytes": 3125248,
@@ -381,9 +381,9 @@
     "cacheBytes": 4194304
   },
   "long notes and CJK 1000 / first sync": {
-    "compiled": 202,
-    "statements": 1090,
-    "misses": 3394,
+    "compiled": 203,
+    "statements": 1093,
+    "misses": 3395,
     "writes": 5103,
     "changes": 37498,
     "longestRun": 608,
@@ -410,12 +410,12 @@
     "cacheBytes": 4194304
   },
   "long notes and CJK 1000 / open and first answer": {
-    "compiled": 17,
-    "statements": 17,
-    "misses": 18,
+    "compiled": 18,
+    "statements": 18,
+    "misses": 19,
     "writes": 0,
     "changes": 0,
-    "longestRun": 17,
+    "longestRun": 18,
     "fileBytes": 15257600,
     "logBytes": 0,
     "peakFileBytes": 15257600,

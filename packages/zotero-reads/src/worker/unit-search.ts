@@ -20,7 +20,6 @@ import {
   itemWindowRows,
   readUnitIndexMeta,
   UNIT_RANKED_PER_HIT,
-  UNIT_WINDOW,
   unitBuildProgress,
   unitMarks,
   unitMatch,
@@ -32,6 +31,7 @@ import {
   unitWindowRanks,
   unitWindowRows,
 } from "@zotlit/db/search";
+import { UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   MarksRequest,
@@ -285,6 +285,7 @@ export const findUnits = <E>(
             index: "items",
             state: items,
             cut: (query?.cut ?? false) || found.more,
+            ...(query?.longPhrase && { longPhrase: true }),
           },
         ],
         next: found.more ? { items: found.ranks.at(-1)!.itemID } : {},
@@ -332,6 +333,7 @@ export const findUnits = <E>(
                 ? { _tag: "Ready", updating: unitsUpdating }
                 : state,
             cut: (query?.cut ?? false) || ranked.more || moved.more,
+            ...(query?.longPhrase && { longPhrase: true }),
           },
         ],
         next: ranked.more

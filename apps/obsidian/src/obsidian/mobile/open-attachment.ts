@@ -423,6 +423,12 @@ const direct = (name: string, located: AttachmentSource): Choice =>
       })
     : chosen(name, located);
 
+const READ_ONCE: ReadonlySet<SourceReadFailed["reason"]> = new Set([
+  "gone",
+  "refused",
+  "stalled",
+]);
+
 const readsNoRange = SourceReadFailed.make({
   reason: "failed",
   message: "A whole source reads no range.",
@@ -626,6 +632,16 @@ export const layerMobileTargetOpener = Layer.effectContext(
 
     const servedTo = (entry: OpenEntry, track: Track): ServeRange => {
       let asked = 0;
+      const failedOnce = new Set<string>();
+      const isLastRead = (
+        reason: SourceReadFailed["reason"],
+        range: string,
+      ) => {
+        if (reason === "changed") return false;
+        if (READ_ONCE.has(reason) || failedOnce.has(range)) return true;
+        failedOnce.add(range);
+        return false;
+      };
       return (offset, length, read) =>
         Effect.suspend(() => {
           if (entry.state.kind === "stopped") return Effect.interrupt;
@@ -662,8 +678,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
                 }),
                 withLogCategory("attachment-open"),
                 Effect.andThen(
-                  error.reason === "stalled"
-                    ? end(entry, { kind: "failed", reason: "stalled" })
+                  isLastRead(error.reason, `${offset}+${length}`)
+                    ? end(entry, { kind: "failed", reason: error.reason })
                     : Effect.void,
                 ),
               ),
@@ -748,6 +764,18 @@ export const layerMobileTargetOpener = Layer.effectContext(
         return Effect.andThen(
           end(entry, { kind: "drawn" }),
           closeStaleTabs(entry),
+        );
+      });
+
+    const waits = (entry: OpenEntry) =>
+      Effect.suspend(() => {
+        if (!isRunning(entry.state)) return Effect.void;
+        return stage(
+          entry,
+          "The Reader holds the first page of an open and waits for its tab",
+        ).pipe(
+          Effect.andThen(end(entry, { kind: "waits" })),
+          Effect.andThen(closeStaleTabs(entry)),
         );
       });
 
@@ -1735,6 +1763,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           entry.tab ??= host.view.leaf;
         const stops = [
           reader.on("page-rendered", () => bridge.runSync(drawn(entry))),
+          reader.on("waiting", () => bridge.runSync(waits(entry))),
           reader.state.subscribe(({ status }) => {
             if (status === "password") bridge.runSync(drawn(entry));
             if (status === "failed")

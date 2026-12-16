@@ -11,10 +11,10 @@ import type {
 } from "./search.ts";
 import { ItemQuerySearch } from "./search.ts";
 
-const MATCHES_SHOWN = 3;
+export const MATCHES_SHOWN = 3;
 
 /** The most UTF-16 units of a stored text in a snippet. */
-const SNIPPET_LENGTH = 200;
+export const SNIPPET_LENGTH = 200;
 
 const SNIPPET_LEAD = 40;
 const CUT = "…";
@@ -49,12 +49,13 @@ export interface RowSearch {
 }
 
 /** The fields of each kind, in the order that chooses the field of a match. */
-const FIELD_ORDER: Readonly<Record<SearchKind, readonly SearchField[]>> = {
-  item: ["title", "shortTitle", "creators", "venue", "year"],
-  annotation: ["comment", "text"],
-  note: ["note"],
-  abstract: ["abstract"],
-};
+export const FIELD_ORDER: Readonly<Record<SearchKind, readonly SearchField[]>> =
+  {
+    item: ["title", "shortTitle", "creators", "venue", "year"],
+    annotation: ["comment", "text"],
+    note: ["note"],
+    abstract: ["abstract"],
+  };
 
 const NO_MARKS: UnitMarks = { pageLabel: null, fields: [] };
 

@@ -50,7 +50,6 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/template-workbench": "workspace:*",
     "@zotlit/web-library": "workspace:*",
-    "cf": "1.0.0",
     "effect": "catalog:",
     "obsidian": "catalog:",
     "typescript": "catalog:",

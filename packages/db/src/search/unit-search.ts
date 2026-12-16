@@ -7,6 +7,12 @@ import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
 import { childTypes } from "./records.ts";
 import type { SearchToken } from "./statements.ts";
+import {
+  UNIT_PHRASE_TOKENS,
+  UNIT_PREFIX_CHARACTERS,
+  UNIT_PREFIX_OR_TERMS,
+  UNIT_TERMS,
+} from "./unit-limits.ts";
 import { UNIT_INDEX_VERSION } from "./units.ts";
 
 export type UnitKind = "annotation" | "abstract" | "note";
@@ -19,11 +25,6 @@ export interface UnitTerm {
   readonly excluded: boolean;
 }
 
-export const UNIT_TERMS = 16;
-export const UNIT_PHRASE_TOKENS = 16;
-export const UNIT_PREFIX_CHARACTERS = 5;
-export const UNIT_PREFIX_OR_TERMS = 12;
-export const UNIT_WINDOW = 2000;
 export const UNIT_RANKED_PER_HIT = 4;
 
 export const UNIT_WEIGHTS: Readonly<Record<UnitColumn, number>> = {
@@ -58,6 +59,7 @@ export interface UnitQuery {
   readonly prefix: boolean;
   readonly columns: string | null;
   readonly cut: boolean;
+  readonly longPhrase: boolean;
 }
 
 const UTF8 = new TextEncoder();
@@ -105,6 +107,9 @@ export function unitQuery(
   const columns = UNIT_COLUMNS.filter((column) =>
     only.has(KIND_OF_COLUMN[column]),
   );
+  const longPhrase = kept.some(
+    ({ index, phrase }) => phrase.tokens.length < tokens[index]!.length,
+  );
   return {
     positive: grouped,
     excluded: kept
@@ -120,11 +125,8 @@ export function unitQuery(
       kinds === undefined || columns.length === UNIT_COLUMNS.length
         ? null
         : `{${columns.join(" ")}}`,
-    cut:
-      found.length > UNIT_TERMS ||
-      kept.some(
-        ({ index, phrase }) => phrase.tokens.length < tokens[index]!.length,
-      ),
+    cut: found.length > UNIT_TERMS || longPhrase,
+    longPhrase,
   };
 }
 
