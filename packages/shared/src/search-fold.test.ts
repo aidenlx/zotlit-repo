@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { searchFold, searchRanges } from "./search-fold.ts";
+import { searchFold, searchRanges, streamSafe } from "./search-fold.ts";
 
 const PAIRS = [
   ["cafe", "Café"],
@@ -27,6 +27,24 @@ describe("searchFold", () => {
     expect(searchFold("ｶﾞﾗｽ")).toBe("ガラス");
     expect(searchFold("한글")).toBe("한글");
     expect(searchFold("ガラス")).not.toContain(searchFold("カ"));
+  });
+});
+
+describe("streamSafe", () => {
+  const marks = (count: number) => "\u{301}".repeat(count);
+
+  it("keeps a run of 30 combining marks", () => {
+    expect(streamSafe(`a${marks(30)}b`)).toBe(`a${marks(30)}b`);
+  });
+
+  it("puts U+034F after each 30 combining marks in a longer run", () => {
+    expect(streamSafe(`a${marks(61)}`)).toBe(
+      `a${marks(30)}\u{34f}${marks(30)}\u{34f}${marks(1)}`,
+    );
+  });
+
+  it("gives searchFold the letters of a text with a long run of marks", () => {
+    expect(searchFold(`Cafe${marks(100_000)}`)).toBe("cafe");
   });
 });
 

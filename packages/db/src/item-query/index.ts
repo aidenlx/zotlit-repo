@@ -27,6 +27,8 @@ export {
   type ItemQueryReader,
   type ItemQueryReaderError,
   ItemQueryStatementObserver,
+  ItemQueryAfterStatement,
+  ItemQueryStopped,
   type StatementRun,
 } from "./database.ts";
 export {

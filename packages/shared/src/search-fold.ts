@@ -3,6 +3,8 @@ import letters from "@zotlit/search-tokenizer/letters.json" with { type: "json" 
 const ASCII = /^\p{ASCII}*$/u;
 const MARKS = /[\u{300}-\u{36f}]/gu;
 const NOT_ASCII = /\P{ASCII}/gu;
+const MARK_RUN = /\p{M}{30}(?=\p{M})/gu;
+const GRAPHEME_JOINER = "\u{34f}";
 const LETTERS: Readonly<Record<string, string | undefined>> = letters;
 
 declare const folded: unique symbol;
@@ -14,7 +16,7 @@ export type FoldedText = string & { readonly [folded]: true };
  */
 export function searchFold(text: string): FoldedText {
   if (isAsciiText(text)) return text.toLowerCase() as FoldedText;
-  return text
+  return streamSafe(text)
     .normalize("NFKD")
     .replaceAll(MARKS, "")
     .toLowerCase()
@@ -22,7 +24,18 @@ export function searchFold(text: string): FoldedText {
     .normalize("NFC") as FoldedText;
 }
 
-/** Whether `searchFold` takes its fast path for `text`: the lower case of an ASCII text. */
+/**
+ * The text with U+034F COMBINING GRAPHEME JOINER after each 30 combining marks in a row, as the
+ * Stream-Safe Text Format of Unicode Standard Annex 15 does. Normalization and collation take time quadratic
+ * in a run of marks; with runs of at most 30 they take linear time. No written language has a run
+ * of more than 30 marks.
+ */
+export function streamSafe(text: string): string {
+  return text.length <= 30
+    ? text
+    : text.replaceAll(MARK_RUN, (run) => run + GRAPHEME_JOINER);
+}
+
 export function isAsciiText(text: string): boolean {
   return ASCII.test(text);
 }

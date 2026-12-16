@@ -17,6 +17,7 @@ import type { LifecycleEffect } from "#lifecycle.ts";
 import {
   HELD_LIMIT_BYTES,
   OUTPUT_GATE_TIMEOUT_MS,
+  QUERY_TIME_LIMIT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
   SPILL_BYTES,
@@ -134,12 +135,14 @@ export class TestReplica extends Replica {
   readonly #stretches: number[] = [];
   #waitsWithNoWrite = 0;
   #stoppedClock: number | undefined;
+  #queryLimitMs = QUERY_TIME_LIMIT_MS;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
       tokenizerVersion:
         tokenizerVersions.get(ctx.id.toString()) ?? BUILD.tokenizerVersion,
       requestLimitMs: requestLimits.get(ctx.id.toString()) ?? REQUEST_LIMIT_MS,
+      queryLimitMs: () => this.#queryLimitMs,
       beforeRead: () => {
         if (this.#heldReads === undefined) return Promise.resolve();
         this.#readArrived.resolve();
@@ -266,6 +269,10 @@ export class TestReplica extends Replica {
 
   stopClock(at: number): void {
     this.#stoppedClock = at;
+  }
+
+  queryWithin(limitMs: number): void {
+    this.#queryLimitMs = limitMs;
   }
 
   confirmWithin(limitMs: number): void {

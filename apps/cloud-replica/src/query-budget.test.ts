@@ -7,12 +7,13 @@ import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 
 import { nodeCopy, serveCase, syncToEnd } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
-import { QUERY_WORK_LIMIT } from "#limits.ts";
+import { QUERY_TIME_LIMIT_MS } from "#limits.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const OBJECT = "library";
-/** Before the work limit, H8 gave no answer in 180 s on 56,500 items. */
+/** Before the stop, H8 gave no answer in 180 s on 56,500 items. */
 const BOUND_MS = 30_000;
+const STATUS_BOUND_MS = 5_000;
 
 let server: WorkloadServer;
 let worker: ReplicaWorker;
@@ -35,7 +36,11 @@ afterAll(async () => {
 
 interface Answer {
   readonly ok: boolean;
-  readonly diagnostic?: { readonly code: string; readonly message: string };
+  readonly diagnostic?: {
+    readonly code: string;
+    readonly message: string;
+    readonly hint?: string;
+  };
 }
 
 async function timed(args: CliArguments) {
@@ -45,12 +50,13 @@ async function timed(args: CliArguments) {
     library: "all",
     ...args,
   });
-  const status = worker.call<{ state: string }>(OBJECT, "status");
-  return {
-    answer: JSON.parse(await answer) as Answer,
-    status: await status,
-    ms: performance.now() - started,
-  };
+  const status = worker
+    .call<{ state: string }>(OBJECT, "status")
+    .then((value) => ({ value, ms: performance.now() - started }));
+  const answered = JSON.parse(await answer) as Answer;
+  const ms = performance.now() - started;
+  const { value, ms: statusMs } = await status;
+  return { answer: answered, status: value, ms, statusMs };
 }
 
 const STOPPED: readonly [name: string, filter: string][] = [
@@ -62,20 +68,38 @@ const STOPPED: readonly [name: string, filter: string][] = [
   ["regexp", '("ab".repeat(5000) + key).replace(/(a)|b.*c/g, "").length < 0'],
 ];
 
+function expectTimeLimit(answer: Answer, limitMs: number): void {
+  expect(answer.ok).toBe(false);
+  expect(answer.diagnostic?.code).toBe("query-time-limit");
+  expect(answer.diagnostic?.message).toContain(`within ${limitMs / 1000} s`);
+  expect(answer.diagnostic?.hint).toContain("Narrow the query");
+}
+
 describe("a query that does more work than the limit of the object", () => {
   test.each(STOPPED)(
-    "%s answers query-budget-exceeded within the bound, and status() answers after it",
+    "%s answers query-time-limit within the bound, and status() answers",
     async (_name, filter) => {
       const { answer, status, ms } = await timed({ filter });
       expect(ms).toBeLessThan(BOUND_MS);
       expect(status.state).toBe("ready");
-      expect(answer.ok).toBe(false);
-      expect(answer.diagnostic?.code).toBe("query-budget-exceeded");
-      expect(answer.diagnostic?.message).toContain(
-        `${QUERY_WORK_LIMIT.toLocaleString("en-US")} work units`,
-      );
+      expectTimeLimit(answer, QUERY_TIME_LIMIT_MS);
     },
   );
+});
+
+describe("a query that reads past the time limit of the object", () => {
+  afterAll(() => worker.call(OBJECT, "queryWithin", QUERY_TIME_LIMIT_MS));
+
+  test("stops at a yield after its statements and answers query-time-limit", async () => {
+    await worker.call(OBJECT, "queryWithin", 0);
+    const { answer, status, statusMs } = await timed({
+      fields: '["key","title","creators","tags","collections"]',
+      limit: "all",
+    });
+    expectTimeLimit(answer, 0);
+    expect(status.state).toBe("ready");
+    expect(statusMs).toBeLessThan(STATUS_BOUND_MS);
+  });
 });
 
 const BOUNDED: readonly [name: string, args: CliArguments][] = [
@@ -108,7 +132,7 @@ test.each(BOUNDED)("%s answers within the bound", async (_name, args) => {
   const { answer, ms } = await timed(args);
   expect(ms).toBeLessThan(BOUND_MS);
   expect(
-    answer.ok || answer.diagnostic?.code === "query-budget-exceeded",
+    answer.ok || answer.diagnostic?.code === "query-time-limit",
     answer.diagnostic?.message,
   ).toBe(true);
 });

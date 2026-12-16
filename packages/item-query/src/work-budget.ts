@@ -1,5 +1,3 @@
-import { Context, Schema } from "effect";
-
 import { isAsciiText } from "@zotlit/shared/search-fold";
 
 /**
@@ -54,9 +52,8 @@ export function foldWork(text: string): number {
  */
 export const WORK_UNIT_NS = 14;
 
-/** The work units that the costliest kind of work uses in `ms` of CPU time on a host `slowdown` times slower than the one of `WORK_UNIT_NS`, rounded down to two digits. */
-export function workLimitFor(ms: number, slowdown = 1): number {
-  return roundDownToTwoDigits((ms * 1_000_000) / (WORK_UNIT_NS * slowdown));
+export function workLimitFor(ms: number): number {
+  return roundDownToTwoDigits((ms * 1_000_000) / WORK_UNIT_NS);
 }
 
 export function roundDownToTwoDigits(value: number): number {
@@ -65,30 +62,8 @@ export function roundDownToTwoDigits(value: number): number {
   return Math.floor(value / step) * step;
 }
 
-export const ItemQueryWorkLimit = Context.Reference<number | undefined>(
-  "@zotlit/item-query/ItemQueryWorkLimit",
-  { defaultValue: () => undefined },
-);
-
 export interface WorkMeter {
   readonly charge: (units: number) => void;
-}
-
-/** Thrown out of the evaluator, which has no failure channel, and caught by `consumeQuery`. */
-export class WorkLimitReached extends RangeError {
-  constructor() {
-    super("The query used all its work units");
-  }
-}
-
-export function workMeter(limit: number): WorkMeter {
-  let left = limit;
-  return {
-    charge: (units) => {
-      left -= units;
-      if (left < 0) throw new WorkLimitReached();
-    },
-  };
 }
 
 export function workOfValue(value: unknown): number {
@@ -108,13 +83,4 @@ function isTemporal(value: unknown): boolean {
     "type" in value &&
     (value.type === "date" || value.type === "duration")
   );
-}
-
-export class ItemQueryBudgetExceeded extends Schema.TaggedError<
-  ItemQueryBudgetExceeded,
-  { readonly brand: unique symbol }
->()("ItemQueryBudgetExceeded", { limit: Schema.Finite }) {
-  override get message() {
-    return `The query did more work than this host allows: it used all ${this.limit.toLocaleString("en-US")} work units. Each step of an expression uses units, and so does each character that a method reads or writes, each element of a list that it makes or visits, each comparison, each date, and each step of a search of a regular expression.`;
-  }
 }

@@ -1,7 +1,6 @@
 import { Clock, Context, Effect } from "effect";
 
 import type { WorkMeter } from "./work-budget.ts";
-import { ItemQueryWorkLimit, workMeter } from "./work-budget.ts";
 
 export const QueryTimeZone = Context.Reference<string>(
   "@zotlit/item-query/QueryTimeZone",
@@ -18,11 +17,6 @@ export const readQueryClock: Effect.Effect<QueryClock> = Effect.gen(
   function* () {
     const millis = yield* Clock.currentTimeMillis;
     const timeZone = yield* QueryTimeZone;
-    const limit = yield* ItemQueryWorkLimit;
-    return {
-      now: Temporal.Instant.fromEpochMilliseconds(millis),
-      timeZone,
-      ...(limit !== undefined && { work: workMeter(limit) }),
-    };
+    return { now: Temporal.Instant.fromEpochMilliseconds(millis), timeZone };
   },
 );

@@ -1071,10 +1071,6 @@ class LinearRegExp extends RegExp {
   }
 }
 
-/**
- * Runs `call`, whose searches charge the steps of the engines to `meter` in batches, so that a
- * search stops at the limit of the meter, not at its end.
- */
 export function meteredSearches<T>(
   meter: WorkMeter | undefined,
   call: () => T,

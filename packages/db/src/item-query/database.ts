@@ -154,6 +154,19 @@ export const ItemQueryStatementObserver = Context.Reference<
   (run: StatementRun) => void
 >("@zotlit/db/ItemQueryStatementObserver", { defaultValue: () => () => {} });
 
+export class ItemQueryStopped extends Schema.TaggedError<
+  ItemQueryStopped,
+  { readonly brand: unique symbol }
+>()("ItemQueryStopped", {}) {
+  override get message() {
+    return "The query passed the limit of its host";
+  }
+}
+
+export const ItemQueryAfterStatement = Context.Reference<
+  Effect.Effect<void, ItemQueryStopped>
+>("@zotlit/db/ItemQueryAfterStatement", { defaultValue: () => Effect.void });
+
 export interface Statement<TParams, TRow> {
   all(
     params: TParams,
@@ -254,6 +267,7 @@ function uncheckedStatement<TParams extends Record<string, unknown>, TRow>(
       Effect.gen(function* () {
         const client = yield* itemQueryClient;
         const observe = yield* ItemQueryStatementObserver;
+        const after = yield* ItemQueryAfterStatement;
         return yield* Effect.suspend(() => {
           let rows: TRow[];
           try {
@@ -264,7 +278,10 @@ function uncheckedStatement<TParams extends Record<string, unknown>, TRow>(
             return Effect.fail(failure(client, params, cause));
           }
           observe({ reader, params, rows });
-          return Effect.succeed(rows);
+          return after.pipe(
+            Effect.mapError((cause) => failure(client, params, cause)),
+            Effect.as(rows),
+          );
         });
       }),
   };

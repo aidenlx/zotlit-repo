@@ -1,6 +1,10 @@
 import { Cause, Effect, Predicate, Result, Schema } from "effect";
 
-import { ItemQueryDatabase, sortOperation } from "@zotlit/db/item-query";
+import {
+  ItemQueryAfterStatement,
+  ItemQueryDatabase,
+  sortOperation,
+} from "@zotlit/db/item-query";
 import type {
   ItemQueryDatabaseError,
   ItemQueryLayoutError,
@@ -22,6 +26,8 @@ import { indexedKeyWarnings } from "./indexed-key-selection.ts";
 import { readQueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import { openQuerySources } from "./query-sources.ts";
+import type { QueryStop } from "./query-stop.ts";
+import { ItemQueryStop, ItemQueryTimeLimit } from "./query-stop.ts";
 import type {
   ItemQueryRequest,
   QueryResult,
@@ -33,11 +39,7 @@ import type {
 import { planRequest } from "./request.ts";
 import { searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
-import {
-  ItemQueryBudgetExceeded,
-  ItemQueryWorkLimit,
-  WorkLimitReached,
-} from "./work-budget.ts";
+import type { WorkMeter } from "./work-budget.ts";
 
 export interface QuerySummary extends QueryMetadata {
   readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
@@ -203,7 +205,7 @@ export function collectQuery(
   | ItemQueryError
   | ItemQueryLayoutError
   | ItemQueryDatabaseError
-  | ItemQueryBudgetExceeded
+  | ItemQueryTimeLimit
   | ItemQueryResultTooLarge,
   ItemQueryDatabase
 > {
@@ -250,15 +252,38 @@ export function consumeQuery<A, E, R>(
   | ItemQueryError
   | ItemQueryLayoutError
   | ItemQueryDatabaseError
-  | ItemQueryBudgetExceeded
+  | ItemQueryTimeLimit
   | E,
   ItemQueryDatabase | R
 > {
   return Effect.gen(function* () {
+    const stop = (yield* ItemQueryStop)?.();
+    const run = consumeDatasetQuery(dataset, request, { begin, work: stop });
+    return yield* stop === undefined ? run : stopAt(stop, run);
+  });
+}
+
+function consumeDatasetQuery<A, E, R>(
+  dataset: QueryDataset,
+  request: ItemQueryRequest,
+  {
+    begin,
+    work,
+  }: {
+    readonly begin: (
+      summary: QuerySummary,
+    ) => Effect.Effect<QueryConsumer<A, E, R>, E, R>;
+    readonly work: WorkMeter | undefined;
+  },
+) {
+  return Effect.gen(function* () {
     const sources = yield* openQuerySources;
     const plan = yield* planRequest(dataset, request, sources);
     const { query, sorts } = plan;
-    const clock = yield* readQueryClock;
+    const clock = {
+      ...(yield* readQueryClock),
+      ...(work !== undefined && { work }),
+    };
     const engine = datasetEngine(dataset);
     const words =
       plan.search !== null && plan.search.terms.length > 0 ? plan.search : null;
@@ -334,36 +359,33 @@ export function consumeQuery<A, E, R>(
       },
       begin,
     );
-  }).pipe(stopAtWorkLimit);
-}
-
-/** The sort of the matches wraps WorkLimitReached in an ItemQueryDatabaseError when a sort key evaluates a Formula. */
-function stopAtWorkLimit<A, E, R>(
-  run: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | ItemQueryBudgetExceeded, R> {
-  return Effect.gen(function* () {
-    const limit = yield* ItemQueryWorkLimit;
-    if (limit === undefined) return yield* run;
-    return yield* run.pipe(
-      Effect.mapError((error) =>
-        reachedLimit(error) ? ItemQueryBudgetExceeded.make({ limit }) : error,
-      ),
-      Effect.catchCauseIf(diedAtLimit, () =>
-        Effect.fail(ItemQueryBudgetExceeded.make({ limit })),
-      ),
-    );
   });
 }
 
-function diedAtLimit<E>(cause: Cause.Cause<E>): boolean {
-  const defect = Cause.findDefect(cause);
-  return Result.isSuccess(defect) && defect.success instanceof WorkLimitReached;
+function stopAt<A, E, R>(
+  stop: QueryStop,
+  run: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ItemQueryTimeLimit, R> {
+  const stopped = ItemQueryTimeLimit.make({ limitMs: stop.limitMs });
+  return run.pipe(
+    Effect.provideService(ItemQueryAfterStatement, stop.afterStatement),
+    Effect.mapError((error) => (stoppedIn(error) ? stopped : error)),
+    Effect.catchCauseIf(diedStopped, () => Effect.fail(stopped)),
+  );
 }
 
-function reachedLimit(error: unknown): boolean {
+function diedStopped<E>(cause: Cause.Cause<E>): boolean {
+  const defect = Cause.findDefect(cause);
+  return (
+    Result.isSuccess(defect) &&
+    Predicate.isTagged(defect.success, "ItemQueryStopped")
+  );
+}
+
+function stoppedIn(error: unknown): boolean {
   return (
     Predicate.isTagged(error, "ItemQueryDatabaseError") &&
     Predicate.hasProperty(error, "cause") &&
-    error.cause instanceof WorkLimitReached
+    Predicate.isTagged(error.cause, "ItemQueryStopped")
   );
 }

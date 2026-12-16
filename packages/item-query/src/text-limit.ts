@@ -1,7 +1,35 @@
+import { searchFold } from "@zotlit/shared/search-fold";
+
 import type { ErrorValue } from "./filter-error.ts";
 import { errorValue } from "./filter-error.ts";
 
 export const MAX_TEXT_LENGTH = 1_000_000;
+
+/**
+ * The longest text that a method searches for. With a longer text, one search in V8 can take
+ * time that grows with the text times the searched text: 122 ms for 1,024 code units in a text of
+ * 1,000,000, against 0.3 ms for 256.
+ */
+export const MAX_SEARCH_TEXT_LENGTH = 256;
+
+export type SearchText = "plain" | "folded";
+
+export function searchTextLength(text: string, search: SearchText): number {
+  return (search === "folded" ? searchFold(text) : text).length;
+}
+
+export function searchTextTooLong(
+  callee: string,
+  index: number,
+  search: SearchText,
+): ErrorValue {
+  return errorValue({
+    code: "argument-out-of-range",
+    callee,
+    index,
+    found: `a text longer than ${MAX_SEARCH_TEXT_LENGTH} UTF-16 code units${search === "folded" ? " after fold" : ""}`,
+  });
+}
 
 export function textTooLong(callee: string, index: number): ErrorValue {
   return errorValue({

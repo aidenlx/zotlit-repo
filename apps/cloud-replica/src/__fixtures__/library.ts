@@ -15,7 +15,8 @@ import { layerWebApiSource } from "@zotlit/zotero-reads/worker/web-api-source.ts
 
 import { answerCli } from "#answer.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
-import { BUDGET_BYTES, QUERY_WORK_LIMIT } from "#limits.ts";
+import { BUDGET_BYTES, QUERY_TIME_LIMIT_MS } from "#limits.ts";
+import { objectQueryStop } from "#query-stop.ts";
 import { buildFacts } from "#scripts/bundle.ts";
 import type { ReplicaWorker } from "./miniflare.ts";
 import { searchStatement } from "./search.ts";
@@ -155,7 +156,10 @@ export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
   const source = {
     connection,
     budgetBytes: BUDGET_BYTES,
-    workLimit: QUERY_WORK_LIMIT,
+    stop: () => objectQueryStop(
+        { elapsedMs: () => 0, stopped: () => false },
+        QUERY_TIME_LIMIT_MS,
+      ),
     pluginVersion: buildFacts().pluginVersion,
   };
   const owned = stack.move();

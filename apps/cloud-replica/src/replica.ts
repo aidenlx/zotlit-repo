@@ -77,12 +77,13 @@ import {
   CACHE_BYTES,
   HELD_LIMIT_BYTES,
   OUTPUT_GATE_TIMEOUT_MS,
-  QUERY_WORK_LIMIT,
+  QUERY_TIME_LIMIT_MS,
   REQUEST_LIMIT_MS,
   SLICES,
   SPILL_BYTES,
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
+import { objectQueryStop } from "./query-stop.ts";
 import type { SlicedFetch, SlicePlan } from "./slices.ts";
 import { slicedFetch } from "./slices.ts";
 
@@ -234,6 +235,7 @@ const sourceState = ({ sync }: Source) =>
 export interface ReplicaHooks {
   readonly tokenizerVersion: number;
   readonly requestLimitMs: number;
+  readonly queryLimitMs: () => number;
   readonly beforeRead: () => Promise<void>;
   readonly rowStore: (store: RowStore) => RowStore;
   readonly heldLimitBytes: () => number;
@@ -252,6 +254,7 @@ export interface ReplicaHooks {
 const NO_HOOKS: ReplicaHooks = {
   tokenizerVersion: BUILD.tokenizerVersion,
   requestLimitMs: REQUEST_LIMIT_MS,
+  queryLimitMs: () => QUERY_TIME_LIMIT_MS,
   beforeRead: () => Promise.resolve(),
   rowStore: (store) => store,
   heldLimitBytes: () => HELD_LIMIT_BYTES,
@@ -654,6 +657,14 @@ export class Replica
       source: AnswerSource,
     ) => Effect.Effect<CliAnswer>,
   ): Promise<CliAnswer> {
+    const limitMs = this.#hooks.queryLimitMs();
+    const started = this.#hooks.clock();
+    const elapsedMs = () => this.#hooks.clock() - started;
+    const stop = () =>
+      objectQueryStop(
+        { elapsedMs, stopped: () => elapsedMs() > limitMs },
+        limitMs,
+      );
     return this.#answer(command, input, async (args) => {
       const status = statusOf(this.#life);
       if (holdsNoCopy(status))
@@ -672,7 +683,7 @@ export class Replica
           answer(args, {
             connection: source.connection,
             budgetBytes: BUDGET_BYTES,
-            workLimit: QUERY_WORK_LIMIT,
+            stop,
             pluginVersion: BUILD.pluginVersion,
           }),
         );

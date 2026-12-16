@@ -15,10 +15,26 @@ export const INVOCATION_CPU_MS = 300_000;
 export const CLOUDFLARE_CPU_FACTOR = 6.5;
 /** `ENGINE_TIME_LIMITS.query` of `packages/cloud-copy/src/engine.ts` of ZotLit Cloud: the wall time that the MCP server and the api wait for the answer of a query. */
 export const ENGINE_QUERY_LIMIT_MS = 30_000;
+/**
+ * The wall time of a query before it stops at its next yield. The rest of `ENGINE_QUERY_LIMIT_MS` is for the statements before that yield and the answer: one statement took 0.76 to 1.45 s in local workerd at 113,000 Items, so up to 9.4 s on Cloudflare at `CLOUDFLARE_CPU_FACTOR`.
+ */
+export const QUERY_TIME_LIMIT_MS = 20_000;
+/** The waits for a timer of 1 ms after each `QUERY_YIELD_STATEMENTS` statements took 0 to 13 % more CPU in local workerd. */
+export const QUERY_YIELD_STATEMENTS = 8;
 export const QUERY_READ_SHARE = 1 / 4;
+const EVALUATOR_CLOUDFLARE_CPU_MS =
+  ENGINE_QUERY_LIMIT_MS * (1 - QUERY_READ_SHARE);
+/** On Cloudflare the clock of an object moves only after I/O, so it stands still while the evaluator reads the Items between two statements: this work limit bounds that. */
 export const QUERY_WORK_LIMIT = workLimitFor(
-  (ENGINE_QUERY_LIMIT_MS * (1 - QUERY_READ_SHARE)) / CLOUDFLARE_CPU_FACTOR,
+  EVALUATOR_CLOUDFLARE_CPU_MS / CLOUDFLARE_CPU_FACTOR,
 );
+
+export function workLeftAfter(elapsedMs: number): number {
+  return workLimitFor(
+    Math.max(0, EVALUATOR_CLOUDFLARE_CPU_MS - elapsedMs) /
+      CLOUDFLARE_CPU_FACTOR,
+  );
+}
 /** Local CPU of a first sync for each request to Zotero at 226,000 items, the largest size measured: 486 s for 10,102 requests. */
 export const LOCAL_CPU_MS_PER_REQUEST = 48;
 /** Local CPU of a first sync for each row that the row store reads or writes: at most 65 µs in a slice of more than 100,000 rows, at 56,500 items. */

@@ -60,6 +60,7 @@ import type { QueryContext } from "./request.ts";
 import type { HitCondition } from "./search.ts";
 import type { LongForms, ShortForm } from "./short-forms.ts";
 import { isShortForm } from "./short-forms.ts";
+import { MAX_SEARCH_TEXT_LENGTH, searchTextLength } from "./text-limit.ts";
 
 export type StaticType = FilterValueType | "unknown";
 
@@ -522,6 +523,20 @@ function mismatch<Item>(
         found: quote(arg.value),
         expected: `one of ${parameter.values.map(quote).join(", ")}`,
       };
+    }
+    if (
+      parameter.search !== undefined &&
+      arg.kind === "literal" &&
+      typeof arg.value === "string"
+    ) {
+      const length = searchTextLength(arg.value, parameter.search);
+      const after = parameter.search === "folded" ? " after fold" : "";
+      if (length > MAX_SEARCH_TEXT_LENGTH)
+        return {
+          index,
+          found: `a text of ${length} UTF-16 code units${after}`,
+          expected: `a text of at most ${MAX_SEARCH_TEXT_LENGTH} UTF-16 code units${after}`,
+        };
     }
   }
   return null;

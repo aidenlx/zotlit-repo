@@ -1,0 +1,81 @@
+import { Cause, Effect, Exit } from "effect";
+import { expect, it } from "vitest";
+
+import {
+  openScenarioDatabase,
+  SCENARIO_LIBRARIES,
+} from "@zotlit/db-testing/scenario";
+import { connectClient } from "@zotlit/db/client/node";
+import { ItemQueryStopped } from "@zotlit/db/item-query";
+
+import { runEffect } from "./__fixtures__/test-helpers.ts";
+import type { QueryStop } from "./index.ts";
+import {
+  collectQuery,
+  deadlineStop,
+  ItemQueryStop,
+  ItemQueryTimeLimit,
+  ITEMS,
+} from "./index.ts";
+
+async function query(
+  filter: string | undefined,
+  stop: (() => QueryStop) | undefined,
+) {
+  using scenario = openScenarioDatabase(connectClient);
+  const { exit } = await runEffect(
+    collectQuery(ITEMS, {
+      libraries: [SCENARIO_LIBRARIES.personal],
+      fields: ["key"],
+      sort: [{ field: "key", direction: "asc" }],
+      filter,
+      limit: null,
+    }).pipe(Effect.provideService(ItemQueryStop, stop)),
+    { client: scenario.db },
+  );
+  return exit;
+}
+
+function failure(exit: Exit.Exit<unknown, unknown>): unknown {
+  if (Exit.isSuccess(exit)) throw new Error("The query did not end.");
+  const error = Cause.findErrorOption(exit.cause);
+  if (error._tag === "None") throw new Error(String(exit.cause));
+  return error.value;
+}
+
+function ticking(): () => number {
+  let now = 0;
+  return () => now++;
+}
+
+it("stops a query in the evaluator at its deadline, and says the time of the host", async () => {
+  const stopped = failure(
+    await query('title.repeat(200).split("").sort().length < 0', () =>
+      deadlineStop(1_000, ticking()),
+    ),
+  );
+  expect(stopped).toBeInstanceOf(ItemQueryTimeLimit);
+  expect((stopped as Error).message).toContain("within 1 s");
+});
+
+it("stops a query after a statement at its deadline", async () => {
+  let statements = 0;
+  const stopped = failure(
+    await query(undefined, () => ({
+      limitMs: 2_000,
+      charge: () => {},
+      afterStatement: Effect.suspend(() =>
+        ++statements > 2 ? Effect.fail(ItemQueryStopped.make({})) : Effect.void,
+      ),
+    })),
+  );
+  expect(stopped).toBeInstanceOf(ItemQueryTimeLimit);
+  expect(statements).toBe(3);
+});
+
+it("gives the rows of a query that ends before its deadline", async () => {
+  const filter = 'title.contains("a") || tags.contains("to-read")';
+  const ended = await query(filter, () => deadlineStop(60_000));
+  expect(Exit.isSuccess(ended), String(ended)).toBe(true);
+  expect(ended).toEqual(await query(filter, undefined));
+});

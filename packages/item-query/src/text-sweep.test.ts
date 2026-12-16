@@ -65,9 +65,7 @@ it.each([
   ["50%_off", "%50%off%"],
   ["İıKKkßſΣσς\u0307%_É", null],
   ["", null],
-  ["a".repeat(49_998), `%${"a".repeat(49_998)}%`],
-  ["a".repeat(60_000), null],
-  ["气".repeat(16_667), null],
+  ["a".repeat(256), `%${"a".repeat(256)}%`],
 ])("makes the conservative LIKE pattern %#", (text, expected) => {
   expect(textSweepPattern(text)).toBe(expected);
 });
@@ -466,7 +464,6 @@ it.each([
   ['tags.icontains("TO-READ")', ["ART2FULL", "BK2MNTH2"]],
   ['abstractNote.contains("text")', []],
   ['extra.icontains("text")', []],
-  [`title.icontains("${"a".repeat(60_000)}")`, []],
 ] as const)(
   "leaves unsupported text form %# on the existing path",
   async (filter, expected) => {

@@ -31,7 +31,7 @@ const many = (count: number, text: (index: number) => string): string[] =>
   Array.from({ length: count }, (_, index) => text(index));
 
 const ASCII = "a".repeat(100_000);
-const NEEDLE = `${"a".repeat(1000)}b`;
+const NEEDLE = `${"a".repeat(255)}b`;
 const WORDS = "a ".repeat(50_000);
 const ACCENTED = "é".repeat(100_000);
 const HAN = "中".repeat(100_000);
@@ -284,7 +284,7 @@ export const WORK_CASES: readonly WorkCase[] = [
     variant: "a*b needle",
     item: { title: ASCII, abstractNote: NEEDLE },
     filter: each(800, "title.contains(abstractNote)"),
-    units: 3_100_000,
+    units: 2_600_000,
   },
   {
     member: "string.icontains",
@@ -319,14 +319,14 @@ export const WORK_CASES: readonly WorkCase[] = [
     variant: "a*b needles",
     item: { title: ASCII, abstractNote: NEEDLE },
     filter: each(200, "title.containsAny(abstractNote, abstractNote, abstractNote, abstractNote)"),
-    units: 3_300_000,
+    units: 2_600_000,
   },
   {
     member: "string.containsAll",
     variant: "a*b needles",
     item: { title: ASCII, abstractNote: NEEDLE },
-    filter: each(200, "title.containsAll(title, title, title, abstractNote)"),
-    units: 1_700_000,
+    filter: each(200, 'title.containsAll("a", "a", "a", abstractNote)'),
+    units: 650_000,
   },
   {
     member: "string.trim",
@@ -905,9 +905,9 @@ export const WORK_CASES: readonly WorkCase[] = [
   {
     member: "string.contains",
     variant: "periodic needle",
-    item: { title: "ab".repeat(50_000), abstractNote: `${"ab".repeat(500)}b` },
+    item: { title: "ab".repeat(50_000), abstractNote: `${"ab".repeat(127)}b` },
     filter: each(800, "title.contains(abstractNote)"),
-    units: 1_600_000,
+    units: 1_300_000,
   },
   {
     member: "function.hasTag",

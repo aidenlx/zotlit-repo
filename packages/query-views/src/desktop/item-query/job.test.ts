@@ -18,7 +18,7 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
-import { ItemQuerySliceObserver } from "@zotlit/item-query";
+import { deadlineStop, ItemQuerySliceObserver } from "@zotlit/item-query";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import {
   inProcessClient,
@@ -366,7 +366,7 @@ describe("the Query Job runner", () => {
   );
 
   it.effect(
-    "answers query-budget-exceeded with its hint when a query passes the work limit of its root",
+    "answers query-time-limit with its hint when a query passes the time limit of its root",
     () =>
       Effect.gen(function* () {
         const scenario = yield* scenarioOf();
@@ -377,20 +377,23 @@ describe("the Query Job runner", () => {
         const env = { client: scenario.db, identity: Effect.succeed(MARKER) };
         const stopped = yield* Effect.flip(
           answerOf(
-            makeQueryJobRunner({ meter: {}, workLimit: 100_000 }).answer(
-              job,
-              env,
-            ),
+            makeQueryJobRunner({
+              meter: {},
+              stop: () => {
+                let now = 0;
+                return deadlineStop(1_000, () => now++);
+              },
+            }).answer(job, env),
           ).pipe(Effect.provide(testFileSystem)),
         );
         expect(stopped).toMatchObject({
           _tag: "QueryFailed",
           diagnostic: {
-            code: "query-budget-exceeded",
-            hint: DIAGNOSTIC_HINTS["query-budget-exceeded"],
+            code: "query-time-limit",
+            hint: DIAGNOSTIC_HINTS["query-time-limit"],
           },
         });
-        expect(stopped.diagnostic.message).toContain("100,000 work units");
+        expect(stopped.diagnostic.message).toContain("within 1 s");
         const answered = yield* answerOf(runner.answer(job, env)).pipe(
           Effect.provide(testFileSystem),
         );

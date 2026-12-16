@@ -33,9 +33,13 @@ import {
 } from "./filter-values.ts";
 import { meteredSearches } from "./linear-regexp.ts";
 import type { QueryClock } from "./query-clock.ts";
+import type { SearchText } from "./text-limit.ts";
 import {
+  MAX_SEARCH_TEXT_LENGTH,
   MAX_TEXT_LENGTH,
   replacedRegExpLengthBound,
+  searchTextLength,
+  searchTextTooLong,
   textReplacement,
   textTooLong,
 } from "./text-limit.ts";
@@ -60,6 +64,7 @@ export interface FunctionParameter {
   readonly type: ParameterType | readonly ParameterType[];
   readonly nullable?: true;
   readonly values?: readonly string[];
+  readonly search?: SearchText;
 }
 
 export interface FunctionDefinition {
@@ -96,6 +101,10 @@ const properties = (
 const NONE: readonly FunctionParameter[] = [];
 
 const string = (name: string): FunctionParameter => ({ name, type: "string" });
+const searched = (
+  name: string,
+  search: SearchText = "plain",
+): FunctionParameter => ({ name, type: "string", search });
 const number = (name: string): FunctionParameter => ({ name, type: "number" });
 const any = (name: string): FunctionParameter => ({ name, type: "any" });
 
@@ -454,7 +463,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
       },
       contains: {
         description: "Whether `text` occurs in the text.",
-        parameters: [string("text")],
+        parameters: [searched("text")],
         returns: "boolean",
         call: (subject, [text], clock) => {
           clock.work?.charge(scanWork(subject as string));
@@ -464,7 +473,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
       icontains: {
         description:
           "Whether `text` occurs in the text, ignoring letter case and accents, so that muller finds Müller and lodz finds Łódź.",
-        parameters: [string("text")],
+        parameters: [searched("text", "folded")],
         returns: "boolean",
         call: (subject, [text], clock) => {
           clock.work?.charge(
@@ -480,7 +489,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
       containsAny: {
         description: "Whether the text contains at least one of `texts`.",
         parameters: NONE,
-        rest: string("texts"),
+        rest: searched("texts"),
         returns: "boolean",
         call: (subject, texts, clock) =>
           texts.some((text) => {
@@ -491,7 +500,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
       containsAll: {
         description: "Whether the text contains every one of `texts`.",
         parameters: NONE,
-        rest: string("texts"),
+        rest: searched("texts"),
         returns: "boolean",
         call: (subject, texts, clock) =>
           texts.every((text) => {
@@ -558,7 +567,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description:
           "The text with every occurrence of a text pattern replaced, or with the matches of a regexp pattern replaced as JavaScript does.",
         parameters: [
-          { name: "pattern", type: ["string", "regexp"] },
+          { name: "pattern", type: ["string", "regexp"], search: "plain" },
           string("replacement"),
         ],
         returns: "string",
@@ -593,7 +602,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
       split: {
         description:
           "The list of the parts of the text between occurrences of `separator`, with the captures of a regexp separator between them (null for a group that does not take part), keeping the first `n` elements when `n` is given.",
-        parameters: [{ name: "separator", type: ["string", "regexp"] }],
+        parameters: [
+          { name: "separator", type: ["string", "regexp"], search: "plain" },
+        ],
         optional: [number("n")],
         returns: "list",
         call: (subject, [separator = null, n], clock) => {
@@ -752,7 +763,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description:
           'Whether the list has a name with each word of one of `names`, in any order and with no letter case and no accents as the search compares words, such as `creators.named("Posner")`; a value in Chinese, Japanese or Korean script also finds the name with no space, family part first or given part first.',
         parameters: NONE,
-        rest: string("names"),
+        rest: searched("names", "folded"),
         returns: "boolean",
         call: (subject, names, clock) =>
           (subject as readonly FilterValue[]).some(
@@ -1070,6 +1081,11 @@ export function invoke(
     }
     if (parameter.values && !parameter.values.includes(value as string)) {
       return outOfRange(name, index, value);
+    }
+    if (parameter.search !== undefined && typeof value === "string") {
+      if (parameter.search === "folded") clock.work?.charge(foldWork(value));
+      if (searchTextLength(value, parameter.search) > MAX_SEARCH_TEXT_LENGTH)
+        return searchTextTooLong(name, index, parameter.search);
     }
   }
   const result = definition.call(subject, args, clock);

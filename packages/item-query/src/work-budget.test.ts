@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +6,7 @@ import {
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
+import { ItemQueryStopped } from "@zotlit/db/item-query";
 import type { BinaryOperator } from "@zotlit/filter-expression";
 
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
@@ -18,16 +19,28 @@ import {
   PROPERTY_ENTRIES,
 } from "./filter-functions.ts";
 import { planFilter } from "./filter-plan.ts";
+import type { QueryStop } from "./index.ts";
 import {
   collectQuery,
-  ItemQueryBudgetExceeded,
-  ItemQueryWorkLimit,
+  ItemQueryStop,
+  ItemQueryTimeLimit,
   ITEMS,
 } from "./index.ts";
 import type { QueryClock } from "./query-clock.ts";
-import { WorkLimitReached } from "./work-budget.ts";
 
 const LIMIT = 5_000;
+
+const counting = (limit: number) => (): QueryStop => {
+  let left = limit;
+  return {
+    limitMs: 1_000,
+    charge: (units) => {
+      left -= units;
+      if (left < 0) throw ItemQueryStopped.make({});
+    },
+    afterStatement: Effect.void,
+  };
+};
 
 async function query(
   filter: string,
@@ -42,7 +55,12 @@ async function query(
       sort: [{ field: "key", direction: "asc" }],
       filter,
       limit,
-    }).pipe(Effect.provideService(ItemQueryWorkLimit, workLimit)),
+    }).pipe(
+      Effect.provideService(
+        ItemQueryStop,
+        workLimit === undefined ? undefined : counting(workLimit),
+      ),
+    ),
     { client: scenario.db, ...options },
   );
   return exit;
@@ -80,9 +98,8 @@ describe("a query that does more work than its limit", () => {
     "stops at the limit of %s, and runs to its end with no limit",
     async (_kind, filter) => {
       const stopped = failure(await query(filter, LIMIT));
-      expect(stopped).toBeInstanceOf(ItemQueryBudgetExceeded);
-      expect(stopped).toMatchObject({ limit: LIMIT });
-      expect((stopped as Error).message).toContain("5,000 work units");
+      expect(stopped).toBeInstanceOf(ItemQueryTimeLimit);
+      expect(stopped).toMatchObject({ limitMs: 1_000 });
       const ended = await query(filter, undefined);
       expect(Exit.isSuccess(ended), String(ended)).toBe(true);
     },
@@ -93,7 +110,7 @@ describe("a query that does more work than its limit", () => {
     const stopped = failure(
       await query(filter, LIMIT, { limit: null, budgetBytes: 32_768 }),
     );
-    expect(stopped).toBeInstanceOf(ItemQueryBudgetExceeded);
+    expect(stopped).toBeInstanceOf(ItemQueryTimeLimit);
   });
 });
 
@@ -126,7 +143,7 @@ function charges(
       charge: (units) => {
         charged.push(units);
         left -= units;
-        if (left < 0) throw new WorkLimitReached();
+        if (left < 0) throw ItemQueryStopped.make({});
       },
     },
   };
@@ -134,7 +151,7 @@ function charges(
     evaluate(plan.root, item, clock);
     return { stopped: false, charges: charged };
   } catch (error) {
-    if (!(error instanceof WorkLimitReached)) throw error;
+    if (!Predicate.isTagged(error, "ItemQueryStopped")) throw error;
     return { stopped: true, charges: charged };
   }
 }

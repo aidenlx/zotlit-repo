@@ -5,6 +5,7 @@ import {
   ANNOTATIONS,
   ATTACHMENTS,
   ITEMS,
+  MAX_SEARCH_TEXT_LENGTH,
   REGEXP_PROGRAM_LIMIT,
 } from "@zotlit/item-query";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
@@ -26,6 +27,7 @@ import {
   DEFAULT_CLI_LIMIT,
   DIAGNOSTIC_HINTS,
   INLINE_MAX_BYTES,
+  LOCAL_QUERY_TIME_LIMIT_MS,
   QUERY_CANCEL_COMMAND,
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
@@ -194,8 +196,8 @@ REGULAR EXPRESSIONS
   Each search of a regular expression takes time linear in its text, and
   gives the results of JavaScript. split and a replace with the g flag
   search once for each match, and each search can read the rest of the
-  text, so their time can grow with the square of the text. Each search
-  counts against the work limit (see WORK LIMIT). The query fails with
+  text, so their time can grow with the square of the text. The time
+  limit (see TIME LIMIT) stops such a call too. The query fails with
   the code unsupported-regexp at the literal of a pattern that:
     has the v flag;
     holds a backreference (\\1 or \\k<name>) or a lookahead ((?=...) or (?!...));
@@ -211,21 +213,27 @@ REGULAR EXPRESSIONS
   The message names the rule. Write the pattern without that part, or test
   the text with contains, startsWith, or endsWith.
 
-WORK LIMIT
-  Each query has a limit of work units, the same for each query of a host
-  and lower on a phone and in ZotLit Cloud than in desktop Obsidian. Each
-  step of an expression on one item uses units, and so does each character
-  that a method reads or writes, each element of a list that it makes or
-  visits, each comparison of two values, each date, and each step of a
-  search of a regular expression. A query that uses all its units stops
-  with the code query-budget-exceeded and gives no rows, also in the middle
-  of one split or replace. On a library of 100,000 items, each example of
-  this guide runs within the lowest limit, and so does a regular expression
-  that tests the title or the abstract of each Item; a replace with the g
-  flag on each abstract can use all of it. repeat(), split(""), reduce,
-  sort() and unique() on long texts and lists, title(), reverse() and
-  fold() on long texts, and a regular expression that matches often in a
-  long text use it fast.
+TIME LIMIT
+  A query stops with the code query-time-limit and gives no rows when it
+  does not end in time: after ${LOCAL_QUERY_TIME_LIMIT_MS / 1000} s in Obsidian, on a computer or
+  a phone, and after 20 s in ZotLit Cloud. ZotLit Cloud can stop a query
+  earlier when it does much work on the values of its Items, such as
+  split, replace, or sort() on long texts or lists.
+  Narrow the query and run it again: add a condition that fewer Items
+  meet, such as a tag, a Collection, or a year; read one Library; or ask
+  for fewer rows with limit. A condition on the annotations or the
+  attachments of each Item reads the most: in ZotLit Cloud it can take
+  more than 20 s on a Library of 100,000 Items.
+  Two rules keep each step of a query short:
+    contains, icontains, containsAny, containsAll, named, and replace and
+    split with a text pattern search for a text of at most
+    ${MAX_SEARCH_TEXT_LENGTH} UTF-16 code units, counted after fold for icontains and
+    named. A longer literal fails the query with the code
+    wrong-argument-type; a longer text that the query makes is an error.
+    fold() and each comparison that ignores letter case and accents or
+    puts texts in order (<, >, sort(), min()) read a run of more than 30
+    combining marks, such as accents, with U+034F after each 30 marks.
+    No written language has such a run.
 
 TAGS, COLLECTIONS, AND CREATORS
   tags, collections, and creators are lists of text.
