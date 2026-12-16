@@ -97,7 +97,6 @@ export const etaEngineFix =
 
 const ownExtension = import.meta.filename.endsWith(".ts") ? ".ts" : ".js";
 
-/** The path of a plugin module beside this config, by its source name. */
 export function jsPlugin(name: string): string {
   const base = name.endsWith(".ts") ? name.slice(0, -3) : name;
   return join(import.meta.dirname, base + ownExtension);

@@ -17,13 +17,20 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { getWorkspaceRoot } from "#package-roots";
 
-interface CommandOptions {
+const PACKAGES = ["config", "scripts"] as const;
+type PackageName = (typeof PACKAGES)[number];
+const DIST_GLOB = "dist/**/*.js";
+const VERSION = "0.1.0";
+let step = "start";
+
+interface Options {
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly input?: string;
+  readonly args?: readonly string[];
 }
 
-interface CommandResult {
+interface Result {
   readonly status: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -38,26 +45,21 @@ interface Manifest {
   readonly exports?: Readonly<Record<string, unknown>>;
   readonly imports?: Readonly<Record<string, unknown>>;
   readonly bin?: Readonly<Record<string, string>>;
-  readonly publishConfig?: {
-    readonly exports?: Readonly<Record<string, unknown>>;
-    readonly imports?: Readonly<Record<string, unknown>>;
-    readonly bin?: Readonly<Record<string, string>>;
-  };
+  readonly publishConfig?: Pick<Manifest, "exports" | "imports" | "bin">;
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly devDependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
 }
 
-const PACKAGES = ["config", "scripts"] as const;
-const DIST_GLOB = "dist/**/*.js";
-const VERSION = "0.1.0";
-const stepName = { value: "start" };
+function fail(message: string): never {
+  throw new Error(message);
+}
 
 function run(
   command: string,
   args: readonly string[],
-  options: CommandOptions = {},
-): CommandResult {
+  options: Options = {},
+): Result {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
     env: options.env,
@@ -73,107 +75,69 @@ function run(
   };
 }
 
-interface RunCommand extends CommandOptions {
-  readonly args?: readonly string[];
-}
-
-function mustRun(
-  step: string,
-  command: string,
-  options: RunCommand = {},
-): CommandResult {
-  const args = options.args ?? [];
-  const result = run(command, args, options);
-  if (result.status !== 0) {
-    throw new Error(
-      `${step} failed: ${command} ${args.join(" ")}\n${result.stderr}${result.stdout}`,
+function mustRun(name: string, command: string, options: Options = {}): Result {
+  const { args = [], ...rest } = options;
+  const result = run(command, args, rest);
+  if (result.status !== 0)
+    fail(
+      `${name} failed: ${command} ${args.join(" ")}\n${result.stderr}${result.stdout}`,
     );
-  }
   return result;
 }
 
-function normalize(path: string): string {
-  return path.replace(/^\.\//u, "");
-}
+const normalize = (path: string) => path.replace(/^\.\//u, "");
+const distPathOf = (source: string) =>
+  `dist/${source.replace(/\.ts$/u, ".js")}`;
+const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
+const readJson = <T>(path: string) =>
+  JSON.parse(readFileSync(path, "utf8")) as T;
 
-function distPathOf(source: string): string {
-  return `dist/${source.replace(/\.ts$/u, ".js")}`;
-}
-
-function check(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
-
-function isFile(path: string): boolean {
-  return existsSync(path) && statSync(path).isFile();
-}
-
-function readJson<T>(path: string): T {
-  return JSON.parse(readFileSync(path, "utf8")) as T;
-}
-
-interface EntryContext {
-  readonly pkg: string;
-  readonly section: string;
-  readonly shipped: ReadonlySet<string>;
-  readonly buildFiles: ReadonlySet<string>;
+function entryTargets(target: unknown): string[] {
+  if (typeof target === "string") return [target];
+  if (typeof target !== "object" || target === null) return [];
+  return Object.values(target).filter(
+    (value): value is string => typeof value === "string",
+  );
 }
 
 function validateEntries(
+  prefix: string,
   entries: Readonly<Record<string, unknown>>,
-  { pkg, section, shipped, buildFiles }: EntryContext,
+  context: {
+    readonly shipped: ReadonlySet<string>;
+    readonly buildFiles: ReadonlySet<string>;
+  },
 ): void {
+  const { shipped, buildFiles } = context;
   for (const [key, target] of Object.entries(entries)) {
+    const where = `${prefix}["${key}"]`;
     if (typeof target === "string") {
-      check(
-        target === "./package.json" || target.endsWith(".json"),
-        `${pkg}: ${section}["${key}"] is a string target that is not JSON`,
-      );
-      if (target !== "./package.json") {
-        check(
-          shipped.has(normalize(target)),
-          `${pkg}: ${section}["${key}"] names ${target}, which is not a shipped file`,
-        );
-      }
+      if (target !== "./package.json" && !target.endsWith(".json"))
+        fail(`${where} is a string target that is not JSON`);
+      if (target !== "./package.json" && !shipped.has(normalize(target)))
+        fail(`${where} names ${target}, which is not a shipped file`);
       continue;
     }
-    check(
-      typeof target === "object" && target !== null,
-      `${pkg}: ${section}["${key}"] must have a types and default target`,
-    );
+    if (typeof target !== "object" || target === null)
+      fail(`${where} must have a types and default target`);
     const record = target as Record<string, unknown>;
     assert.deepEqual(
       Object.keys(record).toSorted(),
       ["default", "types"],
-      `${pkg}: ${section}["${key}"] has wrong conditions`,
+      `${where} has wrong conditions`,
     );
-    const types = record.types;
-    const defaults = record.default;
-    check(
-      typeof types === "string",
-      `${pkg}: ${section}["${key}"] has no types`,
-    );
-    check(
-      typeof defaults === "string",
-      `${pkg}: ${section}["${key}"] has no default`,
-    );
+    const { types, default: defaults } = record;
+    if (typeof types !== "string") fail(`${where} has no types`);
+    if (typeof defaults !== "string") fail(`${where} has no default`);
     const source = normalize(types);
-    check(
-      shipped.has(source),
-      `${pkg}: ${section}["${key}"] types ${types} is not a shipped file`,
-    );
-    check(
-      source.endsWith(".ts"),
-      `${pkg}: ${section}["${key}"] types ${types} is not a TypeScript file`,
-    );
-    check(
-      buildFiles.has(source),
-      `${pkg}: ${section}["${key}"] types ${types} is not in tsconfig.build.json`,
-    );
-    check(
-      defaults === `./${distPathOf(source)}`,
-      `${pkg}: ${section}["${key}"] default ${defaults} is not ./${distPathOf(source)}`,
-    );
+    if (!shipped.has(source))
+      fail(`${where} types ${types} is not a shipped file`);
+    if (!source.endsWith(".ts"))
+      fail(`${where} types ${types} is not TypeScript`);
+    if (!buildFiles.has(source))
+      fail(`${where} types ${types} is not in tsconfig.build.json`);
+    if (defaults !== `./${distPathOf(source)}`)
+      fail(`${where} default ${defaults} is not ./${distPathOf(source)}`);
   }
 }
 
@@ -182,123 +146,85 @@ function validatePackage(
   manifest: Manifest,
   pkgDir: string,
 ): { shipped: Set<string>; buildFiles: string[] } {
-  check(manifest.version === VERSION, `${folder}: version must be ${VERSION}`);
-  check(manifest.license === "MIT", `${folder}: license must be MIT`);
-  check(manifest.private === undefined, `${folder}: remove private`);
-  check(isFile(join(pkgDir, "LICENSE")), `${folder}: LICENSE file is missing`);
-  check(
-    readFileSync(join(pkgDir, "LICENSE"), "utf8").startsWith("MIT License"),
-    `${folder}: LICENSE is not MIT`,
-  );
+  function bad(message: string): never {
+    return fail(`${folder}: ${message}`);
+  }
+  if (manifest.version !== VERSION) bad(`version must be ${VERSION}`);
+  if (manifest.license !== "MIT") bad("license must be MIT");
+  if (manifest.private !== undefined) bad("remove private");
+  if (!isFile(join(pkgDir, "LICENSE"))) bad("LICENSE file is missing");
+  if (!readFileSync(join(pkgDir, "LICENSE"), "utf8").startsWith("MIT License"))
+    bad("LICENSE is not MIT");
   const files = manifest.files;
-  check(files !== undefined, `${folder}: package.json has no files list`);
-  check(
-    new Set(files).size === files.length,
-    `${folder}: files has a duplicate entry`,
-  );
-  check(files.includes("LICENSE"), `${folder}: files lacks LICENSE`);
-  check(files.includes(DIST_GLOB), `${folder}: files lacks ${DIST_GLOB}`);
+  if (files === undefined) bad("package.json has no files list");
+  if (new Set(files).size !== files.length) bad("files has a duplicate entry");
+  if (!files.includes("LICENSE")) bad("files lacks LICENSE");
+  if (!files.includes(DIST_GLOB)) bad(`files lacks ${DIST_GLOB}`);
   const shipped = new Set(files.filter((entry) => entry !== DIST_GLOB));
   for (const file of shipped) {
-    check(!file.includes("*"), `${folder}: files holds glob ${file}`);
-    check(
-      !file.includes(".."),
-      `${folder}: files escapes the package: ${file}`,
-    );
-    check(
-      isFile(join(pkgDir, file)),
-      `${folder}: shipped file ${file} is missing`,
-    );
+    if (file.includes("*")) bad(`files holds glob ${file}`);
+    if (file.includes("..")) bad(`files escapes the package: ${file}`);
+    if (!isFile(join(pkgDir, file))) bad(`shipped file ${file} is missing`);
     if (file === "LICENSE") continue;
-    check(
-      file.endsWith(".ts") || file.endsWith(".json"),
-      `${folder}: shipped file ${file} is not source or config`,
-    );
-    check(
-      !/(?:__fixtures__|\.test\.|\.spec\.)/u.test(file),
-      `${folder}: files holds a test or fixture: ${file}`,
-    );
+    if (!file.endsWith(".ts") && !file.endsWith(".json"))
+      bad(`shipped file ${file} is not source or config`);
+    if (/(?:__fixtures__|\.test\.|\.spec\.)/u.test(file))
+      bad(`files holds a test or fixture: ${file}`);
   }
   const buildConfig = readJson<{ files?: readonly string[] }>(
     join(pkgDir, "tsconfig.build.json"),
   );
-  check(
-    buildConfig.files !== undefined,
-    `${folder}: tsconfig.build.json has no files`,
-  );
+  if (buildConfig.files === undefined) bad("tsconfig.build.json has no files");
   const buildFiles = buildConfig.files.map(normalize);
-  check(
-    new Set(buildFiles).size === buildFiles.length,
-    `${folder}: tsconfig.build.json has a duplicate file`,
-  );
+  if (new Set(buildFiles).size !== buildFiles.length)
+    bad("tsconfig.build.json has a duplicate file");
+  for (const file of buildFiles)
+    if (!file.endsWith(".ts")) bad(`${file} is not TypeScript`);
   const buildSet = new Set(buildFiles);
-  for (const file of buildFiles) {
-    check(file.endsWith(".ts"), `${folder}: ${file} is not TypeScript`);
-    check(!file.includes(".."), `${folder}: ${file} escapes the package`);
-    check(
-      isFile(join(pkgDir, file)),
-      `${folder}: build file ${file} is missing`,
-    );
-    check(shipped.has(file), `${folder}: build file ${file} is not in files`);
-  }
   const publish = manifest.publishConfig ?? {};
   const publishExports = publish.exports ?? {};
   const publishImports = publish.imports ?? {};
   const publishBin = publish.bin ?? {};
-  const jsonSources = new Set<string>();
-  for (const target of Object.values(publishExports)) {
-    if (
-      typeof target === "string" &&
-      target.endsWith(".json") &&
-      target !== "./package.json"
-    )
-      jsonSources.add(normalize(target));
-  }
-  const expectedShipped = new Set([...buildFiles, ...jsonSources, "LICENSE"]);
-  const missingFromFiles = [...expectedShipped].filter(
-    (file) => !shipped.has(file),
+  const jsonSources = new Set(
+    Object.values(publishExports)
+      .filter(
+        (target): target is string =>
+          typeof target === "string" &&
+          target.endsWith(".json") &&
+          target !== "./package.json",
+      )
+      .map(normalize),
   );
-  const extraInFiles = [...shipped].filter(
-    (file) => !expectedShipped.has(file),
-  );
-  check(
-    missingFromFiles.length === 0,
-    `${folder}: files lacks ${missingFromFiles.join(", ")}`,
-  );
-  check(
-    extraInFiles.length === 0,
-    `${folder}: files has unlisted shipped files: ${extraInFiles.join(", ")}`,
-  );
-  const entryContext = {
-    pkg: `${folder} publishConfig`,
+  const expected = new Set([...buildFiles, ...jsonSources, "LICENSE"]);
+  const missing = [...expected].filter((file) => !shipped.has(file));
+  const extra = [...shipped].filter((file) => !expected.has(file));
+  if (missing.length > 0) bad(`files lacks ${missing.join(", ")}`);
+  if (extra.length > 0)
+    bad(`files has unlisted shipped files: ${extra.join(", ")}`);
+  validateEntries(`${folder} publishConfig.exports`, publishExports, {
     shipped,
     buildFiles: buildSet,
-  };
-  validateEntries(publishExports, { ...entryContext, section: "exports" });
-  validateEntries(publishImports, { ...entryContext, section: "imports" });
+  });
+  validateEntries(`${folder} publishConfig.imports`, publishImports, {
+    shipped,
+    buildFiles: buildSet,
+  });
   for (const [key, target] of Object.entries(manifest.exports ?? {})) {
     if (typeof target !== "string") continue;
     const source = normalize(target);
     if (!source.endsWith(".ts") || !shipped.has(source)) continue;
-    check(
-      publishExports[key] !== undefined,
-      `${folder}: publishConfig.exports lacks shipped export ${key}`,
-    );
     const entry = publishExports[key];
-    check(
-      typeof entry === "object" && entry !== null,
-      `${folder}: publishConfig.exports["${key}"] is not a types/default entry`,
-    );
+    if (entry === undefined)
+      bad(`publishConfig.exports lacks shipped export ${key}`);
+    if (typeof entry !== "object" || entry === null)
+      bad(`publishConfig.exports["${key}"] is not a types/default entry`);
     const record = entry as Record<string, unknown>;
-    const types = record.types;
-    check(
-      typeof types === "string" && normalize(types) === source,
-      `${folder}: publishConfig.exports["${key}"] does not map types to ${target}`,
-    );
-    check(
-      record.default === `./${distPathOf(source)}`,
-      `${folder}: publishConfig.exports["${key}"] does not map default to ./${distPathOf(source)}`,
-    );
+    if (typeof record.types !== "string" || normalize(record.types) !== source)
+      bad(`publishConfig.exports["${key}"] does not map types to ${target}`);
+    if (record.default !== `./${distPathOf(source)}`)
+      bad(
+        `publishConfig.exports["${key}"] does not map default to ./${distPathOf(source)}`,
+      );
   }
   const usedInternal = new Set<string>();
   for (const file of buildFiles) {
@@ -309,20 +235,16 @@ function validatePackage(
       usedInternal.add(match[0].split(/["']/u)[1]!);
   }
   for (const key of usedInternal)
-    check(
-      publishImports[key] !== undefined,
-      `${folder}: shipped code imports ${key}, which publishConfig.imports lacks`,
-    );
+    if (publishImports[key] === undefined)
+      bad(`shipped code imports ${key}, which publishConfig.imports lacks`);
   for (const [name, target] of Object.entries(publishBin)) {
-    check(
-      target.startsWith("./dist/") && target.endsWith(".js"),
-      `${folder}: bin ${name} does not point at dist JavaScript: ${target}`,
-    );
-    const source = `${target.slice("./dist/".length).replace(/\.js$/u, ".ts")}`;
-    check(
-      buildSet.has(source),
-      `${folder}: bin ${name} target ${target} has no ${source} in tsconfig.build.json`,
-    );
+    if (!target.startsWith("./dist/") || !target.endsWith(".js"))
+      bad(`bin ${name} does not point at dist JavaScript: ${target}`);
+    const source = target.slice("./dist/".length).replace(/\.js$/u, ".ts");
+    if (!buildSet.has(source))
+      bad(
+        `bin ${name} target ${target} has no ${source} in tsconfig.build.json`,
+      );
   }
   return { shipped, buildFiles };
 }
@@ -331,17 +253,16 @@ function packPackage(root: string, folder: string, scratch: string): string {
   const pkgDir = join(root, folder);
   const packDir = join(scratch, `pack-${folder.replace("/", "-")}`);
   mkdirSync(packDir, { recursive: true });
-  rmSync(join(pkgDir, "dist"), { recursive: true, force: true });
+  const dist = join(pkgDir, "dist");
+  rmSync(dist, { recursive: true, force: true });
   mustRun(`${folder}: pack`, "pnpm", {
     args: ["pack", "--pack-destination", packDir],
     cwd: pkgDir,
   });
-  rmSync(join(pkgDir, "dist"), { recursive: true, force: true });
+  rmSync(dist, { recursive: true, force: true });
   const tarballs = readdirSync(packDir).filter((name) => name.endsWith(".tgz"));
-  check(
-    tarballs.length === 1,
-    `${folder}: pnpm pack wrote ${tarballs.join(", ")}`,
-  );
+  if (tarballs.length !== 1)
+    fail(`${folder}: pnpm pack wrote ${tarballs.join(", ")}`);
   return join(packDir, tarballs[0]!);
 }
 
@@ -362,17 +283,15 @@ function inspectTarball({
   buildFiles,
   scratch,
 }: InspectInput): void {
+  const bad = (message: string): never => fail(`${folder}: ${message}`);
   const listing = mustRun(`${folder}: list tarball`, "tar", {
     args: ["-tzf", tarball],
   }).stdout;
   const packedFiles = new Set(
     listing
       .split("\n")
-      .map((line) => line.trim())
-      .filter(
-        (line) => line !== "" && line !== "package/" && line !== "package",
-      )
-      .map((line) => line.replace(/^package\//u, "")),
+      .map((line) => line.trim().replace(/^package\//u, ""))
+      .filter((line) => line !== "" && line !== "package"),
   );
   const expected = new Set([
     "package.json",
@@ -381,14 +300,9 @@ function inspectTarball({
   ]);
   const missing = [...expected].filter((file) => !packedFiles.has(file));
   const extra = [...packedFiles].filter((file) => !expected.has(file));
-  check(
-    missing.length === 0,
-    `${folder}: packed form lacks ${missing.join(", ")}`,
-  );
-  check(
-    extra.length === 0,
-    `${folder}: packed form holds unexpected files: ${extra.join(", ")}`,
-  );
+  if (missing.length > 0) bad(`packed form lacks ${missing.join(", ")}`);
+  if (extra.length > 0)
+    bad(`packed form holds unexpected files: ${extra.join(", ")}`);
   const unpacked = join(scratch, `unpacked-${folder.replace("/", "-")}`);
   rmSync(unpacked, { recursive: true, force: true });
   mkdirSync(unpacked, { recursive: true });
@@ -397,35 +311,15 @@ function inspectTarball({
   });
   const pkgDir = join(unpacked, "package");
   const packedManifest = readJson<Manifest>(join(pkgDir, "package.json"));
-  check(
-    packedManifest.name === manifest.name,
-    `${folder}: packed name differs`,
-  );
-  check(
-    packedManifest.version === VERSION,
-    `${folder}: packed version differs`,
-  );
-  check(packedManifest.license === "MIT", `${folder}: packed license differs`);
-  check(
-    packedManifest.private === undefined,
-    `${folder}: packed manifest has private`,
-  );
-  assert.deepEqual(
-    packedManifest.exports,
-    manifest.publishConfig?.exports,
-    `${folder}: packed exports differ from publishConfig.exports`,
-  );
-  if (manifest.publishConfig?.imports !== undefined)
+  if (packedManifest.name !== manifest.name) bad("packed name differs");
+  if (packedManifest.version !== VERSION) bad("packed version differs");
+  if (packedManifest.license !== "MIT") bad("packed license differs");
+  if (packedManifest.private !== undefined) bad("packed manifest has private");
+  for (const section of ["exports", "imports", "bin"] as const)
     assert.deepEqual(
-      packedManifest.imports,
-      manifest.publishConfig.imports,
-      `${folder}: packed imports differ from publishConfig.imports`,
-    );
-  if (manifest.publishConfig?.bin !== undefined)
-    assert.deepEqual(
-      packedManifest.bin,
-      manifest.publishConfig.bin,
-      `${folder}: packed bin differs from publishConfig.bin`,
+      packedManifest[section],
+      manifest.publishConfig?.[section],
+      `${folder}: packed ${section} differs from publishConfig.${section}`,
     );
   for (const section of [
     "dependencies",
@@ -433,46 +327,22 @@ function inspectTarball({
     "peerDependencies",
   ] as const)
     for (const [name, version] of Object.entries(packedManifest[section] ?? {}))
-      check(
-        !version.startsWith("workspace:") && !version.startsWith("catalog:"),
-        `${folder}: packed ${section}.${name} keeps ${version}`,
-      );
-  for (const [key, target] of Object.entries(packedManifest.exports ?? {})) {
-    if (typeof target === "string") {
-      if (target !== "./package.json")
-        check(
-          packedFiles.has(normalize(target)),
-          `${folder}: packed export ${key} names missing ${target}`,
-        );
-      continue;
-    }
-    const record = target as Record<string, unknown>;
-    for (const [condition, path] of Object.entries(record))
-      check(
-        typeof path === "string" && packedFiles.has(normalize(path)),
-        `${folder}: packed export ${key} ${condition} names missing ${JSON.stringify(path)}`,
-      );
-  }
-  for (const [key, target] of Object.entries(packedManifest.imports ?? {})) {
-    if (typeof target === "string") continue;
-    const record = target as Record<string, unknown>;
-    for (const [condition, path] of Object.entries(record))
-      check(
-        typeof path === "string" && packedFiles.has(normalize(path)),
-        `${folder}: packed import ${key} ${condition} names missing ${JSON.stringify(path)}`,
-      );
-  }
-  for (const [name, target] of Object.entries(packedManifest.bin ?? {}))
-    check(
-      packedFiles.has(normalize(target)),
-      `${folder}: packed bin ${name} names missing ${target}`,
-    );
+      if (version.startsWith("workspace:") || version.startsWith("catalog:"))
+        bad(`packed ${section}.${name} keeps ${version}`);
+  for (const [section, entries] of [
+    ["exports", packedManifest.exports],
+    ["imports", packedManifest.imports],
+    ["bin", packedManifest.bin],
+  ] as const)
+    for (const target of Object.values(entries ?? {}).flatMap(entryTargets))
+      if (!packedFiles.has(normalize(target)))
+        bad(`packed ${section} names missing ${target}`);
   for (const file of [...packedFiles].filter(
     (entry) => entry.startsWith("dist/") && entry.endsWith(".js"),
   )) {
     const text = readFileSync(join(pkgDir, file), "utf8");
     for (const match of text.matchAll(
-      /(?:from\s*|import\s*\(\s*)["']\.\.?\/[^"']+["']/gu,
+      /(?:from\s*|import\s*\(\s*|import\s+)["']\.\.?\/[^"']+["']/gu,
     )) {
       const specifier = match[0].split(/["']/u)[1]!;
       const target = normalize(
@@ -480,19 +350,14 @@ function inspectTarball({
           .split(sep)
           .join("/"),
       );
-      check(
-        packedFiles.has(target),
-        `${folder}: ${file} imports missing ${specifier}`,
-      );
+      if (!packedFiles.has(target)) bad(`${file} imports missing ${specifier}`);
     }
     for (const match of text.matchAll(
       /(?<![/\w-])oxlint-plugin-[a-z0-9-]+\.(?:ts|js)\b/gu,
     )) {
       const name = match[0].replace(/\.(?:ts|js)$/u, ".js");
-      check(
-        packedFiles.has(`dist/${name}`),
-        `${folder}: ${file} names missing plugin ${match[0]}`,
-      );
+      if (!packedFiles.has(`dist/${name}`))
+        bad(`${file} names missing plugin ${match[0]}`);
     }
   }
 }
@@ -503,58 +368,7 @@ function installedVersion(root: string, from: string, name: string): string {
     .version;
 }
 
-function writeConsumer(
-  root: string,
-  consumer: string,
-  tarballs: Readonly<Record<(typeof PACKAGES)[number], string>>,
-): void {
-  const versions = {
-    "@effect/tsgo": installedVersion(root, "packages/config", "@effect/tsgo"),
-    effect: installedVersion(root, "packages/config", "effect"),
-    oxfmt: installedVersion(root, "packages/config", "oxfmt"),
-    oxlint: installedVersion(root, "packages/config", "oxlint"),
-    vitest: installedVersion(root, "packages/scripts", "vitest"),
-  };
-  const spec = (file: string) =>
-    `file:${relative(consumer, file).split(sep).join("/")}`;
-  const configSpec = spec(tarballs.config);
-  const scriptsSpec = spec(tarballs.scripts);
-  const manifest = {
-    name: "zotlit-shared-tooling-consumer",
-    private: true,
-    type: "module",
-    dependencies: {
-      "@zotlit/config": configSpec,
-      "@zotlit/scripts": scriptsSpec,
-    },
-    devDependencies: versions,
-  };
-  writeFileSync(
-    join(consumer, "package.json"),
-    `${JSON.stringify(manifest, null, 2)}\n`,
-  );
-  writeFileSync(
-    join(consumer, "pnpm-workspace.yaml"),
-    `packages: []\noverrides:\n  "@zotlit/config": ${JSON.stringify(configSpec)}\n`,
-  );
-  writeFileSync(join(consumer, ".gitignore"), "node_modules\n");
-  mkdirSync(join(consumer, "packages/scripts"), { recursive: true });
-  writeFileSync(
-    join(consumer, "packages/scripts/vendor-sources.ts"),
-    "export const SOURCES = {};\n",
-  );
-  writeFileSync(join(consumer, "message.txt"), "feat: test the packed bins\n");
-  writeFileSync(
-    join(consumer, "attribution.txt"),
-    "feat: test\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n",
-  );
-  mustRun("consumer: git init", "git", {
-    args: ["init", "--quiet"],
-    cwd: consumer,
-  });
-  writeFileSync(
-    join(consumer, "import-all.mjs"),
-    `import { existsSync, readFileSync } from "node:fs";
+const IMPORT_ALL = `import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -566,44 +380,81 @@ for (const name of ["@zotlit/config", "@zotlit/scripts"]) {
   for (const [key, target] of Object.entries(manifest.exports ?? {})) {
     if (key === "./package.json") continue;
     if (typeof target === "string") {
-      if (!target.endsWith(".json")) throw new Error(\`\${name} \${key}: not JSON\`);
       JSON.parse(readFileSync(join(dir, target), "utf8"));
       continue;
     }
-    if (typeof target.types !== "string" || typeof target.default !== "string")
-      throw new Error(\`\${name} \${key}: bad export\`);
-    if (!existsSync(join(dir, target.types)))
-      throw new Error(\`\${name} \${key}: missing types \${target.types}\`);
-    if (!existsSync(join(dir, target.default)))
-      throw new Error(\`\${name} \${key}: missing default \${target.default}\`);
+    for (const [condition, path] of Object.entries(target ?? {}))
+      if (typeof path !== "string" || !existsSync(join(dir, path)))
+        throw new Error(\`\${name} \${key}: bad \${condition}\`);
     await import(\`\${name}/\${key.slice(2)}\`);
   }
-  for (const [key, target] of Object.entries(manifest.imports ?? {})) {
-    if (typeof target.types !== "string" || typeof target.default !== "string")
-      throw new Error(\`\${name} \${key}: bad import\`);
-    if (!existsSync(join(dir, target.types)))
-      throw new Error(\`\${name} \${key}: missing import types \${target.types}\`);
-    if (!existsSync(join(dir, target.default)))
-      throw new Error(\`\${name} \${key}: missing import default \${target.default}\`);
-  }
+  for (const [key, target] of Object.entries(manifest.imports ?? {}))
+    for (const [condition, path] of Object.entries(target ?? {}))
+      if (typeof path !== "string" || !existsSync(join(dir, path)))
+        throw new Error(\`\${name} \${key}: bad import \${condition}\`);
   console.log(\`\${name}: \${Object.keys(manifest.exports ?? {}).length} exports imported\`);
 }
-`,
-  );
-}
+`;
 
-function binPath(consumer: string, name: string): string {
-  const path = join(consumer, "node_modules/.bin", name);
-  return process.platform === "win32" ? `${path}.cmd` : path;
+function writeConsumer(
+  root: string,
+  consumer: string,
+  tarballs: Readonly<Record<PackageName, string>>,
+): void {
+  const versions = Object.fromEntries([
+    ...["@effect/tsgo", "effect", "oxfmt", "oxlint"].map(
+      (name) =>
+        [name, installedVersion(root, "packages/config", name)] as const,
+    ),
+    ["vitest", installedVersion(root, "packages/scripts", "vitest")] as const,
+  ]);
+  const spec = (file: string) =>
+    `file:${relative(consumer, file).split(sep).join("/")}`;
+  const configSpec = spec(tarballs.config);
+  writeFileSync(
+    join(consumer, "package.json"),
+    `${JSON.stringify(
+      {
+        name: "zotlit-shared-tooling-consumer",
+        private: true,
+        type: "module",
+        dependencies: {
+          "@zotlit/config": configSpec,
+          "@zotlit/scripts": spec(tarballs.scripts),
+        },
+        devDependencies: versions,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  writeFileSync(
+    join(consumer, "pnpm-workspace.yaml"),
+    `packages: []\noverrides:\n  "@zotlit/config": ${JSON.stringify(configSpec)}\n`,
+  );
+  writeFileSync(join(consumer, ".gitignore"), "node_modules\n");
+  mkdirSync(join(consumer, "packages/scripts"), { recursive: true });
+  for (const [path, content] of Object.entries({
+    "packages/scripts/vendor-sources.ts": "export const SOURCES = {};\n",
+    "message.txt": "feat: test the packed bins\n",
+    "attribution.txt":
+      "feat: test\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n",
+    "import-all.mjs": IMPORT_ALL,
+  }))
+    writeFileSync(join(consumer, path), content);
+  mustRun("consumer: git init", "git", {
+    args: ["init", "--quiet"],
+    cwd: consumer,
+  });
 }
 
 function runBins(consumer: string, scratch: string): void {
   const manifest = readJson<Manifest>(
     join(consumer, "node_modules/@zotlit/scripts/package.json"),
   );
-  const bins = manifest.bin ?? {};
+  const bins = Object.keys(manifest.bin ?? {}).toSorted();
   assert.deepEqual(
-    Object.keys(bins).toSorted(),
+    bins,
     [
       "zotlit-ai-attribution",
       "zotlit-commit-tree",
@@ -613,39 +464,41 @@ function runBins(consumer: string, scratch: string): void {
     ],
     "the check must run each bin of @zotlit/scripts",
   );
-  for (const name of Object.keys(bins))
-    check(
-      existsSync(binPath(consumer, name)),
-      `bin ${name} is missing from node_modules/.bin`,
+  const bin = (name: string) =>
+    join(
+      consumer,
+      "node_modules/.bin",
+      process.platform === "win32" ? `${name}.cmd` : name,
     );
-  mustRun(
-    "bin zotlit-ai-attribution",
-    binPath(consumer, "zotlit-ai-attribution"),
-    { args: ["message", join(consumer, "message.txt")], cwd: consumer },
-  );
+  for (const name of bins)
+    if (!existsSync(bin(name)))
+      fail(`bin ${name} is missing from node_modules/.bin`);
+  mustRun("bin zotlit-ai-attribution", bin("zotlit-ai-attribution"), {
+    args: ["message", join(consumer, "message.txt")],
+    cwd: consumer,
+  });
   const rejected = run(
-    binPath(consumer, "zotlit-ai-attribution"),
+    bin("zotlit-ai-attribution"),
     ["message", join(consumer, "attribution.txt")],
     { cwd: consumer },
   );
-  check(
-    rejected.status === 1,
-    `bin zotlit-ai-attribution did not reject an attribution line: exit ${rejected.status}`,
-  );
+  if (rejected.status !== 1)
+    fail(
+      `bin zotlit-ai-attribution did not reject an attribution line: exit ${rejected.status}`,
+    );
   const gitDir = join(scratch, "commit-tree");
   mkdirSync(gitDir, { recursive: true });
   mustRun("bin zotlit-commit-tree: git init", "git", {
     args: ["init", "--quiet"],
     cwd: gitDir,
   });
-  mustRun("bin zotlit-commit-tree", binPath(consumer, "zotlit-commit-tree"), {
+  mustRun("bin zotlit-commit-tree", bin("zotlit-commit-tree"), {
     cwd: gitDir,
   });
-  mustRun(
-    "bin zotlit-design-warnings",
-    binPath(consumer, "zotlit-design-warnings"),
-    { cwd: consumer, input: `${JSON.stringify({ findings: [] })}\n` },
-  );
+  mustRun("bin zotlit-design-warnings", bin("zotlit-design-warnings"), {
+    cwd: consumer,
+    input: `${JSON.stringify({ findings: [] })}\n`,
+  });
   const fakeBin = join(scratch, "fake-bin");
   mkdirSync(fakeBin, { recursive: true });
   const stubLog = join(scratch, "prepare-stub.log");
@@ -657,7 +510,7 @@ function runBins(consumer: string, scratch: string): void {
     writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' "${line}" >> "$STUB_LOG"\n`);
     chmodSync(file, 0o755);
   }
-  mustRun("bin zotlit-prepare", binPath(consumer, "zotlit-prepare"), {
+  mustRun("bin zotlit-prepare", bin("zotlit-prepare"), {
     cwd: consumer,
     env: {
       ...process.env,
@@ -666,23 +519,17 @@ function runBins(consumer: string, scratch: string): void {
     },
   });
   const prepareLog = readFileSync(stubLog, "utf8");
-  check(
-    prepareLog.includes("effect-tsgo patch --no-typescript --oxlint --tsrs"),
-    "bin zotlit-prepare did not run effect-tsgo patch",
-  );
-  check(
-    prepareLog.includes("lefthook install"),
-    "bin zotlit-prepare did not run lefthook install",
-  );
+  if (!prepareLog.includes("effect-tsgo patch --no-typescript --oxlint --tsrs"))
+    fail("bin zotlit-prepare did not run effect-tsgo patch");
+  if (!prepareLog.includes("lefthook install"))
+    fail("bin zotlit-prepare did not run lefthook install");
   const vendor = mustRun(
     "bin zotlit-vendor-upstream",
-    binPath(consumer, "zotlit-vendor-upstream"),
+    bin("zotlit-vendor-upstream"),
     { args: ["--check"], cwd: consumer },
   );
-  check(
-    vendor.stdout.includes("Each vendored copy agrees"),
-    `bin zotlit-vendor-upstream printed: ${vendor.stdout}`,
-  );
+  if (!vendor.stdout.includes("Each vendored copy agrees"))
+    fail(`bin zotlit-vendor-upstream printed: ${vendor.stdout}`);
 }
 
 async function main(): Promise<void> {
@@ -691,16 +538,16 @@ async function main(): Promise<void> {
   mkdirSync(scratchParent, { recursive: true });
   const scratch = mkdtempSync(join(scratchParent, "run-"));
   try {
-    const tarballs: Record<string, string> = {};
+    const tarballs = {} as Record<PackageName, string>;
     for (const name of PACKAGES) {
-      stepName.value = `validate ${name} manifest and lists`;
       const folder = `packages/${name}`;
       const pkgDir = join(root, folder);
+      step = `validate ${name} manifest and lists`;
       const manifest = readJson<Manifest>(join(pkgDir, "package.json"));
       const { shipped, buildFiles } = validatePackage(folder, manifest, pkgDir);
-      stepName.value = `pack ${name}`;
+      step = `pack ${name}`;
       const tarball = packPackage(root, folder, scratch);
-      stepName.value = `inspect ${name} tarball`;
+      step = `inspect ${name} tarball`;
       inspectTarball({
         folder,
         tarball,
@@ -712,12 +559,8 @@ async function main(): Promise<void> {
       tarballs[name] = tarball;
     }
     const consumer = mkdtempSync(join(scratch, "consumer-"));
-    stepName.value = "install tarballs in a scratch consumer";
-    writeConsumer(
-      root,
-      consumer,
-      tarballs as Record<(typeof PACKAGES)[number], string>,
-    );
+    step = "install tarballs in a scratch consumer";
+    writeConsumer(root, consumer, tarballs);
     mustRun("consumer: install tarballs", "pnpm", {
       args: [
         "install",
@@ -727,17 +570,17 @@ async function main(): Promise<void> {
       ],
       cwd: consumer,
     });
-    stepName.value = "import every export";
+    step = "import every export";
     const imported = mustRun("import every export", "node", {
       args: ["import-all.mjs"],
       cwd: consumer,
     });
-    check(
-      imported.stdout.includes("@zotlit/config:") &&
-        imported.stdout.includes("@zotlit/scripts:"),
-      `import-all printed: ${imported.stdout}`,
-    );
-    stepName.value = "run every bin";
+    if (
+      !imported.stdout.includes("@zotlit/config:") ||
+      !imported.stdout.includes("@zotlit/scripts:")
+    )
+      fail(`import-all printed: ${imported.stdout}`);
+    step = "run every bin";
     runBins(consumer, scratch);
     rmSync(scratch, { recursive: true, force: true });
     console.log(
@@ -745,7 +588,7 @@ async function main(): Promise<void> {
     );
   } catch (error) {
     console.error(
-      `Shared packages check failed at ${stepName.value}. Scratch: ${scratch}`,
+      `Shared packages check failed at ${step}. Scratch: ${scratch}`,
     );
     throw error;
   }

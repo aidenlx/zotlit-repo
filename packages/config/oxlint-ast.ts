@@ -17,7 +17,6 @@ export function resolveSource(specifier: string, importer: string): string {
   }
 }
 
-/** The pnpm workspace that runs the tool: the folder of the nearest pnpm-workspace.yaml at or above the working directory. An installed copy of this package sits in node_modules, so its own folder names no workspace. */
 export function findWorkspaceRoot(from: string = process.cwd()): string {
   for (let dir = resolve(from); ; dir = dirname(dir)) {
     if (existsSync(join(dir, "pnpm-workspace.yaml"))) return dir;

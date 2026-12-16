@@ -10,8 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
 
+const originalCwd = process.cwd();
 const temporary = realpathSync(mkdtempSync(join(tmpdir(), "zotlit-")));
-after(() => rmSync(temporary, { recursive: true, force: true }));
+after(() => {
+  process.chdir(originalCwd);
+  rmSync(temporary, { recursive: true, force: true });
+});
 const workspaceRoot = join(temporary, ".scratch", "repo");
 mkdirSync(join(workspaceRoot, "packages/app"), { recursive: true });
 writeFileSync(join(workspaceRoot, "pnpm-workspace.yaml"), "packages: []\n");

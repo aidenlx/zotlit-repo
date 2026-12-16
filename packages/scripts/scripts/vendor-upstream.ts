@@ -21,7 +21,7 @@ import {
   vendoredSourcePaths,
 } from "#vendor-upstream";
 
-const workspaceRoot = await getWorkspaceRoot(process.cwd());
+const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const { SOURCES } = (await import(
   pathToFileURL(join(workspaceRoot, "packages/scripts/vendor-sources.ts")).href
 )) as { SOURCES: Readonly<Record<string, VendoredSource>> };
