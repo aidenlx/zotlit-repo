@@ -770,6 +770,20 @@
   "search_view_index_open_settings": "Open settings",
   "search_view_live_nothing": "No papers found",
   "search_view_live_building": "Indexing your library. Results come as it builds.",
+  "search_view_live_papers": [
+    {
+      "declarations": [
+        "input papers",
+        "input papersText",
+        "local papersCategory = papers: plural"
+      ],
+      "selectors": ["papersCategory"],
+      "match": {
+        "papersCategory=one": "{papersText} paper",
+        "papersCategory=*": "{papersText} papers"
+      }
+    }
+  ],
   "search_view_live_found": [
     {
       "declarations": [

@@ -835,6 +835,13 @@
   "search_view_index_open_settings": "打开设置",
   "search_view_live_nothing": "没有找到文献",
   "search_view_live_building": "正在为文库建立索引，结果会随之陆续出现。",
+  "search_view_live_papers": [
+    {
+      "declarations": ["input papers", "input papersText"],
+      "selectors": ["papersText"],
+      "match": { "papersText=*": "{papersText} 篇文献" }
+    }
+  ],
   "search_view_live_found": [
     {
       "declarations": [

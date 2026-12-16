@@ -4,6 +4,7 @@ import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 
 import type { Paper, SearchViewState, Shown } from "./model.ts";
 import {
+  atLeast,
   countedShown,
   faultOf,
   fieldLine,
@@ -467,6 +468,51 @@ describe("kindCounts", () => {
           }),
         ),
       ).toEqual(NO_NUMBERS);
+  });
+});
+
+describe("the reading of a count while an index builds", () => {
+  it("gives the counts of papers and matches with + while an index that the search read builds", () => {
+    const building = shown({
+      search: searchOf([
+        ready("items"),
+        {
+          index: "units",
+          state: { _tag: "Building", done: 4, total: 40 },
+          cut: false,
+        },
+      ]),
+    });
+    expect(atLeast(building)).toBe(true);
+    expect(liveText(answered(building))).toBe("2+ papers, 3+ matches");
+    expect(
+      atLeast(shown({ search: searchOf([ready("items"), ready("units")]) })),
+    ).toBe(false);
+  });
+});
+
+describe("the live text of a search with conditions only, and of an empty field", () => {
+  it("speaks only the count of papers when the search has no word, since no word gives a match", () => {
+    const papers = [
+      paper({ matchCount: 0 }),
+      paper({ key: "Q", matchCount: 0 }),
+    ];
+    expect(
+      liveText(
+        answered(
+          shown({
+            ask: { text: "color:red", kinds: [], sort: "relevance" },
+            papers,
+            matched: 43,
+            search: searchOf([]),
+          }),
+        ),
+      ),
+    ).toBe("43 papers");
+  });
+
+  it("speaks nothing once the field is cleared", () => {
+    expect(liveText({ _tag: "Empty" })).toBe("");
   });
 });
 

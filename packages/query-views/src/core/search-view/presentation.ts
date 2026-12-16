@@ -4,7 +4,7 @@ import type { Diagnostic } from "#worker/item-query/contract.ts";
 import type { SearchCut } from "#worker/item-query/search-cut.ts";
 
 import type { SearchIndexCoverage, SearchIndexState } from "@zotlit/item-query";
-import { SEARCH_KINDS } from "@zotlit/item-query";
+import { SEARCH_KINDS, searchHasWords } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MORE_HITS } from "./answer.ts";
@@ -103,8 +103,11 @@ function cutText(cut: SearchCut): string {
   }
 }
 
+/** The counts of an answer are a lower bound when an index that the search read was cut or still builds. */
 export const atLeast = (shown: Shown) =>
-  shownIndexes(shown).some(({ cut }) => cut);
+  shownIndexes(shown).some(
+    ({ cut, state }) => cut || state._tag === "Building",
+  );
 
 interface KindCount {
   readonly kind: HitKind;
@@ -190,6 +193,7 @@ const indexesReady = (shown: Shown) =>
   shownIndexes(shown).every(({ state }) => state._tag === "Ready");
 
 export function liveText(state: SearchViewState): string | null {
+  if (state._tag === "Empty") return "";
   if (state._tag !== "Answered") return null;
   const list = listShown(state);
   switch (list._tag) {
@@ -207,10 +211,13 @@ export function liveText(state: SearchViewState): string | null {
       return m.search_view_live_cut({ reason: cutText(list.cut) });
     case "Rows": {
       const { shown } = list;
+      const papersText = countText(shown.matched, atLeast(shown));
+      if (!searchHasWords(shown.ask.text))
+        return m.search_view_live_papers({ papers: shown.matched, papersText });
       const matches = matchTotal(shown);
       return m.search_view_live_found({
         papers: shown.matched,
-        papersText: countText(shown.matched, atLeast(shown)),
+        papersText,
         matches: matches.count,
         matchesText: countText(matches.count, matches.atLeast),
       });
