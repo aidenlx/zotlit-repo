@@ -18,7 +18,7 @@ const rule = boundaries.rules["secret-at-source"];
 const error = (messageId: string) => [{ messageId }];
 const lists = [
   {
-    envSecrets: ["DATABASE_URL", "FORUM_SESSION"],
+    envSecrets: ["DATABASE_URL", "FORUM_SESSION", "FORUM_SESSION_SECRET"],
     envPublic: ["NODE_ENV", "SIGNING_PUBLIC_KEY", "PUBLIC_KEY"],
   },
 ];
@@ -52,6 +52,7 @@ tester.run("secret-at-source", rule, {
       "function f(env: WorkerEnv) { return env.DB; }",
       "function f(env: WorkerEnv) { return env.PUBLIC_KEY; }",
       'import { Redacted } from "effect"; function f(env: WorkerEnv) { return Redacted.make(env.GITHUB_TOKEN); }',
+      'import { env } from "cloudflare:workers"; env.ASSETS',
       "const env = settings(); env.API_KEY",
     ].map((code) => ({ options: lists, code })),
     {
@@ -74,6 +75,8 @@ tester.run("secret-at-source", rule, {
       "const { DATABASE_URL } = env",
       "function f(env: WorkerEnv) { return env.GITHUB_TOKEN; }",
       "function f(env: WorkerEnv) { return env.FORUM_SESSION; }",
+      'import { env } from "cloudflare:workers"; env.FORUM_SESSION_SECRET',
+      'import { env } from "cloudflare:workers"; env.SOME_NEW_TOKEN',
     ].map((code) => ({
       options: lists,
       code,
@@ -95,6 +98,7 @@ tester.run("secret-at-source", rule, {
       "const { CI } = process.env",
       "const vars = process.env; vars.CI",
       'import { env } from "node:process"; env.CI',
+      'import { env } from "./env.ts"; env.ASSETS',
       "function read(env = process.env) { return env.CI }",
     ].map((code) => ({ options: lists, code, errors: error("unlisted") })),
     { code: "const key = process.env.ZOTERO_API_KEY", errors: error("wrap") },
@@ -295,6 +299,16 @@ tester.run("env-declared", envDeclared, {
     ),
     envCase("const { NODE_ENV } = process.env"),
     envCase("function read(name: string) { return process.env[name] }"),
+    envCase('import { env } from "cloudflare:workers"; env.ASSETS'),
+    {
+      ...envCase("process.env.PATH", { filename: "packages/other/script.ts" }),
+      options: [
+        {
+          ...envOptions[0],
+          exceptions: [{ key: "PATH", reason: "The shell sets it" }],
+        },
+      ],
+    },
     {
       filename: resolve(
         import.meta.dirname,
@@ -320,6 +334,14 @@ tester.run("env-declared", envDeclared, {
         errors: [{ messageId: "unlisted", data: { name: "UNKNOWN" } }],
       }),
     ),
+    {
+      ...envCase('import { env } from "./env.ts"; env.UNKNOWN'),
+      errors: [{ messageId: "unlisted", data: { name: "UNKNOWN" } }],
+    },
+    {
+      ...envCase("process.env.PATH"),
+      errors: [{ messageId: "unlisted", data: { name: "PATH" } }],
+    },
     ...[
       'const NAME = "UNKNOWN"; process.env[NAME]',
       'const NAMES = ["A", "UNKNOWN"] as const; NAMES.map((name) => process.env[name])',

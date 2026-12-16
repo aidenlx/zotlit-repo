@@ -8,14 +8,10 @@ import {
   importOf,
   isAstNode,
   isEnvParameter,
+  isWorkerEnvImport,
   resolveSource,
 } from "./oxlint-ast.ts";
-
-interface EnvReadException {
-  readonly file: string;
-  readonly key: string;
-  readonly reason: string;
-}
+import type { EnvReadException } from "./oxlint.base.ts";
 
 interface EnvReadOptions {
   readonly envSecrets?: readonly string[];
@@ -527,7 +523,8 @@ function isEnvObject(
   if (node.type !== "Identifier") return false;
   const definition = definitionOf(context, node);
   if (definition === undefined) return node.name === "env";
-  if (importOf(definition)?.name === "env") return true;
+  if (importOf(definition)?.name === "env")
+    return !isWorkerEnvImport(definition);
   const alias = constOf(definition);
   if (alias?.id.type === "Identifier")
     return isEnvObject(context, alias.init, seen);
@@ -560,7 +557,9 @@ function exceptionMatches(
   return exceptions.some(
     (entry) =>
       entry.key === key &&
-      (normalized === entry.file || normalized.endsWith(`/${entry.file}`)),
+      (entry.file === undefined ||
+        normalized === entry.file ||
+        normalized.endsWith(`/${entry.file}`)),
   );
 }
 
@@ -569,7 +568,7 @@ export const envDeclared: Rule = {
     type: "problem",
     docs: {
       description:
-        "Declare each env name that a TypeScript file reads in .env.schema, including names behind a constant key, and report a key that is not a constant unless it has a written exception.",
+        "Declare each env name that a TypeScript file reads in .env.schema, including names behind a constant key, and report a key that is not a constant unless it has a written exception. An import named env from cloudflare:workers is a Worker binding object, not an env object, so the rule does not check it. An exception with no file applies to the key in every file.",
     },
     schema: [
       {
@@ -592,7 +591,7 @@ export const envDeclared: Rule = {
                 key: { type: "string" },
                 reason: { type: "string" },
               },
-              required: ["file", "key", "reason"],
+              required: ["key", "reason"],
               additionalProperties: false,
             },
           },

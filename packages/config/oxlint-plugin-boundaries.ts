@@ -8,6 +8,7 @@ import {
   findWorkspaceRoot,
   importOf,
   isEnvParameter,
+  isWorkerEnvImport,
 } from "./oxlint-ast.ts";
 import { envDeclared } from "./oxlint-env-reads.ts";
 
@@ -133,7 +134,8 @@ function envObject(
   if (node.type !== "Identifier") return false;
   const definition = definitionOf(context, node);
   if (!definition) return node.name === "env";
-  if (importOf(definition)?.name === "env") return true;
+  if (importOf(definition)?.name === "env")
+    return !isWorkerEnvImport(definition);
   const alias = constOf(definition);
   if (alias?.id.type === "Identifier")
     return envObject(context, alias.init, seen);
@@ -187,7 +189,7 @@ const secretAtSource: Rule = {
     type: "problem",
     docs: {
       description:
-        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit. With the options envSecrets and envPublic, an env read is a secret when its name is in envSecrets, free when it is in envPublic, and reported when it is in neither. With the options envSecrets and envPublic, a read on a Worker env binding that is not an env object is a secret when its name is in envSecrets, or when its name ends in SECRET, KEY, TOKEN or PASSWORD and is not in envPublic. With neither option, an env read is a secret when its name ends in SECRET, KEY, TOKEN or PASSWORD.",
+        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit. With the options envSecrets and envPublic, an env read is a secret when its name is in envSecrets, free when it is in envPublic, and reported when it is in neither. With the options envSecrets and envPublic, a read on a Worker env binding that is not an env object is a secret when its name is in envSecrets, or when its name ends in SECRET, KEY, TOKEN or PASSWORD and is not in envPublic. An import named env from cloudflare:workers is a Worker binding object, not an env object. With neither option, an env read is a secret when its name ends in SECRET, KEY, TOKEN or PASSWORD.",
     },
     schema: options("use", "envSecrets", "envPublic"),
     messages: {
