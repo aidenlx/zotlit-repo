@@ -136,6 +136,7 @@ export function SearchInput({
 
   useEffect(() => {
     const ids = { label: labelId, lines: linesId, invalid: false };
+    let sent = latest.current.value;
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -153,14 +154,18 @@ export function SearchInput({
           attributes.current.of(contentAttributes(ids)),
           EditorView.updateListener.of((update) => {
             if (update.focusChanged) setFocused(update.view.hasFocus);
-            if (
-              !update.docChanged ||
-              update.transactions.some((tr) => tr.annotation(fromHost))
-            )
+            const text = update.state.doc.toString();
+            if (update.transactions.some((tr) => tr.annotation(fromHost))) {
+              sent = text;
               return;
-            const at = now();
-            setKeys({ last: at, now: at });
-            latest.current.onChange(update.state.doc.toString());
+            }
+            if (update.docChanged) {
+              const at = now();
+              setKeys({ last: at, now: at });
+            }
+            if (update.view.composing || text === sent) return;
+            sent = text;
+            latest.current.onChange(text);
           }),
         ],
       }),

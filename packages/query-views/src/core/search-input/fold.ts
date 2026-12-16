@@ -28,8 +28,8 @@ export function foldParts(text: string): FoldPart[] {
   const marks = searchMarks(text, SEARCH_KEYS);
   const keys = marks.filter(({ kind }) => kind === "key");
   const excluded = marks.filter(({ kind }) => kind === "excluded");
-  return marks.flatMap(({ from, to, kind }, index): FoldPart[] => {
-    const mark = marks[index]!;
+  return marks.flatMap((mark): FoldPart[] => {
+    const { from, to, kind } = mark;
     switch (kind) {
       case "word":
       case "phrase":
