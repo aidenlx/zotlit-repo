@@ -48,16 +48,21 @@ const MARK_CLASSES: { readonly [Kind in MarkKind]: string } = {
   folded: cn("zt:invisible"),
 };
 
+const KEEP_MINUS = Decoration.mark({ class: cn("zt:whitespace-nowrap") });
+
 const decorate = (
   marks: readonly { from: number; to: number; kind: MarkKind }[],
 ) =>
   Decoration.set(
-    marks.map(({ from, to, kind }) =>
+    marks.flatMap(({ from, to, kind }) => [
       Decoration.mark({
         class: MARK_CLASSES[kind],
         attributes: { "data-search-mark": kind },
       }).range(from, to),
-    ),
+      ...(kind === "excluded"
+        ? [KEEP_MINUS.range(from, Math.min(from + 2, to))]
+        : []),
+    ]),
     true,
   );
 

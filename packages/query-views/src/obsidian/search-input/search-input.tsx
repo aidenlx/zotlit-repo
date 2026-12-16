@@ -40,7 +40,7 @@ export interface SearchInputProps {
 const box = cn(
   "zt:flex zt:min-h-(--input-height) zt:w-full zt:min-w-0 zt:cursor-text zt:border-(length:--input-border-width) zt:border-solid zt:border-(--background-modifier-border) zt:bg-(--background-modifier-form-field) zt:shadow-(--input-shadow)",
   "zt:rounded-[calc(min(var(--search-input-radius),var(--input-height)/2))] zt:ps-[calc(var(--search-icon-size)*2-2px)] zt:pe-2 zt:data-has-text:pe-7 zt:[.is-phone_&]:data-has-text:pe-(--touch-size-s)",
-  "zt:[--zt-search-line:20px] zt:[--zt-search-pad:calc((var(--input-height)-2*var(--input-border-width)-var(--zt-search-line))/2)] zt:text-sm zt:[.is-phone_&]:text-base zt:[.is-phone_&]:[--zt-search-line:24px]",
+  "zt:text-sm zt:[.is-phone_&]:text-base",
   "zt:hover:border-(--background-modifier-border-hover) zt:hover:bg-(--background-modifier-form-field-hover) zt:focus-within:border-(--background-modifier-border-focus) zt:focus-within:shadow-focus",
   "zt:[&_.cm-editor]:w-full zt:[&_.cm-editor]:min-w-0 zt:[&_.cm-scroller]:max-h-[calc(5*var(--zt-search-line)+2*var(--zt-search-pad))] zt:[&_.cm-scroller]:overflow-y-auto zt:[&_.cm-scroller]:overscroll-contain zt:data-folded:[&_.cm-scroller]:max-h-[calc(2*var(--zt-search-line)+var(--zt-search-pad))] zt:data-folded:[&_.cm-scroller]:overflow-hidden",
 );
@@ -58,7 +58,15 @@ const fieldTheme = EditorView.theme({
     caretColor: "var(--text-normal)",
   },
   ".cm-line": { padding: "0" },
-  ".cm-placeholder": { color: "var(--text-faint)" },
+  ".cm-placeholder": {
+    color: "var(--text-faint)",
+    display: "inline-block",
+    maxWidth: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    verticalAlign: "top",
+  },
 });
 
 const LINE_CLASSES: { readonly [Kind in StatusLine["kind"]]: string } = {
@@ -115,6 +123,7 @@ export function SearchInput({
   const [fold, setFold] = useState<Fold | null>(null);
   const [keyTime, setKeyTime] = useState<KeyTime>({ _tag: "Idle" });
   const [clock, setClock] = useState(0);
+  const [layouts, setLayouts] = useState(0);
 
   const shownFault = useMemo(() => {
     const keys: Keys =
@@ -134,7 +143,7 @@ export function SearchInput({
   if (status._tag === "Shown" && status.lines !== heldLines)
     setHeldLines(status.lines);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ids = { label: labelId, lines: linesId, invalid: false };
     let sent = latest.current.value;
     const editor = new EditorView({
@@ -154,6 +163,8 @@ export function SearchInput({
           attributes.current.of(contentAttributes(ids)),
           EditorView.updateListener.of((update) => {
             if (update.focusChanged) setFocused(update.view.hasFocus);
+            if (update.geometryChanged && !update.view.hasFocus)
+              setLayouts((count) => count + 1);
             const text = update.state.doc.toString();
             if (update.transactions.some((tr) => tr.annotation(skipOnChange))) {
               sent = text;
@@ -211,15 +222,17 @@ export function SearchInput({
     if (!editor || !sign.current) return;
     if (!focused) editor.scrollDOM.scrollTop = 0;
     const next = focused ? null : measureFold(editor, sign.current);
-    setFold(next);
+    setFold((last) =>
+      JSON.stringify(last) === JSON.stringify(next) ? last : next,
+    );
     editor.dispatch({ effects: hideParts.of(next?.hidden ?? []) });
-  }, [focused, value]);
+  }, [focused, value, layouts]);
 
   const folded = fold !== null;
   return (
     <div className="zt:flex zt:min-w-0 zt:flex-col">
       <div className="zt:flex zt:min-w-0 zt:items-start zt:gap-1">
-        <div className="zt:relative zt:min-w-0 zt:grow">
+        <div className="zt:relative zt:min-w-0 zt:grow zt:[--zt-search-line:20px] zt:[--zt-search-pad:calc((var(--input-height)-2*var(--input-border-width)-var(--zt-search-line))/2)] zt:[.is-phone_&]:[--zt-search-line:24px]">
           <Icon
             name="search"
             size="var(--search-icon-size)"
@@ -240,7 +253,7 @@ export function SearchInput({
             ref={sign}
             aria-hidden="true"
             data-shown={folded ? "" : undefined}
-            className="zt:pointer-events-none zt:invisible zt:absolute zt:end-[calc(var(--input-border-width)+4px)] zt:top-[calc(var(--input-border-width)+var(--zt-search-pad)+var(--zt-search-line))] zt:flex zt:h-(--zt-search-line) zt:items-center zt:bg-linear-to-r zt:from-transparent zt:to-(--background-modifier-form-field) zt:to-20% zt:ps-5 zt:pe-1.5 zt:text-xs zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums zt:data-shown:visible zt:rtl:bg-linear-to-l"
+            className="zt:pointer-events-none zt:invisible zt:absolute zt:end-[calc(var(--input-border-width)+4px+min(var(--search-input-radius),var(--input-height)/2)/2)] zt:top-[calc(var(--input-border-width)+var(--zt-search-pad)+var(--zt-search-line))] zt:flex zt:h-(--zt-search-line) zt:items-center zt:bg-linear-to-r zt:from-transparent zt:to-(--background-modifier-form-field) zt:to-20% zt:ps-5 zt:pe-1.5 zt:text-xs zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums zt:data-shown:visible zt:rtl:bg-linear-to-l"
           >
             {fold?.sign}
           </span>
