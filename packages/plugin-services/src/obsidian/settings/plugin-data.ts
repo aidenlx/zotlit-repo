@@ -27,7 +27,7 @@ export class PluginData extends Context.Service<
   }
 >()("zotlit/obsidian/PluginData") {}
 
-export type PluginDataAdapter = Pick<DataAdapter, "read" | "write">;
+export type PluginDataAdapter = Pick<DataAdapter, "read" | "write" | "exists">;
 
 /** A copy of the data on the disk, as one read finds it. */
 type Copy =
@@ -73,7 +73,9 @@ export function layerPluginData(
           try {
             return await adapter.read(path);
           } catch (cause) {
-            if (isMissing(cause)) return null;
+            // The mobile adapter gives ENOENT only for a native message
+            // that says "does not exist", so ask the adapter as well.
+            if (isMissing(cause) || !(await adapter.exists(path))) return null;
             throw cause;
           }
         },

@@ -21,6 +21,7 @@ export function pluginFolder(files: Record<string, string> = {}) {
   const readFailures = new Map<string, Error>();
   const nameOf = (path: string) => path.slice(dir.length + 1);
   const adapter = {
+    exists: async (path: string): Promise<boolean> => disk.has(nameOf(path)),
     read: async (path: string): Promise<string> => {
       const failure = readFailures.get(nameOf(path));
       if (failure) {

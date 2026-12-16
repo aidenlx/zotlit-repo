@@ -158,26 +158,27 @@ describe("layerPluginData", () => {
       }),
   );
 
-  it.effect("fails a load with the error of the disk", () =>
+  it.effect("fails a load when data.json exists and cannot be read", () =>
     Effect.gen(function* () {
       const disk = new Error("EACCES: permission denied");
-      const folder = pluginFolder();
-      const adapter = folder.session().app.vault.adapter;
-      const data = yield* PluginData.pipe(
-        Effect.provide(
-          layerPluginData(dir, {
-            read: () => Promise.reject(disk),
-            write: (path, text) => adapter.write(path, text),
-          }),
-        ),
-      );
+      const folder = pluginFolder({ "data.json": json(before) });
+      folder.failNextRead("data.json", disk);
 
-      const failure = yield* Effect.flip(Effect.asVoid(data.load));
-      expect(failure).toMatchObject({
-        _tag: "PluginDataError",
-        cause: disk,
-      });
+      const failure = yield* Effect.flip(Effect.asVoid(loadOf(folder)));
+      expect(failure).toMatchObject({ _tag: "PluginDataError", cause: disk });
     }),
+  );
+
+  it.effect(
+    "loads no data when a read of a data.json that does not exist fails with no ENOENT code",
+    () =>
+      Effect.gen(function* () {
+        const folder = pluginFolder();
+        folder.failNextRead("data.json", new Error("File not found"));
+
+        const loaded = yield* loadOf(folder);
+        expect(loaded).toBeNull();
+      }),
   );
 });
 
