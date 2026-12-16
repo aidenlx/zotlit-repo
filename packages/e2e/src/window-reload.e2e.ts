@@ -605,7 +605,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
     });
     cleanup.defer(async () => {
       await obRun(vaultId, ({ app }) => {
-        Reflect.deleteProperty(app.vault, "readPluginData");
+        Reflect.deleteProperty(app.vault.adapter, "read");
       });
     });
     const proof = await obRun(
@@ -649,7 +649,9 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
           servers: serverPorts().toSorted((a, b) => a - b),
         };
         const noticesBefore = new Set(failureNotices());
-        const readPluginData = app.vault.readPluginData.bind(app.vault);
+        const { adapter } = app.vault;
+        const read = adapter.read.bind(adapter);
+        const dataPath = `${app.vault.configDir}/plugins/zotlit/data.json`;
         try {
           await app.plugins.disablePlugin("zotlit");
           const releaseBefore: unknown = Reflect.get(
@@ -657,8 +659,8 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
             Symbol.for(releaseKey),
           );
           let reads = 0;
-          app.vault.readPluginData = async (dir) => {
-            if (++reads === 1) {
+          adapter.read = async (path) => {
+            if (path === dataPath && ++reads === 1) {
               const oldInstance = app.plugins.plugins.zotlit;
               await page.until(
                 "new instance started, or waiting for the old one",
@@ -670,7 +672,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
                 30000,
               );
             }
-            return readPluginData(dir);
+            return read(path);
           };
           const oldEnable = app.plugins.enablePlugin("zotlit");
           await page.until(
@@ -697,7 +699,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
             ),
           };
         } finally {
-          Reflect.deleteProperty(app.vault, "readPluginData");
+          Reflect.deleteProperty(adapter, "read");
         }
       },
       { releaseKey: releaseKeyDescription("zotlit") },

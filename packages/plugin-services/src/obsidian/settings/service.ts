@@ -16,6 +16,7 @@ import {
 } from "effect";
 import type { Plugin } from "obsidian";
 
+import { vaultTextWriter } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import { layerPluginData, PluginData } from "./plugin-data.ts";
@@ -147,13 +148,17 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
 }
 
 export function layerPluginSettings(
-  plugin: Pick<Plugin, "loadData" | "saveData"> & Partial<Pick<Plugin, "app">>,
+  plugin: Pick<Plugin, "app" | "manifest">,
   options: PluginSettingsOptions,
 ): Layer.Layer<PluginSettings> {
   return layerPluginSettingsOf({
     ...options,
     handoff: options.handoff ?? plugin.app,
-  }).pipe(Layer.provide(layerPluginData(plugin)));
+  }).pipe(
+    Layer.provide(
+      layerPluginData(plugin.manifest.dir, vaultTextWriter(plugin.app)),
+    ),
+  );
 }
 
 export function layerPluginSettingsOf(

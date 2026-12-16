@@ -12,10 +12,7 @@ const notFound = (path: string) =>
 /**
  * A plugin folder on a disk, as Obsidian 1.15.1 writes it: `adapter.write`
  * truncates the file and then writes the text (desktop
- * `fs.promises.writeFile`, mobile `Filesystem.writeFile`), and `loadData`
- * and `saveData` are the Plugin methods over `Vault.readJson` and
- * `Vault.writeJson`, which read a file that is not JSON as `undefined` and
- * hide each write error.
+ * `fs.promises.writeFile`, mobile `Filesystem.writeFile`).
  */
 export function pluginFolder(files: Record<string, string> = {}) {
   const disk = new Map(Object.entries(files));
@@ -46,7 +43,6 @@ export function pluginFolder(files: Record<string, string> = {}) {
       return new Promise<never>(() => {});
     },
   };
-  const dataPath = `${dir}/data.json`;
   return {
     /** The text of each file in the folder, by name. */
     files: disk,
@@ -70,25 +66,10 @@ export function pluginFolder(files: Record<string, string> = {}) {
       });
       const manifest = stubService<PluginManifest>("PluginManifest", {
         id: "zotlit",
+        name: "ZotLit",
         dir,
       });
-      return {
-        app,
-        manifest,
-        async loadData(): Promise<unknown> {
-          try {
-            return JSON.parse(await adapter.read(dataPath));
-          } catch (error) {
-            if ((error as { code?: unknown }).code === "ENOENT") return null;
-            return undefined;
-          }
-        },
-        async saveData(data: unknown): Promise<void> {
-          await adapter
-            .write(dataPath, JSON.stringify(data, undefined, 2))
-            .catch(() => undefined);
-        },
-      };
+      return { app, manifest };
     },
   };
 }

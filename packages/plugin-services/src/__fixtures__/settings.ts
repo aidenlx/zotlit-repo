@@ -7,8 +7,8 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
 
+import { layerPluginDataOf } from "#__fixtures__/plugin-data.ts";
 import type { Settings } from "#core/settings/schema.ts";
-import { layerPluginData } from "#obsidian/settings/plugin-data.ts";
 import {
   layerPluginSettingsOf,
   PluginSettings,
@@ -27,7 +27,7 @@ export function layerTestSettings(
   return layerPluginSettingsOf({
     ...options,
     handoff: options.handoff ?? plugin.app,
-  }).pipe(Layer.provide(layerPluginData(plugin)));
+  }).pipe(Layer.provide(layerPluginDataOf(plugin)));
 }
 
 export const settingsOf = Effect.fnUntraced(function* ({
