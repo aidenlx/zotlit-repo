@@ -116,10 +116,10 @@ const TYPE_LABELS: Partial<
   Record<FilterField["type"], Partial<Record<FilterOperator, Label>>>
 > = {
   collection: {
-    contains: m.workbench_filter_op_is,
-    "does-not-contain": m.workbench_filter_op_is_not,
-    "contains-any": m.workbench_filter_op_is_any,
-    "contains-all": m.workbench_filter_op_is_all,
+    contains: m.workbench_filter_op_in,
+    "does-not-contain": m.workbench_filter_op_not_in,
+    "contains-any": m.workbench_filter_op_in_one_of,
+    "contains-all": m.workbench_filter_op_in_all_of,
     "is-empty": m.workbench_filter_op_is_empty,
     "is-not-empty": m.workbench_filter_op_is_not_empty,
   },
