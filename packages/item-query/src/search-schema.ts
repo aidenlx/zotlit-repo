@@ -6,6 +6,7 @@ import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type { ItemQueryErrorCode } from "./error.ts";
 import { SEARCH_FORMS } from "./request.ts";
+import { searchKeyLevel } from "./search-conditions.ts";
 import {
   FIELD_ORDER,
   MATCHES_SHOWN,
@@ -28,7 +29,6 @@ export const SEARCH_COLOR_NAMES = Object.keys({
 } satisfies Record<AnnotationColorName, true>);
 
 interface KeySchema {
-  readonly level: "paper" | "annotation" | "paper-or-annotation";
   readonly list: boolean;
   readonly forms: readonly string[];
   readonly values: readonly string[] | null;
@@ -37,7 +37,6 @@ interface KeySchema {
 
 const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
   tag: {
-    level: "paper-or-annotation",
     list: false,
     forms: ["tag:<name>", 'tag:"<name with a space>"'],
     values: null,
@@ -45,7 +44,6 @@ const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
       "The whole name of a tag of the paper, of one of its files or of the annotation; letter case and accents do not count.",
   },
   author: {
-    level: "paper",
     list: false,
     forms: ["author:<name>", 'author:"<given name> <family name>"'],
     values: null,
@@ -53,7 +51,6 @@ const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
       "A creator of the paper whose name has each word of the value as a whole word, in any order; letter case and accents do not count.",
   },
   year: {
-    level: "paper",
     list: true,
     forms: [
       "year:2019",
@@ -67,7 +64,6 @@ const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
       "The year of the paper: one year, a span of years with .., or a list with commas.",
   },
   type: {
-    level: "paper",
     list: true,
     forms: [
       "type:journalArticle",
@@ -79,7 +75,6 @@ const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
       "The item type of the paper: its name or the label that Zotero shows in English or in Chinese; letter case, spaces and - do not count.",
   },
   collection: {
-    level: "paper",
     list: false,
     forms: ["collection:<name>", "collection:Thesis/Methods"],
     values: null,
@@ -87,7 +82,6 @@ const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
       "A collection at any depth whose path ends with the value at a /, with its subcollections; letter case and accents do not count.",
   },
   color: {
-    level: "annotation",
     list: true,
     forms: ["color:yellow", "color:#ff6666", "color:red,yellow"],
     values: SEARCH_COLOR_NAMES,
@@ -100,7 +94,11 @@ export const SEARCH_SCHEMA = {
   argument: "search",
   units: SEARCH_KINDS.map((kind) => ({ kind, fields: FIELD_ORDER[kind] })),
   terms: UNIT_TERMS,
-  keys: SEARCH_KEYS.map((name) => ({ name, ...KEYS[name] })),
+  keys: SEARCH_KEYS.map((name) => ({
+    name,
+    level: searchKeyLevel(name),
+    ...KEYS[name],
+  })),
   operators: [
     {
       text: '"<words>"',

@@ -259,6 +259,8 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   },
 };
 
+export const searchKeyLevel = (key: SearchKey): Level => KEYS[key].level;
+
 const LOOKUP_CHUNK = 1000;
 
 const lookup = Effect.fnUntraced(function* (
