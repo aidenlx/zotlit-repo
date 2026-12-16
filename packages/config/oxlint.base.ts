@@ -456,48 +456,31 @@ export function promiseBridge(files: string[]): OxlintOverride {
   };
 }
 
-const envReadExceptions = [
-  {
-    file: "packages/search-tokenizer/scripts/build-native.ts",
-    key: "ProgramFiles(x86)",
-    reason:
-      "Windows names this folder ProgramFiles(x86), and @env-spec/parser rejects parentheses in a .env.schema key.",
-  },
-  {
-    file: "packages/e2e/src/walk/request.ts",
-    key: "name",
-    reason: "A walk step names its WALK_SECRET_<NAME> variable at runtime.",
-  },
-  {
-    file: "packages/e2e/src/walk/walk.ts",
-    key: "name",
-    reason: "A walk step names its WALK_SECRET_<NAME> variable at runtime.",
-  },
-  {
-    file: "packages/scripts/lib/vendor-upstream.ts",
-    key: "checkoutVariable(name)",
-    reason:
-      "The checkout folder variable of a vendored source is its name in upper case with the _DIR suffix.",
-  },
-];
+export interface EnvReadException {
+  readonly file: string;
+  readonly key: string;
+  readonly reason: string;
+}
 
-const envSchemaPath = join(findWorkspaceRoot(), ".env.schema");
-const envLists = existsSync(envSchemaPath)
-  ? envNames(readFileSync(envSchemaPath, "utf8"))
-  : undefined;
-const envDeclaredOverride: OxlintOverride | undefined =
-  envLists === undefined
-    ? undefined
-    : {
-        files: ["**/*.{ts,tsx,mts}"],
-        jsPlugins: [jsPlugin("oxlint-plugin-boundaries.ts")],
-        rules: {
-          "zotlit-boundaries/env-declared": [
-            "error",
-            { ...envLists, exceptions: envReadExceptions },
-          ],
-        },
-      };
+export function envDeclaredOverride(
+  exceptions: readonly EnvReadException[] = [],
+): OxlintOverride | undefined {
+  const envSchemaPath = join(findWorkspaceRoot(), ".env.schema");
+  if (!existsSync(envSchemaPath)) return undefined;
+  const envLists = envNames(readFileSync(envSchemaPath, "utf8"));
+  return {
+    files: ["**/*.{ts,tsx,mts}"],
+    jsPlugins: [jsPlugin("oxlint-plugin-boundaries.ts")],
+    rules: {
+      "zotlit-boundaries/env-declared": [
+        "error",
+        { ...envLists, exceptions: [...exceptions] },
+      ],
+    },
+  };
+}
+
+const envDeclared = envDeclaredOverride();
 
 const baseConfig = defineConfig({
   extends: [recommended],
@@ -660,7 +643,7 @@ const baseConfig = defineConfig({
   },
   overrides: [
     nodeAllowed(nodeExemptFiles),
-    ...(envDeclaredOverride === undefined ? [] : [envDeclaredOverride]),
+    ...(envDeclared === undefined ? [] : [envDeclared]),
     // A test provides its layer to the Effect under test: it.effect with Effect.provide is the repo's test pattern, and a test file is the entry point of its Effect.
     {
       files: [

@@ -47,6 +47,8 @@ tester.run("secret-at-source", rule, {
       "env.SIGNING_PUBLIC_KEY",
       "process.exit(process.argv.length); env.NODE_ENV.trim()",
       "function run(env: Job) { return env.meter }",
+      "interface Env { DB: D1Database } function fetch(env: Env) { return env.DB }",
+      "interface QueryJobEnv { DB: D1Database } function run(env: QueryJobEnv) { return env.DB }",
       "const env = settings(); env.API_KEY",
     ].map((code) => ({ options: lists, code })),
     {
@@ -69,6 +71,16 @@ tester.run("secret-at-source", rule, {
       code,
       errors: error("wrap"),
     })),
+    ...[
+      "function read(env: ProcessEnv) { return env.DATABASE_URL }",
+      "function read(env: NodeJS.ProcessEnv) { return env.DATABASE_URL }",
+      "function read(env: Record<string, string | undefined>) { return env.DATABASE_URL }",
+      "function read(env: Readonly<Record<string, string | undefined>>) { return env.DATABASE_URL }",
+      "function read(env: ProcessEnv = {}) { return env.DATABASE_URL }",
+      "function read(env: NodeJS.ProcessEnv = process.env) { return env.DATABASE_URL }",
+      "function read(env: Record<string, string | undefined> = {}) { return env.DATABASE_URL }",
+      "function read(env: Readonly<Record<string, string | undefined>> = {}) { return env.DATABASE_URL }",
+    ].map((code) => ({ options: lists, code, errors: error("wrap") })),
     ...[
       "env.API_KEY",
       "process.env.CI",

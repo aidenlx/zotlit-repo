@@ -7,6 +7,7 @@ import {
   definitionOf,
   findWorkspaceRoot,
   importOf,
+  isEnvParameter,
 } from "./oxlint-ast.ts";
 import { envDeclared } from "./oxlint-env-reads.ts";
 
@@ -136,6 +137,7 @@ function envObject(
   const alias = constOf(definition);
   if (alias?.id.type === "Identifier")
     return envObject(context, alias.init, seen);
+  if (isEnvParameter(context, definition)) return true;
   const withDefault = definition.name?.parent as
     | (AstNode & { right?: AstNode })
     | undefined;

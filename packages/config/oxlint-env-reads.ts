@@ -7,6 +7,7 @@ import {
   definitionOf,
   importOf,
   isAstNode,
+  isEnvParameter,
   resolveSource,
 } from "./oxlint-ast.ts";
 
@@ -499,24 +500,6 @@ function resolveValues(
   return undefined;
 }
 
-function isEnvParameter(context: Context, definition: Definition): boolean {
-  if (definition.type !== "Parameter") return false;
-  const name = definition.name;
-  if (name === undefined) return false;
-  const annotation = child(name, "typeAnnotation");
-  const type = child(annotation, "typeAnnotation");
-  if (type === undefined) return false;
-  const text = context.sourceCode
-    .getText(type as never)
-    .replaceAll(/\s+/gu, " ");
-  return (
-    text === "ProcessEnv" ||
-    text === "NodeJS.ProcessEnv" ||
-    text === "Record<string, string | undefined>" ||
-    text === "Readonly<Record<string, string | undefined>>"
-  );
-}
-
 function isEnvObject(
   context: Context,
   raw: AstNode | undefined,
@@ -548,10 +531,12 @@ function isEnvObject(
   const alias = constOf(definition);
   if (alias?.id.type === "Identifier")
     return isEnvObject(context, alias.init, seen);
+  if (isEnvParameter(context, definition)) return true;
   const parent = definition.name?.parent;
-  if (parent?.type === "AssignmentPattern")
-    return isEnvObject(context, child(parent, "right"), seen);
-  return isEnvParameter(context, definition);
+  return (
+    parent?.type === "AssignmentPattern" &&
+    isEnvObject(context, child(parent, "right"), seen)
+  );
 }
 
 function destructured(
