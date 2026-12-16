@@ -20,7 +20,6 @@ import { getWorkspaceRoot } from "#package-roots";
 const PACKAGES = ["config", "scripts"] as const;
 type PackageName = (typeof PACKAGES)[number];
 const DIST_GLOB = "dist/**/*.js";
-const VERSION = "0.1.0";
 let step = "start";
 
 interface Options {
@@ -149,7 +148,6 @@ function validatePackage(
   function bad(message: string): never {
     return fail(`${folder}: ${message}`);
   }
-  if (manifest.version !== VERSION) bad(`version must be ${VERSION}`);
   if (manifest.license !== "MIT") bad("license must be MIT");
   if (manifest.private !== undefined) bad("remove private");
   if (!isFile(join(pkgDir, "LICENSE"))) bad("LICENSE file is missing");
@@ -312,7 +310,8 @@ function inspectTarball({
   const pkgDir = join(unpacked, "package");
   const packedManifest = readJson<Manifest>(join(pkgDir, "package.json"));
   if (packedManifest.name !== manifest.name) bad("packed name differs");
-  if (packedManifest.version !== VERSION) bad("packed version differs");
+  if (packedManifest.version !== manifest.version)
+    bad("packed version differs");
   if (packedManifest.license !== "MIT") bad("packed license differs");
   if (packedManifest.private !== undefined) bad("packed manifest has private");
   for (const section of ["exports", "imports", "bin"] as const)
@@ -539,11 +538,13 @@ async function main(): Promise<void> {
   const scratch = mkdtempSync(join(scratchParent, "run-"));
   try {
     const tarballs = {} as Record<PackageName, string>;
+    const versions = {} as Record<PackageName, string>;
     for (const name of PACKAGES) {
       const folder = `packages/${name}`;
       const pkgDir = join(root, folder);
       step = `validate ${name} manifest and lists`;
       const manifest = readJson<Manifest>(join(pkgDir, "package.json"));
+      versions[name] = manifest.version;
       const { shipped, buildFiles } = validatePackage(folder, manifest, pkgDir);
       step = `pack ${name}`;
       const tarball = packPackage(root, folder, scratch);
@@ -570,6 +571,16 @@ async function main(): Promise<void> {
       ],
       cwd: consumer,
     });
+    step = "check installed versions";
+    for (const name of PACKAGES) {
+      const installed = readJson<Manifest>(
+        join(consumer, `node_modules/@zotlit/${name}/package.json`),
+      );
+      if (installed.version !== versions[name])
+        fail(
+          `@zotlit/${name}: installed version ${installed.version} differs from ${versions[name]}`,
+        );
+    }
     step = "import every export";
     const imported = mustRun("import every export", "node", {
       args: ["import-all.mjs"],
@@ -584,7 +595,7 @@ async function main(): Promise<void> {
     runBins(consumer, scratch);
     rmSync(scratch, { recursive: true, force: true });
     console.log(
-      `shared-packages: @zotlit/config and @zotlit/scripts ${VERSION} pack, install, import every export and run every bin.`,
+      `shared-packages: @zotlit/config ${versions.config} and @zotlit/scripts ${versions.scripts} pack, install, import every export and run every bin.`,
     );
   } catch (error) {
     console.error(
