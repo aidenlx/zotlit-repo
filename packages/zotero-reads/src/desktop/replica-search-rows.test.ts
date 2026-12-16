@@ -18,6 +18,7 @@ import {
   followReplicaSearchIndex,
   queueReplicaSearchRange,
   writeLocalUnitStep,
+  writePendingItemRecords,
   writePendingSearchRecords,
   writeUnitStep,
 } from "@zotlit/db/search";
@@ -254,19 +255,24 @@ function writtenRows(
   return { written, recorded, unbuilt, units, recordedUnits, matches };
 }
 
-function rebuiltRows(later: readonly WebApiItem[], removed: readonly string[]) {
-  const handle = builtReplica(WAVE);
+function rebuiltRows(
+  later: readonly WebApiItem[],
+  removed: readonly string[],
+  wave: readonly WebApiItem[] = WAVE,
+) {
+  const handle = builtReplica(wave);
   const { db } = handle;
   while (db.transaction((tx) => writeUnitStep(tx)) > 0);
   db.run("update itemIndexMeta set value = 0 where key = 'index'");
   const queued = followReplicaSearchIndex(db, 1);
   while (db.transaction((tx) => queueReplicaSearchRange(tx)));
   sync(db, later, removed);
-  while (db.transaction((tx) => writePendingSearchRecords(tx, 2)) > 0);
+  while (db.transaction((tx) => writePendingItemRecords(tx, 2)) > 0);
   db.transaction((tx) => finishReplicaSearchIndex(tx));
   const rebuilt = searchRows(db);
+  const units = unitRows(db);
   handle.close();
-  return { queued, rebuilt };
+  return { queued, rebuilt, units };
 }
 
 describe.skipIf(LIBRARY === null)(
@@ -318,6 +324,16 @@ describe.skipIf(LIBRARY === null)(
       const { queued, rebuilt } = rebuiltRows(later, removed);
       expect(queued).toEqual({ done: 0, total: 6 });
       expect(rebuilt).toEqual(writtenRows(later, { removed }).written);
+    });
+
+    it("keep the units of a current unit index while the item index builds again in place, also when a sync edits, trashes and moves annotations while each item is in its queue", () => {
+      const { rebuilt, units } = rebuiltRows(UNIT_CHANGES, [], UNIT_WAVE);
+      const synced = writtenRows(UNIT_CHANGES, { wave: UNIT_WAVE });
+      expect(units).not.toEqual([]);
+      expect({ rebuilt, units }).toEqual({
+        rebuilt: synced.written,
+        units: synced.units,
+      });
     });
 
     it("give the units of a fresh build of the local index, after a build and after a sync that edits, trashes, deletes and moves annotations", () => {

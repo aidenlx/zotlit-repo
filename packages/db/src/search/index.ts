@@ -70,6 +70,7 @@ export {
 export {
   countPendingSearchRecords,
   hasSearchRecords,
+  writePendingItemRecords,
   writePendingSearchRecords,
   writeSearchRecords,
 } from "./records.ts";

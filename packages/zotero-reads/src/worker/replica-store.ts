@@ -34,7 +34,7 @@ import {
   isUnitIndexCurrent,
   queueReplicaSearchRange,
   replicaSearchProgress,
-  writePendingSearchRecords,
+  writePendingItemRecords,
   writeUnitStep,
 } from "@zotlit/db/search";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -847,7 +847,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           () =>
             stage((db) =>
               db.transaction((tx) =>
-                writePendingSearchRecords(tx, ITEM_INDEX_ROWS),
+                writePendingItemRecords(tx, ITEM_INDEX_ROWS),
               ),
             ),
         );
