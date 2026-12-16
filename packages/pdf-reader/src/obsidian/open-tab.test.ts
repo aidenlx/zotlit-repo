@@ -15,7 +15,7 @@ import {
 const entry = resolve(import.meta.dirname, "open-tab.browser-test.ts");
 
 it.skipIf(!testElectron)(
-  "shows the tab that an active open goes into, so its PDF loads, loads a PDF that was asked for while its tab is hidden, so its first page draws once the tab is shown with no answer from the network, and reads nothing for a restored tab until it is shown",
+  "shows the tab that an active open goes into, so its PDF loads; loads a PDF asked for in a hidden tab once the PDF in front has drawn, up to its first page, which draws with no answer from the network once the tab is shown; stops its reads when the hidden tab closes, and draws it after Try again when a read failed there; and reads nothing for a restored tab until it is shown",
   async () => {
     const report = (await runInElectron({
       entry,
@@ -52,6 +52,16 @@ it.skipIf(!testElectron)(
     expect(report.restoredHidden).toEqual({
       readWhileHidden: false,
       outcome: "ready",
+    });
+    expect(report.threeInARow).toEqual({
+      hiddenReadsWhileFrontLoads: [0, 0],
+      hiddenWaiting: [0, 0],
+    });
+    expect(report.closedWhileHidden).toEqual({ asked: true, allAborted: true });
+    expect(report.failedWhileHidden).toEqual({
+      status:
+        "Some pages could not be loaded. Check your internet connection and try again.",
+      drawnAfterRetry: true,
     });
   },
   90_000,

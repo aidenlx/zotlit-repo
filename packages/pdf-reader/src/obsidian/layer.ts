@@ -25,6 +25,7 @@ import { mountExtensible } from "#/core/index.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
 import { servesRanges } from "#/obsidian/ranges.ts";
 import { vaultSource } from "#/obsidian/source.ts";
+import { makeTurns } from "#/obsidian/turns.ts";
 
 export interface ObsidianHostContext {
   readonly kind: SurfaceKind;
@@ -171,6 +172,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const resolvers = new Map<string, SourceResolver[]>();
   const resolverListeners = new Set<() => void>();
   const foundOpen = new WeakSet(options.foundOpen);
+  const turns = makeTurns();
   let unloading = false;
   let ranges: Promise<boolean> | null = null;
   const rangesOf = (file: TFile): Promise<boolean> => {
@@ -275,9 +277,10 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         restored,
         unloading: () => unloading,
       };
+      let shown: PdfReader | null = null;
       const mounted = mountExtensible<ReaderSourceContext>(element, {
         engine: options.engine,
-        source,
+        source: turns.queue(source, () => shown),
         host: obsidianHost(layer, { file: null, sourcePath: null, element }),
         hostContext,
         kind: "view",
@@ -287,6 +290,8 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         deferUntilVisible: restored,
       });
       const { reader } = mounted;
+      shown = reader;
+      const untrack = turns.track(reader);
       sourceReaders.set(reader, {
         extensions: mounted.extensions,
         hostContext,
@@ -294,6 +299,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       return {
         reader,
         [Symbol.dispose]: () => {
+          untrack();
           sourceReaders.delete(reader);
           reader[Symbol.dispose]();
         },

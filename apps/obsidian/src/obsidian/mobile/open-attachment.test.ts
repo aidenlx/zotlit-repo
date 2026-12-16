@@ -502,6 +502,7 @@ interface Stand {
   readonly readerResolvesPendingTabs?: boolean;
   readonly readerFails?: boolean;
   readonly readerReleases?: boolean;
+  readonly readerWaits?: boolean;
   readonly readerAsksAfterPending?: boolean;
   readonly origin?: Origin;
 }
@@ -763,7 +764,9 @@ function standOf(stand: Stand) {
               ? "released"
               : stand.readerFails
                 ? "failed"
-                : "drawn",
+                : stand.readerWaits
+                  ? "waiting"
+                  : "drawn",
           );
         },
         (error: { readonly reason?: unknown }) => {
@@ -3586,47 +3589,62 @@ it.effect(
 );
 
 it.effect(
-  "ends the open of a paper whose tab is hidden once the Reader holds its first page and waits for the tab, so the Library View no longer shows it opening",
+  "ends the open of a paper once the Reader holds its first page in a hidden tab, so the Library View no longer shows it opening, and a tap then shows that tab with no new request",
   () =>
     Effect.gen(function* () {
       servePdf();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf({
+        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        readerResolvesPendingTabs: true,
+        readerWaits: true,
+      });
       using logs = captureLogRecords("trace");
       return yield* Effect.gen(function* () {
-        const { opens } = yield* MobileOpens;
-        const source = yield* openedTab(t, gate);
-        yield* Effect.promise(() =>
-          source.read(0, 8, new AbortController().signal),
-        );
-        const loading = opens.itemState(ITEM_KEY);
-        attachAtOnce(t.extensions, ATTACHMENT_KEY, "waiting");
-        yield* Effect.promise(() => Promise.resolve());
-        const ended = logs.records.filter(
-          ({ rawMessage }) => rawMessage === "An open of an attachment ended",
+        const { opens, openItem } = yield* MobileOpens;
+        openItem(ITEM_KEY, false);
+        while (!tabOpened(opens)) yield* Effect.yieldNow;
+        const opening = opens.itemState(ITEM_KEY)?.kind;
+        yield* Deferred.succeed(gate, undefined);
+        yield* until(() => opens.itemState(ITEM_KEY) === null);
+        const revealed = t.tabs.revealed;
+        openItem(ITEM_KEY, false);
+        yield* until(
+          () =>
+            logs.records.filter(
+              ({ rawMessage }) =>
+                rawMessage === "An open of an attachment ended",
+            ).length === 2,
         );
         expect({
-          loading,
-          after: opens.itemState(ITEM_KEY),
-          waited: logs.records.some(
+          opening,
+          waits: logs.records.filter(
             ({ rawMessage }) =>
               rawMessage ===
               "The Reader holds the first page of an open and waits for its tab",
-          ),
-          ends: ended.map(({ properties }) => [
-            properties["outcome"],
-            properties["drawnMs"],
-          ]),
+          ).length,
+          ends: logs.records
+            .filter(
+              ({ rawMessage }) =>
+                rawMessage === "An open of an attachment ended",
+            )
+            .map(({ properties }) => [
+              properties["outcome"],
+              properties["drawnMs"] === null,
+            ]),
+          revealedByTap: t.tabs.revealed - revealed,
+          pendings: t.pendings.length,
+          locates: t.locates.length,
         }).toEqual({
-          loading: {
-            kind: "fetching",
-            from: "zotlit-cloud",
-            received: 8,
-            total: null,
-          },
-          after: null,
-          waited: true,
-          ends: [["opened", null]],
+          opening: "asked",
+          waits: 1,
+          ends: [
+            ["opened", true],
+            ["opened", false],
+          ],
+          revealedByTap: 1,
+          pendings: 1,
+          locates: 1,
         });
       }).pipe(Effect.provide(t.layer));
     }),

@@ -1,6 +1,12 @@
 import type { PdfReader, RangedDocumentSource } from "#/core/index.ts";
 import type { PdfReaderRegistration } from "#/obsidian/register.ts";
-import type { App, PluginManifest, View, WorkspaceLeaf } from "obsidian";
+import type {
+  App,
+  ItemView,
+  PluginManifest,
+  View,
+  WorkspaceLeaf,
+} from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 
@@ -15,7 +21,12 @@ import {
   testEngine,
   within,
 } from "#test/reader.ts";
-import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
+import {
+  closeView,
+  TrialPlugin,
+  trialApp,
+  trialLeaf,
+} from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 const FAR_CONTENT = farContentPdf(3, 256 * 1024);
@@ -40,6 +51,18 @@ export interface OpenTabReport {
   readonly restoredHidden: {
     readonly readWhileHidden: boolean;
     readonly outcome: Outcome;
+  };
+  readonly threeInARow: {
+    readonly hiddenReadsWhileFrontLoads: readonly number[];
+    readonly hiddenWaiting: readonly number[];
+  };
+  readonly closedWhileHidden: {
+    readonly asked: boolean;
+    readonly allAborted: boolean;
+  };
+  readonly failedWhileHidden: {
+    readonly status: string | null;
+    readonly drawnAfterRetry: boolean;
   };
 }
 
@@ -98,28 +121,45 @@ function hiddenTab(app: App, plugin: TrialPlugin): Tab {
   };
 }
 
-function counted(
-  key: string,
-  bytes = NAVIGATION,
-): RangedDocumentSource & {
+interface CountedSource extends RangedDocumentSource {
   readonly reads: () => number;
-  readonly hold: () => void;
-} {
+  readonly aborted: () => number;
+  readonly setOffline: (offline: boolean) => void;
+  readonly hold: () => () => void;
+}
+
+function counted(key: string, bytes = NAVIGATION): CountedSource {
   let reads = 0;
-  let held = false;
+  let held: Promise<void> | null = null;
+  let offline = false;
+  const aborted: boolean[] = [];
   return {
     kind: "ranged",
     key,
     name: "navigation.pdf",
     size: bytes.length,
-    read: async (offset, length) => {
-      reads++;
-      if (held) await new Promise<never>(() => {});
+    read: async (offset, length, signal) => {
+      const index = reads++;
+      aborted[index] = false;
+      signal.addEventListener("abort", () => (aborted[index] = true), {
+        once: true,
+      });
+      if (offline) throw new Error("offline");
+      await held;
       return bytes.slice(offset, offset + length);
     },
     reads: () => reads,
+    aborted: () => aborted.filter(Boolean).length,
+    setOffline: (value) => {
+      offline = value;
+    },
     hold: () => {
-      held = true;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      held = promise;
+      return () => {
+        held = null;
+        resolve();
+      };
     },
   };
 }
@@ -273,6 +313,95 @@ async function restoredHidden(
   return { readWhileHidden, outcome: await settle(reader) };
 }
 
+function shownTab(app: App, plugin: TrialPlugin): Tab {
+  const tab = hiddenTab(app, plugin);
+  addStyle(tab.host, "display: block; width: 1200px; height: 1600px;");
+  return tab;
+}
+
+function statusOf({ leaf }: Tab): HTMLElement | null {
+  return (leaf.view as ItemView).contentEl.querySelector<HTMLElement>(
+    '[data-zpr-part="source-status"]',
+  );
+}
+
+async function openHidden(
+  { app, plugin, registration }: Trial,
+  source: RangedDocumentSource,
+): Promise<Tab> {
+  const tab = hiddenTab(app, plugin);
+  Object.assign(app.workspace, { getLeaf: () => tab.leaf });
+  await registration.openSource(source, { active: false });
+  return tab;
+}
+
+async function threeInARow(
+  trial: Trial,
+): Promise<OpenTabReport["threeInARow"]> {
+  const { app, plugin, registration, waited } = trial;
+  const unread = farContentPdf(4, 256 * 1024);
+  const front = shownTab(app, plugin);
+  const frontSource = counted("cloud/front.pdf", unread);
+  const hidden = ["cloud/first.pdf", "cloud/second.pdf"].map((key) =>
+    counted(key, unread),
+  );
+  const release = frontSource.hold();
+  Object.assign(app.workspace, {
+    getLeaf: () => front.leaf,
+    revealLeaf: async () => {},
+  });
+  await registration.openSource(frontSource, { active: true });
+  const reader = await readerIn(registration, front.leaf);
+  if (!reader) throw new Error("The front tab shows no reader");
+  for (const source of hidden) await openHidden(trial, source);
+  await observeFor(
+    HIDDEN_MS,
+    "hidden PDFs read nothing while the front one loads",
+  );
+  const hiddenReadsWhileFrontLoads = hidden.map((source) => source.reads());
+  const drawn = nextEvent(reader, "page-rendered");
+  release();
+  await within("a page of the front PDF", drawn);
+  return {
+    hiddenReadsWhileFrontLoads,
+    hiddenWaiting: await within(
+      "both hidden PDFs to hold their first pages after the front one drew",
+      Promise.all(hidden.map((source) => waited(source.key))),
+    ),
+  };
+}
+
+async function closedWhileHidden(
+  trial: Trial,
+): Promise<OpenTabReport["closedWhileHidden"]> {
+  const source = counted("cloud/closed.pdf", FAR_CONTENT);
+  source.hold();
+  const tab = await openHidden(trial, source);
+  await readerIn(trial.registration, tab.leaf);
+  await observeFor(HIDDEN_MS, "a hidden PDF asks for its first bytes");
+  const reads = source.reads();
+  await closeView(tab.leaf.view);
+  return { asked: reads > 0, allAborted: source.aborted() === reads };
+}
+
+async function failedWhileHidden(
+  trial: Trial,
+): Promise<OpenTabReport["failedWhileHidden"]> {
+  const source = counted("cloud/failed.pdf", FAR_CONTENT);
+  source.setOffline(true);
+  const tab = await openHidden(trial, source);
+  const reader = await readerIn(trial.registration, tab.leaf);
+  if (!reader) throw new Error("The hidden tab shows no reader");
+  await observeFor(HIDDEN_MS, "a hidden PDF fails its read and waits");
+  const status = statusOf(tab)?.querySelector("p")?.textContent ?? null;
+  source.setOffline(false);
+  addStyle(tab.host, "display: block; width: 1200px; height: 1600px;");
+  const drawn = nextEvent(reader, "page-rendered");
+  statusOf(tab)?.querySelector("button")?.click();
+  await within("the failed PDF to draw after Try again", drawn);
+  return { status, drawnAfterRetry: true };
+}
+
 export async function run(): Promise<OpenTabReport> {
   setMockPlatform({ isMacOS: false, isDesktopApp: true });
   installStyles();
@@ -299,5 +428,8 @@ export async function run(): Promise<OpenTabReport> {
       subpath: "#page=3",
     }),
     restoredHidden: await restoredHidden(app, plugin, registration),
+    threeInARow: await threeInARow(trial),
+    closedWhileHidden: await closedWhileHidden(trial),
+    failedWhileHidden: await failedWhileHidden(trial),
   };
 }
