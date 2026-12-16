@@ -27,13 +27,11 @@ type ItemIndexState = Effect.Success<
 
 export interface SearchCliOptions {
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
-  /** The state that the connection gives for the index of the item records, in place of its own. */
   readonly itemIndex?: ItemIndexState;
 }
 
 export type SearchCli = (params: CliData) => Effect.Effect<string, Error>;
 
-/** zotlit:query as a person calls it: the registered handler, the decode and the delivery of the renderer, and the job of the Worker on the database and its search indexes. */
 export const searchCli = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
   { itemSearch, itemIndex }: SearchCliOptions = {},

@@ -17,7 +17,6 @@ export type SearchGuideExample = Readonly<Record<string, string>>;
 
 const examples: SearchGuideExample[] = [];
 
-/** The examples of the search topic: they need a library with search indexes. */
 export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] = examples;
 
 function example(args: SearchGuideExample): string {

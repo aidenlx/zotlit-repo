@@ -76,7 +76,6 @@ export interface Diagnostic<Code extends string = string> {
   readonly found: string;
   readonly expected: readonly string[];
   readonly suggestions: readonly string[];
-  /** The kind of a form of the search text that the search does not read. */
   readonly form?: UnsupportedSearchForm;
 }
 

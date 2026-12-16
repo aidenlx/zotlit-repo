@@ -161,7 +161,6 @@ export function isNamed(name: string, typed: string): boolean {
   return spaced.toReversed().join("") === value || spaced.join("") === value;
 }
 
-/** The folded words that a name with only ASCII characters holds when `isNamed` finds it for `typed`, or null when `isNamed` finds no such name. */
 export function asciiNameWords(typed: string): readonly string[] | null {
   const words = wordsOf(searchFold(typed));
   return words.every((word) => ASCII.test(word)) ? words : null;

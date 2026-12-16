@@ -62,7 +62,6 @@ const oracle = JSON.parse(
   await readFile(new URL("./oracle.json", import.meta.url), "utf8"),
 );
 
-/** A copy of the seeded database with the search indexes of ZotLit, and the search port of the Worker on it. */
 async function indexedCopy(root) {
   const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
   sqlite.deserialize(

@@ -13,7 +13,6 @@ import {
   openSearchDatabase,
 } from "#__fixtures__/item-query/search-scenario.ts";
 
-/** The records of a text by the grammar of RFC 4180, with the separator and the line end of the format: it fails on a quote or a line break in a field that is not in quotes, and on text after the closing quote of a field. */
 function readRecords(
   text: string,
   separator: string,

@@ -97,7 +97,7 @@ function readCreatorUse(creatorIDs: readonly number[], libraryIDs: string) {
 }
 
 /**
- * For each value, whether an item of one of the Libraries that is not in the trash has a creator that `named` finds. The creators are read in windows of `pageSize` creator IDs, and SQL gives `named` only a creator whose name has a character outside ASCII or holds the `words` of a value. A use check reads `itemCreators` once for each value that finds a creator, and stops at the first use.
+ * For each value, whether an item of one of the Libraries that is not in the trash has a creator that `named` finds. The creators are read in windows of `pageSize` creator IDs, and SQL gives `named` only a creator whose name has a character outside ASCII or holds the `words` of a value.
  */
 export function readNamedCreators(
   libraries: readonly { libraryID: number }[],

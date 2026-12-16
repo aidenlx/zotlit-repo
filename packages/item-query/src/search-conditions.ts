@@ -68,14 +68,12 @@ export type SearchProblem =
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
 
-/** The reads of the names of the Target Libraries. `tags` and `collections` give the exact names that the folded typed values can find, and can give more names than those. */
 export interface SearchVocabulary {
   readonly tags: (folded: ReadonlySet<string>) => Read<readonly string[]>;
   /** Root-first paths with / between the names. */
   readonly collections: (
     folded: ReadonlySet<string>,
   ) => Read<readonly string[]>;
-  /** The typed values that find a creator of an item of a Target Library by the author rule of `creators.named`. */
   readonly creators: (typed: ReadonlySet<string>) => Read<ReadonlySet<string>>;
 }
 
@@ -96,7 +94,6 @@ interface KeyRule {
     readonly read: NameRead;
     readonly keys: (name: string) => readonly string[];
   } | null;
-  /** The read that marks a typed value that no Target Library has. It runs only for an answer with no row. */
   readonly withoutRows: "creators" | null;
   readonly value: (typed: string, names: Names) => Value | null;
 }
@@ -550,7 +547,6 @@ export const resolveSearch = Effect.fnUntraced(function* (
   };
 });
 
-/** The answer with each value of a key that `withoutRows` names marked `unknown` when the read does not find it. Give it only an answer with no row. */
 export const markWithoutRows = Effect.fnUntraced(function* (
   search: QuerySearch,
   vocabulary: SearchVocabulary,

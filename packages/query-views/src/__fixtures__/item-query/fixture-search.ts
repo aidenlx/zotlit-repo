@@ -17,7 +17,6 @@ import {
 
 import type { SearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
 
-/** The database of the Fixture (docs/fixture.md), the library of the e2e journeys, in memory with the search indexes of ZotLit built. */
 export function openFixtureSearchDatabase(): SearchDatabase {
   const root = mkdtempSync(join(tmpdir(), "zotlit-fixture-search-"));
   using stack = new DisposableStack();

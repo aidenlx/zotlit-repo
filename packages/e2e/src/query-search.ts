@@ -99,7 +99,6 @@ export const indexesReadyOf =
 
 export const indexesReady = indexesReadyOf(readyIndexes);
 
-/** Each index of the search is built and has every change of the library. */
 export const searchSettled = (answer: {
   readonly search?: AnswerSearch | null;
 }): boolean =>

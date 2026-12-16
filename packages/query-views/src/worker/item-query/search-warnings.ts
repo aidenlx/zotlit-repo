@@ -8,7 +8,6 @@ import type {
 import type { SearchKey } from "@zotlit/shared/search-string";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
-/** The default recovery action of each Query Warning that zotlit:query derives from the search of its answer. */
 export const SEARCH_WARNING_HINTS = {
   "search-incomplete":
     "An index did not give each match of the search: narrow the search, or run the same call again later, as the hint of the warning says. Do not report that nothing was found while this warning is in the answer.",
@@ -20,7 +19,6 @@ export const SEARCH_WARNING_HINTS = {
 
 export type SearchWarningCode = keyof typeof SEARCH_WARNING_HINTS;
 
-/** The wait before the same call again while an index builds or updates. On the reference Mac, the indexes of 10,000 papers build in 2 to 4 s, and a local file of 100,000 papers has 310,144 of its 700,000 records in the unit index after 20 s (S1-6b), so a call after this wait gives the full answer or a larger done. */
 export const INDEX_BUILD_WAIT = "30 seconds";
 
 type Condition = QuerySearch["conditions"][number][number];
@@ -56,7 +54,6 @@ interface UnknownWords {
   readonly expected: readonly string[];
 }
 
-/** null: a value of the key is never unknown. A year that is not a year is a request error. */
 const UNKNOWN: Readonly<Record<SearchKey, UnknownWords | null>> = {
   tag: {
     message: (value) => `No Target Library has the tag ${value}`,
@@ -225,7 +222,6 @@ function hintWarning(hint: Hint): Diagnostic<SearchWarningCode> {
   });
 }
 
-/** The Query Warnings of what the search could not see: each index that is cut, builds, cannot be read or updates, each condition with a value that no Target Library has, and each hint of the engine. */
 export function searchWarnings(
   search: QuerySearch | undefined,
 ): Diagnostic<SearchWarningCode>[] {

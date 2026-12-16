@@ -13,7 +13,6 @@ import {
 } from "./search-matches.ts";
 import { SEARCH_KINDS } from "./search.ts";
 
-/** The color names of ZotLit that a color condition takes. */
 export const SEARCH_COLOR_NAMES = Object.keys({
   yellow: true,
   red: true,
@@ -27,12 +26,9 @@ export const SEARCH_COLOR_NAMES = Object.keys({
 } satisfies Record<AnnotationColorName, true>);
 
 interface KeySchema {
-  /** The unit that the condition tests (ADR 0138 rule 7). */
   readonly level: "paper" | "annotation" | "paper-or-annotation";
-  /** True: the value takes a list with commas that means one of them. */
   readonly list: boolean;
   readonly forms: readonly string[];
-  /** The closed set of names, or null. */
   readonly values: readonly string[] | null;
   readonly description: string;
 }
@@ -98,7 +94,6 @@ const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
   },
 };
 
-/** The search argument of ZotLit Query (ADR 0138), for the catalog: its units, keys, operators, fields and sort. */
 export const SEARCH_SCHEMA = {
   argument: "search",
   units: SEARCH_KINDS.map((kind) => ({ kind, fields: FIELD_ORDER[kind] })),

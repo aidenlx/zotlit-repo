@@ -29,7 +29,6 @@ export function errorCell(value: ProjectionJson | undefined): ErrorCell | null {
 
 const LINE_BREAK = /\r\n|[\r\n]/g;
 
-/** One match of the search, as a line: [kind, field, p. page label] snippet. */
 function matchText(value: ProjectionJson): string | null {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return null;

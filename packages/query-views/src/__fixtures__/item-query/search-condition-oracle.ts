@@ -352,7 +352,6 @@ export function conditionModel(
   };
 }
 
-/** rows: the count of rows of the answer. An author is marked only in an answer with no row, when no creator of an item outside the trash has it (ADR 0138 rule 5). */
 export function isUnknown(
   facts: ConditionFacts,
   { key, value }: OracleCondition,
