@@ -42,6 +42,46 @@ export interface SharedRoot<Context> {
   context: Context;
 }
 
+export interface FieldLike {
+  localName?: string | null;
+  tagName?: string | null;
+  type?: string | null;
+  getAttribute?(name: string): string | null;
+}
+
+export function elementKind(element: FieldLike | null | undefined): string {
+  if (!element) return "";
+  return (element.localName || element.tagName || "").toLowerCase();
+}
+
+export function isPasswordField(
+  element: FieldLike | null | undefined,
+): boolean {
+  if (!element) return false;
+  const kind = (element.localName || element.tagName || "").toLowerCase();
+  const type = (
+    element.getAttribute?.("type") ??
+    element.type ??
+    ""
+  ).toLowerCase();
+  return (
+    kind === "password" ||
+    ((kind === "input" || kind === "textbox") && type === "password")
+  );
+}
+
+export function menuAncestorsOpen(
+  states: readonly (string | null | undefined)[],
+): boolean {
+  return states.every((state) => state === "open");
+}
+
+export interface SharedHelpers {
+  elementKind: typeof elementKind;
+  isPasswordField: typeof isPasswordField;
+  menuAncestorsOpen: typeof menuAncestorsOpen;
+}
+
 export interface SharedAdapter<Context> {
   listed: string;
   extraRoles?: Readonly<Record<string, string>>;
@@ -50,6 +90,7 @@ export interface SharedAdapter<Context> {
   withinMatches?(element: Element, context: Context, within: string): boolean;
   isVisible(element: Element, context: Context): boolean;
   hiddenReason(element: Element, context: Context): string | null;
+  shouldScroll?(element: Element, context: Context): boolean;
   target(
     element: Element,
     context: Context,
@@ -60,7 +101,10 @@ export interface SharedAdapter<Context> {
   >;
 }
 
-export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
+export function installSharedLocator<Context>(
+  adapter: SharedAdapter<Context>,
+  helpers: SharedHelpers,
+) {
   const LISTED = adapter.listed;
   const norm = (text: string | null | undefined) =>
     (text ?? "").replaceAll(/\s+/g, " ").trim();
@@ -76,7 +120,7 @@ export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
   const roleOf = (e: Element): string | null => {
     const explicit = e.getAttribute("role");
     if (explicit) return explicit;
-    const tag = e.tagName.toLowerCase();
+    const tag = helpers.elementKind(e);
     const extra = adapter.extraRoles?.[tag];
     if (extra !== undefined) return extra;
     switch (tag) {
@@ -135,11 +179,16 @@ export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
     adapter.xulLabels
       ? (e.getAttribute("aria-label") ?? e.getAttribute("label"))
       : e.getAttribute("aria-label");
-  const textOf = (e: Element): string =>
-    adapter.xulLabels
+  const textOf = (e: Element): string => {
+    if (helpers.isPasswordField(e)) return "";
+    const editable = "isContentEditable" in e && e.isContentEditable === true;
+    if (editable) return adapter.xulLabels ? "" : norm(e.textContent);
+    return adapter.xulLabels
       ? norm(e.textContent) || norm(rawLabel(e))
       : norm(e.textContent);
+  };
   const nameOf = (e: Element): string => {
+    if (helpers.isPasswordField(e)) return "";
     const label = e.getAttribute("aria-label");
     if (label) return norm(label);
     const labelledBy = e.getAttribute("aria-labelledby");
@@ -150,7 +199,7 @@ export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
         .join(" ");
       if (norm(text)) return norm(text);
     }
-    const tag = e.tagName.toLowerCase();
+    const tag = helpers.elementKind(e);
     const fieldTags = adapter.xulLabels
       ? ["input", "textarea", "select", "textbox", "search-textbox"]
       : ["input", "textarea", "select"];
@@ -165,6 +214,17 @@ export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
     if (adapter.xulLabels) {
       const ownLabel = e.getAttribute("label");
       if (ownLabel) return norm(ownLabel);
+      const labelValues = [...e.querySelectorAll("label")]
+        .map((label) => label.getAttribute("value") ?? label.textContent)
+        .join(" ");
+      if (norm(labelValues)) return norm(labelValues);
+      const editable = "isContentEditable" in e && e.isContentEditable === true;
+      if (editable)
+        return norm(
+          e.getAttribute("placeholder") ??
+            e.getAttribute("title") ??
+            e.getAttribute("tooltiptext"),
+        );
     }
     const text = norm(spaced(e));
     if (text) return text;
@@ -187,7 +247,7 @@ export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
     const roleText = role ? ` role="${role}"` : "";
     const nameText = name ? ` name="${name}"` : "";
     const hookText = hooks.map((h) => ` ${h}`).join("");
-    return `<${e.tagName.toLowerCase()}${roleText}${nameText}${hookText}>`;
+    return `<${helpers.elementKind(e)}${roleText}${nameText}${hookText}>`;
   };
   const collect = (
     selector: string,
@@ -261,6 +321,7 @@ export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
   };
   return {
     listed: LISTED,
+    kind: helpers.elementKind,
     roleOf,
     nameOf,
     describe,
@@ -305,7 +366,10 @@ export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
       if (!chosen) return { matched: all.length, visible: visible.length };
       const { element, context } = chosen;
       try {
-        if (typeof element.scrollIntoView === "function")
+        if (
+          (adapter.shouldScroll?.(element, context) ?? true) &&
+          typeof element.scrollIntoView === "function"
+        )
           element.scrollIntoView({
             block: "center",
             inline: "nearest",
@@ -327,7 +391,10 @@ export function installSharedLocator<Context>(adapter: SharedAdapter<Context>) {
   };
 }
 
-export function installLocator(shared: typeof installSharedLocator): Locator {
+export function installLocator(
+  shared: typeof installSharedLocator,
+  helpers: SharedHelpers,
+): Locator {
   const INTERACTIVE =
     "button,[role=button],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=tab],[role=option],[role=checkbox],[role=switch],[role=radio],[role=combobox],[role=treeitem],[role=row],a,input,textarea,select,summary,.menu-item,.clickable-icon,.suggestion-item,.tree-item-self,.nav-file-title,.workspace-tab-header,[aria-label],[tabindex]";
   const LISTED = `${INTERACTIVE},[role=heading],h1,h2,h3,h4,[role=dialog],.modal,.menu,.notice`;
@@ -343,33 +410,36 @@ export function installLocator(shared: typeof installSharedLocator): Locator {
     return null;
   };
   const isVisible = (e: Element) => hiddenReason(e) === null;
-  const locator = shared<Element>({
-    listed: LISTED,
-    roots(loc) {
-      const l = typeof loc === "string" ? { sel: loc } : loc;
-      if (!l.within)
-        return [{ root: document, context: document.documentElement }];
-      return [...document.querySelectorAll(l.within)]
-        .filter(isVisible)
-        .map((root) => ({ root, context: document.documentElement }));
+  const locator = shared<Element>(
+    {
+      listed: LISTED,
+      roots(loc) {
+        const l = typeof loc === "string" ? { sel: loc } : loc;
+        if (!l.within)
+          return [{ root: document, context: document.documentElement }];
+        return [...document.querySelectorAll(l.within)]
+          .filter(isVisible)
+          .map((root) => ({ root, context: document.documentElement }));
+      },
+      isVisible: (element) => isVisible(element),
+      hiddenReason: (element) => hiddenReason(element),
+      target(element, _context, { describe }) {
+        const r = element.getBoundingClientRect();
+        const x = Math.round(r.left + r.width / 2);
+        const y = Math.round(r.top + r.height / 2);
+        const hit = element.ownerDocument.elementFromPoint(x, y);
+        return {
+          x,
+          y,
+          covering:
+            hit && (hit === element || element.contains(hit))
+              ? null
+              : describe(hit),
+        };
+      },
     },
-    isVisible: (element) => isVisible(element),
-    hiddenReason: (element) => hiddenReason(element),
-    target(element, _context, { describe }) {
-      const r = element.getBoundingClientRect();
-      const x = Math.round(r.left + r.width / 2);
-      const y = Math.round(r.top + r.height / 2);
-      const hit = element.ownerDocument.elementFromPoint(x, y);
-      return {
-        x,
-        y,
-        covering:
-          hit && (hit === element || element.contains(hit))
-            ? null
-            : describe(hit),
-      };
-    },
-  });
+    helpers,
+  );
   return {
     find: (loc) => locator.find(loc),
     probe: (loc) => locator.probe(loc),
@@ -380,7 +450,7 @@ export function installLocator(shared: typeof installSharedLocator): Locator {
         .filter(isVisible)
         .slice(0, 300)
         .map((e) => ({
-          role: locator.roleOf(e) ?? e.tagName.toLowerCase(),
+          role: locator.roleOf(e) ?? locator.kind(e),
           name: locator.nameOf(e).slice(0, 80),
           element: locator.describe(e),
           leaf: e.closest("[data-type]")?.getAttribute("data-type") ?? null,
@@ -390,9 +460,13 @@ export function installLocator(shared: typeof installSharedLocator): Locator {
 }
 
 export const LOCATOR_SOURCE = `globalThis.__walkLocator ??= (() => {
+  const elementKind = ${elementKind.toString()};
+  const isPasswordField = ${isPasswordField.toString()};
+  const menuAncestorsOpen = ${menuAncestorsOpen.toString()};
+  const helpers = { elementKind, isPasswordField, menuAncestorsOpen };
   const shared = ${installSharedLocator.toString()};
   const install = ${installLocator.toString()};
-  return install(shared);
+  return install(shared, helpers);
 })();`;
 
 export type WalkErrorKind = "missing" | "hidden" | "covered";

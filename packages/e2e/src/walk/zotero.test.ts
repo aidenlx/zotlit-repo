@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { indexMessages, stepLine } from "./emit.ts";
+import { elementKind, isPasswordField, menuAncestorsOpen } from "./locator.ts";
 import { captions, stepLabel } from "./recording.ts";
 import { parseRequest } from "./request.ts";
 import { screenPoint } from "./zotero-locator.ts";
@@ -142,6 +143,43 @@ describe("Zotero captions", () => {
         0,
       ),
     ).toContain("1. zotero press Escape");
+  });
+});
+
+describe("field and popup rules", () => {
+  it("uses localName for HTML fields and detects password fields", () => {
+    expect(elementKind({ localName: "input", tagName: "html:input" })).toBe(
+      "input",
+    );
+    expect(
+      elementKind({ localName: "textarea", tagName: "html:textarea" }),
+    ).toBe("textarea");
+    expect(elementKind({ localName: "button", tagName: "html:button" })).toBe(
+      "button",
+    );
+    expect(elementKind({ localName: "select", tagName: "html:select" })).toBe(
+      "select",
+    );
+    expect(
+      isPasswordField({
+        localName: "input",
+        tagName: "html:input",
+        getAttribute: (name) => (name === "type" ? "password" : null),
+      }),
+    ).toBe(true);
+    expect(isPasswordField({ localName: "textbox", type: "password" })).toBe(
+      true,
+    );
+    expect(isPasswordField({ localName: "input", type: "text" })).toBe(false);
+    expect(isPasswordField(null)).toBe(false);
+  });
+
+  it("counts menu items only when every ancestor popup is open", () => {
+    expect(menuAncestorsOpen([])).toBe(true);
+    expect(menuAncestorsOpen(["open"])).toBe(true);
+    expect(menuAncestorsOpen(["closed"])).toBe(false);
+    expect(menuAncestorsOpen(["open", "hiding"])).toBe(false);
+    expect(menuAncestorsOpen(["open", null])).toBe(false);
   });
 });
 

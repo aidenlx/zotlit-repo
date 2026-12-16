@@ -17,7 +17,6 @@ import {
   heldAnnotationKeys,
   openZoteroRdp,
   readServerID,
-  resetAuthorizations,
   restorePrompt,
   zoteroFetch,
 } from "./paired-zotero.ts";
@@ -271,10 +270,6 @@ export async function restorePairedFixture({
     held.filter((key) => !SEEDED_KEYS.includes(key)),
   );
   if (prepareAuthorization) await prepareAuthorizationFixture();
-  else {
-    await restorePrompt(rdp);
-    await resetAuthorizations(rdp);
-  }
 }
 
 function closeZoteroReaders(rdp: ZoteroRdp): Promise<number> {

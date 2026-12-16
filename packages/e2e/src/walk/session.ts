@@ -117,6 +117,15 @@ export class WalkSession {
   readonly #messages: MessageIndex;
   readonly #recording: Recording | undefined;
   #surface: "obsidian" | "zotero" | null = null;
+  async #front(surface: "obsidian" | "zotero"): Promise<void> {
+    if (surface === "obsidian") {
+      if (this.#surface === "zotero")
+        await walk.raiseMainWindow(this.#options.vaultId);
+      this.#surface = "obsidian";
+      return;
+    }
+    this.#surface = "zotero";
+  }
   constructor(options: SessionOptions) {
     this.#options = options;
     this.#messages = indexMessages(
@@ -156,13 +165,9 @@ export class WalkSession {
   async #step({ value, ...step }: Step & { value?: string }): Promise<Reply> {
     const startMs = Math.round(performance.now() - this.#clock);
     const zoteroStep = step.verb.startsWith("zotero");
-    if (zoteroStep) this.#surface = "zotero";
-    else {
-      if (this.#surface === "zotero")
-        await walk.raiseMainWindow(this.#options.vaultId);
-      this.#surface = "obsidian";
-    }
+    if (!zoteroStep) await this.#front("obsidian");
     const acted = await act(this.#options.vaultId, step, value);
+    if (zoteroStep) await this.#front("zotero");
     const n = this.steps.length + 1;
     const shot = join(
       "steps",
@@ -252,6 +257,7 @@ export class WalkSession {
             join(this.#options.out, file),
             await walk.zoteroScreenshot(this.#options.vaultId, { raise: true }),
           );
+          await this.#front("zotero");
           return { ok: true, text: "saved", file: this.#host(file) };
         }
         case "eval": {

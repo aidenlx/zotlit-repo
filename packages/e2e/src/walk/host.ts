@@ -44,9 +44,9 @@ const HELP = String.raw`Walk the plugin in the Run Container the way a user does
   mise run walk zotero look [<css>]   list the visible named controls in Zotero's windows (paired walk only)
   mise run walk zotero shot <name>    raise the current Zotero window and save a screenshot of the display
   mise run walk zotero click <loc>    also: dblclick, rightclick
-  mise run walk zotero type <text>    type into the focused Zotero control; refuses a password field and has no --secret
-                                      because Zotero shows the typed text in its window
-  mise run walk zotero press <key>    press a key in Zotero
+  mise run walk zotero type <text>    type any text into the focused Zotero control; refuses a password field and has no
+                                      --secret because Zotero shows the typed text in its window
+  mise run walk zotero press <key>    press a key in Zotero; refuses a password field
   mise run walk zotero sees <loc>     wait until the control shows in Zotero; gone <loc> waits until it does not
   mise run walk drop                  remove the step line and screenshot of the last step; the app keeps its
                                       effect, and the video still shows it, with no caption
@@ -76,6 +76,11 @@ the Run Container copied), steps/*.png and shots/; stop adds recording.mkv, step
 Every typed text is in the step line, the caption, steps.json, the screenshots and the video: for
 Obsidian use --secret for a key, a password or a sign-in code. Zotero has no --secret because its
 window shows the text.
+
+Zotero steps use real X11 input and take screenshots of the display. A Zotero step or 'zotero shot'
+brings its window to the front; the next Obsidian step brings Obsidian back. 'zotero type' and
+'zotero press' use the window of the last Zotero step. Menu items count only while their menu is
+open, and unreadable focused fields are refused.
 
 The walk holds a Run Container: stop it before you run pnpm e2e, and run one walk at a time.
 mise run walk help prints this text.`;

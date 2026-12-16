@@ -11,16 +11,22 @@ import { openRdpSession } from "@zotlit/scripts/zotero-rdp";
 import type { Loc, SnapshotRow } from "./locator.ts";
 import { WalkError, locate, showLoc } from "./locator.ts";
 import type { Acted } from "./walk.ts";
-import type { ZoteroLocFacts, ZoteroWindowInfo } from "./zotero-locator.ts";
+import type {
+  ZoteroFocus,
+  ZoteroLocFacts,
+  ZoteroWindowInfo,
+} from "./zotero-locator.ts";
 import { ZOTERO_LOCATOR_SOURCE } from "./zotero-locator.ts";
 
 const WAIT_MS = 5000;
 const SETTLE_MS = 250;
 
 let configuredPort: number | null | undefined;
+let lastWindow: ZoteroWindowInfo | undefined;
 
 export function configureZoteroPort(port: number | null): void {
   configuredPort = port;
+  lastWindow = undefined;
 }
 
 async function resolveZoteroPort(): Promise<number> {
@@ -123,6 +129,37 @@ async function openLocator(port: number): Promise<RdpSession> {
   } catch (error) {
     session[Symbol.dispose]();
     throw error;
+  }
+}
+
+async function focusZotero(
+  port: number,
+  preferred?: ZoteroWindowInfo | null,
+): Promise<ZoteroFocus> {
+  const session = await openLocator(port);
+  try {
+    return await evalJson<ZoteroFocus>(
+      session,
+      `JSON.stringify(__walkZoteroLocator.focus(${JSON.stringify(preferred ?? null)}))`,
+    );
+  } finally {
+    session[Symbol.dispose]();
+  }
+}
+
+async function inputTextZotero(
+  port: number,
+  preferred: ZoteroWindowInfo | null,
+  text: string,
+): Promise<ZoteroFocus> {
+  const session = await openLocator(port);
+  try {
+    return await evalJson<ZoteroFocus>(
+      session,
+      `JSON.stringify(__walkZoteroLocator.inputText(${JSON.stringify(preferred)}, ${JSON.stringify(text)}))`,
+    );
+  } finally {
+    session[Symbol.dispose]();
   }
 }
 
@@ -332,6 +369,25 @@ function acted(vaultId: string): Acted {
   };
 }
 
+const PASSWORD_TYPE_ERROR =
+  "The focused Zotero field is a password field, so the step line, the caption and the report would show its value. Type a value that is not a secret.";
+const PASSWORD_PRESS_ERROR =
+  "The focused Zotero field is a password field, so a key could enter text and the step line would show it. Click outside the field first.";
+const UNREADABLE_TYPE_ERROR =
+  "Could not read the focused Zotero field, so refusing to type.";
+const UNREADABLE_PRESS_ERROR =
+  "Could not read the focused Zotero field, so refusing to press a key.";
+
+async function raiseFocused(
+  port: number,
+  preferred?: ZoteroWindowInfo | null,
+): Promise<ZoteroFocus> {
+  const focused = await focusZotero(port, preferred);
+  await raiseZoteroWindow(focused.window);
+  lastWindow = focused.window;
+  return focused;
+}
+
 export async function zoteroClick(vaultId: string, loc: Loc): Promise<Acted> {
   return await zoteroMouse(vaultId, loc, { button: "left", clicks: 1 });
 }
@@ -357,70 +413,10 @@ async function zoteroMouse(
 ): Promise<Acted> {
   const { facts, at } = await resolveTarget(loc);
   const info = facts.target!.window;
+  lastWindow = info;
   await raiseZoteroWindow(info);
   await clickAt(at, options);
   return acted(vaultId);
-}
-
-interface FocusedZoteroWindow extends ZoteroWindowInfo {
-  password: boolean;
-}
-
-async function focusedZoteroWindow(port: number): Promise<FocusedZoteroWindow> {
-  const session = await openRdpSession(port);
-  try {
-    return await evalJson<FocusedZoteroWindow>(
-      session,
-      `JSON.stringify((() => {
-        const wins = [];
-        const e = Services.wm.getEnumerator(null);
-        while (e.hasMoreElements()) {
-          const w = e.getNext();
-          if (w.document && w.document.documentElement && w.location) wins.push(w);
-        }
-        const main = Zotero.getMainWindow ? Zotero.getMainWindow() : null;
-        let w = Services.focus.activeWindow && wins.includes(Services.focus.activeWindow)
-          ? Services.focus.activeWindow
-          : null;
-        if (!w) w = wins.find((x) => x.document.hasFocus && x.document.hasFocus()) || null;
-        if (!w) w = wins.find((x) => x !== main) || main || wins[0];
-        if (!w) throw new Error("No Zotero window");
-        const activeDeep = (doc) => {
-          let active = doc && doc.activeElement;
-          let guard = 0;
-          while (active && guard++ < 20) {
-            const shadow = active.openOrClosedShadowRoot || active.shadowRoot;
-            if (shadow && shadow.activeElement) {
-              active = shadow.activeElement;
-              continue;
-            }
-            const tag = String(active.tagName || "").toLowerCase();
-            if ((tag === "iframe" || tag === "browser" || tag === "frame") && active.contentDocument) {
-              const inner = activeDeep(active.contentDocument);
-              if (inner) return inner;
-            }
-            return active;
-          }
-          return active;
-        };
-        const active = activeDeep(w.document);
-        const activeTag = String(active && active.tagName || "").toLowerCase();
-        const inputType = String((active && active.getAttribute && active.getAttribute("type")) || "").toLowerCase();
-        return {
-          title: w.document.title || w.location.href,
-          href: w.location.href,
-          screenX: w.screenX,
-          screenY: w.screenY,
-          outerWidth: w.outerWidth,
-          outerHeight: w.outerHeight,
-          pid: Services.appinfo.processID,
-          password: (activeTag === "input" || activeTag === "textbox") && inputType === "password",
-        };
-      })())`,
-    );
-  } finally {
-    session[Symbol.dispose]();
-  }
 }
 
 export async function zoteroType(
@@ -428,16 +424,16 @@ export async function zoteroType(
   text: string,
 ): Promise<Acted> {
   const port = await resolveZoteroPort();
-  const info = await focusedZoteroWindow(port);
-  if (info.password)
-    throw new Error(
-      "The focused Zotero field is a password field, so the step line, the caption and the report would show its value. Type a value that is not a secret.",
-    );
-  await raiseZoteroWindow(info);
-  runXdotool(
-    ["type", "--delay", "15", "--clearmodifiers", "--file", "-"],
-    text,
-  );
+  const focused = await focusZotero(port, lastWindow ?? null);
+  if (!focused.field.readable) throw new Error(UNREADABLE_TYPE_ERROR);
+  if (focused.field.password) throw new Error(PASSWORD_TYPE_ERROR);
+  await raiseZoteroWindow(focused.window);
+  const result = await inputTextZotero(port, focused.window, text);
+  if (!result.field.readable) throw new Error(UNREADABLE_TYPE_ERROR);
+  if (result.field.password) throw new Error(PASSWORD_TYPE_ERROR);
+  if (!result.committed)
+    throw new Error("Zotero did not accept the text into the focused field.");
+  lastWindow = result.window;
   await delay(SETTLE_MS);
   return acted(vaultId);
 }
@@ -447,9 +443,12 @@ export async function zoteroPress(
   chord: string,
 ): Promise<Acted> {
   const port = await resolveZoteroPort();
-  const info = await focusedZoteroWindow(port);
-  await raiseZoteroWindow(info);
+  const focused = await focusZotero(port, lastWindow ?? null);
+  if (!focused.field.readable) throw new Error(UNREADABLE_PRESS_ERROR);
+  if (focused.field.password) throw new Error(PASSWORD_PRESS_ERROR);
+  await raiseZoteroWindow(focused.window);
   runXdotool(["key", "--clearmodifiers", xdotoolChord(chord)]);
+  lastWindow = focused.window;
   await delay(SETTLE_MS);
   return acted(vaultId);
 }
@@ -461,11 +460,15 @@ export async function zoteroSees(
 ): Promise<Acted> {
   const port = await resolveZoteroPort();
   const session = await openLocator(port);
+  let found: ZoteroLocFacts;
   try {
     const end = performance.now() + timeout;
     for (;;) {
       const facts = await probe(session, loc);
-      if (facts.target) return acted(vaultId);
+      if (facts.target) {
+        found = facts;
+        break;
+      }
       if (performance.now() > end)
         throw new WalkError(
           facts.matched === 0 ? "missing" : "hidden",
@@ -482,6 +485,9 @@ export async function zoteroSees(
   } finally {
     session[Symbol.dispose]();
   }
+  await raiseFocused(port, found.target!.window);
+  await delay(SETTLE_MS);
+  return acted(vaultId);
 }
 
 export async function zoteroGone(
@@ -491,11 +497,16 @@ export async function zoteroGone(
 ): Promise<Acted> {
   const port = await resolveZoteroPort();
   const session = await openLocator(port);
+  let lastTarget: ZoteroWindowInfo | undefined;
   try {
     const end = performance.now() + timeout;
     for (;;) {
       const facts = await probe(session, loc);
-      if (!facts.target) return acted(vaultId);
+      if (facts.target) {
+        lastTarget = facts.target.window;
+      } else {
+        break;
+      }
       if (performance.now() > end)
         throw new Error(
           `Still visible: ${showLoc(loc)} (${facts.target.element})`,
@@ -505,6 +516,9 @@ export async function zoteroGone(
   } finally {
     session[Symbol.dispose]();
   }
+  await raiseFocused(port, lastTarget ?? lastWindow ?? null);
+  await delay(SETTLE_MS);
+  return acted(vaultId);
 }
 
 export async function zoteroSnapshot(
@@ -531,8 +545,8 @@ export async function zoteroScreenshot(
 ): Promise<Buffer> {
   if (raise) {
     const port = await resolveZoteroPort();
-    const info = await focusedZoteroWindow(port);
-    await raiseZoteroWindow(info);
+    const focused = await focusZotero(port, null);
+    await raiseZoteroWindow(focused.window);
   }
   const path = join(
     tmpdir(),
