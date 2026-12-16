@@ -156,7 +156,7 @@ export interface QueryMetadata {
   >[];
   readonly formulaDiagnostics?: FormulaDiagnostics;
   readonly query: ItemQuery;
-  /** The parts that the engine read from the search text, and the state of each index that the search read. A cut index has more matches than it gave. */
+  /** The parts that the engine read from the search text, and the state of each index that the search read. A cut index did not give each match of the whole search. */
   readonly search?: QuerySearch;
   readonly returnedCount: number;
   readonly truncated: boolean;

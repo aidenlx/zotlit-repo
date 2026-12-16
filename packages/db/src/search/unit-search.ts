@@ -55,6 +55,8 @@ export interface UnitQuery {
   readonly prefix: boolean;
   readonly columns: string | null;
   readonly cut: boolean;
+  /** A term has more tokens than {@link UNIT_PHRASE_TOKENS}, and the index reads only its first ones. */
+  readonly longPhrase: boolean;
 }
 
 const UTF8 = new TextEncoder();
@@ -99,6 +101,9 @@ export function unitQuery(
     .toArray();
   const orTerms = grouped.flatMap((group) => (group.length > 1 ? group : []));
   const only = new Set(kinds);
+  const longPhrase = kept.some(
+    ({ index, phrase }) => phrase.tokens.length < tokens[index]!.length,
+  );
   return {
     positive: grouped,
     excluded: kept
@@ -111,11 +116,8 @@ export function unitQuery(
       Array.from(last.phrase.tokens.at(-1)![0]).length >=
         UNIT_PREFIX_CHARACTERS,
     columns: only.size === 1 ? KIND_COLUMNS[[...only][0]!] : null,
-    cut:
-      found.length > UNIT_TERMS ||
-      kept.some(
-        ({ index, phrase }) => phrase.tokens.length < tokens[index]!.length,
-      ),
+    cut: found.length > UNIT_TERMS || longPhrase,
+    longPhrase,
   };
 }
 

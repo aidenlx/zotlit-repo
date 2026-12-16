@@ -167,7 +167,8 @@ THE ANSWER
   text: terms (the groups of words), conditions (each with key, value as
   typed, excluded, and unknown when the value does not exist), filter (the
   Filter Expression of the conditions), rest (the words), hints, and
-  indexes (the state and cut of each index that the search read). The
+  indexes (the state and cut of each index that the search read, and
+  longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase). The
   request with search=<rest>, and with filter and the filter of the request
   joined with &&, gives the same rows.
   In filter, author is creators.named (item.creators.named on Attachments
@@ -181,12 +182,14 @@ WARNINGS
   Read warnings before you report the rows. Never report that nothing was
   found while a search-incomplete warning is in the answer.
   search-incomplete tells that an index did not give each match:
-    Cut: the index has more matches than the search read, or the search
-      has more words than the index reads, so rows can be missing. Narrow
-      the search with a second word or a condition. limit=all reads one
-      window of the newest ${new Intl.NumberFormat("en").format(UNIT_WINDOW)} matches of each index. With a positive
-      limit, a filter that leaves few papers makes the search read more
-      windows of matches, and the index can still be cut.
+    Cut: the index has more matches than the search read, so rows can be
+      missing. Narrow the search with a second word or a condition. A
+      search with more words, or a phrase with more words, than the index
+      reads (WORDS above) is cut too, and its rows can differ: the message
+      tells which part to shorten. limit=all reads one window of the newest
+      ${new Intl.NumberFormat("en").format(UNIT_WINDOW)} matches of each index. With a positive limit, a filter that
+      leaves few papers makes the search read more windows of matches, and
+      the index can still be cut.
     Builds: ZotLit builds the index now, and the message tells how far
       (done of total). Run the same call again after ${INDEX_BUILD_WAIT}: the
       same call gives the full answer when the index is complete.

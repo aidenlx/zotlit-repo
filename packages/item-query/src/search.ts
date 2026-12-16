@@ -34,6 +34,8 @@ export interface SearchIndexCoverage {
   readonly index: "items" | "units";
   readonly state: SearchIndexState;
   readonly cut: boolean;
+  /** The index read only the first words of a phrase of the search, so its rows can differ from the rows of the whole phrase. */
+  readonly longPhrase?: true;
 }
 
 export type SearchIndex = SearchIndexCoverage["index"];

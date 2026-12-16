@@ -157,31 +157,36 @@ function stateWords(
   }
 }
 
-function cutWords(name: string, terms: readonly Term[]): Words {
+function cutWords(
+  name: string,
+  terms: readonly Term[],
+  longPhrase: boolean,
+): Words {
   if (terms.length > UNIT_TERMS)
     return {
       message: `The search has ${terms.length} words, and ${name} reads only the first ${UNIT_TERMS}, so the rows can differ from the rows of all the words.`,
       hint: `Use ${UNIT_TERMS} words or fewer. Give the other parts as conditions, such as year:2015..2020, or in the filter.`,
     };
-  const narrow =
-    "Narrow the search with a second word or a condition, such as year:2015..2020.";
-  return terms.some(({ text }) => Array.from(text).length > UNIT_PHRASE_TOKENS)
+  return longPhrase
     ? {
-        message: `${capitalized(name)} has more matches than this search read, or a phrase of the search has more than ${UNIT_PHRASE_TOKENS} words, so rows can be missing.`,
-        hint: `${narrow} Give each phrase ${UNIT_PHRASE_TOKENS} words or fewer, and in Chinese, Japanese or Korean ${UNIT_PHRASE_TOKENS} characters or fewer.`,
+        message: `A phrase of the search has more than ${UNIT_PHRASE_TOKENS} words, and ${name} reads only its first ${UNIT_PHRASE_TOKENS}, so the rows can differ from the rows of the whole phrase.`,
+        hint: `Give each phrase ${UNIT_PHRASE_TOKENS} words or fewer, and in Chinese, Japanese or Korean ${UNIT_PHRASE_TOKENS} characters or fewer.`,
       }
     : {
         message: `${capitalized(name)} has more matches than this search read, so rows can be missing.`,
-        hint: narrow,
+        hint: "Narrow the search with a second word or a condition, such as year:2015..2020.",
       };
 }
 
 function indexWarnings(
-  { index, state, cut }: SearchIndexCoverage,
+  { index, state, cut, longPhrase }: SearchIndexCoverage,
   terms: readonly Term[],
 ): Diagnostic<SearchWarningCode>[] {
   const name = INDEX_NAMES[index];
-  return [stateWords(name, state), cut ? cutWords(name, terms) : null]
+  return [
+    stateWords(name, state),
+    cut ? cutWords(name, terms, longPhrase === true) : null,
+  ]
     .filter((words) => words !== null)
     .map((words) => warning("search-incomplete", words));
 }

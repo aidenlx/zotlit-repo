@@ -21,7 +21,7 @@ const STATES: SearchIndexCoverage["state"][] = [
   { _tag: "Unavailable", reason: "index" },
 ];
 
-const searchOf = (terms: string[]): QuerySearch => ({
+const searchOf = (terms: string[], longPhrase = false): QuerySearch => ({
   terms: terms.map((text) => [word(text)]),
   conditions: SEARCH_KEYS.map((key) => [
     { key, value: "nowhere", excluded: false, unknown: true },
@@ -35,12 +35,17 @@ const searchOf = (terms: string[]): QuerySearch => ({
     })),
     { kind: "skipped", text: "OR" },
   ],
-  indexes: STATES.map((state) => ({ index: "units", state, cut: true })),
+  indexes: STATES.map((state) => ({
+    index: "units",
+    state,
+    cut: true,
+    ...(longPhrase && { longPhrase: true }),
+  })),
 });
 
 const WARNINGS = [
   searchOf(["sampling"]),
-  searchOf(["electroencephalography"]),
+  searchOf(["electroencephalography"], true),
   searchOf(Array.from({ length: 17 }, (_, place) => `w${place}`)),
 ]
   .flatMap(searchWarnings)

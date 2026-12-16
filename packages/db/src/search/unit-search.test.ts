@@ -50,6 +50,7 @@ function matchOf(
     : {
         match: unitMatch(query),
         cut: query.cut,
+        longPhrase: query.longPhrase,
         prefix: query.prefix,
       };
 }
@@ -196,16 +197,17 @@ describe("the FTS5 expression of a unit search", () => {
     const found = matchOf(terms);
     expect(found?.match.split(" AND ")).toHaveLength(UNIT_TERMS);
     expect(found?.match).not.toContain("w16");
-    expect(found?.cut).toBe(true);
+    expect(found).toMatchObject({ cut: true, longPhrase: false });
   });
 
-  it("cuts a phrase at the byte end of its 16th token and says so", () => {
+  it("cuts a phrase at the byte end of its 16th token and says that it read a long phrase", () => {
     const words = Array.from({ length: 17 }, (_, index) => `歴${index}`).join(
       " ",
     );
     expect(matchOf([term(words, { quoted: true })])).toMatchObject({
       match: `"${words.split(" ").slice(0, 16).join(" ")}"`,
       cut: true,
+      longPhrase: true,
     });
   });
 
