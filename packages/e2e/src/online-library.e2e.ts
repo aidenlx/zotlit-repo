@@ -969,7 +969,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             conditions: [[{ key: "color", value: "blue", excluded: false }]],
             filter: 'match.colorName == "blue"',
             indexes: positiveColorIndexes,
-            found: { annotation: 1 },
+            found: { annotation: { count: 1, atLeast: false } },
           }),
         });
         expect(
@@ -1013,7 +1013,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             ],
             filter: `item.creators.named("${ONLINE_ITEM.lastName}")`,
             indexes: readyIndexes.filter(({ index }) => index === "units"),
-            found: { annotation: 1 },
+            found: { annotation: { count: 1, atLeast: false } },
           }),
         );
       }

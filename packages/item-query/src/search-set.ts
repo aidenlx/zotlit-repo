@@ -2,10 +2,12 @@ import { Effect } from "effect";
 
 import type {
   DatasetSearch,
+  FoundCount,
   FoundUnits,
   QuerySearch,
   SearchCursor,
   SearchHit,
+  SearchIndexCoverage,
   SearchIndexState,
   SearchKind,
   SearchRequest,
@@ -63,28 +65,47 @@ export const readSearchSet = Effect.fnUntraced(function* (
   });
 });
 
+const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
+  "index",
+  "state",
+  "cut",
+]);
+
+/**
+ * atLeast of the count of the matches that a search read from an index with this coverage, or null when the count is neither exact nor a lower bound. It is an allow-list: a coverage with a key that it does not name, such as longPhrase or droppedTerms, or with a state that it does not name gives null.
+ */
+function countAtLeast(coverage: SearchIndexCoverage): boolean | null {
+  if (Object.keys(coverage).some((key) => !COUNTED_COVERAGE.has(key)))
+    return null;
+  const { state, cut } = coverage;
+  if (state._tag === "Ready" && !state.updating) return cut;
+  return state._tag === "Building" ? true : null;
+}
+
 export function hitsByKind(
   set: SearchSet,
   itemIDs: Iterable<number>,
-): Partial<Record<SearchKind, number>> {
-  const uncounted = new Set(
-    set.indexes.flatMap(({ index, state, longPhrase }) =>
-      state._tag === "Unavailable" || longPhrase ? [index] : [],
-    ),
+): Partial<Record<SearchKind, FoundCount>> {
+  const readings = new Map(
+    set.indexes.map((coverage) => [coverage.index, countAtLeast(coverage)]),
   );
-  const found: Partial<Record<SearchKind, number>> = Object.fromEntries(
-    set.request.kinds
-      .filter((kind) =>
-        searchIndexes([kind]).every((index) => !uncounted.has(index)),
-      )
-      .map((kind) => [kind, 0]),
+  const atLeastOf = (kind: SearchKind) =>
+    readings.get(searchIndexes([kind])[0]!) ?? null;
+  const counts = new Map<SearchKind, number>(
+    set.request.kinds.flatMap((kind) =>
+      atLeastOf(kind) === null ? [] : [[kind, 0]],
+    ),
   );
   for (const itemID of itemIDs)
     for (const { kind } of set.rows.get(itemID)!.hits) {
-      const count = found[kind];
-      if (count !== undefined) found[kind] = count + 1;
+      const count = counts.get(kind);
+      if (count !== undefined) counts.set(kind, count + 1);
     }
-  return found;
+  return Object.fromEntries(
+    counts
+      .entries()
+      .map(([kind, count]) => [kind, { count, atLeast: atLeastOf(kind)! }]),
+  );
 }
 
 const merged = (

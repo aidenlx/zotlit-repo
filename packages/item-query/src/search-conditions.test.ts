@@ -1271,7 +1271,11 @@ describe("the search of the answer", () => {
           cut: false,
         },
       ],
-      found: { item: 2, annotation: 1, abstract: 0 },
+      found: {
+        item: { count: 2, atLeast: false },
+        annotation: { count: 1, atLeast: false },
+        abstract: { count: 0, atLeast: false },
+      },
     });
   });
 

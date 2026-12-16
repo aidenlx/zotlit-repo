@@ -82,7 +82,11 @@ export const oneCommentSearch = (
   rest: word,
   hints: [],
   indexes: readyIndexes,
-  found: { item: 0, annotation: 1, abstract: 0 },
+  found: {
+    item: { count: 0, atLeast: false },
+    annotation: { count: 1, atLeast: false },
+    abstract: { count: 0, atLeast: false },
+  },
   ...more,
 });
 

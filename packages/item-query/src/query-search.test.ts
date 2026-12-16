@@ -26,6 +26,7 @@ import type {
   QueryDataset,
   QueryResult,
   SearchHit,
+  SearchIndexCoverage,
   SearchKind,
   SearchPort,
 } from "./index.ts";
@@ -584,7 +585,7 @@ describe("the state of the search indexes", () => {
       rest: 'exact "match" -lab',
       hints: [],
       indexes: [{ index: "units", state: READY, cut: false }],
-      found: { annotation: 1 },
+      found: { annotation: { count: 1, atLeast: false } },
     });
   });
 
@@ -619,7 +620,7 @@ describe("the state of the search indexes", () => {
     ]);
     expect(answer.search).toMatchObject({
       indexes: [{ index: "units", state: building, cut: false }],
-      found: { annotation: 2 },
+      found: { annotation: { count: 2, atLeast: true } },
     });
   });
 
@@ -642,7 +643,9 @@ describe("the state of the search indexes", () => {
       { index: "items", state: READY, cut: false },
       { index: "units", state: unavailable, cut: false },
     ]);
-    expect(answer.search!.found).toEqual({ item: 2 });
+    expect(answer.search!.found).toEqual({
+      item: { count: 2, atLeast: false },
+    });
   });
 
   it.each([
@@ -734,7 +737,10 @@ describe("the kinds of a search", () => {
       found: Object.fromEntries(
         kinds.map((kind) => [
           kind,
-          matched.filter((unit) => unit.kind === kind).length,
+          {
+            count: matched.filter((unit) => unit.kind === kind).length,
+            atLeast: false,
+          },
         ]),
       ),
     };
@@ -851,7 +857,11 @@ describe("the kinds of a search", () => {
     );
 
     expect(answer.search).toMatchObject({
-      found: { item: 4, annotation: 0, abstract: 0 },
+      found: {
+        item: { count: 4, atLeast: true },
+        annotation: { count: 0, atLeast: false },
+        abstract: { count: 0, atLeast: false },
+      },
       indexes: [
         { index: "items", cut: true },
         { index: "units", cut: false },
@@ -878,7 +888,11 @@ describe("the kinds of a search", () => {
       found: answer.search!.found,
     }).toEqual({
       matchCount: 3,
-      found: { item: 2, annotation: 1, abstract: 0 },
+      found: {
+        item: { count: 2, atLeast: false },
+        annotation: { count: 1, atLeast: false },
+        abstract: { count: 0, atLeast: false },
+      },
     });
   });
 
@@ -886,12 +900,12 @@ describe("the kinds of a search", () => {
     {
       searchKinds: undefined,
       papers: ["ART2FULL", "ART2FULLg4815"],
-      found: { annotation: 9 },
+      found: { annotation: { count: 9, atLeast: false } },
     },
     {
       searchKinds: ["item", "annotation"],
       papers: ["ART2FULL", "ART2FULLg4815"],
-      found: { annotation: 9 },
+      found: { annotation: { count: 9, atLeast: false } },
     },
     { searchKinds: ["abstract"], papers: [], found: {} },
   ] as const)(
@@ -965,41 +979,67 @@ describe("the kinds of a search", () => {
       );
 
       expect(all.search!.found).toEqual({
-        annotation: all.rows!.reduce(
-          (sum, row) => sum + (row.values.matchCount as number),
-          0,
-        ),
+        annotation: {
+          count: all.rows!.reduce(
+            (sum, row) => sum + (row.values.matchCount as number),
+            0,
+          ),
+          atLeast: false,
+        },
       });
       expect(annotations).toEqual(all);
     },
   );
 
-  it("gives no count of a kind whose index read only the first words of a long phrase", async () => {
-    const model = searchModel(annotated.sqlite);
-    const request = {
-      libraries: [personal, group],
-      search: SEARCH,
-      fields: [],
-    };
-    const all = await result(request, { database: annotated });
-    const answer = await result(request, {
-      database: annotated,
-      port: {
-        ...model,
-        find: (asked) =>
-          Effect.map(model.find(asked), (found) => ({
-            ...found,
-            indexes: found.indexes.map((coverage) =>
-              coverage.index === "units"
-                ? { ...coverage, cut: true, longPhrase: true as const }
-                : coverage,
-            ),
-          })),
-      },
-    });
+  it.each<{
+    readonly state: string;
+    readonly coverage: Partial<SearchIndexCoverage> & Record<string, unknown>;
+  }>([
+    {
+      state: "read only the first words of a long phrase",
+      coverage: { cut: true, longPhrase: true },
+    },
+    {
+      state: "read only the first terms of the search",
+      coverage: { cut: true, droppedTerms: true },
+    },
+    {
+      state: "is Ready and updating",
+      coverage: { state: { _tag: "Ready", updating: true } },
+    },
+    {
+      state: "says what this engine does not know",
+      coverage: { later: true },
+    },
+  ])(
+    "gives no count of a kind whose index $state",
+    async ({ coverage: changed }) => {
+      const model = searchModel(annotated.sqlite);
+      const request = {
+        libraries: [personal, group],
+        search: SEARCH,
+        fields: [],
+      };
+      const all = await result(request, { database: annotated });
+      const answer = await result(request, {
+        database: annotated,
+        port: {
+          ...model,
+          find: (asked) =>
+            Effect.map(model.find(asked), (found) => ({
+              ...found,
+              indexes: found.indexes.map((coverage) =>
+                coverage.index === "units"
+                  ? { ...coverage, ...changed }
+                  : coverage,
+              ),
+            })),
+        },
+      });
 
-    expect(answer.search!.found).toEqual({ item: all.search!.found!.item });
-  });
+      expect(answer.search!.found).toEqual({ item: all.search!.found!.item });
+    },
+  );
 
   it.each([
     {

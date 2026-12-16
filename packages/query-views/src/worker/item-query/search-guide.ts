@@ -2,6 +2,7 @@ import {
   UNIT_PHRASE_TOKENS,
   UNIT_PREFIX_CHARACTERS,
   UNIT_PREFIX_OR_TERMS,
+  UNIT_TERMS,
   UNIT_WINDOW,
 } from "@zotlit/db/search/limits";
 import { SEARCH_SCHEMA, SNIPPET_TEXT } from "@zotlit/item-query";
@@ -169,14 +170,18 @@ THE ANSWER
   text: terms (the groups of words), conditions (each with key, value as
   typed, excluded, and unknown when the value does not exist), filter (the
   Filter Expression of the conditions), rest (the words), hints, and
-  indexes (the state and cut of each index that the search read, and
-  longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase), and
-  found (for each kind of unit that the search read, item, annotation or
-  abstract, the number of its matches on the rows that the filter keeps,
-  also past the limit: the true number is this number or more when the
-  index says cut or Building, and a kind has no number when its index is
-  Unavailable or says longPhrase). The request with search=<rest>, and with
-  filter and the filter of the request joined with &&, gives the same rows.
+  indexes (the state and cut of each index that the search read,
+  longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,
+  and droppedTerms when it read only the first ${UNIT_TERMS} words of the search),
+  and found (for each kind of unit that the search read, item, annotation
+  or abstract, the count of its matches on the rows that the filter keeps,
+  also past the limit, and atLeast). The count is exact (atLeast false)
+  only when the index of the kind is Ready, not updating and not cut, and
+  the true number is the count or more (atLeast true) only when the index
+  is Building or has more matches than the search read, with no
+  droppedTerms and no longPhrase; a kind in any other state has no count.
+  The request with search=<rest>, and with filter and the filter of the
+  request joined with &&, gives the same rows.
   In filter, author is creators.named (item.creators.named on Attachments
   and Annotations), tag is hasTag and color is hasColor (colorName on
   Annotations). With words on Items and Attachments, a tag or a color tests
