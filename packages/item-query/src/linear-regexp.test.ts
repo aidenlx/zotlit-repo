@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
 
-import { linearRegExp, PROGRAM_LIMIT } from "#linear-regexp.ts";
+import { linearRegExp, PROGRAM_LIMIT, textCompares } from "#linear-regexp.ts";
 
 const REASON = "a pattern of the differential test of linearRegExp";
 
@@ -438,6 +438,22 @@ describe("the calls of the host that run exec", () => {
         shape(regexp.exec(text)),
         regexp.lastIndex,
       ]);
+    }
+  });
+
+  test("a call on a text equal to the text of the call before compares the two texts once, not at each match", () => {
+    const calls: [RegExp, (linear: RegExp, text: string) => unknown][] = [
+      [/a/g, (linear, text) => text.replace(linear, "")],
+      [/a/g, (linear, text) => text.replace(linear, (found) => found)],
+      [/a/, (linear, text) => text.split(linear)],
+      [/a/, (linear, text) => linear.test(text)],
+    ];
+    for (const [regexp, call] of calls) {
+      const linear = accepted(regexp);
+      call(linear, "a".repeat(1000).repeat(10));
+      const before = textCompares();
+      call(linear, "a".repeat(1000).repeat(10));
+      expect(textCompares() - before, String(regexp)).toBe(1);
     }
   });
 

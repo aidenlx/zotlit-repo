@@ -683,16 +683,22 @@ interface Found {
 }
 
 interface View {
-  readonly input: string;
+  newestInput: string;
   readonly text: string;
   /** Only for a program with a lookbehind: the matcher keeps the lookbehind state from one search to the next. */
   readonly matcher: ReturnType<RE2JS["matcher"]> | undefined;
+  last: Search | undefined;
 }
 
 interface Search {
-  readonly input: string;
   readonly from: number;
   readonly found: Found | null;
+}
+
+let heldTextCompares = 0;
+
+export function textCompares(): number {
+  return heldTextCompares;
 }
 
 /** re2js's DFA takes no captures and so runs faster than its NFA. RE2.matchWithGroup is an internal of re2js 2.10.0 (a test pins it). */
@@ -844,7 +850,6 @@ function substitution(
 class LinearRegExp extends RegExp {
   readonly #program: Program;
   #view: View | undefined;
-  #last: Search | undefined;
 
   /** The species constructor of matchAll passes a LinearRegExp with its flags. */
   constructor(pattern: LinearRegExp | Program, flags: string) {
@@ -863,16 +868,15 @@ class LinearRegExp extends RegExp {
   override test(string: string): boolean {
     if (this.global || this.sticky || this.#program.lookbehind)
       return super.test(string);
-    const input = String(string);
-    const last = this.#last;
-    if (last?.input === input && last.from === 0) return last.found !== null;
-    return exists(this.#program, this.#viewOf(input).text, 0);
+    const view = this.#viewOf(String(string));
+    if (view.last?.from === 0) return view.last.found !== null;
+    return exists(this.#program, view.text, 0);
   }
 
   override exec(string: string): RegExpExecArray | null {
-    const input = String(string);
-    const found = this.#next(input);
-    return found === null ? null : this.#result(input, found);
+    const view = this.#viewOf(String(string));
+    const found = this.#next(view);
+    return found === null ? null : this.#result(view.newestInput, found);
   }
 
   /**
@@ -883,14 +887,15 @@ class LinearRegExp extends RegExp {
     string: string,
     replaceValue: string | ((substring: string, ...args: unknown[]) => string),
   ): string {
-    const input = String(string);
+    const view = this.#viewOf(String(string));
+    const { newestInput: input } = view;
     const replacer =
       typeof replaceValue === "function" ? replaceValue : undefined;
     const template = replacer === undefined ? String(replaceValue) : "";
     const matches: Found[] = [];
     if (this.global) this.lastIndex = 0;
     for (;;) {
-      const found = this.#next(input);
+      const found = this.#next(view);
       if (found === null) break;
       matches.push(found);
       if (!this.global) break;
@@ -930,7 +935,8 @@ class LinearRegExp extends RegExp {
   }
 
   /** The next match as exec finds it, with lastIndex set as exec sets it. */
-  #next(input: string): Found | null {
+  #next(view: View): Found | null {
+    const { newestInput: input } = view;
     const advancing = this.global || this.sticky;
     let from = advancing ? toLength(this.lastIndex) : 0;
     if (from > input.length) {
@@ -938,7 +944,7 @@ class LinearRegExp extends RegExp {
       return null;
     }
     if (this.#program.unicode && from > 0 && splitsPair(input, from)) from -= 1;
-    const found = this.#find(input, from);
+    const found = this.#find(view, from);
     if (found === null || (this.sticky && found.start !== from)) {
       if (advancing) this.lastIndex = 0;
       return null;
@@ -953,16 +959,17 @@ class LinearRegExp extends RegExp {
    * index between can match. V8's own loop costs about 0.1 s for each 1,000,000 indexes.
    */
   override [Symbol.split](string: string, limit?: number): string[] {
-    const input = String(string);
+    const view = this.#viewOf(String(string));
+    const { newestInput: input } = view;
     const parts: (string | undefined)[] = [];
     const most = limit === undefined ? 2 ** 32 - 1 : limit >>> 0;
     if (most === 0) return [];
     if (input.length === 0)
-      return this.#find(input, 0)?.start === 0 ? [] : [input];
+      return this.#find(view, 0)?.start === 0 ? [] : [input];
     let end = 0;
     let at = 0;
     while (at < input.length) {
-      const found = this.#find(input, at);
+      const found = this.#find(view, at);
       if (found === null || found.start >= input.length) break;
       if (found.start > at) {
         at = found.start;
@@ -989,27 +996,33 @@ class LinearRegExp extends RegExp {
     return parts as string[];
   }
 
-  #find(input: string, from: number): Found | null {
-    const last = this.#last;
+  #find(view: View, from: number): Found | null {
+    const { last } = view;
     if (
       last !== undefined &&
-      last.input === input &&
       last.from <= from &&
       (last.found === null || from <= last.found.start)
     )
       return last.found;
-    const found = search(this.#program, this.#viewOf(input), from);
-    this.#last = { input, from, found };
+    const found = search(this.#program, view, from);
+    view.last = { from, found };
     return found;
   }
 
   #viewOf(input: string): View {
-    if (this.#view?.input === input) return this.#view;
+    const held = this.#view;
+    if (held !== undefined) {
+      heldTextCompares += 1;
+      if (held.newestInput === input) {
+        held.newestInput = input;
+        return held;
+      }
+    }
     const text = engineText(input, this.#program);
     const matcher = this.#program.lookbehind
       ? this.#program.engine.matcher(text)
       : undefined;
-    this.#view = { input, text, matcher };
+    this.#view = { newestInput: input, text, matcher, last: undefined };
     return this.#view;
   }
 
