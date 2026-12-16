@@ -37,12 +37,26 @@ export const EMULATOR_FLAGS = [
 
 const IMAGE = `system-images;android-36;google_apis;${process.arch === "arm64" ? "arm64-v8a" : "x86_64"}`;
 const CHROME_COMMAND_LINE = "/data/local/tmp/chrome-command-line";
+const CHROME_FLAGS = [
+  "--disable-fre",
+  "--no-default-browser-check",
+  "--no-first-run",
+  "--disable-component-update",
+  "--disable-features=OptimizationHints,OptimizationGuideModelDownloading",
+];
+/** Google apps of the system image that download their updates in the first seconds after each boot. A run discards its disk, so each run downloaded them again: 25 MB, and 65 MB with Chrome open. */
+export const OFFLINE_PACKAGES = [
+  "com.google.android.apps.messaging",
+  "com.google.android.configupdater",
+  "com.google.android.googlequicksearchbox",
+  "com.google.android.inputmethod.latin",
+] as const;
 /** Written after each start. A boot that did not load the snapshot keeps the disk of the run before, and with it this file. */
 const USED_MARKER = "/data/local/tmp/zotlit-used";
 const READY_PREFIX = "zotlit-ready-";
 const HELD = "another Mobile run holds the emulator";
 /** Part of the snapshot name. Increase it when makeReadySnapshot changes, so that each run makes the snapshot again. */
-export const READY_RECIPE = 1;
+export const READY_RECIPE = 2;
 
 export const androidHome =
   process.env.ANDROID_HOME ?? "/opt/homebrew/share/android-commandlinetools";
@@ -402,10 +416,21 @@ async function makeReadySnapshot(name: string, apk: string, run: Run) {
     (state) => state.includes("RUNNING_UNLOCKED"),
     run.signal,
   );
+  // The snapshot keeps these firewall rules. A rule set after a load comes too late to stop the downloads.
+  await adb(["shell", "cmd", "connectivity", "set-chain3-enabled", "true"]);
+  for (const name of OFFLINE_PACKAGES)
+    await adb([
+      "shell",
+      "cmd",
+      "connectivity",
+      "set-package-networking-enabled",
+      "false",
+      name,
+    ]);
   await adb(["install", "-r", apk], 120_000);
   await adb([
     "shell",
-    `echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > ${CHROME_COMMAND_LINE}`,
+    `echo 'chrome ${CHROME_FLAGS.join(" ")}' > ${CHROME_COMMAND_LINE}`,
   ]);
   await adb([
     "shell",

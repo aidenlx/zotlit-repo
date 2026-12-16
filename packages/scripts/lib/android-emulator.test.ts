@@ -21,6 +21,7 @@ import {
   AVD,
   avdProcesses,
   EMULATOR_FLAGS,
+  OFFLINE_PACKAGES,
   READY_RECIPE,
   readyProblems,
   readySnapshotName,
@@ -138,7 +139,11 @@ while :; do sleep 0.1; done
     "bin/ps": "#!/bin/sh\necho '  PID COMMAND'\n",
     "platform-tools/adb": `#!/bin/sh
 shift 2
+echo "$*" >> "${root}/adb.log"
 case "$1 $2" in
+  "shell am") [ "$3" != get-started-user-state ] || echo RUNNING_UNLOCKED ;;
+  "shell cat") echo @webview_devtools_remote_1 ;;
+  "emu avd") echo OK ;;
   "shell getprop") echo 1 ;;
   "shell pm"*) printf 'package:/data/app/md.obsidian/base.apk\\n/data/local/tmp/chrome-command-line\\n' ;;
   "emu kill") kill "$(cat "${root}/emulator.pid")" ;;
@@ -166,6 +171,7 @@ describe("startEmulator", () => {
     touchFails = false,
     recordsBlocked = false,
     logIsDir = false,
+    snapshotMissing = false,
   } = {}) {
     const root = mkdtempSync(join(tmpdir(), "android-emulator-"));
     onTestFinished(() => {
@@ -184,6 +190,8 @@ describe("startEmulator", () => {
         flags: EMULATOR_FLAGS,
       }),
     );
+    if (snapshotMissing)
+      rmSync(join(avdHome, `${AVD}.avd`, "snapshots"), { recursive: true });
     const state = join(root, "state");
     mkdirSync(state);
     if (recordsBlocked)
@@ -202,6 +210,8 @@ describe("startEmulator", () => {
       state,
       emulatorPid: () =>
         Number(readFileSync(join(root, "emulator.pid"), "utf8")),
+      adbCalls: () =>
+        readFileSync(join(root, "adb.log"), "utf8").trim().split("\n"),
       started: startEmulator({
         apk: { path: join(root, "obsidian.apk"), sha256: apkSha256 },
         logFile,
@@ -219,6 +229,26 @@ describe("startEmulator", () => {
     });
     await emulator.stop();
     expect(emulatorRecords(state).size).toBe(0);
+  });
+
+  it("saves the Ready Snapshot after it blocks the network of each self-updating app", async () => {
+    const { started, adbCalls } = await start({ snapshotMissing: true });
+    const emulator = await started;
+    await emulator.stop();
+    const calls = adbCalls();
+    const saved = calls.findIndex((call) =>
+      call.startsWith("emu avd snapshot save"),
+    );
+    expect(saved).toBeGreaterThan(0);
+    expect(calls.slice(0, saved)).toEqual(
+      expect.arrayContaining([
+        "shell cmd connectivity set-chain3-enabled true",
+        ...OFFLINE_PACKAGES.map(
+          (name) =>
+            `shell cmd connectivity set-package-networking-enabled false ${name}`,
+        ),
+      ]),
+    );
   });
 
   it.each([
