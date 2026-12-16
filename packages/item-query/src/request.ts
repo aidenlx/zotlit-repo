@@ -233,7 +233,7 @@ const SEARCH_FORMS: Readonly<
   "word-or-condition": {
     says: "joins a word and a condition with OR",
     action:
-      "Join words, such as memory OR attention, or conditions of one key, such as tag:a OR tag:b. Write another or in the filter.",
+      "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition.",
   },
   "two-keys": {
     says: "joins conditions of two keys with OR",
@@ -256,7 +256,8 @@ const SEARCH_FORMS: Readonly<
   },
   "excluded-parentheses": {
     says: "has a - before a parenthesis",
-    action: "Put a - before each word to exclude, such as -memory -attention.",
+    action:
+      "Put a - before each word to exclude, such as -memory -attention. The search then removes each match that has one of these words.",
   },
 };
 

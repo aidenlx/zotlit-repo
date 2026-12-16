@@ -1,5 +1,6 @@
 import { parseExpressionAst } from "@zotlit/filter-expression";
 import type { ExpressionNode } from "@zotlit/filter-expression";
+import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 
 import type { QueryDataset } from "./dataset.ts";
 import type { ItemQueryErrorCode, ItemQueryErrorLocation } from "./error.ts";
@@ -62,6 +63,7 @@ export interface DiagnosticLocation {
 }
 export interface Diagnostic<Code extends string = string> {
   readonly code: Code;
+  readonly form?: UnsupportedSearchForm;
   readonly message: string;
   readonly hint: string;
   readonly severity: "error" | "warning";
@@ -195,6 +197,7 @@ function diagnoseFault(
         entry,
       );
       if (location.argument === "fields") return { ...diagnostic, location };
+      if (fault.form !== undefined) return { ...diagnostic, form: fault.form };
       return fault.code === "invalid-limit"
         ? withCountNote(diagnostic)
         : diagnostic;
