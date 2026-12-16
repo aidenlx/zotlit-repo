@@ -2,7 +2,12 @@ import { resolve } from "node:path";
 
 import { boundaryImports } from "./boundary-imports.ts";
 import type { AstNode, Context, Rule } from "./oxlint-ast.ts";
-import { constOf, definitionOf, importOf } from "./oxlint-ast.ts";
+import {
+  constOf,
+  definitionOf,
+  findWorkspaceRoot,
+  importOf,
+} from "./oxlint-ast.ts";
 
 const importResolvers = new WeakMap<
   Context,
@@ -106,8 +111,7 @@ function matches(context: Context, option: string) {
     (context.options[0] as Record<string, string[]> | undefined)?.[option] ??
     [];
   return entries.some(
-    (file) =>
-      resolve(context.filename) === resolve(import.meta.dirname, "../..", file),
+    (file) => resolve(context.filename) === resolve(findWorkspaceRoot(), file),
   );
 }
 

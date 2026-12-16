@@ -40,6 +40,7 @@ export const DecodedQuery = Schema.Struct({
   limit: Schema.NullOr(Schema.Int),
   group: Schema.optionalKey(Schema.String),
   filter: Schema.optionalKey(Schema.String),
+  search: Schema.optionalKey(Schema.String),
   fields: Schema.optionalKey(Schema.Array(Schema.String)),
   formulas: Schema.optionalKey(Formulas),
   sort: Schema.optionalKey(
