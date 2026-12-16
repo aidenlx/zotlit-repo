@@ -1,6 +1,14 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Option, PubSub, Redacted, Schema } from "effect";
+import {
+  Effect,
+  Fiber,
+  Option,
+  PubSub,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import { afterEach, vi } from "vitest";
@@ -614,8 +622,93 @@ it.effect(
         status: yield* keep.status(ITEM),
       }).toEqual({
         falls: [],
-        hundreds: 2,
+        hundreds: 1,
         status: { kept: true, download: { state: "done", files: 3 } },
+      });
+    }),
+);
+
+const percentsShown = ({
+  notices,
+}: Effect.Success<ReturnType<typeof keepWith>>["notifier"]) =>
+  notices[0]!.messages.map((message) => {
+    const { progress } = noticeContentOf(message);
+    return typeof progress === "object"
+      ? Math.floor((progress.value / progress.max) * 100)
+      : null;
+  });
+
+it.effect(
+  "shows each whole percent once while two ranges of a file arrive in pieces, and 100 only when the store holds the file",
+  () =>
+    Effect.gen(function* () {
+      const file = { ...fileOf(FIRST), bytes: bytesOf(3000, 3) };
+      const { r2 } = serveR2(() => file);
+      r2.pieceBytes = 10;
+      const t = yield* keepWith({
+        rangeBytes: 1500,
+        locate: () =>
+          Effect.succeed({
+            kind: "located",
+            file: {
+              url: `https://r2.test/raw/${FIRST}`,
+              expiresAt: Number.MAX_SAFE_INTEGER,
+              size: file.bytes.byteLength,
+              md5: file.md5,
+              name: file.name,
+            },
+          }),
+      });
+      const keep = someKeep(t.keep);
+      let changes = 0;
+      yield* Effect.forkScoped(
+        Stream.runForEach(keep.changes, () => Effect.sync(() => changes++)),
+      );
+
+      yield* keepToEnd(t);
+
+      expect({
+        requests: r2.asked.length,
+        shown: percentsShown(t.notifier).filter((percent) => percent !== null),
+        whole: yield* isWhole(t.store, FIRST),
+      }).toEqual({
+        requests: 2,
+        shown: Array.from({ length: 101 }, (_, percent) => percent),
+        whole: true,
+      });
+      expect(changes).toBeLessThan(110);
+    }),
+);
+
+it.effect(
+  "stands still at the bytes that arrived while a range stalls, and then stops as stalled",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.stallAt = 0;
+      const t = yield* keepWith({ rangeBytes: 40 });
+      const keep = someKeep(t.keep);
+      yield* keep.keep(ITEM);
+      yield* statusWhen(
+        keep,
+        (status) =>
+          status.kept &&
+          status.download?.state === "running" &&
+          status.download.done > 0,
+      );
+      const arrived = yield* rowsOf(keep);
+      yield* TestClock.adjust("29 seconds");
+      const waiting = yield* rowsOf(keep);
+      yield* TestClock.adjust("1 second");
+      yield* settled(keep);
+
+      expect({ arrived, waiting, ended: yield* keep.status(ITEM) }).toEqual({
+        arrived: [stopRow(50)],
+        waiting: [stopRow(50)],
+        ended: {
+          kept: true,
+          download: { state: "failed", reason: "stalled" },
+        },
       });
     }),
 );
@@ -1195,18 +1288,21 @@ it.effect(
 
 /** A PDF on the user's WebDAV server, larger than a few ranges of the test. */
 const DAV_PDF = bytesOf(300_000, 5);
-const DAV_MD5 = Schema.decodeSync(Md5)(
-  createHash("md5").update(DAV_PDF).digest("hex"),
-);
+const md5Of = (bytes: Uint8Array) =>
+  Schema.decodeSync(Md5)(createHash("md5").update(bytes).digest("hex"));
+const DAV_MD5 = md5Of(DAV_PDF);
 
-const davWith = (options: DavStandOptions = {}) => {
+const davWith = (options: DavStandOptions = {}, pdf = DAV_PDF) => {
   const dav = davStand(options);
-  dav.files.set(`${FIRST}.zip`, zipOf([{ bytes: DAV_PDF }]));
-  dav.files.set(`${FIRST}.prop`, propXml(DAV_MD5));
+  dav.files.set(`${FIRST}.zip`, zipOf([{ bytes: pdf }]));
+  dav.files.set(`${FIRST}.prop`, propXml(md5Of(pdf)));
   return dav;
 };
 
-function davSource(dav: ReturnType<typeof davStand>): FileSyncSource {
+function davSource(
+  dav: ReturnType<typeof davStand>,
+  md5 = DAV_MD5,
+): FileSyncSource {
   const webdav = makeWebDav(requestUrlHttpClient(dav.send), 64 * 1024);
   const access = {
     root: dav.root as WebDavRoot,
@@ -1221,7 +1317,7 @@ function davSource(dav: ReturnType<typeof davStand>): FileSyncSource {
       webdav.locate(access, {
         key,
         linkMode: 0,
-        file: { md5: DAV_MD5, size: null },
+        file: { md5, size: null },
         name: `${key}.pdf`,
       }),
   };
@@ -1291,6 +1387,52 @@ it.effect(
         presence: [{ start: 0, end: DAV_PDF.byteLength }],
         same: Option.some(true),
         ranged: true,
+      });
+    }),
+);
+
+it.effect(
+  "shows no percentage before the first byte of each source, and then a rising one that never says 0",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.pieceBytes = 4;
+      const large = bytesOf(5 * 1024 * 1024, 5);
+      const stepsOf = Effect.fnUntraced(function* (
+        stored: number,
+        stand: Stand = {},
+      ) {
+        const t = yield* keepWith(stand);
+        const file = { md5: FILES[FIRST]!.md5, size: 40 };
+        if (stored > 0) {
+          yield* t.store.open(file, {
+            attachmentKey: FIRST,
+            itemKey: ITEM,
+            name: "A.pdf",
+          });
+          yield* t.store.write(file, 0, FILES[FIRST]!.bytes.slice(0, stored));
+        }
+        yield* keepToEnd(t);
+        const shown = percentsShown(t.notifier);
+        return shown.filter((percent, i) => percent !== shown[i - 1]);
+      });
+
+      expect({
+        zotlitCloud: yield* stepsOf(0),
+        resumed: yield* stepsOf(16),
+        zoteroStorage: yield* stepsOf(0, {
+          sources: [storageSource(fileOf)],
+          device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+        }),
+        webdav: yield* stepsOf(0, {
+          sources: [davSource(davWith({}, large), md5Of(large))],
+          device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+        }),
+      }).toEqual({
+        zotlitCloud: [null, 10, 20, 30, 40, 50, 60, 70, 80, 90, 97, 100],
+        resumed: [null, 40, 50, 60, 70, 80, 90, 97, 100],
+        zoteroStorage: [null, 97, 100],
+        webdav: [null, 40, 80, 99, 100],
       });
     }),
 );

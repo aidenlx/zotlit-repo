@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { OxlintConfig } from "oxlint";
 
-const root = join(import.meta.dirname, "../..");
+import { findWorkspaceRoot } from "./oxlint-ast.ts";
+
+const root = findWorkspaceRoot();
 
 /** Every Oxlint config of the repository, in each file name that Oxlint reads. */
 export const oxlintConfigFiles: string[] = execFileSync(

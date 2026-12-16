@@ -206,6 +206,7 @@ describe("References diagnostics", () => {
     ["no-note", "Open a note to copy its bibliography"],
     ["no-references", "The active note cites nothing to copy"],
     ["pending", "Wait for the references to finish formatting"],
+    ["scan-failed", "ZotLit could not read the citations of this note"],
     ["unavailable", "Bibliography formatting is unavailable"],
     ["failed", "Bibliography formatting failed"],
     ["errors", "Fix the reference errors to copy the bibliography"],

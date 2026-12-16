@@ -23,6 +23,7 @@
     "./replica/invariants": "./src/replica/__fixtures__/replica-invariants.ts",
     "./replica/statement-meter": "./src/replica/__fixtures__/statement-meter.ts",
     "./search": "./src/search/index.ts",
+    "./search/limits": "./src/search/unit-limits.ts",
     "./template-data": "./src/template-data/index.ts",
     "./contract/ir.json": "./src/contract/generated/ir.json",
     "./contract/ir.runtime.json": "./src/contract/generated/ir.runtime.json",

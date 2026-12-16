@@ -1,0 +1,43 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": ".",
+    "declaration": false,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": [],
+  "files": [
+    "./boundary-imports.ts",
+    "./memory-gate.ts",
+    "./memory-guard.ts",
+    "./memory-host.ts",
+    "./oxfmt.base.ts",
+    "./oxlint-ast.ts",
+    "./oxlint-boundary-adapters.ts",
+    "./oxlint-configs.ts",
+    "./oxlint-host-classes.ts",
+    "./oxlint-plugin-boundaries.ts",
+    "./oxlint-plugin-classes.ts",
+    "./oxlint-plugin-comments.ts",
+    "./oxlint-plugin-effect-style.ts",
+    "./oxlint-plugin-effect-tests.ts",
+    "./oxlint-plugin-errors.ts",
+    "./oxlint-plugin-keyboard.ts",
+    "./oxlint-plugin-messages.ts",
+    "./oxlint-plugin-regex.ts",
+    "./oxlint-plugin-runtime.ts",
+    "./oxlint-plugin-services.ts",
+    "./oxlint-plugin-tests.ts",
+    "./oxlint-plugin-types.ts",
+    "./oxlint-test-rules.ts",
+    "./oxlint.base.ts",
+    "./restrict-imports.ts",
+    "./runtime-zones.ts",
+    "./src/worker/regex.ts",
+    "./src/worker/repositories.ts",
+    "./vitest-memory-gate.ts",
+    "./vitest.base.ts"
+  ]
+}

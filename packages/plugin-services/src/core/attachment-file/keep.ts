@@ -16,6 +16,7 @@ import { INDEXED_KEY_RE, parseIndexedKey } from "@zotlit/zotero-types/keys";
 import type { StoreBackedSourceOptions } from "./stored-source.ts";
 import { storeBackedSource } from "./stored-source.ts";
 
+import { BytesHeld } from "#worker/attachment-file/source.ts";
 import {
   missingRanges,
   presentBytes,
@@ -107,7 +108,7 @@ export type FileDownload =
 
 export type DownloadEvent =
   | { readonly kind: "start"; readonly done: number; readonly total: number }
-  | { readonly kind: "progress"; readonly bytes: number }
+  | { readonly kind: "progress"; readonly done: number }
   | { readonly kind: "finish" }
   | { readonly kind: "fail"; readonly reason: KeepStop }
   | { readonly kind: "cancel" };
@@ -129,13 +130,14 @@ export function stepDownload(
       return download.state === "queued"
         ? { state: "running", done: event.done, total: event.total }
         : download;
-    case "progress":
-      return download.state === "running"
-        ? {
-            ...download,
-            done: Math.min(download.total, download.done + event.bytes),
-          }
-        : download;
+    case "progress": {
+      if (download.state !== "running") return download;
+      const mostUnfinished = download.total - 1;
+      return {
+        ...download,
+        done: Math.max(download.done, Math.min(mostUnfinished, event.done)),
+      };
+    }
     case "finish":
       return download.state === "running"
         ? { state: "done", total: download.total }
@@ -216,7 +218,7 @@ export const writeWholeFile = Effect.fnUntraced(function* (
     readonly source: WholeSource;
     readonly owner: FileOwner;
   },
-  onWritten: (bytes: number) => Effect.Effect<void> = () => Effect.void,
+  onWritten: (offset: number) => Effect.Effect<void> = () => Effect.void,
 ): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
   const { store, source, owner } = options;
   const before = yield* storedPresence(store, source, owner);
@@ -231,7 +233,7 @@ export const writeWholeFile = Effect.fnUntraced(function* (
           Effect.gen(function* () {
             yield* store.stage(part, offset, bytes);
             offset += bytes.byteLength;
-            yield* onWritten(bytes.byteLength);
+            yield* onWritten(offset);
           }),
         )
         .pipe(Effect.andThen(store.commit(part)));
@@ -282,25 +284,33 @@ export const fillFile = Effect.fnUntraced(function* (
   { rangeBytes, concurrentRanges }: KeepOptions = KEEP_OPTIONS,
 ): Effect.fn.Return<void, SourceReadFailed | StoreFailed> {
   const { store, file, presence, owner } = options;
-  yield* report({
-    kind: "start",
-    done: presentBytes(presence),
-    total: file.size,
-  });
+  let done = presentBytes(presence);
+  yield* report({ kind: "start", done, total: file.size });
+  const countRange = () => {
+    let counted = 0;
+    return (held: number) =>
+      Effect.suspend(() => {
+        if (held <= counted) return Effect.void;
+        done += held - counted;
+        counted = held;
+        return report({ kind: "progress", done });
+      });
+  };
   yield* Effect.scoped(
     Effect.gen(function* () {
       const source = yield* storeBackedSource(options);
       const reads = yield* Effect.exit(
         Effect.forEach(
           rangesToKeep(presence, file.size, rangeBytes),
-          (range) =>
-            source
+          (range) => {
+            const arrived = countRange();
+            return source
               .fill(range)
               .pipe(
-                Effect.andThen(
-                  report({ kind: "progress", bytes: range.end - range.start }),
-                ),
-              ),
+                Effect.provideService(BytesHeld, arrived),
+                Effect.andThen(arrived(range.end - range.start)),
+              );
+          },
           { concurrency: concurrentRanges, discard: true },
         ),
       );

@@ -22,6 +22,7 @@ describe.skipIf(!reachable)("Citation layout", () => {
   it.each([false, true])(
     "draws small caps and wraps unresolved references with a marker gutter=%s",
     async (gutter) => {
+      const m = await import("@zotlit/plugin-messages/messages.ts");
       const styleId = `https://example.org/styles/layout-${gutter}`;
       const stylePath = join(
         e2eFixture.dataDir,
@@ -41,7 +42,10 @@ describe.skipIf(!reachable)("Citation layout", () => {
       );
       const drawing = await obRun(
         run.vaultId,
-        async ({ app, page }, { styleId, gutter, citekey }) => {
+        async (
+          { app, page },
+          { styleId, gutter, citekey, loadingText, emptyText },
+        ) => {
           await using cleanup = new AsyncDisposableStack();
           const file = cleanup.adopt(
             await app.vault.create(
@@ -59,9 +63,34 @@ describe.skipIf(!reachable)("Citation layout", () => {
             (leaf) => leaf.detach(),
           );
           await sidebar.setViewState({ type: "zotlit-references" });
+          const content = (sidebar.view as ReferencesView).contentEl;
+          const shown = new Set<"loading" | "empty">();
+          const look = (text: string | null) => {
+            if (text?.includes(loadingText)) shown.add("loading");
+            if (text?.includes(emptyText)) shown.add("empty");
+          };
+          const states = new MutationObserver((records) => {
+            for (const record of records) {
+              look(record.target.textContent);
+              for (const node of record.addedNodes) look(node.textContent);
+            }
+          });
+          states.observe(content, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+          });
+          cleanup.defer(() => states.disconnect());
+          look(content.textContent);
           await app.workspace.revealLeaf(sidebar);
           app.workspace.setActiveLeaf(leaf, { focus: true });
-          const content = (sidebar.view as ReferencesView).contentEl;
+          await page.until(
+            "the References Sidebar to end its loading state and show the list (limit 15 s, for the first start of the citation engine)",
+            () =>
+              !content.textContent.includes(loadingText) &&
+              content.querySelector("ul"),
+            15_000,
+          );
           await page.until(
             "the References Sidebar to render the small-caps bibliography",
             () =>
@@ -90,9 +119,17 @@ describe.skipIf(!reachable)("Citation layout", () => {
               body.scrollWidth <= body.clientWidth + 1 &&
               body.getBoundingClientRect().height > 0,
             warning: warning.textContent.includes("⚠"),
+            loading: shown.has("loading"),
+            empty: shown.has("empty"),
           };
         },
-        { styleId, gutter, citekey: annotationItem.citationKey },
+        {
+          styleId,
+          gutter,
+          citekey: annotationItem.citationKey,
+          loadingText: m.references_loading(),
+          emptyText: m.references_empty(),
+        },
         { timeoutMs: 60_000 },
       );
       expect(drawing).toEqual({
@@ -100,6 +137,8 @@ describe.skipIf(!reachable)("Citation layout", () => {
         smallCaps: true,
         wrapped: true,
         warning: gutter,
+        loading: true,
+        empty: false,
       });
     },
   );
