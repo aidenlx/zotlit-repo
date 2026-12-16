@@ -1,19 +1,21 @@
 import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
+import type { QueryStatements } from "#__fixtures__/worker.ts";
 import type { CliArguments } from "#interface.ts";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import { nodeCopy, serveCase, syncToEnd } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
-import { QUERY_TIME_LIMIT_MS } from "#limits.ts";
+import { QUERY_TIME_LIMIT_MS, QUERY_PAUSE_STATEMENTS } from "#limits.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const OBJECT = "library";
 /** Before the stop, H8 gave no answer in 180 s on 56,500 items. */
 const BOUND_MS = 30_000;
-const STATUS_BOUND_MS = 5_000;
+const H3_FILTER =
+  'title.lower().contains("zzq") || abstractNote.lower().contains("zzq") || publicationTitle.lower().contains("zzq") || creators.contains("zzq") || tags.contains("zzq") || collections.contains("zzq") || DOI.contains("zzq") || extra.contains("zzq")';
 
 let server: WorkloadServer;
 let worker: ReplicaWorker;
@@ -26,6 +28,11 @@ beforeAll(async () => {
   node = await nodeCopy(served);
   await syncToEnd(worker, OBJECT, served);
   await node.sync();
+  await worker.call(
+    OBJECT,
+    "stopClock",
+    Temporal.Now.instant().epochMilliseconds,
+  );
 });
 
 afterAll(async () => {
@@ -43,20 +50,23 @@ interface Answer {
   };
 }
 
+const query = (args: CliArguments, id?: string) =>
+  worker
+    .call<string>(
+      OBJECT,
+      "query",
+      { fields: '["key"]', library: "all", ...args },
+      ...(id === undefined ? [] : [id]),
+    )
+    .then((text) => JSON.parse(text) as Answer);
+
 async function timed(args: CliArguments) {
   const started = performance.now();
-  const answer = worker.call<string>(OBJECT, "query", {
-    fields: '["key"]',
-    library: "all",
-    ...args,
-  });
-  const status = worker
-    .call<{ state: string }>(OBJECT, "status")
-    .then((value) => ({ value, ms: performance.now() - started }));
-  const answered = JSON.parse(await answer) as Answer;
+  const answer = query(args);
+  const status = worker.call<{ state: string }>(OBJECT, "status");
+  const answered = await answer;
   const ms = performance.now() - started;
-  const { value, ms: statusMs } = await status;
-  return { answer: answered, status: value, ms, statusMs };
+  return { answer: answered, status: await status, ms };
 }
 
 const STOPPED: readonly [name: string, filter: string][] = [
@@ -75,7 +85,7 @@ function expectTimeLimit(answer: Answer, limitMs: number): void {
   expect(answer.diagnostic?.hint).toContain("Narrow the query");
 }
 
-describe("a query that does more work than the limit of the object", () => {
+describe("a query with no cancel that does more work than the work limit", () => {
   test.each(STOPPED)(
     "%s answers query-time-limit within the bound, and status() answers",
     async (_name, filter) => {
@@ -87,18 +97,54 @@ describe("a query that does more work than the limit of the object", () => {
   );
 });
 
-describe("a query that reads past the time limit of the object", () => {
-  afterAll(() => worker.call(OBJECT, "queryWithin", QUERY_TIME_LIMIT_MS));
+const LONG: CliArguments = { filter: H3_FILTER, limit: "all" };
 
-  test("stops at a yield after its statements and answers query-time-limit", async () => {
-    await worker.call(OBJECT, "queryWithin", 0);
-    const { answer, status, statusMs } = await timed({
-      fields: '["key","title","creators","tags","collections"]',
-      limit: "all",
+const statements = () =>
+  worker.call<QueryStatements>(OBJECT, "queryStatements");
+
+describe("a read with an id, with the clock of the object stopped", () => {
+  afterEach(() => worker.call(OBJECT, "readInChunksOf", null));
+
+  test("stops at the first pause after a cancel from a second caller, while status() and other reads answer", async () => {
+    await worker.call(OBJECT, "readInChunksOf", 1);
+    const { run: before } = await statements();
+    const long = query(LONG, "long");
+    while ((await statements()).run === before);
+    await worker.call(OBJECT, "readInChunksOf", null);
+
+    const status = await worker.call<{ state: string }>(OBJECT, "status");
+    const other = await query({ filter: 'title.contains("model")' }, "other");
+    const sameId = await query({ filter: 'title.contains("model")' }, "long");
+    expect(await worker.call(OBJECT, "cancel", "long")).toEqual({
+      state: "stopping",
     });
-    expectTimeLimit(answer, 0);
+
+    expectTimeLimit(await long, QUERY_TIME_LIMIT_MS);
+    const { run, atCancel } = await statements();
+    expect(run - atCancel!).toBeLessThanOrEqual(QUERY_PAUSE_STATEMENTS);
     expect(status.state).toBe("ready");
-    expect(statusMs).toBeLessThan(STATUS_BOUND_MS);
+    expect(other.ok, other.diagnostic?.message).toBe(true);
+    expect(sameId.diagnostic?.code).toBe("query-id-in-use");
+    expect(await worker.call(OBJECT, "cancel", "long")).toEqual({
+      state: "not-running",
+    });
+  });
+
+  test("a cancel of an id that no read holds answers and changes nothing", async () => {
+    expect(await worker.call(OBJECT, "cancel", "no-read")).toEqual({
+      state: "not-running",
+    });
+    expect(
+      (await query({ filter: 'title.contains("model")' }, "no-read")).ok,
+    ).toBe(true);
+  });
+
+  test("an id of another form answers invalid-argument, and its cancel invalid-request", async () => {
+    const answer = await query({ filter: 'title.contains("model")' }, "a b");
+    expect(answer.diagnostic?.code).toBe("invalid-argument");
+    expect(await worker.call(OBJECT, "cancel", { id: "long" })).toMatchObject({
+      state: "invalid-request",
+    });
   });
 });
 
@@ -143,8 +189,7 @@ const ORDINARY: readonly [name: string, args: CliArguments][] = [
   [
     "H3",
     {
-      filter:
-        'title.lower().contains("zzq") || abstractNote.lower().contains("zzq") || publicationTitle.lower().contains("zzq") || creators.contains("zzq") || tags.contains("zzq") || collections.contains("zzq") || DOI.contains("zzq") || extra.contains("zzq")',
+      filter: H3_FILTER,
     },
   ],
 ];
