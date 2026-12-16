@@ -94,16 +94,35 @@ export function isSearchIndexCurrent(
   );
 }
 
+function recordVersions(db: ZoteroDatabase, tokenizerVersion: number): void {
+  db.run(
+    sql`insert into itemIndexMeta (key, value)
+      values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
+  );
+}
+
+export type ReplicaItemIndex = "current" | "queued" | "stale";
+
+export function storedReplicaItemIndex(
+  db: ZoteroDatabase,
+  tokenizerVersion: number,
+): ReplicaItemIndex {
+  const row = db.get<{ current: number; queued: number }>(
+    sql`select coalesce((select value from itemIndexMeta where key = 'index') = ${SEARCH_INDEX_VERSION}
+        and (select value from itemIndexMeta where key = 'tokenizer') = ${tokenizerVersion}, 0) as current,
+      exists (select 1 from sqlite_master where type = 'table' and name = 'itemIndexPending') as queued`,
+  )!;
+  if (Number(row.current) !== 1) return "stale";
+  return Number(row.queued) === 1 ? "queued" : "current";
+}
+
 export function createSearchIndex(
   db: ZoteroDatabase,
   tokenizerVersion: number,
 ): void {
   dropIndex(db);
   for (const statement of TABLE_DDL) db.run(sql.raw(statement));
-  db.run(
-    sql`insert into itemIndexMeta (key, value)
-      values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
-  );
+  recordVersions(db, tokenizerVersion);
   createUnitIndex(db, tokenizerVersion);
 }
 
@@ -112,14 +131,19 @@ export function createReplicaSearchTables(
   tokenizerVersion: number,
 ): void {
   for (const statement of SEARCH_TABLE_DDL) db.run(sql.raw(statement));
-  db.run(
-    sql`insert into itemIndexMeta (key, value)
-      values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
-  );
+  recordVersions(db, tokenizerVersion);
   createUnitIndex(db, tokenizerVersion);
 }
 
-export const REPLICA_SEARCH_SHAPE = [SEARCH_INDEX_VERSION, SEARCH_TABLE_DDL];
+export function createQueuedReplicaItemIndex(
+  db: ZoteroDatabase,
+  tokenizerVersion: number,
+): void {
+  dropIndex(db);
+  for (const statement of [...TABLE_DDL, SEARCH_ACTIVITY_DDL])
+    db.run(sql.raw(statement));
+  recordVersions(db, tokenizerVersion);
+}
 
 export function searchIndexPending(db: ZoteroDatabase): boolean {
   return db.get(sql`select 1 from itemIndexPending limit 1`) !== undefined;

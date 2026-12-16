@@ -29,7 +29,12 @@ import {
 import {
   createReplicaSearchTables,
   createUnitIndex,
+  finishReplicaSearchIndex,
+  followReplicaSearchIndex,
   isUnitIndexCurrent,
+  queueReplicaSearchRange,
+  replicaSearchProgress,
+  writePendingItemRecords,
   writeUnitStep,
 } from "@zotlit/db/search";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -52,16 +57,23 @@ import type {
 } from "./replica-driver.ts";
 import { REPLICA_PAGE_SIZE } from "./replica-driver.ts";
 
-import { DbUnavailable, READY, sameSearchIndexState } from "#contract/rpc.ts";
+import {
+  DbUnavailable,
+  progressStep,
+  READY,
+  sameSearchIndexState,
+} from "#contract/rpc.ts";
 import { webApiSourceId } from "#contract/source-identity.ts";
 import { REPLICA_FILES } from "#contract/web-worker.ts";
 
 export const APPLY_SLICE_MILLIS = 8;
 
+const ITEM_INDEX_ROWS = 32;
+
 export const replicaStoreStamp = (fullText: FullTextIndex | undefined) =>
   replicaStamp({
     pageSize: REPLICA_PAGE_SIZE,
-    tokenizerVersion: fullText?.tokenizerVersion ?? null,
+    fullText: fullText !== undefined,
   });
 
 export interface Readable {
@@ -151,7 +163,7 @@ export interface ReplicaStore {
     request: ApplyRequest,
   ) => Effect.Effect<boolean, WebSyncProblem>;
   readonly downloadEnded: Effect.Effect<void>;
-  readonly buildUnits: Effect.Effect<void, WebSyncProblem>;
+  readonly buildIndex: Effect.Effect<void, WebSyncProblem>;
   readonly libraries: Effect.Effect<CommittedReplica, WebSyncProblem>;
   readonly report: () => ReplicaStoreReport;
   readonly empty: (
@@ -462,6 +474,13 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       sameSearchIndexState(before, next) ? before : next,
     );
   const searchClosed = setSearch({ _tag: "Idle" });
+  const readyUnlessQueued = SubscriptionRef.update(
+    searchIndex,
+    (before): SearchIndexState =>
+      before._tag === "Building" || before._tag === "Incomplete"
+        ? before
+        : READY,
+  );
   const unitsUpdating = (updating: boolean) =>
     SubscriptionRef.update(searchIndex, (before): SearchIndexState =>
       before._tag === "Ready" && before.updating !== updating
@@ -596,12 +615,19 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           );
           servedFile = file;
           if (created || fileGeneration === 0) fileGeneration++;
+          const fullText = complete ? loaded.fullText : undefined;
+          const queued = fullText
+            ? yield* storage("The replica could not open its item index", () =>
+                followReplicaSearchIndex(opened.db, fullText.tokenizerVersion),
+              ).pipe(Effect.tapError(() => Effect.sync(() => opened.close())))
+            : null;
           const committed = yield* Effect.andThen(
             serve(opened.db),
             lastCommitOf(opened.db, complete),
           ).pipe(Effect.tapError(() => Effect.sync(() => opened.close())));
           transitions.served(opened, committed);
-          if (loaded.fullText && complete) yield* setSearch(READY);
+          if (fullText)
+            yield* setSearch(queued ? { _tag: "Building", ...queued } : READY);
         }),
       );
     }).pipe(Effect.tapError((problem) => becomeUnavailable(problem)));
@@ -783,16 +809,77 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     return writeOn(build, write, () => dropBroken(build));
   };
 
-  let unitsComplete: ReplicaHandle | null = null;
+  let indexComplete: ReplicaHandle | null = null;
 
-  const buildUnits = Effect.gen(function* () {
+  const serving = (handle: ReplicaHandle) =>
+    state.phase._tag === "Open" && state.phase.handle === handle;
+
+  const buildItems = (handle: ReplicaHandle, tokenizerVersion: number) =>
+    Effect.gen(function* () {
+      const started = yield* storage(
+        "The replica could not queue its item index",
+        () => stage((db) => followReplicaSearchIndex(db, tokenizerVersion)),
+      );
+      if (started === null) return 0;
+      yield* setSearch({ _tag: "Building", ...started });
+      let steps = 0;
+      for (;;) {
+        if (!serving(handle)) return null;
+        const queued = yield* storage(
+          "The replica could not queue its item index",
+          () => stage(queueReplicaSearchRange),
+        );
+        if (!queued) break;
+        steps++;
+        yield* betweenSlices;
+      }
+      const progress = yield* storage(
+        "The replica could not count its item index",
+        () => stage(replicaSearchProgress),
+      );
+      const { total } = progress;
+      let { done } = progress;
+      yield* setSearch({ _tag: "Building", done, total });
+      for (;;) {
+        if (!serving(handle)) return null;
+        const written = yield* storage(
+          "The replica could not write its item index",
+          () =>
+            stage((db) =>
+              db.transaction((tx) =>
+                writePendingItemRecords(tx, ITEM_INDEX_ROWS),
+              ),
+            ),
+        );
+        if (written === 0) break;
+        const before = progressStep({ done, total });
+        done += written;
+        if (progressStep({ done, total }) !== before)
+          yield* setSearch({ _tag: "Building", done, total });
+        steps++;
+        yield* betweenSlices;
+      }
+      yield* storage("The replica could not finish its item index", () =>
+        stage(finishReplicaSearchIndex),
+      );
+      yield* setSearch(READY);
+      return steps;
+    }).pipe(
+      Effect.tapError((problem) =>
+        serving(handle)
+          ? setSearch({ _tag: "Incomplete", problem: problem.message })
+          : Effect.void,
+      ),
+    );
+
+  const buildIndex = Effect.gen(function* () {
     const fullText = driver?.fullText;
     const { phase } = state;
     if (
       !fullText ||
       phase._tag !== "Open" ||
       !state.committed.complete ||
-      phase.handle === unitsComplete
+      phase.handle === indexComplete
     )
       return;
     const { handle } = phase;
@@ -803,10 +890,11 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           createUnitIndex(db, tokenizerVersion);
       }),
     );
+    const items = yield* buildItems(handle, tokenizerVersion);
+    if (items === null) return;
     let ranges = 0;
     for (;;) {
-      if (state.phase._tag !== "Open" || handleOf(state.phase) !== handle)
-        return;
+      if (!serving(handle)) return;
       const written = yield* storage(
         "The replica could not write its unit index",
         () => stage(writeUnitStep),
@@ -816,10 +904,10 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       ranges++;
       yield* betweenSlices;
     }
-    unitsComplete = handle;
-    if (ranges === 0) return;
+    indexComplete = handle;
+    if (items + ranges === 0) return;
     handle.releaseStatements();
-    yield* checkpointOf(handle, "a unit build");
+    yield* checkpointOf(handle, "a search index build");
   }).pipe(Effect.ensuring(unitsUpdating(false)));
 
   const checkpointOf = (writer: ReplicaHandle, after: string) =>
@@ -1014,7 +1102,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
               return yield* Effect.failCause(exit.cause);
             }
             if (driver?.fullText && request.complete !== false)
-              yield* setSearch(READY);
+              yield* readyUnlessQueued;
             transitions.committed(writer);
             const { applied, times, writes } = exit.value;
             const changed = request.visible(applied);
@@ -1231,7 +1319,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     },
     apply,
     downloadEnded,
-    buildUnits,
+    buildIndex,
     libraries,
     report: () => ({
       state: REPORTED[state.phase._tag],
