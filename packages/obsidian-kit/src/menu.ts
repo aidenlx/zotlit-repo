@@ -40,16 +40,17 @@ export function showMenuAtButton(
   );
 }
 
-/** After the menu closes with nothing that took the focus, as on Escape, the focus goes back to the control that opened it. */
+/** After the menu closes with nothing that took the focus, as on Escape, the focus goes back to where it was when the menu opened, else to the control that opened it. Call it before the menu shows. */
 export function focusBackOnHide(menu: Menu, trigger: HTMLElement): void {
+  const doc = trigger.doc;
+  const before = doc.activeElement;
+  const back =
+    before?.instanceOf(HTMLElement) && before !== doc.body ? before : trigger;
   menu.onHide(() => {
     void yieldToMain().then(() => {
-      const active = trigger.doc.activeElement;
-      if (
-        trigger.isConnected &&
-        (active === null || active === trigger.doc.body)
-      )
-        trigger.focus();
+      const active = doc.activeElement;
+      if (back.isConnected && (active === null || active === doc.body))
+        back.focus();
     });
   });
 }

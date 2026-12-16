@@ -735,4 +735,54 @@ describe("Search View", () => {
       "data-search-index-settings": RING,
     });
   }, 180_000);
+
+  it("keeps the focus in the view on Escape, in the field and after the menu of a paper", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeSearchView);
+    await walk.command(run.vaultId, "zotlit:open-search-view");
+    await search(FIGURE);
+    const [paper] = (
+      await searchViewUntil(
+        (read) => read.papers.length > 0,
+        "the Search View to show the papers of the word",
+      )
+    ).papers;
+    const focused = () =>
+      obRun(run.vaultId, ({ app }) => {
+        const root =
+          app.workspace.getLeavesOfType("zotlit-search")[0]!.view.containerEl;
+        const active = root.ownerDocument.activeElement;
+        return {
+          inView: active !== null && root.contains(active),
+          field: active?.closest('[role="searchbox"]') != null,
+          title:
+            active instanceof HTMLElement &&
+            active.hasAttribute("data-search-title")
+              ? active.closest<HTMLElement>("[data-search-paper]")?.dataset
+                  .searchPaper
+              : null,
+        };
+      });
+
+    await walk.click(run.vaultId, field());
+    await walk.press(run.vaultId, "Escape");
+    expect(await focused()).toMatchObject({ inView: true, field: true });
+
+    await focusTitle(paper!.key);
+    await walk.press(run.vaultId, "Shift+F10");
+    await obRunUntil(
+      run.vaultId,
+      () => activeDocument.querySelector(".menu") !== null,
+      undefined,
+      { what: "the menu of the paper" },
+    );
+    await walk.press(run.vaultId, "Escape");
+    await obRunUntil(
+      run.vaultId,
+      () => activeDocument.querySelector(".menu") === null,
+      undefined,
+      { what: "the menu to close" },
+    );
+    expect(await focused()).toMatchObject({ inView: true, title: paper!.key });
+  }, 120_000);
 });
