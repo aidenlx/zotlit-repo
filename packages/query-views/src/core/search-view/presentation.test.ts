@@ -167,6 +167,58 @@ describe("liveText", () => {
       liveText({ _tag: "Asking", ask: shown({}).ask, shown: shown({}) }),
     ).toBeNull();
   });
+
+  it("speaks the index line for an answer with no paper while an index that the search read is unavailable or building", () => {
+    const emptyWith = (indexes: readonly SearchIndexCoverage[]) =>
+      liveText(
+        answered(
+          shown({
+            papers: [],
+            matched: 0,
+            search: {
+              terms: [],
+              conditions: [],
+              filter: null,
+              rest: null,
+              hints: [],
+              indexes,
+            },
+          }),
+        ),
+      );
+    expect(
+      emptyWith([
+        ready("items"),
+        {
+          index: "units",
+          state: { _tag: "Unavailable", reason: "search-tokenizer" },
+          cut: false,
+        },
+      ]),
+    ).toBe(
+      "To search annotations and abstracts on this device, install or update ZotLit Resource Pack.",
+    );
+    expect(
+      emptyWith([
+        ready("items"),
+        {
+          index: "units",
+          state: { _tag: "Building", done: 4, total: 40 },
+          cut: false,
+        },
+      ]),
+    ).toBe("Indexing your library: 4 of 40. Results can still change.");
+    expect(
+      emptyWith([
+        {
+          index: "items",
+          state: { _tag: "Ready", updating: true },
+          cut: false,
+        },
+        ready("units", true),
+      ]),
+    ).toBe("No papers found");
+  });
 });
 
 describe("listShown", () => {

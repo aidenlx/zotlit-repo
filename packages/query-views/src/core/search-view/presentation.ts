@@ -168,10 +168,16 @@ export const pageText = (label: string) =>
     page: label.replaceAll(PAGE_RANGE, (found) => `${found[0]}–`),
   });
 
+const indexesReady = (shown: Shown) =>
+  shownIndexes(shown).every(({ state }) => state._tag === "Ready");
+
 export function liveText(state: SearchViewState): string | null {
   if (state._tag !== "Answered") return null;
   const { shown } = state;
-  if (shown.papers.length === 0) return m.search_view_live_nothing();
+  if (shown.papers.length === 0) {
+    const line = indexesReady(shown) ? null : indexLine(shownIndexes(shown));
+    return line === null ? m.search_view_live_nothing() : indexLineText(line);
+  }
   const matches = matchTotal(shown);
   return m.search_view_live_found({
     papers: shown.matched,
@@ -186,9 +192,6 @@ export type ListShown =
   | { readonly _tag: "Blank" }
   | { readonly _tag: "Rows"; readonly shown: Shown; readonly busy: boolean }
   | { readonly _tag: "NothingFound"; readonly shown: Shown };
-
-const indexesReady = (shown: Shown) =>
-  shownIndexes(shown).every(({ state }) => state._tag === "Ready");
 
 /** An answer with no paper says "nothing found" only when each index that the search read is ready; while one builds or is unavailable, its index line is the whole answer. */
 export function listShown(state: SearchViewState): ListShown {
