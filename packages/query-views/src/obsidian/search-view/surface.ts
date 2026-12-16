@@ -22,6 +22,7 @@ export interface SearchSurface {
 /** A bare link, button or heading that takes its whole look from utilities: style.css reverts Obsidian's own rules for it. */
 export const PLAIN = cn("zt-search-plain");
 
+/** outline-none sets the outline style to none, and outline-2 reads that style, so the ring of a keyboard focus sets its style again. */
 export const FOCUS = cn(
-  "zt:outline-none zt:focus-visible:outline-2 zt:focus-visible:-outline-offset-2 zt:focus-visible:outline-(--text-accent)",
+  "zt:outline-none zt:focus-visible:outline-2 zt:focus-visible:outline-solid zt:focus-visible:-outline-offset-2 zt:focus-visible:outline-(--text-accent)",
 );
