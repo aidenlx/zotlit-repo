@@ -136,16 +136,9 @@ export class Navigation {
   }
 
   begin(held: Held, kept: ReaderPlace | null): Promise<void> {
-    const { kind, host, atoms, viewer, mount, place, lifetime } = this.#options;
+    const { atoms, viewer, lifetime } = this.#options;
     const queued = lifetime.takeQueued();
-    const saved =
-      kept === null && kind === "view"
-        ? readPosition(host, held.lease.document.fingerprint)
-        : null;
-    const returned = lifetime.hadReady ? null : place;
-    const left = kept ?? returned;
-    const stored: Spot | null = left ?? saved;
-    const first = lifetime.hadReady || returned ? null : mount;
+    const { saved, left, stored, first } = this.#start(held, kept);
     const spread = saved?.spread;
     if (spread || left)
       atoms.update((state) => intended(state, { spread, zoom: left?.zoom }));
@@ -169,6 +162,13 @@ export class Navigation {
       ),
     );
     return settleIn(held.scope, initial, { interrupted: undefined });
+  }
+
+  firstPage(held: Held, kept: ReaderPlace | null): number {
+    const { first, stored } = this.#start(held, kept);
+    const pageIndex =
+      first?.page != null ? first.page - 1 : (stored?.pageIndex ?? 0);
+    return this.#options.lifetime.inRange(pageIndex) ? pageIndex : 0;
   }
 
   closing(): void {
@@ -311,6 +311,19 @@ export class Navigation {
       top: location.top,
       zoom: atoms.state.get().zoom,
     };
+  }
+
+  #start(held: Held, kept: ReaderPlace | null) {
+    const { kind, host, mount, place, lifetime } = this.#options;
+    const saved =
+      kept === null && kind === "view"
+        ? readPosition(host, held.lease.document.fingerprint)
+        : null;
+    const returned = lifetime.hadReady ? null : place;
+    const left = kept ?? returned;
+    const stored: Spot | null = left ?? saved;
+    const first = lifetime.hadReady || returned ? null : mount;
+    return { saved, left, stored, first };
   }
 
   #applyZoom(zoom: ReaderZoom): void {

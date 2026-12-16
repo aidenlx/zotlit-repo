@@ -5,6 +5,7 @@ import type {
   ReaderExtension,
   ReaderPage,
   RefuseReason,
+  SourceResolver,
 } from "@zotlit/reader-api";
 import { connectReader, READER_API } from "@zotlit/reader-api";
 
@@ -27,6 +28,21 @@ export default class ReaderProbePlugin extends Plugin {
     readonly subpath: string | null;
     readonly restored: boolean;
   }[] = [];
+
+  readonly asked: string[] = [];
+
+  readonly resolver: SourceResolver = {
+    owner: this.manifest.id,
+    resolve: async (key) => {
+      this.asked.push(key);
+      return {
+        key,
+        name: key,
+        read: async () =>
+          new Uint8Array(await this.app.vault.adapter.readBinary(key)),
+      };
+    },
+  };
 
   readonly extension: ReaderExtension = {
     id: PROBE_LAYER,
@@ -70,6 +86,7 @@ export default class ReaderProbePlugin extends Plugin {
           onAccept: (api) => {
             this.connection = { state: "connected", api };
             this.register(api.addExtension(this.extension));
+            this.register(api.addSourceResolver(this.resolver));
           },
           onRefuse: (reason) => {
             this.connection = { state: "refused", reason };

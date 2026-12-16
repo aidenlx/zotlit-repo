@@ -30,6 +30,7 @@ export type OpenEvent =
       readonly total: number | null;
     }
   | { readonly kind: "drawn" }
+  | { readonly kind: "waits" }
   | { readonly kind: "failed"; readonly reason: string }
   | { readonly kind: "stop" };
 
@@ -71,6 +72,7 @@ export function openStep(state: OpenState | null, event: OpenEvent): OpenStep {
       };
     }
     case "drawn":
+    case "waits":
       return { state: { kind: "opened" }, act: "none" };
     case "failed":
       return { state: { kind: "failed", reason: event.reason }, act: "none" };
