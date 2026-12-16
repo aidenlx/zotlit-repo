@@ -1,11 +1,19 @@
+import { dynamicRegExp } from "@zotlit/config/regex";
 import letters from "@zotlit/search-tokenizer/letters.json" with { type: "json" };
 
 const ASCII = /^\p{ASCII}*$/u;
-const MARKS = /[\u{300}-\u{36f}]/gu;
-const NOT_ASCII = /\P{ASCII}/gu;
-const MARK_RUN = /\p{M}{30}(?=\p{M})/gu;
+const MARKS_AND_JOINER = /[\u{300}-\u{36f}]/gu;
+const MARK_RUN =
+  /[\p{M}\u{ff9e}\u{ff9f}\u{16d67}]{30}(?=[\p{M}\u{ff9e}\u{ff9f}\u{16d67}])/gu;
 const GRAPHEME_JOINER = "\u{34f}";
 const LETTERS: Readonly<Record<string, string | undefined>> = letters;
+const MAPPED_LETTER = dynamicRegExp(
+  "an alternation of the letters that letters.json maps",
+  Object.keys(LETTERS)
+    .map((letter) => RegExp.escape(letter))
+    .join("|"),
+  "gu",
+);
 
 declare const folded: unique symbol;
 /** A text that `searchFold` gave: compare it only with another `FoldedText`. */
@@ -13,22 +21,24 @@ export type FoldedText = string & { readonly [folded]: true };
 
 /**
  * The fold of the Search Tokenizer (`zot_fold`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź` and `strasse` finds `Straße`. Fold the text and the typed query, then compare.
+ * The fold takes linear time. A run of more than 30 marks that the fold keeps, such as Hebrew accents, keeps U+034F after each 30, and `zot_fold` gives no U+034F there.
  */
 export function searchFold(text: string): FoldedText {
   if (isAsciiText(text)) return text.toLowerCase() as FoldedText;
-  return streamSafe(text)
+  const unjoined = streamSafe(text)
     .normalize("NFKD")
-    .replaceAll(MARKS, "")
+    .replaceAll(MARKS_AND_JOINER, "")
     .toLowerCase()
-    .replaceAll(NOT_ASCII, (letter) => LETTERS[letter] ?? letter)
-    .normalize("NFC") as FoldedText;
+    .replaceAll(MAPPED_LETTER, (letter) => LETTERS[letter]!);
+  return streamSafe(unjoined).normalize("NFC") as FoldedText;
 }
 
 /**
- * The text with U+034F COMBINING GRAPHEME JOINER after each 30 combining marks in a row, as the
- * Stream-Safe Text Format of Unicode Standard Annex 15 does. Normalization and collation take time quadratic
- * in a run of marks; with runs of at most 30 they take linear time. No written language has a run
- * of more than 30 marks.
+ * The text with U+034F COMBINING GRAPHEME JOINER after each 30 code points in a row that a
+ * normalization can join to the code point before them, as the Stream-Safe Text Format of Unicode
+ * Standard Annex 15 does: the marks, U+FF9E and U+FF9F, which decompose to marks, and U+16D67,
+ * which composes with the code point before it and with the one after it. Normalization and
+ * collation take time quadratic in such a run; with runs of at most 30 they take linear time.
  */
 export function streamSafe(text: string): string {
   return text.length <= 30

@@ -98,6 +98,7 @@ describe("a query with no cancel that does more work than the work limit", () =>
 });
 
 const LONG: CliArguments = { filter: H3_FILTER, limit: "all" };
+const SHORT: CliArguments = { filter: 'title.contains("a")', limit: "all" };
 
 const statements = () =>
   worker.call<QueryStatements>(OBJECT, "queryStatements");
@@ -128,6 +129,47 @@ describe("a read with an id, with the clock of the object stopped", () => {
     expect(await worker.call(OBJECT, "cancel", "long")).toEqual({
       state: "not-running",
     });
+  });
+
+  test("a values read stops at the first pause after its cancel", async () => {
+    await worker.call(OBJECT, "holdReadsAfterCheck");
+    try {
+      const values = worker
+        .call<string>(OBJECT, "values", { kind: "tags", library: "all" }, "v")
+        .then((text) => JSON.parse(text) as Answer);
+      await worker.call(OBJECT, "readHeld");
+      expect(await worker.call(OBJECT, "cancel", "v")).toEqual({
+        state: "stopping",
+      });
+      await worker.call(OBJECT, "releaseReads");
+
+      expectTimeLimit(await values, QUERY_TIME_LIMIT_MS);
+      const { run, atCancel } = await statements();
+      expect(run - atCancel!).toBeLessThanOrEqual(QUERY_PAUSE_STATEMENTS);
+    } finally {
+      await worker.call(OBJECT, "releaseReads");
+    }
+  });
+
+  test("a cancel stops the read with its id and no other read", async () => {
+    await worker.call(OBJECT, "readInChunksOf", 1);
+    const alone = await query(SHORT, "alone");
+    await worker.call(OBJECT, "holdReadsAfterCheck");
+    try {
+      const cancelled = query(LONG, "cancelled");
+      const other = query(SHORT, "other");
+      await worker.call(OBJECT, "readHeld", 2);
+      expect(await worker.call(OBJECT, "cancel", "cancelled")).toEqual({
+        state: "stopping",
+      });
+      await worker.call(OBJECT, "releaseReads");
+
+      expectTimeLimit(await cancelled, QUERY_TIME_LIMIT_MS);
+      expect(alone.ok, alone.diagnostic?.message).toBe(true);
+      expect(await other).toEqual(alone);
+    } finally {
+      await worker.call(OBJECT, "releaseReads");
+    }
   });
 
   test("a cancel of an id that no read holds answers and changes nothing", async () => {

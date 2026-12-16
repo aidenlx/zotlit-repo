@@ -41,6 +41,14 @@ const DIGITS = "1".repeat(100_000);
 const EMOJI = "😀".repeat(50_000);
 const DASHES = "—".repeat(100_000);
 const MARKS = "\u{300}\u{316}".repeat(25_000);
+const TIBETAN = "\u{f73}".repeat(100_000);
+const SUBJOINED = "\u{f71}".repeat(100_000);
+const TIBETAN_U = "\u{f75}".repeat(100_000);
+const TIBETAN_I = "\u{f81}".repeat(100_000);
+const UNORDERED_ACCENTS = "\u{591}\u{5a0}".repeat(50_000);
+const LIGATURE = "\u{fdfa}".repeat(100_000);
+const KIRAT_RAI = "\u{16d67}".repeat(50_000);
+const HANGUL = "\u{bce9}".repeat(100_000);
 const PREFIXED = many(
   1000,
   (index) => `${"x".repeat(1000)}${String(index).padStart(4, "0")}`,
@@ -292,6 +300,37 @@ export const WORK_CASES: readonly WorkCase[] = [
     filter: each(800, "title.contains(abstractNote)"),
     units: 2_600_000,
   },
+  ...(
+    [
+      ["Tibetan vowel signs", TIBETAN, 2_100_000],
+      ["Hebrew accents of two classes", UNORDERED_ACCENTS, 1_000_000],
+      ["U+FDFA", LIGATURE, 7_400_000],
+      ["U+16D67", KIRAT_RAI, 700_000],
+      ["Hangul syllables", HANGUL, 1_600_000],
+    ] as const
+  ).map(
+    ([variant, title, units]): WorkCase => ({
+      member: "string.fold",
+      variant,
+      item: { title },
+      filter: each(8, "title.fold()"),
+      units,
+    }),
+  ),
+  ...(
+    [
+      ["Tibetan vowel signs", TIBETAN, 2_100_000],
+      ["U+FDFA", LIGATURE, 7_400_000],
+    ] as const
+  ).map(
+    ([variant, title, units]): WorkCase => ({
+      member: "string.icontains",
+      variant,
+      item: { title },
+      filter: each(8, 'title.icontains("zz")'),
+      units,
+    }),
+  ),
   {
     member: "string.icontains",
     variant: "ASCII",
@@ -567,6 +606,15 @@ export const WORK_CASES: readonly WorkCase[] = [
   },
   {
     member: "list.sort",
+    variant: "Tibetan vowel signs",
+    item: {
+      title: many(100, (index) => `${TIBETAN.slice(0, 1000)}${index}`).join(),
+    },
+    filter: each(8, 'title.split(",").sort()'),
+    units: 1_900_000,
+  },
+  {
+    member: "list.sort",
     variant: "dates",
     item: { title: DAYS.join() },
     filter: each(8, 'title.split(",").map(date(value)).sort()'),
@@ -817,6 +865,25 @@ export const WORK_CASES: readonly WorkCase[] = [
     filter: each(8, "title < abstractNote"),
     units: 1_000_000,
   },
+  ...(
+    [
+      ["U+0F73", TIBETAN, 15_000_000],
+      ["U+0F71", SUBJOINED, 14_000_000],
+      ["U+0F75", TIBETAN_U, 15_000_000],
+      ["U+0F81", TIBETAN_I, 15_000_000],
+      ["Hebrew accents of two classes", UNORDERED_ACCENTS, 1_800_000],
+      ["U+FDFA", LIGATURE, 6_000_000],
+      ["Hangul syllables", HANGUL, 1_600_000],
+    ] as const
+  ).map(
+    ([variant, text, units]): WorkCase => ({
+      member: "operator.<",
+      variant: `texts of ${variant} that differ only in case`,
+      item: { title: `A${text}`, abstractNote: `a${text}` },
+      filter: each(8, "title < abstractNote"),
+      units,
+    }),
+  ),
   {
     member: "operator.<",
     variant: "dates",
@@ -955,6 +1022,20 @@ export const WORK_CASES: readonly WorkCase[] = [
     variant: "typical creators",
     item: TYPICAL,
     filter: each(80_000, 'creators.named("Babbage")'),
+    units: 15_000_000,
+  },
+  {
+    member: "list.icontains",
+    variant: "U+FDFA texts",
+    item: { title: many(100, () => LIGATURE.slice(0, 1000)).join() },
+    filter: each(8, 'title.split(",").icontains("zz")'),
+    units: 7_200_000,
+  },
+  {
+    member: "list.named",
+    variant: "U+FDFA names",
+    item: { creators: many(100, () => LIGATURE.slice(0, 1000)) },
+    filter: each(8, 'creators.named("Posner")'),
     units: 15_000_000,
   },
   {

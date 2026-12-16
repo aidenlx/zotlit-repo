@@ -256,10 +256,23 @@ export function consumeQuery<A, E, R>(
   | E,
   ItemQueryDatabase | R
 > {
+  return withQueryStop((work) =>
+    consumeDatasetQuery(dataset, request, { begin, work }),
+  );
+}
+
+/**
+ * Runs one read under the stop of its host: one `QueryStop` from `ItemQueryStop` for the read,
+ * its `afterStatement` after each SQL statement, and `ItemQueryTimeLimit` when it stops the read.
+ */
+export function withQueryStop<A, E, R>(
+  read: (work: WorkMeter | undefined) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ItemQueryTimeLimit, R> {
   return Effect.gen(function* () {
     const stop = (yield* ItemQueryStop)?.();
-    const run = consumeDatasetQuery(dataset, request, { begin, work: stop });
-    return yield* stop === undefined ? run : stopAt(stop, run);
+    return yield* stop === undefined
+      ? read(undefined)
+      : stopAt(stop, read(stop));
   });
 }
 

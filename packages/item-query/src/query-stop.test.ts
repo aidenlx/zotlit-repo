@@ -94,6 +94,41 @@ it("compares texts with long runs of marks before its deadline", async () => {
   expect(rows(ended)).toEqual(rows(await query(undefined, undefined)));
 });
 
+const LONG_RUNS: readonly [kind: string, filter: string][] = [
+  [
+    "fold() of Tibetan vowel signs",
+    '"\u{f73}".repeat(10000).repeat(20).fold().length > 0',
+  ],
+  [
+    "fold() of Hebrew accents of two classes",
+    '"\u{591}\u{5a0}".repeat(10000).repeat(20).fold().length > 0',
+  ],
+  [
+    "icontains on Hebrew accents of two classes",
+    '"\u{591}\u{5a0}".repeat(10000).repeat(20).icontains("x") == false',
+  ],
+  [
+    "fold() of halfwidth voiced sound marks and accents",
+    '"\u{ff9e}\u{5a0}".repeat(10000).repeat(20).fold().length > 0',
+  ],
+  [
+    "fold() of U+16D68",
+    '"\u{16d68}".repeat(10000).repeat(40).fold().length > 0',
+  ],
+];
+
+it.each(LONG_RUNS)(
+  "ends a query with %s before its deadline",
+  async (_kind, filter) => {
+    const ended = await query(filter, () => deadlineStop(2_000));
+    const all = await query(undefined, undefined);
+    expect(Exit.isSuccess(ended), String(ended)).toBe(true);
+    expect(Exit.isSuccess(ended) && ended.value.rows).toEqual(
+      Exit.isSuccess(all) && all.value.rows,
+    );
+  },
+);
+
 it("gives the rows of a query that ends before its deadline", async () => {
   const filter = 'title.contains("a") || tags.contains("to-read")';
   const ended = await query(filter, () => deadlineStop(60_000));

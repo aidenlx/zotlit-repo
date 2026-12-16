@@ -25,7 +25,8 @@ function cpuMs(run: () => void): number {
 it("measures the CPU time of one work unit for each load of the language", () => {
   const rows = [];
   for (const load of WORK_CASES) {
-    if (ONLY !== undefined && !load.member.includes(ONLY)) continue;
+    if (ONLY !== undefined && !`${load.member} ${load.variant}`.includes(ONLY))
+      continue;
     const plan = planFilter(load.filter);
     if ("kind" in plan)
       throw new Error(`${load.filter}: ${codeOfFault(plan, ITEMS)}`);

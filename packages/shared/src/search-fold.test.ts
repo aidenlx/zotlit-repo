@@ -46,7 +46,58 @@ describe("streamSafe", () => {
   it("gives searchFold the letters of a text with a long run of marks", () => {
     expect(searchFold(`Cafe${marks(100_000)}`)).toBe("cafe");
   });
+
+  it("gives searchFold U+034F after each 30 marks that the fold keeps", () => {
+    const accents = (count: number) => "\u{5a0}".repeat(count);
+    expect(searchFold(`a${accents(61)}`)).toBe(
+      `a${accents(30)}\u{34f}${accents(30)}\u{34f}${accents(1)}`,
+    );
+  });
+
+  it("puts U+034F after each 30 code points that a normalization joins to the code point before them", () => {
+    const joining = joiningCodePoints();
+    expect(joining).toContain("\u{ff9e}");
+    expect(joining).toContain("\u{16d67}");
+    expect(
+      joining.filter(
+        (point) =>
+          streamSafe(point.repeat(31)) !== `${point.repeat(30)}\u{34f}${point}`,
+      ),
+    ).toEqual([]);
+  });
 });
+
+const CLASS_1_MARK = "\u{334}";
+const CLASS_240_MARK = "\u{345}";
+
+function isNonStarter(point: string): boolean {
+  const beforeClass1 = `${point}${CLASS_1_MARK}`;
+  const afterClass240 = `${CLASS_240_MARK}${point}`;
+  return (
+    beforeClass1.normalize("NFD") !== beforeClass1 ||
+    afterClass240.normalize("NFD") !== afterClass240
+  );
+}
+
+function joiningCodePoints(): string[] {
+  const composesWithNext = new Set<string>();
+  const composesWithPrevious = new Set<string>();
+  const joining = new Set<string>();
+  for (let code = 0; code <= 0x10ffff; code++) {
+    if (code >= 0xd800 && code <= 0xdfff) continue;
+    const point = String.fromCodePoint(code);
+    const [decomposedFirst] = point.normalize("NFKD");
+    if (decomposedFirst !== undefined && isNonStarter(decomposedFirst))
+      joining.add(point);
+    const parts = Array.from(point.normalize("NFD"));
+    if (parts.length < 2 || parts.join("").normalize("NFC") !== point) continue;
+    composesWithNext.add(parts.slice(0, -1).join("").normalize("NFC"));
+    composesWithPrevious.add(parts.at(-1)!);
+  }
+  for (const point of composesWithNext)
+    if (composesWithPrevious.has(point)) joining.add(point);
+  return [...joining];
+}
 
 describe("searchRanges", () => {
   it.each([

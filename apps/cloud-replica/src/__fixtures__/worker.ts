@@ -135,6 +135,7 @@ export class TestReplica extends Replica {
   readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
   #stop: StopPoint | undefined;
   #heldReads: PromiseWithResolvers<void> | undefined;
+  #readsHeld = 0;
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
   readonly #storageWork = { depth: 0, writesOutside: 0, readsInside: 0 };
@@ -171,7 +172,9 @@ export class TestReplica extends Replica {
       },
       beforeRead: () => {
         if (this.#heldReads === undefined) return Promise.resolve();
+        this.#readsHeld++;
         this.#readArrived.resolve();
+        this.#readArrived = Promise.withResolvers();
         return this.#heldReads.promise;
       },
       rowStore: (store) => {
@@ -467,11 +470,11 @@ export class TestReplica extends Replica {
 
   holdReadsAfterCheck(): void {
     this.#heldReads = Promise.withResolvers();
-    this.#readArrived = Promise.withResolvers();
+    this.#readsHeld = 0;
   }
 
-  async readHeld(): Promise<void> {
-    await this.#readArrived.promise;
+  async readHeld(count = 1): Promise<void> {
+    while (this.#readsHeld < count) await this.#readArrived.promise;
   }
 
   releaseReads(): void {

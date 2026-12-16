@@ -1,4 +1,5 @@
 import { regex } from "@zotlit/config/regex";
+import type { FoldedText } from "@zotlit/shared/search-fold";
 import { searchFold } from "@zotlit/shared/search-fold";
 
 import { compareStrings } from "./collation.ts";
@@ -38,14 +39,13 @@ import {
   MAX_SEARCH_TEXT_LENGTH,
   MAX_TEXT_LENGTH,
   replacedRegExpLengthBound,
-  searchTextLength,
   searchTextTooLong,
   textReplacement,
   textTooLong,
 } from "./text-limit.ts";
 import {
+  chargedFold,
   comparisonWork,
-  foldWork,
   orderWork,
   scanWork,
   WORK_UNITS,
@@ -169,8 +169,10 @@ function wordsOf(value: string): string[] {
 }
 
 export function isNamed(name: string, typed: string): boolean {
-  const folded = searchFold(name);
-  const value = searchFold(typed);
+  return isFoldedNamed(searchFold(name), searchFold(typed));
+}
+
+function isFoldedNamed(folded: FoldedText, value: FoldedText): boolean {
   const parts = folded.split(NAME_PARTS);
   if (wordsOf(value).every((word) => parts.includes(word))) return true;
   if (!JOINED_NAME.test(value)) return false;
@@ -446,10 +448,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
         parameters: NONE,
         returns: "string",
-        call: (subject, _args, clock) => {
-          clock.work?.charge(foldWork(subject as string));
-          return searchFold(subject as string);
-        },
+        call: (subject, _args, clock) =>
+          chargedFold(subject as string, clock.work),
       },
       startsWith: {
         description: "Whether the text starts with `prefix`.",
@@ -484,13 +484,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: [searched("text", "folded")],
         returns: "boolean",
         call: (subject, [text], clock) => {
-          clock.work?.charge(
-            foldWork(subject as string) +
-              foldWork(text as string) +
-              scanWork(subject as string),
-          );
-          return searchFold(subject as string).includes(
-            searchFold(text as string),
+          clock.work?.charge(scanWork(subject as string));
+          return chargedFold(subject as string, clock.work).includes(
+            chargedFold(text as string, clock.work),
           );
         },
       },
@@ -649,12 +645,11 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: [string("text")],
         returns: "boolean",
         call: (subject, [text], clock) => {
-          clock.work?.charge(foldWork(text as string));
-          const needle = searchFold(text as string);
+          const needle = chargedFold(text as string, clock.work);
           return (subject as readonly FilterValue[]).some((value) => {
             if (typeof value !== "string") return false;
-            clock.work?.charge(foldWork(value) + comparisonWork(value, needle));
-            return searchFold(value) === needle;
+            clock.work?.charge(comparisonWork(value, needle));
+            return chargedFold(value, clock.work) === needle;
           });
         },
       },
@@ -778,12 +773,11 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
             (element) =>
               typeof element === "string" &&
               names.some((name) => {
-                clock.work?.charge(
-                  WORK_UNITS.namedName +
-                    foldWork(element) +
-                    foldWork(name as string),
+                clock.work?.charge(WORK_UNITS.namedName);
+                return isFoldedNamed(
+                  chargedFold(element, clock.work),
+                  chargedFold(name as string, clock.work),
                 );
-                return isNamed(element, name as string);
               }),
           ),
       },
@@ -1091,8 +1085,9 @@ export function invoke(
       return outOfRange(name, index, value);
     }
     if (parameter.search !== undefined && typeof value === "string") {
-      if (parameter.search === "folded") clock.work?.charge(foldWork(value));
-      if (searchTextLength(value, parameter.search) > MAX_SEARCH_TEXT_LENGTH)
+      const searched =
+        parameter.search === "folded" ? chargedFold(value, clock.work) : value;
+      if (searched.length > MAX_SEARCH_TEXT_LENGTH)
         return searchTextTooLong(name, index, parameter.search);
     }
   }

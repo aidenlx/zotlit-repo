@@ -103,6 +103,7 @@ export {
   admitCollectedQuery,
   ItemQueryResultTooLarge,
   type QuerySummary,
+  withQueryStop,
 } from "./query.ts";
 export { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
 export { planPath } from "./projection.ts";

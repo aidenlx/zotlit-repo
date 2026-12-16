@@ -238,7 +238,9 @@ TIME LIMIT
     fold() and each comparison that ignores letter case and accents or
     puts texts in order (<, <=, >, >=, sort()) read a run of more than 30
     combining marks, such as accents, with U+034F after each 30 marks.
-    No written language has such a run.
+    fold() removes the accents U+0300 to U+036F, and gives U+034F after
+    each 30 marks of a run that it keeps, such as Hebrew accents. No
+    written language has such a run.
 
 TAGS, COLLECTIONS, AND CREATORS
   tags, collections, and creators are lists of text.
