@@ -276,6 +276,34 @@ it.effect(
 );
 
 it.effect(
+  "shows that a download runs, with no number in the control or the menu, until a byte arrives",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.holdFrom = 0;
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+      const tab = (yield* controlWith(t)).open(FIRST);
+      yield* shows(tab.slot, NOT_KEPT);
+
+      tap(tab.slot);
+      yield* r2.requested(2);
+      yield* shows(tab.slot, {
+        label: m.keep_menu_stop_running(),
+        pressed: true,
+        disabled: false,
+        text: "",
+      });
+      const menu = yield* rowsOf(keep);
+      r2.release();
+      yield* settled(keep);
+      yield* shows(tab.slot, KEPT);
+
+      expect(menu).toEqual([stopRow(null)]);
+    }),
+);
+
+it.effect(
   "shows a download that stopped with its reason, as the menu does, also for a signed-out account and a plan that ended",
   () =>
     Effect.gen(function* () {

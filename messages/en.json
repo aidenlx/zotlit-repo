@@ -1709,6 +1709,7 @@
   "notice_open_mobile_unreadable_zip": "ZotLit cannot read the ZIP file in which your WebDAV server holds this attachment.",
   "keep_menu_keep": "Keep on this device",
   "keep_menu_stop": "Stop download ({percent}%)",
+  "keep_menu_stop_running": "Stop download",
   "keep_menu_retry": "Download again",
   "keep_notice_downloading": "Downloading the PDFs of this item to this device…",
   "keep_notice_no_pdf": "This item has no PDF yet. ZotLit downloads each PDF that is added to it.",
