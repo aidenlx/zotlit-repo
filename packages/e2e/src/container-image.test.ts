@@ -12,6 +12,7 @@ const versions = {
   pnpm: "12.3.4",
   obsidian: "1.15.1",
   zotero: "10.0.1",
+  betterBibtex: "a".repeat(64),
 };
 let context: string;
 beforeEach(() => {
@@ -33,6 +34,7 @@ describe("Run Container image tag", () => {
     ["pnpm", "12.3.5"],
     ["obsidian", "1.15.2"],
     ["zotero", "10.0.2"],
+    ["betterBibtex", "b".repeat(64)],
   ])("changes when the %s input changes", (input, value) => {
     expect(runImageTag(context, { ...versions, [input]: value })).not.toBe(
       runImageTag(context, versions),
