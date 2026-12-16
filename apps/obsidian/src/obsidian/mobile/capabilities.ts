@@ -47,12 +47,12 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { layerMobileFileSync } from "./file-sync.ts";
-import { layerKeepControl } from "./keep-control.ts";
 import {
   KeepOnDevice,
   keepFileMenu,
   layerKeepOnDevice,
 } from "./keep-on-device.ts";
+import { layerKeepPaneMenu } from "./keep-pane-menu.ts";
 import { mobileLibrarySourcePorts } from "./library-source.ts";
 import {
   layerMobileTargetOpener,
@@ -167,7 +167,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
     ),
     ...mobileStandIns,
   ],
-  registrations: [registration("KeepControl", layerKeepControl)],
+  registrations: [registration("KeepPaneMenu", layerKeepPaneMenu)],
   settingTab: {
     slots: {
       [zoteroPageSlots.source]: (ctx) => fileSyncItems(ctx),
