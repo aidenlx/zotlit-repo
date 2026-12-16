@@ -569,7 +569,11 @@ describe("the short forms of the search as rows", () => {
               : operator === "contains-any" ||
                   operator === "does-not-contain-any"
                 ? ["a", "b"]
-                : [];
+                : operator === "is-any-of" && field.type === "number"
+                  ? ["1990", "2000"]
+                  : operator === "is-any-of"
+                    ? ["a", "b"]
+                    : [];
           const row = {
             kind: field.kind,
             operator,
@@ -612,7 +616,6 @@ describe("the short forms of the search as rows", () => {
     "hasTag(title)",
     "date.year <= 2019 && date.year >= 2015",
     "date.year >= 2015 && dateAdded.year <= 2019",
-    "(date.year == 2019 || date.year == 2021)",
     'annotations.filter(value.colorName == "red" && (value.tags.contains("x") || tags.contains("x"))).length > 0',
   ])("keeps %s as an expression", (text) => {
     expect(
@@ -676,5 +679,163 @@ describe("the short forms of the search as rows", () => {
       operator: "is",
       values: ["2015", "2019"],
     });
+  });
+});
+
+describe("the lists of the search as rows", () => {
+  type Case = readonly [
+    dataset: "items" | "attachments" | "annotations",
+    kind: FilterFieldKind,
+    operator: FilterOperator,
+    values: readonly string[],
+    text: string,
+  ];
+  const CASES: readonly Case[] = [
+    [
+      "items",
+      "year",
+      "is-any-of",
+      ["2019", "2020"],
+      "(date.year == 2019 || date.year == 2020)",
+    ],
+    [
+      "attachments",
+      "year",
+      "is-any-of",
+      ["2019", "2020"],
+      "(item.date.year == 2019 || item.date.year == 2020)",
+    ],
+    [
+      "items",
+      "item-type",
+      "is-any-of",
+      ["book", "report"],
+      '(itemType == "book" || itemType == "report")',
+    ],
+    [
+      "annotations",
+      "item-type",
+      "is-any-of",
+      ["book", "report"],
+      '(item.itemType == "book" || item.itemType == "report")',
+    ],
+    [
+      "items",
+      "library",
+      "is-any-of",
+      ["personal", "group:4815"],
+      '(library == "personal" || library == "group:4815")',
+    ],
+    [
+      "attachments",
+      "file-type",
+      "is-any-of",
+      ["pdf", "web"],
+      '(fileType == "pdf" || fileType == "web")',
+    ],
+    [
+      "annotations",
+      "color",
+      "is-any-of",
+      ["red", "yellow"],
+      '(colorName == "red" || colorName == "yellow")',
+    ],
+    [
+      "annotations",
+      "field:color",
+      "is-any-of",
+      ["#ff6666", "#ffd400"],
+      '(color == "#ff6666" || color == "#ffd400")',
+    ],
+    [
+      "items",
+      "match-color",
+      "is-any-of",
+      ["red", "yellow"],
+      '(match.colorName == "red" || match.colorName == "yellow")',
+    ],
+    [
+      "attachments",
+      "field:match.color",
+      "is-any-of",
+      ["#ff6666", "#ffd400"],
+      '(match.color == "#ff6666" || match.color == "#ffd400")',
+    ],
+    [
+      "items",
+      "collection",
+      "within-any-of",
+      ["Methods", "Teaching/Methods", "Thesis/Methods"],
+      '(collections.within("Methods") || collections.within("Teaching/Methods") || collections.within("Thesis/Methods"))',
+    ],
+    [
+      "attachments",
+      "collection",
+      "within-any-of",
+      ["Thesis", "Teaching"],
+      '(item.collections.within("Thesis") || item.collections.within("Teaching"))',
+    ],
+    [
+      "annotations",
+      "collection",
+      "within-any-of",
+      ["Thesis", "Teaching"],
+      '(item.collections.within("Thesis") || item.collections.within("Teaching"))',
+    ],
+  ];
+
+  it.each(
+    CASES.map(([dataset, kind, operator, values, text]) => ({
+      dataset,
+      kind,
+      operator,
+      values,
+      text,
+    })),
+  )(
+    "reads $text on $dataset as the row $kind $operator, which writes the same text",
+    ({ dataset, kind, operator, values, text }) => {
+      const fields = filterFields(dataset, { search: true });
+      const row = { kind, operator, value: "", values: [...values] };
+      expect(parseFilterRow(text, fields)).toEqual(row);
+      expect(formatFilterRow(row, fields)).toBe(text);
+    },
+  );
+
+  it("writes a list of one value as the is or within row writes it", () => {
+    const fields = filterFields("items");
+    const one = (kind: FilterFieldKind, operator: FilterOperator) =>
+      formatFilterRow({ kind, operator, value: "", values: ["2019"] }, fields);
+    expect(one("year", "is-any-of")).toBe("date.year == 2019");
+    expect(one("collection", "within-any-of")).toBe(
+      'collections.within("2019")',
+    );
+  });
+
+  it("reads a list in nested groups as one row", () => {
+    expect(
+      parseFilterRow(
+        '((collections.within("Methods") || collections.within("Thesis/Methods")) || collections.within("old"))',
+        filterFields("items"),
+      ),
+    ).toEqual({
+      kind: "collection",
+      operator: "within-any-of",
+      value: "",
+      values: ["Methods", "Thesis/Methods", "old"],
+    });
+  });
+
+  it.each([
+    '(colorName == "red" || color == "#ff6666")',
+    "(item.date.year == 2019 || (item.date.year >= 2020 && item.date.year <= 2021))",
+    '!(item.collections.within("Thesis") || item.collections.within("Teaching"))',
+    '!(item.itemType == "book" || item.itemType == "report")',
+    '(item.itemType == "book" || item.date.year == 2019)',
+    '(item.itemType == "book" || item.itemType != "report")',
+    '(item.collections.within("Thesis") || item.collections.contains("Teaching"))',
+    "(item.date.year == 2019 || item.date.year == date.year)",
+  ])("keeps %s as code", (text) => {
+    expect(parseFilterRow(text, filterFields("annotations"))).toBeNull();
   });
 });

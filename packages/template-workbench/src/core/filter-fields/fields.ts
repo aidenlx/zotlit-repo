@@ -78,8 +78,10 @@ export type FilterOperator =
   | "does-not-contain-any"
   | "contains-all"
   | "within"
+  | "within-any-of"
   | "not-within"
   | "is"
+  | "is-any-of"
   | "is-not"
   | "not-is"
   | "is-empty"
@@ -126,6 +128,7 @@ export const FILTER_OPERATORS: Record<
   ],
   collection: [
     "within",
+    "within-any-of",
     "not-within",
     "contains",
     "does-not-contain",
@@ -134,9 +137,10 @@ export const FILTER_OPERATORS: Record<
     "is-empty",
     "is-not-empty",
   ],
-  choice: ["is", "is-not", "not-is"],
+  choice: ["is", "is-any-of", "is-not", "not-is"],
   number: [
     "is",
+    "is-any-of",
     "is-not",
     "not-is",
     "before",
@@ -190,6 +194,10 @@ function conditionPaths(dataset: FilterDataset): Set<string> {
   );
 }
 
+const PATH_OPERATORS: Partial<Record<string, readonly FilterOperator[]>> = {
+  color: [...FILTER_OPERATORS.text, "is-any-of"],
+};
+
 function otherFields(
   dataset: FilterDataset,
   common: readonly FilterField[],
@@ -201,7 +209,10 @@ function otherFields(
     const plan = engine.planFilter(path);
     if ("kind" in plan) return [];
     const type = VALUE_TYPES[plan.root.valueType];
-    return type ? [{ kind: `field:${path}`, path, type }] : [];
+    const operators = PATH_OPERATORS[path];
+    return type
+      ? [{ kind: `field:${path}`, path, type, ...(operators && { operators }) }]
+      : [];
   });
 }
 
@@ -238,7 +249,7 @@ function matchFields(dataset: FilterDataset): FilterField[] {
           kind: "match-color",
           path: "match.colorName",
           type: "choice",
-          operators: ["is", "is-not"],
+          operators: ["is", "is-any-of", "is-not"],
         },
         {
           kind: "match-tags",
@@ -255,7 +266,7 @@ function matchFields(dataset: FilterDataset): FilterField[] {
           kind: "field:match.color",
           path: "match.color",
           type: "text",
-          operators: ["is", "is-not"],
+          operators: ["is", "is-any-of", "is-not"],
         },
       ];
 }
@@ -334,6 +345,8 @@ export function withOperator(
     op === "contains-any" ||
     op === "does-not-contain-any" ||
     op === "contains-all" ||
+    op === "is-any-of" ||
+    op === "within-any-of" ||
     op === "between" ||
     op === "not-between";
   if (many(operator) && !many(row.operator))
@@ -357,6 +370,9 @@ const COMPARISON: Partial<Record<FilterOperator, string>> = {
 };
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
+
+const anyOf = (tests: readonly string[]): string =>
+  tests.length === 1 ? tests[0]! : `(${tests.join(" || ")})`;
 
 function literal(field: FilterField, value: string): string {
   if (field.type === "number" && NUMBER.test(value)) return value;
@@ -383,6 +399,8 @@ export function hasFilterValue(row: FilterRow): boolean {
     case "contains-any":
     case "does-not-contain-any":
     case "contains-all":
+    case "is-any-of":
+    case "within-any-of":
       return row.values.some((value) => value !== "");
     case "between":
     case "not-between":
@@ -447,6 +465,14 @@ export function formatFilterRow(
     }
     case "within":
       return `${path}.within(${one})`;
+    case "within-any-of":
+      return anyOf(
+        row.values.map((value) => `${path}.within(${JSON.stringify(value)})`),
+      );
+    case "is-any-of":
+      return anyOf(
+        row.values.map((value) => `${path} == ${literal(field, value)}`),
+      );
     case "not-within":
       return `!${path}.within(${one})`;
     case "is-empty":
@@ -585,6 +611,61 @@ function betweenRow(
     : { kind: target.kind, operator: "between", value: "", values: [from, to] };
 }
 
+function orLeaves(node: ExpressionNode): ExpressionNode[] {
+  const leaf = unwrap(node);
+  return leaf.type === "binary" && leaf.operator === "||"
+    ? [...orLeaves(leaf.left), ...orLeaves(leaf.right)]
+    : [leaf];
+}
+
+function anyOfLeaf(
+  node: ExpressionNode,
+): { path: string; operator: FilterOperator; value: ExpressionNode } | null {
+  if (node.type === "binary" && node.operator === "==") {
+    const path = pathOf(node.left);
+    return path === null
+      ? null
+      : { path, operator: "is-any-of", value: unwrap(node.right) };
+  }
+  if (
+    node.type === "call" &&
+    node.callee.type === "object-access" &&
+    node.callee.property === "within" &&
+    node.args.length === 1 &&
+    node.args[0]!.type === "string"
+  ) {
+    const path = pathOf(node.callee.object);
+    return path === null
+      ? null
+      : { path, operator: "within-any-of", value: node.args[0]! };
+  }
+  return null;
+}
+
+function anyOfRow(
+  node: Extract<ExpressionNode, { type: "binary" }>,
+  fields: readonly FilterField[],
+): FilterRow | null {
+  const leaves = orLeaves(node).map(anyOfLeaf);
+  const [first] = leaves;
+  if (!first) return null;
+  const target = fields.find(
+    (entry) =>
+      entry.path === first.path &&
+      filterOperators(entry).includes(first.operator),
+  );
+  if (!target) return null;
+  const values: string[] = [];
+  for (const leaf of leaves) {
+    if (leaf?.path !== first.path || leaf.operator !== first.operator)
+      return null;
+    const value = comparedValue(target, leaf.value);
+    if (value === null) return null;
+    values.push(value);
+  }
+  return { kind: target.kind, operator: first.operator, value: "", values };
+}
+
 export function parseFilterRow(
   text: string,
   fields: readonly FilterField[],
@@ -643,6 +724,7 @@ function comparisonRow(
   const field = (path: string | null) =>
     path === null ? undefined : fields.find((entry) => entry.path === path);
   if (node.operator === "&&") return betweenRow(node, fields);
+  if (node.operator === "||") return anyOfRow(node, fields);
   const target = field(pathOf(node.left));
   if (target?.type === "boolean") {
     const value = unwrap(node.right);

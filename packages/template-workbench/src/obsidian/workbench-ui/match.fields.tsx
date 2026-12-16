@@ -91,8 +91,10 @@ const OPERATOR_LABELS: Record<FilterOperator, Label> = {
   "contains-any": m.workbench_filter_op_contains_any,
   "contains-all": m.workbench_filter_op_contains_all,
   within: m.workbench_filter_op_within,
+  "within-any-of": m.workbench_filter_op_within_one_of,
   "not-within": m.workbench_filter_op_not_within,
   is: m.workbench_filter_op_is,
+  "is-any-of": m.workbench_filter_op_is_one_of,
   "is-not": m.workbench_filter_op_is_not,
   "not-is": m.workbench_filter_op_is_not,
   "is-empty": m.workbench_filter_op_is_empty,
@@ -227,13 +229,18 @@ function RowValue({
     return null;
   const tagged = TAG_KINDS.has(field.kind);
   const colored = field.kind === "annotation-color";
+  const labelled =
+    field.type === "choice" || colored
+      ? withHeldChoice(
+          choices(field.kind, { values, locale: runtime.getLocale() }),
+          condition.value,
+        )
+      : undefined;
   const suggestions = tagged
     ? values.tags
-    : colored
-      ? COLORS.map(([value]) => value)
-      : field.type === "collection"
-        ? values.collections
-        : undefined;
+    : field.type === "collection"
+      ? values.collections
+      : undefined;
   const placeholder = tagged
     ? m.workbench_filter_tag_placeholder()
     : field.type === "collection"
@@ -242,7 +249,9 @@ function RowValue({
   if (
     operator === "contains-any" ||
     operator === "does-not-contain-any" ||
-    operator === "contains-all"
+    operator === "contains-all" ||
+    operator === "is-any-of" ||
+    operator === "within-any-of"
   )
     return (
       <ChipInput
@@ -250,13 +259,11 @@ function RowValue({
         onChange={(next) => onChange({ ...condition, values: next })}
         placeholder={placeholder}
         suggestions={suggestions}
+        choices={labelled}
+        inputMode={field.type === "number" ? "numeric" : undefined}
       />
     );
-  if (field.type === "choice" || colored) {
-    const options = withHeldChoice(
-      choices(field.kind, { values, locale: runtime.getLocale() }),
-      condition.value,
-    );
+  if (labelled)
     return (
       <MatchSelect
         searchable={field.kind === "item-type" || field.kind === "library"}
@@ -266,10 +273,9 @@ function RowValue({
         value={condition.value}
         onChange={(value) => onChange({ ...condition, value })}
         placeholder={m.workbench_match_value_empty()}
-        options={options.map(([value, label]) => ({ value, label }))}
+        options={labelled.map(([value, label]) => ({ value, label }))}
       />
     );
-  }
   if (operator === "between" || operator === "not-between") {
     const [from = "", to = ""] = condition.values;
     const bound = (value: string, at: 0 | 1) => (
