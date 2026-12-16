@@ -8,6 +8,7 @@ import {
   findWorkspaceRoot,
   importOf,
 } from "./oxlint-ast.ts";
+import { envDeclared } from "./oxlint-env-reads.ts";
 
 const importResolvers = new WeakMap<
   Context,
@@ -372,6 +373,7 @@ const schemaOptionalKey: Rule = {
 export default {
   meta: { name: "zotlit-boundaries" },
   rules: {
+    "env-declared": envDeclared,
     "schema-optional-key": schemaOptionalKey,
     "secret-at-source": secretAtSource,
   },
