@@ -118,7 +118,6 @@ const runCommand = (id: string) =>
     { ready: (ran) => ran, what: `the command ${id} to run` },
   );
 
-/** What the Search View shows on the phone: its papers and hits, and the size of each part that a finger taps. */
 const searchView = () =>
   inObsidian(
     ({ app }, { type, clear }) => {

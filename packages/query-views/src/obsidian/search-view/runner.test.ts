@@ -25,7 +25,6 @@ interface Read {
   interrupted: boolean;
 }
 
-/** A QueryService whose reads end when the test answers them. */
 function heldQueries() {
   const reads: Read[] = [];
   const run = (request: QueryViewRequest) =>

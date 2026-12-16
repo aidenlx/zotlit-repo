@@ -106,7 +106,6 @@ const failedOf = (
     ? { kind: "failed", fault: outcome.diagnostic }
     : outcome;
 
-/** One answer is two reads, the papers and then the annotations of their shown matches, both before the rows change. */
 const answerOf = Effect.fn("SearchView.answer")(function* (
   ask: Ask,
   pages: Parameters<typeof papersRequest>[1],
@@ -125,7 +124,6 @@ const answerOf = Effect.fn("SearchView.answer")(function* (
   } satisfies Read;
 });
 
-/** The answer of an Ask, which reads again what the person opened in the rows of the same Ask. */
 const answerFor = Effect.fn("SearchView.ask")(function* (
   ask: Ask,
   opened: Opened | null,

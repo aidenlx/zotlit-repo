@@ -56,7 +56,6 @@ const field = () => ({
   name: run.m.search_view_field_label(),
 });
 
-/** What the Search View shows and says, read from its DOM. */
 const readSearchView = ({ app }: ObsidianContext) => {
   const root =
     app.workspace.getLeavesOfType("zotlit-search")[0]?.view.containerEl;
@@ -132,7 +131,6 @@ function searchViewUntil(
   }) as Promise<SearchViewRead>;
 }
 
-/** Records, from now on, each change of what the Search View shows: its index line, its papers, its hits and the line under its field. */
 async function recordMoments(): Promise<void> {
   await obRun(run.vaultId, ({ app, page }) => {
     page.scratch.searchViewMoments?.stop();
