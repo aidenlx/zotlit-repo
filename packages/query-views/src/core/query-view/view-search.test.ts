@@ -169,7 +169,7 @@ describe("searchCoverageNote", () => {
     ).toBe("updating");
   });
 
-  it("tells a missing search component from an index that ZotLit cannot read", () => {
+  it("says which rows are missing when the device has no search component or an index could not be built, and what to do", () => {
     expect(
       searchCoverageNote(
         [
@@ -188,8 +188,22 @@ describe("searchCoverageNote", () => {
       ),
     ).toEqual({
       kind: "unavailable",
-      text: "This device has no search component, so the rows have no match from the search index of items, annotations and abstracts. Get the search component of ZotLit Resource Pack in ZotLit's settings.",
+      text: "Rows that match in items, annotations and abstracts are missing because this device cannot search them. To search items, annotations and abstracts on this device, install or update ZotLit Resource Pack.",
     });
+    expect(
+      searchCoverageNote(
+        [
+          {
+            index: "units",
+            state: { _tag: "Unavailable", reason: "search-tokenizer" },
+            cut: false,
+          },
+        ],
+        1,
+      )?.text,
+    ).toContain(
+      "To search annotations and abstracts on this device, install or update ZotLit Resource Pack.",
+    );
     expect(
       searchCoverageNote(
         [
@@ -202,7 +216,7 @@ describe("searchCoverageNote", () => {
         1,
       )?.text,
     ).toBe(
-      "ZotLit cannot read the search index of annotations and abstracts, so the rows have no match from it. The Search index row in ZotLit's settings says why.",
+      "Rows that match in annotations and abstracts are missing because the search index could not be built. The Search index row in ZotLit's settings says why.",
     );
   });
 });
