@@ -148,7 +148,7 @@ const filterLook: MatchLook = {
   ),
   predicate: cn(
     matchPredicate,
-    "zt:[&>[role=combobox]~[data-part=wrapper]]:border-s-(length:--border-width)",
+    "zt:[&>[role=combobox]~[data-part=wrapper]]:border-s-(length:--border-width) zt:[&>[role=combobox]~[data-part=wrapper]]:border-t-(length:--border-width)",
     "zt:[&>[role=combobox]:first-of-type]:max-w-[14em]",
   ),
   "kind-icon": cn(
