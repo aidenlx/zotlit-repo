@@ -1,3 +1,4 @@
+import { need, parseLoc } from "./args.ts";
 import type { Loc } from "./locator.ts";
 
 export type ZoteroWalkRequest =
@@ -22,17 +23,6 @@ const LOC_VERBS = {
   sees: "zoteroSees",
   gone: "zoteroGone",
 } as const;
-
-function parseLoc(value: string | undefined): Loc {
-  if (value === undefined)
-    throw new Error("Give a locator: a JSON object or a CSS selector");
-  return value.trimStart().startsWith("{") ? (JSON.parse(value) as Loc) : value;
-}
-
-function need(value: string | undefined, what: string): string {
-  if (value === undefined) throw new Error(`Give ${what}`);
-  return value;
-}
 
 export function parseZoteroRequest(
   argv: readonly string[],

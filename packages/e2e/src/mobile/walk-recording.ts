@@ -71,7 +71,6 @@ export class AndroidRecording {
     this.#raw = join(out, ANDROID_RAW_VIDEO);
     adbSync(["shell", "settings", "put", "system", "show_touches", "1"]);
     adbSync(["shell", "settings", "put", "system", "pointer_location", "1"]);
-    adbSync(["shell", "settings", "put", "system", "show_password", "0"]);
     const before = performance.now();
     const reply = adbSync([
       "emu",

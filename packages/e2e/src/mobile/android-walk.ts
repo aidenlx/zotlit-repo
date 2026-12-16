@@ -59,12 +59,19 @@ async function assertObsidianFront(): Promise<void> {
   );
 }
 
-async function settlePage(window: desktop.Acted["window"]): Promise<void> {
-  if (!window) return;
-  const top = await topActivity().catch(() => "");
-  if (top !== OBSIDIAN_ACTIVITY) return;
-  await desktop.waitForPaint(window).catch(() => undefined);
-}
+// The page draws no frame while another app covers it, so a timer ends the wait.
+const WAIT_FOR_PAINT = `new Promise((resolve) => {
+  setTimeout(resolve, 1000);
+  const frame = (still) => requestAnimationFrame(() => {
+    const moving = document.getAnimations().some(
+      (animation) => animation.playState === "running" || animation.pending,
+    );
+    if (moving) frame(0);
+    else if (still < 2) frame(still + 1);
+    else resolve();
+  });
+  frame(0);
+})`;
 
 async function mainWindowIfAny(vaultId: string) {
   try {
@@ -81,7 +88,6 @@ async function click(vaultId: string, loc: Loc): Promise<desktop.Acted> {
   recordTap(x, y, 400);
   await adb(["shell", "input", "tap", String(x), String(y)]);
   await delay(500);
-  await settlePage(window);
   return { window };
 }
 
@@ -99,7 +105,6 @@ async function rightClick(vaultId: string, loc: Loc): Promise<desktop.Acted> {
     "800",
   ]);
   await delay(250);
-  await settlePage(window);
   return { window };
 }
 
@@ -146,11 +151,10 @@ async function fill(
     await desktop.insert(session, text);
   });
   await delay(150);
-  await settlePage(window);
   return { window };
 }
 
-async function getReload(vaultId: string): Promise<desktop.Acted> {
+async function reload(vaultId: string): Promise<desktop.Acted> {
   const window = (await desktop.vaultWindows(vaultId)).find(
     (candidate) => candidate.kind === "main",
   )!;
@@ -204,9 +208,7 @@ async function getReload(vaultId: string): Promise<desktop.Acted> {
 
 async function press(vaultId: string, chord: string): Promise<desktop.Acted> {
   if (chord.toLowerCase() !== "back") {
-    const acted = await desktop.press(vaultId, chord);
-    await settlePage(acted.window);
-    return acted;
+    return await desktop.press(vaultId, chord);
   }
   const before = await topActivity().catch(() => "");
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -221,19 +223,18 @@ async function press(vaultId: string, chord: string): Promise<desktop.Acted> {
     if (top === OBSIDIAN_ACTIVITY || attempt === 2) break;
   }
   const window = await mainWindowIfAny(vaultId);
-  await settlePage(window);
   return window ? { window } : {};
 }
 
 async function screenshot(
   target?: Parameters<typeof desktop.screenshot>[0],
 ): Promise<Buffer> {
-  const top = await topActivity().catch(() => "");
-  if (top === OBSIDIAN_ACTIVITY && target !== undefined) {
-    const window =
-      "window" in target ? target.window : "id" in target ? target : undefined;
-    if (window) await desktop.waitForPaint(window).catch(() => undefined);
-  }
+  const window =
+    target === undefined ? undefined : "id" in target ? target : target.window;
+  if (window && (await topActivity().catch(() => "")) === OBSIDIAN_ACTIVITY)
+    await desktop
+      .inWindow(window, (session) => desktop.evaluate(session, WAIT_FOR_PAINT))
+      .catch(() => undefined);
   return await screencap();
 }
 
@@ -258,7 +259,7 @@ export const androidWalk: WalkDriver = {
   doubleClick,
   hover,
   fill,
-  reload: getReload,
+  reload,
   press,
   screenshot,
   prepare,

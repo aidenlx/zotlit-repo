@@ -154,14 +154,11 @@ function descendantGroups(
   ].toSorted((a, b) => a - b);
 }
 
-export function androidSessionGroups(
-  current: {
-    launcher: number;
-    launcherStart?: string;
-    groups?: number[];
-  },
-  root?: string,
-): number[] {
+export function androidSessionGroups(current: {
+  launcher: number;
+  launcherStart?: string;
+  groups?: number[];
+}): number[] {
   const table = processTable();
   const groups = new Set<number>();
   if (isRecordedLauncher(current.launcher, current.launcherStart))
@@ -169,40 +166,26 @@ export function androidSessionGroups(
       groups.add(group);
   for (const group of current.groups ?? [])
     if (groupAlive(group) && groupIsOurs(table, group)) groups.add(group);
-  if (root !== undefined)
-    for (const row of table)
-      if (
-        row.command.includes("src/mobile/walk.mobile.ts") &&
-        row.command.includes(root) &&
-        groupAlive(row.pgid)
-      )
-        groups.add(row.pgid);
   return [...groups].toSorted((a, b) => a - b);
 }
 
-export function androidSessionRunning(
-  current: {
-    launcher: number;
-    launcherStart?: string;
-    groups?: number[];
-  },
-  root?: string,
-): boolean {
+export function androidSessionRunning(current: {
+  launcher: number;
+  launcherStart?: string;
+  groups?: number[];
+}): boolean {
   return (
     isRecordedLauncher(current.launcher, current.launcherStart) ||
-    androidSessionGroups(current, root).length > 0
+    androidSessionGroups(current).length > 0
   );
 }
 
-export async function endAndroidSession(
-  current: {
-    launcher: number;
-    launcherStart?: string;
-    groups?: number[];
-  },
-  root?: string,
-): Promise<"ended" | "gone"> {
-  const groups = androidSessionGroups(current, root);
+export async function endAndroidSession(current: {
+  launcher: number;
+  launcherStart?: string;
+  groups?: number[];
+}): Promise<"ended" | "gone"> {
+  const groups = androidSessionGroups(current);
   if (groups.length === 0) return "gone";
   for (const group of groups) {
     try {
@@ -286,21 +269,22 @@ export async function startAndroidWalk({
   if (pid === undefined)
     throw new Error(`The Android walk did not start: ${String(spawnError)}`);
   const launcherStart = processStart(pid);
-  let groups = androidSessionGroups({ launcher: pid, launcherStart }, root);
+  let groups = androidSessionGroups({ launcher: pid, launcherStart });
   onStarted?.({ launcher: pid, launcherStart, groups, socket });
   console.log(
     `Starting the Android emulator; the log is ${join(results, "launcher.log")}`,
   );
   for (;;) {
     if (signal?.aborted) {
-      await endAndroidSession({ launcher: pid, launcherStart, groups }, root);
+      await endAndroidSession({ launcher: pid, launcherStart, groups });
       throw new Error("The Android walk start was interrupted.");
     }
     if (!exited) {
-      const nextGroups = androidSessionGroups(
-        { launcher: pid, launcherStart, groups },
-        root,
-      );
+      const nextGroups = androidSessionGroups({
+        launcher: pid,
+        launcherStart,
+        groups,
+      });
       if (nextGroups.join(",") !== groups.join(",")) {
         groups = nextGroups;
         onGroups?.(groups);
@@ -308,10 +292,11 @@ export async function startAndroidWalk({
       try {
         const reply = await requestSocket(socket, { verb: "ping" }, 2_000);
         if (reply.ok) {
-          groups = androidSessionGroups(
-            { launcher: pid, launcherStart, groups },
-            root,
-          );
+          groups = androidSessionGroups({
+            launcher: pid,
+            launcherStart,
+            groups,
+          });
           return {
             launcher: pid,
             launcherStart,
@@ -349,11 +334,10 @@ export interface AndroidStopTarget {
 
 export async function stopAndroidWalk(
   current: AndroidStopTarget,
-  root?: string,
 ): Promise<"stopped" | "ended"> {
   const { launcher, launcherStart, socket, state = "ready" } = current;
   if (state === "starting") {
-    const result = await endAndroidSession(current, root);
+    const result = await endAndroidSession(current);
     if (result === "ended") {
       console.log("Stopped the starting Android walk.");
       return "stopped";
@@ -362,8 +346,8 @@ export async function stopAndroidWalk(
     return "ended";
   }
   if (!isRecordedLauncher(launcher, launcherStart)) {
-    if (androidSessionRunning(current, root)) {
-      await endAndroidSession(current, root);
+    if (androidSessionRunning(current)) {
+      await endAndroidSession(current);
       console.log(
         "Stopped the process group of the Android walk whose launcher had ended.",
       );
@@ -384,8 +368,8 @@ export async function stopAndroidWalk(
       !isRecordedLauncher(launcher, launcherStart) ||
       error instanceof SocketGoneError
     ) {
-      if (androidSessionRunning(current, root)) {
-        await endAndroidSession(current, root);
+      if (androidSessionRunning(current)) {
+        await endAndroidSession(current);
         return "stopped";
       }
       process.stderr.write(`${ANDROID_SESSION_ENDED}\n`);
@@ -397,10 +381,9 @@ export async function stopAndroidWalk(
     }
   }
   for (let waited = 0; waited < 3_000; waited++) {
-    if (!androidSessionRunning(current, root)) break;
+    if (!androidSessionRunning(current)) break;
     await delay(100);
   }
-  if (androidSessionRunning(current, root))
-    await endAndroidSession(current, root);
+  if (androidSessionRunning(current)) await endAndroidSession(current);
   return outcome;
 }

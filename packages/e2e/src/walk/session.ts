@@ -162,6 +162,15 @@ export class WalkSession {
   readonly #messages: MessageIndex;
   readonly #recording: WalkRecording | undefined;
   #surface: "obsidian" | "zotero" | null = null;
+  async #front(surface: "obsidian" | "zotero"): Promise<void> {
+    if (surface === "obsidian") {
+      if (this.#surface === "zotero")
+        await walk.raiseMainWindow(this.#options.vaultId);
+      this.#surface = "obsidian";
+      return;
+    }
+    this.#surface = "zotero";
+  }
   constructor(options: SessionOptions) {
     this.#options = options;
     this.#driver = options.driver ?? defaultDriver;
@@ -204,12 +213,9 @@ export class WalkSession {
     const { value: _value, ...step } = request;
     const startMs = Math.round(performance.now() - this.#clock);
     const zoteroStep = step.verb.startsWith("zotero");
-    if (!zoteroStep && this.#surface === "zotero") {
-      await walk.raiseMainWindow(this.#options.vaultId);
-      this.#surface = "obsidian";
-    }
+    // Before the step: a step that fails can already have raised Zotero.
+    await this.#front(zoteroStep ? "zotero" : "obsidian");
     const acted = await act(this.#driver, this.#options.vaultId, request);
-    if (zoteroStep) this.#surface = "zotero";
     const n = this.steps.length + 1;
     const shot = join(
       "steps",
@@ -306,6 +312,7 @@ export class WalkSession {
             "shots",
             `${request.name.replaceAll(/[^\w.-]/g, "_")}.png`,
           );
+          await this.#front("zotero");
           writeFileSync(
             join(this.#options.out, file),
             await this.#driver.zoteroScreenshot(this.#options.vaultId, {

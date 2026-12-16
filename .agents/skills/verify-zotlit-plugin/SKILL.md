@@ -46,9 +46,9 @@ If `ping` says "No walk session", no session of this worktree is open. Run one w
 **Before a walk that signs in or enters a key.** `report` makes the evidence public: type the value with `--secret` (`mise run walk help`). A notice or an account label that shows the value stays visible, so check the screenshots before you post.
 
 - **See.** Scope `look` to the view, for example `.workspace-leaf-content[data-type=zotlit-library]` or `.modal-container`. Read each `shot` PNG. In a paired walk, `look` and `shot` under `walk zotero` show Zotero's windows, dialogs and reader frames. On Android the screenshot is the whole phone screen.
-- **Locate** by role and name from `look`. When a control has no name, use `sel` with its `data-*` hook from `look`, or `textIncludes`. A name has a space between the texts of its child elements; when a name differs only in spaces, `Missing:` names the element that has it. In Zotero a XUL button is named by its label.
+- **Locate** by role and name from `look`. When a control has no name, use `sel` with its `data-*` hook from `look`, or `textIncludes`. A name has a space between the texts of its child elements; when a name differs only in spaces, `Missing:` names the element that has it.
 - **On Android** `click` is a real tap and `rightclick` is a long press. `hover` and `dblclick` fail with a clear message. The other verbs and evidence match desktop.
-- **Drive Zotero.** In a paired walk, `mise run walk zotero ...` acts in Zotero's own windows with real X11 input; `mise run walk help` lists its verbs. Its screenshots come from the display, so an open menu is in the picture; `zotero type` refuses a password field and has no `--secret`.
+- **Drive Zotero.** In a paired walk, `mise run walk zotero ...` drives Zotero's own windows; `mise run walk help` lists its verbs and what they refuse. A Zotero step or `zotero shot` brings its window to the front, and the next Obsidian step brings Obsidian back.
 - **Set up** state that is not part of the user path with `eval`. Change ZotLit settings as `.agents/skills/obsidian-debug/gotchas.md` ("Driving state") shows.
 - After `drop`, the app keeps that step's effect: a journey of the kept lines can start from another state, so `reload` or set the state again when the dropped step changed it.
 

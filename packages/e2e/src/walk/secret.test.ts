@@ -55,7 +55,7 @@ describe("a secret typed in a walk", () => {
   });
 
   /** A CDP session whose focused field hides its text when `hides` is true; it records each inserted text. */
-  const focusedField = (hides: boolean) => {
+  const focusedField = (hides: boolean, takes = true) => {
     const typed: unknown[] = [];
     const session = {
       send: (
@@ -63,8 +63,11 @@ describe("a secret typed in a walk", () => {
         params?: { expression?: string; text?: string },
       ) => {
         if (method === "Input.insertText") typed.push(params?.text);
-        const asked = params?.expression?.includes('"password"') === true;
-        return Promise.resolve({ result: { value: asked && hides } });
+        const expression = params?.expression ?? "";
+        const value = expression.includes('"contenteditable"')
+          ? takes
+          : expression.includes('"password"') && hides;
+        return Promise.resolve({ result: { value } });
       },
     } as Parameters<typeof insert>[0];
     return { session, typed };
@@ -85,24 +88,14 @@ describe("a secret typed in a walk", () => {
     expect(typed).toEqual(["a title"]);
   });
 
-  it("refuses to type when no editable field has focus", async () => {
-    const typed: unknown[] = [];
-    const session = {
-      send: (method: string, params?: { text?: string }) => {
-        if (method === "Input.insertText") typed.push(params?.text);
-        if (method === "Runtime.evaluate")
-          return Promise.resolve({
-            result: {
-              value:
-                "No focused field: no editable control has focus. Click a field with fill or click first.",
-            },
-          });
-        return Promise.resolve({ result: { value: null } });
-      },
-    } as Parameters<typeof insert>[0];
-    await expect(insert(session, "hello")).rejects.toThrow(
-      "No focused field: no editable control has focus. Click a field with fill or click first.",
+  it("refuses to type when the focused element takes no text", async () => {
+    const { session, typed } = focusedField(false, false);
+    await expect(insert(session, "a title")).rejects.toThrow(
+      /does not take text/,
     );
+    await expect(
+      insert(session, { secret: "WALK_SECRET_ZOTERO_KEY", value: VALUE }),
+    ).rejects.toThrow(/does not take text/);
     expect(typed).toEqual([]);
   });
 

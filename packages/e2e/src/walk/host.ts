@@ -59,9 +59,10 @@ const HELP = String.raw`Walk the plugin the way a user does, and record each ste
   mise run walk zotero look [<css>]   list the visible named controls in Zotero's windows (paired walk only)
   mise run walk zotero shot <name>    raise the current Zotero window and save a screenshot of the display
   mise run walk zotero click <loc>    also: dblclick, rightclick
-  mise run walk zotero type <text>    type into the focused Zotero control; refuses a password field and has no --secret
-                                      because Zotero shows the typed text in its window
-  mise run walk zotero press <key>    press a key in Zotero
+  mise run walk zotero type <text>    type text into the focused Zotero field; refuses a password field, a field that
+                                      does not take text, or text that does not arrive; has no --secret because
+                                      Zotero shows the typed text in its window
+  mise run walk zotero press <key>    press a key in Zotero; refuses a password field
   mise run walk zotero sees <loc>     wait until the control shows in Zotero; gone <loc> waits until it does not
   mise run walk drop                  remove the step line and screenshot of the last step; the app keeps its
                                       effect, and the video still shows it, with no caption
@@ -91,6 +92,12 @@ copied files), steps/*.png and shots/; stop adds steps.srt and walk.mp4, and rec
 Every typed text is in the step line, the caption, steps.json, the screenshots and the video: for
 Obsidian use --secret for a key, a password or a sign-in code. Zotero has no --secret because its
 window shows the text.
+
+Zotero clicks and key presses use real X11 input, and 'zotero type' enters text through the input
+method. Zotero steps take screenshots of the display. A Zotero step or 'zotero shot' brings its
+window to the front; the next Obsidian step brings Obsidian back. 'zotero type' and 'zotero press'
+act in the window of the last Zotero step, or a window or dialog that opened on top of it since
+then. Menu items count only while their menu is open, and unreadable focused fields are refused.
 
 A desktop walk holds a Run Container, and --android holds the Emulator Slot of this Mac: stop it
 before you run pnpm e2e or hold the device, and run one walk at a time. --android cannot be combined
@@ -162,7 +169,7 @@ async function start(args: string[]): Promise<void> {
   if (existsSync(currentFile)) {
     const current = readCurrent();
     const running = current.android
-      ? androidSessionRunning(current, root)
+      ? androidSessionRunning(current)
       : alive(current.launcher);
     if (running) {
       const state =
@@ -342,16 +349,13 @@ function clearEndedAndroid(current: Current): void {
 async function stop(): Promise<void> {
   const current = readCurrent();
   if (current.android) {
-    const outcome = await stopAndroidWalk(
-      {
-        launcher: current.launcher,
-        launcherStart: current.launcherStart,
-        groups: current.groups,
-        socket: current.socket ?? "",
-        state: current.state,
-      },
-      root,
-    );
+    const outcome = await stopAndroidWalk({
+      launcher: current.launcher,
+      launcherStart: current.launcherStart,
+      groups: current.groups,
+      socket: current.socket ?? "",
+      state: current.state,
+    });
     clearEndedAndroid(current);
     console.log(`Evidence: ${join(current.results, "walk")}`);
     if (outcome === "ended") process.exitCode = 1;
@@ -400,7 +404,7 @@ async function main(argv: string[]): Promise<void> {
           `The Android walk session is still starting: ${current.results}. Wait for the ready line or run mise run walk stop.`,
         );
       if (!isRecordedLauncher(current.launcher, current.launcherStart)) {
-        if (androidSessionRunning(current, root))
+        if (androidSessionRunning(current))
           throw new Error(
             `The launcher of the Android walk session ended, but its process group is still running: ${current.results}. Run mise run walk stop to end it.`,
           );
@@ -428,7 +432,7 @@ async function main(argv: string[]): Promise<void> {
               : [argv[secret + 1]!],
         });
     if (current.android && androidRequestEnded(result)) {
-      if (androidSessionRunning(current, root))
+      if (androidSessionRunning(current))
         throw new Error(
           `The Android walk session socket is gone, but its process group is still running: ${current.results}. Run mise run walk stop.`,
         );
