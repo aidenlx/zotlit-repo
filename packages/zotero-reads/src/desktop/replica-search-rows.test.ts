@@ -14,8 +14,9 @@ import {
 import {
   createReplicaSearchTables,
   followLocalSearchIndex,
+  finishReplicaSearchIndex,
   followReplicaSearchIndex,
-  REPLICA_SEARCH_FINISH_STEPS,
+  queueReplicaSearchRange,
   writeLocalUnitStep,
   writePendingSearchRecords,
   writeUnitStep,
@@ -259,9 +260,10 @@ function rebuiltRows(later: readonly WebApiItem[], removed: readonly string[]) {
   while (db.transaction((tx) => writeUnitStep(tx)) > 0);
   db.run("update itemIndexMeta set value = 0 where key = 'index'");
   const queued = followReplicaSearchIndex(db, 1);
+  while (db.transaction((tx) => queueReplicaSearchRange(tx)));
   sync(db, later, removed);
   while (db.transaction((tx) => writePendingSearchRecords(tx, 2)) > 0);
-  for (const finish of REPLICA_SEARCH_FINISH_STEPS) db.transaction(finish);
+  db.transaction((tx) => finishReplicaSearchIndex(tx));
   const rebuilt = searchRows(db);
   handle.close();
   return { queued, rebuilt };
@@ -314,7 +316,7 @@ describe.skipIf(LIBRARY === null)(
       ];
       const removed = ["NOCREAT1"];
       const { queued, rebuilt } = rebuiltRows(later, removed);
-      expect(queued).toEqual({ done: 0, pending: 6 });
+      expect(queued).toEqual({ done: 0, total: 6 });
       expect(rebuilt).toEqual(writtenRows(later, { removed }).written);
     });
 

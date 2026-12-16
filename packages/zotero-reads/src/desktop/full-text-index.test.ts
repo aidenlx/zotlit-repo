@@ -1,6 +1,6 @@
 import type { MatchRulePaper } from "#__fixtures__/match-rules.ts";
 import type { SeededApi } from "#__fixtures__/web-api.ts";
-import type { DbUnavailable } from "#contract/rpc.ts";
+import type { DbUnavailable, SearchIndexState } from "#contract/rpc.ts";
 import type { ReplicaDriver, ReplicaHandle } from "#worker/replica-driver.ts";
 import type { WebApiSourceOptions } from "#worker/web-api-source.ts";
 import { it } from "@effect/vitest";
@@ -697,17 +697,25 @@ describe.skipIf(LIBRARY === null)(
           const stopped = yield* Deferred.make<void>();
           yield* Effect.scoped(
             Effect.gen(function* () {
+              let status: Effect.Effect<SearchIndexState> = Effect.never;
               const replica = yield* openReplica(
                 seeded,
                 recordedDriver(directory).driver,
                 {
                   syncOnOpen: false,
-                  betweenSlices: Effect.andThen(
-                    Deferred.succeed(stopped, undefined),
-                    Effect.never,
+                  betweenSlices: Effect.flatMap(
+                    Effect.suspend(() => status),
+                    (now) =>
+                      now._tag === "Building" && now.done > 0
+                        ? Effect.andThen(
+                            Deferred.succeed(stopped, undefined),
+                            Effect.never,
+                          )
+                        : Effect.void,
                   ),
                 },
               );
+              status = replica.status;
               yield* Effect.forkChild(replica.connection.refresh, {
                 startImmediately: true,
               });

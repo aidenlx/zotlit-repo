@@ -58,12 +58,10 @@ export const REPLICA_SEARCH_INDEX_DDL: readonly string[] = [
   SEARCH_ACTIVITY_DDL,
 ];
 
-const PENDING_DDL = `create table itemIndexPending (itemID integer primary key)`;
-
 const TABLE_DDL: readonly string[] = [
   ...SEARCH_TABLE_DDL,
   ...SEARCH_KEY_DDL,
-  PENDING_DDL,
+  `create table itemIndexPending (itemID integer primary key)`,
 ];
 
 function storedVersions(db: ZoteroDatabase): Map<string, number> {
@@ -142,7 +140,7 @@ export function createQueuedReplicaItemIndex(
   tokenizerVersion: number,
 ): void {
   dropIndex(db);
-  for (const statement of [...SEARCH_TABLE_DDL, PENDING_DDL])
+  for (const statement of [...TABLE_DDL, SEARCH_ACTIVITY_DDL])
     db.run(sql.raw(statement));
   recordVersions(db, tokenizerVersion);
 }

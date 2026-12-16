@@ -3,15 +3,28 @@ import { sql } from "drizzle-orm";
 
 import {
   createQueuedReplicaItemIndex,
-  REPLICA_SEARCH_INDEX_DDL,
   storedReplicaItemIndex,
 } from "./index-tables.ts";
 import { inScope } from "./local-scope.ts";
-import { countPendingSearchRecords } from "./records.ts";
+
+const QUEUE_RANGE = 5000;
 
 export interface ReplicaSearchBuild {
   readonly done: number;
-  readonly pending: number;
+  readonly total: number;
+}
+
+export function replicaSearchProgress(db: ZoteroDatabase): ReplicaSearchBuild {
+  const row = db.get<{ done: number; pending: number; total: number | null }>(
+    sql`select (select count(*) from itemIndexItems) as done,
+      (select count(*) from itemIndexPending) as pending,
+      (select value from itemIndexMeta where key = 'total') as total`,
+  )!;
+  const done = Number(row.done);
+  return {
+    done,
+    total: row.total === null ? done + Number(row.pending) : Number(row.total),
+  };
 }
 
 export function followReplicaSearchIndex(
@@ -20,28 +33,42 @@ export function followReplicaSearchIndex(
 ): ReplicaSearchBuild | null {
   const stored = storedReplicaItemIndex(db, tokenizerVersion);
   if (stored === "current") return null;
-  if (stored === "stale")
-    db.transaction((tx) => {
-      createQueuedReplicaItemIndex(tx, tokenizerVersion);
-      tx.run(
-        sql`insert into itemIndexPending (itemID) select i.itemID from items as i where ${inScope}`,
-      );
-    });
-  return {
-    done: Number(
-      db.get<{ count: number }>(
-        sql`select count(*) as count from itemIndexItems`,
-      )?.count ?? 0,
-    ),
-    pending: countPendingSearchRecords(db),
-  };
+  if (stored === "queued") return replicaSearchProgress(db);
+  const total = Number(
+    db.get<{ count: number }>(
+      sql`select count(*) as count from itemIndexItems`,
+    )!.count,
+  );
+  db.transaction((tx) => {
+    createQueuedReplicaItemIndex(tx, tokenizerVersion);
+    tx.run(
+      sql`insert into itemIndexMeta (key, value) values ('queued', 0), ('total', ${total})`,
+    );
+  });
+  return { done: 0, total };
 }
 
-export const REPLICA_SEARCH_FINISH_STEPS: readonly ((
-  db: ZoteroDatabase,
-) => void)[] = [
-  ...REPLICA_SEARCH_INDEX_DDL.map(
-    (statement) => (db: ZoteroDatabase) => db.run(sql.raw(statement)),
-  ),
-  (db) => db.run(sql`drop table itemIndexPending`),
-];
+export function queueReplicaSearchRange(db: ZoteroDatabase): boolean {
+  const after = db.get<{ value: number }>(
+    sql`select value from itemIndexMeta where key = 'queued'`,
+  );
+  if (after === undefined) return false;
+  const high = db.get<{ high: number | null }>(
+    sql`select max(itemID) as high from (select itemID from items
+      where itemID > ${after.value} order by itemID limit ${QUEUE_RANGE})`,
+  )!.high;
+  if (high === null) {
+    db.run(sql`delete from itemIndexMeta where key in ('queued', 'total')`);
+    return false;
+  }
+  db.run(
+    sql`insert into itemIndexPending (itemID) select i.itemID from items as i
+      where i.itemID > ${after.value} and i.itemID <= ${high} and ${inScope}`,
+  );
+  db.run(sql`update itemIndexMeta set value = ${high} where key = 'queued'`);
+  return true;
+}
+
+export function finishReplicaSearchIndex(db: ZoteroDatabase): void {
+  db.run(sql`drop table itemIndexPending`);
+}
