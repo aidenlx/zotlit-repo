@@ -25,7 +25,7 @@ So a reload, a quit or a power loss during a save can leave a `data.json` that i
    - Valid JSON: that data.
    - Not valid JSON: the load reads `data.json.bak`. When it is valid JSON, the load uses it and writes it back to `data.json`. When it is not, the settings use the defaults, as before.
    - A read error of a `data.json` that exists: the load fails. The settings use the defaults in memory and refuse each save, so they do not replace a `data.json` that they could not read. When a read fails with no `ENOENT` code, the load asks `adapter.exists`, because the mobile adapter gives `ENOENT` only for a native message that says "does not exist" (61427).
-4. **A failed write reaches `PluginSettings`.** The change stays in memory, and `flush` fails with the error. The settings show one notice for a run of failed saves: "Could not save the ZotLit settings. Your changes apply until Obsidian closes." A save that succeeds ends the run.
+4. **A failed write reaches `PluginSettings`.** The change stays in memory, and `flush` fails with the error. The settings show one notice for a run of failed saves: "Could not save the ZotLit settings, so your changes last only until Obsidian closes." A save that succeeds ends the run.
 5. **Only the test stand-in calls `saveData`.** Tests that give a `loadData` and `saveData` pair in place of `data.json` use `layerPluginDataOf` of `@zotlit/plugin-services/__fixtures__/plugin-data.ts`. The lint rule `no-save-data` allows `saveData` in that file only.
 
 ## Considered options

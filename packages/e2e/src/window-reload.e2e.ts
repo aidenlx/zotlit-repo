@@ -481,7 +481,7 @@ describe.skipIf(!reachable)("Window reload", () => {
     expect(proof).toEqual({
       saves: ["failed", "failed", "failed"],
       notices: [
-        "Could not save the ZotLit settings. Your changes apply until Obsidian closes.",
+        "Could not save the ZotLit settings, so your changes last only until Obsidian closes.",
       ],
       inMemory: true,
       unchanged: true,
