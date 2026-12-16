@@ -118,6 +118,7 @@ describe("avdProcesses", () => {
       "  103 rg qemu-system -avd ZotLitE2E36",
       "  104 /sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd ZotLitE2E36x",
       "  105 /sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd ZotLitE2E36-0123456789ab -no-window",
+      "  106 /sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd ZotLitE2E36-mine -no-window",
     ].join("\n");
     expect(avdProcesses(ps)).toEqual([101, 105]);
   });
@@ -199,6 +200,7 @@ describe("startEmulator", () => {
     recordsBlocked = false,
     logIsDir = false,
     snapshotMissing = false,
+    imageMissing = false,
   } = {}) {
     const root = mkdtempSync(join(tmpdir(), "android-emulator-"));
     onTestFinished(() => {
@@ -213,6 +215,7 @@ describe("startEmulator", () => {
       return join(avdHome, `${readyAvd(name)}.avd`, "snapshots", name);
     };
     if (!snapshotMissing) mkdirSync(snapshotOf(apkSha256), { recursive: true });
+    if (imageMissing) rmSync(join(sdk, "system-images"), { recursive: true });
     const state = join(root, "state");
     mkdirSync(state);
     if (recordsBlocked)
@@ -275,6 +278,7 @@ describe("startEmulator", () => {
     for (const [name, age] of [
       [AVD, 15],
       [`${AVD}-0123456789ab`, 13],
+      [`${AVD}-mine`, 15],
       ["ZotLitAndroid", 15],
     ] as const) {
       mkdirSync(join(avdHome, `${name}.avd`));
@@ -286,7 +290,13 @@ describe("startEmulator", () => {
     expect(names).not.toContain(`${AVD}.avd`);
     expect(names).not.toContain(`${AVD}.ini`);
     expect(names).toContain(`${AVD}-0123456789ab.avd`);
+    expect(names).toContain(`${AVD}-mine.avd`);
     expect(names).toContain("ZotLitAndroid.avd");
+  });
+
+  it("names the command that installs a missing system image", async () => {
+    const { started } = await start({ imageMissing: true });
+    await expect(started).rejects.toThrow(`sdkmanager '${IMAGE}'`);
   });
 
   it("saves the Ready Snapshot after it blocks the network of each self-updating app", async () => {

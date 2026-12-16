@@ -180,8 +180,10 @@ export function readyAvd(snapshot: string): string {
 }
 
 /** The AVD without a key is the one of a worktree from before each snapshot had its own. */
+const E2E_AVD = regex("^ZotLitE2E36(?:-[0-9a-f]{12})?$");
+
 function isE2eAvd(name: string | undefined): boolean {
-  return name === AVD || name?.startsWith(`${AVD}-`) === true;
+  return name !== undefined && E2E_AVD.test(name);
 }
 
 const READY_CHECK = `pm path ${OBSIDIAN_PACKAGE}; for file in ${CHROME_COMMAND_LINE} ${USED_MARKER}; do [ -f $file ] && echo $file; done; true`;
@@ -299,11 +301,16 @@ async function revision(dir: string) {
 }
 
 async function currentReadyName(apkSha256: string) {
+  const image = join(androidHome, ...IMAGE.split(";"));
+  if (!existsSync(image))
+    throw new Error(
+      `The system image is missing. Install it first: sdkmanager '${IMAGE}'`,
+    );
   return readySnapshotName({
     recipe: READY_RECIPE,
     apkSha256,
     emulatorRevision: await revision(join(androidHome, "emulator")),
-    imageRevision: await revision(join(androidHome, ...IMAGE.split(";"))),
+    imageRevision: await revision(image),
     flags: EMULATOR_FLAGS,
   });
 }
