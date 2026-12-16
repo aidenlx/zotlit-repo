@@ -135,14 +135,11 @@ test.each(PLANS)(
   },
 );
 
-test("each slice sets the alarm of the next slice after the alarm that runs the slice, also when the clock does not move between them: workerd drops an alarm that its handler sets to the time of that handler", async () => {
+test("each alarm of a sync is after the clock and after the alarm before it, also when the clock does not move: workerd drops an alarm that a handler sets to the time of that handler, and some alarms that it sets to the current time", async () => {
   const object = "sliced with a clock that does not move";
+  const stopped = Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds;
   await worker.call(object, "sliceAt", SLICE);
-  await worker.call(
-    object,
-    "stopClock",
-    Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
-  );
+  await worker.call(object, "stopClock", stopped);
   await worker.call(object, "sync", served);
   const alarms: number[] = [];
   let now = await probe(object);
@@ -155,6 +152,7 @@ test("each slice sets the alarm of the next slice after the alarm that runs the 
 
   expect(now.status.state).toBe("ready");
   expect(gaps.length).toBeGreaterThan(1);
+  expect(alarms[0]).toBeGreaterThan(stopped);
   expect(Math.min(...gaps)).toBeGreaterThan(0);
 });
 
