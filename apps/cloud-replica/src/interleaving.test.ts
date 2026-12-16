@@ -216,6 +216,19 @@ const START_STATES: readonly StartState[] = [
     },
   },
   {
+    name: "a first sync whose first alarm runs and has not started the sync",
+    setUp: async (object, request) => {
+      await worker.call(object, "holdAlarms");
+      await worker.call(object, "sync", request);
+      await answered(
+        "the alarm of the first slice",
+        worker.call(object, "alarmHeld"),
+      );
+      return () =>
+        void worker.call(object, "releaseAlarms").catch(() => undefined);
+    },
+  },
+  {
     name: "a first sync between two slices",
     setUp: async (object, request) => {
       await worker.call(object, "sliceAt", {

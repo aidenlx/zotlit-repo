@@ -1,7 +1,43 @@
 {
   "name": "@zotlit/config",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "files": [
+    "boundary-imports.ts",
+    "memory-gate.ts",
+    "memory-guard.ts",
+    "memory-host.ts",
+    "oxfmt.base.ts",
+    "oxlint-ast.ts",
+    "oxlint-boundary-adapters.ts",
+    "oxlint-configs.ts",
+    "oxlint-host-classes.ts",
+    "oxlint-plugin-boundaries.ts",
+    "oxlint-plugin-classes.ts",
+    "oxlint-plugin-comments.ts",
+    "oxlint-plugin-effect-style.ts",
+    "oxlint-plugin-effect-tests.ts",
+    "oxlint-plugin-errors.ts",
+    "oxlint-plugin-keyboard.ts",
+    "oxlint-plugin-messages.ts",
+    "oxlint-plugin-regex.ts",
+    "oxlint-plugin-runtime.ts",
+    "oxlint-plugin-services.ts",
+    "oxlint-plugin-tests.ts",
+    "oxlint-plugin-types.ts",
+    "oxlint-test-rules.ts",
+    "oxlint.base.ts",
+    "restrict-imports.ts",
+    "runtime-zones.ts",
+    "src/worker/regex.ts",
+    "src/worker/repositories.ts",
+    "tsconfig.base.json",
+    "tsconfig.node26.json",
+    "vitest-memory-gate.ts",
+    "vitest.base.ts",
+    "LICENSE",
+    "dist/**/*.js"
+  ],
   "type": "module",
   "exports": {
     "./tsconfig": "./tsconfig.base.json",
@@ -26,22 +62,97 @@
     "./restrict-imports": "./restrict-imports.ts",
     "./runtime-zones": "./runtime-zones.ts"
   },
+  "publishConfig": {
+    "exports": {
+      "./tsconfig": "./tsconfig.base.json",
+      "./tsconfig.node26": "./tsconfig.node26.json",
+      "./oxlint": {
+        "types": "./oxlint.base.ts",
+        "default": "./dist/oxlint.base.js"
+      },
+      "./oxfmt": {
+        "types": "./oxfmt.base.ts",
+        "default": "./dist/oxfmt.base.js"
+      },
+      "./vitest": {
+        "types": "./vitest.base.ts",
+        "default": "./dist/vitest.base.js"
+      },
+      "./memory-gate": {
+        "types": "./memory-gate.ts",
+        "default": "./dist/memory-gate.js"
+      },
+      "./memory-guard": {
+        "types": "./memory-guard.ts",
+        "default": "./dist/memory-guard.js"
+      },
+      "./memory-host": {
+        "types": "./memory-host.ts",
+        "default": "./dist/memory-host.js"
+      },
+      "./regex": {
+        "types": "./src/worker/regex.ts",
+        "default": "./dist/src/worker/regex.js"
+      },
+      "./repositories": {
+        "types": "./src/worker/repositories.ts",
+        "default": "./dist/src/worker/repositories.js"
+      },
+      "./oxlint-configs": {
+        "types": "./oxlint-configs.ts",
+        "default": "./dist/oxlint-configs.js"
+      },
+      "./oxlint-test-rules": {
+        "types": "./oxlint-test-rules.ts",
+        "default": "./dist/oxlint-test-rules.js"
+      },
+      "./restrict-imports": {
+        "types": "./restrict-imports.ts",
+        "default": "./dist/restrict-imports.js"
+      },
+      "./runtime-zones": {
+        "types": "./runtime-zones.ts",
+        "default": "./dist/runtime-zones.js"
+      },
+      "./oxlint-ast": {
+        "types": "./oxlint-ast.ts",
+        "default": "./dist/oxlint-ast.js"
+      },
+      "./boundary-imports": {
+        "types": "./boundary-imports.ts",
+        "default": "./dist/boundary-imports.js"
+      },
+      "./vitest-memory-gate": {
+        "types": "./vitest-memory-gate.ts",
+        "default": "./dist/vitest-memory-gate.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "build:package": "tsrs -p tsconfig.build.json",
+    "prepack": "tsrs -p tsconfig.build.json"
   },
   "dependencies": {
     "arkregex": "catalog:",
-    "effect": "catalog:"
+    "oxc-parser": "catalog:"
   },
   "devDependencies": {
     "@effect/tsgo": "catalog:",
     "@shadcn/lint": "0.2.5",
     "@types/node": "catalog:",
+    "effect": "catalog:",
     "jsonc-parser": "catalog:",
-    "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "postcss": "^8.5.23",
     "typescript": "catalog:"
+  },
+  "peerDependencies": {
+    "@effect/tsgo": "catalog:",
+    "effect": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:"
   }
 }
