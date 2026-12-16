@@ -225,7 +225,7 @@ describe("the menu entries, the Reader button and the list mark of each state", 
     });
   });
 
-  it("makes the Reader button a toggle of Keep on this device that stops a kept download", () => {
+  it("makes the Reader button a toggle of Keep on this device that shows the filled check of a kept row and stops a kept download", () => {
     const button = (state: ItemFiles) => {
       const { icon, pressed, text, tap } = itemLook(state).toolbar;
       return { icon, pressed, text, tap };
@@ -262,7 +262,7 @@ describe("the menu entries, the Reader button and the list mark of each state", 
         text: "40%",
         tap: "stop",
       },
-      kept: { icon: "circle-check", pressed: true, text: "", tap: "unkeep" },
+      kept: { icon: KEPT_ICON, pressed: true, text: "", tap: "unkeep" },
       stopped: { icon: "circle-alert", pressed: true, text: "", tap: "unkeep" },
     });
   });

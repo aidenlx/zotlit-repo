@@ -350,7 +350,7 @@ export function itemLook(state: ItemFiles): ItemLook {
       return {
         menu: [remove(), keepEntry(true)],
         toolbar: {
-          icon: "circle-check",
+          icon: KEPT_ICON,
           tooltip: m.keep_control_kept(),
           pressed: true,
           text: "",
