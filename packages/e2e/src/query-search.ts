@@ -72,8 +72,7 @@ export const readyIndexes = [
 
 type AnswerSearch = NonNullable<QueryViewResult["search"]>;
 
-/** The search of the answer for a word that one annotation comment of the library has. */
-export const wordSearch = (
+export const oneCommentSearch = (
   word: string,
   more: Partial<AnswerSearch> = {},
 ): AnswerSearch => ({

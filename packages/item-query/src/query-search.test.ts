@@ -686,7 +686,6 @@ describe("the kinds of a search", () => {
   const SEARCH = WORDS.join(" OR ");
   const ALL: readonly SearchKind[] = ["item", "annotation", "abstract"];
 
-  /** The units of the scenario with a word of WORDS, not in the trash, below a paper that the test keeps, by the Indexed Key of that paper. */
   function scenarioMatches(
     kinds: readonly SearchKind[],
     keeps: (paper: SearchUnit) => boolean = () => true,

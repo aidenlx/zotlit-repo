@@ -123,7 +123,6 @@ export interface QueryDataset {
   readonly defaultFields: readonly string[];
   readonly defaultSort: readonly SortSpec[];
   readonly tieBreakers: readonly SortSpec[];
-  /** The kinds of the search units of a row: the row and the units below it. */
   readonly searchKinds: readonly SearchKind[];
   readonly names: readonly string[];
   readonly sortableFields: readonly string[];

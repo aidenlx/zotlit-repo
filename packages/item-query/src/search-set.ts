@@ -63,7 +63,6 @@ export const readSearchSet = Effect.fnUntraced(function* (
   });
 });
 
-/** The number of the hits of each kind that the set read on the rows of itemIDs. */
 export function hitsByKind(
   set: SearchSet,
   itemIDs: Iterable<number>,
