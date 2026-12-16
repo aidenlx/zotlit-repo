@@ -175,11 +175,11 @@ THE ANSWER
   and droppedTerms when it read only the first ${UNIT_TERMS} words of the search),
   and found (for each kind of unit that the search read, item, annotation
   or abstract, the count of its matches on the rows that the filter keeps,
-  also past the limit, and atLeast). The count is exact (atLeast false)
-  only when the index of the kind is Ready, not updating and not cut, and
-  the true number is the count or more (atLeast true) only when the index
-  is Building or has more matches than the search read, with no
-  droppedTerms and no longPhrase; a kind in any other state has no count.
+  also past the limit, and atLeast). A kind has a count only when its
+  index is Ready and not updating: exact (atLeast false) when the index is
+  not cut, and the true number is the count or more (atLeast true) when the
+  index has more matches than the search read, with no droppedTerms and no
+  longPhrase; a kind in any other state, Building included, has no count.
   The request with search=<rest>, and with filter and the filter of the
   request joined with &&, gives the same rows.
   In filter, author is creators.named (item.creators.named on Attachments
