@@ -847,7 +847,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         );
         if (written === 0) break;
         const before = progressStep({ done, total });
-        done = Math.min(done + written, total);
+        done += written;
         if (progressStep({ done, total }) !== before)
           yield* setSearch({ _tag: "Building", done, total });
         steps++;
