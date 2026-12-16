@@ -592,6 +592,11 @@ describe("a form of the search that the engine does not read", () => {
 
   it.each([
     ["memory OR tag:x", "word-or-condition", "memory OR tag:x"],
+    [
+      "author:(Posner OR Petersen)",
+      "word-or-condition",
+      "author:(Posner OR Petersen)",
+    ],
     ["exact tag:x OR author:y", "two-keys", "tag:x OR author:y"],
     ["exact OR -excerpt", "excluded-in-or", "exact OR -excerpt"],
     ["(memory OR tag:x)", "word-or-condition", "memory OR tag:x"],
@@ -640,6 +645,15 @@ describe("the action of a form that the engine does not read", () => {
       "memory OR tag:x",
       "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition.",
     ],
+    [
+      "author:(Posner OR Petersen)",
+      "Write author:Posner OR author:Petersen, with the key before each value.",
+    ],
+    [
+      "memory tag:(a OR b OR c)",
+      "Write tag:a OR tag:b OR tag:c, with the key before each value.",
+    ],
+    ["-tag:(a OR b)", "Write -tag:a -tag:b, with the key before each value."],
     [
       "memory -(exact excerpt)",
       "Put a - before each word to exclude, such as -memory -attention. The search then removes each match that has one of these words.",

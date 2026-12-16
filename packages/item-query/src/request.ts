@@ -1,5 +1,6 @@
 import { Effect, Result, Schema } from "effect";
 
+import { regex } from "@zotlit/config/regex";
 import type {
   ItemQueryDatabase,
   ItemQueryReaderError,
@@ -264,6 +265,21 @@ const SEARCH_FORMS: Readonly<
   },
 };
 
+const KEY_BEFORE_PARENTHESES = regex(
+  '^(?<key>(?<minus>[-－]?)[^\\s:：()（）]+[:：])[(（](?<inside>[^-－\\s()（）"][^\\s()（）"]*(?:\\s+OR\\s+[^-－\\s()（）"][^\\s()（）"]*)+)[)）]',
+  "u",
+);
+const OR_BETWEEN = /\s+OR\s+/u;
+
+function keyBeforeEach(rest: string): string | undefined {
+  const { key, minus, inside } =
+    KEY_BEFORE_PARENTHESES.exec(rest)?.groups ?? {};
+  if (key === undefined || inside === undefined) return undefined;
+  const join = minus === "" ? " OR " : " ";
+  const form = inside.split(OR_BETWEEN).map((value) => key + value);
+  return `Write ${form.join(join)}, with the key before each value.`;
+}
+
 function searchFault(text: string, found: SearchProblem): PlainFault {
   const quoted = JSON.stringify(text);
   switch (found.problem) {
@@ -308,7 +324,10 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
         at: { from, to },
         form: kind,
         message: `The part ${JSON.stringify(part)} of the search ${says}.`,
-        action,
+        action:
+          (kind === "word-or-condition"
+            ? keyBeforeEach(text.slice(from))
+            : undefined) ?? action,
       };
     }
   }
