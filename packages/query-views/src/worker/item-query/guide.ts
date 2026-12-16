@@ -191,9 +191,11 @@ REGULAR EXPRESSIONS
     ${filter('title.replace(/\\s+/g, " ") == "Lab Report"')}
     ${filter('title.replace(/(\\w+), (\\w+)/, "$2 $1").startsWith("Ada")')}
     ${filter('title.split(/[:—]/, 2)[0].trim() == "Climate"')}
-  ZotLit Query runs each regular expression in time linear in its text,
-  with the results of JavaScript. The query fails with the code
-  unsupported-regexp at the literal of a pattern that:
+  Each search of a regular expression takes time linear in its text, and
+  gives the results of JavaScript. split and a replace with the g flag
+  search once for each match, and each search can read the rest of the
+  text, so their time can grow with the square of the text. The query
+  fails with the code unsupported-regexp at the literal of a pattern that:
     has the v flag;
     holds a backreference (\\1 or \\k<name>) or a lookahead ((?=...) or (?!...));
     holds a capture group inside a lookbehind;
