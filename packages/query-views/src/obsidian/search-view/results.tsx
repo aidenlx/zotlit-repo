@@ -1,4 +1,10 @@
-import type { Hit, Marked, Paper, Shown } from "#core/search-view/model.ts";
+import type {
+  Ask,
+  Hit,
+  Marked,
+  Paper,
+  Shown,
+} from "#core/search-view/model.ts";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
@@ -22,6 +28,7 @@ import {
 import {
   atLeast,
   countText,
+  focusAfterMore,
   moreHits,
   moreHitsText,
 } from "#core/search-view/presentation.ts";
@@ -238,15 +245,22 @@ function PaperRow({
   const hitsRef = useRef<HTMLDivElement>(null);
   const focusAt = useRef<number | null>(null);
   const more = moreHits(paper);
+  const hasMore = more !== null;
   useLayoutEffect(() => {
-    const at = focusAt.current;
-    if (at === null || paper.hits.length <= at) return;
+    const from = focusAt.current;
+    if (from === null) return;
+    const at = focusAfterMore({
+      from,
+      count: paper.hits.length,
+      more: hasMore,
+    });
+    if (at === null) return;
     focusAt.current = null;
     hitsRef.current
       ?.querySelectorAll<HTMLElement>("[data-search-hit]")
       .item(at)
       ?.focus();
-  }, [paper.hits.length]);
+  }, [paper.hits.length, hasMore]);
   const openPaper = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
     surface.openPaper(paper, event.nativeEvent);
@@ -358,8 +372,30 @@ export function Papers({
 }) {
   const reads = readingIn(extending, shown);
   const lowerBound = atLeast(shown);
+  const list = useRef<HTMLDivElement>(null);
+  const focusFrom = useRef<{ ask: Ask; from: number } | null>(null);
+  useLayoutEffect(() => {
+    const pending = focusFrom.current;
+    if (pending === null) return;
+    if (pending.ask !== shown.ask) {
+      focusFrom.current = null;
+      return;
+    }
+    const at = focusAfterMore({
+      from: pending.from,
+      count: shown.papers.length,
+      more: shown.more,
+    });
+    if (at === null) return;
+    focusFrom.current = null;
+    list.current
+      ?.querySelectorAll<HTMLElement>("[data-search-title]")
+      .item(at)
+      ?.focus();
+  }, [shown]);
   return (
     <div
+      ref={list}
       className="zt:flex zt:flex-col zt:gap-(--size-4-2) zt:[.is-phone_&]:gap-(--size-4-4)"
       aria-busy={busy || undefined}
       data-search-papers=""
@@ -377,7 +413,13 @@ export function Papers({
         <MoreButton
           reading={reads?.papers ?? null}
           failed={m.search_view_more_papers_failed()}
-          onClick={() => surface.runner.morePapers()}
+          onClick={() => {
+            focusFrom.current = {
+              ask: shown.ask,
+              from: shown.papers.length,
+            };
+            surface.runner.morePapers();
+          }}
         >
           {m.search_view_more_papers()}
         </MoreButton>
@@ -417,7 +459,10 @@ export function Help({ surface }: { surface: SearchSurface }) {
             <button
               type="button"
               className={EXAMPLE}
-              onClick={() => surface.change({ text: example })}
+              onClick={() => {
+                surface.change({ text: example });
+                surface.focusSearch();
+              }}
             >
               <code className="zt:font-(family-name:--font-monospace) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal)">
                 {example}

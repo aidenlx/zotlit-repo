@@ -216,6 +216,7 @@ export class SearchView extends ItemView {
         }
       },
       openSetting,
+      focusSearch: () => this.focusSearch(),
     };
   }
 

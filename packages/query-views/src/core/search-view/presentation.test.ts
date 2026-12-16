@@ -7,6 +7,7 @@ import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
 import type { Paper, SearchViewState, Shown } from "./model.ts";
 import {
   faultOf,
+  focusAfterMore,
   indexLine,
   kindCounts,
   listShown,
@@ -98,6 +99,15 @@ describe("moreHits", () => {
     );
     expect(moreTextOf(paper({ matchCount: 4 }))).toBe("Show 1 more");
     expect(moreHits(paper({ exhausted: true }))).toBeNull();
+  });
+});
+
+describe("focusAfterMore", () => {
+  it("focuses the first new row, or the last row when the button leaves with no new row, and waits while the button stays", () => {
+    expect(focusAfterMore({ from: 3, count: 6, more: true })).toBe(3);
+    expect(focusAfterMore({ from: 3, count: 5, more: false })).toBe(3);
+    expect(focusAfterMore({ from: 3, count: 3, more: false })).toBe(2);
+    expect(focusAfterMore({ from: 3, count: 3, more: true })).toBeNull();
   });
 });
 

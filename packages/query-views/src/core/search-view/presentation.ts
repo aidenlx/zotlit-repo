@@ -151,6 +151,18 @@ export function moreHitsText({
 
 const PAGE_RANGE = /\d\s*[-‐‑‒–—]\s*(?=\d)/gu;
 
+/** After a read of "Show more": the first new row takes the focus, else the last row once the button has left; null while the button stays, as it does while it reads or after it failed. */
+export const focusAfterMore = ({
+  from,
+  count,
+  more,
+}: {
+  readonly from: number;
+  readonly count: number;
+  readonly more: boolean;
+}): number | null =>
+  count > from ? from : more || count === 0 ? null : count - 1;
+
 export const pageText = (label: string) =>
   m.search_view_page({
     page: label.replaceAll(PAGE_RANGE, (found) => `${found[0]}–`),
