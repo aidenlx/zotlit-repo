@@ -67,7 +67,12 @@
         "@zotlit/zotero#build:dev"
       ],
       "cache": false,
-      "passThroughEnv": ["ZT_HOST_VAULT", "ZOTERO_APP", "ZT_VAULT_CASE"]
+      "passThroughEnv": [
+        "ZT_HOST_VAULT",
+        "ZOTERO_APP",
+        "BETTER_BIBTEX_XPI",
+        "ZT_VAULT_CASE"
+      ]
     },
     "e2e": {
       "dependsOn": [
