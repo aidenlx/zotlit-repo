@@ -85,9 +85,10 @@ WORDS
   Letter case and accents do not count: muller finds Müller. Words in double
   quotes are a phrase: the words next to each other, in this order.
     ${example({ search: '"scientific visualization"', fields: "title" })}
-  -word removes each unit that holds the word. A paper still matches
-  through another unit without the word, such as its title or an
-  annotation. A search with words needs a word with no - before it.
+  -word removes each unit that holds the word, but not a unit with only a
+  longer form: -figure keeps figures. A paper still matches through
+  another unit without the word, such as its title or an annotation. A
+  search with words needs a word with no - before it.
     ${example({ search: "visualization -definition", fields: "title" })}
   A word with a hyphen, such as note-taking, finds note-taking and note
   taking. notetaking finds note-taking, but not note taking.
@@ -110,7 +111,8 @@ WORDS
 CONDITIONS
   key:value is a condition, and - before the key excludes it. The key has
   any letter case. A value with a space is in quotes: author:"Ada Lovelace".
-  An unknown key, and a key with no value, are words. The keys:
+  A value with a hyphen needs none: tag:figure-design. An unknown key, and
+  a key with no value, are words. The keys:
 ${KEY_LINES}
   type, year and color take a list with commas that means one of them:
   color:red,yellow. The same key two times: year, type and color mean one
@@ -124,11 +126,16 @@ ${KEY_LINES}
   -year: keeps it. When the paths of two collections end with the value,
   such as Thesis/Methods and Review/Methods, collection:Methods finds the
   papers of both. color finds each annotation of that color, of each type,
-  not only highlights. The filter method tags.contains() compares the
-  exact name: tags.contains("methode") does not find the tag Méthode.
+  not only highlights. tag:methodology on Annotations also gives each
+  annotation of a file or a paper with the tag. The filter method
+  tags.contains() tests only the tags of the row, by the exact name:
+  tags.contains("methode") does not find the tag Méthode.
   With words, color and tag test each match: color:yellow figure gives the
   yellow annotations that hold figure, and not a paper with a yellow
-  annotation in one place and figure in another.
+  annotation in one place and figure in another. With no word on Items
+  and Attachments, color with tag tests one annotation: color:blue
+  tag:methodology needs a blue annotation that has the tag, or whose file
+  or paper has it.
     ${example({ from: "annotations", search: "color:yellow figure", fields: "text,colorName" })}
     ${example({ from: "annotations", search: "tag:figure audiences", fields: "comment,tags" })}
   A search of conditions only reads no index. Its rows are those of the
