@@ -75,6 +75,7 @@ Each condition of the search has a short form in the Filter Expression language,
 ## Consequences
 
 - The Search View, `zotlit:query search=` and MCP send the text, and no client lowers it. The input of the Search View uses `parseSearch` and `SEARCH_KEYS` of `@zotlit/shared` for its highlight, and for the ORs that it reads as nothing and the parts that it does not read, with their spans.
+- A query file holds the words of the search of a view in the key `search` (the `rest` of rule 10) and each condition as a row of the `filters` of that view ([Obsidian ADR 0068](../../apps/obsidian/docs/adr/0068-query-files-are-a-zotlit-file-type-embedded-through-the-private-embed-registry.md)). "Open as Query View" writes that file with `searchQueryFileText` of `@zotlit/query-views`.
 - A `tag` condition reads the tag names in pages of tag IDs, compares each with the folded values, and reads `itemTags` by its tag index only for a name that matches, to check that a Target Library uses it. A `collection` condition reads the collection paths of each Target Library once for each request.
 - An `author` condition reads the creators only for an answer with no row, in windows of creator IDs. SQL gives `isNamed`, the function of `creators.named`, each creator whose name has a character outside ASCII or holds each folded ASCII word of a value, and one read of `itemCreators` for each value stops at its first use.
 - A new key is one entry in the key table of `packages/item-query/src/search-conditions.ts`.

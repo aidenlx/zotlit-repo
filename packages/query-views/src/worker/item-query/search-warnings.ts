@@ -1,4 +1,3 @@
-import { UNIT_PHRASE_TOKENS, UNIT_TERMS } from "@zotlit/db/search/limits";
 import { renderDiagnostic, SEARCH_COLOR_NAMES } from "@zotlit/item-query";
 import type {
   Diagnostic,
@@ -7,6 +6,9 @@ import type {
 } from "@zotlit/item-query";
 import type { SearchKey } from "@zotlit/shared/search-string";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
+
+import type { SearchCut } from "./search-cut.ts";
+import { searchCut } from "./search-cut.ts";
 
 export const SEARCH_WARNING_HINTS = {
   "search-incomplete":
@@ -157,25 +159,24 @@ function stateWords(
   }
 }
 
-function cutWords(
-  name: string,
-  terms: readonly Term[],
-  { longPhrase, droppedTerms }: SearchIndexCoverage,
-): Words {
-  if (droppedTerms)
-    return {
-      message: `The search has ${terms.length} words, and ${name} reads only the first ${UNIT_TERMS}, so the rows can differ from the rows of all the words.`,
-      hint: `Use ${UNIT_TERMS} words or fewer. Give the other parts as conditions, such as year:2015..2020, or in the filter.`,
-    };
-  return longPhrase
-    ? {
-        message: `A phrase of the search has more than ${UNIT_PHRASE_TOKENS} words, and ${name} reads only its first ${UNIT_PHRASE_TOKENS}, so the rows can differ from the rows of the whole phrase.`,
-        hint: `Give each phrase ${UNIT_PHRASE_TOKENS} words or fewer, and in Chinese, Japanese or Korean ${UNIT_PHRASE_TOKENS} characters or fewer.`,
-      }
-    : {
+function cutWords(name: string, cut: SearchCut): Words {
+  switch (cut.cause) {
+    case "terms":
+      return {
+        message: `The search has ${cut.terms} words, and ${name} reads only the first ${cut.limit}, so the rows can differ from the rows of all the words.`,
+        hint: `Use ${cut.limit} words or fewer. Give the other parts as conditions, such as year:2015..2020, or in the filter.`,
+      };
+    case "phrase":
+      return {
+        message: `A phrase of the search has more than ${cut.limit} words, and ${name} reads only its first ${cut.limit}, so the rows can differ from the rows of the whole phrase.`,
+        hint: `Give each phrase ${cut.limit} words or fewer, and in Chinese, Japanese or Korean ${cut.limit} characters or fewer.`,
+      };
+    case "matches":
+      return {
         message: `${capitalized(name)} has more matches than this search read, so rows can be missing.`,
         hint: "Narrow the search with a second word or a condition, such as year:2015..2020.",
       };
+  }
 }
 
 function indexWarnings(
@@ -183,9 +184,10 @@ function indexWarnings(
   terms: readonly Term[],
 ): Diagnostic<SearchWarningCode>[] {
   const name = INDEX_NAMES[coverage.index];
+  const cut = searchCut(coverage, terms.length);
   return [
     stateWords(name, coverage.state),
-    coverage.cut ? cutWords(name, terms, coverage) : null,
+    cut === null ? null : cutWords(name, cut),
   ]
     .filter((words) => words !== null)
     .map((words) => warning("search-incomplete", words));

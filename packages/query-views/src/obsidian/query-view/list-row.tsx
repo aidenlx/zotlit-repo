@@ -46,11 +46,21 @@ export function listRowText(
   for (const cell of [...first, ...rest])
     if (
       record.vault[cell] ||
+      properties[cell]!.path === "matches" ||
       holdsError(record.row.values[properties[cell]!.path])
     )
       return null;
   const text = (cell: number) => record.cells[cell]!;
   return { first: first.map(text).join(separator), rest: rest.map(text) };
+}
+
+export function separatedBefore(
+  properties: readonly Pick<PropertyEntry, "path">[],
+  first: readonly number[],
+  part: number,
+): boolean {
+  const isBlock = (place: number) => properties[place]!.path === "matches";
+  return part > 0 && !isBlock(first[part]!) && !isBlock(first[part - 1]!);
 }
 
 export function drawListRow(
@@ -71,7 +81,7 @@ export function drawListRow(
   );
   const firstLine = first.map((place, part) => (
     <Fragment key={part}>
-      {part > 0 && (
+      {separatedBefore(properties, first, part) && (
         <span className="zt:text-muted-foreground">{separator}</span>
       )}
       {cell(place)}
