@@ -61,6 +61,16 @@ describe("textProblems", () => {
     });
   });
 
+  it("stops a view whose search is a list or a map and tells to write the words on one line", () => {
+    expect(shown(`${TABLE}    search: [memory, attention]\n`)).toEqual({
+      problems: [
+        'This view has a "search" that is not one line of text: ["memory","attention"]. Write the words of the search on one line, such as "search: memory OR attention".',
+      ],
+      textWarnings: [],
+      runs: false,
+    });
+  });
+
   it("stops a view whose known key has a wrong value", () => {
     expect(shown(`${TABLE}    limit: -1\n`)).toEqual({
       problems: ['This view has an invalid "limit": -1'],

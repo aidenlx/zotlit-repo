@@ -3355,6 +3355,7 @@
   "query_view_problem_duplicate_view": "This file has more than one view named \"{name}\". Give each view a different name.",
   "query_view_problem_unknown_key": "ZotLit ignores the key \"{key}\".",
   "query_view_problem_unknown_key_near": "ZotLit ignores the key \"{key}\". Did you mean \"{suggestion}\"?",
+  "query_view_problem_search_not_text": "This view has a \"search\" that is not one line of text: {value}. Write the words of the search on one line, such as \"search: memory OR attention\".",
   "query_view_toolbar_label": "View controls",
   "query_view_sort": "Sort",
   "query_view_sort_ranked": "Sort is off while search results show the best match first",

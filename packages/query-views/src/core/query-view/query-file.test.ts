@@ -11,6 +11,7 @@ import {
   withFilters,
   withFormula,
   parseQueryFile,
+  PROBLEM_STOPS,
   serializeQueryFile,
 } from "./query-file.ts";
 
@@ -434,16 +435,49 @@ describe("search", () => {
     }
   });
 
-  it("names a search that is not text as a problem", () => {
-    const file = parseQueryFile(`views:
+  const withSearch = (line: string) => `views:
   - type: table
     name: Items
     from: items
-    search: [memory]
-`);
-    expect(file.views[0]!.problems).toEqual([
-      { code: "invalid-value", key: "search", value: ["memory"] },
-    ]);
+    ${line}
+`;
+
+  it("reads a plain value of search as its words as the file has them", () => {
+    for (const words of ["2020", "007", "true", "1e3"]) {
+      const file = parseQueryFile(withSearch(`search: ${words}`));
+      expect(file.views[0]).toMatchObject({ search: words, problems: [] });
+    }
+  });
+
+  it("writes a plain value of search back with the same words", () => {
+    for (const words of ["2020", "true"])
+      expect(
+        serializeQueryFile(parseQueryFile(withSearch(`search: ${words}`))),
+      ).toBe(withSearch(`search: ${words}`));
+    for (const words of ["007", "1e3"]) {
+      const file = parseQueryFile(withSearch(`search: ${words}`));
+      const written = serializeQueryFile(
+        editView(file, file.views[0]!, { limit: 5 }),
+      );
+      expect(parseQueryFile(written).views[0]).toMatchObject({
+        search: words,
+        limit: 5,
+      });
+    }
+  });
+
+  it("names a list or a map as search a problem that stops the view", () => {
+    for (const [line, value] of [
+      ["search: [memory]", ["memory"]],
+      ["search: {memory: attention}", { memory: "attention" }],
+    ] as const) {
+      const file = parseQueryFile(withSearch(line));
+      expect(file.views[0]!.problems).toEqual([
+        { code: "search-not-text", value },
+      ]);
+      expect(file.views[0]).not.toHaveProperty("search");
+      expect(PROBLEM_STOPS["search-not-text"]).toBe(true);
+    }
   });
 
   it("writes the search of a new view after its dataset", () => {

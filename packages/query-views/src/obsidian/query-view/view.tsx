@@ -280,6 +280,10 @@ export function problemText(problem: QueryFileProblem): string {
       });
     case "duplicate-view-name":
       return m.query_view_problem_duplicate_view({ name: problem.name });
+    case "search-not-text":
+      return m.query_view_problem_search_not_text({
+        value: JSON.stringify(problem.value),
+      });
     case "unknown-key":
       return problem.suggestion === undefined
         ? m.query_view_problem_unknown_key({ key: problem.key })
