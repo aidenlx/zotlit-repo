@@ -1,5 +1,6 @@
 import type { Fiber } from "effect";
 import {
+  Cause,
   Clock,
   Context,
   Deferred,
@@ -9,6 +10,7 @@ import {
   FiberSet,
   Layer,
   Option,
+  Schema,
   Scope,
   Stream,
   SubscriptionRef,
@@ -66,8 +68,16 @@ export interface SearchHit extends ReadsSearchHit {
   cited: boolean;
 }
 
+export class SearchFailed extends Schema.TaggedError<
+  SearchFailed,
+  { readonly brand: unique symbol }
+>()("SearchFailed", {}) {}
+
 export interface ItemLookupSession {
-  search(query: string, opts?: SearchOptions): Effect.Effect<SearchHit[]>;
+  search(
+    query: string,
+    opts?: SearchOptions,
+  ): Effect.Effect<SearchHit[], SearchFailed>;
 }
 
 export class ItemLookup extends Context.Service<
@@ -95,7 +105,7 @@ const logInterrupted = (query: string) =>
 
 const deferredStart = { startImmediately: false } as const;
 
-const runSearch = (fork: Effect.Effect<Fiber.Fiber<SearchHit[]>>) =>
+const runSearch = <E>(fork: Effect.Effect<Fiber.Fiber<SearchHit[], E>>) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.flatMap(fork, (fiber) => awaitOwned(fiber, restore)),
   );
@@ -115,7 +125,9 @@ export const layerItemLookup = Layer.effect(
     const scope = yield* Scope.Scope;
     const oneShots = yield* FiberSet.make<SearchHit[]>();
     const prewarms = yield* FiberSet.make<void>();
-    const sessions = new Set<FiberHandle.FiberHandle<SearchHit[]>>();
+    const sessions = new Set<
+      FiberHandle.FiberHandle<SearchHit[], SearchFailed>
+    >();
     let missing: SearchComponentMissing | null = null;
     let index: SearchIndexState = IDLE;
     let copy: AwaitingCopy | null = null;
@@ -180,7 +192,7 @@ export const layerItemLookup = Layer.effect(
         limit: number;
         cited?: readonly string[];
       },
-    ): Effect.Effect<SearchHit[]> =>
+    ): Effect.Effect<SearchHit[], SearchFailed> =>
       Effect.gen(function* () {
         const labels =
           libraries.length > 1
@@ -247,7 +259,7 @@ export const layerItemLookup = Layer.effect(
     const requestOf = (
       query: string,
       opts: SearchOptions | undefined,
-    ): Effect.Effect<Effect.Effect<SearchHit[]> | undefined> =>
+    ): Effect.Effect<Effect.Effect<SearchHit[], SearchFailed> | undefined> =>
       Effect.map(libraryScope.current, (current) => {
         const limit = opts?.limit ?? DEFAULT_LIMIT;
         const libraries = opts?.libraries ?? current?.available ?? [];
@@ -263,7 +275,7 @@ export const layerItemLookup = Layer.effect(
       if (libraries.length === 0) return Effect.void;
       return FiberSet.run(
         prewarms,
-        Effect.asVoid(searchItems(libraries, "", { limit: 1 })),
+        Effect.ignore(searchItems(libraries, "", { limit: 1 })),
       ).pipe(Effect.asVoid);
     };
 
@@ -274,7 +286,11 @@ export const layerItemLookup = Layer.effect(
       const request = yield* requestOf(query, opts);
       if (request === undefined) return [];
       const exit = yield* runSearch(
-        FiberSet.run(oneShots, request, deferredStart),
+        FiberSet.run(
+          oneShots,
+          Effect.orElseSucceed(request, (): SearchHit[] => []),
+          deferredStart,
+        ),
       );
       if (Exit.isSuccess(exit)) return exit.value;
       yield* logInterrupted(query);
@@ -284,7 +300,7 @@ export const layerItemLookup = Layer.effect(
     const openSession = Effect.gen(function* () {
       const sessionScope = yield* Scope.fork(scope);
       yield* Effect.addFinalizer(() => Scope.close(sessionScope, Exit.void));
-      const handle = yield* FiberHandle.make<SearchHit[]>().pipe(
+      const handle = yield* FiberHandle.make<SearchHit[], SearchFailed>().pipe(
         Scope.provide(sessionScope),
       );
       sessions.add(handle);
@@ -292,7 +308,7 @@ export const layerItemLookup = Layer.effect(
         sessionScope,
         Effect.sync(() => sessions.delete(handle)),
       );
-      let latest: Deferred.Deferred<SearchHit[]> | undefined;
+      let latest: Deferred.Deferred<SearchHit[], SearchFailed> | undefined;
       const session: ItemLookupSession = {
         search: Effect.fn("ItemLookup.session.search")(function* (
           query: string,
@@ -300,22 +316,26 @@ export const layerItemLookup = Layer.effect(
         ) {
           if (isScopeClosed(sessionScope)) return [];
           const request = yield* requestOf(query, opts);
-          const answer = yield* Deferred.make<SearchHit[]>();
+          const answer = yield* Deferred.make<SearchHit[], SearchFailed>();
           latest = answer;
           const settled = yield* Effect.gen(function* () {
             if (request === undefined) return [];
             const exit = yield* runSearch(
               FiberHandle.run(handle, request, deferredStart),
             );
-            if (Exit.isSuccess(exit)) return exit.value;
+            if (Exit.isSuccess(exit) || !Cause.hasInterruptsOnly(exit.cause))
+              return yield* exit;
             yield* logInterrupted(query);
             const newest = latest;
             return newest === answer || newest === undefined
               ? []
               : yield* Deferred.await(newest);
-          }).pipe(Effect.onInterrupt(() => Deferred.succeed(answer, [])));
-          yield* Deferred.succeed(answer, settled);
-          return settled;
+          }).pipe(
+            Effect.onInterrupt(() => Deferred.succeed(answer, [])),
+            Effect.exit,
+          );
+          yield* Deferred.done(answer, settled);
+          return yield* settled;
         }, withLogCategory("item-lookup")),
       };
       return session;
@@ -379,10 +399,10 @@ function packStatusOf(cause: SearchComponentCause): PackBinaryStatus | null {
   return cause.kind === "unsupported-platform" ? null : cause;
 }
 
-function logFailure(error: unknown): Effect.Effect<SearchHit[]> {
+function logFailure(error: unknown): Effect.Effect<never, SearchFailed> {
   return Effect.logError("Search failed").pipe(
     Effect.annotateLogs({ error }),
-    Effect.as([]),
+    Effect.andThen(SearchFailed.make({})),
   );
 }
 

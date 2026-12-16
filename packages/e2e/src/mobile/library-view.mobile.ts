@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { OBSIDIAN_PACKAGE } from "@zotlit/scripts/android-emulator";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
@@ -119,6 +120,44 @@ const libraryView = () =>
       };
     },
     { type: LIBRARY_VIEW },
+  );
+
+const searchShown = () =>
+  inObsidian(
+    ({ app }, { type }) => {
+      const view = app.workspace
+        .getLeavesOfType(type)
+        .map((leaf) => leaf.view.containerEl)
+        .find((el) => el.offsetParent !== null);
+      return {
+        box:
+          view?.querySelector<HTMLInputElement>("[data-library-search] input")
+            ?.value ?? null,
+        heading:
+          view?.querySelector("[data-library-header]")?.textContent ?? null,
+        rows: Array.from(
+          view?.querySelectorAll<HTMLElement>("[data-query-papers-row]") ?? [],
+          (row) => row.getAttribute("data-query-papers-row"),
+        ),
+      };
+    },
+    { type: LIBRARY_VIEW },
+  );
+
+const typeSearch = (text: string) =>
+  inObsidian(
+    (_context, { text }) => {
+      const input = document.querySelector<HTMLInputElement>(
+        "[data-library-search] input",
+      );
+      if (!input) throw new Error("The Library View has no search box");
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    { text },
   );
 
 async function tap(selector: string, text: string) {
@@ -526,7 +565,7 @@ describe("The Library View and the quick switcher on Android", () => {
     await zotero?.close();
   });
 
-  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, renders no tag in the closed Library tree and 50 tags with Show 50 more in the open one, filters, selects and deselects a tag there, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, and from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one", async ({
+  it("opens the Library View with the keyboard closed and touch-size toggles in the Library tree, renders no tag in the closed Library tree and 50 tags with Show 50 more in the open one, filters, selects and deselects a tag there, shows a tapped row in the Reading Card, shows the card again from a tap on a row after the card was closed, with Open PDF, the card's actions and the row's PDF mark in view at 44 px or more for a long title at three screen sizes, opens the PDF from a tap 2 px inside each edge of the PDF mark and treats a tap 6 px beside it as a tap on the row under it, shows the row menu of that paper from a long press on the PDF mark, 6 px beside it and on the title, only selects a tapped row on a tablet-wide screen where the card lies beside the list, from a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one, and after Obsidian starts again lists the paper that matches the search left in the box and never says 0 matches for it", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -914,5 +953,73 @@ describe("The Library View and the quick switcher on Android", () => {
     );
     expect(opened).toBe(NOTE_PATH);
     await capture("switcher-note");
-  });
+
+    const glacier = "1 match for “glacier”";
+    await runCommand("zotlit:open-library-view");
+    await typeSearch("glacier");
+    await waitForDevice(searchShown, {
+      ready: ({ heading, rows }) =>
+        heading === glacier && rows.join() === BARE.item,
+      what: "the search for glacier to list the Glacier retreat survey",
+    });
+    await waitForDevice(
+      () =>
+        inObsidian(
+          async ({ app }, { type }) => {
+            const read = async (path: string) =>
+              JSON.parse(
+                await app.vault.adapter.read(`${app.vault.configDir}/${path}`),
+              ) as Record<string, unknown>;
+            const leaf = app.workspace
+              .getLeavesOfType(type)
+              .find((each) => each.view.containerEl.offsetParent !== null);
+            const data = await read("plugins/zotlit/data.json");
+            const layout = await read("workspace-mobile.json");
+            return {
+              search: (data["library.document"] as { search?: string }).search,
+              active: leaf !== undefined && layout.active === leaf.id,
+            };
+          },
+          { type: LIBRARY_VIEW },
+        ),
+      {
+        ready: ({ search, active }) => search === "glacier" && active,
+        what: "Obsidian to keep the search and the Library View as the open tab",
+      },
+    );
+    const firstRun = (await adb(["shell", "pidof", OBSIDIAN_PACKAGE])).trim();
+    await adb(["shell", "am", "force-stop", OBSIDIAN_PACKAGE]);
+    await adb([
+      "shell",
+      "am",
+      "start",
+      "-n",
+      `${OBSIDIAN_PACKAGE}/.MainActivity`,
+    ]);
+    const headings = new Set<string | null>();
+    const restarted = await waitForDevice(
+      async () => {
+        const shown = await searchShown();
+        headings.add(shown.heading);
+        return shown;
+      },
+      {
+        ready: ({ heading, rows }) =>
+          heading === glacier && rows.join() === BARE.item,
+        what: "the Library View of the restarted Obsidian to list the paper that matches the search left in the box",
+        timeoutMs: 180_000,
+      },
+    );
+    await capture("restarted-search");
+    await writeFile(
+      join(e2eResultsDir(), "library-view-restarted-headings.json"),
+      JSON.stringify([...headings]),
+    );
+    expect({
+      restarted:
+        (await adb(["shell", "pidof", OBSIDIAN_PACKAGE])).trim() !== firstRun,
+      box: restarted.box,
+      zero: headings.has("0 matches for “glacier”"),
+    }).toEqual({ restarted: true, box: "glacier", zero: false });
+  }, 600_000);
 });

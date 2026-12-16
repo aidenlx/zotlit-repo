@@ -32,7 +32,7 @@ import { resolveLibraryScope } from "@zotlit/zotero-reads/contract/library-scope
 
 import { readOnView, waitForRead } from "./model.ts";
 
-import { makeLibraryHost } from "#__fixtures__/library.ts";
+import { libraryScopeLayer, makeLibraryHost } from "#__fixtures__/library.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { itemNodeAtom } from "#obsidian/library/atoms.ts";
 import { makeCardModel, patchCard } from "#obsidian/library/card-model.ts";
@@ -146,24 +146,27 @@ it.effect(
       const host = yield* Effect.acquireDisposable(
         Effect.promise(() =>
           makeLibraryHost({
-            services: Layer.mock(ItemLookup, {
-              openSession: Effect.succeed({
-                search: (words: string) =>
-                  Effect.promise<SearchHit[]>((signal) => {
-                    Queue.offerUnsafe(started, words);
-                    return new Promise((resolve) =>
-                      signal.addEventListener(
-                        "abort",
-                        () => {
-                          Queue.offerUnsafe(cancelled, words);
-                          resolve([]);
-                        },
-                        { once: true },
-                      ),
-                    );
-                  }),
+            services: Layer.merge(
+              libraryScopeLayer(),
+              Layer.mock(ItemLookup, {
+                openSession: Effect.succeed({
+                  search: (words: string) =>
+                    Effect.promise<SearchHit[]>((signal) => {
+                      Queue.offerUnsafe(started, words);
+                      return new Promise((resolve) =>
+                        signal.addEventListener(
+                          "abort",
+                          () => {
+                            Queue.offerUnsafe(cancelled, words);
+                            resolve([]);
+                          },
+                          { once: true },
+                        ),
+                      );
+                    }),
+                }),
               }),
-            }),
+            ),
           }),
         ),
       );
@@ -212,21 +215,26 @@ it.effect.each([
     const states = yield* Queue.unbounded<SearchState>();
     const calls = yield* SubscriptionRef.make(0);
     let hits: SearchHit[] = [];
+    let state: SearchState = initial;
     const host = yield* Effect.acquireDisposable(
       Effect.promise(() =>
         makeLibraryHost({
-          services: Layer.mock(ItemLookup, {
-            openSession: Effect.succeed({
-              search: () =>
-                SubscriptionRef.update(calls, (n) => n + 1).pipe(
-                  Effect.as(hits),
-                ),
+          services: Layer.merge(
+            libraryScopeLayer(),
+            Layer.mock(ItemLookup, {
+              openSession: Effect.succeed({
+                search: () =>
+                  SubscriptionRef.update(calls, (n) => n + 1).pipe(
+                    Effect.as(hits),
+                  ),
+              }),
+              state: Effect.sync(() => state),
+              stateChanges: Stream.concat(
+                Stream.make(initial),
+                Stream.fromQueue(states),
+              ),
             }),
-            stateChanges: Stream.concat(
-              Stream.make(initial),
-              Stream.fromQueue(states),
-            ),
-          }),
+          ),
         }),
       ),
     );
@@ -252,7 +260,8 @@ it.effect.each([
       }),
     ];
     const before = yield* SubscriptionRef.get(calls);
-    yield* Queue.offer(states, { _tag: "Ready", updating: false });
+    state = { _tag: "Ready", updating: false };
+    yield* Queue.offer(states, state);
     yield* reach(calls, before + 1);
     yield* waitForRead(host.registry, model.loaded);
     expect(host.registry.get(model.found)?.keys).toEqual(["AAAAAAAA"]);
