@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, matchesGlob, resolve, sep } from "node:path";
+import { dirname, join, matchesGlob, resolve, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 export type Rule = Parameters<RuleTester["run"]>[1];
@@ -16,9 +17,15 @@ export function resolveSource(specifier: string, importer: string): string {
   }
 }
 
-const workspaceRoot = `${resolve(import.meta.dirname, "../..")
-  .split(sep)
-  .join("/")}/`;
+/** The pnpm workspace that runs the tool: the folder of the nearest pnpm-workspace.yaml at or above the working directory. An installed copy of this package sits in node_modules, so its own folder names no workspace. */
+export function findWorkspaceRoot(from: string = process.cwd()): string {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "pnpm-workspace.yaml"))) return dir;
+    if (dirname(dir) === dir) return resolve(from);
+  }
+}
+
+const workspaceRoot = `${findWorkspaceRoot().split(sep).join("/")}/`;
 
 /** The `**` of matchesGlob matches no path part that starts with a dot, so the parts above the root, such as the `.scratch` of a worktree, stay out of the match. */
 export function matchesWorkspaceGlob(

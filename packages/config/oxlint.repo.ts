@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
@@ -7,6 +9,20 @@ import baseConfig, {
 } from "./oxlint.base.ts";
 
 export * from "./oxlint.base.ts";
+
+/** The key type of each Zotero integer domain, as its packages/db/src/lib/zt-*.ts module declares it. */
+export function integerDomainTypes(): string[] {
+  const lib = join(import.meta.dirname, "../db/src/lib");
+  return readdirSync(lib)
+    .filter((name) => name.startsWith("zt-") && !name.includes(".test."))
+    .flatMap((name) =>
+      [
+        ...readFileSync(join(lib, name), "utf8").matchAll(
+          /(?<=^export type )\w+(?=\s*=\s*keyof\s+typeof\s)/gmu,
+        ),
+      ].map(([type]) => type),
+    );
+}
 
 /** The modules that read Obsidian's private embedRegistry and replaceCode, each with a fallback for a missing member (ADR 0068). */
 const guardedPrivateMemberModules = [
@@ -33,6 +49,62 @@ const repoLayer = defineConfig({
     "zotlit-obsidian/no-obsidian-sleep": "error",
   },
   overrides: [
+    {
+      // vendored and generated sources stay byte-identical to their upstream or generator output
+      files: ["packages/pdf-structure/src/vendor/**", "**/src/generated/**"],
+      rules: {
+        "typescript/strict-boolean-expressions": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unsafe-argument": "off",
+      },
+    },
+    {
+      files: ["packages/e2e/src/**"],
+      rules: {
+        "typescript/no-deprecated": [
+          "error",
+          {
+            allow: [
+              // e2e page callbacks read raw runtime state, including private leaf state, in serialized callbacks
+              { from: "package", package: "obsidian", name: "activeLeaf" },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // the key module reads keyCode, which and isComposing for the IME keyCode 229 check, and its tests build those events
+      files: [
+        "**/ui/src/ime.ts",
+        "**/ui/src/ime.test.ts",
+        "**/src/core/find/find.browser-test.ts",
+      ],
+      rules: {
+        "zotlit-keyboard/no-key-event-property": "off",
+        "typescript/no-deprecated": "off",
+      },
+    },
+    {
+      // the e2e input module builds the synthetic key, IME and text events that journeys send through page.input, with the legacy keyCode, which, isComposing and execCommand
+      files: ["packages/e2e/src/page-input.ts"],
+      rules: {
+        "zotlit-keyboard/no-key-event-property": "off",
+        "typescript/no-deprecated": "off",
+      },
+    },
+    {
+      files: ["**/*.{ts,tsx,mts}"],
+      excludeFiles: [
+        ...testSupportFiles,
+        "**/scripts/**",
+        "**/packages/e2e/**",
+      ],
+      jsPlugins: [jsPlugin("oxlint-plugin-search.ts")],
+      rules: { "zotlit-search/no-lowercase-match": "error" },
+    },
     {
       files: [
         "**/shell/templates/scripts/build.mjs",

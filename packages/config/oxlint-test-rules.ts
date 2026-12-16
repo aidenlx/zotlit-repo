@@ -4,7 +4,12 @@ import type { DummyRuleMap, OxlintOverride } from "oxlint";
 const jsPlugins = [
   "oxlint-plugin-effect-tests.ts",
   "oxlint-plugin-tests.ts",
-].map((name) => join(import.meta.dirname, name));
+].map((name) =>
+  join(
+    import.meta.dirname,
+    import.meta.filename.endsWith(".ts") ? name : `${name.slice(0, -3)}.js`,
+  ),
+);
 
 type Entry = string | [rule: string, options: object];
 

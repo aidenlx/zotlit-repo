@@ -9,6 +9,7 @@ describe("the gate halves", () => {
       "Generated artifacts",
       "Vendored sources",
       "Lint",
+      "Shared packages",
       "Snapshot size",
     ]);
     expect(gateSteps("pr")).toEqual(["Test", "Bundle"]);
