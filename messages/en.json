@@ -1459,6 +1459,8 @@
   "references_copy_changed": "References changed. Try again.",
   "references_copy_failed": "Could not copy bibliography.",
   "references_empty": "The active note cites no literature notes.",
+  "references_loading": "Loading references…",
+  "references_no_note": "Open a note to see its references.",
   "references_db_unavailable": "Open the Zotero database to see references.",
   "references_item_ineligible": "Zotero item {key} cannot be formatted as a reference. Cite a book, article, or another bibliographic item.",
   "references_item_missing": "{linkpath} points to an item that is no longer in your Zotero library.",

@@ -53,6 +53,7 @@ import {
 import { buildReferenceEntries } from "#obsidian/references/entries.ts";
 import {
   minimalReferencesState,
+  referencesContent,
   referencesCopyState,
 } from "#obsidian/references/state.ts";
 import { shiftedPosition } from "#worker/citation-index/citation-anchors.ts";
@@ -183,7 +184,16 @@ export function makeReferencesModel() {
             ))
         ? "pending"
         : render.formatting;
+    const content = referencesContent({
+      known:
+        render.document !== null && render.document.path === selection.path,
+      noteOpen: selection.path !== null,
+      entries: render.entries,
+      formatting,
+      dbReady: get(zoteroReadyAtom),
+    });
     return {
+      content,
       entries: render.entries,
       listMode:
         render.entryMarkers === null
@@ -198,14 +208,16 @@ export function makeReferencesModel() {
       formattingFailed:
         AsyncResult.isFailure(result) || render.formattingFailed,
       documentPresentationError: render.documentPresentationError,
-      dbReady: get(zoteroReadyAtom),
       citekeyResolution: status === "pending" ? null : status,
-      copy: referencesCopyState({
-        path,
-        generation: render.generation,
-        entries: render.entries,
-        formatting,
-      }),
+      copy:
+        content === "loading"
+          ? { kind: "blocked", reason: "pending" }
+          : referencesCopyState({
+              path,
+              generation: render.generation,
+              entries: render.entries,
+              formatting,
+            }),
     };
   });
   const snapshot = Atom.make((get): CopyBibliographySnapshot | null => {
