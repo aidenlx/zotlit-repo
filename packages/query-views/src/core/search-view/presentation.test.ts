@@ -216,6 +216,35 @@ describe("kindCounts", () => {
     ]);
   });
 
+  it("gives no number to a kind that counts 0 in an index that is cut or building, since the kinds share one window of that index", () => {
+    expect(
+      kindCounts(
+        shown({
+          search: searchOf([ready("items"), ready("units", true)], {
+            annotation: 40,
+            abstract: 0,
+          }),
+        }),
+      ),
+    ).toEqual([
+      { kind: "annotation", count: 40, atLeast: true },
+      { kind: "abstract", count: null, atLeast: false },
+    ]);
+    expect(
+      kindCounts(
+        shown({
+          search: searchOf([ready("items"), ready("units")], {
+            annotation: 40,
+            abstract: 0,
+          }),
+        }),
+      ),
+    ).toEqual([
+      { kind: "annotation", count: 40, atLeast: false },
+      { kind: "abstract", count: 0, atLeast: false },
+    ]);
+  });
+
   it("speaks the matches of each kind that the search read, past the shown page", () => {
     expect(
       liveText(

@@ -102,11 +102,11 @@ export function kindCounts(shown: Shown | null): readonly KindCount[] {
   const found = shown?.search?.found;
   return HIT_KINDS.map(({ kind }) => {
     const count = found?.[kind] ?? null;
-    return {
-      kind,
-      count,
-      atLeast: count !== null && shown !== null && kindPartial(shown, kind),
-    };
+    const lowerBound =
+      count !== null && shown !== null && kindPartial(shown, kind);
+    return lowerBound && count === 0
+      ? { kind, count: null, atLeast: false }
+      : { kind, count, atLeast: lowerBound };
   });
 }
 
