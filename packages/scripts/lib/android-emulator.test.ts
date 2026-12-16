@@ -149,6 +149,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+touch "${root}/booted"
 trap 'exit 0' TERM
 while :; do sleep 0.1; done
 `,
@@ -165,9 +166,9 @@ case "$1 $2" in
   "shell am") [ "$3" != get-started-user-state ] || echo RUNNING_UNLOCKED ;;
   "shell cat") echo @webview_devtools_remote_1 ;;
   "emu avd") mkdir -p "$(cat "${root}/snapshots")/$5"; echo OK ;;
-  "shell getprop") echo 1 ;;
+  "shell getprop") [ ! -f "${root}/booted" ] || echo 1 ;;
   "shell pm"*) printf 'package:/data/app/md.obsidian/base.apk\\n/data/local/tmp/chrome-command-line\\n' ;;
-  "emu kill") kill "$(cat "${root}/emulator.pid")" ;;
+  "emu kill") rm "${root}/booted"; kill "$(cat "${root}/emulator.pid")" ;;
   "shell touch") [ -z "$FAKE_TOUCH_FAILS" ] || exit 1 ;;
 esac
 exit 0
