@@ -30,10 +30,15 @@ export type Hit =
   | { readonly kind: "abstract"; readonly key: string; readonly text: Marked }
   | { readonly kind: "match"; readonly key: string; readonly text: Marked };
 
+export interface PaperMeta {
+  readonly creators: string | null;
+  readonly year: number | null;
+}
+
 export interface Paper {
   readonly key: string;
   readonly title: Marked;
-  readonly meta: string;
+  readonly meta: PaperMeta;
   readonly pdf: boolean;
   readonly matchCount: number;
   readonly hits: readonly Hit[];

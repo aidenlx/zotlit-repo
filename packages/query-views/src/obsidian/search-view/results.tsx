@@ -3,6 +3,7 @@ import type {
   Hit,
   Marked,
   Paper,
+  PaperMeta,
   Shown,
 } from "#core/search-view/model.ts";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
@@ -212,6 +213,27 @@ function MoreButton({
   );
 }
 
+function PaperMetaLine({ meta: { creators, year } }: { meta: PaperMeta }) {
+  if (creators === null && year === null) return null;
+  return (
+    <span
+      className="zt:col-start-1 zt:row-start-2 zt:flex zt:min-w-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)"
+      data-search-meta=""
+    >
+      {creators !== null && (
+        <span className={cn(USER_TEXT, "zt:min-w-0 zt:truncate")}>
+          {creators}
+        </span>
+      )}
+      {year !== null && (
+        <span className="zt:shrink-0 zt:whitespace-pre zt:tabular-nums">
+          {creators === null ? year : ` · ${year}`}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /* oxlint-disable zotlit-css/native-control-layout -- the count of a paper takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
 const COUNT = cn(
   PLAIN,
@@ -298,17 +320,7 @@ function PaperRow({
             </span>
           </a>
         </h3>
-        {paper.meta !== "" && (
-          <span
-            className={cn(
-              USER_TEXT,
-              "zt:col-start-1 zt:row-start-2 zt:truncate zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
-            )}
-            data-search-meta=""
-          >
-            {paper.meta}
-          </span>
-        )}
+        <PaperMetaLine meta={paper.meta} />
         {paper.hits.length > 0 && (
           <button
             type="button"

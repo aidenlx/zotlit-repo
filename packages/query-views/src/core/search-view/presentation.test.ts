@@ -75,7 +75,7 @@ describe("pageText", () => {
 const paper = (over: Partial<Paper>): Paper => ({
   key: "P",
   title: { text: "T", ranges: [] },
-  meta: "",
+  meta: { creators: null, year: null },
   pdf: false,
   matchCount: 6,
   hits: [],

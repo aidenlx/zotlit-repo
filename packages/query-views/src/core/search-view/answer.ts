@@ -14,7 +14,7 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { Ask, Hit, Marked, Paper, Shown } from "./model.ts";
+import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
 import { searchSort } from "./tables.ts";
 
 export const PAPERS_PAGE = 30;
@@ -177,16 +177,16 @@ function annotationHit(
   };
 }
 
-function metaOf(values: QueryViewRow["values"]): string {
+function metaOf(values: QueryViewRow["values"]): PaperMeta {
   const line = creatorLineOf(values.creatorLine);
   const names = line?.shortNames.join(", ") ?? "";
   const creators = line?.etAl
     ? m.query_view_papers_more_creators({ names })
     : names;
-  const year = numberOrNull(values["date.year"]);
-  return [creators, year === null ? "" : String(year)]
-    .filter((part) => part !== "")
-    .join(" · ");
+  return {
+    creators: creators === "" ? null : creators,
+    year: numberOrNull(values["date.year"]),
+  };
 }
 
 function titleOf(

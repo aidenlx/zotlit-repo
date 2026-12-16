@@ -151,7 +151,7 @@ describe("the two reads of one answer", () => {
     expect(paper).toMatchObject({
       key: "PAPER222g7",
       title: { text: "Attention in the brain", ranges: [[0, 9]] },
-      meta: "Posner, Petersen · 1990",
+      meta: { creators: "Posner, Petersen", year: 1990 },
       pdf: true,
       matchCount: 5,
       listed: 3,
