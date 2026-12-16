@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import * as walk from "./android-walk.ts";
+import { androidWalk } from "./android-walk.ts";
 import { inObsidian, webViewPort } from "./android.ts";
 import type { OnlineLibrary } from "./online-library.ts";
 import {
@@ -23,6 +23,7 @@ import { e2eResultsDir } from "#results-dir.ts";
 import { WalkSession, serve } from "#walk/session.ts";
 import { buildFiles, worktreeCopyDigest } from "#walk/source.ts";
 import { RUN_FLAGS, WALK_ENV } from "#walk/walk-mode.ts";
+import { useCdpPort } from "#walk/walk.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 
@@ -76,7 +77,7 @@ describe.skipIf(!process.env[WALK_ENV])("Walk on Android", () => {
             }),
           ),
         };
-        walk.useCdpPort(webViewPort);
+        useCdpPort(webViewPort);
         try {
           const session = new WalkSession({
             vaultId,
@@ -86,13 +87,13 @@ describe.skipIf(!process.env[WALK_ENV])("Walk on Android", () => {
             record: true,
             source,
             driver: {
-              ...walk,
+              ...androidWalk,
               recording: (dir, startMs) => new AndroidRecording(dir, startMs),
             },
           });
           await serve(session, async () => {});
         } finally {
-          walk.useCdpPort(undefined);
+          useCdpPort(undefined);
         }
       } finally {
         await restore().catch((error: unknown) =>

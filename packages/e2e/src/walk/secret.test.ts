@@ -85,6 +85,27 @@ describe("a secret typed in a walk", () => {
     expect(typed).toEqual(["a title"]);
   });
 
+  it("refuses to type when no editable field has focus", async () => {
+    const typed: unknown[] = [];
+    const session = {
+      send: (method: string, params?: { text?: string }) => {
+        if (method === "Input.insertText") typed.push(params?.text);
+        if (method === "Runtime.evaluate")
+          return Promise.resolve({
+            result: {
+              value:
+                "No focused field: no editable control has focus. Click a field with fill or click first.",
+            },
+          });
+        return Promise.resolve({ result: { value: null } });
+      },
+    } as Parameters<typeof insert>[0];
+    await expect(insert(session, "hello")).rejects.toThrow(
+      "No focused field: no editable control has focus. Click a field with fill or click first.",
+    );
+    expect(typed).toEqual([]);
+  });
+
   it("takes only a name that pnpm e2e passes to a journey", () => {
     expect(() =>
       parseRequest(["type", "--secret", "ZOTERO_KEY"], { ZOTERO_KEY: VALUE }),

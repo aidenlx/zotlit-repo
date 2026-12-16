@@ -17,6 +17,8 @@ import {
   ANDROID_SESSION_ENDED,
   AndroidWalkBlockedError,
   androidRequestEnded,
+  androidSessionRunning,
+  isRecordedLauncher,
   startAndroidWalk,
   stopAndroidWalk,
 } from "./android-host.ts";
@@ -49,7 +51,7 @@ const HELP = String.raw`Walk the plugin the way a user does, and record each ste
                                       the value of that environment variable: the evidence names the variable, and
                                       the focused element shows dots until a reload (in a note: the whole editor).
                                       pnpm e2e passes WALK_SECRET_* variables to a journey, so the line replays
-  mise run walk press <key>           Enter, Escape, Tab, ArrowDown, Ctrl+p, Shift+Tab, a
+  mise run walk press <key>           Enter, Escape, Tab, ArrowDown, Ctrl+p, Shift+Tab, Back (Android), a
   mise run walk command <id>          run an Obsidian command, such as zotlit:open-library-view
   mise run walk open <path>           open a vault file in a new tab
   mise run walk sees <loc>            wait until the control is visible; gone <loc> waits until it is not
@@ -101,6 +103,9 @@ interface Current {
   launcher: number;
   android?: boolean;
   socket?: string;
+  state?: "starting" | "ready";
+  launcherStart?: string;
+  groups?: number[];
 }
 
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -154,12 +159,21 @@ async function start(args: string[]): Promise<void> {
     throw new Error(
       "--ask-permission needs --paired: run mise run walk start --paired --ask-permission.",
     );
-  if (existsSync(currentFile) && alive(readCurrent().launcher))
-    throw new Error(
-      `A walk session is open: ${
-        readCurrent().results
-      }. Run mise run walk stop first.`,
-    );
+  if (existsSync(currentFile)) {
+    const current = readCurrent();
+    const running = current.android
+      ? androidSessionRunning(current, root)
+      : alive(current.launcher);
+    if (running) {
+      const state =
+        current.android && current.state === "starting" ? "starting" : "open";
+      throw new Error(
+        `A walk session is ${state}: ${current.results}. Run mise run walk stop first.`,
+      );
+    }
+    rmSync(currentFile, { force: true });
+    if (current.socket) rmSync(current.socket, { force: true });
+  }
   const time = Temporal.Now.instant()
     .toString()
     .replaceAll(":", "-")
@@ -168,31 +182,77 @@ async function start(args: string[]): Promise<void> {
   mkdirSync(results, { recursive: true });
   const log = openSync(join(results, "launcher.log"), "a");
   if (android) {
-    const started = await startAndroidWalk({
-      root,
-      results,
-      log,
-      logFile: join(results, "launcher.log"),
-    });
-    writeFileSync(
-      currentFile,
-      `${JSON.stringify(
-        {
-          results,
-          container: "",
-          vault: started.vault,
-          launcher: started.launcher,
-          android: true,
-          socket: started.socket,
-        } satisfies Current,
-        null,
-        2,
-      )}\n`,
-    );
-    console.log(
-      `Walk session ready on vault ${started.vault}. Evidence: ${join(results, "walk")}`,
-    );
-    return;
+    const writeCurrent = (current: Current) =>
+      writeFileSync(currentFile, `${JSON.stringify(current, null, 2)}\n`);
+    const abort = new AbortController();
+    let interrupted: NodeJS.Signals | undefined;
+    const handlers = new Map<NodeJS.Signals, () => void>();
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+      const handler = () => {
+        interrupted ??= signal;
+        abort.abort();
+      };
+      handlers.set(signal, handler);
+      process.once(signal, handler);
+    }
+    let socket: string | undefined;
+    try {
+      const started = await startAndroidWalk({
+        root,
+        results,
+        log,
+        logFile: join(results, "launcher.log"),
+        signal: abort.signal,
+        onStarted: (info) => {
+          socket = info.socket;
+          writeCurrent({
+            results,
+            container: "",
+            vault: "",
+            launcher: info.launcher,
+            android: true,
+            socket: info.socket,
+            state: "starting",
+            launcherStart: info.launcherStart,
+            groups: info.groups,
+          });
+        },
+        onGroups: (groups) => {
+          if (!existsSync(currentFile)) return;
+          const current = readCurrent();
+          if (current.results !== results) return;
+          writeCurrent({ ...current, groups });
+        },
+      });
+      socket = started.socket;
+      writeCurrent({
+        results,
+        container: "",
+        vault: started.vault,
+        launcher: started.launcher,
+        android: true,
+        socket: started.socket,
+        state: "ready",
+        launcherStart: started.launcherStart,
+        groups: started.groups,
+      });
+      console.log(
+        `Walk session ready on vault ${started.vault}. Evidence: ${join(results, "walk")}`,
+      );
+      return;
+    } catch (error) {
+      if (existsSync(currentFile) && readCurrent().results === results)
+        rmSync(currentFile, { force: true });
+      if (socket) rmSync(socket, { force: true });
+      if (interrupted !== undefined) {
+        throw new Error(
+          `The Android walk start was interrupted by ${interrupted}.`,
+        );
+      }
+      throw error;
+    } finally {
+      for (const [signal, handler] of handlers) process.off(signal, handler);
+    }
   }
   const launcher = spawn(
     process.execPath,
@@ -282,10 +342,16 @@ function clearEndedAndroid(current: Current): void {
 async function stop(): Promise<void> {
   const current = readCurrent();
   if (current.android) {
-    const outcome = await stopAndroidWalk({
-      launcher: current.launcher,
-      socket: current.socket ?? "",
-    });
+    const outcome = await stopAndroidWalk(
+      {
+        launcher: current.launcher,
+        launcherStart: current.launcherStart,
+        groups: current.groups,
+        socket: current.socket ?? "",
+        state: current.state,
+      },
+      root,
+    );
     clearEndedAndroid(current);
     console.log(`Evidence: ${join(current.results, "walk")}`);
     if (outcome === "ended") process.exitCode = 1;
@@ -328,9 +394,19 @@ async function main(argv: string[]): Promise<void> {
   else {
     const current = readCurrent();
     const secret = argv.indexOf("--secret");
-    if (current.android && !alive(current.launcher)) {
-      clearEndedAndroid(current);
-      throw new Error(ANDROID_SESSION_ENDED);
+    if (current.android) {
+      if (current.state === "starting")
+        throw new Error(
+          `The Android walk session is still starting: ${current.results}. Wait for the ready line or run mise run walk stop.`,
+        );
+      if (!isRecordedLauncher(current.launcher, current.launcherStart)) {
+        if (androidSessionRunning(current, root))
+          throw new Error(
+            `The launcher of the Android walk session ended, but its process group is still running: ${current.results}. Run mise run walk stop to end it.`,
+          );
+        clearEndedAndroid(current);
+        throw new Error(ANDROID_SESSION_ENDED);
+      }
     }
     const result = current.android
       ? spawnSync(
@@ -352,6 +428,10 @@ async function main(argv: string[]): Promise<void> {
               : [argv[secret + 1]!],
         });
     if (current.android && androidRequestEnded(result)) {
+      if (androidSessionRunning(current, root))
+        throw new Error(
+          `The Android walk session socket is gone, but its process group is still running: ${current.results}. Run mise run walk stop.`,
+        );
       clearEndedAndroid(current);
       throw new Error(ANDROID_SESSION_ENDED);
     }

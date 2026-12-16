@@ -1,13 +1,15 @@
 import type { Loc } from "#walk/locator.ts";
+import type { Request, WalkDriver } from "#walk/session.ts";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { adb, screencap } from "./android.ts";
+import { adb, screencap, topActivity, waitForDevice } from "./android.ts";
+import { recordTap } from "./walk-recording.ts";
 
 import * as desktop from "#walk/walk.ts";
 
-export * from "#walk/walk.ts";
+const OBSIDIAN_ACTIVITY = "md.obsidian/.MainActivity";
 
-export interface ScreenMetrics {
+interface ScreenMetrics {
   devicePixelRatio: number;
   offsetX: number;
   offsetY: number;
@@ -41,28 +43,51 @@ async function tapPoint(vaultId: string, loc: Loc) {
   return { window, ...point };
 }
 
-export async function click(vaultId: string, loc: Loc): Promise<desktop.Acted> {
+function appName(activity: string): string {
+  const pkg = activity.split("/")[0] ?? "";
+  if (pkg === "com.android.chrome") return "Chrome";
+  if (pkg === "com.android.settings") return "Settings";
+  if (pkg === "md.obsidian") return "Obsidian";
+  return pkg === "" ? "no app" : pkg;
+}
+
+async function assertObsidianFront(): Promise<void> {
+  const top = await topActivity();
+  if (top === OBSIDIAN_ACTIVITY) return;
+  throw new Error(
+    `The app in front is ${appName(top)} (${top || "no resumed activity"}), not Obsidian. Run mise run walk press Back to go back to Obsidian, then try again.`,
+  );
+}
+
+async function settlePage(window: desktop.Acted["window"]): Promise<void> {
+  if (!window) return;
+  const top = await topActivity().catch(() => "");
+  if (top !== OBSIDIAN_ACTIVITY) return;
+  await desktop.waitForPaint(window).catch(() => undefined);
+}
+
+async function mainWindowIfAny(vaultId: string) {
+  try {
+    return (await desktop.vaultWindows(vaultId)).find(
+      (window) => window.kind === "main",
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+async function click(vaultId: string, loc: Loc): Promise<desktop.Acted> {
   const { window, x, y } = await tapPoint(vaultId, loc);
-  // Hold the same point briefly so the tap is visible in the 10 fps recording.
-  await adb([
-    "shell",
-    "input",
-    "swipe",
-    String(x),
-    String(y),
-    String(x),
-    String(y),
-    "200",
-  ]);
-  await delay(150);
+  recordTap(x, y, 400);
+  await adb(["shell", "input", "tap", String(x), String(y)]);
+  await delay(500);
+  await settlePage(window);
   return { window };
 }
 
-export async function rightClick(
-  vaultId: string,
-  loc: Loc,
-): Promise<desktop.Acted> {
+async function rightClick(vaultId: string, loc: Loc): Promise<desktop.Acted> {
   const { window, x, y } = await tapPoint(vaultId, loc);
+  recordTap(x, y, 800);
   await adb([
     "shell",
     "input",
@@ -73,23 +98,18 @@ export async function rightClick(
     String(y),
     "800",
   ]);
-  await delay(150);
+  await delay(250);
+  await settlePage(window);
   return { window };
 }
 
-export async function doubleClick(
-  _vaultId: string,
-  _loc: Loc,
-): Promise<desktop.Acted> {
+async function doubleClick(): Promise<desktop.Acted> {
   throw new Error(
     "dblclick has no meaning on Android: tap twice, or use two click steps",
   );
 }
 
-export async function hover(
-  _vaultId: string,
-  _loc: Loc,
-): Promise<desktop.Acted> {
+async function hover(): Promise<desktop.Acted> {
   throw new Error(
     "hover has no meaning on Android: a phone has no hover pointer",
   );
@@ -112,23 +132,25 @@ const SELECT_FOCUSED = `(() => {
   return false;
 })()`;
 
-export async function fill(
+async function fill(
   vaultId: string,
   loc: Loc,
   text: string | desktop.Secret,
 ): Promise<desktop.Acted> {
   const { window, x, y } = await tapPoint(vaultId, loc);
+  recordTap(x, y, 400);
   await adb(["shell", "input", "tap", String(x), String(y)]);
-  await delay(150);
+  await delay(250);
   await desktop.inWindow(window, async (session) => {
     await desktop.evaluate(session, SELECT_FOCUSED);
     await desktop.insert(session, text);
   });
   await delay(150);
+  await settlePage(window);
   return { window };
 }
 
-export async function reload(vaultId: string): Promise<desktop.Acted> {
+async function getReload(vaultId: string): Promise<desktop.Acted> {
   const window = (await desktop.vaultWindows(vaultId)).find(
     (candidate) => candidate.kind === "main",
   )!;
@@ -180,8 +202,64 @@ export async function reload(vaultId: string): Promise<desktop.Acted> {
   }
 }
 
-export async function screenshot(
-  _target?: Parameters<typeof desktop.screenshot>[0],
+async function press(vaultId: string, chord: string): Promise<desktop.Acted> {
+  if (chord.toLowerCase() !== "back") {
+    const acted = await desktop.press(vaultId, chord);
+    await settlePage(acted.window);
+    return acted;
+  }
+  const before = await topActivity().catch(() => "");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+    await delay(250);
+    if (before === OBSIDIAN_ACTIVITY) break;
+    const top = await waitForDevice(topActivity, {
+      ready: (value) => value === OBSIDIAN_ACTIVITY,
+      what: "Obsidian to come back after press Back",
+      timeoutMs: 3_000,
+    }).catch(() => "");
+    if (top === OBSIDIAN_ACTIVITY || attempt === 2) break;
+  }
+  const window = await mainWindowIfAny(vaultId);
+  await settlePage(window);
+  return window ? { window } : {};
+}
+
+async function screenshot(
+  target?: Parameters<typeof desktop.screenshot>[0],
 ): Promise<Buffer> {
+  const top = await topActivity().catch(() => "");
+  if (top === OBSIDIAN_ACTIVITY && target !== undefined) {
+    const window =
+      "window" in target ? target.window : "id" in target ? target : undefined;
+    if (window) await desktop.waitForPaint(window).catch(() => undefined);
+  }
   return await screencap();
 }
+
+async function prepare(request: Request): Promise<void> {
+  if (
+    request.verb === "ping" ||
+    request.verb === "steps" ||
+    request.verb === "stop" ||
+    request.verb === "drop"
+  )
+    return;
+  if (request.verb.startsWith("zotero")) return;
+  if (request.verb === "press" && request.chord.toLowerCase() === "back")
+    return;
+  await assertObsidianFront();
+}
+
+export const androidWalk: WalkDriver = {
+  ...desktop,
+  click,
+  rightClick,
+  doubleClick,
+  hover,
+  fill,
+  reload: getReload,
+  press,
+  screenshot,
+  prepare,
+};

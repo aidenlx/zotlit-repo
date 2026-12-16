@@ -10,7 +10,7 @@ import {
 } from "./socket.ts";
 
 describe("the walk session socket", () => {
-  it("gives each worktree its own short socket path", () => {
+  it("gives each session key its own short socket path", () => {
     const one = androidWalkSocket("/Users/a/one");
     const two = androidWalkSocket("/Users/a/two");
     expect(one).not.toBe(two);

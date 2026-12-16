@@ -221,6 +221,7 @@ export default async function setup() {
   };
   try {
     await recordVersions(evidence);
+    await adb(["shell", "settings", "put", "system", "show_password", "0"]);
     await adb([
       "shell",
       "am",

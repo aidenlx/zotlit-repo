@@ -151,12 +151,20 @@ export class Recording {
 const CAPTION_STYLE =
   "FontName=DejaVu Sans,FontSize=9,Alignment=2,BorderStyle=3,Outline=1,Shadow=0,MarginV=8";
 
-export function encodeArgs(input: string, output: string): string[] {
+export function encodeArgs(
+  input: string,
+  output: string,
+  overlays: readonly string[] = [],
+): string[] {
+  const filters = [
+    `subtitles=${CAPTIONS}:force_style='${CAPTION_STYLE}'`,
+    ...overlays,
+  ].join(",");
   return [
     "-i",
     input,
     "-vf",
-    `subtitles=${CAPTIONS}:force_style='${CAPTION_STYLE}'`,
+    filters,
     "-c:v",
     "libx264",
     "-preset",

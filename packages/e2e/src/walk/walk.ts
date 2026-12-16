@@ -271,13 +271,37 @@ export function secret(name: string): Secret {
   return { secret: name, value };
 }
 
-const MASK_FOCUSED = `document.activeElement?.style?.setProperty("-webkit-text-security", "disc")`;
+const MASK_FOCUSED = `(() => {
+  const el = document.activeElement;
+  if (el instanceof HTMLInputElement) el.type = "password";
+  el?.style?.setProperty("-webkit-text-security", "disc");
+  return true;
+})()`;
 const FOCUSED_HIDES_TEXT = `document.activeElement instanceof HTMLInputElement && document.activeElement.type === "password"`;
+const FOCUSED_FIELD_PROBLEM = `(() => {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || el === document.body || el === document.documentElement)
+    return "No focused field: no editable control has focus. Click a field with fill or click first.";
+  if (el instanceof HTMLInputElement) {
+    const type = (el.getAttribute("type") ?? "text").toLowerCase();
+    if (el.disabled || el.readOnly)
+      return "The focused field is not editable.";
+    if (["button", "submit", "reset", "checkbox", "radio", "range", "file", "image", "hidden", "color"].includes(type))
+      return "No focused field: the focused element is not a text field.";
+    return null;
+  }
+  if (el instanceof HTMLTextAreaElement)
+    return el.disabled || el.readOnly ? "The focused field is not editable." : null;
+  if (el.isContentEditable) return null;
+  return "No focused field: the focused element is not an editable field.";
+})()`;
 
 export async function insert(
   session: Pick<CdpSession, "send">,
   text: string | Secret,
 ) {
+  const problem = await evaluate<string | null>(session, FOCUSED_FIELD_PROBLEM);
+  if (problem) throw new Error(problem);
   if (
     typeof text === "string" &&
     (await evaluate<boolean>(session, FOCUSED_HIDES_TEXT))
@@ -407,6 +431,31 @@ export async function snapshot(
   return out;
 }
 
+const WAIT_FOR_PAINT = `(async () => {
+  const deadline = performance.now() + 1000;
+  const frame = () => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const moving = () =>
+    typeof document.getAnimations === "function" &&
+    document.getAnimations().some(
+      (animation) =>
+        animation.playState === "running" || animation.playState === "pending",
+    );
+  while (performance.now() < deadline) {
+    if (!moving()) {
+      await frame();
+      if (!moving()) return true;
+      continue;
+    }
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+  return false;
+})()`;
+
+export async function waitForPaint(window: ObsidianWindow): Promise<void> {
+  await inWindow(window, (session) => evaluate(session, WAIT_FOR_PAINT));
+}
+
 function isActed(target: ObsidianWindow | Acted): target is Acted {
   return "shot" in target || "window" in target;
 }
@@ -417,6 +466,7 @@ export async function screenshot(
   if (isActed(target) && target.shot) return await target.shot();
   const window = isActed(target) ? target.window : target;
   if (!window) throw new Error("The step has no window for a screenshot");
+  await waitForPaint(window);
   return inWindow(window, async (session) => {
     const { data } = (await session.send("Page.captureScreenshot", {
       format: "png",

@@ -71,6 +71,7 @@ export interface WalkDriver {
   zoteroScreenshot: typeof walk.zoteroScreenshot;
   snapshot: typeof walk.snapshot;
   screenshot: typeof walk.screenshot;
+  prepare?: (request: Request) => Promise<void>;
   recording?: (out: string, startMs: number) => WalkRecording;
 }
 
@@ -234,6 +235,7 @@ export class WalkSession {
     reportDesktopProgress(`walk ${request.verb}`);
     reportEmulatorProgress(`walk ${request.verb}`);
     try {
+      await this.#driver.prepare?.(request);
       switch (request.verb) {
         case "ping":
           return {

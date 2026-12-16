@@ -23,6 +23,35 @@ import {
 
 export const ANDROID_RAW_VIDEO = "recording.webm";
 
+interface TapMark {
+  at: number;
+  x: number;
+  y: number;
+  durationMs: number;
+}
+
+let tapMarks: TapMark[] = [];
+let recordingOrigin: number | undefined;
+
+export function recordTap(x: number, y: number, durationMs = 400): void {
+  if (recordingOrigin === undefined) return;
+  tapMarks.push({ at: performance.now(), x, y, durationMs });
+}
+
+function resetTaps(origin: number): void {
+  tapMarks = [];
+  recordingOrigin = origin;
+}
+
+function tapOverlays(origin: number): string[] {
+  return tapMarks.map(({ at, x, y, durationMs }) => {
+    const start = Math.max(0, (at - origin) / 1000);
+    const end = start + durationMs / 1000;
+    const size = 20;
+    return `drawbox=x=${Math.max(0, Math.round(x - size / 2))}:y=${Math.max(0, Math.round(y - size / 2))}:w=${size}:h=${size}:color=red@0.85:t=fill:enable='between(t,${start.toFixed(3)},${end.toFixed(3)})'`;
+  });
+}
+
 function adbSync(args: readonly string[], timeoutMs = 20_000): string {
   return execFileSync(
     `${androidHome}/platform-tools/adb`,
@@ -35,14 +64,15 @@ export class AndroidRecording {
   readonly startMs: number;
   readonly #out: string;
   readonly #raw: string;
-  readonly #before: number;
+  readonly #origin: number;
 
   constructor(out: string, startMs: number) {
     this.#out = out;
     this.#raw = join(out, ANDROID_RAW_VIDEO);
     adbSync(["shell", "settings", "put", "system", "show_touches", "1"]);
     adbSync(["shell", "settings", "put", "system", "pointer_location", "1"]);
-    this.#before = performance.now();
+    adbSync(["shell", "settings", "put", "system", "show_password", "0"]);
+    const before = performance.now();
     const reply = adbSync([
       "emu",
       "screenrecord",
@@ -55,7 +85,10 @@ export class AndroidRecording {
     ]);
     if (reply.includes("KO:"))
       throw new Error(`The emulator did not start recording: ${reply.trim()}`);
-    this.startMs = startMs + Math.round((performance.now() - this.#before) / 2);
+    const elapsed = performance.now() - before;
+    this.#origin = before + elapsed / 2;
+    resetTaps(this.#origin);
+    this.startMs = startMs + Math.round(elapsed / 2);
   }
 
   async stop(): Promise<void> {
@@ -75,6 +108,7 @@ export class AndroidRecording {
       raw: this.#raw,
       startMs: this.startMs,
       steps,
+      overlays: tapOverlays(this.#origin),
     });
   }
 }
@@ -84,17 +118,19 @@ export async function renderRecording({
   raw,
   startMs,
   steps,
+  overlays = [],
   encode = ffmpeg,
 }: {
   out: string;
   raw: string;
   startMs: number;
   steps: readonly TimedStep[];
+  overlays?: readonly string[];
   encode?: (cwd: string, args: string[]) => Promise<void>;
 }): Promise<string> {
   writeFileSync(join(out, CAPTIONS), captions(steps, startMs));
   try {
-    await encode(out, encodeArgs(ANDROID_RAW_VIDEO, VIDEO));
+    await encode(out, encodeArgs(ANDROID_RAW_VIDEO, VIDEO, overlays));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`${reason} The raw recording is kept at ${raw}.`, {

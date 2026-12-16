@@ -45,4 +45,5 @@ Preconditions:
 - `open-attachment-page-1.png` can still show the loading card: page 1 shows before the whole file is there.
 - The journey signs in with a code. The sign-in page itself is part of `account.mobile.ts`, which needs the servers of ZotLit Cloud.
 - On Android `hover` and `dblclick` fail with a clear message: a phone has no hover pointer and `rightclick` is a long press.
+- When another app is in front, walk verbs fail and name it; during sign-in the in-app browser (Custom Tab) is in front. Run `mise run walk press Back` to return to Obsidian, then continue.
 - A change that no walk or journey reaches needs a hold of the emulator: `/obsidian-debug-mobile`.
