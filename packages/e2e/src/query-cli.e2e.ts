@@ -9,6 +9,7 @@ import {
   PACK_NOTICE_KEY,
   RESOURCE_PACK_ID,
 } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { SEARCH_GUIDE_EXAMPLES } from "@zotlit/query-views/worker/item-query/search-guide.ts";
 import {
   ANNOTATIONS,
   ATTACHMENTS,
@@ -1520,6 +1521,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           line.startsWith(prefix) && !line.slice(prefix.length).startsWith("["),
       );
     expect(examples.length).toBeGreaterThan(10);
+    const searchExampleFinds = new Map<
+      (typeof SEARCH_GUIDE_EXAMPLES)[number],
+      number
+    >();
     for (const line of examples) {
       const tokens: string[] = [];
       let token = "";
@@ -1552,10 +1557,28 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ok: true,
         warnings: [],
       });
+      const searchExample = SEARCH_GUIDE_EXAMPLES.find(
+        (example) =>
+          Object.entries(example)
+            .map(([name, value]) => `${name}=${value}`)
+            .join("\n") === tokens.join("\n"),
+      );
+      if (searchExample)
+        searchExampleFinds.set(
+          searchExample,
+          (result.groups ?? result.rows ?? []).length,
+        );
     }
+    expect(
+      SEARCH_GUIDE_EXAMPLES.map((example) => ({
+        example,
+        found: searchExampleFinds.get(example) ?? 0,
+      })).filter(({ found }) => found === 0),
+    ).toEqual([]);
     for (const topic of [
       "datasets",
       "filter",
+      "search",
       "fields",
       "sort",
       "group",
