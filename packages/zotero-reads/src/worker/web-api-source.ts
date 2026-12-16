@@ -112,7 +112,7 @@ interface RunningSync {
   fiber?: Fiber.Fiber<void>;
   superseded?: boolean;
   applying?: boolean;
-  buildsUnits?: boolean;
+  buildsIndex?: boolean;
   stopped?: boolean;
 }
 
@@ -289,9 +289,9 @@ export function layerWebApiSource(
           }),
         });
 
-      const unitsBuilt = store.buildUnits.pipe(
+      const indexBuilt = store.buildIndex.pipe(
         Effect.catch((problem) =>
-          logWarning("The replica could not build its unit index", {
+          logWarning("The replica could not build its search index", {
             problem: problem.message,
           }),
         ),
@@ -391,7 +391,7 @@ export function layerWebApiSource(
         if (opened._tag === "Failure")
           return yield* unavailableError(opened.failure);
         if (opened.success) yield* step({ _tag: "committed" });
-        yield* unitsBuilt;
+        yield* indexBuilt;
         const facts = yield* Effect.result(
           storage("The replica could not read its libraries", () =>
             store.stage((db) => ({
@@ -636,8 +636,8 @@ export function layerWebApiSource(
             message: "The replica is not available",
           });
         if (changed) {
-          if (running) running.buildsUnits = true;
-          yield* unitsBuilt;
+          if (running) running.buildsIndex = true;
+          yield* indexBuilt;
         }
         yield* step({ _tag: "finished", changed });
         yield* logDebug("Web Library sync finished", { changed });
@@ -687,7 +687,7 @@ export function layerWebApiSource(
       const refresh = Effect.gen(function* () {
         for (;;) {
           const entry = yield* startSync;
-          const fetched = entry.buildsUnits === true;
+          const fetched = entry.buildsIndex === true;
           const exit = yield* Effect.exit(Deferred.await(entry.done));
           if (fetched || (Exit.isFailure(exit) && entry.superseded)) continue;
           return yield* exit;
@@ -714,7 +714,7 @@ export function layerWebApiSource(
             entry?.id !== syncId ||
             !entry.fiber ||
             entry.applying ||
-            entry.buildsUnits ||
+            entry.buildsIndex ||
             entry.superseded
           )
             return Effect.as(

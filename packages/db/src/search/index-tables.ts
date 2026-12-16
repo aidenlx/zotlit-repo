@@ -58,10 +58,12 @@ export const REPLICA_SEARCH_INDEX_DDL: readonly string[] = [
   SEARCH_ACTIVITY_DDL,
 ];
 
+const PENDING_DDL = `create table itemIndexPending (itemID integer primary key)`;
+
 const TABLE_DDL: readonly string[] = [
   ...SEARCH_TABLE_DDL,
   ...SEARCH_KEY_DDL,
-  `create table itemIndexPending (itemID integer primary key)`,
+  PENDING_DDL,
 ];
 
 function storedVersions(db: ZoteroDatabase): Map<string, number> {
@@ -94,16 +96,20 @@ export function isSearchIndexCurrent(
   );
 }
 
+function recordVersions(db: ZoteroDatabase, tokenizerVersion: number): void {
+  db.run(
+    sql`insert into itemIndexMeta (key, value)
+      values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
+  );
+}
+
 export function createSearchIndex(
   db: ZoteroDatabase,
   tokenizerVersion: number,
 ): void {
   dropIndex(db);
   for (const statement of TABLE_DDL) db.run(sql.raw(statement));
-  db.run(
-    sql`insert into itemIndexMeta (key, value)
-      values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
-  );
+  recordVersions(db, tokenizerVersion);
   createUnitIndex(db, tokenizerVersion);
 }
 
@@ -112,14 +118,19 @@ export function createReplicaSearchTables(
   tokenizerVersion: number,
 ): void {
   for (const statement of SEARCH_TABLE_DDL) db.run(sql.raw(statement));
-  db.run(
-    sql`insert into itemIndexMeta (key, value)
-      values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
-  );
+  recordVersions(db, tokenizerVersion);
   createUnitIndex(db, tokenizerVersion);
 }
 
-export const REPLICA_SEARCH_SHAPE = [SEARCH_INDEX_VERSION, SEARCH_TABLE_DDL];
+export function createQueuedReplicaItemIndex(
+  db: ZoteroDatabase,
+  tokenizerVersion: number,
+): void {
+  dropIndex(db);
+  for (const statement of [...SEARCH_TABLE_DDL, PENDING_DDL])
+    db.run(sql.raw(statement));
+  recordVersions(db, tokenizerVersion);
+}
 
 export function searchIndexPending(db: ZoteroDatabase): boolean {
   return db.get(sql`select 1 from itemIndexPending limit 1`) !== undefined;

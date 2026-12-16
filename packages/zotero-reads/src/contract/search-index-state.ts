@@ -21,6 +21,16 @@ export type SearchIndexState = typeof SearchIndexStateSchema.Type;
 
 export const READY: SearchIndexState = { _tag: "Ready", updating: false };
 
+const PROGRESS_STEPS = 20;
+
+export const progressStep = ({
+  done,
+  total,
+}: {
+  readonly done: number;
+  readonly total: number;
+}) => Math.floor((done * PROGRESS_STEPS) / Math.max(total, 1));
+
 export function sameSearchIndexState(
   a: SearchIndexState,
   b: SearchIndexState,

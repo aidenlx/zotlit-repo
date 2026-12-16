@@ -37,6 +37,7 @@ import { loadSearchTokenizer } from "./search-tokenizer.ts";
 import {
   DbUnavailable,
   fileConfigOf,
+  progressStep,
   READY,
   sameSearchIndexState,
   SearchComponentMissing,
@@ -143,11 +144,6 @@ const logWarning = (message: string, problem: string) =>
     Effect.annotateLogs({ problem }),
     withLogCategory("zotero-reads", "local-search"),
   );
-
-const PROGRESS_STEPS = 20;
-
-const progressStep = ({ done, total }: { done: number; total: number }) =>
-  Math.floor((done * PROGRESS_STEPS) / Math.max(total, 1));
 
 const MISSING: SearchIndexState = {
   _tag: "ComponentMissing",

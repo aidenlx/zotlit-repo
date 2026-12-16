@@ -61,6 +61,11 @@ export {
   type UnitMarks,
 } from "./unit-marks.ts";
 export {
+  followReplicaSearchIndex,
+  REPLICA_SEARCH_FINISH_STEPS,
+  type ReplicaSearchBuild,
+} from "./replica-index.ts";
+export {
   countPendingSearchRecords,
   hasSearchRecords,
   writePendingSearchRecords,
