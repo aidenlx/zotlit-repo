@@ -57,6 +57,7 @@ import { fieldLabel, useViewProperties } from "./view-properties.ts";
 import type { QueryView } from "./view.tsx";
 
 import { allViewsDataset, vaultProperty } from "#core/query-view/query-file.ts";
+import { searchHasWord } from "#core/query-view/view-search.ts";
 import {
   PopoverHeader,
   PopoverSection,
@@ -172,6 +173,7 @@ export interface FilterEditorProps {
   vaultFields?: readonly FilterField[];
   vaultType?: (name: string) => VaultPropertyType;
   expressions?: (dataset: QueryFileDataset) => ExpressionVocabulary;
+  searchWords?: boolean;
   onChange: (section: FilterSection, next: MatchTree | undefined) => boolean;
 }
 
@@ -188,6 +190,7 @@ export function FilterEditor({
   vaultFields = [],
   vaultType,
   expressions = (of) => expressionVocabulary({ dataset: of, properties }),
+  searchWords = false,
   onChange,
 }: FilterEditorProps) {
   const app = useObsidianApp();
@@ -232,6 +235,7 @@ export function FilterEditor({
         />
       ),
       extra: DATASETS[of].literatureNotes ? vaultFields : [],
+      search: section === "view" && searchWords,
     });
     return { ...conditions, expression: expressions(of) };
   };
@@ -386,6 +390,7 @@ export function FilterButton({ view }: { view: QueryView }) {
         vaultFields={vaultFields}
         vaultType={(name) => literatureNotes.propertyType(name)}
         expressions={expressions}
+        searchWords={searchHasWord(shown.search)}
         onChange={(section, next) => view.document.setFilters(section, next)}
       />
     </ToolbarPopover>
