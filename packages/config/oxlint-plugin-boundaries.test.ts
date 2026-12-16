@@ -33,6 +33,8 @@ tester.run("secret-at-source", rule, {
     'import { Redacted } from "effect"; Redacted.make(app?.secretStorage.getSecret(name))',
     'import { Redacted } from "effect"; interface Config { readonly apiKey: Redacted.Redacted<string>; readonly keySecretName: string }',
     'import { Schema } from "effect"; settingsSlice({ "zotero.language": Schema.String }, {})',
+    "env.DATABASE_URL",
+    { options: [{ envSecrets: ["DATABASE_URL"] }], code: "env.API_KEY" },
     {
       filename: resolve(
         import.meta.dirname,
@@ -48,6 +50,11 @@ tester.run("secret-at-source", rule, {
       errors: error("wrap"),
     },
     { code: "const config = env; config.API_KEY", errors: error("wrap") },
+    ...["env.DATABASE_URL", "const { DATABASE_URL } = env"].map((code) => ({
+      options: [{ envSecrets: ["DATABASE_URL"] }],
+      code,
+      errors: error("wrap"),
+    })),
     { code: "const key = process.env.ZOTERO_API_KEY", errors: error("wrap") },
     { code: 'env["AUTH_SECRET"]', errors: error("wrap") },
     {

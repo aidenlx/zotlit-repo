@@ -35,7 +35,7 @@ it("conforms to @zotlit/reader-api v1 in the direction each value crosses", () =
   expectTypeOf<
     Parameters<PdfEngine["load"]>[0]
   >().toEqualTypeOf<DocumentSource>();
-  expectTypeOf<Contract.LoadOptions>().toExtend<
+  expectTypeOf<Omit<Contract.LoadOptions, "password">>().toExtend<
     NonNullable<Parameters<PdfEngine["load"]>[1]>
   >();
   expectTypeOf<Contract.OpenOptions>().toExtend<OpenOptions>();

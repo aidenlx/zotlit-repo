@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import {
@@ -83,8 +84,7 @@ export interface PdfEngine extends Disposable {
   load(
     source: DocumentSource,
     options?: {
-      // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- the LoadOptions of reader-api, which crosses to the other plugin as a plain value
-      readonly password?: string;
+      readonly password?: Redacted.Redacted<string>;
       readonly signal?: AbortSignal;
       readonly ownerDocument?: Document;
       /**
@@ -392,8 +392,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
   const open = (
     source: DocumentSource,
     access: {
-      // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- load() hands the reader-api value to pdf.js here
-      readonly password?: string;
+      readonly password?: Redacted.Redacted<string>;
       readonly ownerDocument?: Document;
       readonly onReadFailure?: (error: PdfLoadError) => void;
       readonly reloadsOnChange?: boolean;
@@ -445,7 +444,10 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
               rangeChunkSize: RANGE_CHUNK,
             }
           : { data }),
-        password: access.password,
+        password:
+          access.password === undefined
+            ? undefined
+            : Redacted.value(access.password),
         ownerDocument: access.ownerDocument,
         worker,
         docBaseId: options.idPrefix,

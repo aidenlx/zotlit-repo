@@ -17,11 +17,22 @@ const secretAdapters = [
   "packages/account/src/core/session-record.ts",
   "packages/account/src/core/oauth.ts",
   "packages/account/src/core/api.ts",
-  "packages/pdf-reader/src/core/document/lifetime.ts",
+  "packages/pdf-reader/src/core/engine/engine.ts",
   "packages/pdf-reader/src/obsidian/legacy-text.ts",
   "apps/zotero/src/cloud/zotero-port.ts",
   "apps/zotero/src/cloud/cloud-api.ts",
   "apps/zotero/src/cloud/password-field.ts",
+  "apps/zotero/src/storage/direct-upload.ts",
+];
+
+/**
+ * The env items that hold a secret. This repository has no env schema, so the
+ * list names each secret that its code reads from the environment.
+ */
+export const envSecrets = [
+  "RELEASE_REPO_TOKEN",
+  "ZOTERO_API_KEY",
+  "ZOTLIT_E2E_CLOUD_PASSWORD",
 ];
 
 export const secretAtSource: OxlintOverride = {
@@ -37,6 +48,9 @@ export const secretAtSource: OxlintOverride = {
   ],
   jsPlugins: [join(import.meta.dirname, "oxlint-plugin-boundaries.ts")],
   rules: {
-    "zotlit-boundaries/secret-at-source": ["error", { use: secretAdapters }],
+    "zotlit-boundaries/secret-at-source": [
+      "error",
+      { use: secretAdapters, envSecrets },
+    ],
   },
 };

@@ -111,6 +111,14 @@ function matches(context: Context, option: string) {
   );
 }
 
+function envSecret(context: Context): (name: string) => boolean {
+  const listed = (context.options[0] as Record<string, string[]> | undefined)
+    ?.envSecrets;
+  return listed
+    ? (name) => listed.includes(name)
+    : (name) => secretName.test(name);
+}
+
 function options(...keys: string[]) {
   return [
     {
@@ -128,9 +136,9 @@ const secretAtSource: Rule = {
     type: "problem",
     docs: {
       description:
-        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit.",
+        "Keep a secret in Redacted from the read itself to the adapter that consumes it, and a missing secret explicit. An env read is a secret when its name is in the option envSecrets. With no envSecrets, an env read is a secret when its name ends in SECRET, KEY, TOKEN or PASSWORD.",
     },
-    schema: options("use"),
+    schema: options("use", "envSecrets"),
     messages: {
       wrap: "Wrap the read itself with Redacted.make, then handle a missing secret as an explicit case.",
       decode:
@@ -143,6 +151,7 @@ const secretAtSource: Rule = {
   },
   create(context) {
     const mayUnwrap = matches(context, "use");
+    const isEnvSecret = envSecret(context);
     const wrapped = (node: AstNode) =>
       node.parent?.type === "CallExpression" &&
       node.parent.arguments?.[0] === node &&
@@ -239,7 +248,7 @@ const secretAtSource: Rule = {
       Property(raw: unknown) {
         const field = destructured(raw);
         if (!field) return;
-        if (secretName.test(field.name) && binding(context, field.object))
+        if (isEnvSecret(field.name) && binding(context, field.object))
           context.report({ node: raw as never, messageId: "wrap" });
         if (
           !mayUnwrap &&
@@ -258,8 +267,7 @@ const secretAtSource: Rule = {
         if (!mayUnwrap && effectName(context, node) === "Redacted.value")
           context.report({ node: node as never, messageId: "unwrap" });
         const key = property(node);
-        if (!key || !secretName.test(key) || !binding(context, node.object))
-          return;
+        if (!key || !isEnvSecret(key) || !binding(context, node.object)) return;
         if (!insideMake(node))
           context.report({ node: node as never, messageId: "wrap" });
       },
