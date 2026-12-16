@@ -1128,6 +1128,77 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ]);
   });
 
+  it("marks through zotlit:query search= an author that no Library has only when the answer has no row", async () => {
+    const author = "Ioannidis";
+    const missing = "Quillfeather";
+    const creators = ITEMS.flatMap(({ creators }) => creators);
+    expect(creators.some(({ lastName }) => lastName === author)).toBe(true);
+    expect(
+      creators.filter(({ firstName, lastName }) =>
+        [firstName, lastName].includes(missing),
+      ),
+    ).toEqual([]);
+
+    const unknown = await settledSearchQuery({
+      search: `author:${missing} visualization`,
+      fields: "title",
+    });
+    expect(unknown).toMatchObject({ ok: true, returnedCount: 0, rows: [] });
+    expect(unknown.search!.conditions).toEqual([
+      [{ key: "author", value: missing, excluded: false, unknown: true }],
+    ]);
+    const message = `No Target Library has a creator named "${missing}", so author:${missing} holds for no row.`;
+    const hint =
+      "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group=creators[].fullName fields=[] limit=1.";
+    expect(unknown.warnings).toEqual([
+      {
+        code: "unknown-search-value",
+        severity: "warning",
+        message,
+        hint,
+        location: { argument: "search" },
+        report: [message, hint],
+        found: missing,
+        expected: [],
+        suggestions: [],
+      },
+    ]);
+
+    const noYear = await settledSearchQuery({
+      search: `author:${author} year:1800`,
+      fields: "title",
+    });
+    expect(noYear).toMatchObject({
+      ok: true,
+      returnedCount: 0,
+      rows: [],
+      warnings: [],
+    });
+    expect(noYear.search!.conditions.flat()).toEqual(
+      expect.arrayContaining([
+        { key: "author", value: author, excluded: false },
+      ]),
+    );
+    expect(
+      noYear
+        .search!.conditions.flat()
+        .filter((condition) => "unknown" in condition),
+    ).toEqual([]);
+
+    const either = await settledSearchQuery({
+      search: `author:${author} OR author:${missing}`,
+      fields: "title",
+    });
+    expect(either).toMatchObject({ ok: true, warnings: [] });
+    expect(either.rows!.length).toBeGreaterThan(0);
+    expect(either.search!.conditions).toEqual([
+      [
+        { key: "author", value: author, excluded: false },
+        { key: "author", value: missing, excluded: false },
+      ],
+    ]);
+  });
+
   it("computes Formulas on a Fixture Item through ZotLit Query", async () => {
     const query = async (args: Record<string, string>) =>
       JSON.parse(
