@@ -227,7 +227,7 @@ const RELEVANCE_ORDER: readonly SortSpec[] = [
   { field: RELEVANCE, direction: "asc" },
 ];
 
-const SEARCH_FORMS: Readonly<
+export const SEARCH_FORMS: Readonly<
   Record<
     UnsupportedSearchForm,
     { readonly says: string; readonly action: string }

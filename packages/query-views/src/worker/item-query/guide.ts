@@ -16,6 +16,7 @@ import {
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
 import { queryFlags } from "./flags.ts";
+import { SEARCH_SECTION } from "./search-guide.ts";
 import { SEARCH_WARNING_HINTS } from "./search-warnings.ts";
 
 import {
@@ -476,8 +477,8 @@ FILE EXPORTS
   is its text. matches gives one line for each match in its cell, such as
   [annotation, comment, p. 12] and the snippet; the ranges stay in JSON. A
   cell with a line break is in quotes, so a reader of CSV or TSV reads one
-  record for each row. Names stay as the query gives them: the header holds the
-  Projection Paths, and an item type is its Zotero name, such as
+  record for each row. Names stay as the query gives them: the header holds
+  the Projection Paths, and an item type is its Zotero name, such as
   journalArticle. CSV starts with a UTF-8 byte order mark and ends each line
   with CRLF; TSV has no byte order mark and ends each line with LF.
   file.format names the format. The CLI answer itself is always JSON, so csv
@@ -504,6 +505,8 @@ DIAGNOSTICS
       span gives filter character offsets from (inclusive) to to (exclusive),
       measured in UTF-16. path identifies a JSON position, such as sort[0].direction.
     details carries additional context, such as the rejected parameter name.
+    form names the kind of a form of the search text that the search does
+      not read (topic=search).
   Operational failures have two report lines, message and hint, and no excerpt.
   Query errors have codes such as unknown-field. The adapter's registered codes
   and default recovery actions follow; a diagnostic can give a more specific action:
@@ -677,6 +680,7 @@ const VALUES_SECTION = `COLLECTION AND TAG VALUES
 export const GUIDE_TOPICS = {
   datasets: DATASETS_SECTION,
   filter: `${FILTER_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.filter}`,
+  search: SEARCH_SECTION,
   fields: `${FIELDS_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.fields}`,
   sort: `${SORT_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.sort}`,
   group: GROUP_SECTION,

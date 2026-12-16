@@ -1,0 +1,210 @@
+import { SEARCH_SCHEMA } from "@zotlit/item-query";
+
+import { INDEX_BUILD_WAIT } from "./search-warnings.ts";
+
+import {
+  QUERY_COMMAND,
+  QUERY_VALUES_COMMAND,
+} from "#worker/item-query/contract.ts";
+
+export type SearchGuideExample = Readonly<Record<string, string>>;
+
+const examples: SearchGuideExample[] = [];
+
+/** The examples of the search topic: they need a library with search indexes. */
+export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] = examples;
+
+function example(args: SearchGuideExample): string {
+  examples.push(args);
+  const parts = Object.entries(args).map(([name, value]) =>
+    /^[\w:-]+$/.test(value) ? `${name}=${value}` : `${name}='${value}'`,
+  );
+  return [`obsidian ${QUERY_COMMAND}`, ...parts].join(" ");
+}
+
+function wrapped(text: string, indent: string): string {
+  const lines = [""];
+  for (const word of text.split(" ")) {
+    const last = lines.at(-1)!;
+    if (last === "") lines[lines.length - 1] = word;
+    else if (indent.length + last.length + word.length < 76)
+      lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines.map((line) => `${indent}${line}`).join("\n");
+}
+
+const LEVELS = {
+  paper: "It tests the paper.",
+  annotation: "It tests the annotation.",
+  "paper-or-annotation": "It tests the paper, its files and the annotation.",
+} as const;
+
+const KEY_LINES = SEARCH_SCHEMA.keys
+  .map(({ forms, description, level, name, values }) =>
+    [
+      `    ${forms.join("  ")}`,
+      wrapped(
+        [
+          description,
+          LEVELS[level],
+          ...(name === "color" && values
+            ? [`The names: ${values.join(", ")}.`]
+            : []),
+        ].join(" "),
+        "        ",
+      ),
+    ].join("\n"),
+  )
+  .join("\n");
+
+const SEARCH_SECTION = `SEARCH
+
+DESCRIPTION
+  search takes words and conditions, and gives the rows that they match.
+  The engine reads the text as you write it.
+  Use search to find words in titles, creators, abstracts and annotations,
+  and for short conditions on tags, creators, years, item types, collections
+  and colors. Use filter for each other question. A request can have both:
+  each row then matches the search and the filter.
+    ${example({ search: "sampling", fields: "title,matches,matchCount" })}
+    ${example({ search: "sampling", filter: "date.year >= 2019", fields: "title,date.year" })}
+
+WORDS
+  A search unit is the item record (its title, short title, creators,
+  publication and year), one annotation (its text and its comment), or one
+  abstract. Each word of the search must match in one unit. Thus a creator
+  name and a word of an annotation in one search find no row: give the
+  creator as a condition and keep the word.
+    ${example({ search: "author:Lovelace exact", fields: "title,matches" })}
+  Letter case and accents do not count: muller finds Müller. Words in double
+  quotes are a phrase: the words next to each other, in this order.
+    ${example({ search: '"literature review"', fields: "title" })}
+  -word removes the units that hold the word. A search with words needs a
+  word with no - before it.
+    ${example({ search: "exact -group", fields: "title" })}
+  The last word with no - and no quotes also matches the start of a longer
+  word when it has 5 letters or more: metho finds Methods and methodology.
+    ${example({ search: "metho", fields: "title,matches" })}
+  OR in capitals, as a word of its own, joins the two words or phrases
+  beside it, and a chain a OR b OR c is one group: a unit must hold one
+  term of the group.
+  Parentheses with an OR in them hold one group. Each other parenthesis is a
+  part of its word, so a pasted title gives the same rows. A lower-case or,
+  and "OR" in quotes, are words. An OR with no word on one side is nothing.
+    ${example({ search: "(sampling OR methodical) year:2018..2020", fields: "title,date.year,matches" })}
+  The index reads the first ${SEARCH_SCHEMA.terms} words of a search.
+
+CONDITIONS
+  key:value is a condition, and - before the key excludes it. The key has
+  any letter case. A value with a space is in quotes: author:"Ada Lovelace".
+  An unknown key, and a key with no value, are words. The keys:
+${KEY_LINES}
+  type, year and color take a list with commas that means one of them:
+  color:red,yellow. The same key two times: year, type and color mean one
+  of them, and tag, author and collection mean all of them. OR joins
+  conditions of one key: tag:a OR tag:b means one of them. Write each other
+  or in the filter.
+    ${example({ search: "collection:Methods year:2019..", fields: "title,date.year,collections" })}
+    ${example({ search: 'type:"Book Section" sampling', fields: "title" })}
+  With words, color and tag test each match: color:yellow formatted gives
+  the yellow annotations that hold formatted, and not a paper with a yellow
+  annotation in one place and formatted in another.
+    ${example({ from: "annotations", search: "color:yellow formatted", fields: "text,colorName" })}
+    ${example({ from: "annotations", search: "tag:method drawn", fields: "comment,tags" })}
+  A search of conditions only reads no index. Its rows are those of the
+  conditions, in the default order of the dataset. matches, matchCount and
+  sort=relevance need a word.
+    ${example({ search: "tag:to-read type:book", fields: "title,itemType" })}
+
+MATCHES
+  With a word in the search, fields takes two more paths. matchCount is the
+  number of matches of the row. matches holds the best 3 matches of the row,
+  best first. On Items, the matches of a paper are its record, its abstract
+  and the annotations of its files; on Attachments, the annotations of the
+  file. Each match has kind (item, annotation or abstract), key (the Zotero
+  key of the unit), field, pageLabel (for an annotation with a page label),
+  snippet (200 characters of the field at most, with … at each side that is
+  cut), and
+  ranges (the UTF-16 offsets of the matched words in the snippet). field is
+  the first field of the unit with a matched word, in the order title,
+  shortTitle, creators, venue (the publication), year, comment, text,
+  abstract.
+    ${example({ from: "annotations", search: "sampling OR methodical", fields: "comment,matches,matchCount" })}
+  In a CSV or TSV export, a matches cell has one line for each match, such
+  as [annotation, comment, p. 12] and the snippet.
+
+ORDER
+  With a word and no sort, the rows are in the order of relevance, best
+  first: sort=relevance. sort=-relevance reverses it. Another sort orders
+  the rows of the search as it orders all rows.
+    ${example({ search: "exact", sort: "-date", fields: "title,date" })}
+
+THE ANSWER
+  The answer has search after warnings. It tells how the engine read the
+  text: terms (the groups of words), conditions (each with key, value as
+  typed, excluded, and unknown when the value does not exist), filter (the
+  Filter Expression of the conditions), rest (the words), hints, and
+  indexes (the state and cut of each index that the search read). The
+  request with search=<rest>, and with filter and the filter of the request
+  joined with &&, gives the same rows.
+
+WARNINGS
+  Read warnings before you report the rows. Never report that nothing was
+  found while a search-incomplete warning is in the answer.
+  search-incomplete tells that an index did not give each match:
+    Cut: the index has more matches than the search read, so rows can be
+      missing. Narrow the search with a second word or a condition. With a
+      positive limit, a filter that leaves few papers makes the search read
+      more windows of matches, and the index can still be cut.
+    Builds: ZotLit builds the index now, and the message tells how far
+      (done of total). Run the same call again after ${INDEX_BUILD_WAIT}: the
+      same call gives the full answer when the index is complete.
+    Updates: the index can lack the latest changes, so a later run can find
+      more.
+    Cannot read: this device cannot read the index, and the message tells
+      why. A filter still reads the library, such as title.icontains("memory").
+  unknown-search-value tells that no Target Library has a tag or a
+    collection, or that Zotero does not know a type or a color. The
+    condition holds for no row, and an excluded one removes no row. List
+    the names as VALUES OF A KEY below tells; for a type or a color,
+    expected lists the values.
+  search-hint tells that the search reads AND and NOT as words, |, || and
+    && as punctuation, and an OR with no word on one side as nothing.
+    Follow its hint, or write the logic in the filter.
+
+ERRORS
+  invalid-search: the search is empty, each word has a - before it, a year
+  is not a year, or the search has a form that it does not read: an OR
+  between a word and a condition, between conditions of two keys or next to
+  a term with -, parentheses that hold more than one group, parentheses in
+  parentheses with an OR, or - before parentheses. form names that form,
+  location.span marks it in the search text, and hint gives the form to
+  write. matches-without-search and relevance-without-search: matches,
+  matchCount or sort=relevance with no word in the search.
+
+VALUES OF A KEY
+  List the values of a key before you write a condition. Each call below
+  gives the count of rows for each value. In a narrowed call, put a part of
+  the name in place of method or love. A narrowed list also gives the other
+  values of the same papers, such as co-authors and other tags; the counts
+  of the values that hold the part are exact.
+  Tags: names with ${QUERY_VALUES_COMMAND} kind=tags match=<part>, or counts:
+    ${example({ filter: 'tags.filter(value.icontains("method")).length > 0', group: "tags[].name", fields: "[]", limit: "1" })}
+  Each tag with its count (a large library needs output=):
+    ${example({ group: "tags[].name", fields: "[]", limit: "1" })}
+  Tags of annotations:
+    ${example({ from: "annotations", group: "tags[]", fields: "[]", limit: "1" })}
+  Authors, narrowed first; the full list takes some seconds in a library of
+  100,000 papers and needs output=:
+    ${example({ filter: 'creators.filter(value.icontains("love")).length > 0', group: "creators[].fullName", fields: "[]", limit: "1" })}
+  Item types:
+    ${example({ group: "itemType", fields: "[]", limit: "1" })}
+  Collections: paths with ${QUERY_VALUES_COMMAND} kind=collections
+  match=<part>, or counts:
+    ${example({ group: "collections[]", fields: "[]", limit: "1" })}
+  Colors: the names are a closed list (CONDITIONS above). The count reads
+  each annotation, so it takes some seconds in a large library:
+    ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`;
+
+export { SEARCH_SECTION };

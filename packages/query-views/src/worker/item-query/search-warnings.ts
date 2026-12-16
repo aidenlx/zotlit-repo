@@ -1,6 +1,5 @@
-import type { AnnotationColorName } from "@zotlit/db";
 import { UNIT_TERMS } from "@zotlit/db/search";
-import { renderDiagnostic } from "@zotlit/item-query";
+import { renderDiagnostic, SEARCH_COLOR_NAMES } from "@zotlit/item-query";
 import type {
   Diagnostic,
   QuerySearch,
@@ -50,18 +49,6 @@ const UNAVAILABLE: Readonly<Record<Unavailable["reason"], string>> = {
   index: "ZotLit could not complete the index",
 };
 
-const COLOR_NAMES = Object.keys({
-  yellow: true,
-  red: true,
-  green: true,
-  blue: true,
-  purple: true,
-  magenta: true,
-  orange: true,
-  gray: true,
-  plum: true,
-} satisfies Record<AnnotationColorName, true>);
-
 interface UnknownWords {
   readonly message: (value: string) => string;
   readonly hint: string;
@@ -93,7 +80,7 @@ const UNKNOWN: Readonly<Record<SearchKey, UnknownWords | null>> = {
   color: {
     message: (value) => `ZotLit has no color named ${value}`,
     hint: "Use a color name of expected, or a hex value, such as color:yellow or color:#ff6666.",
-    expected: COLOR_NAMES,
+    expected: SEARCH_COLOR_NAMES,
   },
   year: null,
 };
