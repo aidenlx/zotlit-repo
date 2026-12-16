@@ -14,5 +14,5 @@ it("opens the settings row that says why an index is unavailable, and no row for
   ]);
   expect(indexLineRow({ _tag: "Building", done: 1, total: 9 })).toBeNull();
   expect(indexLineRow({ _tag: "Updating" })).toBeNull();
-  expect(indexLineRow({ _tag: "Cut" })).toBeNull();
+  expect(indexLineRow({ _tag: "Cut", cut: { cause: "matches" } })).toBeNull();
 });

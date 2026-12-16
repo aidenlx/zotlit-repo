@@ -1,5 +1,7 @@
 import type { SearchFault } from "#core/search-input/fault.ts";
 import type { SearchReading } from "#core/search-input/field.ts";
+import type { Diagnostic } from "#worker/item-query/contract.ts";
+import type { SearchCut } from "#worker/item-query/search-cut.ts";
 
 import type { SearchIndexCoverage, SearchIndexState } from "@zotlit/item-query";
 import { SEARCH_KINDS } from "@zotlit/item-query";
@@ -11,16 +13,28 @@ import { countsOf, shownOf } from "./model.ts";
 import type { HitKind } from "./tables.ts";
 import { HIT_KINDS, INDEX_OF_KIND } from "./tables.ts";
 
+import { searchCut } from "#worker/item-query/search-cut.ts";
+
 type Unavailable = Extract<SearchIndexState, { _tag: "Unavailable" }>;
 
 export type IndexLine =
   | { readonly _tag: "Unavailable"; readonly reason: Unavailable["reason"] }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
   | { readonly _tag: "Updating" }
-  | { readonly _tag: "Cut" };
+  | { readonly _tag: "Cut"; readonly cut: SearchCut };
+
+/** The cut of the indexes that a search read: a dropped term or a long phrase before a window with more matches, as the Query View says it. */
+function cutOf(
+  indexes: readonly SearchIndexCoverage[],
+  terms: number,
+): SearchCut | null {
+  const cuts = indexes.flatMap((coverage) => searchCut(coverage, terms) ?? []);
+  return cuts.find(({ cause }) => cause !== "matches") ?? cuts[0] ?? null;
+}
 
 export function indexLine(
   indexes: readonly SearchIndexCoverage[],
+  terms: number,
 ): IndexLine | null {
   const states = indexes.map(({ state }) => state);
   const unavailable = states.find(
@@ -31,9 +45,14 @@ export function indexLine(
   if (building) return building;
   if (states.some((state) => state._tag === "Ready" && state.updating))
     return { _tag: "Updating" };
-  if (indexes.some(({ cut }) => cut)) return { _tag: "Cut" };
-  return null;
+  const cut = cutOf(indexes, terms);
+  return cut && { _tag: "Cut", cut };
 }
+
+const termCount = (shown: Shown) => shown.search?.terms.flat().length ?? 0;
+
+const lineOf = (shown: Shown | null) =>
+  shown && indexLine(shownIndexes(shown), termCount(shown));
 
 export const unitsBuilding = (indexes: readonly SearchIndexCoverage[]) =>
   indexes.some(
@@ -66,6 +85,20 @@ export function indexLineText(line: IndexLine): string {
     case "Updating":
       return m.search_view_index_updating();
     case "Cut":
+      return cutText(line.cut);
+  }
+}
+
+function cutText(cut: SearchCut): string {
+  switch (cut.cause) {
+    case "terms":
+      return m.search_view_index_cut_terms({
+        terms: cut.terms,
+        limit: cut.limit,
+      });
+    case "phrase":
+      return m.search_view_index_cut_phrase({ limit: cut.limit });
+    case "matches":
       return m.search_view_index_cut();
   }
 }
@@ -158,21 +191,31 @@ const indexesReady = (shown: Shown) =>
 
 export function liveText(state: SearchViewState): string | null {
   if (state._tag !== "Answered") return null;
-  const { shown } = state;
-  if (shown.papers.length === 0) {
-    const line = indexesReady(shown) ? null : indexLine(shownIndexes(shown));
-    if (line === null) return m.search_view_live_nothing();
-    return line._tag === "Building"
-      ? m.search_view_live_building()
-      : indexLineText(line);
+  const list = listShown(state);
+  switch (list._tag) {
+    case "Help":
+    case "Blank": {
+      const line = lineOf(state.shown);
+      if (line === null) return m.search_view_live_nothing();
+      return line._tag === "Building"
+        ? m.search_view_live_building()
+        : indexLineText(line);
+    }
+    case "NothingFound":
+      return m.search_view_live_nothing();
+    case "Cut":
+      return m.search_view_live_cut({ reason: cutText(list.cut) });
+    case "Rows": {
+      const { shown } = list;
+      const matches = matchTotal(shown);
+      return m.search_view_live_found({
+        papers: shown.matched,
+        papersText: countText(shown.matched, atLeast(shown)),
+        matches: matches.count,
+        matchesText: countText(matches.count, matches.atLeast),
+      });
+    }
   }
-  const matches = matchTotal(shown);
-  return m.search_view_live_found({
-    papers: shown.matched,
-    papersText: countText(shown.matched, atLeast(shown)),
-    matches: matches.count,
-    matchesText: countText(matches.count, matches.atLeast),
-  });
 }
 
 export type ListShown =
@@ -185,7 +228,9 @@ export type ListShown =
       /** The rows answer a text before this one, which failed. */
       readonly stale: boolean;
     }
-  | { readonly _tag: "NothingFound"; readonly shown: Shown };
+  | { readonly _tag: "NothingFound"; readonly shown: Shown }
+  /** An answer with no paper from a search that the index read in part: the part that it read has no paper, and the rest is unknown. */
+  | { readonly _tag: "Cut"; readonly shown: Shown; readonly cut: SearchCut };
 
 const failed = (state: SearchViewState) =>
   state._tag === "Faulted" || state._tag === "Unread";
@@ -199,10 +244,13 @@ export function listShown(state: SearchViewState): ListShown {
   if (state._tag === "Empty") return { _tag: "Help" };
   const { shown } = state;
   if (shown === null) return { _tag: "Blank" };
-  if (shown.papers.length === 0)
-    return indexesReady(shown)
+  if (shown.papers.length === 0) {
+    if (!indexesReady(shown)) return { _tag: "Blank" };
+    const cut = cutOf(shownIndexes(shown), termCount(shown));
+    return cut === null
       ? { _tag: "NothingFound", shown }
-      : { _tag: "Blank" };
+      : { _tag: "Cut", shown, cut };
+  }
   return {
     _tag: "Rows",
     shown,
@@ -213,6 +261,14 @@ export function listShown(state: SearchViewState): ListShown {
 
 export const offersAllKinds = (shown: Shown) => shown.ask.kinds.length > 0;
 
+/** What an answer with no paper says: nothing matches, or the part that the index read has no paper. */
+export const emptyAnswerText = (
+  list: Extract<ListShown, { readonly _tag: "NothingFound" | "Cut" }>,
+) =>
+  list._tag === "Cut"
+    ? { title: m.search_view_cut_nothing(), hint: cutText(list.cut) }
+    : { title: m.search_view_nothing(), hint: m.search_view_nothing_hint() };
+
 export function readingOf(state: SearchViewState): SearchReading | null {
   const shown = state._tag === "Empty" ? null : state.shown;
   return shown?.search ? { text: shown.ask.text, search: shown.search } : null;
@@ -221,6 +277,16 @@ export function readingOf(state: SearchViewState): SearchReading | null {
 export const faultOf = (state: SearchViewState): SearchFault | null =>
   state._tag === "Faulted" ? state.fault : null;
 
-/** The code of a read that failed for a cause outside the text. */
-export const failureOf = (state: SearchViewState) =>
-  state._tag === "Unread" ? state.code : null;
+export type FieldLine =
+  | { readonly _tag: "Failed"; readonly code: Diagnostic["code"] }
+  | { readonly _tag: "Index"; readonly line: IndexLine };
+
+/** The line under the field: the failure of a read, else the state of the indexes, except a cut that the list already says. */
+export function fieldLine(state: SearchViewState): FieldLine | null {
+  if (state._tag === "Unread") return { _tag: "Failed", code: state.code };
+  const line = lineOf(shownOf(state));
+  if (line === null) return null;
+  return line._tag === "Cut" && listShown(state)._tag === "Cut"
+    ? null
+    : { _tag: "Index", line };
+}

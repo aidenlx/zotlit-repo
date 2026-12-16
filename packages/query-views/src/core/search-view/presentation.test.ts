@@ -6,6 +6,8 @@ import type { Paper, SearchViewState, Shown } from "./model.ts";
 import {
   countedShown,
   faultOf,
+  fieldLine,
+  indexLineText,
   focusAfterMore,
   indexLine,
   kindCounts,
@@ -28,40 +30,137 @@ const ready = (index: "items" | "units", cut = false): SearchIndexCoverage => ({
 
 describe("indexLine", () => {
   it("says the most pressing state of the indexes that the search read", () => {
-    expect(indexLine([ready("items"), ready("units")])).toBeNull();
-    expect(indexLine([ready("items"), ready("units", true)])).toEqual({
+    expect(indexLine([ready("items"), ready("units")], 0)).toBeNull();
+    expect(indexLine([ready("items"), ready("units", true)], 0)).toEqual({
       _tag: "Cut",
+      cut: { cause: "matches" },
     });
     expect(
-      indexLine([
-        { index: "items", state: { _tag: "Ready", updating: true }, cut: true },
-        ready("units"),
-      ]),
+      indexLine(
+        [
+          {
+            index: "items",
+            state: { _tag: "Ready", updating: true },
+            cut: true,
+          },
+          ready("units"),
+        ],
+        0,
+      ),
     ).toEqual({ _tag: "Updating" });
     expect(
-      indexLine([
-        ready("items"),
-        {
-          index: "units",
-          state: { _tag: "Building", done: 40, total: 400 },
-          cut: false,
-        },
-      ]),
+      indexLine(
+        [
+          ready("items"),
+          {
+            index: "units",
+            state: { _tag: "Building", done: 40, total: 400 },
+            cut: false,
+          },
+        ],
+        0,
+      ),
     ).toEqual({ _tag: "Building", done: 40, total: 400 });
     expect(
-      indexLine([
-        {
-          index: "items",
-          state: { _tag: "Building", done: 1, total: 9 },
-          cut: false,
-        },
-        {
-          index: "units",
-          state: { _tag: "Unavailable", reason: "search-tokenizer" },
-          cut: false,
-        },
-      ]),
+      indexLine(
+        [
+          {
+            index: "items",
+            state: { _tag: "Building", done: 1, total: 9 },
+            cut: false,
+          },
+          {
+            index: "units",
+            state: { _tag: "Unavailable", reason: "search-tokenizer" },
+            cut: false,
+          },
+        ],
+        0,
+      ),
     ).toEqual({ _tag: "Unavailable", reason: "search-tokenizer" });
+  });
+});
+
+const cutBy = (
+  cause: "droppedTerms" | "longPhrase" | null,
+): SearchIndexCoverage => ({
+  ...ready("units", true),
+  ...(cause && { [cause]: true }),
+});
+
+const termsOf = (count: number): QuerySearch["terms"] =>
+  Array.from({ length: count }, (_, at) => [
+    { text: `w${at}`, quoted: false, excluded: false },
+  ]);
+
+describe("the line of a cut search", () => {
+  it("names the cause of the cut and what to do, with the advice of the Query View", () => {
+    const lineOf = (coverage: SearchIndexCoverage, terms = 1) => {
+      const line = indexLine([ready("items"), coverage], terms);
+      return line && indexLineText(line);
+    };
+    expect(lineOf(cutBy("droppedTerms"), 18)).toBe(
+      "This search has 18 terms and reads only the first 16, so the papers can differ from those of all the terms. Use 16 terms or fewer: an added word does not help.",
+    );
+    expect(lineOf(cutBy("longPhrase"))).toBe(
+      "A phrase of this search has more than 16 words (16 characters in Chinese, Japanese or Korean), and the search reads only its first 16, so the papers can differ from those of the whole phrase. Write a shorter phrase.",
+    );
+    expect(lineOf(cutBy(null))).toBe(
+      "Showing the newest matches only. Add a word to narrow the search.",
+    );
+  });
+
+  it("says that a cut search with no paper was read in part, not that no paper matches, and speaks the same", () => {
+    const state = (coverage: SearchIndexCoverage, items = ready("items")) =>
+      answered(
+        shown({
+          papers: [],
+          matched: 0,
+          search: { ...searchOf([items, coverage]), terms: termsOf(17) },
+        }),
+      );
+    const dropped = state(cutBy("droppedTerms"));
+    expect(listShown(dropped)).toMatchObject({
+      _tag: "Cut",
+      cut: { cause: "terms", terms: 17, limit: 16 },
+    });
+    expect(liveText(dropped)).toBe(
+      "No papers match the part of this search that was read. This search has 17 terms and reads only the first 16, so the papers can differ from those of all the terms. Use 16 terms or fewer: an added word does not help.",
+    );
+    expect(fieldLine(dropped)).toBeNull();
+    expect(listShown(state(cutBy("longPhrase")))).toMatchObject({
+      _tag: "Cut",
+      cut: { cause: "phrase" },
+    });
+    expect(listShown(state(cutBy(null)))).toMatchObject({
+      _tag: "Cut",
+      cut: { cause: "matches" },
+    });
+    const updating = state(cutBy("droppedTerms"), {
+      index: "items",
+      state: { _tag: "Ready", updating: true },
+      cut: false,
+    });
+    expect(listShown(updating)).toMatchObject({ _tag: "Cut" });
+    expect(fieldLine(updating)).toEqual({
+      _tag: "Index",
+      line: { _tag: "Updating" },
+    });
+  });
+
+  it("keeps the line of the cut over the rows of a cut search with papers", () => {
+    const withRows = answered(
+      shown({
+        search: {
+          ...searchOf([ready("items"), cutBy("droppedTerms")]),
+          terms: termsOf(20),
+        },
+      }),
+    );
+    expect(fieldLine(withRows)).toEqual({
+      _tag: "Index",
+      line: { _tag: "Cut", cut: { cause: "terms", terms: 20, limit: 16 } },
+    });
   });
 });
 
@@ -219,7 +318,7 @@ describe("liveText", () => {
           state: { _tag: "Ready", updating: true },
           cut: false,
         },
-        ready("units", true),
+        ready("units"),
       ]),
     ).toBe("No papers found");
   });
@@ -273,9 +372,7 @@ describe("listShown", () => {
         ready("units"),
       ]),
     ).toBe("NothingFound");
-    expect(emptyWith([ready("items"), ready("units", true)])).toBe(
-      "NothingFound",
-    );
+    expect(emptyWith([ready("items"), ready("units", true)])).toBe("Cut");
     expect(emptyWith([ready("items"), building])).toBe("Blank");
     expect(emptyWith([ready("items"), unavailable])).toBe("Blank");
   });

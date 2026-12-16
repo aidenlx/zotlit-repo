@@ -18,20 +18,18 @@ import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
 
-import { shownOf } from "#core/search-view/model.ts";
 import {
   countedShown,
   countText,
-  failureOf,
+  emptyAnswerText,
   faultOf,
-  indexLine,
+  fieldLine,
   indexLineText,
   kindCounts,
   listShown,
   liveText,
   offersAllKinds,
   readingOf,
-  shownIndexes,
 } from "#core/search-view/presentation.ts";
 import { hitKind, SEARCH_SORTS } from "#core/search-view/tables.ts";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
@@ -84,26 +82,25 @@ function StateLine({
   state: SearchViewState;
 }) {
   const library = useAtomValue(zoteroStateAtom);
-  const code = failureOf(state);
-  if (code !== null) {
-    const { text, row } = failureLine(code, library);
+  const line = fieldLine(state);
+  if (line === null) return null;
+  if (line._tag === "Failed") {
+    const { text, row } = failureLine(line.code, library);
     return (
       <LineOf
         surface={surface}
         text={text}
         row={row}
-        data={{ "data-search-failed": code }}
+        data={{ "data-search-failed": line.code }}
       />
     );
   }
-  const line = indexLine(shownIndexes(shownOf(state)));
-  if (line === null) return null;
   return (
     <LineOf
       surface={surface}
-      text={indexLineText(line)}
-      row={indexLineRow(line)}
-      data={{ "data-search-index": line._tag }}
+      text={indexLineText(line.line)}
+      row={indexLineRow(line.line)}
+      data={{ "data-search-index": line.line._tag }}
     />
   );
 }
@@ -252,8 +249,14 @@ function List({
     case "Blank":
       return null;
     case "NothingFound":
+    case "Cut":
       return (
-        <NothingFound surface={surface} allKinds={offersAllKinds(list.shown)} />
+        <NothingFound
+          surface={surface}
+          text={emptyAnswerText(list)}
+          cut={list._tag === "Cut"}
+          allKinds={offersAllKinds(list.shown)}
+        />
       );
     case "Rows":
       return (

@@ -501,19 +501,21 @@ export function Help({ surface }: { surface: SearchSurface }) {
 
 export function NothingFound({
   surface,
+  text,
+  cut,
   allKinds,
 }: {
   surface: SearchSurface;
+  text: { readonly title: string; readonly hint: string };
+  cut: boolean;
   allKinds: boolean;
 }) {
   return (
-    <div className={MESSAGE} data-search-nothing="">
+    <div className={MESSAGE} data-search-nothing={cut ? "cut" : ""}>
       <p className="zt:m-0 zt:font-(--font-medium) zt:text-(--text-normal)">
-        {m.search_view_nothing()}
+        {text.title}
       </p>
-      <p className="zt:m-0 zt:mt-(--size-4-1)">
-        {m.search_view_nothing_hint()}
-      </p>
+      <p className="zt:m-0 zt:mt-(--size-4-1)">{text.hint}</p>
       {allKinds && (
         <Button
           className="zt:mt-(--size-4-2)"
