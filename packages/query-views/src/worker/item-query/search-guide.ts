@@ -99,8 +99,10 @@ WORDS
   taking. notetaking finds note-taking, but not note taking.
   The last word with no - before it also matches the start of a longer
   word when it has no quotes and ${UNIT_PREFIX_CHARACTERS} letters or more: visua finds Visual and
-  visualization. No word does this when the OR groups have more than ${UNIT_PREFIX_OR_TERMS}
-  words together.
+  visualization. This holds in an OR group too: (chart OR visua) finds
+  visualization, and (visua OR chart) does not, because chart is the last
+  word. No word does this when the OR groups have more than ${UNIT_PREFIX_OR_TERMS} words
+  together.
     ${example({ search: "visua", fields: "title,matches" })}
   OR in capitals, as a word of its own, joins the two words or phrases
   beside it, and a chain a OR b OR c is one group: a unit must hold one
