@@ -136,7 +136,7 @@ const valueFault = (value: ExpressionNode, example: string): MatchFault => ({
   action: `Write the value in quotes, such as ${example}.`,
 });
 
-export function readsMatchWhole(node: ExpressionNode): boolean {
+function readsMatchWhole(node: ExpressionNode): boolean {
   if (node.type === "identifier") return node.name === MATCH;
   if (
     node.type === "object-access" &&
