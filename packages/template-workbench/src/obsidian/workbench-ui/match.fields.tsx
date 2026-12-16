@@ -136,6 +136,31 @@ const TYPE_LABELS: Partial<
   },
 };
 
+const KIND_LABELS_OF_OPERATORS: Partial<
+  Record<FilterFieldKind, Partial<Record<FilterOperator, Label>>>
+> = {
+  year: {
+    "not-between": m.workbench_filter_op_year_not_between,
+    "not-on-or-after": m.workbench_filter_op_year_not_on_or_after,
+    "not-on-or-before": m.workbench_filter_op_year_not_on_or_before,
+  },
+};
+
+export const operatorLabel = (
+  field: Pick<FilterField, "kind" | "type">,
+  operator: FilterOperator,
+): string =>
+  (
+    KIND_LABELS_OF_OPERATORS[field.kind]?.[operator] ??
+    TYPE_LABELS[field.type]?.[operator] ??
+    OPERATOR_LABELS[operator]
+  )();
+
+const KIND_DETAILS: Partial<Record<FilterFieldKind, Label>> = {
+  author: m.workbench_filter_detail_author,
+  creators: m.workbench_filter_detail_creator,
+};
+
 const COLORS: readonly [string, Label][] = [
   ["yellow", m.workbench_filter_color_yellow],
   ["red", m.workbench_filter_color_red],
@@ -200,9 +225,7 @@ function RowOperator({
       }
       options={rowOperators(field, condition).map((operator) => ({
         value: operator,
-        label: (
-          TYPE_LABELS[field.type]?.[operator] ?? OPERATOR_LABELS[operator]
-        )(),
+        label: operatorLabel(field, operator),
       }))}
     />
   );
@@ -283,10 +306,12 @@ function RowValue({
         data-part="input"
         className={matchInput}
         type="number"
-        {...(at === 0
-          ? valueName.attrs
-          : { "aria-label": m.workbench_filter_value() })}
-        placeholder={m.workbench_match_value_empty()}
+        aria-label={
+          at === 0 ? m.workbench_filter_from() : m.workbench_filter_to()
+        }
+        placeholder={
+          at === 0 ? m.workbench_filter_from() : m.workbench_filter_to()
+        }
         value={value}
         onInput={(event) =>
           onChange({
@@ -303,7 +328,6 @@ function RowValue({
       <>
         {bound(from, 0)}
         {bound(to, 1)}
-        {valueName.hiddenName}
       </>
     );
   }
@@ -412,7 +436,7 @@ export function filterVocabulary(
     kind: field.kind,
     label: label?.(field) ?? field.label ?? kindLabel(field.kind),
     icon: icon ? icon(field) : <FieldIcon field={field} />,
-    detail: field.path,
+    detail: KIND_DETAILS[field.kind]?.() ?? field.path,
     ...(field.searchTerms && { searchTerms: field.searchTerms }),
     fresh: () => freshFilterRow(field),
     parse: (text) => {
