@@ -70,6 +70,7 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
     await backup(source, path);
   }
   cleanup.defer(async () => {
+    const started = performance.now();
     await cp(path, fixture.databasePath);
     await obRun(
       vaultId,
@@ -81,9 +82,11 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
       undefined,
       { timeoutMs: 120000 },
     );
+    console.info("Refresh after the restore of the fixture database", {
+      ms: Math.round(performance.now() - started),
+    });
     // Each change of the answer goes to the log, because the test limit can
     // end the run before this wait ends.
-    const started = performance.now();
     let last: RestoreAnswer | null = null;
     const restored = await waitFor(async () => {
       const answer = await obRun(
