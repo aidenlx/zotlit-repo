@@ -1,4 +1,0 @@
-{"type":"agent_start"}
-{"type":"turn_start"}
-{"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"deepseek","model":"deepseek-flash","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1797451561735,"errorMessage":"401: {\"message\":\"Authentication Fails, Your api key: ****alid is invalid (request_id: 12ef8313-de2e-4e0d-b639-306359a77b83)\",\"type\":\"authentication_error\",\"param\":null,\"code\":\"authentication_error\"}","durationMs":220,"thinkingLevel":"high"}}
-{"type":"agent_settled","aborted":false}
