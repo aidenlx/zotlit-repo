@@ -689,7 +689,7 @@ describe("the input props from the state", () => {
     ).toBeNull();
   });
 
-  it("keeps the rows of the text before a failed one, marked stale, and shows no count of a kind for them", () => {
+  it("keeps the rows or the empty answer of the text before a failed one, marked stale, with no count of a kind and an empty status", () => {
     const rows = shown({
       search: searchOf([ready("items"), ready("units")], {
         item: exact(2),
@@ -721,6 +721,20 @@ describe("the input props from the state", () => {
       expect(kindCounts(countedShown(state))).toEqual(NO_NUMBERS);
     }
     expect(listShown(answered(rows))).toMatchObject({ stale: false });
+    for (const state of failures) expect(liveText(state)).toBe("");
+    const nothing = shown({ papers: [], matched: 0, search: rows.search });
+    expect(
+      listShown({
+        _tag: "Faulted",
+        ask: { ...nothing.ask, text: "zzzqq year:20x5" },
+        fault: searchFault("zzzqq year:20x5")!,
+        shown: nothing,
+      }),
+    ).toEqual({ _tag: "NothingFound", shown: nothing, stale: true });
+    expect(listShown(answered(nothing))).toMatchObject({
+      _tag: "NothingFound",
+      stale: false,
+    });
     expect(kindCounts(countedShown(answered(rows)))).toEqual([
       { kind: "annotation", count: 16, atLeast: false },
       { kind: "abstract", count: 1, atLeast: false },

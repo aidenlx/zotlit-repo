@@ -516,15 +516,21 @@ export function NothingFound({
   surface,
   text,
   cut,
+  stale,
   allKinds,
 }: {
   surface: SearchSurface;
   text: { readonly title: string; readonly hint: string };
   cut: boolean;
+  stale: boolean;
   allKinds: boolean;
 }) {
   return (
-    <div className={MESSAGE} data-search-nothing={cut ? "cut" : ""}>
+    <div
+      className={cn(MESSAGE, "zt:data-stale:opacity-60")}
+      data-search-nothing={cut ? "cut" : ""}
+      data-stale={stale ? "" : undefined}
+    >
       <p className="zt:m-0 zt:font-(--font-medium) zt:text-(--text-normal)">
         {text.title}
       </p>

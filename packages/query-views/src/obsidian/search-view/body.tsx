@@ -259,6 +259,7 @@ function List({
           surface={surface}
           text={emptyAnswerText(list)}
           cut={list._tag === "Cut"}
+          stale={list.stale}
           allKinds={offersAllKinds(list.shown)}
         />
       );

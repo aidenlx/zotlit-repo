@@ -221,8 +221,9 @@ export const pageText = (label: string) =>
 const indexesReady = (shown: Shown) =>
   shownIndexes(shown).every(({ state }) => state._tag === "Ready");
 
+/** What the status for a screen reader says: nothing while the field is empty or its text failed, which the line under the field says; null while a read runs, so the last answer stays. */
 export function liveText(state: SearchViewState): string | null {
-  if (state._tag === "Empty") return "";
+  if (state._tag === "Empty" || failed(state)) return "";
   if (state._tag !== "Answered") return null;
   const list = listShown(state);
   switch (list._tag) {
@@ -268,9 +269,19 @@ type ListShown =
       /** The rows answer a text before this one, which failed. */
       readonly stale: boolean;
     }
-  | { readonly _tag: "NothingFound"; readonly shown: Shown }
+  | {
+      readonly _tag: "NothingFound";
+      readonly shown: Shown;
+      /** The answer is of a text before this one, which failed. */
+      readonly stale: boolean;
+    }
   /** An answer with no paper from a search that the index read in part: the part that it read has no paper, and the rest is unknown. */
-  | { readonly _tag: "Cut"; readonly shown: Shown; readonly cut: SearchCut };
+  | {
+      readonly _tag: "Cut";
+      readonly shown: Shown;
+      readonly cut: SearchCut;
+      readonly stale: boolean;
+    };
 
 const failed = (state: SearchViewState) =>
   state._tag === "Faulted" || state._tag === "Unread";
@@ -287,9 +298,10 @@ export function listShown(state: SearchViewState): ListShown {
   if (shown.papers.length === 0) {
     if (!indexesReady(shown)) return { _tag: "Blank" };
     const cut = cutOf(shownIndexes(shown), termCount(shown));
+    const stale = failed(state);
     return cut === null
-      ? { _tag: "NothingFound", shown }
-      : { _tag: "Cut", shown, cut };
+      ? { _tag: "NothingFound", shown, stale }
+      : { _tag: "Cut", shown, cut, stale };
   }
   return {
     _tag: "Rows",
