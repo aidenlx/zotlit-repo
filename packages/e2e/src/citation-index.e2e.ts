@@ -54,6 +54,13 @@ interface RefreshEvidence {
   unrequested: boolean;
 }
 
+interface RestoreAnswer {
+  title: string | null;
+  index: string;
+  reads: string;
+  error: string | null;
+}
+
 async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
   await using cleanup = new AsyncDisposableStack();
   const path = `${fixture.databasePath}.before-test`;
@@ -74,28 +81,40 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
       undefined,
       { timeoutMs: 120000 },
     );
+    // Each change of the answer goes to the log, because the test limit can
+    // end the run before this wait ends.
+    const started = performance.now();
+    let last: RestoreAnswer | null = null;
+    const restored = await waitFor(async () => {
+      const answer = await obRun(
+        vaultId,
+        async ({ zotlit }, { itemKey }) => {
+          const s = zotlit.services;
+          const hits = await s.itemLookup.search(itemKey, { limit: 1 });
+          const { state, error } = s.bridge.runSync(s.zoteroReads.current);
+          return {
+            title:
+              (hits[0] && "title" in hits[0].item.fields
+                ? hits[0].item.fields.title
+                : undefined) ?? null,
+            index: JSON.stringify(s.itemLookup.state()),
+            reads: state,
+            error: error?.message ?? null,
+          };
+        },
+        { itemKey: item.key },
+      );
+      if (JSON.stringify(answer) !== JSON.stringify(last))
+        console.info("Search after the restore of the fixture database", {
+          ms: Math.round(performance.now() - started),
+          ...answer,
+        });
+      last = answer;
+      return answer.title === item.title;
+    }, 240);
     expect(
-      await waitFor(
-        async () =>
-          (await obRun(
-            vaultId,
-            async ({ zotlit }, { itemKey, itemTitle }) => {
-              return await zotlit.services.itemLookup
-                .search(itemKey, { limit: 1 })
-                .then((hits) =>
-                  String(
-                    (hits[0] && "title" in hits[0].item.fields
-                      ? "title" in hits[0].item.fields
-                        ? hits[0].item.fields.title
-                        : undefined
-                      : undefined) === itemTitle,
-                  ),
-                );
-            },
-            { itemKey: item.key, itemTitle: item.title },
-          )) === "true",
-        240,
-      ),
+      restored,
+      `the search to give the title of the restored fixture database (last answer: ${JSON.stringify(last)})`,
     ).toBe(true);
   });
   return cleanup.move();
