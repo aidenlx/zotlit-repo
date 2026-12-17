@@ -1,12 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import {
-  envLists,
-  secretAtSource,
-  secretSinkAdapters,
-  secretSinkCalls,
-  secretSinkNames,
-} from "./packages/config/oxlint-secrets.ts";
+import { envLists, secretAtSource } from "./packages/config/oxlint-secrets.ts";
 import { testRules } from "./packages/config/oxlint-test-rules.ts";
 import baseConfig, {
   baseImports,
@@ -120,22 +114,12 @@ export default defineConfig({
       ...secretAtSource,
       files: ["packages/scripts/{scripts,lib/release,lib/shell}/**/*.ts"],
       rules: {
+        ...secretAtSource.rules,
         "zotlit-boundaries/secret-at-source": [
           "error",
           {
             use: ["packages/scripts/lib/release/credentials.ts"],
             ...envLists,
-          },
-        ],
-        "zotlit-boundaries/secret-sink": [
-          "error",
-          {
-            use: [
-              "packages/scripts/lib/release/credentials.ts",
-              ...secretSinkAdapters,
-            ],
-            names: secretSinkNames,
-            calls: secretSinkCalls,
           },
         ],
       },

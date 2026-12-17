@@ -31,8 +31,18 @@ const secretName = /(?:SECRET|KEY|TOKEN|PASSWORD)$/u;
 const secretField =
   /(?:secret|token|password|verifier|device_?code|api[-_]?key)$/iu;
 
+function staticText(node?: AstNode): string | undefined {
+  if (node?.type === "Literal" && typeof node.value === "string")
+    return node.value;
+  if (node?.type !== "TemplateLiteral") return undefined;
+  const { quasis } = node as AstNode & {
+    readonly quasis: readonly { readonly value: { readonly cooked: string } }[];
+  };
+  return quasis.length === 1 ? quasis[0]?.value.cooked : undefined;
+}
+
 function property(node: AstNode) {
-  const key = node.computed ? node.property?.value : node.property?.name;
+  const key = node.computed ? staticText(node.property) : node.property?.name;
   return typeof key === "string" ? key : undefined;
 }
 
@@ -323,162 +333,64 @@ const secretAtSource: Rule = {
   },
 };
 
-const typeTextNodes = new Set([
-  "TSLiteralType",
-  "TSPropertySignature",
-  "TSMethodSignature",
-  "TSCallSignatureDeclaration",
-  "TSConstructSignatureDeclaration",
-  "TSIndexSignature",
-  "TSInterfaceBody",
-  "TSInterfaceDeclaration",
-  "TSTypeAliasDeclaration",
-  "TSTypeLiteral",
-  "TSTypeAnnotation",
-  "TSTypeParameterDeclaration",
-  "TSTypeParameterInstantiation",
-  "TSMappedType",
-  "TSConditionalType",
-  "TSUnionType",
-  "TSIntersectionType",
-  "TSArrayType",
-  "TSTupleType",
-  "TSNamedTupleMember",
-  "TSTypeOperator",
-  "TSIndexedAccessType",
-  "TSFunctionType",
-  "TSConstructorType",
-]);
-
-function isTypeText(node: AstNode): boolean {
-  for (let current = node.parent; current; current = current.parent)
-    if (typeTextNodes.has(current.type)) return true;
-  return false;
-}
-
-function staticText(node: AstNode | undefined): string | undefined {
-  if (!node) return undefined;
-  if (node.type === "Literal" && typeof node.value === "string")
-    return node.value;
-  if (node.type !== "TemplateLiteral") return undefined;
-  const { expressions, quasis } = node as AstNode & {
-    readonly expressions?: readonly AstNode[];
-    readonly quasis?: readonly (AstNode & {
-      readonly value?: { readonly cooked?: unknown; readonly raw?: unknown };
-    })[];
-  };
-  if ((expressions?.length ?? 0) > 0) return undefined;
-  const value = quasis?.[0]?.value;
-  if (typeof value?.cooked === "string") return value.cooked;
-  return typeof value?.raw === "string" ? value.raw : undefined;
-}
-
-function keyText(
-  node: AstNode & { readonly key?: AstNode; readonly computed?: boolean },
-): string | undefined {
-  const key = node.key;
-  if (!key) return undefined;
-  if (node.computed === true) return staticText(key);
-  if (key.type === "Identifier")
-    return typeof key.name === "string" ? key.name : undefined;
-  return staticText(key);
-}
-
-function memberText(node: AstNode): string | undefined {
-  const property = node.property;
-  if (!property) return undefined;
-  if (node.computed === true) return staticText(property);
-  if (property.type === "Identifier")
-    return typeof property.name === "string" ? property.name : undefined;
-  return staticText(property);
-}
+const typeText = /^TS(?:LiteralType|PropertySignature|MethodSignature)$/u;
 
 const secretSink: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Keep a secret protocol name or a call that stores a secret in a listed adapter file. In a file outside use, report each string literal, template literal with no expression, object key, member access, destructured key and import specifier that names a secret sink. With no names or calls option the rule reports nothing.",
+        "Keep the places where a secret leaves the program in the files of the option use. In each other file, the rule reports a protocol name of the option names, such as authorization, as a string, as an object key or as an assigned property, and a method of the option calls, such as setSecret, as a member, as a destructured key or as an import. A name in a TypeScript type is not reported. With neither names nor calls, the rule reports nothing.",
     },
     schema: options("use", "names", "calls"),
     messages: {
-      sink: "Send the secret from an adapter, or add this file to the use list in packages/config/oxlint-secrets.ts.",
+      sink: "Send the secret from an adapter, or add this file to the use list of this rule in the lint config.",
     },
   },
   create(context) {
     const settings = (context.options[0] ?? {}) as {
-      readonly use?: readonly string[];
       readonly names?: readonly string[];
       readonly calls?: readonly string[];
     };
-    const names = new Set(
-      (settings.names ?? []).map((name) => name.toLowerCase()),
-    );
-    const calls = new Set(settings.calls ?? []);
-    if (names.size === 0 && calls.size === 0) return {};
+    const names = new Set(settings.names?.map((name) => name.toLowerCase()));
+    const calls = new Set(settings.calls);
     if (matches(context, "use")) return {};
-    const report = (node: AstNode) =>
+    const report = (node: AstNode) => {
       context.report({ node: node as never, messageId: "sink" });
+    };
+    const isName = (text?: string) =>
+      text !== undefined && names.has(text.toLowerCase());
+    const isCall = (text?: string) => text !== undefined && calls.has(text);
+    const text = (raw: unknown) => {
+      const node = raw as AstNode;
+      if (isName(staticText(node)) && !typeText.test(node.parent?.type ?? ""))
+        report(node);
+    };
     return {
-      Literal(raw: unknown) {
-        const node = raw as AstNode;
-        if (typeof node.value !== "string") return;
-        const parent = node.parent;
-        if (
-          parent?.type === "Property" &&
-          (parent as AstNode & { readonly key?: AstNode }).key === node
-        )
-          return;
-        if (isTypeText(node)) return;
-        if (names.has(node.value.toLowerCase())) report(node);
-      },
-      TemplateLiteral(raw: unknown) {
-        const node = raw as AstNode;
-        const text = staticText(node);
-        if (text === undefined) return;
-        const parent = node.parent;
-        if (
-          parent?.type === "Property" &&
-          (parent as AstNode & { readonly key?: AstNode }).key === node
-        )
-          return;
-        if (isTypeText(node)) return;
-        if (names.has(text.toLowerCase())) report(node);
-      },
+      Literal: text,
+      TemplateLiteral: text,
       Property(raw: unknown) {
-        const node = raw as AstNode & {
-          readonly key?: AstNode;
-          readonly computed?: boolean;
-        };
-        const parent = node.parent;
-        if (
-          parent?.type !== "ObjectExpression" &&
-          parent?.type !== "ObjectPattern"
-        )
+        const node = raw as AstNode & { key: AstNode };
+        const inPattern = node.parent?.type === "ObjectPattern";
+        if (node.computed || node.key.type !== "Identifier") {
+          if (inPattern && isCall(staticText(node.key))) report(node.key);
           return;
-        const name = keyText(node);
-        if (name === undefined) return;
-        if (
-          names.has(name.toLowerCase()) ||
-          (parent.type === "ObjectPattern" && calls.has(name))
-        )
-          report(node.key ?? node);
+        }
+        const name = keyName(node);
+        if (isName(name) || (inPattern && isCall(name))) report(node.key);
       },
       MemberExpression(raw: unknown) {
         const node = raw as AstNode;
-        const name = memberText(node);
-        if (name !== undefined && calls.has(name)) report(node);
+        const name = property(node);
+        const { left } = (node.parent ?? {}) as { readonly left?: AstNode };
+        const assigned =
+          node.parent?.type === "AssignmentExpression" && left === node;
+        if (isCall(name) || (assigned && !node.computed && isName(name)))
+          report(node);
       },
       ImportSpecifier(raw: unknown) {
-        const node = raw as AstNode & { readonly imported?: AstNode };
-        const imported = node.imported;
-        const name =
-          imported?.type === "Identifier"
-            ? typeof imported.name === "string"
-              ? imported.name
-              : undefined
-            : staticText(imported);
-        if (name !== undefined && calls.has(name)) report(node);
+        const node = raw as AstNode & { readonly imported: AstNode };
+        if (isCall(keyName({ ...node, key: node.imported }))) report(node);
       },
     };
   },
