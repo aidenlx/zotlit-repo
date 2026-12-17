@@ -76,6 +76,7 @@ const TABLE: Record<ViewFailureCode, ByRead> = {
   "unknown-formula": "query-text",
   "formula-cycle": "query-text",
   "reads-faulted-formula": "query-text",
+  "unsupported-regexp": "query-text",
   "vault-filter-nested": "query-text",
   "vault-filter-mixed": "query-text",
 };
