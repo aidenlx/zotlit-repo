@@ -132,6 +132,12 @@ const HINTS = {
 const either = (parts: readonly string[]) =>
   parts.reduce((before, after) => m.search_input_or({ before, after }));
 
+/** The alternatives of a group, each said once (`type:thesis type:thesis` reads one item type), or null when it has only one. */
+function alternatives(parts: readonly string[]): string | null {
+  const said = [...new Set(parts)];
+  return said.length > 1 ? either(said) : null;
+}
+
 const termText = ({ text, quoted }: SearchTerm) =>
   quoted ? m.search_input_phrase({ text }) : text;
 
@@ -172,23 +178,26 @@ function readingGroups(
     const written = text.slice(from, to);
     return [{ from, text: kind === "phrase" ? written.slice(1, -1) : written }];
   });
-  const wordGroups = search.terms.flatMap((group) =>
-    group.length > 1
-      ? [
+  const wordGroups = search.terms.flatMap((group) => {
+    const text = alternatives(group.map(termText));
+    return text === null
+      ? []
+      : [
           {
             at: placeOf(
               group.map(
                 (term) => words.find((word) => word.text === term.text)?.from,
               ),
             ),
-            text: either(group.map(termText)),
+            text,
           },
-        ]
-      : [],
-  );
-  const conditionGroups = search.conditions.flatMap((group) =>
-    group.length > 1
-      ? [
+        ];
+  });
+  const conditionGroups = search.conditions.flatMap((group) => {
+    const said = alternatives(group.map(({ value }) => value));
+    return said === null
+      ? []
+      : [
           {
             at: placeOf(
               group.map(
@@ -203,12 +212,11 @@ function readingGroups(
             ),
             text: m.search_input_condition({
               key: KEY_LABELS[group[0].key](),
-              values: either(group.map(({ value }) => value)),
+              values: said,
             }),
           },
-        ]
-      : [],
-  );
+        ];
+  });
   return [...wordGroups, ...conditionGroups].toSorted((a, b) => a.at - b.at);
 }
 

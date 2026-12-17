@@ -352,6 +352,20 @@ describe("searchField", () => {
       ["Reads as (item type book or journalArticle or thesis)"],
     ],
     [
+      "type:thesis type:thesis type:book type:thesis",
+      {
+        conditions: [
+          [
+            { key: "type", value: "thesis", excluded: false },
+            { key: "type", value: "thesis", excluded: false },
+            { key: "type", value: "book", excluded: false },
+            { key: "type", value: "thesis", excluded: false },
+          ],
+        ],
+      },
+      ["Reads as (item type thesis or book)"],
+    ],
+    [
       "type:book type:journalArticle",
       {
         conditions: [
@@ -438,6 +452,25 @@ describe("searchField", () => {
     } finally {
       runtime.reset();
     }
+  });
+
+  it("gives no reading line for a group that repeats one value", () => {
+    const text = "type:thesis type:thesis memory OR memory";
+    expect(
+      searchField(
+        text,
+        reading(text, {
+          terms: [[word("memory"), word("memory")]],
+          conditions: [
+            [
+              { key: "type", value: "thesis", excluded: false },
+              { key: "type", value: "thesis", excluded: false },
+            ],
+          ],
+        }),
+        NONE,
+      ).status,
+    ).toEqual(shown([]));
   });
 
   it("gives no reading line when each OR of the parentheses is left out", () => {
