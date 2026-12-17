@@ -262,7 +262,11 @@ const secretAtSource: Rule = {
     const redactedSchema = (node?: AstNode): boolean =>
       /^Schema\.Redacted(?:FromValue)?$/u.test(schemaName(node)) ||
       (/^Schema\.optional(?:Key)?$/u.test(schemaName(node)) &&
-        redactedSchema(node?.arguments?.[0]));
+        redactedSchema(node?.arguments?.[0])) ||
+      (node?.type === "CallExpression" &&
+        node.callee?.type === "MemberExpression" &&
+        /^annotate(?:Key)?$/u.test(property(node.callee) ?? "") &&
+        redactedSchema(node.callee.object));
     const secretFields = (shape?: AstNode) =>
       shape?.type === "ObjectExpression"
         ? (shape as AstNode & { properties: AstNode[] }).properties.filter(

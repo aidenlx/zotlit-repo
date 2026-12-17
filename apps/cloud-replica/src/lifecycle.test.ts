@@ -1,4 +1,4 @@
-import type { Copy, ReplicaStatus, SyncRequest } from "#interface.ts";
+import type { Copy, ReplicaStatus, SyncCommand } from "#interface.ts";
 import type {
   Lifecycle,
   LifecycleEffect,
@@ -6,6 +6,7 @@ import type {
   Outcome,
   Saved,
 } from "#lifecycle.ts";
+import { Redacted } from "effect";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -20,8 +21,11 @@ import {
 type Life = Lifecycle<string>;
 type Effects = readonly LifecycleEffect<string>[];
 
-const FIRST: SyncRequest = { userID: 7, apiKey: "first key" };
-const SECOND: SyncRequest = { userID: 7, apiKey: "second key" };
+const FIRST: SyncCommand = { userID: 7, apiKey: Redacted.make("first key") };
+const SECOND: SyncCommand = {
+  userID: 7,
+  apiKey: Redacted.make("second key"),
+};
 const STAMP = 1234;
 const COPY: Copy = {
   libraries: [{ library: { type: "user", id: 7 }, version: 12 }],

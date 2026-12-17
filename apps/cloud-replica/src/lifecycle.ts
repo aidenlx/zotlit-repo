@@ -1,4 +1,4 @@
-import type { Copy, ReplicaStatus, SyncRequest } from "./interface.ts";
+import type { Copy, ReplicaStatus, SyncCommand } from "./interface.ts";
 
 export type Outcome = Extract<
   ReplicaStatus,
@@ -15,7 +15,7 @@ export type Lifecycle<Waiter> =
   | {
       readonly phase: "waiting";
       readonly lastOutcome: Outcome | null;
-      readonly request: SyncRequest;
+      readonly request: SyncCommand;
     }
   | {
       readonly phase: "syncing";
@@ -24,19 +24,19 @@ export type Lifecycle<Waiter> =
     }
   | {
       readonly phase: "stopping";
-      readonly syncAfterErase: SyncRequest | null;
+      readonly syncAfterErase: SyncCommand | null;
       readonly waiters: readonly Waiter[];
     }
   | {
       readonly phase: "erasing";
-      readonly syncAfterErase: SyncRequest | null;
+      readonly syncAfterErase: SyncCommand | null;
       readonly waiters: readonly Waiter[];
     };
 
 export type LifecycleEvent<Waiter> =
   | {
       readonly type: "sync";
-      readonly request: SyncRequest;
+      readonly request: SyncCommand;
       readonly waiter: Waiter;
     }
   | { readonly type: "erase"; readonly waiter: Waiter }
@@ -52,7 +52,7 @@ export type LifecycleEffect<Waiter> =
   | { readonly type: "set-alarm-if-lost" }
   | {
       readonly type: "start-sync";
-      readonly request: SyncRequest;
+      readonly request: SyncCommand;
       readonly before: Copy | null;
     }
   | { readonly type: "open-slice" }
@@ -154,7 +154,7 @@ export function step<Waiter>(
 
 function onSync<Waiter>(
   life: Lifecycle<Waiter>,
-  request: SyncRequest,
+  request: SyncCommand,
   waiter: Waiter,
 ): Step<Waiter> {
   switch (life.phase) {

@@ -6,7 +6,6 @@ import {
   Effect,
   Exit,
   Layer,
-  Redacted,
   Result,
   Schema,
   SchemaIssue,
@@ -62,6 +61,7 @@ import type {
   ReplicaMethods,
   ReplicaStatus,
   SourceOffer,
+  SyncCommand,
 } from "./interface.ts";
 import { CLI_ARGUMENTS_SHAPE, CliArguments, SyncRequest } from "./interface.ts";
 import type {
@@ -538,7 +538,7 @@ export class Replica
     };
   }
 
-  async #openSource(request: SyncRequest | undefined): Promise<Source> {
+  async #openSource(request: SyncCommand | undefined): Promise<Source> {
     this.#copier ??= await this.#openCopier();
     const copier = this.#copier;
     const scope = Scope.makeUnsafe();
@@ -562,7 +562,7 @@ export class Replica
         ...(request === undefined
           ? { apiKey: null }
           : {
-              apiKey: Redacted.make(request.apiKey),
+              apiKey: request.apiKey,
               consentedUserID: request.userID,
             }),
         logLevel: null,
@@ -694,7 +694,7 @@ export class Replica
     });
   }
 
-  async #startSync(request: SyncRequest, before: Copy | null): Promise<void> {
+  async #startSync(request: SyncCommand, before: Copy | null): Promise<void> {
     await this.#closeSource();
     const source = await this.#openSource(request);
     this.#source = source;
