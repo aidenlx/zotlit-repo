@@ -24,6 +24,7 @@ import {
   readdirSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -121,6 +122,7 @@ function storedIndex(path: string) {
   followLocalSearchIndex(db, {
     tokenizerVersion: 1,
     directory: "zotero",
+    file: "zotero",
     layout: layoutOf(path),
   });
   while (db.transaction((tx) => writePendingSearchRecords(tx, 7)) > 0);
@@ -293,6 +295,150 @@ const keysOf = (
   Effect.map(reads.SearchItems({ libraryIDs, query, limit: 50 }), (hits) =>
     hits.map((hit) => hit.item.key),
   );
+
+const HERBS = ["basil", "thyme", "sage"] as const;
+
+const HERB_ITEMS = 12;
+
+const HERB_FILLER = 400;
+
+function herbDatabase(herb: string, prefix: string): string {
+  const path = join(mkdtempSync(join(root, "herbs-")), "zotero.sqlite");
+  using db = new DatabaseSync(path);
+  createFixtureSchema(db);
+  db.exec(unitLibrarySeed());
+  db.exec(`insert into settings (setting, key, value) values ('account', 'localUserKey', '${prefix}LOCAL1');
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < ${HERB_ITEMS})
+    insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+      select 1000 + i, 1, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, printf('${prefix}P%03d', i) from n
+      union all select 1100 + i, 4, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, printf('${prefix}A%03d', i) from n;
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < ${HERB_ITEMS})
+    insert into itemDataValues (valueID, value) select 50000 + i, '${herb} study ' || i from n;
+    insert into itemData (itemID, fieldID, valueID) select valueID - 49000, 10, valueID from itemDataValues where valueID > 50000;
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < ${HERB_ITEMS})
+    insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position)
+      select 1100 + i, 101, 1, '', '${herb} note ' || i, '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}' from n;
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < ${HERB_FILLER})
+    insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+      select 1200 + i, 1, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 1, printf('FILL%04d', i) from n;`);
+  return path;
+}
+
+function renameHerb(path: string, from: string, to: string): void {
+  using db = new DatabaseSync(path);
+  db.exec(`begin;
+    update itemDataValues set value = replace(value, '${from} ', '${to} ') where value like '${from} %';
+    update itemAnnotations set comment = replace(comment, '${from} ', '${to} ') where comment like '${from} %';
+    update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
+    update items set dateModified = '2002-01-01 00:00:00', clientDateModified = '2002-01-01 00:00:00', synced = 0,
+      clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID > 1000;
+    commit;`);
+}
+
+type HerbKeys = Record<string, { papers: string[]; annotations: string[] }>;
+
+function herbsIn(path: string): HerbKeys {
+  using db = new DatabaseSync(path, { readOnly: true });
+  const keys = (query: string, herb: string) =>
+    db
+      .prepare(query)
+      .all(`${herb} %`)
+      .map((row) => String(row.key))
+      .toSorted();
+  return Object.fromEntries(
+    HERBS.map((herb) => [
+      herb,
+      {
+        papers: keys(
+          `select i.key from items as i join itemData as d on d.itemID = i.itemID and d.fieldID = 10
+            join itemDataValues as v on v.valueID = d.valueID where v.value like ?`,
+          herb,
+        ),
+        annotations: keys(
+          "select i.key from items as i join itemAnnotations as a on a.itemID = i.itemID where a.comment like ?",
+          herb,
+        ),
+      },
+    ]),
+  );
+}
+
+const annotationKeys = (reads: ZoteroReadsClient, herb: string) =>
+  Effect.map(
+    reads.SearchUnits(unitRequest(herb, { kinds: ["annotation"] })),
+    (answer) => unitKeys(answer).toSorted(),
+  );
+
+const herbHits = (reads: ZoteroReadsClient) =>
+  Effect.map(
+    Effect.forEach(
+      HERBS,
+      (herb) =>
+        Effect.all(
+          {
+            papers: Effect.map(keysOf(reads, herb, [1]), (keys) =>
+              keys.toSorted(),
+            ),
+            annotations: annotationKeys(reads, herb),
+          },
+          { concurrency: 1 },
+        ),
+      { concurrency: 1 },
+    ),
+    (found): HerbKeys =>
+      Object.fromEntries(HERBS.map((herb, at) => [herb, found[at]!])),
+  );
+
+const sliceGate = Effect.gen(function* () {
+  const open = yield* SubscriptionRef.make(true);
+  const waits = yield* SubscriptionRef.make(0);
+  return {
+    betweenSlices: Effect.gen(function* () {
+      if (yield* SubscriptionRef.get(open)) return;
+      yield* SubscriptionRef.update(waits, (count) => count + 1);
+      yield* SubscriptionRef.changes(open).pipe(
+        Stream.filter((now) => now),
+        Stream.runHead,
+      );
+    }),
+    close: SubscriptionRef.set(open, false),
+    open: SubscriptionRef.set(open, true),
+    held: SubscriptionRef.changes(waits).pipe(
+      Stream.filter((count) => count > 0),
+      Stream.runHead,
+    ),
+  };
+});
+
+type SliceGate = Effect.Success<typeof sliceGate>;
+
+interface Replacing {
+  readonly reads: ZoteroReadsClient;
+  readonly path: string;
+  readonly gate: SliceGate;
+  readonly drained: Effect.Success<ReturnType<typeof drainsOf>>["drained"];
+}
+
+const followed = (reads: ZoteroReadsClient, query: string) =>
+  Effect.andThen(reads.Refresh(), Effect.result(keysOf(reads, query, [1])));
+
+const renamedOver = (from: string, path: string) => {
+  copyFileSync(from, `${path}.new`);
+  renameSync(`${path}.new`, path);
+};
+
+const copiedOver = (from: string, path: string) => copyFileSync(from, path);
+
+const anotherDatabase = ({ gate }: Replacing) =>
+  Effect.gen(function* () {
+    const other = herbDatabase("sage", "SG");
+    {
+      using db = new DatabaseSync(other);
+      db.exec("update libraries set clientVersion = clientVersion + 7");
+    }
+    yield* gate.close;
+    return other;
+  });
 
 const OWN_CLONES = `${ZOTERO_DB_READ_TEMP_PREFIX}${process.pid}-`;
 
@@ -581,6 +727,26 @@ describe.skipIf(LIBRARY === null)(
         },
       ],
       [
+        "another Zotero database copied over the file while ZotLit is closed",
+        (path: string, databasePath: string) => {
+          const other = seededDatabase();
+          {
+            using db = new DatabaseSync(other);
+            db.exec(
+              "insert into settings (setting, key, value) values ('account', 'localUserKey', 'OTHERDB1')",
+            );
+          }
+          copyFileSync(other, databasePath);
+          return {
+            config: localConfig(databasePath, {
+              library: LIBRARY!,
+              version: 1,
+              path,
+            }),
+          };
+        },
+      ],
+      [
         "a missing index file",
         (path: string, databasePath: string) => {
           rmSync(path, { force: true });
@@ -620,6 +786,90 @@ describe.skipIf(LIBRARY === null)(
         expect(again.progress.length).toBeGreaterThan(0);
         expect(again.keys[0]).toBe("GAZZZZZ2");
       }),
+    );
+
+    it.effect.each([
+      [
+        "a backup that the update in work had not reached",
+        "a rename",
+        renamedOver,
+        ({ reads, path, gate }: Replacing) =>
+          Effect.gen(function* () {
+            copyFileSync(path, `${path}.bak`);
+            yield* gate.close;
+            renameHerb(path, "basil", "thyme");
+            yield* followed(reads, "thyme");
+            yield* gate.held;
+            return `${path}.bak`;
+          }),
+      ],
+      [
+        "a backup older than the change the index followed",
+        "a rename",
+        renamedOver,
+        ({ reads, path, gate, drained }: Replacing) =>
+          Effect.gen(function* () {
+            copyFileSync(path, `${path}.bak`);
+            renameHerb(path, "basil", "thyme");
+            yield* followed(reads, "thyme");
+            yield* drained;
+            yield* gate.close;
+            return `${path}.bak`;
+          }),
+      ],
+      [
+        "another Zotero database with newer change marks",
+        "a rename",
+        renamedOver,
+        anotherDatabase,
+      ],
+      [
+        "another Zotero database with newer change marks",
+        "a copy in place",
+        copiedOver,
+        anotherDatabase,
+      ],
+    ] as const)(
+      "builds the index again when %s replaces the Zotero database file by %s, and answers from the new file",
+      ([, , put, before]) =>
+        Effect.gen(function* () {
+          const path = herbDatabase("basil", "BA");
+          const gate = yield* sliceGate;
+          const reads = yield* openReads(
+            localConfig(path, {
+              library: LIBRARY!,
+              version: 1,
+              path: join(path, "..", "search.sqlite"),
+            }),
+            NodeFileSystem.layer,
+            { betweenSlices: gate.betweenSlices },
+          );
+          const { drained } = yield* drainsOf(reads);
+          yield* searchUntilBuilt(reads, "basil");
+          yield* drained;
+          const replacement = yield* before({ reads, path, gate, drained });
+
+          put(replacement, path);
+          yield* followed(reads, "basil");
+          const replaced = yield* reads.SearchIndexStatus();
+          const truth = herbsIn(path);
+          const building = yield* Effect.forEach(
+            HERBS,
+            (herb) =>
+              Effect.map(annotationKeys(reads, herb), (keys) =>
+                keys.filter((key) => !truth[herb]!.annotations.includes(key)),
+              ),
+            { concurrency: 1 },
+          );
+          yield* gate.open;
+          yield* drained;
+
+          expect({
+            replaced: replaced._tag,
+            building: building.flat(),
+            ready: yield* herbHits(reads),
+          }).toEqual({ replaced: "Building", building: [], ready: truth });
+        }).pipe(Effect.scoped),
     );
 
     it.effect(
@@ -2093,6 +2343,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           next: followLocalSearchIndex(db, {
             tokenizerVersion: 1,
             directory: "zotero",
+            file: "zotero",
             layout: layoutOf(scenario.path),
           }),
         };
@@ -2163,6 +2414,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           next: followLocalSearchIndex(db, {
             tokenizerVersion: 1,
             directory: "zotero",
+            file: "zotero",
             layout: layoutOf(scenario.path),
           }),
         };
@@ -2235,6 +2487,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           next: followLocalSearchIndex(db, {
             tokenizerVersion: 1,
             directory: "zotero",
+            file: "zotero",
             layout: layoutOf(scenario.path),
           }),
         };
@@ -2313,6 +2566,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
         next: followLocalSearchIndex(db, {
           tokenizerVersion: 1,
           directory: "zotero",
+          file: "zotero",
           layout: layoutOf(scenario.path),
         }),
       };
@@ -2378,6 +2632,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
       const next = followLocalSearchIndex(db, {
         tokenizerVersion: 1,
         directory: "zotero",
+        file: "zotero",
         layout: layoutOf(scenario.path),
       });
       while (writeLocalSearchStep(db, next, 320) > 0);
@@ -2448,6 +2703,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
       const next = followLocalSearchIndex(db, {
         tokenizerVersion: 1,
         directory: "zotero",
+        file: "zotero",
         layout: layoutOf(scenario.path),
       });
       while (writeLocalSearchStep(db, next, 320) > 0);
@@ -2502,6 +2758,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
         const next = followLocalSearchIndex(db, {
           tokenizerVersion: 1,
           directory: "zotero",
+          file: "zotero",
           layout: layoutOf(scenario.path),
         });
         while (writeLocalSearchStep(db, next, 320) > 0);
@@ -2614,6 +2871,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
         {
           tokenizerVersion: 1,
           directory: "zotero",
+          file: "zotero",
           layout: layoutOf(scenario.path),
         },
         toInstant(DateTime.makeUnsafe(now)),

@@ -200,6 +200,7 @@ function localIndexRecords(path: string, statements: string[] = []) {
   followLocalSearchIndex(db, {
     tokenizerVersion: 1,
     directory: "zotero",
+    file: "zotero",
     layout: layoutOf(path),
   });
   const records = build(db);
@@ -337,6 +338,7 @@ describe.skipIf(LIBRARY === null)(
         const follow = followLocalSearchIndex(db, {
           tokenizerVersion: 1,
           directory: "zotero",
+          file: "zotero",
           layout: layoutOf(scenario.path),
         });
         while (writeLocalSearchStep(db, follow, BATCH_ROWS) > 0);

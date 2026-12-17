@@ -88,6 +88,7 @@ async function follow(
   const next = followLocalSearchIndex(db, {
     tokenizerVersion: 1,
     directory: work,
+    file: "zotero.sqlite",
     layout: readDatabaseLayout(connectClient(copy)),
   });
   while (writeLocalSearchStep(db, next, SIZES.batchRows) > 0) await turn();

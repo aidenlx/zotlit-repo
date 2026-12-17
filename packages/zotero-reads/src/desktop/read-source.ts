@@ -70,6 +70,7 @@ type MainState =
       exists: true;
       dev: bigint;
       ino: bigint;
+      birthtimeNs: bigint;
       size: bigint;
       mtimeNs: bigint;
       ctimeNs: bigint;
@@ -723,6 +724,7 @@ const mainState = Effect.fnUntraced(function* (path: string) {
         exists: true as const,
         dev: stats.dev,
         ino: stats.ino,
+        birthtimeNs: stats.birthtimeNs,
         size: stats.size,
         mtimeNs: stats.mtimeNs,
         ctimeNs: stats.ctimeNs,
@@ -751,6 +753,7 @@ const mainIdentity = Effect.fnUntraced(function* (path: string) {
         exists: true,
         dev: stats.dev,
         ino: stats.ino,
+        birthtimeNs: stats.birthtimeNs,
         size: stats.size,
         mtimeNs: stats.mtimeNs,
         ctimeNs: stats.ctimeNs,

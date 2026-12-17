@@ -51,6 +51,7 @@ import { reapReadClones } from "./reap-temps.ts";
 import type { SnapshotCheck } from "./snapshot-integrity-check.ts";
 import { verifySnapshotInProcess } from "./snapshot-integrity-check.ts";
 import type { VerifySnapshot } from "./snapshot-integrity.ts";
+import { sourceFile } from "./source-file.ts";
 
 import { makeStateFeed } from "#contract/change-feed.ts";
 import { DbUnavailable, fileConfigOf } from "#contract/rpc.ts";
@@ -352,6 +353,7 @@ export function layerSource(
           readonly readMode: EffectiveReadMode;
           readonly clonePath: string;
           readonly uri: string;
+          readonly localUserKey: string | null;
         },
         DbUnavailable
       > {
@@ -372,7 +374,10 @@ export function layerSource(
             const { client: validated } = yield* validateClient(
               nodeClient(client),
             ).pipe(Effect.mapError((cause) => toDbUnavailable(cause)));
-            yield* databaseGenerations.record(nodeClient(client), file);
+            const { localUserKey } = yield* databaseGenerations.record(
+              nodeClient(client),
+              file,
+            );
             yield* logReadFallback(prepared);
             yield* reportSchemaVersions(validated);
             return {
@@ -380,6 +385,7 @@ export function layerSource(
               readMode: prepared.effectiveMode,
               clonePath: prepared.path,
               uri,
+              localUserKey,
               close: Scope.close(clientScope, Exit.void).pipe(
                 Effect.ensuring(Scope.close(readScope, Exit.void)),
               ),
@@ -480,9 +486,13 @@ export function layerSource(
                   () => Scope.close(readScope, Exit.void),
                 );
                 copies += 1;
+                const { main } = opened.fingerprint;
                 readCopies.set(opened.client, {
                   uri: opened.uri,
                   sequence: copies,
+                  file: main.exists
+                    ? sourceFile(main, opened.localUserKey)
+                    : "",
                 });
                 yield* clients.swap(opened);
                 yield* Ref.set(servedClone, opened.clonePath);
