@@ -54,7 +54,7 @@ interface QueryVocabulary {
   readonly types: readonly string[];
 }
 
-// referenceNames of zotlit-site src/lib/query-functions/reference.ts.
+// A copy of referenceNames in zotlit-site src/lib/query-functions/reference.ts.
 export function queryFunctionNames(vocabulary: QueryVocabulary): string[] {
   const receivers = ["any", ...vocabulary.types];
   return [
