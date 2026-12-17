@@ -31,6 +31,23 @@ export const envLists = envNames(
   readFileSync(join(import.meta.dirname, "../../.env.schema"), "utf8"),
 );
 
+/** The protocol names that carry a secret to the party that consumes it. */
+export const secretSinkNames = [
+  "authorization",
+  "proxy-authorization",
+  "zotero-api-key",
+  "x-api-key",
+  "cookie",
+];
+
+/** The calls that store a secret. */
+export const secretSinkCalls = ["setSecret", "bearerToken", "basicAuth"];
+
+export const secretSinkAdapters = [
+  ...secretAdapters,
+  "apps/zotero/src/storage/direct-upload.ts",
+];
+
 export const secretAtSource: OxlintOverride = {
   // Tests and fixtures build made-up secrets and read them back.
   files: ["src/**/*.{ts,tsx}"],
@@ -47,6 +64,14 @@ export const secretAtSource: OxlintOverride = {
     "zotlit-boundaries/secret-at-source": [
       "error",
       { use: secretAdapters, ...envLists },
+    ],
+    "zotlit-boundaries/secret-sink": [
+      "error",
+      {
+        use: secretSinkAdapters,
+        names: secretSinkNames,
+        calls: secretSinkCalls,
+      },
     ],
   },
 };

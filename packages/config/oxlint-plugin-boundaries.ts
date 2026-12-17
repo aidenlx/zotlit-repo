@@ -323,6 +323,167 @@ const secretAtSource: Rule = {
   },
 };
 
+const typeTextNodes = new Set([
+  "TSLiteralType",
+  "TSPropertySignature",
+  "TSMethodSignature",
+  "TSCallSignatureDeclaration",
+  "TSConstructSignatureDeclaration",
+  "TSIndexSignature",
+  "TSInterfaceBody",
+  "TSInterfaceDeclaration",
+  "TSTypeAliasDeclaration",
+  "TSTypeLiteral",
+  "TSTypeAnnotation",
+  "TSTypeParameterDeclaration",
+  "TSTypeParameterInstantiation",
+  "TSMappedType",
+  "TSConditionalType",
+  "TSUnionType",
+  "TSIntersectionType",
+  "TSArrayType",
+  "TSTupleType",
+  "TSNamedTupleMember",
+  "TSTypeOperator",
+  "TSIndexedAccessType",
+  "TSFunctionType",
+  "TSConstructorType",
+]);
+
+function isTypeText(node: AstNode): boolean {
+  for (let current = node.parent; current; current = current.parent)
+    if (typeTextNodes.has(current.type)) return true;
+  return false;
+}
+
+function staticText(node: AstNode | undefined): string | undefined {
+  if (!node) return undefined;
+  if (node.type === "Literal" && typeof node.value === "string")
+    return node.value;
+  if (node.type !== "TemplateLiteral") return undefined;
+  const { expressions, quasis } = node as AstNode & {
+    readonly expressions?: readonly AstNode[];
+    readonly quasis?: readonly (AstNode & {
+      readonly value?: { readonly cooked?: unknown; readonly raw?: unknown };
+    })[];
+  };
+  if ((expressions?.length ?? 0) > 0) return undefined;
+  const value = quasis?.[0]?.value;
+  if (typeof value?.cooked === "string") return value.cooked;
+  return typeof value?.raw === "string" ? value.raw : undefined;
+}
+
+function keyText(
+  node: AstNode & { readonly key?: AstNode; readonly computed?: boolean },
+): string | undefined {
+  const key = node.key;
+  if (!key) return undefined;
+  if (node.computed === true) return staticText(key);
+  if (key.type === "Identifier")
+    return typeof key.name === "string" ? key.name : undefined;
+  return staticText(key);
+}
+
+function memberText(node: AstNode): string | undefined {
+  const property = node.property;
+  if (!property) return undefined;
+  if (node.computed === true) return staticText(property);
+  if (property.type === "Identifier")
+    return typeof property.name === "string" ? property.name : undefined;
+  return staticText(property);
+}
+
+const secretSink: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Keep a secret protocol name or a call that stores a secret in a listed adapter file. In a file outside use, report each string literal, template literal with no expression, object key, member access, destructured key and import specifier that names a secret sink. With no names or calls option the rule reports nothing.",
+    },
+    schema: options("use", "names", "calls"),
+    messages: {
+      sink: "Send the secret from an adapter, or add this file to the use list in packages/config/oxlint-secrets.ts.",
+    },
+  },
+  create(context) {
+    const settings = (context.options[0] ?? {}) as {
+      readonly use?: readonly string[];
+      readonly names?: readonly string[];
+      readonly calls?: readonly string[];
+    };
+    const names = new Set(
+      (settings.names ?? []).map((name) => name.toLowerCase()),
+    );
+    const calls = new Set(settings.calls ?? []);
+    if (names.size === 0 && calls.size === 0) return {};
+    if (matches(context, "use")) return {};
+    const report = (node: AstNode) =>
+      context.report({ node: node as never, messageId: "sink" });
+    return {
+      Literal(raw: unknown) {
+        const node = raw as AstNode;
+        if (typeof node.value !== "string") return;
+        const parent = node.parent;
+        if (
+          parent?.type === "Property" &&
+          (parent as AstNode & { readonly key?: AstNode }).key === node
+        )
+          return;
+        if (isTypeText(node)) return;
+        if (names.has(node.value.toLowerCase())) report(node);
+      },
+      TemplateLiteral(raw: unknown) {
+        const node = raw as AstNode;
+        const text = staticText(node);
+        if (text === undefined) return;
+        const parent = node.parent;
+        if (
+          parent?.type === "Property" &&
+          (parent as AstNode & { readonly key?: AstNode }).key === node
+        )
+          return;
+        if (isTypeText(node)) return;
+        if (names.has(text.toLowerCase())) report(node);
+      },
+      Property(raw: unknown) {
+        const node = raw as AstNode & {
+          readonly key?: AstNode;
+          readonly computed?: boolean;
+        };
+        const parent = node.parent;
+        if (
+          parent?.type !== "ObjectExpression" &&
+          parent?.type !== "ObjectPattern"
+        )
+          return;
+        const name = keyText(node);
+        if (name === undefined) return;
+        if (
+          names.has(name.toLowerCase()) ||
+          (parent.type === "ObjectPattern" && calls.has(name))
+        )
+          report(node.key ?? node);
+      },
+      MemberExpression(raw: unknown) {
+        const node = raw as AstNode;
+        const name = memberText(node);
+        if (name !== undefined && calls.has(name)) report(node);
+      },
+      ImportSpecifier(raw: unknown) {
+        const node = raw as AstNode & { readonly imported?: AstNode };
+        const imported = node.imported;
+        const name =
+          imported?.type === "Identifier"
+            ? typeof imported.name === "string"
+              ? imported.name
+              : undefined
+            : staticText(imported);
+        if (name !== undefined && calls.has(name)) report(node);
+      },
+    };
+  },
+};
+
 const schemaOptionalKey: Rule = {
   meta: {
     type: "problem",
@@ -373,5 +534,6 @@ export default {
     "env-declared": envDeclared,
     "schema-optional-key": schemaOptionalKey,
     "secret-at-source": secretAtSource,
+    "secret-sink": secretSink,
   },
 };
