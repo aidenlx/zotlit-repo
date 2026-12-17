@@ -454,9 +454,11 @@ const sizeCases = (count: number) => {
     "applies a sync while the index of the whole library is pending",
     () =>
       Effect.gen(function* () {
-        const { engine, built, revise, revised, withinBudget } =
+        const { engine, search, built, revise, revised, withinBudget } =
           yield* replicaWithoutIndex(library(), PENDING_SYNC_CAP);
         heapPeak(engine);
+        const before = yield* search.status;
+        expect(before._tag).toBe("Building");
         yield* revise;
         withinBudget();
         yield* built;
