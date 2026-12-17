@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { REPLICA_INDEX_DDL } from "./schema.ts";
 import { hasTable } from "./writer.ts";
 
-import { REPLICA_SEARCH_INDEX_DDL } from "#search/index-tables.ts";
+import { KEY_INDEX_DDL } from "#search/index-tables.ts";
 
 export const SEARCH_RANGE = 2000;
 
@@ -131,7 +131,7 @@ export function* closeBuild(
     yield* stageActivity(db);
   }
   if (search)
-    for (const [at, statement] of REPLICA_SEARCH_INDEX_DDL.entries()) {
+    for (const [at, statement] of KEY_INDEX_DDL.entries()) {
       if (at > 0) yield false;
       db.run(sql.raw(statement));
     }
