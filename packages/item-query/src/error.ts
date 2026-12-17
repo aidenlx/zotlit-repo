@@ -31,7 +31,8 @@ export type ItemQueryErrorCode =
   | "invalid-formula-result"
   | "unknown-formula"
   | "formula-cycle"
-  | "reads-faulted-formula";
+  | "reads-faulted-formula"
+  | "unsupported-regexp";
 
 export interface ItemQueryErrorLocation {
   readonly argument:

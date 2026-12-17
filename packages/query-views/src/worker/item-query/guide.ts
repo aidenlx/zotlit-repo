@@ -1,7 +1,12 @@
 import type { Effect } from "effect";
 import { Schema } from "effect";
 
-import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
+import {
+  ANNOTATIONS,
+  ATTACHMENTS,
+  ITEMS,
+  REGEXP_PROGRAM_LIMIT,
+} from "@zotlit/item-query";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   cliLiterals,
@@ -181,7 +186,7 @@ TEXT HELPERS
 
 REGULAR EXPRESSIONS
   Write a regular expression as /pattern/flags, with JavaScript syntax
-  and the flags i (ignore case), g (every occurrence), m, s, u, v, y, and d.
+  and the flags i (ignore case), g (every occurrence), m, s, u, y, and d.
   matches(text) is true when the pattern matches the text. replace and
   split take a regular expression in place of a text pattern: replace
   changes the first occurrence, or every occurrence with the g flag, and
@@ -191,6 +196,24 @@ REGULAR EXPRESSIONS
     ${filter('title.replace(/\\s+/g, " ") == "Lab Report"')}
     ${filter('title.replace(/(\\w+), (\\w+)/, "$2 $1").startsWith("Ada")')}
     ${filter('title.split(/[:—]/, 2)[0].trim() == "Climate"')}
+  Each search of a regular expression takes time linear in its text, and
+  gives the results of JavaScript. split and a replace with the g flag
+  search once for each match, and each search can read the rest of the
+  text, so their time can grow with the square of the text. The query
+  fails with the code unsupported-regexp at the literal of a pattern that:
+    has the v flag;
+    holds a backreference (\\1 or \\k<name>) or a lookahead ((?=...) or (?!...));
+    holds a capture group inside a lookbehind;
+    repeats a part more than 1,000 times, or repeats a part that can match
+      empty text, such as (a*)* or (a?)?b;
+    has a repetition that can leave out its capture group, such as (?:(a)|b)+;
+    has \\b or \\B with the i and u flags, or \\W with the i and u flags after
+      a group that turns off the i flag;
+    names a surrogate or a character from U+E000 to U+E7FF without the u flag;
+    has the m flag and tells \\n, \\r, U+2028, and U+2029 apart;
+    compiles to more than ${REGEXP_PROGRAM_LIMIT} instructions, such as [a-z]{1,300}.
+  The message names the rule. Write the pattern without that part, or test
+  the text with contains, startsWith, or endsWith.
 
 TAGS, COLLECTIONS, AND CREATORS
   tags, collections, and creators are lists of text.

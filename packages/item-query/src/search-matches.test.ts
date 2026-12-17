@@ -14,6 +14,7 @@ import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type {
   ItemQueryRequest,
   MarksRequest,
+  MatchRange,
   QueryDataset,
   QueryResult,
   SearchHit,
@@ -386,7 +387,7 @@ describe("the field of a match", () => {
               kind: "note",
               key: "NTE2CHLD",
               field: "note",
-              snippet: "Child note\n",
+              snippet: "Child note",
               ranges: [[0, 5]],
             },
           ],
@@ -481,6 +482,57 @@ describe("the snippet of a match", () => {
     expect(await snippet("wombat", "CNF2TEXT")).toEqual({
       snippet: `…${END.slice(END.length - 200)}`,
       ranges: [[195, 201]],
+    });
+  });
+
+  it("gives a note one line break between two blocks and none at its ends, before the cut, and keeps each range on its words", async () => {
+    const noteMatch = async (text: string, words: readonly string[]) => {
+      const ranges = words.map((word): MatchRange => {
+        const start = text.indexOf(word);
+        return [start, start + word.length];
+      });
+      const port: SearchPort = {
+        ...listedPort([{ kind: "note", key: "NTE2CHLD" }]),
+        marks: (request) =>
+          Effect.succeed(
+            request.units.map(() => ({
+              pageLabel: null,
+              fields: [{ field: "note", text, ranges }],
+            })),
+          ),
+      };
+      const values = await valuesOf(
+        { search: "memory", fields: ["matches"] },
+        { port },
+      );
+      const [match] = values.ART2FULL!.matches as {
+        snippet: string;
+        ranges: MatchRange[];
+      }[];
+      return {
+        snippet: match!.snippet,
+        marked: match!.ranges.map(([start, end]) =>
+          match!.snippet.slice(start, end),
+        ),
+      };
+    };
+    const blocks = Array.from(
+      { length: 25 },
+      (_, index) => `block${String(index).padStart(2, "0")}`,
+    );
+
+    expect(
+      await noteMatch(
+        "\nReading notes\n\nFirst \n  \nmemory of the\n\n\nharbour\n\n",
+        ["memory", "the\n\n\nharbour"],
+      ),
+    ).toEqual({
+      snippet: "Reading notes\nFirst\nmemory of the\nharbour",
+      marked: ["memory", "the\nharbour"],
+    });
+    expect(await noteMatch(blocks.join("\n\n\n"), ["block24"])).toEqual({
+      snippet: blocks.join("\n"),
+      marked: ["block24"],
     });
   });
 

@@ -45,6 +45,7 @@ import type { LocalSearchFollow } from "@zotlit/db/search";
 import {
   followLocalSearchIndex,
   UNIT_INDEX_VERSION,
+  UNIT_RANGE,
   writeLocalSearchStep,
   writeLocalUnitStep,
   writePendingSearchRecords,
@@ -154,7 +155,7 @@ const localConfig = (
 const openReads = (
   config: FileReadsConfig,
   fileSystem: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
-  search: LocalItemSearchOptions = {},
+  options?: LocalItemSearchOptions,
 ) =>
   Effect.gen(function* () {
     const services = yield* Layer.build(
@@ -162,7 +163,7 @@ const openReads = (
     );
     return yield* makeInProcessClient({
       snapshotRevision,
-      itemSearch: layerLocalItemSearch(config, search),
+      itemSearch: layerLocalItemSearch(config, options),
     }).pipe(Effect.provideContext(services));
   });
 
@@ -1953,6 +1954,60 @@ describe.skipIf(LIBRARY === null)(
             keys: ["QCMNT222", "QTEXT222", "GAZZZZZ2"],
             state: { _tag: "Ready" },
           });
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "goes on with a unit build that a close cut at the first request after the next open, from the item where it stopped, and counts the items it wrote",
+      () =>
+        Effect.gen(function* () {
+          const databasePath = unitDatabase();
+          const path = join(databasePath, "..", "search.sqlite");
+          const config = localConfig(databasePath, {
+            library: LIBRARY!,
+            version: 1,
+            path,
+          });
+          const unitBuildStarted = () => {
+            using index = new DatabaseSync(path, { readOnly: true });
+            const cursor = index
+              .prepare("select value from unitIndexMeta where key = 'cursor'")
+              .get();
+            return Number(cursor?.["value"] ?? 0) > 0;
+          };
+          const progressAfter = (unitSteps: number) =>
+            Effect.scoped(
+              Effect.gen(function* () {
+                const stopped = yield* Deferred.make<void>();
+                let steps = 0;
+                const reads = yield* openReads(config, NodeFileSystem.layer, {
+                  betweenSlices: Effect.suspend(() =>
+                    unitBuildStarted() && ++steps === unitSteps
+                      ? Effect.andThen(
+                          Deferred.succeed(stopped, undefined),
+                          Effect.never,
+                        )
+                      : Effect.void,
+                  ),
+                });
+                yield* Effect.exit(
+                  reads.SearchItems({ libraryIDs: [1], query: "", limit: 1 }),
+                );
+                yield* Deferred.await(stopped);
+                return (yield* reads.SearchUnits(unitRequest("quillon"))).state;
+              }),
+            );
+          const progress = [yield* progressAfter(2), yield* progressAfter(1)];
+          const reads = yield* openReads(config);
+          yield* unitsBuilt(reads);
+          using index = new DatabaseSync(path, { allowExtension: true });
+          loadSearchTokenizer(index, LIBRARY!);
+          const total = UNIT_LIBRARY_ITEMS + UNIT_FILLER;
+          expect(progress).toEqual([
+            { _tag: "Building", done: 2 * UNIT_RANGE, total },
+            { _tag: "Building", done: 3 * UNIT_RANGE, total },
+          ]);
+          expect(unitRows(index)).toEqual(storedIndex(databasePath).units);
         }).pipe(Effect.scoped),
     );
 

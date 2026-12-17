@@ -45,6 +45,7 @@ import type {
 } from "./filter-values.ts";
 import { isQueryRecord } from "./filter-values.ts";
 import { FORMULA_SEGMENT } from "./formulas.ts";
+import { linearRegExp } from "./linear-regexp.ts";
 import type { MatchUse } from "./match-condition.ts";
 import {
   conjuncts,
@@ -198,9 +199,11 @@ const quote = (text: string): string => JSON.stringify(text);
 
 const HINTS = {
   regexp:
-    "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, v, and y at most once each.",
+    "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each.",
   depth:
     'Remove parentheses around one value, and test many values with one list, such as ["ABCD2345", "EFGH6789"].contains(key).',
+  unsupportedRegexp:
+    "Write the pattern without that part, or test the text with contains, startsWith, or endsWith.",
 } as const;
 
 export interface FilterRegistry<Item, Needs = FieldNeeds> {
@@ -919,8 +922,9 @@ class Validator<Item, Needs> {
   }
 
   #regexp(ast: Extract<ExpressionNode, { type: "regexp" }>): RegExp {
+    const at = { from: ast.from, to: ast.to };
     try {
-      return dynamicRegExp(
+      dynamicRegExp(
         "a pattern that the user wrote in the filter",
         ast.source,
         ast.flags,
@@ -930,11 +934,20 @@ class Validator<Item, Needs> {
       return fail({
         kind: "plain",
         code: "invalid-filter",
-        at: { from: ast.from, to: ast.to },
+        at,
         message: `The regular expression /${ast.source}/${ast.flags} is invalid: ${reason}`,
         action: HINTS.regexp,
       });
     }
+    const linear = linearRegExp(ast.source, ast.flags);
+    if (linear instanceof RegExp) return linear;
+    return fail({
+      kind: "plain",
+      code: "unsupported-regexp",
+      at,
+      message: `ZotLit Query does not run the regular expression /${ast.source}/${ast.flags}: ${linear.unsupported}.`,
+      action: HINTS.unsupportedRegexp,
+    });
   }
 
   #identifier(name: string, span: Span): FilterNode<Item> {
