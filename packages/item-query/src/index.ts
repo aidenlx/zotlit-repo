@@ -40,6 +40,7 @@ export {
 } from "./dataset.ts";
 export { ITEMS } from "./query-items.ts";
 export {
+  countAtLeast,
   foundNothing,
   ItemQuerySearch,
   SEARCH_KINDS,

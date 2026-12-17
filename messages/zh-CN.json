@@ -797,13 +797,12 @@
     {
       "declarations": [
         "input count",
-        "input left",
-        "local formatted = count: number",
-        "local leftFormatted = left: number"
+        "input leftText",
+        "local formatted = count: number"
       ],
       "selectors": ["formatted"],
       "match": {
-        "formatted=*": "再显示 {formatted} 条 · 还剩 {leftFormatted} 条"
+        "formatted=*": "再显示 {formatted} 条 · 还剩 {leftText} 条"
       }
     }
   ],
@@ -840,6 +839,15 @@
       "declarations": ["input papers", "input papersText"],
       "selectors": ["papersText"],
       "match": { "papersText=*": "{papersText} 篇文献" }
+    }
+  ],
+  "search_view_live_part": [
+    {
+      "declarations": ["input papers", "input papersText"],
+      "selectors": ["papersText"],
+      "match": {
+        "papersText=*": "此搜索被读取的部分有 {papersText} 篇文献"
+      }
     }
   ],
   "search_view_live_found": [

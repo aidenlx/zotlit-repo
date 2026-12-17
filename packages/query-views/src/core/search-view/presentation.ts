@@ -3,8 +3,13 @@ import type { SearchReading } from "#core/search-input/field.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 import type { SearchCut } from "#worker/item-query/search-cut.ts";
 
-import type { SearchIndexCoverage, SearchIndexState } from "@zotlit/item-query";
+import type {
+  SearchIndexCoverage,
+  SearchIndexState,
+  SearchKind,
+} from "@zotlit/item-query";
 import {
+  countAtLeast,
   SEARCH_KINDS,
   searchHasWords,
   searchIndexes,
@@ -107,11 +112,25 @@ function cutText(cut: SearchCut): string {
   }
 }
 
-/** The counts of an answer are a lower bound when an index that the search read was cut or still builds. */
-export const atLeast = (shown: Shown) =>
-  shownIndexes(shown).some(
-    ({ cut, state }) => cut || state._tag === "Building",
-  );
+/**
+ * The mark of each count that the view shows of an answer: + (true) when the true number is the count or more. Each index that the count read takes the reading of countAtLeast, the rule of the counts of the engine: + only when each of them is Ready, does not update and is cut by its window alone, and one of them is cut. A count of any other answer has no +: it counts what the view shows, and the line of the index says what that is.
+ */
+export function atLeast(
+  shown: Shown,
+  kinds: readonly SearchKind[] = SEARCH_KINDS,
+): boolean {
+  const read = searchIndexes(kinds);
+  const readings = shownIndexes(shown)
+    .filter(({ index }) => read.includes(index))
+    .map(countAtLeast);
+  return readings.includes(true) && !readings.includes(null);
+}
+
+/** The search has more terms or a longer phrase than the index reads, so its rows are those of the part that the index read. */
+const readInPart = (shown: Shown) => {
+  const cut = cutOf(shownIndexes(shown), termCount(shown));
+  return cut !== null && cut.cause !== "matches";
+};
 
 interface KindCount {
   readonly kind: HitKind;
@@ -119,18 +138,21 @@ interface KindCount {
   readonly atLeast: boolean;
 }
 
-/** A count of 0 or more shows no number: the kinds of an index share one window, so another kind can fill it. */
+/** A count of 0 or more shows no number: the kinds of an index share one window, so another kind can fill it. A count that the view keeps while its index updates shows with no +. */
 export function kindCounts(shown: Shown | null): readonly KindCount[] {
   const counts = shown === null ? {} : countsOf(shown);
   return HIT_KINDS.map(({ kind }) => {
     const found = counts[kind];
-    return found === undefined || (found.atLeast && found.count === 0)
+    return shown === null ||
+      found === undefined ||
+      (found.atLeast && found.count === 0)
       ? { kind, count: null, atLeast: false }
-      : { kind, count: found.count, atLeast: found.atLeast };
+      : { kind, count: found.count, atLeast: atLeast(shown, [kind]) };
   });
 }
 
-function matchTotal(shown: Shown): { count: number; atLeast: boolean } {
+/** The matches of an answer: the sum of the counts of its kinds when each index that the search read has one, else the matches of its papers when the view shows each paper; null when it shows only a part of them. */
+function matchTotal(shown: Shown): number | null {
   const counts = countsOf(shown);
   const found = Object.values(counts);
   const counted = shownIndexes(shown).every(({ index }) =>
@@ -139,15 +161,11 @@ function matchTotal(shown: Shown): { count: number; atLeast: boolean } {
         searchIndexes([kind]).includes(index) && counts[kind] !== undefined,
     ),
   );
-  if (found.length === 0 || !counted)
-    return {
-      count: shown.papers.reduce((sum, paper) => sum + paper.matchCount, 0),
-      atLeast: atLeast(shown) || shown.more,
-    };
-  return {
-    count: found.reduce((sum, { count }) => sum + count, 0),
-    atLeast: found.some(({ atLeast }) => atLeast),
-  };
+  if (found.length > 0 && counted)
+    return found.reduce((sum, { count }) => sum + count, 0);
+  return shown.more
+    ? null
+    : shown.papers.reduce((sum, paper) => sum + paper.matchCount, 0);
 }
 
 export const countText = (count: number, lowerBound: boolean) =>
@@ -163,16 +181,22 @@ export function moreHits(
   return { show: Math.min(left, MORE_HITS), left };
 }
 
-export function moreHitsText({
-  show,
-  left,
-}: {
-  readonly show: number;
-  readonly left: number;
-}): string {
-  return show === left
+export function moreHitsText(
+  {
+    show,
+    left,
+  }: {
+    readonly show: number;
+    readonly left: number;
+  },
+  lowerBound: boolean,
+): string {
+  return show === left && !lowerBound
     ? m.search_view_show_more({ count: show })
-    : m.search_view_show_more_of({ count: show, left });
+    : m.search_view_show_more_of({
+        count: show,
+        leftText: countText(left, lowerBound),
+      });
 }
 
 const PAGE_RANGE = /\d\s*[-‐‑‒–—]\s*(?=\d)/gu;
@@ -216,16 +240,20 @@ export function liveText(state: SearchViewState): string | null {
       return m.search_view_live_cut({ reason: cutText(list.cut) });
     case "Rows": {
       const { shown } = list;
-      const papersText = countText(shown.matched, atLeast(shown));
-      if (!searchHasWords(shown.ask.text))
-        return m.search_view_live_papers({ papers: shown.matched, papersText });
-      const matches = matchTotal(shown);
-      return m.search_view_live_found({
+      const mark = atLeast(shown);
+      const papers = {
         papers: shown.matched,
-        papersText,
-        matches: matches.count,
-        matchesText: countText(matches.count, matches.atLeast),
-      });
+        papersText: countText(shown.matched, mark),
+      };
+      if (readInPart(shown)) return m.search_view_live_part(papers);
+      const matches = searchHasWords(shown.ask.text) ? matchTotal(shown) : null;
+      return matches === null
+        ? m.search_view_live_papers(papers)
+        : m.search_view_live_found({
+            ...papers,
+            matches,
+            matchesText: countText(matches, mark),
+          });
     }
   }
 }

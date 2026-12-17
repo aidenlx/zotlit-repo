@@ -732,13 +732,12 @@
     {
       "declarations": [
         "input count",
-        "input left",
-        "local formatted = count: number",
-        "local leftFormatted = left: number"
+        "input leftText",
+        "local formatted = count: number"
       ],
       "selectors": ["formatted"],
       "match": {
-        "formatted=*": "Show {formatted} more · {leftFormatted} left"
+        "formatted=*": "Show {formatted} more · {leftText} left"
       }
     }
   ],
@@ -781,6 +780,20 @@
       "match": {
         "papersCategory=one": "{papersText} paper",
         "papersCategory=*": "{papersText} papers"
+      }
+    }
+  ],
+  "search_view_live_part": [
+    {
+      "declarations": [
+        "input papers",
+        "input papersText",
+        "local papersCategory = papers: plural"
+      ],
+      "selectors": ["papersCategory"],
+      "match": {
+        "papersCategory=one": "{papersText} paper for the part of this search that was read",
+        "papersCategory=*": "{papersText} papers for the part of this search that was read"
       }
     }
   ],

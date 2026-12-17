@@ -378,7 +378,7 @@ function PaperRow({
                 surface.runner.moreHits(paper);
               }}
             >
-              {moreHitsText(more)}
+              {moreHitsText(more, lowerBound)}
             </MoreButton>
           )}
         </div>

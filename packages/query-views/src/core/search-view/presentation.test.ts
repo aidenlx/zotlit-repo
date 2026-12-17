@@ -185,9 +185,9 @@ const paper = (over: Partial<Paper>): Paper => ({
   ...over,
 });
 
-function moreTextOf(of: Paper): string | null {
+function moreTextOf(of: Paper, lowerBound = false): string | null {
   const more = moreHits(of);
-  return more && moreHitsText(more);
+  return more && moreHitsText(more, lowerBound);
 }
 
 describe("moreHits", () => {
@@ -198,6 +198,15 @@ describe("moreHits", () => {
     );
     expect(moreTextOf(paper({ matchCount: 4 }))).toBe("Show 1 more");
     expect(moreHits(paper({ exhausted: true }))).toBeNull();
+  });
+
+  it("marks the matches left with + when the count of the paper is a lower bound", () => {
+    expect(moreTextOf(paper({ matchCount: 44 }), true)).toBe(
+      "Show 20 more · 41+ left",
+    );
+    expect(moreTextOf(paper({ matchCount: 4 }), true)).toBe(
+      "Show 1 more · 1+ left",
+    );
   });
 });
 
@@ -240,10 +249,10 @@ describe("offersAllKinds", () => {
 });
 
 describe("liveText", () => {
-  it("speaks the count of papers and matches once the answer settles, as a lower bound when the read was cut", () => {
+  it("speaks the count of papers and matches once the answer settles, as a lower bound when the window of the index was cut", () => {
     expect(liveText(answered(shown({})))).toBe("2 papers, 3 matches");
     expect(liveText(answered(shown({ more: true, matched: 40 })))).toBe(
-      "40 papers, 3+ matches",
+      "40 papers",
     );
     expect(
       liveText(
@@ -450,6 +459,30 @@ describe("kindCounts", () => {
     ]);
   });
 
+  it("shows a count that the view keeps while its index updates with no +", () => {
+    expect(
+      kindCounts(
+        shown({
+          search: searchOf(
+            [
+              ready("items"),
+              {
+                index: "units",
+                state: { _tag: "Ready", updating: true },
+                cut: true,
+              },
+            ],
+            { item: exact(2) },
+          ),
+          kept: { annotation: orMore(40), abstract: orMore(0) },
+        }),
+      ),
+    ).toEqual([
+      { kind: "annotation", count: 40, atLeast: false },
+      { kind: "abstract", count: null, atLeast: false },
+    ]);
+  });
+
   it("gives no number to a kind that the engine did not count, such as the kinds of an index that is unavailable, building or updating", () => {
     for (const state of [
       { _tag: "Unavailable", reason: "search-tokenizer" },
@@ -471,23 +504,73 @@ describe("kindCounts", () => {
   });
 });
 
-describe("the reading of a count while an index builds", () => {
-  it("gives the counts of papers and matches with + while an index that the search read builds", () => {
-    const building = shown({
-      search: searchOf([
-        ready("items"),
+describe("the + of a count", () => {
+  const markOf = (...indexes: readonly SearchIndexCoverage[]) =>
+    atLeast(shown({ search: searchOf(indexes) }));
+  const units = (
+    state: SearchIndexCoverage["state"],
+    cut: boolean,
+    flags: Partial<
+      Pick<SearchIndexCoverage, "droppedTerms" | "longPhrase">
+    > = {},
+  ): SearchIndexCoverage => ({ index: "units", state, cut, ...flags });
+
+  it("gives + only when each index that the count read is Ready, does not update and is cut by its window alone, and one of them is cut", () => {
+    const ready = { _tag: "Ready", updating: false } as const;
+    expect(markOf(cutBy(null))).toBe(true);
+    expect(markOf(units(ready, false))).toBe(false);
+    expect(markOf(units(ready, true, { droppedTerms: true }))).toBe(false);
+    expect(markOf(units(ready, true, { longPhrase: true }))).toBe(false);
+    expect(markOf(units({ _tag: "Ready", updating: true }, true))).toBe(false);
+    expect(markOf(units({ _tag: "Building", done: 4, total: 40 }, true))).toBe(
+      false,
+    );
+    expect(markOf(units({ _tag: "Unavailable", reason: "index" }, false))).toBe(
+      false,
+    );
+    expect(
+      markOf(
         {
-          index: "units",
+          index: "items",
           state: { _tag: "Building", done: 4, total: 40 },
           cut: false,
         },
+        cutBy(null),
+      ),
+    ).toBe(false);
+  });
+
+  it("speaks the counts with no + while an index that the search read builds", () => {
+    const building = shown({
+      search: searchOf([
+        ready("items"),
+        units({ _tag: "Building", done: 4, total: 40 }, false),
       ]),
     });
-    expect(atLeast(building)).toBe(true);
-    expect(liveText(answered(building))).toBe("2+ papers, 3+ matches");
-    expect(
-      atLeast(shown({ search: searchOf([ready("items"), ready("units")]) })),
-    ).toBe(false);
+    expect(liveText(answered(building))).toBe("2 papers, 3 matches");
+  });
+
+  it("speaks for a search read in part only the papers of the part that was read", () => {
+    const partOf = (coverage: SearchIndexCoverage) =>
+      liveText(
+        answered(
+          shown({
+            matched: 40,
+            more: true,
+            search: {
+              ...searchOf([ready("items"), coverage]),
+              terms: termsOf(17),
+            },
+          }),
+        ),
+      );
+    expect(partOf(cutBy("droppedTerms"))).toBe(
+      "40 papers for the part of this search that was read",
+    );
+    expect(partOf(cutBy("longPhrase"))).toBe(
+      "40 papers for the part of this search that was read",
+    );
+    expect(partOf(cutBy(null))).toBe("40+ papers");
   });
 });
 
@@ -541,7 +624,7 @@ describe("liveText of the matches", () => {
     ).toBe("40+ papers, 241+ matches");
   });
 
-  it("speaks the matches of the shown papers when an index that the search read has no count", () => {
+  it("speaks the matches of the papers when an index that the search read has no count only while the view shows each paper", () => {
     expect(
       speak(
         searchOf(
@@ -556,7 +639,26 @@ describe("liveText of the matches", () => {
           { item: exact(2) },
         ),
       ),
-    ).toBe("40 papers, 3+ matches");
+    ).toBe("40 papers");
+    expect(
+      liveText(
+        answered(
+          shown({
+            search: searchOf(
+              [
+                ready("items"),
+                {
+                  index: "units",
+                  state: { _tag: "Ready", updating: true },
+                  cut: false,
+                },
+              ],
+              { item: exact(2) },
+            ),
+          }),
+        ),
+      ),
+    ).toBe("2 papers, 3 matches");
   });
 });
 
