@@ -481,6 +481,7 @@ describe("Search of the Zotero database file", () => {
       match!.ranges.map(([start, end]) => match!.snippet.slice(start, end)),
     ).toEqual([NOTE_PHRASE]);
     expect(match!.snippet).not.toMatch(/[<>]/);
+    expect(match!.snippet).not.toMatch(/\n\s*\n/);
     expect(image).toMatchObject({ kind: "result", rows: [] });
   });
 
