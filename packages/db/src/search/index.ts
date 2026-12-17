@@ -1,7 +1,6 @@
 export {
   createReplicaSearchTables,
   createSearchIndex,
-  searchIndexPending,
   searchSizes,
   storedReplicaItemIndex,
   type SearchSizes,

@@ -89,6 +89,21 @@ const STORED = `select d.itemID, d.libraryID, d.key, d.citationKey, d.modified, 
   from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID
   order by d.itemID`;
 
+const KEY_INDEXES = [
+  "itemIndexActivity",
+  "itemIndexCitationKeys",
+  "itemIndexItemKeys",
+  "itemIndexModified",
+];
+
+const keyIndexes = (index: DatabaseSync) =>
+  index
+    .prepare(
+      "select name from sqlite_master where type = 'index' and tbl_name = 'itemIndexItems' and sql is not null order by name",
+    )
+    .all()
+    .map((row) => row["name"]);
+
 function layoutOf(path: string) {
   using copy = new DatabaseSync(path, { readOnly: true });
   return readDatabaseLayout(connectClient(copy));
@@ -2362,15 +2377,9 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           addItem(zotero, 1, `Imported field study ${i}`);
         zotero.db.exec("commit");
       }
-      const activityIndex = () =>
-        index
-          .prepare(
-            "select count(*) as n from sqlite_master where name = 'itemIndexActivity'",
-          )
-          .get()?.n === 1;
       const started = follow();
       expect(batch(started.db, started.next)).toBe(320);
-      expect(activityIndex()).toBe(imported > 0);
+      expect(keyIndexes(index)).toEqual(imported > 0 ? KEY_INDEXES : []);
       index.exec("detach database zotero");
       const [itemID] = articles(zotero, 1);
       setField(zotero, itemID!, ["title", "Edited between two batches"]);
@@ -2383,7 +2392,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
       );
       drain(resumed.db, resumed.next);
       expect(indexState(index).records).toEqual(storedRecords(scenario.path));
-      expect(activityIndex()).toBe(true);
+      expect(keyIndexes(index)).toEqual(KEY_INDEXES);
     },
   );
 
@@ -2541,7 +2550,41 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
     },
   );
 
-  it("creates the activity index for the first build of an empty Zotero database that stops before its first step", () => {
+  it("creates one key index in each step after the last record, and goes on with the missing ones after a stop between two of them", () => {
+    const path = seededDatabase();
+    using index = new DatabaseSync(join(path, "..", "search.sqlite"), {
+      allowExtension: true,
+    });
+    loadSearchTokenizer(index, LIBRARY!);
+    const db = connectClient(index);
+    const follow = () => {
+      index.prepare("attach database ? as zotero").run(`file:${path}?mode=ro`);
+      return followLocalSearchIndex(db, {
+        tokenizerVersion: 1,
+        directory: "zotero",
+        file: "zotero",
+        layout: layoutOf(path),
+      });
+    };
+    const first = follow();
+    const counts: number[] = [];
+    while (counts.at(-1) !== 2) {
+      expect(writeLocalSearchStep(db, first, 320)).toBeGreaterThan(0);
+      counts.push(keyIndexes(index).length);
+    }
+    expect(counts.filter((count) => count > 0)).toEqual([1, 2]);
+    index.exec("detach database zotero");
+
+    const resumed = follow();
+    expect(resumed).toMatchObject({ _tag: "build", pending: 0 });
+    while (writeLocalSearchStep(db, resumed, 320) > 0);
+    expect(keyIndexes(index)).toEqual(KEY_INDEXES);
+    expect(indexState(index).records).toEqual(storedRecords(path));
+    index.exec("detach database zotero");
+    expect(follow()).toMatchObject({ _tag: "update", changes: 0 });
+  });
+
+  it("creates the key indexes for the first build of an empty Zotero database that stops before its first step", () => {
     using scenario = openScenarioDatabase((sqlite) => sqlite, {
       storage: "temp-directory",
     });
@@ -2581,13 +2624,7 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
     while (writeLocalSearchStep(db, next, 320) > 0);
     index.exec("detach database zotero");
 
-    expect(
-      index
-        .prepare(
-          "select count(*) as n from sqlite_master where type = 'index' and name = 'itemIndexActivity'",
-        )
-        .get()?.n,
-    ).toBe(1);
+    expect(keyIndexes(index)).toEqual(KEY_INDEXES);
     expect(indexState(index).records).toEqual(storedRecords(scenario.path));
   });
 

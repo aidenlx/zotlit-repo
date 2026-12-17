@@ -310,7 +310,7 @@ export const layerLocalItemSearch = (
               if (written === 0) break;
               if (state._tag === "Building") {
                 const step = progressStep(state);
-                state.done += written;
+                state.done = Math.min(state.done + written, state.total);
                 if (progressStep(state) !== step) yield* announce;
               }
               yield* betweenSlices;
