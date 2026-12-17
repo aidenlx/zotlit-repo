@@ -1,10 +1,6 @@
 ---
 name: zotero-rdp-debug
-description: |
-  Ground truth from the running Zotero plugin over RDP. Use to inspect Zotero runtime state,
-  to diagnose an observer or notifier that misfires, or to verify the plugin's outbound HTTP
-  notifications, or to inspect the Paired Zotero of an e2e journey's Run Container. Also covers
-  "debug the plugin" or "check it in Zotero."
+description: Evaluate code in the running Zotero over RDP. Use to inspect the runtime state of the Zotero plugin, an observer or notifier that misfires, its outbound HTTP, or the Paired Zotero of an e2e journey's Run Container.
 ---
 
 # Debug the Zotero plugin over RDP

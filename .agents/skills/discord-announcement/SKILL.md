@@ -1,6 +1,6 @@
 ---
 name: discord-announcement
-description: Draft a Discord announcement from a changelog entry. Use when the user asks to "draft discord message", "write discord announcement", "announce this release", or references a changelog file and wants a Discord post.
+description: Draft a Discord announcement from a changelog entry. Use when the user asks to announce a release on Discord.
 ---
 
 # Discord release announcement
