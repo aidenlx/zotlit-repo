@@ -49,9 +49,10 @@ const secretSinkFiles = [
   "apps/zotero/src/storage/direct-upload.ts",
 ];
 
+/** oxlint.repo.ts gives this to each package, so a new package has the rules from its first file. */
 export const secretAtSource: OxlintOverride = {
   // Tests and fixtures build made-up secrets and read them back.
-  files: ["src/**/*.{ts,tsx}"],
+  files: ["**/src/**/*.{ts,tsx}"],
   excludeFiles: [
     "**/*.test.{ts,tsx}",
     "**/*.browser-test.ts",

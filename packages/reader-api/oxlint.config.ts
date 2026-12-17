@@ -1,7 +1,6 @@
 import { defineConfig } from "oxlint";
 
 import { baseImports, nonEffectConfig } from "@zotlit/config/oxlint";
-import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const contractOnly =
@@ -21,7 +20,6 @@ export default defineConfig({
     "no-restricted-imports": ["error", contractImports],
   },
   overrides: [
-    secretAtSource,
     {
       // Tests and configs do not cross to the other plugin.
       files: ["src/**/*.test.ts", "*.config.ts"],

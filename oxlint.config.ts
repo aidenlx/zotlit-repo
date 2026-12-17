@@ -136,6 +136,14 @@ export default defineConfig({
     },
     ...testRules.journeys,
     {
+      // The journeys drive a test vault with secrets that the test makes.
+      files: ["packages/e2e/src/**"],
+      rules: {
+        "zotlit-boundaries/secret-at-source": "off",
+        "zotlit-boundaries/secret-sink": "off",
+      },
+    },
+    {
       files: ["packages/e2e/src/**/*.ts"],
       rules: {
         "typescript/await-thenable": "error",

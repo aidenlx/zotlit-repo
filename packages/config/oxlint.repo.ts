@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig } from "oxlint";
 
+import { secretAtSource } from "./oxlint-secrets.ts";
 import baseConfig, {
   envDeclaredOverride,
   jsPlugin,
@@ -78,6 +79,7 @@ const repoLayer = defineConfig({
   },
   overrides: [
     ...(envDeclared === undefined ? [] : [envDeclared]),
+    secretAtSource,
     {
       // vendored and generated sources stay byte-identical to their upstream or generator output
       files: ["packages/pdf-structure/src/vendor/**", "**/src/generated/**"],
