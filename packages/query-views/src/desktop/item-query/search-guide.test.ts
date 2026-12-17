@@ -156,6 +156,14 @@ describe("the search topic of zotlit:query-guide", () => {
     expect(renderGuide("search").startsWith("SEARCH\n")).toBe(true);
   });
 
+  it("wraps each line of its prose at 76 columns, as the paragraphs that it wraps itself", () => {
+    expect(
+      renderGuide("search")
+        .split("\n")
+        .filter((line) => !/^ +obsidian /.test(line) && line.length > 76),
+    ).toEqual([]);
+  });
+
   it("names in ERRORS each form of the search that the engine does not read", () => {
     const errors = renderGuide("search")
       .split("\nERRORS\n")[1]!

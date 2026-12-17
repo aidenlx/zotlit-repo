@@ -22,11 +22,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@eslint-community/regexpp": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/filter-expression": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "re2js": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

@@ -94,6 +94,46 @@ function snippetOf({
   };
 }
 
+const LINE_BREAKS = /\s*\n\s*/g;
+
+function collapseLineBreaks({
+  text,
+  ranges,
+}: Pick<FieldMarks, "text" | "ranges">): Pick<FieldMarks, "text" | "ranges"> {
+  const runs = Array.from(text.matchAll(LINE_BREAKS), ({ index, 0: run }) => {
+    const end = index + run.length;
+    return {
+      start: index,
+      end,
+      kept: index === 0 || end === text.length ? "" : "\n",
+    };
+  });
+  const place = (offset: number) => {
+    let removed = 0;
+    for (const { start, end, kept } of runs) {
+      if (offset <= start) break;
+      if (offset < end)
+        return start - removed + Math.min(offset - start, kept.length);
+      removed += end - start - kept.length;
+    }
+    return offset - removed;
+  };
+  let collapsed = "";
+  let at = 0;
+  for (const { start, end, kept } of runs) {
+    collapsed += text.slice(at, start) + kept;
+    at = end;
+  }
+  return {
+    text: collapsed + text.slice(at),
+    ranges: ranges.flatMap(([start, end]): MatchRange[] => {
+      const from = place(start);
+      const to = place(end);
+      return from < to ? [[from, to]] : [];
+    }),
+  };
+}
+
 function rowMatch(hit: SearchHit, { pageLabel, fields }: UnitMarks): RowMatch {
   const order = FIELD_ORDER[hit.kind];
   const own = order.flatMap((field) =>
@@ -107,7 +147,9 @@ function rowMatch(hit: SearchHit, { pageLabel, fields }: UnitMarks): RowMatch {
     ...(hit.kind === "annotation" && pageLabel !== null && pageLabel !== ""
       ? { pageLabel }
       : {}),
-    ...(chosen ? snippetOf(chosen) : { snippet: "", ranges: [] }),
+    ...(chosen
+      ? snippetOf(chosen.field === "note" ? collapseLineBreaks(chosen) : chosen)
+      : { snippet: "", ranges: [] }),
   };
 }
 

@@ -84,9 +84,9 @@ DESCRIPTION
 WORDS
   A search unit is the item record (its title, short title, creators,
   publication and year), one annotation (its text and its comment), one
-  child note (its text), or one abstract. Each word of the search must match in one unit. Thus a creator
-  name and a word of an annotation in one search find no row: give the
-  creator as a condition and keep the word.
+  child note (its text), or one abstract. Each word of the search must match
+  in one unit. Thus a creator name and a word of an annotation in one search
+  find no row: give the creator as a condition and keep the word.
     ${example({ search: "author:Ioannidis probability", fields: "title,matches" })}
   Letter case and accents do not count: muller finds Müller. Words in double
   quotes are a phrase: the words next to each other, in this order.
@@ -161,8 +161,9 @@ ORDER
   With a word and no sort, the rows are in the order of relevance, best
   first: sort=relevance. A row with a match in its record comes first,
   then a row with a match in an annotation, then a row with a match in a
-  child note, then a row with only a match in its abstract. sort=-relevance reverses the order. Another sort orders
-  the rows of the search as it orders all rows.
+  child note, then a row with only a match in its abstract. sort=-relevance
+  reverses the order. Another sort orders the rows of the search as it
+  orders all rows.
     ${example({ search: "visualization", sort: "-date", fields: "title,date" })}
 
 THE ANSWER
@@ -174,8 +175,8 @@ THE ANSWER
   longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,
   and droppedTerms when it read only the first ${UNIT_TERMS} words of the search),
   and found (for each kind of unit that the search read, item, annotation,
-  note or abstract, the count of its matches on the rows that the filter keeps,
-  also past the limit, and atLeast). A kind has a count only when its
+  note or abstract, the count of its matches on the rows that the filter
+  keeps, also past the limit, and atLeast). A kind has a count only when its
   index is Ready and not updating: exact (atLeast false) when the index is
   not cut, and the true number is the count or more (atLeast true) when the
   index has more matches than the search read, with no droppedTerms and no
@@ -207,7 +208,8 @@ WARNINGS
     Updates: the index can lack the latest changes, so a later run can find
       more.
     Cannot read: this device cannot read the index, and the message tells
-      why. A filter still reads the library, such as title.icontains("memory").
+      why. A filter still reads the library, such as
+      title.icontains("memory").
   unknown-search-value tells that no Target Library has a tag, a
     collection or an author, or that Zotero does not know a type or a
     color. The condition holds for no row, and an excluded one removes no

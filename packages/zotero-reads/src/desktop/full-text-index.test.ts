@@ -182,6 +182,21 @@ function recordedDriver(
   };
 }
 
+function servedDriver(directory: string, options?: RecordedOptions) {
+  const { driver } = recordedDriver(directory, options);
+  let served: ReplicaHandle | undefined;
+  return {
+    driver: {
+      ...driver,
+      open: (file: string) => {
+        served = driver.open(file);
+        return served;
+      },
+    } satisfies ReplicaDriver,
+    served: () => served!,
+  };
+}
+
 const openReplica = (
   seeded: SeededApi,
   driver: ReplicaDriver,
@@ -845,6 +860,90 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
+      "clears one part of an old item index in each step, so that no step drops both the texts and the records of the replica",
+      () =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
+          const directory = mkdtempSync(join(replicas, "clear-parts-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          changeFile(
+            directory,
+            "update itemIndexMeta set value = 0 where key = 'tokenizer'",
+          );
+          const parts: {
+            keyIndexes: number;
+            texts: number;
+            records: number;
+          }[] = [];
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { driver, served } = servedDriver(directory);
+              const count = (text: string) =>
+                Number(served().db.get<{ n: number }>(text)!.n);
+              const read = Effect.sync(() =>
+                parts.push({
+                  keyIndexes: count(
+                    "select count(*) as n from sqlite_master where type = 'index' and tbl_name = 'itemIndexItems' and sql is not null",
+                  ),
+                  texts: count("select count(*) as n from itemIndex"),
+                  records: count("select count(*) as n from itemIndexItems"),
+                }),
+              );
+              const replica = yield* openReplica(seeded, driver, {
+                syncOnOpen: false,
+                betweenSlices: read,
+              });
+              yield* read;
+              yield* replica.connection.refresh;
+            }),
+          );
+          const dropped = parts.slice(1).map((now, step) => {
+            const before = parts[step]!;
+            return (
+              Math.max(before.keyIndexes - now.keyIndexes, 0) +
+              Number(before.texts > 0 && now.texts === 0) +
+              Number(before.records > 0 && now.records === 0)
+            );
+          });
+          expect(dropped.filter((count) => count > 0)).toEqual([
+            1, 1, 1, 1, 1, 1,
+          ]);
+        }),
+    );
+
+    it.effect(
+      "marks a unit index of another tokenizer version as old with one row at the first open of the replica, and writes no row at the next open",
+      () =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(12)), ACCOUNT);
+          const directory = mkdtempSync(join(replicas, "unit-mark-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          const rowsWrittenAtOpen = Effect.scoped(
+            Effect.gen(function* () {
+              const { driver, served } = servedDriver(directory, {
+                version: 2,
+              });
+              yield* openReplica(seeded, driver, { syncOnOpen: false });
+              return served().changes();
+            }),
+          );
+          expect([yield* rowsWrittenAtOpen, yield* rowsWrittenAtOpen]).toEqual([
+            1, 0,
+          ]);
+        }),
+    );
+
+    it.effect(
       "goes on with the item index from its queue after a close in the middle of its build, and keeps the changes of a sync that edits, trashes and deletes items while the queue holds items",
       () =>
         Effect.gen(function* () {
@@ -927,33 +1026,22 @@ describe.skipIf(LIBRARY === null)(
           let status: Effect.Effect<{ readonly _tag: string }> | undefined;
           const reopened = yield* Effect.scoped(
             Effect.gen(function* () {
-              let served: ReplicaHandle | undefined;
-              const { driver } = recordedDriver(directory);
-              const replica = yield* openReplica(
-                seeded,
-                {
-                  ...driver,
-                  open: (file) => {
-                    served = driver.open(file);
-                    return served;
-                  },
+              const { driver, served } = servedDriver(directory);
+              const replica = yield* openReplica(seeded, driver, {
+                syncOnOpen: false,
+                observer: {
+                  staged: () => undefined,
+                  applied: () =>
+                    void atApply.push({
+                      queued: Number(
+                        served().db.get<{ n: number }>(
+                          "select count(*) as n from itemIndexPending",
+                        )!.n,
+                      ),
+                      status: Effect.runSyncWith(services)(status!)._tag,
+                    }),
                 },
-                {
-                  syncOnOpen: false,
-                  observer: {
-                    staged: () => undefined,
-                    applied: () =>
-                      void atApply.push({
-                        queued: Number(
-                          served!.db.get<{ n: number }>(
-                            "select count(*) as n from itemIndexPending",
-                          )!.n,
-                        ),
-                        status: Effect.runSyncWith(services)(status!)._tag,
-                      }),
-                  },
-                },
-              );
+              });
               status = replica.status;
               const opened = yield* replica.status;
               yield* replica.connection.refresh;
@@ -1074,33 +1162,24 @@ describe.skipIf(LIBRARY === null)(
           let status: Effect.Effect<SearchIndexState> | undefined;
           const finished = yield* Effect.scoped(
             Effect.gen(function* () {
-              let served: ReplicaHandle | undefined;
-              const { driver } = recordedDriver(directory, { version: 2 });
-              const replica = yield* openReplica(
-                seeded,
-                {
-                  ...driver,
-                  open: (file) => {
-                    served = driver.open(file);
-                    return served;
-                  },
+              const { driver, served } = servedDriver(directory, {
+                version: 2,
+              });
+              const replica = yield* openReplica(seeded, driver, {
+                syncOnOpen: false,
+                observer: {
+                  staged: () => undefined,
+                  applied: () =>
+                    void atApply.push({
+                      status: Effect.runSyncWith(services)(status!)._tag,
+                      tokenizer: Number(
+                        served().db.get<{ value: number }>(
+                          "select value from itemIndexMeta where key = 'tokenizer'",
+                        )!.value,
+                      ),
+                    }),
                 },
-                {
-                  syncOnOpen: false,
-                  observer: {
-                    staged: () => undefined,
-                    applied: () =>
-                      void atApply.push({
-                        status: Effect.runSyncWith(services)(status!)._tag,
-                        tokenizer: Number(
-                          served!.db.get<{ value: number }>(
-                            "select value from itemIndexMeta where key = 'tokenizer'",
-                          )!.value,
-                        ),
-                      }),
-                  },
-                },
-              );
+              });
               status = replica.status;
               const index = replica.connection.searchIndex!;
               yield* Effect.forkChild(
