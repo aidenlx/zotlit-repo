@@ -459,30 +459,6 @@ describe("kindCounts", () => {
     ]);
   });
 
-  it("shows a count that the view keeps while its index updates with no +", () => {
-    expect(
-      kindCounts(
-        shown({
-          search: searchOf(
-            [
-              ready("items"),
-              {
-                index: "units",
-                state: { _tag: "Ready", updating: true },
-                cut: true,
-              },
-            ],
-            { item: exact(2) },
-          ),
-          kept: { annotation: orMore(40), abstract: orMore(0) },
-        }),
-      ),
-    ).toEqual([
-      { kind: "annotation", count: 40, atLeast: false },
-      { kind: "abstract", count: null, atLeast: false },
-    ]);
-  });
-
   it("gives no number to a kind that the engine did not count, such as the kinds of an index that is unavailable, building or updating", () => {
     for (const state of [
       { _tag: "Unavailable", reason: "search-tokenizer" },
@@ -624,41 +600,23 @@ describe("liveText of the matches", () => {
     ).toBe("40+ papers, 241+ matches");
   });
 
-  it("speaks the matches of the papers when an index that the search read has no count only while the view shows each paper", () => {
-    expect(
-      speak(
-        searchOf(
-          [
-            ready("items"),
-            {
-              index: "units",
-              state: { _tag: "Ready", updating: true },
-              cut: false,
-            },
-          ],
-          { item: exact(2) },
-        ),
-      ),
-    ).toBe("40 papers");
-    expect(
-      liveText(
-        answered(
-          shown({
-            search: searchOf(
-              [
-                ready("items"),
-                {
-                  index: "units",
-                  state: { _tag: "Ready", updating: true },
-                  cut: false,
-                },
-              ],
-              { item: exact(2) },
-            ),
-          }),
-        ),
-      ),
-    ).toBe("2 papers, 3 matches");
+  it("speaks the matches of the papers while an index builds only when the view shows each paper, and no match total while an index updates", () => {
+    const units = (state: SearchIndexCoverage["state"]) =>
+      searchOf([ready("items"), { index: "units", state, cut: false }], {
+        item: exact(2),
+      });
+    const building = units({ _tag: "Building", done: 4, total: 40 });
+    const updating = units({ _tag: "Ready", updating: true });
+    const whole = (search: QuerySearch) =>
+      liveText(answered(shown({ search })));
+    expect([speak(building), whole(building)]).toEqual([
+      "40 papers",
+      "2 papers, 3 matches",
+    ]);
+    expect([speak(updating), whole(updating)]).toEqual([
+      "40 papers",
+      "2 papers",
+    ]);
   });
 });
 

@@ -146,7 +146,7 @@ describe("searchViewStep", () => {
   });
 });
 
-describe("the counts of the kind row while an index updates", () => {
+describe("the kind row and the status while an index updates", () => {
   const exact = (count: number) => ({ count, atLeast: false });
   const items: SearchIndexCoverage = {
     index: "items",
@@ -165,7 +165,7 @@ describe("the counts of the kind row while an index updates", () => {
     title: { text: "T", ranges: [] },
     meta: { creators: null, year: null },
     pdf: false,
-    matchCount: 4,
+    matchCount: 8,
     hits: [],
     listed: 3,
     exhausted: false,
@@ -182,11 +182,15 @@ describe("the counts of the kind row while an index updates", () => {
     indexes,
     found,
   });
-  const shownWith = (asked: Ask, search: QuerySearch): Shown => ({
+  const shownWith = (
+    asked: Ask,
+    search: QuerySearch,
+    papers: readonly Paper[] = [paper],
+  ): Shown => ({
     ask: asked,
-    papers: [paper],
+    papers,
     search,
-    matched: 1,
+    matched: papers.length,
     more: false,
   });
   const answer = (state: SearchViewState, shown: Shown) =>
@@ -206,85 +210,41 @@ describe("the counts of the kind row while an index updates", () => {
       }),
     ),
   );
-  const updatingFor = (asked: Ask) =>
-    shownWith(asked, searchOf([items, UPDATING], { item: exact(1) }));
+  const nothing = answer(
+    EMPTY,
+    shownWith(
+      memory,
+      searchOf([items, READY], {
+        item: exact(0),
+        annotation: exact(0),
+        abstract: exact(0),
+      }),
+      [],
+    ),
+  );
+  const updating = shownWith(
+    memory,
+    searchOf([items, UPDATING], { item: exact(1) }),
+  );
   const rowOf = (state: SearchViewState) => kindCounts(shownOf(state));
-  const SHOWN = [
-    { kind: "annotation", count: 16, atLeast: false },
-    { kind: "abstract", count: 3, atLeast: false },
-  ];
   const NO_NUMBERS = [
     { kind: "annotation", count: null, atLeast: false },
     { kind: "abstract", count: null, atLeast: false },
   ];
 
-  it("keeps the numbers that the row showed last for the same text, kinds and sort, and speaks no new count", () => {
-    const updating = answer(counted, updatingFor(memory));
-    expect(rowOf(updating)).toEqual(SHOWN);
-    expect(liveText(updating)).toBe(liveText(counted));
-    const again = answer(updating, updatingFor({ ...memory }));
-    expect(rowOf(again)).toEqual(SHOWN);
-    const updated = answer(
-      again,
-      shownWith(
-        memory,
-        searchOf([items, READY], {
-          item: exact(1),
-          annotation: exact(17),
-          abstract: exact(3),
-        }),
-      ),
-    );
-    expect(rowOf(updated)).toEqual([
-      { kind: "annotation", count: 17, atLeast: false },
-      { kind: "abstract", count: 3, atLeast: false },
-    ]);
-  });
-
-  it("keeps the numbers when Show more reads the next page of papers while the index updates", () => {
-    const from = shownOf(counted)!;
+  it("shows no number in the kind row and speaks no match total, also after counts of the same search and while the next read runs", () => {
+    const seen = [counted, nothing].map((before) => {
+      const after = answer(before, updating);
+      const reading = searchViewStep(after, { _tag: "Asked", ask: memory });
+      return { row: rowOf(after), live: liveText(after), read: rowOf(reading) };
+    });
+    const none = { row: NO_NUMBERS, live: "1 paper", read: NO_NUMBERS };
+    expect(seen).toEqual([none, none]);
     const extended = searchViewStep(counted, {
       _tag: "Extended",
-      from,
-      to: { ...updatingFor(memory), papers: [paper, { ...paper, key: "Q" }] },
+      from: shownOf(counted)!,
+      to: { ...updating, papers: [paper, { ...paper, key: "Q" }] },
     });
-    expect(rowOf(extended)).toEqual(SHOWN);
-  });
-
-  it("drops the numbers on a new text, a new kind or a new sort", () => {
-    for (const asked of [
-      ask("memory a"),
-      { ...memory, kinds: ["annotation"] },
-      { ...memory, sort: "year" },
-    ] satisfies Ask[])
-      expect(rowOf(answer(counted, updatingFor(asked)))).toEqual(NO_NUMBERS);
-  });
-
-  it("drops the numbers when the library that the view reads changes, also for the same text", () => {
-    const switched = searchViewStep(counted, { _tag: "SourceChanged" });
-    expect(rowOf(switched)).toEqual(NO_NUMBERS);
-    expect(rowOf(answer(switched, updatingFor(memory)))).toEqual(NO_NUMBERS);
-    const kept = answer(counted, updatingFor(memory));
-    expect(
-      rowOf(
-        answer(
-          searchViewStep(kept, { _tag: "SourceChanged" }),
-          updatingFor(memory),
-        ),
-      ),
-    ).toEqual(NO_NUMBERS);
-  });
-
-  it("keeps no number for a kind that the engine leaves out for a reason other than an update", () => {
-    const unavailable = answer(
-      counted,
-      shownWith(
-        memory,
-        searchOf([items, units({ _tag: "Unavailable", reason: "index" })], {
-          item: exact(1),
-        }),
-      ),
-    );
-    expect(rowOf(unavailable)).toEqual(NO_NUMBERS);
+    expect(rowOf(extended)).toEqual(NO_NUMBERS);
   });
 });

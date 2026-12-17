@@ -18,7 +18,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MORE_HITS } from "./answer.ts";
 import type { Paper, SearchViewState, Shown } from "./model.ts";
-import { countsOf, shownOf } from "./model.ts";
+import { shownOf } from "./model.ts";
 import type { HitKind } from "./tables.ts";
 import { HIT_KINDS } from "./tables.ts";
 
@@ -138,11 +138,10 @@ interface KindCount {
   readonly atLeast: boolean;
 }
 
-/** A count of 0 or more shows no number: the kinds of an index share one window, so another kind can fill it. A count that the view keeps while its index updates shows with no +. */
+/** A kind shows the count that the engine gives, with no number when it gives none, as while its index builds or updates. A count of 0 or more shows no number: the kinds of an index share one window, so another kind can fill it. */
 export function kindCounts(shown: Shown | null): readonly KindCount[] {
-  const counts = shown === null ? {} : countsOf(shown);
   return HIT_KINDS.map(({ kind }) => {
-    const found = counts[kind];
+    const found = shown?.search?.found?.[kind];
     return shown === null ||
       found === undefined ||
       (found.atLeast && found.count === 0)
@@ -151,9 +150,15 @@ export function kindCounts(shown: Shown | null): readonly KindCount[] {
   });
 }
 
-/** The matches of an answer: the sum of the counts of its kinds when each index that the search read has one, else the matches of its papers when the view shows each paper; null when it shows only a part of them. */
+const updating = (shown: Shown) =>
+  shownIndexes(shown).some(
+    ({ state }) => state._tag === "Ready" && state.updating,
+  );
+
+/** The matches of an answer: the sum of the counts of its kinds when each index that the search read has one, else the matches of its papers when the view shows each paper; null when it shows only a part of them, or while an index that the search read updates, as the engine counts none then. */
 function matchTotal(shown: Shown): number | null {
-  const counts = countsOf(shown);
+  if (updating(shown)) return null;
+  const counts = shown.search?.found ?? {};
   const found = Object.values(counts);
   const counted = shownIndexes(shown).every(({ index }) =>
     SEARCH_KINDS.some(

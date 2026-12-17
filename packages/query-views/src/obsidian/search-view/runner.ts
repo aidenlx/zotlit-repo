@@ -71,8 +71,6 @@ export interface SearchRunner extends Disposable {
   again(): void;
   moreHits(paper: Paper): void;
   morePapers(): void;
-  /** The library that the view reads is opened again or cannot be read: the counts shown are no longer of it. */
-  sourceChanged(): void;
 }
 
 type Read =
@@ -331,9 +329,6 @@ export function makeSearchRunner(
           }),
         ),
       );
-    },
-    sourceChanged() {
-      step({ _tag: "SourceChanged" });
     },
     [Symbol.dispose]() {
       stale = false;

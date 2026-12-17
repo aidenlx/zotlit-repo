@@ -29,7 +29,6 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   searchIndexRevisionAtom,
   zoteroRevisionAtom,
-  zoteroStateAtom,
 } from "@zotlit/zotero-reads/client/atoms.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { itemSelectUri } from "@zotlit/zotero-types/uri";
@@ -235,12 +234,6 @@ export class SearchView extends ItemView {
       this.register(registry.mount(atom));
       this.register(registry.subscribe(atom, () => runner.again()));
     }
-    this.register(registry.mount(zoteroStateAtom));
-    this.register(
-      registry.subscribe(zoteroStateAtom, ({ state }) => {
-        if (state !== "ready") runner.sourceChanged();
-      }),
-    );
     this.#root = createRoot(this.contentEl);
     this.#root.render(
       <ViewRegistryProvider registry={registry}>
