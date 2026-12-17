@@ -16,7 +16,7 @@ import { openZoteroRdp } from "./paired-zotero.ts";
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
 
-  beforeAll(restorePairedFixture, 120000);
+  beforeAll(() => restorePairedFixture(), 120000);
 
   describe.skipIf(debuggerPort === null || debuggerPort === 0 || !vaultId)(
     "excerpt rendering with readers closed",
