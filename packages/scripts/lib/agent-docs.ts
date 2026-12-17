@@ -559,6 +559,7 @@ function git(root: string, args: readonly string[], input?: string): string {
     encoding: "utf8",
     maxBuffer: 1 << 26,
     input,
+    stdio: "pipe",
   });
 }
 
@@ -574,8 +575,12 @@ function ignoredPaths(
       candidates.join("\n"),
     );
   } catch (error) {
-    if (!(error instanceof Error && "status" in error && error.status === 1))
+    if (
+      !(error instanceof Error && "status" in error && "stdout" in error) ||
+      (error.status !== 1 && error.status !== 128)
+    )
       throw error;
+    output = String(error.stdout);
   }
   return new Set(output.split("\n").filter(Boolean));
 }
@@ -674,7 +679,9 @@ export function checkAgentDocs(
   const candidates = [
     ...new Set(
       problems.flatMap(({ candidates }) =>
-        candidates.flatMap((path) => [path, `${path}/`]),
+        candidates
+          .filter((path) => followLinks(source.tree, path) === path)
+          .flatMap((path) => [path, `${path}/`]),
       ),
     ),
   ];

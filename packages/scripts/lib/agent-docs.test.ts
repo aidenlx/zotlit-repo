@@ -600,6 +600,39 @@ describe("checkAgentDocs", () => {
     expect(result.docs).toBe(1);
   });
 
+  it("reports a link to a symlink whose target is missing, and still ignores a git-ignored target", () => {
+    const root = makeRepo({
+      ".gitignore": "packages/generated/\n",
+      "AGENTS.md":
+        "[gone](docs/link.md)\n[beyond](docs/link.md/inner.md)\n`packages/generated/out.ts`",
+      "docs/README.md": "# Docs\n",
+    });
+    symlinkSync("gone.md", join(root, "docs/link.md"));
+    git(root, ["add", "docs/link.md"]);
+    expect(
+      checkAgentDocs(root, {
+        docGlobs: ["**/AGENTS.md"],
+        pathRoots: ["packages"],
+      }).failures,
+    ).toEqual([
+      "AGENTS.md:1: the link docs/link.md names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
+      "AGENTS.md:2: the link docs/link.md/inner.md names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
+    ]);
+  });
+
+  it("reports a link beyond an untracked symlink", () => {
+    const root = makeRepo({ "AGENTS.md": "[beyond](out/inner.md)" });
+    symlinkSync("elsewhere", join(root, "out"));
+    expect(
+      checkAgentDocs(root, {
+        docGlobs: ["**/AGENTS.md"],
+        pathRoots: PATH_ROOTS,
+      }).failures,
+    ).toEqual([
+      "AGENTS.md:1: the link out/inner.md names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
+    ]);
+  });
+
   it("reports a tracked doc deleted from the work tree in notices and breaks references to it", () => {
     const root = makeRepo({
       "AGENTS.md": "[gone](docs/gone.md)",
