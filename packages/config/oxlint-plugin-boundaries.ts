@@ -340,7 +340,7 @@ const secretSink: Rule = {
     type: "problem",
     docs: {
       description:
-        "Keep the places where a secret leaves the program in the files of the option use. In each other file, the rule reports a protocol name of the option names, such as authorization, as a string, as an object key or as an assigned property, and a method of the option calls, such as setSecret, as a member, as a destructured key or as an import. A name in a TypeScript type is not reported. With neither names nor calls, the rule reports nothing.",
+        "Keep the places where a secret leaves the program in the files of the option use. In each other file, the rule reports a header name of the option names, such as authorization, as a string, as the start of a header line (authorization: value), as an object key or as an assigned property, and a method of the option calls, such as setSecret, as a member, as a destructured key or as an import. A name in a TypeScript type is not reported. With neither names nor calls, the rule reports nothing.",
     },
     schema: options("use", "names", "calls"),
     messages: {
@@ -360,10 +360,26 @@ const secretSink: Rule = {
     };
     const isName = (text?: string) =>
       text !== undefined && names.has(text.toLowerCase());
+    const isHeaderLine = (node: AstNode) => {
+      const { quasis } = node as AstNode & {
+        readonly quasis?: readonly {
+          readonly value: { readonly cooked: string };
+        }[];
+      };
+      const [name, ...rest] = (
+        staticText(node) ??
+        quasis?.[0]?.value.cooked ??
+        ""
+      ).split(":");
+      return rest.length > 0 && isName(name?.trim());
+    };
     const isCall = (text?: string) => text !== undefined && calls.has(text);
     const text = (raw: unknown) => {
       const node = raw as AstNode;
-      if (isName(staticText(node)) && !typeText.test(node.parent?.type ?? ""))
+      if (
+        (isName(staticText(node)) || isHeaderLine(node)) &&
+        !typeText.test(node.parent?.type ?? "")
+      )
         report(node);
     };
     return {

@@ -264,6 +264,9 @@ tester.run("secret-sink", sinkRule, {
     sinkValid("const { saveSecret } = storage"),
     sinkValid('storage.saveSecret?.("name", value)'),
     sinkValid("const held = { [authorization]: 1 }; read(reply.authorization)"),
+    sinkValid(
+      "const line = `Content-Type: ${type}`; const note = `No cookie: ${why}`",
+    ),
     sinkValid('import { saveToken as token } from "./auth.ts"; token()'),
     sinkValid(
       'type Headers = { authorization: string; "x-api-key": string }; type Name = "authorization"',
@@ -305,6 +308,8 @@ tester.run("secret-sink", sinkRule, {
     sinkInvalid('storage?.setSecret("name", value)'),
     sinkInvalid("const store = storage.bearerToken"),
     sinkInvalid("headers.Authorization = token"),
+    sinkInvalid("const line = `Authorization: Bearer ${token}`"),
+    sinkInvalid('const line = "AUTHORIZATION: basic " + token'),
     sinkInvalid('headers["Authorization"] = token'),
     sinkInvalid('const { "setSecret": store } = storage'),
     sinkInvalid('const name = "authorization" as "authorization"'),

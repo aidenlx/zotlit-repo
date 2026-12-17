@@ -47,6 +47,7 @@ const secretSinkFiles = [
   ...secretAdapters,
   // Forwards the Authorization header of Zotero, and unwraps no Redacted.
   "apps/zotero/src/storage/direct-upload.ts",
+  "packages/scripts/lib/release/credentials.ts",
 ];
 
 /** oxlint.repo.ts gives this to each package, so a new package has the rules from its first file. */
