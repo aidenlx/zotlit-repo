@@ -1,10 +1,6 @@
 ---
 name: obsidian-actions
-description: |
-  Commands and menus in the Obsidian plugin: registering a command, adding an entry to
-  Obsidian's file menu or a view's "More options" menu, building a menu of ZotLit's own, and
-  the `zotlit:*-menu` events other plugins render into. Use when adding or changing a command
-  or menu entry, choosing a menu section or icon, or exposing a menu to listeners.
+description: Commands and menus of the Obsidian plugin. Use when adding or changing a command or a menu entry, choosing its section or icon, or exposing a zotlit:*-menu event to other plugins.
 ---
 
 # Commands and menus

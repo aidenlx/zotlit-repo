@@ -1,6 +1,6 @@
 ---
 name: changelog-entry
-description: Write a user-facing changelog entry for the docs site. Use when the user asks to "write the changelog", "draft changelog for v...", "add changelog entry", "document this release", or after a batch of obsidian/zotero fixes has landed and they want end-user release notes. Derives content from git history, filtering to user-observable changes only.
+description: Write a user-facing changelog entry for the docs site from the git history. Use when the user asks for the changelog or release notes of a version.
 ---
 
 # Changelog entry

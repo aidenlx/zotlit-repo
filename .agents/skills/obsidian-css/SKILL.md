@@ -1,6 +1,6 @@
 ---
 name: obsidian-css
-description: "Style Obsidian plugin UI Tailwind-first with native components. Use when writing or reviewing any styled React/JSX or CSS of the plugin UI, in the plugin app or a feature package — picking colors, spacing, typography, borders, radius, shadows, dark-mode tokens, the `zt:` prefix, `.zt-root` preflight setup, component wrapper selection, or deciding between a utility, a native element, and a stylesheet."
+description: Style the plugin UI with Tailwind utilities and Obsidian's native components. Use when writing or reviewing styled JSX or CSS of the plugin app or a feature package.
 ---
 
 # Obsidian plugin CSS

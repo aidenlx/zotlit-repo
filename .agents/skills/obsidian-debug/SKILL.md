@@ -1,11 +1,6 @@
 ---
 name: obsidian-debug
-description: |
-  Drive the running Obsidian instance to verify plugin changes — build, reload, eval, screenshot.
-  Use after editing plugin UI or behavior to confirm the change works in the real app, when
-  debugging why something looks wrong at runtime, or when another skill says "verify in Obsidian."
-  Also use when the user asks to test, check, run, or screenshot the plugin, or to inspect
-  desktop Obsidian with CDP or the Obsidian of an e2e journey's Run Container.
+description: Drive the running desktop Obsidian to build, reload, evaluate and screenshot the plugin. Use to check a plugin change in the real app, to find why something looks wrong at runtime, or to inspect the Obsidian of an e2e journey's Run Container.
 ---
 
 # Debug Loop

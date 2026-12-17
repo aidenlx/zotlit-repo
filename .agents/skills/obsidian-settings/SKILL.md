@@ -1,15 +1,6 @@
 ---
 name: obsidian-settings
-description: |
-  Write declarative settings for Obsidian plugins with the getSettingDefinitions() API.
-  Use when creating or editing a PluginSettingTab, adding settings controls (toggle, text, number,
-  dropdown, slider, file, folder, color, secret), building settings groups/lists/sub-pages, wiring
-  conditional visibility or validation, or touching ZotLit's setting tab, or a feature package's
-  settings page or rows. Also use when opening the settings modal from code, deep-linking to a
-  settings sub-page, or revealing/highlighting one setting row. Also use when the user mentions
-  "setting tab", "plugin settings", "getSettingDefinitions", "SettingControl",
-  "SettingDefinitionItem", "app.setting", or "openTabById", even if they don't explicitly ask for
-  this skill.
+description: Declarative settings of an Obsidian plugin with getSettingDefinitions(). Use when adding or changing a setting, a settings page or its validation and visibility, or when code opens the settings modal, a sub-page or one row.
 ---
 
 # Obsidian settings
