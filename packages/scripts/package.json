@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/scripts",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -9,11 +9,13 @@
   },
   "files": [
     "LICENSE",
+    "lib/agent-docs.ts",
     "lib/agent-guide-size.ts",
     "lib/ai-attribution.ts",
     "lib/commit-tree.ts",
     "lib/package-exports.ts",
     "lib/package-roots.ts",
+    "lib/pr-artifact.ts",
     "lib/prepare.ts",
     "lib/read-config.ts",
     "lib/test-gates.ts",
@@ -40,8 +42,6 @@
     "#runtime-table": "./lib/runtime-table.ts",
     "#scope-walk": "./lib/scope-walk.ts",
     "#agent-docs": "./lib/agent-docs.ts",
-    "#agent-doc-refs": "./lib/agent-doc-refs.ts",
-    "#agent-doc-structure": "./lib/agent-doc-structure.ts",
     "#generated-artifacts": "./lib/generated-artifacts.ts",
     "#site-checkout": "./lib/site-checkout.ts",
     "#agent-guide-size": "./lib/agent-guide-size.ts",
@@ -100,7 +100,8 @@
     "#prepare": "./lib/prepare.ts",
     "#try-build": "./lib/try-build.ts",
     "#vendor-sources": "./vendor-sources.ts",
-    "#vendor-upstream": "./lib/vendor-upstream.ts"
+    "#vendor-upstream": "./lib/vendor-upstream.ts",
+    "#agent-guide-policy": "./lib/agent-guide-policy.ts"
   },
   "exports": {
     "./android-emulator": "./lib/android-emulator.ts",
@@ -123,6 +124,8 @@
     "./obsidian-manifest": "./lib/obsidian-manifest.ts",
     "./obsidian-runtime": "./lib/obsidian-runtime.ts",
     "./package-roots": "./lib/package-roots.ts",
+    "./agent-docs": "./lib/agent-docs.ts",
+    "./pr-artifact": "./lib/pr-artifact.ts",
     "./phone-pass": "./lib/phone-pass.ts",
     "./zotero-rdp": "./lib/zotero-rdp.ts",
     "./dev-vault": "./lib/dev-vault.ts",
@@ -174,6 +177,10 @@
       }
     },
     "exports": {
+      "./agent-docs": {
+        "types": "./lib/agent-docs.ts",
+        "default": "./dist/lib/agent-docs.js"
+      },
       "./agent-guide-size": {
         "types": "./lib/agent-guide-size.ts",
         "default": "./dist/lib/agent-guide-size.js"
@@ -193,6 +200,10 @@
       "./package-roots": {
         "types": "./lib/package-roots.ts",
         "default": "./dist/lib/package-roots.js"
+      },
+      "./pr-artifact": {
+        "types": "./lib/pr-artifact.ts",
+        "default": "./dist/lib/pr-artifact.js"
       },
       "./prepare": {
         "types": "./lib/prepare.ts",

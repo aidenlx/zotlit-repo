@@ -10,11 +10,13 @@
   },
   "include": [],
   "files": [
+    "./lib/agent-docs.ts",
     "./lib/agent-guide-size.ts",
     "./lib/ai-attribution.ts",
     "./lib/commit-tree.ts",
     "./lib/package-exports.ts",
     "./lib/package-roots.ts",
+    "./lib/pr-artifact.ts",
     "./lib/prepare.ts",
     "./lib/read-config.ts",
     "./lib/test-gates.ts",

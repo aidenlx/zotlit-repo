@@ -1,28 +1,55 @@
 #!/usr/bin/env node
 import type { SkillLockEntry } from "#agent-guide-size";
-import { readFileSync, readlinkSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 import { $ } from "zx";
 
-import {
-  checkDocReferences,
-  DOC_REFERENCE_BASELINE,
-  headingAnchors,
-  missingFromWorkTree,
-  readsReferences,
-  trackedTree,
-} from "#agent-doc-refs";
-import {
-  checkClaudeImports,
-  checkFeatureRecipes,
-  checkGlossaryMap,
-  checkNoNewAdrs,
-  checkNoSubmodules,
-} from "#agent-doc-structure";
+import { checkAgentDocs } from "#agent-docs";
+import { checkGlossaryMap, checkNoNewAdrs } from "#agent-guide-policy";
 import { checkSkill, coversSkill, SKILL_CEILINGS } from "#agent-guide-size";
 import { checkFixturePages } from "#fixture/vault-pages";
 import { getWorkspaceRoot } from "#package-roots";
+
+const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
+  "apps/obsidian/docs/adr/0087-annotation-drafts-and-pending-writes-stay-in-memory-per-field.md -> ../../../docs/content/docs/how-to/edit-pdf-annotations.mdx",
+  "docs/adr/0015-template-contract-artifacts-generate-from-ts-types.md -> apps/docs/src/lib/template-contract/generated/page-model.json",
+  "docs/adr/0015-template-contract-artifacts-generate-from-ts-types.md -> apps/docs/src/lib/template-contract/sections.ts",
+  "docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md -> packages/plugin-review",
+  "docs/adr/0100-the-web-template-workbench-is-retired.md -> apps/docs",
+  "docs/adr/0129-zotero-keys-node-test-fixtures-and-root-workspace-edges-stay-acyclic.md -> packages/messages",
+]);
+
+const DOC_GLOBS = [
+  "**/AGENTS.md",
+  "**/CLAUDE.md",
+  "**/CODING_STANDARDS.md",
+  "**/CONTRIBUTING.md",
+  "**/GLOSSARY.md",
+  "**/GLOSSARY-MAP.md",
+  "**/README.md",
+  "policies/**/*.md",
+  "**/policies/**/*.md",
+  "docs/**/*.md",
+  ".agents/**/*.md",
+  ".claude/**/*.md",
+  "apps/*/docs/**/*.md",
+  "skills/*/SKILL.md",
+  "**/DESIGN.md",
+  "**/models/MANIFEST.md",
+  "packages/db/drizzle/ZOTERO_MIGRATION.md",
+  ".github/*.md",
+];
+
+const PATH_ROOTS = [
+  "apps",
+  "packages",
+  "docs",
+  "policies",
+  ".agents",
+  "skills",
+  "scripts",
+];
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const failures: string[] = [];
@@ -60,96 +87,30 @@ for (const { path, name } of skills) {
   else if (result.note) console.log(result.note);
 }
 
-const index = (await $({ cwd: root, quiet: true })`git ls-files -s`).stdout
-  .split("\n")
-  .filter(Boolean)
-  .map((line) => {
-    const [meta = "", path = ""] = line.split("\t");
-    return { mode: meta.split(" ")[0] ?? "", path };
-  });
-const deleted = new Set(
-  (await $({ cwd: root, quiet: true })`git ls-files --deleted`).stdout
-    .split("\n")
-    .filter(Boolean),
-);
-const { present: tracked, notices } = missingFromWorkTree(
-  index.map(({ path }) => path),
-  deleted,
-);
-for (const notice of notices) console.error(notice);
-const readText = (path: string) => readFileSync(join(root, path), "utf8");
-const links = new Map(
-  index
-    .filter(({ mode, path }) => mode === "120000" && !deleted.has(path))
-    .map(({ path }) => [
-      path,
-      posix.normalize(
-        posix.join(posix.dirname(path), readlinkSync(join(root, path))),
-      ),
-    ]),
-);
-const anchors = new Map<string, ReadonlySet<string>>();
-const source = {
-  tree: trackedTree(tracked, links),
-  anchors: (path: string) => {
-    const found = anchors.get(path) ?? headingAnchors(readText(path));
-    anchors.set(path, found);
-    return found;
+const result = checkAgentDocs(root, {
+  docGlobs: DOC_GLOBS,
+  pathRoots: PATH_ROOTS,
+  baseline: {
+    keys: DOC_REFERENCE_BASELINE,
+    file: "packages/scripts/scripts/check-agent-guides.ts",
   },
-};
-const docs = tracked.filter((path) => {
-  if (!readsReferences(path) || links.has(path)) return false;
-  const skill = path.startsWith(".agents/skills/")
-    ? path.split("/")[2]
-    : undefined;
-  return skill === undefined || coversSkill(skill, lock);
+  structure: {
+    claudeImports: true,
+    featureRecipes: {
+      folder: ".agents/skills/verify-zotlit-plugin/features",
+      tools: ["mise run walk", "pnpm e2e:mobile"],
+    },
+    noSubmodules: true,
+  },
 });
-const references = docs.flatMap((path) =>
-  checkDocReferences(path, readText(path), source),
-);
-const candidates = [
-  ...new Set(
-    references.flatMap(({ candidates }) =>
-      candidates.flatMap((path) => [path, `${path}/`]),
-    ),
-  ),
-];
-const ignored = new Set(
-  (
-    await $({
-      cwd: root,
-      quiet: true,
-      input: candidates.join("\n"),
-    })`git check-ignore --no-index --stdin`.nothrow()
-  ).stdout
-    .split("\n")
-    .filter(Boolean),
-);
-const broken = references.filter(
-  ({ candidates }) =>
-    !candidates.some((path) => ignored.has(path) || ignored.has(`${path}/`)),
-);
-for (const { key, message } of broken) {
-  if (!DOC_REFERENCE_BASELINE.has(key))
-    failures.push(
-      `${message} Point it at the tracked file or heading that holds the fact, or remove the reference.`,
-    );
-}
-const brokenKeys = new Set(broken.map(({ key }) => key));
-for (const key of DOC_REFERENCE_BASELINE) {
-  if (!brokenKeys.has(key))
-    failures.push(
-      `${key} resolves now or is gone: remove it from DOC_REFERENCE_BASELINE in packages/scripts/lib/agent-doc-refs.ts.`,
-    );
-}
+for (const notice of result.notices) console.error(notice);
+failures.push(...result.failures);
 
+const readText = (path: string) => readFileSync(join(root, path), "utf8");
 failures.push(
-  ...checkClaudeImports(tracked, readText),
-  ...checkGlossaryMap(readText("GLOSSARY-MAP.md"), tracked),
-  ...checkFeatureRecipes(tracked, readText),
-  ...checkNoNewAdrs(tracked),
-  ...checkNoSubmodules(index),
-  ...checkFixturePages(tracked, readText),
+  ...checkGlossaryMap(readText("GLOSSARY-MAP.md"), result.files),
+  ...checkNoNewAdrs(result.files),
+  ...checkFixturePages(result.files, readText),
 );
 
 if (failures.length > 0) {
@@ -157,6 +118,6 @@ if (failures.length > 0) {
   process.exitCode = 1;
 } else {
   console.log(
-    `check-agent-guides: ${skills.length} skills, none above its limit or ceiling; ${docs.length} agent docs, no broken link or path outside DOC_REFERENCE_BASELINE.`,
+    `check-agent-guides: ${skills.length} skills, none above its limit or ceiling; ${result.docs} agent docs, no broken link or path outside DOC_REFERENCE_BASELINE.`,
   );
 }

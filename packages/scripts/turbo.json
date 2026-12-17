@@ -19,7 +19,7 @@
         "!lib/shell/__fixtures__/**",
         "!lib/release/{args,bump,credentials,forward-port,github,local-registry,obsidian,outward,plan,prepare,publish-repo,registry,site-changelog,source,tarball,workflow,zotero}.ts",
         "!lib/affected-base.ts",
-        "!lib/agent-*.ts",
+        "!lib/agent-guide-policy.ts",
         "!lib/ai-attribution.ts",
         "!lib/commit-tree.ts",
         "!lib/e2e-*.ts",
