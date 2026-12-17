@@ -31,23 +31,23 @@ export const envLists = envNames(
   readFileSync(join(import.meta.dirname, "../../.env.schema"), "utf8"),
 );
 
-/** The header names that carry a secret. */
-const secretSinkNames = [
-  "authorization",
-  "proxy-authorization",
-  "zotero-api-key",
-  "x-api-key",
-  "cookie",
-];
-
-/** The calls that store a secret or put it into a header. */
-const secretSinkCalls = ["setSecret", "bearerToken", "basicAuth"];
+export const secretSinks = {
+  /** The header names that carry a secret. */
+  names: [
+    "authorization",
+    "proxy-authorization",
+    "zotero-api-key",
+    "x-api-key",
+    "cookie",
+  ],
+  /** The calls that store a secret or put it into a header. */
+  calls: ["setSecret", "bearerToken", "basicAuth"],
+};
 
 const secretSinkFiles = [
   ...secretAdapters,
   // Forwards the Authorization header of Zotero, and unwraps no Redacted.
   "apps/zotero/src/storage/direct-upload.ts",
-  "packages/scripts/lib/release/credentials.ts",
 ];
 
 /** oxlint.repo.ts gives this to each package, so a new package has the rules from its first file. */
@@ -70,11 +70,7 @@ export const secretAtSource: OxlintOverride = {
     ],
     "zotlit-boundaries/secret-sink": [
       "error",
-      {
-        use: secretSinkFiles,
-        names: secretSinkNames,
-        calls: secretSinkCalls,
-      },
+      { use: secretSinkFiles, ...secretSinks },
     ],
   },
 };
