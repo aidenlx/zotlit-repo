@@ -38,6 +38,7 @@ tester.run("secret-at-source", rule, {
     'import { Schema } from "effect"; Schema.Struct({ token: Schema.RedactedFromValue(Schema.String) })',
     'import { Schema } from "effect"; Schema.Struct({ token: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)) })',
     'import { Schema } from "effect"; Schema.Struct({ id_token: Schema.optional(Schema.RedactedFromValue(Schema.String)) })',
+    'import { Schema } from "effect"; Schema.Struct({ token: Schema.RedactedFromValue(Schema.String).annotate({}).annotateKey({}) })',
     "send(({ cacheKey }) => cacheKey); (key: string) => key",
     'import { Effect } from "effect"; const { secret } = Effect.runSync(settings)',
     'import { Redacted } from "effect"; Redacted.make(app.secretStorage.getSecret(name))',
@@ -109,6 +110,12 @@ tester.run("secret-at-source", rule, {
       "function read(env: Readonly<Record<string, string | undefined>> = {}) { return env.DATABASE_URL }",
     ].map((code) => ({ options: lists, code, errors: error("wrap") })),
     { code: "const key = process.env.ZOTERO_API_KEY", errors: error("wrap") },
+    ...["annotate({})", "annotateKey({})", "check(Schema.isNonEmpty())"].map(
+      (call) => ({
+        code: `import { Schema } from "effect"; Schema.Struct({ token: Schema.String.${call} })`,
+        errors: error("decode"),
+      }),
+    ),
     { code: 'env["AUTH_SECRET"]', errors: error("wrap") },
     {
       code: "send(({ user, token }) => mail(user, token))",
