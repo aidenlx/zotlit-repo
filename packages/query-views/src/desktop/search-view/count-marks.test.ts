@@ -1,11 +1,18 @@
 import type { Ask, Shown } from "#core/search-view/model.ts";
 import type { QueryViewRequest } from "#worker/item-query/query-view.ts";
 import type { QueryTypedJob } from "#worker/item-query/worker-protocol.ts";
-import { describe, expect, layer } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { describe, expect, it, layer } from "@effect/vitest";
+import { Context, Deferred, Effect, Layer } from "effect";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
+import type { SearchIndexCoverage } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { FIXTURE_LIBRARY } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
 import { unitsBuilt } from "@zotlit/zotero-reads/__fixtures__/unit-library.ts";
 import {
   mobileWebApiSource,
@@ -18,6 +25,14 @@ import { makeInProcessClient } from "@zotlit/zotero-reads/worker/in-process.ts";
 import { layerFullTextItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
 import { layerAbsentFileSystem } from "@zotlit/zotero-reads/worker/serve-web-api.ts";
 
+import {
+  localIndexSkip,
+  localZoteroFile,
+  makeHold,
+  opened,
+  openLocal,
+  released,
+} from "#__fixtures__/item-query/local-index.ts";
 import { random } from "#__fixtures__/item-query/search-generators.ts";
 import { papersRequest, readAnswer } from "#core/search-view/answer.ts";
 import {
@@ -586,3 +601,104 @@ describe("the + of each count of the Search View", () => {
     },
   );
 });
+
+/** What Zotero writes in one transaction when a person adds a word to the comment of half of the annotations. */
+const ZOTERO_ADDS_AMBER = `begin;
+  update itemAnnotations set comment = trim(comment || ' amber') where itemID % 2 = 0;
+  update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
+  update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
+    clientVersion = (select clientVersion from libraries where libraryID = 1)
+    where itemID in (select itemID from itemAnnotations where itemID % 2 = 0);
+  commit`;
+
+type Held = "Building" | "updating";
+
+const isHeld = (held: Held, state: SearchIndexCoverage["state"]) =>
+  held === "Building"
+    ? state._tag === "Building"
+    : state._tag === "Ready" && state.updating;
+
+/** Reads each search while the build of the index is held, and gives the counts that its rule forbids: a + and a count of a kind, and while an index updates a total of the matches. */
+const whileHeld = (
+  reads: ZoteroReadsClient,
+  searches: readonly Search[],
+  held: Held,
+) =>
+  Effect.gen(function* () {
+    let inState = 0;
+    let cut = 0;
+    const forbidden: string[] = [];
+    for (const search of searches) {
+      const shown = yield* answered(reads, search);
+      const indexes = shown.search?.indexes ?? [];
+      if (indexes.some(({ state }) => isHeld(held, state))) inState++;
+      if (indexes.some((coverage) => coverage.cut)) cut++;
+      for (const count of shownCounts(shown, truthOf(search, UNITS)))
+        if (
+          count.plus ||
+          count.what.startsWith("kind row") ||
+          (held === "updating" && count.what.startsWith("status matches"))
+        )
+          forbidden.push(`${searchText(search)} | ${count.what}`);
+    }
+    return {
+      inState: inState === searches.length,
+      cut: cut > 0,
+      forbidden: forbidden.slice(0, 5),
+    };
+  });
+
+const directory = mkdtempSync(join(tmpdir(), "zotlit-count-marks-"));
+afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `the counts of the Search View while the local index builds or updates${localIndexSkip}`,
+  () => {
+    it.effect(
+      `give no + and no count of a kind while an index that the search read builds or updates, and no total of the matches while it updates, for the rows of a review and ${SHORT_SEARCHES} random searches`,
+      () =>
+        Effect.gen(function* () {
+          const searches = [...Object.values(ROWS), ...SHORT];
+          const config = localZoteroFile(directory, SEED_SQL);
+          const building = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { hold, betweenSlices } = yield* makeHold;
+              hold.on = true;
+              const reads = yield* openLocal(config, {
+                unitWindow: CUT_WINDOW,
+                betweenSlices,
+              });
+              yield* Effect.addFinalizer(() => released(hold));
+              yield* answered(reads, ROWS.window!);
+              yield* Deferred.await(hold.held);
+              return yield* whileHeld(reads, searches, "Building");
+            }),
+          );
+          const updating = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { hold, betweenSlices } = yield* makeHold;
+              const reads = yield* opened(config, {
+                unitWindow: CUT_WINDOW,
+                betweenSlices,
+              });
+              {
+                using db = new DatabaseSync(config.databasePath);
+                db.exec(ZOTERO_ADDS_AMBER);
+              }
+              hold.on = true;
+              yield* Effect.addFinalizer(() => released(hold));
+              yield* reads.Refresh();
+              yield* Deferred.await(hold.held);
+              return yield* whileHeld(reads, searches, "updating");
+            }),
+          );
+          const held = { inState: true, cut: true, forbidden: [] };
+          expect({ building, updating }).toEqual({
+            building: held,
+            updating: held,
+          });
+        }),
+      300_000,
+    );
+  },
+);
