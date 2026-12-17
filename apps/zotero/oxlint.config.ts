@@ -122,7 +122,7 @@ export default defineConfig({
     "no-restricted-imports": ["error", companionImports],
   },
   overrides: [
-    { ...secretAtSource, files: ["{src,scripts}/**/*.{ts,tsx}"] },
+    { ...secretAtSource, files: ["scripts/**/*.{ts,tsx}"] },
     {
       // Zotero's Firefox 140 ESR ships no Temporal.
       files: ["src/**"],

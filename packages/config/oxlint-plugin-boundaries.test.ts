@@ -229,6 +229,95 @@ tester.run("secret-at-source", rule, {
   ],
 });
 
+const sinkRule = boundaries.rules["secret-sink"];
+const sinkOptions = [
+  {
+    use: ["packages/web-library/src/api-client.ts"],
+    names: [
+      "authorization",
+      "proxy-authorization",
+      "zotero-api-key",
+      "x-api-key",
+      "cookie",
+    ],
+    calls: ["setSecret", "bearerToken", "basicAuth"],
+  },
+];
+const sinkValid = (code: string) => ({
+  code,
+  filename: "test.ts",
+  options: sinkOptions,
+});
+const sinkInvalid = (code: string) => ({
+  ...sinkValid(code),
+  errors: error("sink"),
+});
+
+tester.run("secret-sink", sinkRule, {
+  valid: [
+    sinkValid('const headers = { "Content-Type": "application/json" }'),
+    sinkValid('const name = "Zotero-API-Key-Name"'),
+    sinkValid('const pair = ["x-request-id", token]'),
+    sinkValid('const headers = { "x-request-id": token }'),
+    sinkValid('const headers = { ["x-request-id"]: token }'),
+    sinkValid('storage.saveSecret("name", value)'),
+    sinkValid("const { saveSecret } = storage"),
+    sinkValid('storage.saveSecret?.("name", value)'),
+    sinkValid("const held = { [authorization]: 1 }; read(reply.authorization)"),
+    sinkValid(
+      "const line = `Content-Type: ${type}`; const note = `No cookie: ${why}`",
+    ),
+    sinkValid('import { saveToken as token } from "./auth.ts"; token()'),
+    sinkValid(
+      'type Headers = { authorization: string; "x-api-key": string }; type Name = "authorization"',
+    ),
+    sinkValid(
+      'const label = "Authorization header"; const text = `cookie name: ${name}`',
+    ),
+    {
+      ...sinkValid(
+        'const headers = { Authorization: token }; storage.setSecret("name", value); const name = "authorization"',
+      ),
+      options: [],
+    },
+    {
+      code: 'const headers = { Authorization: token }; storage.setSecret("name", value); const name = "authorization"',
+      filename: "test.ts",
+    },
+    {
+      code: 'const headers = { Authorization: token }; storage.setSecret("name", value); const name = "authorization"',
+      filename: resolve(
+        import.meta.dirname,
+        "../web-library/src/api-client.ts",
+      ),
+      options: sinkOptions,
+    },
+  ],
+  invalid: [
+    sinkInvalid("const headers = { Authorization: token }"),
+    sinkInvalid('const headers = { "proxy-authorization": token }'),
+    sinkInvalid('const name = "zotero-api-key"'),
+    sinkInvalid("const name = `X-API-Key`"),
+    sinkInvalid('send("cookie")'),
+    sinkInvalid('const headers = [["Authorization", token]]'),
+    sinkInvalid('const headers = { ["X-API-Key"]: key }'),
+    sinkInvalid('storage["setSecret"](name, value)'),
+    sinkInvalid("const { setSecret } = storage"),
+    sinkInvalid("const { setSecret: store } = storage"),
+    sinkInvalid('storage.setSecret?.("name", value)'),
+    sinkInvalid('storage?.setSecret("name", value)'),
+    sinkInvalid("const store = storage.bearerToken"),
+    sinkInvalid("headers.Authorization = token"),
+    sinkInvalid("const line = `Authorization: Bearer ${token}`"),
+    sinkInvalid('const line = "AUTHORIZATION: basic " + token'),
+    sinkInvalid('headers["Authorization"] = token'),
+    sinkInvalid('const { "setSecret": store } = storage'),
+    sinkInvalid('const name = "authorization" as "authorization"'),
+    sinkInvalid('import { bearerToken as token } from "./auth.ts"; token()'),
+    sinkInvalid('import { basicAuth } from "./auth.ts"; basicAuth()'),
+  ],
+});
+
 tester.run("schema-optional-key", boundaries.rules["schema-optional-key"], {
   valid: [
     'import { Schema } from "effect"; Schema.Struct({ page: Schema.optionalKey(Schema.String) })',

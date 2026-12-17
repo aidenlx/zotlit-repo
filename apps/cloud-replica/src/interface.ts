@@ -43,6 +43,7 @@ export const SyncRequest = Schema.Struct({
       Schema.isGreaterThan(0, { message: SYNC_REQUEST_RULES.userID }),
     )
     .annotateKey({ messageMissingKey: SYNC_REQUEST_RULES.userID }),
+  // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- the request crosses Worker RPC, which carries no Redacted; replica.ts wraps the key when it opens the source
   apiKey: Schema.String.annotate({ message: SYNC_REQUEST_RULES.apiKey })
     .check(Schema.isNonEmpty({ message: SYNC_REQUEST_RULES.apiKey }))
     .annotateKey({ messageMissingKey: SYNC_REQUEST_RULES.apiKey }),

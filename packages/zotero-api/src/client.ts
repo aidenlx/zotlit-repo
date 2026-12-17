@@ -12,6 +12,7 @@ export const WEB_API_ORIGIN = "https://api.zotero.org";
 
 export const localOrigin = (port: number) => `http://127.0.0.1:${port}`;
 
+// oxlint-disable-next-line zotlit-boundaries/secret-sink -- names the header to remove from a failed keyless request, not to send a secret
 const API_KEY_HEADER = "zotero-api-key";
 
 export const makeClient = <
