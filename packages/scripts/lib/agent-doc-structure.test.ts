@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  checkAdrNames,
   checkClaudeImports,
   checkFeatureRecipes,
   checkGlossaryMap,
+  checkNoNewAdrs,
   checkNoSubmodules,
 } from "./agent-doc-structure.ts";
 
@@ -77,29 +77,31 @@ describe("checkGlossaryMap", () => {
   });
 });
 
-describe("checkAdrNames", () => {
-  it("passes numbered kebab-case ADRs, with numbers unique per directory", () => {
+describe("checkNoNewAdrs", () => {
+  it("passes the ADRs that the repository keeps", () => {
     expect(
-      checkAdrNames([
-        "docs/adr/0001-first.md",
-        "docs/adr/0002-second-decision.md",
-        "apps/obsidian/docs/adr/0001-first.md",
+      checkNoNewAdrs([
+        "docs/adr/0140-last.md",
+        "apps/obsidian/docs/adr/0090-last.md",
         "docs/adr-notes.md",
       ]),
     ).toEqual([]);
   });
 
-  it("reports a malformed name and a reused number", () => {
-    expect(
-      checkAdrNames([
-        "docs/adr/0001-first.md",
-        "docs/adr/0001-again.md",
-        "apps/obsidian/docs/adr/12-Short.md",
-      ]),
-    ).toEqual([
-      "docs/adr/0001-again.md has the number 0001 of docs/adr/0001-first.md: give it the next free number of docs/adr.",
-      "apps/obsidian/docs/adr/12-Short.md: name an ADR NNNN-kebab-case-title.md, with the next free four-digit number of apps/obsidian/docs/adr.",
+  it.each([
+    ["a number after the last one", ["docs/adr/0141-new.md"]],
+    ["a new ADR directory", ["packages/db/docs/adr/0001-new.md"]],
+    ["a name with no number", ["docs/adr/new.md"]],
+  ])("refuses %s", (_, tracked) => {
+    expect(checkNoNewAdrs(tracked)).toEqual([
+      expect.stringContaining(`${tracked[0]} is a new ADR`),
     ]);
+  });
+
+  it("refuses a second ADR with a kept number", () => {
+    expect(
+      checkNoNewAdrs(["docs/adr/0001-first.md", "docs/adr/0001-again.md"]),
+    ).toEqual([expect.stringContaining("docs/adr/0001-again.md is a new ADR")]);
   });
 });
 

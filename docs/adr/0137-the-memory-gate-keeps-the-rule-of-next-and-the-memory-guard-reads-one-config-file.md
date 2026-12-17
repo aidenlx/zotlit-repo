@@ -35,7 +35,7 @@ Added on 2026-12-13. On the shared 12-CPU Mac, the gate admitted 5 runs at the m
 - With `cpuSlots` set, the run at the head of the queue starts when the widths of the live admitted runs plus its own width are at most `cpuSlots`. A run wider than `cpuSlots` starts when no other admitted run is live. The memory rule does not change. The wait text names the slots, such as "8 of 10 CPU slots in use, and this run needs 4".
 - Backfill (added on 2026-12-15). At 08:15 UTC, 14 runs waited behind one `pnpm verify` run of width 8 while one run of width 4 ran and 50% of memory was free. Now, when a queued run does not fit in the free CPU slots, a later run that fits may start before it. The runs that pass keep their FIFO order. A run passes a ticket only for `BACKFILL_BOUND_MS` (2 min) after the ticket entered the queue. After that, each later run waits until that run starts, with the wait text "behind pid N, which has waited 2 min, so no later run starts before it". So a run wider than `cpuSlots` also starts: the narrow runs end, and no new one passes it. A ticket of an older gate has no width, and the runs behind it keep strict FIFO. With `cpuSlots` at `null`, the queue is strict FIFO.
 - A waiting run reads the config file again at each check, so a change of `cpuSlots` or `gatePressureLevel` applies to the runs that wait already. The gate prints a config problem again only when the problems change.
-- `null` (the default) keeps the rule before this change. The operator set 10 on the development Mac on 2026-12-13, 24 on 2026-12-15 and 16 on 2026-12-17. In 30 hours of samples at 24, the median CPU idle was 42% with 9 to 12 slots in use, 15% with 13 to 16, and below 1% above 16. Each of the 69 test time-outs that two sessions logged in that time fell in a run with more than 16 slots in use.
+- `null` (the default) keeps the rule before this change. The development Mac uses 16: in 30 hours of samples at 24, the median CPU idle was below 1% above 16 slots, and each of 69 logged test time-outs fell there.
 - A run with `ZOTLIT_MEMORY_GATE=off` does not wait and counts as 1 slot.
 - `memory-gate.ts --probe --width <n>` (default 4) also checks the slots: it prints "CPU slots in use: N of M" and reports closed, with exit 75, when a run of that width would wait. The advice of exit 75 names `--probe --width` with the width of the run.
 
@@ -48,7 +48,7 @@ Added on 2026-12-13. On the shared 12-CPU Mac, the gate admitted 5 runs at the m
 | Desktop Slot                            | 2: one Vitest worker (`fileParallelism: false`) and the one desktop app that it drives        |
 | Emulator Slot, `recordAdmittedRun` call | 1                                                                                             |
 
-A Vitest run of one file takes 2 slots (since 2026-12-17): its main process and one worker. Before, it took 4, and in a sample on that day such a run used 0.2 to 0.8 cores on average. The file count comes from `vitest.state.getPaths()`, which Vitest marks experimental; a Vitest with no count gives the width of `maxWorkers`.
+A Vitest run takes slots by its test files, because a run of one file used 0.2 to 0.8 cores on average and held 4 slots.
 
 Playwright runs and builds stay outside the gate.
 

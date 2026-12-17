@@ -141,29 +141,30 @@ export function checkFeatureRecipes(
 
 const ADR_NAME = regex("^(?<number>\\d{4})-[a-z0-9-]+\\.md$");
 
-export function checkAdrNames(tracked: readonly string[]): string[] {
-  const problems: string[] = [];
-  const numbers = new Map<string, string>();
-  for (const path of tracked) {
+/** The last ADR of each directory. The list only shrinks: new reasons go into pull requests. */
+const LAST_ADR: Readonly<Record<string, number>> = {
+  "docs/adr": 140,
+  "apps/obsidian/docs/adr": 90,
+};
+
+export function checkNoNewAdrs(tracked: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return tracked.flatMap((path) => {
     const dir = posix.dirname(path);
-    if (dir !== "docs/adr" && !dir.endsWith("/docs/adr")) continue;
-    const name = posix.basename(path);
-    const number = ADR_NAME.exec(name)?.groups.number;
-    if (number === undefined) {
-      problems.push(
-        `${path}: name an ADR NNNN-kebab-case-title.md, with the next free four-digit number of ${dir}.`,
-      );
-      continue;
-    }
+    if (dir !== "docs/adr" && !dir.endsWith("/docs/adr")) return [];
+    const number = ADR_NAME.exec(posix.basename(path))?.groups.number;
     const key = `${dir}/${number}`;
-    const first = numbers.get(key);
-    if (first === undefined) numbers.set(key, path);
-    else
-      problems.push(
-        `${path} has the number ${number} of ${first}: give it the next free number of ${dir}.`,
-      );
-  }
-  return problems;
+    const kept =
+      number !== undefined &&
+      Number(number) <= (LAST_ADR[dir] ?? 0) &&
+      !seen.has(key);
+    seen.add(key);
+    return kept
+      ? []
+      : [
+          `${path} is a new ADR, and this repository takes no new ADR. Turn a rule that a check can hold into a type, a lint or a test, and write the reason in the Why section of the pull request. A decision across repositories gets its ADR in ZotLit Home.`,
+        ];
+  });
 }
 
 export interface IndexEntry {

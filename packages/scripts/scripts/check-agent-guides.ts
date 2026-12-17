@@ -14,10 +14,10 @@ import {
   trackedTree,
 } from "#agent-doc-refs";
 import {
-  checkAdrNames,
   checkClaudeImports,
   checkFeatureRecipes,
   checkGlossaryMap,
+  checkNoNewAdrs,
   checkNoSubmodules,
 } from "#agent-doc-structure";
 import { checkSkill, coversSkill, SKILL_CEILINGS } from "#agent-guide-size";
@@ -147,7 +147,7 @@ failures.push(
   ...checkClaudeImports(tracked, readText),
   ...checkGlossaryMap(readText("GLOSSARY-MAP.md"), tracked),
   ...checkFeatureRecipes(tracked, readText),
-  ...checkAdrNames(tracked),
+  ...checkNoNewAdrs(tracked),
   ...checkNoSubmodules(index),
   ...checkFixturePages(tracked, readText),
 );
