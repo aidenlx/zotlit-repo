@@ -1,4 +1,4 @@
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, open, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -71,7 +71,14 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
   }
   cleanup.defer(async () => {
     const started = performance.now();
-    await cp(path, fixture.databasePath);
+    // Write the saved bytes into the same file. A copy over the file makes a
+    // new file for the search index, and the index then builds again from
+    // zero, which can take longer than the test limit on a slow runner.
+    {
+      await using target = await open(fixture.databasePath, "r+");
+      await target.truncate(0);
+      await target.writeFile(await readFile(path));
+    }
     await obRun(
       vaultId,
       async ({ zotlit }) => {
