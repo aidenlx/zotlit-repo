@@ -40,16 +40,23 @@ export function showMenuAtButton(
   );
 }
 
-/** After the menu closes with nothing that took the focus, as on Escape, the focus goes back to where it was when the menu opened, else to the control that opened it. Call it before the menu shows. */
-export function focusBackOnHide(menu: Menu, trigger: HTMLElement): void {
-  const doc = trigger.doc;
-  const before = doc.activeElement;
-  const back =
-    before?.instanceOf(HTMLElement) && before !== doc.body ? before : trigger;
+/** After the menu closes on Escape, or with nothing that took the focus, the focus goes to `back`: on Escape also when the focus went elsewhere as the menu closed. Call it before the menu shows. */
+export function focusBackOnHide(menu: Menu, back: HTMLElement): void {
+  const { doc } = back;
+  let escaped = false;
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") escaped = true;
+  };
+  // Obsidian hides the menu in its own capture listener of the window, before this one runs, so the listener stays until the focus check.
+  doc.win.addEventListener("keydown", onKey, true);
   menu.onHide(() => {
     void yieldToMain().then(() => {
+      doc.win.removeEventListener("keydown", onKey, true);
       const active = doc.activeElement;
-      if (back.isConnected && (active === null || active === doc.body))
+      if (
+        back.isConnected &&
+        (escaped || active === null || active === doc.body)
+      )
         back.focus();
     });
   });

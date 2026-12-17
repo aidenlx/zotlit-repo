@@ -202,10 +202,16 @@ export class SearchView extends ItemView {
         }
       },
       openPaper: (paper, event) => this.#openPaper(paper.key, event),
-      paperMenu: (paper: Paper, trigger, event) => {
+      paperMenu: (paper: Paper, row, event) => {
         const menu = paperMenu({ indexedKey: paper.key, pdf: paper.pdf });
-        focusBackOnHide(menu, trigger);
-        showMenuFromGesture(menu, trigger, event);
+        const focused = row.doc.activeElement;
+        focusBackOnHide(
+          menu,
+          focused?.instanceOf(HTMLElement) && row.contains(focused)
+            ? focused
+            : (row.querySelector<HTMLElement>("[data-search-title]") ?? row),
+        );
+        showMenuFromGesture(menu, row, event);
       },
       paperHref: (paper) => paperUri(paper.key),
       hitHref: (paper, hit) => {

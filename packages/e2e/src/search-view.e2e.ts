@@ -814,5 +814,78 @@ describe("Search View", () => {
       { what: "the menu to close" },
     );
     expect(await focused()).toMatchObject({ inView: true, title: paper!.key });
+
+    // With the literature note of a paper open and focused, as a person who reads it, Escape from the menu gives the focus back to the title.
+    const noted = ABSTRACT_PAPER.key;
+    await searchViewUntil(
+      (read) => paperIn(read, noted) !== undefined,
+      "the paper with a literature note among the papers of the word",
+    );
+    await walk.click(run.vaultId, {
+      sel: `[data-search-paper="${noted}"] [data-search-title]`,
+    });
+    const note = (await obRunUntil(
+      run.vaultId,
+      ({ app }) => {
+        const leaf = app.workspace.getMostRecentLeaf();
+        if (leaf?.view.getViewType() !== "markdown") return null;
+        const view = leaf.view as {
+          file?: { path: string };
+          editor?: { focus(): void };
+        };
+        const inNote = () =>
+          leaf.view.containerEl.contains(activeDocument.activeElement);
+        if (!inNote()) view.editor?.focus();
+        return inNote() ? (view.file?.path ?? null) : null;
+      },
+      undefined,
+      {
+        ready: (path) => path !== null,
+        what: "the literature note of the paper, open and focused",
+      },
+    )) as string;
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        ({ app }, path) => {
+          for (const leaf of app.workspace.getLeavesOfType("markdown"))
+            if ((leaf.view as { file?: { path: string } }).file?.path === path)
+              leaf.detach();
+        },
+        note,
+      ),
+    );
+    const escapeFrom = async (open: () => Promise<unknown>, what: string) => {
+      await open();
+      await obRunUntil(
+        run.vaultId,
+        () => activeDocument.querySelector(".menu") !== null,
+        undefined,
+        { what },
+      );
+      await walk.press(run.vaultId, "Escape");
+      await obRunUntil(
+        run.vaultId,
+        () => activeDocument.querySelector(".menu") === null,
+        undefined,
+        { what: "the menu to close" },
+      );
+      return focused();
+    };
+    expect(
+      await escapeFrom(
+        () =>
+          walk.rightClick(run.vaultId, {
+            sel: `[data-search-paper="${noted}"] [data-search-title]`,
+          }),
+        "the menu of a right-click on the title",
+      ),
+    ).toMatchObject({ inView: true, title: noted });
+    expect(
+      await escapeFrom(async () => {
+        await focusTitle(noted);
+        await walk.press(run.vaultId, "Shift+F10");
+      }, "the menu of Shift+F10 on the title"),
+    ).toMatchObject({ inView: true, title: noted });
   }, 120_000);
 });
