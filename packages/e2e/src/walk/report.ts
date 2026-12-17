@@ -1,4 +1,3 @@
-import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -10,6 +9,15 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 
+import {
+  fetchCommit,
+  postComment,
+  prArtifactAvailable,
+  publishArtifact,
+  pullRequestHead,
+  repositoryName,
+  warningBlock,
+} from "@zotlit/scripts/pr-artifact";
 import { checkBuild } from "@zotlit/search-tokenizer/libraries.ts";
 import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 import {
@@ -141,12 +149,7 @@ export interface ReportPart {
 }
 
 function warning({ problem }: SourceVerdict): string[] {
-  return problem === null
-    ? []
-    : [
-        `> [!WARNING]\n> This evidence is not of the head of the pull request: ${problem}`,
-        "",
-      ];
+  return problem === null ? [] : [warningBlock(problem), ""];
 }
 
 function summary(evidence: SessionEvidence, { ran }: SourceVerdict): string {
@@ -249,18 +252,6 @@ export function commentBody(
   ].join("\n");
 }
 
-/** Reads the tab-separated line that `gh pr-artifact publish` prints: status, number, name, source, reason. */
-export function readPublished(
-  output: string,
-): { number: number } | { problem: string } {
-  const [status = "", number = "", , , reason = ""] = output
-    .trimEnd()
-    .split("\t");
-  if (!["created", "updated"].includes(status) || !/^\d+$/.test(number))
-    return { problem: reason || output.trim() || "it printed no result" };
-  return reason === "" ? { number: Number(number) } : { problem: reason };
-}
-
 export function latestSession(root: string): string {
   const base = join(root, ".scratch", "walk");
   const sessions = readdirSync(base)
@@ -271,55 +262,6 @@ export function latestSession(root: string): string {
   if (!latest)
     throw new Error(`No walk session with steps under ${relative(root, base)}`);
   return latest;
-}
-
-function git(cwd: string, args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-}
-
-function publish(
-  part: ReportPart,
-  {
-    walkDir,
-    bodyFile,
-    repo,
-    pr,
-    commit,
-  }: {
-    walkDir: string;
-    bodyFile: string;
-    repo: string;
-    pr: number;
-    commit: string;
-  },
-): { name: string; url: string } {
-  const run = spawnSync(
-    "gh",
-    [
-      "pr-artifact",
-      "publish",
-      String(pr),
-      "--repo",
-      repo,
-      "--name",
-      part.name,
-      "--body-file",
-      bodyFile,
-      "--commit",
-      commit,
-      ...part.attachments.flatMap((file) => ["--attach", `./${file}`]),
-    ],
-    { cwd: walkDir, encoding: "utf8" },
-  );
-  const result = readPublished(run.stdout ?? "");
-  if (run.status !== 0 || "problem" in result)
-    throw new Error(
-      `gh pr-artifact could not publish "${part.name}" (exit ${run.status}): ${"problem" in result ? result.problem : ""}\n${(run.stderr ?? "").trim()}\nNo comment is posted. Report again: an artifact that was published gets a new version.`,
-    );
-  return {
-    name: part.name,
-    url: `https://github.com/${repo}/pull/${pr}/artifacts/${result.number}`,
-  };
 }
 
 export async function postReport({
@@ -335,36 +277,16 @@ export async function postReport({
   dryRun?: boolean;
   otherSource?: boolean;
 }): Promise<string> {
-  if (
-    !dryRun &&
-    spawnSync("gh", ["pr-artifact", "--help"], { stdio: "ignore" }).status !== 0
-  )
+  if (!dryRun && !prArtifactAvailable())
     throw new Error(
       "gh has no pr-artifact command. Run gh extension install github/gh-pr-artifact, then report again.",
     );
   const evidence = readSession(walkDir);
-  const head = execFileSync(
-    "gh",
-    ["pr", "view", String(pr), "--json", "headRefOid", "--jq", ".headRefOid"],
-    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  ).trim();
-  const known = (sha: string) =>
-    execFileSync("git", ["cat-file", "-e", `${sha}^{commit}`], {
-      cwd: root,
-      stdio: "ignore",
-    });
-  const fetchCommit = (sha: string) => {
-    try {
-      known(sha);
-    } catch {
-      git(root, ["fetch", "--quiet", "origin", sha]);
-    }
-  };
-  fetchCommit(head);
+  const head = pullRequestHead(root, pr);
   let commitCopy: string | null = null;
   if (evidence.source)
     try {
-      fetchCommit(evidence.source.commit);
+      fetchCommit(root, evidence.source.commit);
       commitCopy = commitDigest(root, evidence.source.commit);
     } catch {
       commitCopy = null;
@@ -383,9 +305,7 @@ export async function postReport({
     throw new Error(
       `Not posted: ${verdict.problem} Walk the head of the pull request with a clean worktree, or add --other-source to post this walk with a warning.`,
     );
-  const repo = git(root, ["remote", "get-url", "origin"])
-    .replace(/^.*github\.com[:/]/, "")
-    .replace(/\.git$/, "");
+  const repo = repositoryName(root);
   const parts = reportParts(evidence, verdict).map((part, index) => {
     const bodyFile = `report-${index + 1}.md`;
     writeFileSync(join(walkDir, bodyFile), part.body);
@@ -396,14 +316,19 @@ export async function postReport({
   // An artifact of another commit has no association, or GitHub hides it from the list of the head.
   const commit = verdict.problem === null ? head : "";
   const links = parts.map(({ part, bodyFile }) =>
-    publish(part, { walkDir, bodyFile, repo, pr, commit }),
+    publishArtifact({
+      cwd: walkDir,
+      pr,
+      repo,
+      name: part.name,
+      bodyFile,
+      commit,
+      attachments: part.attachments,
+      afterFailure:
+        "No comment is posted. Report again: an artifact that was published gets a new version.",
+    }),
   );
   const commentFile = join(walkDir, "comment.md");
   writeFileSync(commentFile, commentBody(evidence, verdict, links));
-  const posted = execFileSync(
-    "gh",
-    ["pr", "comment", String(pr), "--body-file", commentFile],
-    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-  );
-  return posted.trim().split("\n")[0]!;
+  return postComment({ root, pr, commentFile });
 }
