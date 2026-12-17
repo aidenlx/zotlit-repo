@@ -85,6 +85,10 @@ const readSearchView = ({ app }: ObsidianContext) => {
     stale:
       root.querySelector("[data-search-papers]")?.hasAttribute("data-stale") ??
       false,
+    counts: [...root.querySelectorAll("[data-search-count]")].map(
+      (count) => count.textContent ?? "",
+    ),
+    live: root.querySelector("[data-search-live]")?.textContent ?? "",
     kinds: [...root.querySelectorAll<HTMLElement>("[data-search-kind]")].map(
       (chip) => ({
         kind: chip.dataset.searchKind ?? "",
@@ -687,6 +691,32 @@ describe("Search View", () => {
         ],
       },
       papers: [],
+    });
+
+    // The 17th term is dropped: the counts are of the part that was read, with no +.
+    await search(`${FIGURE} ${absent.map((word) => `-${word}`).join(" ")}`);
+    const part = await searchViewUntil(
+      (read) => read.papers.length > 0 && /^\d/u.test(read.live),
+      "the papers and the status of the part of a search of 17 terms that was read",
+    );
+    const spoken = Number(/^\d+/u.exec(part.live)![0]);
+    expect({
+      index: part.index,
+      plus: [
+        ...part.counts,
+        ...part.kinds.map(({ text }) => text),
+        ...part.papers.flatMap(({ more }) => more ?? []),
+      ].filter((text) => text.includes("+")),
+      live: part.live,
+      spoken: spoken >= part.papers.length,
+    }).toEqual({
+      index: "Cut",
+      plus: [],
+      live: run.m.search_view_live_part({
+        papers: spoken,
+        papersText: String(spoken),
+      }),
+      spoken: true,
     });
 
     await search(`author:Zzzq tag:metod ${FIGURE}`);
