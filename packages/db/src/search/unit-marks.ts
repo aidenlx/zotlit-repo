@@ -16,6 +16,7 @@ const MARK_FIELDS = [
   "text",
   "comment",
   "abstract",
+  "note",
 ] as const;
 
 type MarkField = (typeof MARK_FIELDS)[number];
@@ -81,6 +82,10 @@ const unitTexts = (units: readonly MarkUnit[]) =>
         from u cross join itemData as d on d.itemID = u.itemID and d.fieldID = ${abstractField}
         cross join itemDataValues as v on v.valueID = d.valueID
         where u.kind = 'abstract' and v.value <> ''
+      union all
+      select u.unit, 'note', zot_note_text(o.note)
+        from u cross join itemNotes as o on o.itemID = u.itemID
+        where u.kind = 'note' and zot_note_text(o.note) <> ''
     )`;
 
 /** The number of characters of the texts that the marks of each unit read, in the order of the units. */

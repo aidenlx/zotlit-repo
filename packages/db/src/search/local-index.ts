@@ -82,7 +82,7 @@ const inScopeOrIndexed = sql`(${inScope} or i.itemID in (select itemID from item
 
 const isChild = sql`i.itemTypeID in (select itemTypeID from itemTypesCombined where typeName in (${childTypes}))`;
 
-const isUnitSource = sql`i.itemTypeID in (select itemTypeID from itemTypesCombined where typeName in ('annotation', 'attachment'))`;
+const isUnitSource = sql`i.itemTypeID in (select itemTypeID from itemTypesCombined where typeName in ('annotation', 'attachment', 'note'))`;
 
 const parentOfChild = sql`coalesce((select parentItemID from itemNotes where itemID = i.itemID),
   (select parentItemID from itemAttachments where itemID = i.itemID),

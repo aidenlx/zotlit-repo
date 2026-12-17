@@ -3,6 +3,7 @@ export {
   createSearchIndex,
   searchIndexPending,
   searchSizes,
+  storedReplicaItemIndex,
   type SearchSizes,
 } from "./index-tables.ts";
 export {
@@ -17,6 +18,7 @@ export {
 export {
   createUnitIndex,
   isUnitIndexCurrent,
+  markStaleUnitIndex,
   UNIT_INDEX_VERSION,
   UNIT_RANGE,
   writeUnitStep,
@@ -58,9 +60,10 @@ export {
 } from "./unit-marks.ts";
 export {
   finishReplicaSearchIndex,
-  followReplicaSearchIndex,
   queueReplicaSearchRange,
+  replicaItemIndexBuild,
   replicaSearchProgress,
+  startReplicaItemIndexStep,
   type ReplicaSearchBuild,
 } from "./replica-index.ts";
 export {

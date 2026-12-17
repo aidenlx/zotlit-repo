@@ -7,29 +7,31 @@ const MARK_RUN =
   /[\p{M}\u{ff9e}\u{ff9f}\u{16d67}]{30}(?=[\p{M}\u{ff9e}\u{ff9f}\u{16d67}])/gu;
 const GRAPHEME_JOINER = "\u{34f}";
 const LETTERS: Readonly<Record<string, string | undefined>> = letters;
-const MAPPED_LETTER = dynamicRegExp(
-  "an alternation of the letters that letters.json maps",
-  Object.keys(LETTERS)
-    .map((letter) => RegExp.escape(letter))
-    .join("|"),
+const LETTER = dynamicRegExp(
+  "each key of the letter table, which the Search Tokenizer reads too",
+  `[${Object.keys(letters)
+    .map((letter) => `\\u{${letter.codePointAt(0)?.toString(16)}}`)
+    .join("")}]`,
   "gu",
 );
+const fold = (letter: string) => LETTERS[letter] ?? letter;
 
 declare const folded: unique symbol;
 /** A text that `searchFold` gave: compare it only with another `FoldedText`. */
 export type FoldedText = string & { readonly [folded]: true };
 
 /**
- * The fold of the Search Tokenizer (`zot_fold`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź` and `strasse` finds `Straße`. Fold the text and the typed query, then compare.
+ * The fold of the Search Tokenizer (`zot_fold`): compatibility decomposition (NFKD), no marks U+0300 to U+036F, lower case, the letters of `packages/search-tokenizer/src/letters.json`, then canonical composition (NFC). So `cafe` finds `Café`, `muller` finds `Müller`, `lodz` finds `Łódź`, `strasse` finds `Straße` and `don't` finds `don’t`. Fold the text and the typed query, then compare.
  * The fold takes linear time. A run of more than 30 marks that the fold keeps, such as Hebrew accents, keeps U+034F after each 30, and `zot_fold` gives no U+034F there.
  */
 export function searchFold(text: string): FoldedText {
-  if (isAsciiText(text)) return text.toLowerCase() as FoldedText;
+  if (isAsciiText(text))
+    return text.toLowerCase().replaceAll(LETTER, fold) as FoldedText;
   const unjoined = streamSafe(text)
     .normalize("NFKD")
     .replaceAll(MARKS_AND_JOINER, "")
     .toLowerCase()
-    .replaceAll(MAPPED_LETTER, (letter) => LETTERS[letter]!);
+    .replaceAll(LETTER, fold);
   return streamSafe(unjoined).normalize("NFC") as FoldedText;
 }
 

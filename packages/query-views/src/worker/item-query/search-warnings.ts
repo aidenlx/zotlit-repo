@@ -40,7 +40,7 @@ interface Words {
 
 const INDEX_NAMES: Readonly<Record<SearchIndexCoverage["index"], string>> = {
   items: "the paper index",
-  units: "the annotation and abstract index",
+  units: "the annotation, note and abstract index",
 };
 
 const UNAVAILABLE: Readonly<Record<Unavailable["reason"], string>> = {

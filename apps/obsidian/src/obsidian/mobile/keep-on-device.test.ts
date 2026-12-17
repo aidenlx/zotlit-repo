@@ -428,7 +428,7 @@ it.effect(
 );
 
 it.effect(
-  "stops a kept download when ZotLit Cloud sends no byte of a range for 30 seconds, with a notice that asks for Download now because no later minute while online starts it, keeps no part of that range, and Download now downloads the rest",
+  "stops a kept download when ZotLit Cloud sends no byte of a range for 30 seconds, with a notice that asks for Download full PDF because no later minute while online starts it, keeps no part of that range, and Download full PDF downloads the rest",
   () =>
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
@@ -873,7 +873,7 @@ it.effect("gives the menu entries of each state of a kept item", () =>
 );
 
 it.effect(
-  "downloads an item at Download now without keeping it, so the space limit can remove its files",
+  "downloads an item at Download full PDF without keeping it, so the space limit can remove its files",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
@@ -907,7 +907,7 @@ it.effect(
 );
 
 it.effect(
-  "removes the files of a kept item at Remove download and stops keeping it",
+  "removes the files of a kept item at Remove from this device and stops keeping it",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
@@ -932,7 +932,7 @@ it.effect(
 );
 
 it.effect(
-  "leaves a PDF that a tab shows at Remove download, says to close the tab first, and removes it at the next Remove download after the tab closes",
+  "leaves a PDF that a tab shows at Remove from this device, says to close the tab first, and removes it at the next Remove from this device after the tab closes",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
@@ -969,7 +969,7 @@ it.effect(
 );
 
 it.effect(
-  "takes an item as downloaded only while the device holds each of its PDFs whole, so a PDF that Zotero adds brings Download now back",
+  "takes an item as downloaded only while the device holds each of its PDFs whole, so a PDF that Zotero adds brings Download full PDF back",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
@@ -998,7 +998,7 @@ it.effect(
 );
 
 it.effect(
-  "downloads again at the next fill a Download now that stopped, and leaves the item not kept",
+  "downloads again at the next fill a Download full PDF that stopped, and leaves the item not kept",
   () =>
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
@@ -1036,7 +1036,7 @@ it.effect(
 );
 
 it.effect(
-  "stops a download at Remove download once a byte is on the device, removes the bytes and stops keeping the item",
+  "stops a download at Remove from this device once a byte is on the device, removes the bytes and stops keeping the item",
   () =>
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
@@ -1336,7 +1336,7 @@ it.effect(
     }),
 );
 
-it.effect("removes the files of a group item at Remove download", () =>
+it.effect("removes the files of a group item at Remove from this device", () =>
   Effect.gen(function* () {
     serveR2(fileOf);
     const t = yield* keepWith({ sources: [wholeSource([])] });
@@ -1416,7 +1416,7 @@ it.effect(
 );
 
 it.effect(
-  "downloads a file that was not the file the library names only once while the library names the same md5 and mtime, also at Download now, and again once they change",
+  "downloads a file that was not the file the library names only once while the library names the same md5 and mtime, also at Download full PDF, and again once they change",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);

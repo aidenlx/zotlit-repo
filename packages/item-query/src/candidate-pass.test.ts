@@ -6,6 +6,7 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { CapturedLog } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import { runCandidatePass } from "./candidate-pass.ts";
+import { lowerItemCandidate } from "./candidate-plan.ts";
 import type { CandidateDataset } from "./dataset.ts";
 import { planFilter } from "./filter-plan.ts";
 import { PRODUCTION_TUNING } from "./tuning.ts";
@@ -244,6 +245,89 @@ it.each([
     });
   },
 );
+
+const KEYS = ["ABCD2345", "BCDF2345", "CDFG2345", "DFGH2345"];
+
+function byKeys(
+  ids: number[],
+  readRowCount?: CandidateDataset["readRowCount"],
+) {
+  const { dataset, limits } = fake(12, ids);
+  const counts: number[] = [];
+  return {
+    dataset: {
+      ...dataset,
+      lowerCandidate: lowerItemCandidate,
+      readRowCount:
+        readRowCount ??
+        (() =>
+          cannotFail(
+            "A selection by Indexed Keys counts no rows of the Library",
+            "Unexpected count",
+          )),
+    } satisfies CandidateDataset,
+    limits,
+    counts,
+  };
+}
+
+it.each([
+  {
+    text: `${JSON.stringify(KEYS)}.contains(indexedKey)`,
+    ids: [1, 2, 3, 4],
+    cap: 4,
+    readLimits: [5],
+  },
+  {
+    text: `indexedKey == "${KEYS[0]}" || indexedKey == "${KEYS[1]}"`,
+    ids: [1, 2],
+    cap: 2,
+    readLimits: [3, 3],
+  },
+  {
+    text: `${JSON.stringify(KEYS.slice(0, 2))}.contains(indexedKey) && tags.contains("selected")`,
+    ids: [1, 2],
+    cap: 2,
+    readLimits: [3, 3],
+  },
+])(
+  "reads $text by its keys with no row count, also above the cap of 25 percent",
+  async ({ text, ids, cap, readLimits }) => {
+    const { dataset, limits } = byKeys([...ids]);
+    expect(await choose(dataset, text)).toEqual(new Set(ids));
+    expect(limits).toEqual(readLimits);
+    expect(logs[0]?.properties).toEqual({
+      dataset: "items",
+      libraryID: 1,
+      groupID: null,
+      plan: "candidates",
+      candidateCount: ids.length,
+      candidateCap: cap,
+      reason: null,
+    });
+  },
+);
+
+it("counts the rows for more Indexed Keys than the read budget holds", async () => {
+  const counted: number[] = [];
+  const { dataset } = byKeys([1, 2, 3, 4], (libraryID) =>
+    Effect.sync(() => {
+      counted.push(libraryID);
+      return 12;
+    }),
+  );
+  expect(
+    await choose(dataset, `${JSON.stringify(KEYS)}.contains(indexedKey)`, {
+      budgetBytes: 3 * 512,
+    }),
+  ).toBeNull();
+  expect(counted).toEqual([1]);
+  expect(logs[0]?.properties).toMatchObject({
+    plan: "scan",
+    candidateCap: 3,
+    reason: "candidate-cap-exceeded",
+  });
+});
 
 it("uses an empty candidate set without scanning", async () => {
   const { dataset } = fake(0, []);

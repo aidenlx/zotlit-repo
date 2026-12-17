@@ -74,6 +74,21 @@ export const SCENARIO_ANNOTATION_TEXTS: readonly (readonly [
   ["ANN2DEAD", PERSONAL, { comment: "sampling in an old file" }],
 ];
 
+const SCENARIO_NOTES: readonly (readonly [key: string, libraryID: number, note: string])[] = [
+  [
+    "NTE2CHLD",
+    PERSONAL,
+    '<div class="zotero-note znv1"><div data-schema-version="9"><h1>Reading note</h1><p>Sampling in the <strong>literature review</strong> &amp; 研究方法 <a href="https://example.org/methodology">see</a></p></div></div>',
+  ],
+  [
+    "NTE2GRUP",
+    GROUP,
+    '<div class="zotero-note znv1"><div data-schema-version="9"><p>A close <em>reading</em> of the group</p></div></div>',
+  ],
+];
+
+const SCENARIO_NOTE_TAG = { key: "NTE2CHLD", libraryID: PERSONAL, tag: "margin" } as const;
+
 export const SCENARIO_NEW_ANNOTATION = {
   key: "ANN2CJK2",
   libraryID: GROUP,
@@ -109,6 +124,14 @@ function seedSearchTexts(sqlite: DatabaseSync): void {
         .prepare("update itemAnnotations set comment = ? where itemID = ?")
         .run(change.comment, id);
   }
+  for (const [key, libraryID, note] of SCENARIO_NOTES)
+    sqlite.prepare("update itemNotes set note = ? where itemID = ?").run(note, itemID(key, libraryID));
+  const { lastInsertRowid: tagID } = sqlite
+    .prepare("insert into tags (name) values (?)")
+    .run(SCENARIO_NOTE_TAG.tag);
+  sqlite
+    .prepare("insert into itemTags (itemID, tagID, type) values (?, ?, 0)")
+    .run(itemID(SCENARIO_NOTE_TAG.key, SCENARIO_NOTE_TAG.libraryID), tagID);
   const added = SCENARIO_NEW_ANNOTATION;
   const model = itemID(added.modelKey, added.libraryID);
   const copy = (table: string, set: string, ...values: (string | number)[]) =>

@@ -22,6 +22,21 @@ describe("searchFold", () => {
     expect(searchFold(`Smith and ${plain}`)).toContain(searchFold(accented));
   });
 
+  it.each([
+    ["’‘‛‚′`ʼ＇", "'"],
+    ["“”„‟＂", '"'],
+    ["‐‑‒–—―−⁃⸺⸻־﹘﹣－", "-"],
+    ["\u{ad}", ""],
+  ] as const)("folds each of %s to %j", (marks, ascii) => {
+    for (const mark of marks)
+      expect(searchFold(`Don${mark}t`)).toBe(`don${ascii}t`);
+  });
+
+  it("gives a double prime two apostrophes and keeps the guillemets", () => {
+    expect(searchFold("5″")).toBe("5''");
+    expect(searchFold("«a» ‹b›")).toBe("«a» ‹b›");
+  });
+
   it("keeps kana voicing and Hangul syllables whole", () => {
     expect(searchFold("ガラス")).toBe("ガラス");
     expect(searchFold("ｶﾞﾗｽ")).toBe("ガラス");
@@ -126,6 +141,11 @@ describe("searchRanges", () => {
     [`x ${String.fromCodePoint(0x110d, 0xffc6)} y`, "\u{ca4c}", [[2, 4]]],
     ["x² + y²", "x2", [[0, 2]]],
     ["ΟΔΟΣ", "οδος", [[0, 4]]],
+    ["We don’t know", "don't", [[3, 8]]],
+    ["a self–report", "self-report", [[2, 13]]],
+    ["inter\u{ad}national", "international", [[0, 14]]],
+    ["inter\u{ad}national", "national", [[6, 14]]],
+    ["5″ wide", "5''", [[0, 2]]],
     ["no match", "cafe", []],
     ["any text", "", []],
   ] as const)(

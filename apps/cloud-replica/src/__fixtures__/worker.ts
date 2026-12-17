@@ -592,7 +592,7 @@ export class TestReplica extends Replica {
         tables.push(`storage:${table}`);
       }
     let copyRows = 0;
-    await this.#readStoredCopy((file, db) => {
+    await this.#openStoredCopy((file, db) => {
       const names = db.all<{ name: string }>(
         "select name from sqlite_master where type = 'table'",
       );
@@ -608,14 +608,28 @@ export class TestReplica extends Replica {
 
   async search(match: string): Promise<string[]> {
     const keys: string[] = [];
-    await this.#readStoredCopy((_file, db) => {
+    await this.#openStoredCopy((_file, db) => {
       if (db.all("select 1 from sqlite_master where name = 'itemIndex'").length === 0) return;
       keys.push(...db.all<{ key: string }>(searchStatement(match)).map(({ key }) => key));
     });
     return keys;
   }
 
-  async #readStoredCopy(read: (file: string, db: ZoteroDatabase) => void): Promise<void> {
+  async changeStoredCopy(change: string): Promise<void> {
+    await this.#openStoredCopy((_file, db) => {
+      db.run(change);
+    });
+  }
+
+  async itemIndexMeta(): Promise<Record<string, unknown>[]> {
+    const rows: Record<string, unknown>[] = [];
+    await this.#openStoredCopy((_file, db) => {
+      rows.push(...db.all<Record<string, unknown>>("select key, value from itemIndexMeta order by key"));
+    });
+    return rows;
+  }
+
+  async #openStoredCopy(read: (file: string, db: ZoteroDatabase) => void): Promise<void> {
     const files = this.ctx.storage.sql
       .exec("select file from page_store_files")
       .toArray()

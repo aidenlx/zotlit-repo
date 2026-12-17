@@ -368,6 +368,35 @@ describe("the field of a match", () => {
     });
   });
 
+  it("gives the match of a child note on the row of its paper, with the text of the note and no page label, and no row on Annotations", async () => {
+    const items = await valuesOf({
+      search: "child",
+      fields: ["matches", "matchCount"],
+    });
+    const annotations = await valuesOf(
+      { search: "child", fields: ["matches"] },
+      { dataset: ANNOTATIONS },
+    );
+
+    expect({ items, annotations }).toEqual({
+      items: {
+        ART2FULL: {
+          matches: [
+            {
+              kind: "note",
+              key: "NTE2CHLD",
+              field: "note",
+              snippet: "Child note\n",
+              ranges: [[0, 5]],
+            },
+          ],
+          matchCount: 1,
+        },
+      },
+      annotations: {},
+    });
+  });
+
   it("takes the first field with text when no field has a range", async () => {
     const port = listedPort([
       { kind: "annotation", key: "ANN2UNDR" },

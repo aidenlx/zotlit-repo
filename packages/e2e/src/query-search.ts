@@ -85,6 +85,7 @@ export const oneCommentSearch = (
   found: {
     item: { count: 0, atLeast: false },
     annotation: { count: 1, atLeast: false },
+    note: { count: 0, atLeast: false },
     abstract: { count: 0, atLeast: false },
   },
   ...more,
