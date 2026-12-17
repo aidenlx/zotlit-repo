@@ -1,14 +1,28 @@
+import type { SearchIndexState } from "#contract/rpc.ts";
 import type { ItemSearch } from "#worker/item-search.ts";
 import { Effect, Fiber, Stream } from "effect";
 
-export const searchIndexSettled = (search: ItemSearch["Service"]) =>
+const reached = (
+  search: ItemSearch["Service"],
+  done: (state: SearchIndexState) => boolean,
+) =>
   Effect.gen(function* () {
     const ended = yield* search.changes!.pipe(
-      Stream.filter((event) => event.state._tag !== "Building"),
+      Stream.filter((event) => done(event.state)),
       Stream.runHead,
       Effect.forkChild({ startImmediately: true }),
     );
-    if ((yield* search.status)._tag !== "Building")
-      return yield* Fiber.interrupt(ended);
+    const now = yield* search.status;
+    if (done(now)) return yield* Fiber.interrupt(ended);
     yield* Fiber.join(ended);
   });
+
+export const searchIndexSettled = (search: ItemSearch["Service"]) =>
+  reached(search, (state) => state._tag !== "Building");
+
+export const searchIndexCurrent = (search: ItemSearch["Service"]) =>
+  reached(
+    search,
+    (state) =>
+      state._tag !== "Building" && !(state._tag === "Ready" && state.updating),
+  );
