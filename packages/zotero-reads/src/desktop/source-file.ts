@@ -13,8 +13,8 @@ interface FileStat {
  * | --- | --- | --- |
  * | macOS | inode, birth time, key | APFS, FAT32, exFAT: a new process, a write, VACUUM, a remount |
  * | Windows | inode, birth time, key | NTFS in CI: a second read and a write; a remount not run |
- * | Linux | birth time, key | ext4, tmpfs, overlayfs, ntfs3, FAT32 and exFAT of kernel 7.0: a write, VACUUM, a remount. The inode of FAT32 and exFAT changes at each mount (172, 180, 181) |
- * | Linux, birth time 0 or equal to the change time | key | FAT32 before kernel 6.0, exfat-fuse, ntfs-3g and ext4 with 128-byte inodes give 0. Where Linux refuses statx, Node gives the change time, which changes at each write |
+ * | Linux | birth time, key | ext4, tmpfs, overlayfs, ntfs3, FAT32 and exFAT of kernel 7.0: a write, VACUUM, a remount. The inode of FAT32 and exFAT changes at each mount (172, 180, 181). On overlayfs a database in a lower layer gets a new birth time at its first open for write (one build) |
+ * | Linux, birth time 0 or equal to the change time | key | FAT32 before kernel 6.0, exfat-fuse, ntfs-3g and ext4 with 128-byte inodes give 0. Where Linux refuses statx, Node gives the change time, which changes at each write. A new file whose birth time equals its change time (each cp on btrfs and XFS, which clones the file; a copy that ends within 10 ms on exFAT) has the key alone as its name until its first write or, on exFAT, its next mount; then the index builds one more time |
  */
 export function sourceFile(
   file: FileStat,
