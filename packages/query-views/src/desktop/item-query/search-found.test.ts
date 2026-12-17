@@ -1,40 +1,38 @@
 import type { QueryViewRequest } from "#worker/item-query/query-view.ts";
 import type { QueryTypedJob } from "#worker/item-query/worker-protocol.ts";
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
-import type { Scope } from "effect";
-import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import { Deferred, Effect } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
-import { createFixtureSchema } from "@zotlit/db-testing";
 import type { QuerySearch, SearchKind } from "@zotlit/item-query";
 import { SEARCH_KINDS } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseSearch } from "@zotlit/shared/search-string";
 import { FIXTURE_LIBRARY } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
-import { fileConfig } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
-import {
-  unitLibrarySeed,
-  unitsBuilt,
-} from "@zotlit/zotero-reads/__fixtures__/unit-library.ts";
+import { unitLibrarySeed } from "@zotlit/zotero-reads/__fixtures__/unit-library.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   FileReadsConfig,
-  SearchIndexState,
   ZoteroReadsClient,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
-import type { LocalItemSearchOptions } from "@zotlit/zotero-reads/desktop/local-search.ts";
-import { layerLocalItemSearch } from "@zotlit/zotero-reads/desktop/local-search.ts";
-import { snapshotRevision } from "@zotlit/zotero-reads/desktop/snapshot-revision.ts";
-import { layerSource } from "@zotlit/zotero-reads/desktop/source.ts";
-import { makeInProcessClient } from "@zotlit/zotero-reads/worker/in-process.ts";
 
+import {
+  heldWhen,
+  indexIs,
+  isReady,
+  localIndexSkip,
+  localZoteroFile,
+  makeHold,
+  opened,
+  openLocal,
+  rearmed,
+  released,
+} from "#__fixtures__/item-query/local-index.ts";
 import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
-import { makeQueryJobRunner } from "#worker/item-query/job.ts";
 
 const WORDS = [
   "acacia",
@@ -208,129 +206,9 @@ function truth(search: string, kind: SearchKind, herbs: Herbs) {
 const directory = mkdtempSync(join(tmpdir(), "zotlit-search-found-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
-const skip =
-  FIXTURE_LIBRARY === null
-    ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})`
-    : "";
-
 function localFile(): FileReadsConfig {
-  const databasePath = join(
-    mkdtempSync(join(directory, "zotero-")),
-    "zotero.sqlite",
-  );
-  using db = new DatabaseSync(databasePath);
-  createFixtureSchema(db);
-  db.exec(SEED);
-  return {
-    ...fileConfig(databasePath, null),
-    searchIndex: {
-      library: FIXTURE_LIBRARY!,
-      version: 1,
-      path: join(databasePath, "..", "search.sqlite"),
-    },
-  };
+  return localZoteroFile(directory, SEED);
 }
-
-const openLocal = (
-  config: FileReadsConfig,
-  options: LocalItemSearchOptions = {},
-): Effect.Effect<ZoteroReadsClient, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const services = yield* Layer.build(
-      layerSource({ initial: config }).pipe(
-        Layer.provideMerge(NodeFileSystem.layer),
-      ),
-    );
-    return yield* makeInProcessClient({
-      snapshotRevision,
-      itemSearch: layerLocalItemSearch(config, options),
-      queryJobs: makeQueryJobRunner({ meter: {} }),
-    }).pipe(Effect.provideContext(services));
-  });
-
-const indexIs = (
-  reads: ZoteroReadsClient,
-  wanted: (state: SearchIndexState) => boolean,
-) =>
-  Effect.gen(function* () {
-    const subscribed = yield* Deferred.make<void>();
-    const reached = yield* reads.Changes().pipe(
-      Stream.tap(() => Deferred.succeed(subscribed, undefined)),
-      Stream.filter(
-        (event) => event._tag === "search-index" && wanted(event.state),
-      ),
-      Stream.runHead,
-      Effect.forkChild({ startImmediately: true }),
-    );
-    yield* Deferred.await(subscribed);
-    const now = yield* reads.SearchIndexStatus();
-    if (wanted(now)) return yield* Fiber.interrupt(reached);
-    yield* Fiber.join(reached);
-  });
-
-const isReady = (state: SearchIndexState) =>
-  state._tag === "Ready" && !state.updating;
-
-interface Hold {
-  on: boolean;
-  held: Deferred.Deferred<void>;
-  release: Deferred.Deferred<void>;
-}
-
-const makeHold = Effect.gen(function* () {
-  const hold: Hold = {
-    on: false,
-    held: yield* Deferred.make<void>(),
-    release: yield* Deferred.make<void>(),
-  };
-  return {
-    hold,
-    betweenSlices: Effect.suspend(() =>
-      hold.on
-        ? Effect.andThen(
-            Deferred.succeed(hold.held, undefined),
-            Deferred.await(hold.release),
-          )
-        : Effect.yieldNow,
-    ),
-  };
-});
-
-const released = (hold: Hold) =>
-  Effect.suspend(() => {
-    hold.on = false;
-    return Deferred.succeed(hold.release, undefined);
-  });
-
-/** Holds the index at its next slice; a slice that it holds now stays held. */
-const rearmed = (hold: Hold) =>
-  Effect.gen(function* () {
-    hold.held = yield* Deferred.make<void>();
-    hold.release = yield* Deferred.make<void>();
-  });
-
-/** Lets the index write slice after slice, and keeps it held at the first slice after which it has reached the state. */
-const heldWhen = <E>(hold: Hold, reached: Effect.Effect<boolean, E>) =>
-  Effect.gen(function* () {
-    yield* Deferred.await(hold.held);
-    while (!(yield* reached)) {
-      const release = hold.release;
-      yield* rearmed(hold);
-      yield* Deferred.succeed(release, undefined);
-      yield* Deferred.await(hold.held);
-    }
-  });
-
-const opened = (
-  config: FileReadsConfig,
-  options: LocalItemSearchOptions = {},
-) =>
-  Effect.gen(function* () {
-    const reads = yield* openLocal(config, options);
-    yield* unitsBuilt(reads);
-    yield* indexIs(reads, isReady);
-    return reads;
-  });
 
 const building = (unitWindow?: number) =>
   Effect.gen(function* () {
@@ -451,7 +329,7 @@ const ROWS: Readonly<Record<string, string>> = {
 };
 
 describe.skipIf(FIXTURE_LIBRARY === null)(
-  `the count of each kind of a search on the local Zotero database${skip}`,
+  `the count of each kind of a search on the local Zotero database${localIndexSkip}`,
   () => {
     it.effect(
       "gives the count of a kind only when its index is Ready and not updating, and says when the true number can be more",
