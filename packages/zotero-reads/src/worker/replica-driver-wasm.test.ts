@@ -510,6 +510,7 @@ function followLocal(
   const follow = followLocalSearchIndex(index.db, {
     tokenizerVersion: 1,
     directory: "zotero",
+    file: "zotero",
     layout,
   });
   while (writeLocalSearchStep(index.db, follow, LOCAL_SIZES.batchRows) > 0);
