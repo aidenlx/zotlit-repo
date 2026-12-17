@@ -64,7 +64,6 @@ export function localSearchPragmas(cacheKiB: number): {
 export interface LocalSearchSource {
   readonly tokenizerVersion: number;
   readonly directory: string;
-  /** Names the Zotero database file, so that a file put in its place builds the index again. */
   readonly file: string;
   readonly layout: Pick<DatabaseLayout, "has">;
 }

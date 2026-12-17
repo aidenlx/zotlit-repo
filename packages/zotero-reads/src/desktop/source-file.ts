@@ -1,21 +1,34 @@
 interface FileStat {
   readonly ino: bigint;
   readonly birthtimeNs: bigint;
+  readonly ctimeNs: bigint;
 }
 
 /**
- * Names the Zotero database file that a read copy came from. Linux cannot set
- * the birth time of a file, so each new file there has a new one, and its FAT32
- * and exFAT drivers give a file another inode number after each mount and after
- * the kernel drops the file from its cache. On Linux the inode names the file
- * only where the birth time is 0.
+ * Names the Zotero database file that a read copy came from, by stat values
+ * and the localUserKey of the database (key). A stat value is a part of the
+ * name only where a run showed it stable for the same file.
+ *
+ * | System | Parts | Run that shows each part stable |
+ * | --- | --- | --- |
+ * | macOS | inode, birth time, key | APFS, FAT32, exFAT: a new process, a write, VACUUM, a remount |
+ * | Windows | inode, birth time, key | NTFS in CI: a second read and a write; a remount not run |
+ * | Linux | birth time, key | ext4, tmpfs, overlayfs, ntfs3, FAT32 and exFAT of kernel 7.0: a write, VACUUM, a remount. The inode of FAT32 and exFAT changes at each mount (172, 180, 181) |
+ * | Linux, birth time 0 or equal to the change time | key | FAT32 before kernel 6.0, exfat-fuse, ntfs-3g and ext4 with 128-byte inodes give 0. Where Linux refuses statx, Node gives the change time, which changes at each write |
  */
 export function sourceFile(
   file: FileStat,
   localUserKey: string | null,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  const inode =
-    platform === "linux" && file.birthtimeNs !== 0n ? null : String(file.ino);
-  return JSON.stringify([inode, String(file.birthtimeNs), localUserKey]);
+  if (platform !== "linux")
+    return JSON.stringify([
+      String(file.ino),
+      String(file.birthtimeNs),
+      localUserKey,
+    ]);
+  const born = file.birthtimeNs !== 0n && file.birthtimeNs !== file.ctimeNs;
+  return JSON.stringify(
+    born ? [String(file.birthtimeNs), localUserKey] : [localUserKey],
+  );
 }
