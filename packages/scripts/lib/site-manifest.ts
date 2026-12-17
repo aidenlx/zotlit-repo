@@ -8,7 +8,7 @@ const PREVIEW_DOMAIN = "aiden-lx.workers.dev";
 const MAX_DNS_LABEL = 63;
 const PROMOTION_PREFIX = "promote/";
 
-// The SiteManifest interface of zotlit-site src/lib/site-manifest.ts, as an Effect Schema (ADR 0009).
+// The SiteManifest interface of zotlit-site src/lib/site-manifest.ts, as an Effect Schema.
 const Commit = Schema.Struct({
   branch: Schema.NullOr(Schema.String),
   commit: Schema.String,
