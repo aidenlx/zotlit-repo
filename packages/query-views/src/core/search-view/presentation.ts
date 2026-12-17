@@ -196,7 +196,7 @@ export function moreHitsText(
   },
   lowerBound: boolean,
 ): string {
-  return show === left && !lowerBound
+  return show === left
     ? m.search_view_show_more({ count: show })
     : m.search_view_show_more_of({
         count: show,

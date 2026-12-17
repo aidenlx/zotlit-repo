@@ -200,13 +200,11 @@ describe("moreHits", () => {
     expect(moreHits(paper({ exhausted: true }))).toBeNull();
   });
 
-  it("marks the matches left with + when the count of the paper is a lower bound", () => {
+  it("marks the matches left with + when the count of the paper is a lower bound, and names no matches left when it shows each one that the paper counts", () => {
     expect(moreTextOf(paper({ matchCount: 44 }), true)).toBe(
       "Show 20 more · 41+ left",
     );
-    expect(moreTextOf(paper({ matchCount: 4 }), true)).toBe(
-      "Show 1 more · 1+ left",
-    );
+    expect(moreTextOf(paper({ matchCount: 8 }), true)).toBe("Show 5 more");
   });
 });
 
