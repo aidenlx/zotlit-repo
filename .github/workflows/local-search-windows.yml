@@ -143,10 +143,10 @@ jobs:
         env:
           ZOTLIT_TOKENIZER_ARTIFACT: ${{ needs.tokenizer.outputs.stored == 'false' && format('{0}/search-tokenizer-libraries', runner.temp) || '' }}
         run: node packages/search-tokenizer/scripts/tokenizer-build.ts
-      - name: Run the tests of the local search index
+      - name: Run the tests of the local search index and of the name of the source file
         working-directory: packages/zotero-reads
-        run: pnpm exec vitest run src/desktop/local-search.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/local-search.json"
-      - name: Every case ran, the clone removal case among them
+        run: pnpm exec vitest run src/desktop/local-search.test.ts src/desktop/source-file.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/local-search.json"
+      - name: Every case ran, the clone removal case and the real delete then copy case among them
         run: |
           node -e '
           const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
@@ -155,4 +155,5 @@ jobs:
           console.log(passed.length + " of " + cases.length + " cases passed");
           if (cases.length === 0 || passed.length !== cases.length) process.exit(1);
           if (!passed.some((test) => test.title.startsWith("removes the clone of each refresh"))) process.exit(1);
+          if (!passed.some((test) => test.title.startsWith("gives another name to the file that a delete then a copy puts at the path"))) process.exit(1);
           ' "$RUNNER_TEMP/local-search.json"
