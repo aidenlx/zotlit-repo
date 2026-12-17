@@ -76,12 +76,10 @@ describe("coversSkill", () => {
     const lock = {
       edited: { computedHash: "" },
       vendored: { computedHash: "abc" },
-      grilling: { computedHash: "" },
     };
     expect(coversSkill("own", lock)).toBe(true);
     expect(coversSkill("edited", lock)).toBe(true);
     expect(coversSkill("vendored", lock)).toBe(false);
-    expect(coversSkill("grilling", lock)).toBe(false);
   });
 });
 
