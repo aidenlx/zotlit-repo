@@ -177,11 +177,6 @@ const missingKeyIndex = (db: ZoteroDatabase): number => {
 export const hasKeyIndexes = (db: ZoteroDatabase): boolean =>
   missingKeyIndex(db) === -1;
 
-/**
- * Creates one missing key index and tells whether it did. A local build calls
- * it after its last record: Zotero keys are random, so with the indexes in
- * place each batch changes pages across the whole of each index.
- */
 export function createMissingKeyIndex(db: ZoteroDatabase): boolean {
   const missing = missingKeyIndex(db);
   if (missing === -1) return false;
