@@ -3,7 +3,18 @@ import { configure, reset } from "@logtape/logtape";
 import { Redacted } from "effect";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
 import type { Fetch } from "./cloud-api.ts";
 import {
@@ -94,9 +105,11 @@ function run(fetchFn: Fetch, controller = new AbortController()) {
     fetch: fetchFn,
     sleep: async (ms) => {
       sleeps.push(ms);
-      clock += ms;
+      if (vi.isFakeTimers())
+        await new Promise<void>((resolve) => setTimeout(resolve, ms));
+      else clock += ms;
     },
-    now: () => clock,
+    now: () => (vi.isFakeTimers() ? Date.now() : clock),
     openPage: (url) => opened.push(url),
     signal: controller.signal,
   };
@@ -125,6 +138,71 @@ afterAll(async () => {
 });
 beforeEach(() => {
   logs.length = 0;
+});
+
+describe("sign-in deadlines", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const approved = (expires_in: number) =>
+    server(
+      [{ status: 200, body: tokenAnswer }],
+      { status: 201, body: credential },
+      { ...codeAnswer, expires_in },
+    );
+
+  it.each(["headers", "body"] as const)(
+    "limits every request that stalls at the %s",
+    async (stall) => {
+      const trace = approved(30);
+      expect((await run(trace.fetchFn).result)?.username).toBe(credential.id);
+      vi.useFakeTimers();
+      for (const [index, target] of trace.sent.entries()) {
+        for (const seconds of [6, 30]) {
+          const { fetchFn } = approved(seconds);
+          const requests: AbortSignal[] = [];
+          const flow = run(async (url, init) => {
+            if (url !== target.url) return fetchFn(url, init);
+            requests.push(init.signal);
+            if (stall === "headers") return new Promise<Response>(() => {});
+            return new Response(new ReadableStream());
+          });
+          const initial = index === 0;
+          const mint = target.url.endsWith("/webdav_credentials");
+          const started = initial ? 0 : 5000;
+          const budget = initial
+            ? CLOUD_REQUEST_DEADLINE_MS
+            : Math.min(CLOUD_REQUEST_DEADLINE_MS, seconds * 1000 - started);
+          await vi.advanceTimersByTimeAsync(started + budget - 1);
+          expect(requests[0]?.aborted, target.url).toBe(false);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(requests[0]?.aborted, target.url).toBe(true);
+          await vi.runAllTimersAsync();
+          expect(flow.last()).toEqual({
+            _tag: "Failed",
+            reason: initial ? "offline" : mint ? "mint-unknown" : "expired",
+          });
+          expect(paneView(flow.last())).toMatchObject({
+            idle: true,
+            failure: { account: mint },
+          });
+          expect(await flow.result).toBeUndefined();
+          expect(requests).toHaveLength(1);
+        }
+      }
+    },
+  );
+
+  it("ends at expiry when the next poll would start too late", async () => {
+    vi.useFakeTimers();
+    const { fetchFn, sent } = approved(3);
+    const flow = run(fetchFn);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "expired" });
+    expect(sent).toHaveLength(1);
+    await flow.result;
+  });
 });
 
 describe("signing in with the device flow", () => {
