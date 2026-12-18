@@ -2495,7 +2495,7 @@ describe("the poll of a sign-in with a code", () => {
     });
 
   it.effect(
-    "waits the Retry-After of a 429 in seconds, longer than the doubled wait, before the next poll",
+    "waits ten seconds before the next poll when a 429 asks for four seconds",
     () =>
       Effect.gen(function* () {
         const { cloud, service } = yield* vault;
@@ -2513,9 +2513,9 @@ describe("the poll of a sign-in with a code", () => {
         cloud.script.me = answers.json(200, ME);
 
         yield* service.signInWithCode;
-        yield* TestClock.adjust(Duration.seconds(5));
+        yield* TestClock.adjust(Duration.seconds(11));
 
-        assert.deepStrictEqual(polls, [1000, 5000]);
+        assert.deepStrictEqual(polls, [1000, 11_000]);
         const state = yield* service.state;
         assert.strictEqual(state._tag, "SignedIn");
       }),
@@ -2592,9 +2592,9 @@ describe("the poll of a sign-in with a code", () => {
         cloud.script.me = answers.json(200, ME);
 
         yield* service.signInWithCode;
-        yield* TestClock.adjust(Duration.seconds(10));
+        yield* TestClock.adjust(Duration.seconds(12));
 
-        assert.deepStrictEqual(polls, [1000, 5000, 6000]);
+        assert.deepStrictEqual(polls, [1000, 11_000, 12_000]);
         const state = yield* service.state;
         assert.strictEqual(state._tag, "SignedIn");
       }),

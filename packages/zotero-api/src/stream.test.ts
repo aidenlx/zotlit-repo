@@ -1,10 +1,12 @@
-import { describe, expect, it } from "@effect/vitest";
-import { Effect, Redacted, Stream } from "effect";
+import { describe, expect, expectTypeOf, it } from "@effect/vitest";
+import { Effect, Redacted, Schema, Stream } from "effect";
 import { readFileSync } from "node:fs";
 
+import type { RetryDelay } from "@zotlit/shared/retry-delay";
+
 import { memorySocket } from "./__fixtures__.ts";
-import type { StreamConnection, StreamEvent } from "./index.ts";
-import { STREAM_ORIGIN, topicLibrary } from "./index.ts";
+import type { StreamConnection } from "./index.ts";
+import { STREAM_ORIGIN, StreamEvent, topicLibrary } from "./index.ts";
 
 const KEY = "made-up-stream-key-Rk4pL2";
 
@@ -19,6 +21,37 @@ const serverFrame = (event: string, data: Record<string, unknown>) =>
 
 const collect = (events: StreamConnection["events"], count: number) =>
   Stream.runCollect(Stream.take(events, count));
+
+const decode = Schema.decodeUnknownSync(StreamEvent);
+
+it("exposes only the checked delay on a decoded connected event", () => {
+  expectTypeOf<Extract<StreamEvent, { event: "connected" }>>().toEqualTypeOf<{
+    readonly event: "connected";
+    readonly retryMs: RetryDelay;
+  }>();
+});
+
+it.each(
+  [Number.MIN_SAFE_INTEGER, 0, 10_000, 30_000, 600_000, Number.MAX_SAFE_INTEGER]
+    .flatMap((edge) => [edge - 1, edge, edge + 1])
+    .filter(Number.isSafeInteger),
+)("bounds the retry of a connected frame with %i ms", (retry) => {
+  const event = decode({ event: "connected", retry });
+  expect(event).toEqual({
+    event: "connected",
+    retryMs: retry < 10_000 ? 10_000 : retry > 600_000 ? 600_000 : retry,
+  });
+  expect(Schema.is(StreamEvent)({ event: "connected", retryMs: retry })).toBe(
+    retry >= 10_000 && retry <= 600_000,
+  );
+});
+
+it.each([null, "10000", 10_000.5, Number.MAX_SAFE_INTEGER + 1])(
+  "rejects a retry that is not a safe integer (%s)",
+  (retry) => {
+    expect(() => decode({ event: "connected", retry })).toThrow();
+  },
+);
 
 describe("connectStream", () => {
   it.effect(
@@ -39,7 +72,7 @@ describe("connectStream", () => {
         Effect.gen(function* () {
           server.receive(fixture("connected"), fixture("subscriptionsCreated"));
           const [connected, created] = yield* collect(events, 2);
-          expect(connected).toEqual({ event: "connected", retry: 10000 });
+          expect(connected).toEqual({ event: "connected", retryMs: 10_000 });
           expect(created?.event).toBe("subscriptionsCreated");
           if (created?.event !== "subscriptionsCreated") return;
           expect(created.errors).toEqual([]);

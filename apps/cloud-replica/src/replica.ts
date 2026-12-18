@@ -2,6 +2,7 @@ import type { DurableObjectState } from "cloudflare:workers";
 import { DurableObject } from "cloudflare:workers";
 import {
   Cause,
+  Clock,
   Context,
   Effect,
   Exit,
@@ -77,6 +78,7 @@ import type {
   LifecycleEvent,
   Outcome,
   Saved,
+  Wakeup,
 } from "./lifecycle.ts";
 import { noProgress, STOPPED, start, statusOf, step } from "./lifecycle.ts";
 import {
@@ -91,7 +93,7 @@ import {
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
 import { objectQueryStop } from "./query-stop.ts";
-import type { SlicedFetch, SlicePlan } from "./slices.ts";
+import type { SliceClock, SlicedFetch, SlicePlan } from "./slices.ts";
 import { slicedFetch } from "./slices.ts";
 
 const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
@@ -164,6 +166,7 @@ interface Source {
   readonly connection: Connection["Service"];
   readonly sync: WebLibrarySync["Service"];
   readonly slices: SlicedFetch;
+  readonly syncClock: Clock.Clock | undefined;
   readers: number;
   idle: PromiseWithResolvers<void> | undefined;
   stalledSlices: number;
@@ -260,6 +263,9 @@ export interface ReplicaHooks {
   readonly heldLimitBytes: () => number;
   readonly spillBytes: () => number;
   readonly slices: () => SlicePlan;
+  readonly syncClock?: (
+    scope: Scope.Scope,
+  ) => (SliceClock & { clock: Clock.Clock }) | undefined;
   readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
   readonly confirm: (confirm: () => Promise<void>) => Promise<void>;
   readonly confirmLimitMs: () => number;
@@ -385,12 +391,6 @@ export class Replica
         return this.#save(effect.saved);
       case "set-alarm":
         return this.#setAlarm();
-      case "set-alarm-if-lost": {
-        const at = await this.ctx.storage.getAlarm();
-        if (at === null || at < this.#hooks.clock() - ALARM_LOST_AFTER_MS)
-          await this.#setAlarm();
-        return;
-      }
       case "start-sync":
         return this.#startSync(effect.request, effect.before);
       case "open-slice":
@@ -430,7 +430,7 @@ export class Replica
   }
 
   status(): Promise<ReplicaStatus> {
-    return this.#withProgress(statusOf(this.#life));
+    return this.#admit((status) => this.#withProgress(status));
   }
 
   query(input: unknown, id?: unknown): Promise<CliAnswer> {
@@ -509,6 +509,27 @@ export class Replica
     );
   }
 
+  async #restoreAlarm(wakeup: Wakeup): Promise<void> {
+    const at = await this.ctx.storage.getAlarm();
+    if (this.#life.phase !== "waiting" || this.#life.wakeup !== wakeup) return;
+    if (at === null || at < this.#hooks.clock() - ALARM_LOST_AFTER_MS)
+      await this.#setAlarm();
+  }
+
+  #admit<T>(accept: (status: ReplicaStatus) => Promise<T>): Promise<T> {
+    const life = this.#life;
+    const status = statusOf(life);
+    if (life.phase !== "waiting" && holdsNoCopy(status)) return accept(status);
+    return this.#inOrder(async () => {
+      if (life.phase === "waiting")
+        await this.#restoreAlarm(life.wakeup).catch((error: unknown) =>
+          this.#fail(error),
+        );
+      const now = statusOf(this.#life);
+      return accept(now.state === "never-synced" ? status : now);
+    });
+  }
+
   async #withProgress<S extends ReplicaStatus>(status: S): Promise<S> {
     const source = this.#source;
     if (status.state !== "syncing" || source === undefined) return status;
@@ -581,6 +602,7 @@ export class Replica
     this.#copier ??= await this.#openCopier();
     const copier = this.#copier;
     const scope = Scope.makeUnsafe();
+    const syncClock = this.#hooks.syncClock?.(scope);
     const limited = limitedFetch(this.#hooks.requestLimitMs);
     const slices = slicedFetch(
       async (input, init) => {
@@ -588,7 +610,10 @@ export class Replica
         return limited(input, init);
       },
       this.#hooks.slices(),
-      { rows: () => copier.held.rows.read + copier.held.rows.written },
+      {
+        ...syncClock,
+        rows: () => copier.held.rows.read + copier.held.rows.written,
+      },
     );
     const layer = layerWebApiSource({
       driver: Effect.succeed(copier.sharedDriver),
@@ -628,6 +653,7 @@ export class Replica
       connection: Context.get(built, Connection),
       sync: Context.get(built, WebLibrarySync),
       slices,
+      syncClock: syncClock?.clock,
       readers: 0,
       idle: undefined,
       stalledSlices: 0,
@@ -727,15 +753,9 @@ export class Replica
     if (id !== undefined) this.#reads.set(id, read);
     try {
       return await this.#answer(command, input, async (args) => {
-        const status = statusOf(this.#life);
-        if (holdsNoCopy(status))
-          return noCopyAnswer(command, await this.#withProgress(status));
-        const source = await this.#inOrder(async () => {
-          const now = statusOf(this.#life);
-          return now.state !== "never-synced" && holdsNoCopy(now)
-            ? now
-            : this.#borrowSource();
-        });
+        const source = await this.#admit(async (status) =>
+          holdsNoCopy(status) ? status : this.#borrowSource(),
+        );
         if ("state" in source)
           return noCopyAnswer(command, await this.#withProgress(source));
         try {
@@ -814,7 +834,15 @@ export class Replica
     const { connection, sync, copier } = source;
     copier.pages.setCacheBytes(SYNC_CACHE_BYTES);
     try {
-      const exit = await Effect.runPromiseExit(connection.refresh);
+      const exit = await Effect.runPromiseExit(
+        source.syncClock === undefined
+          ? connection.refresh
+          : Effect.provideService(
+              connection.refresh,
+              Clock.Clock,
+              source.syncClock,
+            ),
+      );
       const status = await Effect.runPromise(sync.status);
       copier.held.flush();
       await this.#confirmed();

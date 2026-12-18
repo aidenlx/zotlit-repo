@@ -539,6 +539,8 @@ const baseConfig = defineConfig({
     "zotlit-messages/no-message-in-cli": "error",
     "zotlit-types/no-chained-type-assertions": "error",
     "zotlit-types/no-report-text-cast": "error",
+    "zotlit-types/no-raw-retry-header": "error",
+    "zotlit-types/no-retry-delay-cast": "error",
     "react/refs": "error",
     "react/immutability": "error",
     "react/set-state-in-effect": "error",

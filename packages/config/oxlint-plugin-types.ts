@@ -1,4 +1,9 @@
-import type { AstNode, Rule } from "./oxlint-ast.ts";
+import { existsSync, readFileSync } from "node:fs";
+import type { TSType } from "oxc-parser";
+import { parseSync } from "oxc-parser";
+
+import type { AstNode, Context, OxcNode, Rule } from "./oxlint-ast.ts";
+import { resolveSource } from "./oxlint-ast.ts";
 
 interface AssertionNode extends AstNode {
   readonly expression: AssertionNode;
@@ -111,10 +116,246 @@ export const noReportTextCast: Rule = {
   },
 };
 
+function binding(context: Context, node: OxcNode, name: string) {
+  for (
+    let scope = context.sourceCode.getScope(node);
+    scope != null;
+    scope = scope.upper!
+  ) {
+    const variable = scope.set.get(name);
+    if (variable) return variable.defs[0]?.node;
+  }
+}
+
+function staticKey(
+  context: Context,
+  node: OxcNode,
+  seen = new Set<OxcNode>(),
+): string | undefined {
+  if (node.type === "Literal" && typeof node.value === "string")
+    return node.value;
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0)
+    return node.quasis[0]?.value.cooked ?? undefined;
+  if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression")
+    return staticKey(context, node.expression, seen);
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    const left = staticKey(context, node.left, new Set(seen));
+    const right = staticKey(context, node.right, seen);
+    if (left !== undefined && right !== undefined) return left + right;
+  }
+  if (node.type !== "Identifier") return undefined;
+  const declaration = binding(context, node, node.name);
+  if (
+    declaration?.type !== "VariableDeclarator" ||
+    declaration.parent.type !== "VariableDeclaration" ||
+    declaration.parent.kind !== "const" ||
+    !declaration.init ||
+    seen.has(declaration)
+  )
+    return undefined;
+  seen.add(declaration);
+  return staticKey(context, declaration.init, seen);
+}
+
+export const noRawRetryHeader: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Decode upstream retry headers at the HTTP boundary.",
+    },
+    messages: {
+      raw: "Read the checked delay from decodeRetryResponse. Raw retry headers bypass the minimum wait.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const file = context.filename.replaceAll("\\", "/");
+    if (
+      file.endsWith("packages/shared/src/retry-delay.ts") ||
+      file.endsWith("packages/account/src/core/refusal.ts") ||
+      file.endsWith(".test.ts") ||
+      file.includes("/__fixtures__/")
+    )
+      return {};
+    const key = (node: OxcNode, computed: boolean) =>
+      !computed && node.type === "Identifier"
+        ? node.name
+        : staticKey(context, node);
+    const check = (node: OxcNode, computed: boolean) => {
+      const name = key(node, computed)?.toLowerCase();
+      if (name === "retry-after" || name === "backoff")
+        context.report({ node, messageId: "raw" });
+    };
+    return {
+      MemberExpression(node) {
+        if (
+          node.parent.type === "AssignmentExpression" &&
+          node.parent.left === node &&
+          node.parent.operator === "="
+        )
+          return;
+        check(node.property, node.computed);
+      },
+      Property(node) {
+        if (node.parent.type === "ObjectPattern")
+          check(node.key, node.computed);
+      },
+      CallExpression(node) {
+        const {
+          callee,
+          arguments: [first],
+        } = node;
+        if (
+          first &&
+          callee.type === "MemberExpression" &&
+          key(callee.property, callee.computed) === "get"
+        )
+          check(first, true);
+      },
+    };
+  },
+};
+
+function referencesDelay(
+  type: OxcNode | TSType,
+  lookup: (name: string, member?: string) => boolean,
+): boolean {
+  if (type.type === "TSUnionType" || type.type === "TSIntersectionType")
+    return type.types.some((part) => referencesDelay(part, lookup));
+  if (type.type === "TSParenthesizedType")
+    return referencesDelay(type.typeAnnotation, lookup);
+  if (type.type === "TSImportType")
+    return (
+      type.qualifier?.type === "Identifier" &&
+      type.qualifier.name === "RetryDelay"
+    );
+  if (type.type !== "TSTypeReference") return false;
+  const name = type.typeName;
+  if (name.type === "TSQualifiedName")
+    return (
+      name.right.name === "RetryDelay" ||
+      (name.left.type === "Identifier" &&
+        lookup(name.left.name, name.right.name))
+    );
+  return (
+    name.type === "Identifier" &&
+    (name.name === "RetryDelay" || lookup(name.name))
+  );
+}
+
+function exportedDelay(
+  file: string,
+  name: string,
+  seen = new Set<string>(),
+): boolean {
+  if (name === "RetryDelay") return true;
+  const key = `${file}#${name}`;
+  if (
+    !file.endsWith(".ts") ||
+    file.includes("/node_modules/") ||
+    seen.has(key) ||
+    !existsSync(file)
+  )
+    return false;
+  seen.add(key);
+  const parsed = parseSync(file, readFileSync(file, "utf8"));
+  const follow = (source: string, imported: string) =>
+    exportedDelay(resolveSource(source, file), imported, seen);
+  const aliases = new Set<string>();
+  function local(id: string, member?: string): boolean {
+    if (id === "RetryDelay") return true;
+    for (const statement of parsed.module.staticImports) {
+      const entry = statement.entries.find(
+        (item) => item.localName.value === id,
+      );
+      if (entry)
+        return follow(
+          statement.moduleRequest.value,
+          member ?? entry.importName.name ?? "default",
+        );
+    }
+    if (aliases.has(id)) return false;
+    aliases.add(id);
+    for (const statement of parsed.program.body) {
+      const declaration =
+        statement.type === "ExportNamedDeclaration"
+          ? statement.declaration
+          : statement;
+      if (
+        declaration?.type === "TSTypeAliasDeclaration" &&
+        declaration.id.name === id
+      )
+        return referencesDelay(declaration.typeAnnotation, local);
+    }
+    return false;
+  }
+  for (const statement of parsed.module.staticExports) {
+    for (const entry of statement.entries) {
+      if (entry.exportName.name !== null && entry.exportName.name !== name)
+        continue;
+      if (entry.moduleRequest) {
+        if (follow(entry.moduleRequest.value, entry.importName.name ?? name))
+          return true;
+      } else if (entry.localName.name && local(entry.localName.name))
+        return true;
+    }
+  }
+  return false;
+}
+
+function isRetryDelay(
+  context: Context,
+  node: OxcNode,
+  seen = new Set<OxcNode>(),
+): boolean {
+  if (seen.has(node)) return false;
+  seen.add(node);
+  return referencesDelay(node, (name, member) => {
+    const declaration = binding(context, node, name);
+    if (declaration?.type === "TSTypeAliasDeclaration")
+      return isRetryDelay(context, declaration.typeAnnotation, seen);
+    if (declaration?.parent?.type !== "ImportDeclaration") return false;
+    const file = resolveSource(
+      declaration.parent.source.value,
+      context.filename,
+    );
+    if (declaration.type === "ImportNamespaceSpecifier" && member)
+      return exportedDelay(file, member);
+    if (declaration.type !== "ImportSpecifier") return false;
+    const imported = declaration.imported;
+    return exportedDelay(
+      file,
+      imported.type === "Identifier" ? imported.name : imported.value,
+    );
+  });
+}
+
+export const noRetryDelayCast: Rule = {
+  meta: {
+    type: "problem",
+    docs: { description: "Disallow casts to RetryDelay." },
+    messages: {
+      cast: "Decode retry delays with retryDelayMs so the product minimum applies.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const check = (
+      node: Extract<OxcNode, { type: "TSAsExpression" | "TSTypeAssertion" }>,
+    ) => {
+      if (isRetryDelay(context, node.typeAnnotation))
+        context.report({ node: node.typeAnnotation, messageId: "cast" });
+    };
+    return { TSAsExpression: check, TSTypeAssertion: check };
+  },
+};
+
 export default {
   meta: { name: "zotlit-types" },
   rules: {
     "no-chained-type-assertions": noChainedTypeAssertions,
     "no-report-text-cast": noReportTextCast,
+    "no-raw-retry-header": noRawRetryHeader,
+    "no-retry-delay-cast": noRetryDelayCast,
   },
 };
