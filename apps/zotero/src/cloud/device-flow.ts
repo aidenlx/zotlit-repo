@@ -85,6 +85,8 @@ const MAX_UNANSWERED_INTERVAL_MS = 60_000;
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
 export function initialFlow(state: FileSyncState): Flow {
+  if (state._tag === "AccountCheck")
+    return { _tag: "Failed", reason: "mint-unknown" };
   return state._tag === "InUse"
     ? { _tag: "InUse", justMade: false }
     : { _tag: "Idle" };
@@ -116,6 +118,11 @@ function afterPoll(
 
 function needsAccountCheck(flow: Flow): boolean {
   return flow._tag === "Failed" && flow.reason === "mint-unknown";
+}
+
+// The pane can close while the server is creating a credential.
+export function accountCheckPending(flow: Flow): boolean {
+  return flow._tag === "Minting" || needsAccountCheck(flow);
 }
 
 function canStart(flow: Flow): boolean {
@@ -220,9 +227,13 @@ export function paneView(flow: Flow): PaneView {
 export function refreshedFlow(flow: Flow, state: FileSyncState): Flow {
   const settled =
     flow._tag === "Idle" || flow._tag === "Failed" || flow._tag === "InUse";
-  if (!settled || (flow._tag === "InUse") === (state._tag === "InUse"))
-    return flow;
-  return initialFlow(state);
+  if (!settled) return flow;
+  if (
+    needsAccountCheck(flow) !== (state._tag === "AccountCheck") ||
+    (flow._tag === "InUse") !== (state._tag === "InUse")
+  )
+    return initialFlow(state);
+  return flow;
 }
 
 export interface SignInDeps extends CloudHttp {

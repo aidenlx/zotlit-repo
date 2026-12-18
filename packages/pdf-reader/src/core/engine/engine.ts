@@ -73,9 +73,9 @@ export interface RangedDocumentSource {
 
 export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 
-/** A source whose host reports each change of its bytes, so that the reader loads it again. A ranged source reads its `size` again on each load. */
+/** A notification reloads the source. A "changed" notification asks the reader to show Open again first. */
 export type WatchedSource = DocumentSource & {
-  watch?(onChange: () => void): () => void;
+  watch?(onChange: (reason?: "changed") => void): () => void;
   /**
    * Gives the source that this load reads, when the host chooses how to read
    * the file at each load. It rejects with `PdfLoadError` reason `too-large`
@@ -260,7 +260,11 @@ class SourceTransport extends PDFDataRangeTransport {
       },
       (cause: unknown) => {
         if (!signal.aborted)
-          this.#fail(PdfLoadError.make({ reason: "unreadable", cause }));
+          this.#fail(
+            isPdfLoadError(cause)
+              ? cause
+              : PdfLoadError.make({ reason: "unreadable", cause }),
+          );
       },
     );
   }
@@ -507,6 +511,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       });
       return {
         ...managed.document,
+        openIn: (viewer) => viewer.open(proxy),
         [Symbol.asyncDispose]: async () => {
           if (!retirements.delete(retire)) return;
           retire();
@@ -519,7 +524,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
             );
           }
         },
-      };
+      } satisfies HeadlessDocument;
     }).pipe(
       Effect.tapError((error) =>
         (error.reason.startsWith("password")

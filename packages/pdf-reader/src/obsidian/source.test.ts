@@ -48,8 +48,11 @@ function vault(file: { path: string }, adapter: object) {
       readBinary: vi.fn(async () => BYTES.slice().buffer),
       getResourcePath: (resource: { path: string }) =>
         `capacitor://localhost/_capacitor_file_/vault/${resource.path}?1`,
-      on: (_event: "modify", listener: (changed: unknown) => void) => {
-        listeners.add(listener);
+      on: (
+        event: "modify" | "rename",
+        listener: (changed: unknown) => void,
+      ) => {
+        if (event === "modify") listeners.add(listener);
         return listener;
       },
       offref: (listener: (changed: unknown) => void) => {
@@ -82,6 +85,46 @@ function desktop(reconciled: string[]) {
 const signal = new AbortController().signal;
 
 describe("vaultSource on desktop", () => {
+  it.each(["cancel", "rename"])(
+    "stops before desktop I/O on %s after the descriptor check",
+    async (event) => {
+      const known = await vaultFile();
+      const caller = new AbortController();
+      const read = vi.fn(async () => ({ bytesRead: BYTES.length }));
+      const { app, file } = vault(known, {
+        ...desktop([]),
+        stat: async () => ({ ...known.stat, type: "file" }),
+        fsPromises: {
+          open: async () => ({
+            stat: () =>
+              new Promise((resolve) => {
+                queueMicrotask(() => {
+                  resolve({ size: BYTES.length, mtimeMs: known.stat.mtime });
+                  queueMicrotask(() => {
+                    if (event === "cancel") caller.abort();
+                    else known.path = "other.pdf";
+                  });
+                });
+              }),
+            read,
+            close: async () => {},
+          }),
+        },
+      });
+      const source = vaultSource(app, file, noRanges);
+      const changed = vi.fn();
+      source.watch(changed);
+      const picked = await rangedOf(source);
+      await expect(
+        picked.read(0, BYTES.length, caller.signal),
+      ).rejects.toMatchObject(
+        event === "cancel" ? { name: "AbortError" } : { reason: "changed" },
+      );
+      expect(read).not.toHaveBeenCalled();
+      expect(changed).toHaveBeenCalledTimes(event === "rename" ? 1 : 0);
+    },
+  );
+
   it("pins desktop ranges and PDF.js copies to the file that opened", async () => {
     const known = await vaultFile();
     const { app, file } = vault(known, {
@@ -467,6 +510,68 @@ describe("whole reads on Obsidian Mobile", () => {
     },
   );
 
+  it.each(["path", "mtime", "size"])(
+    "binds a queued warning to the %s at admission",
+    async (field) => {
+      const { app, file, disk, readBinary } = await mobileVault(4);
+      const source = vaultSource(app, file, noRanges);
+      const picked = await source.pick(signal, { large: false });
+      if (picked.kind === "ranged") throw new Error("expected a whole source");
+      disk.size = WHOLE_READ_LIMIT;
+      await expect(picked.read(signal)).rejects.toMatchObject({
+        reason: "too-large",
+      });
+      if (field === "path") Object.assign(file, { path: "other.pdf" });
+      else if (field === "size") disk.size++;
+      else disk.mtime++;
+      await expect(source.pick(signal, { large: true })).rejects.toMatchObject({
+        reason: "too-large",
+      });
+      expect(readBinary).not.toHaveBeenCalled();
+    },
+  );
+
+  it("skips a selection copy if filling the missing ranges would exhaust the budget", async () => {
+    const { app, file } = await mobileVault(RANGE_READ_FROM);
+    const picked = await rangedOf(vaultSource(app, file, async () => true));
+    localServer(picked.size);
+    await picked.read(0, 1024, signal);
+    const copy = vi.fn(() => picked.read(1024, picked.size - 1024, signal));
+    expect(await picked.copyWhole(signal, copy)).toBeNull();
+    expect(copy).not.toHaveBeenCalled();
+    expect(await picked.read(1024, 4, signal)).toHaveLength(4);
+  });
+
+  it.each([0, 201])(
+    "counts both edge reads before the recovery range of a PDF %i bytes above the limit",
+    async (extra) => {
+      const size = WHOLE_READ_LIMIT + extra;
+      const { app, file, disk } = await mobileVault(size);
+      const source = vaultSource(app, file, async () => true);
+      const picked = await rangedOf(source);
+      const edge = 128 * 1024;
+      const server = localServer(size);
+      const edges = [
+        picked.read(0, edge, signal),
+        picked.read(size - edge, edge, signal),
+      ];
+      const stop = vi.fn(async () => {
+        throw new Error("unexpected large read");
+      });
+      await Promise.all(edges);
+      expect(server.asked).toHaveLength(2);
+      vi.stubGlobal("fetch", stop);
+      const middle = size - edge * 2;
+      await expect(picked.read(edge, middle, signal)).rejects.toMatchObject({
+        reason: "too-large",
+      });
+      expect(stop).not.toHaveBeenCalled();
+      disk.mtime++;
+      const replacement = await source.pick(signal, { large: true });
+      expect(await replacement.copyWhole(signal, stop)).toBeNull();
+    },
+  );
+
   it.each(["path", "size", "mtime"])(
     "does not transfer consent to a different %s",
     async (field) => {
@@ -492,6 +597,9 @@ describe("whole reads on Obsidian Mobile", () => {
     const source = vaultSource(app, file, noRanges);
     const reload = vi.fn();
     source.watch(reload);
+    await expect(source.pick(signal, { large: false })).rejects.toMatchObject({
+      reason: "too-large",
+    });
     const picked = await source.pick(signal, { large: true });
     if (picked.kind === "ranged") throw new Error("expected a whole source");
     disk.mtime++;

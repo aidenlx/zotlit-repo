@@ -9,6 +9,7 @@ import { lineOrigins } from "@zotlit/cloud-contract/lines";
 import { credentialName } from "./cloud-api.ts";
 import type { Flow, FlowEvent } from "./device-flow.ts";
 import {
+  accountCheckPending,
   initialFlow,
   paneView,
   refreshedFlow,
@@ -140,7 +141,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   stack.defer(() => {
     ui.group.hidden = true;
   });
-  let flow: Flow = { _tag: "Idle" };
+  let flow: Flow = initialFlow(readFileSyncState(port));
   let made: Redacted.Redacted<string> | undefined;
   let running: AbortController | undefined;
   let usage: StorageUsage = { _tag: "Reading" };
@@ -220,7 +221,11 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   }
 
   function dispatch(event: FlowEvent): Flow {
-    flow = step(flow, event);
+    const next = step(flow, event);
+    const pending = accountCheckPending(next);
+    if (pending !== accountCheckPending(flow))
+      port.setAccountCheckPending(pending);
+    flow = next;
     render();
     return flow;
   }
@@ -244,7 +249,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
 
   async function start(): Promise<void> {
     const state = readFileSyncState(port);
-    if (state._tag === "InUse") {
+    if (state._tag === "InUse" || state._tag === "AccountCheck") {
       flow = initialFlow(state);
       render();
       return;
@@ -404,10 +409,6 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
 
   ui.group.hidden = false;
   render();
-  act("open-pane", () => {
-    flow = initialFlow(readFileSyncState(port));
-    render();
-  })();
   const pane = stack.move();
   function onUnload() {
     pane.dispose();

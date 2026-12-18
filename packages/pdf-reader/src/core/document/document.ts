@@ -1,7 +1,16 @@
+import type { ReaderViewer } from "#/core/viewer/viewer.ts";
 import type { PDFDocumentProxy, PDFPageProxy, TextContent } from "#/pdfjs.ts";
 
 export interface ReaderDocument {
-  readonly proxy: PDFDocumentProxy;
+  readonly proxy: Pick<
+    PDFDocumentProxy,
+    | "numPages"
+    | "getPageLabels"
+    | "getPageIndex"
+    | "getDestination"
+    | "getOutline"
+    | "getOptionalContentConfig"
+  >;
   readonly fingerprint: string;
   readonly key: string;
   current(): boolean;
@@ -10,7 +19,9 @@ export interface ReaderDocument {
   textContent(pageIndex: number): Promise<TextContent | null>;
 }
 
-export type HeadlessDocument = ReaderDocument & AsyncDisposable;
+export interface HeadlessDocument extends ReaderDocument, AsyncDisposable {
+  openIn(viewer: ReaderViewer): void;
+}
 
 export interface ManagedDocument {
   readonly document: ReaderDocument;

@@ -79,6 +79,7 @@ interface LifetimeOptions<K> {
 function failureOf(error: PdfLoadError): Failure {
   switch (error.reason) {
     case "unreadable":
+    case "changed":
     case "invalid":
     case "too-large":
     case "engine-disposed":
@@ -172,6 +173,13 @@ export class DocumentLifetime<K> {
     this.#session = null;
     this.#end("reloaded");
     this.#start(this.#open(kept, { deferred: this.#deferred() }));
+  }
+
+  fileChanged(): void {
+    if (this.#disposed) return;
+    this.#password = undefined;
+    this.#large = false;
+    this.#readFailed(PdfLoadError.make({ reason: "changed" }));
   }
 
   submitPassword(password: Redacted.Redacted<string>): void {
@@ -429,7 +437,7 @@ export class DocumentLifetime<K> {
             { signal: shown.signal },
           );
           view.theme();
-          viewer.open(held.headless.proxy);
+          held.headless.openIn(viewer);
           (viewer.pdfViewer.pagesPromise as Promise<unknown>).catch(
             (cause: unknown) => {
               if (shown.signal.aborted) return;
@@ -516,7 +524,7 @@ export class DocumentLifetime<K> {
     // Before ready, the open still waits on pdf.js for the range that failed.
     this.#session?.interruptUnsafe();
     this.#session = null;
-    this.#end(failureOf(error));
+    this.#failed(error);
   }
 
   #ready(held: Held): void {

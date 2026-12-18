@@ -2,6 +2,7 @@
 // Source of truth: addon/prefs.js
 
 export type PluginPrefKey =
+  | "extensions.zotlit.cloud-account-check"
   | "extensions.zotlit.cloud-file-sync"
   | "extensions.zotlit.log.console-level"
   | "extensions.zotlit.notify"
