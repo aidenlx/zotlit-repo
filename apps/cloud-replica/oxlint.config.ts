@@ -9,8 +9,21 @@ import baseConfig, {
 export default defineConfig({
   jsPlugins: [jsPlugin("oxlint-plugin-item-query.ts")],
   extends: [baseConfig],
-  rules: { "zotlit-item-query/no-rendered-cast": "error" },
+  rules: { "zotlit-item-query/no-reply-cast": "error" },
   overrides: [
+    {
+      files: ["src/answer.ts"],
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          {
+            object: "JSON",
+            property: "stringify",
+            message: "Use the query envelope serializer for replica replies.",
+          },
+        ],
+      },
+    },
     {
       files: ["src/{answer,interface,replica}.ts"],
       rules: { "zotlit-item-query/diagnostic-facts": "error" },

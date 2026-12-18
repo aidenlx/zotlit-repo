@@ -302,6 +302,7 @@ const operators = [
 
 interface Advice {
   code: string;
+  message: string;
   hint: string;
   report: string[];
   suggestions: string[];
@@ -439,6 +440,9 @@ it.effect.each(["index", "none"] as const)(
           fields: "formula.x",
           formulas: '{"x":"match.colorName"}',
         });
+        expect(diagnostic!.message).toBe(
+          'Formula "x" cannot read a search match.',
+        );
         expect(diagnostic!.hint).toMatch(/formula/iu);
         expect(diagnostic!.hint).not.toMatch(/filter/iu);
         if (wordSearch === "none") {
@@ -554,11 +558,7 @@ it.each(["index", "none"] as const)(
     });
     if (wordSearch === "none") codes.push("internal-error");
     for (const code of codes) {
-      const pluginOnly = [
-        "query-id-in-use",
-        "export-unavailable",
-        "output-error",
-      ].includes(code);
+      const pluginOnly = ["output-error"].includes(code);
       expect(results.includes(`  ${code}:`), code).toBe(
         wordSearch === "index" || !pluginOnly,
       );

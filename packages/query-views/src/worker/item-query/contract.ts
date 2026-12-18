@@ -1,3 +1,5 @@
+import { Schema } from "effect";
+
 import type {
   DecodeFault,
   ItemQueryError,
@@ -13,11 +15,23 @@ import {
 } from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
 import type { SchemaAsset } from "@zotlit/template-workbench/worker/cli/schema-asset.ts";
 import type { WorkbenchIdentity } from "@zotlit/template-workbench/worker/cli/workbench-identity.ts";
+import {
+  librarySelectorSchema,
+  selectorKey,
+} from "@zotlit/zotero-reads/contract/library-scope.ts";
+import type { LibrarySelector } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { QUERY_EXPORT_FORMATS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import type { Reply, AdapterDiagnosticCode, FailureFacts } from "./render.ts";
-import { describe, problem, quote, render } from "./render.ts";
+import {
+  describe,
+  problem,
+  quote,
+  line,
+  serializeReply,
+  TIME_LIMIT_HINTS,
+} from "./render.ts";
 export { DESCRIPTIONS, INLINE_MAX_BYTES } from "./render.ts";
 export type { AdapterDiagnosticCode } from "./render.ts";
 import { HOST } from "./advice.ts";
@@ -59,8 +73,7 @@ export const DIAGNOSTIC_HINTS = {
   "online-result-too-large":
     "Narrow the query with a filter or a limit, or request fewer fields.",
   "result-too-large": HOST.index.largeResult,
-  "query-time-limit":
-    "Narrow the query and run it again: add a condition that fewer Items meet, such as a tag, a Collection or a year; read one Library with library=<library> in place of library=all; or ask for fewer rows with limit=<n>. A condition on the annotations or attachments of each Item of a large Library takes the most time.",
+  "query-time-limit": TIME_LIMIT_HINTS.hint,
   "export-unavailable":
     "Run the query again without output and format to get the answer inline, and reduce the fields or the limit until the answer fits the inline limit.",
   "output-error":
@@ -95,13 +108,27 @@ export function diagnostic(
   code: AdapterDiagnosticCode,
   facts: FailureFacts = {},
 ): Diagnostic {
-  const message = render("adapter", code, facts);
+  const message = line("adapter", code, facts);
   const parameter = code === "export-unavailable" ? "output" : facts.parameter;
   return {
     ...problem(code, message),
     ...(parameter && { details: { parameter } }),
   };
 }
+
+export function firstRepeat(
+  selectors: readonly LibrarySelector[],
+): string | undefined {
+  const seen = new Set<string>();
+  for (const selector of selectors) {
+    const key = selectorKey(selector);
+    if (seen.has(key)) return key;
+    seen.add(key);
+  }
+  return undefined;
+}
+
+const selectors = Schema.is(Schema.Array(librarySelectorSchema));
 
 export function rejectionDiagnostic({
   parameter,
@@ -111,14 +138,20 @@ export function rejectionDiagnostic({
   const index = issue?.keys?.[0];
   const raw = received?.find(([key]) => key === parameter)?.[1];
   const expected = issue?.allowed ?? [];
-  const message = render("argument", {
-    parameter: quote(parameter),
-    path: quote(issue?.path ?? parameter),
-    unknown: !issue || issue.expected === "never",
-    empty: !!issue?.span,
-    value: raw === undefined ? undefined : quote(raw),
-    allowed: expected.map(quote),
-  });
+  const duplicate =
+    parameter === "library" && selectors(issue?.input)
+      ? firstRepeat(issue.input)
+      : undefined;
+  const message = duplicate
+    ? line("duplicate-selector", quote(duplicate))
+    : line("argument", {
+        parameter: quote(parameter),
+        path: quote(issue?.path ?? parameter),
+        unknown: !issue || issue.expected === "never",
+        empty: !!issue?.span,
+        ...(raw !== undefined && { value: quote(raw) }),
+        allowed: expected.map(quote),
+      });
   return {
     details: { parameter },
     ...describe(
@@ -168,7 +201,7 @@ export type EnvelopeTail =
       truncated: boolean;
       values: readonly LibraryValues[];
     }
-  | { ok: false; diagnostic: Diagnostic }
+  | { ok: false; diagnostic: Diagnostic | Reply<"internal-error"> }
   | {
       ok: true;
       identity: QueryIdentity;
@@ -218,17 +251,35 @@ export function envelope(command: QueryCliCommand, tail: EnvelopeTail): string {
   return serialize(command, tail);
 }
 
+export type ReceiptSummary = {
+  readonly ok: true;
+  readonly warnings?: Extract<EnvelopeTail, { warnings: unknown }>["warnings"];
+};
+
 export function fileReceipt(
   command: QueryCliCommand,
-  summary: { readonly ok: true } & Readonly<Record<string, unknown>>,
+  summary: ReceiptSummary,
   file: { path: string; bytes: number; format: QueryOutputFormat },
 ): string {
   return serialize(command, { ...summary, file });
 }
 
-function serialize(command: QueryCliCommand, tail: object): string {
+function serialize(
+  command: QueryCliCommand,
+  tail: EnvelopeTail | ReceiptSummary,
+): string {
+  const body = !tail.ok
+    ? {
+        ok: false,
+        diagnostic: serializeReply<Diagnostic["code"] | "internal-error">(
+          tail.diagnostic,
+        ),
+      }
+    : "warnings" in tail && tail.warnings
+      ? { ...tail, warnings: tail.warnings.map(serializeReply) }
+      : tail;
   return JSON.stringify(
-    { contractVersion: CONTRACT_VERSION, command, ...tail },
+    { contractVersion: CONTRACT_VERSION, command, ...body },
     null,
     2,
   );
@@ -236,7 +287,7 @@ function serialize(command: QueryCliCommand, tail: object): string {
 
 export function failure(
   command: QueryCliCommand,
-  diagnostic: Diagnostic,
+  diagnostic: Diagnostic | Reply<"internal-error">,
 ): string {
   return envelope(command, { ok: false, diagnostic });
 }

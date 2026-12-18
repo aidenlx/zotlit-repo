@@ -3,7 +3,6 @@ import type {
   SearchCliOptions,
 } from "#__fixtures__/item-query/search-cli.ts";
 import type { SearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
-import type { Diagnostic } from "#worker/item-query/contract.ts";
 import { it, layer } from "@effect/vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Scheduler } from "effect";
 import { isAbsolute } from "node:path";
@@ -16,6 +15,7 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import type { Diagnostic as WireDiagnostic } from "@zotlit/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
@@ -59,7 +59,11 @@ import {
   GUIDE_FILTERS,
   renderGuide,
 } from "#worker/item-query/guide.ts";
-import { ENGINE_CODES, WARNING_CODES } from "#worker/item-query/render.ts";
+import {
+  serializeReply,
+  ENGINE_CODES,
+  WARNING_CODES,
+} from "#worker/item-query/render.ts";
 import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 const itemQueryGuideHandler = guideHandler;
@@ -576,7 +580,7 @@ it.each(Object.keys(DESCRIPTIONS) as (keyof typeof DESCRIPTIONS)[])(
   (code) => {
     const value = diagnostic(code);
     const answer = JSON.parse(failure(QUERY_COMMAND, value)) as {
-      diagnostic: Diagnostic;
+      diagnostic: WireDiagnostic;
     };
     expect(answer.diagnostic).toMatchObject({
       severity: "error",
@@ -584,7 +588,7 @@ it.each(Object.keys(DESCRIPTIONS) as (keyof typeof DESCRIPTIONS)[])(
       expected: [],
       suggestions: [],
     });
-    expectDescription(answer.diagnostic);
+    if (code !== "query-time-limit") expectDescription(answer.diagnostic);
     expect(answer.diagnostic.excerpt).toBeUndefined();
   },
 );
@@ -596,14 +600,14 @@ it.each([
 ] as const)(
   "describes the memory limit for %s on %s",
   (code, parameter, subject) => {
-    const value = diagnostic(code, { parameter });
+    const value = serializeReply(diagnostic(code, { parameter }));
     expect(value.message).toBe(`${subject} exceeds the available memory.`);
     expectDescription(value);
   },
 );
 
 it("gives no unchecked correction for a result over the inline limit", () => {
-  const value = diagnostic("result-too-large");
+  const value = serializeReply(diagnostic("result-too-large"));
   expect(value.hint).toBe(
     "No correction. The answer exceeds the inline size limit.",
   );

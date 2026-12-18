@@ -49,6 +49,7 @@ import type { Replay } from "./advice.ts";
 import { checkedAdvice } from "./advice.ts";
 import type {
   Diagnostic,
+  ReceiptSummary,
   LibraryValues,
   QueryCliCommand,
   QueryIdentity,
@@ -71,7 +72,7 @@ import type {
 } from "./query-view.ts";
 import { recoverQuery, recoverWarning } from "./recovery.ts";
 import type { Reply } from "./render.ts";
-import { engineReply } from "./render.ts";
+import { engineReply, warningReply, formulaReplies } from "./render.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
 import type {
@@ -107,7 +108,7 @@ export class TargetLibrariesUnavailable extends Schema.TaggedError<
   missing: Schema.optionalKey(librarySelectorSchema),
 }) {}
 
-export type AnswerSummary = {
+export type AnswerSummary = ReceiptSummary & {
   readonly ok: true;
   readonly identity: QueryIdentity;
 } & Readonly<Record<string, unknown>>;
@@ -370,7 +371,7 @@ export function answerView(
           diagnostic,
           ...(failed._tag === "ItemQueryError" &&
             failed.formulaDiagnostics && {
-              formulaDiagnostics: failed.formulaDiagnostics,
+              formulaDiagnostics: formulaReplies(failed.formulaDiagnostics),
             }),
         }),
       ),
@@ -391,7 +392,20 @@ function collectView(
   summary: QuerySummary & { readonly overflowed?: true },
   libraries: readonly LibraryWire[],
 ) {
-  const { groups: summaries, totalCount, ...metadata } = summary;
+  const {
+    groups: summaries,
+    totalCount,
+    warnings,
+    formulaDiagnostics,
+    ...rest
+  } = summary;
+  const metadata = {
+    ...rest,
+    warnings: warnings.map(warningReply),
+    ...(formulaDiagnostics && {
+      formulaDiagnostics: formulaReplies(formulaDiagnostics),
+    }),
+  };
   const rows: QueryViewRow[] = [];
   const groups =
     summaries &&

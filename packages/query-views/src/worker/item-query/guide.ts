@@ -24,7 +24,6 @@ import {
   annotationSections,
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
-import type { Diagnostic } from "./contract.ts";
 import { queryFlags } from "./flags.ts";
 import { ENGINE_CODES, WARNING_CODES, REPORT_ORDER } from "./render.ts";
 import type { WordSearch } from "./search-help.ts";
@@ -113,33 +112,26 @@ function codeList(entries: readonly (readonly [string, string])[]): string {
     .join("\n  ");
 }
 
+const { "output-error": outputError, ...sharedHints } = DIAGNOSTIC_HINTS;
+
+const sharedCodes = { ...sharedHints, ...ENGINE_CODES, ...WARNING_CODES };
 const QUERY_CODES = {
-  ...DIAGNOSTIC_HINTS,
-  ...ENGINE_CODES,
-  ...WARNING_CODES,
-  "internal-error": "The replica could not complete the request.",
-} satisfies Record<
-  Diagnostic["code"] | keyof typeof WARNING_CODES | "internal-error",
-  string
->;
+  index: { ...sharedCodes, "output-error": outputError },
+  none: {
+    ...sharedCodes,
+    "internal-error": "The replica could not complete the request.",
+    "query-id-in-use": "Another read is using this id.",
+    "export-unavailable": "The replica accepts inline results only.",
+    "no-library-available": "My Library is unavailable.",
+    "database-error": "The library copy could not be read.",
+    "source-unavailable": "The cloud copy is not ready.",
+    "result-too-large": HOST.none.largeResult,
+  },
+};
 
 function diagnosticCodes(mode: WordSearch): string {
   return codeList([
-    ...Object.entries({
-      ...QUERY_CODES,
-      ...(!HOST[mode].plugin && {
-        "no-library-available": "My Library is unavailable.",
-        "database-error": "The library copy could not be read.",
-        "source-unavailable": "The cloud copy is not ready.",
-      }),
-      "result-too-large": HOST[mode].largeResult,
-    }).filter(([code]) => {
-      if (code === "internal-error") return !HOST[mode].plugin;
-      if (code === "query-id-in-use") return HOST[mode].cancellation;
-      if (code === "export-unavailable" || code === "output-error")
-        return HOST[mode].fileExport;
-      return true;
-    }),
+    ...Object.entries(QUERY_CODES[mode]),
     ...Object.entries(RESULT_TOO_LARGE_HINTS).map(
       ([command, hint]) => [`result-too-large from ${command}`, hint] as const,
     ),

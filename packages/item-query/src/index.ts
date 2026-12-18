@@ -136,6 +136,7 @@ export {
   FORMULA_NAME,
   FORMULA_SEGMENT,
   formulaReferences,
+  FORMULA_FAULT,
   type FormulaFaultPolicy,
   type FormulaReference,
 } from "./formulas.ts";
@@ -173,7 +174,7 @@ export {
   type DiagnosticLocation,
 } from "./diagnose.ts";
 export { operandMessage } from "./filter-error.ts";
-export { checkQuery, SEARCH_FORMS } from "./request.ts";
+export { checkQuery } from "./request.ts";
 export { nearMatches } from "./near-match.ts";
 export type {
   Fault,
@@ -191,3 +192,5 @@ export { ATTACHMENTS } from "./query-attachments.ts";
 export { listQueryValues, type QueryValuesRequest } from "./query-values.ts";
 
 export { regexpRule } from "./linear-regexp.ts";
+
+export { SEARCH_FORMS } from "./plain-diagnostic.ts";

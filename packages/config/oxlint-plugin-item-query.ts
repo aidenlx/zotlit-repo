@@ -159,23 +159,29 @@ export const diagnosticFacts: Rule = {
   },
 };
 
-export const noRenderedCast: Rule = {
+export const noReplyCast: Rule = {
   meta: {
     type: "problem",
-    docs: { description: "Construct query reply lines only with render." },
-    messages: { cast: "Use render with a diagnostic code and its facts." },
+    docs: {
+      description: "Construct typed query replies from diagnostic codes.",
+    },
+    messages: { cast: "Use line with a diagnostic code and its facts." },
     schema: [],
   },
   create(context) {
     return {
       TSTypeReference(node) {
         const name = node.typeName;
-        if (
-          (name.type === "TSQualifiedName"
+        const type =
+          name.type === "TSQualifiedName"
             ? name.right.name
             : name.type === "Identifier"
               ? name.name
-              : undefined) !== "Rendered"
+              : undefined;
+        if (
+          type !== "Reply" &&
+          type !== "Diagnostic" &&
+          type !== "DiagnosticLine"
         )
           return;
         for (
@@ -411,7 +417,7 @@ export default {
   rules: {
     "reserve-allocation": reserveAllocation,
     "diagnostic-facts": diagnosticFacts,
-    "no-rendered-cast": noRenderedCast,
+    "no-reply-cast": noReplyCast,
     "no-dataset-branch": noDatasetBranch,
   },
 };

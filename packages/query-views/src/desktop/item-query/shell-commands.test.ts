@@ -11,6 +11,7 @@ import { SEARCH_KEYS } from "@zotlit/shared/search-string";
 import { unsupportedFeature } from "#__fixtures__/item-query/guide-commands.ts";
 import { noCorrection } from "#worker/item-query/advice.ts";
 import { guideFor, GUIDE_TOPIC_NAMES } from "#worker/item-query/guide.ts";
+import { serializeReply } from "#worker/item-query/render.ts";
 import { SEARCH_HELP } from "#worker/item-query/search-help.ts";
 
 const word = (text: string) => ({ text, quoted: false, excluded: false });
@@ -65,7 +66,7 @@ const SURFACES = MODES.map((wordSearch) => {
   const render = guideFor({ wordSearch });
   const help = SEARCH_HELP[wordSearch];
   const warnings = SEARCHES.flatMap((search) => help.warnings(search)).map(
-    ({ diagnostic }) => noCorrection(diagnostic),
+    ({ diagnostic }) => serializeReply(noCorrection(diagnostic)),
   );
   return { wordSearch, render, warnings, hints: help.hints };
 });

@@ -1,13 +1,16 @@
 import type { ItemQueryLayoutError } from "@zotlit/db/item-query";
 import type {
-  Diagnostic,
+  Diagnostic as EngineDiagnostic,
   ItemQueryError,
+  FormulaDiagnostics,
   QuerySearch,
   QuerySummary,
   SearchIndexCoverage,
 } from "@zotlit/item-query";
 import {
   COMPARISON,
+  FORMULA_FAULT,
+  nameDictionary,
   comparisonMessage,
   shellArgument,
   regexpRule,
@@ -21,11 +24,19 @@ import { selectorKey } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { Correction } from "./advice.ts";
 import type { SearchCut } from "./search-cut.ts";
 
-export type Rendered = string & { readonly rendered: unique symbol };
-export interface Reply<Code extends string = string> extends Diagnostic<Code> {
-  readonly message: Rendered;
-  readonly hint: Rendered;
-  readonly report: readonly [Rendered, ...Rendered[], Rendered];
+type Facts<C extends string> = Omit<
+  EngineDiagnostic<C>,
+  "message" | "report" | "hint" | typeof COMPARISON
+>;
+export interface Reply<Code extends string = string> extends Facts<Code> {
+  readonly message: Diagnostic;
+  readonly hint: Diagnostic;
+  readonly report: readonly [Diagnostic, ...Diagnostic[], Diagnostic];
+  readonly corrections?: readonly Correction[];
+  readonly replica?: {
+    readonly state: keyof typeof NO_COPY_REASON;
+    readonly reason?: never;
+  };
 }
 
 interface Quoted {
@@ -43,6 +54,9 @@ function label(data: Quoted) {
     : literal(data);
 }
 
+export const TIME_LIMIT_HINTS = {
+  hint: "Narrow the query with a more specific condition, one Library or fewer rows.",
+};
 export const INLINE_MAX_BYTES = 1024 * 1024;
 export interface FailureFacts {
   readonly parameter?:
@@ -118,7 +132,7 @@ function reason({
   location,
   form,
   expected,
-}: Pick<Diagnostic, "code" | "location" | "form" | "expected">) {
+}: Pick<EngineDiagnostic, "code" | "location" | "form" | "expected">) {
   switch (code) {
     case "unknown-formula":
       return expected.length === 0
@@ -151,7 +165,7 @@ function reason({
     : "The host could not verify a new request.";
 }
 
-export function suggestion(
+function suggestion(
   { request, changes, omitSearch }: Correction,
   code: string,
 ) {
@@ -230,7 +244,7 @@ function operator(hint: Hint) {
       ? `The search reads ${text} as a word to find, not as an operator.`
       : `The search reads ${text} as punctuation, not as an operator.`;
 }
-export const NO_COPY_REASON = {
+const NO_COPY_REASON = {
   "never-synced": "The library has never synced.",
   syncing: "The first sync is in progress.",
   refused: "Zotero refused the key for the last sync.",
@@ -280,18 +294,25 @@ export const WARNING_CODES = {
   "never-true": "The comparison is never true.",
 } satisfies Record<Warning["code"], string>;
 
-type EngineFacts = Pick<
-  ItemQueryError,
-  "code" | "location" | "argumentText" | "fault"
-> &
-  Pick<Diagnostic, "excerpt">;
+type Fault = ItemQueryError["fault"];
+type EngineFacts = Pick<ItemQueryError, "code" | "location"> & {
+  empty: boolean;
+  fault:
+    | Exclude<Fault, { kind: "plain" | "reads-faulted-formula" | "unknown" }>
+    | Pick<
+        Extract<Fault, { kind: "plain" }>,
+        "kind" | "regexp" | "form" | "indexAdvice"
+      >
+    | { kind: "reads-faulted-formula"; name: string }
+    | Pick<Extract<Fault, { kind: "unknown" }>, "kind" | "role" | "name">;
+} & Pick<EngineDiagnostic, "excerpt">;
 
 function engineMessage({
   fault,
   code,
   excerpt,
   location,
-  argumentText,
+  empty,
 }: EngineFacts): string {
   switch (fault.kind) {
     case "plain":
@@ -305,8 +326,7 @@ function engineMessage({
         return "The requested field needs a search with at least one word.";
       if (code === "relevance-without-search")
         return "Sorting by relevance needs a search with at least one word.";
-      if (code === "invalid-search" && argumentText?.trim() === "")
-        return "The search is empty.";
+      if (code === "invalid-search" && empty) return "The search is empty.";
       if (code === "invalid-search" && !fault.indexAdvice)
         return "The year condition needs a year or a range of years.";
       break;
@@ -342,19 +362,14 @@ function engineMessage({
   return ENGINE_CODES[code];
 }
 
-type WarningFacts = Pick<
-  Warning,
-  "code" | "found" | "expected" | typeof COMPARISON
->;
+interface WarningFacts {
+  readonly code: Warning["code"];
+  readonly value: Quoted;
+  readonly library: Quoted;
+  readonly comparison?: Warning[typeof COMPARISON];
+}
 
-function warningMessage({
-  code,
-  found,
-  expected,
-  [COMPARISON]: comparison,
-}: WarningFacts) {
-  const value = quote(found);
-  const library = quote(expected[0] ?? "");
+function warningMessage({ code, value, library, comparison }: WarningFacts) {
   switch (code) {
     case "unused-formula":
       return `The request defines formula.${label(value)} and reads it nowhere, so the query does not compute it.`;
@@ -371,7 +386,7 @@ function warningMessage({
 interface Argument {
   parameter: Quoted;
   path: Quoted;
-  value: Quoted | undefined;
+  value?: Quoted;
   unknown: boolean;
   empty: boolean;
   allowed: readonly Quoted[];
@@ -386,6 +401,8 @@ function argumentMessage({
   allowed,
 }: Argument) {
   const name = label(parameter);
+  if (unknown && path.value !== parameter.value)
+    return `Unknown property '${label(path)}'.`;
   if (unknown) return `Unknown parameter '${name}'.`;
   if (empty) return `${label(path)} is empty.`;
   if (parameter.value === "format" && value) {
@@ -411,22 +428,21 @@ const UNKNOWN = {
   color: "ZotLit has no color named",
 };
 
-type Line =
+type BaseLine =
   | ["adapter", AdapterDiagnosticCode, FailureFacts]
   | [
       "replica",
       "invalid-argument" | "internal-error" | "invalid-id" | "query-id-in-use",
     ]
   | ["no-copy", keyof typeof NO_COPY_REASON]
+  | ["duplicate-selector", Quoted]
   | ["argument", Argument]
   | ["cloud-argument"]
   | ["engine", EngineFacts]
   | ["warning", WarningFacts]
-  | ["in-formula", Quoted, Rendered]
   | ["search-unavailable", Quoted]
   | ["formula-search", Quoted]
   | ["schema-unavailable"]
-  | ["at", Quoted, Rendered]
   | ["similar", readonly Quoted[]]
   | ["excerpt", Quoted]
   | ["marker", number, number]
@@ -437,65 +453,84 @@ type Line =
   | ["condition-operator", Hint["text"]]
   | ["conditions-only"]
   | ["no-correction", Parameters<typeof reason>[0]]
-  | ["correction", Correction, string];
+  | ["correction", Correction, string]
+  | ["narrow-query"];
 
-export function render(...line: Line): Rendered;
-export function render(...line: Line): string {
-  const [code, a, b, c] = line;
+type Entry<T> = T extends [infer Code, ...infer Params]
+  ? { readonly code: Code; readonly params: Params }
+  : never;
+type Line = BaseLine | ["in-formula" | "at", Quoted, Diagnostic];
+export type Diagnostic =
+  | Entry<BaseLine>
+  | {
+      readonly code: "in-formula" | "at";
+      readonly params: [Quoted, Diagnostic];
+    };
+
+export function line(...input: Line): Diagnostic;
+export function line(code: Line[0], ...params: unknown[]) {
+  return { code, params };
+}
+
+function render({ code, params }: Diagnostic): string {
   switch (code) {
     case "adapter": {
-      const describe = DESCRIPTIONS[a];
-      return typeof describe === "string" ? describe : describe(b);
+      const describe = DESCRIPTIONS[params[0]];
+      return typeof describe === "string" ? describe : describe(params[1]);
     }
     case "replica":
-      if (a === "invalid-id") return "The id of the read is invalid.";
-      if (a === "query-id-in-use")
+      if (params[0] === "invalid-id") return "The id of the read is invalid.";
+      if (params[0] === "query-id-in-use")
         return "Another read with the id of this read runs on the replica.";
-      return a === "invalid-argument"
+      return params[0] === "invalid-argument"
         ? CLI_ARGUMENTS_SHAPE
         : "ZotLit Query failed with an internal error of the replica.";
     case "no-copy":
-      return `The replica holds no copy of the library. ${NO_COPY_REASON[a]}`;
+      return `The replica holds no copy of the library. ${NO_COPY_REASON[params[0]]}`;
+    case "duplicate-selector":
+      return `library names ${literal(params[0])} twice.`;
     case "argument":
-      return argumentMessage(a);
+      return argumentMessage(params[0]);
     case "cloud-argument":
       return "The cloud query accepts only the arguments in the guide.";
     case "engine":
-      return engineMessage(a);
+      return engineMessage(params[0]);
     case "warning":
-      return warningMessage(a);
+      return warningMessage(params[0]);
     case "in-formula":
-      return `In formula.${label(a)}: ${b}`;
+      return `In formula.${label(params[0])}: ${render(params[1])}`;
     case "formula-search":
-      return `Formula ${literal(a)} cannot read a search match.`;
+      return `Formula ${literal(params[0])} cannot read a search match.`;
     case "search-unavailable":
-      return `This library cannot use the supplied value of ${label(a)}.`;
+      return `This library cannot use the supplied value of ${label(params[0])}.`;
     case "schema-unavailable":
       return "The source schema is unavailable for this field.";
     case "at":
-      return `${label(a)} — ${b}`;
+      return `${label(params[0])} — ${render(params[1])}`;
     case "similar":
-      return `Similar custom fields: ${a.map(literal).join(", ")}.`;
+      return `Similar custom fields: ${params[0].map(literal).join(", ")}.`;
     case "excerpt":
-      return literal(a);
+      return literal(params[0]);
     case "marker":
-      return " ".repeat(a) + "^".repeat(Math.max(1, b));
+      return " ".repeat(params[0]) + "^".repeat(Math.max(1, params[1]));
     case "index-state":
-      return stateWords(INDEX_NAMES[a], b);
+      return stateWords(INDEX_NAMES[params[0]], params[1]);
     case "index-cut":
-      return cutWords(INDEX_NAMES[a], b);
+      return cutWords(INDEX_NAMES[params[0]], params[1]);
     case "unknown-search-value":
-      return `${UNKNOWN[a]} ${literal(b)}, so ${c ? "-" : ""}${a}:${label(b)} ${c ? "removes no row" : "holds for no row"}.`;
+      return `${UNKNOWN[params[0]]} ${literal(params[1])}, so ${params[2] ? "-" : ""}${params[0]}:${label(params[1])} ${params[2] ? "removes no row" : "holds for no row"}.`;
     case "operator":
-      return operator(a);
+      return operator(params[0]);
     case "condition-operator":
-      return `The search cannot use ${a} as an operator here.`;
+      return `The search cannot use ${params[0]} as an operator here.`;
     case "conditions-only":
       return "This library supports search conditions only. The results can be incomplete.";
     case "no-correction":
-      return `No correction. ${reason(a)}`;
+      return `No correction. ${reason(params[0])}`;
+    case "narrow-query":
+      return TIME_LIMIT_HINTS.hint;
     case "correction": {
-      const hint = `${a.omitSearch ? "Omit search. " : ""}Try: ${suggestion(a, b)}`;
+      const hint = `${params[0].omitSearch ? "Omit search. " : ""}Try: ${suggestion(params[0], params[1])}`;
       return hint;
     }
   }
@@ -504,9 +539,9 @@ export function render(...line: Line): string {
 export const REPORT_ORDER = ["message", "hint"] as const;
 
 export function reportLines(
-  message: Rendered,
-  hint: Rendered,
-  notes: readonly Rendered[] = [],
+  message: Diagnostic,
+  hint: Diagnostic,
+  notes: readonly Diagnostic[] = [],
 ): Reply["report"] {
   const ends = { message, hint };
   const [first, last] = REPORT_ORDER;
@@ -515,7 +550,7 @@ export function reportLines(
 
 export function problem<C extends string>(
   code: C,
-  message: Rendered,
+  message: Diagnostic,
 ): Reply<C> {
   return describe(
     {
@@ -529,21 +564,38 @@ export function problem<C extends string>(
   );
 }
 
+export function noCorrectionHint({
+  code,
+  location,
+  form,
+  expected,
+}: Parameters<typeof reason>[0]) {
+  return line("no-correction", {
+    code,
+    ...(location && { location }),
+    ...(form && { form }),
+    expected,
+  });
+}
+
 export function describe<C extends string>(
-  facts: Omit<Diagnostic<C>, "message" | "hint" | "report">,
-  message: Rendered,
-  notes: readonly Rendered[] = [],
+  facts: Facts<C>,
+  message: Diagnostic,
+  notes: readonly Diagnostic[] = [],
 ): Reply<C> {
-  const hint = render("no-correction", facts);
+  const hint =
+    facts.code === "query-time-limit"
+      ? line("narrow-query")
+      : noCorrectionHint(facts);
   const { excerpt } = facts;
-  const lines: Rendered[] = [];
+  const lines: Diagnostic[] = [];
   if (excerpt) {
     const { before, at, after } = excerpt;
     const width = (s: string) =>
       JSON.stringify(JSON.stringify(s).slice(1, -1)).length - 2;
     lines.push(
-      render("excerpt", quote(before + at + after)),
-      render("marker", 2 + width(before), width(at)),
+      line("excerpt", quote(before + at + after)),
+      line("marker", 2 + width(before), width(at)),
     );
   }
   return {
@@ -554,28 +606,120 @@ export function describe<C extends string>(
   };
 }
 
-export function engineReply(error: ItemQueryError) {
+function engineFault(fault: Fault): EngineFacts["fault"] {
+  switch (fault.kind) {
+    case "plain": {
+      const { kind, regexp, form, indexAdvice } = fault;
+      return {
+        kind,
+        ...(regexp !== undefined && { regexp }),
+        ...(form && { form }),
+        ...(indexAdvice && { indexAdvice }),
+      };
+    }
+    case "unknown":
+      return { kind: fault.kind, role: fault.role, name: fault.name };
+    case "reads-faulted-formula":
+      return { kind: fault.kind, name: fault.name };
+    default:
+      return fault;
+  }
+}
+
+type EngineFailure = Pick<
+  ItemQueryError,
+  "fault" | "code" | "location" | "argumentText"
+> & {
+  readonly diagnostic: Facts<ItemQueryError["code"]>;
+};
+
+export function engineReply(error: EngineFailure) {
   const { diagnostic, fault, code, location, argumentText } = error;
-  const notes: Rendered[] = [];
+  const notes: Diagnostic[] = [];
   if (
     fault.kind === "unknown" &&
     fault.role === "custom-field" &&
     diagnostic.suggestions.length > 1
   )
-    notes.push(render("similar", diagnostic.suggestions.map(quote)));
-  const message = render("engine", {
+    notes.push(line("similar", diagnostic.suggestions.map(quote)));
+  const message = line("engine", {
     code,
     location,
-    fault,
-    argumentText,
+    fault: engineFault(fault),
+    empty: argumentText?.trim() === "",
     ...(diagnostic.excerpt && { excerpt: diagnostic.excerpt }),
   });
   const { argument, path } = location;
   return describe(
     diagnostic,
     argument === "formulas" && path
-      ? render("in-formula", quote(path), message)
+      ? line("in-formula", quote(path), message)
       : message,
     notes,
   );
+}
+
+export function formulaReplies(faults: FormulaDiagnostics) {
+  return nameDictionary(
+    Object.entries(faults).map(([name, diagnostic]) => {
+      const { [FORMULA_FAULT]: fault, ...facts } = diagnostic;
+      const message = line("engine", {
+        code: facts.code,
+        location: { argument: "formulas", path: name },
+        fault: engineFault(fault),
+        empty: false,
+        ...(facts.excerpt && { excerpt: facts.excerpt }),
+      });
+      return [
+        name,
+        describe(
+          facts,
+          fault.kind === "reads-faulted-formula"
+            ? message
+            : line("in-formula", quote(name), message),
+        ),
+      ] as const;
+    }),
+  );
+}
+
+export function warningReply(source: Warning) {
+  const { code, found, expected } = source;
+  return describe(
+    source,
+    line("warning", {
+      code,
+      value: quote(found),
+      library: quote(expected[0] ?? ""),
+      ...(source[COMPARISON] && { comparison: source[COMPARISON] }),
+    }),
+  );
+}
+
+export function serializeReply<C extends string>({
+  corrections,
+  replica,
+  ...facts
+}: Reply<C>): EngineDiagnostic<C> {
+  const status =
+    replica &&
+    (replica.state === "refused" ||
+    replica.state === "failed" ||
+    replica.state === "outdated"
+      ? {
+          state: replica.state,
+          reason: NO_COPY_REASON[replica.state],
+          copy: null,
+        }
+      : replica);
+  return {
+    ...facts,
+    ...(status && { replica: status }),
+    message: render(facts.message),
+    hint: render(facts.hint),
+    report: facts.report.map(render),
+    suggestions:
+      corrections?.map((change) => suggestion(change, facts.code)) ??
+      facts.suggestions,
+  };
 }

@@ -419,7 +419,7 @@ it("warns about a comparison in the text of a Formula, at the Formula", async ()
     {
       code: stringMatching(/^(?:never|always)-true$/),
       message: stringMatching(
-        /^In formula\.x: date is a date and "2019" is a string/,
+        /^In formula\.x: "date" is a date and "\\"2019\\"" is a string/,
       ),
       location: { argument: "formulas", path: "x", span: { from: 0, to: 13 } },
     },

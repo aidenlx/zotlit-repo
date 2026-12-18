@@ -19,15 +19,16 @@ import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts"
 
 import type { Advice, Correction, Edit, Replay } from "./advice.ts";
 import { advice, checkedAdvice, HOST, supportsArgument } from "./advice.ts";
-import type { Diagnostic } from "./contract.ts";
+import type { Diagnostic as FailureDiagnostic } from "./contract.ts";
 import { rejectionDiagnostic } from "./contract.ts";
 import { CLI_DATASETS } from "./datasets.ts";
 import type { queryDecoder } from "./decode.ts";
-import type { Rendered, Reply } from "./render.ts";
+import type { Diagnostic, Reply } from "./render.ts";
 import {
   describe as describeReply,
   engineReply,
-  render,
+  warningReply,
+  line,
   quote,
   reportLines,
 } from "./render.ts";
@@ -39,7 +40,7 @@ function describe(error: ItemQueryError, mode: WordSearch) {
     const { excerpt: _excerpt, ...facts } = error.diagnostic;
     return describeReply(
       { ...facts, suggestions: [] },
-      render("formula-search", quote(error.location.path ?? "")),
+      line("formula-search", quote(error.location.path ?? "")),
     );
   }
   return SEARCH_HELP[mode].recover(error);
@@ -70,7 +71,7 @@ export function recoverWarning(
   source: Warning,
   selected: readonly LibrarySelector[],
 ): Advice<WarningReply> {
-  const warning = describeReply(source, render("warning", source));
+  const warning = warningReply(source);
   if (warning.code === "key-outside-target-libraries") {
     const selector = readSelector(warning.expected[0]);
     if (Result.isFailure(selector) || warning.suggestions.length === 0)
@@ -112,8 +113,10 @@ export function recoverWarning(
 export function recoverQuery(
   query: DecodedQuery,
   mode: WordSearch,
-  source: ItemQueryError | { diagnostic: Diagnostic; edits: readonly Edit[] },
-): Advice<Diagnostic> {
+  source:
+    | ItemQueryError
+    | { diagnostic: FailureDiagnostic; edits: readonly Edit[] },
+): Advice<FailureDiagnostic> {
   const initial = "_tag" in source ? source : undefined;
   const first = "_tag" in source ? describe(source, mode) : source.diagnostic;
   const edits = "_tag" in source ? [] : source.edits;
@@ -125,7 +128,7 @@ export function recoverQuery(
     checkQuery(dataset, { ...request, customFields: names }, indexed);
   let request: DecodedQuery = query;
   let error = initial ?? check(request);
-  const faults: Rendered[] = initial ? [] : first.report.slice(0, -1);
+  const faults: Diagnostic[] = initial ? [] : first.report.slice(0, -1);
   const removed = { fields: 0, sort: 0 };
   const changes = new Set<Edit>(edits);
   let complete = initial !== undefined || changes.size > 0;
@@ -139,7 +142,7 @@ export function recoverQuery(
       error.fault.customFields !== undefined
     ) {
       faults.push(
-        render("at", quote(path ?? argument), render("schema-unavailable")),
+        line("at", quote(path ?? argument), line("schema-unavailable")),
       );
       complete = false;
       break;
@@ -147,7 +150,7 @@ export function recoverQuery(
     if ((argument === "fields" || argument === "sort") && index !== undefined) {
       const position = index + removed[argument];
       faults.push(
-        render("at", quote(`${argument}[${position}]`), current.message),
+        line("at", quote(`${argument}[${position}]`), current.message),
       );
       const name = correctedName(error.fault, dataset, argument);
       if (argument === "fields") {
@@ -167,7 +170,7 @@ export function recoverQuery(
       changes.add(argument);
     } else {
       faults.push(
-        render(
+        line(
           "at",
           quote(
             argument === "formulas" ? `formula.${path}` : (path ?? argument),
@@ -217,7 +220,7 @@ export function recoverQuery(
 function expressionAdvice(
   error: ItemQueryError,
   query: DecodedQuery,
-): Advice<Diagnostic> {
+): Advice<FailureDiagnostic> {
   const { dataset, fault } = error;
   const first = engineReply(error);
   const argument = first.location?.argument;
@@ -251,7 +254,10 @@ function expressionAdvice(
   );
 }
 
-function decodeProblem(rejection: CliRejection, mode: WordSearch): Diagnostic {
+function decodeProblem(
+  rejection: CliRejection,
+  mode: WordSearch,
+): FailureDiagnostic {
   const problem = rejectionDiagnostic(rejection);
   if (
     !HOST[mode].plugin &&
@@ -259,10 +265,7 @@ function decodeProblem(rejection: CliRejection, mode: WordSearch): Diagnostic {
       !rejection.issue ||
       !supportsArgument(mode, rejection.parameter))
   ) {
-    return describeReply(
-      { ...problem, expected: [] },
-      render("cloud-argument"),
-    );
+    return describeReply({ ...problem, expected: [] }, line("cloud-argument"));
   }
   return problem;
 }

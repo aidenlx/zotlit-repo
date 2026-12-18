@@ -5,7 +5,7 @@ import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts"
 
 import { CLI_DATASETS } from "./datasets.ts";
 import type { Reply } from "./render.ts";
-import { render, reportLines, suggestion } from "./render.ts";
+import { line, noCorrectionHint, reportLines } from "./render.ts";
 
 export const HOST = {
   index: {
@@ -70,7 +70,7 @@ export type Replay<R> = (
 ) => Effect.Effect<boolean, never, R>;
 
 export interface Advice<D extends Reply> {
-  readonly diagnostic: Omit<D, "hint" | "suggestions">;
+  readonly diagnostic: Omit<Reply<D["code"]>, "hint" | "suggestions">;
   readonly hint: readonly Correction[] | null;
 }
 
@@ -88,7 +88,7 @@ export function advice<D extends Reply>(
 export function noCorrection<Code extends string>(
   diagnostic: Omit<Reply<Code>, "hint" | "suggestions">,
 ): Reply<Code> {
-  const hint = render("no-correction", diagnostic);
+  const hint = noCorrectionHint(diagnostic);
   return {
     ...diagnostic,
     hint,
@@ -122,21 +122,25 @@ export function checkedAdvice<D extends Reply, R>(
         )
       )
         continue;
-      if (yield* replay(request)) valid.push(correction);
+      if (yield* replay(request)) {
+        const { changes, omitSearch } = correction;
+        valid.push({ request, changes, ...(omitSearch && { omitSearch }) });
+      }
     }
     const first = valid[0];
     if (!first) return noCorrection<D["code"]>(diagnostic);
-    const suggestions = valid.map((c) => suggestion(c, diagnostic.code));
-    const hint = render("correction", first, diagnostic.code);
+
+    const hint = line("correction", first, diagnostic.code);
     return {
       ...diagnostic,
       hint,
-      suggestions,
+      suggestions: [],
+      corrections: valid,
       report: reportLines(
         diagnostic.message,
         hint,
         diagnostic.report.slice(1, -1),
       ),
-    };
+    } satisfies Reply<D["code"]>;
   });
 }

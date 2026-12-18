@@ -6,7 +6,7 @@ import { RuleTester } from "oxlint/plugins-dev";
 
 import {
   diagnosticFacts,
-  noRenderedCast,
+  noReplyCast,
   noDatasetBranch,
   reserveAllocation,
 } from "./oxlint-plugin-item-query.ts";
@@ -91,17 +91,17 @@ tester.run("diagnostic-facts", diagnosticFacts, {
   ].map((code) => ({ code, errors: [{ messageId: "edit" }] })),
 });
 
-tester.run("no-rendered-cast", noRenderedCast, {
-  valid: ["const text: Rendered = render(code);"],
+tester.run("no-reply-cast", noReplyCast, {
+  valid: ["const text: Diagnostic = line(code);"],
   invalid: [
-    "text as Rendered",
-    "<Rendered>text",
-    "text as Query.Rendered",
-    "lines as readonly Rendered[]",
+    "text as Diagnostic",
+    "<Reply>text",
+    "text as Query.Diagnostic",
+    "lines as readonly DiagnosticLine[]",
   ].map((code) => ({ code, errors: [{ messageId: "cast" }] })),
 });
 
-it("finds no casts to rendered query text", () => {
+it("finds no casts to typed query replies", () => {
   const root = resolve(import.meta.dirname, "../..");
   const paths = globSync(
     "{packages/{item-query,query-views},apps/cloud-replica}/src/**/*.{ts,tsx}",
@@ -113,7 +113,7 @@ it("finds no casts to rendered query text", () => {
   for (const path of paths)
     assert.doesNotMatch(
       readFileSync(resolve(root, path), "utf8"),
-      /\bas\s+(?:\w+\.)?Rendered\b/u,
+      /\bas\s+(?:\w+\.)?(?:Reply|Diagnostic|DiagnosticLine)\b/u,
       path,
     );
 });

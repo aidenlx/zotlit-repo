@@ -42,8 +42,7 @@ export function literalProblem(
         kind: "plain",
         code: "invalid-filter",
         at: { from, to },
-        message: `The literal for ${argument} exceeds the limit of ${LITERAL_BYTES} UTF-8 bytes.`,
-        action: "Shorten the text, pattern or list, or split the query.",
+        reason: ["literal", argument],
       };
     return bytes;
   }

@@ -34,6 +34,7 @@ import { hasBareForm } from "./filter-plan.ts";
 import { methodsNamed, propertiesNamed } from "./filter-signatures.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { nearMatches } from "./near-match.ts";
+import { plainDiagnostic } from "./plain-diagnostic.ts";
 import { planPath } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
 import type { QueryContext } from "./request.ts";
@@ -210,8 +211,7 @@ function diagnoseFault(
       const diagnostic = renderDiagnostic(
         {
           code: fault.code,
-          message: fault.message,
-          hint: fault.action,
+          ...plainDiagnostic(fault.reason),
           location: faultLocation,
         },
         entry,

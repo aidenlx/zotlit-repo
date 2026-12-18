@@ -7,8 +7,8 @@ import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 import type { Advice, Correction } from "./advice.ts";
 import { advice } from "./advice.ts";
 import { CLI_DATASETS } from "./datasets.ts";
-import type { Rendered, Reply } from "./render.ts";
-import { problem, render, quote } from "./render.ts";
+import type { Diagnostic, Reply } from "./render.ts";
+import { problem, line, quote } from "./render.ts";
 import { searchCut } from "./search-cut.ts";
 
 export const SEARCH_WARNING_HINTS = {
@@ -28,7 +28,7 @@ type Condition = QuerySearch["conditions"][number][number];
 type Term = QuerySearch["terms"][number][number];
 type Hint = QuerySearch["hints"][number];
 interface Words {
-  readonly message: Rendered;
+  readonly message: Diagnostic;
   readonly expected?: readonly string[];
   readonly found?: string;
 }
@@ -69,13 +69,13 @@ function indexWarnings(
   if (state._tag !== "Ready" || state.updating)
     warnings.push(
       warning("search-incomplete", {
-        message: render("index-state", index, state),
+        message: line("index-state", index, state),
       }),
     );
   if (cut)
     warnings.push(
       warning("search-incomplete", {
-        message: render("index-cut", index, cut),
+        message: line("index-cut", index, cut),
       }),
     );
   return warnings;
@@ -90,7 +90,7 @@ function unknownWarnings({
   if (!unknown || key === "year") return [];
   return [
     warning("unknown-search-value", {
-      message: render("unknown-search-value", key, quote(value), excluded),
+      message: line("unknown-search-value", key, quote(value), excluded),
       found: value,
       expected: EXPECTED[key],
     }),
@@ -116,7 +116,7 @@ function operatorEdit(text: Hint["text"], query?: DecodedQuery): Correction[] {
 
 function hintWarning(hint: Hint, query?: DecodedQuery): SearchAdvice {
   const { text } = hint;
-  const message = render("operator", hint);
+  const message = line("operator", hint);
   return warning(
     "search-hint",
     { message, found: text },
@@ -146,7 +146,7 @@ export const CONDITION_HINTS = {
 } satisfies Record<SearchWarningCode, string>;
 
 function conditionHint({ text }: Hint, query?: DecodedQuery) {
-  const message = render("condition-operator", text);
+  const message = line("condition-operator", text);
   return warning(
     "search-hint",
     { message, found: text },
@@ -155,7 +155,7 @@ function conditionHint({ text }: Hint, query?: DecodedQuery) {
 }
 
 function incomplete(search: QuerySearch, query?: DecodedQuery) {
-  const message = render("conditions-only");
+  const message = line("conditions-only");
   const base = warning("search-incomplete", { message });
   const terms = search.terms.flat();
   const term = terms[0];

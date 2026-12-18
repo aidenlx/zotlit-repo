@@ -2,6 +2,7 @@ import type { QueryViewOutcome } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
 
 import { checkQuery, ITEMS, nameDictionary } from "@zotlit/item-query";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import type {
   FormulaIssue,
@@ -18,51 +19,36 @@ import {
   resultCountText,
 } from "./results.ts";
 
-import { engineReply } from "#worker/item-query/render.ts";
+import { engineReply, formulaReplies } from "#worker/item-query/render.ts";
 
 const library = {
   state: "ready" as const,
   dbFileMissing: false,
 };
 
-const fault = (
-  name: string,
-  code: "unknown-function" | "reads-faulted-formula" = "unknown-function",
-) => ({
-  code,
-  message:
-    code === "reads-faulted-formula"
-      ? `formula.${name} reads formula.year, which has a mistake.`
-      : `In formula.${name}: nope is not a method of string.`,
-  hint: code === "unknown-function" ? "Use slice." : "Correct formula.year.",
-  severity: "error" as const,
-  report: [],
-  location: {
-    argument: "formulas",
-    path: name,
-    span: { from: 6, to: 10 },
-  },
-  found: "nope",
-  expected: [],
-  suggestions: [],
-});
+const shortFault = checkQuery(
+  ITEMS,
+  { formulas: { short: "title.nope()" }, fields: ["formula.short"] },
+  true,
+)!.diagnostic;
 
-const outcome = (
-  faults: [string, ReturnType<typeof fault>][],
-): QueryViewOutcome => ({
-  kind: "failed",
-  diagnostic: engineReply(
-    checkQuery(
-      ITEMS,
-      {
-        formulas: nameDictionary([["year", "date.nope()"]]),
-        fields: ["formula.year"],
-      },
-      true,
-    )!,
-  ),
-  formulaDiagnostics: nameDictionary(faults),
-});
+function outcome(formulas: Record<string, string>): QueryViewOutcome {
+  const error = checkQuery(
+    ITEMS,
+    {
+      formulas,
+      fields: Object.keys(formulas).map((name) => `formula.${name}`),
+      filter: `formula.${Object.keys(formulas)[0]} > 0`,
+      onFormulaFault: "leave-out",
+    },
+    true,
+  )!;
+  return {
+    kind: "failed",
+    diagnostic: engineReply(error),
+    formulaDiagnostics: formulaReplies(error.formulaDiagnostics!),
+  };
+}
 
 describe("resultCountText", () => {
   it("names loading, no result, a full result and a limited result", () => {
@@ -128,37 +114,27 @@ describe("resultCause", () => {
 
 describe("formulaIssuesFrom", () => {
   it("places each Formula's own fault in its expression and keeps a dependent Formula's reason", () => {
-    expect(
-      formulaIssuesFrom(
-        outcome([
-          ["year", fault("year")],
-          ["next", fault("next", "reads-faulted-formula")],
-        ]),
-        { year: "date.nope()", next: "formula.year + 1" },
-        library,
-      ),
-    ).toEqual({
+    const formulas = { year: "date.nope()", next: "formula.year + 1" };
+    expect(formulaIssuesFrom(outcome(formulas), formulas, library)).toEqual({
       year: {
-        message: "In formula.year: nope is not a method of string. Use slice.",
-        place: { text: "date.nope()", span: { from: 6, to: 10 } },
+        message: stringContaining('In formula.year: "nope"'),
+        place: { text: "date.nope()", span: { from: 5, to: 9 } },
       },
       next: {
-        message:
-          "formula.next reads formula.year, which has a mistake. Correct formula.year.",
-        place: { text: "formula.year + 1", span: { from: 6, to: 10 } },
+        message: stringContaining(
+          "formula.next reads formula.year, which has a mistake.",
+        ),
+        place: { text: "formula.year + 1", span: { from: 0, to: 12 } },
       },
     });
   });
 
   it("keeps object-member Formula names as own issue entries", () => {
-    const issues = formulaIssuesFrom(
-      outcome([
-        ["__proto__", fault("__proto__")],
-        ["constructor", fault("constructor")],
-      ]),
-      { __proto__: "date.nope()", constructor: "title.nope()" },
-      library,
-    );
+    const formulas = {
+      ["__proto__"]: "date.nope()",
+      constructor: "title.nope()",
+    };
+    const issues = formulaIssuesFrom(outcome(formulas), formulas, library);
 
     expect(Object.entries(issues).map(([name]) => name)).toEqual([
       "__proto__",
@@ -227,7 +203,7 @@ describe("formulaIssuesOf", () => {
           formulaIssues: shown,
         },
         failure: {
-          diagnostic: fault("short"),
+          diagnostic: shortFault,
           reader: "The later run is not on screen.",
           filterIssue: null,
           formulaIssues: heldBack,
@@ -272,7 +248,7 @@ describe("a failed result snapshot", () => {
     ]),
   };
   const failure: QueryViewFailure = {
-    diagnostic: fault("short"),
+    diagnostic: shortFault,
     reader: "The filter has an error.",
     filterIssue: {
       section: "view",

@@ -1,7 +1,6 @@
 import { dynamicRegExp } from "@zotlit/config/regex";
 import {
   isIdentifierName,
-  MAX_SYNTAX_TREE_DEPTH,
   parseExpressionAst,
   parsePartialExpressionAst,
 } from "@zotlit/filter-expression";
@@ -44,7 +43,7 @@ import type {
 } from "./filter-values.ts";
 import { isQueryRecord } from "./filter-values.ts";
 import { FORMULA_SEGMENT } from "./formulas.ts";
-import { linearRegExp, regexpRule } from "./linear-regexp.ts";
+import { linearRegExp } from "./linear-regexp.ts";
 import { literalProblem } from "./literal-limit.ts";
 import type { MatchUse } from "./match-condition.ts";
 import {
@@ -200,15 +199,6 @@ class Invalid extends Error {
 
 const quote = (text: string): string => JSON.stringify(text);
 
-const HINTS = {
-  regexp:
-    "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each.",
-  depth:
-    'Remove parentheses around one value, and test many values with one list, such as ["ABCD2345", "EFGH6789"].contains(key).',
-  unsupportedRegexp:
-    "Write the pattern without that part, or test the text with contains, startsWith, or endsWith.",
-} as const;
-
 export interface FilterRegistry<Item, Needs = FieldNeeds> {
   readonly field: (name: string) => FilterField<Item, Needs> | undefined;
   readonly custom: (name: string) => {
@@ -253,8 +243,7 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
           kind: "plain",
           code: "invalid-filter",
           at: parsed.tooDeep,
-          message: `The expression nests deeper than ${MAX_SYNTAX_TREE_DEPTH} levels.`,
-          action: HINTS.depth,
+          reason: ["depth"],
         }
       : { kind: "syntax", fault: parsed.error };
   const { ast } = parsed;
@@ -956,9 +945,8 @@ class Validator<Item, Needs> {
         kind: "plain",
         code: "invalid-filter",
         at,
-        message: "The regular expression is invalid.",
+        reason: ["invalid-regexp"],
         regexp: "invalid",
-        action: HINTS.regexp,
       });
     }
     const linear = linearRegExp(ast.source, ast.flags);
@@ -968,8 +956,7 @@ class Validator<Item, Needs> {
       code: "unsupported-regexp",
       regexp: linear,
       at,
-      message: `ZotLit Query does not run the regular expression ${JSON.stringify(`/${ast.source}/${ast.flags}`)}: ${regexpRule(linear)}.`,
-      action: HINTS.unsupportedRegexp,
+      reason: ["unsupported-regexp", `/${ast.source}/${ast.flags}`, linear],
     });
   }
 
@@ -1004,10 +991,7 @@ class Validator<Item, Needs> {
         kind: "plain",
         code: this.context ? "invalid-filter" : "unbound-context",
         at: span,
-        message: this.context
-          ? "this is the Query Context; a filter reads one of its records."
-          : "The filter reads this, but the query binds no Query Context.",
-        action: "Read this.item or this.attachment.",
+        reason: ["context", !!this.context],
       });
     }
     const field = this.registry.field(name);
@@ -1068,19 +1052,17 @@ class Validator<Item, Needs> {
         kind: "plain",
         code: "unknown-property",
         at: span,
-        message: `this has no ${JSON.stringify(member)}; the Query Context has item and attachment.`,
-        action: "Read this.item or this.attachment.",
+        reason: ["context-member", member],
       });
     }
-    const noun = member === "item" ? "Item" : "Attachment";
+
     const key = this.context?.[member];
     if (key === undefined) {
       return fail({
         kind: "plain",
         code: "unbound-context",
         at: span,
-        message: `The filter reads this.${member}, but the query binds no ${noun} to this.`,
-        action: `Bind this.${member} to an ${noun} when you run the query, such as this-${member}=<Indexed Key> in zotlit:query, or name the ${noun} by its Indexed Key.`,
+        reason: ["unbound", member],
       });
     }
     const dataset = member === "item" ? "items" : "attachments";
@@ -1113,9 +1095,7 @@ class Validator<Item, Needs> {
         kind: "plain",
         code: "unknown-property",
         at,
-        message: `A Query Context record gives indexedKey and key; a filter cannot read ${JSON.stringify(name)} on it.`,
-        action:
-          "Compare the record itself, such as item == this.item, or read this.item.indexedKey.",
+        reason: ["context-field", name],
       });
     }
     return { ...literal(span, subject.read(name)), valueType: "string" };
@@ -1242,8 +1222,7 @@ class Validator<Item, Needs> {
       kind: "plain",
       code: "invalid-filter",
       at: { from: callee.from, to: callee.to },
-      message: "A call needs the name of a function before its arguments.",
-      action: `Use a global function: ${GLOBAL_FUNCTION_NAMES.join(", ")}. Call a method on a value, such as title.lower().`,
+      reason: ["call"],
     });
   }
 
@@ -1328,8 +1307,7 @@ class Validator<Item, Needs> {
         kind: "plain",
         code: "invalid-filter",
         at: span,
-        message: `${name} takes one or more values in quotes.`,
-        action: `Write each value as text in quotes, such as ${name}(${quote(name === "hasTag" ? "to-read" : "red")}).`,
+        reason: ["short-form", name],
       });
     const parsed = parseExpressionAst(forms[name](values));
     if (parsed.ast === null)
@@ -1439,8 +1417,7 @@ class Validator<Item, Needs> {
         kind: "plain",
         code: "wrong-argument-count",
         at: span,
-        message: `${called} takes one or more names.`,
-        action: `Write each name in quotes, such as ${called}("Posner").`,
+        reason: ["names", called],
       });
     }
     const fitting = candidates.filter((method) =>

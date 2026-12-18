@@ -305,8 +305,7 @@ describe("unsupported patterns", () => {
 test("limits Unicode expansion even before a long program reaches RE2", () => {
   const letters = "\\p{L}".repeat(818);
   expect(linearRegExp(letters, "iu")).toEqual({
-    unsupported:
-      "its Unicode properties expand beyond the limit of 32768 ranges",
+    unsupported: ["property-limit"],
   });
   expect(accepted(v8(`[${letters}]`, "iu")).test("字")).toBe(true);
 });

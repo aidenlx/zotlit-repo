@@ -49,10 +49,8 @@ export function planPath<Item = QueryItem, Needs = FieldNeeds>(
     return {
       kind: "plain",
       code: "invalid-path",
-      action:
-        'Write the path in the template accessor grammar, such as date.year or custom["review.status"].',
       at: { from: 0, to: text.length },
-      message: `"${text}" is not a valid Projection Path. ${parsed.message}`,
+      reason: ["projection", text],
     };
   }
   const resolved = resolve(parsed.segments);

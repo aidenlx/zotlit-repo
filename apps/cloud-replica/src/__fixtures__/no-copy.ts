@@ -22,6 +22,8 @@ export function expectNoCopy(
   if ("reason" in status) {
     expect(diagnostic.message).not.toContain(status.reason);
     expect(diagnostic.replica).not.toMatchObject({ reason: status.reason });
+    if ("reason" in diagnostic.replica)
+      expect(diagnostic.message).toContain(diagnostic.replica.reason);
     expect(diagnostic.replica).toMatchObject({
       state: status.state,
       copy: null,

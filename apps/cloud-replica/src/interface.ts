@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import type { Diagnostic } from "@zotlit/query-views/worker/item-query/contract.ts";
+import type { Diagnostic } from "@zotlit/item-query";
 import {
   QUERY_ID_FORM,
   QUERY_ID_MAX_LENGTH,

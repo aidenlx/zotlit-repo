@@ -2,7 +2,7 @@ import { indexAdvice } from "@zotlit/item-query";
 import type { ItemQueryError } from "@zotlit/item-query";
 
 import type { WordSearch } from "./advice.ts";
-import { render, quote, describe, engineReply } from "./render.ts";
+import { line, quote, describe, engineReply } from "./render.ts";
 import { INDEXED_SEARCH, CONDITIONS_SEARCH } from "./search-guide.ts";
 import type { SearchWarningCode } from "./search-warnings.ts";
 import {
@@ -31,7 +31,7 @@ function conditionRecovery(error: ItemQueryError) {
   const { excerpt: _excerpt, ...facts } = diagnostic;
   return describe(
     { ...facts, suggestions: [] },
-    render("search-unavailable", quote(error.location.argument)),
+    line("search-unavailable", quote(error.location.argument)),
   );
 }
 
@@ -53,7 +53,7 @@ export const SEARCH_HELP = {
     recover: engineReply,
     features: [
       /\b(?:vault|annotation-image|plugin log|library scope|this[.-](?:item|attachment)|on this device|on this machine|local Zotero)\b/iu,
-      /\b(?:exports?|cancel\w*|output|csv|tsv|file receipts?)\b/iu,
+      /\b(?:exports?(?!-unavailable:)|cancel\w*|output|csv|tsv|file receipts?)\b/iu,
       /\b(?:prefix[- ](?:search|match|quer|look)|(?:search|match|word) (?:by )?prefix|start of a longer word|full[- ]text|word search|search for a word|search units?|matched units?|search\.(?:terms|rest|indexes|found)|(?:paper|annotation|unit|word) index\b)/iu,
       /\b(?:matchCount|relevance(?!-without-search:)|snippets?|ranges|phrases?|words|searchKinds|longPhrase|droppedTerms|atLeast)\b/iu,
       /\b(?:a|one|second|another|extra|first|last|search|additional|more|new|single|next) word\b/iu,

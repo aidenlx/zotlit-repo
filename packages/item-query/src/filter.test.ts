@@ -1120,7 +1120,7 @@ describe("creators.named", () => {
   it("refuses creators.named() with no name", () => {
     expect(problem("creators.named()")).toMatchObject({
       code: "wrong-argument-count",
-      message: "creators.named takes one or more names.",
+      reason: ["names", "creators.named"],
     });
   });
 
@@ -2212,8 +2212,7 @@ describe("literal arguments", () => {
     const failure = problem(expression);
     expect(failure).toMatchObject({ kind: "plain", code: "invalid-filter" });
     if (failure.kind !== "plain") throw new Error(failure.kind);
-    expect(failure.message).toContain(name);
-    expect(failure.message).toContain("4096");
+    expect(failure.reason).toEqual(["literal", expect.stringContaining(name)]);
   });
   it("rejects the old 200,000-key list before it makes the membership index", () => {
     const keys = Array.from({ length: 200_000 }, (_, i) => `K${i}`);

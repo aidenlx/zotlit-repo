@@ -18,7 +18,10 @@ import {
 } from "@zotlit/shared/__fixtures__/matchers";
 import { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
+import { advice, checkedAdvice } from "./advice.ts";
+import { diagnostic } from "./contract.ts";
 import * as decode from "./decode.ts";
+import { serializeReply } from "./render.ts";
 
 const desktopDecodeQuery = decode.queryDecoder(isAbsolute);
 
@@ -27,7 +30,9 @@ const answered =
   (params: CliData) =>
     decoder(cliInput(params)).pipe(
       Effect.catchTag("CliRejection", (rejection) => {
-        const diagnostic = decode.rejectionDiagnostic(rejection);
+        const diagnostic = serializeReply(
+          decode.rejectionDiagnostic(rejection),
+        );
         const facts = [
           diagnostic.message,
           ...diagnostic.expected,
@@ -54,6 +59,32 @@ const rejected = (parameter: string) => ({
   hint: anyOf(String),
   details: { parameter },
 });
+
+it.effect(
+  "checks word search and custom fields before replaying a Cloud correction",
+  () =>
+    Effect.gen(function* () {
+      const request = yield* desktopDecodeQuery(cliInput({}));
+      const valid = { ...request, fields: ["title"] };
+      const replayed: DecodedQuery[] = [];
+      yield* checkedAdvice(
+        "none",
+        advice(diagnostic("invalid-argument"), [
+          { request: { ...request, search: "sampling" }, changes: ["search"] },
+          {
+            request: { ...request, fields: ['custom["missing"]'] },
+            changes: ["fields"],
+          },
+          { request: valid, changes: ["fields"] },
+        ]),
+        (query) => {
+          replayed.push(query);
+          return Effect.succeed(true);
+        },
+      );
+      expect(replayed).toEqual([valid]);
+    }),
+);
 
 describe("decodeQuery without arguments", () => {
   it.effect(
@@ -605,7 +636,7 @@ it.effect(
         parameter: "sort",
         value: '[{"field":"title","direction":"asc"}]',
       });
-      const diagnostic = decode.rejectionDiagnostic(rejection);
+      const diagnostic = serializeReply(decode.rejectionDiagnostic(rejection));
       expect(diagnostic).toMatchObject({
         severity: "error",
         location: { path: "sort[0].direction" },
@@ -926,7 +957,32 @@ it("keeps decoder prose out of every query report line", () => {
   });
   expectTypeOf<string>().not.toExtend<typeof reply.message>();
   expectTypeOf<string>().not.toExtend<(typeof reply.report)[number]>();
-  expect(reply.message).toContain("library[1]");
-  expect(reply.report.join(" ")).not.toContain(message);
+  const wire = serializeReply(reply);
+  expect(wire.message).toContain("library[1]");
+  expect(wire.report.join(" ")).not.toContain(message);
   expect(reply.expected).not.toContain(message);
 });
+
+it.effect("names the unexpected nested sort property", () =>
+  Effect.gen(function* () {
+    const result = yield* decodeQuery({
+      sort: '[{"field":"title","direction":"asc","extra":1}]',
+    });
+    expect(result).toMatchObject({
+      message: stringContaining("sort[0].extra"),
+    });
+  }),
+);
+
+it.effect.each(["personal", "group:1"])(
+  "names the duplicate selector %s",
+  (selector) =>
+    Effect.gen(function* () {
+      const result = yield* decodeQuery({
+        library: `personal,group:1,${selector}`,
+      });
+      expect(result).toMatchObject({
+        message: `library names "${selector}" twice.`,
+      });
+    }),
+);

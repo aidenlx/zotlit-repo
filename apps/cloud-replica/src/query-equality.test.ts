@@ -71,7 +71,19 @@ test("the cloud recommends only inline results", async () => {
   expect(
     await worker.call<string>("library", "guide", { topic: "cancel" }),
   ).toContain("invalid-argument");
-  expect.soft(full).not.toMatch(/\b(?:exports?|cancel\w*|output|csv|tsv)\b/iu);
+  const refused = JSON.parse(
+    await worker.call<string>("library", "query", {
+      limit: "2",
+      output: "/absolute/path/items.json",
+    }),
+  ) as { diagnostic: { code: string } };
+  expect(refused.diagnostic.code).toBe("export-unavailable");
+  expect(full).toContain(`  ${refused.diagnostic.code}:`);
+  expect
+    .soft(full)
+    .not.toMatch(
+      /\b(?:exports?(?!-unavailable:)|cancel\w*|output|csv|tsv)\b/iu,
+    );
   const reply = await worker.call<string>("library", "query", {
     sort: "title",
     limit: "all",

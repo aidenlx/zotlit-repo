@@ -42,7 +42,7 @@ export default defineConfig({
   jsPlugins: [...pluginCodeJsPlugins, jsPlugin("oxlint-plugin-item-query.ts")],
   rules: {
     ...pluginCodeRules(runtimeImports),
-    "zotlit-item-query/no-rendered-cast": "error",
+    "zotlit-item-query/no-reply-cast": "error",
     "zotlit-item-query/no-dataset-branch": "error",
   },
   overrides: [

@@ -76,6 +76,7 @@ import {
 import { expectDescription } from "#__fixtures__/item-query/operational-diagnostic.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { queryCancelledText } from "#worker/item-query/contract.ts";
+import { serializeReply } from "#worker/item-query/render.ts";
 
 const scenarioOf = (options?: Parameters<typeof openScenarioDatabase>[1]) =>
   Effect.acquireDisposable(
@@ -1804,7 +1805,9 @@ describe("typed Query View call", () => {
         location: { argument: "filter" },
       });
       const { hint: _hint, report: _report, ...facts } = cli.diagnostic;
-      expect(outcome).toMatchObject({ kind: "failed", diagnostic: facts });
+      expect(
+        outcome.kind === "failed" && serializeReply(outcome.diagnostic),
+      ).toMatchObject(facts);
       expect(leases()).toBe(0);
 
       const unavailable = yield* harness(scenario, () => {
@@ -1913,11 +1916,14 @@ describe("typed Query View call", () => {
           ...request,
           filter: "formula.next > 2000",
         });
+        expect(
+          filtered.kind === "failed" &&
+            serializeReply(filtered.diagnostic).message,
+        ).toBe("The filter reads formula.next, which has a mistake.");
         expect(filtered).toMatchObject({
           kind: "failed",
           diagnostic: {
             code: "reads-faulted-formula",
-            message: "The filter reads formula.next, which has a mistake.",
             location: { argument: "filter" },
           },
           formulaDiagnostics: {
@@ -2113,10 +2119,12 @@ for (const [titleLength, code, hint] of [
             sort: [{ field: "title", direction: "asc" }],
             limit: null,
           });
-          expect(result).toMatchObject({
-            kind: "failed",
-            diagnostic: { code, hint: stringContaining(hint) },
-          });
+          expect(result.kind).toBe("failed");
+          if (result.kind === "failed")
+            expect(serializeReply(result.diagnostic)).toMatchObject({
+              code,
+              hint: stringContaining(hint),
+            });
         }
       }).pipe(Effect.scoped),
   );

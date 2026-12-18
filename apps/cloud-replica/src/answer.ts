@@ -16,7 +16,6 @@ import {
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
-  CONTRACT_VERSION,
   diagnostic,
   failure,
   rejectionDiagnostic,
@@ -36,11 +35,7 @@ import {
   queryRejection,
   replayInline,
 } from "@zotlit/query-views/worker/item-query/recovery.ts";
-import {
-  NO_COPY_REASON,
-  problem,
-  render,
-} from "@zotlit/query-views/worker/item-query/render.ts";
+import { problem, line } from "@zotlit/query-views/worker/item-query/render.ts";
 import type { QueryCommand } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -48,12 +43,7 @@ import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts"
 import type { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import type {
-  CliAnswer,
-  CliArguments,
-  NoCopyDiagnostic,
-  NoCopyStatus,
-} from "./interface.ts";
+import type { CliAnswer, CliArguments, NoCopyStatus } from "./interface.ts";
 import { QUERY_CAPABILITIES } from "./interface.ts";
 
 export interface AnswerSource {
@@ -140,24 +130,18 @@ export function replicaFailure(
 ): CliAnswer {
   const diagnostic = problem(
     code === "invalid-id" ? "invalid-argument" : code,
-    render("replica", code),
+    line("replica", code),
   );
-  return JSON.stringify(
-    { contractVersion: CONTRACT_VERSION, command, ok: false, diagnostic },
-    null,
-    2,
-  );
+  return failure(command, diagnostic);
 }
 
 export function noCopyAnswer(
   command: QueryCliCommand,
   status: NoCopyStatus,
 ): CliAnswer {
-  const reason = NO_COPY_REASON[status.state];
-  const replica: NoCopyStatus =
-    "reason" in status ? { state: status.state, reason, copy: null } : status;
-  const value: NoCopyDiagnostic = {
-    ...problem("source-unavailable", render("no-copy", status.state)),
+  const replica = "reason" in status ? { state: status.state } : status;
+  const value = {
+    ...problem("source-unavailable", line("no-copy", status.state)),
     replica,
   };
   return failure(command, value);

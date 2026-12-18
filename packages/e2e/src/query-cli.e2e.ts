@@ -1085,8 +1085,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(message).toContain(part);
     expect(report).toEqual([
       message,
-      joined,
-      " ".repeat(from) + "^".repeat(part.length),
+      JSON.stringify(joined),
+      " ".repeat(from + 2) + "^".repeat(part.length),
       hint,
     ]);
 

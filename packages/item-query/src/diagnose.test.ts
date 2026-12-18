@@ -662,8 +662,7 @@ it("marks the received projection entry for a grammar fault", () => {
     {
       kind: "plain",
       code: "invalid-path",
-      message: "Invalid path.",
-      action: "Correct fields.",
+      reason: ["projection", "date."],
       at: { from: 0, to: 5 },
     },
     '["title","date."]',

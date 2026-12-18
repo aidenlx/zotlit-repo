@@ -59,6 +59,7 @@ import {
 } from "#obsidian/query-view/reader-failure.ts";
 import { ViewPlanner } from "#obsidian/query-view/view-plan/view-plan.ts";
 import { makeQueryJobRunner } from "#worker/item-query/job.ts";
+import { serializeReply } from "#worker/item-query/render.ts";
 
 const withoutState = (outcome: QueryViewOutcome) =>
   outcome.kind === "result"
@@ -623,7 +624,7 @@ describe("ZotLit Query over the online library", () => {
         if (outcome.kind !== "failed") throw new Error(outcome.kind);
         expect(outcome.diagnostic.code).toBe(code);
         for (const state of ["loading", "ready", "degraded"] as const) {
-          const text = readerFailureText(outcome.diagnostic, {
+          const text = readerFailureText(serializeReply(outcome.diagnostic), {
             state,
             dbFileMissing: false,
           });
@@ -654,7 +655,7 @@ describe("ZotLit Query over the online library", () => {
         shown.push({
           name,
           code: outcome.diagnostic.code,
-          text: readerFailureText(outcome.diagnostic, {
+          text: readerFailureText(serializeReply(outcome.diagnostic), {
             state: "ready",
             dbFileMissing: false,
           }),
@@ -664,7 +665,7 @@ describe("ZotLit Query over the online library", () => {
           shown.push({
             name,
             code: warning.code,
-            text: readerWarningText(warning),
+            text: readerWarningText(serializeReply(warning)),
           });
     }
     expect(shown.length).toBeGreaterThan(70);
@@ -1308,12 +1309,11 @@ describe("A Query Block whose first paper alone is larger than the Worker's allo
       planned("views:\n  - type: table\n    name: Papers\n    from: items\n"),
     );
 
-    expect(outcome).toMatchObject({
-      kind: "failed",
-      diagnostic: {
-        code: "online-record-too-large",
-        message: "One row of the result exceeds the available memory.",
-      },
+    expect(outcome.kind).toBe("failed");
+    if (outcome.kind !== "failed") throw new Error(outcome.kind);
+    expect(serializeReply(outcome.diagnostic)).toMatchObject({
+      code: "online-record-too-large",
+      message: "One row of the result exceeds the available memory.",
     });
   });
 });

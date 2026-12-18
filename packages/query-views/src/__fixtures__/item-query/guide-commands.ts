@@ -57,6 +57,7 @@ const filterDatasets = new Map([
 function* codeSpans(guide: string) {
   let section = "";
   let fenced = false;
+  let heading = "";
   for (const raw of guide.split("\n")) {
     const line = raw.trim();
     if (line.startsWith("```")) {
@@ -90,7 +91,8 @@ function* codeSpans(guide: string) {
         yield { section, code: parts[index]! };
       continue;
     }
-    if (!/^    \S/u.test(raw)) continue;
+    if (raw === line) heading = line;
+    if (heading === "TIME LIMIT" || !/^    \S/u.test(raw)) continue;
     if (section === "SEARCH") {
       for (const code of line.split(/  +/u))
         if (!code.includes("<")) yield { section, code };

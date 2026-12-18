@@ -25,7 +25,6 @@ import type {
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import {
   compareSelectors,
-  selectorKey,
   selectorKeySchema,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
@@ -42,6 +41,7 @@ import type {
 import {
   DEFAULT_CLI_LIMIT,
   QUERY_CANCEL_COMMAND,
+  firstRepeat,
   QUERY_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
@@ -152,8 +152,7 @@ const library = textOf((text): Schema.Decoder<LibraryScope> =>
             }),
             Schema.makeFilter(
               (selectors: readonly LibrarySelector[]) =>
-                firstRepeat(selectors) === undefined ||
-                `library names '${firstRepeat(selectors)}' twice.`,
+                firstRepeat(selectors) === undefined,
             ),
           )
           .pipe(
@@ -170,18 +169,6 @@ const from = cliLiterals(
   (input) =>
     `from '${input}' is not a Query Dataset. Available datasets: ${QUERY_DATASETS.join(", ")}.`,
 );
-
-function firstRepeat(
-  selectors: readonly LibrarySelector[],
-): string | undefined {
-  const seen = new Set<string>();
-  for (const selector of selectors) {
-    const key = selectorKey(selector);
-    if (seen.has(key)) return key;
-    seen.add(key);
-  }
-  return undefined;
-}
 
 const limit = textOf((text): Schema.Decoder<number | null> =>
   text === UNLIMITED_LIMIT
