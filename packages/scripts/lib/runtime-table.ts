@@ -10,14 +10,7 @@ export interface Runtime {
   readonly withoutApis?: readonly string[];
 }
 
-export const PLATFORM_MODULES: Readonly<
-  Record<string, "obsidian" | "node" | "electron">
-> = {
-  obsidian: "obsidian",
-  electron: "electron",
-  "@electron/remote": "electron",
-  "@effect/platform-node": "node",
-};
+export { PLATFORM_MODULES } from "@zotlit/config/runtime-zones";
 
 const EDITOR_MODULES = [
   "@codemirror/autocomplete",

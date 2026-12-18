@@ -11,6 +11,7 @@
   "include": [],
   "files": [
     "./lib/agent-docs.ts",
+    "./lib/check-directives.ts",
     "./lib/agent-guide-size.ts",
     "./lib/ai-attribution.ts",
     "./lib/commit-tree.ts",
@@ -19,12 +20,17 @@
     "./lib/pr-artifact.ts",
     "./lib/prepare.ts",
     "./lib/read-config.ts",
+    "./lib/runtime-check.ts",
+    "./lib/secret-rules.ts",
     "./lib/test-gates.ts",
+    "./lib/ts-program.ts",
     "./lib/vendor-upstream.ts",
+    "./lib/zotlit-check.ts",
     "./scripts/ai-attribution.ts",
     "./scripts/commit-tree.ts",
     "./scripts/design-warnings.ts",
     "./scripts/prepare.ts",
-    "./scripts/vendor-upstream.ts"
+    "./scripts/vendor-upstream.ts",
+    "./scripts/zotlit-check.ts"
   ]
 }

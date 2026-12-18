@@ -1,8 +1,4 @@
-import { execFile } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
-import { mkdtempDisposable, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parse } from "yaml";
 
@@ -15,12 +11,14 @@ import type {
 } from "@zotlit/config/runtime-zones";
 import {
   packageZones,
+  PLATFORM_MODULES,
   TEST_SUPPORT,
   ZONES,
   zoneOfPath,
 } from "@zotlit/config/runtime-zones";
 
-import { PLATFORM_MODULES } from "./runtime-table.ts";
+import type { TsProgram, TsSession } from "./ts-program.ts";
+import { withSession } from "./ts-program.ts";
 
 const CAPABILITY_NAMES: Record<Capability, string> = {
   dom: "the DOM",
@@ -43,18 +41,9 @@ export interface ZoneReport {
   readonly violations: readonly Violation[];
 }
 
-const DIAGNOSTIC = regex(
-  "^(?<file>.+)\\((?<line>\\d+),(?<column>\\d+)\\): error (?<code>TS\\d+): (?<message>.*)$",
-);
-const EDGE = regex(
-  "^\\s+(?:Imported|Referenced|Type library referenced) via (?:\"[^\"]*\"|'[^']*') from file '(?<from>[^']+)'",
-);
 const QUOTED = regex("'(?<name>[^']+)'");
-const RESOLVING = regex(
-  "^======== Resolving module '(?<name>[^']+)' from '(?<from>[^']+)'\\. ========$",
-);
-const MODULE_NOT_FOUND = new Set(["TS2307", "TS2792", "TS2882", "TS7016"]);
-const AUGMENTATION_NOT_FOUND = "TS2664";
+const MODULE_NOT_FOUND = new Set([2307, 2792, 2882, 7016]);
+const AUGMENTATION_NOT_FOUND = 2664;
 const CODE_EXTENSIONS = new Set([
   "ts",
   "tsx",
@@ -150,211 +139,294 @@ function absentRule(zone: ZoneName, absent: readonly Capability[]): string {
   return `${article} ${title} file loads in ${runsIn}, where ${names.join(" and ")} ${names.length > 1 ? "are" : "is"} absent`;
 }
 
-const tsc = join(
-  dirname(createRequire(import.meta.url).resolve("typescript/package.json")),
-  "bin/tsc",
-);
-
-function explainProgram(
-  workspaceRoot: string,
-  project: string,
-  flag = "--explainFiles",
-): Promise<string> {
-  return new Promise((done, fail) => {
-    execFile(
-      process.execPath,
-      [tsc, "-p", project, flag, "--pretty", "false"],
-      { cwd: workspaceRoot, maxBuffer: 1 << 30 },
-      (error, stdout, stderr) => {
-        if (error && !stdout) fail(new Error(stderr || error.message));
-        else done(stdout);
-      },
-    );
-  });
-}
-
-interface Program {
-  readonly importers: Map<string, Set<string>>;
-  readonly diagnostics: {
-    file: string;
-    line: string;
-    code: string;
-    message: string;
-  }[];
-}
-
-function readProgram(workspaceRoot: string, output: string): Program {
-  const importers = new Map<string, Set<string>>();
-  const diagnostics: Program["diagnostics"] = [];
-  let current: string | undefined;
-  for (const line of output.split("\n")) {
-    const diagnostic = DIAGNOSTIC.exec(line);
-    if (diagnostic) {
-      const { file, line: at, code, message } = diagnostic.groups;
-      diagnostics.push({
-        file: resolve(workspaceRoot, file),
-        line: at,
-        code,
-        message,
-      });
-      current = undefined;
-    } else if (line && !/^\s/.test(line)) {
-      current = resolve(workspaceRoot, line.trim());
-      if (!importers.has(current)) importers.set(current, new Set());
-    } else if (current) {
-      const edge = EDGE.exec(line);
-      if (edge)
-        importers.get(current)?.add(resolve(workspaceRoot, edge.groups.from));
-    }
-  }
-  return { importers, diagnostics };
-}
-
 interface Closure {
   readonly workspace: Workspace;
   readonly roots: readonly string[];
   readonly followsTestSupport: boolean;
 }
 
+/** The checks of one run. Each set of compiler options gets one program, which the checks that share it read. */
+export interface RuntimePlan {
+  /** Each zone whose files the check takes as roots. */
+  readonly zones?: readonly ZoneName[];
+  /** Built roots, from the workspace root, whose closures may include test support. */
+  readonly roots?: readonly {
+    readonly zone: ZoneName;
+    readonly files: readonly string[];
+  }[];
+  readonly boundaries?: readonly ModuleBoundary[];
+}
+
+export interface RuntimeResult {
+  readonly zones: readonly ZoneReport[];
+  readonly roots: readonly ZoneReport[];
+  readonly boundaries: readonly BoundaryReport[];
+}
+
 export function checkZone(
   workspaceRoot: string,
   zone: ZoneName,
-): Promise<ZoneReport> {
-  const workspace = readWorkspace(workspaceRoot);
-  return checkClosure(workspaceRoot, zone, {
-    workspace,
-    roots: zoneFiles(workspace, zone),
-    followsTestSupport: false,
-  });
+  session?: TsSession,
+): ZoneReport {
+  return runtimeCheck(workspaceRoot, { zones: [zone] }, session).zones[0]!;
 }
 
 export function checkRoot(
   workspaceRoot: string,
   zone: ZoneName,
   files: readonly string[],
-): Promise<ZoneReport> {
-  return checkClosure(workspaceRoot, zone, {
-    workspace: readWorkspace(workspaceRoot),
-    roots: files.map((file) => resolve(workspaceRoot, file)),
-    followsTestSupport: true,
+): ZoneReport {
+  return runtimeCheck(workspaceRoot, { roots: [{ zone, files }] }).roots[0]!;
+}
+
+export function checkBoundary(
+  workspaceRoot: string,
+  boundary: ModuleBoundary,
+  session?: TsSession,
+): BoundaryReport {
+  return runtimeCheck(workspaceRoot, { boundaries: [boundary] }, session)
+    .boundaries[0]!;
+}
+
+export function runtimeCheck(
+  workspaceRoot: string,
+  plan: RuntimePlan,
+  session?: TsSession,
+): RuntimeResult {
+  // Only zones read the package manifests; a boundary needs none.
+  const workspace: Workspace =
+    (plan.zones?.length ?? 0) + (plan.roots?.length ?? 0) > 0
+      ? readWorkspace(workspaceRoot)
+      : { packages: [] };
+  const zones = (plan.zones ?? []).map((zone) => ({
+    zone,
+    closure: {
+      workspace,
+      roots: zoneFiles(workspace, zone),
+      followsTestSupport: false,
+    },
+  }));
+  const roots = (plan.roots ?? []).map(({ zone, files }) => ({
+    zone,
+    closure: {
+      workspace,
+      roots: files.map((file) => resolve(workspaceRoot, file)),
+      followsTestSupport: true,
+    },
+  }));
+  const boundaries = (plan.boundaries ?? []).map((boundary) => ({
+    boundary,
+    roots: boundaryRoots(workspaceRoot, boundary),
+  }));
+  const wanted = [
+    ...[...zones, ...roots].map(({ zone, closure }) => ({
+      zone,
+      roots: closure.roots,
+    })),
+    ...boundaries.map(({ boundary, roots: files }) => ({
+      zone: boundary.zone,
+      roots: files,
+    })),
+  ].filter(({ roots: files }) => files.length > 0);
+  if (wanted.length === 0)
+    return {
+      zones: zones.map(({ zone }) => ({ zone, files: 0, violations: [] })),
+      roots: roots.map(({ zone }) => ({ zone, files: 0, violations: [] })),
+      boundaries: boundaries.map(() => ({ files: 0, violations: [] })),
+    };
+  return withSession(workspaceRoot, session, (open) => {
+    const programs = new Map<string, TsProgram>();
+    try {
+      const key = (zone: ZoneName) => JSON.stringify(ZONES[zone].lib);
+      const rootsOf = Map.groupBy(wanted, ({ zone }) => key(zone));
+      const programOf = (zone: ZoneName) => {
+        let program = programs.get(key(zone));
+        if (!program) {
+          const files = [
+            ...new Set(
+              (rootsOf.get(key(zone)) ?? []).flatMap(({ roots: r }) => r),
+            ),
+          ].toSorted();
+          program = zoneProgram(open, zone, files);
+          programs.set(key(zone), program);
+        }
+        return program;
+      };
+      const closureReport = ({
+        zone,
+        closure,
+      }: {
+        zone: ZoneName;
+        closure: Closure;
+      }): ZoneReport =>
+        closure.roots.length === 0
+          ? { zone, files: 0, violations: [] }
+          : {
+              zone,
+              files: closure.roots.length,
+              violations: closureViolations(workspaceRoot, programOf(zone), {
+                ...closure,
+                zone,
+              }),
+            };
+      return {
+        boundaries: boundaries.map(({ boundary, roots: files }) =>
+          files.length === 0
+            ? { files: 0, violations: [] }
+            : {
+                files: files.length,
+                violations: boundaryViolations(
+                  workspaceRoot,
+                  programOf(boundary.zone),
+                  { boundary, roots: files },
+                ),
+              },
+        ),
+        zones: zones.map(closureReport),
+        roots: roots.map(closureReport),
+      };
+    } finally {
+      for (const program of programs.values()) program[Symbol.dispose]();
+    }
   });
 }
 
 /** The workspace files, from the workspace root with "/" between the parts, that the program of `roots` in a zone loads. */
-export async function moduleFiles(
+export function moduleFiles(
   workspaceRoot: string,
   zone: ZoneName,
   roots: readonly string[],
-): Promise<string[]> {
-  const { importers } = await zoneProgram(workspaceRoot, zone, roots);
-  return [...importers.keys()]
-    .filter((file) => !file.includes(`${sep}node_modules${sep}`))
-    .map((file) => relative(workspaceRoot, file).split(sep).join("/"))
-    .toSorted();
+): string[] {
+  return withSession(workspaceRoot, undefined, (open) => {
+    using program = zoneProgram(open, zone, roots);
+    return [...program.files]
+      .filter((file) => !file.includes(`${sep}node_modules${sep}`))
+      .map((file) => relative(workspaceRoot, file).split(sep).join("/"))
+      .toSorted();
+  });
 }
 
-async function zoneProgram(
-  workspaceRoot: string,
+function zoneProgram(
+  session: TsSession,
   zone: ZoneName,
   roots: readonly string[],
-): Promise<Program> {
-  await using dir = await mkdtempDisposable(join(tmpdir(), "zt-runtime-zone-"));
-  const project = join(dir.path, "tsconfig.json");
-  await writeFile(
-    project,
-    JSON.stringify({
-      compilerOptions: {
-        target: "es2025",
-        lib: ZONES[zone].lib,
-        module: "esnext",
-        moduleResolution: "bundler",
-        jsx: "react-jsx",
-        strict: true,
-        skipLibCheck: true,
-        noEmit: true,
-        allowImportingTsExtensions: true,
-        resolveJsonModule: true,
-        types: [],
-      },
-      files: roots,
-    }),
-  );
-  return readProgram(
-    workspaceRoot,
-    await explainProgram(workspaceRoot, project),
-  );
+): TsProgram {
+  return session.program(roots, {
+    target: "es2025",
+    lib: ZONES[zone].lib,
+    module: "esnext",
+    moduleResolution: "bundler",
+    jsx: "react-jsx",
+    strict: true,
+    skipLibCheck: true,
+    noEmit: true,
+    allowImportingTsExtensions: true,
+    resolveJsonModule: true,
+    types: [],
+  });
 }
 
-async function checkClosure(
-  workspaceRoot: string,
-  zone: ZoneName,
-  { workspace, roots, followsTestSupport }: Closure,
-): Promise<ZoneReport> {
-  if (roots.length === 0) return { zone, files: 0, violations: [] };
-
-  const program = await zoneProgram(workspaceRoot, zone, roots);
-
-  const imports = new Map<string, Set<string>>();
-  for (const [file, from] of program.importers)
-    for (const importer of from) {
-      if (!imports.has(importer)) imports.set(importer, new Set());
-      imports.get(importer)?.add(file);
-    }
-
-  const platformRule = (name: string): string | undefined => {
-    const absent = missing(zone, [PLATFORM_MODULES[name]!]);
-    return absent.length > 0 ? `${absentRule(zone, absent)}.` : undefined;
-  };
-
-  const targets = new Map<string, { label: string; rule: string }>();
-  for (const file of program.importers.keys()) {
-    const name = platformModule(file);
-    if (name) {
-      const rule = platformRule(name);
-      if (rule) targets.set(file, { label: name, rule });
-      continue;
-    }
-    const target = zoneOf(workspace, file);
-    if (!target) continue;
-    if (target === "none") {
-      targets.set(file, {
-        label: relative(workspaceRoot, file),
-        rule: `${relative(workspaceRoot, file)} has no zone, so the check cannot tell where it loads. State the zone of its package or folder.`,
-      });
-      continue;
-    }
-    if (target === "test-support") {
-      if (followsTestSupport) continue;
-      targets.set(file, {
-        label: relative(workspaceRoot, file),
-        rule: `Plugin code loads no test support; ${relative(workspaceRoot, file)} is test support.`,
-      });
-      continue;
-    }
-    const absent = missing(zone, ZONES[target].capabilities);
-    if (absent.length > 0)
-      targets.set(file, {
-        label: relative(workspaceRoot, file),
-        rule: `${absentRule(zone, absent)}; ${relative(workspaceRoot, file)} is in the ${ZONES[target].title} zone.`,
-      });
-  }
-
+/**
+ * Walks the imports of `roots` breadth first, in path order, and stops at
+ * each file where `stop` holds. Each reached file maps to the file whose
+ * import reached it first (a root maps to undefined).
+ */
+function walk(
+  program: TsProgram,
+  roots: readonly string[],
+  stop: (file: string) => boolean,
+): { queue: string[]; parent: Map<string, string | undefined> } {
   const parent = new Map<string, string | undefined>();
-  const queue = roots.filter((file) => program.importers.has(file));
+  const queue = roots.filter((file) => program.files.has(file));
   for (const file of queue) parent.set(file, undefined);
+  let loaded = 0;
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i]!;
-    if (targets.has(file)) continue;
-    for (const next of [...(imports.get(file) ?? [])].toSorted()) {
+    if (stop(file)) continue;
+    if (i >= loaded) {
+      program.loadEdges(queue.slice(i).filter((next) => !stop(next)));
+      loaded = queue.length;
+    }
+    for (const next of program.edges(file).resolved.toSorted()) {
       if (parent.has(next)) continue;
       parent.set(next, file);
       queue.push(next);
     }
   }
+  return { queue, parent };
+}
+
+function closureViolations(
+  workspaceRoot: string,
+  program: TsProgram,
+  {
+    zone,
+    workspace,
+    roots,
+    followsTestSupport,
+  }: Closure & { readonly zone: ZoneName },
+): Violation[] {
+  const platformRule = (name: string): string | undefined => {
+    const absent = missing(zone, [PLATFORM_MODULES[name]!]);
+    return absent.length > 0 ? `${absentRule(zone, absent)}.` : undefined;
+  };
+
+  const targets = new Map<
+    string,
+    { label: string; rule: string } | undefined
+  >();
+  const targetOf = (file: string) => {
+    if (!targets.has(file)) targets.set(file, findTarget(file));
+    return targets.get(file);
+  };
+  const findTarget = (
+    file: string,
+  ): { label: string; rule: string } | undefined => {
+    const name = platformModule(file);
+    if (name) {
+      const rule = platformRule(name);
+      return rule ? { label: name, rule } : undefined;
+    }
+    const target = zoneOf(workspace, file);
+    if (!target) return undefined;
+    const label = relative(workspaceRoot, file);
+    if (target === "none")
+      return {
+        label,
+        rule: `${label} has no zone, so the check cannot tell where it loads. State the zone of its package or folder.`,
+      };
+    if (target === "test-support")
+      return followsTestSupport
+        ? undefined
+        : {
+            label,
+            rule: `Plugin code loads no test support; ${label} is test support.`,
+          };
+    const absent = missing(zone, ZONES[target].capabilities);
+    return absent.length > 0
+      ? {
+          label,
+          rule: `${absentRule(zone, absent)}; ${label} is in the ${ZONES[target].title} zone.`,
+        }
+      : undefined;
+  };
+
+  const { queue, parent } = walk(program, roots, (file) =>
+    Boolean(targetOf(file)),
+  );
+  const importers = new Map<string, string[]>();
+  for (const file of queue) {
+    if (targetOf(file)) continue;
+    for (const next of program.edges(file).resolved) {
+      const list = importers.get(next) ?? [];
+      list.push(file);
+      importers.set(next, list);
+    }
+  }
   const chainTo = (file: string): string[] => {
     const chain: string[] = [];
     for (let at: string | undefined = file; at; at = parent.get(at))
-      chain.unshift(targets.get(at)?.label ?? relative(workspaceRoot, at));
+      chain.unshift(targetOf(at)?.label ?? relative(workspaceRoot, at));
     return chain;
   };
 
@@ -363,21 +435,20 @@ async function checkClosure(
     violations.push({ file: chain[0]!, rule, chain });
 
   for (const file of queue) {
-    const target = targets.get(file);
+    const target = targetOf(file);
     if (!target) continue;
-    const importers = [...(program.importers.get(file) ?? [])]
-      .filter((importer) => parent.has(importer) && !targets.has(importer))
-      .toSorted();
-    if (parent.get(file) === undefined || importers.length === 0)
+    const from = (importers.get(file) ?? []).toSorted();
+    if (parent.get(file) === undefined || from.length === 0)
       report(chainTo(file), target.rule);
     else
-      for (const importer of importers)
+      for (const importer of from)
         report([...chainTo(importer), target.label], target.rule);
   }
 
   const { title, typeCheck } = ZONES[zone];
-  for (const { file, line, code, message } of program.diagnostics) {
-    if (!parent.has(file) || targets.has(file)) continue;
+  const checked = queue.filter((file) => !targetOf(file));
+  for (const { file, line, code, message } of program.errors(checked)) {
+    if (!parent.has(file) || targetOf(file)) continue;
     const at = `${relative(workspaceRoot, file)}:${line}`;
     const name = QUOTED.exec(message)?.groups.name ?? "";
     const platform = platformSpecifier(name);
@@ -398,12 +469,11 @@ async function checkClosure(
     } else if (typeCheck) {
       report(
         chainTo(file),
-        `${absentRule(zone, ["dom"])}: ${at} ${code} ${message}`,
+        `${absentRule(zone, ["dom"])}: ${at} TS${code} ${message}`,
       );
     }
   }
-
-  return { zone, files: roots.length, violations };
+  return violations;
 }
 
 /**
@@ -425,16 +495,25 @@ export interface BoundaryReport {
   readonly violations: readonly Violation[];
 }
 
-export async function checkBoundary(
+function boundaryRoots(
   workspaceRoot: string,
-  { scope, zone, forbid, rule }: ModuleBoundary,
-): Promise<BoundaryReport> {
-  const roots = scope
+  { scope }: ModuleBoundary,
+): string[] {
+  return scope
     .flatMap((pattern) => globSync(pattern, { cwd: workspaceRoot }))
     .filter((file) => !TEST_SUPPORT.test(file.split(sep).join("/")))
     .map((file) => resolve(workspaceRoot, file))
     .toSorted();
-  if (roots.length === 0) return { files: 0, violations: [] };
+}
+
+function boundaryViolations(
+  workspaceRoot: string,
+  program: TsProgram,
+  {
+    boundary: { forbid, rule },
+    roots,
+  }: { readonly boundary: ModuleBoundary; readonly roots: readonly string[] },
+): Violation[] {
   const paths = forbid.filter((entry) => entry.includes("/"));
   const specifiers = forbid.filter((entry) => !entry.includes("/"));
   const forbidden = (file: string): string | undefined => {
@@ -443,88 +522,37 @@ export async function checkBoundary(
       path.endsWith("/") ? at.includes(path) : at.endsWith(path),
     );
   };
-
-  await using dir = await mkdtempDisposable(join(tmpdir(), "zt-boundary-"));
-  const project = join(dir.path, "tsconfig.json");
-  await writeFile(
-    project,
-    JSON.stringify({
-      compilerOptions: {
-        target: "es2025",
-        lib: ZONES[zone].lib,
-        module: "esnext",
-        moduleResolution: "bundler",
-        jsx: "react-jsx",
-        strict: true,
-        skipLibCheck: true,
-        noEmit: true,
-        allowImportingTsExtensions: true,
-        resolveJsonModule: true,
-        types: [],
-      },
-      files: roots,
-    }),
+  const inDependency = (file: string) =>
+    file.includes(`${sep}node_modules${sep}`);
+  // A built-in module such as node:sqlite resolves to an ambient declaration,
+  // which the file list does not name, so read the names that each file asks for.
+  const named = (name: string) =>
+    specifiers.some(
+      (specifier) => name === specifier || name.startsWith(`${specifier}/`),
+    );
+  // A declaration file of a dependency names the whole Node API; only an
+  // import from workspace code counts.
+  const { queue, parent } = walk(
+    program,
+    roots,
+    (file) => Boolean(forbidden(file)) || inDependency(file),
   );
-  const program = readProgram(
-    workspaceRoot,
-    await explainProgram(workspaceRoot, project),
-  );
-  const imports = new Map<string, Set<string>>();
-  for (const [file, from] of program.importers)
-    for (const importer of from) {
-      if (!imports.has(importer)) imports.set(importer, new Set());
-      imports.get(importer)?.add(file);
-    }
-
-  const parent = new Map<string, string | undefined>();
-  const queue = roots.filter((file) => program.importers.has(file));
-  for (const file of queue) parent.set(file, undefined);
-  for (let i = 0; i < queue.length; i++) {
-    const file = queue[i]!;
-    // A declaration file of a dependency names the whole Node API; only an
-    // import from workspace code counts.
-    if (forbidden(file) || file.includes(`${sep}node_modules${sep}`)) continue;
-    for (const next of [...(imports.get(file) ?? [])].toSorted()) {
-      if (parent.has(next)) continue;
-      parent.set(next, file);
-      queue.push(next);
-    }
-  }
   const chainTo = (file: string): string[] => {
     const chain: string[] = [];
     for (let at: string | undefined = file; at; at = parent.get(at))
       chain.unshift(relative(workspaceRoot, at));
     return chain;
   };
-
   const violations: Violation[] = [];
   const report = (chain: readonly string[]) =>
     violations.push({ file: chain[0]!, rule, chain });
   for (const file of queue) if (forbidden(file)) report(chainTo(file));
-  // A built-in module such as node:sqlite resolves to an ambient declaration,
-  // which the file list does not name, so read what the resolver was asked.
-  const named = (name: string) =>
-    specifiers.some(
-      (specifier) => name === specifier || name.startsWith(`${specifier}/`),
-    );
   if (specifiers.length > 0) {
-    const trace = await explainProgram(
-      workspaceRoot,
-      project,
-      "--traceResolution",
-    );
-    for (const line of trace.split("\n")) {
-      const asked = RESOLVING.exec(line);
-      if (!asked) continue;
-      const { name, from } = asked.groups;
-      const file = resolve(workspaceRoot, from);
-      if (
-        parent.has(file) &&
-        !file.includes(`${sep}node_modules${sep}`) &&
-        named(name)
-      )
-        report([...chainTo(file), name]);
-    }
+    const asking = queue.filter((file) => !inDependency(file));
+    program.loadEdges(asking);
+    for (const file of asking)
+      for (const name of new Set(program.edges(file).asked))
+        if (named(name)) report([...chainTo(file), name]);
   }
-  return { files: roots.length, violations };
+  return violations;
 }

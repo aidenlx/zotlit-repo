@@ -12,19 +12,25 @@
     "lib/agent-docs.ts",
     "lib/agent-guide-size.ts",
     "lib/ai-attribution.ts",
+    "lib/check-directives.ts",
     "lib/commit-tree.ts",
     "lib/package-exports.ts",
     "lib/package-roots.ts",
     "lib/pr-artifact.ts",
     "lib/prepare.ts",
     "lib/read-config.ts",
+    "lib/runtime-check.ts",
+    "lib/secret-rules.ts",
     "lib/test-gates.ts",
+    "lib/ts-program.ts",
     "lib/vendor-upstream.ts",
+    "lib/zotlit-check.ts",
     "scripts/ai-attribution.ts",
     "scripts/commit-tree.ts",
     "scripts/design-warnings.ts",
     "scripts/prepare.ts",
     "scripts/vendor-upstream.ts",
+    "scripts/zotlit-check.ts",
     "dist/**/*.js"
   ],
   "type": "module",
@@ -101,7 +107,8 @@
     "#try-build": "./lib/try-build.ts",
     "#vendor-sources": "./vendor-sources.ts",
     "#vendor-upstream": "./lib/vendor-upstream.ts",
-    "#agent-guide-policy": "./lib/agent-guide-policy.ts"
+    "#agent-guide-policy": "./lib/agent-guide-policy.ts",
+    "#zotlit-check": "./lib/zotlit-check.ts"
   },
   "exports": {
     "./android-emulator": "./lib/android-emulator.ts",
@@ -144,11 +151,13 @@
     "./shell/floor-syntax": "./lib/shell/floor-syntax.ts",
     "./shell/host-build": "./lib/shell/host-build.ts",
     "./shell/plugins": "./lib/shell/plugins.ts",
-    "./shell/worker-loads": "./lib/shell/worker-loads.ts"
+    "./shell/worker-loads": "./lib/shell/worker-loads.ts",
+    "./zotlit-check": "./lib/zotlit-check.ts"
   },
   "publishConfig": {
     "bin": {
       "zotlit-ai-attribution": "./dist/scripts/ai-attribution.js",
+      "zotlit-check": "./dist/scripts/zotlit-check.js",
       "zotlit-commit-tree": "./dist/scripts/commit-tree.js",
       "zotlit-design-warnings": "./dist/scripts/design-warnings.js",
       "zotlit-prepare": "./dist/scripts/prepare.js",
@@ -174,6 +183,10 @@
       "#vendor-upstream": {
         "types": "./lib/vendor-upstream.ts",
         "default": "./dist/lib/vendor-upstream.js"
+      },
+      "#zotlit-check": {
+        "types": "./lib/zotlit-check.ts",
+        "default": "./dist/lib/zotlit-check.js"
       }
     },
     "exports": {
@@ -220,6 +233,10 @@
       "./vendor-upstream": {
         "types": "./lib/vendor-upstream.ts",
         "default": "./dist/lib/vendor-upstream.js"
+      },
+      "./zotlit-check": {
+        "types": "./lib/zotlit-check.ts",
+        "default": "./dist/lib/zotlit-check.js"
       },
       "./package.json": "./package.json"
     }
@@ -270,5 +287,13 @@
     "vite": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
+  },
+  "peerDependencies": {
+    "typescript": "^7.1.1-rc"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
   }
 }

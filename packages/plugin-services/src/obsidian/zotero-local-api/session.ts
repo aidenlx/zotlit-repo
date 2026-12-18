@@ -511,7 +511,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         Effect.annotateLogs({ serverID }),
       );
       const reply = yield* send(
-        // oxlint-disable-next-line zotlit-boundaries/secret-sink -- log label, not a header
+        // zotlit-check-disable-next-line secret-sink -- log label, not a header
         { label: "authorization", serverID },
         (client) =>
           client.localWrite.authorize({

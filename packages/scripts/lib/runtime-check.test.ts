@@ -14,8 +14,8 @@ import * as runtimeCheck from "./runtime-check.ts";
 
 const slashed = (text: string) => text.replaceAll(sep, "/");
 
-const posixReport = async (report: Promise<ZoneReport>) => {
-  const { violations, ...rest } = await report;
+const posixReport = (report: ZoneReport) => {
+  const { violations, ...rest } = report;
   return {
     ...rest,
     violations: violations.map(({ file, rule, chain }) => ({
@@ -26,10 +26,10 @@ const posixReport = async (report: Promise<ZoneReport>) => {
   };
 };
 
-const checkZone = (...args: Parameters<typeof runtimeCheck.checkZone>) =>
+const checkZone = async (...args: Parameters<typeof runtimeCheck.checkZone>) =>
   posixReport(runtimeCheck.checkZone(...args));
 
-const checkRoot = (...args: Parameters<typeof runtimeCheck.checkRoot>) =>
+const checkRoot = async (...args: Parameters<typeof runtimeCheck.checkRoot>) =>
   posixReport(runtimeCheck.checkRoot(...args));
 
 interface Pkg {

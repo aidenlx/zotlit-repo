@@ -403,6 +403,19 @@ for (const name of ["@zotlit/config", "@zotlit/scripts"]) {
 }
 `;
 
+const ZOTLIT_CHECK_CONFIG = `import { defineConfig } from "@zotlit/scripts/zotlit-check";
+
+export default defineConfig({
+  secrets: [
+    {
+      files: ["src/**/*.ts"],
+      "secret-at-source": {},
+      "secret-sink": { names: ["authorization"] },
+    },
+  ],
+});
+`;
+
 function writeConsumer(
   root: string,
   consumer: string,
@@ -413,7 +426,10 @@ function writeConsumer(
       (name) =>
         [name, installedVersion(root, "packages/config", name)] as const,
     ),
-    ["vitest", installedVersion(root, "packages/scripts", "vitest")] as const,
+    ...["typescript", "vitest"].map(
+      (name) =>
+        [name, installedVersion(root, "packages/scripts", name)] as const,
+    ),
   ]);
   const spec = (file: string) =>
     `file:${relative(consumer, file).split(sep).join("/")}`;
@@ -441,12 +457,15 @@ function writeConsumer(
   );
   writeFileSync(join(consumer, ".gitignore"), "node_modules\n");
   mkdirSync(join(consumer, "packages/scripts"), { recursive: true });
+  mkdirSync(join(consumer, "src"), { recursive: true });
   for (const [path, content] of Object.entries({
     "packages/scripts/vendor-sources.ts": "export const SOURCES = {};\n",
     "message.txt": "feat: test the packed bins\n",
     "attribution.txt":
       "feat: test\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n",
     "import-all.mjs": IMPORT_ALL,
+    "zotlit-check.config.ts": ZOTLIT_CHECK_CONFIG,
+    "src/headers.ts": 'export const headers = { Authorization: "" };\n',
   }))
     writeFileSync(join(consumer, path), content);
   mustRun("consumer: git init", "git", {
@@ -464,6 +483,7 @@ function runBins(consumer: string, scratch: string): void {
     bins,
     [
       "zotlit-ai-attribution",
+      "zotlit-check",
       "zotlit-commit-tree",
       "zotlit-design-warnings",
       "zotlit-prepare",
@@ -537,6 +557,16 @@ function runBins(consumer: string, scratch: string): void {
   );
   if (!vendor.stdout.includes("Each vendored copy agrees"))
     fail(`bin zotlit-vendor-upstream printed: ${vendor.stdout}`);
+  const found = run(bin("zotlit-check"), [], { cwd: consumer });
+  if (found.status !== 1 || !found.stderr.includes("[secret-sink]"))
+    fail(
+      `bin zotlit-check did not report the header: exit ${found.status}\n${found.stderr}`,
+    );
+  writeFileSync(
+    join(consumer, "src/headers.ts"),
+    '// zotlit-check-disable-next-line secret-sink -- a test of the directive\nexport const headers = { Authorization: "" };\n',
+  );
+  mustRun("bin zotlit-check", bin("zotlit-check"), { cwd: consumer });
 }
 
 async function main(): Promise<void> {

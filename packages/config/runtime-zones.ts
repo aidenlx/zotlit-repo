@@ -52,6 +52,16 @@ export const ZONES = {
 
 export type ZoneName = keyof typeof ZONES;
 
+/** The platform modules: the only names that the runtime check reads, each with the capability that it needs. */
+export const PLATFORM_MODULES: Readonly<
+  Record<string, "obsidian" | "node" | "electron">
+> = {
+  obsidian: "obsidian",
+  electron: "electron",
+  "@electron/remote": "electron",
+  "@effect/platform-node": "node",
+};
+
 export const FOLDER_ZONES: Record<string, ZoneName> = {
   worker: "worker",
   core: "host-free",

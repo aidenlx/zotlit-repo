@@ -1,10 +1,5 @@
 import { defineConfig } from "oxlint";
 
-import {
-  envLists,
-  secretAtSource,
-  secretSinks,
-} from "./packages/config/oxlint-secrets.ts";
 import { testRules } from "./packages/config/oxlint-test-rules.ts";
 import baseConfig, {
   baseImports,
@@ -114,27 +109,6 @@ export default defineConfig({
       },
     },
     {
-      // The scripts that release hold its credentials. The `token` of desktop-slot.ts is a lock owner, not a secret.
-      ...secretAtSource,
-      files: ["packages/scripts/{scripts,lib/release,lib/shell}/**/*.ts"],
-      rules: {
-        "zotlit-boundaries/secret-sink": [
-          "error",
-          {
-            use: ["packages/scripts/lib/release/credentials.ts"],
-            ...secretSinks,
-          },
-        ],
-        "zotlit-boundaries/secret-at-source": [
-          "error",
-          {
-            use: ["packages/scripts/lib/release/credentials.ts"],
-            ...envLists,
-          },
-        ],
-      },
-    },
-    {
       // The skill scripts are Node CLIs and eval runners, not Effect programs; they wrap callback APIs in Promises.
       files: ["skills/**"],
       rules: { "effecttsgo/new-promise": "off" },
@@ -145,14 +119,6 @@ export default defineConfig({
       rules: { "effecttsgo/unnecessary-arrow-block": "off" },
     },
     ...testRules.journeys,
-    {
-      // The journeys drive a test vault with secrets that the test makes.
-      files: ["packages/e2e/src/**"],
-      rules: {
-        "zotlit-boundaries/secret-at-source": "off",
-        "zotlit-boundaries/secret-sink": "off",
-      },
-    },
     {
       files: ["packages/e2e/src/**/*.ts"],
       rules: {
