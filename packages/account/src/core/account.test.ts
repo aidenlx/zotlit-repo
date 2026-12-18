@@ -2332,8 +2332,38 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
       }),
   );
 
+  it.effect.each(["byte stream", "chunks"] as const)(
+    "refuses a surplus byte in a later chunk before publishing a Cloud PDF (%s)",
+    (kind) =>
+      Effect.gen(function* () {
+        const { source, forged } = yield* sourceOf;
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const owner = {
+          attachmentKey: KEY,
+          itemKey: "WXYZ6789",
+          name: "Paper.pdf",
+        };
+        const presence = yield* store.open(source, owner);
+        const view = yield* storeBackedSource({
+          store,
+          file: source,
+          presence,
+          network: Effect.succeed(source),
+        });
+        const body = slowBody("bytes 0-4095/4096", kind);
+        body.send(PDF);
+        body.send(Uint8Array.of(1));
+        body.end();
+        forged.push(body.response);
+        const reason = yield* failureOf(view.read(0, PDF.length));
+        const saved = yield* store.read(source, 0, PDF.length);
+        assert.strictEqual(reason, "failed");
+        assert.deepStrictEqual(saved, Option.none());
+      }),
+  );
+
   it.effect(
-    "gives a range once every byte of it arrived, whether its answer then breaks, stalls or runs on, and keeps nothing of an answer that runs past its range",
+    "requires EOF after the exact range and retries from scratch if the stream breaks, stalls or sends surplus bytes",
     () =>
       Effect.gen(function* () {
         const setup = yield* sourceOf;
@@ -2376,9 +2406,9 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
           { outcomes, told: range.held.at(-1), asked: range.asked(), bytes },
           {
             outcomes: {
-              breaks: "read",
-              stalls: "read",
-              "runs on": "read",
+              breaks: "failed",
+              stalls: "stalled",
+              "runs on": "failed",
               "runs past": "failed",
             },
             told: 100,
@@ -2617,7 +2647,7 @@ describe("a source that reads a file of ZotLit Cloud through the attachment stor
   });
 
   it.effect(
-    "asks R2 for the missing parts of each view until the whole PDF passes its MD5 check",
+    "asks R2 for each range until a whole verified PDF is available to the next view",
     () =>
       Effect.gen(function* () {
         const { store, file, network, ranges, locates } = yield* storeAndCloud;
@@ -2626,38 +2656,36 @@ describe("a source that reads a file of ZotLit Cloud through the attachment stor
           itemKey: "WXYZ6789",
           name: "Paper.pdf",
         };
-        yield* store.open(file, owner);
-        yield* store.write(file, 0, PDF.slice(0, 1024));
-        yield* store.write(file, 2048, PDF.slice(2048, 3072));
-        const presence = yield* store.open(file, owner);
-        const locatedBefore = locates();
-        const source = yield* storeBackedSource({
-          store,
-          file,
-          presence,
-          network,
+        const open = Effect.gen(function* () {
+          const presence = yield* store.open(file, owner);
+          return yield* storeBackedSource({ store, file, presence, network });
         });
-
-        const spanning = yield* source.read(512, 3072);
-        const asked = [...ranges];
+        const locatedBefore = locates();
+        const source = yield* open;
+        const first = yield* source.read(512, 3072);
         const again = yield* source.read(512, 3072);
+        const whole = yield* source.read(0, PDF.length);
+        yield* store.close(file);
+        const reopened = yield* open;
+        const cached = yield* reopened.read(512, 3072);
+        yield* store.close(file);
 
+        const slice = PDF.slice(512, 3584);
         assert.deepStrictEqual(
+          { first, again, whole, cached },
           {
-            spanning,
-            again,
-            asked,
-            after: ranges.length,
-            locates: locates() - locatedBefore,
-          },
-          {
-            spanning: PDF.slice(512, 3584),
-            again: PDF.slice(512, 3584),
-            asked: ["bytes=1024-2047", "bytes=3072-3583"],
-            after: 4,
-            locates: 1,
+            first: slice,
+            again: slice,
+            whole: PDF,
+            cached: slice,
           },
         );
+        assert.deepStrictEqual(ranges, [
+          "bytes=512-3583",
+          "bytes=512-3583",
+          "bytes=0-4095",
+        ]);
+        assert.strictEqual(locates() - locatedBefore, 1);
       }),
   );
 

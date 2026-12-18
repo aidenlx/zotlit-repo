@@ -5423,7 +5423,7 @@ it.effect(
 );
 
 it.effect.each([true, false])(
-  "closes the Reader 1.11 tab on Keep mismatch (direct %s)",
+  "closes only the two live Reader 1.11 views after overlapping restores and a Keep mismatch (direct %s)",
   (direct) =>
     Effect.gen(function* () {
       const store = yield* makeFileStore(memoryStoreFolder());
@@ -5438,14 +5438,22 @@ it.effect.each([true, false])(
         yield* TargetOpener;
         while (t.resolvers.length === 0) yield* Effect.yieldNow;
         const key = ANNOTATION.attachmentKey;
-        const tab = t.addTab(key, true);
-        const view = stubService<View>("View", { leaf: tab.leaf });
-        const source = yield* Effect.promise(() =>
-          t.resolvers.at(-1)!.resolve(key, tab.signal),
+        const restores = (["drawn", "released", "drawn"] as const).map(
+          (outcome) => {
+            const tab = t.addTab(key, true);
+            return {
+              outcome,
+              view: stubService<View>("View", { leaf: tab.leaf }),
+              source: t.resolvers.at(-1)!.resolve(key, tab.signal),
+            };
+          },
         );
-        expect(source.kind).toBe("ranged");
-        attachAtOnce(t.extensions, { key, view }, "drawn");
-        yield* Effect.yieldNow;
+        for (const { view, source, outcome } of restores) {
+          const resolved = yield* Effect.promise(() => source);
+          expect(resolved.kind).toBe("ranged");
+          attachAtOnce(t.extensions, { key, view }, outcome);
+          yield* Effect.yieldNow;
+        }
         const mismatch = yield* Effect.flip(
           fillFile(
             {
@@ -5464,7 +5472,8 @@ it.effect.each([true, false])(
           ),
         );
         expect(mismatch).toMatchObject({ digestMismatch: true });
-        expect(t.tabs.detached).toBe(1);
+        expect(t.tabs.detached).toBe(2);
+        expect(t.tabs.leaves).toContain(restores[1]!.view.leaf);
       }).pipe(Effect.provide(t.layer));
     }),
 );
@@ -5481,4 +5490,20 @@ it.effect("refuses a cached PDF when Cloud repeats an obsolete digest", () =>
     expect(opened.reads).toEqual([]);
     expect(opened.titles).toEqual([m.notice_open_mobile_file_changed()]);
   }),
+);
+
+it.effect(
+  "fetches Cloud bytes when only the locator confirms the cached digest",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* storedWhole(FILE, PDF);
+      const ranges = servePdf();
+      const opened = yield* openWith(ANNOTATION, {
+        folder,
+        replicaFile: null,
+        reads: [[0, PDF.byteLength]],
+      });
+      expect(ranges).toEqual([`bytes=0-${PDF.byteLength - 1}`]);
+      expect(opened.reads).toEqual([PDF]);
+    }),
 );

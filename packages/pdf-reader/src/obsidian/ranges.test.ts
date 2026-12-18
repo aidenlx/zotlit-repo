@@ -1,8 +1,37 @@
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import { rangeAnswers } from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
 
 import { servesRanges } from "#/obsidian/ranges.ts";
+import {
+  binaryAssets,
+  obsidianSetup,
+  obsidianStandIn,
+  readerAlias,
+} from "#test/vite.ts";
+
+it.skipIf(!testElectron)(
+  "charges the Reader layer's probes before ranged and whole reads",
+  async () => {
+    const entry = resolve(import.meta.dirname, "ranges.browser-test.ts");
+    const report = await runInElectron({
+      entry,
+      name: "pdfReaderRangesTrial",
+      marker: "PDF_READER_RANGES_RESULT",
+      plugins: [binaryAssets, obsidianSetup(entry)],
+      alias: { ...readerAlias, ...obsidianStandIn },
+    });
+    expect(report).toEqual({
+      ranged: {
+        asked: ["bytes=0-2047", "bytes=1024-2047"],
+        reason: "too-large",
+      },
+      whole: { asked: ["bytes=0-2047"], reason: "too-large" },
+    });
+  },
+);
 
 const FILE = Uint8Array.from(
   { length: 8192 },

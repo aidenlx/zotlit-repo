@@ -62,6 +62,7 @@ import type {
 import {
   AttachmentStore,
   isOutOfSpace,
+  presenceOf,
   presentBytes,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
@@ -487,7 +488,8 @@ export const layerKeepOnDevice = (
           if (named !== null && named.md5 !== file.md5)
             return yield* stopWith("file-changed");
           const owner = { attachmentKey, itemKey, name: answer.name };
-          const presence = yield* storedPresence(store, file, owner);
+          const stored = yield* storedPresence(store, file, owner);
+          const presence = named === null ? presenceOf([]) : stored;
           yield* report({
             kind: "start",
             done: presentBytes(presence),
@@ -496,7 +498,7 @@ export const layerKeepOnDevice = (
           if (file.kind === "whole") {
             const download = Effect.gen(function* () {
               const whole = yield* writeWholeFile(
-                { store, source: file, owner },
+                { store, source: file, owner, presence },
                 (written) => report({ kind: "progress", done: written }),
               ).pipe(
                 Effect.catchTag("SourceReadFailed", (error) =>

@@ -174,12 +174,14 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const frontFirst = makeFrontFirst();
   let unloading = false;
   const sourceOf = (file: TFile): WatchedSource =>
-    vaultSource(options.app, file, async (url, signal) => {
-      const ranged = await servesRanges(url, signal).catch((error: unknown) => {
-        signal.throwIfAborted();
-        options.report(error, { phase: "ranges" });
-        return false;
-      });
+    vaultSource(options.app, file, async (url, signal, reserve) => {
+      const ranged = await servesRanges(url, signal, reserve).catch(
+        (error: unknown) => {
+          signal.throwIfAborted();
+          options.report(error, { phase: "ranges" });
+          return false;
+        },
+      );
       signal.throwIfAborted();
       options.log({
         level: "info",

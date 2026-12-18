@@ -212,6 +212,11 @@ it.effect(
       const before = r2.asked.length;
       const restarted = yield* keepWith({ folder });
       const saved = yield* restarted.store.keptItems;
+      restarted.library.files.set(FIRST, {
+        md5: FILES[FIRST]!.md5,
+        mtime: 1_700_000_000_000,
+        size: null,
+      });
       const keep = someKeep(restarted.keep);
       yield* keep.fill;
 
@@ -2180,5 +2185,28 @@ it.effect(
       yield* keepToEnd(t);
       const status = yield* someKeep(t.keep).watch(ITEM);
       expect(status).toMatchObject({ kind: "stopped", reason: "file-changed" });
+    }),
+);
+
+it.effect.each(KEEP_SOURCES)(
+  "downloads from %s again when only the locator confirms the cached digest",
+  (kind) =>
+    Effect.gen(function* () {
+      const log: string[] = [];
+      const t = yield* keptOldWith({
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, kind]]),
+        sources: [
+          scriptedSource(
+            kind,
+            { ...fileOf(FIRST), md5: OLD_MD5, bytes: KEPT_OLD },
+            { failure: null, log },
+          ),
+        ],
+      });
+      t.library.files.delete(FIRST);
+      yield* keepToEnd(t);
+      expect(log).toContain("read");
+      const status = yield* someKeep(t.keep).watch(ITEM);
+      expect(status).toEqual(KEPT);
     }),
 );

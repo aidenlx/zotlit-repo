@@ -145,10 +145,16 @@ const bodyInto = Effect.fnUntraced(function* (
   const held = yield* BytesHeld;
   const { bytes } = part;
   const initial = part.filled;
-  const next = chunksOf(body, () => bytes.byteLength - part.filled);
-  while (part.filled < bytes.byteLength) {
+  // A BYOB read needs room for one byte even when only EOF is valid.
+  const next = chunksOf(body, () =>
+    Math.max(1, bytes.byteLength - part.filled),
+  );
+  while (true) {
     const { done, value } = yield* nextChunk(next);
-    if (done) return yield* otherLength;
+    if (done) {
+      if (!answer.accepts(part.filled - initial)) return yield* otherLength;
+      return;
+    }
     const take = answer.take(part.filled - initial, value.byteLength);
     if (take === null) {
       part.filled = 0;
@@ -274,6 +280,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
   const keep = Effect.fnUntraced(function* (key: string, part: Part) {
     if (
       part.filled > 0 &&
+      part.filled < part.bytes.byteLength &&
       part.etag !== null &&
       (parts.get(key)?.filled ?? 0) < part.filled
     )

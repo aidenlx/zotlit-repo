@@ -354,11 +354,13 @@ type ServeRange = (
 const documentSource = (
   {
     store,
+    legacyFiles,
     key,
     name,
     source,
   }: {
     store: AttachmentStore["Service"];
+    legacyFiles: Map<string, FileIdentity> | undefined;
     key: string;
     name: string;
     source: AttachmentSource;
@@ -366,6 +368,7 @@ const documentSource = (
   run: <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) => Promise<A>,
   serve: ServeRange,
 ): DocumentSource => {
+  legacyFiles?.set(key, { md5: source.md5, size: source.size });
   const named = {
     key,
     name,
@@ -655,13 +658,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
         withLogCategory("attachment-open"),
       );
 
-    const legacyFiles = new WeakMap<OpenEntry, FileIdentity>();
-    const servedTo = (
-      entry: OpenEntry,
-      track: Track,
-      { md5, size }: FileIdentity,
-    ): ServeRange => {
-      legacyFiles.set(entry, { md5, size });
+    let legacyFiles: Map<string, FileIdentity> | undefined;
+    const servedTo = (entry: OpenEntry, track: Track): ServeRange => {
       let asked = 0;
       const failedOnce = new Set<string>();
       const isLastRead = (
@@ -1185,9 +1183,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const reader = yield* tabOf(entry, target.attachmentKey, () =>
         state.api.openSource(
           documentSource(
-            { store, key: target.attachmentKey, name, source },
+            { store, legacyFiles, key: target.attachmentKey, name, source },
             run,
-            servedTo(entry, track, source),
+            servedTo(entry, track),
           ),
           { pane, ...(subpath ? { subpath } : {}) },
         ),
@@ -1225,10 +1223,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
         from,
         owner,
         located,
+        presence,
       }: {
         readonly from: FileSyncSourceId;
         readonly owner: FileOwner;
         readonly located: WholeSource;
+        readonly presence: PresenceMap;
       },
       onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
       track: Track,
@@ -1266,7 +1266,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           : null;
       yield* track.downloading(from, located.size);
       const written = yield* Effect.result(
-        writeWholeFile({ store: teeing, source: located, owner }),
+        writeWholeFile({ store: teeing, source: located, owner, presence }),
       );
       if (Result.isFailure(written)) {
         const failure = written.failure;
@@ -1390,7 +1390,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       if (named !== null && located.md5 !== named) return yield* changedFile;
       const same = Option.filter(stored, ({ file }) => sameFile(file, located));
       const unstored = countedSource(track, from.id, located);
-      if (unstored.kind === "ranged" && Option.isSome(same)) {
+      if (current && unstored.kind === "ranged" && Option.isSome(same)) {
         const { file, owner, presence } = same.value;
         const source = yield* fromStore(
           file,
@@ -1416,16 +1416,17 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ),
           );
       if (Option.isNone(presence)) return direct(store, answer.name, unstored);
+      const reusable = named === null ? presenceOf([]) : presence.value;
       if (unstored.kind === "ranged") {
         const source = yield* fromStore(
           located,
-          presence.value,
+          reusable,
           Effect.succeed(unstored),
         );
         return chosen(answer.name, source);
       }
       return yield* downloadWhole(
-        { from: from.id, owner, located: unstored },
+        { from: from.id, owner, located: unstored, presence: reusable },
         onStoreFailed,
         track,
       );
@@ -1714,9 +1715,15 @@ export const layerMobileTargetOpener = Layer.effectContext(
           }
           yield* evictLater;
           return documentSource(
-            { store, key, name: choice.name, source: choice.source },
+            {
+              store,
+              legacyFiles,
+              key,
+              name: choice.name,
+              source: choice.source,
+            },
             run,
-            servedTo(entry, track, choice.source),
+            servedTo(entry, track),
           );
         });
         return run(
@@ -1767,21 +1774,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
               );
           }),
         ];
-        const file = legacyFiles.get(entry);
-        const view = host.view;
-        const state = bridge.runSync(connection.current);
-        if (
-          file &&
-          view &&
-          state.status === "connected" &&
-          state.api.api.minor < INVALIDATION_SINCE_MINOR
-        )
-          stops.push(
-            watchFile(
-              store,
-              file,
-            )(() => bridge.runSync(leave(view.leaf, null))),
-          );
         return {
           [Symbol.dispose]: () => {
             for (const stop of stops) stop();
@@ -1791,14 +1783,34 @@ export const layerMobileTargetOpener = Layer.effectContext(
       },
     };
 
+    // Reader 1.11 disposes each view's extension independently of first-page progress.
+    const legacyInvalidation: ReaderExtension = {
+      id: "zotlit-file-invalidation",
+      attachSource: ({ host: { source, view } }) => {
+        if (!view || source.owner !== SOURCE_OWNER) return;
+        const file = legacyFiles?.get(source.key);
+        if (!file) return;
+        const close = () => bridge.runSync(leave(view.leaf, null));
+        return { [Symbol.dispose]: watchFile(store, file)(close) };
+      },
+    };
+
     yield* whileConnected(connection, scope, (api) =>
       Effect.acquireRelease(
-        Effect.sync(() => [
-          api.addSourceResolver(resolver),
-          api.addExtension(extension),
-        ]),
+        Effect.sync(() => {
+          const removes = [
+            api.addSourceResolver(resolver),
+            api.addExtension(extension),
+          ];
+          if (api.api.minor < INVALIDATION_SINCE_MINOR) {
+            legacyFiles = new Map();
+            removes.push(api.addExtension(legacyInvalidation));
+          }
+          return removes;
+        }),
         (removes) =>
           Effect.sync(() => {
+            legacyFiles = undefined;
             for (const remove of removes) remove();
           }),
       ),

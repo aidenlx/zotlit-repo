@@ -173,11 +173,13 @@ export const writeWholeFile = Effect.fnUntraced(function* (
     readonly store: PublicationStore;
     readonly source: WholeSource;
     readonly owner: FileOwner;
+    readonly presence?: PresenceMap;
   },
   onWritten: (offset: number) => Effect.Effect<void> = () => Effect.void,
 ): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
   const { store, source, owner } = options;
-  const before = yield* storedPresence(store, source, owner);
+  const before =
+    options.presence ?? (yield* storedPresence(store, source, owner));
   if (missingRanges(before, { start: 0, end: source.size }).length === 0)
     return before;
   yield* Effect.acquireUseRelease(
@@ -281,7 +283,7 @@ export const fillFile = Effect.fnUntraced(function* (
         }),
       ),
   };
-  const stored = yield* writeWholeFile({ store, source, owner });
+  const stored = yield* writeWholeFile({ store, source, owner, presence });
   if (rangesToKeep(stored, file.size).length > 0)
     return yield* StoreFailed.make({
       message: "The attachment store lacks part of a file after its download",
