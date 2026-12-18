@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/aidenlx/zotlit-cloud",
-  "commit": "d9832e9b33b1c596038aa490121dc1e673f4dab8",
+  "commit": "a1e1bc177963b6f72638605de6434fa46cf20b0c",
   "paths": [
     "packages/contract/LICENSE",
     "packages/contract/src"
@@ -17,6 +17,8 @@
     "packages/contract/src/http-conventions.ts": "fe3e395be9fb75a14c819f3dd6d12728a560b0551770b82160437f78f37c9f14",
     "packages/contract/src/index.ts": "11cd2f7f223fc0c0872180d67b79c3e90b64eb779190a04131ca30d7b84bce3a",
     "packages/contract/src/lines.ts": "0ab1e53c26405145a460e8f1757066ca8a20da1a6e3cff5015b4bb17c6f32f14",
+    "packages/contract/src/mcp-tools.ts": "89f6b7dfc2e92666b7a567c2fb0c8a6be14202ed3168c8096ce1d04de96cace9",
+    "packages/contract/src/mcp.ts": "46780a6ab15a3263fe87d97aeae673126dbde4f7276015cba116bb27e1472762",
     "packages/contract/src/middleware.ts": "78bf079177f84ae0e120ef5ccf27ef558e6c858f3496ce207ee502407e594bcf",
     "packages/contract/src/oauth.ts": "cda00c1e17ce53497a89a788d8e2be1973ce601d60759bc2507b2aa7621de95f",
     "packages/contract/src/problems.ts": "fc1baf255a5387f731ddeaf73546513e1ecf58ad335e74d0089f307390f0da51",

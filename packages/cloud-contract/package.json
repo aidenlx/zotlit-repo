@@ -11,6 +11,7 @@
     "./server": "./zotlit-cloud/packages/contract/src/server.ts",
     "./fake": "./zotlit-cloud/packages/contract/src/fake.ts",
     "./lines": "./zotlit-cloud/packages/contract/src/lines.ts",
+    "./mcp": "./zotlit-cloud/packages/contract/src/mcp.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
