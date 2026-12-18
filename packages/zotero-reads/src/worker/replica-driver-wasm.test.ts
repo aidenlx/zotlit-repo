@@ -236,6 +236,10 @@ const giveOtherTokenizer = (engine: SqliteWasm) => {
   }
 };
 
+// With no other tokenizer, the store opens no file, so its first sync downloads
+// the library and builds the index in the same apply. A test replica from the
+// source with no full text does not help there: its stamp is not the stamp of a
+// replica with full text, so the store deletes it.
 const replicaWithoutIndex = (
   papers: readonly SyntheticPaper[],
   fileCap: number,
@@ -245,16 +249,18 @@ const replicaWithoutIndex = (
   }: { readonly annotated?: boolean; readonly otherTokenizer?: boolean } = {},
 ) =>
   Effect.gen(function* () {
-    const replica = yield* replicaOf(papers, annotated);
     const seeded = syntheticApi(papers, ACCOUNT, { annotated });
     const searchEngine = yield* Effect.promise(() => loadSearchEngine());
     const fresh = keptEngine(searchEngine);
     const engine = loaded!;
-    {
-      using database = fresh.engine.open({ file: REPLICA_FILE });
-      database.import(replica);
+    if (otherTokenizer) {
+      const replica = yield* replicaOf(papers, annotated);
+      {
+        using database = fresh.engine.open({ file: REPLICA_FILE });
+        database.import(replica);
+      }
+      giveOtherTokenizer(fresh.engine);
     }
-    if (otherTokenizer) giveOtherTokenizer(fresh.engine);
     const context = yield* Layer.build(
       Layer.provideMerge(
         layerFullTextItemSearch({ slipTerms: 8 }),
@@ -320,13 +326,7 @@ const sizeCases = (count: number) => {
   const library = () => (generated ??= syntheticLibrary(count));
 
   beforeAll(
-    () =>
-      Effect.runPromise(
-        Effect.all([replicaOf(library(), true), replicaOf(library(), false)], {
-          concurrency: 1,
-          discard: true,
-        }),
-      ),
+    () => Effect.runPromise(Effect.asVoid(replicaOf(library(), false))),
     REPLICA_SETUP_LIMIT,
   );
 
