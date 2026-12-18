@@ -72,29 +72,28 @@ const COSTLIEST_RATE: TextRate = [...TEXT_RATES.values()].reduce(
 
 export interface CallContext {
   readonly clock: QueryClock;
-  readonly read: TextRead;
+  readonly chargeRescan: TextCharge;
 }
-type TextRead = (...values: readonly FilterValue[]) => void;
+type TextCharge = (...values: readonly FilterValue[]) => void;
 
-export const NO_TEXT_READ: TextRead = () => {};
+export const NO_RESCAN_CHARGE: TextCharge = () => {};
 
-/** A call that reads a text more than once charges each further read with `read`. */
 export function chargedCall<Value extends FilterValue>(
   clock: QueryClock,
   {
-    member,
+    rateKey,
     reads,
     searched = [],
   }: {
-    readonly member: string;
+    readonly rateKey: string;
     readonly reads: readonly FilterValue[];
     readonly searched?: readonly FilterValue[];
   },
   run: (context: CallContext) => Value,
 ): Value {
   const { work } = clock;
-  if (work === undefined) return run({ clock, read: NO_TEXT_READ });
-  const rate = TEXT_RATES.get(member) ?? COSTLIEST_RATE;
+  if (work === undefined) return run({ clock, chargeRescan: NO_RESCAN_CHARGE });
+  const rate = TEXT_RATES.get(rateKey) ?? COSTLIEST_RATE;
   work.charge(WORK_UNITS.call);
   const searchLength = rate.search === 0 ? 0 : textLength(searched);
   if (searchLength > 0) work.charge(Math.ceil(searchLength * rate.search));
@@ -102,21 +101,21 @@ export function chargedCall<Value extends FilterValue>(
   const perUnit = ascii ? rate.ascii : rate.mixed;
   const perOther = ascii ? 0 : rate.other;
 
-  const read: TextRead = (...values) => {
+  const chargeText: TextCharge = (...values) => {
     const length = textLength(values);
     if (length > 0) work.charge(Math.ceil(length * perUnit));
     const other = perOther === 0 ? 0 : otherLength(values);
     if (other > 0) work.charge(Math.ceil(other * perOther));
   };
-  read(...reads);
-  const result = run({ clock, read });
+  chargeText(...reads);
+  const result = run({ clock, chargeRescan: chargeText });
   if (
     isError(result) &&
     (result.fault.code === "invalid-index" ||
       result.fault.code === "argument-out-of-range")
   )
-    read(result.fault.found);
-  else read(result);
+    chargeText(result.fault.found);
+  else chargeText(result);
   return result;
 }
 

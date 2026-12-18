@@ -80,16 +80,16 @@ export function truthy(value: FilterValue): boolean {
   return Boolean(value);
 }
 
-/** `read` charges each pair of texts of one length, which `===` compares code unit by code unit. */
+/** `chargeRescan` charges each pair of texts of one length, which `===` compares code unit by code unit. */
 export function equals(
   a: FilterValue,
   b: FilterValue,
   context: CallContext,
 ): boolean {
-  const { clock, read } = context;
+  const { clock, chargeRescan } = context;
   clock.work?.charge(comparisonWork(a, b));
   if (typeof a === "string" && typeof b === "string") {
-    if (a.length === b.length) read(a);
+    if (a.length === b.length) chargeRescan(a);
     return a === b;
   }
   if (isError(a) || isError(b)) return false;

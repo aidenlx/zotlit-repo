@@ -41,7 +41,7 @@ import type { QueryContext } from "./request.ts";
 import { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
 import type { SearchColumn } from "./search-matches.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
-import { NO_TEXT_READ } from "./work-budget.ts";
+import { NO_RESCAN_CHARGE } from "./work-budget.ts";
 
 interface DiagnosisContext extends ItemQueryErrorLocation {
   readonly dataset: QueryDataset;
@@ -1519,7 +1519,7 @@ function constantCorrection(
           converts(
             definition.call(null, [rightAst.value], {
               clock,
-              read: NO_TEXT_READ,
+              chargeRescan: NO_RESCAN_CHARGE,
             }),
           ),
       );

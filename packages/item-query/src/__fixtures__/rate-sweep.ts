@@ -27,7 +27,7 @@ export const RATE_TARGET = 0.8;
 
 export const SWEEP_SIZES = [10_000, 100_000, 1_000_000] as const;
 
-const STRONGEST = 2;
+const CLASSES_PER_KIND_AT_EACH_SIZE = 2;
 
 const CAP_UNITS = 20_000_000;
 
@@ -142,7 +142,10 @@ const LONG: Readonly<Record<LongOperand, Operand>> = {
 
 const SHORT_TEXT: Operand = { expression: '"x"' };
 
-const NOT_FOUND = "\x01";
+const NO_CLASS_UNIT = "\x01";
+
+const withLastUnitNoClassHolds = (text: string): string =>
+  text + NO_CLASS_UNIT;
 
 function operandsOf(slot: Slot): readonly Operand[] {
   const types =
@@ -186,7 +189,7 @@ function operandsOf(slot: Slot): readonly Operand[] {
   });
 }
 
-type SecondText = "same" | "case" | "end" | "half";
+type SecondText = "same" | "case" | "end" | "equalsEachOfTwo";
 
 interface SweepCase {
   readonly member: string;
@@ -282,7 +285,7 @@ export function sweepCases(members = SWEPT_MEMBERS): readonly SweepCase[] {
           [list, LONG.two],
           [element, LONG.half],
         ]),
-        "half",
+        "equalsEachOfTwo",
       );
     const plans = (candidates: readonly SweepCase[]) =>
       candidates.filter(
@@ -339,7 +342,7 @@ function classText(textClass: TextClass, length: number): string {
 function searchText(textClass: TextClass): string {
   let text = "";
   for (const unit of classUnits(textClass, MAX_SEARCH_TEXT_LENGTH)) {
-    const next = text + unit + NOT_FOUND;
+    const next = withLastUnitNoClassHolds(text + unit);
     if (
       next.length > MAX_SEARCH_TEXT_LENGTH ||
       searchFold(next).length > MAX_SEARCH_TEXT_LENGTH
@@ -347,7 +350,7 @@ function searchText(textClass: TextClass): string {
       break;
     text += unit;
   }
-  return text + NOT_FOUND;
+  return withLastUnitNoClassHolds(text);
 }
 
 export function classItems(
@@ -400,6 +403,13 @@ const MIXED_MARK = 2 ** 30 + 1;
 const OTHER_MARK = 2 ** 30 + 2;
 const SEARCH_MARK = 2 ** 30 + 3;
 
+const encodeCountsAsMarkerMultiples = (): TextRate => ({
+  ascii: ASCII_MARK,
+  mixed: MIXED_MARK,
+  other: OTHER_MARK,
+  search: SEARCH_MARK,
+});
+
 const CAPPED = new Error("Sweep evaluation reached its work limit.");
 
 interface TextCount {
@@ -409,6 +419,17 @@ interface TextCount {
   readonly otherText: number;
   readonly searchText: number;
   readonly capped: boolean;
+}
+
+type Tally = { -readonly [Key in keyof TextCount]: TextCount[Key] };
+
+function decodeMarkerMultiple(tally: Tally, charged: number): void {
+  if (charged < ASCII_MARK) tally.base += charged;
+  else if (charged % MIXED_MARK === 0) tally.mixedText += charged / MIXED_MARK;
+  else if (charged % OTHER_MARK === 0) tally.otherText += charged / OTHER_MARK;
+  else if (charged % SEARCH_MARK === 0)
+    tally.searchText += charged / SEARCH_MARK;
+  else tally.asciiText += charged / ASCII_MARK;
 }
 
 export interface SweepRow extends TextCount {
@@ -429,7 +450,7 @@ function withCount<Result>(
     throw new Error(`${sweepCase.filter}: the plan fails with ${plan.kind}`);
   const rates = TEXT_RATES as Map<string, TextRate>;
   const committed = rates.get(sweepCase.member);
-  const tally = {
+  const tally: Tally = {
     base: 0,
     asciiText: 0,
     mixedText: 0,
@@ -443,14 +464,7 @@ function withCount<Result>(
     timeZone: "Europe/Berlin",
     work: {
       charge: (charged) => {
-        if (charged < ASCII_MARK) tally.base += charged;
-        else if (charged % MIXED_MARK === 0)
-          tally.mixedText += charged / MIXED_MARK;
-        else if (charged % OTHER_MARK === 0)
-          tally.otherText += charged / OTHER_MARK;
-        else if (charged % SEARCH_MARK === 0)
-          tally.searchText += charged / SEARCH_MARK;
-        else tally.asciiText += charged / ASCII_MARK;
+        decodeMarkerMultiple(tally, charged);
         if (tally.base > CAP_UNITS) throw CAPPED;
       },
     },
@@ -469,12 +483,7 @@ function withCount<Result>(
       tally.capped = true;
     }
   };
-  rates.set(sweepCase.member, {
-    ascii: ASCII_MARK,
-    mixed: MIXED_MARK,
-    other: OTHER_MARK,
-    search: SEARCH_MARK,
-  });
+  rates.set(sweepCase.member, encodeCountsAsMarkerMultiples());
   try {
     return body(once, () => ({ ...tally }));
   } finally {
@@ -569,10 +578,14 @@ const textOf = (row: TextCount) => row.asciiText + row.mixedText;
 const excess = (row: SweepRow) =>
   row.ns / (WORK_UNIT_NS * RATE_TARGET) - row.base;
 
-const strength = (row: SweepRow) => {
-  const text = textOf(row) + row.searchText;
-  return text > 0 ? excess(row) / text : row.ns / Math.max(1, row.base);
-};
+const chargedTextOf = (row: TextCount) => textOf(row) + row.searchText;
+
+const neededRate = (row: SweepRow) => excess(row) / chargedTextOf(row);
+
+const nsPerBaseUnit = (row: SweepRow) => row.ns / Math.max(1, row.base);
+
+const timingRank = (row: SweepRow) =>
+  chargedTextOf(row) > 0 ? neededRate(row) : nsPerBaseUnit(row);
 
 export async function runSweep(
   classes: readonly TextClass[],
@@ -614,8 +627,8 @@ export async function runSweep(
     for (const kind of CLASS_KINDS)
       for (const row of rows
         .filter((candidate) => kinds.get(candidate.className) === kind)
-        .toSorted((a, b) => strength(b) - strength(a))
-        .slice(0, STRONGEST)) {
+        .toSorted((a, b) => timingRank(b) - timingRank(a))
+        .slice(0, CLASSES_PER_KIND_AT_EACH_SIZE)) {
         const ids = chosen.get(row.className) ?? new Set();
         chosen.set(row.className, ids.add(id));
       }
@@ -662,6 +675,32 @@ const ceilTo = (value: number, step: number) => Math.ceil(value / step) * step;
 
 const MAIN_TEXT_SHARE = 16;
 
+const setsTextRates = (row: TextCount) => {
+  const text = textOf(row);
+  return text > 0 && text >= MAIN_TEXT_SHARE * row.searchText;
+};
+
+const setsMixedRate = (row: TextCount) =>
+  row.mixedText > 0 && row.otherText <= SPARSE_SHARE * row.mixedText;
+
+const textRate = (row: SweepRow) => excess(row) / textOf(row);
+
+const otherRate = (
+  row: SweepRow,
+  { ascii, mixed }: Pick<TextRate, "ascii" | "mixed">,
+) =>
+  (excess(row) - row.asciiText * ascii - row.mixedText * mixed) /
+  row.otherText;
+
+const searchRate = (row: SweepRow, rate: TextRate | undefined) =>
+  (excess(row) - chargedUnits({ ...row, base: 0 }, rate)) / row.searchText;
+
+const roundedRate = (
+  needs: Readonly<Record<RateKind, number>>,
+  kind: RateKind,
+) =>
+  Math.max(kind === "other" ? 0 : 0.01, +ceilTo(needs[kind], 0.01).toFixed(2));
+
 export const rowName = (row: SweepRow): string =>
   [row.member, row.variant, row.className, row.size].join(" | ");
 
@@ -694,48 +733,34 @@ export function solveRates(
       searchText: row.searchText,
     };
   };
-  const main = rows.filter((row) => {
-    const text = textOf(row);
-    return text > 0 && text >= MAIN_TEXT_SHARE * row.searchText;
-  });
+  const main = rows.filter(setsTextRates);
   for (const row of main) {
-    if (row.asciiText > 0) consider(row, "ascii", excess(row) / textOf(row));
-    if (row.mixedText > 0 && row.otherText <= SPARSE_SHARE * row.mixedText)
-      consider(row, "mixed", excess(row) / textOf(row));
+    if (row.asciiText > 0) consider(row, "ascii", textRate(row));
+    if (setsMixedRate(row)) consider(row, "mixed", textRate(row));
   }
-  const rate = (needs: Record<RateKind, number>, kind: RateKind) =>
-    Math.max(
-      kind === "other" ? 0 : 0.01,
-      +ceilTo(needs[kind], 0.01).toFixed(2),
-    );
   for (const row of main)
     if (row.otherText > 0)
       consider(
         row,
         "other",
-        (excess(row) -
-          row.asciiText * rate(need[row.member]!, "ascii") -
-          row.mixedText * rate(need[row.member]!, "mixed")) /
-          row.otherText,
+        otherRate(row, {
+          ascii: roundedRate(need[row.member]!, "ascii"),
+          mixed: roundedRate(need[row.member]!, "mixed"),
+        }),
       );
   const rates: Record<string, TextRate> = {};
   for (const [member, needs] of Object.entries(need))
     rates[member] = {
-      ascii: rate(needs, "ascii"),
-      mixed: rate(needs, "mixed"),
-      other: rate(needs, "other"),
+      ascii: roundedRate(needs, "ascii"),
+      mixed: roundedRate(needs, "mixed"),
+      other: roundedRate(needs, "other"),
       search: 0,
     };
   for (const row of rows)
     if (row.searchText > 0)
-      consider(
-        row,
-        "search",
-        (excess(row) - chargedUnits({ ...row, base: 0 }, rates[row.member])) /
-          row.searchText,
-      );
+      consider(row, "search", searchRate(row, rates[row.member]));
   for (const [member, needs] of Object.entries(need))
-    rates[member] = { ...rates[member]!, search: rate(needs, "search") };
+    rates[member] = { ...rates[member]!, search: roundedRate(needs, "search") };
   for (const row of rows) {
     const current = worst[row.member]?.peak;
     const units = (value: Omit<TextCount, "capped">) =>

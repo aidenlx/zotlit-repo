@@ -602,7 +602,7 @@
         "searchText": 0
       },
       "mixed": {
-        "row": "operator.== | two half half | sparse U+2057 | 10000",
+        "row": "operator.== | two half equalsEachOfTwo | sparse U+2057 | 10000",
         "host": "node v26.13.1",
         "ns": 28935.897435897437,
         "base": 282,
@@ -622,7 +622,7 @@
         "searchText": 0
       },
       "peak": {
-        "row": "operator.== | two half half | sparse U+2057 | 10000",
+        "row": "operator.== | two half equalsEachOfTwo | sparse U+2057 | 10000",
         "host": "node v26.13.1",
         "ns": 28935.897435897437,
         "base": 282,
@@ -644,7 +644,7 @@
         "searchText": 0
       },
       "mixed": {
-        "row": "operator.!= | two half half | sparse U+0F73 | 100000",
+        "row": "operator.!= | two half equalsEachOfTwo | sparse U+0F73 | 100000",
         "host": "workerd 1.20261207.1",
         "ns": 300000,
         "base": 2391,
@@ -686,7 +686,7 @@
         "searchText": 0
       },
       "mixed": {
-        "row": "list.containsAll | two half half | sparse U+00E9 | 10000",
+        "row": "list.containsAll | two half equalsEachOfTwo | sparse U+00E9 | 10000",
         "host": "workerd 1.20261207.1",
         "ns": 43478.81739130435,
         "base": 282,
@@ -780,7 +780,7 @@
         "searchText": 0
       },
       "other": {
-        "row": "list.filter | two half half | sparse U+FDFA | 10000",
+        "row": "list.filter | two half equalsEachOfTwo | sparse U+FDFA | 10000",
         "host": "node v26.13.1",
         "ns": 28903.225806451614,
         "base": 568,
@@ -812,7 +812,7 @@
         "searchText": 0
       },
       "mixed": {
-        "row": "list.map | two half half | sparse U+0130 | 10000",
+        "row": "list.map | two half equalsEachOfTwo | sparse U+0130 | 10000",
         "host": "node v26.13.1",
         "ns": 35072.36842105263,
         "base": 568,
@@ -832,7 +832,7 @@
         "searchText": 0
       },
       "peak": {
-        "row": "list.map | two half half | sparse U+0130 | 10000",
+        "row": "list.map | two half equalsEachOfTwo | sparse U+0130 | 10000",
         "host": "node v26.13.1",
         "ns": 35072.36842105263,
         "base": 568,
@@ -2910,7 +2910,7 @@
       0,
       0
     ],
-    "function.if | two half half": [
+    "function.if | two half equalsEachOfTwo": [
       0,
       0,
       0,
@@ -3160,7 +3160,7 @@
       1800,
       0
     ],
-    "any.isType | two half half": [
+    "any.isType | two half equalsEachOfTwo": [
       2002,
       0,
       0,
@@ -3870,7 +3870,7 @@
       1200,
       0
     ],
-    "list.contains | two half half": [
+    "list.contains | two half equalsEachOfTwo": [
       2000,
       0,
       0,
@@ -3910,7 +3910,7 @@
       600,
       0
     ],
-    "list.icontains | two half half": [
+    "list.icontains | two half equalsEachOfTwo": [
       1500,
       0,
       0,
@@ -3980,7 +3980,7 @@
       1500,
       0
     ],
-    "list.containsAny | two half half": [
+    "list.containsAny | two half equalsEachOfTwo": [
       2000,
       0,
       0,
@@ -4050,7 +4050,7 @@
       1800,
       0
     ],
-    "list.containsAll | two half half": [
+    "list.containsAll | two half equalsEachOfTwo": [
       2000,
       0,
       0,
@@ -4110,7 +4110,7 @@
       600,
       0
     ],
-    "list.join | two half half": [
+    "list.join | two half equalsEachOfTwo": [
       3000,
       0,
       0,
@@ -4260,7 +4260,7 @@
       1200,
       0
     ],
-    "list.filter | two half half": [
+    "list.filter | two half equalsEachOfTwo": [
       2000,
       0,
       0,
@@ -4330,7 +4330,7 @@
       1800,
       0
     ],
-    "list.map | two half half": [
+    "list.map | two half equalsEachOfTwo": [
       2000,
       0,
       0,
@@ -4460,7 +4460,7 @@
       1200,
       0
     ],
-    "list.reduce | two half \"x\" half": [
+    "list.reduce | two half \"x\" equalsEachOfTwo": [
       1501,
       0,
       0,
@@ -4530,7 +4530,7 @@
       600,
       0
     ],
-    "list.within | two half half": [
+    "list.within | two half equalsEachOfTwo": [
       1500,
       0,
       0,
@@ -4820,7 +4820,7 @@
       0,
       0
     ],
-    "operator.|| | two half half": [
+    "operator.|| | two half equalsEachOfTwo": [
       0,
       0,
       0,
@@ -4930,7 +4930,7 @@
       0,
       0
     ],
-    "operator.&& | two half half": [
+    "operator.&& | two half equalsEachOfTwo": [
       0,
       0,
       0,
@@ -5040,7 +5040,7 @@
       1800,
       0
     ],
-    "operator.== | two half half": [
+    "operator.== | two half equalsEachOfTwo": [
       1500,
       0,
       0,
@@ -5150,7 +5150,7 @@
       1800,
       0
     ],
-    "operator.!= | two half half": [
+    "operator.!= | two half equalsEachOfTwo": [
       1500,
       0,
       0,
@@ -5260,7 +5260,7 @@
       1200,
       0
     ],
-    "operator.<= | two half half": [
+    "operator.<= | two half equalsEachOfTwo": [
       1500,
       0,
       0,
@@ -5370,7 +5370,7 @@
       1200,
       0
     ],
-    "operator.>= | two half half": [
+    "operator.>= | two half equalsEachOfTwo": [
       1500,
       0,
       0,
@@ -5480,7 +5480,7 @@
       1200,
       0
     ],
-    "operator.< | two half half": [
+    "operator.< | two half equalsEachOfTwo": [
       1500,
       0,
       0,
@@ -5590,7 +5590,7 @@
       1200,
       0
     ],
-    "operator.> | two half half": [
+    "operator.> | two half equalsEachOfTwo": [
       1500,
       0,
       0,
@@ -5700,7 +5700,7 @@
       2400,
       0
     ],
-    "operator.+ | two half half": [
+    "operator.+ | two half equalsEachOfTwo": [
       3002,
       0,
       0,
@@ -5890,7 +5890,7 @@
       1800,
       0
     ],
-    "operator.[] | two half half": [
+    "operator.[] | two half equalsEachOfTwo": [
       2002,
       0,
       0,

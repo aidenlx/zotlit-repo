@@ -103,8 +103,8 @@ function computed<Item>(
       return evaluateFormula(node.root, item, clock);
     case "unary": {
       const operand = value(node.operand);
-      const member = node.operator === "!" ? "operator.!" : "operator.unary -";
-      return chargedCall(clock, { member, reads: [operand] }, () => {
+      const rateKey = node.operator === "!" ? "operator.!" : "operator.unary -";
+      return chargedCall(clock, { rateKey, reads: [operand] }, () => {
         if (node.operator === "!") return !truthy(operand);
         if (operand === null || isError(operand)) return operand;
         return typeof operand === "number"
@@ -155,7 +155,7 @@ function computed<Item>(
       return property
         ? chargedCall(
             clock,
-            { member: property.member, reads: [subject] },
+            { rateKey: property.rateKey, reads: [subject] },
             () => property.read(subject, clock),
           )
         : wrongSubject(subject, node.name);
@@ -165,7 +165,7 @@ function computed<Item>(
       const index = value(node.index);
       return chargedCall(
         clock,
-        { member: "operator.[]", reads: [subject, index] },
+        { rateKey: "operator.[]", reads: [subject, index] },
         () => indexed(subject, index),
       );
     }
@@ -222,7 +222,7 @@ function element<Item>(
   };
   return chargedCall(
     context.clock,
-    { member: `list.${node.name}`, reads: [subject, ...args] },
+    { rateKey: `list.${node.name}`, reads: [subject, ...args] },
     () => {
       switch (node.name) {
         case "filter":
@@ -264,7 +264,7 @@ function binary<Item>(
   const right = value(node.right);
   return chargedCall(
     clock,
-    { member: `operator.${operator}`, reads: [left, right] },
+    { rateKey: `operator.${operator}`, reads: [left, right] },
     (call) => operate(operator, [left, right], call),
   );
 }

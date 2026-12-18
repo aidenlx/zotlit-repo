@@ -68,7 +68,7 @@ export interface FunctionParameter {
 }
 
 export interface FunctionDefinition {
-  readonly member: string;
+  readonly rateKey: string;
   readonly description: string;
   readonly diagnosticCorrection?: "membership" | "conversion";
   readonly parameters: readonly FunctionParameter[];
@@ -83,10 +83,10 @@ export interface FunctionDefinition {
   ) => FilterValue;
 }
 
-type FunctionEntry = Omit<FunctionDefinition, "member">;
+type FunctionEntry = Omit<FunctionDefinition, "rateKey">;
 
 export interface PropertyDefinition {
-  readonly member: string;
+  readonly rateKey: string;
   readonly description: string;
   readonly returns: Exclude<FilterValueType, "null">;
   readonly read: (subject: FilterValue, clock: QueryClock) => FilterValue;
@@ -100,19 +100,19 @@ const functions =
     new Map(
       Object.entries(entries).map(([name, entry]) => [
         name,
-        { ...entry, member: `${owner}.${name}` },
+        { ...entry, rateKey: `${owner}.${name}` },
       ]),
     );
 
 const properties =
   (owner: string) =>
   (
-    entries: Record<string, Omit<PropertyDefinition, "member">>,
+    entries: Record<string, Omit<PropertyDefinition, "rateKey">>,
   ): Registry<PropertyDefinition> =>
     new Map(
       Object.entries(entries).map(([name, entry]) => [
         name,
-        { ...entry, member: `${owner}.${name}` },
+        { ...entry, rateKey: `${owner}.${name}` },
       ]),
     );
 
@@ -399,13 +399,13 @@ function sortOrder(
   b: FilterValue,
   context: CallContext,
 ): number {
-  const { clock, read } = context;
+  const { clock, chargeRescan } = context;
   clock.work?.charge(orderWork(a, b));
   const group = SORT_GROUPS[typeOf(a)] - SORT_GROUPS[typeOf(b)];
   if (group !== 0) return group;
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "string" && typeof b === "string") {
-    read(a, b);
+    chargeRescan(a, b);
     return compareStrings(a, b);
   }
   if (typeof a === "boolean" && typeof b === "boolean") {
@@ -520,9 +520,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: searched("texts"),
         returns: "boolean",
-        call: (subject, texts, { read }) =>
+        call: (subject, texts, { chargeRescan }) =>
           texts.some((text) => {
-            read(subject);
+            chargeRescan(subject);
             return (subject as string).includes(text as string);
           }),
       },
@@ -531,9 +531,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: searched("texts"),
         returns: "boolean",
-        call: (subject, texts, { read }) =>
+        call: (subject, texts, { chargeRescan }) =>
           texts.every((text) => {
-            read(subject);
+            chargeRescan(subject);
             return (subject as string).includes(text as string);
           }),
       },
@@ -791,15 +791,15 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: searched("names", "folded"),
         returns: "boolean",
-        call: (subject, names, { clock, read }) => {
+        call: (subject, names, { clock, chargeRescan }) => {
           const queries = names.map((name) => nameQuery(name as string));
           return (subject as readonly FilterValue[]).some((element) => {
             if (typeof element !== "string") return false;
             const matches = indexName(searchFold(element), clock);
             return queries.some((name, index) => {
               clock.work?.charge(WORK_UNITS.namedName);
-              if (index === 0) read(element);
-              read(names[index]!);
+              if (index === 0) chargeRescan(element);
+              chargeRescan(names[index]!);
               return matches(name);
             });
           });
@@ -810,12 +810,12 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "Whether the list of Collection paths holds the Collection at `path` or a Collection below it.",
         parameters: [string("path")],
         returns: "boolean",
-        call: (subject, [path], { clock, read }) => {
+        call: (subject, [path], { clock, chargeRescan }) => {
           const below = `${path as string}/`;
           return (subject as readonly FilterValue[]).some((element) => {
             if (typeof element !== "string") return false;
             clock.work?.charge(comparisonWork(element, below));
-            if (element.length >= below.length) read(below);
+            if (element.length >= below.length) chargeRescan(below);
             return element === path || element.startsWith(below);
           });
         },
@@ -898,7 +898,7 @@ const ANY_METHODS: Registry<FunctionDefinition> = functions("any")({
   },
 });
 
-const length = (description: string): Omit<PropertyDefinition, "member"> => ({
+const length = (description: string): Omit<PropertyDefinition, "rateKey"> => ({
   description,
   returns: "number",
   read: (subject) => (subject as string | readonly FilterValue[]).length,
@@ -907,7 +907,7 @@ const length = (description: string): Omit<PropertyDefinition, "member"> => ({
 const datePartProperty = (
   part: Parameters<typeof datePart>[1],
   description: string,
-): Omit<PropertyDefinition, "member"> => ({
+): Omit<PropertyDefinition, "rateKey"> => ({
   description,
   returns: "number",
   read: (subject, clock) => datePart(subject as DateValue, part, clock),
@@ -1095,7 +1095,7 @@ export function invoke(
   const result = chargedCall(
     clock,
     {
-      member: definition.member,
+      rateKey: definition.rateKey,
       reads: [subject, ...args.filter((_, index) => !searches[index])],
       searched: args.filter((_, index) => searches[index]),
     },
