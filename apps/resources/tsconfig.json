@@ -8,12 +8,12 @@
     "lib": [
       "es2025",
       "esnext.disposable",
-      "esnext.array",
-      "esnext.collection",
+      "es2026.array",
+      "es2026.collection",
       "esnext.temporal",
       "esnext.intl",
       "esnext.date",
-      "esnext.error",
+      "es2026.error",
       "dom"
     ],
     "types": ["node"]
