@@ -219,7 +219,11 @@ class Reader<H> {
     });
     const { source } = options;
     this.#stopWatch =
-      source.watch?.(() => {
+      source.watch?.((reason?: "changed") => {
+        if (reason === "changed") {
+          this.#lifetime.fileChanged();
+          return;
+        }
         logNow(
           this.#host,
           "document",
@@ -330,6 +334,7 @@ class Reader<H> {
         submitPassword: (password) => this.#lifetime.submitPassword(password),
         cancelPassword: () => this.#lifetime.cancelPassword(),
         loadAnyway: () => this.#lifetime.loadAnyway(),
+        openAgain: () => this.#reload(),
         showMenu: (target, at) => this.#showMenu([target], at, null),
       },
     };

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 const PdfLoadFailure = Schema.Literals([
   "unreadable",
+  "changed",
   "invalid",
   "password-required",
   "password-incorrect",

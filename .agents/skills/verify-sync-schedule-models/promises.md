@@ -32,7 +32,7 @@ An action that starts a sync or a connection, or makes a sync due, writes the va
 | InactiveNoSync | LoopTakesDue: SyncSchedule-neg-dueIgnoresActive |
 | HourBound | LoopTakesDue: SyncSchedule-neg-bound, SyncSchedule-neg-ef2184d02-bound |
 | TimersMerge, OneSyncAtReturn | LoopTakesDue: SyncSchedule-obs-timers, SyncSchedule-obs-return |
-| BackoffKept | Reconnects: LibraryStream-neg-ef2184d02 (the change is in Subscribes: `failures = 0`), LibraryStream-neg-subscriptionTimeLost (the change is in Subscribes: no `subscribedAt`); GoodSync: LibraryStream-neg-bed4f90fa |
+| BackoffKept | Reconnects: LibraryStream-neg-zero-retry (no retry minimum), LibraryStream-neg-ef2184d02 (the change is in Subscribes: `failures = 0`), LibraryStream-neg-subscriptionTimeLost (the change is in Subscribes: no `subscribedAt`); GoodSync: LibraryStream-neg-bed4f90fa |
 | InactiveNoConnect | Reconnects: LibraryStream-neg-reconnectIgnoresActive; GoodSync: LibraryStream-neg-bed4f90fa |
 | ConnectBound | Reconnects: LibraryStream-neg-connections; GoodSync: LibraryStream-neg-bed4f90fa-connections |
 | ResyncBound | Subscribes: LibraryStream-neg-resyncs; Closes("invalidKey"): LibraryStream-obs-refuse-after-subscribe |

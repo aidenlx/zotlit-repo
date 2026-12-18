@@ -12,6 +12,7 @@ import { useChrome } from "#/core/chrome/model.ts";
 
 const FAILURES: Readonly<Record<FailureReason, ReaderStringKey>> = {
   unreadable: "pdf_reader_error_unreadable",
+  changed: "pdf_reader_error_changed",
   invalid: "pdf_reader_error_invalid",
   "too-large": "pdf_reader_error_too_large",
   "password-cancelled": "pdf_reader_error_password_cancelled",
@@ -98,6 +99,15 @@ export function Overlays(): JSX.Element | null {
         <p className="zpr:text-sm zpr:text-muted">
           {host.t(FAILURES[failure.reason])}
         </p>
+        {failure.reason === "changed" && (
+          <button
+            type="button"
+            data-zpr-part="open-again"
+            onClick={() => actions.openAgain()}
+          >
+            {host.t("pdf_reader_open_again")}
+          </button>
+        )}
         {failure.reason === "too-large" && (
           <button
             type="button"

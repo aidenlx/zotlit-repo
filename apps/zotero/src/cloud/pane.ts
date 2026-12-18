@@ -9,6 +9,7 @@ import { lineOrigins } from "@zotlit/cloud-contract/lines";
 import { credentialName } from "./cloud-api.ts";
 import type { Flow, FlowEvent } from "./device-flow.ts";
 import {
+  accountCheckPending,
   initialFlow,
   paneView,
   refreshedFlow,
@@ -72,6 +73,7 @@ function paneElements(doc: Document) {
     error: get("zotlit-cloud-error"),
     pricing: get("zotlit-cloud-pricing"),
     account: get("zotlit-cloud-account"),
+    checked: get("zotlit-cloud-account-checked"),
     idle: get("zotlit-cloud-idle"),
     use: get("zotlit-cloud-use"),
     status: get("zotlit-cloud-status"),
@@ -139,7 +141,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   stack.defer(() => {
     ui.group.hidden = true;
   });
-  let flow: Flow = { _tag: "Idle" };
+  let flow: Flow = initialFlow(readFileSyncState(port));
   let made: Redacted.Redacted<string> | undefined;
   let running: AbortController | undefined;
   let usage: StorageUsage = { _tag: "Reading" };
@@ -211,6 +213,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       setText(ui.error, view.failure.text);
       ui.pricing.hidden = !view.failure.pricing;
       ui.account.hidden = !view.failure.account;
+      ui.checked.hidden = !view.failure.checkAccount;
     }
     if (view.userCode !== undefined) ui.userCode.value = view.userCode;
     if (view.inUse) renderInUse(view.inUse.justMade);
@@ -218,7 +221,11 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   }
 
   function dispatch(event: FlowEvent): Flow {
-    flow = step(flow, event);
+    const next = step(flow, event);
+    const pending = accountCheckPending(next);
+    if (pending !== accountCheckPending(flow))
+      port.setAccountCheckPending(pending);
+    flow = next;
     render();
     return flow;
   }
@@ -242,7 +249,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
 
   async function start(): Promise<void> {
     const state = readFileSyncState(port);
-    if (state._tag === "InUse") {
+    if (state._tag === "InUse" || state._tag === "AccountCheck") {
       flow = initialFlow(state);
       render();
       return;
@@ -266,6 +273,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
         clientVersion: options.clientVersion,
         credentialName: await nameOfThisComputer(),
         fetch: (url, init) => fetch(url, init),
+        newController: () => new window.AbortController(),
         sleep: (ms, signal) => sleepIn(window, ms, signal),
         now: () => Date.now(),
         openPage: launchExternalUrl,
@@ -342,6 +350,12 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
         launchExternalUrl(`${lineOrigins(options.line).accountOrigin}/account`),
       ),
     ],
+    [
+      ui.checked,
+      act("account-checked", () => {
+        dispatch({ _tag: "AccountChecked" });
+      }),
+    ],
     [ui.stop, act("stop", stop)],
     [
       ui.files,
@@ -395,10 +409,6 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
 
   ui.group.hidden = false;
   render();
-  act("open-pane", () => {
-    flow = initialFlow(readFileSyncState(port));
-    render();
-  })();
   const pane = stack.move();
   function onUnload() {
     pane.dispose();

@@ -11,6 +11,8 @@ import {
   isTransportAbort,
   parseJson,
 } from "@zotlit/plugin-kernel/zotero-http.ts";
+import type { RetryDelay } from "@zotlit/shared/retry-delay";
+import { retryDelayMs } from "@zotlit/shared/retry-delay";
 import { AnnotationDraft } from "@zotlit/zotero-api";
 import type { Item, ItemPatch, WriteResult } from "@zotlit/zotero-api";
 import { formatIndexedKey, isItemKey } from "@zotlit/zotero-types/keys";
@@ -47,7 +49,12 @@ export type LocalApiFailure =
 
 export type LocalApiResult<T> = { value: T } | { failure: LocalApiFailure };
 
-const AUTHORIZE_RATE_LIMIT_WINDOW = Duration.seconds(60);
+const AUTHORIZE_RATE_LIMIT = retryDelayMs(60_000);
+
+const cooldown = (delay: RetryDelay): LocalApiFailure => ({
+  kind: "cooldown",
+  retryAfter: Duration.millis(delay),
+});
 
 export type LocalItem = Item;
 
@@ -112,7 +119,7 @@ export type LocalApiError =
         readonly _tag: "TooManyRequests";
         readonly text: string;
       };
-      readonly headers: { readonly "retry-after"?: string };
+      readonly headers: { readonly retryAfterMs: RetryDelay | undefined };
     };
 
 export interface LocalApiAnnotation {
@@ -164,7 +171,7 @@ export function failureOf(
     return invalid(`${label}: ${issueOf(error)}`);
   }
   if ("body" in error) {
-    return { kind: "cooldown", retryAfter: retryAfter(error.headers) };
+    return cooldown(error.headers.retryAfterMs ?? AUTHORIZE_RATE_LIMIT);
   }
   if (error._tag === "Denied") return { kind: "denied" };
   const body = error.text.trim();
@@ -415,15 +422,6 @@ function pairsWithType(
 
 function emptyToNull(value: string | undefined): string | null {
   return value === undefined || value === "" ? null : value;
-}
-
-function retryAfter(headers: {
-  readonly "retry-after"?: string;
-}): Duration.Duration {
-  const seconds = Number(headers["retry-after"]);
-  return Number.isSafeInteger(seconds) && seconds > 0
-    ? Duration.seconds(seconds)
-    : AUTHORIZE_RATE_LIMIT_WINDOW;
 }
 
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();
