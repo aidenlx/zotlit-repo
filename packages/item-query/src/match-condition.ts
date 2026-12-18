@@ -48,7 +48,10 @@ const FORMS = [
   ),
 ];
 
-export type MatchFault = PlainFault & { readonly at: Span };
+export type MatchFault = PlainFault & {
+  readonly at: Span;
+  readonly indexAdvice: "filter";
+};
 
 const forCustomField = (custom: string | null) =>
   custom === null
@@ -65,6 +68,7 @@ export function matchFault(
       return {
         kind: "plain",
         code: "match-without-search",
+        indexAdvice: "filter",
         at,
         message:
           "match is the unit that the search matched, and this query has no search with a word.",
@@ -74,6 +78,7 @@ export function matchFault(
       return {
         kind: "plain",
         code: "invalid-filter",
+        indexAdvice: "filter",
         at,
         message:
           "match stands only as a part of the top-level && of the filter of a query with a search, not in an || or a ! around other parts, a list method or a Formula.",
@@ -83,6 +88,7 @@ export function matchFault(
       return {
         kind: "plain",
         code: "invalid-filter",
+        indexAdvice: "filter",
         at,
         message: "The search cannot test this condition on match.",
         action: `Write one of ${FORMS.slice(0, -1).join(", ")} or ${FORMS.at(-1)}; one part can join tests of match.colorName or match.color with ||.${forCustomField(custom)}`,
@@ -131,6 +137,7 @@ function unquoted(node: ExpressionNode): MatchFault | null {
 const valueFault = (value: ExpressionNode, example: string): MatchFault => ({
   kind: "plain",
   code: "invalid-filter",
+  indexAdvice: "filter",
   at: { from: value.from, to: value.to },
   message: "A condition on match needs a value in quotes.",
   action: `Write the value in quotes, such as ${example}.`,

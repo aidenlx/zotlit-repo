@@ -241,3 +241,34 @@ export function searchWarnings(
     ...search.hints.map(hintWarning),
   ];
 }
+
+export const CONDITION_HINTS = {
+  "search-incomplete":
+    'Use only conditions in search. To find text in a title, use filter with title.icontains("model"). Do not report that nothing was found.',
+  "unknown-search-value": SEARCH_WARNING_HINTS["unknown-search-value"],
+  "search-hint":
+    "Put a condition on each side of OR, such as type:journalArticle OR type:book. Use filter for other logic.",
+} satisfies Record<SearchWarningCode, string>;
+
+export function conditionWarnings(
+  search: QuerySearch | undefined,
+): Diagnostic<SearchWarningCode>[] {
+  if (!search) return [];
+  return [
+    ...search.indexes.map(() =>
+      warning("search-incomplete", {
+        message:
+          "This library supports search conditions only. The results can be incomplete.",
+        hint: CONDITION_HINTS["search-incomplete"],
+      }),
+    ),
+    ...search.conditions.flat().flatMap(unknownWarnings),
+    ...search.hints.map(({ text }) =>
+      warning("search-hint", {
+        message: `The search cannot use ${text} as an operator here.`,
+        hint: CONDITION_HINTS["search-hint"],
+        found: text,
+      }),
+    ),
+  ];
+}

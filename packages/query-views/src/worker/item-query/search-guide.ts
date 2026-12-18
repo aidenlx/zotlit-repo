@@ -57,9 +57,9 @@ const MATCH_LINES = wrapped(
   "  ",
 );
 
-export type WordSearch = "index" | "none";
-
-export function searchGuide(wordSearch: WordSearch) {
+function section(
+  render: (example: (args: SearchGuideExample) => string) => string,
+) {
   const examples: SearchGuideExample[] = [];
 
   function example(args: SearchGuideExample): string {
@@ -70,9 +70,11 @@ export function searchGuide(wordSearch: WordSearch) {
     return [`obsidian ${QUERY_COMMAND}`, ...parts].join(" ");
   }
 
-  const section =
-    wordSearch === "index"
-      ? `SEARCH
+  return { text: render(example), examples };
+}
+
+export const INDEXED_SEARCH = section(
+  (example) => `SEARCH
 
 DESCRIPTION
   search takes words and conditions, and gives the rows that they match.
@@ -261,8 +263,11 @@ VALUES OF A KEY
     ${example({ group: "collections[]", fields: "[]", limit: "1" })}
   Colors: the names are a closed list (CONDITIONS above). The count reads
   each annotation, so it takes some seconds in a large library:
-    ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`
-      : `SEARCH
+    ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`,
+);
+
+export const CONDITIONS_SEARCH = section(
+  (example) => `SEARCH
 
 DESCRIPTION
   Use search for conditions only. To find text in a title, use filter
@@ -289,10 +294,9 @@ THE ANSWER
   Check search.conditions and warnings before you report the rows.
   For unknown-search-value, check the spelling and the library.
   If you see search-incomplete, do not report that nothing was found.
-  Use only conditions in search and put text comparisons in filter.`;
-  return { wordSearch, section, examples };
-}
+  Use only conditions in search and put text comparisons in filter.
+  For search-hint, check the position of OR and use filter for other logic.`,
+);
 
-export const PLUGIN_SEARCH = searchGuide("index");
 export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] =
-  PLUGIN_SEARCH.examples;
+  INDEXED_SEARCH.examples;

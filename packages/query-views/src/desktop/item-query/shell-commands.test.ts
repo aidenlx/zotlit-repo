@@ -1,3 +1,4 @@
+import type { WordSearch } from "#worker/item-query/search-help.ts";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,8 +8,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
 
-import { renderGuide } from "#worker/item-query/guide.ts";
-import { searchWarnings } from "#worker/item-query/search-warnings.ts";
+import { unsupportedFeature } from "#__fixtures__/item-query/guide-commands.ts";
+import { guideFor, GUIDE_TOPIC_NAMES } from "#worker/item-query/guide.ts";
+import { SEARCH_HELP } from "#worker/item-query/search-help.ts";
 
 const word = (text: string) => ({ text, quoted: false, excluded: false });
 
@@ -38,30 +40,62 @@ const searchOf = (
     })),
     { kind: "skipped", text: "OR" },
   ],
-  indexes: STATES.map((state) => ({
-    index: "units",
-    state,
-    cut: true,
-    ...flags,
-  })),
+  indexes: (["items", "units"] as const).flatMap((index) =>
+    STATES.map((state) => ({
+      index,
+      state,
+      cut: true,
+      ...flags,
+    })),
+  ),
 });
 
-const WARNINGS = [
+const SEARCHES = [
   searchOf(["sampling"]),
   searchOf(["electroencephalography"], { longPhrase: true }),
   searchOf(
     Array.from({ length: 17 }, (_, place) => `w${place}`),
     { droppedTerms: true },
   ),
-]
-  .flatMap(searchWarnings)
-  .map(({ message, hint }) => `${message} ${hint}`)
-  .join("\n");
+];
 
-const TEXTS = {
-  "zotlit:query-guide": renderGuide(null),
-  "the search warnings": WARNINGS,
-};
+const MODES = Object.keys(SEARCH_HELP) as WordSearch[];
+const SURFACES = MODES.map((wordSearch) => {
+  const render = guideFor({ wordSearch });
+  const help = SEARCH_HELP[wordSearch];
+  const warnings = SEARCHES.flatMap(help.warnings);
+  return { wordSearch, render, warnings, hints: help.hints };
+});
+
+it.each(SURFACES)(
+  "renders every topic and warning for wordSearch=$wordSearch",
+  ({ wordSearch, render, warnings, hints }) => {
+    expect(new Set(warnings.map((w) => w.code))).toEqual(
+      new Set(Object.keys(hints)),
+    );
+    for (const topic of [null, ...GUIDE_TOPIC_NAMES]) {
+      expect(
+        unsupportedFeature(wordSearch, render(topic)),
+        topic ?? "full guide",
+      ).toBeUndefined();
+    }
+    for (const { message, hint, report, code } of warnings) {
+      expect(report).toEqual([message, hint]);
+      expect(
+        unsupportedFeature(wordSearch, report.join(" ")),
+        code,
+      ).toBeUndefined();
+    }
+  },
+);
+
+const TEXTS = SURFACES.flatMap(({ wordSearch, render, warnings }) => [
+  { source: `guide (${wordSearch})`, text: render(null) },
+  {
+    source: `warnings (${wordSearch})`,
+    text: warnings.flatMap((w) => w.report).join("\n"),
+  },
+]);
 
 const COMMAND = /zotlit:[a-z-]+/g;
 const SPACE = /^\s+/;
@@ -100,7 +134,7 @@ function commandsIn(source: string, text: string): Command[] {
 }
 
 const COMMANDS = Map.groupBy(
-  Object.entries(TEXTS).flatMap(([source, text]) => commandsIn(source, text)),
+  TEXTS.flatMap(({ source, text }) => commandsIn(source, text)),
   ({ source, words }) => `${source} ${words.join(" ")}`,
 )
   .values()

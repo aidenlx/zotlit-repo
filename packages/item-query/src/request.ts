@@ -290,6 +290,7 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
       const fault = (message: string, action: string): PlainFault => ({
         kind: "plain",
         code: "invalid-search",
+        indexAdvice: "search",
         message,
         action,
       });
@@ -324,6 +325,7 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
       return {
         kind: "plain",
         code: "invalid-search",
+        indexAdvice: "or",
         at: { from, to },
         form: kind,
         message: `The part ${JSON.stringify(part)} of the search ${says}.`,
@@ -344,6 +346,7 @@ function searchKindsFault(
   const fault = (message: string, action: string): PlainFault => ({
     kind: "plain",
     code: "invalid-search",
+    indexAdvice: "search",
     message,
     action,
   });
@@ -559,6 +562,7 @@ export function planRequest(
             fault: {
               kind: "plain",
               code: "matches-without-search",
+              indexAdvice: "fields",
               message: read
                 ? `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the search has only conditions.`
                 : `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the request has no search.`,
@@ -635,6 +639,7 @@ export function planRequest(
             fault: {
               kind: "plain",
               code: "relevance-without-search",
+              indexAdvice: "sort",
               message: read
                 ? "relevance puts the rows in the order of how well they match the words of the search, and the search has only conditions."
                 : "relevance puts the rows in the order of how well they match the search, and the request has no search.",

@@ -2,12 +2,24 @@ import type { SearchCli } from "#__fixtures__/item-query/search-cli.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 
+import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
+import { connectClient } from "@zotlit/db/client/node";
 import { SEARCH_SCHEMA } from "@zotlit/item-query";
+import { layerAbsentItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
 
 import { openFixtureSearchDatabase } from "#__fixtures__/item-query/fixture-search.ts";
+import {
+  guideCommands,
+  unsupportedFeature,
+} from "#__fixtures__/item-query/guide-commands.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
 import { FIXTURE_LIBRARY } from "#__fixtures__/item-query/search-scenario.ts";
-import { GUIDE_TOPIC_NAMES, renderGuide } from "#worker/item-query/guide.ts";
+import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
+import {
+  GUIDE_TOPIC_NAMES,
+  guideFor,
+  renderGuide,
+} from "#worker/item-query/guide.ts";
 import { SEARCH_GUIDE_EXAMPLES } from "#worker/item-query/search-guide.ts";
 
 class Scenario extends Context.Service<Scenario, { readonly run: SearchCli }>()(
@@ -37,7 +49,7 @@ interface Answer {
   readonly ok: boolean;
   readonly warnings: readonly unknown[];
   readonly rows?: readonly Row[];
-  readonly groups?: readonly unknown[];
+  readonly groups?: readonly { rows: readonly Row[] }[];
   readonly diagnostic?: object;
 }
 
@@ -146,6 +158,111 @@ const skip =
     ? ` (skipped: packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch})`
     : "";
 
+const runExamples = Effect.fnUntraced(function* (
+  guide: string,
+  run: SearchCli,
+) {
+  const keys: string[] = [];
+  for (const { line, command, args } of guideCommands(guide)) {
+    const text = yield* run(args, command);
+    const answer = JSON.parse(text) as Answer;
+    expect(answer, line).toMatchObject({ ok: true });
+    if (command !== QUERY_COMMAND) continue;
+    expect(answer.warnings, line).toEqual([]);
+    const rows = answer.rows ?? answer.groups!.flatMap((group) => group.rows);
+    expect(rows, line).not.toHaveLength(0);
+    keys.push(`${line} => ${rows.map((row) => row.indexedKey).join(" ")}`);
+  }
+  return keys;
+});
+
+it.effect(
+  "runs every shared example and the conditions-only examples on known records",
+  () =>
+    Effect.gen(function* () {
+      const scenario = yield* Effect.acquireDisposable(
+        Effect.sync(() =>
+          openScenarioDatabase(connectClient, { annotations: true }),
+        ),
+      );
+      scenario.sqlite.exec(`
+        insert into collections (collectionName, libraryID, key) values ('Shared key', 1, 'SHAREDCL');
+        insert into collectionItems (collectionID, itemID, orderIndex)
+          select last_insert_rowid(), itemID, 0 from items where key = 'ART2FULL' and libraryID = 1;
+        insert into itemDataValues (value) values ('rougierTenSimpleRules2014');
+        insert into itemData (itemID, fieldID, valueID)
+          select itemID, fieldID, last_insert_rowid() from items, fieldsCombined
+          where key = 'ART2FULL' and libraryID = 1 and fieldName = 'citationKey';
+        update itemDataValues set value = 'Exact Model' where value = 'Exact Matching in Literature Review';
+        update itemDataValues set value = 'Earlier Model' where value = 'Methods for Everyone';
+        update itemDataValues set value = '1990-00-00 1990' where value = '2019-11-00 November 2019';
+      `);
+      const run = yield* searchCli(scenario.db, {
+        itemSearch: layerAbsentItemSearch,
+        wordSearch: "none",
+      });
+      const conditions = guideFor({ wordSearch: "none" });
+      const shared = (render: typeof renderGuide) =>
+        render(null).replace(render("search"), "");
+      const commands = (text: string) => [...guideCommands(text)];
+      expect(commands(shared(renderGuide))).toEqual(
+        commands(shared(conditions)),
+      );
+      const commonKeys = yield* runExamples(shared(conditions), run);
+      const searchKeys = yield* runExamples(conditions("search"), run);
+      expect(commonKeys).toMatchSnapshot("shared commands");
+      expect(searchKeys).toMatchSnapshot("conditions and title filters");
+    }),
+);
+
+it.effect.each(["index", "none"] as const)(
+  "gives supported recovery actions for %s",
+  (wordSearch) =>
+    Effect.gen(function* () {
+      const scenario = yield* Effect.acquireDisposable(
+        Effect.sync(() => openScenarioDatabase(connectClient)),
+      );
+      const run = yield* searchCli(scenario.db, {
+        wordSearch,
+        itemSearch: layerAbsentItemSearch,
+      });
+      const requests: Record<string, string>[] = [
+        { search: "" },
+        { search: "-model" },
+        { search: "type:book -model" },
+        { search: "model OR type:book" },
+        { search: "type:book OR year:2020" },
+        { search: "a OR -b" },
+        { search: "(a OR b c)" },
+        { search: "(a OR (b OR c))" },
+        { search: "-(a OR b)" },
+        { fields: "matches" },
+        { fields: "title,matchCount", search: "type:book" },
+        { fields: "matches[].snippet" },
+        { group: "matches" },
+        { sort: "matchCount" },
+        { sort: "relevance" },
+        { filter: 'match.colorName == "red"' },
+        { filter: "matches == null" },
+      ];
+      const forms = new Set<string>();
+      for (const args of requests) {
+        const text = yield* run(args);
+        const { diagnostic } = JSON.parse(text) as {
+          diagnostic: { form?: string; hint: string; report: string[] };
+        };
+        expect(diagnostic, JSON.stringify(args)).toBeDefined();
+        if (diagnostic.form) forms.add(diagnostic.form);
+        expect(diagnostic.report.at(-1)).toBe(diagnostic.hint);
+        expect(
+          unsupportedFeature(wordSearch, diagnostic.report.join(" ")),
+          JSON.stringify(args),
+        ).toBeUndefined();
+      }
+      expect(forms).toEqual(new Set(SEARCH_SCHEMA.forms));
+    }),
+);
+
 describe("the search topic of zotlit:query-guide", () => {
   it("is a topic of the guide, after filter", () => {
     expect(GUIDE_TOPIC_NAMES.slice(0, 3)).toEqual([
@@ -199,22 +316,12 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   `the examples of the search topic on the Fixture with search indexes${skip}`,
   () => {
     layer(scenario, { timeout: 60_000 })((it) => {
-      it.effect(
-        "each run with no warning, and each gives a row or a group",
-        () =>
-          Effect.gen(function* () {
-            const { run } = yield* Scenario;
-            const failures: string[] = [];
-            for (const args of SEARCH_GUIDE_EXAMPLES) {
-              const text = yield* run(args);
-              const answer = JSON.parse(text) as Answer;
-              const found = (answer.rows ?? answer.groups ?? []).length;
-              if (!answer.ok || answer.warnings.length > 0 || found === 0)
-                failures.push(JSON.stringify({ args, answer }));
-            }
-            expect(SEARCH_GUIDE_EXAMPLES.length).toBeGreaterThan(10);
-            expect(failures).toEqual([]);
-          }),
+      it.effect("each printed search example returns the expected keys", () =>
+        Effect.gen(function* () {
+          const { run } = yield* Scenario;
+          const keys = yield* runExamples(renderGuide("search"), run);
+          expect(keys).toMatchSnapshot("indexed search");
+        }),
       );
 
       it.effect.each(CLAIMS)(

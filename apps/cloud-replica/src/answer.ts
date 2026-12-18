@@ -52,7 +52,7 @@ export interface AnswerSource {
 }
 
 const renderGuide = guideFor(QUERY_CAPABILITIES);
-const runner = makeQueryJobRunner({ meter: {} });
+const runner = makeQueryJobRunner({ meter: {}, ...QUERY_CAPABILITIES });
 let jobs = 0;
 const decodeQuery = queryDecoder(() => true);
 const NO_VAULT = { name: "", path: "" };

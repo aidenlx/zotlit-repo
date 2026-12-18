@@ -97,6 +97,7 @@ export type Fault =
       readonly message: string;
       readonly action: string;
       readonly form?: UnsupportedSearchForm;
+      readonly indexAdvice?: "search" | "or" | "filter" | "fields" | "sort";
     }
   | {
       readonly kind: "constant";

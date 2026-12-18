@@ -1,0 +1,84 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`runs every shared example and the conditions-only examples on known records > conditions and title filters 1`] = `
+[
+  "obsidian zotlit:query filter='title.icontains("model")' fields=title => ART2FULL BK2MNTH2",
+  "obsidian zotlit:query search=type:journalArticle fields='title,itemType' => ART2FULLg4815 ART2FULL UNI2CDE2 TIE2AAAA TIE2BBBB TIE2CCCC",
+  "obsidian zotlit:query search='year:2000..' filter='title.icontains("model")' fields='title,date.year' => ART2FULL",
+]
+`;
+
+exports[`runs every shared example and the conditions-only examples on known records > shared commands 1`] = `
+[
+  "obsidian zotlit:query library=personal limit=5 => ART2FULL UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB",
+  "obsidian zotlit:query library=all limit=5 => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL",
+  "obsidian zotlit:query filter='tags.contains("to-read")' fields='title,date.year,creators[0].fullName' limit=20 => ART2FULLg4815 ART2FULL BK2MNTH2",
+  "obsidian zotlit:query filter='itemType == "journalArticle" && dateAdded >= today() - duration("30 days")' sort=title => UNI2CDE2 ART2FULL ART2FULLg4815 TIE2AAAA TIE2BBBB TIE2CCCC",
+  "obsidian zotlit:query filter='!notes.isEmpty()' fields='title,notes[].title' => ART2FULLg4815 ART2FULL",
+  "obsidian zotlit:query from=attachments filter='linkMode == "linked_file" && !exists' => PDF2LINK",
+  "obsidian zotlit:query from=attachments filter='item.citationKey == "rougierTenSimpleRules2014"' fields='title,contentType,path' => PDF2LINK URL2LIVE WEB2LIVE PDF2LIVE",
+  "obsidian zotlit:query from=items fields='title,date.year' limit=5 => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL",
+  "obsidian zotlit:query from=annotations fields='text,item.title,attachment.path' limit=5 => ANN2GRUPg4815 ANN2LINK ANN2BAD2 ANL2IMAG ANL2INK2",
+  "obsidian zotlit:query from=annotations filter='item.indexedKey == "ART2FULL"' fields='text,item.title' limit=all => ANN2LINK ANN2BAD2 ANL2IMAG ANL2INK2 ANL2UNDR ANL2TEXT ANN2HGHT ANN2NOTE ANN2IMAG ANN2INK2 ANN2UNDR ANN2TEXT",
+  "obsidian zotlit:query filter='indexedKey == "ART2FULL"' => ART2FULL",
+  "obsidian zotlit:query filter='["ART2FULL", "BK2MNTH2"].contains(indexedKey)' library=personal => ART2FULL BK2MNTH2",
+  "obsidian zotlit:query filter='indexedKey == this.item.indexedKey' this-item=ART2FULL => ART2FULL",
+  "obsidian zotlit:query from=annotations filter='type == "highlight" && item.title.contains("Exact")' fields='text,item.title' limit=20 => ANN2GRUPg4815 ANN2LINK ANN2HGHT",
+  "obsidian zotlit:query from=annotations filter='item.indexedKey == "ART2FULL"' limit=all => ANN2LINK ANN2BAD2 ANL2IMAG ANL2INK2 ANL2UNDR ANL2TEXT ANN2HGHT ANN2NOTE ANN2IMAG ANN2INK2 ANN2UNDR ANN2TEXT",
+  "obsidian zotlit:query from=annotations filter='attachment.indexedKey == "PDF2LIVE"' fields='text,pageLabel' limit=all => ANN2HGHT ANN2NOTE ANN2IMAG ANN2INK2 ANN2UNDR ANN2TEXT",
+  "obsidian zotlit:query from=annotations filter='item == this.item' this-item=ART2FULL limit=all => ANN2LINK ANN2BAD2 ANL2IMAG ANL2INK2 ANL2UNDR ANL2TEXT ANN2HGHT ANN2NOTE ANN2IMAG ANN2INK2 ANN2UNDR ANN2TEXT",
+  "obsidian zotlit:query from=annotations filter='attachment == this.attachment' this-attachment=PDF2LIVE fields='text,pageLabel' limit=all => ANN2HGHT ANN2NOTE ANN2IMAG ANN2INK2 ANN2UNDR ANN2TEXT",
+  "obsidian zotlit:query fields='[]' limit=all => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC RPT2NDTE CHP2YEAR BK2MNTH2 CNF2TEXT",
+  "obsidian zotlit:query fields='title,date.year,creators[0].fullName,tags,attachments' => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC RPT2NDTE CHP2YEAR BK2MNTH2 CNF2TEXT",
+  "obsidian zotlit:query fields='creators[].fullName' => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC RPT2NDTE CHP2YEAR BK2MNTH2 CNF2TEXT",
+  "obsidian zotlit:query fields='title,attachments[].path,annotations[].text,attachments[].annotations[].text' => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC RPT2NDTE CHP2YEAR BK2MNTH2 CNF2TEXT",
+  "obsidian zotlit:query fields='title,annotations.length' => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC RPT2NDTE CHP2YEAR BK2MNTH2 CNF2TEXT",
+  "obsidian zotlit:query from=attachments fields='title,annotations.length' => PDF2GRUPg4815 PDF2LINK URL2LIVE WEB2LIVE PDF2LIVE",
+  "obsidian zotlit:query fields='title,attachments,annotations' => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC RPT2NDTE CHP2YEAR BK2MNTH2 CNF2TEXT",
+  "obsidian zotlit:query from=annotations fields='item,attachment' => ANN2GRUPg4815 ANN2LINK ANN2BAD2 ANL2IMAG ANL2INK2 ANL2UNDR ANL2TEXT ANN2HGHT ANN2NOTE ANN2IMAG ANN2INK2 ANN2UNDR ANN2TEXT",
+  "obsidian zotlit:query formulas='{"year":"date.year","authors":"creators.length"}' fields='title,formula.year,formula.authors' limit=5 => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL",
+  "obsidian zotlit:query formulas='{"year":"date.year","next":"formula.year + 1"}' filter='formula.year >= 2020' fields='title,formula.next' => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC",
+  "obsidian zotlit:query from=annotations filter='attachment.indexedKey == "PDF2LIVE"' fields=position limit=all => ANN2HGHT ANN2NOTE ANN2IMAG ANN2INK2 ANN2UNDR ANN2TEXT",
+  "obsidian zotlit:query fields='title,firstAuthor.fullName' sort=firstAuthor => BK2MNTH2 ART2FULL ART2FULLg4815 CNF2TEXT TIE2AAAA TIE2BBBB CHP2YEAR UNI2CDE2 ALS2CNFL GRP2BK22g4815 RPT2NDTE TIE2CCCC",
+  "obsidian zotlit:query sort='-date,title' => UNI2CDE2 GRP2BK22g4815 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC ART2FULL ART2FULLg4815 CHP2YEAR BK2MNTH2 CNF2TEXT RPT2NDTE",
+  "obsidian zotlit:query fields='indexedKey,key' sort=indexedKey => ALS2CNFL ART2FULL ART2FULLg4815 BK2MNTH2 CHP2YEAR CNF2TEXT GRP2BK22g4815 RPT2NDTE TIE2AAAA TIE2BBBB TIE2CCCC UNI2CDE2",
+  "obsidian zotlit:query sort=title limit=all => CHP2YEAR ALS2CNFL BK2MNTH2 UNI2CDE2 ART2FULL CNF2TEXT ART2FULLg4815 GRP2BK22g4815 RPT2NDTE TIE2AAAA TIE2BBBB TIE2CCCC",
+  "obsidian zotlit:query from=annotations sort=pageIndex limit=all => ANN2HGHT ANN2GRUPg4815 ANN2LINK ANN2NOTE ANL2IMAG ANN2IMAG ANL2INK2 ANN2INK2 ANL2UNDR ANN2UNDR ANL2TEXT ANN2TEXT ANN2BAD2",
+  "obsidian zotlit:query from=annotations group='item.citationKey' limit=3 sort=-dateModified => ANN2LINK ANN2BAD2 ANN2NOTE ANN2GRUPg4815",
+  "obsidian zotlit:query group='date.year' limit=1 fields='title,date.year' => BK2MNTH2 CHP2YEAR ART2FULLg4815 ALS2CNFL GRP2BK22g4815 UNI2CDE2 RPT2NDTE",
+  "obsidian zotlit:query group=library library=all limit=3 => ART2FULLg4815 GRP2BK22g4815 ART2FULL UNI2CDE2 ALS2CNFL",
+  "obsidian zotlit:query from=attachments group=fileType => PDF2GRUPg4815 PDF2LINK PDF2LIVE URL2LIVE WEB2LIVE",
+  "obsidian zotlit:query group='tags[].name' fields='[]' limit=1 => UNI2CDE2 UNI2CDE2 UNI2CDE2 GRP2BK22g4815 ART2FULL TIE2AAAA ART2FULLg4815 ART2FULL RPT2NDTE",
+  "obsidian zotlit:query group='collections[]' filter='collections.within("Shared key")' fields='[]' limit=1 => ART2FULL ART2FULL",
+  "obsidian zotlit:query group='attachments[].fileType' fields='[]' limit=1 => ART2FULLg4815 ART2FULL GRP2BK22g4815",
+  "obsidian zotlit:query from=attachments group='tags[]' fields='[]' limit=1 => PDF2LINK PDF2GRUPg4815",
+  "obsidian zotlit:query id=export-1 limit=all fields='[]' => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC RPT2NDTE CHP2YEAR BK2MNTH2 CNF2TEXT",
+  "obsidian zotlit:query from=annotations id=annotations-1 limit=all fields='[]' => ANN2GRUPg4815 ANN2LINK ANN2BAD2 ANL2IMAG ANL2INK2 ANL2UNDR ANL2TEXT ANN2HGHT ANN2NOTE ANN2IMAG ANN2INK2 ANN2UNDR ANN2TEXT",
+]
+`;
+
+exports[`the examples of the search topic on the Fixture with search indexes > each printed search example returns the expected keys > indexed search 1`] = `
+[
+  "obsidian zotlit:query search=visualization fields='title,matches,matchCount' => RUGIER24 DMRGRART",
+  "obsidian zotlit:query search=visualization filter='date.year >= 2014' fields='title,date.year' => RUGIER24 DMRGRART",
+  "obsidian zotlit:query search='author:Ioannidis probability' fields='title,matches' => DMIANART",
+  "obsidian zotlit:query search='"scientific visualization"' fields=title => RUGIER24 DMRGRART",
+  "obsidian zotlit:query search='visualization -definition' fields=title => RUGIER24",
+  "obsidian zotlit:query search=visua fields='title,matches' => DMTUFBKT RUGIER24 DMRGRART",
+  "obsidian zotlit:query search='(definition OR defined) year:2014' fields='title,date.year,matches' => DMRGRART RUGIER24",
+  "obsidian zotlit:query search='collection:"Shared key" year:2010..' fields='title,date.year,collections' => BBBB2222 AAAAAAAA AAAAAAAAg4200309 FFFF6666g4200309 HHHH8888g118 GGGG7777g118 SAKIMA22 HENSHR22 WANGMT22 XUNPKEY9 YXNCLN22 RUGIER24 PREPRNT2 BKPUBLR4 LETTERS5 CNPF226A AHRNS27A FRTEE22A MATSC29A CHNSEG5Ag4200309",
+  "obsidian zotlit:query search='type:"Journal Article" visualization' fields=title => RUGIER24 DMRGRART",
+  "obsidian zotlit:query from=annotations search='color:yellow figure' fields='text,colorName' => 2G7A4A3L ADY8P65X",
+  "obsidian zotlit:query from=annotations search='tag:figure audiences' fields='comment,tags' => 2G7A4A3L",
+  "obsidian zotlit:query search='tag:visualization type:journalArticle' fields='title,itemType' => RUGIER24 DMRGRART",
+  "obsidian zotlit:query from=annotations search='significance OR power' fields='text,matches,matchCount' => 475YANAK N5HVBIDP",
+  "obsidian zotlit:query search=visualization sort=-date fields='title,date' => DMRGRART RUGIER24",
+  "obsidian zotlit:query filter='tags.filter(value.icontains("visual")).length > 0' group='tags[].name' fields='[]' limit=1 => DMRGRART DMRGRART",
+  "obsidian zotlit:query group='tags[].name' fields='[]' limit=1 => AAAAAAAA DMIANART AAAAAAAA DMRGRART DMRGRART BBBB2222",
+  "obsidian zotlit:query from=annotations group='tags[]' fields='[]' limit=1 => F9AKNNK2 HRK7BG32 ADY8P65X NEIKLK9T F4E7J5W5 K3JRFLFQ N5HVBIDP YPM6GIAT S8WTHP4F K3JRFLFQ EPUBAN22",
+  "obsidian zotlit:query filter='creators.filter(value.icontains("ioann")).length > 0' group='creators[].fullName' fields='[]' limit=1 => IANNP5A2",
+  "obsidian zotlit:query group=itemType fields='[]' limit=1 => NW2CPDTC EEEE5555 CNPF226A BBBB2222 LETTERS5 PREPRNT2 I49R3FTL",
+  "obsidian zotlit:query group='collections[]' fields='[]' limit=1 => AAAAAAAA JJJJJJJJ BBBB2222 I49R3FTL",
+  "obsidian zotlit:query from=annotations group=colorName fields='[]' limit=1 => PUPR5FG5 TYY6Z6ZF Q8ZR4TDH 4PE492KU HRK7BG32 K3JRFLFQ EPUBAN22",
+]
+`;

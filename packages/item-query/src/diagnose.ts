@@ -948,6 +948,16 @@ const searchColumnBelow = ({
     : null;
 };
 
+export function indexAdvice(fault: ItemQueryFault): PlainFault["indexAdvice"] {
+  if (fault.kind === "plain") return fault.indexAdvice;
+  if (
+    fault.kind === "unknown" &&
+    (searchColumnOf(fault) || searchColumnBelow(fault))
+  )
+    return "fields";
+  return undefined;
+}
+
 const searchColumnAction = (name: SearchColumn, at: string = name) =>
   `Remove ${at} here. ${name} ${SEARCH_COLUMN_PREDICATES[name]}: give ${name} in fields.`;
 

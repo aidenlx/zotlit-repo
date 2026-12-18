@@ -150,6 +150,7 @@ export {
 
 export {
   diagnoseDecode,
+  indexAdvice,
   renderDiagnostic,
   type DecodeFault,
   type Diagnostic,

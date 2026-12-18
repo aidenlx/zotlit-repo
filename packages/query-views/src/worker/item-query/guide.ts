@@ -21,9 +21,8 @@ import {
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
 import { queryFlags } from "./flags.ts";
-import type { WordSearch } from "./search-guide.ts";
-import { PLUGIN_SEARCH, searchGuide } from "./search-guide.ts";
-import { SEARCH_WARNING_HINTS } from "./search-warnings.ts";
+import type { WordSearch } from "./search-help.ts";
+import { SEARCH_HELP } from "./search-help.ts";
 
 import {
   DEFAULT_CLI_LIMIT,
@@ -436,17 +435,10 @@ LIMIT
   match. The default is ${DEFAULT_CLI_LIMIT}. truncated is true when more rows match.
   Rows from all Target Libraries are sorted and limited together.`;
 
-const INDEX_LIMIT = `
-  A search reads a window of the newest matches of each index. With a
-  positive limit, it reads more windows while the rows do not pass the
-  limit. With group, these are the rows of all groups together, so a group
-  can have fewer rows than the limit when an index says cut. With
-  limit=all, it reads one window, and search.indexes[].cut is true for an
-  index that has more matches.`;
 const SORT_EXAMPLE = `
     ${example({ sort: "title", limit: "all" })}`;
 
-const RESULTS_SECTION = `RESULTS AND DIAGNOSTICS
+const resultsSection = (exportMatches: string) => `RESULTS AND DIAGNOSTICS
 
 ENVELOPE
   diagnostic.hint repeats the recovery action in diagnostic.report.
@@ -501,8 +493,7 @@ FILE EXPORTS
   line, then group (when the query groups), indexedKey, and each field in
   the order of fields. A row in two groups is a line in each. Each value is
   text: a list joins its entries with ", ", a creator is their name, a date
-  is its text. matches gives one line for each match in its cell, such as
-  [annotation, comment, p. 12] and the snippet; the ranges stay in JSON. A
+  is its text.${exportMatches} A
   cell with a line break is in quotes, so a reader of CSV or TSV reads one
   record for each row. Names stay as the query gives them: the header holds
   the Projection Paths, and an item type is its Zotero name, such as
@@ -703,28 +694,23 @@ const VALUES_SECTION = `COLLECTION AND TAG VALUES
   obsidian vault=<vault> ${QUERY_VALUES_COMMAND} kind=collections match=thesis
   obsidian vault=<vault> ${QUERY_VALUES_COMMAND} kind=tags library=all limit=all`;
 
-function guideTopics(search: ReturnType<typeof searchGuide>) {
-  const indexed = search.wordSearch === "index";
-  const warnings = indexed
-    ? SEARCH_WARNING_HINTS
-    : {
-        "unknown-search-value": SEARCH_WARNING_HINTS["unknown-search-value"],
-      };
+function guideTopics(mode: WordSearch) {
+  const help = SEARCH_HELP[mode];
   return {
     datasets: DATASETS_SECTION,
     filter: `${FILTER_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.filter}`,
-    search: search.section,
+    search: help.section,
     fields: `${FIELDS_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.fields}`,
-    sort: `${SORT_SECTION}${indexed ? INDEX_LIMIT : ""}${SORT_EXAMPLE}\n\n${ANNOTATION_GUIDE_SECTIONS.sort}`,
-    group: `${GROUP_SECTION}${indexed ? ", and with a search each match of its\n  window" : ""}.${GROUP_EXAMPLES}`,
-    results: `${RESULTS_SECTION}\n  ${codeList(Object.entries(warnings))}`,
+    sort: `${SORT_SECTION}${help.limit}${SORT_EXAMPLE}\n\n${ANNOTATION_GUIDE_SECTIONS.sort}`,
+    group: `${GROUP_SECTION}${help.group}.${GROUP_EXAMPLES}`,
+    results: `${resultsSection(help.exportMatches)}\n  ${codeList(Object.entries(help.hints))}`,
     schema: SCHEMA_SECTION,
     values: VALUES_SECTION,
     cancel: `${CANCEL_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.cancel}`,
   } as const satisfies Record<string, string>;
 }
 
-const GUIDE_TOPICS = guideTopics(PLUGIN_SEARCH);
+const GUIDE_TOPICS = guideTopics("index");
 export type GuideTopic = keyof typeof GUIDE_TOPICS;
 export const GUIDE_TOPIC_NAMES = Object.keys(
   GUIDE_TOPICS,
@@ -788,7 +774,7 @@ function renderer(topics: typeof GUIDE_TOPICS) {
 export const renderGuide = renderer(GUIDE_TOPICS);
 
 export function guideFor({ wordSearch }: { readonly wordSearch: WordSearch }) {
-  return renderer(guideTopics(searchGuide(wordSearch)));
+  return renderer(guideTopics(wordSearch));
 }
 
 examples.push(...ANNOTATION_GUIDE_EXAMPLES);

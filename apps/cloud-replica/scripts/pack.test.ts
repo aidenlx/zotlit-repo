@@ -5,8 +5,16 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  expectTypeOf,
+  test,
+} from "vitest";
 
+import type { WordSearch } from "@zotlit/query-views/worker/item-query/search-help.ts";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import type { Packed } from "./pack.ts";
@@ -129,7 +137,10 @@ describe("the packed Cloud Replica Worker", () => {
 
   test("names the commit, search mode, main module and Durable Object class", () => {
     expect(build.revision).toBe(HEAD);
-    expect(build.manifest.wordSearch).toBe("none");
+    expectTypeOf(build.manifest.wordSearch).toEqualTypeOf<WordSearch>();
+    expect(
+      JSON.parse(new TextDecoder().decode(build.files.get("manifest.json"))),
+    ).toMatchObject({ wordSearch: "none" });
     expect(build.manifest.mainModule).toBe("worker.mjs");
     expect(build.manifest.durableObject).toEqual({
       exportName: "Replica",

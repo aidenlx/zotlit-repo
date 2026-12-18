@@ -61,7 +61,8 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "./query-view.ts";
-import { searchWarnings } from "./search-warnings.ts";
+import type { WordSearch } from "./search-help.ts";
+import { SEARCH_HELP } from "./search-help.ts";
 import type {
   QueryAnswer,
   QueryCommand,
@@ -76,6 +77,7 @@ export type AnswerJob = QueryCommand & {
 };
 
 export interface AnswerEnv {
+  readonly wordSearch?: WordSearch | undefined;
   identity: Effect.Effect<QueryIdentity, DbUnavailable>;
   attachmentFiles?: ResolveAttachmentFile;
   instrument?: QueryInstrument;
@@ -114,15 +116,16 @@ export function encodeCommand(
   return encodeQuery(job, env, sink);
 }
 
-export function queryFailed(job: AnswerJob) {
+export function queryFailed(job: AnswerJob, wordSearch?: WordSearch) {
   const parameter = namedParameter(job);
   return <A, R>(
     run: Effect.Effect<A, AnswerFailure, R>,
   ): Effect.Effect<A, QueryFailed, R> =>
     run.pipe(
       Effect.catch((failed) =>
-        Effect.flatMap(failureDiagnostic(failed, parameter), (diagnostic) =>
-          Effect.fail(QueryFailed.make({ diagnostic })),
+        Effect.flatMap(
+          failureDiagnostic(failed, parameter, wordSearch),
+          (diagnostic) => Effect.fail(QueryFailed.make({ diagnostic })),
         ),
       ),
       Effect.catchDefect((defect) => dieOfDefect(defect)),
@@ -253,6 +256,7 @@ function runQuery<A, E, R>(
               : selector,
           ),
           format: decoded.format,
+          wordSearch: env.wordSearch ?? "index",
           onAnswerStep: env.onAnswerStep,
         }),
     ).pipe(
@@ -503,6 +507,7 @@ const emitListings = Effect.fnUntraced(function* (
 const indent = (text: string, by: string) => text.replaceAll("\n", `\n${by}`);
 
 interface DocumentContext {
+  wordSearch: WordSearch;
   from: DecodedQuery["from"];
   command: QueryCliCommand;
   identity: QueryIdentity;
@@ -526,7 +531,10 @@ function answerSummary(result: QuerySummary, context: DocumentContext) {
     ...(result.totalCount === undefined
       ? {}
       : { totalCount: result.totalCount }),
-    warnings: [...result.warnings, ...searchWarnings(result.search)],
+    warnings: [
+      ...result.warnings,
+      ...SEARCH_HELP[context.wordSearch].warnings(result.search),
+    ],
     ...(result.search === undefined ? {} : { search: result.search }),
   };
 }
@@ -576,6 +584,7 @@ const dieOfDefect = (defect: unknown): Effect.Effect<never> =>
 function failureDiagnostic(
   failed: AnswerFailure,
   parameter: NamedLibraries["parameter"] | undefined,
+  wordSearch: WordSearch = "index",
 ): Effect.Effect<Diagnostic> {
   if (failed._tag === "ItemQueryResultTooLarge")
     return Effect.succeed(
@@ -590,7 +599,7 @@ function failureDiagnostic(
   if (failed._tag === "TargetLibrariesUnavailable")
     return Effect.succeed(targetLibrariesFailure(failed, parameter));
   if (failed._tag === "ItemQueryError")
-    return Effect.succeed(failed.diagnostic);
+    return Effect.succeed(SEARCH_HELP[wordSearch].recover(failed));
   if (failed._tag === "DbUnavailable")
     return Effect.succeed(
       diagnostic(

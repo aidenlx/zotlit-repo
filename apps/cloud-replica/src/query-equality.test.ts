@@ -2,9 +2,15 @@ import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
 import type { CliArguments } from "#interface.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { regex } from "@zotlit/config/regex";
 import { SEARCH_SCHEMA } from "@zotlit/item-query";
-import { GUIDE_TOPIC_NAMES } from "@zotlit/query-views/worker/item-query/guide.ts";
+import {
+  guideCommands,
+  unsupportedFeature,
+} from "@zotlit/query-views/__fixtures__/item-query/guide-commands.ts";
+import {
+  GUIDE_TOPIC_NAMES,
+  guideFor,
+} from "@zotlit/query-views/worker/item-query/guide.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
@@ -40,7 +46,11 @@ afterAll(async () => {
 });
 
 const rows = (answer: string) =>
-  (JSON.parse(answer) as { rows: { values: Record<string, unknown> }[] }).rows;
+  (
+    JSON.parse(answer) as {
+      rows: { indexedKey: string; values: Record<string, unknown> }[];
+    }
+  ).rows;
 
 async function firstRow(args: CliArguments) {
   return rows(await node.query({ ...args, limit: "1" }))[0]!.values;
@@ -55,43 +65,85 @@ test("the full guide and each topic teach only searches that the cloud query can
     const section = await guide({ topic });
     expect(full.includes(section), topic).toBe(true);
   }
-  const advice =
-    /^(?:WORDS|MATCHES|ORDER)$|search takes words|matchCount|relevance|search\.indexes|windows? of (?:the newest )?matches|search-hint|with a search each match of its\s+window/mu;
-  expect(advice.exec(full)?.[0]).toBeUndefined();
+  expect(full).toBe(guideFor({ wordSearch: "none" })(null));
+  expect(unsupportedFeature("none", full)).toBeUndefined();
   for (const { name } of SEARCH_SCHEMA.keys)
     expect(search.includes(`${name}:`), name).toBe(true);
-  const examples = full
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        line.startsWith("obsidian zotlit:query ") &&
-        (search.includes(line) || line.includes(" search=")),
-    );
-  expect(examples.some((line) => line.includes(" search="))).toBe(true);
-  expect(examples.some((line) => line.includes("title.icontains("))).toBe(true);
-  const parameter = regex(" ([\\w-]+)=('[^']*'|\\S+)", "gu");
-  for (const line of examples) {
-    const args: Record<string, string> = {};
-    let match;
-    while ((match = parameter.exec(line))) {
-      const [, key, value] = match;
-      args[key] = value.startsWith("'") ? value.slice(1, -1) : value;
-    }
+  const items = rows(
+    await worker.call<string>("library", "query", {
+      fields: "title,itemType,date.year",
+      limit: "all",
+    }),
+  );
+  const model = ({ values }: (typeof items)[number]) =>
+    /model/iu.test(String(values.title));
+  const expected = [
+    items.filter(model),
+    items.filter(({ values }) => values.itemType === "journalArticle"),
+    items.filter(
+      (item) => model(item) && Number(item.values["date.year"]) >= 2000,
+    ),
+  ];
+  const commands = [...guideCommands(full)].filter(
+    ({ line, args }) => args.search !== undefined || search.includes(line),
+  );
+  expect(commands).toHaveLength(expected.length);
+  for (const [index, { line, args }] of commands.entries()) {
     const reply = JSON.parse(
       await worker.call<string>("library", "query", args),
-    ) as {
-      rows?: unknown[];
-      groups?: unknown[];
-    };
+    ) as { rows: { indexedKey: string }[] };
     expect(reply, line).toMatchObject({
       ok: true,
       warnings: [],
       ...(args.search && { search: { terms: [], indexes: [] } }),
     });
-    expect((reply.rows ?? reply.groups ?? []).length, line).toBeGreaterThan(0);
+    expect(
+      reply.rows.map((row) => row.indexedKey),
+      line,
+    ).toEqual(expected[index]!.slice(0, 100).map((row) => row.indexedKey));
   }
 });
+
+test.each([
+  [
+    { search: "type:journalArticle OR" },
+    "search-hint",
+    "type:journalArticle OR type:book",
+  ],
+  [{ search: "model" }, "search-incomplete", "title.icontains"],
+  [
+    { search: "type:journalArticle", fields: "title,matches" },
+    "matches-without-search",
+    "fields",
+  ],
+  [{ sort: "relevance" }, "relevance-without-search", "sort"],
+  [{ filter: 'match.colorName == "red"' }, "match-without-search", "filter"],
+  [{ search: "memory OR type:book" }, "invalid-search", "condition"],
+  [{ search: "" }, "invalid-search", "condition"],
+  [{ search: "year:wrong" }, "invalid-search", "2019"],
+  [{ search: "tag:not-a-tag" }, "unknown-search-value", "query-values"],
+  [{ group: "matches" }, "unknown-field", "field"],
+] as const)(
+  "the cloud gives a supported recovery for %o",
+  async (args, code, action) => {
+    const reply = JSON.parse(
+      await worker.call<string>("library", "query", args),
+    ) as {
+      diagnostic?: { code: string; hint: string; report: string[] };
+      warnings?: { code: string; hint: string; report: string[] }[];
+    };
+    const messages = reply.warnings ?? [reply.diagnostic!];
+    expect(messages.length).toBeGreaterThan(0);
+    for (const message of messages) {
+      expect(message.code).toBe(code);
+      expect(message.hint).toContain(action);
+      expect(message.report.at(-1)).toBe(message.hint);
+      expect(
+        unsupportedFeature("none", message.report.join(" ")),
+      ).toBeUndefined();
+    }
+  },
+);
 
 describe("the cloud copy answers as the Node driver does", () => {
   test.each<[string, () => Promise<CliArguments>]>([
