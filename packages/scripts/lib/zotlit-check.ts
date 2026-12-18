@@ -21,7 +21,7 @@ import type {
 } from "./secret-rules.ts";
 import { Bindings, checkSecrets, SECRET_RULES } from "./secret-rules.ts";
 import { openSession } from "./ts-program.ts";
-import { globMatcher, listFiles } from "./workspace-files.ts";
+import { dotGlobMatcher, listFiles } from "./workspace-files.ts";
 
 export type {
   Finding,
@@ -213,11 +213,11 @@ export function secretRulesOf(
   ignore: readonly string[] = [],
 ): Map<string, SecretRules> {
   const result = new Map<string, SecretRules>();
-  const ignored = globMatcher(ignore);
+  const ignored = dotGlobMatcher(ignore);
   const matchers = scopes.map((scope) => ({
     scope,
-    inFiles: globMatcher(scope.files),
-    excluded: globMatcher(scope.excludeFiles ?? []),
+    inFiles: dotGlobMatcher(scope.files),
+    excluded: dotGlobMatcher(scope.excludeFiles ?? []),
   }));
   for (const file of files) {
     if (ignored(file)) continue;

@@ -21,7 +21,11 @@ import {
 
 import type { TsProgram, TsSession } from "./ts-program.ts";
 import { withSession } from "./ts-program.ts";
-import { diskFiles, globMatcher, listFiles } from "./workspace-files.ts";
+import {
+  filesWithIgnored,
+  dotGlobMatcher,
+  listFiles,
+} from "./workspace-files.ts";
 
 const CAPABILITY_NAMES: Record<Capability, string> = {
   dom: "the DOM",
@@ -119,13 +123,13 @@ function platformSpecifier(specifier: string): string | undefined {
   );
 }
 
-const isSource = globMatcher(["src/**/*.{ts,tsx}"]);
+const isSource = dotGlobMatcher(["src/**/*.{ts,tsx}"]);
 
 function zoneFiles(workspace: Workspace, zone: ZoneName): string[] {
   return workspace.packages
     .flatMap((pkg) =>
       existsSync(join(pkg.dir, "src"))
-        ? diskFiles(pkg.dir, "src")
+        ? filesWithIgnored(pkg.dir, "src")
             .filter(isSource)
             .map((file) => join(pkg.dir, file))
         : [],
@@ -564,7 +568,7 @@ function boundaryRoots(
   { scope }: ModuleBoundary,
 ): string[] {
   return files
-    .filter(globMatcher(scope))
+    .filter(dotGlobMatcher(scope))
     .filter((file) => !TEST_SUPPORT.test(file))
     .map((file) => resolve(workspaceRoot, file))
     .toSorted();
