@@ -2,10 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
-import {
-  anyNumber,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
+import { anyNumber } from "@zotlit/shared/__fixtures__/matchers";
 
 import { builtModule, exported } from "./__fixtures__/floor-worker.ts";
 import { attachmentStoreRoot } from "./web-worker.ts";
@@ -13,7 +10,7 @@ import { attachmentStoreRoot } from "./web-worker.ts";
 const SIZE = 8 * 1024 * 1024;
 
 it.skipIf(!testElectron)(
-  "reads ranges written out of order to OPFS back as the file after the store closes, evicts bytes that have no head and no owner, keeps open files and shared files after a stale Drop, reads a removed folder as empty, gives the page the error a second Worker meets on an open file as the cause, and answers a page read while it counts 500 files",
+  "reads ranges written out of order to OPFS back as the file after the store closes, evicts bytes that have no head and no owner, keeps open files and shared files after a stale Drop, reads a removed folder as empty, keeps a second Worker's open file through takeover, and answers a page read while it counts 500 files",
   async () => {
     const source = exported(
       await builtModule({
@@ -60,11 +57,10 @@ it.skipIf(!testElectron)(
       },
       removed: { found: "None", presence: [], read: "None" },
       held: {
-        errorName: "NoModificationAllowedError",
-        cause: {
-          name: "NoModificationAllowedError",
-          message: stringContaining("Access Handles cannot be created"),
-        },
+        during: { usage: { kept: 0, notKept: 65536 }, freed: 0, read: "Some" },
+        freed: 0,
+        read: "Some",
+        closed: 65536,
       },
       dead: "StoreFailed",
       readRoundTripMs: anyNumber,

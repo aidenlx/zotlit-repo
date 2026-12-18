@@ -230,18 +230,37 @@ export async function run(): Promise<unknown> {
     }),
   );
   await removeFolder();
-  const held = await withStore(source, (first) =>
-    Effect.andThen(
-      Effect.andThen(
-        first.open(leftover, owner),
-        first.write(leftover, 0, bytes.slice(0, RANGE)),
-      ),
-      Effect.promise(() =>
-        withStore(source, (second) =>
-          Effect.flip(second.read(leftover, 0, RANGE)),
+  const held = await withStore(source, (second) =>
+    Effect.gen(function* () {
+      const during = yield* Effect.promise(() =>
+        withStore(source, (first) =>
+          Effect.gen(function* () {
+            yield* first.open(leftover, owner);
+            yield* first.close(leftover);
+            yield* first.usage;
+            yield* second.open(leftover, owner);
+            yield* second.write(leftover, 0, bytes.slice(0, RANGE));
+            const usage = yield* first.usage;
+            const eviction = yield* first.evict(
+              { kind: "clear" },
+              { open: [] },
+            );
+            const read = yield* first.read(leftover, 0, RANGE);
+            return { usage, freed: eviction.freed, read: read._tag };
+          }),
         ),
-      ),
-    ),
+      );
+      const after = yield* second.evict({ kind: "clear" }, { open: [] });
+      const read = yield* second.read(leftover, 0, RANGE);
+      yield* second.close(leftover);
+      const closed = yield* second.evict({ kind: "clear" }, { open: [] });
+      return {
+        during,
+        freed: after.freed,
+        read: read._tag,
+        closed: closed.freed,
+      };
+    }),
   );
   await removeFolder();
   await withStore(source, (store) =>
@@ -289,13 +308,7 @@ export async function run(): Promise<unknown> {
     shared,
     staged: { ...staged, leftByCrash, leftAfterStart },
     removed,
-    held: {
-      errorName: held.errorName,
-      cause:
-        held.cause instanceof Error
-          ? { name: held.cause.name, message: held.cause.message }
-          : held.cause,
-    },
+    held,
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,
     many: many.usage,

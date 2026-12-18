@@ -1,15 +1,31 @@
 import type { MemoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { expect, it } from "@effect/vitest";
-import { Deferred, Effect, Equal, Fiber, Option, Random, Schema } from "effect";
+import {
+  Deferred,
+  Effect,
+  Equal,
+  Fiber,
+  Option,
+  Random,
+  Schema,
+  Scope,
+  Exit,
+} from "effect";
+import { RpcClient, RpcServer } from "effect/rpc";
+
+import { makeInMemoryRpcProtocols } from "@zotlit/plugin-kernel/worker/effect-rpc-in-process.ts";
 
 import { makeFileStore, storeFailed } from "./file-store.ts";
+import { layerAttachmentStoreHandlers } from "./handlers.ts";
 import type { StoreFolder } from "./layout.ts";
+import { AttachmentStoreRpc } from "./rpc.ts";
 import { Md5 } from "./source.ts";
 import type { AttachmentStore, StoreFailed } from "./store.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { fillFile, storedPresence } from "#core/attachment-file/keep.ts";
 import { storeBackedSource } from "#core/attachment-file/stored-source.ts";
+import { storeOverClient } from "#core/attachment-file/worker-host.ts";
 
 type Store = AttachmentStore["Service"];
 const size = 8;
@@ -481,14 +497,53 @@ const goals = [
   { kind: "item", itemKey: b.itemKey },
 ] as const;
 
-it.effect.each(Array.from({ length: 192 }, (_, i) => 31000 + i))(
-  "recovers a full folder shared by two stores at each mutation (seed %i)",
+const worker = Effect.fnUntraced(function* (
+  _name: string,
+  folder: StoreFolder,
+) {
+  const protocols = yield* makeInMemoryRpcProtocols;
+  yield* RpcServer.make(AttachmentStoreRpc).pipe(
+    Effect.provide(layerAttachmentStoreHandlers(folder)),
+    Effect.provideService(RpcServer.Protocol, protocols.server),
+    Effect.forkScoped,
+  );
+  const client = yield* RpcClient.make(AttachmentStoreRpc).pipe(
+    Effect.provideService(RpcClient.Protocol, protocols.client),
+  );
+  return storeOverClient(Effect.succeed(client));
+});
+
+it.effect(
+  "forgets the old count when a failed publish leads to a cache reset",
+  () =>
+    Effect.gen(function* () {
+      const base = memoryStoreFolder();
+      const { folder, faults } = disk(base);
+      const store = yield* makeFileStore(folder);
+      yield* download(store, a, shared);
+      expect((yield* store.usage).notKept).toBe(size);
+      faults.failAt = 6;
+      yield* Effect.flip(store.setKept(a.itemKey, true));
+      faults.failAt = Infinity;
+      base.tear("owners", 1);
+      const reset = yield* store.usage;
+      expect(reset).toEqual({ kept: 0, notKept: 0 });
+      expect(base.contents(shared.md5)).toBeUndefined();
+    }),
+);
+
+it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
+  "recovers a full folder shared by two workers at each mutation (seed %i)",
   (seed) =>
     Effect.gen(function* () {
       const base = memoryStoreFolder();
       const { folder, faults, crashes } = disk(base);
-      const first = yield* makeFileStore(folder);
-      const second = yield* makeFileStore(folder);
+      const name = `worker-test-${seed}`;
+      const parent = yield* Effect.scope;
+      const scope = yield* Scope.fork(parent, "sequential");
+      const first = yield* Scope.provide(scope)(worker(name, folder));
+      yield* first.usage;
+      const second = yield* worker(name, folder);
       const goal = goals[seed % goals.length]!;
       const guard = { open: [] };
       const check = Effect.fnUntraced(function* (store: Store) {
@@ -503,6 +558,11 @@ it.effect.each(Array.from({ length: 192 }, (_, i) => 31000 + i))(
       });
       yield* second.setKept(a.itemKey, true);
       yield* download(second, a, shared);
+      yield* first.open(other, b);
+      const cut = yield* Random.nextIntBetween(0, size);
+      if (cut > 0) yield* first.write(other, 0, bytes(other).slice(0, cut));
+      yield* first.close(other);
+      expect((yield* first.usage).notKept).toBe(cut);
       const publishers = [
         download(first, b, other),
         second.setKept(b.itemKey, true),
@@ -521,19 +581,43 @@ it.effect.each(Array.from({ length: 192 }, (_, i) => 31000 + i))(
       expect(saved).toContain(b.itemKey);
       const downloaded = yield* second.find(b.attachmentKey);
       expect(Option.isSome(downloaded)).toBe(true);
+      const both = yield* first.usage;
+      expect(both).toEqual({ kept: 2 * size, notKept: 0 });
+      yield* second.open(shared, a);
+      yield* second.open(other, b);
+      yield* first.setKept(b.itemKey, false);
+      const split = yield* first.usage;
+      expect(split).toEqual({ kept: size, notKept: size });
+      const held = yield* first.holdings;
+      expect(held).toHaveLength(2);
+      expect((yield* first.evict(goal, guard)).freed).toBe(0);
+      yield* first.setKept(c.itemKey, true);
+      yield* first.setKept(c.itemKey, false);
+      const live = yield* second.read(other, 0, size);
+      expect(live).toEqual(Option.some(bytes(other)));
+      yield* second.setKept(b.itemKey, true);
       crashes.length = 0;
       faults.quota = base.bytes();
       faults.compete = true;
-      faults.failAt = 1 + Math.floor((seed - 31000) / 6);
-      const unkeep = first.setKept(b.itemKey, false);
-      const remove = first.evict(goal, guard);
+      faults.failAt = 6;
+      yield* first.setKept(b.itemKey, false);
+      const names = yield* folder.names;
+      expect(names).toContain("backup");
+      faults.failAt = Infinity;
+      if (seed % 2 === 0) yield* Scope.close(scope, Exit.void);
+      expect((yield* second.evict(goal, guard)).freed).toBe(0);
+      yield* second.close(other);
+      yield* second.setKept(b.itemKey, true);
+      faults.failAt = 1 + (Math.floor((seed - 31000) / 6) % 28);
+      const unkeep = second.setKept(b.itemKey, false);
+      const remove = second.evict(goal, guard);
       const result = yield* Effect.result(Effect.andThen(unkeep, remove));
       if (faults.failAt > 0) expect(result._tag).toBe("Success");
       faults.failAt = Infinity;
       const remaining = base.contents(other.md5)?.length ?? 0;
       if (remaining > 0) {
         expect(
-          (yield* first.holdings).some((h) => h.itemKey === b.itemKey),
+          (yield* second.holdings).some((h) => h.itemKey === b.itemKey),
         ).toBe(true);
       }
       if ((seed - 31000) % 6 < 3) {
@@ -542,6 +626,7 @@ it.effect.each(Array.from({ length: 192 }, (_, i) => 31000 + i))(
         expect(retried.freed).toBe(remaining);
         expect(base.contents(other.md5)).toBeUndefined();
       }
+      yield* second.close(shared);
       for (const snapshot of [base.snapshotAfterCrash(), ...crashes]) {
         const full = disk(snapshot);
         full.faults.quota = snapshot.bytes();
@@ -553,5 +638,5 @@ it.effect.each(Array.from({ length: 192 }, (_, i) => 31000 + i))(
         expect(snapshot.contents(other.md5)).toBeUndefined();
         yield* check(restarted);
       }
-    }),
+    }).pipe(Random.withSeed(seed)),
 );
