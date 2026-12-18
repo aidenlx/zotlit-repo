@@ -493,22 +493,28 @@ it("stands the source down when its own deadline ends the probe", async () => {
   });
 });
 
-it("carries Zotero's own cooldown out of a rate-limited answer", async () => {
-  await using stack = new AsyncDisposableStack();
-  const { service, bridge } = await setup(stack, {
-    authorize: () => rateLimited({ retryAfter: 97 }),
-  });
-  await bridge.runPromise(service.probe);
+it.each([
+  [1, 10],
+  [97, 97],
+])(
+  "waits at least ten seconds for Zotero's cooldown of %i seconds",
+  async (retryAfter, expected) => {
+    await using stack = new AsyncDisposableStack();
+    const { service, bridge } = await setup(stack, {
+      authorize: () => rateLimited({ retryAfter }),
+    });
+    await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(service.authorize);
+    const result = await bridge.runPromise(service.authorize);
 
-  expect(result).toEqual({
-    failure: {
-      kind: "cooldown",
-      retryAfter: Duration.seconds(97),
-    },
-  });
-});
+    expect(result).toEqual({
+      failure: {
+        kind: "cooldown",
+        retryAfter: Duration.seconds(expected),
+      },
+    });
+  },
+);
 
 it("falls back to Zotero's dialog window when a rate limit names no delay", async () => {
   await using stack = new AsyncDisposableStack();

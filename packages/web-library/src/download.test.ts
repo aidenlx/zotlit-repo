@@ -1321,6 +1321,34 @@ describe("downloadReplica", () => {
       ),
   );
 
+  it.effect.each([429, 503])(
+    "spaces all five attempts after a %i with zero Retry-After and Backoff",
+    (status) =>
+      Effect.gen(function* () {
+        const harness = yield* syncHarness();
+        const path = `${USER}/settings`;
+        harness.api.inject({
+          match: (request) => request.path === path,
+          times: 5,
+          answer: { status, headers: { "Retry-After": "0", Backoff: "0" } },
+        });
+        const clock = yield* Clock.Clock;
+        const attempts: number[] = [];
+        const report = yield* driven(
+          harness.download(harness.key, (url, init) => {
+            if (url.pathname === path)
+              attempts.push(clock.currentTimeMillisUnsafe());
+            return globalThis.fetch(url, init);
+          }),
+        );
+        expect(attempts).toEqual([0, 10_000, 20_000, 30_000, 40_000]);
+        expect(report.libraries[0]).toMatchObject({
+          outcome: "failed",
+          error: { _tag: "WebApiRateLimited", attempts: 5 },
+        });
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("pauses every request for Backoff", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1328,7 +1356,7 @@ describe("downloadReplica", () => {
         const isTarget = (request: FakeRequest) =>
           request.path === `${USER}/collections` &&
           request.query.format === "versions";
-        harness.api.inject({ match: isTarget, backoff: 30 });
+        harness.api.inject({ match: isTarget, backoff: 0 });
         const stamped = yield* stampedFetch();
         const signals = logSignals(stamped.mark);
         const fiber = yield* Effect.forkChild(
@@ -1336,7 +1364,7 @@ describe("downloadReplica", () => {
           { startImmediately: true },
         );
         yield* signals.until("asked for a pause", 1);
-        yield* stamped.waitsExactly("asked for a pause", 1, 30);
+        yield* stamped.waitsExactly("asked for a pause", 1, 10);
         const report = yield* Fiber.join(fiber);
         expect(report.libraries.map((library) => library.outcome)).toEqual([
           "staged",
@@ -1363,7 +1391,7 @@ describe("downloadReplica", () => {
           { startImmediately: true },
         );
         yield* signals.until("limited the request rate", 1);
-        yield* stamped.waitsExactly("limited the request rate", 1, 7);
+        yield* stamped.waitsExactly("limited the request rate", 1, 10);
         const report = yield* Fiber.join(fiber);
         expect(
           harness.api.requests

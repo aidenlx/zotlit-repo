@@ -3361,7 +3361,12 @@ describe("the request pause of the Web API source", () => {
             );
           },
         });
+        for (let attempt = 1; attempt < 5; attempt++) {
+          yield* until(() => refusals >= attempt);
+          yield* TestClock.adjust("10 seconds");
+        }
         yield* until(() => tags(events).includes("refreshing:false"));
+        expect(keysSent).toEqual([0, 10_000, 20_000, 30_000, 40_000]);
         const failed = yield* sync.status;
         expect(failed.problem?._tag).toBe("rate-limited");
         const sent = keysSent.length;
@@ -3375,7 +3380,7 @@ describe("the request pause of the Web API source", () => {
         yield* Effect.promise(() =>
           api.api.until(() => keysSent.length > sent),
         );
-        expect(keysSent[sent]).toBe(3_600_000);
+        expect(keysSent[sent]).toBe(3_640_000);
         yield* Fiber.join(next);
       }).pipe(Effect.scoped),
   );
