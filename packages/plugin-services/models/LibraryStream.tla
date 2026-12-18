@@ -6,13 +6,9 @@
    (FIRST_RETRY, LONGEST_RETRY, RATE_LIMIT_WAIT), the reset of failures after a
    subscription of LONGEST_RETRY, the refused key (invalidKey: emit changed, wait
    for ports.synced to pass the count it saw), waitFor(ports.active).
-   One Tick is 10 seconds, the minimum retry of a decoded connected event
-   (STREAM_RETRY_MS.minimum) and the default before that event (FIRST_RETRY).
    The model counts what the session makes: connections, and the changed that it
    emits itself (a subscription after a failure, a refused key). A topicUpdated
-   changes no state of the session, so the model leaves it out.
-   Leaves out: a key change (switchMap starts a new session), a decoded retry above
-   10 s in connected, committed and changesNothing, the scope that closes. *)
+   changes no state of the session, so the model leaves it out. *)
 EXTENDS Naturals
 
 CONSTANTS MaxConn,              \* ConnectBound: the most connections in 60 min
