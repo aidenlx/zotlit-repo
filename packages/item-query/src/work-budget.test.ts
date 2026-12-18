@@ -47,7 +47,7 @@ import {
   TEXT_RATES,
   WORK_UNITS,
   WORK_UNIT_NS,
-  workOfValue,
+  workForValueOccurrence,
 } from "./work-budget.ts";
 
 const LIMIT = 5_000;
@@ -355,9 +355,9 @@ it("can interrupt a shared list before walking all of its branches", () => {
     },
   ];
   const branch = Array.from({ length: 100 }, () => leaf);
-  expect(() => workOfValue([branch, branch], counting(20)())).toThrow(
-    ItemQueryStopped,
-  );
+  expect(() =>
+    workForValueOccurrence([branch, branch], counting(20)()),
+  ).toThrow(ItemQueryStopped);
   expect(visits).toBeLessThan(100);
 });
 

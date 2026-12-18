@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 import { testDefaults } from "@zotlit/config/vitest";
 
-import { instrumentWork } from "./scripts/instrument-work.ts";
+import { instrumentOperations } from "./scripts/instrument-work.ts";
 
 export default defineConfig({
   test: {
@@ -23,7 +23,7 @@ export default defineConfig({
           {
             name: "observe-query-work",
             enforce: "pre",
-            transform: instrumentWork,
+            transform: instrumentOperations,
           },
         ],
         test: {

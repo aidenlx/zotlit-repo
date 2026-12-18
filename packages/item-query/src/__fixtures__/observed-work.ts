@@ -1,3 +1,6 @@
+const SCANNED_CODE_UNITS_PER_STEP = 16;
+const STEPS_PER_CALENDAR_OPERATION = 64;
+
 export const observed = {
   visits: 0,
   characters: 0,
@@ -31,15 +34,13 @@ export const observed = {
   reset() {
     this.visits = this.characters = this.regex = this.written = this.dates = 0;
   },
-  // Count native scans in 16-code-unit blocks and calendar operations as
-  // 64 scalar steps. These relative weights stay fixed across hosts.
   total() {
     return (
       this.visits +
       this.written +
-      Math.ceil(this.characters / 16) +
+      Math.ceil(this.characters / SCANNED_CODE_UNITS_PER_STEP) +
       this.regex +
-      64 * this.dates
+      STEPS_PER_CALENDAR_OPERATION * this.dates
     );
   },
 };

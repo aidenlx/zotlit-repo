@@ -26,9 +26,7 @@ const temporal = new Set([
   "negated",
 ]);
 
-// Insert observations at the operations themselves. No knowledge of charge
-// sites, rates or even the existence of a meter in the code under test.
-export function instrumentWork(code: string, id: string) {
+export function instrumentOperations(code: string, id: string) {
   const matcher = id.endsWith("/re2js/build/index.js");
   if (
     !matcher &&

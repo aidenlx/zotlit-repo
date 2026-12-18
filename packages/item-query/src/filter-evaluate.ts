@@ -23,7 +23,7 @@ import {
   chargedCall,
   NO_RESCAN_CHARGE,
   WORK_UNITS,
-  workOfValue,
+  workForValueOccurrence,
 } from "./work-budget.ts";
 
 type Bindings = ReadonlyMap<string, FilterValue>;
@@ -91,7 +91,7 @@ function valueOf<Item>(
 ): FilterValue {
   const value = computed(node, context);
   const { work } = context.clock;
-  work?.charge(WORK_UNITS.node + workOfValue(value, work));
+  work?.charge(WORK_UNITS.node + workForValueOccurrence(value, work));
   return value;
 }
 

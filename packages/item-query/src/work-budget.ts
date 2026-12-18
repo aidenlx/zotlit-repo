@@ -198,22 +198,23 @@ export interface WorkMeter {
   readonly charge: (units: number) => void;
 }
 
-// A reduce can reuse its accumulator in several positions. Charge each
-// occurrence as we descend, even when its children are empty lists.
-export function workOfValue(value: FilterValue, work: WorkMeter): number {
+export function workForValueOccurrence(
+  value: FilterValue,
+  work: WorkMeter,
+): number {
   if (typeof value === "string") return value.length >>> ASCII_SCAN_SHIFT;
   if (Array.isArray(value)) {
     const elements: readonly FilterValue[] = value;
-    let units = 0;
+    let pendingUnits = 0;
     for (const element of elements) {
-      units += WORK_UNITS.listElement;
-      if (Array.isArray(element) || units >= VALUE_BATCH_UNITS) {
-        work.charge(units);
-        units = 0;
+      pendingUnits += WORK_UNITS.listElement;
+      if (Array.isArray(element) || pendingUnits >= VALUE_BATCH_UNITS) {
+        work.charge(pendingUnits);
+        pendingUnits = 0;
       }
-      units += workOfValue(element, work);
+      pendingUnits += workForValueOccurrence(element, work);
     }
-    return units;
+    return pendingUnits;
   }
   if (
     isError(value) &&
