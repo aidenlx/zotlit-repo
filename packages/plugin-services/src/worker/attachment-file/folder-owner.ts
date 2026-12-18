@@ -95,10 +95,9 @@ export const serveFolder = Effect.fnUntraced(function* (
   const pins = readers(`${name}:open:`);
   yield* Effect.addFinalizer(() => pins.close);
   const run = yield* FiberSet.makeRuntime<never>();
-  // Only the owner starts an RPC server. Its own page uses client 0.
-  // Wait for a live owner before sending a request across the channel.
-  const waiting = new Map<Request["id"], Request>();
-  const sent = new Map<Request["id"], Request>();
+  const localClientId = 0;
+  const awaitingOwner = new Map<Request["id"], Request>();
+  const awaitingReply = new Map<Request["id"], Request>();
   let owner: number | undefined;
   let unavailable: StoreFailed | undefined;
 
@@ -109,7 +108,7 @@ export const serveFolder = Effect.fnUntraced(function* (
       (response._tag !== "Exit" || response.exit._tag === "Failure")
     )
       pins.release(request.payload.file.md5);
-    return host.send(0, response);
+    return host.send(localClientId, response);
   };
 
   const protocol = yield* RpcServer.Protocol.make(
@@ -122,9 +121,9 @@ export const serveFolder = Effect.fnUntraced(function* (
             filePayload(request.payload)
           )
             pins.release(request.payload.file.md5);
-          return dispatch(0, request);
+          return dispatch(localClientId, request);
         }
-        if (request._tag === "Request") sent.set(request.id, request);
+        if (request._tag === "Request") awaitingReply.set(request.id, request);
         send({ kind: "call", from: id, to, request });
         return Effect.void;
       };
@@ -132,8 +131,7 @@ export const serveFolder = Effect.fnUntraced(function* (
       const ready = (next: number) => {
         if (owner === id) return;
         if (owner !== next) {
-          // A sent mutation may have committed. Only replay unsent requests.
-          for (const request of sent.values())
+          for (const request of awaitingReply.values())
             run(
               reply(
                 request,
@@ -143,11 +141,12 @@ export const serveFolder = Effect.fnUntraced(function* (
                 ),
               ),
             );
-          sent.clear();
+          awaitingReply.clear();
           owner = next;
         }
-        for (const request of waiting.values()) run(forward(next, request));
-        waiting.clear();
+        for (const request of awaitingOwner.values())
+          run(forward(next, request));
+        awaitingOwner.clear();
       };
       channel.onmessage = ({ data }: MessageEvent<Message>) => {
         if ("to" in data && data.to !== id) return;
@@ -165,9 +164,9 @@ export const serveFolder = Effect.fnUntraced(function* (
           }
           case "reply": {
             if (data.from !== owner || data.response._tag !== "Exit") return;
-            const request = sent.get(data.response.requestId);
+            const request = awaitingReply.get(data.response.requestId);
             if (!request) return;
-            sent.delete(request.id);
+            awaitingReply.delete(request.id);
             run(reply(request, data.response));
             break;
           }
@@ -179,7 +178,10 @@ export const serveFolder = Effect.fnUntraced(function* (
         request: RpcMessage.FromClientEncoded,
       ) {
         if (unavailable && request._tag === "Request")
-          return yield* host.send(0, failure(request, unavailable.message));
+          return yield* host.send(
+            localClientId,
+            failure(request, unavailable.message),
+          );
         if (
           request._tag === "Request" &&
           (request.tag === "Open" || request.tag === "Close") &&
@@ -187,7 +189,7 @@ export const serveFolder = Effect.fnUntraced(function* (
         ) {
           const { md5 } = request.payload.file;
           if (request.tag === "Close" && pins.release(md5))
-            return yield* host.send(0, {
+            return yield* host.send(localClientId, {
               _tag: "Exit",
               requestId: request.id,
               exit: { _tag: "Success", value: null },
@@ -196,26 +198,26 @@ export const serveFolder = Effect.fnUntraced(function* (
             const result = yield* Effect.result(pins.acquire(md5));
             if (result._tag === "Failure")
               return yield* host.send(
-                0,
+                localClientId,
                 failure(request, result.failure.message),
               );
             if (owner === id) pins.release(md5);
           }
         }
-        if (owner === id) return yield* dispatch(0, request);
+        if (owner === id) return yield* dispatch(localClientId, request);
         if (request._tag === "Request") {
-          waiting.set(request.id, request);
-          if (waiting.size === 1) send({ kind: "ask", from: id });
+          awaitingOwner.set(request.id, request);
+          if (awaitingOwner.size === 1) send({ kind: "ask", from: id });
         } else if (request._tag === "Interrupt") {
-          const queued = waiting.get(request.requestId);
+          const queued = awaitingOwner.get(request.requestId);
           if (queued) {
-            waiting.delete(request.requestId);
+            awaitingOwner.delete(request.requestId);
             return yield* reply(
               queued,
               failure(queued, "The request was interrupted"),
             );
           }
-          if (owner !== undefined && sent.has(request.requestId))
+          if (owner !== undefined && awaitingReply.has(request.requestId))
             yield* forward(owner, request);
         }
       });
@@ -230,9 +232,9 @@ export const serveFolder = Effect.fnUntraced(function* (
       );
       if (acquired._tag === "Failure") {
         unavailable = acquired.failure;
-        for (const request of waiting.values())
+        for (const request of awaitingOwner.values())
           run(reply(request, failure(request, unavailable.message)));
-        waiting.clear();
+        awaitingOwner.clear();
         return yield* Effect.never;
       }
       ready(id);
@@ -244,7 +246,7 @@ export const serveFolder = Effect.fnUntraced(function* (
           response: Response,
           transfers?: ReadonlyArray<Transferable>,
         ) =>
-          client === 0
+          client === localClientId
             ? host.send(client, response, transfers)
             : Effect.sync(() =>
                 send({ kind: "reply", from: id, to: client, response }),
