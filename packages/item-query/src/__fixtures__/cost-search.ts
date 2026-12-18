@@ -241,7 +241,9 @@ function sizesFor(shape: Shape, quick: boolean) {
   return quick ? [32_768, 131_072] : [32_768, 131_072, MAX_TEXT_LENGTH];
 }
 
-export function violations(rows: readonly Cost[]) {
+const absoluteLimits = { peak: RATE_LIMIT, increase: 1 };
+
+export function violations(rows: readonly Cost[], limits = absoluteLimits) {
   return [...Map.groupBy(rows, (row) => row.name).values()].flatMap(
     (series) => {
       const first = series[0]!;
@@ -251,8 +253,8 @@ export function violations(rows: readonly Cost[]) {
       const rising = series
         .slice(1)
         .every((row, index) => row.rate > 1.25 * series[index]!.rate);
-      return peak.rate > RATE_LIMIT ||
-        (rising && growth > 2 && last.rate - first.rate > 1)
+      return peak.rate > limits.peak ||
+        (rising && growth > 2 && last.rate - first.rate > limits.increase)
         ? [{ ...peak, growth }]
         : [];
     },
@@ -264,24 +266,43 @@ export interface SearchOptions {
   readonly batchNs: number;
 }
 
+export function sampleCost(
+  shape: Shape,
+  options: SearchOptions,
+  clock: () => number,
+) {
+  const measure = (size: number, batchNs: number) =>
+    measureCost(shape, size, { clock, batchNs });
+  return {
+    screen: sizesFor(shape, options.quick).map((size) =>
+      measure(size, options.batchNs),
+    ),
+    confirm: (size: number) => measure(size, 20_000_000),
+  };
+}
+
+export function confirmCost(
+  { screen, confirm }: ReturnType<typeof sampleCost>,
+  limits = absoluteLimits,
+): Cost[] {
+  if (violations(screen, limits).length === 0) return screen;
+  const sizes = screen.map(({ size }) => size);
+  if (sizes.length === 2)
+    sizes.splice(1, 0, Math.round(Math.sqrt(sizes[0]! * sizes[1]!)));
+  const firstPass = sizes.map(confirm);
+  if (violations(firstPass, limits).length === 0) return firstPass;
+
+  return sizes.map((size, index) => {
+    const row = confirm(size);
+    const previous = firstPass[index]!;
+    return row.rate < previous.rate ? row : previous;
+  });
+}
+
 export function searchCost(
   shape: Shape,
   options: SearchOptions,
   clock: () => number,
 ): Cost[] {
-  const sizes = sizesFor(shape, options.quick);
-  const batch = (batchNs: number) =>
-    sizes.map((size) => measureCost(shape, size, { clock, batchNs }));
-  const screen = batch(options.batchNs);
-  if (violations(screen).length === 0) return screen;
-  if (sizes.length === 2)
-    sizes.splice(1, 0, Math.round(Math.sqrt(sizes[0]! * sizes[1]!)));
-  const confirmAllSizes = () => batch(20_000_000);
-  const firstPass = confirmAllSizes();
-  if (violations(firstPass).length === 0) return firstPass;
-
-  return confirmAllSizes().map((row, index) => {
-    const previous = firstPass[index]!;
-    return row.rate < previous.rate ? row : previous;
-  });
+  return confirmCost(sampleCost(shape, options, clock));
 }
