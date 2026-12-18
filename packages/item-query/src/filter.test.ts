@@ -594,28 +594,34 @@ describe("text helpers", () => {
     ['"ab".repeat(1.5)', error("argument-out-of-range")],
     ['"ab".repeat(10000).length', 20_000],
     ['"ab".repeat(10001)', error("argument-out-of-range")],
-    ['"a".repeat(10000).repeat(100).length', 1_000_000],
-    ['"a".repeat(10000).repeat(101)', error("argument-out-of-range")],
+    ["title[0].repeat(10000).repeat(100).length", 1_000_000],
+    ["title[0].repeat(10000).repeat(101)", error("argument-out-of-range")],
     ['"ab".repeat(null)', null],
-    ['("a".repeat(10000).repeat(100) + "").length', 1_000_000],
-    ['"a".repeat(10000).repeat(100) + "b"', error("argument-out-of-range")],
-    ['"b" + "a".repeat(10000).repeat(100)', error("argument-out-of-range")],
-    ['"a".repeat(10000).repeat(50).replace("a", "aa").length', 1_000_000],
+    ['(title[0].repeat(10000).repeat(100) + "").length', 1_000_000],
     [
-      '"a".repeat(10000).repeat(50).replace("a", "aaa")',
+      'title[0].repeat(10000).repeat(100) + "b"',
+      error("argument-out-of-range"),
+    ],
+    [
+      '"b" + title[0].repeat(10000).repeat(100)',
+      error("argument-out-of-range"),
+    ],
+    ['title[0].repeat(10000).repeat(50).replace("E", "EE").length', 1_000_000],
+    [
+      'title[0].repeat(10000).repeat(50).replace("E", "EEE")',
       error("argument-out-of-range"),
     ],
     [
       '"a".repeat(1000).replace("", "a".repeat(1000))',
       error("argument-out-of-range"),
     ],
-    ['"a".repeat(10000).repeat(50).replace(/a/g, "aa").length', 1_000_000],
+    ['title[0].repeat(10000).repeat(50).replace(/E/g, "EE").length', 1_000_000],
     [
-      '"a".repeat(10000).repeat(50).replace(/a/g, "aaa")',
+      'title[0].repeat(10000).repeat(50).replace(/E/g, "EEE")',
       error("argument-out-of-range"),
     ],
     [
-      '"a".repeat(10000).repeat(100).replace(/a/g, "$&".repeat(2000))',
+      'title[0].repeat(10000).repeat(100).replace(/E/g, "$&".repeat(2000))',
       error("argument-out-of-range"),
     ],
     [
@@ -2178,10 +2184,20 @@ describe("literal arguments", () => {
       ),
     ).toBe(8191 + 2048);
     expect(valueOf(`"${full}".length`)).toBe(2048);
+    expect(valueOf('("a".repeat((4095)) + "B").lower().length')).toBe(4096);
+    expect(valueOf(`[${Array(1023).fill("/a/").join(",")},-1].length`)).toBe(
+      1024,
+    );
   });
 
   it.each([
     [`title.replace(/./, ("${full}x"))`, "replacement"],
+    ['title.replace(/./, "a".repeat(((4097))))', "replacement"],
+    [`("${full}" + "x").lower()`, "lower"],
+    ['"a".repeat(4097).lower()', "lower"],
+    [`[${Array(600).fill("-1234567").join(",")}].length`, "expression"],
+    [`[${Array(1024).fill("/a/").join(",")}].length`, "expression"],
+    [`[${Array(820).fill("(/a/i)").join(",")}].length`, "expression"],
     ['title.replace(/./, "$<".repeat(500).repeat(1000))', "replacement"],
     [`title.replace(/${"a".repeat(4097)}/, "")`, "pattern"],
     [

@@ -18,6 +18,10 @@ import type { FilterFailure } from "./filter-plan.ts";
 export const LITERAL_BYTES = 4096;
 const encoder = new TextEncoder();
 
+function ungroup(node: ExpressionNode): ExpressionNode {
+  return node.type === "group" ? ungroup(node.expression) : node;
+}
+
 export function literalProblem(
   root: ExpressionNode,
 ): FilterFailure | undefined {
@@ -55,7 +59,9 @@ export function literalProblem(
         let bytes = 2 + Math.max(0, node.elements.length - 1);
         for (const element of node.elements) {
           bytes += visit(element, label) ?? 0;
-          if (element.type === "string") bytes += 2;
+          const literal = ungroup(element);
+          if (literal.type === "string") bytes += 2;
+          if (literal.type === "regexp") bytes += 2 + literal.flags.length;
           if (bytes > LITERAL_BYTES) break;
         }
         return check(node, bytes, label);
@@ -68,31 +74,29 @@ export function literalProblem(
           : callee.type === "identifier"
             ? callee.name
             : "";
+        const receiverLabel = `the receiver of ${name}()`;
         const receiver = method
-          ? visit(callee.object, `the receiver of ${name}()`)
+          ? visit(callee.object, receiverLabel)
           : visit(callee);
+        if (method && receiver !== undefined)
+          check(callee.object, receiver, receiverLabel);
         const definition = method
           ? methodsNamed(name)[0]?.[1]
           : name === "if"
             ? IF_FUNCTION
             : GLOBAL_FUNCTIONS.get(name);
-        let rest = 0;
+        let names = 0;
         for (const [index, arg] of args.entries()) {
           const parameter = definition && parameterAt(definition, index);
           const argument = `${parameter?.name ?? `argument ${index + 1}`} of ${name}()`;
           const bytes = visit(arg, argument);
           if (bytes === undefined) continue;
-          if (
-            definition &&
-            "rest" in definition &&
-            parameter &&
-            parameter === definition.rest
-          ) {
-            rest += bytes + Number(index > 0);
-            check(arg, rest, argument);
+          if (method && name === "named") {
+            names += bytes + Number(index > 0);
+            check(arg, names, argument);
           } else check(arg, bytes, argument);
         }
-        const count = args[0];
+        const count = args[0] && ungroup(args[0]);
         if (
           method &&
           name === "repeat" &&
@@ -112,9 +116,10 @@ export function literalProblem(
           ? left + right
           : undefined;
       }
-      case "unary":
-        visit(node.operand, label);
-        return undefined;
+      case "unary": {
+        const bytes = visit(node.operand, label);
+        return bytes === undefined ? undefined : bytes + 1;
+      }
       case "object-access":
         visit(node.object, label);
         return undefined;

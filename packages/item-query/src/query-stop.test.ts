@@ -85,7 +85,7 @@ it("stops a query at the first statement past its deadline when the evaluator ha
 });
 
 it("compares texts with long runs of marks before its deadline", async () => {
-  const marks = `"\u{300}\u{316}".repeat(10000).repeat(2)`;
+  const marks = `key.replace(/.+/, "\u{300}\u{316}").repeat(10000).repeat(2)`;
   const ended = await query(`("A" + ${marks}) > ("a" + ${marks})`, () =>
     deadlineStop(2_000),
   );
@@ -97,23 +97,23 @@ it("compares texts with long runs of marks before its deadline", async () => {
 const LONG_RUNS: readonly [kind: string, filter: string][] = [
   [
     "fold() of Tibetan vowel signs",
-    '"\u{f73}".repeat(10000).repeat(20).fold().length > 0',
+    'key.replace(/.+/, "\u{f73}").repeat(10000).repeat(20).fold().length > 0',
   ],
   [
     "fold() of Hebrew accents of two classes",
-    '"\u{591}\u{5a0}".repeat(10000).repeat(20).fold().length > 0',
+    'key.replace(/.+/, "\u{591}\u{5a0}").repeat(10000).repeat(20).fold().length > 0',
   ],
   [
     "icontains on Hebrew accents of two classes",
-    '"\u{591}\u{5a0}".repeat(10000).repeat(20).icontains("x") == false',
+    'key.replace(/.+/, "\u{591}\u{5a0}").repeat(10000).repeat(20).icontains("x") == false',
   ],
   [
     "fold() of halfwidth voiced sound marks and accents",
-    '"\u{ff9e}\u{5a0}".repeat(10000).repeat(20).fold().length > 0',
+    'key.replace(/.+/, "\u{ff9e}\u{5a0}").repeat(10000).repeat(20).fold().length > 0',
   ],
   [
     "fold() of U+16D68",
-    '"\u{16d68}".repeat(10000).repeat(40).fold().length > 0',
+    'key.replace(/.+/, "\u{16d68}").repeat(10000).repeat(40).fold().length > 0',
   ],
 ];
 
