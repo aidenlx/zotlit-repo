@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/scripts",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -25,6 +25,7 @@
     "lib/test-gates.ts",
     "lib/ts-program.ts",
     "lib/vendor-upstream.ts",
+    "lib/workspace-files.ts",
     "lib/zotlit-check.ts",
     "scripts/ai-attribution.ts",
     "scripts/commit-tree.ts",
@@ -255,8 +256,10 @@
   },
   "dependencies": {
     "@pnpm/find-workspace-dir": "catalog:",
+    "@types/picomatch": "catalog:",
     "@zotlit/config": "workspace:*",
     "jsonc-parser": "catalog:",
+    "picomatch": "catalog:",
     "yaml": "catalog:",
     "zx": "catalog:"
   },

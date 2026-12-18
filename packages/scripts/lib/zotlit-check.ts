@@ -1,6 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, globSync } from "node:fs";
-import { matchesGlob, relative, resolve, sep } from "node:path";
+import { existsSync } from "node:fs";
+import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { ZoneName } from "@zotlit/config/runtime-zones";
@@ -22,6 +21,7 @@ import type {
 } from "./secret-rules.ts";
 import { Bindings, checkSecrets, SECRET_RULES } from "./secret-rules.ts";
 import { openSession } from "./ts-program.ts";
+import { dotGlobMatcher, listFiles } from "./workspace-files.ts";
 
 export type {
   Finding,
@@ -207,39 +207,24 @@ const SECRET_OPTIONS: Readonly<Record<string, unknown>> = {
   types: [],
 };
 
-function listFiles(root: string): string[] {
-  try {
-    return execFileSync(
-      "git",
-      ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-      { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 },
-    )
-      .split("\0")
-      .filter(Boolean);
-  } catch {
-    return globSync("**/*", {
-      cwd: root,
-      exclude: (name) => name === "node_modules" || name === ".git",
-    }).map((file) => file.split(sep).join("/"));
-  }
-}
-
 export function secretRulesOf(
   files: readonly string[],
   scopes: readonly SecretScope[],
   ignore: readonly string[] = [],
 ): Map<string, SecretRules> {
   const result = new Map<string, SecretRules>();
+  const ignored = dotGlobMatcher(ignore);
+  const matchers = scopes.map((scope) => ({
+    scope,
+    inFiles: dotGlobMatcher(scope.files),
+    excluded: dotGlobMatcher(scope.excludeFiles ?? []),
+  }));
   for (const file of files) {
-    if (ignore.some((glob) => matchesGlob(file, glob))) continue;
+    if (ignored(file)) continue;
     let atSource: SecretAtSourceOptions | "off" | undefined;
     let sink: SecretSinkOptions | "off" | undefined;
-    for (const scope of scopes) {
-      if (
-        !scope.files.some((glob) => matchesGlob(file, glob)) ||
-        (scope.excludeFiles ?? []).some((glob) => matchesGlob(file, glob))
-      )
-        continue;
+    for (const { scope, inFiles, excluded } of matchers) {
+      if (!inFiles(file) || excluded(file)) continue;
       atSource = scope["secret-at-source"] ?? atSource;
       sink = scope["secret-sink"] ?? sink;
     }

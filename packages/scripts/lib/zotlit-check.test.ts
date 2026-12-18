@@ -1,10 +1,16 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempDisposable, realpath, writeFile } from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  mkdir,
+  mkdtempDisposable,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ConfigError, validateConfig } from "./zotlit-check.ts";
+import type { SecretScope, ZotlitCheckConfig } from "./zotlit-check.ts";
+import { ConfigError, runCheck, validateConfig } from "./zotlit-check.ts";
 
 const bin = join(import.meta.dirname, "../scripts/zotlit-check.ts");
 const message = (value: unknown) => {
@@ -97,5 +103,101 @@ describe("the zotlit-check bin", () => {
       "the default export must be the config object",
     );
     expect(result.stderr).not.toContain("    at ");
+  });
+});
+
+describe("the secret rules of runCheck", () => {
+  const SECRET = "export const key = process.env.NEW_TOKEN;\n";
+  const scope = (files: string[], excludeFiles?: string[]): SecretScope => ({
+    files,
+    ...(excludeFiles ? { excludeFiles } : {}),
+    "secret-at-source": {},
+  });
+  const reported = async (
+    files: readonly string[],
+    config: ZotlitCheckConfig,
+    git = true,
+  ) => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const root = await realpath(dir.path);
+    for (const file of files) {
+      await mkdir(dirname(join(root, file)), { recursive: true });
+      await writeFile(join(root, file), SECRET);
+    }
+    if (git) {
+      await writeFile(join(root, ".gitignore"), ".scratch/\n");
+      execFileSync("git", ["init", "--quiet"], { cwd: root });
+    }
+    const { findings } = await runCheck(root, config);
+    return [
+      ...new Set(
+        findings.map(({ file }) => relative(root, file).replaceAll("\\", "/")),
+      ),
+    ].toSorted();
+  };
+
+  it.each([
+    ["in a git work tree", true],
+    ["outside git", false],
+  ])(
+    "reports a secret in a path with a part that starts with a dot, %s",
+    async (_, git) => {
+      expect(
+        await reported(
+          [".github/x.ts", "a/.b/x.ts", ".x.ts", "src/.h/x.ts"],
+          { secrets: [scope(["**/*.ts"])] },
+          git,
+        ),
+      ).toEqual([".github/x.ts", ".x.ts", "a/.b/x.ts", "src/.h/x.ts"]);
+    },
+  );
+
+  it("reports a secret under a dot folder of a src/** scope", async () => {
+    expect(
+      await reported(["src/.h/x.ts", "lib/x.ts"], {
+        secrets: [scope(["src/**"])],
+      }),
+    ).toEqual(["src/.h/x.ts"]);
+  });
+
+  it("leaves out a dot path that excludeFiles names", async () => {
+    expect(
+      await reported([".c/test/x.ts", ".c/x.ts"], {
+        secrets: [scope([".c/**"], ["**/test/**"])],
+      }),
+    ).toEqual([".c/x.ts"]);
+  });
+
+  it("skips a dot path that ignore covers", async () => {
+    expect(
+      await reported([".d/x.gen.ts", ".d/x.ts"], {
+        secrets: [scope([".d/**"])],
+        ignore: ["**/*.gen.ts"],
+      }),
+    ).toEqual([".d/x.ts"]);
+  });
+
+  it("matches a glob with no slash at any depth, as oxlint does", async () => {
+    expect(
+      await reported(["x.ts", "src/x.ts", ".github/x.ts", "src/y.tsx"], {
+        secrets: [scope(["*.ts"])],
+      }),
+    ).toEqual([".github/x.ts", "src/x.ts", "x.ts"]);
+  });
+
+  it("reads [!…] as a negated class and @(…) as literal text", async () => {
+    expect(
+      await reported(["src/ca.ts", "src/c9.ts", "src/a.ts"], {
+        secrets: [scope(["src/c[!0-9].ts", "src/@(a).ts"])],
+      }),
+    ).toEqual(["src/ca.ts"]);
+  });
+
+  it("skips a git-ignored dot folder", async () => {
+    expect(
+      await reported([".scratch/x.ts", "src/x.ts"], {
+        secrets: [scope(["**/*.ts"])],
+      }),
+    ).toEqual(["src/x.ts"]);
   });
 });
