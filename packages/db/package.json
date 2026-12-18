@@ -7,7 +7,8 @@
   "sideEffects": false,
   "imports": {
     "#*": "./src/*",
-    "#drizzle/*": "./drizzle/*"
+    "#drizzle/*": "./drizzle/*",
+    "#scripts/*": "./scripts/*"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -59,7 +60,6 @@
     "ajv": "catalog:",
     "drizzle-kit": "catalog:",
     "oxlint": "catalog:",
-    "ts-morph": "^28.0.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
