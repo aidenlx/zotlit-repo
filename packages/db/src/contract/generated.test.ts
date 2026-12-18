@@ -373,6 +373,45 @@ describe("docs data", () => {
     }
   });
 
+  it("lists union members in source order, through aliases and keyed lookups", () => {
+    const optionsOf = (owner: keyof typeof ir.types, member: string) => {
+      const { members } = ir.types[owner] as {
+        members: {
+          name: string;
+          type: { options?: { name?: string; value?: unknown }[] };
+        }[];
+      };
+      const found = members.find(({ name }) => name === member);
+      return found?.type.options?.map(
+        (option) => option.name ?? option.value ?? null,
+      );
+    };
+    expect(optionsOf("TemplateTag", "type")).toEqual([
+      "manual",
+      "auto",
+      "unknown",
+    ]);
+    expect(optionsOf("TemplateParentItemData", "date")).toEqual([
+      "ItemDateYMD",
+      "ItemDateYearMonth",
+      "ItemDateYear",
+      "ItemDateText",
+      null,
+    ]);
+    expect(optionsOf("TemplateAnnotation", "colorName")).toEqual([
+      "yellow",
+      "red",
+      "green",
+      "blue",
+      "purple",
+      "magenta",
+      "orange",
+      "gray",
+      "plum",
+      null,
+    ]);
+  });
+
   it("keeps docs-only fields out of the JSON Schemas", () => {
     for (const schema of Object.values(schemas)) {
       expect(JSON.stringify(schema)).not.toMatch(/"(?:examples|filter)":/);
