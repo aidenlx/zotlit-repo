@@ -142,12 +142,12 @@ const logRange =
 
 export const watchFile =
   (store: PublicationStore, file: FileIdentity, reset?: () => void) =>
-  (close: () => void) => {
+  (onFileRejected: () => void) => {
     const invalidate: Invalidation = (other, check) => {
       if (check._tag !== "Rejected" || other.md5 !== file.md5) return;
       store.invalidations.delete(invalidate);
       reset?.();
-      close();
+      onFileRejected();
     };
     store.invalidations.add(invalidate);
     return () => store.invalidations.delete(invalidate);

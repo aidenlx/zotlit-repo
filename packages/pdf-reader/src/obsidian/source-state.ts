@@ -181,8 +181,8 @@ export function parseSource(
   const ownerOf = owner ?? fields.owner;
   const common = {
     ...(typeof onInvalidated === "function" && {
-      onInvalidated: (close: () => void) =>
-        onInvalidated.call(value, close) as () => void,
+      onInvalidated: (onFileRejected: () => void) =>
+        onInvalidated.call(value, onFileRejected) as () => void,
     }),
     key,
     name: bounded(name),

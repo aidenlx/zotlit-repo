@@ -482,22 +482,22 @@ async function reads(): Promise<ReadsReport> {
       {},
       {
         ...source,
-        onInvalidated: (close: () => void) => {
-          listeners.add(close);
-          return () => listeners.delete(close);
+        onInvalidated: (onFileRejected: () => void) => {
+          listeners.add(onFileRejected);
+          return () => listeners.delete(onFileRejected);
         },
       },
     );
     trial.shot(view);
     const ended = trial.step("corrupt");
     if (via === "read") void readFirst(trial.mounts);
-    else for (const close of listeners) close();
+    else for (const onFileRejected of listeners) onFileRejected();
     await ended;
     const closed = trial.shot(view);
     const restored = trial.step("answered");
     click(view);
     await restored;
-    for (const close of listeners) close();
+    for (const onFileRejected of listeners) onFileRejected();
     corrupt.push({ closed, reopened: trial.shot(view), asked: calls });
   }
 

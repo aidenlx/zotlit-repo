@@ -32,7 +32,6 @@ export function viewDigest(file: FileIdentity) {
     for (const { start, end } of missingRanges(seen, range)) {
       const piece = bytes.subarray(start - offset, end - offset);
       if (start !== next) {
-        // pdf.js takes ownership of the buffers it reads.
         waiting.set(start, piece.slice());
         continue;
       }

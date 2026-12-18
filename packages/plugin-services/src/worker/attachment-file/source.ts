@@ -109,7 +109,7 @@ export class BytesHeld extends Context.Reference<
 
 export interface RangedSource extends FileIdentity {
   readonly kind: "ranged";
-  readonly onInvalidated?: (close: () => void) => () => void;
+  readonly onInvalidated?: (onFileRejected: () => void) => () => void;
   /** `offset` and `length` name a range inside the file: `length > 0` and `offset + length <= size`. */
   read(
     offset: number,
