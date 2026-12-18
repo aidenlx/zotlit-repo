@@ -2279,11 +2279,11 @@ it.effect(
       const after = yield* Effect.scoped(
         Effect.gen(function* () {
           const store = yield* makeFileStore(folder);
+          yield* store.setKept(STORED_OWNER.itemKey, true);
           const found = yield* store.find(ANNOTATION.attachmentKey);
           const eviction = yield* store.evict(
             { kind: "clear" },
             {
-              keptItems: [STORED_OWNER.itemKey],
               open: [],
             },
           );
@@ -2313,7 +2313,7 @@ it.effect(
         const clear = () =>
           run(
             Effect.map(
-              store.evict({ kind: "clear" }, { keptItems: [], open: [] }),
+              store.evict({ kind: "clear" }, { open: [] }),
               ({ freed }) => freed,
             ),
           );
@@ -2497,7 +2497,7 @@ it.effect(
         ANNOTATION,
         fromStorage(counts, { store: full }),
       );
-      expect({ outcome, stored: yield* inner.usage([]) }).toEqual({
+      expect({ outcome, stored: yield* inner.usage }).toEqual({
         outcome: { kind: "reader" },
         stored: { kept: 0, notKept: 0 },
       });
@@ -2757,7 +2757,7 @@ it.effect(
         outcome,
         titles,
         opened: opened.length,
-        stored: yield* inner.usage([]),
+        stored: yield* inner.usage,
       }).toEqual({
         outcome: { kind: "failed" },
         titles: [m.notice_attachment_open_device_full()],
@@ -2817,7 +2817,7 @@ const holdingsOf = (folder: MemoryStoreFolder) =>
       return {
         old: Option.isSome(old),
         current: Option.isSome(current),
-        usage: yield* store.usage([]),
+        usage: yield* store.usage,
       };
     }),
   );
@@ -3089,7 +3089,7 @@ const storeOf = (folder: MemoryStoreFolder) =>
         found: Option.map(found, ({ file }) => file.md5),
         old: Option.isSome(old),
         current: Option.isSome(current),
-        usage: yield* store.usage([]),
+        usage: yield* store.usage,
       };
     }),
   );

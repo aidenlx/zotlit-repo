@@ -1317,7 +1317,6 @@
   "settings_attachment_space_usage": "保留：{kept}。其他已下载的 PDF：{notKept}，上限 {limit}。",
   "settings_attachment_space_reading": "正在读取此设备上的文件…",
   "settings_attachment_space_unavailable": "ZotLit 目前无法在此设备上保存文件，因此每次打开 PDF 时都会重新下载。",
-  "settings_attachment_space_kept_unreadable": "ZotLit 无法读取此设备上保留的条目列表，因此不会移除任何文件。",
   "settings_attachment_space_limit_name": "其他已下载 PDF 的空间上限",
   "settings_attachment_space_limit_desc": "每次打开 PDF 后，ZotLit 会从最久未打开的开始移除其他已下载的 PDF，直到它们不超过此空间。默认为 {size}。保留的 PDF 不计入。停止下载时，该条目也会取消保留。",
   "settings_attachment_space_clear_name": "清除其他已下载的 PDF",

@@ -1437,6 +1437,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
 
     const tabOpened = (entry: OpenEntry) =>
       Effect.suspend(() => {
+        if (entry.trace.tabMs !== null) return Effect.void;
         entry.trace.tabMs = opens.since(entry);
         return stage(entry, "The Reader opened the tab of an open");
       });
@@ -1687,6 +1688,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         entry.stop = () => stopping.abort();
         const track = trackOf(entry, progress ?? null);
         const answer = Effect.gen(function* () {
+          if (tabsOpening.get(key) === entry) yield* tabOpened(entry);
           const choice = yield* choose(attachment, key, {
             onStoreFailed: tapped ? withoutStore : logStoreFailure,
             track,

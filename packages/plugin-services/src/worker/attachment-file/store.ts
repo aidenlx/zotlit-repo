@@ -95,11 +95,6 @@ export interface StoreUsage {
 /**
  * How far an eviction goes.
  *
- * - `fit`: after an open or a new limit. It removes the files that are not
- *   kept, an older version that the store holds beside a newer one first,
- *   then the least recently opened, until the files that are not kept use at
- *   most `limit` bytes. A file with no owner record, or a torn one, stays: the
- *   store cannot show that it is not kept.
  * - `clear`: the user's clear. It removes every file that is not kept and not
  *   in use, also one with no owner record and one that holds no counted byte.
  * - `item`: the user's Remove download of one item. It removes each file whose
@@ -110,18 +105,7 @@ export type EvictionGoal =
   | { readonly kind: "clear" }
   | { readonly kind: "item"; readonly itemKey: string };
 
-/**
- * What eviction leaves in place besides the files that a source has open in
- * this session, which the store knows itself. The page gives both on each
- * call, so the store keeps no copy of either that could disagree with the
- * page.
- */
 export interface EvictionGuard {
-  /**
-   * The kept set: top-level items whose files are kept. A file is kept when
-   * the owner record of one of its attachments names one of these items.
-   */
-  readonly keptItems: readonly string[];
   /**
    * Attachments that a tab shows, also one that has not loaded since a
    * restart: their files stay, kept or not.
@@ -189,7 +173,6 @@ export class AttachmentStore extends Context.Service<
       offset: number,
       bytes: Uint8Array,
     ): Effect.Effect<void, StoreFailed>;
-    /** Removes the bytes of `file` and each attachment that names it. */
     drop(file: FileIdentity): Effect.Effect<void, StoreFailed>;
     /**
      * Starts a whole download of `file` for `owner` into a part of its own.
@@ -225,7 +208,12 @@ export class AttachmentStore extends Context.Service<
       goal: EvictionGoal,
       guard: EvictionGuard,
     ): Effect.Effect<Eviction, StoreFailed>;
-    usage(keptItems: readonly string[]): Effect.Effect<StoreUsage, StoreFailed>;
+    setKept(
+      indexedKey: string,
+      kept: boolean,
+    ): Effect.Effect<void, StoreFailed>;
+    readonly keptItems: Effect.Effect<readonly string[], StoreFailed>;
+    readonly usage: Effect.Effect<StoreUsage, StoreFailed>;
     readonly holdings: Effect.Effect<readonly Holding[], StoreFailed>;
   }
 >()("zotlit/attachment-file/AttachmentStore") {}
